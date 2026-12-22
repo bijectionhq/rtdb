@@ -1178,7 +1178,7 @@ pub(super) async fn stage_batch(
         // A staged key already passed retained-receipt lookup and stays reserved through settlement.
         if database.seat.phase.writer().is_some_and(|writer| writer.pipeline.is_deciding(&key)) {
             drop(work.prefetched.take());
-            joined.0.entry(key).or_default().push(work);
+            joined.retries.entry(key).or_default().push(work);
         } else if !deferred.held.is_empty() || (!deferred.missed.is_empty() && !can_bypass(&work)) {
             deferred.held.push(work);
         } else if let Some(retries) = side.blocked_keys.get_mut(&key) {
@@ -1578,6 +1578,7 @@ fn stage_sync(
     match decision {
         Ok(Planned::Append(write)) => {
             if let Some(timing) = &mut work.timing { timing.decide(database.options.monotonic.now()); }
+            if database.leased_receipts().is_none() { joined.unleased.insert(work.key()); }
             staged.push_back(Staged { work, write });
             None
         }
@@ -1586,8 +1587,11 @@ fn stage_sync(
             let Work { origin, timing, .. } = work;
             Some((key, origin, timing, receipt))
         }
+        // The decision's own refusal, already judged by [`WriterCore::answer_decided`].
         Err(error) => {
-            joined.fail(work, error);
+            let key = work.key();
+            joined.unleased.remove(&key);
+            JoinedRetries::fail_parts(joined.retries.remove(&key), work.origin, error);
             None
         }
     }
@@ -1607,11 +1611,17 @@ async fn stage(
 }
 
 #[derive(Default)]
-pub(super) struct JoinedRetries(BTreeMap<TxKey, Vec<Work>>);
+pub(super) struct JoinedRetries {
+    retries: BTreeMap<TxKey, Vec<Work>>,
+    /// The keys of writes staged with no head lease. Nothing showed that their missed lookups read every record, and a
+    /// successor that recorded such a key makes the log refuse the append. So a definite failure of one leaves its key
+    /// unknown.
+    unleased: BTreeSet<TxKey>,
+}
 
 impl JoinedRetries {
     #[cfg(test)]
-    fn len(&self) -> usize { self.0.values().map(Vec::len).sum() }
+    fn len(&self) -> usize { self.retries.values().map(Vec::len).sum() }
 
     #[cfg(test)]
     pub(super) async fn answer(&mut self, database: &WriterCore, work: Work, result: Result<Receipt>) {
@@ -1628,7 +1638,8 @@ impl JoinedRetries {
         timing: Option<submission_time::WriteTime>,
         result: Result<Receipt>,
     ) {
-        let retries = self.0.remove(&key);
+        self.unleased.remove(&key);
+        let retries = self.retries.remove(&key);
         let receipt = match result {
             Ok(receipt) => receipt,
             Err(error) => return Self::fail_parts(retries, origin, error),
@@ -1702,8 +1713,11 @@ impl JoinedRetries {
         }
     }
 
+    /// Fails a write the burst staged and did not see stored.
     fn fail(&mut self, work: Work, error: Anomaly) {
-        Self::fail_parts(self.0.remove(&work.key()), work.origin, error);
+        let key = work.key();
+        let error = if self.unleased.remove(&key) { error.with_prior_use_unknown() } else { error };
+        Self::fail_parts(self.retries.remove(&key), work.origin, error);
     }
 }
 
@@ -1820,6 +1834,37 @@ mod tests {
         assert!(budget.full());
         assert_eq!(queue::drain(&mut staged, 1, 1024, Append::stamp, |item| item.estimated_cost().0)
             .unwrap().0.len(), 1);
+    }
+
+    /// The successor recorded the key and the deposed writer has not seen it. The writer stages the retry, and the log then
+    /// refuses its append. That refusal used to say that the write was not applied.
+    #[tokio::test]
+    async fn a_burst_that_staged_with_no_head_lease_fails_its_keys_as_unknown() {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut displaced = cell.writer(DATABASE, 1).await;
+        let local = |request| {
+            let (reply, result) = oneshot::channel();
+            (Work {
+                request, claims: VerifiedClaims::default(), origin: Origin::Local(reply),
+                prefetched: None, timing: None, force_stamped: false, preparation: Preparation::Pinned,
+            }, result)
+        };
+        let mut successor = cell.writer(DATABASE, 2).await;
+        successor.apply_transaction(&put(1, 1, "applied by the successor")).await.unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+        assert!(!displaced.db_log.seat().unwrap().has_head_lease());
+
+        let (retry, reply) = local(put(1, 1, "applied by the successor"));
+        let (mut staged, mut joined) = (VecDeque::new(), JoinedRetries::default());
+        stage_batch(&mut displaced, &mut staged, &mut joined, vec![retry], &mut SideRefresh::default()).await;
+        assert_eq!(staged.len(), 1, "the deposed writer misses the key and decides an append");
+        for Staged { work, .. } in staged.drain(..) { joined.fail(work, withdrawn()); }
+        assert!(reply.await.unwrap().unwrap_err().prior_use_unknown());
+
+        let (leased, reply) = local(put(2, 2, "staged under the lease"));
+        joined.fail(leased, withdrawn());
+        assert!(!reply.await.unwrap().unwrap_err().prior_use_unknown());
     }
 
     #[tokio::test]
@@ -2555,7 +2600,7 @@ mod tests {
         let (cancelled, lost) = work(request.clone(), epoch, basis);
         let (retry, mut remaining) = work(request, epoch, basis);
         let mut joined = JoinedRetries::default();
-        joined.0.insert(original.key(), vec![cancelled, retry]);
+        joined.retries.insert(original.key(), vec![cancelled, retry]);
         drop(lost);
 
         joined.answer(&writer, original, Err(missing_receipt())).await;
@@ -2700,7 +2745,7 @@ mod tests {
         stage_batch(&mut writer, &mut staged, &mut joined, vec![retry], &mut SideRefresh::default()).await;
         assert_eq!(staged.len(), 1);
         assert_eq!(joined.len(), 1);
-        assert!(joined.0.values().flatten().all(|work| work.prefetched.is_none()));
+        assert!(joined.retries.values().flatten().all(|work| work.prefetched.is_none()));
         assert!(matches!(retry_reply.try_recv(), Err(oneshot::error::TryRecvError::Empty)));
 
         let Staged { work, write } = staged.pop_front().unwrap();

@@ -79,25 +79,21 @@ impl WriterCore {
                     let stand = seat.stand();
                     (SegmentStart::of(&stand.segment.genesis), (seat, stand.segment.id))
                 });
-                let withdrawal = match purpose.failed(error, fenced, applied, active) {
+                let kept = match purpose.failed(error, fenced, applied, active) {
                     AfterFailure::Stop(error) => return Err(error),
-                    AfterFailure::Withdraw(result) => Some(result),
-                    AfterFailure::Probe((seat, expected)) => {
-                        let same = matches!(
-                            seat.log.head().await,
-                            Ok(head) if matches!(head.value, Head::Hot { segment, .. } if segment == expected)
-                        );
-                        if same { None } else { Some(Ok(())) }
-                    }
+                    AfterFailure::Withdraw(result) => Err(result),
+                    AfterFailure::Probe((seat, expected)) => seat.holds_segment(expected).await.ok().flatten().ok_or(Ok(())),
                 };
-                match withdrawal {
-                    Some(result) => {
+                match kept {
+                    Err(result) => {
                         self.writes().withdraw_writer();
                         result?;
                         None
                     }
                     // The register names this serving writer's own segment.
-                    None => applied.and_then(|applied| CurrentReceipts::of_owner(true, true, false, self.prefix_at(Lsn(applied)))),
+                    Ok(head) => applied.and_then(|applied| CurrentReceipts::of_owner(
+                        &head, self.seat.phase.serving().is_some(), None, self.prefix_at(Lsn(applied)),
+                    )),
                 }
             }
         };
@@ -115,21 +111,62 @@ impl WriterCore {
     ///
     /// Taken after the request arrived. The writer applies nothing while it holds the prefix, so the lookup may come
     /// before or after.
+    ///
+    /// A recovering or withdrawn writer can owe an erase or a restore its last append stored, and a reader follows a
+    /// segment another writer extends. So a writer that does not serve also needs its seat's word that it owes no row above
+    /// the prefix, or a log that still ends where the prefix does.
+    ///
+    /// The rows a serving writer has not applied are those of its open burst. A burst admits no erase and no restore
+    /// (`Work::batchable`), so they neither redact nor undo a recorded receipt. They can raise the retry floor past the
+    /// key's horizon: the answer is then the one the log gave before that row, and a later retry gets an unknown.
+    ///
+    /// A seat that owes only a control row could answer too. It does not: the seat sees sealed frames, the kind it counts
+    /// (`AppendKind::Other`) also covers erases and restores, and a control row can raise the retry floor.
     pub(super) async fn current_receipts(&self) -> Result<CurrentReceipts> {
         async {
-            let applied = self.prefix_at(self.require_prefix()?.head);
+            let state = self.require_prefix()?;
+            let prefix = self.prefix_at(state.head);
+            let writes = self.seat.phase.writer().is_some();
+            let Some(seat) = self.db_log.seat() else {
+                return if writes { Err(rtdb_log::no_writer()) } else { self.opened_root_receipts().await };
+            };
             let serves = self.seat.phase.serving().is_some();
-            let covered = !serves && self.own_rows_applied().await?;
-            if self.seat.phase.writer().is_none() {
-                if self.db_log.seat().is_none() { return self.opened_root_receipts().await; }
-                self.require_unsucceeded_prefix().await?;
-                return CurrentReceipts::of_owner(true, serves, covered, applied).ok_or_else(rtdb_log::no_writer);
-            }
-            let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
-            let (_, owns_head) = seat.head_epoch().await.map_err(rtdb_log::log_error)?;
-            CurrentReceipts::of_owner(owns_head, serves, covered, applied).ok_or_else(rtdb_log::no_writer)
+            let owed = if serves { None } else { seat.writer.owes_no_row_above(state.head) };
+            let ends_here = !serves && owed.is_none() && state.verify_unchanged_head(&self.db_log).await?;
+            let head = if writes {
+                seat.owned_head().await.map_err(rtdb_log::log_error)?.ok_or_else(rtdb_log::no_writer)?
+            } else {
+                self.unsucceeded_head(seat).await?
+            };
+            let current = if ends_here {
+                CurrentReceipts::of_log(state.head.0, prefix)
+            } else {
+                CurrentReceipts::of_owner(&head, serves, owed.as_ref(), prefix)
+            };
+            current.ok_or_else(rtdb_log::no_writer)
         }.await.map_err(Anomaly::with_prior_use_unknown)
     }
+
+    /// The evidence a serving writer holds under its head lease, with no round.
+    pub(super) fn leased_receipts(&self) -> Option<CurrentReceipts> {
+        self.seat.phase.serving()?;
+        CurrentReceipts::of_owner(&self.db_log.seat()?.leased_head()?, true, None, self.applied_prefix())
+    }
+
+    /// A refusal of a write whose key was missed in the prefix `missed`. It says that the write was not applied, which is
+    /// true of an earlier send only when that prefix holds every record of the key. Without the evidence of that same
+    /// prefix it keeps its reason and leaves the key unknown.
+    pub(super) async fn refused_after_miss(&self, missed: Option<Prefix>, refused: Anomaly) -> Anomaly {
+        if refused.prior_use_unknown() { return refused; }
+        let Some(missed) = missed else { return refused.with_prior_use_unknown() };
+        match self.current_receipts().await {
+            Ok(current) if Recorded::at(missed, ()).open(&current).is_some() => refused,
+            _ => refused.with_prior_use_unknown(),
+        }
+    }
+
+    /// The prefix a lookup reads now, or `None` where the database has none loaded.
+    pub(super) fn missed_prefix(&self) -> Option<Prefix> { self.require_prefix().ok().map(|state| self.prefix_at(state.head)) }
 
     /// Opens what the writer's judge answered at its decision head without an append. A stored receipt answers only from a
     /// row the prefix has applied: a row of the open burst is not acknowledged yet. A refusal it records nowhere rests on
@@ -144,32 +181,16 @@ impl WriterCore {
         Recorded::at(self.prefix_at(state.head), receipt).answer(&current)
     }
 
-    /// Whether the prefix holds every row of this seat that could change a receipt, for a writer that does not serve. A
-    /// recovering or withdrawn writer can owe an erase or a restore its last append stored, and a reader follows a segment
-    /// another writer extends. Either the seat owes no row above the prefix, or the log still ends where the prefix does.
-    ///
-    /// The rows a serving writer has not applied are those of its open burst. A burst admits no erase and no restore
-    /// (`Work::batchable`), so they neither redact nor undo a recorded receipt. They can raise the retry floor past the
-    /// key's horizon: the answer is then the one the log gave before that row, and a later retry gets an unknown.
-    ///
-    /// A seat that owes only a control row could answer too. It does not: the seat sees sealed frames, the kind it counts
-    /// (`AppendKind::Other`) also covers erases and restores, and a control row can raise the retry floor.
-    async fn own_rows_applied(&self) -> Result<bool> {
-        let Some(seat) = self.db_log.seat() else { return Ok(true) };
-        let state = self.require_prefix()?;
-        Ok(seat.writer.owes_no_row_above(state.head) || state.verify_unchanged_head(&self.db_log).await?)
-    }
-
     /// A withdrawn seat keeps the prefix its fence left behind, and a write retry may still read a retained receipt there.
     /// Once the register names another segment, a successor can have undone, redacted or lapsed that receipt unseen.
     pub(super) async fn require_unsucceeded_prefix(&self) -> Result<()> {
         if self.seat.phase.writer().is_some() { return Ok(()); }
         let Some(seat) = self.db_log.seat() else { return self.opened_root_receipts().await.map(drop) };
-        let head = seat.log.head().await.map_err(rtdb_log::log_anomaly)?;
-        match head.value {
-            Head::Hot { segment, .. } if segment == seat.stand().segment.id => Ok(()),
-            _ => Err(rtdb_log::no_writer()),
-        }
+        self.unsucceeded_head(seat).await.map(drop)
+    }
+
+    async fn unsucceeded_head(&self, seat: &rtdb_log::segment_log::SeatedLog) -> Result<rtdb_log::seat::OwnedHead> {
+        seat.holds_segment(seat.stand().segment.id).await.map_err(rtdb_log::log_anomaly)?.ok_or_else(rtdb_log::no_writer)
     }
 
     /// A prefix opened from a settled head with no seat has no log to follow. It is current only while the register still

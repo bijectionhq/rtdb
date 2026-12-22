@@ -77,10 +77,10 @@ class NativeDecisions(ShellCase):
             ("self.seat.phase.serving().and(self.db_log.seat())", "self.db_log.seat()"),
             ("SegmentStart::of(&stand.segment.genesis)", "SegmentStart::of(&another.genesis)"),
             ("purpose.failed(error, fenced, applied, active)", "purpose.failed(error, true, applied, active)"),
-            ("AfterFailure::Withdraw(result) => Some(result)", "AfterFailure::Withdraw(_) => Some(Ok(()))"),
-            ("if segment == expected", "if segment != expected"),
-            ("if same { None } else { Some(Ok(())) }", "None"),
-            ("self.writes().withdraw_writer();\n                result?;", "result?;\n                self.writes().withdraw_writer();"),
+            ("AfterFailure::Withdraw(result) => Err(result)", "AfterFailure::Withdraw(_) => Err(Ok(()))"),
+            ("seat.holds_segment(expected)", "seat.owned_head()"),
+            ("&head, self.seat.phase.serving().is_some(), None", "&head, true, None"),
+            ("self.writes().withdraw_writer();\n                        result?;", "result?;\n                        self.writes().withdraw_writer();"),
         ):
             self.check_rejected_replacements("multi-replay", law, before, (after,))
 

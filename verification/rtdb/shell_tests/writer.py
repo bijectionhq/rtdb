@@ -2241,7 +2241,7 @@ class WriterShellTests(ShellCase):
              f"work.observe_queue(deciding);\n        {basis_gate}\n        let key = work.key();"),
             (queued, "keys.clear();\n        }",
              f"keys.clear();\n            {basis_gate}\n        }}"),
-            (queued, "joined.0.entry(key).or_default().push(work);",
+            (queued, "joined.retries.entry(key).or_default().push(work);",
              "distinct.push(work);"),
             (serial, "let refreshed = if request.validates_only()",
              "self.require_fresh_premises(premises)?;\n        let refreshed = if request.validates_only()"),

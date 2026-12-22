@@ -23,9 +23,11 @@ use tokio::{sync::{OwnedRwLockReadGuard, RwLock}, time::Instant};
 use crate::{DatabaseLog, append_capacity::{AppendCapacity, AppendKind, PipelineOccupancy}, roll_lead};
 
 mod owed;
+mod owned;
 mod selection;
 
 use owed::{OwedRows, Reply};
+pub use {owed::NoneOwed, owned::OwnedHead};
 
 /// The physical segment installed by the seal, as opened to the seat's registrar.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -590,7 +592,7 @@ impl Seat {
     /// Whether a prefix applied through `head` holds every row of this seat's segments and of their predecessor: no append
     /// is in flight or lost, and none known to be stored ends above `head`. A seat with no capability always owes, because
     /// it does not know what its segment's writer appends.
-    pub fn owes_no_row_above(&self, head: Lsn) -> bool { lock(&self.owed).none_above(head.0) }
+    pub fn owes_no_row_above(&self, head: Lsn) -> Option<NoneOwed> { lock(&self.owed).lend(head.0) }
 
     /// Whether this segment still excludes every successor's fence, so the writer may answer at its applied head with
     /// no Logkeeper round. An acknowledged append (including an RTDB witness beacon) refreshed a quorum's silence timers
@@ -2934,20 +2936,20 @@ mod tests {
         let verifier = identities(&world);
         let writer = Seat::new(writer, Vec::new(), std::time::Instant::now);
         let base = writer.segment().genesis.base;
-        assert!(writer.owes_no_row_above(writer.segment().genesis.predecessor_end()));
+        assert!(writer.owes_no_row_above(writer.segment().genesis.predecessor_end()).is_some());
         let first = writer.send(base, record(), AppendKind::Other, Arc::clone(&verifier)).await.expect("the first claim");
         let second = writer.send(Lsn(base.0 + 1), record(), AppendKind::Other, verifier).await.expect("a second claim with the first in flight");
         assert_eq!((first.at(), second.at(), second.last()), (base, Lsn(base.0 + 1), Lsn(base.0 + 1)));
-        assert!(!writer.owes_no_row_above(second.last()), "an append in flight may be stored at any moment");
+        assert!(writer.owes_no_row_above(second.last()).is_none(), "an append in flight may be stored at any moment");
         assert!(tokio::time::timeout(Duration::ZERO, writer.withdraw()).await.is_err(),
             "the capability is shared with every append in flight");
         assert_eq!(first.await.map(|appended| appended.end()), Ok(base));
         assert_eq!(second.await.map(|appended| appended.end()), Ok(Lsn(base.0 + 1)));
         assert!(writer.withdraw().await.is_some(), "a withdrawal goes ahead once every outcome returned");
-        assert!(!writer.owes_no_row_above(base), "a withdrawn seat still owes the row it stored last");
-        assert!(writer.owes_no_row_above(Lsn(base.0 + 1)));
+        assert!(writer.owes_no_row_above(base).is_none(), "a withdrawn seat still owes the row it stored last");
+        assert!(writer.owes_no_row_above(Lsn(base.0 + 1)).is_some());
         let reader = Seat::reading(writer.segment(), Vec::new(), std::time::Instant::now);
-        assert!(!reader.owes_no_row_above(Lsn(u64::MAX)), "a reader does not know what its segment's writer appends");
+        assert!(reader.owes_no_row_above(Lsn(u64::MAX)).is_none(), "a reader does not know what its segment's writer appends");
     }
 
     async fn faulted_writer() -> (Arc<dyn IdentityVerifier>, Arc<logkeeper_testkit::FaultLog<MemoryLog>>, Box<dyn Writer>) {
@@ -2976,7 +2978,7 @@ mod tests {
         assert!(matches!(behind.await, Err(VerifiedAppendError::Write(WriteError::Definite(_)))),
             "a later append fails definitely behind a definite failure");
         assert!(!writer.needs_reseal(), "nothing was sent, so the capability stands");
-        assert!(writer.owes_no_row_above(writer.segment().genesis.predecessor_end()), "a definite failure stored nothing");
+        assert!(writer.owes_no_row_above(writer.segment().genesis.predecessor_end()).is_some(), "a definite failure stored nothing");
         assert_eq!(writer.append(base, record(), AppendKind::Other, verifier).await.map(|appended| appended.end()), Ok(base),
             "sent again from the rewound position");
     }
@@ -2992,7 +2994,7 @@ mod tests {
         assert!(matches!(unknown.await, Err(VerifiedAppendError::Write(WriteError::Unknown(_)))));
         assert!(matches!(behind.await, Err(VerifiedAppendError::Write(WriteError::Unknown(_)))),
             "a later append is unknown behind an unknown one");
-        assert!(!writer.owes_no_row_above(Lsn(u64::MAX)), "a lost append is owed at every position");
+        assert!(writer.owes_no_row_above(Lsn(u64::MAX)).is_none(), "a lost append is owed at every position");
     }
 
     #[tokio::test]

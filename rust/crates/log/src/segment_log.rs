@@ -337,6 +337,27 @@ impl SeatedLog {
         Ok((if owns_head { self.epoch.0 } else { recorded }, owns_head))
     }
 
+    /// This writer's ownership of the head under its lease, with no round.
+    pub fn leased_head(&self) -> Option<crate::seat::OwnedHead> { self.judged_head(self.has_head_lease()) }
+
+    /// This writer's ownership of the head, under its lease or by one read of the register ([`Self::head_epoch`]).
+    pub async fn owned_head(&self) -> logkeeper_contract::ReadResult<Option<crate::seat::OwnedHead>> {
+        let (_, owns) = self.head_epoch().await?;
+        Ok(self.judged_head(owns))
+    }
+
+    /// Whether the register still names `segment`, one of this seat's own, read afresh. No successor has sealed over it.
+    pub async fn holds_segment(
+        &self, segment: logkeeper_contract::SegmentId,
+    ) -> logkeeper_contract::ReadResult<Option<crate::seat::OwnedHead>> {
+        let head = self.log.head().await?;
+        Ok(self.judged_head(matches!(head.value, logkeeper_contract::Head::Hot { segment: named, .. } if named == segment)))
+    }
+
+    fn judged_head(&self, owns: bool) -> Option<crate::seat::OwnedHead> {
+        crate::seat::OwnedHead::judged(self.log.database().as_u128(), owns)
+    }
+
     /// Whether `observed` names this seated writer's exact active segment and tenure.
     pub fn matches_observed(&self, observed: &crate::scoped_head::HeadObservation) -> bool {
         self.writer.matches_observed_head(observed, self.epoch.0, self.log.scoped_heads.is_some())

@@ -1,5 +1,5 @@
 {
-  "summary": "Evidence for a recorded receipt: a seat counts every append from before it is sent until its reply is judged, so a seat that owes nothing above a prefix has no row there, over every history of sends, replies, losses, rolls and resumptions. The token forms only for a log read to its end within the prefix, a register that settles the prefix, or the owner of the head that serves or owes no row, and a receipt opens only with the token of the prefix it was read from, the same database at the same position (RTDB System.Multi.SuccessionTokens evidence_answer).",
+  "summary": "Evidence for a recorded receipt: a seat counts every append from before it is sent until its reply is judged, so a seat that owes nothing above a prefix has no row there, over every history of sends, replies, losses, rolls and resumptions. The token forms only for a log read to its end within the prefix, a register that settles the prefix, or the owner of that database's head that serves or lends its word that it owes no row above the prefix, and a receipt opens only with the token of the prefix it was read from, the same database at the same position (RTDB System.Multi.SuccessionTokens evidence_answer).",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -13,6 +13,10 @@
     "proof::owed::OwedRows::reply": "rust/crates/log/src/seat/owed.rs",
     "proof::owed::OwedRows::settle": "rust/crates/log/src/seat/owed.rs",
     "proof::owed::OwedRows::none_above": "rust/crates/log/src/seat/owed.rs",
+    "proof::owed::OwedRows::lend": "rust/crates/log/src/seat/owed.rs",
+    "proof::owed::NoneOwed::within": "rust/crates/log/src/seat/owed.rs",
+    "proof::owned::OwnedHead::judged": "rust/crates/log/src/seat/owned.rs",
+    "proof::owned::OwnedHead::is_of": "rust/crates/log/src/seat/owned.rs",
     "proof::receipt_evidence::reads_log": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
     "proof::receipt_evidence::reads_settled": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
     "proof::receipt_evidence::reads_owned": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
@@ -290,6 +294,74 @@
         {
           "file": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
           "function": "open",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "word_lent_while_owing": {
+      "defect": "The seat lends its word while it owes a row.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seat/owed.rs",
+          "find": "if self.none_above(head) { Some(",
+          "replace": "if true { Some("
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seat/owed.rs",
+          "function": "lend",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "word_reaches_any_prefix": {
+      "defect": "The word covers a prefix below the position it was given for.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seat/owed.rs",
+          "find": "-> bool { self.through <= applied }",
+          "replace": "-> bool { true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seat/owed.rs",
+          "function": "within",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unowned_head_lent": {
+      "defect": "A seat that a successor replaced lends the head.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seat/owned.rs",
+          "find": "if owns { Some(",
+          "replace": "if true { Some("
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seat/owned.rs",
+          "function": "judged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "head_of_any_database": {
+      "defect": "The head of one database is taken as the head of another.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seat/owned.rs",
+          "find": "-> bool { self.database == database }",
+          "replace": "-> bool { true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seat/owned.rs",
+          "function": "is_of",
           "category": "postcondition not satisfied"
         }
       ]

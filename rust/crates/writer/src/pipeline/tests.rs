@@ -4173,6 +4173,17 @@ async fn root_the_successor(cell: &Cell) {
     Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).close_fork_edge(&cell.logs.observer(DATABASE), CHILD).await.unwrap();
 }
 
+/// A name can move to the successor of a declared loss. A key bound to the lost birth then asks that birth's receipts, and
+/// they do not open: the key is unknown, never absent, and the successor does not decide it afresh.
+#[tokio::test]
+async fn a_lost_database_opens_no_receipt_directory() {
+    let (cell, _lost, at) = a_lost_database_and_its_successor().await;
+    assert!(cell.storage.receipt_directory(cell.logs.observer(DATABASE)).await.is_ok());
+    cell.logs.declare_loss(DATABASE, CHILD, at).await.unwrap();
+    assert!(cell.storage.receipt_directory(cell.logs.observer(DATABASE)).await.is_err());
+    assert!(cell.storage.receipt_directory(cell.logs.observer(CHILD)).await.is_ok());
+}
+
 #[tokio::test]
 async fn a_released_lost_database_loses_the_files_only_it_reached_and_its_successor_reads_its_birth_cut() {
     let (cell, mut lost, at) = a_lost_database_and_its_successor().await;

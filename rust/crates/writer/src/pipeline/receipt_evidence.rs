@@ -12,6 +12,8 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+use rtdb_log::seat::{NoneOwed, OwnedHead};
+
 /// Whether a prefix applied through `applied` holds a log read to its end at `end`: Lean `SuccessionTokens.readsLog`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (end <= applied)))]
 fn reads_log(end: u64, applied: u64) -> bool { end <= applied }
@@ -93,14 +95,22 @@ impl CurrentReceipts {
         if reads_settled(through, prefix.applied) { Some(Self { prefix }) } else { None }
     }
 
-    /// The lease or the register names this seat, and it serves or owes no row above the prefix.
+    /// The lease or the register showed that the prefix's database is this seat's (`head`), and the seat serves or gave
+    /// its word that it owes no row above the prefix (`owed`).
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
-            out.is_some() == (owner && (serves || covered)),
+            out.is_some() == (head.owner_of() == prefix.database && (serves || (match owed {
+                Some(word) => word.above() <= prefix.applied,
+                None => false,
+            }))),
             out matches Some(current) ==> current.prefix() == prefix,
     ))]
-    pub(super) fn of_owner(owner: bool, serves: bool, covered: bool, prefix: Prefix) -> Option<Self> {
-        if reads_owned(owner, serves, covered) { Some(Self { prefix }) } else { None }
+    pub(super) fn of_owner(head: &OwnedHead, serves: bool, owed: Option<&NoneOwed>, prefix: Prefix) -> Option<Self> {
+        let covered = match owed {
+            Some(word) => word.within(prefix.applied),
+            None => false,
+        };
+        if reads_owned(head.is_of(prefix.database), serves, covered) { Some(Self { prefix }) } else { None }
     }
 }
 
@@ -129,12 +139,10 @@ fn a_receipt_opens_only_with_the_evidence_of_its_own_prefix() {
     let at = Prefix::of(1, 7);
     assert!(CurrentReceipts::of_log(8, at).is_none());
     assert!(CurrentReceipts::of_settled(8, at).is_none());
-    assert!(CurrentReceipts::of_owner(false, true, true, at).is_none());
-    assert!(CurrentReceipts::of_owner(true, false, false, at).is_none());
-    let serving = CurrentReceipts::of_owner(true, true, false, at).unwrap();
-    let later = CurrentReceipts::of_owner(true, false, true, Prefix::of(1, 8)).unwrap();
-    let other = CurrentReceipts::of_owner(true, true, false, Prefix::of(2, 7)).unwrap();
-    assert_eq!(Recorded::at(at, "receipt").open(&serving), Some("receipt"));
+    let current = CurrentReceipts::of_log(7, at).unwrap();
+    let later = CurrentReceipts::of_settled(8, Prefix::of(1, 8)).unwrap();
+    let other = CurrentReceipts::of_log(7, Prefix::of(2, 7)).unwrap();
+    assert_eq!(Recorded::at(at, "receipt").open(&current), Some("receipt"));
     assert_eq!(Recorded::at(at, "receipt").open(&later), None);
     assert_eq!(Recorded::at(at, "receipt").open(&other), None, "another database at the same position");
 }

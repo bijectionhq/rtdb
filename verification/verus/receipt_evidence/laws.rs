@@ -2,12 +2,13 @@
 // `log/src/seat/owed.rs` counts what a seat still owes its reader. `World` is what the counts are about: the rows the
 // history holds from the seat's segments and their predecessor, and the appends whose reply is not judged. `tracks` ties
 // the two, and each law below keeps it over one thing that can happen to a seat. A withdrawal and a failed replay change
-// neither side, so they keep it as it is. `covered_prefix` is what the token's `covered` ground says of the rows.
+// neither side, so they keep it as it is. `covered_prefix` is what the seat's lent word (`OwedRows::lend`) says of the rows.
 //
 // Premises, each a named contract where the reply crosses the network (`log/src/seat.rs`): a verified acknowledgement ends
 // at the last row of its append; a definite refusal other than an equivocation stored nothing (`reply_of`); after a roll or
 // a resumption the history of the seat's segments ends at the settled end (Logkeeper `InstalledCut`, `LiveSettlement`).
-use crate::owed::{Owed, OwedRows, Reply, replied, sent, settled};
+use crate::owed::{NoneOwed, Owed, OwedRows, Reply, replied, sent, settled};
+use crate::owned::OwnedHead;
 use crate::receipt_evidence::{CurrentReceipts, Prefix, Recorded};
 use vstd::prelude::*;
 
@@ -154,15 +155,21 @@ pub fn unfinished_replay_has_no_evidence(database: u128, end: u64, applied: u64)
     requires applied < end,
 {
     let seat = OwedRows::opened(end);
-    let token = CurrentReceipts::of_owner(true, false, seat.none_above(applied), Prefix::of(database, applied));
-    assert(token is None);
+    let owed = seat.lend(applied);
+    if let Some(head) = OwnedHead::judged(database, true) {
+        let token = CurrentReceipts::of_owner(&head, false, owed.as_ref(), Prefix::of(database, applied));
+        assert(token is None);
+    }
 }
 
 /// **The reader's seat** never gives evidence by itself, whatever it applied.
 pub fn foreign_seat_has_no_evidence(database: u128, applied: u64) {
     let seat = OwedRows::foreign();
-    let token = CurrentReceipts::of_owner(true, false, seat.none_above(applied), Prefix::of(database, applied));
-    assert(token is None);
+    let owed = seat.lend(applied);
+    if let Some(head) = OwnedHead::judged(database, true) {
+        let token = CurrentReceipts::of_owner(&head, false, owed.as_ref(), Prefix::of(database, applied));
+        assert(token is None);
+    }
 }
 
 /// **The lost append.** It ends the evidence at every position until a settled end, and then below that end.
@@ -183,14 +190,15 @@ pub fn lost_append_has_no_evidence_until_it_is_applied(start: u64, end: u64, app
 /// evidence of the prefix it was read from: the same database at the same position. What opens is the receipt that was
 /// read.
 pub fn opened_receipt<T>(
-    owner: bool, serves: bool, covered: bool, applied: Prefix, read: Prefix, receipt: T,
+    head: &OwnedHead, serves: bool, owed: Option<&NoneOwed>, applied: Prefix, read: Prefix, receipt: T,
 ) -> (out: Option<T>)
     ensures
-        out is Some ==> owner && (serves || covered) && read == applied,
+        out is Some ==> head.owner_of() == applied.database && read == applied
+            && (serves || (owed matches Some(word) && word.above() <= applied.applied)),
         out matches Some(found) ==> found == receipt,
 {
     let recorded = Recorded::at(read, receipt);
-    match CurrentReceipts::of_owner(owner, serves, covered, applied) {
+    match CurrentReceipts::of_owner(head, serves, owed, applied) {
         Some(current) => recorded.open(&current),
         None => None,
     }
@@ -205,16 +213,21 @@ pub fn stale_prefix_opens_nothing(database: u128, end: u64, applied: u64)
     assert(behind is None && moved is None);
 }
 
-/// **Another database.** The owner of one database's head opens nothing read from another, at the same position too.
+/// **Another database.** The owner of one database's head opens nothing read from another, at the same position too, and
+/// forms no evidence for the other.
 pub fn foreign_database_opens_nothing<T>(mine: u128, other: u128, applied: u64, receipt: T)
     requires mine != other,
 {
     let read = Prefix::of(other, applied);
     let taken = Prefix::of(mine, applied);
     assert(read != taken);
-    if let Some(current) = CurrentReceipts::of_owner(true, true, true, taken) {
-        let opened = Recorded::at(read, receipt).open(&current);
-        assert(opened is None);
+    if let Some(head) = OwnedHead::judged(mine, true) {
+        if let Some(current) = CurrentReceipts::of_owner(&head, true, None, taken) {
+            let opened = Recorded::at(read, receipt).open(&current);
+            assert(opened is None);
+        }
+        let borrowed = CurrentReceipts::of_owner(&head, true, None, read);
+        assert(borrowed is None);
     }
 }
 

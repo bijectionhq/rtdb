@@ -764,7 +764,9 @@ rule GroupCommitQueuedWrites {
     -- A miss needs the same evidence before it answers. A status or an original-birth lookup reports a key unrecorded only from evidence of the prefix it read.
     -- A write whose lookup missed is settled by its append, which the log takes only right after the applied prefix. A decision that appends nothing is a refusal, and it says not applied only with the evidence. Without it the refusal keeps its reason and reports prior use unknown (RTDB.System.Multi.SuccessionTokens.never_absent, unseen).
     -- A guard-only request records nothing, so its refusal needs no evidence.
-    -- A failed append, an overload or a route refusal decided nothing under the key and speaks only of its own send.
+    -- A refusal before the lookup, such as an overload or a route refusal, decided nothing under the key and speaks only of its own send.
+    -- Every refusal after a missed lookup needs the evidence of the prefix that missed: the firing gate, a hold preparation, a premise, a fresh order and a failed append alike. The log refuses the append of a writer that a successor fenced, and that successor can have recorded the key.
+    -- In a burst, the append failure of a write staged with no head lease reports prior use unknown.
     -- A key whose horizon the retry floor reached is refused as expired before its row is read, so it is never reported absent. The write the retry joined needs none for its own answer.
     -- That answer is the current one once the writer has applied every row of its own that could redact or undo the receipt (RTDB.System.Multi.SuccessionTokens.checked_answer, burst_answer, replaced, unsettled).
     -- A serving writer owes only the rows of its open burst, which admits no erase and no restore.

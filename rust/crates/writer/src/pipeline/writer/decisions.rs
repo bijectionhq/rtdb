@@ -346,7 +346,11 @@ impl Writes<'_> {
     /// `MemberResolvesFamilyEraseInOrder`), answering the receipt of the one it committed before where it did. It holds
     /// no family closure first: holding the closure is what resolves.
     pub(in crate::pipeline) async fn apply_resolution(&mut self, resolution: &FamilyResolution) -> Result<Receipt> {
-        let result = Box::pin(self.apply_resolution_once(resolution)).await;
+        let read = self.database.missed_prefix();
+        let result = match Box::pin(self.apply_resolution_once(resolution)).await {
+            Err(refused) => Err(self.database.refused_after_miss(read, refused).await),
+            applied => applied,
+        };
         if result.is_err() {
             Box::pin(self.recover_after_failure()).await;
         }
@@ -1276,8 +1280,19 @@ impl WriterCore {
         self.require_scope_admitting(epoch, None, granted_kind(request, erases)?).await
     }
 
-    /// Compares the receipt at the durable owner before admitting a fresh order.
+    /// The recorded receipt of the request, or `None` for a fresh order that may be decided. A refusal of that order
+    /// follows a missed lookup, so it needs evidence too.
     async fn retry_transaction(
+        &self, request: &GuardedWrite, order: TransactionOrder<'_>, premises: rtdb_tx::adapter::FreshPremises<'_>, prepared: Option<&Prefetched>,
+    ) -> Result<Option<Receipt>> {
+        match self.retry_or_order(request, order, premises, prepared).await {
+            Err(refused) if !request.validates_only() => Err(self.refused_after_miss(self.missed_prefix(), refused).await),
+            retried => retried,
+        }
+    }
+
+    /// Compares the receipt at the durable owner before admitting a fresh order.
+    async fn retry_or_order(
         &self, request: &GuardedWrite, order: TransactionOrder<'_>, premises: rtdb_tx::adapter::FreshPremises<'_>, prepared: Option<&Prefetched>,
     ) -> Result<Option<Receipt>> {
         use rtdb_tx::transact::RetryVerdict;
@@ -1310,9 +1325,8 @@ impl WriterCore {
     }
 
     /// What a decision that followed a missed lookup tells the caller. An append is settled by the log, and a replayed
-    /// receipt was opened when [`Self::retry_transaction`] found it. A refusal says that the write was not applied, which
-    /// is true of an earlier send only when the prefix holds every record of the key. Without that evidence it keeps its
-    /// reason and leaves the key unknown. The caller applies nothing between the decision and this check.
+    /// receipt was opened when [`Self::retry_transaction`] found it. A refusal needs evidence
+    /// ([`WriterCore::refused_after_miss`]). The caller applies nothing between the decision and this check.
     ///
     /// Under a held head lease the evidence costs no round. A guard-only request records nothing, so no earlier send of it
     /// can have been applied.
@@ -1320,10 +1334,7 @@ impl WriterCore {
         if request.validates_only() { return decided; }
         match decided {
             Ok(Planned::Answer(receipt)) if !receipt.replayed => self.answer_judged(receipt).await.map(Planned::Answer),
-            Err(refused) if !refused.prior_use_unknown() => Err(match self.current_receipts().await {
-                Ok(_) => refused,
-                Err(_) => refused.with_prior_use_unknown(),
-            }),
+            Err(refused) => Err(self.refused_after_miss(self.missed_prefix(), refused).await),
             decided => decided,
         }
     }
@@ -1385,6 +1396,25 @@ impl WriterCore {
         if let Some(receipt) = self.retry_transaction(request, order, premises, None).await? {
             return self.finish_transaction_replay(receipt).await;
         }
+        self.resolve_missed_transaction(request, order, premises).await
+    }
+
+    /// Decides a transaction whose key the lookup missed. Whatever step refuses it, the refusal needs the evidence of that
+    /// miss ([`WriterCore::refused_after_miss`]). A failed append does too: the log refuses the append of a writer that a
+    /// successor fenced, and the successor can have recorded the key. A guard-only request records nothing.
+    async fn resolve_missed_transaction(
+        &mut self, request: &GuardedWrite, order: TransactionOrder<'_>, premises: rtdb_tx::adapter::FreshPremises<'_>,
+    ) -> Result<SerialReceipt> {
+        let missed = self.missed_prefix();
+        match Box::pin(self.decide_missed_transaction(request, order, premises)).await {
+            Err(refused) if !request.validates_only() => Err(self.refused_after_miss(missed, refused).await),
+            resolved => resolved,
+        }
+    }
+
+    async fn decide_missed_transaction(
+        &mut self, request: &GuardedWrite, order: TransactionOrder<'_>, premises: rtdb_tx::adapter::FreshPremises<'_>,
+    ) -> Result<SerialReceipt> {
         if premises.generation.is_some() && request.validates_only() {
             return Err(Anomaly::from_code(Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid).code(),
                 "A speculative basis requires a write decision"));
@@ -1794,6 +1824,13 @@ pub(super) mod tests {
         let Err(deposed) = displaced.answer_decided(&request, refusal()).await else { panic!("a refusal stays one") };
         assert_eq!(deposed.code, owned.code, "the reason is kept");
         assert!(deposed.prior_use_unknown());
+
+        // The serial path after its miss: the decision appends, and the log refuses the append of a fenced writer.
+        let premises = rtdb_tx::adapter::FreshPremises::NONE;
+        let Err(fenced) = displaced.resolve_missed_transaction(&request, TransactionOrder::Local, premises).await else {
+            panic!("a fenced writer appends nothing")
+        };
+        assert!(fenced.prior_use_unknown());
     }
 
     /// The erase is stored and its reply is rejected. The register names this writer throughout, so only the row it owes
@@ -1850,7 +1887,7 @@ pub(super) mod tests {
                     let from = seat.stand().segment.id;
                     seat.writer.recover_append(&seat.log, from, seat.epoch.0).await.unwrap().expect("the unknown append settles");
                     assert!(!seat.stand().unknown_seen());
-                    assert!(!seat.writer.owes_no_row_above(applied));
+                    assert!(seat.writer.owes_no_row_above(applied).is_none());
                     refuses(database.retry_transaction(&request, TransactionOrder::Local, premises, None).await.unwrap_err());
                 }
                 Then::Withdraw => {
@@ -1897,7 +1934,7 @@ pub(super) mod tests {
         let applied = reader.state().head;
 
         writer.apply_transaction(&crate::pipeline::tests::erase(2, 1)).await.unwrap();
-        assert!(!reader.db_log.seat().unwrap().writer.owes_no_row_above(applied));
+        assert!(reader.db_log.seat().unwrap().writer.owes_no_row_above(applied).is_none());
         assert!(reader.current_receipts().await.unwrap_err().prior_use_unknown());
         reader.refresh().await.unwrap();
         assert!(reader.state().head > applied);

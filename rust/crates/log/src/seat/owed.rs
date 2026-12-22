@@ -32,8 +32,19 @@ pub(super) struct OwedRows {
     unsettled: bool,
 }
 
+/// A seat's word that no row it owes lies above `through`. Only [`OwedRows::lend`] forms it. It holds until the seat sends
+/// again, so it is used for the request it was taken for and is not `Clone`.
+#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+pub struct NoneOwed {
+    through: u64,
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
+
+impl NoneOwed {
+    pub closed spec fn above(self) -> u64 { self.through }
+}
 
 /// `(stored, sending, unsettled)`.
 pub(super) type Owed = (u64, u64, bool);
@@ -125,6 +136,23 @@ impl OwedRows {
     pub(super) fn none_above(&self, head: u64) -> bool {
         owes_none(self.stored, self.sending, self.unsettled, head)
     }
+
+    /// The seat's word for `head`, if it owes no row above it.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out.is_some() == (!self.owed().2 && self.owed().1 == 0 && self.owed().0 <= head),
+            out matches Some(word) ==> word.above() == head,
+    ))]
+    pub(super) fn lend(&self, head: u64) -> Option<NoneOwed> {
+        if self.none_above(head) { Some(NoneOwed { through: head }) } else { None }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl NoneOwed {
+    /// Whether the prefix applied through `applied` holds every row the seat owed.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.above() <= applied)))]
+    pub fn within(&self, applied: u64) -> bool { self.through <= applied }
 }
 
 #[test]
