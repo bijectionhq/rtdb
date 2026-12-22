@@ -52,10 +52,11 @@ message WriterContinuationReply {
   message Broken {
     enum Cause {
       CAUSE_UNSPECIFIED = 0;
-      // A resume, or a restore that ended a suspension, retired the asked epoch.
+      // A resume retired the asked epoch, and the named restore still opened the live incarnation.
       CAUSE_RETIRED = 1;
-      // Another in-place restore than the named one opened the live incarnation. An awake restore keeps the epoch, so this
-      // also answers for the epoch that serves.
+      // Another in-place restore than the named one opened the live incarnation, whether or not the epoch was retired: a
+      // restore that ends a suspension retires it too. An awake restore keeps the epoch, so this also answers for the
+      // epoch that serves.
       CAUSE_RESTORED = 2;
     }
     Cause cause = 1;

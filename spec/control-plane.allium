@@ -1373,6 +1373,7 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- The admitted Route, ServingScope and ConfirmScopes calls decode database identities before the directory reads them.
 -- WriterContinuation answers from one head observation whether the serving writer continues the epoch that the caller knew, in the incarnation that the named restore opened: current, continued, or broken because the epoch was retired or because another restore opened the live incarnation.
 -- It names the restore by the log position of its marker. It wakes nothing, and a head that ServingScope would refuse is refused alike. An epoch above the head is refused WriterEpochStale, so broken is always a decision.
+-- A restore of a suspended database retires the epoch as well. WriterContinuation then names the restore, and it names the retirement only when the restore that the caller named still opened the live incarnation.
 -- ConfirmScopes names between one and 1024 distinct databases and returns their scopes or refusals in request order.
 -- An admitted LogicalCensus request decodes distinct database identities and positive expected head versions before the directory reads them.
 -- An admitted RetainedFootprint request decodes each distinct database identity, retaining a malformed identity in its own refusal entry in request order.

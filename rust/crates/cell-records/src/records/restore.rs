@@ -152,6 +152,22 @@ mod tests {
         assert!(late.is(&Kind::Conflict(ConflictKind::WriterEpochStale)), "a delayed order undoes nothing");
     }
 
+    /// The restore retired the suspended epoch too. A caller that is told of a resume would look for an order that
+    /// nobody gave.
+    #[test]
+    fn a_restore_of_a_suspended_database_is_named_and_not_its_retired_epoch() {
+        use crate::standing::continuation::{Break, Continuation, LiveWriter, continuation};
+
+        let restored = suspended(5, b"first", 40).step(StandingEvent::Restore { replaced_epoch: 5 }).unwrap();
+        let live = LiveWriter { epoch: 8, retired_through: restored.writer_admission().retired_through(), restored_at: Some(41) };
+        assert_eq!(live.retired_through, 5);
+        for before in [None, Some(20)] {
+            assert_eq!(continuation(5, before, live), Continuation::Broken(Break::Restored));
+        }
+        assert_eq!(continuation(5, Some(41), live), Continuation::Broken(Break::Retired));
+        assert_eq!(continuation(8, Some(41), live), Continuation::Current);
+    }
+
     #[test]
     fn a_statement_covers_one_database_and_an_operator_never_ends_a_suspension() {
         let fence = TerminalCut { position: 40, time_micros: Some(700) };

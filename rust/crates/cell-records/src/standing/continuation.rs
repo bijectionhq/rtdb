@@ -22,9 +22,10 @@ pub struct LiveWriter {
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub enum Break {
-    /// A resume, or a restore that ended a suspension, retired the asked epoch.
+    /// The named restore still opened the live incarnation, but a resume retired the asked epoch.
     Retired,
-    /// Another restore than the named one opened the live incarnation.
+    /// Another restore than the named one opened the live incarnation. A restore that ended a suspension also retired
+    /// the epoch, and it is named rather than the retirement.
     Restored,
 }
 
@@ -66,14 +67,16 @@ fn same_opening(a: Option<u64>, b: Option<u64>) -> bool {
         out is Current ==> asked == live.epoch,
         out is Continued ==> asked < live.epoch,
         out is Ahead <==> asked > live.epoch,
+        (out matches Continuation::Broken(Break::Restored)) <==>
+            asked <= live.epoch && restored_at != live.restored_at,
 ))]
 pub fn continuation(asked: u64, restored_at: Option<u64>, live: LiveWriter) -> Continuation {
     if asked > live.epoch {
         Continuation::Ahead
-    } else if asked <= live.retired_through {
-        Continuation::Broken(Break::Retired)
     } else if !same_opening(restored_at, live.restored_at) {
         Continuation::Broken(Break::Restored)
+    } else if asked <= live.retired_through {
+        Continuation::Broken(Break::Retired)
     } else if asked == live.epoch {
         Continuation::Current
     } else {
@@ -92,6 +95,7 @@ mod tests {
         assert_eq!(continuation(5, Some(50), live), Continuation::Continued);
         assert_eq!(continuation(4, Some(50), live), Continuation::Broken(Break::Retired));
         assert_eq!(continuation(5, None, live), Continuation::Broken(Break::Restored));
+        assert_eq!(continuation(4, Some(30), live), Continuation::Broken(Break::Restored), "a restore is named before a retired epoch");
         assert_eq!(continuation(9, Some(30), live), Continuation::Broken(Break::Restored), "the epoch survives an awake restore");
         assert_eq!(continuation(10, Some(50), live), Continuation::Ahead);
         let born = LiveWriter { epoch: 3, retired_through: 0, restored_at: None };

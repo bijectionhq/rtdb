@@ -53,8 +53,25 @@
       "mutate": [
         {
           "file": "rust/crates/cell-records/src/standing/continuation.rs",
-          "find": "    if asked > live.epoch {\n        Continuation::Ahead\n    } else if asked <=",
-          "replace": "    if asked <="
+          "find": "    if asked > live.epoch {\n        Continuation::Ahead\n    } else if !same_opening(",
+          "replace": "    if !same_opening("
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/standing/continuation.rs",
+          "function": "continuation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_restore_of_a_suspended_database_is_named_a_resume": {
+      "defect": "A restore that also retired the epoch is reported as a resume.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/standing/continuation.rs",
+          "find": "} else if !same_opening(restored_at, live.restored_at) {",
+          "replace": "} else if asked > live.retired_through && !same_opening(restored_at, live.restored_at) {"
         }
       ],
       "expect": [
