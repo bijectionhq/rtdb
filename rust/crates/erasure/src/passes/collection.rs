@@ -489,10 +489,16 @@ async fn reach_catalogs_with_cache(
     }).await?.whole().map(drop)
 }
 
+/// Whether a page of a birth catalog went, by the error that its read gave. A removal can puncture the page and stop before
+/// it deletes the page. The next pass then meets a page without its key, and has to get past it to delete it.
+fn birth_page_went(error: &Anomaly) -> bool {
+    error.code == rtdb_blob::error::MISSING_OBJECT || error.code == rtdb_blob::error::UNIT_UNREADABLE
+}
+
 /// Visits authenticated object names. A visitor that found positive reach evidence can end the walk early, and the
 /// answer is then `false`. A walk that met an object it could not follow is gapped: what it did not visit is unknown.
 /// A `historical` root is a birth catalog. It outlives its own pages, which go once no root names them, so a page that is
-/// gone is a gap there. A current root that misses one refuses.
+/// gone or lost its key is a gap there. A current root that misses one refuses.
 async fn visit_catalog_objects<F>(
     storage: &ErasureStorage,
     roots: &[DbRoot],
@@ -576,7 +582,7 @@ where F: Future<Output = Result<bool>> + Send,
         match walked {
             Ok(true) => {}
             Ok(false) => return Ok(Walked::new(false, gap)),
-            Err(error) if historical && error.code == rtdb_blob::error::MISSING_OBJECT => { gap.get_or_insert(error); }
+            Err(error) if historical && birth_page_went(&error) => { gap.get_or_insert(error); }
             Err(error) => return Err(error),
         }
     }
@@ -3287,7 +3293,7 @@ impl Reclamation<'_> {
                             match page {
                                 Ok(page) => { accounted.insert(page); }
                                 // A page went, so no root reads this catalog, and a record names each page that is left.
-                                Err(error) if error.code == rtdb_blob::error::MISSING_OBJECT => break,
+                                Err(error) if birth_page_went(&error) => break,
                                 Err(error) => return Err(error),
                             }
                         }

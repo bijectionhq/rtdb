@@ -275,8 +275,8 @@ class ReclamationShellTests(ShellCase):
         self.check_rejected_replacements(
             "reverse-birth",
             "a birth catalog without its page is a gap, and a current root without it refuses",
-            "Err(error) if historical && error.code == rtdb_blob::error::MISSING_OBJECT",
-            ("Err(error) if error.code == rtdb_blob::error::MISSING_OBJECT", "Err(error) if historical"),
+            "Err(error) if historical && birth_page_went(&error)",
+            ("Err(error) if birth_page_went(&error)", "Err(error) if historical"),
         )
         self.check_rejected_replacements(
             "reclaim-wiring",

@@ -1304,11 +1304,20 @@ async fn a_birth_catalog_without_its_page_is_a_gap_and_a_current_root_without_it
     let empty = BoundedCatalog::empty(database_id(DATABASE), Default::default(), store.clone(),
         cell.erasure.object_names(DATABASE).await.unwrap(), Arc::clone(&family.probes.cache));
     let written = empty.write_delta(&empty, Lsn(1)).unwrap();
-    let (page, _) = written.objects().unwrap().pop().unwrap();
+    let (page, bytes) = written.objects().unwrap().pop().unwrap();
     let root = (DATABASE, 1, written.top);
     let named = family.probes.birth_names(root, &page).await.unwrap();
     assert!(named.is_gapped() && named.may_hold());
     assert_eq!(family.probes.catalog_contains(root, &page).await.unwrap_err().code, rtdb_blob::error::MISSING_OBJECT);
+
+    // A removal that stopped between the puncture and the deletion leaves the page without its key.
+    cell.publish_unit(DATABASE, DATABASE, &page, bytes).await;
+    let seal = pass.seal_of(&page).await.unwrap().unwrap();
+    cell.erasure.units().puncture_object(&page, seal).await.unwrap();
+    let restarted = super::Reachability::of(&pass, DATABASE).await.unwrap();
+    let named = restarted.probes.birth_names(root, &page).await.unwrap();
+    assert!(named.is_gapped() && named.may_hold());
+    assert_eq!(restarted.probes.catalog_contains(root, &page).await.unwrap_err().code, rtdb_blob::error::UNIT_UNREADABLE);
 }
 
 #[tokio::test]
