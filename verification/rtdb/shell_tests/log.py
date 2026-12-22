@@ -1109,12 +1109,12 @@ class LogShellTests(ShellCase):
             ("a pre-barrier key retirement ends at a cut its trim basis covers", "|| !basis.covers(&self.db, drop_limit)", ""),
             ("a pre-barrier key retirement ends at a cut its trim basis covers",
              "            || !accounted.covers(self.database(), barrier.end)\n", ""),
-            ("a frame is punctured only at a position its trim basis covers",
-             "if !segment.consistent() || !basis.covers(segment.db(), at) {", "if !segment.consistent() {"),
             ("a trim basis joins the ledger's cut to the checkpoint Logkeeper names",
              "{ self.cut.covers(db, through) }", "{ through <= self.named.checkpoint().through }"),
-            ("a puncture without a basis exists in tests alone",
-             "#[cfg(any(test, feature = \"test-fixtures\"))]\n    pub async fn puncture_fixture(", "pub async fn puncture_fixture("),
+            ("a trim basis joins the ledger's cut to the checkpoint Logkeeper names",
+             "if segment.consistent() { self.cut.release(segment.db(), at) } else { None }", "self.cut.release(segment.db(), at)"),
+            ("a released record without a cut exists in tests alone",
+             "#[cfg(any(test, feature = \"test-fixtures\"))]\n    pub fn fixture(", "pub fn fixture("),
             ("a trim basis is a registered root that opens and reaches the cut", "register.select(evidence)", "Some(evidence)"),
             ("a trim basis is a registered root that opens and reaches the cut", "selected.basis(opened.await?)", "selected.basis(Lsn(u64::MAX))"),
             ("the writer propagates the pending retry disposition",
@@ -1135,7 +1135,6 @@ class LogShellTests(ShellCase):
             self.check_rejected_replacements("restorable-floor", law, original, (replacement,))
 
     def test_only_the_covered_log_calls_reach_a_destruction_of_records(self):
-        frame = "self.database.db_log.puncture_frame(&page, at, segment, basis).await?;"
         drop = "log.drop_covered_segment(segment, Lsn(extent.end), basis).await"
         for law, original, replacement in (
             ("only the ledger's register decision forms a trim cut",
@@ -1158,15 +1157,9 @@ class LogShellTests(ShellCase):
              "log.maintenance.drop_segment(segment, basis.named()).await"),
             ("no production caller sends Logkeeper a trim or a drop past the covered drop", drop,
              "log.maintenance.trim(segment, basis.named()).await"),
-            ("only the log's covered puncture reaches the record protection", frame,
-             "self.database.db_log.puncture_fixture(&page, at, segment).await?;"),
-            ("only the log's covered puncture reaches the record protection", frame,
-             "protection.puncture(at, &opening, sealed, facts).await?;"),
             ("only the archive's index accounts for kept records",
              ".kept(archive_range(segment, through)).await\n",
              ".kept(archive_range(segment, through)).await.map(|_| KeptRecords::of(&[], through, archive_range(segment, through)))\n"),
-            ("the puncture behind the basis stays private",
-             "    async fn puncture_accepted(", "    pub async fn puncture_accepted("),
         ):
             self.check_forbidden_replacements("restorable-floor", law, original, (replacement,))
 

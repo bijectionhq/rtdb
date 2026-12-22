@@ -1364,25 +1364,26 @@ impl SegmentLog {
 
     /// Destroys the key of `segment`'s record at `at`, which `basis` must cover.
     pub async fn puncture_frame(&self, page: &AcceptedPage, at: Lsn, segment: &SegmentRef, basis: &crate::TrimBasis) -> Result<()> {
-        if !segment.consistent() || !basis.covers(segment.db(), at) { return Err(crate::log_error(Refusal::InvalidBasis)); }
-        self.puncture_accepted(page, at, segment).await
+        let released = basis.release(segment, at).ok_or_else(|| crate::log_error(Refusal::InvalidBasis))?;
+        self.puncture_accepted(page, released, segment).await
     }
 
     /// A puncture with no basis, for tests of the record itself.
     #[cfg(any(test, feature = "test-fixtures"))]
     pub async fn puncture_fixture(&self, page: &AcceptedPage, at: Lsn, segment: &SegmentRef) -> Result<()> {
-        self.puncture_accepted(page, at, segment).await
+        self.puncture_accepted(page, crate::ReleasedRecord::fixture(at), segment).await
     }
 
-    async fn puncture_accepted(&self, page: &AcceptedPage, at: Lsn, segment: &SegmentRef) -> Result<()> {
-        let (record, batch) = commitment::accepted_row(page, segment, at)
+    async fn puncture_accepted(&self, page: &AcceptedPage, released: crate::ReleasedRecord, segment: &SegmentRef) -> Result<()> {
+        let (record, batch) = commitment::accepted_row(page, segment, released.at())
             .ok_or_else(|| segment_log_error(SegmentLogError::Corrupted))?;
-        self.puncture_row(at, record, segment, batch).await
+        self.puncture_row(released, record, segment, batch).await
     }
 
     async fn puncture_row(
-        &self, at: Lsn, record: &KeeperRecord, segment: &SegmentRef, batch: &logkeeper_contract::PlainBatch,
+        &self, released: crate::ReleasedRecord, record: &KeeperRecord, segment: &SegmentRef, batch: &logkeeper_contract::PlainBatch,
     ) -> Result<()> {
+        let at = released.at();
         let (frame, protection) = self.verified_record(at, record, segment, batch).await.map_err(segment_log_error)?;
         let fault = match self.open_verified(at, record, segment, batch, &frame, protection, commitment::OpeningPurpose::Read).await {
             Ok(None) => return Ok(()),
@@ -1390,7 +1391,7 @@ impl SegmentLog {
             Err(error @ SegmentLogError::Equivocated { .. }) => Some(error),
             Err(error) => return Err(segment_log_error(error)),
         };
-        protection.puncture(at, &frame.opening, frame.ciphertext, self.record_facts()).await?;
+        protection.puncture(released, &frame.opening, frame.ciphertext, self.record_facts()).await?;
         match fault {
             Some(error) => Err(segment_log_error(error)),
             None => Ok(()),
@@ -2687,7 +2688,7 @@ mod tests {
             Err(self.record_refusal.clone().expect("unadmitted frame header passed verification"))
         }
 
-        async fn puncture(&self, _: Lsn, _: &rtdb_history::frame_header::FrameOpening, _: &[u8], _: &dyn rtdb_format::log_record::RecordFacts) -> Result<()> {
+        async fn puncture(&self, _: crate::ReleasedRecord, _: &rtdb_history::frame_header::FrameOpening, _: &[u8], _: &dyn rtdb_format::log_record::RecordFacts) -> Result<()> {
             panic!("a frame with uninstalled or malformed coordinates cannot be punctured")
         }
 
@@ -2722,7 +2723,7 @@ mod tests {
 
         assert_eq!(log.open_frame_for(at, &record, &segment, &batch, commitment::OpeningPurpose::Read).await, Err(SegmentLogError::Extension { at, kind: ExtensionKind::Frame }));
         assert_eq!(log.open_restore_row(at, &record, &segment, &batch).await, Err(SegmentLogError::Extension { at, kind: ExtensionKind::Frame }));
-        assert_eq!(log.puncture_row(at, &record, &segment, &batch).await.unwrap_err().code,
+        assert_eq!(log.puncture_row(crate::ReleasedRecord::fixture(at), &record, &segment, &batch).await.unwrap_err().code,
             rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED);
         assert_eq!(protection.faults.load(Ordering::Relaxed), 0);
 
@@ -2779,7 +2780,7 @@ mod tests {
         }
         assert_eq!(protection.opened.load(Ordering::Relaxed), 2);
         assert_eq!(log.open_restore_row(at, &record, &segment, &batch).await, Err(expected));
-        assert_eq!(log.puncture_row(at, &record, &segment, &batch).await.unwrap_err().code,
+        assert_eq!(log.puncture_row(crate::ReleasedRecord::fixture(at), &record, &segment, &batch).await.unwrap_err().code,
             rtdb_format::errors::RECORD_EXTENSION_UNSUPPORTED);
         assert_eq!(protection.faults.load(Ordering::Relaxed), 1);
 
@@ -4349,7 +4350,7 @@ mod tests {
 
         async fn puncture(
             &self,
-            _: Lsn,
+            _: crate::ReleasedRecord,
             _: &rtdb_history::frame_header::FrameOpening,
             _: &[u8],
             _: &dyn rtdb_format::log_record::RecordFacts,

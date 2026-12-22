@@ -2500,10 +2500,10 @@ class HistoryShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "frame-commitment", "puncture checks the original frame then punctures its ciphertext",
-            "protection.puncture(at, &frame.opening, frame.ciphertext, self.record_facts()).await?;",
+            "protection.puncture(released, &frame.opening, frame.ciphertext, self.record_facts()).await?;",
             (
                 "if frame.opening.header.restore_digest()?.is_some() { return Ok(()); }\n"
-                "        protection.puncture(at, &frame.opening, frame.ciphertext, self.record_facts()).await?;",
+                "        protection.puncture(released, &frame.opening, frame.ciphertext, self.record_facts()).await?;",
             ),
         )
         self.check_rejected_replacements(

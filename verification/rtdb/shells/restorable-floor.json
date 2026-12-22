@@ -338,15 +338,7 @@
         "rust/crates/log/src/trim_basis.rs"
       ],
       "require": {
-        "a trim basis joins the ledger's cut to the checkpoint Logkeeper names": "pub fn covers\\(&self, db: &DbRef, through: Lsn\\) -> bool \\{ self\\.cut\\.covers\\(db, through\\) \\}[\\s\\S]*?pub async fn confirm_trim\\([^{]*\\{\\s*let named = self\\.name_checkpoint\\(cut\\.checkpoint\\(\\), roots\\)\\.await\\?;\\s*Ok\\(TrimBasis \\{ cut, named \\}\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/segment_log.rs"
-      ],
-      "require": {
-        "a frame is punctured only at a position its trim basis covers": "pub async fn puncture_frame\\([^{]*?basis: &crate::TrimBasis\\) -> Result<\\(\\)> \\{\\s*if !segment\\.consistent\\(\\) \\|\\| !basis\\.covers\\(segment\\.db\\(\\), at\\) \\{ return Err\\(crate::log_error\\(Refusal::InvalidBasis\\)\\); \\}\\s*self\\.puncture_accepted\\(page, at, segment\\)\\.await"
+        "a trim basis joins the ledger's cut to the checkpoint Logkeeper names": "pub fn covers\\(&self, db: &DbRef, through: Lsn\\) -> bool \\{ self\\.cut\\.covers\\(db, through\\) \\}[\\s\\S]*?\\{\\s*if segment\\.consistent\\(\\) \\{ self\\.cut\\.release\\(segment\\.db\\(\\), at\\) \\} else \\{ None \\}\\s*\\}[\\s\\S]*?pub async fn confirm_trim\\([^{]*\\{\\s*let named = self\\.name_checkpoint\\(cut\\.checkpoint\\(\\), roots\\)\\.await\\?;\\s*Ok\\(TrimBasis \\{ cut, named \\}\\)"
       }
     },
     {
@@ -407,25 +399,10 @@
     },
     {
       "paths": [
-        "rust/crates/*/src/**/*.rs"
-      ],
-      "exclude": [
-        "rust/crates/writer/src/record_protection.rs",
-        "rust/crates/log/src/segment_log.rs"
-      ],
-      "forbid": {
-        "only the log's covered puncture reaches the record protection": "\\bprotection\\s*\\.\\s*puncture\\s*\\(|\\bpuncture_fixture\\b"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/segment_log.rs"
+        "rust/crates/log/src/trim_cut.rs"
       ],
       "require": {
-        "a puncture without a basis exists in tests alone": "#\\[cfg\\(any\\(test, feature = \\\"test-fixtures\\\"\\)\\)\\]\\s*pub async fn puncture_fixture\\("
-      },
-      "forbid": {
-        "the puncture behind the basis stays private": "pub(?:\\([^)]*\\))? async fn puncture_(?:accepted|row)\\b"
+        "a released record without a cut exists in tests alone": "#\\[cfg\\(any\\(test, feature = \"test-fixtures\"\\)\\)\\]\\s*pub fn fixture\\(at: Lsn\\) -> Self"
       }
     },
     {

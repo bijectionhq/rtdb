@@ -186,7 +186,8 @@ impl RecordProtection for LogRecordProtection {
             .and_then(|(_, _, restored)| restored))
     }
 
-    async fn puncture(&self, at: Lsn, opening: &FrameOpening, sealed: &[u8], _: &dyn RecordFacts) -> Result<()> {
+    async fn puncture(&self, released: rtdb_log::ReleasedRecord, opening: &FrameOpening, sealed: &[u8], _: &dyn RecordFacts) -> Result<()> {
+        let at = released.at();
         let address = opening.header.coordinates()?.address(at)?;
         if opening.header.restore_digest()?.is_some() {
             let commit = opening.commitment()?;
@@ -280,7 +281,7 @@ mod tests {
         );
 
         // Puncturing a Restored control record is a no-op so it remains readable.
-        protection.puncture(Lsn(5), &opening, &sealed, &AlignedRecordFacts).await.unwrap();
+        protection.puncture(rtdb_log::ReleasedRecord::fixture(Lsn(5)), &opening, &sealed, &AlignedRecordFacts).await.unwrap();
         assert_eq!(
             protection.open_restore_opening(Lsn(5), &opening, &commit, &sealed, &AlignedRecordFacts).await.unwrap(),
             Some(restored_opening),
@@ -407,7 +408,7 @@ mod tests {
         };
         let (direct_opening, direct_sealed, _) = restore_frame(&log, Lsn(2), direct_claimed, &encoded_record).await;
         let direct_commit = direct_opening.commitment().unwrap();
-        protection.puncture(Lsn(2), &direct_opening, &direct_sealed, &AlignedRecordFacts).await.unwrap();
+        protection.puncture(rtdb_log::ReleasedRecord::fixture(Lsn(2)), &direct_opening, &direct_sealed, &AlignedRecordFacts).await.unwrap();
         let direct_address = direct_opening.header.address(Lsn(2)).unwrap();
         assert!(protection.keys.open(direct_address, &direct_opening.header, &direct_commit, &direct_sealed).await.unwrap().is_none());
     }

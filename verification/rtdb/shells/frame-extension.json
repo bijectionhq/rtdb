@@ -38,7 +38,7 @@
         "rust/crates/log/src/segment_log.rs"
       ],
       "require": {
-        "an extension refusal does not authorize puncture": "let\\s+\\(frame,\\s+protection\\)\\s+=\\s+self\\.verified_record\\(at,\\s+record,\\s+segment,\\s+batch\\)\\.await\\.map_err\\(segment_log_error\\)\\?;\\s+let\\s+fault\\s+=\\s+match\\s+self\\.open_verified\\(at,\\s+record,\\s+segment,\\s+batch,\\s+\\&frame,\\s+protection,\\s*commitment::OpeningPurpose::Read\\)\\.await\\s+\\{\\s+Ok\\(None\\)\\s+=>\\s+return\\s+Ok\\(\\(\\)\\),\\s+Ok\\(Some\\(_\\)\\)\\s+=>\\s+None,\\s+Err\\(error\\s+@\\s+SegmentLogError::Equivocated\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+=>\\s+Some\\(error\\),\\s+Err\\(error\\)\\s+=>\\s+return\\s+Err\\(segment_log_error\\(error\\)\\),\\s+\\};\\s+protection\\.puncture\\(at,\\s+\\&frame\\.opening,\\s+frame\\.ciphertext, self\\.record_facts\\(\\)\\)\\.await\\?;"
+        "an extension refusal does not authorize puncture": "let\\s+\\(frame,\\s+protection\\)\\s+=\\s+self\\.verified_record\\(at,\\s+record,\\s+segment,\\s+batch\\)\\.await\\.map_err\\(segment_log_error\\)\\?;\\s+let\\s+fault\\s+=\\s+match\\s+self\\.open_verified\\(at,\\s+record,\\s+segment,\\s+batch,\\s+\\&frame,\\s+protection,\\s*commitment::OpeningPurpose::Read\\)\\.await\\s+\\{\\s+Ok\\(None\\)\\s+=>\\s+return\\s+Ok\\(\\(\\)\\),\\s+Ok\\(Some\\(_\\)\\)\\s+=>\\s+None,\\s+Err\\(error\\s+@\\s+SegmentLogError::Equivocated\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+=>\\s+Some\\(error\\),\\s+Err\\(error\\)\\s+=>\\s+return\\s+Err\\(segment_log_error\\(error\\)\\),\\s+\\};\\s+protection\\.puncture\\(released,\\s+\\&frame\\.opening,\\s+frame\\.ciphertext, self\\.record_facts\\(\\)\\)\\.await\\?;"
       }
     },
     {

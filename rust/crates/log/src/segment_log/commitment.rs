@@ -61,8 +61,8 @@ pub trait RecordProtection: Send + Sync {
         &self, at: Lsn, opening: &FrameOpening, commit: &[u8; 32], sealed: &[u8], facts: &dyn rtdb_format::log_record::RecordFacts,
     ) -> Result<Option<RestoredRecordOpening>>;
 
-    /// Erases the frame at `at`, whose keyring unit `opening` names (SHARD-v1 §11 F3).
-    async fn puncture(&self, at: Lsn, opening: &FrameOpening, sealed: &[u8], facts: &dyn rtdb_format::log_record::RecordFacts) -> Result<()>;
+    /// Erases the frame that `released` lets go, whose keyring unit `opening` names (SHARD-v1 §11 F3).
+    async fn puncture(&self, released: crate::ReleasedRecord, opening: &FrameOpening, sealed: &[u8], facts: &dyn rtdb_format::log_record::RecordFacts) -> Result<()>;
 
     async fn fault(&self, segment: &SegmentRef, at: Lsn, seal: BatchSeal);
 }

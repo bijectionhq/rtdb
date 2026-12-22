@@ -1,10 +1,10 @@
 //! The permission to destroy log records, held by every call of this crate that does.
 
-use logkeeper_contract::{Checkpoint, DbRef, Lsn, NamedCheckpoint, ReadResult, RootFetch};
+use logkeeper_contract::{Checkpoint, DbRef, Lsn, NamedCheckpoint, ReadResult, RootFetch, SegmentRef};
 
 use uuid::Uuid;
 
-use crate::{DatabaseLog, TrimCut};
+use crate::{DatabaseLog, ReleasedRecord, TrimCut};
 
 /// The durable checkpoint that log records are let go below. It joins the ledger's decision ([`TrimCut`]) to Logkeeper's own
 /// permission to reclaim ([`NamedCheckpoint`]).
@@ -27,6 +27,11 @@ impl TrimBasis {
 
     /// Whether `db`'s records through `through` may go.
     pub fn covers(&self, db: &DbRef, through: Lsn) -> bool { self.cut.covers(db, through) }
+
+    /// Lets `segment`'s record at `at` go, if the segment's id is that of its genesis and the cut covers the record.
+    pub(crate) fn release(&self, segment: &SegmentRef, at: Lsn) -> Option<ReleasedRecord> {
+        if segment.consistent() { self.cut.release(segment.db(), at) } else { None }
+    }
 
     /// The last position at or below `most` whose record may go.
     pub fn limit(&self, most: Lsn) -> Lsn { self.cut.limit(most) }

@@ -493,6 +493,8 @@
     "proof::trim_cut::TrimCut::checkpoint": "rust/crates/log/src/trim_cut.rs",
     "proof::trim_cut::TrimCut::covers": "rust/crates/log/src/trim_cut.rs",
     "proof::trim_cut::TrimCut::limit": "rust/crates/log/src/trim_cut.rs",
+    "proof::trim_cut::TrimCut::release": "rust/crates/log/src/trim_cut.rs",
+    "proof::trim_cut::ReleasedRecord::at": "rust/crates/log/src/trim_cut.rs",
     "proof::kept::first_missing": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
     "proof::kept::whole_prefix": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
     "proof::kept::whole_through": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
@@ -6883,6 +6885,40 @@
         {
           "file": "rust/crates/log/src/trim_cut.rs",
           "function": "covers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "releases_uncovered_record": {
+      "defect": "A record that no cut covers is let go.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/trim_cut.rs",
+          "find": "if self.covers(db, at) { Some(ReleasedRecord { at }) } else { None }",
+          "replace": "Some(ReleasedRecord { at })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/trim_cut.rs",
+          "function": "release",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "releases_another_position": {
+      "defect": "The cut is checked at one position and the record of another goes.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/trim_cut.rs",
+          "find": "Some(ReleasedRecord { at })",
+          "replace": "Some(ReleasedRecord { at: self.checkpoint.through })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/trim_cut.rs",
+          "function": "release",
           "category": "postcondition not satisfied"
         }
       ]

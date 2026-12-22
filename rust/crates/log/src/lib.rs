@@ -53,7 +53,7 @@ pub use refusal::{moving, checked_head, log_anomaly, no_head, no_writer, write_a
 pub use signed_time::{FoldedWitness, LatestWitness, WitnessedTime};
 pub use parked_root::{ComparedEnd, KeptEnd, ParkedRoot, RecoveredEnd};
 pub use trim_basis::{AccountedHistory, TrimBasis};
-pub use trim_cut::TrimCut;
+pub use trim_cut::{ReleasedRecord, TrimCut};
 pub use time::{Due, KeeperTime, Witnessed, WitnessedDeadline};
 pub use logkeeper_contract::{
     BoundedInterval, ClockBounds, DeadlineVerdict, DurableTimeFact, EvidenceOrigin,

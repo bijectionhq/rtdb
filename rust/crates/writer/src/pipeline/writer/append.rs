@@ -1177,7 +1177,7 @@ mod tests {
         ) -> Result<Option<RestoredRecordOpening>> { unreachable!() }
 
         async fn puncture(
-            &self, _: Lsn, _: &FrameOpening, _: &[u8], _: &dyn rtdb_format::log_record::RecordFacts,
+            &self, _: rtdb_log::ReleasedRecord, _: &FrameOpening, _: &[u8], _: &dyn rtdb_format::log_record::RecordFacts,
         ) -> Result<()> { unreachable!() }
 
         async fn fault(&self, _: &logkeeper_contract::SegmentRef, _: Lsn, _: logkeeper_contract::BatchSeal) { unreachable!() }

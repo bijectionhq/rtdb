@@ -1,5 +1,14 @@
 # Shell Law Audit (`ec352c5cfc` and `d3b8d044b9`)
 
+## Laws that a sealed type replaces
+
+| Prior law of `restorable-floor` | What enforces it now |
+| --- | --- |
+| `only the log's covered puncture reaches the record protection` | `RecordProtection::puncture` takes a `ReleasedRecord` by value, and only `TrimCut::release`, private to the log crate, makes one. |
+| `the puncture behind the basis stays private` | The functions behind `puncture_frame` take the same value. |
+| `a frame is punctured only at a position its trim basis covers` | The Verus contract of `TrimCut::release`. The law on `trim_basis.rs` still binds the segment's own check. |
+| `a puncture without a basis exists in tests alone` | `puncture_fixture` needs `ReleasedRecord::fixture`, whose test gate is the one law left. |
+
 ## Receipt rows after removal of placed handoff
 
 The former `retaining_places` filter was the only source of a missing receipt row or excluded deadline edits.
