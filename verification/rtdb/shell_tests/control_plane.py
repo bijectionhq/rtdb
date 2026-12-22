@@ -3542,8 +3542,10 @@ class ControlPlaneShellTests(ShellCase):
              "                HeadAnnex::decode(&current.annex).ok_or_else(malformed)?;",
              "HeadAnnex::decode(&next.annex).ok_or_else(malformed)?;"),
             ("cold restore validates the exact base annex before the register claim",
-             "HeadAnnex::decode(&base.annex).ok_or(Refusal::Corrupted)?;\n            if !restore::claim_room(",
-             "if !restore::claim_room("),
+             "HeadAnnex::decode(&base.annex).ok_or(Refusal::Corrupted)?;\n            // No mark or resolution",
+             "// No mark or resolution"),
+            ("cold restore validates the exact base annex before the register claim",
+             "if self.marked(db, annex).await.map_err(read_error)? {", "if false {"),
         ):
             self.check_rejected_replacements("scoped-delivery", law, original, (mutant,))
 
@@ -3597,8 +3599,8 @@ class ControlPlaneShellTests(ShellCase):
             ("a Drop ends a Hot head directly only at its terminal reserve and never over a writer that can still park",
              "&& !self.seats.writer_gone(db, expected_version, writer, self.wall.as_ref()).await?", ("&& false",)),
             ("a last Park repeats its seal with the cut root before it releases the writer",
-             "self.matches_active_tenure(&current, serving, seated_epoch) && only_ends(&current.head)",
-             ("self.matches_active_tenure(&current, serving, seated_epoch)",)),
+             "self.names_active(&current, serving, seated_epoch).is_some() && only_ends(&current.head)",
+             ("self.names_active(&current, serving, seated_epoch).is_some()",)),
             ("another node's writer is gone only by its exact advertisement, for the selected version and writer",
              "let gone = absence.names(version, writer);", ("let gone = true;",)),
             ("an undisputed Drop from Hot fences the segment and is admitted only where no Hot install fits",

@@ -1477,11 +1477,11 @@ async fn birth_and_unborn_retirement_share_one_domain_slot_across_pools() {
         Err(WriteError::Definite(Refusal::RetiredUnborn { receipt: Box::new(receipt) })));
 }
 
-/// A departing writer records a quarantine after its successor read the head and before the successor seals. The
-/// seal may follow every other annex edit, never that one.
+/// The Standing changes after a successor read the head and before it seals, as a departing writer's late report changes
+/// it. The seal may follow every other annex edit, never that one.
 #[tokio::test(start_paused = true)]
 async fn a_takeover_refuses_a_head_whose_standing_changed_after_it_was_read() {
-    use crate::{CellLimits, PoolLog, version_ceiling::stride_over};
+    use crate::{CellLimits, PoolLog, head_annex::STANDING_TAG, version_ceiling::stride_over};
     use logkeeper_contract::Head;
 
     let cell = CellId::new("cell").unwrap();
@@ -1491,16 +1491,17 @@ async fn a_takeover_refuses_a_head_whose_standing_changed_after_it_was_read() {
     let log = PoolLog::new(tier.log().unwrap(), keepers.identities(), CellLimits::TEST_DEFAULT, Scope { cell, pool })
         .with_scoped_heads(tier.scoped_heads()).database(uuid::Uuid::from_u128(52));
     let read = log.create(Bytes::from_static(b"root")).await.unwrap();
-    let quarantined = log.compare_control_annex(read.clone(), Bytes::from_static(b"quarantined")).await.unwrap();
+    let standing = Bytes::from([STANDING_TAG, br#"{"Live":{"service":"s","quarantine":null}}"#].concat());
+    let changed = log.compare_control_annex(read.clone(), standing.clone()).await.unwrap();
     let refused = log.seal_hot_decided(&read).await.err().unwrap();
-    assert!(matches!(refused, WriteError::Definite(Refusal::HeadMoved { current }) if *current == quarantined));
-    assert_eq!(log.head().await.unwrap(), quarantined, "the refused takeover sent no seal");
+    assert!(matches!(refused, WriteError::Definite(Refusal::HeadMoved { current }) if *current == changed));
+    assert_eq!(log.head().await.unwrap(), changed, "the refused takeover sent no seal");
 
     log.raise_version_ceiling(stride_over(rtdb_value::coord::Version(1))).await.unwrap();
-    assert!(log.head().await.unwrap().version > quarantined.version);
-    let sealed = log.seal_hot_decided(&quarantined).await.unwrap().into_head();
+    assert!(log.head().await.unwrap().version > changed.version);
+    let sealed = log.seal_hot_decided(&changed).await.unwrap().into_head();
     assert!(matches!(sealed.value, Head::Hot { .. }));
-    assert_eq!(log.control_annex(&sealed).await.unwrap(), Bytes::from_static(b"quarantined"));
+    assert_eq!(log.control_annex(&sealed).await.unwrap(), standing);
 }
 
 /// The keeper votes that show a segment's last append held outlive its fence: a withdrawal stores the ones the seat kept,
@@ -1542,10 +1543,10 @@ async fn the_votes_of_a_quorum_are_stored_before_the_segment_is_fenced() {
     }
 }
 
-/// The register refuses a roll and a park over a quarantined Hot head, whoever sends them, and keeps the head for its
-/// resolution. An unreadable Standing refuses too.
+/// The register refuses a roll and a takeover over a quarantined Hot head and a wake and a private restore over a parked
+/// one, whoever sends them, and keeps the head for its resolution. An unreadable Standing refuses too.
 #[tokio::test(start_paused = true)]
-async fn no_roll_or_park_passes_a_quarantined_hot_head() {
+async fn no_seal_but_a_resolution_passes_a_quarantined_head() {
     use crate::{CellLimits, PoolLog, head_annex::STANDING_TAG};
 
     let cell = CellId::new("cell").unwrap();
@@ -1555,13 +1556,23 @@ async fn no_roll_or_park_passes_a_quarantined_hot_head() {
     let log = PoolLog::new(tier.log().unwrap(), keepers.identities(), CellLimits::TEST_DEFAULT, Scope { cell, pool })
         .with_scoped_heads(tier.scoped_heads()).database(uuid::Uuid::from_u128(53));
     let standing = |body: &str| Bytes::from([STANDING_TAG, body.as_bytes()].concat());
-    let cold = log.create(Bytes::from_static(b"root")).await.unwrap();
+    let marked = || standing(r#"{"Live":{"service":"s","quarantine":{"evidence_digest":[]}}}"#);
+    let unmarked = || standing(r#"{"Live":{"service":"s","quarantine":null}}"#);
+    let cold = log.compare_control_annex(log.create(Bytes::from_static(b"root")).await.unwrap(), marked()).await.unwrap();
+    let refused = log.seal_hot_decided(&cold).await.err().unwrap();
+    assert!(crate::refusal::refused_by_quarantine(&refused), "{refused:?}");
+    let registers = log.scoped_heads.as_ref().unwrap();
+    let epoch = log.observe_head().await.unwrap().writer_epoch;
+    let refused = registers.begin_restore(&log.db, cold.version, [7; 32], epoch).await.err().unwrap();
+    assert!(crate::refusal::refused_by_quarantine(&refused.into()), "{:?}", log.head().await);
+    assert_eq!(log.head().await.unwrap(), cold, "neither the wake nor the restore claim changed the parked head");
+
+    let cold = log.compare_control_annex(cold, unmarked()).await.unwrap();
     let hot = log.seal_hot_decided(&cold).await.unwrap().into_head();
     let from = hot.value.segment().unwrap().id;
     assert!(!log.quarantined().await.unwrap());
 
-    let marked = log.compare_control_annex(hot, standing(r#"{"Live":{"service":"s","quarantine":{"evidence_digest":[]}}}"#))
-        .await.unwrap();
+    let marked = log.compare_control_annex(hot, marked()).await.unwrap();
     assert!(log.quarantined().await.unwrap());
     let refused = log.seal_roll(marked.version, from).await.err().unwrap();
     assert!(crate::refusal::refused_by_quarantine(&refused), "{refused:?}");
@@ -1574,7 +1585,7 @@ async fn no_roll_or_park_passes_a_quarantined_hot_head() {
     assert!(log.seal_roll(unreadable.version, from).await.is_err());
     assert_eq!(log.head().await.unwrap(), unreadable);
 
-    let cleared = log.compare_control_annex(unreadable, standing(r#"{"Live":{"service":"s","quarantine":null}}"#)).await.unwrap();
+    let cleared = log.compare_control_annex(unreadable, unmarked()).await.unwrap();
     assert!(log.seal_roll(cleared.version, from).await.unwrap().into_head().version > cleared.version);
 }
 
@@ -1597,7 +1608,7 @@ async fn a_controlled_park_selects_the_standing_at_the_epoch_ending_seal() {
     let (end, chain) = crate::fenced_end(log.verifier.as_ref(), &segment, fenced).unwrap();
     let park = Next::Park { root: Bytes::from_static(b"parked"), through: end, chain, last_masking: Lsn(0) };
     let mut newer = HeadAnnex::default();
-    newer.control = Bytes::from_static(b"predecessor standing");
+    newer.control = Bytes::from([crate::head_annex::STANDING_TAG, br#"{"Live":{"service":"s","quarantine":null}}"#].concat());
     let newer = log.heads.set_annex(&log.db, head.version, newer.encode().unwrap()).await.unwrap();
     let standing = Bytes::from_static(b"suspended at the park seal");
     let stale = log.seal_parked_with_standing(head.version, park.clone(), RecordedCut::default(), standing.clone()).await.unwrap_err();

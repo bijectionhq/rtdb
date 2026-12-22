@@ -485,6 +485,11 @@
       "authorizes": "RTDB.System.Multi.SeatOwnership.authorizes",
       "succeeds": "RTDB.System.Multi.SeatOwnership.succeeds"
     },
+    "rust/crates/log/src/scoped_head/ownership.rs": {
+      "held_back": "RTDB.System.Multi.Succession.refusedByQuarantine",
+      "binds_spec": "RTDB.System.Multi.SeatOwnership.binds",
+      "names_spec": "RTDB.System.Multi.SeatOwnership.names"
+    },
     "rust/crates/cell/src/lifecycle/succession.rs": {
       "stand": "RTDB.System.Multi.Succession.stand",
       "end_route": "RTDB.System.Multi.Succession.endRoute",
@@ -493,6 +498,14 @@
       "adoption": "RTDB.System.Multi.Succession.adoption"
     },
     "types": {
+      "rust/crates/log/src/scoped_head/ownership.rs": [
+        "HotHead",
+        "SeatName"
+      ],
+      "rust/crates/cell/src/lifecycle/tenure.rs": [
+        "Basis",
+        "Decision"
+      ],
       "rust/crates/cell/src/lifecycle/succession.rs": [
         "Stage",
         "Stand",

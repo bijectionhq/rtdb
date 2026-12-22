@@ -103,7 +103,7 @@ impl super::WriterCore {
     /// restored again, and that head says nothing about this writer's log.
     fn last_restore_debt(&self, observed: &HeadObservation) -> Result<RestoreDebt> {
         let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
-        if !seat.owns_observed(observed) { return Err(rtdb_log::no_writer()); }
+        if seat.names_owned(observed).is_none() { return Err(rtdb_log::no_writer()); }
         let folded = self.state().transactions.head().meta.restores().last()
             .map(|restore| (restore.previous_marker, restore.at));
         let held = observed.last_restore(&seat.log.db)?.map(|last| last.marker_version().0);

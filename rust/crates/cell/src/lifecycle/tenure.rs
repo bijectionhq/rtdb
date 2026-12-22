@@ -12,6 +12,10 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
+use crate::ownership::Named;
+#[cfg(not(verus_keep_ghost))]
+use rtdb_log::scoped_head::Named;
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 /// The lowest writer epoch a seat may land at over a standing that retired every epoch through `retired_through`.
@@ -31,13 +35,19 @@ pub fn admits(sealed: u64, floor: u64, pinned: bool) -> bool {
     floor <= sealed && (!pinned || sealed == floor)
 }
 
-/// Whether one observation of the head finds this seat's writer serving: the seat is `occupied` at its epoch, and the
-/// head `names` its tenure on this node.
+/// Whether one observation of the head finds a seat's writer serving: a writer occupies the seat at the epoch the head
+/// `named` it at. `None` is a vacated seat, or a head that does not name it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (occupied && names),
+    ensures out == match occupied {
+        Some(held) => match named { Some(at) => held == at, None => false },
+        None => false,
+    },
 ))]
-pub fn serves(occupied: bool, names: bool) -> bool {
-    occupied && names
+fn serves(occupied: Option<u64>, named: Option<u64>) -> bool {
+    match occupied {
+        Some(held) => match named { Some(at) => held == at, None => false },
+        None => false,
+    }
 }
 
 /// Whether a writer that opened at `opened` continues the tenure `held`. A self-seal keeps the epoch where the
@@ -49,21 +59,55 @@ pub fn continues(held: u64, opened: u64, recorded: bool) -> bool {
     !recorded || opened == held
 }
 
-/// Whether a controlled park, or a pre-warmed cutover, still acts on the writer it was decided for: the head records
-/// the decided epoch and `same`, the standing or segment read with that decision.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (current == decided && same),
-))]
-pub fn authorizes(decided: u64, current: u64, same: bool) -> bool {
-    current == decided && same
+/// What a controlled act was decided on besides the writer epoch.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum Basis {
+    /// The digest of the Standing the head carries.
+    Standing([u8; 32]),
+    /// The segment its writer appends to.
+    Segment(u128),
 }
 
-/// Whether the head a pre-warmed target won begins a tenure above the predecessor it was staged on.
+/// One head as a controlled act reads it: its writer epoch and the fact it is decided on, from the same observation.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub struct Decision {
+    pub epoch: u64,
+    pub basis: Basis,
+}
+
+/// Whether a controlled park, or a pre-warmed cutover, still acts on the writer it was `decided` for: the `current` head
+/// records the same epoch and the same fact.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (predecessor < current && names),
+    ensures out == (current.epoch == decided.epoch && match decided.basis {
+        Basis::Standing(read) => match current.basis { Basis::Standing(now) => now@ == read@, Basis::Segment(_) => false },
+        Basis::Segment(read) => match current.basis { Basis::Segment(now) => now == read, Basis::Standing(_) => false },
+    }),
 ))]
-pub fn succeeds(predecessor: u64, current: u64, names: bool) -> bool {
-    predecessor < current && names
+pub fn authorizes(decided: Decision, current: Decision) -> bool {
+    current.epoch == decided.epoch && match decided.basis {
+        Basis::Standing(read) => match current.basis {
+            Basis::Standing(now) => same_key(&now, &read),
+            Basis::Segment(_) => false,
+        },
+        Basis::Segment(read) => match current.basis {
+            Basis::Segment(now) => now == read,
+            Basis::Standing(_) => false,
+        },
+    }
+}
+
+/// Whether the head a pre-warmed target won, which `named` it at that epoch, begins a tenure above the predecessor it was
+/// staged on.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match named { Some(current) => predecessor < current, None => false },
+))]
+fn succeeds(predecessor: u64, named: Option<u64>) -> bool {
+    match named {
+        Some(current) => predecessor < current,
+        None => false,
+    }
 }
 
 /// Why a seat may replace the head of one version, as its caller established it. Every variant that reaches another
@@ -147,6 +191,13 @@ pub struct SealedTenure {
     epoch: u64,
 }
 
+/// Evidence that one observation of the head found a seat's writer serving at its epoch. Only [`Serving::read`] forms it.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub struct Serving {
+    epoch: u64,
+}
+
 /// The epoch of a seat whose writer opened at it and was then named by the head.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
@@ -168,6 +219,61 @@ impl SealedTenure {
 impl Tenure {
     pub closed spec fn at(self) -> u64 { self.epoch }
 }
+
+impl Serving {
+    pub closed spec fn at(self) -> u64 { self.epoch }
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match named { Some(named) => Some(named.at()), None => None },
+))]
+fn epoch_of(named: Option<Named>) -> Option<u64> {
+    match named {
+        Some(named) => Some(named.epoch()),
+        None => None,
+    }
+}
+
+/// Whether the head that `named` a pre-warmed target begins a tenure above the predecessor it was staged on.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (named is Some && predecessor < named->Some_0.at()),
+))]
+pub fn begins_after(predecessor: u64, named: Option<Named>) -> bool {
+    succeeds(predecessor, epoch_of(named))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Serving {
+    /// Joins the epoch of the writer that occupies a seat with the evidence that one head names it.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out is Some == (occupied is Some && named is Some && occupied->Some_0 == named->Some_0.at()),
+            out matches Some(serving) ==> occupied == Some(serving.at()),
+    ))]
+    pub fn read(occupied: Option<u64>, named: Option<Named>) -> Option<Self> {
+        if !serves(occupied, epoch_of(named)) {
+            return None;
+        }
+        match occupied {
+            Some(epoch) => Some(Self { epoch }),
+            None => None,
+        }
+    }
+
+    /// Whether the writer found serving is the one held at `epoch`.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out == (self.at() == epoch),
+    ))]
+    pub fn holds(self, epoch: u64) -> bool {
+        self.epoch == epoch
+    }
+
+    /// Evidence no head gave, for tests of what an installation requires.
+    #[cfg(test)]
+    pub fn fixture(epoch: u64) -> Self {
+        Self { epoch }
+    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -246,14 +352,16 @@ impl SealedTenure {
     }
 
     /// Installs the writer that opened at `opened`: the head `observed` after the opening is still at the seal's own
-    /// version, whose standing admitted the grant, and it finds the writer serving.
+    /// version, whose standing admitted the grant, and it finds the writer `serving` at that epoch.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures match out {
-            Some(tenure) => tenure.at() == self.at() && opened == self.at() && observed == self.at() && serves,
-            None => !(opened == self.at() && observed == self.at() && serves),
+            Some(tenure) => tenure.at() == self.at() && opened == self.at() && observed == self.at()
+                && serving is Some && serving->Some_0.at() == self.at(),
+            None => !(opened == self.at() && observed == self.at() && serving is Some && serving->Some_0.at() == self.at()),
         },
     ))]
-    pub fn confirm(self, opened: u64, observed: u64, serves: bool) -> Option<Tenure> {
+    pub fn confirm(self, opened: u64, observed: u64, serving: Option<Serving>) -> Option<Tenure> {
+        let serves = match serving { Some(serving) => serving.holds(self.epoch), None => false };
         if opened == self.epoch && observed == self.epoch && serves {
             Some(Tenure { epoch: self.epoch })
         } else {
@@ -271,14 +379,16 @@ impl Tenure {
         self.epoch
     }
 
-    /// Installs the writer a fenced roll opened at `opened`, where it [`continues`] this tenure and serves.
+    /// Installs the writer a fenced roll opened at `opened`, where it [`continues`] this tenure and a head finds it `serving`.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures match out {
-            Some(tenure) => tenure.at() == opened && (!recorded || opened == self.at()) && serves,
-            None => !((!recorded || opened == self.at()) && serves),
+            Some(tenure) => tenure.at() == opened && (!recorded || opened == self.at())
+                && serving is Some && serving->Some_0.at() == opened,
+            None => !((!recorded || opened == self.at()) && serving is Some && serving->Some_0.at() == opened),
         },
     ))]
-    pub fn reseated(self, opened: u64, recorded: bool, serves: bool) -> Option<Self> {
+    pub fn reseated(self, opened: u64, recorded: bool, serving: Option<Serving>) -> Option<Self> {
+        let serves = match serving { Some(serving) => serving.holds(opened), None => false };
         if continues(self.epoch, opened, recorded) && serves {
             Some(Self { epoch: opened })
         } else {
@@ -338,18 +448,38 @@ mod tests {
     #[test]
     fn only_a_serving_writer_at_the_sealed_epoch_and_revision_is_installed() {
         let sealed = SealedTenure::select(8, 7, false).unwrap();
-        assert_eq!(sealed.confirm(8, 8, true).map(Tenure::epoch), Some(8));
-        assert_eq!(sealed.confirm(9, 8, true), None);
-        assert_eq!(sealed.confirm(8, 9, true), None);
-        assert_eq!(sealed.confirm(8, 8, false), None);
+        let serving = |epoch| Some(Serving::fixture(epoch));
+        assert_eq!(sealed.confirm(8, 8, serving(8)).map(Tenure::epoch), Some(8));
+        assert_eq!(sealed.confirm(9, 8, serving(8)), None);
+        assert_eq!(sealed.confirm(8, 9, serving(8)), None);
+        assert_eq!(sealed.confirm(8, 8, serving(9)), None, "evidence of another epoch");
+        assert_eq!(sealed.confirm(8, 8, None), None);
     }
 
     #[test]
     fn a_roll_keeps_the_tenure_a_scoped_head_records() {
         let held = Tenure::fixture(8);
-        assert_eq!(held.reseated(8, true, true), Some(held));
-        assert_eq!(held.reseated(9, true, true), None);
-        assert_eq!(held.reseated(8, true, false), None);
-        assert_eq!(held.reseated(9, false, true).map(Tenure::epoch), Some(9));
+        let serving = |epoch| Some(Serving::fixture(epoch));
+        assert_eq!(held.reseated(8, true, serving(8)), Some(held));
+        assert_eq!(held.reseated(9, true, serving(9)), None);
+        assert_eq!(held.reseated(8, true, None), None);
+        assert_eq!(held.reseated(9, false, serving(9)).map(Tenure::epoch), Some(9));
+        assert_eq!(held.reseated(9, false, serving(8)), None);
+    }
+
+    #[test]
+    fn a_seat_serves_only_at_the_epoch_the_head_named_it_at() {
+        assert!(serves(Some(8), Some(8)));
+        assert!(!serves(Some(8), Some(9)) && !serves(None, Some(8)) && !serves(Some(8), None) && !serves(None, None));
+        assert!(succeeds(7, Some(8)) && !succeeds(8, Some(8)) && !succeeds(7, None));
+    }
+
+    #[test]
+    fn a_controlled_act_runs_only_on_the_epoch_and_fact_it_was_decided_on() {
+        let standing = |epoch, digest| Decision { epoch, basis: Basis::Standing([digest; 32]) };
+        let segment = |epoch, id| Decision { epoch, basis: Basis::Segment(id) };
+        assert!(authorizes(standing(8, 1), standing(8, 1)) && authorizes(segment(8, 5), segment(8, 5)));
+        assert!(!authorizes(standing(8, 1), standing(9, 1)) && !authorizes(standing(8, 1), standing(8, 2)));
+        assert!(!authorizes(segment(8, 5), segment(8, 6)) && !authorizes(segment(8, 5), standing(8, 5)));
     }
 }

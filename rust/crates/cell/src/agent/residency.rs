@@ -16,7 +16,7 @@ use tracing::Instrument as _;
 use rtdb_value::timestamp::Timestamp;
 
 use crate::{databases::{WriterDatabases, catalog_name}, decide::Place, peer::Verdict, seat::{Seat, SeatKind}};
-use crate::lifecycle::{dispatch_unavailable, tenure, acts::{Handed, LifecycleActs, WakeBasis}, seats::{Reopening, Rolled, Seats, erase_only_refusal}};
+use crate::lifecycle::{dispatch_unavailable, tenure::Serving, acts::{Handed, LifecycleActs, WakeBasis}, seats::{Reopening, Rolled, Seats, erase_only_refusal}};
 use rtdb_cell_membership::{outcome::Outcome, dispatch::DispatchBudget, membership::{HotWriter, NamedWriter}};
 use rtdb_cell_due::{due_queue::{DueKind, DueMarker}, due_runner::MIN_TICK};
 
@@ -71,8 +71,7 @@ impl InUse {
         if scope.r#ref.database_id != Db(self.db_id.uuid())
             || &scope.pool != node.seats.pool() || &scope.cell != node.seats.cell()
             || !node.standing.borrow().may_hold() || node.presence.is_draining()
-            || !node.seats.matches_active_tenure(observed, &seat, epoch)
-            || !occupancy(&seat).holds(epoch)
+            || Serving::read(occupancy(&seat).epoch(), node.seats.names_active(observed, &seat, epoch)).is_none()
             || !node.residency.holdings.lock().get(&self.db_id).is_some_and(|(current, attachment)| {
                 Arc::ptr_eq(&current.seat, &seat) && current.writer_epoch() == epoch
                     && attachment.erase_only.is_none() && matches!(attachment.usage, Usage::Serving(n) if n > 0)
@@ -306,12 +305,12 @@ impl NodeServing {
                 };
                 let serves = match self.seats.observe(db).await {
                     Ok(Some(observed)) => self.seats.serves(db, &observed, &serving, writer_epoch).await,
-                    Ok(None) => Ok(false),
+                    Ok(None) => Ok(None),
                     Err(error) => Err(error),
                 };
                 match serves {
-                    Ok(serves)
-                        if tenure::serves(occupancy(&serving).holds(writer_epoch), serves)
+                    Ok(Some(_))
+                        if occupancy(&serving).holds(writer_epoch)
                             && self.residency.holdings.lock().get(&db_id).is_some_and(|(current, _)| {
                                 Arc::ptr_eq(&current.seat, &serving) && current.writer_epoch() == writer_epoch
                             }) =>
@@ -707,7 +706,7 @@ impl NodeServing {
             .is_some_and(|seated| {
                 Arc::ptr_eq(&seated.seat, &serving)
                     && seated.writer_epoch() == writer_epoch
-                    && tenure::serves(occupancy(&serving).holds(writer_epoch), serves)
+                    && serves.is_some() && occupancy(&serving).holds(writer_epoch)
             });
         if !still_held {
             return Err(not_held());
@@ -1288,8 +1287,8 @@ async fn owned_segment_tenure_rejects_same_node_reincarnation_and_isolates_repla
         other => panic!("expected writer role, got {other:?}"),
     };
     let obs_initial = cell.logs().observer(db.uuid()).observe_head().await.unwrap();
-    assert!(writer_a.matches_observed_head(&obs_initial, epoch_a));
-    assert!(writer_a.owns_observed_head(&obs_initial, epoch_a));
+    assert!(writer_a.matches_observed_head(&obs_initial, epoch_a).is_some());
+    assert!(writer_a.owns_observed_head(&obs_initial, epoch_a).is_some());
 
     // A -> B -> A: node 2 takes over, then node 1 wins a brand-new tenure on the exact same node and pool.
     let log_b = cell.logs().database_log(Arc::new(cell.logs().handle(2)), db.uuid());
@@ -1311,8 +1310,8 @@ async fn owned_segment_tenure_rejects_same_node_reincarnation_and_isolates_repla
         panic!("expected Hot A2");
     };
     let obs_a2 = cell.logs().observer(db.uuid()).observe_head().await.unwrap();
-    assert!(!writer_a.owns_observed_head(&obs_a2, epoch_a), "A -> B -> A same-node reincarnation must be rejected");
-    assert!(!writer_a.matches_observed_head(&obs_a2, epoch_a));
+    assert!(writer_a.owns_observed_head(&obs_a2, epoch_a).is_none(), "A -> B -> A same-node reincarnation must be rejected");
+    assert!(writer_a.matches_observed_head(&obs_a2, epoch_a).is_none());
 
     // Stale callback isolation: replacing seat_1 with seat_2 prevents old seat_1 handles from mutating seat_2.
     let residency = Residency::new(10, 10);

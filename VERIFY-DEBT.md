@@ -2628,9 +2628,11 @@ Written, not run (no cargo, no terraform under the owner rule):
 - refactor(query): hash join null extension decided by verified `join_sides` (`keeps_probe`, `tracks_build`, `extends_probe`) linked to `OuterJoin`; residual join keys fold through `truth::and`/`absent_equality`; groups hash URIs by normal form and both zeros alike (raw-hash URI gate deleted). Nothing was compiled, proved or run.
   Owes Verus `join_sides` (3 controls), link `--area join_sides` (3 theorems, 3 controls), `lake build RTDB.Query.OuterJoin` (`probe_output_is_match`, `left_probe_is_left_join`), `cargo test --locked -p rtdb-query-operators keys batch_join`, `-p rtdb-query --test join_keys`, `-p rtdb-sql --test uri`.
 
-- fix(log): refuse every roll, takeover and park over a quarantined Hot head at the register.
-  Owes `cargo test --locked -p rtdb-log no_roll_or_park_passes_a_quarantined_hot_head`, `-p rtdb-writer a_roll_for_space_of_a_quarantined_head` and `-p rtdb-cell-records standing`, and the full suites of those crates and `rtdb-cell`.
-  The register check is enforced by the code and its tests only: no Lean or Verus law states it. A Cold quarantined head is refused by the wake's Standing check, not by the register.
+- fix(log): refuse every wake, roll, takeover, park and private restore over a quarantined head, Hot or Cold, at the register (`scoped_head::ownership::held_back`), and compare a head with a seat only through `Named` and `HeldTenure`.
+  Owes Verus `seat_ownership` (new module `ownership`, 5 new laws, 5 new controls and 4 changed ones), link `--area seat_ownership` (3 new theorems and controls, 3 changed), `lake build RTDB.System.Multi.Succession RTDB.System.Multi.SeatOwnership RTDB.System.WriterReplacement`,
+  the shell gates `control-writer`, `inherited-restore`, `multi-replay`, `restore-chain`, `scoped-delivery`, `seal-evidence`, `seat-roll`, `suspension` and `terminal-successor` with their mutants (matched by text only),
+  and `cargo test --locked -p rtdb-log no_seal_but_a_resolution_passes_a_quarantined_head`, `-p rtdb-writer a_roll_for_space_of_a_quarantined_head` and `-p rtdb-cell-records standing`, and the full suites of those crates and `rtdb-cell`.
+  That `put_head` calls `held_back` over the head it compares, with the mark of that head, is taken by reading.
   Nothing was compiled, proved or run.
 - refactor(tx)!: a decision and the rows staged from it are one value from staging to promotion.
   Nothing was compiled or run. Owes a workspace build with warnings denied and `cargo test --locked -p rtdb-tx -p rtdb-writer`, first every user of `adopt_and_replay` in `transact::tests`,

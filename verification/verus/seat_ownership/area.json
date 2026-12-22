@@ -1,9 +1,11 @@
 {
-  "summary": "Seat ownership: a sealed epoch opens a tenure only above the retired floor and at a resume's selection; a writer is installed only at that epoch, at the seal's own revision, while the head names it; a scoped roll keeps its epoch; controlled parks and pre-warmed cutovers act only on the tenure they were decided for; an absence never covers a lease live at read start or another predecessor; a seat seals over another node's writer only with evidence for that writer at the version it replaces; a serving head parks before it ends; a pool move is adopted only by the seal after its cut, and an applied adoption is never answered as lost.",
+  "summary": "Seat ownership: a sealed epoch opens a tenure only above the retired floor and at a resume's selection; a writer is installed only at that epoch, at the seal's own revision, while the head names it; a scoped roll keeps its epoch; controlled parks and pre-warmed cutovers act only on the tenure they were decided for; an absence never covers a lease live at read start or another predecessor; a seat seals over another node's writer only with evidence for that writer at the version it replaces; a serving head parks before it ends; a pool move is adopted only by the seal after its cut, and an applied adoption is never answered as lost; no seal but a resolution passes a quarantined head, serving or parked; a head names a seat only in its pool, on its segment and at the epoch the seat holds, and only that evidence serves, seats or parks.",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
     "silent",
+    "--verify-module",
+    "ownership",
     "--verify-module",
     "tenure",
     "--verify-module",
@@ -55,7 +57,23 @@
     "proof::laws::a_quarantined_head_can_be_dropped": "verification/verus/seat_ownership/laws.rs",
     "proof::laws::a_loss_ends_no_parked_or_ended_head": "verification/verus/seat_ownership/laws.rs",
     "proof::laws::an_adopted_move_is_never_fenced_again": "verification/verus/seat_ownership/laws.rs",
-    "proof::laws::an_applied_adoption_is_never_answered_as_lost": "verification/verus/seat_ownership/laws.rs"
+    "proof::laws::an_applied_adoption_is_never_answered_as_lost": "verification/verus/seat_ownership/laws.rs",
+    "proof::ownership::held_back": "rust/crates/log/src/scoped_head/ownership.rs",
+    "proof::ownership::same_key": "rust/crates/log/src/scoped_head/ownership.rs",
+    "proof::ownership::binds": "rust/crates/log/src/scoped_head/ownership.rs",
+    "proof::ownership::HeldTenure::at": "rust/crates/log/src/scoped_head/ownership.rs",
+    "proof::ownership::Named::read": "rust/crates/log/src/scoped_head/ownership.rs",
+    "proof::ownership::Named::learn": "rust/crates/log/src/scoped_head/ownership.rs",
+    "proof::ownership::Named::epoch": "rust/crates/log/src/scoped_head/ownership.rs",
+    "proof::tenure::epoch_of": "rust/crates/cell/src/lifecycle/tenure.rs",
+    "proof::tenure::begins_after": "rust/crates/cell/src/lifecycle/tenure.rs",
+    "proof::tenure::Serving::read": "rust/crates/cell/src/lifecycle/tenure.rs",
+    "proof::tenure::Serving::holds": "rust/crates/cell/src/lifecycle/tenure.rs",
+    "proof::laws::a_changed_standing_refuses_the_park": "verification/verus/seat_ownership/laws.rs",
+    "proof::laws::evidence_of_another_epoch_serves_nobody": "verification/verus/seat_ownership/laws.rs",
+    "proof::laws::a_quarantined_head_admits_only_its_resolution": "verification/verus/seat_ownership/laws.rs",
+    "proof::laws::a_later_epoch_names_no_earlier_tenure": "verification/verus/seat_ownership/laws.rs",
+    "proof::laws::a_segment_the_seat_never_opened_names_it_nowhere": "verification/verus/seat_ownership/laws.rs"
   },
   "controls": {
     "seat_below_the_retired_floor": {
@@ -97,8 +115,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/tenure.rs",
-          "find": "    occupied && names\n",
-          "replace": "    occupied\n"
+          "find": "        Some(held) => match named { Some(at) => held == at, None => false },\n        None => false,\n    }\n}",
+          "replace": "        Some(held) => match named { Some(at) => held == at, None => true },\n        None => false,\n    }\n}"
         }
       ],
       "expect": [
@@ -165,8 +183,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/tenure.rs",
-          "find": "    current == decided && same\n",
-          "replace": "    current >= decided && same\n"
+          "find": "    current.epoch == decided.epoch && match decided.basis {\n        Basis::Standing(read) => match current.basis {\n",
+          "replace": "    current.epoch >= decided.epoch && match decided.basis {\n        Basis::Standing(read) => match current.basis {\n"
         }
       ],
       "expect": [
@@ -182,8 +200,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/tenure.rs",
-          "find": "    predecessor < current && names\n",
-          "replace": "    predecessor <= current && names\n"
+          "find": "        Some(current) => predecessor < current,\n        None => false,\n    }\n}",
+          "replace": "        Some(current) => predecessor <= current,\n        None => false,\n    }\n}"
         }
       ],
       "expect": [
@@ -382,6 +400,91 @@
         {
           "file": "rust/crates/cell/src/lifecycle/succession.rs",
           "function": "adoption",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "park_over_another_standing": {
+      "defect": "A park runs over a Standing it was not decided on.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "find": "            Basis::Standing(now) => same_key(&now, &read),",
+          "replace": "            Basis::Standing(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "function": "authorizes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "quarantine_seated": {
+      "defect": "A wake, roll or takeover passes a quarantined head.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/ownership.rs",
+          "find": "    marked && !ending && !recovers\n}",
+          "replace": "    false\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/ownership.rs",
+          "function": "held_back",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "torn_head_names_a_seat": {
+      "defect": "A head whose segment is not the one its genesis derives names a seat.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/ownership.rs",
+          "find": "    if hot.segment != hot.opened_segment || !same_key(&hot.writer, &hot.opened_writer) {",
+          "replace": "    if !same_key(&hot.writer, &hot.opened_writer) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/ownership.rs",
+          "function": "binds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "same_node_reincarnation": {
+      "defect": "A segment that a later tenure of the same node opened names the earlier seat.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/ownership.rs",
+          "find": "hot.opened_node == node && database && opened\n        }\n    }\n}",
+          "replace": "hot.opened_node == node && database\n        }\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/ownership.rs",
+          "function": "binds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "replaced_epoch_named": {
+      "defect": "A register that records epochs names a seat of another epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/ownership.rs",
+          "find": "        if in_pool && (!held.scoped || recorded == held.epoch) && bound {",
+          "replace": "        if in_pool && bound {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/ownership.rs",
+          "function": "read",
           "category": "postcondition not satisfied"
         }
       ]

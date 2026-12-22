@@ -2604,11 +2604,12 @@ class WriterShellTests(ShellCase):
 
     def test_multi_writer_requires_won_authority_and_a_settled_cut(self):
         shell = "multi-replay"
-        segment = "observed.head.version < installed.version"
-        epoch = "!observed.matches_segment_tenure(writer.segment(), observed.writer_epoch, false)"
-        self.check_rejected_replacements(
-            shell, "a writer observes its exact won head before opening", f"{segment}\n            || {epoch}", (segment, epoch),
-        )
+        for original, mutant in (
+            ("\n            || observed.head.version < installed.version", ""),
+            ("observed.opened_by(writer.as_ref()).ok_or(Refusal::Fenced)?;", "Named::learn(true, observed.writer_epoch, None, 0, true);"),
+            ("OnceLock::from((log.clone(), named.epoch()))", "OnceLock::from((log.clone(), observed.writer_epoch))"),
+        ):
+            self.check_rejected_replacements(shell, "a writer observes its exact won head before opening", original, (mutant,))
         law = "promotion derives the staged interval and reobserves authority after opening"
         for original, mutant in (
             ("*id == self.ready.segment && *end >= self.ready.through", "*end >= self.ready.through"),

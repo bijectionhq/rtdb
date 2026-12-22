@@ -743,18 +743,22 @@ impl WriterHandle {
 
     pub fn status(&self) -> WriterStatus { self.status.borrow().clone() }
 
-    /// Whether `observed` names a segment owned by this writer's seat in `expected_epoch` (including in-place rolls).
-    pub fn owns_observed_head(&self, observed: &rtdb_log::scoped_head::HeadObservation, expected_epoch: u64) -> bool {
+    /// Evidence that `observed` names a segment owned by this writer's seat in `expected_epoch` (including in-place rolls).
+    pub fn owns_observed_head(
+        &self, observed: &rtdb_log::scoped_head::HeadObservation, expected_epoch: u64,
+    ) -> Option<rtdb_log::scoped_head::Named> {
         let status = self.status.borrow();
-        let Some(seat) = status.seat.as_ref() else { return false };
-        seat.epoch.0 == expected_epoch && seat.owns_observed(observed)
+        let seat = status.seat.as_ref().filter(|seat| seat.epoch.0 == expected_epoch)?;
+        seat.names_owned(observed)
     }
 
-    /// Whether `observed` names this writer's exact active segment and tenure in `expected_epoch`.
-    pub fn matches_observed_head(&self, observed: &rtdb_log::scoped_head::HeadObservation, expected_epoch: u64) -> bool {
+    /// Evidence that `observed` names this writer's exact active segment and tenure in `expected_epoch`.
+    pub fn matches_observed_head(
+        &self, observed: &rtdb_log::scoped_head::HeadObservation, expected_epoch: u64,
+    ) -> Option<rtdb_log::scoped_head::Named> {
         let status = self.status.borrow();
-        let Some(seat) = status.seat.as_ref() else { return false };
-        seat.epoch.0 == expected_epoch && seat.matches_observed(observed)
+        let seat = status.seat.as_ref().filter(|seat| seat.epoch.0 == expected_epoch)?;
+        seat.names_active(observed)
     }
 
     pub fn watch_applied(&self) -> rtdb_log::AppliedWatch {

@@ -982,10 +982,10 @@ class ProtocolsShellTests(ShellCase):
              "|| VerifiedSeal::verify(&segment.genesis, &seal).is_err()", ""),
             ("the restore beacon and saved singleton marker stay authenticated",
              "|| sealed_restore.sealed != seal", ""),
-            ("only a terminal seal or the recovery of a held batch passes a quarantined hot head",
-             "&& self.quarantined(judged).await?", ""),
-            ("only a terminal seal or the recovery of a held batch passes a quarantined hot head",
-             "envelope.and_then(SealEnvelope::recovery).is_none() &&", ""),
+            ("only a terminal seal or the recovery of a held batch passes a quarantined head",
+             "!ending && !recovers && self.marked(&judged.db, annex).await?", "false"),
+            ("only a terminal seal or the recovery of a held batch passes a quarantined head",
+             "if ownership::held_back(marked, ending, recovers) {", "if marked && matches!(&judged.head, Head::Hot { .. }) {"),
         ):
             self.check_rejected_replacements("seal-evidence", law, original, (replacement,))
 

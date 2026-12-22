@@ -506,12 +506,12 @@ impl Seat {
         if writer.segment().db() != &log.db || installed.pool != log.db.pool
             || installed.value != Head::hot(writer.segment().genesis.clone())
             || observed.head.version < installed.version
-            || !observed.matches_segment_tenure(writer.segment(), observed.writer_epoch, false)
         {
             return Err(Refusal::Fenced);
         }
+        let named = observed.opened_by(writer.as_ref()).ok_or(Refusal::Fenced)?;
         let mut seat = Self::new(writer, tail, runtime_now);
-        seat.settlement_origin = std::sync::OnceLock::from((log.clone(), observed.writer_epoch));
+        seat.settlement_origin = std::sync::OnceLock::from((log.clone(), named.epoch()));
         let clock = Arc::clone(&log.monotonic);
         let policy = log.clone();
         Ok(seat.with_lease_clock(clock, log.limits.quiet(), move || policy.policy_floor().max_rate_ppm))
@@ -645,53 +645,45 @@ impl Seat {
             && !self.is_withdrawn() && !stand.fence_seen() && !stand.unknown_seen() && !writer.needs_reseal()
     }
 
-    /// Reads the head with the stand fixed, so a reply from before an in-place roll cannot invalidate its successor.
-    pub async fn observe_head(&self, log: &DatabaseLog) -> ReadResult<(u64, bool)> {
-        let _held = self.held.read().await;
+    /// Reads the head with the stand fixed, so a reply from before an in-place roll cannot invalidate its successor, and
+    /// verifies the exact active segment at the epoch this seat holds, where the register records epochs. A caller that
+    /// acts at another epoch is refused.
+    pub async fn observe_head_at(&self, log: &DatabaseLog, epoch: u64) -> ReadResult<(u64, bool)> {
+        let held = self.held_tenure(log, epoch).ok_or(Refusal::Fenced)?;
+        let _capability = self.held.read().await;
         let observed = log.observe_head().await?;
         let stand = self.stand();
-        let owns_head = observed.matches_segment_tenure(&stand.segment, observed.writer_epoch, false);
+        let owns_head = observed.names_segment(&stand.segment, held).is_some();
         if !owns_head { stand.mark_fenced(); }
         Ok((observed.writer_epoch, owns_head))
     }
 
-    /// Reads the head with the stand fixed and verifies both exact active segment identity and `expected_epoch` when
-    /// scoped head registers are active.
-    pub async fn observe_head_at(&self, log: &DatabaseLog, expected_epoch: u64) -> ReadResult<(u64, bool)> {
-        let _held = self.held.read().await;
-        let observed = log.observe_head().await?;
-        let stand = self.stand();
-        let owns_head = observed.matches_segment_tenure(
-            &stand.segment,
-            expected_epoch,
-            log.scoped_heads.is_some(),
-        );
-        if !owns_head { stand.mark_fenced(); }
-        Ok((observed.writer_epoch, owns_head))
+    /// The tenure this seat holds, for a caller acting at `epoch`, or `None` when the seat was opened at another one or on
+    /// another database. [`Self::leased`] learned that epoch from the head that names this seat's own segment.
+    fn held_tenure(&self, log: &DatabaseLog, epoch: u64) -> Option<crate::scoped_head::HeldTenure> {
+        if self.stand().segment.db() != &log.db
+            || self.settlement_origin.get().is_some_and(|(origin, opened)| *opened != epoch || origin.db != log.db)
+        {
+            return None;
+        }
+        Some(crate::scoped_head::HeldTenure::at(epoch, log.scoped_heads.is_some()))
     }
 
-    /// Whether `observed` names a segment owned by this seat's tenure (the active segment or an in-place rolled
+    /// Evidence that `observed` names a segment owned by this seat's tenure (the active segment or an in-place rolled
     /// segment installed by this seat), checking database, pool, writer key, writer node, and scoped epoch.
     pub fn owns_observed_head(
-        &self, observed: &crate::scoped_head::HeadObservation, expected_epoch: u64, scoped: bool,
-    ) -> bool {
-        let stand = self.stand();
-        observed.matches_owned_tenure(
-            stand.segment.db(),
-            stand.segment.genesis.writer,
-            stand.segment.genesis.writer_node,
-            expected_epoch,
-            scoped,
-            |id| stand.owns_segment(id),
-        )
+        &self, log: &DatabaseLog, observed: &crate::scoped_head::HeadObservation, epoch: u64,
+    ) -> Option<crate::scoped_head::Named> {
+        let (held, stand) = (self.held_tenure(log, epoch)?, self.stand());
+        observed.names_tenure(&stand.segment, held, |_, id| stand.owns_segment(id))
     }
 
-    /// Whether `observed` names this seat's exact active segment and tenure.
+    /// Evidence that `observed` names this seat's exact active segment and tenure.
     pub fn matches_observed_head(
-        &self, observed: &crate::scoped_head::HeadObservation, expected_epoch: u64, scoped: bool,
-    ) -> bool {
-        let stand = self.stand();
-        observed.matches_segment_tenure(&stand.segment, expected_epoch, scoped)
+        &self, log: &DatabaseLog, observed: &crate::scoped_head::HeadObservation, epoch: u64,
+    ) -> Option<crate::scoped_head::Named> {
+        let (held, stand) = (self.held_tenure(log, epoch)?, self.stand());
+        observed.names_segment(&stand.segment, held)
     }
 
     /// API-v1 §5.4: claims `[at, at + records.len())` on the capability and sends the batch without waiting for it, so
@@ -1278,36 +1270,27 @@ impl Seat {
                 }
                 Err(error) => return self.observed(Err(error.into())),
             };
-            let Head::Hot { segment, writer, genesis } = &observed.head.value else {
-                stand.mark_fenced();
-                return Err(Refusal::HeadMoved { current: Box::new(observed.head) }.into());
-            };
-            if *segment != genesis.id() || *writer != genesis.writer
-                || observed.writer_epoch != epoch
-                || observed.head.pool != stand.segment.db().pool
-                || genesis.db != *stand.segment.db()
-                || *writer != stand.segment.genesis.writer
-                || genesis.writer_node != stand.segment.genesis.writer_node
-            {
-                stand.mark_fenced();
-                return Err(Refusal::HeadMoved { current: Box::new(observed.head) }.into());
-            }
-            let first_roll = {
+            // A lost reseal may have installed the next segment of this chain. The head must still be of this seat's tenure,
+            // on the last segment the seat knows of or on the direct successor of that one.
+            let (segment, first_roll) = {
                 let mut rolled = lock(&self.unpublished_successors);
                 let tip = rolled.last().unwrap_or(&stand.segment);
-                if genesis != &tip.genesis {
-                    if *segment == from || *segment == tip.id || !matches!(
-                        &genesis.predecessor,
-                        logkeeper_contract::Predecessor::Segment { id, .. } if *id == tip.id
-                    ) {
-                        stand.mark_fenced();
-                        return Err(Refusal::HeadMoved { current: Box::new(observed.head) }.into());
-                    }
+                let named = self.held_tenure(log, epoch).and_then(|held| {
+                    observed.names_tenure(&stand.segment, held, |genesis, id| *genesis == tip.genesis
+                        || (id != from && id != tip.id && matches!(
+                            &genesis.predecessor, logkeeper_contract::Predecessor::Segment { id, .. } if *id == tip.id
+                        )))
+                });
+                let (Some(_), Head::Hot { segment, genesis, .. }) = (named, &observed.head.value) else {
+                    stand.mark_fenced();
+                    return Err(Refusal::HeadMoved { current: Box::new(observed.head) }.into());
+                };
+                if *genesis != tip.genesis {
                     rolled.push(SegmentRef::new(genesis.clone()));
                 }
-                rolled.is_empty()
+                (*segment, rolled.is_empty())
             };
-            match log.seal_roll(observed.head.version, *segment).await {
+            match log.seal_roll(observed.head.version, segment).await {
                 Ok(Sealed::Hot { writer, .. }) => {
                     let end = self.install_settled(log, epoch, &mut held, &stand, writer, &claims).await?;
                     return Ok(Some(Recovered::Rolled { end: rolled(from, end) }));
@@ -1417,7 +1400,8 @@ impl Seat {
             observed(stand, authority.check(&stand.segment.db().cell).await.map_err(WriteError::Definite))?;
         }
         let observed = log.observe_head().await?;
-        if stand.fence_seen() || self.is_withdrawn() || !observed.matches_segment_tenure(segment, epoch, log.scoped_heads.is_some()) {
+        let named = self.held_tenure(log, epoch).and_then(|held| observed.names_segment(segment, held));
+        if stand.fence_seen() || self.is_withdrawn() || named.is_none() {
             stand.mark_fenced();
             return Err(Refusal::HeadMoved { current: Box::new(observed.head) }.into());
         }
@@ -3608,18 +3592,18 @@ mod tests {
         let s1 = w1.segment().clone();
         let seat = Seat::new(w1, Vec::new(), std::time::Instant::now);
         let obs1 = crate::scoped_head::HeadObservation::from_parts(hot1, 2, HeadVersion(2), Default::default());
-        assert!(seat.matches_observed_head(&obs1, 2, false));
-        assert!(seat.owns_observed_head(&obs1, 2, false));
+        assert!(seat.matches_observed_head(&log_a, &obs1, 2).is_some());
+        assert!(seat.owns_observed_head(&log_a, &obs1, 2).is_some());
 
         // Same-tenure in-place roll S1 -> S2: both S1 and S2 remain owned by this seat's tenure.
         seat.roll(s1.id, None).await.unwrap();
         let s2 = seat.segment();
         assert_ne!(s2.id, s1.id);
         let obs2 = log_a.observe_head().await.unwrap();
-        assert!(seat.matches_observed_head(&obs2, 2, false));
-        assert!(seat.owns_observed_head(&obs2, 2, false));
-        assert!(seat.owns_observed_head(&obs1, 2, false), "owned rolled segment S1 stays valid for tenure checks");
-        assert!(!seat.matches_observed_head(&obs1, 2, false), "active-segment matcher rejects rolled-off S1");
+        assert!(seat.matches_observed_head(&log_a, &obs2, 2).is_some());
+        assert!(seat.owns_observed_head(&log_a, &obs2, 2).is_some());
+        assert!(seat.owns_observed_head(&log_a, &obs1, 2).is_some(), "owned rolled segment S1 stays valid for tenure checks");
+        assert!(seat.matches_observed_head(&log_a, &obs1, 2).is_none(), "active-segment matcher rejects rolled-off S1");
 
         // A -> B -> A placement: node B takes over, then node A wins a brand-new tenure S3 in the same pool.
         let Sealed::Hot { head: hot_b, .. } = log_b
@@ -3637,8 +3621,8 @@ mod tests {
             panic!("expected Hot A3");
         };
         let obs_a3 = crate::scoped_head::HeadObservation::from_parts(hot_a3, 5, HeadVersion(5), Default::default());
-        assert!(!seat.owns_observed_head(&obs_a3, 2, false), "same-node A -> B -> A reincarnation rejected without scoped heads");
-        assert!(!seat.matches_observed_head(&obs_a3, 2, false));
+        assert!(seat.owns_observed_head(&log_a, &obs_a3, 2).is_none(), "same-node A -> B -> A reincarnation rejected without scoped heads");
+        assert!(seat.matches_observed_head(&log_a, &obs_a3, 2).is_none());
         let (_, owns) = seat.observe_head_at(&log_a, 2).await.unwrap();
         assert!(!owns);
         assert!(seat.stand().fence_seen(), "observing a same-node reincarnation marks the stale stand fenced");

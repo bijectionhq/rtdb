@@ -19,10 +19,8 @@ impl Seats {
         let grant = seat_grant(next_standing, kind)?;
         if let Some(held) = self.residency.get(db).and_then(|tenancy| tenancy.held()) {
             let observed = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
-            let status = held.seat.writer().status();
-            if tenure::serves(
-                status.occupancy.holds(held.writer_epoch()), self.in_tenure(&observed, &held.seat, held.writer_epoch()),
-            ) {
+            let named = self.names_tenure(&observed, &held.seat, held.writer_epoch());
+            if Serving::read(occupancy(&held.seat).epoch(), named).is_some() {
                 let version = observed.head.version.0;
                 if matches!(next_standing, Standing::Live { service: Service::Resuming { .. }, .. })
                     && (held.kind != kind || held.grant != grant
@@ -100,8 +98,8 @@ impl Seats {
             return Err(not_held(db));
         };
         // The seal carried the decided standing, so the head at its exact version still holds it.
-        let confirmed = self.reobserve(db, &serving, seated_epoch).await.and_then(|(version, serves)| {
-            sealed_tenure.confirm(opened_epoch, version.0, serves)
+        let confirmed = self.reobserve(db, &serving, seated_epoch).await.and_then(|(version, found)| {
+            sealed_tenure.confirm(opened_epoch, version.0, found)
                 .ok_or_else(|| head_moved(db, "the writer or standing changed while opening"))
         });
         let tenure = match confirmed {
@@ -314,8 +312,8 @@ impl Seats {
             self.close(&tenancy, &serving).await;
             return Ok(Rolled::Released);
         }
-        let confirmed = self.reobserve(db, &serving, writer_epoch).await.and_then(|(_, serves)| {
-            prior.reseated(writer_epoch, scoped, serves)
+        let confirmed = self.reobserve(db, &serving, writer_epoch).await.and_then(|(_, found)| {
+            prior.reseated(writer_epoch, scoped, found)
                 .ok_or_else(|| head_moved(db, "the writer changed while opening"))
         });
         let tenure = match confirmed {
@@ -331,16 +329,15 @@ impl Seats {
         Ok(Rolled::Reseated(reopen))
     }
 
-    /// Re-opens the head after replay, immediately before the seat is installed: its version, and whether it finds the
-    /// writer `serving` opened at `epoch` serving. A wake compares the version to its seal's, whose standing it judged.
+    /// Re-opens the head after replay, immediately before the seat is installed: its version, and the evidence
+    /// that it finds the writer `serving` opened at `epoch` serving. A wake compares the version to its seal's, whose standing it judged.
     /// A fenced roll only renews the active segment, so a mark written meanwhile refuses it here.
-    async fn reobserve(&self, db: Db, serving: &Seat, epoch: u64) -> Result<(HeadVersion, bool)> {
+    async fn reobserve(&self, db: Db, serving: &Seat, epoch: u64) -> Result<(HeadVersion, Option<Serving>)> {
         let observed = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
-        let occupied = serving.writer().status().occupancy.holds(epoch);
-        let serves = tenure::serves(occupied, self.matches_active_tenure(&observed, serving, epoch));
-        if serves {
+        let found = Serving::read(occupancy(serving).epoch(), self.names_active(&observed, serving, epoch));
+        if found.is_some() {
             Standing::read_live(&self.log(db), &observed.head).await?.require_unquarantined(db)?;
         }
-        Ok((observed.head.version, serves))
+        Ok((observed.head.version, found))
     }
 }

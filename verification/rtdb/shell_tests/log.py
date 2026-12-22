@@ -273,7 +273,7 @@ class LogShellTests(ShellCase):
              "            RestoreDebt::Newest => {\n                let state",
              "            RestoreDebt::Newest | RestoreDebt::Diverged => {\n                let state"),
             ("a restore debt compares this writer's fold only with a head it owns",
-             "        if !seat.owns_observed(observed) { return Err(rtdb_log::no_writer()); }\n        let folded",
+             "        if seat.names_owned(observed).is_none() { return Err(rtdb_log::no_writer()); }\n        let folded",
              "        let folded"),
             ("a restore debt compares this writer's fold only with a head it owns",
              "(restore.previous_marker, restore.at)",

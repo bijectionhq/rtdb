@@ -33,7 +33,7 @@ use rtdb_writer::recovery::{ResealRefused, Won};
 use rtdb_history::fork_filter::ForkFilter;
 use rtdb_history::lineage::restore::RestoreScopeChange;
 use rtdb_log::fence_backed::FenceBacked;
-use rtdb_log::scoped_head::HeadObservation;
+use rtdb_log::scoped_head::{HeadObservation, Named};
 use rtdb_log::writer_seal::WriterSeal;
 use rtdb_log::{DatabaseLog, PoolLog, log_address, log_error, write_error};
 use rtdb_value::coord::{TerminalCut, Version, WriterEpoch};
@@ -61,8 +61,9 @@ use super::succession::{Adoption, Landing, MoveStep, adoption};
 use rtdb_cell_records::restore_points::{ReadableFloor, RestorableRange, RestorePoints};
 use crate::seat::{Seat, SeatKind};
 use crate::databases::WriterDatabases;
+use crate::residency::occupancy;
 use crate::decide::{self, Continued, Loss, Place, Reseal};
-use super::tenure::{self, Permit, SealOver, SealedTenure};
+use super::tenure::{self, Basis, Decision, Permit, SealOver, SealedTenure, Serving};
 use rtdb_cell_due::due::{Disposition, DuePurpose, DueReporter, DueSet, EndDisposition, ReportPosition};
 use rtdb_cell_due::due_queue::{DueKind, DueMarker};
 use crate::fresh::FreshProbes;
@@ -306,7 +307,7 @@ impl Seats {
         let observed = self.observe(db).await?.ok_or_else(|| not_held(db))?;
         if scope.cell != self.cell || scope.pool != self.pool
             || !self.held(db).is_some_and(|held| Arc::ptr_eq(&held, seat))
-            || !tenure::serves(seat.writer().status().occupancy.holds(epoch), self.matches_active_tenure(&observed, seat, epoch))
+            || Serving::read(occupancy(seat).epoch(), self.names_active(&observed, seat, epoch)).is_none()
         {
             return Err(not_held(db));
         }
@@ -418,20 +419,31 @@ impl Seats {
         self.writer_for(db)?.writer().edit_census_register(declaration).await
     }
 
-    /// Whether `observed` is the head of this node's held seat tenure at `writer_epoch` (accepting any segment owned
+    /// Evidence that `observed` is the head of this node's held seat tenure at `writer_epoch` (accepting any segment owned
     /// by `serving`'s in-place rolls, never another node, another pool, a predecessor writer's tail, or a new tenure
     /// on this same node — even without scoped head registers).
-    pub(crate) fn in_tenure(&self, observed: &HeadObservation, serving: &Seat, writer_epoch: u64) -> bool {
-        matches!(decide::place(&observed.head, self.me, &self.pool), Place::Here)
-            && serving.writer().owns_observed_head(observed, writer_epoch)
+    pub(crate) fn names_tenure(&self, observed: &HeadObservation, serving: &Seat, writer_epoch: u64) -> Option<Named> {
+        if !matches!(decide::place(&observed.head, self.me, &self.pool), Place::Here) {
+            return None;
+        }
+        serving.writer().owns_observed_head(observed, writer_epoch)
     }
 
-    /// Whether the writer of `serving`, held at `writer_epoch`, may answer for the head `observed`: it still occupies its
-    /// seat, the head names its tenure, and nobody quarantined that head.
-    pub(crate) async fn serves(&self, db: Db, observed: &HeadObservation, serving: &Seat, writer_epoch: u64) -> Result<bool> {
-        let occupied = serving.writer().status().occupancy.holds(writer_epoch);
-        Ok(tenure::serves(occupied, self.in_tenure(observed, serving, writer_epoch))
-            && !Standing::read_live(&self.log(db), &observed.head).await?.is_quarantined())
+    /// Evidence that the writer of `serving`, held at `writer_epoch`, may answer for the head `observed`: it still occupies
+    /// its seat, the head names its tenure, and nobody quarantined that head.
+    pub(crate) async fn serves(
+        &self, db: Db, observed: &HeadObservation, serving: &Seat, writer_epoch: u64,
+    ) -> Result<Option<Serving>> {
+        let found = Serving::read(occupancy(serving).epoch(), self.names_tenure(observed, serving, writer_epoch));
+        if found.is_none() || Standing::read_live(&self.log(db), &observed.head).await?.is_quarantined() {
+            return Ok(None);
+        }
+        Ok(found)
+    }
+
+    /// What `observed` records now, as a controlled act on `db` compares it with what it was decided on.
+    async fn standing_now(&self, db: Db, observed: &HeadObservation) -> Result<Decision> {
+        standing_decision(observed.writer_epoch, &Standing::read_live(&self.log(db), &observed.head).await?)
     }
 
     /// Whether `db`'s head is `Hot` and quarantined. A head that already left its segment is the roll's to find lost.
@@ -441,10 +453,12 @@ impl Seats {
             && Standing::read_live(&self.log(db), &observed.head).await?.is_quarantined())
     }
 
-    /// Whether `observed` names `serving`'s exact active segment and tenure at `writer_epoch`.
-    pub(crate) fn matches_active_tenure(&self, observed: &HeadObservation, serving: &Seat, writer_epoch: u64) -> bool {
-        matches!(decide::place(&observed.head, self.me, &self.pool), Place::Here)
-            && serving.writer().matches_observed_head(observed, writer_epoch)
+    /// Evidence that `observed` names `serving`'s exact active segment and tenure at `writer_epoch`.
+    pub(crate) fn names_active(&self, observed: &HeadObservation, serving: &Seat, writer_epoch: u64) -> Option<Named> {
+        if !matches!(decide::place(&observed.head, self.me, &self.pool), Place::Here) {
+            return None;
+        }
+        serving.writer().matches_observed_head(observed, writer_epoch)
     }
 
     /// Whether the `Hot` head of `db` at `version` names `writer` and one exact read of that writer's own advertisement
@@ -472,12 +486,12 @@ impl Seats {
     /// Read errors propagate (I05-07, I05-08).
     pub async fn hygiene(&self, db: Db) -> Result<()> {
         let Some(held) = self.residency.get(db).and_then(|tenancy| tenancy.held()) else { return Ok(()) };
-        if crate::residency::occupancy(&held.seat).releases(held.writer_epoch()) {
+        if occupancy(&held.seat).releases(held.writer_epoch()) {
             self.release(db).await;
             return Ok(());
         }
         let serves = match self.observe(db).await? {
-            Some(observed) if self.in_tenure(&observed, &held.seat, held.writer_epoch()) => {
+            Some(observed) if self.names_tenure(&observed, &held.seat, held.writer_epoch()).is_some() => {
                 !Standing::read_live(&self.log(db), &observed.head).await?.is_quarantined()
             }
             _ => false,
@@ -487,6 +501,11 @@ impl Seats {
         }
         Ok(())
     }
+}
+
+/// The basis of an act decided over `standing` at writer epoch `epoch`. The digest is of the one encoding a head carries.
+fn standing_decision(epoch: u64, standing: &Standing) -> Result<Decision> {
+    Ok(Decision { epoch, basis: Basis::Standing(logkeeper_contract::root_digest(&standing.encode()?)) })
 }
 
 /// The lowest writer epoch a seat over `standing` may land at: one past every retired epoch.

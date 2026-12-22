@@ -22,10 +22,12 @@ impl Seats {
                     return Err(head_moved(db, "the pre-warmed writer is no longer held"));
                 };
                 let observed = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
-                let same = observed.head.value.segment().is_some_and(|current| current.id == segment);
-                if !tenure::authorizes(writer_epoch, seated.writer_epoch(), true)
-                    || !tenure::authorizes(writer_epoch, observed.writer_epoch, same)
-                    || !self.in_tenure(&observed, &seated.seat, seated.writer_epoch())
+                let decided = Decision { epoch: writer_epoch, basis: Basis::Segment(segment.0) };
+                let current = observed.head.value.segment()
+                    .map(|current| Decision { epoch: observed.writer_epoch, basis: Basis::Segment(current.id.0) });
+                if seated.writer_epoch() != writer_epoch
+                    || !current.is_some_and(|current| tenure::authorizes(decided, current))
+                    || self.names_tenure(&observed, &seated.seat, writer_epoch).is_none()
                 {
                     return Err(head_moved(db, "the pre-warmed head moved before cutover"));
                 }

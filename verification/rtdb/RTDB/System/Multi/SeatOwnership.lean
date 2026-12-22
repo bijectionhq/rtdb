@@ -8,8 +8,9 @@ exists. This module joins the two: an installed seat was named by the head at it
 seats that can both still append are the same seat, and a seat whose segment another writer's head replaced appends nothing
 new, is never named again and never confirms again.
 
-`Installed.observed` is the call-site premise. `Seats::reobserve` reads the register, and `matches_segment_tenure` or
-`matches_owned_tenure` compares its pool, segment, owner and epoch with the seat. Nothing here proves those reads. -/
+`names` is the comparison of an observed head with a seat (`HeadObservation::names_segment` and `names_tenure`).
+`installed_of_read` turns it into an installed seat. What stays a premise is `Reads`: that the observation shows the head,
+the pool, the owner and the epoch that the register held at one instant. Nothing here proves that read. -/
 
 set_option autoImplicit false
 
@@ -23,13 +24,58 @@ open Writer.Tenure (Grant Matches FreshQuorum exclusive displaced displaced_neve
 def admits (sealedAt lowest : Nat) (pinned : Bool) : Bool :=
   decide (lowest ≤ sealedAt) && (!pinned || decide (sealedAt = lowest))
 
-def serves (occupied names : Bool) : Bool := occupied && names
+/-- The epoch of the writer in the seat, and the epoch the head names that seat at. -/
+def serves (occupied named : Option Nat) : Bool :=
+  match occupied with
+  | some held => match named with
+    | some epoch => decide (held = epoch)
+    | none => false
+  | none => false
 
 def continues (held opened : Nat) (recorded : Bool) : Bool := !recorded || decide (opened = held)
 
-def authorizes (decided current : Nat) (same : Bool) : Bool := decide (current = decided) && same
+/-- What a controlled act was decided on: the digest of a Standing, or a segment. -/
+inductive Basis (S : Type) where
+  | standing (digest : S) | segment (id : Nat)
+  deriving DecidableEq
 
-def succeeds (predecessor current : Nat) (names : Bool) : Bool := decide (predecessor < current) && names
+structure Decision (S : Type) where
+  epoch : Nat
+  basis : Basis S
+  deriving DecidableEq
+
+def authorizes {S : Type} [DecidableEq S] (decided current : Decision S) : Bool := decide (current = decided)
+
+def succeeds (predecessor : Nat) (named : Option Nat) : Bool :=
+  match named with
+  | some epoch => decide (predecessor < epoch)
+  | none => false
+
+/-- A `Hot` head: the segment and writer it names, and the ones its recorded genesis binds. -/
+structure HotHead (S : Type) where
+  segment : Nat
+  writer : S
+  openedSegment : Nat
+  openedWriter : S
+  openedNode : Nat
+
+inductive SeatName (S : Type) where
+  | segment (id : Nat) (genesis : Bool)
+  | tenure (writer : S) (node : Nat) (database opened : Bool)
+
+def binds {S : Type} [DecidableEq S] (hot : HotHead S) (seat : SeatName S) : Bool :=
+  decide (hot.segment = hot.openedSegment) && decide (hot.writer = hot.openedWriter) &&
+    match seat with
+    | .segment id genesis => decide (hot.segment = id) && genesis
+    | .tenure writer node database opened =>
+      decide (hot.writer = writer) && decide (hot.openedNode = node) && database && opened
+
+def names {S : Type} [DecidableEq S] (inPool scoped : Bool) (recorded epoch : Nat) (hot : Option (HotHead S))
+    (seat : SeatName S) : Bool :=
+  inPool && (!scoped || decide (recorded = epoch)) &&
+    match hot with
+    | some head => binds head seat
+    | none => false
 
 def covers (subject version : Nat) (sameWriter : Bool) : Bool := decide (subject = version) && sameWriter
 
@@ -77,18 +123,67 @@ theorem installed_is_eligible {current : ServingAuthority.Current} {db : Compose
 
 variable {W R X D : Type} {H : ChainHash D R} {d0 : D}
 
-/-- A seat a residency installed or reseated at the observation `s`. -/
+/-- A seat a residency installed or reseated at the observation `s`. `named` is the epoch that head named it at. -/
 structure Installed {s : Sys Nat W R X} (wf : WriterFaithfulTenure s) (grant : Grant) where
-  occupied : Bool
-  names : Bool
-  admitted : serves occupied names = true
-  observed : names = true → Matches wf grant
+  occupied : Option Nat
+  named : Option Nat
+  admitted : serves occupied named = true
+  observed : named.isSome = true → Matches wf grant
 
 theorem Installed.matches {s : Sys Nat W R X} {wf : WriterFaithfulTenure s} {grant : Grant}
     (seat : Installed wf grant) : Matches wf grant := by
-  have both := seat.admitted
-  simp only [serves, Bool.and_eq_true] at both
-  exact seat.observed both.2
+  refine seat.observed ?_
+  have admitted := seat.admitted
+  cases found : seat.named with
+  | some epoch => rfl
+  | none => cases held : seat.occupied <;> simp [serves, found, held] at admitted
+
+/-- An authentic read of the register at `s`: its pool, and for a `Hot` head the segment, the owner and the writer epoch.
+`key` maps a writer's public key to its owner identity. -/
+structure Reads {S : Type} {s : Sys Nat W R X} (wf : WriterFaithfulTenure s) (key : S → Nat) (pool : Nat) (inPool : Bool)
+    (recorded : Nat) (hot : Option (HotHead S)) : Prop where
+  pool : inPool = true → s.pool = pool
+  head : ∀ h, hot = some h → s.head = .hot h.segment ∧ wf.ownerOf h.segment = key h.writer ∧ wf.epochOf h.segment = recorded
+
+/-- A head that names a seat gives that seat's grant: its pool, its segment or its writer, and the recorded epoch, which
+is the seat's own where the register records epochs. -/
+theorem named_seat_matches {S : Type} [DecidableEq S] {s : Sys Nat W R X} {wf : WriterFaithfulTenure s} {key : S → Nat}
+    {pool recorded epoch : Nat} {inPool scoped : Bool} {hot : Option (HotHead S)} {seat : SeatName S}
+    (read : Reads wf key pool inPool recorded hot) (named : names inPool scoped recorded epoch hot seat = true) :
+    ∃ grant, Matches wf grant ∧ grant.pool = pool ∧ (scoped = true → grant.epoch = epoch) ∧
+      match seat with
+      | .segment id _ => grant.segment = id
+      | .tenure writer _ _ _ => grant.owner = key writer := by
+  cases hot with
+  | none => simp [names] at named
+  | some h =>
+    simp only [names, Bool.and_eq_true] at named
+    obtain ⟨⟨here, epochs⟩, bound⟩ := named
+    obtain ⟨head, owner, tenure⟩ := read.head h rfl
+    refine ⟨⟨pool, h.segment, key h.writer, recorded⟩, ⟨head, read.pool here, owner, tenure⟩, rfl, ?_, ?_⟩
+    · intro on
+      subst on
+      simpa using epochs
+    · cases seat with
+      | segment id genesis =>
+        simp only [binds, Bool.and_eq_true, decide_eq_true_eq] at bound
+        exact bound.2.1
+      | tenure writer node database opened =>
+        simp only [binds, Bool.and_eq_true, decide_eq_true_eq] at bound
+        exact congrArg key bound.2.1.1.1
+
+/-- The seat a residency installs from that read. It holds where the writer occupies the seat at the epoch named. -/
+theorem installed_of_read {S : Type} [DecidableEq S] {s : Sys Nat W R X} {wf : WriterFaithfulTenure s} {key : S → Nat}
+    {pool recorded epoch : Nat} {inPool scoped : Bool} {hot : Option (HotHead S)} {seat : SeatName S} {occupied : Option Nat}
+    (read : Reads wf key pool inPool recorded hot) (named : names inPool scoped recorded epoch hot seat = true)
+    (admitted : serves occupied (some epoch) = true) :
+    ∃ grant, Nonempty (Installed wf grant) ∧ grant.pool = pool ∧ (scoped = true → occupied = some grant.epoch) := by
+  obtain ⟨grant, found, pooled, epochs, _⟩ := named_seat_matches read named
+  refine ⟨grant, ⟨⟨occupied, some epoch, admitted, fun _ => found⟩⟩, pooled, fun on => ?_⟩
+  rw [epochs on]
+  cases occupied with
+  | none => simp [serves] at admitted
+  | some held => simpa [serves] using admitted
 
 private theorem installed_segment {s : Sys Nat W R X} {S : Nat} (inv : Inv s) (hot : s.head = .hot S) :
     ∃ i, s.installed S = some i := by
@@ -139,6 +234,8 @@ theorem replaced_owner_is_refused (inj : ChainInjective H) (reach : Reachable H 
 
 #print axioms install_spec
 #print axioms reseat_spec
+#print axioms named_seat_matches
+#print axioms installed_of_read
 #print axioms one_owner_can_append
 #print axioms one_owner_per_acknowledged_position
 #print axioms replaced_owner_is_refused

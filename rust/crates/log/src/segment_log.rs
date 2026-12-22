@@ -334,7 +334,7 @@ impl SeatedLog {
 
     /// The epoch a scope check of this writer is judged at, and whether this writer still owns the head. Under the head
     /// lease no successor can have fenced, so it is this writer's epoch with no Logkeeper round. Otherwise the head is
-    /// read with the stand fixed ([`crate::seat::Seat::observe_head`]): an in-place segment roll advances the register
+    /// read with the stand fixed ([`crate::seat::Seat::observe_head_at`]): an in-place segment roll advances the register
     /// version while retaining the writer's epoch, and a successor's head answers the epoch recorded there. The one owner
     /// of this choice for every scope check: the caller still refuses a head it does not own or a stand seen fenced.
     pub async fn head_epoch(&self) -> logkeeper_contract::ReadResult<(u64, bool)> {
@@ -367,12 +367,17 @@ impl SeatedLog {
 
     /// Whether `observed` names this seated writer's exact active segment and tenure.
     pub fn matches_observed(&self, observed: &crate::scoped_head::HeadObservation) -> bool {
-        self.writer.matches_observed_head(observed, self.epoch.0, self.log.scoped_heads.is_some())
+        self.names_active(observed).is_some()
     }
 
-    /// Whether `observed` names a segment owned by this seated writer's tenure (including in-place rolls).
-    pub fn owns_observed(&self, observed: &crate::scoped_head::HeadObservation) -> bool {
-        self.writer.owns_observed_head(observed, self.epoch.0, self.log.scoped_heads.is_some())
+    /// Evidence that `observed` names this seated writer's exact active segment and tenure.
+    pub fn names_active(&self, observed: &crate::scoped_head::HeadObservation) -> Option<crate::scoped_head::Named> {
+        self.writer.matches_observed_head(&self.log, observed, self.epoch.0)
+    }
+
+    /// Evidence that `observed` names a segment owned by this seated writer's tenure (including in-place rolls).
+    pub fn names_owned(&self, observed: &crate::scoped_head::HeadObservation) -> Option<crate::scoped_head::Named> {
+        self.writer.owns_observed_head(&self.log, observed, self.epoch.0)
     }
 
     /// The exact versioned `Hot` head whose CAS installed this seated writer's active segment.

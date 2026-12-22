@@ -1,5 +1,8 @@
 #![feature(proc_macro_hygiene)]
 
+#[path = "../../../rust/crates/log/src/scoped_head/ownership.rs"]
+mod ownership;
+
 #[path = "../../../rust/crates/cell/src/lifecycle/tenure.rs"]
 mod tenure;
 

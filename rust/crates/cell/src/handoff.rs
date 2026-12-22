@@ -269,10 +269,8 @@ impl PreWarmedSeat {
                 return Err(log_error(error));
             }
         };
-        let scoped = won.log.scoped_heads.is_some();
-        if !tenure::succeeds(
-            self.predecessor_epoch, observed.writer_epoch,
-            observed.matches_segment_tenure(won.segment(), observed.writer_epoch, scoped),
+        if !tenure::begins_after(
+            self.predecessor_epoch, observed.opened_by(won.writer.as_ref()),
         ) {
             let _ = self.handle.shutdown().await;
             return Err(Anomaly::from_code(
@@ -302,9 +300,9 @@ impl PreWarmedSeat {
         }
         let status = self.handle.status();
         if status.role != Role::Writer(successor_epoch)
-            || !tenure::serves(
-                status.occupancy.holds(successor_epoch.0), self.handle.matches_observed_head(&current, successor_epoch.0),
-            )
+            || tenure::Serving::read(
+                status.occupancy.epoch(), self.handle.matches_observed_head(&current, successor_epoch.0),
+            ).is_none()
             || self.handle.watch_applied().position() < parked_cut
         {
             let _ = self.handle.shutdown().await;

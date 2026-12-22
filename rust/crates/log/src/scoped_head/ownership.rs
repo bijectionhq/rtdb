@@ -1,0 +1,207 @@
+//! Which seal the register admits over a quarantined head, and which seat a `Hot` head names.
+//!
+//! `put_head` asks [`held_back`] over the head it compares, so no caller of the register can seal past it. A seat learns
+//! that a head names it only as a [`Named`], which one observation forms. `verification/verus/seat_ownership` mounts this
+//! file, and `RTDB.System.Multi.Succession` states both decisions over the register's writes.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// Whether an ordinary seal over a head `marked` quarantined waits for the resolution. Only the resolution itself passes:
+/// the End of a Drop (`ending`) and the seal that `recovers` the held batch. A parked head waits like a serving one, so no
+/// writer is ever seated over a mark.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (marked && !ending && !recovers),
+))]
+pub(super) fn held_back(marked: bool, ending: bool, recovers: bool) -> bool {
+    marked && !ending && !recovers
+}
+
+/// The segment a `Hot` head names. `opened_*` is what the genesis recorded beside it binds: the segment it derives, its
+/// writer and the writer's node.
+#[derive(Clone, Copy)]
+pub struct HotHead {
+    pub segment: u128,
+    pub writer: [u8; 32],
+    pub opened_segment: u128,
+    pub opened_writer: [u8; 32],
+    pub opened_node: u128,
+}
+
+/// The seat a head is compared with.
+#[derive(Clone, Copy)]
+pub enum SeatName {
+    /// The one segment it appends to. `genesis` says that the head records the same whole genesis.
+    Segment { segment: u128, genesis: bool },
+    /// Any segment its tenure opened. `database` says that the head's genesis is of the seat's database, and `opened` that
+    /// this seat opened the head's segment.
+    Tenure { writer: [u8; 32], node: u128, database: bool, opened: bool },
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// Whether a `Hot` head names `seat`. The head must bind one segment and one writer, so a torn record names nobody.
+pub open spec fn binds_spec(hot: HotHead, seat: SeatName) -> bool {
+    hot.segment == hot.opened_segment && hot.writer@ == hot.opened_writer@ && match seat {
+        SeatName::Segment { segment, genesis } => hot.segment == segment && genesis,
+        SeatName::Tenure { writer, node, database, opened } =>
+            hot.writer@ == writer@ && hot.opened_node == node && database && opened,
+    }
+}
+
+/// Whether the head recorded at writer epoch `recorded` names `seat` at `epoch`.
+pub open spec fn names_spec(in_pool: bool, scoped: bool, recorded: u64, epoch: u64, hot: Option<HotHead>, seat: SeatName) -> bool {
+    in_pool && (!scoped || recorded == epoch) && match hot {
+        Some(head) => binds_spec(head, seat),
+        None => false,
+    }
+}
+
+impl Named {
+    pub closed spec fn at(self) -> u64 { self.epoch }
+}
+
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (a@ == b@),
+))]
+fn same_key(a: &[u8; 32], b: &[u8; 32]) -> bool {
+    let mut i: usize = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(invariant
+        i <= 32,
+        forall|j: int| 0 <= j < i ==> a@[j] == b@[j],
+        decreases 32 - i,
+    ))]
+    while i < 32 {
+        if a[i] != b[i] {
+            return false;
+        }
+        i += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(a@ =~= b@); }
+    true
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == binds_spec(hot, seat),
+))]
+fn binds(hot: HotHead, seat: SeatName) -> bool {
+    if hot.segment != hot.opened_segment || !same_key(&hot.writer, &hot.opened_writer) {
+        return false;
+    }
+    match seat {
+        SeatName::Segment { segment, genesis } => hot.segment == segment && genesis,
+        SeatName::Tenure { writer, node, database, opened } => {
+            same_key(&hot.writer, &writer) && hot.opened_node == node && database && opened
+        }
+    }
+}
+
+/// Evidence that one observed head names a seat at its epoch. Only [`Named::read`] and [`Named::learn`] form it.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub struct Named {
+    epoch: u64,
+}
+
+/// The epoch a seat holds its tenure at, which a head must record to name it. The seat forms it from the epoch it was
+/// opened at, never from the head it is compared with: that comparison would hold for every head.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub struct HeldTenure {
+    pub(super) epoch: u64,
+    /// Whether the register records epochs. An unscoped one has none to compare, and the segment alone tells tenures apart.
+    pub(super) scoped: bool,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl HeldTenure {
+    /// Only `Seat::held_tenure` states the tenure a seat holds.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out.epoch == epoch && out.scoped == scoped,
+    ))]
+    pub(crate) fn at(epoch: u64, scoped: bool) -> Self {
+        Self { epoch, scoped }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Named {
+    /// Compares one observed head, recorded at writer epoch `recorded`, with `seat`, held at `held`. `in_pool` says that
+    /// the seat's pool holds the head.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out is Some == names_spec(in_pool, held.scoped, recorded, held.epoch, hot, seat),
+            out matches Some(named) ==> named.at() == held.epoch,
+    ))]
+    pub(super) fn read(in_pool: bool, recorded: u64, held: HeldTenure, hot: Option<HotHead>, seat: SeatName) -> Option<Self> {
+        let bound = match hot {
+            Some(head) => binds(head, seat),
+            None => false,
+        };
+        if in_pool && (!held.scoped || recorded == held.epoch) && bound { Some(Self { epoch: held.epoch }) } else { None }
+    }
+
+    /// Learns the epoch of a seat being opened: the one the head records for the `segment` its new capability appends to.
+    /// No epoch is expected yet. The segment identifies the tenure, because its genesis binds a fresh nonce and a key that
+    /// only that capability holds.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out is Some == (in_pool && hot is Some && binds_spec(hot->Some_0, SeatName::Segment { segment, genesis })),
+            out matches Some(named) ==> named.at() == recorded,
+    ))]
+    pub(super) fn learn(in_pool: bool, recorded: u64, hot: Option<HotHead>, segment: u128, genesis: bool) -> Option<Self> {
+        let bound = match hot {
+            Some(head) => binds(head, SeatName::Segment { segment, genesis }),
+            None => false,
+        };
+        if in_pool && bound { Some(Self { epoch: recorded }) } else { None }
+    }
+
+    /// The epoch the named seat is held at.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out == self.at(),
+    ))]
+    pub fn epoch(self) -> u64 {
+        self.epoch
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_marked_head_passes_only_its_resolution() {
+        assert!(held_back(true, false, false));
+        assert!(!held_back(true, true, false) && !held_back(true, false, true) && !held_back(false, false, false));
+    }
+
+    const HOT: HotHead = HotHead { segment: 5, writer: [1; 32], opened_segment: 5, opened_writer: [1; 32], opened_node: 9 };
+    const SEAT: SeatName = SeatName::Segment { segment: 5, genesis: true };
+
+    #[test]
+    fn a_head_names_a_seat_only_in_its_pool_and_at_its_recorded_epoch() {
+        let read = |in_pool, scoped, epoch| Named::read(in_pool, 3, HeldTenure { epoch, scoped }, Some(HOT), SEAT).map(Named::epoch);
+        assert_eq!((read(true, true, 3), read(true, true, 4), read(false, true, 3)), (Some(3), None, None));
+        assert_eq!(read(true, false, 4), Some(4), "an unscoped head records no epoch");
+        assert_eq!(Named::read(true, 3, HeldTenure { epoch: 3, scoped: true }, None, SEAT), None, "a parked head names no seat");
+        let learn = |in_pool, segment, genesis| Named::learn(in_pool, 3, Some(HOT), segment, genesis).map(Named::epoch);
+        assert_eq!((learn(true, 5, true), learn(false, 5, true), learn(true, 6, true), learn(true, 5, false)), (Some(3), None, None, None));
+    }
+
+    #[test]
+    fn a_torn_head_or_another_seat_is_never_named() {
+        let read = |hot, seat| Named::read(true, 3, HeldTenure { epoch: 3, scoped: true }, Some(hot), seat).is_some();
+        let tenure = |writer, node, opened| SeatName::Tenure { writer: [writer; 32], node, database: true, opened };
+        assert!(read(HOT, SEAT) && read(HOT, tenure(1, 9, true)));
+        assert!(!read(HotHead { opened_segment: 6, ..HOT }, SEAT) && !read(HotHead { opened_writer: [2; 32], ..HOT }, SEAT));
+        assert!(!read(HOT, SeatName::Segment { segment: 6, genesis: true }) && !read(HOT, SeatName::Segment { segment: 5, genesis: false }));
+        assert!(!read(HOT, tenure(2, 9, true)) && !read(HOT, tenure(1, 8, true)) && !read(HOT, tenure(1, 9, false)));
+    }
+}

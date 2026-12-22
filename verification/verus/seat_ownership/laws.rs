@@ -1,9 +1,11 @@
 // `seat_ownership`: laws of the decisions that install, keep and replace a database's writer seat
 // (`rust/crates/cell/src/lifecycle/tenure.rs`) and of the absence that nominates a takeover
-// (`rust/crates/cell-membership/src/membership/absence_step.rs`). `RTDB.System.Multi.SeatOwnership` composes the same
+// (`rust/crates/cell-membership/src/membership/absence_step.rs`), and of the register's rule over a quarantined head and of
+// which seat a head names (`rust/crates/log/src/scoped_head/ownership.rs`). `RTDB.System.Multi.SeatOwnership` composes the same
 // decisions with the register's tenures.
 use crate::absence::{Advertised, ExactNegative, covers, exact_negative};
-use crate::tenure::{Permit, SealOver, SealedTenure, Tenure, authorizes, floor, succeeds};
+use crate::ownership::{HeldTenure, HotHead, Named, SeatName, held_back};
+use crate::tenure::{Basis, Decision, Permit, SealOver, SealedTenure, Serving, Tenure, authorizes, begins_after, floor};
 use crate::succession::{Landing, MoveStep, Stage, adoption, end_route, loss_route, move_step, stand};
 use vstd::prelude::*;
 
@@ -11,24 +13,24 @@ verus! {
 
 // The epoch an installed wake serves at is its own seal's version, above every retired epoch.
 pub fn an_installed_wake_serves_above_every_retired_epoch(
-    retired: u64, sealed: u64, pinned: bool, opened: u64, observed: u64, serves: bool,
+    retired: u64, sealed: u64, pinned: bool, opened: u64, observed: u64, serving: Option<Serving>,
 )
     requires retired < u64::MAX,
 {
     let lowest = floor(retired);
     if let Some(selected) = SealedTenure::select(sealed, lowest, pinned) {
-        if let Some(tenure) = selected.confirm(opened, observed, serves) {
+        if let Some(tenure) = selected.confirm(opened, observed, serving) {
             assert(tenure.at() == sealed && opened == sealed && retired < tenure.at());
-            assert(observed == sealed && serves);
+            assert(observed == sealed && serving is Some && serving->Some_0.at() == sealed);
         }
     }
 }
 
 pub fn a_resume_is_installed_only_at_its_selected_epoch(
-    selected_epoch: u64, sealed: u64, opened: u64, observed: u64, serves: bool,
+    selected_epoch: u64, sealed: u64, opened: u64, observed: u64, serving: Option<Serving>,
 ) {
     if let Some(selected) = SealedTenure::select(sealed, selected_epoch, true) {
-        if let Some(tenure) = selected.confirm(opened, observed, serves) {
+        if let Some(tenure) = selected.confirm(opened, observed, serving) {
             assert(tenure.at() == selected_epoch);
         }
     }
@@ -57,38 +59,78 @@ pub fn a_handoff_seals_exactly_its_own_version(me: [u8; 32], version: u64, hot: 
 }
 
 // Any annex edit after the seal moves the revision, so a quarantine recorded while the writer opened refuses it.
-pub fn a_moved_revision_or_a_replaced_writer_is_never_installed(selected: SealedTenure, opened: u64, later: u64, serves: bool)
+pub fn a_moved_revision_or_a_replaced_writer_is_never_installed(selected: SealedTenure, opened: u64, later: u64, serving: Option<Serving>)
     requires selected.at() < later,
 {
-    let moved = selected.confirm(opened, later, serves);
+    let moved = selected.confirm(opened, later, serving);
     assert(moved is None);
-    let replaced = selected.confirm(opened, opened, false);
+    let replaced = selected.confirm(opened, opened, None);
     assert(replaced is None);
 }
 
-pub fn a_scoped_roll_keeps_its_epoch(held: Tenure, opened: u64, serves: bool) {
-    if let Some(next) = held.reseated(opened, true, serves) {
+pub fn a_scoped_roll_keeps_its_epoch(held: Tenure, opened: u64, serving: Option<Serving>) {
+    if let Some(next) = held.reseated(opened, true, serving) {
         assert(next.at() == held.at());
-        assert(serves);
+        assert(serving is Some && serving->Some_0.at() == held.at());
     }
 }
 
 pub fn a_replaced_writer_never_reseats(held: Tenure, opened: u64, recorded: bool) {
-    let next = held.reseated(opened, recorded, false);
+    let next = held.reseated(opened, recorded, None);
     assert(next is None);
 }
 
 // A controlled park decided for one tenure never ends a later one.
-pub fn a_later_tenure_refuses_an_earlier_park(decided: u64, current: u64, same: bool)
-    requires decided < current,
+pub fn a_later_tenure_refuses_an_earlier_park(decided: Decision, current: Decision)
+    requires decided.epoch < current.epoch,
 {
-    let allowed = authorizes(decided, current, same);
+    let allowed = authorizes(decided, current);
     assert(!allowed);
 }
 
-pub fn a_same_epoch_roll_never_activates_a_prewarmed_target(predecessor: u64, names: bool) {
-    let activates = succeeds(predecessor, predecessor, names);
+// Nor does it run over a Standing that nobody judged for it.
+pub fn a_changed_standing_refuses_the_park(epoch: u64, read: [u8; 32], now: [u8; 32])
+    requires read@ != now@,
+{
+    let allowed = authorizes(Decision { epoch, basis: Basis::Standing(read) }, Decision { epoch, basis: Basis::Standing(now) });
+    assert(!allowed);
+}
+
+pub fn a_same_epoch_roll_never_activates_a_prewarmed_target(named: Named) {
+    let predecessor = named.epoch();
+    let activates = begins_after(predecessor, Some(named));
     assert(!activates);
+}
+
+// Evidence that a head names one epoch never serves a writer that occupies the seat at another.
+pub fn evidence_of_another_epoch_serves_nobody(occupied: u64, named: Named)
+    requires occupied != named.at(),
+{
+    let serving = Serving::read(Some(occupied), Some(named));
+    assert(serving is None);
+}
+
+// Whatever head stands under the mark, only a Drop's End or the seal that recovers the held batch passes it.
+pub fn a_quarantined_head_admits_only_its_resolution(ending: bool, recovers: bool) {
+    let waits = held_back(true, ending, recovers);
+    assert(waits || ending || recovers);
+}
+
+// A register that records epochs names a seat only at the epoch the seat holds, so a writer that comes back to its node
+// at a later epoch is not the one that was replaced.
+pub(crate) fn a_later_epoch_names_no_earlier_tenure(recorded: u64, held: HeldTenure, hot: Option<HotHead>, seat: SeatName)
+    requires held.scoped, held.epoch != recorded,
+{
+    let named = Named::read(true, recorded, held, hot, seat);
+    assert(named is None);
+}
+
+// Without epochs too, a seat is named only on a segment it opened.
+pub(crate) fn a_segment_the_seat_never_opened_names_it_nowhere(
+    recorded: u64, held: HeldTenure, hot: Option<HotHead>, writer: [u8; 32], node: u128, database: bool,
+) {
+    let named = Named::read(true, recorded, held, hot, SeatName::Tenure { writer, node, database, opened: false });
+    assert(named is None);
 }
 
 pub fn a_lease_live_at_the_read_start_nominates_no_fence(expires_at_millis: i64, read_start: i64)

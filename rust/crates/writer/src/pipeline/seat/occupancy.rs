@@ -26,6 +26,17 @@ pub enum SeatOccupancy {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl SeatOccupancy {
+    /// The epoch of the writer that holds the seat.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out == match self { SeatOccupancy::Occupied(held) => Some(held.0), _ => None },
+    ))]
+    pub fn epoch(self) -> Option<u64> {
+        match self {
+            Self::Occupied(held) => Some(held.0),
+            Self::HandedOff | Self::Vacated => None,
+        }
+    }
+
     /// Whether a writer at `epoch` holds the seat.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures out == match self { SeatOccupancy::Occupied(held) => held.0 == epoch, _ => false },

@@ -31,14 +31,14 @@ seat commits nothing past its fixed end, gathers no fresh quorum and never insta
 | `DeploymentOwes` | Deployment | A linearizable head register and key home, and disks that keep what they synced. |
 | `RtdbOwes.images` | Recovery | Each checkpoint that RTDB presents carries the digest of its log, and its image holds that log. |
 | `Available` | Operator | A quorum of the old segment's members never lost its store. |
-| `Installed.observed`, twice | Ownership | `matches_segment_tenure` or `matches_owned_tenure` answered true, so the head names the seat's grant. |
+| `Installed.observed`, twice | Ownership | `HeadObservation::names_segment` or `names_tenure` named the seat. `Multi.SeatOwnership.installed_of_read` turns that into this premise, given that the observation is an authentic read of the register. |
 | `ends` of `contract_of_run` | Logkeeper | A seal with a held batch ends exactly at that batch. |
 
 `Places` constrains nobody. It says where the round, the CAS and the reader stand in the execution.
 
 The rule that a quarantined head admits only its resolution is not a premise. `Outcome` holds for whichever
 route won the CAS. That rule decides which route may win
-(`Multi.Succession.quarantined_hot_head_admits_only_its_resolution`).
+(`Multi.Succession.quarantined_head_admits_only_its_resolution`).
 
 No theorem links a call of the production methods to `Places` and `Looks`: that the execution has the CAS of
 that call as its event `e` is read from the code.

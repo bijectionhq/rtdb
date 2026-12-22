@@ -9,8 +9,8 @@
   {
     "name": "serves_unnamed",
     "file": "rust/crates/cell/src/lifecycle/tenure.rs",
-    "find": "    ensures out == (occupied && names),",
-    "replace": "    ensures out == occupied,",
+    "find": "        Some(held) => match named { Some(at) => held == at, None => false },\n        None => false,\n    },\n))]\nfn serves(",
+    "replace": "        Some(held) => true,\n        None => false,\n    },\n))]\nfn serves(",
     "theorem": "link_serves"
   },
   {
@@ -23,15 +23,15 @@
   {
     "name": "later_tenure_parked",
     "file": "rust/crates/cell/src/lifecycle/tenure.rs",
-    "find": "    ensures out == (current == decided && same),",
-    "replace": "    ensures out == (decided <= current && same),",
+    "find": "    ensures out == (current.epoch == decided.epoch && match",
+    "replace": "    ensures out == (decided.epoch <= current.epoch && match",
     "theorem": "link_authorizes"
   },
   {
     "name": "same_epoch_activation",
     "file": "rust/crates/cell/src/lifecycle/tenure.rs",
-    "find": "    ensures out == (predecessor < current && names),",
-    "replace": "    ensures out == (predecessor <= current && names),",
+    "find": "    ensures out == match named { Some(current) => predecessor < current, None => false },",
+    "replace": "    ensures out == match named { Some(current) => predecessor <= current, None => false },",
     "theorem": "link_succeeds"
   },
   {
@@ -75,5 +75,26 @@
     "find": "        Landing::Another => if committed { Adoption::Unsettled } else { Adoption::Lost },\n        Landing::Unclear => Adoption::Unsettled,\n    },",
     "replace": "        Landing::Another => Adoption::Lost,\n        Landing::Unclear => Adoption::Unsettled,\n    },",
     "theorem": "link_adoption"
+  },
+  {
+    "name": "quarantined_head_seated",
+    "file": "rust/crates/log/src/scoped_head/ownership.rs",
+    "find": "    ensures out == (marked && !ending && !recovers),",
+    "replace": "    ensures out == (marked && !ending && !recovers && false),",
+    "theorem": "link_held_back"
+  },
+  {
+    "name": "unopened_segment_bound",
+    "file": "rust/crates/log/src/scoped_head/ownership.rs",
+    "find": "hot.opened_node == node && database && opened,\n",
+    "replace": "hot.opened_node == node && database,\n",
+    "theorem": "link_binds"
+  },
+  {
+    "name": "replaced_epoch_named",
+    "file": "rust/crates/log/src/scoped_head/ownership.rs",
+    "find": "    in_pool && (!scoped || recorded == epoch) && match hot {",
+    "replace": "    in_pool && match hot {",
+    "theorem": "link_names"
   }
 ]

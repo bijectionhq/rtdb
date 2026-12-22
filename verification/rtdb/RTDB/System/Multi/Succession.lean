@@ -3,7 +3,7 @@ import RTDB.System.Multi.SeatOwnership
 /-! How one head follows another, for every caller of the head register.
 
 `cell/src/lifecycle/succession.rs` decides where a head leaves an act, `SealOver::admit` which writer a seal may replace,
-and `log/src/scoped_head.rs` `put_head` which seal the register admits. This module states the three together over any
+and `log/src/scoped_head.rs` `put_head` which seal the register admits, by `held_back` over a marked head. This module states the three together over any
 sequence of writes, so that no law depends on which caller sent one.
 
 `Reg.apply` restates the register's checks by reading. It leaves out what a seal needs beyond them: a `Hot` head is sealed
@@ -135,12 +135,13 @@ inductive Write (K : Type) where
   | annex (marked : Bool) (control : Control)
   /-- An ordinary seal. `recovers` says that it recovers the held batch of an incident. -/
   | seal (next : Head K) (recovers : Bool)
-  /-- The seal of the selected Resume or Move, which replaces a parked head only. -/
+  /-- The seal of the selected Resume or Move, which replaces a parked head only. A Move carries the parked image to
+  its destination, so what it seals is parked too. -/
   | selected (next : Head K)
 
-/-- The register's quarantine check on an ordinary seal. -/
-def refusedByQuarantine (hot ending recovers marked : Bool) : Bool :=
-  hot && !ending && !recovers && marked
+/-- The register's quarantine check on an ordinary seal over any head (`held_back`, link area `seat_ownership`). -/
+def refusedByQuarantine (marked ending recovers : Bool) : Bool :=
+  marked && !ending && !recovers
 
 /-- A write compared at `expected`, or `none` where the register refuses it. -/
 def Reg.apply (r : Reg K) (expected : Nat) : Write K → Option (Reg K)
@@ -150,11 +151,12 @@ def Reg.apply (r : Reg K) (expected : Nat) : Write K → Option (Reg K)
     else none
   | .seal next recovers =>
     if r.version = expected ∧ r.head.stage ≠ .ended ∧ r.control = .standing ∧
-        refusedByQuarantine (decide (r.head.stage = .hot)) (decide (next.stage = .ended)) recovers r.marked = false then
+        refusedByQuarantine r.marked (decide (next.stage = .ended)) recovers = false then
       some ⟨next, r.version + 1, r.version + 1, r.marked, .standing⟩
     else none
   | .selected next =>
-    if r.version = expected ∧ r.head.stage = .cold ∧ r.control ≠ .standing then
+    if r.version = expected ∧ r.head.stage = .cold ∧ r.control ≠ .standing ∧
+        (r.control = .move → next.stage = .cold) then
       some { r with head := next, version := r.version + 1, lastSeal := r.version + 1 }
     else none
 
@@ -185,11 +187,12 @@ theorem one_write_per_version {r next : Reg K} {expected : Nat} {first second : 
   | none => rfl
   | some later => have := (apply_version refused).1; omega
 
-/-! ## A quarantined Hot head -/
+/-! ## A quarantined head -/
 
-/-- No seal replaces a quarantined Hot head except the End of a Drop and the seal that recovers the held batch. -/
-theorem quarantined_hot_head_admits_only_its_resolution {r next : Reg K} {expected : Nat} {head : Head K} {recovers : Bool}
-    (hot : r.head.stage = .hot) (marked : r.marked = true)
+/-- No ordinary seal replaces a quarantined head, serving or parked, except the End of a Drop and the seal that recovers
+the held batch. -/
+theorem quarantined_head_admits_only_its_resolution {r next : Reg K} {expected : Nat} {head : Head K} {recovers : Bool}
+    (marked : r.marked = true)
     (applied : r.apply expected (.seal head recovers) = some next) : head.stage = .ended ∨ recovers = true := by
   simp only [Reg.apply] at applied
   split at applied
@@ -198,7 +201,7 @@ theorem quarantined_hot_head_admits_only_its_resolution {r next : Reg K} {expect
     by_cases ending : head.stage = .ended
     · exact .inl ending
     · cases recovers
-      · simp [refusedByQuarantine, hot, marked, ending] at admitted
+      · simp [refusedByQuarantine, marked, ending] at admitted
       · exact .inr rfl
   · cases applied
 
@@ -221,7 +224,7 @@ private theorem step_holds {r : Reg K} {write : Nat × Write K} (hot : r.head.st
       split at applied <;> cases applied
       exact ⟨rfl, leaves, rfl⟩
     | seal head recovers =>
-      rcases quarantined_hot_head_admits_only_its_resolution hot marked applied with ending | recovered
+      rcases quarantined_head_admits_only_its_resolution marked applied with ending | recovered
       · exact absurd ending leaves.1
       · exact absurd (leaves.2.symm.trans recovered) (by decide)
     | selected head =>
@@ -241,6 +244,52 @@ theorem mark_holds_a_hot_head (writes : List (Nat × Write K)) {r : Reg K} (hot 
     obtain ⟨head, mark, seal⟩ := step_holds hot marked (leaves write (by simp))
     have later := ih (r := r.step write) (by rw [head]; exact hot) mark (fun w member => leaves w (by simp [member]))
     exact ⟨later.1.trans head, later.2.1, later.2.2.trans seal⟩
+
+/-- While a mark stands no writer is seated: whoever writes, a marked head becomes Hot under another writer only by a
+write that clears the mark or resolves it, or by a Resume that was selected. -/
+private theorem step_seats_no_writer {r : Reg K} {write : Nat × Write K} (marked : r.marked = true)
+    (idle : r.head.stage ≠ .hot) (released : r.control ≠ .resume) (leaves : Leaves write.2)
+    (keeps : ∀ mark control, write.2 = .annex mark control → control ≠ .resume) :
+    (r.step write).marked = true ∧ (r.step write).head.stage ≠ .hot ∧ (r.step write).control ≠ .resume := by
+  rcases step_cases r write with same | applied
+  · rw [same]; exact ⟨marked, idle, released⟩
+  · generalize r.step write = next at applied ⊢
+    obtain ⟨expected, write⟩ := write
+    cases write with
+    | annex mark control =>
+      simp only [Reg.apply] at applied
+      split at applied <;> cases applied
+      exact ⟨leaves, idle, keeps _ _ rfl⟩
+    | seal head recovers =>
+      rcases quarantined_head_admits_only_its_resolution marked applied with ending | recovered
+      · exact absurd ending leaves.1
+      · exact absurd (leaves.2.symm.trans recovered) (by decide)
+    | selected head =>
+      simp only [Reg.apply] at applied
+      split at applied
+      next ok =>
+        cases applied
+        have moving : r.control = .move := by
+          cases control : r.control with
+          | standing => exact absurd control ok.2.2.1
+          | resume => exact absurd control released
+          | move => rfl
+        have parked : head.stage = .cold := ok.2.2.2 moving
+        exact ⟨marked, by rw [parked]; decide, released⟩
+      · cases applied
+
+/-- A quarantined database that no writer serves stays without one until its mark is cleared or resolved. Marking a head
+releases its Resume (`Releases`), so none is selected here. -/
+theorem mark_seats_no_writer (writes : List (Nat × Write K)) {r : Reg K} (marked : r.marked = true)
+    (idle : r.head.stage ≠ .hot) (released : r.control ≠ .resume) (leaves : ∀ write ∈ writes, Leaves write.2)
+    (keeps : ∀ write ∈ writes, ∀ mark control, write.2 = .annex mark control → control ≠ .resume) :
+    (r.run writes).marked = true ∧ (r.run writes).head.stage ≠ .hot := by
+  induction writes generalizing r with
+  | nil => exact ⟨marked, idle⟩
+  | cons write rest ih =>
+    obtain ⟨mark, still, free⟩ := step_seats_no_writer marked idle released (leaves write (by simp)) (keeps write (by simp))
+    exact ih (r := r.step write) mark still free (fun w member => leaves w (by simp [member]))
+      (fun w member => keeps w (by simp [member]))
 
 /-! ## Every quarantine can be resolved -/
 
@@ -392,7 +441,8 @@ theorem admitted_takeover_ends_the_replaced_seat [DecidableEq K] {R X D : Type} 
 
 #print axioms another_writer_needs_evidence
 #print axioms one_write_per_version
-#print axioms quarantined_hot_head_admits_only_its_resolution
+#print axioms quarantined_head_admits_only_its_resolution
+#print axioms mark_seats_no_writer
 #print axioms mark_holds_a_hot_head
 #print axioms released_run
 #print axioms selected_resume_refuses_every_seal

@@ -5,7 +5,7 @@
         "rust/crates/writer/src/pipeline/restore.rs"
       ],
       "require": {
-        "a restore debt compares this writer's fold only with a head it owns": "if\\s+!seat\\.owns_observed\\(observed\\)\\s+\\{\\s+return\\s+Err\\(rtdb_log::no_writer\\(\\)\\);\\s+\\}\\s+let\\s+folded\\s+=\\s+self\\.state\\(\\)\\.transactions\\.head\\(\\)\\.meta\\.restores\\(\\)\\.last\\(\\)\\s+\\.map\\(\\|restore\\|\\s+\\(restore\\.previous_marker,\\s+restore\\.at\\)\\);\\s+let\\s+held\\s+=\\s+observed\\.last_restore\\(\\&seat\\.log\\.db\\)\\?\\.map\\(\\|last\\|\\s+last\\.marker_version\\(\\)\\.0\\);\\s+Ok\\(restore_debt\\(held,\\s+folded\\)\\)",
+        "a restore debt compares this writer's fold only with a head it owns": "if\\s+seat\\.names_owned\\(observed\\)\\.is_none\\(\\)\\s+\\{\\s+return\\s+Err\\(rtdb_log::no_writer\\(\\)\\);\\s+\\}\\s+let\\s+folded\\s+=\\s+self\\.state\\(\\)\\.transactions\\.head\\(\\)\\.meta\\.restores\\(\\)\\.last\\(\\)\\s+\\.map\\(\\|restore\\|\\s+\\(restore\\.previous_marker,\\s+restore\\.at\\)\\);\\s+let\\s+held\\s+=\\s+observed\\.last_restore\\(\\&seat\\.log\\.db\\)\\?\\.map\\(\\|last\\|\\s+last\\.marker_version\\(\\)\\.0\\);\\s+Ok\\(restore_debt\\(held,\\s+folded\\)\\)",
         "releasing log records requires a settled restore": "match\\s+self\\.last_restore_debt\\(observed\\)\\?\\s+\\{\\s+RestoreDebt::Settled\\s+=>\\s+Ok\\(\\(\\)\\),\\s+RestoreDebt::Newest\\s+\\|\\s+RestoreDebt::Diverged\\s+=>\\s+Err\\(invalid_restore\\(\\)\\),"
       }
     },

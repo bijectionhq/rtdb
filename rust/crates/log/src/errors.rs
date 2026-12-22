@@ -31,7 +31,7 @@ pub const INVALID_KEEPERS: Code = Code::new("rtdb.log/invalid-keepers", Kind::In
 pub const KEEPER_MEDIA: Code = Code::new("rtdb.log/keeper-media", Kind::Fault(FaultKind::Internal));
 pub const KEEPER_OPEN: Code = Code::new("rtdb.log/keeper-open", Kind::Fault(FaultKind::Internal));
 pub const RESUMING: Code = Code::new("rtdb/resuming", Kind::Busy(BusyKind::Busy));
-/// A writer equivocation quarantined the database: only a resolution seals over its Hot head.
+/// A writer equivocation quarantined the database: only a resolution seals over its head.
 pub const WRITER_QUARANTINED: Code =
     Code::new(rtdb_value::error::WRITER_QUARANTINED, Kind::Conflict(ConflictKind::Quarantined));
 pub const MOVING: Code = Code::new("rtdb/moving", Kind::Busy(BusyKind::Busy));

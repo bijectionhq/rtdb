@@ -4,6 +4,7 @@ mod cut;
 mod evidence;
 mod installed_keepers;
 mod marks;
+mod ownership;
 mod restore;
 mod restore_debt;
 mod revision;
@@ -17,6 +18,7 @@ pub(crate) use restore::{RestoreObservation, capture as capture_restore, empty a
 pub(crate) use annex_step::ControlBasis;
 pub use annex_records::{checked_control_body, control_record_key};
 pub use cut::RecordedCut;
+pub use ownership::{HeldTenure, Named};
 pub use restore_debt::{RestoreDebt, restore_debt};
 
 use std::{future::Future, sync::{Arc, Mutex, OnceLock, Weak}};
@@ -27,7 +29,7 @@ use logkeeper::locator::{HEAD_ROOT, head_key};
 use logkeeper::seal_plan::{Planned, Recovered, successor};
 use logkeeper_contract::{
     BatchSeal, Birth, BoxFuture, CheckpointEvidence, DbRef, Digest32, EndCause, Head, HeadRecord,
-    Heads, HeadSlot, HeadVersion, KeyDigest, Lsn, Next, NodeId, Predecessor, ReadResult, Refusal,
+    Heads, HeadSlot, HeadVersion, Lsn, Next, NodeId, Predecessor, ReadResult, Refusal,
     Replication, RetireUnborn, RetireUnbornOutcome, RootBasis, Scope, SealAnnex, Sealed,
     SealEnvelope, SegmentId, SegmentReads, SegmentRef, UnbornFenceReceipt, UnknownCause,
     Versioned, WriteError, WriteResult, annex_conflict, settle_annex_outcome,
@@ -163,6 +165,13 @@ pub(crate) fn check_seal_predecessor(current: &Versioned<Head>, expected: HeadVe
     Ok(())
 }
 
+fn quarantine_register_refusal() -> RegisterError {
+    RegisterError::Refused {
+        code: crate::errors::WRITER_QUARANTINED.name.to_owned(),
+        detail: "The head is quarantined after a writer equivocation".into(),
+    }
+}
+
 fn resume_register_refusal() -> RegisterError {
     RegisterError::Refused {
         code: crate::errors::RESUMING.name.to_owned(), detail: "The keeper has selected a Resume".into(),
@@ -293,43 +302,55 @@ impl HeadObservation {
         Self { head, writer_epoch, last_seal, cut, register: None, facts: &AlignedFacts, replication: Replication::Standard }
     }
 
-    /// Whether this observed head names `segment` as its exact active `Hot` segment in the same cell, pool, logical
-    /// database, writer CA identity, authenticated node UUID, and ephemeral `segment_key`, matching `expected_epoch`
-    /// when scoped head epochs are active.
-    pub fn matches_segment_tenure(&self, segment: &SegmentRef, expected_epoch: u64, scoped: bool) -> bool {
-        if self.head.pool != segment.db().pool || (scoped && self.writer_epoch != expected_epoch) {
-            return false;
-        }
-        matches!(
-            &self.head.value,
-            Head::Hot { segment: id, writer, genesis }
-                if *id == segment.id && segment.consistent()
-                    && genesis == &segment.genesis && *writer == genesis.writer
+    /// What the head records of its `Hot` segment, with the identities its genesis binds.
+    fn hot_head(&self) -> Option<(ownership::HotHead, &logkeeper_contract::SegmentGenesis)> {
+        let Head::Hot { segment, writer, genesis } = &self.head.value else { return None };
+        let hot = ownership::HotHead {
+            segment: segment.0, writer: *writer, opened_segment: genesis.id().0, opened_writer: genesis.writer,
+            opened_node: genesis.writer_node.0,
+        };
+        Some((hot, genesis))
+    }
+
+    /// The tenure this head records for the segment `writer` alone appends to: where an opening seat learns its epoch.
+    pub fn opened_by(&self, writer: &dyn logkeeper_contract::Writer) -> Option<Named> {
+        let (segment, hot) = (writer.segment(), self.hot_head());
+        let genesis = hot.as_ref().is_some_and(|(_, genesis)| **genesis == segment.genesis);
+        Named::learn(
+            self.head.pool == segment.db().pool, self.writer_epoch, hot.map(|(hot, _)| hot), segment.id.0, genesis,
         )
     }
 
-    /// Whether this observed head names a `Hot` segment owned by the seat of `(db, writer, writer_node)` in the same
-    /// tenure (`owns_segment(id)` holds across same-tenure in-place rolls, never matching a predecessor writer's tail
-    /// or a new tenure's segment on the same node), matching `expected_epoch` when scoped head epochs are active.
-    pub fn matches_owned_tenure(
-        &self,
-        db: &DbRef,
-        writer: KeyDigest,
-        writer_node: NodeId,
-        expected_epoch: u64,
-        scoped: bool,
-        owns_segment: impl FnOnce(SegmentId) -> bool,
-    ) -> bool {
-        if self.head.pool != db.pool || (scoped && self.writer_epoch != expected_epoch) {
-            return false;
-        }
-        matches!(
-            &self.head.value,
-            Head::Hot { segment, writer: head_writer, genesis }
-                if *segment == genesis.id() && genesis.writer == writer && genesis.db == *db
-                    && *head_writer == writer
-                    && genesis.writer_node == writer_node
-                    && owns_segment(*segment)
+    /// Evidence that this head names `segment` as the exact active `Hot` segment of the seat that holds `held`, in the same
+    /// pool. The whole genesis is compared, which binds the cell, the logical database, the writer's CA identity, the
+    /// authenticated node and the ephemeral `segment_key`.
+    pub(crate) fn names_segment(&self, segment: &SegmentRef, held: HeldTenure) -> Option<Named> {
+        let hot = self.hot_head();
+        let genesis = hot.as_ref().is_some_and(|(_, genesis)| **genesis == segment.genesis);
+        Named::read(
+            self.head.pool == segment.db().pool, self.writer_epoch, held, hot.map(|(hot, _)| hot),
+            ownership::SeatName::Segment { segment: segment.id.0, genesis },
+        )
+    }
+
+    /// Whether this head names `segment` as its exact active `Hot` segment, at the writer epoch that a durable record
+    /// `recorded` for it. A seat compares the epoch it holds with [`Self::names_segment`].
+    pub fn matches_recorded_tenure(&self, segment: &SegmentRef, recorded: std::num::NonZeroU64, scoped: bool) -> bool {
+        self.names_segment(segment, HeldTenure { epoch: recorded.get(), scoped }).is_some()
+    }
+
+    /// Evidence that this head names a `Hot` segment of the tenure `held` by the seat of `active`: the same pool,
+    /// database, writer key and node, and a segment this seat `opened`. That holds across the seat's in-place rolls, and
+    /// never for a predecessor writer's tail or a new tenure's segment on the same node.
+    pub(crate) fn names_tenure(
+        &self, active: &SegmentRef, held: HeldTenure, opened: impl FnOnce(&logkeeper_contract::SegmentGenesis, SegmentId) -> bool,
+    ) -> Option<Named> {
+        let (seat, hot) = (&active.genesis, self.hot_head());
+        let database = hot.as_ref().is_some_and(|(_, genesis)| genesis.db == seat.db);
+        let opened = hot.as_ref().is_some_and(|(hot, genesis)| opened(genesis, SegmentId(hot.segment)));
+        Named::read(
+            self.head.pool == seat.db.pool, self.writer_epoch, held, hot.map(|(hot, _)| hot),
+            ownership::SeatName::Tenure { writer: seat.writer, node: seat.writer_node.0, database, opened },
         )
     }
 
@@ -828,11 +849,10 @@ impl ScopedHeadRegisters {
         }
     }
 
-    /// Whether the Standing that `head` carries marks it quarantined.
-    async fn quarantined(&self, head: &HeadRecord) -> Result<bool, RegisterError> {
-        let annex = HeadAnnex::decode(&head.annex).ok_or_else(malformed)?;
+    /// Whether the Standing that `annex` carries for `db` marks it quarantined.
+    async fn marked(&self, db: &DbRef, annex: HeadAnnex) -> Result<bool, RegisterError> {
         let control = match annex.control_digest {
-            Some(control) if control.kind == ControlKind::Standing => self.open_control(&head.db, control).await?,
+            Some(control) if control.kind == ControlKind::Standing => self.open_control(db, control).await?,
             Some(_) => return Err(malformed()),
             None => annex.control,
         };
@@ -987,6 +1007,11 @@ impl ScopedHeadRegisters {
                 return Err(Refusal::HeadMoved { current: Box::new(base.into()) });
             }
             HeadAnnex::decode(&base.annex).ok_or(Refusal::Corrupted)?;
+            // No mark or resolution passes a pending restore, so a claim over a mark would keep the head from its resolution.
+            let annex = self.require_unfenced_write(&base).await.map_err(read_error)?;
+            if self.marked(db, annex).await.map_err(read_error)? {
+                return Err(read_error(quarantine_register_refusal()));
+            }
             if !restore::claim_room(&bytes, base.version.0, base.head.recorded().0) { return Err(Refusal::Exhausted); }
             let staged = PendingRestore { retry, base: &bytes, working: &bytes }.encode().map_err(read_error)?;
             match self.write_head(&key, &bytes, tag, staged).await {
@@ -1913,17 +1938,15 @@ impl ScopedHeadRegisters {
             if !resumed && prepared.is_none()
                 && let Some((current, ..)) = before.as_ref()
             {
-                self.require_unfenced_write(private.as_ref().map_or(current, |(_, base, _)| base)).await?;
-                // Every roll, takeover and park of a Hot head compares here, whoever sends it. A quarantined one waits for
-                // its resolution: the End of a Drop, or the seal that recovers the held batch.
                 let judged = private.as_ref().map_or(current, |(_, base, _)| base);
-                if matches!(&judged.head, Head::Hot { .. }) && !matches!(&next.head, Head::End { .. })
-                    && envelope.and_then(SealEnvelope::recovery).is_none() && self.quarantined(judged).await?
-                {
-                    return Err(RegisterError::Refused {
-                        code: crate::errors::WRITER_QUARANTINED.name.to_owned(),
-                        detail: "The head is quarantined after a writer equivocation".into(),
-                    });
+                let annex = self.require_unfenced_write(judged).await?;
+                // Every wake, roll, takeover, park and private restore compares here, whoever sends it. A resolution passes
+                // whatever the mark says, so it spends no read on it.
+                let ending = matches!(&next.head, Head::End { .. });
+                let recovers = envelope.and_then(SealEnvelope::recovery).is_some();
+                let marked = !ending && !recovers && self.marked(&judged.db, annex).await?;
+                if ownership::held_back(marked, ending, recovers) {
+                    return Err(quarantine_register_refusal());
                 }
             }
             if let Some((pending, _, restore_epoch)) = private {
@@ -3415,23 +3438,27 @@ mod tests {
         let obs_a2 = registers.read(&db, None).await.unwrap();
         assert_eq!(obs_a2.writer_epoch, 5, "A -> B -> A return to node A MUST strictly advance writer_epoch");
 
-        // Canonical HeadObservation matchers enforce exact segment/owned-set identity even without scoped epochs.
-        assert!(obs1.matches_segment_tenure(&seg1, 2, true));
+        // The matchers compare the exact segment or the owned set even without scoped epochs.
+        let held = |epoch, scoped| HeldTenure { epoch, scoped };
+        assert!(obs1.names_segment(&seg1, held(2, true)).is_some());
         let mut recreated = seg1.clone();
         recreated.genesis.nonce ^= 1;
-        assert!(!obs1.matches_segment_tenure(&recreated, 2, true));
-        assert!(!obs2.matches_segment_tenure(&seg1, 2, true));
-        assert!(obs2.matches_segment_tenure(&seg2, 2, true));
-        assert!(!obs2.matches_segment_tenure(&seg2, 3, true), "the roll version cannot replace the opening epoch");
-        assert!(obs_a2.matches_segment_tenure(&seg_a2, 5, true));
-        assert!(!obs_a2.matches_segment_tenure(&seg_a2, 2, true), "the returning writer cannot reuse its old epoch");
-        assert!(!obs_a2.matches_owned_tenure(
-            &db, seg_a2.genesis.writer, seg_a2.genesis.writer_node, 2, true, |id| id == seg_a2.id,
-        ));
-        assert!(obs2.matches_owned_tenure(&db, seg1.genesis.writer, seg1.genesis.writer_node, 2, true, |id| id == seg1.id || id == seg2.id));
-        assert!(!obs_a2.matches_owned_tenure(&db, seg1.genesis.writer, seg1.genesis.writer_node, 2, true, |id| id == seg1.id || id == seg2.id));
-        assert!(!obs_a2.matches_owned_tenure(&db, seg1.genesis.writer, seg1.genesis.writer_node, 2, false, |id| id == seg1.id || id == seg2.id),
+        assert!(obs1.names_segment(&recreated, held(2, true)).is_none());
+        assert!(obs2.names_segment(&seg1, held(2, true)).is_none());
+        assert!(obs2.names_segment(&seg2, held(2, true)).is_some());
+        assert!(obs2.names_segment(&seg2, held(3, true)).is_none(), "the roll version cannot replace the opening epoch");
+        assert!(obs_a2.names_segment(&seg_a2, held(5, true)).is_some());
+        assert!(obs_a2.names_segment(&seg_a2, held(2, true)).is_none(), "the returning writer cannot reuse its old epoch");
+        assert!(obs_a2.names_tenure(&seg_a2, held(2, true), |_, id| id == seg_a2.id).is_none());
+        let rolled = |_: &logkeeper_contract::SegmentGenesis, id: SegmentId| id == seg1.id || id == seg2.id;
+        assert!(obs2.names_tenure(&seg1, held(2, true), rolled).is_some());
+        assert!(obs_a2.names_tenure(&seg1, held(2, true), rolled).is_none());
+        assert!(obs_a2.names_tenure(&seg1, held(2, false), rolled).is_none(),
             "same-node A -> B -> A reincarnation is rejected even when scoped_heads is absent");
+        // An opening seat learns the epoch of its own segment and of no later one, not even its node's own next tenure.
+        assert_eq!(obs_a2.opened_by(wa2.as_ref()).map(Named::epoch), Some(5));
+        assert!(obs_b.opened_by(wa2.as_ref()).is_none() && obs_a2.opened_by(wb.as_ref()).is_none());
+        assert!(obs_a2.opened_by(w2.as_ref()).is_none(), "a replaced writer on the same node learns no epoch");
         let _ = (hot1, hot2, hot_b, hot_a2);
     }
 

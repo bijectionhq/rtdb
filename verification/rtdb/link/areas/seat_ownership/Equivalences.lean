@@ -3,7 +3,8 @@ import RTDB.System.Multi.SeatOwnership
 import RTDB.System.Multi.Succession
 
 /-! Seat ownership. `cell/src/lifecycle/tenure.rs` and `cell-membership/src/membership/absence_step.rs` decide which writer
-a residency installs, keeps, parks or replaces. `RTDB.System.Multi.SeatOwnership` composes the same decisions with the
+a residency installs, keeps, parks or replaces, and `log/src/scoped_head/ownership.rs` which seat a head names and which
+seal passes a quarantined one. `RTDB.System.Multi.SeatOwnership` composes the same decisions with the
 register's tenures. -/
 
 namespace RTDB.Link.seat_ownership
@@ -14,21 +15,56 @@ theorem link_admits (sealed_at lowest : Nat) (pinned : Bool) :
     admits sealed_at lowest pinned <-> SeatOwnership.admits sealed_at lowest pinned = true := by
   cases pinned <;> simp [admits, SeatOwnership.admits]
 
-theorem link_serves (occupied names : Bool) :
-    serves occupied names <-> SeatOwnership.serves occupied names = true := by
-  cases occupied <;> simp [serves, SeatOwnership.serves]
+theorem link_serves (occupied named : Option Nat) :
+    serves occupied named <-> SeatOwnership.serves occupied named = true := by
+  cases occupied <;> cases named <;> simp [serves, SeatOwnership.serves]
 
 theorem link_continues (held opened : Nat) (recorded : Bool) :
     continues held opened recorded <-> SeatOwnership.continues held opened recorded = true := by
   cases recorded <;> simp [continues, SeatOwnership.continues]
 
-theorem link_authorizes (decided current : Nat) (same : Bool) :
-    authorizes decided current same <-> SeatOwnership.authorizes decided current same = true := by
-  cases same <;> simp [authorizes, SeatOwnership.authorizes]
+def basisOf : Basis -> SeatOwnership.Basis (Vector UInt8 32)
+  | .Standing digest => .standing digest
+  | .Segment id => .segment id
 
-theorem link_succeeds (predecessor current : Nat) (names : Bool) :
-    succeeds predecessor current names <-> SeatOwnership.succeeds predecessor current names = true := by
-  cases names <;> simp [succeeds, SeatOwnership.succeeds]
+def decisionOf (decision : Decision) : SeatOwnership.Decision (Vector UInt8 32) :=
+  ⟨decision.epoch, basisOf decision.basis⟩
+
+theorem link_authorizes (decided current : Decision) :
+    authorizes decided current <-> SeatOwnership.authorizes (decisionOf decided) (decisionOf current) = true := by
+  obtain ⟨epoch, basis⟩ := decided
+  obtain ⟨now, found⟩ := current
+  cases basis <;> cases found <;>
+    simp [authorizes, SeatOwnership.authorizes, decisionOf, basisOf, Vector.toList_inj]
+
+theorem link_succeeds (predecessor : Nat) (named : Option Nat) :
+    succeeds predecessor named <-> SeatOwnership.succeeds predecessor named = true := by
+  cases named <;> simp [succeeds, SeatOwnership.succeeds]
+
+/-! `log/src/scoped_head/ownership.rs`. -/
+
+theorem link_held_back (marked ending recovers : Bool) :
+    held_back marked ending recovers <-> Succession.refusedByQuarantine marked ending recovers = true := by
+  cases marked <;> cases ending <;> cases recovers <;> simp [held_back, Succession.refusedByQuarantine]
+
+def hotOf (hot : HotHead) : SeatOwnership.HotHead (Vector UInt8 32) :=
+  ⟨hot.segment, hot.writer, hot.opened_segment, hot.opened_writer, hot.opened_node⟩
+
+def seatOf : SeatName -> SeatOwnership.SeatName (Vector UInt8 32)
+  | .Segment segment genesis => .segment segment genesis
+  | .Tenure writer node database opened => .tenure writer node database opened
+
+theorem link_binds (hot : HotHead) (seat : SeatName) :
+    binds_spec hot seat <-> SeatOwnership.binds (hotOf hot) (seatOf seat) = true := by
+  cases seat <;>
+    simp [binds_spec, SeatOwnership.binds, hotOf, seatOf, Vector.toList_inj, and_assoc]
+
+theorem link_names (in_pool scoped : Bool) (recorded epoch : Nat) (hot : Option HotHead) (seat : SeatName) :
+    names_spec in_pool scoped recorded epoch hot seat <->
+      SeatOwnership.names in_pool scoped recorded epoch (hot.map hotOf) (seatOf seat) = true := by
+  cases hot with
+  | none => simp [names_spec, SeatOwnership.names]
+  | some head => cases scoped <;> simp [names_spec, SeatOwnership.names, link_binds, and_assoc]
 
 theorem link_covers (subject version : Nat) (same_writer : Bool) :
     covers subject version same_writer <-> SeatOwnership.covers subject version same_writer = true := by
@@ -112,6 +148,9 @@ theorem link_adoption (landing : Succession.Landing) (committed : Bool) :
 #print axioms link_continues
 #print axioms link_authorizes
 #print axioms link_succeeds
+#print axioms link_held_back
+#print axioms link_binds
+#print axioms link_names
 #print axioms link_covers
 #print axioms link_stand
 #print axioms link_end_route

@@ -1133,7 +1133,7 @@ rule HeldSeatAnswersOnlyForItsTenure {
     -- A tenure is named by its writer epoch, the head version of the seal that began it (a wake, a failover or a handoff).
     -- Every roll keeps that epoch: in place, or by a fenced writer's self-seal, which only the capability of the exact predecessor segment sends, requiring identical logical database, pool, writer identity, authenticated writer node, strict version + 1, and a `Predecessor::Segment` naming the rolled segment (`log/src/scoped_head.rs` `roll_epoch`).
     -- Both advance the head version, as an annex write does, while any non-rolling seal (including A-to-B-to-A or A-park-A on the same node) strictly advances `writer_epoch`.
-    -- A writer opens only on a Hot head matching its segment's exact database, pool, writer, writer node, and ephemeral `segment_key`, and takes the epoch that head records (`writer/src/pipeline/seat.rs` `open_writer`, `log/src/scoped_head.rs` `HeadObservation::matches_segment_tenure`).
+    -- A writer opens only on a Hot head matching its segment's exact database, pool, writer, writer node, and ephemeral `segment_key`, and takes the epoch that head records for that segment (`log/src/seat.rs` `Seat::leased`, `log/src/scoped_head.rs` `HeadObservation::opened_by`). Every later comparison uses the epoch the seat was opened at, never the one of the head it is compared with.
     -- Every Logkeeper `Writer` carries its exact CAS-installed `Versioned<Head>` (`Writer::installed_head()`), which `Withdrawn::reseal`, `Won::failover`, `SeatLifecycle::roll`, `Seats::roll`, and `PreWarmedSeat::activate_after_fence` read directly instead of issuing a racy post-reseal head read.
     -- A withdrawn writer returned by Logkeeper proves only that this reseal sent no fence.
     -- On HeadMoved, Withdrawn::reseal discards it and propagates the conflict before Seats::roll can replay the old opening.
@@ -1162,7 +1162,7 @@ rule HeldSeatAnswersOnlyForItsTenure {
     -- An in-place restore (`Forks::restore_to`), restorable-floor advance (`advance_restorable_floor`, `policy_head`), staged payload retirement (`retire_staged_payload_keys`), idle/receipt witness beacon (`advance_idle_owner_time`, `advance_receipt_witness`), and due reporting (`report_due`, `report_collection`) re-check live writer authority and exact active segment tenure across awaits, never emitting stale or epoch-zero reports after fencing or withdrawal.
     -- Regional recovery image shipping (`WriterImageSource::capture`, `SeatStatus::tenure`) refuses to export or lend a writer-tenure signer once the observed head has left the certified database, pool, epoch, or segment.
     -- Delayed residency callbacks (`InUse`, `Parking`, progress reports, `visit`, `evict_idle_for_pressure`, `prune_history`, `plan_jobs`, `chores_for`, `reseal_for` via `LifecycleActs::roll_seat`, `park_idle_seat` via `LifecycleActs::park_seat`, `held_verdict`, and `require_in_tenure`) bind to their exact `Arc<Seat>` and writer epoch across every await and under `tenancy.lock_turn()`, never parking, rolling, rescheduling, arming timers for, or mutating a replacement tenure across same-node return (`A -> B -> A`).
-    -- A held seat answers for the database only while the head names a segment owned by that seat's tenure in this pool at its writer epoch (`cell/src/lifecycle/seats.rs` `Seats::in_tenure`, `log/src/scoped_head.rs` `HeadObservation::matches_owned_tenure`), accepting in-place rolls of the same tenure while rejecting same-node A-to-B-to-A or A-park-A reincarnations even without scoped head registers.
+    -- A held seat answers for the database only while the head names a segment owned by that seat's tenure in this pool at its writer epoch (`cell/src/lifecycle/seats.rs` `Seats::names_tenure`, `log/src/scoped_head.rs` `HeadObservation::names_tenure`), accepting in-place rolls of the same tenure while rejecting same-node A-to-B-to-A or A-park-A reincarnations even without scoped head registers.
     -- A held seat whose tenure the head left is released under the database's turn, and the request goes on from the head: it wakes the database or is redirected to the writer the head names (cell/src/agent/residency.rs held_verdict, lifecycle/acts/wake.rs wake_locked, lifecycle/seats/wake.rs seat_from).
     -- Safety does not rest on this rule: keepers refuse the former tenure's appends once its segment is fenced, and its head lease ended before that fence.
     when: HeldSeatJudged(seat, head, accepted, released)
@@ -1202,7 +1202,7 @@ rule EquivocationQuarantinesDatabase {
     -- An incident without a held seal is resolved only by an explicit drop, at the empty segment or at a batch a fenced quorum holds as its last.
     -- The writer stops admitting and acknowledging, then waits until the evidence and the mark are durable, and only then answers a write of the refused batch.
     -- The wait is bounded at five seconds. Past it the write is answered, the report stays owed, every visit retries it, and no writer of that node is seated over it.
-    -- A keeper that answers equivocation stores nothing of the refused batch, so a crash before the record loses the evidence.
+    -- Known limit: a keeper that answers equivocation stores nothing of the refused batch, so a crash before the record loses the evidence.
     -- No client was told of it then, unless the registers or the head stayed unreachable for the whole wait.
     -- The next writer finds the disagreement only if its fenced quorum holds two histories, and such a fence is refused.
     -- A quorum that agrees with itself still holds every acknowledged write, because two quorums share a keeper. What such a crash loses is the sign of a compromised key.
@@ -1415,7 +1415,8 @@ invariant EveryQuarantineCanBeResolved {
 
 invariant NoAppendWhileQuarantined {
     -- The writer that reports is withdrawn before its report is recorded, and no seal but a resolution passes a quarantined head.
-    -- The scoped head register enforces that for a Hot head at the exact version each roll, takeover or park compares, so a caller cannot skip the check or race the mark.
+    -- The scoped head register enforces that for a Hot or a Cold head at the exact version each wake, roll, takeover, park or private restore compares, so a caller cannot skip the check or race the mark (`log/src/scoped_head/ownership.rs` `held_back`).
+    -- A selected Move is not held back: it carries a parked head and its mark to the destination, and seats nobody.
     -- A roll in place also reads the mark before it fences and again on its fresh segment. A marked head withdraws the writer, and neither relief nor recovery retries the roll.
     -- A successor on another node that already serves when its head is marked reads the mark at its next standing read and releases its writer.
     -- That read is due every five seconds and runs on the next writer visit, or earlier on any wake or forwarded act, so the window is five seconds, one visit period and the time of the read.

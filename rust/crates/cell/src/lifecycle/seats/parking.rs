@@ -72,7 +72,7 @@ impl Seats {
             let seated_epoch = seated.writer_epoch();
             let serving = seated.seat;
             let before = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
-            if !self.in_tenure(&before, &serving, seated_epoch) {
+            if self.names_tenure(&before, &serving, seated_epoch).is_none() {
                 self.release(db).await;
                 return Err(head_moved(db, "the held writer's tenure ended before Park"));
             }
@@ -90,7 +90,7 @@ impl Seats {
                 }
             };
             if let Some((epoch, allowed)) = authority
-                && !tenure::authorizes(epoch, before.writer_epoch, Standing::read_live(&self.log(db), &before.head).await? == *allowed)
+                && !tenure::authorizes(standing_decision(epoch, allowed)?, self.standing_now(db, &before).await?)
             {
                 return Err(head_moved(db, "the writer changed before the controlled Park"));
             }
@@ -138,7 +138,7 @@ impl Seats {
                             return Err(err);
                         }
                     };
-                    if !self.in_tenure(&rolled, &serving, seated_epoch) {
+                    if self.names_tenure(&rolled, &serving, seated_epoch).is_none() {
                         self.release(db).await;
                         return Err(head_moved(db, "the held writer's tenure ended before Park"));
                     }
@@ -204,7 +204,7 @@ impl Seats {
     /// cannot be read keeps the answer from before the fence, `last`: the reserve never grows back.
     async fn holds_last_root(&self, db: Db, serving: &Seat, seated_epoch: u64, last: bool) -> bool {
         match self.observe(db).await {
-            Ok(Some(current)) => self.matches_active_tenure(&current, serving, seated_epoch) && only_ends(&current.head),
+            Ok(Some(current)) => self.names_active(&current, serving, seated_epoch).is_some() && only_ends(&current.head),
             Ok(None) => false,
             Err(_) => last,
         }
@@ -220,7 +220,7 @@ impl Seats {
         // arming maintenance or reporting a cover ranked above the head, so a superseded writer cannot pollute its successor.
         let standing = async {
             let current = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
-            if !self.matches_active_tenure(&current, serving, seated_epoch)
+            if self.names_active(&current, serving, seated_epoch).is_none()
                 || segment.is_some_and(|expected| current.head.value.segment().is_none_or(|live| live.id != expected.id))
             {
                 return Err(head_moved(db, "the held writer's tenure changed before Park"));
@@ -236,11 +236,10 @@ impl Seats {
                 head_position: parked.root.through.0, head_version: successor,
                 time_micros: recorded.time_micros, frame_digest: recorded.frame_digest,
             };
-            let log = self.log(db);
             match purpose {
                 ParkPurpose::Idle => Ok(None),
                 ParkPurpose::Erase { writer_epoch, standing } => {
-                    if !tenure::authorizes(writer_epoch, current.writer_epoch, Standing::read_live(&log, &current.head).await? == standing) {
+                    if !tenure::authorizes(standing_decision(writer_epoch, &standing)?, self.standing_now(db, &current).await?) {
                         return Err(head_moved(db, "the transient erase-only writer changed before Park"));
                     }
                     let Standing::Live { service: Service::Suspended { cut: previous, .. }, .. } = &standing else {
@@ -255,16 +254,14 @@ impl Seats {
                     Ok(Some(rtdb_writer::ParkControl::Suspension { expected: current.head.version, standing: standing.encode()? }))
                 }
                 ParkPurpose::Suspend { identity, standing } => {
-                    if !tenure::authorizes(
-                        identity.writer_epoch, current.writer_epoch, Standing::read_live(&log, &current.head).await? == standing,
-                    ) {
+                    if !tenure::authorizes(standing_decision(identity.writer_epoch, &standing)?, self.standing_now(db, &current).await?) {
                         return Err(head_moved(db, "the writer changed while preparing suspension"));
                     }
                     let standing = standing.suspend_at(identity, cut)?;
                     Ok(Some(rtdb_writer::ParkControl::Suspension { expected: current.head.version, standing: standing.encode()? }))
                 }
                 ParkPurpose::Move { destination, authority, writer_epoch, standing } => {
-                    if !tenure::authorizes(writer_epoch, current.writer_epoch, Standing::read_live(&log, &current.head).await? == standing) {
+                    if !tenure::authorizes(standing_decision(writer_epoch, &standing)?, self.standing_now(db, &current).await?) {
                         return Err(head_moved(db, "the writer changed while preparing Move"));
                     }
                     MoveGuard::new(
