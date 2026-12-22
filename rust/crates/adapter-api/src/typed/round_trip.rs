@@ -1097,3 +1097,19 @@ fn instant_valid_mode_round_trips_and_unknown_modes_refuse() {
     wire.valid_mode = 3;
     assert!(definition(&wire).is_err());
 }
+
+#[test]
+fn a_value_keeps_the_sign_of_its_zeros_and_no_field_is_dropped() {
+    use crate::data::v1::typed_value::{self as wire, Value as Wire};
+    let point = Value::Point { lon: F64(-0.0), lat: F64(0.0) };
+    let sent = value_to_wire(&point);
+    assert_ne!(sent.encode_to_vec(), value_to_wire(&Value::Point { lon: F64(0.0), lat: F64(0.0) }).encode_to_vec());
+    let Value::Point { lon, lat } = value(Some(&protobuf(sent))).unwrap() else { panic!("a point reads back as a point") };
+    assert_eq!((lon.0.to_bits(), lat.0.to_bits()), ((-0.0f64).to_bits(), 0.0f64.to_bits()));
+
+    let half = proto::TypedValue { value: Some(Wire::Point(wire::Point { lon: Some(1.0), lat: None })) };
+    assert!(value(Some(&half)).is_err(), "a point without a latitude");
+    let field = |item| wire::Field { name: "a".into(), value: Some(value_to_wire(&Value::Int64(item))) };
+    let twice = proto::TypedValue { value: Some(Wire::Struct(wire::Fields { fields: vec![field(1), field(2)] })) };
+    assert!(value(Some(&twice)).is_err(), "a struct that names a field twice");
+}

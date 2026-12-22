@@ -81,9 +81,10 @@ message Key {
 
 // One typed value. A value's type is its column's.
 message TypedValue {
+  // Both coordinates are required. Their presence keeps the sign of a zero, which an implicit double loses.
   message Point {
-    double lon = 1;
-    double lat = 2;
+    optional double lon = 1;
+    optional double lat = 2;
   }
   message Values { repeated TypedValue values = 1; }
   message Field {

@@ -214,12 +214,18 @@ pub fn value(wire: Option<&proto::TypedValue>) -> Result<Value, Status> {
         Wire::TimestampMicros(value) => Value::Timestamp(*value),
         Wire::Id(value) => Value::Id(value.to_vec()),
         Wire::Vector(vector) => Value::Vector(vector.values.iter().map(|item| F32(*item)).collect()),
-        Wire::Point(point) => Value::Point { lon: F64(point.lon), lat: F64(point.lat) },
+        Wire::Point(point) => match (point.lon, point.lat) {
+            (Some(lon), Some(lat)) => Value::Point { lon: F64(lon), lat: F64(lat) },
+            _ => return Err(invalid("a point must hold a longitude and a latitude")),
+        },
         Wire::Geometry(wkb) => Value::Geometry(wkb.to_vec()),
         Wire::List(list) => Value::List(list.values.iter().map(|item| value(Some(item))).collect::<Result<_, _>>()?),
-        Wire::Struct(fields) => Value::Struct(
-            fields.fields.iter().map(|field| Ok((field.name.clone(), value(field.value.as_ref())?))).collect::<Result<_, Status>>()?,
-        ),
+        Wire::Struct(wire) => {
+            let fields: BTreeMap<_, _> =
+                wire.fields.iter().map(|field| Ok((field.name.clone(), value(field.value.as_ref())?))).collect::<Result<_, Status>>()?;
+            if fields.len() != wire.fields.len() { return Err(invalid("a struct value names a field twice")); }
+            Value::Struct(fields)
+        }
     })
 }
 
@@ -254,7 +260,7 @@ pub fn value_to_wire(value: &Value) -> proto::TypedValue {
         Value::Timestamp(value) => Wire::TimestampMicros(*value),
         Value::Id(value) => Wire::Id(Bytes::copy_from_slice(value)),
         Value::Vector(vector) => Wire::Vector(wire::Vector { values: vector.iter().map(|F32(item)| *item).collect() }),
-        Value::Point { lon: F64(lon), lat: F64(lat) } => Wire::Point(wire::Point { lon: *lon, lat: *lat }),
+        Value::Point { lon: F64(lon), lat: F64(lat) } => Wire::Point(wire::Point { lon: Some(*lon), lat: Some(*lat) }),
         Value::Geometry(wkb) => Wire::Geometry(Bytes::copy_from_slice(wkb)),
         Value::List(values) => Wire::List(wire::Values { values: values.iter().map(value_to_wire).collect() }),
         Value::Struct(fields) => Wire::Struct(wire::Fields {
