@@ -82,10 +82,11 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-api/src/evidence/globals.rs"
+        "rust/crates/adapter-api/src/evidence/answer.rs",
+        "rust/crates/adapter-api/src/evidence/cut.rs"
       ],
       "require": {
-        "the pool seal authenticates the complete evidence and selection (R94)": "(?s)let canonical = proto::ReadGlobalGenerationsReply \\{ seal: Bytes::new\\(\\), \\.\\.reply\\.clone\\(\\) \\};\\s*Ok\\(Sha256::digest\\(canonical\\.encode_to_vec\\(\\)\\)\\.into\\(\\)\\).*?statement\\.reply != digest\\(reply\\)\\?.*?\\|\\| cut\\.database_id != request\\.database_id \\|\\| request\\.at\\.is_some_and\\(\\|at\\| at != cut\\.position\\).*?reply\\.entries\\.iter\\(\\)\\.map\\(\\|entry\\| entry\\.record\\.as_ref\\(\\)\\)\\.eq\\(request\\.records\\.iter\\(\\)\\.map\\(Some\\)\\)"
+        "the pool seal authenticates the complete evidence and selection (R94)": "(?s)let answer = proto::ReadGlobalGenerationsReply \\{ seal: Bytes::new\\(\\), \\.\\.reply\\.clone\\(\\) \\};.*?content: digest\\(\\[answer\\.encode_to_vec\\(\\)\\.as_slice\\(\\)\\]\\).*?request\\.at\\.is_some_and\\(\\|at\\| at != cut\\.position\\).*?reply\\.entries\\.iter\\(\\)\\.map\\(\\|entry\\| entry\\.record\\.as_ref\\(\\)\\)\\.eq\\(request\\.records\\.iter\\(\\)\\.map\\(Some\\)\\).*?answer::verify_generations\\(reply, request, self\\.origin\\(pool\\), slot\\)\\?;"
       }
     },
     {
@@ -93,7 +94,7 @@
         "rust/crates/adapter-server/src/data/adapter.rs"
       ],
       "require": {
-        "the projection is sealed and delivered under the bound scope (R94)": "(?s)pub\\(crate\\) async fn global_generations\\(.*?self\\.bound_scope\\(\\)\\.await\\?;.*?adapter_read_global_generations.*?globals::seal\\(&mut reply,.*?delivery\\.grant\\(&self\\.cancellation\\)\\.await.*?self\\.bound_scope_after_snapshot\\(self\\.monotonic\\.now\\(\\)\\)\\.await\\?;\\s*Ok\\(reply\\)"
+        "the projection is sealed and delivered under the bound scope (R94)": "(?s)pub\\(crate\\) async fn global_generations\\(.*?self\\.bound_scope\\(\\)\\.await\\?;.*?adapter_read_global_generations.*?answer::seal_generations\\(&mut reply,.*?delivery\\.grant\\(&self\\.cancellation\\)\\.await.*?self\\.bound_scope_after_snapshot\\(self\\.monotonic\\.now\\(\\)\\)\\.await\\?;\\s*Ok\\(reply\\)"
       }
     }
   ]

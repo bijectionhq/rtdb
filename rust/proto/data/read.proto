@@ -495,14 +495,13 @@ message ReadRequest {
   // cut alone, as a writer's opening head read does.
   // The encoded request has a 4 MiB budget apart from the shared section cursor allowance.
   repeated Query queries = 3;
-  // For a head lookup, include the frame identity and requested seal kind.
+  // For a head lookup, include the cut's frame and its Exact seal.
   // A named position always includes cut evidence.
   bool require_cut_evidence = 6;
   reserved 8;
   reserved "preparation_estimate";
-  // The kind of seal a head lookup's cut evidence carries. EXACT requires
-  // require_cut_evidence. A read of a named position always uses EXACT.
-  SealKind seal_evidence = 9;
+  reserved 9;
+  reserved "seal_evidence";
   // The database's current name, which routes the call; the id in the body must be its id.
   string database = 10;
   // The writer epoch the call is bound to; absent for a call under the database's own authority. It must match the
@@ -533,6 +532,9 @@ message ReadRequest {
   // nothing and writes nothing. A query whose witness can only be its recorded answer is refused
   // InvalidReadWitness without it.
   bool record_answers = 20;
+  // Return ReadPage.signed_cut, the writer's signature over a committed prefix
+  // that reaches the cut. Refused with the speculative selector.
+  SignedCutRequest signed_cut = 21;
 }
 
 // Internal exchange between authenticated pool members under the caller's authority.
@@ -540,14 +542,18 @@ message ReadIndexRequest {
   string database = 1;
   optional bytes database_id = 2;
   optional uint64 writer_epoch = 3;
-  bool want_covering_seal = 4;
+  reserved 4;
+  reserved "want_covering_seal";
+  bool want_signed_cut = 5;
 }
 
 message ReadIndexReply {
   Cut cut = 1;
   uint32 followers = 2;
   uint64 ticket = 3;
-  SealEvidence covering_seal = 4;
+  reserved 4;
+  reserved "covering_seal";
+  SignedCut signed_cut = 5;
 }
 
 // Independent positive bounds on one family subject exchange.

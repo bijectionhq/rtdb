@@ -464,7 +464,8 @@ pub struct DecodedChangesOpen {
     pub starting: proto::ChangeCursor,
     pub limit_groups: u32,
     pub event_limits: Option<ChangeLimits>,
-    pub seal: Option<proto::SealKind>,
+    /// Whether each page carries the frame at its end under its Exact seal.
+    pub cut_evidence: bool,
     pub cursor_pin_id: Option<u64>,
     pub cursor_account: Option<rtdb_adapter_api::typed::FeedPinAccount>,
     pub owner_scope: Option<DecodedOwnerScope>,
@@ -486,10 +487,6 @@ impl TryFrom<&proto::ChangesOpen> for DecodedChangesOpen {
         require(open.pin_id.is_none() || open.cursor_pin_id.is_none(), "a change feed binds at most one pin")?;
         let owner_scope = open.owner_scope.as_ref().map(DecodedOwnerScope::try_from).transpose()?;
         require(owner_scope.is_none() || open.cursor_pin_id.is_none(), "an owner feed uses an already admitted named pin")?;
-        let evidence = open.require_seal_evidence || open.through.is_some() || owner_scope.is_some();
-        let seal = open.seal_evidence();
-        require(seal == proto::SealKind::Covering || evidence,
-            "an exact adapter seal is asked for with the seal evidence")?;
         Ok(Self {
             name: open.database.clone(),
             database,
@@ -498,7 +495,7 @@ impl TryFrom<&proto::ChangesOpen> for DecodedChangesOpen {
             event_limits: open.event_pages.as_ref().map(|options| ChangeLimits {
                 groups: 0, events: options.limit_events, bytes: options.limit_bytes,
             }),
-            seal: evidence.then_some(seal),
+            cut_evidence: open.require_seal_evidence || open.through.is_some() || owner_scope.is_some(),
             cursor_pin_id: open.cursor_pin_id,
             cursor_account: open.cursor_account.as_ref().map(rtdb_adapter_api::typed::feed_pin_account).transpose()?,
             owner_scope,
@@ -544,7 +541,10 @@ pub struct DecodedRead {
     pub writer_epoch: Option<u64>,
     pub at: ReadAt,
     pub describes: bool,
-    pub seal: Option<proto::SealKind>,
+    /// Whether the page carries its cut's frame under its Exact seal.
+    pub cut_evidence: bool,
+    /// The writer's signature over the cut, asked with the segment whose genesis the caller holds.
+    pub signed_cut: Option<HeldSegment>,
     pub require_audit_proof: bool,
     pub wait: Duration,
     pub work: rtdb_typed::read::ReadReport,
@@ -615,7 +615,6 @@ impl TryFrom<&proto::ReadRequest> for DecodedRead {
         let strict_scan = request.queries.iter().any(|query| matches!(query.shape, Some(proto::query::Shape::StrictScan(_))));
         require(!strict_scan || (query_count == 1 && at != ReadAt::Speculative),
             "a strict scan requires one committed query")?;
-        let requested_seal = request.seal_evidence();
         let has_staged = request.queries.iter().any(|query| {
             query.staged.is_some()
                 || component_staged(query)
@@ -631,16 +630,14 @@ impl TryFrom<&proto::ReadRequest> for DecodedRead {
             )?;
         }
         if at == ReadAt::Speculative {
-            require(!request.require_cut_evidence && !request.require_audit_proof && requested_seal == proto::SealKind::Covering
+            require(!request.require_cut_evidence && !request.require_audit_proof && request.signed_cut.is_none()
                 && request.queries.iter().all(|query| query.staged.is_none() && query.section_after.is_none()
                     && !component_staged(query)
                     && !matches!(query.shape, Some(proto::query::Shape::CompleteCount(_) | proto::query::Shape::CompleteGroups(_) | proto::query::Shape::LiveMin(_) | proto::query::Shape::EmptyRange(_)))),
                 "a speculative read carries no cut evidence, staged edits or retained section cursor")?;
         }
-        require(at.exact().is_some() || request.require_audit_proof || requested_seal == proto::SealKind::Covering || request.require_cut_evidence,
-            "an exact adapter seal is asked for with the cut evidence")?;
-        let seal = if strict_scan || at.exact().is_some() || request.require_audit_proof { Some(proto::SealKind::Exact) }
-            else { request.require_cut_evidence.then_some(requested_seal) };
+        let cut_evidence = strict_scan || at.exact().is_some() || request.require_audit_proof || request.require_cut_evidence;
+        let signed_cut = request.signed_cut.as_ref().map(HeldSegment::try_from).transpose()?;
         let epochs = crate::protocol::epochs::expectation(request.expect_epochs.as_ref())?;
         require(epochs.is_none() || at != ReadAt::Speculative, "an epoch expectation requires a committed read")?;
         require(request.max_page_bytes != Some(0), "max_page_bytes must be positive")?;
@@ -650,7 +647,8 @@ impl TryFrom<&proto::ReadRequest> for DecodedRead {
             writer_epoch: request.writer_epoch,
             at,
             describes,
-            seal,
+            cut_evidence,
+            signed_cut,
             require_audit_proof: request.require_audit_proof,
             wait: Duration::from_millis(u64::from(request.wait_millis)).min(crate::protocol::fields::MAX_READ_WAIT),
             work: request.report_work.into(),
@@ -664,11 +662,35 @@ impl TryFrom<&proto::ReadRequest> for DecodedRead {
     }
 }
 
+/// The segment a caller of a signed cut already holds the genesis of, or none.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HeldSegment(Option<[u8; 16]>);
+
+impl TryFrom<&proto::SignedCutRequest> for HeldSegment {
+    type Error = Status;
+
+    fn try_from(request: &proto::SignedCutRequest) -> std::result::Result<Self, Status> {
+        if request.held_segment.is_empty() { return Ok(Self(None)); }
+        let held = request.held_segment.as_ref().try_into().map_err(|_| invalid_request_status("a held segment id is 16 bytes"))?;
+        Ok(Self(Some(held)))
+    }
+}
+
+impl HeldSegment {
+    /// `signed` without a genesis the caller already holds.
+    pub fn without_held(self, signed: proto::SignedCut) -> proto::SignedCut {
+        match self.0 {
+            Some(held) if held.as_slice() == signed.segment_id.as_ref() => proto::SignedCut { genesis: bytes::Bytes::new(), ..signed },
+            _ => signed,
+        }
+    }
+}
+
 pub struct DecodedReadIndex {
     pub name: String,
     pub database: Option<DatabaseId>,
     pub writer_epoch: Option<u64>,
-    pub want_covering_seal: bool,
+    pub want_signed_cut: bool,
 }
 
 impl TryFrom<proto::ReadIndexRequest> for DecodedReadIndex {
@@ -679,7 +701,7 @@ impl TryFrom<proto::ReadIndexRequest> for DecodedReadIndex {
             name: request.database,
             database: request.database_id.as_deref().map(database).transpose()?,
             writer_epoch: request.writer_epoch,
-            want_covering_seal: request.want_covering_seal,
+            want_signed_cut: request.want_signed_cut,
         })
     }
 }
@@ -697,7 +719,7 @@ impl DecodedReadIndex {
             database: self.name.clone(),
             database_id: self.database.map(crate::protocol::database::to_wire),
             writer_epoch: self.writer_epoch,
-            want_covering_seal: self.want_covering_seal,
+            want_signed_cut: self.want_signed_cut,
         }
     }
 }
@@ -1147,13 +1169,32 @@ mod tests {
     }
 
     #[test]
+    fn a_signed_cut_omits_only_the_genesis_of_the_segment_the_caller_holds() {
+        let ask = |held: &'static [u8]| {
+            let request = proto::ReadRequest {
+                signed_cut: Some(proto::SignedCutRequest { held_segment: Bytes::from_static(held) }), ..Default::default()
+            };
+            DecodedRead::try_from(&request).map(|decoded| decoded.signed_cut.unwrap())
+        };
+        let signed = proto::SignedCut {
+            segment_id: Bytes::from_static(&[3; 16]), genesis: Bytes::from_static(b"genesis"), seal: Bytes::from_static(b"seal"),
+        };
+        assert_eq!(ask(&[]).unwrap().without_held(signed.clone()), signed);
+        assert_eq!(ask(&[4; 16]).unwrap().without_held(signed.clone()), signed);
+        let short = ask(&[3; 16]).unwrap().without_held(signed.clone());
+        assert_eq!(short, proto::SignedCut { genesis: Bytes::new(), ..signed });
+        assert!(ask(&[3; 15]).is_err());
+        assert!(DecodedRead::try_from(&proto::ReadRequest::default()).unwrap().signed_cut.is_none());
+    }
+
+    #[test]
     fn read_index_binds_an_optional_database_and_round_trips_the_admitted_ask() {
         let database = DatabaseId([6; 16]);
         let mut wire = proto::ReadIndexRequest {
             database: "orders".into(),
             database_id: Some(crate::protocol::database::to_wire(database)),
             writer_epoch: Some(12),
-            want_covering_seal: true,
+            want_signed_cut: true,
         };
         let decoded = DecodedReadIndex::try_from(wire.clone()).unwrap();
         assert_eq!(decoded.to_wire(), wire);
@@ -1200,7 +1241,6 @@ mod tests {
             through: None,
             pin_id: None,
             require_seal_evidence: true,
-            seal_evidence: proto::SealKind::Exact.into(),
         };
         let admitted = DecodedChangesOpen::try_from(&open).unwrap();
         assert_eq!(admitted.name, "orders");
@@ -1216,7 +1256,7 @@ mod tests {
         assert!(DecodedChangesOpen::try_from(&open).is_err());
         open.cursor_pin_id = Some(0);
         open.cursor_account = None;
-        assert_eq!(admitted.seal, Some(proto::SealKind::Exact));
+        assert!(admitted.cut_evidence);
 
         open.after = 0;
         assert!(DecodedChangesOpen::try_from(&open).is_err());
@@ -1225,7 +1265,7 @@ mod tests {
         assert!(DecodedChangesOpen::try_from(&open).is_err());
         open.event_pages = None;
         open.require_seal_evidence = false;
-        assert!(DecodedChangesOpen::try_from(&open).is_err());
+        assert!(!DecodedChangesOpen::try_from(&open).unwrap().cut_evidence);
     }
 
     #[test]
@@ -1252,7 +1292,7 @@ mod tests {
         };
         let decoded = DecodedChangesOpen::try_from(&open).unwrap();
         assert_eq!(decoded.pin_id, Some(27));
-        assert!(decoded.seal.is_some());
+        assert!(decoded.cut_evidence);
         let scope = decoded.owner_scope.unwrap();
         assert_eq!(scope.cells, rtdb_domain::cell::CellRange::new(5, Some(9)).unwrap());
         assert_eq!(scope.hint, Some(2));
@@ -1277,15 +1317,18 @@ mod tests {
         assert_eq!(exact.database, Some(database));
         assert_eq!(exact.writer_epoch, Some(5));
         assert_eq!(exact.at, ReadAt::Exact(12));
-        assert_eq!(exact.seal, Some(proto::SealKind::Exact));
+        assert!(exact.cut_evidence);
         assert_eq!(exact.wait, crate::protocol::fields::MAX_READ_WAIT);
         assert!(exact.queries.unwrap().is_empty());
 
         request.selector = ReadAt::Speculative.to_wire();
-        assert!(DecodedRead::try_from(&request).unwrap().seal.is_none());
+        assert!(!DecodedRead::try_from(&request).unwrap().cut_evidence);
         request.require_cut_evidence = true;
         assert!(DecodedRead::try_from(&request).is_err());
         request.require_cut_evidence = false;
+        request.signed_cut = Some(proto::SignedCutRequest::default());
+        assert!(DecodedRead::try_from(&request).is_err(), "no writer signs a speculative head");
+        request.signed_cut = None;
         request.database_id = None;
         assert!(DecodedRead::try_from(&request).is_err());
     }
@@ -1592,7 +1635,7 @@ mod tests {
             ..Default::default()
         };
 
-        // Valid audited head read implies Exact seal even when seal_evidence is default (Covering).
+        // Valid audited head read implies cut evidence.
         let req = proto::ReadRequest {
             queries: vec![base_query.clone()],
             require_audit_proof: true,
@@ -1600,16 +1643,16 @@ mod tests {
         };
         let decoded = DecodedRead::try_from(&req).unwrap();
         assert!(decoded.require_audit_proof);
-        assert_eq!(decoded.seal, Some(proto::SealKind::Exact));
+        assert!(decoded.cut_evidence);
 
-        // Normal non-audit read leaves require_audit_proof = false and seal = None.
+        // Normal non-audit read carries neither.
         let normal = proto::ReadRequest {
             queries: vec![base_query.clone()],
             ..Default::default()
         };
         let decoded_normal = DecodedRead::try_from(&normal).unwrap();
         assert!(!decoded_normal.require_audit_proof);
-        assert_eq!(decoded_normal.seal, None);
+        assert!(!decoded_normal.cut_evidence);
 
         // Speculative + require_audit_proof is forbidden.
         let speculative = proto::ReadRequest {

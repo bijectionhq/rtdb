@@ -106,7 +106,7 @@ impl PoolWatch {
                         for change in &feed_page.changes {
                             loop {
                                 match watch
-                                    .apply_feed_change(&verifier, &capability, &ranges, change, cursors, &mut changes)
+                                    .apply_feed_change(&verifier, &capability, &ranges, change, None, cursors, &mut changes)
                                     .await
                                 {
                                     Ok(Applied::Consumed) => break,

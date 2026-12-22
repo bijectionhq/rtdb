@@ -181,7 +181,7 @@ pub(crate) enum Reading {
     Catalog(Arc<dyn ServingAttachment>),
     /// Through pool ingress, the followed replica of a database another node may write, bound to the one bounded read
     /// it may answer: at or above that read's cut, once the replica has applied it, never at the replica's own head.
-    Replica { attachment: Arc<HostedDatabase>, read: ReplicaRead, name: String, covering_seal: Option<proto::SealEvidence> },
+    Replica { attachment: Arc<HostedDatabase>, read: ReplicaRead, name: String, signed_cut: Option<proto::SignedCut> },
 }
 
 impl Reading {
@@ -570,18 +570,23 @@ impl ReadCall {
             cut: Some(cut), incarnation: held.incarnation.bytes().to_vec().into(),
             entries, evidence: Some(evidence), seal: Default::default(),
         };
-        if let Some(capability) = self.principal.capability() {
-            let signer = capability.pool_signer().ok_or_else(|| Reason::Unavailable(proto::Empty {}))?;
-            rtdb_adapter_api::evidence::globals::seal(&mut reply, capability.cell().as_str(), capability.pool().as_str(), &signer)
-                .map_err(|error| refusal_of(&error))?;
-        }
+        let asked = records.iter().map(typed_wire::global_ref_to_wire).collect::<Result<Vec<_>, _>>()
+            .map_err(|_| Reason::InvalidRequest(proto::Empty {}))?;
+        pool_statement(&self.principal, |origin, signer| {
+            rtdb_adapter_api::evidence::answer::seal_generations(&mut reply, &database.0, at, &asked, origin, signer)
+        })?;
         let _grant = delivery.grant(&self.cancellation).await.map_err(|error| refusal_of(&error))?;
         self.bound_scope_after_snapshot(self.monotonic.now()).await?;
         Ok(reply)
     }
 
-    pub(crate) async fn covering_seal(&self) -> Option<proto::SealEvidence> {
-        tip_evidence(self.attachment(), &self.cancellation).await
+    /// The writer's signature over a committed prefix that reaches `covers`. A replica answers with the one its read index
+    /// carried; one bound to the caller's own cut holds none.
+    pub(crate) async fn signed_cut(&self, covers: u64) -> Option<proto::SignedCut> {
+        match &self.database {
+            Reading::Catalog(_) => signed_cut(self.attachment(), covers, &self.cancellation).await,
+            Reading::Replica { signed_cut, .. } => signed_cut.clone(),
+        }
     }
 
     pub(crate) async fn place_census(
@@ -667,11 +672,7 @@ impl ReadCall {
         let read_evidence = if request.require_audit_proof {
             AdapterReadEvidence::Audit
         } else {
-            match request.seal {
-                Some(proto::SealKind::Exact) => AdapterReadEvidence::Exact,
-                Some(proto::SealKind::Covering) => AdapterReadEvidence::Digest,
-                None => AdapterReadEvidence::None,
-            }
+            if request.cut_evidence { AdapterReadEvidence::Exact } else { AdapterReadEvidence::None }
         };
         let until = self.monotonic.now().saturating_add(request.wait);
         let scope = self.reader_scope();
@@ -769,21 +770,11 @@ impl ReadCall {
             } else {
                 let evidence = match read_evidence {
                     AdapterReadEvidence::None => None,
-                    asked => {
+                    AdapterReadEvidence::Exact | AdapterReadEvidence::Audit => {
                         let exact = if cut.position == 0 { None } else { Some(sealed_exactly(read.exact_seal.clone(), &cut)?) };
                         let frame = read.frame.as_ref().map(crate::protocol::seal_evidence::frame_evidence).transpose()
                             .map_err(|error| read_cut_refusal(database, Some(cut.position), &error))?;
-                        let (sealed, frame_sealed) = if asked == AdapterReadEvidence::Digest && cut.position > 0 {
-                            let covering = match &self.database {
-                                Reading::Replica { read, covering_seal, .. } if matches!(read.cut(), rtdb_database::ReplicaCut::Certified(_)) =>
-                                    covering_seal.clone(),
-                                Reading::Catalog(_) | Reading::Replica { .. } => self.covering_seal().await,
-                            };
-                            (covering, exact)
-                        } else {
-                            (exact, None)
-                        };
-                        Some(proto::ReadCutEvidence { frame, frame_sealed, ..crate::protocol::pages::cut_evidence(read.frame_digest, sealed) })
+                        Some(proto::ReadCutEvidence { frame, ..crate::protocol::pages::cut_evidence(read.frame_digest, exact) })
                     }
                 };
                 (evidence, None)
@@ -917,6 +908,9 @@ impl ReadCall {
             }
             if let Some(cut) = page.cut.as_ref() {
                 page.clock_bounds = self.clock_bounds_evidence(cut)?;
+                if let Some(held) = request.signed_cut {
+                    page.signed_cut = self.signed_cut(cut.position).await.map(|signed| held.without_held(signed));
+                }
             }
             page.epochs = expect_epochs
                 .as_ref()
@@ -1055,16 +1049,14 @@ impl ReadCall {
         &self, request: FeedRead<'_, ReadCall>, witness_head: Option<&rtdb_database::serving::AdapterWitnessHead>,
     ) -> Outcome<RowChangeResponse> {
         let database = self.database_id();
-        let evidence_head = if request.open.seal.is_some() {
-            Some(self.attachment().admitted_feed_head().await.map_err(|error| refusal_of(&error))?)
-        } else {
-            None
-        };
-        let seal = request.open.seal.zip(evidence_head.as_ref()).map(|(kind, _)| kind);
+        let cut_evidence = request.open.cut_evidence;
+        if cut_evidence {
+            self.attachment().admitted_feed_head().await.map_err(|error| refusal_of(&error))?;
+        }
         let cap = request.open.through;
         let touched_rows = request.interests.tables().next().is_some() || request.interests.keyed().next().is_some();
         let source = AttachedChanges {
-            attachment: self.attachment(), database, cancellation: &self.cancellation, seal,
+            attachment: self.attachment(), database, cancellation: &self.cancellation, cut_evidence,
         };
         let polled = if !touched_rows {
             use rtdb_database::feeds::AdapterChanges;
@@ -1084,7 +1076,7 @@ impl ReadCall {
                             .transpose().map_err(|error| refusal_of(&error))?.flatten(),
                         edep::Opening::SingleLog,
                     ).map_err(|error| refusal_of(&error))?,
-                    certificate: None, frame: None, frame_sealed: None, owner_complete_through: None,
+                    certificate: None, frame: None, owner_complete_through: None,
                     after: request.after,
                     through: Some(proto::Cut {
                         database_id: to_wire(database), position: through,
@@ -1425,7 +1417,7 @@ impl WriteCall {
     /// covered it.
     async fn erase_status_bound(&self, request: DecodedEraseStatus) -> Outcome<EraseStatus> {
         let (position, ordinal) = request.operation.ok_or(Reason::InvalidRequest(proto::Empty {}))?;
-        let state = self.lifecycle()
+        let (state, read_at) = self.lifecycle()
             .erase_status(position.0, ordinal, &self.cancellation).await
             .map_err(|error| match error.category() {
                 rtdb_value::error::AnomalyCategory::NotFound => Reason::NoDecision(proto::Empty {}),
@@ -1443,9 +1435,16 @@ impl WriteCall {
                         region, since_micros: Some(since.0),
                     }).collect(),
                 });
-                EraseStatus::Pending {
-                    erased: cut(erased), target_micros: target.0, erase_by_micros: erase_by.0, family_masked, replica_unavailable,
-                }
+                let mut pending = proto::ErasePending {
+                    erased: Some(cut(erased)), target_micros: target.0, erase_by_micros: erase_by.0, family_masked, replica_unavailable,
+                    evidence: Some(self.answer_evidence(read_at).await?),
+                };
+                pool_statement(&self.principal, |origin, signer| {
+                    rtdb_adapter_api::evidence::answer::seal_pending(
+                        &mut pending, &request.database.0, &rtdb_typed::submit::erasure_id(position, ordinal), origin, signer,
+                    )
+                })?;
+                EraseStatus::Pending(pending)
             }
             rtdb_typed::purge::ErasureState::Purged { erased, observed, target, erase_by, evidence } => {
                 let mut receipt = typed_wire::purge::to_wire(&rtdb_typed::purge::PurgeOutcome {
@@ -1459,6 +1458,14 @@ impl WriteCall {
                 }
             }
         })
+    }
+
+    /// The evidence of an answer read at `cut`, before its pool statement. The writer signed a tip at or past the cut after
+    /// the answer was read, so its absence means only that this node could not obtain that signature.
+    async fn answer_evidence(&self, cut: rtdb_value::coord::TimedCut) -> Outcome<proto::AnswerEvidence> {
+        let cut = crate::protocol::pages::timed_cut_to_wire(self.database_id(), cut)?;
+        let signed_cut = signed_cut(self.attachment(), cut.position, &self.cancellation).await;
+        Ok(proto::AnswerEvidence { cut: Some(cut), signed_cut, seal: bytes::Bytes::new() })
     }
 
     /// Raises the database's history floor to the batch at `request.floor` and answers the raise sealed: where it went,
@@ -1677,16 +1684,23 @@ impl WriteCall {
     /// The bound database's pin register: each class's budget and its live members at a fresh keeper witness, and each
     /// quota account the caller names, scoped to its principal as its pins' accounts are, so it reads only its own.
     /// It names no other holder: what another principal's pins hold stays with that holder.
+    /// `named` are `accounts` as the caller sent them, which the pool statement binds.
     pub(crate) async fn pin_register(
-        &self, accounts: Vec<rtdb_adapter_api::typed::FeedPinAccount>,
-    ) -> Outcome<rtdb_history::history_pin::PinRegister> {
+        &self, accounts: Vec<rtdb_adapter_api::typed::FeedPinAccount>, named: &[proto::PinAccount],
+    ) -> Outcome<(proto::PinRegister, proto::AnswerEvidence)> {
         self.bound_scope().await?;
         let principal = crate::protocol::principal::submit_principal(&self.principal);
         let asked: Vec<_> = accounts.into_iter().map(|account| rtdb_history::history_pin::PinAccountAsked {
             account: scoped_pin_account(&principal, &account),
             holder: account.holder,
         }).collect();
-        self.lifecycle().pin_register(&asked, &self.cancellation).await.map_err(|error| refusal_of(&error))
+        let (register, read_at) = self.lifecycle().pin_register(&asked, &self.cancellation).await.map_err(|error| refusal_of(&error))?;
+        let register = proto::PinRegister::from(register);
+        let mut evidence = self.answer_evidence(read_at).await?;
+        pool_statement(&self.principal, |origin, signer| {
+            rtdb_adapter_api::evidence::answer::seal_register(&mut evidence, &register, &self.database_id().0, named, origin, signer)
+        })?;
+        Ok((register, evidence))
     }
 
     /// Releases the caller's feed pin. An absent pin succeeds.
@@ -1718,12 +1732,24 @@ fn submit_grant(principal: &Principal) -> Option<rtdb_typed::submit::SubmitGrant
 }
 
 
-/// The writer's seal of its committed tip, taken after the reply's cut was decided, so its batch end is at or above
-/// that cut. None where the attachment does not write the database or could not seal its tip: a covering seal is the
-/// writer's to give, and its absence refuses nothing.
-async fn tip_evidence(attachment: &HostedDatabase, cancellation: &CancellationToken) -> Option<proto::SealEvidence> {
-    let tip = attachment.adapter_tip_seal(cancellation).await.ok()??;
-    Some(crate::protocol::seal_evidence::seal_evidence(&tip.genesis, tip.seal.as_ref(), proto::SealKind::Covering))
+/// Has the pool signer of the capability the call was admitted under state an answer. A call under a configured principal,
+/// whose deployment has no pool signer, is answered without a statement; a capability call whose pool signer is not open
+/// here is refused Unavailable, to retry.
+fn pool_statement(
+    principal: &Principal,
+    state: impl FnOnce(rtdb_adapter_api::evidence::answer::Origin<'_>, &rtdb_trust::capability::PoolSigner) -> Result<(), Anomaly>,
+) -> Outcome<()> {
+    let Some(capability) = principal.capability() else { return Ok(()) };
+    let signer = capability.pool_signer().ok_or(Reason::Unavailable(proto::Empty {}))?;
+    let origin = rtdb_adapter_api::evidence::answer::Origin { cell: capability.cell().as_str(), pool: capability.pool().as_str() };
+    state(origin, &signer).map_err(|error| refusal_of(&error))
+}
+
+/// The writer's signature over a committed tip at or past `covers`. None where the attachment does not write the database or
+/// could not seal its tip: the caller that asked for it decides whether to use the answer without it.
+async fn signed_cut(attachment: &HostedDatabase, covers: u64, cancellation: &CancellationToken) -> Option<proto::SignedCut> {
+    let tip = attachment.adapter_signed_tip(covers, cancellation).await.ok()??;
+    Some(crate::protocol::seal_evidence::signed_cut(&tip))
 }
 
 fn unsealable_cut(cut: proto::Cut) -> Reason {
@@ -1962,7 +1988,7 @@ mod tests {
 
         /// `attachment` bound to the bounded read `request` names.
         fn replica(attachment: Arc<HostedDatabase>, request: &ReadRequest) -> Reading {
-            Reading::Replica { attachment, read: bounded(request), name: request.database.clone(), covering_seal: None }
+            Reading::Replica { attachment, read: bounded(request), name: request.database.clone(), signed_cut: None }
         }
 
         /// `writer`'s own attachment, answering at or above the empty prefix: the scope races drive a bound call's
@@ -3213,7 +3239,7 @@ mod tests {
             let read_on = |basis| {
                 let reading = Reading::Replica {
                     attachment: Arc::clone(&follower), read: ReplicaRead::from_read_index(basis), name: "orders".into(),
-                    covering_seal: None,
+                    signed_cut: None,
                 };
                 async move {
                     let request = ReadRequest { report_work: true, ..typed_read() };
@@ -3249,7 +3275,6 @@ mod tests {
             let follower = HostedDatabase::new(followed, Arc::clone(&cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open);
             for evidence in [
                 rtdb_database::feeds::AdapterReadEvidence::None,
-                rtdb_database::feeds::AdapterReadEvidence::Digest,
                 rtdb_database::feeds::AdapterReadEvidence::Exact,
             ] {
                 let refused = follower.adapter_read(Vec::new(), None, evidence, &ReaderScope::Unrestricted, &CancellationToken::new(), false).await.err()

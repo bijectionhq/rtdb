@@ -2240,8 +2240,8 @@ class ProtocolsShellTests(ShellCase):
              "request.metadata_mut().insert_bin(READ_INDEX_HEADER, tonic::metadata::MetadataValue::from_bytes(&basis.to_bytes()));",
              ("",)),
             ("the follower relay carries the certified basis separately from the query",
-             ("request.metadata_mut().insert_bin(READ_INDEX_COVERING_HEADER, crate::protocol::decode::data::with_scratch(|bytes| {\n"
-              "                    seal.encode_raw(bytes);\n"
+             ("request.metadata_mut().insert_bin(READ_INDEX_SIGNED_CUT_HEADER, crate::protocol::decode::data::with_scratch(|bytes| {\n"
+              "                    signed.encode_raw(bytes);\n"
               "                    tonic::metadata::MetadataValue::from_bytes(bytes)\n"
               "                }));"),
              ("",)),

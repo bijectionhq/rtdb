@@ -512,6 +512,10 @@ message ReadPage {
   // Only for a committed head opening (no queries). A fresh keeper round
   // begun after capture bounds the opening's start from above. Never cached.
   optional sint64 witnessed_hi_micros = 21;
+  // Present when the request asked for it and the writer sealed its tip: on reads the writer serves and on head or
+  // epoch-bound reads a follower serves under the writer's certificate. A follower that answers a caller's own bound
+  // holds no writer signature and omits it; ask for cut evidence there.
+  SignedCut signed_cut = 22;
 }
 
 message ReadReply {

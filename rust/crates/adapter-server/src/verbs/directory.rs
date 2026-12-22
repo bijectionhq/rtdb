@@ -109,7 +109,7 @@ pub(crate) fn sealed_change_page(
     }
     if page.owner_complete_through.is_some() { return Err(invalid()); }
     if let Some(certificate) = &page.certificate {
-        if certificate.version != through || page.sealed.is_some() || page.frame.is_some() || page.frame_sealed.is_some()
+        if certificate.version != through || page.sealed.is_some() || page.frame.is_some()
         {
             return Err(invalid());
         }
@@ -131,7 +131,7 @@ pub(super) fn owner_change_evidence(
             && progress.certificate.as_ref().is_some_and(|proof| proof.version == progress.version)
             && progress.time_micros.is_some() == progress.time_witness.is_some()
     });
-    certified && page.sealed.is_none() && page.frame.is_none() && page.frame_sealed.is_none()
+    certified && page.sealed.is_none() && page.frame.is_none()
         && page.range_completeness.is_empty()
 }
 

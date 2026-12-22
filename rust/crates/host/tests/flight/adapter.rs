@@ -764,7 +764,7 @@ async fn never_placed_changes_opens_an_owner_pass_and_reads_it_from_home() {
         database: "tenant".into(),
         database_id: Some(Bytes::copy_from_slice(&database.0)),
         selector: Some(proto::read_request::Selector::At(at)),
-        require_cut_evidence: true, seal_evidence: proto::SealKind::Exact.into(), ..Default::default()
+        require_cut_evidence: true, ..Default::default()
     };
     let proto::read_reply::Outcome::Page(opening) = read_client.read_outcome(exact(after)).await else {
         panic!("expected an opening cut");
@@ -1096,10 +1096,14 @@ async fn a_pool_head_read_obtains_a_remote_read_index_and_the_follower_answers_t
     assert_eq!(certifier.counted.load(Ordering::SeqCst), 1);
     drop(direct);
     // The ingress sees a follower before the writer does.
-    let request = proto::ReadRequest { wait_millis: 1000, require_cut_evidence: true, ..tenant_read() };
+    let request = proto::ReadRequest {
+        wait_millis: 1000, require_cut_evidence: true, signed_cut: Some(proto::SignedCutRequest::default()), ..tenant_read()
+    };
     let proto::read_reply::Outcome::Page(page) = client.read_outcome(request).await else { panic!("the follower answers the certified cut") };
     assert_eq!(page.cut.unwrap().position, committed);
-    assert_eq!(page.evidence.unwrap().sealed.unwrap().kind(), proto::SealKind::Covering);
+    assert_eq!(page.evidence.unwrap().sealed.unwrap().kind(), proto::SealKind::Exact);
+    let signed = page.signed_cut.expect("the follower relays the writer's signature with its read index");
+    assert!(logkeeper_contract::BatchSeal::decode(&signed.seal).unwrap().commit.0 >= committed);
     let advanced = seat.maintenance().applied_head().await.unwrap().applied_version().0;
     assert!(advanced > committed);
     assert_eq!(certifier.counted.load(Ordering::SeqCst), 2);
@@ -1170,13 +1174,23 @@ async fn a_head_read_on_a_node_that_does_not_write_its_database_answers_the_writ
     assert!(committed > 0);
     let mut client = Data::connect(&node.server, Some("rtdb:secret")).await;
 
-    let covering = proto::ReadRequest { require_cut_evidence: true, ..tenant_read() };
-    let proto::read_reply::Outcome::Page(page) = client.read_outcome(covering).await else {
+    let signed_head = proto::ReadRequest { signed_cut: Some(proto::SignedCutRequest::default()), ..tenant_read() };
+    let proto::read_reply::Outcome::Page(page) = client.read_outcome(signed_head).await else {
         panic!("the writer answers a head read")
     };
     assert_eq!(page.cut.unwrap().position, committed, "a head read sees the writer's latest commit");
+    let signed = page.signed_cut.expect("the writer signs its tip");
+    let seal = logkeeper_contract::BatchSeal::decode(&signed.seal).unwrap();
+    assert!(seal.last.0 >= committed && seal.commit.0 >= committed, "the signature reaches the answer's cut");
+    let held = proto::ReadRequest {
+        signed_cut: Some(proto::SignedCutRequest { held_segment: signed.segment_id.clone() }), ..tenant_read()
+    };
+    let proto::read_reply::Outcome::Page(page) = client.read_outcome(held).await else { panic!("the writer answers a head read") };
+    let again = page.signed_cut.unwrap();
+    assert!(again.genesis.is_empty() && !signed.genesis.is_empty(), "the caller holds the genesis");
+    assert_eq!(again.seal, signed.seal, "one signature serves every read of one head");
     let sealed_head = proto::ReadRequest {
-        require_cut_evidence: true, seal_evidence: proto::SealKind::Exact as i32, ..tenant_read()
+        require_cut_evidence: true, ..tenant_read()
     };
     if let proto::read_reply::Outcome::Page(page) = client.read_outcome(sealed_head).await {
         assert_eq!(page.cut.unwrap().position, committed, "a sealed head read sees the writer's latest commit");
@@ -1188,7 +1202,7 @@ async fn a_head_read_on_a_node_that_does_not_write_its_database_answers_the_writ
     };
     assert_eq!(page.cut.unwrap().position, next, "the next head read sees the next commit");
     assert_eq!(ingress.replica_reads.load(std::sync::atomic::Ordering::SeqCst), 0, "no head read reaches a replica");
-    assert!(ingress.writer_calls.load(std::sync::atomic::Ordering::SeqCst) >= 3);
+    assert!(ingress.writer_calls.load(std::sync::atomic::Ordering::SeqCst) >= 4);
     drop(client);
     node.stop().await;
     writer.stop().await;
@@ -3042,7 +3056,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let staged = client.client.admit_publication_part(request).await.unwrap().into_inner();
         let ticketed = proto::PublishRequest {
             target: Some(target(5)), manifest: staged.manifest, dedicated_turn: grant.ticket,
-            seal_evidence: proto::SealKind::Exact.into(), ..Default::default()
+            ..Default::default()
         };
         let request = client.request(ticketed.clone());
         let reply = client.client.publish(request).await.unwrap().into_inner();

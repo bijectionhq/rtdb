@@ -56,8 +56,9 @@ message EdepStamp {
 //     Parked heads and terminal receipts label it FenceBacked, separate from SealEvidence.
 //     Exact writer-batch checks require the writer's batch signature.
 //
-// Reads and change feeds choose with seal_evidence, COVERING by default.
-// Submit, Publish and erase replies always carry EXACT.
+// Submit, Publish and erase replies always carry EXACT. Reads and change
+// feeds carry EXACT when they ask for cut evidence, and a SignedCut when they
+// ask only who answered and at which cut.
 
 enum SealKind {
   SEAL_KIND_COVERING = 0;
@@ -135,6 +136,47 @@ message SealEvidence {
   SealKind kind = 4;
 }
 
+// Which database, which writer and which committed prefix an answer comes from,
+// for an answer that carries no evidence of its cut's own frame.
+//
+// It is the writer's seal of a committed tip whose last position and commit
+// index are both at or above the answer's cut. One seal serves every answer at
+// or below it, so the cost is one signature per committed head and no keeper
+// round. Check it with rtdb_adapter_api::evidence::cut.
+//
+// It proves that a writer the cell certified for this database signed that its
+// log was committed at or past the cut. It does not prove that the answer's
+// contents are the true contents at the cut, that nothing was left out, that
+// the cut is the newest one, or the cut's time. Those stay the serving node's
+// word. EXACT cut evidence adds the cut's own frame and time.
+message SignedCut {
+  // 16 bytes: the segment id, SegmentGenesis::id.
+  bytes segment_id = 1;
+  // SegmentGenesis::bytes. Empty only when the request named segment_id as held.
+  bytes genesis = 2;
+  // BatchSeal::put. Empty while the segment holds no batch. The genesis then
+  // shows only that the segment was opened at or past the cut.
+  bytes seal = 3;
+}
+
+message SignedCutRequest {
+  // The segment whose genesis the caller already checked, or empty. A reply
+  // under it omits the genesis.
+  bytes held_segment = 1;
+}
+
+// Where an answer that is not rows comes from.
+message AnswerEvidence {
+  // The committed cut the answer was read at.
+  Cut cut = 1;
+  // Absent when this node could not obtain the writer's seal.
+  SignedCut signed_cut = 2;
+  // The pool signer's COSE_Sign1 statement binding the kind of answer, the
+  // cell, the pool, what was asked and the whole answer with this evidence.
+  // Empty for a caller admitted without a capability.
+  bytes seal = 3;
+}
+
 // A keyless opening of one position in SealEvidence.seal's plaintext root:
 // the frame at previous_last + 1 + batch_index under the batch's seal.
 
@@ -163,17 +205,15 @@ message ReadCutEvidence {
     Record record = 1;
     Empty genesis = 2;
   }
-  // The writer's seal, with its segment's genesis. A covering seal is
-  // present when the writer has sealed its tip. A retained frame
-  // carries its Exact seal on a named-position read or an erase receipt.
+  // The Exact seal of the batch that holds the cut, with its segment's genesis.
   // Position zero uses the genesis anchor without a batch seal.
   SealEvidence sealed = 3;
   // R79 evidence for a cut spanning owners: the authenticated home judge, placement trail and covering owner proofs.
   // A single-log strict scan uses the Exact Home frame in this certificate.
   CutCertificate certificate = 4;
   FrameEvidence frame = 5;
-  // The frame's Exact seal when sealed is a requested Covering seal.
-  SealEvidence frame_sealed = 6;
+  reserved 6;
+  reserved "frame_sealed";
 }
 
 // An authenticated cut on the version line.

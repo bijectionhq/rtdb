@@ -144,8 +144,8 @@ pub(crate) fn read_refusal(
     Ok(())
 }
 
-/// A live feed's page after `after`: it begins at the feed's position, ends at or above it, carries the seal the open
-/// asked for and no other, and its events name the interests live when it was read.
+/// A live feed's page after `after`: it begins at the feed's position, ends at or above it, carries the Exact
+/// evidence the open asked for and no other, and its events name the interests live when it was read.
 pub(crate) fn change_page<A>(
     page: &proto::RowChangePage, open: &DecodedChangesOpen, after: u64,
     after_event: Option<&proto::ChangeEventPosition>, interests: &InterestIndex<A>,
@@ -161,9 +161,9 @@ pub(crate) fn change_page<A>(
         || (open.through == Some(through) && !page.certificate.as_ref().is_some_and(|proof| proof.version == through)
             && !page.owner_complete_through.as_ref().is_some_and(|owner| owner.version == through)
             && !(page.certificate.is_none() && page.frame.is_some()
-                && page.frame_sealed.as_ref().or(page.sealed.as_ref()).is_some_and(|seal| seal.kind() == proto::SealKind::Exact)))
+                && page.sealed.as_ref().is_some_and(|seal| seal.kind() == proto::SealKind::Exact)))
         || (open.limit_groups != 0 && page.groups.len() > open.limit_groups as usize)
-        || ((page.sealed.is_some() || page.certificate.is_some() || page.frame.is_some() || page.frame_sealed.is_some()) && open.seal.is_none())
+        || ((page.sealed.is_some() || page.certificate.is_some() || page.frame.is_some()) && !open.cut_evidence)
     {
         return Err(invalid());
     }
@@ -179,8 +179,8 @@ pub(crate) fn change_page<A>(
     } else {
         if page.owner_complete_through.is_some() { return Err(invalid()); }
         sealed(page.sealed.as_ref(), through)?;
-        if let Some(kind) = open.seal.filter(|_| page.certificate.is_none() && through > 0) {
-            seal_kind(page.sealed.as_ref(), kind)?;
+        if open.cut_evidence && page.certificate.is_none() && through > 0 {
+            seal_kind(page.sealed.as_ref(), proto::SealKind::Exact)?;
         }
     }
     let deliveries = change_groups(page, interests, through, open.event_limits.is_some())?;

@@ -231,7 +231,7 @@ pub fn verify_read_page(
             return Err(unsupported_extension());
         }
         if matches!(kind, ReadKind::ScanPage { .. }) {
-            if evidence.anchor.is_some() || evidence.frame.is_some() || evidence.sealed.is_some() || evidence.frame_sealed.is_some() {
+            if evidence.anchor.is_some() || evidence.frame.is_some() || evidence.sealed.is_some() {
                 return Err(invalid());
             }
             let ends_at = page_window(wire).ok_or_else(|| Invalid::ScanWindow.anomaly())?.end;
@@ -258,7 +258,7 @@ pub fn verify_read_page(
     }
     match &evidence.anchor {
         Some(proto::read_cut_evidence::Anchor::Genesis(_)) if cut.position == 0
-            && evidence.frame.is_none() && evidence.sealed.is_none() && evidence.frame_sealed.is_none() => Ok(None),
+            && evidence.frame.is_none() && evidence.sealed.is_none() => Ok(None),
         Some(proto::read_cut_evidence::Anchor::Record(_)) => {
             let evidence = CutEvidence::SingleLog { frame: Box::new(read_cut_frame(evidence)?) };
             judge(&evidence, database, cut.position, selection, kind, &mut state.history).map(Some)
@@ -270,7 +270,7 @@ pub fn verify_read_page(
 fn read_cut_frame(evidence: &proto::ReadCutEvidence) -> Result<SealedFrame> {
     let invalid = || Invalid::Malformed.anomaly();
     let Some(proto::read_cut_evidence::Anchor::Record(anchor)) = &evidence.anchor else { return Err(invalid()) };
-    let sealed = evidence.frame_sealed.as_ref().or(evidence.sealed.as_ref()).ok_or_else(invalid)?;
+    let sealed = evidence.sealed.as_ref().ok_or_else(invalid)?;
     let frame = sealed_frame(sealed, required(&evidence.frame)?)?;
     if anchor.frame_digest.as_ref() != frame.opening.header.digest() {
         return Err(invalid());
@@ -316,10 +316,10 @@ pub fn verify_change_page(
     if let Some(certificate) = &page.certificate {
         return verify_wire(certificate, database, cut.position, selection, &kind, state).map(Verdict::Certified).map(Some);
     }
-    if cut.position == 0 && page.frame.is_none() && page.frame_sealed.is_none() && page.sealed.is_none() {
+    if cut.position == 0 && page.frame.is_none() && page.sealed.is_none() {
         return Ok(None);
     }
-    let sealed = page.frame_sealed.as_ref().or(page.sealed.as_ref()).ok_or_else(invalid)?;
+    let sealed = page.sealed.as_ref().ok_or_else(invalid)?;
     let evidence = CutEvidence::SingleLog { frame: Box::new(sealed_frame(sealed, required(&page.frame)?)?) };
     judge(&evidence, database, cut.position, selection, &kind, &mut state.history).map(Some)
 }
@@ -350,7 +350,7 @@ pub fn verify_owner_change_page(
             })
         }))
         || complete.owner != owner || page.certificate.is_some()
-        || page.sealed.is_some() || page.frame.is_some() || page.frame_sealed.is_some()
+        || page.sealed.is_some() || page.frame.is_some()
     {
         return Err(invalid());
     }

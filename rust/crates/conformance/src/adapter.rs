@@ -136,7 +136,6 @@ impl Adapter {
             after,
             limit_groups: 32,
             require_seal_evidence: false,
-            seal_evidence: wire::SealKind::Covering as i32,
             database: self.target.name.clone(),
             event_pages: positioned.then(wire::ChangePageOptions::default),
             cursor_pin_id: cursor_pin,
@@ -505,7 +504,7 @@ impl Runner for Adapter {
             selector: at.map(rtdb_adapter_api::data::v1::read_request::Selector::At),
             queries: vec![typed::query_to_wire(query, None)?],
             require_cut_evidence: false,
-            seal_evidence: wire::SealKind::Covering as i32,
+            signed_cut: None,
 
             wait_millis: 10_000,
             report_work: false,

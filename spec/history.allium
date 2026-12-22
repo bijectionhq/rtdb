@@ -865,6 +865,8 @@ rule ReadPinRegister {
     -- It changes nothing, takes no slot and names no other holder, so it discloses nothing about any other principal's pin but the count of its class.
     -- The durable fold (DbHead::pin_register), the hosted data verb ReadPinRegister and the embedded data plane (pin_register) answer with the same PinRegister value (history_pin::PinRegister::read).
     -- A caller never counts the register's members itself.
+    -- The hosted answer names the cut it was counted at with the writer's signed cut, and the pool signer states the register, the accounts asked and that cut together.
+    -- The counts themselves are the serving node's word.
     when: PinRegisterRead(register, witnessed_lo, accounts)
     ensures:
         PinRegisterAnswered(

@@ -1,0 +1,151 @@
+{
+  "summary": "Where an answer that is not a commit comes from: a cut is called committed only under a certified writer's signed commit at or past it, and a pool statement opens only the answer, question, scope and activation it signed.",
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::judge::reaches": "rust/crates/adapter-api/src/evidence/cut/judge.rs",
+    "proof::judge::same": "rust/crates/adapter-api/src/evidence/cut/judge.rs",
+    "proof::judge::answers": "rust/crates/adapter-api/src/evidence/cut/judge.rs"
+  },
+  "controls": {
+    "signed_batch_is_a_commit": {
+      "defect": "A cut inside a signed batch counts as committed before the writer signed its commit.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/cut/judge.rs",
+          "find": "Some(tip) => if cut <= tip.last && cut <= tip.commit { Some(CutStanding::Committed) } else { None },",
+          "replace": "Some(tip) => if cut <= tip.last { Some(CutStanding::Committed) } else { None },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/cut/judge.rs",
+          "function": "reaches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "commit_outruns_the_log": {
+      "defect": "A commit position past the end of the signed log is believed.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/cut/judge.rs",
+          "find": "Some(tip) => if cut <= tip.last && cut <= tip.commit { Some(CutStanding::Committed) } else { None },",
+          "replace": "Some(tip) => if cut <= tip.commit { Some(CutStanding::Committed) } else { None },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/cut/judge.rs",
+          "function": "reaches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "opened_segment_is_a_commit": {
+      "defect": "A segment without a batch shows its predecessor's cut as committed.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/cut/judge.rs",
+          "find": "None => if cut <= opened_after { Some(CutStanding::Opened) } else { None },",
+          "replace": "None => if cut <= opened_after { Some(CutStanding::Committed) } else { None },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/cut/judge.rs",
+          "function": "reaches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "opened_segment_reaches_any_cut": {
+      "defect": "A new segment stands for a cut past its opening.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/cut/judge.rs",
+          "find": "None => if cut <= opened_after { Some(CutStanding::Opened) } else { None },",
+          "replace": "None => Some(CutStanding::Opened),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/cut/judge.rs",
+          "function": "reaches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "question_ignored": {
+      "defect": "A statement answers a question it was not asked.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/cut/judge.rs",
+          "find": "signed.activation == held.activation && same(&signed.scope, &held.scope) && same(&signed.subject, &held.subject)\n        && same(&signed.content, &held.content)",
+          "replace": "signed.activation == held.activation && same(&signed.scope, &held.scope)\n        && same(&signed.content, &held.content)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/cut/judge.rs",
+          "function": "answers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "scope_ignored": {
+      "defect": "A statement of another kind, cell or pool opens this answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/cut/judge.rs",
+          "find": "signed.activation == held.activation && same(&signed.scope, &held.scope) && same(&signed.subject, &held.subject)\n        && same(&signed.content, &held.content)",
+          "replace": "signed.activation == held.activation && same(&signed.subject, &held.subject)\n        && same(&signed.content, &held.content)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/cut/judge.rs",
+          "function": "answers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "contents_ignored": {
+      "defect": "The answer beside a statement may be changed.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/cut/judge.rs",
+          "find": "signed.activation == held.activation && same(&signed.scope, &held.scope) && same(&signed.subject, &held.subject)\n        && same(&signed.content, &held.content)",
+          "replace": "signed.activation == held.activation && same(&signed.scope, &held.scope) && same(&signed.subject, &held.subject)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/cut/judge.rs",
+          "function": "answers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "activation_ignored": {
+      "defect": "A statement of another signer activation is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/cut/judge.rs",
+          "find": "signed.activation == held.activation && same(&signed.scope, &held.scope) && same(&signed.subject, &held.subject)\n        && same(&signed.content, &held.content)",
+          "replace": "same(&signed.scope, &held.scope) && same(&signed.subject, &held.subject)\n        && same(&signed.content, &held.content)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/cut/judge.rs",
+          "function": "answers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

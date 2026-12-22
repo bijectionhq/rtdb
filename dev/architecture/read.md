@@ -1187,7 +1187,7 @@ A replacement port can show zero elapsed after a long suspend, so mixed clocks c
 The final sample cannot account for a later pause by itself.
 Physical release still requires the X-5 bound through handoff, and stream admission does not time the last byte received by a client.
 
-A hosted `rtdb.data.v1.Data.Read` without a read selector is a certified head read, including when the client requests exact or covering seal evidence or supplies its writer epoch.
+A hosted `rtdb.data.v1.Data.Read` without a read selector is a certified head read, including when the client requests cut evidence or a signed cut or supplies its writer epoch.
 The peer ReadIndex call checks the admitted database before certification and checks the returned cut before choosing a follower.
 Ingress uses one decoded cut and query plan for local routing, authorization and reply checks.
 The ingress node asks the current writer on its local attachment or through the peer-only `Data.ReadIndex` RPC.
@@ -1196,7 +1196,7 @@ Requests share certification rounds, and an epoch-free principal can hold one ou
 The writer checks the managed epoch and suspension in the same certification command under the probed tenure.
 The ingress relays the original query directly to a follower in that fanout using one `x-rtdb-read-index-bin` value, the 16-byte database ID followed by the unsigned 64-bit big-endian position.
 The header is admitted only on an authenticated same-pool relay.
-If the caller requests a covering seal, the writer can supply its signed tip with the certificate, which the ingress relays as protobuf `rtdb.data.v1.SealEvidence` in `x-rtdb-read-index-covering-bin`.
+If the caller requests a signed cut, the writer supplies its signed tip with the certificate, which the ingress relays as protobuf `rtdb.data.v1.SignedCut` in `x-rtdb-read-index-signed-cut-bin`.
 Keeping the original request preserves its evidence and scope semantics.
 The follower rechecks the certificate's database identity, the caller's authority, the live floor and family closure, and waits up to `wait_millis` (30 s at most) to apply the cut.
 It answers exactly that cut, including when it has already applied a newer cut, or refuses.
@@ -1738,6 +1738,46 @@ The mark commits the mask prefix even when storage already lists a later prepare
 If the marked entry is missing, admission refuses.
 Concurrent refreshes of the same ledger can only advance the cached prefix.
 
+## Where an answer comes from
+
+A commit or a refusal carries the writer's seal of its own batch.
+An answer that is not a commit carries a signed cut, which tells the caller which database, which cut and which writer it comes from.
+`rtdb.data.v1.SignedCut` is the writer's certified segment genesis and its seal of a committed tip at or past the answer's cut.
+`rtdb_adapter_api::evidence::cut` checks it on the caller's `ReplyVerifier`, without asking a node.
+
+| Answer | Asked by | Carries |
+| --- | --- | --- |
+| Ordinary read, including a receipt lookup | `ReadRequest.signed_cut` | `ReadPage.signed_cut` |
+| Pending erase status | always | `ErasePending.evidence`: cut, signed cut, pool statement |
+| Pin register | always | `ReadPinRegisterReply.evidence`: cut, signed cut, pool statement |
+| Named generations | always | the frame at the cut under its Exact seal, and the pool statement in `seal` |
+
+A signed cut proves that a writer the cell certified for this database signed that its log was committed at or past the cut.
+While the writer's segment holds no batch, the genesis alone answers `CutStanding::Opened`, which names the writer but not a commit.
+A pool statement is a COSE signature by the pool signer over the kind of answer, the cell, the pool, what was asked, and the whole answer with its cut.
+It holds one node to its words.
+
+Neither signature proves these, which stay the serving node's word:
+
+- that the contents are the database's true contents at the cut;
+- that nothing was left out;
+- that the cut is the newest one;
+- the cut's time, which only the Exact evidence of `require_cut_evidence` signs.
+
+RTDB's roots commit to encoded runs and levels, not to the current rows of a table, so no short proof opens a row against them and none shows that a row is absent.
+A signature over the returned rows would repeat the node's word at the price of one signature per page.
+`require_audit_proof` shows that each returned row was committed.
+
+The cost is one writer signature per committed head, not per read.
+A serving node keeps the last signed tip and hands it to every answer at or below it, and concurrent askers of a newer head wait for one signature.
+Obtaining it takes one turn of the writer's mailbox and no keeper round trip, because the head an ordinary read is answered at was already confirmed.
+A follower's read carries the tip that came with its read index, so it adds no request either.
+The reply grows by the genesis, about one to two kilobytes, and a seal of about two hundred bytes.
+A caller that names the segment it holds in `SignedCutRequest.held_segment` receives the seal alone and verifies one signature.
+A read that does not ask pays nothing.
+A bounded follower read and a speculative read carry none, because no writer took part in the first and no writer committed the second.
+A pool statement costs one signature per answer, on verbs that are not on a hot path.
+
 ## Held global generations
 
 Data.ReadGlobalGenerations selects the confirmed head or an exact retained cut under unrestricted database read authority.
@@ -1745,7 +1785,7 @@ It uses the ordinary cut admission and evidence path, including retention and un
 The same fold lookup supplies the deciding owner's R94 generation check.
 Each observation names its record and has an absent generation when the record did not exist.
 The reply carries the cut's incarnation for a subsequent publication or Submit and the ordinary read cut evidence.
-A hosted capability's pool signer binds the observation and evidence to the database, cut and incarnation.
+A hosted capability's pool signer states the observation, its evidence, the cut and the incarnation in one [answer statement](#where-an-answer-comes-from).
 Configured local callers use their trusted connection and the same cut evidence.
 
 ### Bounded physical planning

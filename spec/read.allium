@@ -1752,7 +1752,7 @@ entity PoolRead {
     -- Before opening rows the serving path admits the speculative position against the live floor and applies the committed family mask.
     -- Delivery rechecks the writer generation, the live floor and the captured family mask, including an ancestor erase that did not advance the member's generation.
     -- A read bound to a writer epoch, or naming neither a min cut nor an exact position (a head read, whatever kind of
-    -- seal evidence it asks: an optimistic base, a writer's opening head read, a sealed head), is linearizable.
+    -- evidence it asks: an optimistic base, a writer's opening head read, a sealed head), is linearizable.
     -- Otherwise a read naming a min cut is bounded at least by it, and else one naming an exact position by that.
     -- A head read through node pool ingress obtains one certificate from the database writer after the call began.
     -- A writer-only Describe read refuses a peer certificate because it cannot serve through the certified follower path.
@@ -1763,7 +1763,11 @@ entity PoolRead {
     -- Only one accepted peer receives the read from this ingress.
     -- A certified basis may wake the followed replica to fold its own log.
     -- It cannot advance the applied position or replace a log proof.
-    -- A head read with an exact or covering seal still follows the same protocol.
+    -- A head read with cut evidence or a signed cut still follows the same protocol.
+    -- A signed cut is the certified writer's seal of a committed tip at or past the page's cut, taken once per committed head and shared by the reads it covers.
+    -- It shows the database, the writer and that the cut was committed.
+    -- That the rows are the true and complete contents at the cut stays the serving node's word.
+    -- A bounded follower read carries no signed cut, and a speculative read that asks for one is refused.
     -- A certified typed read with queries binds the original wire queries, including their logical place and membership selections, to the cut and to one ordered query binding list.
     -- Each binding names the selected table and every membership registry with its catalog OID, and the keyed windows that cover the query.
     -- Membership discovery and place families use complete keyed coverage.
@@ -2285,7 +2289,7 @@ surface ReadSurface {
 -- Every named record returns its generation from the fold at that cut, or absence if undefined there.
 -- A retained cut reads the Home register at that version.
 -- The reply binds the database incarnation at the cut and includes the ordinary authenticated cut evidence.
--- A capability reply's pool seal authenticates the records, generations, exact cut, incarnation and cut evidence together.
+-- A capability reply's pool statement authenticates the records asked, the generations, exact cut, incarnation and cut evidence together.
 
 -- D5 evidence carries the maximum admitted custody-sequencer version, including observed zero.
 -- No examined input gives no observation.

@@ -2002,7 +2002,6 @@ fn not_typed(table: &TableName) -> Anomaly {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AdapterReadEvidence {
     None,
-    Digest,
     Exact,
     /// Exact cut evidence plus per-row keyless audit proofs (zero overhead unless selected).
     Audit,

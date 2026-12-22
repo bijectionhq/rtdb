@@ -183,8 +183,7 @@ where
         let strict_scan = request.strict_scan();
         let read_at = request.at;
         let expected_at = read_at.exact();
-        let seal_kind = request.seal;
-        let require_cut_evidence = seal_kind.is_some();
+        let require_cut_evidence = request.cut_evidence;
         let work = request.work.clone();
         let report_work = work.enabled();
         let database_id = to_wire(expected_database.unwrap_or(bound));
@@ -234,8 +233,8 @@ where
             {
                 Err(internal_status("strict scan is missing its window certificate", RefusalEffect::NotApplied))?;
             }
-            if let Some(seal_kind) = seal_kind.filter(|_| cut.position > 0 && !strict_scan) {
-                fields::seal_kind(evidence.and_then(|evidence| evidence.sealed.as_ref()), seal_kind)?;
+            if require_cut_evidence && cut.position > 0 && !strict_scan {
+                fields::seal_kind(evidence.and_then(|evidence| evidence.sealed.as_ref()), proto::SealKind::Exact)?;
             }
             let admitted = basis.get_or_insert_with(|| {
                 (cut.clone(), evidence.cloned(), page.register_version, page.register_digest.clone(), speculative, page.edep_evidence.clone())
@@ -1002,7 +1001,8 @@ where
 }
 
 /// The bound database's pin register (R45 `ReadPinRegister`): each class's budget and its live members, and each quota
-/// account the request names with its live members, in request order. It changes nothing, so a refusal never applied
+/// account the request names with its live members, in request order, with the evidence of the cut they were counted at.
+/// It changes nothing, so a refusal never applied
 /// anything; a body naming another database is refused as rebound, and an account with no holder is an invalid request.
 pub async fn read_pin_register<F>(
     bound: DatabaseId,
@@ -1010,19 +1010,16 @@ pub async fn read_pin_register<F>(
     read: impl FnOnce(Vec<rtdb_adapter_api::typed::FeedPinAccount>) -> F,
 ) -> Result<proto::ReadPinRegisterReply, Status>
 where
-    F: Future<Output = Outcome<rtdb_history::history_pin::PinRegister>>,
+    F: Future<Output = Outcome<(proto::PinRegister, proto::AnswerEvidence)>>,
 {
     use proto::read_pin_register_reply::Outcome;
     let accounts = rtdb_adapter_api::typed::pin_register_accounts(request)?;
-    let outcome = if DatabaseId::from_slice(&request.database_id) == Some(bound) {
-        match read(accounts).await {
-            Ok(register) => Outcome::Register(register.into()),
-            Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::ReadPinRegister, reason, false)),
-        }
-    } else {
-        Outcome::Refusal(proto::Refusal::for_verb(Verb::ReadPinRegister, rebound(bound), false))
+    let answered = if DatabaseId::from_slice(&request.database_id) == Some(bound) { read(accounts).await } else { Err(rebound(bound)) };
+    let (outcome, evidence) = match answered {
+        Ok((register, evidence)) => (Outcome::Register(register), Some(evidence)),
+        Err(reason) => (Outcome::Refusal(proto::Refusal::for_verb(Verb::ReadPinRegister, reason, false)), None),
     };
-    Ok(proto::ReadPinRegisterReply { database_id: request.database_id.clone(), outcome: Some(outcome) })
+    Ok(proto::ReadPinRegisterReply { database_id: request.database_id.clone(), outcome: Some(outcome), evidence })
 }
 
 /// The status of an erase a typed submit recorded, which `status` reads: whether the erase the id names is purged, and
@@ -1039,11 +1036,7 @@ where
     let database_id = to_wire(request.database);
     let outcome = if request.database == bound {
         match status(request).await {
-            Ok(EraseStatus::Pending { erased, target_micros, erase_by_micros, family_masked, replica_unavailable }) => {
-                Outcome::Pending(proto::ErasePending {
-                    erased: Some(erased), erase_by_micros, target_micros, family_masked, replica_unavailable,
-                })
-            }
+            Ok(EraseStatus::Pending(pending)) => Outcome::Pending(pending),
             Ok(EraseStatus::Purged(receipt)) => Outcome::Purged(receipt),
             Ok(EraseStatus::Retired(receipt)) => Outcome::Retired(receipt),
             Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::EraseStatus, reason, false)),

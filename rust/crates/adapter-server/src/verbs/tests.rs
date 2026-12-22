@@ -1345,7 +1345,7 @@ impl change_feed::ChangeFeedPort for FeedBackend {
         Ok(change_feed::FeedPage::Read(RowChangeResponse::Page(proto::RowChangePage {
             edep_evidence: None,
             certificate: read.open.through.map(|_| proto::CutCertificate { version: head, ..Default::default() }),
-            frame: None, frame_sealed: None, owner_complete_through: None,
+            frame: None, owner_complete_through: None,
             after: read.after, through: Some(cut(head)), groups, rows: Vec::new(), sealed: None,
             after_event: None, through_event: None,
             range_completeness: Vec::new(),
@@ -2175,7 +2175,7 @@ fn adapter_feed_reply_rejects_mismatched_change_coverage() {
     let interests = SealedInterests::decode(&[proto::Interest { id: 7, target: Some(proto::interest::Target::Selection(proto::Selection { ids_only: true, ..items_selection() })) }]).unwrap().admit(ReaderScope::Unrestricted).0;
     let mut page = proto::RowChangePage {
         edep_evidence: None,
-        certificate: None, frame: None, frame_sealed: None, owner_complete_through: None,
+        certificate: None, frame: None, owner_complete_through: None,
         after: 4,
         through: Some(cut(7)),
         groups: vec![],
@@ -2598,7 +2598,7 @@ fn adapter_read_work_has_one_valid_report_per_query_only_when_asked() {
 
 fn held_evidence(byte: u8) -> proto::ReadCutEvidence {
     proto::ReadCutEvidence {
-        frame: None, frame_sealed: None,
+        frame: None,
         anchor: Some(proto::read_cut_evidence::Anchor::Record(
             proto::read_cut_evidence::Record {
                 frame_digest: Bytes::from(vec![byte; 32]),
@@ -2627,7 +2627,7 @@ fn adapter_held_read_checks_its_cut_evidence() {
     assert!(fields::read_provenance(&cut, Some(&anchor), true).is_ok());
     assert!(fields::read_provenance(&cut, None, true).is_err(), "asked for, the evidence is present");
     assert!(fields::read_provenance(&cut, None, false).is_ok());
-    let genesis = proto::ReadCutEvidence { frame: None, frame_sealed: None, anchor: Some(proto::read_cut_evidence::Anchor::Genesis(proto::Empty {})), sealed: None, certificate: None };
+    let genesis = proto::ReadCutEvidence { frame: None, anchor: Some(proto::read_cut_evidence::Anchor::Genesis(proto::Empty {})), sealed: None, certificate: None };
     assert!(fields::read_provenance(&cut, Some(&genesis), true).is_err(), "a genesis anchor names position zero only");
 }
 
@@ -2648,7 +2648,7 @@ async fn adapter_held_read_cannot_change_frame_identity_between_chunks() {
     let (first, second) = (evidence(7), evidence(8));
     let expected = first.clone();
     let reader = move |request: DecodedRead| async move {
-        assert!(request.seal.is_some());
+        assert!(request.cut_evidence);
         let chunks = [(false, first), (true, second)]
             .into_iter()
             .map(|(complete, evidence)| {
@@ -2751,15 +2751,14 @@ async fn adapter_erase_status_answers_pending_with_its_deadline_and_purged_with_
     let replica_unavailable = Some(proto::erase_pending::ReplicaUnavailable {
         regions: vec![proto::erase_pending::UnavailableRegion { region: "west".into(), since_micros: Some(51) }],
     });
-    backend.erase_status = Some(EraseStatus::Pending {
-        erased: cut(10), target_micros: 86_400_000_051, erase_by_micros: 1_051, family_masked: true,
-        replica_unavailable: replica_unavailable.clone(),
-    });
+    let pending = proto::ErasePending {
+        erased: Some(cut(10)), target_micros: 86_400_000_051, erase_by_micros: 1_051, family_masked: true, replica_unavailable,
+        evidence: Some(proto::AnswerEvidence { cut: Some(cut(12)), ..Default::default() }),
+    };
+    backend.erase_status = Some(EraseStatus::Pending(pending.clone()));
     let reply = erase_status_reply(backend.clone(), erase_status_request(ERASURE)).await.unwrap();
     assert_eq!(reply.database_id, to_wire(BOUND));
-    assert_eq!(reply.outcome, Some(Outcome::Pending(proto::ErasePending {
-        erased: Some(cut(10)), erase_by_micros: 1_051, target_micros: 86_400_000_051, family_masked: true, replica_unavailable,
-    })));
+    assert_eq!(reply.outcome, Some(Outcome::Pending(pending)));
 
     let receipt = proto::PurgeReceipt {
         erasure: Bytes::from_static(ERASURE),
@@ -3211,7 +3210,7 @@ fn logical_census_refuses_unary_frames_and_oversized_or_duplicate_batches() {
 }
 
 #[test]
-fn a_read_asking_for_an_exact_seal_gets_the_seal_of_its_cuts_batch_and_the_default_stays_covering() {
+fn a_read_asking_for_cut_evidence_gets_the_seal_of_its_cuts_batch() {
     let segments = SealedSubmits::new(1);
     let (signer, genesis) = &segments.segments[0];
     let chain = logkeeper_contract::chain_base(genesis.id());
@@ -3229,19 +3228,15 @@ fn a_read_asking_for_an_exact_seal_gets_the_seal_of_its_cuts_batch_and_the_defau
     let inside = evidence(Some(crate::protocol::seal_evidence::seal_evidence(genesis, Some(&spanning), proto::SealKind::Exact)));
     assert!(provenance(&inside).is_ok(), "a cut inside a batch has that batch's exact seal");
     let covering = evidence(sealed(4, proto::SealKind::Covering));
-    assert!(provenance(&covering).is_ok());
     assert!(fields::seal_kind(covering.sealed.as_ref(), proto::SealKind::Exact).is_err(), "never a covering seal for an exact ask");
     assert!(fields::seal_kind(None, proto::SealKind::Exact).is_err(), "never no seal for an exact ask");
-    assert_eq!(proto::ReadRequest::default().seal_evidence(), proto::SealKind::Covering);
-    assert!(fields::seal_kind(covering.sealed.as_ref(), proto::ReadRequest::default().seal_evidence()).is_ok());
-    let exact_without_evidence = proto::ReadRequest { seal_evidence: proto::SealKind::Exact.into(), ..Default::default() };
-    assert!(DecodedRead::try_from(&exact_without_evidence).is_err(), "an exact seal rides the cut evidence");
+    assert!(!DecodedRead::try_from(&proto::ReadRequest::default()).unwrap().cut_evidence, "a head read carries none unasked");
 }
 
 #[tokio::test]
 async fn adapter_read_returns_cut_retired_with_the_requested_position() {
     let request = proto::ReadRequest { database_id: Some(Bytes::from_static(&DATABASE)), selector: Some(rtdb_adapter_api::data::v1::read_request::Selector::At(5)), ..Default::default() };
-    assert_eq!(DecodedRead::try_from(&request).unwrap().seal, Some(proto::SealKind::Exact));
+    assert!(DecodedRead::try_from(&request).unwrap().cut_evidence);
     let retired = proto::refusal::Reason::CutRetired(proto::refusal::CutRetired { cut: Some(cut(5)) });
     let expected = retired.clone();
     let mut output = read_with(move |_| async move { Err(retired) }, request);
@@ -3806,7 +3801,7 @@ fn a_sealed_changes_reply_carries_an_exact_seal_of_its_cut_and_relays_a_refusal(
     };
     let page = |sealed| proto::RowChangePage {
         edep_evidence: None,
-        certificate: None, frame: None, frame_sealed: None, owner_complete_through: None,
+        certificate: None, frame: None, owner_complete_through: None,
         after: 1,
         through: Some(cut(3)),
         groups: vec![proto::RowChangeGroup {
@@ -3849,7 +3844,7 @@ fn a_sealed_changes_reply_carries_an_exact_seal_of_its_cut_and_relays_a_refusal(
     let zero_request = SealedChangeRange { after: 0, through: Some(0), ..range };
     let zero_page = proto::RowChangePage {
         edep_evidence: None,
-        certificate: None, frame: None, frame_sealed: None, owner_complete_through: None,
+        certificate: None, frame: None, owner_complete_through: None,
         after: 0, through: Some(proto::Cut { database_id: to_wire(BOUND), position: 0, time_micros: None }),
         groups: Vec::new(), rows: Vec::new(), sealed: None,
         after_event: None, through_event: None,
@@ -4306,24 +4301,27 @@ async fn read_pin_register_answers_the_bound_register_and_refuses_another_databa
     use rtdb_history::history_pin::{DEFAULT_PIN_LIMITS, PinAccountOccupancy, PinOccupancy, PinRegister};
     use proto::read_pin_register_reply::Outcome;
 
-    let answer = |accounts: Vec<rtdb_adapter_api::typed::FeedPinAccount>| PinRegister {
+    let evidence = proto::AnswerEvidence { cut: Some(cut(5)), ..Default::default() };
+    let answer = |accounts: Vec<rtdb_adapter_api::typed::FeedPinAccount>| (proto::PinRegister::from(PinRegister {
         limits: DEFAULT_PIN_LIMITS,
         occupancy: PinOccupancy { read: 1, durable: 192, system: 2 },
         accounts: accounts.into_iter().map(|account| PinAccountOccupancy { holder: account.holder, quota: account.quota, live: 1 })
             .collect(),
-    };
+    }), evidence.clone());
     let orders = proto::PinAccount { holder: Bytes::from_static(b"orders"), quota: 4 };
     let bound = proto::ReadPinRegisterRequest {
         database_id: Bytes::copy_from_slice(&DATABASE), database: String::new(), accounts: vec![orders.clone()],
     };
     let read = verbs::read_pin_register(BOUND, &bound, |accounts| async move { Ok(answer(accounts)) }).await.unwrap();
     let Some(Outcome::Register(register)) = read.outcome else { panic!("the bound register is read") };
+    assert_eq!(read.evidence, Some(evidence.clone()), "the register names the cut it was counted at");
     assert_eq!(register.accounts, vec![proto::PinRegisterAccount { holder: Bytes::from_static(b"orders"), quota: 4, live: 1 }],
         "each named account is answered, in request order");
 
     let other = proto::ReadPinRegisterRequest { database_id: Bytes::copy_from_slice(&[18; 16]), ..bound.clone() };
     let refused = verbs::read_pin_register(BOUND, &other, |accounts| async move { Ok(answer(accounts)) }).await.unwrap();
     assert!(matches!(refused.outcome, Some(Outcome::Refusal(_))), "a body naming another database never reads the bound register");
+    assert!(refused.evidence.is_none());
 
     let unnamed = proto::ReadPinRegisterRequest { accounts: vec![proto::PinAccount { holder: Bytes::new(), quota: 1 }], ..bound };
     assert!(verbs::read_pin_register(BOUND, &unnamed, |accounts| async move { Ok(answer(accounts)) }).await.is_err(),

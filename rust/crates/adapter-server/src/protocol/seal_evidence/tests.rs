@@ -542,6 +542,48 @@ fn an_erased_answer_proves_some_decision_and_never_whose_or_which() {
 }
 
 #[test]
+fn a_signed_cut_names_its_database_and_writer_and_reaches_only_a_committed_cut() {
+    use rtdb_adapter_api::evidence::{cut::CutStanding, reply::ReplyVerifier};
+    use rtdb_log::writer_seal::WriterSeal;
+
+    let signer = Signer::generate().unwrap();
+    let segment = genesis(&signer, 1, Predecessor::Empty);
+    let database = segment.db.db.0.to_be_bytes();
+    let base = chain_base(segment.id());
+    let cut = |position| proto::Cut { database_id: Bytes::copy_from_slice(&database), position, time_micros: Some(1) };
+    // The batch ends at 9 and the writer signed 7 as committed.
+    let tip = WriterSeal { genesis: segment.clone(), seal: Some(seal(&signer, &segment, 0, 9, base, base, 7)) };
+    let signed = signed_cut(&tip);
+    let trust = TestIdentities::new();
+    let verifier = ReplyVerifier::new("cell", database, &trust);
+
+    let shown = verifier.signed_cut(&signed, &cut(7), None).unwrap();
+    assert_eq!((shown.standing, shown.committed), (CutStanding::Committed, Some(7)));
+    assert_eq!((shown.segment.id(), shown.segment.database()), (segment.id().0.to_be_bytes(), database));
+    assert!(verifier.signed_cut(&signed, &cut(8), None).is_err(), "a signed batch is not yet a committed one");
+    assert!(verifier.signed_cut(&signed, &proto::Cut { database_id: Bytes::from_static(&[9; 16]), ..cut(7) }, None).is_err());
+    assert!(ReplyVerifier::new("other", database, &trust).signed_cut(&signed, &cut(7), None).is_err(), "another cell");
+    assert!(ReplyVerifier::new("cell", [9; 16], &trust).signed_cut(&signed, &cut(7), None).is_err(), "another database");
+
+    let short = proto::SignedCut { genesis: Bytes::new(), ..signed.clone() };
+    assert!(verifier.signed_cut(&short, &cut(7), None).is_err(), "the caller holds no genesis");
+    assert!(verifier.signed_cut(&short, &cut(7), Some(&shown.segment)).is_ok());
+    let other_signer = Signer::generate().unwrap();
+    let other = genesis(&other_signer, 1, Predecessor::Empty);
+    let forged = seal(&other_signer, &other, 0, 9, chain_base(other.id()), chain_base(other.id()), 9);
+    let forged = signed_cut(&WriterSeal { genesis: segment.clone(), seal: Some(forged) });
+    assert!(verifier.signed_cut(&forged, &cut(7), None).is_err(), "another segment's writer");
+    let held = verifier.signed_cut(&signed_cut(&WriterSeal { genesis: other, seal: None }), &cut(0), None).unwrap().segment;
+    assert!(verifier.signed_cut(&short, &cut(7), Some(&held)).is_err(), "a genesis of another segment");
+
+    let opened = signed_cut(&WriterSeal { genesis: segment, seal: None });
+    let shown = verifier.signed_cut(&opened, &cut(0), None).unwrap();
+    assert_eq!((shown.standing, shown.committed), (CutStanding::Opened, None));
+    assert!(shown.committed().is_err(), "an opened segment shows no commit");
+    assert!(verifier.signed_cut(&opened, &cut(1), None).is_err());
+}
+
+#[test]
 fn an_opened_database_is_refused_under_another_class_cell_or_writer_authority() {
     use rtdb_adapter_api::evidence::reply::ReplyVerifier;
     use rtdb_history::lineage::DatabaseClass;

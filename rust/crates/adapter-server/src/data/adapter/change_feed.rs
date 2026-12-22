@@ -532,7 +532,7 @@ pub(super) struct AttachedChanges<'a> {
     pub(super) attachment: &'a HostedDatabase,
     pub(super) database: DatabaseId,
     pub(super) cancellation: &'a CancellationToken,
-    pub(super) seal: Option<proto::SealKind>,
+    pub(super) cut_evidence: bool,
 }
 
 #[async_trait::async_trait]
@@ -555,7 +555,7 @@ impl TypedChangeSource for AttachedChanges<'_> {
     }
 
     async fn seal_positioned_page(&self, page: &mut proto::RowChangePage) -> Outcome<()> {
-        let Some(kind) = self.seal else { return Ok(()); };
+        if !self.cut_evidence { return Ok(()); }
         let through = page.through.clone().ok_or(Reason::IncompleteHistory(proto::Empty {}))?;
         if through.position > 0 {
             let exact = self.attachment.adapter_cut_frame(through.position).await
@@ -565,13 +565,7 @@ impl TypedChangeSource for AttachedChanges<'_> {
             }
             let (sealed, frame, _) = frame_sealed_exactly(exact, &through)?;
             page.frame = Some(frame);
-            match kind {
-                proto::SealKind::Covering => {
-                    page.sealed = tip_evidence(self.attachment, self.cancellation).await;
-                    page.frame_sealed = Some(sealed);
-                }
-                proto::SealKind::Exact => page.sealed = Some(sealed),
-            }
+            page.sealed = Some(sealed);
         }
         Ok(())
     }
@@ -701,7 +695,7 @@ mod tenant_admission_tests {
             let attachment = Arc::new(HostedDatabase::new(Arc::clone(&handle), Arc::clone(&media.memory))
                 .with_attachment_access(access).with_capability_scope(pool.to_string(), birth_key));
             let ReadConsistency::Bounded(read) = ReadConsistency::of(None, None, Some(0)) else { unreachable!() };
-            let database = Reading::Replica { attachment, read, name: "orders".to_owned(), covering_seal: None };
+            let database = Reading::Replica { attachment, read, name: "orders".to_owned(), signed_cut: None };
             let call = Call::unbound(Arc::clone(&monotonic), Arc::clone(effects.wall()), Arc::clone(&principal),
                 CancellationToken::new(), None).bind(database, Right::Read)?;
             Ok::<_, rtdb_value::error::Anomaly>(FeedPort::new(

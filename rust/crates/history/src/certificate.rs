@@ -95,6 +95,43 @@ impl OpenedFrame {
     }
 }
 
+/// A segment of one database whose genesis names a writer key the cell's authority certified.
+///
+/// Only [`Self::decode`] makes one, so a caller that keeps it need not check the writer again: the certificate is judged at
+/// the time the genesis was issued, which never changes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CertifiedSegment(SegmentGenesis);
+
+impl CertifiedSegment {
+    /// The segment `id` that `genesis` digests to, under a writer `trust` certified.
+    pub fn decode(id: &[u8], genesis: &[u8], trust: &dyn IdentityVerifier) -> Result<Self, Invalid> {
+        if genesis.len() > MAX_GENESIS_BYTES { return Err(Invalid::Malformed); }
+        let genesis = SegmentGenesis::decode(genesis).ok_or(Invalid::Malformed)?;
+        if genesis.id().0.to_be_bytes().as_slice() != id { return Err(Invalid::Malformed); }
+        verify_writer(&genesis, trust)?;
+        Ok(Self(genesis))
+    }
+
+    pub fn id(&self) -> [u8; 16] { self.0.id().0.to_be_bytes() }
+
+    pub fn cell(&self) -> &str { self.0.db.cell.as_str() }
+
+    pub fn database(&self) -> [u8; 16] { self.0.db.db.0.to_be_bytes() }
+
+    /// The identity of the writer that signs this segment.
+    pub fn writer(&self) -> [u8; 32] { self.0.writer }
+
+    /// The last position before the segment's first.
+    pub fn opened_after(&self) -> u64 { self.0.predecessor_end().0 }
+
+    /// The end of the batch `seal` signs and the commit position signed with it.
+    pub fn signed_tip(&self, seal: &[u8]) -> Result<(u64, u64), Invalid> {
+        let seal = BatchSeal::decode(seal).ok_or(Invalid::Malformed)?;
+        crate::writer_evidence::VerifiedSeal::verify(&self.0, &seal).map_err(|_| Invalid::Seal)?;
+        Ok((seal.last.0, seal.commit.0))
+    }
+}
+
 /// `trust` certified the genesis's writer key, and the segment has the replication those anchors require.
 pub(crate) fn verify_writer(genesis: &SegmentGenesis, trust: &dyn IdentityVerifier) -> Result<(), Invalid> {
     if !genesis.well_formed_with_replication(trust.replication()) || !genesis.verify_writer_binding(trust) {

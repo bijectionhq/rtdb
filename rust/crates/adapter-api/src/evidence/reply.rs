@@ -66,9 +66,9 @@ pub struct SomeDecision {
 /// The scope a caller verifies replies for.
 #[derive(Clone, Copy)]
 pub struct ReplyVerifier<'a> {
-    cell: &'a str,
-    database: [u8; 16],
-    writers: &'a dyn IdentityVerifier,
+    pub(super) cell: &'a str,
+    pub(super) database: [u8; 16],
+    pub(super) writers: &'a dyn IdentityVerifier,
 }
 
 impl<'a> ReplyVerifier<'a> {
@@ -211,7 +211,7 @@ impl<'a> ReplyVerifier<'a> {
     }
 
     /// Requires `frame`'s segment to be this database's, in this cell, written by a writer the cell certified.
-    fn admit_writer(&self, frame: &SealedFrame) -> Result<()> {
+    pub(super) fn admit_writer(&self, frame: &SealedFrame) -> Result<()> {
         if frame.genesis.db.cell.as_str() != self.cell || frame.genesis.db.db.0.to_be_bytes() != self.database {
             return Err(Invalid::Identity.anomaly());
         }

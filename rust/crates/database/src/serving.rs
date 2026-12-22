@@ -333,6 +333,8 @@ pub struct HostedDatabase {
     storage: DatabaseFiles,
     writer_gate: Option<Arc<WriterWorkGate>>,
     role: ServingRole,
+    /// The writer's last signed tip, reused by every answer at or below it.
+    signed_tip: tokio::sync::Mutex<Option<Arc<rtdb_log::writer_seal::WriterSeal>>>,
 }
 
 impl HostedDatabase {
@@ -400,6 +402,7 @@ impl HostedDatabase {
             memory,
             writer_gate: None,
             role: ServingRole::ReadWrite,
+            signed_tip: tokio::sync::Mutex::new(None),
         }
     }
 
@@ -622,7 +625,7 @@ impl AdapterLifecyclePort<'_> {
     /// quota account's (`ReadPinRegister`).
     pub async fn pin_register(
         &self, asked: &[rtdb_history::history_pin::PinAccountAsked], cancellation: &CancellationToken,
-    ) -> Result<rtdb_history::history_pin::PinRegister> {
+    ) -> Result<(rtdb_history::history_pin::PinRegister, rtdb_value::coord::TimedCut)> {
         self.0.pin_register(asked, cancellation).await
     }
 
@@ -633,7 +636,10 @@ impl AdapterLifecyclePort<'_> {
 
     /// The state of the erase the batch at `position` recorded; a position not yet applied is refused not found.
     /// The held-copy count is read from the erase's own batch.
-    pub async fn erase_status(&self, position: u64, ordinal: u32, cancellation: &CancellationToken) -> Result<rtdb_typed::purge::ErasureState> {
+    /// The cut is the head the state was read at.
+    pub async fn erase_status(
+        &self, position: u64, ordinal: u32, cancellation: &CancellationToken,
+    ) -> Result<(rtdb_typed::purge::ErasureState, rtdb_value::coord::TimedCut)> {
         self.0.erase_status(position, ordinal, cancellation).await
     }
 }
@@ -2014,11 +2020,29 @@ impl HostedDatabase {
 
     /// The writer's seal of its committed tip, with its segment's genesis; `None` where this node does not write the
     /// database.
-    pub async fn adapter_tip_seal(&self, cancellation: &CancellationToken) -> Result<Option<rtdb_log::writer_seal::WriterSeal>> {
+    async fn adapter_tip_seal(&self, cancellation: &CancellationToken) -> Result<Option<rtdb_log::writer_seal::WriterSeal>> {
         self.serve(async {
             cancellation.run_until_cancelled(async { self.handle.adapter_tip_seal().await })
                 .await.ok_or_else(interrupted)?
         }).await
+    }
+
+    /// The writer's seal of a committed tip at or past `covers`, or, while its segment holds no batch, that segment's
+    /// genesis. One signature serves every caller at or below the tip it signs: callers past it wait on one mailbox hop, and
+    /// no keeper is asked. `None` where this node does not write the database and holds no such seal.
+    pub async fn adapter_signed_tip(
+        &self, covers: u64, cancellation: &CancellationToken,
+    ) -> Result<Option<Arc<rtdb_log::writer_seal::WriterSeal>>> {
+        let mut held = cancellation.run_until_cancelled(self.signed_tip.lock()).await.ok_or_else(interrupted)?;
+        if let Some(tip) = held.as_ref().filter(|tip| match &tip.seal {
+            Some(seal) => seal.last.0 >= covers && seal.commit.0 >= covers,
+            None => tip.genesis.predecessor_end().0 >= covers,
+        }) {
+            return Ok(Some(Arc::clone(tip)));
+        }
+        let tip = self.adapter_tip_seal(cancellation).await?.map(Arc::new);
+        if tip.is_some() { held.clone_from(&tip); }
+        Ok(tip)
     }
 
     /// The original seal authenticating the frame at `position`, read from the log or its archive.
@@ -2052,10 +2076,11 @@ impl HostedDatabase {
     /// Reads the register from the linearizable head, judged at a fresh keeper witness like every retention decision.
     async fn pin_register(
         &self, asked: &[rtdb_history::history_pin::PinAccountAsked], _cancellation: &CancellationToken,
-    ) -> Result<rtdb_history::history_pin::PinRegister> {
+    ) -> Result<(rtdb_history::history_pin::PinRegister, rtdb_value::coord::TimedCut)> {
         self.serve(async {
             let witnessed = self.handle.writes.keeper_time().await?.witness().await?.lower();
-            Ok(self.handle.linearizable_head().await?.pin_register(asked, witnessed))
+            let head = self.handle.linearizable_head().await?;
+            Ok((head.pin_register(asked, witnessed), head.cut()))
         }).await
     }
 
@@ -2063,7 +2088,9 @@ impl HostedDatabase {
         self.serve(async { self.handle.raise_floor(requested).await }).await
     }
 
-    async fn erase_status(&self, position: u64, ordinal: u32, _cancellation: &CancellationToken) -> Result<rtdb_typed::purge::ErasureState> {
+    async fn erase_status(
+        &self, position: u64, ordinal: u32, _cancellation: &CancellationToken,
+    ) -> Result<(rtdb_typed::purge::ErasureState, rtdb_value::coord::TimedCut)> {
         self.serve(async {
             let head = self.current_head().await?;
             let current = head.cut();
@@ -2071,11 +2098,11 @@ impl HostedDatabase {
                 return Err(Anomaly::from_code(crate::errors::UNKNOWN_ERASURE, "No erase is recorded at this position"));
             }
             if let Some(retired) = self.handle.recorded_erase(position, ordinal).await? {
-                return Ok(retired);
+                return Ok((retired, current));
             }
             let erased = rtdb_value::coord::Cut::new(current.basis.database_id(), position);
             let held = self.erase_held(&head, position).await?;
-            self.handle.erase_status(erased, &head, held).await
+            Ok((self.handle.erase_status(erased, &head, held).await?, current))
         }).await
     }
 

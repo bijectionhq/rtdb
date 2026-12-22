@@ -94,8 +94,8 @@ pub fn sealed(sealed: Option<&proto::SealEvidence>, covers: u64) -> Result<(), S
     }
 }
 
-/// The seal kind a reply carries is the one asked for: an exact seal is never absent, never covering, and always inlines
-/// its genesis, so a receipt verifies with nothing else; a reply asked for a covering seal carries no exact one.
+/// The seal kind a reply carries is the one its verb promises. An exact seal is never absent, never covering, and always
+/// inlines its genesis, so a receipt verifies with nothing else.
 pub fn seal_kind(sealed: Option<&proto::SealEvidence>, asked: proto::SealKind) -> Result<(), Status> {
     let valid = match asked {
         proto::SealKind::Exact => sealed.is_some_and(|sealed| sealed.kind() == proto::SealKind::Exact && !sealed.genesis.is_empty()),

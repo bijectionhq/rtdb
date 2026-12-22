@@ -2568,6 +2568,8 @@ Bijection's lost-reply theorem assumes `Faithful`: every signed header names the
 | Trusted | Where | What would discharge it |
 | --- | --- | --- |
 | A database that no feed page ever named: only its keeper range's owner says that it exists and has advanced | `rust/crates/pool-feed/src/lib.rs` (`KeeperAdvanceSource::read`) | A range page whose contents a keeper quorum signs. For a database a page did name, `HeadReads` (Verus `feed_freshness`) delivers the advance or tells the follower. |
+| The contents of a read, a pending erase status, the pin register or a named generation are the database's true and complete contents at the signed cut | `rust/crates/adapter-api/src/evidence/cut.rs` (`signed_cut`, `pending_erase`, `pin_register`, `global_generations`) | A root that commits to each table's current rows by key, so that a short proof opens a row and shows an absence. The signed cut proves the database, the writer and that the cut was committed (Verus `answer_evidence`). |
+| A certified writer signs no commit above what it observed committed | `rust/crates/adapter-api/src/evidence/cut/judge.rs` (`reaches`) | Lean `RTDB.Log.CommitEvidence.shown_in_journal` takes it as a premise; Logkeeper's writer owns it. |
 | The head register and a keeper quorum answer a head read with everything acknowledged before it | `rust/crates/cell/src/head_access.rs` (`read_feed_head`) | Logkeeper `latest_seal` over a quorum (`#logkeeper-trusted-base`) and the object store's tagged read above. |
 
 ### Recovery premises still supplied by a caller

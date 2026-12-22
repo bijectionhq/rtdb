@@ -2368,3 +2368,9 @@ Written, not run (no cargo, no terraform under the owner rule):
   Nothing was compiled, proved or run. Owes `cargo test --locked -p rtdb-log -p rtdb-tx`, `run_area.py fold` with the controls `retained_take_skips`,
   `retained_restart_owes_nothing` and `retained_gap_completes`, `lake build RTDB.Recovery.Tail` (`loaded_of_covers`, `retained_at_head`),
   and the shell gate `multi-replay` with its mutants in `shell_tests/writer.py`.
+- feat(read): one signed cut says which database, cut and writer an answer that is not a commit comes from (`adapter-api/src/evidence/{cut,answer}.rs`).
+  Nothing was compiled, proved or run. Owes Verus `answer_evidence` (baseline and 8 controls) and a workspace build with warnings denied.
+  Owes the tests of `rtdb-adapter-api evidence`, `rtdb-adapter-server` (first `a_signed_cut_names_its_database_and_writer_and_reaches_only_a_committed_cut` and `a_signed_cut_omits_only_the_genesis_of_the_segment_the_caller_holds`),
+  `rtdb-database`, `rtdb-conformance`, and in `rtdb-host --test flight` the head read on a node that does not write its database.
+  Owes the `certified-read-index`, `seal-evidence` and `global-expectation` shell gates with their mutants, `persisted-names`, and a regenerated `verification/rtdb/census.tsv`.
+  No end-to-end test verifies `pending_erase`, `pin_register` or `global_generations` against a served reply under a capability.

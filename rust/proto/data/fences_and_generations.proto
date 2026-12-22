@@ -275,7 +275,8 @@ message ReadGlobalGenerationsReply {
   // One entry for each requested record, in request order.
   repeated Entry entries = 3;
   ReadCutEvidence evidence = 4;
-  // Pool-signed binding of the cut evidence, incarnation and entries for a capability call.
+  // The pool signer's statement over the records asked and this whole reply, as AnswerEvidence.seal.
+  // Empty for a caller admitted without a capability.
   bytes seal = 5;
 }
 

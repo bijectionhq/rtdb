@@ -92,7 +92,7 @@ impl Selection {
         if request.selector.is_some()
             || request.writer_epoch.is_some()
             || request.require_cut_evidence
-            || request.seal_evidence != 0
+            || request.signed_cut.is_some()
             || query.staged.is_some()
             || query.section_after.is_some()
         {

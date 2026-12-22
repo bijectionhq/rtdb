@@ -139,9 +139,10 @@ message ChangesOpen {
   uint64 after = 2;
   // Maximum batch groups per page. Zero selects the server default.
   uint32 limit_groups = 3;
-  // Require the writer's seal with each page (RowChangePage.sealed).
+  // Require each page's frame at through and its Exact seal (RowChangePage.sealed).
   bool require_seal_evidence = 4;
-  SealKind seal_evidence = 5;
+  reserved 5;
+  reserved "seal_evidence";
   // The database's current name, which routes the call; the id in the body must be its id.
   string database = 6;
   // A feed binds no writer epoch; each interest's InterestAuthority names its own.
@@ -364,8 +365,8 @@ message RowChangePage {
   repeated ChangeRangeCompleteness range_completeness = 7;
   CutCertificate certificate = 11;
   FrameEvidence frame = 8;
-  // The frame's Exact seal when sealed is a requested Covering seal.
-  SealEvidence frame_sealed = 9;
+  reserved 9;
+  reserved "frame_sealed";
   reserved 10;
   reserved "placement_boundary";
   // Single-owner feed progress. On these pages the certificate, if requested, is inside this field.
@@ -697,4 +698,6 @@ message ReadPinRegisterReply {
     PinRegister register = 1;
     Refusal refusal = 2;
   }
+  // Present with register: the cut its live pins were counted at, and who counted them.
+  AnswerEvidence evidence = 3;
 }

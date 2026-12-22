@@ -269,6 +269,8 @@ message ErasePending {
   bool family_masked = 4;
   // The available Replica regions have settled and the listed regions remain unavailable.
   ReplicaUnavailable replica_unavailable = 5;
+  // The committed cut this status was read at, and who read it.
+  AnswerEvidence evidence = 6;
 }
 
 message EraseStatusReply {

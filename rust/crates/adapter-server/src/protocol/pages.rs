@@ -356,7 +356,7 @@ async fn project_change_window<A>(
                 owners.iter().flat_map(|owner| owner.covers_at(Version(last))).chain(mask_covers.iter().copied()).max(),
                 edep::Opening::SingleLog,
             ).map_err(|error| crate::protocol::lifecycle::refusal(&error))?,
-            certificate: None, frame: None, frame_sealed: None, owner_complete_through: None,
+            certificate: None, frame: None, owner_complete_through: None,
             after: read.after,
             through: Some(proto::Cut { database_id: to_wire(database), position: last, time_micros: (last > 0).then_some(time.0) }),
             groups: encoded.groups,
@@ -620,6 +620,7 @@ pub async fn typed_read_page(
         clock_bounds: None,
         witnessed_lo_micros: read.witnessed_lo.map(|lower| lower.0),
         witnessed_hi_micros: None,
+        signed_cut: None,
     })
 }
 
@@ -734,15 +735,14 @@ pub fn query_work(work: &rtdb_typed::read::QueryWork) -> proto::QueryWork {
     }
 }
 
-/// The frame identity of a cut: its frame's digest, or genesis at position zero, with the writer's seal of a tip at or
-/// above it.
+/// The frame identity of a cut: its frame's digest, or genesis at position zero, with the Exact seal of its batch.
 pub fn cut_evidence(frame_digest: Option<[u8; 32]>, sealed: Option<proto::SealEvidence>) -> proto::ReadCutEvidence {
     use proto::read_cut_evidence::{Anchor, Record};
     let anchor = match frame_digest {
         Some(digest) => Anchor::Record(Record { frame_digest: bytes::Bytes::copy_from_slice(&digest) }),
         None => Anchor::Genesis(proto::Empty {}),
     };
-    proto::ReadCutEvidence { frame_sealed: None, anchor: Some(anchor), sealed, certificate: None, frame: None }
+    proto::ReadCutEvidence { anchor: Some(anchor), sealed, certificate: None, frame: None }
 }
 
 /// Encodes both strict scan evidence forms without an independent cut anchor.
