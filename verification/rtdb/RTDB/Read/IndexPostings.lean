@@ -58,6 +58,14 @@ theorem visible_version_is_indexed {needs : V → Bool} {visible : List (Batch V
     rw [stays, present]
     rfl
 
+/-- So a read that seeks an index by a term of its filter finds every version the filter selects, when the term holds
+of each of them. For an expiry that is Verus `a_selected_expiry_is_sought`. For a unit the term is the filter's own
+`_units` membership. -/
+theorem selected_version_is_found {needs : V → Bool} {visible : List (Batch V) → V → Prop} {selects : V → Prop}
+    (kept : Kept needs visible) (term : ∀ v, selects v → needs v = true) {history : List (Batch V)} {v : V}
+    (shown : visible history v) (selected : selects v) : held history = true :=
+  visible_version_is_indexed kept history v shown (term v selected)
+
 /-- Control: a sweep that ends the entry of a version it leaves visible loses that version. -/
 theorem a_needed_entry_taken_away_is_missed :
     held [⟨[], false, true⟩, (⟨[7], true, false⟩ : Batch Nat)] = false ∧

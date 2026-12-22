@@ -925,8 +925,8 @@ class ReadShellTests(ShellCase):
              ("Self::with_hash(context, KeyHash::group(context.timezone()), false)",)),
             ("every join keys its table by the join hash", "let hash = KeyHash::join(work.timezone());", ('let hash = KeyHash::join("UTC");',)),
             ("a join comparison of numbers is the exact one", "self.order_key().cmp(&other.order_key())", ("self.as_f64().total_cmp(&other.as_f64())",)),
-            ("the greatest instant leaves an expiry range open", "Compare::Le => (None, at.checked_add(1)),", ("Compare::Le => (None, Some(at.saturating_add(1))),",)),
-            ("the greatest instant leaves an expiry range open", "Compare::Eq => (Some(*at), at.checked_add(1)),", ("Compare::Eq => (Some(*at), Some(at.saturating_add(1))),",)),
+            ("the greatest instant leaves an expiry range open", "Compare::Le => (None, next(at)),", ("Compare::Le => (None, Some(at.saturating_add(1))),",)),
+            ("the greatest instant leaves an expiry range open", "Compare::Eq => (Some(at), next(at)),", ("Compare::Eq => (Some(at), Some(at.saturating_add(1))),",)),
             ("no selection starts where an index marks an open end", "if !def.instant_series() && self.valid.section_window().width() == 0 {", ("if false {",)),
         ):
             with self.subTest(law=law):

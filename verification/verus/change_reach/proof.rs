@@ -40,6 +40,19 @@ pub mod key_walk;
 #[path = "../../../rust/crates/typed/src/seek/row_postings.rs"]
 pub mod row_postings;
 
+/// The operators `term.rs` matches. Its exhaustive matches compile against this declaration and the crate's.
+pub mod filter {
+    use vstd::prelude::*;
+
+    verus! {
+    #[derive(Clone, Copy)]
+    pub enum Compare { Eq, Ne, Lt, Le, Gt, Ge }
+    }
+}
+
+#[path = "../../../rust/crates/typed/src/seek/term.rs"]
+pub mod term;
+
 #[path = "../../../rust/crates/typed/src/seek/reach.rs"]
 pub mod reach;
 

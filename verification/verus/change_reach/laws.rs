@@ -5,6 +5,8 @@ use super::posting::{changes_key_spec, position_spec};
 use super::reach::{changed_after, expiring_at, family_entries, member, prefixed, reaches};
 use super::row_postings::{expired, expires_spec, posts, put_postings, swept, units_spec, unneeded};
 use super::posting::Entry;
+use super::filter::Compare;
+use super::term::{expiry_window, inside, satisfies_all};
 use vstd::prelude::*;
 
 verus! {
@@ -79,6 +81,18 @@ fn a_sweep_ends_only_unneeded_entries(visible: Vec<Option<i64>>, now: i64, nomin
     if removes { left.clear(); }
     let ends = unneeded(nominated, &left);
     (removes, ends)
+}
+
+/// CHANGE-REACH-4: where a filter's comparisons choose a seek of the expiries at a place, the range holds the entry of
+/// every row there that satisfies them all.
+fn a_selected_expiry_is_sought(terms: &[(Compare, i64)], place: &[u8]) -> (out: Option<KeyRange>)
+    ensures out matches Some(range) ==> forall|at: i64, id: Seq<u8>| satisfies_all(terms@, at)
+        ==> #[trigger] reaches(range, expires_spec(place@, at, id)),
+{
+    match expiry_window(terms) {
+        Some((from, to)) => Some(expiring_at(place, from, Some(to))),
+        None => None,
+    }
 }
 
 }

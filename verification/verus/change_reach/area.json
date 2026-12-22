@@ -1,5 +1,5 @@
 {
-  "summary": "The key ranges a guard's reads seek: every change entry of a batch after the basis at a place, every entry of a family's members, and every key a prefix begins. A put posts an entry for each unit and for its expiry, where the seeks for them look, and a sweep ends no expiry entry that a visible version needs.",
+  "summary": "The key ranges a guard's reads seek: every change entry of a batch after the basis at a place, every entry of a family's members, and every key a prefix begins. A put posts an entry for each unit and for its expiry, where the seeks for them look, and a sweep ends no expiry entry that a visible version needs. The range sought for a filter's expiry comparisons holds the entry of every row that satisfies them, under the meaning the row matcher uses.",
   "caller_sources": [
     "rust/crates/typed/src/seek.rs",
     "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs",
@@ -11,6 +11,11 @@
     "90"
   ],
   "required_functions": {
+    "proof::term::holds": "rust/crates/typed/src/seek/term.rs",
+    "proof::term::next": "rust/crates/typed/src/seek/term.rs",
+    "proof::term::narrowed": "rust/crates/typed/src/seek/term.rs",
+    "proof::term::expiry_window": "rust/crates/typed/src/seek/term.rs",
+    "proof::laws::a_selected_expiry_is_sought": "verification/verus/change_reach/laws.rs",
     "proof::reach::prefixed": "rust/crates/typed/src/seek/reach.rs",
     "proof::reach::changed_after": "rust/crates/typed/src/seek/reach.rs",
     "proof::reach::family_entries": "rust/crates/typed/src/seek/reach.rs",
@@ -29,6 +34,9 @@
     "proof::laws::a_sweep_ends_only_unneeded_entries": "verification/verus/change_reach/laws.rs"
   },
   "controls": {
+    "a_bound_drops_its_own_instant": {"defect": "An inclusive bound excludes the rows that expire at it.", "mutate": [{"file": "rust/crates/typed/src/seek/term.rs", "find": "        Compare::Le => (None, next(at)),", "replace": "        Compare::Le => (None, Some(at)),"}], "expect": [{"file": "rust/crates/typed/src/seek/term.rs", "function": "narrowed", "category": "postcondition not satisfied"}]},
+    "a_wider_bound_replaces_a_tighter_one": {"defect": "The later of two lower bounds is dropped, and the seek reads rows no term selects.", "mutate": [{"file": "rust/crates/typed/src/seek/term.rs", "find": "Some(if held < new { new } else { held })", "replace": "Some(if held < new { held } else { new })"}], "expect": [{"file": "rust/crates/typed/src/seek/term.rs", "function": "narrowed", "category": "postcondition not satisfied"}]},
+    "equal_operands_are_less": {"defect": "The matcher takes equal operands as less.", "mutate": [{"file": "rust/crates/typed/src/seek/term.rs", "find": "        Compare::Lt => matches!(ordering, Ordering::Less),", "replace": "        Compare::Lt => !matches!(ordering, Ordering::Greater),"}], "expect": [{"file": "rust/crates/typed/src/seek/term.rs", "function": "holds", "category": "postcondition not satisfied"}]},
     "the_next_batch_is_skipped": {
       "defect": "The first batch after the basis is outside the range.",
       "mutate": [

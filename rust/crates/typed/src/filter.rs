@@ -84,16 +84,7 @@ impl Compare {
         }
     }
 
-    pub(crate) fn holds(self, ordering: Ordering) -> bool {
-        match self {
-            Self::Eq => ordering.is_eq(),
-            Self::Ne => ordering.is_ne(),
-            Self::Lt => ordering.is_lt(),
-            Self::Le => ordering.is_le(),
-            Self::Gt => ordering.is_gt(),
-            Self::Ge => ordering.is_ge(),
-        }
-    }
+    pub(crate) fn holds(self, ordering: Ordering) -> bool { super::seek::term::holds(self, ordering) }
 }
 
 /// One key of an order. `_id` ascending always follows the last key, so every order is total.

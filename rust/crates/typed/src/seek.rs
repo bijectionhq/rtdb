@@ -120,10 +120,7 @@ pub fn unit_row(entry: &[u8]) -> Option<Vec<u8>> { crate::key_walk::entry_row(en
 /// seek of that unit's `units` entries finds every row it can match, at every place.
 /// Where several conjuncts each require one, the first is sought and the filter applies the rest.
 pub fn sought_unit(filter: &Filter) -> Option<Vec<u8>> {
-    let terms: &[Filter] = match filter {
-        Filter::And(terms) => terms,
-        other => std::slice::from_ref(other),
-    };
+    let terms = conjuncts(filter);
     terms.iter().find_map(|term| match term {
         Filter::Contains { column: Column::Units, value: Value::Binary(unit) } => Some(unit.clone()),
         _ => None,
@@ -157,6 +154,7 @@ pub fn expiry_ends(table: &TableName, key: &[u8], expiries: &BTreeSet<i64>) -> V
 mod posting;
 mod reach;
 mod row_postings;
+pub(crate) mod term;
 pub use posting::changes_key;
 pub use reach::{changed_after, expiring_at, family_entries};
 pub use row_postings::expires_key;
@@ -279,27 +277,19 @@ impl PlaceSeeks {
 /// The expiry range `[from, to)` a filter's top-level conjunction bounds `_expires` to, when it bounds it above: the
 /// rows outside it never match, so an `expires` seek finds every row it can match.
 pub fn expiry_range(filter: &Filter) -> Option<(Option<i64>, i64)> {
-    let terms: &[Filter] = match filter {
+    let terms: Vec<(Compare, i64)> = conjuncts(filter).iter().filter_map(|term| match term {
+        Filter::Compare { column: Column::Expires, op, value: Value::Timestamp(at) } => Some((*op, *at)),
+        _ => None,
+    }).collect();
+    term::expiry_window(&terms)
+}
+
+/// Terms that each hold of every row `filter` selects.
+fn conjuncts(filter: &Filter) -> &[Filter] {
+    match filter {
         Filter::And(terms) => terms,
         other => std::slice::from_ref(other),
-    };
-    let mut from: Option<i64> = None;
-    let mut to: Option<i64> = None;
-    for term in terms {
-        let Filter::Compare { column: Column::Expires, op, value: Value::Timestamp(at) } = term else { continue };
-        let (lower, upper) = match op {
-            Compare::Gt => (at.checked_add(1), None),
-            Compare::Ge => (Some(*at), None),
-            Compare::Lt => (None, Some(*at)),
-            // No instant follows the greatest one, so nothing excludes a row that expires at it.
-            Compare::Le => (None, at.checked_add(1)),
-            Compare::Eq => (Some(*at), at.checked_add(1)),
-            Compare::Ne => (None, None),
-        };
-        if let Some(lower) = lower { from = Some(from.map_or(lower, |from| from.max(lower))); }
-        if let Some(upper) = upper { to = Some(to.map_or(upper, |to| to.min(upper))); }
     }
-    to.map(|to| (from, to))
 }
 
 /// The declared ordered indexes of `def`, by name and columns.
@@ -1020,6 +1010,35 @@ mod tests {
             assert!(matches!(expiry_range(&compare(op, i64::MAX - 1)), Some((_, i64::MAX))));
         }
         assert_eq!(expiry_range(&Filter::Or(vec![compare(Compare::Lt, 5)])), None, "only the top-level conjunction bounds");
+    }
+
+    #[test]
+    fn a_seek_chosen_from_a_filter_holds_every_row_the_filter_selects() {
+        let instants = [i64::MIN, -1, 0, 1, i64::MAX - 1, i64::MAX];
+        let ops = [Compare::Eq, Compare::Ne, Compare::Lt, Compare::Le, Compare::Gt, Compare::Ge];
+        let compares: Vec<_> = ops.iter().flat_map(|op| instants.iter().map(|at| {
+            Filter::Compare { column: Column::Expires, op: *op, value: Value::Timestamp(*at) }
+        })).collect();
+        fn row(expires: Option<i64>, unit: &'static [u8]) -> impl Fn(&Column) -> Value {
+            move |column| match column {
+                Column::Expires => expires.map_or(Value::Null, Value::Timestamp),
+                Column::Units => Value::List(vec![Value::Binary(b"u0".to_vec()), Value::Binary(unit.to_vec())]),
+                _ => Value::Null,
+            }
+        }
+        let unit = Filter::Contains { column: Column::Units, value: Value::Binary(b"u1".to_vec()) };
+        for first in &compares {
+            for second in &compares {
+                let filter = Filter::And(vec![unit.clone(), first.clone(), second.clone()]);
+                assert_eq!(sought_unit(&filter), Some(b"u1".to_vec()));
+                assert!(!filter.matches_columns(&row(Some(0), b"u2")), "a row without the unit");
+                assert!(!filter.matches_columns(&row(None, b"u1")), "a row without an expiry");
+                for expires in instants.into_iter().filter(|at| filter.matches_columns(&row(Some(*at), b"u1"))) {
+                    let Some((from, to)) = expiry_range(&filter) else { continue };
+                    assert!(from.is_none_or(|from| from <= expires) && expires < to, "{filter:?} selects {expires}");
+                }
+            }
+        }
     }
 
     #[test]

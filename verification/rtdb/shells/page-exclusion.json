@@ -135,10 +135,10 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/seek.rs"
+        "rust/crates/typed/src/seek/term.rs"
       ],
       "require": {
-        "the greatest instant leaves an expiry range open": "Compare::Le\\ =>\\ \\(None,\\ at\\.checked_add\\(1\\)\\),\\s*Compare::Eq\\ =>\\ \\(Some\\(\\*at\\),\\ at\\.checked_add\\(1\\)\\),"
+        "the greatest instant leaves an expiry range open": "Compare::Le => \\(None, next\\(at\\)\\),\\s*Compare::Eq => \\(Some\\(at\\), next\\(at\\)\\),[\\s\\S]*?match window \\{ \\(from, Some\\(to\\)\\) => Some\\(\\(from, to\\)\\), \\(_, None\\) => None \\}"
       }
     },
     {
