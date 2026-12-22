@@ -120,8 +120,7 @@ pub fn unit_row(entry: &[u8]) -> Option<Vec<u8>> { crate::key_walk::entry_row(en
 /// seek of that unit's `units` entries finds every row it can match, at every place.
 /// Where several conjuncts each require one, the first is sought and the filter applies the rest.
 pub fn sought_unit(filter: &Filter) -> Option<Vec<u8>> {
-    let terms = conjuncts(filter);
-    terms.iter().find_map(|term| match term {
+    conjuncts(filter).find_map(|term| match term {
         Filter::Contains { column: Column::Units, value: Value::Binary(unit) } => Some(unit.clone()),
         _ => None,
     })
