@@ -2434,3 +2434,5 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(identity)!: control, ingress and keeper are kinds of their own, and no process is a writing member by default.
   Owes `cargo test --locked -p rtdb-identity -p rtdb-identity-aws -p rtdb-cell-records -p rtdb-cell-membership -p rtdb-cell -p rtdb-host` and the shell gates `cell-ingress`, `founder-authority`, `membership`, `remote-port` and `keeper-zone-issuance` with their mutants.
   Nothing was compiled or run.
+- fix(terraform): the key buckets admit a put without encryption headers, as the data buckets do; before, their policy denied every key-home put.
+  Nothing was planned, applied or run. Owes `terraform -chdir=aws/terraform/rtdb-cell init -backend=false`, `validate` and `test` (new run `every_storage_bucket_admits_a_put_that_takes_its_default_encryption`), `terraform fmt -check`, and one header-less conditional put against real S3 under the applied policy.

@@ -125,8 +125,8 @@ locals {
     }
   }
   buckets = merge(
-    { for role, bucket in local.primary_buckets : "primary_${role}" => merge(bucket, { keys = role == "keys", unversioned = role == "keys" }) },
-    { for role, bucket in local.replica_buckets : "replica_${role}" => merge(bucket, { keys = role == "keys", unversioned = true }) },
+    { for role, bucket in local.primary_buckets : "primary_${role}" => merge(bucket, { unversioned = role == "keys" }) },
+    { for role, bucket in local.replica_buckets : "replica_${role}" => merge(bucket, { unversioned = true }) },
   )
 
   home_history_role   = "arn:${local.partition}:iam::${local.account}:role/rtdb.${var.cell}.*.node"
@@ -247,6 +247,8 @@ data "aws_iam_policy_document" "bucket" {
       values   = ["false"]
     }
   }
+  # RTDB and Logkeeper put objects without encryption headers, and S3 then applies the bucket's KMS default. A negated
+  # `IfExists` test also matches an absent header, so each denial below requires the header to be present.
   statement {
     sid       = "DenyOtherEncryption"
     effect    = "Deny"
@@ -261,13 +263,10 @@ data "aws_iam_policy_document" "bucket" {
       variable = "s3:x-amz-server-side-encryption"
       values   = ["aws:kms"]
     }
-    dynamic "condition" {
-      for_each = each.value.keys ? [] : [true]
-      content {
-        test     = "Null"
-        variable = "s3:x-amz-server-side-encryption"
-        values   = ["false"]
-      }
+    condition {
+      test     = "Null"
+      variable = "s3:x-amz-server-side-encryption"
+      values   = ["false"]
     }
   }
   statement {
@@ -284,37 +283,31 @@ data "aws_iam_policy_document" "bucket" {
       variable = "s3:x-amz-server-side-encryption-aws-kms-key-id"
       values   = [each.value.key]
     }
-    dynamic "condition" {
-      for_each = each.value.keys ? [] : [true]
-      content {
-        test     = "Null"
-        variable = "s3:x-amz-server-side-encryption-aws-kms-key-id"
-        values   = ["false"]
-      }
+    condition {
+      test     = "Null"
+      variable = "s3:x-amz-server-side-encryption-aws-kms-key-id"
+      values   = ["false"]
     }
   }
-  # Data multipart requests inherit the bucket's KMS default when no encryption headers are supplied.
-  dynamic "statement" {
-    for_each = each.value.keys ? [] : [true]
-    content {
-      sid       = "DenyExplicitEncryptionWithoutDomainKey"
-      effect    = "Deny"
-      actions   = ["s3:PutObject"]
-      resources = ["${each.value.bucket.arn}/*"]
-      principals {
-        type        = "*"
-        identifiers = ["*"]
-      }
-      condition {
-        test     = "StringEquals"
-        variable = "s3:x-amz-server-side-encryption"
-        values   = ["aws:kms"]
-      }
-      condition {
-        test     = "Null"
-        variable = "s3:x-amz-server-side-encryption-aws-kms-key-id"
-        values   = ["true"]
-      }
+  # `aws:kms` without a key id would select the AWS managed key.
+  statement {
+    sid       = "DenyExplicitEncryptionWithoutDomainKey"
+    effect    = "Deny"
+    actions   = ["s3:PutObject"]
+    resources = ["${each.value.bucket.arn}/*"]
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "s3:x-amz-server-side-encryption"
+      values   = ["aws:kms"]
+    }
+    condition {
+      test     = "Null"
+      variable = "s3:x-amz-server-side-encryption-aws-kms-key-id"
+      values   = ["true"]
     }
   }
   statement {

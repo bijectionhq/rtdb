@@ -786,6 +786,67 @@ run "the_cell_provisions_its_storage_domain" {
   }
 }
 
+# RTDB and Logkeeper send no encryption header. A negated `IfExists` test alone matches an absent header, and would refuse
+# every put, the key home's included.
+run "every_storage_bucket_admits_a_put_that_takes_its_default_encryption" {
+  command = apply
+  assert {
+    condition = (
+      keys(data.aws_iam_policy_document.bucket) == ["primary_data", "primary_keys", "replica_history", "replica_keys"] &&
+      alltrue(flatten([
+        for document in data.aws_iam_policy_document.bucket : [
+          for sid, header in {
+            DenyOtherEncryption = "s3:x-amz-server-side-encryption"
+            DenyOtherKmsKeys    = "s3:x-amz-server-side-encryption-aws-kms-key-id"
+            } : length([
+              for statement in document.statement : statement.sid
+              if statement.sid == sid && statement.effect == "Deny" && length(statement.condition) == 2 &&
+              length([
+                for condition in statement.condition : condition.test
+                if condition.variable == header && condition.test == "StringNotEqualsIfExists"
+              ]) == 1 &&
+              length([
+                for condition in statement.condition : condition.test
+                if condition.variable == header && condition.test == "Null" && tolist(condition.values) == tolist(["false"])
+              ]) == 1
+          ]) == 1
+        ]
+      ]))
+    )
+    error_message = "A put without encryption headers takes the bucket's KMS default; one that names another encryption or key is denied."
+  }
+  assert {
+    condition = alltrue([
+      for document in data.aws_iam_policy_document.bucket : length([
+        for statement in document.statement : statement.sid
+        if statement.sid == "DenyExplicitEncryptionWithoutDomainKey" && statement.effect == "Deny" &&
+        length([
+          for condition in statement.condition : condition.test
+          if condition.variable == "s3:x-amz-server-side-encryption" && condition.test == "StringEquals" && tolist(condition.values) == tolist(["aws:kms"])
+        ]) == 1 &&
+        length([
+          for condition in statement.condition : condition.test
+          if condition.variable == "s3:x-amz-server-side-encryption-aws-kms-key-id" && condition.test == "Null" && tolist(condition.values) == tolist(["true"])
+        ]) == 1
+      ]) == 1
+    ])
+    error_message = "A put that names KMS encryption without a key, which selects the AWS managed key, is denied on every storage bucket."
+  }
+  assert {
+    condition = (
+      alltrue([
+        for role, key in { data = aws_kms_key.domain.arn, keys = aws_kms_key.domain.arn } :
+        one(one(aws_s3_bucket_server_side_encryption_configuration.primary[role].rule).apply_server_side_encryption_by_default).kms_master_key_id == key
+      ]) &&
+      alltrue([
+        for role, key in { history = aws_kms_replica_key.domain.arn, keys = aws_kms_replica_key.domain.arn } :
+        one(one(aws_s3_bucket_server_side_encryption_configuration.replica[role].rule).apply_server_side_encryption_by_default).kms_master_key_id == key
+      ])
+    )
+    error_message = "Every storage bucket encrypts by default under the domain key of its own region."
+  }
+}
+
 run "the_cell_forbids_s3_replication_on_every_storage_bucket" {
   command = apply
   assert {
