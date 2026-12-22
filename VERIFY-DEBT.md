@@ -3512,3 +3512,6 @@ Written, not run (no cargo, no terraform under the owner rule):
 - verify(typed): a filter keeps a row exactly where its three-valued meaning is true (`filter/meaning.rs`, account row Q11). Nothing was compiled, proved or run.
   Owes Verus `filter_meaning` (new area, 8 functions, 3 controls), a regenerated `census.tsv`, the tests of `rtdb-typed`, and the shell gate `row-filter` with its mutants.
   Risks: the mutual recursion of `decided`, `each` and `one` under the trait `Cell`, and the generic `shown::<V, R>` in loop invariants.
+- proof(system): `RTDB.System.Compose.RecordedJournal` is the deployment whose requests carry the epoch that the head records, with a roll that keeps it. It stands beside `LogkeeperJournal`, whose run theorems are now proved of log traces (`LogkeeperJournal.Trace`) and keep their statements. Nothing was elaborated or run.
+  Owes the Lean build of `RTDB.System.Compose.LogkeeperJournal`, `KeeperRun` and `RecordedJournal` with their `#print axioms`, and of everything that imports the first two.
+  Open: the old machine is still there. `Database.Session` drives both, and no run of the new one with a roll is exhibited.

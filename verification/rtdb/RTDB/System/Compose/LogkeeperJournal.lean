@@ -441,88 +441,102 @@ theorem database_journal_other (run : Run (machine (backend H d0 home others))) 
     ((run.state time).database target).journal = emptyJournal :=
   journalFor_other other
 
+/-! ## Log traces
+
+The theorems below speak of the log alone, so they are proved of a trace of service states. A run of the deployment has
+one (`logTrace`), and so has a run of `RecordedJournal`, whose requests carry the recorded epochs. -/
+
+/-- Service states joined by moves, from a database born cold. -/
+structure Trace (H : ChainHash D (Database.Slot V)) (d0 : D) (home : DatabaseId) (logs : Nat → Service W V X) :
+    Prop where
+  born : ∃ root log0, (logs 0).keeper = Sys.init root log0 ∧ (logs 0).floor = 0 ∧ (logs 0).heads = fun _ => none
+  moves : ∀ n, ∃ a, Moves H d0 home (logs n) a (logs (n + 1))
+
+variable {logs : Nat → Service W V X}
+
 /-- Isolation along a run: every database but the served one has an empty history and observes
 nothing, at every time. -/
-theorem isolated (run : Run (machine (backend H d0 home others))) :
+theorem Trace.isolated (tr : Trace H d0 home logs) :
     ∀ time target, target ≠ home →
-      ((run.state time).database target).journal.view.history = [] ∧
-        ∀ session o, ¬ ((run.state time).database target).journal.observed session o := by
+      (journalFor H d0 home others (logs time) target).view.history = [] ∧
+        ∀ session o, ¬ (journalFor H d0 home others (logs time) target).observed session o := by
   intro time target other
-  rw [database_journal_other run time other]
+  rw [journalFor_other other]
   exact ⟨rfl, fun _ _ seen => seen⟩
 
 /-- Every state of a run over the Logkeeper-backed backend is a reachable keeper state. -/
-theorem reachable (run : Run (machine (backend H d0 home others))) (time : Nat) :
-    Reachable H d0 (run.state time).log.keeper := by
+theorem Trace.reachable (tr : Trace H d0 home logs) (time : Nat) :
+    Reachable H d0 (logs time).keeper := by
   induction time with
   | zero =>
-    obtain ⟨root, log0, start, _⟩ := run.initial.1
+    obtain ⟨root, log0, start, _⟩ := tr.born
     rw [start]
     exact .init root log0
   | succ time ih =>
-    rcases Moves.keeper (Next.log_project (run.next time)) with same | step
+    rcases Moves.keeper (tr.moves time).choose_spec with same | step
     · rw [same]
       exact ih
     · exact .step ih step
 
-/-- The keeper states of a run are joined by keeper steps. -/
-theorem keeperSteps (run : Run (machine (backend H d0 home others))) (i : Nat) :
-    ∀ k, Steps H d0 (run.state i).log.keeper (run.state (i + k)).log.keeper
-  | 0 => .refl
-  | k + 1 => by
-    rcases Moves.keeper (Next.log_project (run.next (i + k))) with same | step
-    · show Steps H d0 (run.state i).log.keeper (run.state (i + k + 1)).log.keeper
+/-- The keeper states of a trace are joined by keeper steps. -/
+theorem Trace.keeperSteps (tr : Trace H d0 home logs) (i k : Nat) :
+    Steps H d0 (logs i).keeper (logs (i + k)).keeper := by
+  induction k with
+  | zero => exact .refl
+  | succ k ih =>
+    rcases Moves.keeper (tr.moves (i + k)).choose_spec with same | step
+    · show Steps H d0 (logs i).keeper (logs (i + k + 1)).keeper
       rw [same]
-      exact keeperSteps run i k
-    · exact .tail (keeperSteps run i k) step
+      exact ih
+    · exact .tail ih step
 
 /-- RTDB's released floor only rises. -/
-theorem floor_mono (run : Run (machine (backend H d0 home others))) {i j : Nat} (le : i ≤ j) :
-    (run.state i).log.floor ≤ (run.state j).log.floor := by
+theorem Trace.floor_mono (tr : Trace H d0 home logs) {i j : Nat} (le : i ≤ j) :
+    (logs i).floor ≤ (logs j).floor := by
   obtain ⟨k, rfl⟩ := Nat.exists_eq_add_of_le le
   clear le
   induction k with
   | zero => exact Nat.le_refl _
-  | succ k ih => exact Nat.le_trans ih (Moves.floor (Next.log_project (run.next (i + k))))
+  | succ k ih => exact Nat.le_trans ih (Moves.floor (tr.moves (i + k)).choose_spec)
 
 /-- Every released floor is covered by a verified checkpoint of the run: the history was sealed or
 committed that far before any reader stops serving it. This names no stored image (`StandingImage`). -/
-theorem reclaimed (run : Run (machine (backend H d0 home others))) (time : Nat) :
-    (run.state time).log.floor = 0 ∨
-      CheckpointCovers H d0 (run.state time).log.keeper (run.state time).log.floor := by
+theorem Trace.reclaimed (tr : Trace H d0 home logs) (time : Nat) :
+    (logs time).floor = 0 ∨
+      CheckpointCovers H d0 (logs time).keeper (logs time).floor := by
   induction time with
   | zero =>
-    obtain ⟨_, _, _, zero, _⟩ := run.initial.1
+    obtain ⟨_, _, _, zero, _⟩ := tr.born
     exact .inl zero
-  | succ time ih => exact Moves.covered (Next.log_project (run.next time)) ih
+  | succ time ih => exact Moves.covered (tr.moves time).choose_spec ih
 
 /-- Bijection `RTDBSubstrate.emptyAtStart`. -/
-theorem emptyAtStart (run : Run (machine (backend H d0 home others))) (db : DatabaseId) :
-    ((run.state 0).database db).journal.view.history = [] := by
+theorem Trace.emptyAtStart (tr : Trace H d0 home logs) (db : DatabaseId) :
+    (journalFor H d0 home others (logs 0) db).view.history = [] := by
   by_cases same : db = home
-  · rw [database_journal_home run 0 same]
-    obtain ⟨root, log0, start, _⟩ := run.initial.1
-    show ((journal (run.state 0).log.keeper).history.mapIdx fun i slot => addressAt (i + 1) slot) = []
+  · rw [journalFor_home same]
+    obtain ⟨root, log0, start, _⟩ := tr.born
+    show ((journal (logs 0).keeper).history.mapIdx fun i slot => addressAt (i + 1) slot) = []
     simp only [start, journal_init_empty, List.mapIdx_nil]
-  · rw [database_journal_other run 0 same]
+  · rw [journalFor_other same]
     rfl
 
 /-- Bijection `RTDBSubstrate.frameAtPosition`: a frame in slot `index` sits at position
 `index + 1`, the position the keeper holds it at. -/
-theorem frameAtPosition (run : Run (machine (backend H d0 home others))) :
+theorem Trace.frameAtPosition (tr : Trace H d0 home logs) :
     ∀ db time index {frame : Core.Framed V},
-      ((run.state time).database db).journal.view.history[index]? = some (some frame) →
+      (journalFor H d0 home others (logs time) db).view.history[index]? = some (some frame) →
         frame.pos = index + 1 := by
   intro db time index frame present
   by_cases same : db = home
   case neg =>
-    rw [database_journal_other run time same] at present
+    rw [journalFor_other same] at present
     exact absurd present (by simp [emptyJournal])
-  rw [database_journal_home run time same] at present
-  have slot : ((journal (run.state time).log.keeper).history.mapIdx
+  rw [journalFor_home same] at present
+  have slot : ((journal (logs time).keeper).history.mapIdx
       fun i slot => addressAt (i + 1) slot)[index]? = some (some frame) := present
   rw [List.getElem?_mapIdx] at slot
-  cases held : (journal (run.state time).log.keeper).history[index]? with
+  cases held : (journal (logs time).keeper).history[index]? with
   | none =>
     rw [held] at slot
     cases slot
@@ -532,20 +546,19 @@ theorem frameAtPosition (run : Run (machine (backend H d0 home others))) :
 
 /-- Bijection `RTDBSubstrate.readBackAtPosition`: an observed read-back lies above the floor and
 names the frame the journal holds at that position. -/
-theorem readBackAtPosition (inj : ChainInjective H) (run : Run (machine (backend H d0 home others))) :
+theorem Trace.readBackAtPosition (inj : ChainInjective H) (tr : Trace H d0 home logs) :
     ∀ db time session epoch through digest,
-      ((run.state time).database db).journal.observed session (.readBack epoch through digest true) →
-      ((run.state time).database db).journal.view.floor < through ∧
-        ∃ frame, ((run.state time).database db).journal.view.history[through - 1]? =
+      (journalFor H d0 home others (logs time) db).observed session (.readBack epoch through digest true) →
+      (journalFor H d0 home others (logs time) db).view.floor < through ∧
+        ∃ frame, (journalFor H d0 home others (logs time) db).view.history[through - 1]? =
           some (some frame) ∧ frame.stored.digest = digest := by
   intro db time session epoch through digest observed
-  rw [database_journal] at observed
   obtain ⟨same, observed⟩ := observed_home observed
-  rw [database_journal_home run time same]
-  have seen : ReadBack H d0 (run.state time).log.keeper through digest ∧
-      (run.state time).log.floor < through := observed
+  rw [journalFor_home same]
+  have seen : ReadBack H d0 (logs time).keeper through digest ∧
+      (logs time).floor < through := observed
   obtain ⟨⟨page, frame, member, digested⟩, above⟩ := seen
-  have reached := reachable run time
+  have reached := tr.reachable time
   obtain ⟨lo, found⟩ := List.mem_zipIdx_iff_le_and_getElem?_sub.mp member
   obtain ⟨inside, held⟩ := List.getElem?_eq_some_iff.mp found
   obtain ⟨recorded, cover⟩ := page_record_committed inj reached page _ inside
@@ -553,109 +566,105 @@ theorem readBackAtPosition (inj : ChainInjective H) (run : Run (machine (backend
   rw [position] at recorded cover
   have within := (journal_head_iff (reachable_inv inj reached) through).mpr cover
   have named : through - 1 + 1 = through := by omega
-  refine ⟨show min (run.state time).log.floor _ < through from
+  refine ⟨show min (logs time).floor _ < through from
     Nat.lt_of_le_of_lt (Nat.min_le_left _ _) above, { frame with pos := through }, ?_, digested⟩
-  show ((journal (run.state time).log.keeper).history.mapIdx
+  show ((journal (logs time).keeper).history.mapIdx
     fun i slot => addressAt (i + 1) slot)[through - 1]? = some (some { frame with pos := through })
   rw [List.getElem?_mapIdx, journal_slot (by omega) within, recorded, held]
   exact congrArg (fun p => some (addressAt p (some frame))) named
 
 /-- Bijection `RTDBSubstrate.journalStep`: between two times the served journal grows (history
 prefix and floor), or a declared loss cut it below its earlier head. -/
-theorem journal_step (inj : ChainInjective H) (run : Run (machine (backend H d0 home others)))
+theorem Trace.journal_step (inj : ChainInjective H) (tr : Trace H d0 home logs)
     (db : DatabaseId) {i j : Nat} (le : i ≤ j) :
-    ((run.state i).database db).journal.view.Grows ((run.state j).database db).journal.view ∨
-      (((run.state j).database db).journal.view.history <+:
-          ((run.state i).database db).journal.view.history ∧
-        ((run.state j).database db).journal.view.head <
-          ((run.state i).database db).journal.view.head) := by
+    (journalFor H d0 home others (logs i) db).view.Grows (journalFor H d0 home others (logs j) db).view ∨
+      ((journalFor H d0 home others (logs j) db).view.history <+:
+          (journalFor H d0 home others (logs i) db).view.history ∧
+        (journalFor H d0 home others (logs j) db).view.head <
+          (journalFor H d0 home others (logs i) db).view.head) := by
   by_cases same : db = home
   case neg =>
-    rw [database_journal_other run i same, database_journal_other run j same]
+    rw [journalFor_other same, journalFor_other same]
     exact .inl ⟨List.prefix_refl _, Nat.le_refl _⟩
-  rw [database_journal_home run i same, database_journal_home run j same]
-  have floors := floor_mono run le
+  rw [journalFor_home same, journalFor_home same]
+  have floors := tr.floor_mono le
   obtain ⟨k, rfl⟩ := Nat.exists_eq_add_of_le le
-  rcases journal_interval inj (reachable run i) (keeperSteps run i k)
+  rcases journal_interval inj (tr.reachable i) (tr.keeperSteps i k)
     with grown | ⟨_, _, _, head, shorter, below⟩
   · have heads := (addressed_prefix grown.1).length_le
     refine .inl ⟨addressed_prefix grown.1, ?_⟩
-    show min (run.state i).log.floor (addressed (run.state i).log.keeper).history.length ≤
-      min (run.state (i + k)).log.floor (addressed (run.state (i + k)).log.keeper).history.length
+    show min (logs i).floor (addressed (logs i).keeper).history.length ≤
+      min (logs (i + k)).floor (addressed (logs (i + k)).keeper).history.length
     omega
   · refine .inr ⟨addressed_prefix shorter, ?_⟩
-    show (addressed (run.state (i + k)).log.keeper).head < (addressed (run.state i).log.keeper).head
+    show (addressed (logs (i + k)).keeper).head < (addressed (logs i).keeper).head
     rw [addressed_head, addressed_head, head]
     exact below
 
 /-- An observed claim reply names the hot segment the keeper holds as head, with the cover its
 genesis continues from. -/
-theorem claimHeld (run : Run (machine (backend H d0 home others))) :
+theorem Trace.claimHeld (tr : Trace H d0 home logs) :
     ∀ db time session epoch cover proposal,
-      ((run.state time).database db).journal.observed session (.claimed epoch cover proposal) →
-        ClaimHeld (run.state time).log.keeper cover := by
+      (journalFor H d0 home others (logs time) db).observed session (.claimed epoch cover proposal) →
+        ClaimHeld (logs time).keeper cover := by
   intro db time session epoch cover proposal observed
-  rw [database_journal] at observed
-  have held : ClaimHeld (run.state time).log.keeper cover ∧
-      others (run.state time).log.keeper session (.claimed epoch cover proposal) :=
+  have held : ClaimHeld (logs time).keeper cover ∧
+      others (logs time).keeper session (.claimed epoch cover proposal) :=
     (observed_home observed).2
   exact held.1
 
 /-- An observed sampled head reply reports the keeper's register version and installed journal
 head. -/
-theorem headSampled (run : Run (machine (backend H d0 home others))) :
+theorem Trace.headSampled (tr : Trace H d0 home logs) :
     ∀ db time session epoch position applied invocation,
-      ((run.state time).database db).journal.observed session
+      (journalFor H d0 home others (logs time) db).observed session
           (.head epoch position applied false invocation) →
-        epoch = (run.state time).log.keeper.ver ∧
-          position = ((run.state time).database db).journal.view.head := by
+        epoch = (logs time).keeper.ver ∧
+          position = (journalFor H d0 home others (logs time) db).view.head := by
   intro db time session epoch position applied invocation observed
-  rw [database_journal] at observed
   obtain ⟨same, observed⟩ := observed_home observed
-  rw [database_journal_home run time same]
-  have reply : ∃ round, HeadAnswers (run.state time).log session applied invocation round ∧
-      HeadReply (run.state time).log.keeper round epoch position false := observed
+  rw [journalFor_home same]
+  have reply : ∃ round, HeadAnswers (logs time) session applied invocation round ∧
+      HeadReply (logs time).keeper round epoch position false := observed
   obtain ⟨_, _, version, sampled | ⟨wrong, _⟩⟩ := reply
   · refine ⟨version, ?_⟩
     rw [sampled.2]
-    exact (addressed_head (run.state time).log.keeper).symm
+    exact (addressed_head (logs time).keeper).symm
   · cases wrong
 
 /-- An observed linearizable head reply reports the register version and the answer of a fresh
 read round, which covers every position acknowledged before the round was invoked. -/
-theorem headFresh (inj : ChainInjective H) (run : Run (machine (backend H d0 home others))) :
+theorem Trace.headFresh (inj : ChainInjective H) (tr : Trace H d0 home logs) :
     ∀ db time session epoch position applied invocation,
-      ((run.state time).database db).journal.observed session
+      (journalFor H d0 home others (logs time) db).observed session
           (.head epoch position applied true invocation) →
-        epoch = (run.state time).log.keeper.ver ∧
-          ∃ round invokedAt returned, HeadAnswers (run.state time).log session applied invocation round ∧
-            (run.state time).log.keeper.inv round = some invokedAt ∧
-            (run.state time).log.keeper.ans round = some (position, returned) ∧
-            ∀ segment p atTime, AckedAt (run.state time).log.keeper segment p atTime →
+        epoch = (logs time).keeper.ver ∧
+          ∃ round invokedAt returned, HeadAnswers (logs time) session applied invocation round ∧
+            (logs time).keeper.inv round = some invokedAt ∧
+            (logs time).keeper.ans round = some (position, returned) ∧
+            ∀ segment p atTime, AckedAt (logs time).keeper segment p atTime →
               atTime < invokedAt → p ≤ position := by
   intro db time session epoch position applied invocation observed
-  rw [database_journal] at observed
-  have reply : ∃ round, HeadAnswers (run.state time).log session applied invocation round ∧
-      HeadReply (run.state time).log.keeper round epoch position true :=
+  have reply : ∃ round, HeadAnswers (logs time) session applied invocation round ∧
+      HeadReply (logs time).keeper round epoch position true :=
     (observed_home observed).2
   obtain ⟨round, answers, version, ⟨wrong, _⟩ | ⟨_, invokedAt, returned, started, answered⟩⟩ := reply
   · cases wrong
   · exact ⟨version, round, invokedAt, returned, answers, started, answered,
       fun _ _ _ acked before =>
-        t2i_fresh_read_covers_acks inj (reachable run time) answered started acked before⟩
+        t2i_fresh_read_covers_acks inj (tr.reachable time) answered started acked before⟩
 
 /-- Every head reply answers a head inquiry the service served: its round was invoked by the
 step that served an inquiry of the reply's session with the reply's applied position and
 invocation. The binding is the service's, never the caller's `others`. -/
-theorem headBound (run : Run (machine (backend H d0 home others))) :
+theorem Trace.headBound (tr : Trace H d0 home logs) :
     ∀ db time session epoch position applied linearizable invocation,
-      ((run.state time).database db).journal.observed session
+      (journalFor H d0 home others (logs time) db).observed session
           (.head epoch position applied linearizable invocation) →
-        ∃ round, HeadAnswers (run.state time).log session applied invocation round := by
+        ∃ round, HeadAnswers (logs time) session applied invocation round := by
   intro db time session epoch position applied linearizable invocation observed
-  rw [database_journal] at observed
-  have reply : ∃ round, HeadAnswers (run.state time).log session applied invocation round ∧
-      HeadReply (run.state time).log.keeper round epoch position linearizable :=
+  have reply : ∃ round, HeadAnswers (logs time) session applied invocation round ∧
+      HeadReply (logs time).keeper round epoch position linearizable :=
     (observed_home observed).2
   obtain ⟨round, answers, _⟩ := reply
   exact ⟨round, answers⟩
@@ -663,19 +672,19 @@ theorem headBound (run : Run (machine (backend H d0 home others))) :
 /-- A round's binding is made only by the step that invokes it, for the request that step served:
 before its invocation a round is bound to nothing, and a bound round stays bound to the same
 request. -/
-theorem heads_bound (run : Run (machine (backend H d0 home others))) (time round : Nat) :
-    ((run.state time).log.keeper.inv round = none → (run.state time).log.heads round = none) := by
+theorem Trace.heads_bound (tr : Trace H d0 home logs) (time round : Nat) :
+    ((logs time).keeper.inv round = none → (logs time).heads round = none) := by
   induction time with
   | zero =>
     intro _
-    obtain ⟨_, _, _, _, empty⟩ := run.initial.1
+    obtain ⟨_, _, _, _, empty⟩ := tr.born
     rw [empty]
   | succ time ih =>
     intro fresh
-    have ⟨a, move⟩ : ∃ a, Moves H d0 home (run.state time).log a (run.state (time + 1)).log :=
-      ⟨_, Next.log_project (run.next time)⟩
-    generalize (run.state time).log = s at move ih
-    generalize (run.state (time + 1)).log = t at move fresh ⊢
+    have ⟨a, move⟩ : ∃ a, Moves H d0 home (logs time) a (logs (time + 1)) :=
+      tr.moves time
+    generalize (logs time) = s at move ih
+    generalize (logs (time + 1)) = t at move fresh ⊢
     cases move with
     | idle => exact ih fresh
     | keep keeper step _ =>
@@ -688,5 +697,124 @@ theorem heads_bound (run : Run (machine (backend H d0 home others))) (time round
       rw [after, ih before]
       simp
     | reclaim _ _ _ => exact ih fresh
+
+/-! ## The runs of the deployment -/
+
+/-- The log of a deployment run is a trace. -/
+theorem logTrace (run : Run (machine (backend H d0 home others))) : Trace H d0 home fun n => (run.state n).log :=
+  ⟨run.initial.1, fun n => ⟨_, Next.log_project (run.next n)⟩⟩
+
+/-- Isolation along a run: every database but the served one has an empty history and observes
+nothing, at every time. -/
+theorem isolated (run : Run (machine (backend H d0 home others))) :
+    ∀ time target, target ≠ home →
+      ((run.state time).database target).journal.view.history = [] ∧
+        ∀ session o, ¬ ((run.state time).database target).journal.observed session o :=
+  (logTrace run).isolated (others := others)
+
+/-- Every state of a run over the Logkeeper-backed backend is a reachable keeper state. -/
+theorem reachable (run : Run (machine (backend H d0 home others))) (time : Nat) :
+    Reachable H d0 (run.state time).log.keeper :=
+  (logTrace run).reachable time
+
+/-- The keeper states of a run are joined by keeper steps. -/
+theorem keeperSteps (run : Run (machine (backend H d0 home others))) (i : Nat) :
+    ∀ k, Steps H d0 (run.state i).log.keeper (run.state (i + k)).log.keeper :=
+  (logTrace run).keeperSteps i
+
+/-- RTDB's released floor only rises. -/
+theorem floor_mono (run : Run (machine (backend H d0 home others))) {i j : Nat} (le : i ≤ j) :
+    (run.state i).log.floor ≤ (run.state j).log.floor :=
+  (logTrace run).floor_mono le
+
+/-- Every released floor is covered by a verified checkpoint of the run: the history was sealed or
+committed that far before any reader stops serving it. This names no stored image (`StandingImage`). -/
+theorem reclaimed (run : Run (machine (backend H d0 home others))) (time : Nat) :
+    (run.state time).log.floor = 0 ∨
+      CheckpointCovers H d0 (run.state time).log.keeper (run.state time).log.floor :=
+  (logTrace run).reclaimed time
+
+/-- Bijection `RTDBSubstrate.emptyAtStart`. -/
+theorem emptyAtStart (run : Run (machine (backend H d0 home others))) (db : DatabaseId) :
+    ((run.state 0).database db).journal.view.history = [] :=
+  (logTrace run).emptyAtStart (others := others) db
+
+/-- Bijection `RTDBSubstrate.frameAtPosition`: a frame in slot `index` sits at position
+`index + 1`, the position the keeper holds it at. -/
+theorem frameAtPosition (run : Run (machine (backend H d0 home others))) :
+    ∀ db time index {frame : Core.Framed V},
+      ((run.state time).database db).journal.view.history[index]? = some (some frame) →
+        frame.pos = index + 1 :=
+  (logTrace run).frameAtPosition (others := others)
+
+/-- Bijection `RTDBSubstrate.readBackAtPosition`: an observed read-back lies above the floor and
+names the frame the journal holds at that position. -/
+theorem readBackAtPosition (inj : ChainInjective H) (run : Run (machine (backend H d0 home others))) :
+    ∀ db time session epoch through digest,
+      ((run.state time).database db).journal.observed session (.readBack epoch through digest true) →
+      ((run.state time).database db).journal.view.floor < through ∧
+        ∃ frame, ((run.state time).database db).journal.view.history[through - 1]? =
+          some (some frame) ∧ frame.stored.digest = digest :=
+  (logTrace run).readBackAtPosition (others := others) inj
+
+/-- Bijection `RTDBSubstrate.journalStep`: between two times the served journal grows (history
+prefix and floor), or a declared loss cut it below its earlier head. -/
+theorem journal_step (inj : ChainInjective H) (run : Run (machine (backend H d0 home others)))
+    (db : DatabaseId) {i j : Nat} (le : i ≤ j) :
+    ((run.state i).database db).journal.view.Grows ((run.state j).database db).journal.view ∨
+      (((run.state j).database db).journal.view.history <+:
+          ((run.state i).database db).journal.view.history ∧
+        ((run.state j).database db).journal.view.head <
+          ((run.state i).database db).journal.view.head) :=
+  (logTrace run).journal_step (others := others) inj db le
+
+/-- An observed claim reply names the hot segment the keeper holds as head, with the cover its
+genesis continues from. -/
+theorem claimHeld (run : Run (machine (backend H d0 home others))) :
+    ∀ db time session epoch cover proposal,
+      ((run.state time).database db).journal.observed session (.claimed epoch cover proposal) →
+        ClaimHeld (run.state time).log.keeper cover :=
+  (logTrace run).claimHeld (others := others)
+
+/-- An observed sampled head reply reports the keeper's register version and installed journal
+head. -/
+theorem headSampled (run : Run (machine (backend H d0 home others))) :
+    ∀ db time session epoch position applied invocation,
+      ((run.state time).database db).journal.observed session
+          (.head epoch position applied false invocation) →
+        epoch = (run.state time).log.keeper.ver ∧
+          position = ((run.state time).database db).journal.view.head :=
+  (logTrace run).headSampled (others := others)
+
+/-- An observed linearizable head reply reports the register version and the answer of a fresh
+read round, which covers every position acknowledged before the round was invoked. -/
+theorem headFresh (inj : ChainInjective H) (run : Run (machine (backend H d0 home others))) :
+    ∀ db time session epoch position applied invocation,
+      ((run.state time).database db).journal.observed session
+          (.head epoch position applied true invocation) →
+        epoch = (run.state time).log.keeper.ver ∧
+          ∃ round invokedAt returned, HeadAnswers (run.state time).log session applied invocation round ∧
+            (run.state time).log.keeper.inv round = some invokedAt ∧
+            (run.state time).log.keeper.ans round = some (position, returned) ∧
+            ∀ segment p atTime, AckedAt (run.state time).log.keeper segment p atTime →
+              atTime < invokedAt → p ≤ position :=
+  (logTrace run).headFresh (others := others) inj
+
+/-- Every head reply answers a head inquiry the service served: its round was invoked by the
+step that served an inquiry of the reply's session with the reply's applied position and
+invocation. The binding is the service's, never the caller's `others`. -/
+theorem headBound (run : Run (machine (backend H d0 home others))) :
+    ∀ db time session epoch position applied linearizable invocation,
+      ((run.state time).database db).journal.observed session
+          (.head epoch position applied linearizable invocation) →
+        ∃ round, HeadAnswers (run.state time).log session applied invocation round :=
+  (logTrace run).headBound (others := others)
+
+/-- A round's binding is made only by the step that invokes it, for the request that step served:
+before its invocation a round is bound to nothing, and a bound round stays bound to the same
+request. -/
+theorem heads_bound (run : Run (machine (backend H d0 home others))) (time round : Nat) :
+    ((run.state time).log.keeper.inv round = none → (run.state time).log.heads round = none) :=
+  (logTrace run).heads_bound time round
 
 end RTDB.System.Compose.LogkeeperJournal

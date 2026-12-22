@@ -597,38 +597,49 @@ theorem Moves.framed {s t : Service W V X} {a : Act} (move : Moves H d0 home s a
     | head => exact framed_invoked
   | reclaim _ _ _ => exact .inl rfl
 
-/-- **The served history has no holes.** In every run of the Logkeeper-backed deployment, every slot of every
+variable {logs : Nat → Service W V X}
+
+/-- **The served history has no holes.** In every log trace, every slot of every
 database's served history at every time is a written frame (Bijection `SpineServed`'s `framed`). No keeper premise:
-the keepers' states of a run are clean (`Clean.init`, `Clean.step` over `Moves.framed`), and `H-inj` gives the
+the keepers' states of a trace are clean (`Clean.init`, `Clean.step` over `Moves.framed`), and `H-inj` gives the
 invariant a clean state's journal is read through. -/
-theorem served_framed (inj : ChainInjective H)
-    (run : Run (machine (backend H d0 home others))) (time : Nat) (db : DatabaseId) :
-    ∀ slot ∈ ((run.state time).database db).journal.view.history, slot.isSome = true := by
-  have clean : Clean (run.state time).log.keeper := by
+theorem _root_.RTDB.System.Compose.LogkeeperJournal.Trace.framed (inj : ChainInjective H)
+    (tr : Trace H d0 home logs) (time : Nat) (db : DatabaseId) :
+    ∀ slot ∈ (journalFor H d0 home others (logs time) db).view.history, slot.isSome = true := by
+  have clean : Clean (logs time).keeper := by
     induction time with
     | zero =>
-      obtain ⟨root, log0, start, _⟩ := run.initial.1
+      obtain ⟨root, log0, start, _⟩ := tr.born
       rw [start]
       exact Clean.init root log0
     | succ time ih =>
-      rcases Moves.framed (Next.log_project (run.next time)) with same | ⟨step, framed⟩
+      rcases Moves.framed (tr.moves time).choose_spec with same | ⟨step, framed⟩
       · rw [same]
         exact ih
-      · exact Clean.step inj (reachable run time) step framed ih
-  have keeper : HoleFree (run.state time).log.keeper :=
-    Clean.holeFree (reachable_inv inj (reachable run time)) clean
+      · exact Clean.step inj (tr.reachable time) step framed ih
+  have keeper : HoleFree (logs time).keeper :=
+    Clean.holeFree (reachable_inv inj (tr.reachable time)) clean
   intro slot mem
   by_cases same : db = home
-  · rw [database_journal_home run time same] at mem
-    have mapped : slot ∈ (RTDB.Log.Logkeeper.journal (run.state time).log.keeper).history.mapIdx
+  · rw [journalFor_home same] at mem
+    have mapped : slot ∈ (RTDB.Log.Logkeeper.journal (logs time).keeper).history.mapIdx
         (fun i slot => addressAt (i + 1) slot) := mem
     obtain ⟨i, inside, found⟩ := List.mem_iff_getElem.mp mapped
     rw [List.getElem_mapIdx] at found
     rw [← found]
     simp only [addressAt, Option.isSome_map]
     exact keeper _ (List.getElem_mem ..)
-  · rw [database_journal_other run time same] at mem
+  · rw [journalFor_other same] at mem
     simp [emptyJournal] at mem
+
+/-- **The served history has no holes.** In every run of the Logkeeper-backed deployment, every slot of every
+database's served history at every time is a written frame (Bijection `SpineServed`'s `framed`). No keeper premise:
+the keepers' states of a run are clean (`Clean.init`, `Clean.step` over `Moves.framed`), and `H-inj` gives the
+invariant a clean state's journal is read through. -/
+theorem served_framed (inj : ChainInjective H)
+    (run : Run (machine (backend H d0 home others))) (time : Nat) (db : DatabaseId) :
+    ∀ slot ∈ ((run.state time).database db).journal.view.history, slot.isSome = true :=
+  (logTrace run).framed (others := others) inj time db
 
 end HoleFree
 
