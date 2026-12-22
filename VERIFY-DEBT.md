@@ -1989,3 +1989,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   Keepers need empty media as above: log format 30, store version 18 and wire 0xD2 are unchanged from f57f7a708.
 - verify(lean): LogkeeperJournal head rounds bound to the inquiry they answer (Service.heads, HeadAnswers, headBound, heads_bound).
   Owes Lean `RTDB.System.Compose.LogkeeperJournal` (risks: `split at` in inv_none_back, `generalize` over run states in heads_bound).
+- verify(lean): LogkeeperJournal backend per-database (backend H d0 home others; Moves.own, journal_other, isolated).
+  Owes Lean `RTDB.System.Compose.LogkeeperJournal` (risks: `simp only [database_journal]` in journal_step, `case neg` after by_cases).
