@@ -50,6 +50,7 @@ S3, Azure and GCS rely on single-use operation identifiers, filesystem storage o
 A reply for another handle cannot supply a fence, a successful transfer or even a negative observation for this one.
 `rtdb-read-tiers` owns the sealed-byte disk cache and peer read tiers with no keys or plaintext; `rtdb-scratch` owns always-sealed local spill storage.
 The shared `CacheBudget` also funds process-local decoded Arrow batches, which never enter the disk or peer tiers.
+The decoded cache takes a `ScopedKey<PoolId, ObjectKey>` and `BufferPool` supplies its own `PoolId`, which only the budget makes, so a pool cannot name a page that another pool decoded.
 A [pool observation](../../rust/crates/unit-store/src/cache.rs) attributes transfers, file routes, decoded page visits and event materialization to that view alone.
 A visited page may already be decoded.
 The [Changes reader](read.md#retained-history-work-for-changes) reports its history admission separately.

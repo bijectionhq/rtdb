@@ -13,12 +13,12 @@ use std::{
 
 use rtdb_blob::{
     error::{Error, Result},
-    key::ObjectKey,
+    key::ObjectKey, scoped::ScopedKey,
 };
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use logkeeper_contract::effects::Monotonic;
 
-use crate::decoded_cache::{DecodedBatchCache, DecodedCacheKey, DecodedCacheStats};
+use crate::decoded_cache::{DecodedBatchCache, DecodedCacheKey, DecodedCacheStats, PoolId};
 
 /// Monitor Object: the ONE memory admission ceiling shared by every buffer pool on a node (Pass L §2, §3.3, I01-49).
 /// Every wire read lease and every resident decoded hot-batch entry is charged to this budget's [`MemoryBudget`].
@@ -75,8 +75,8 @@ impl CacheBudget {
         &self.memory
     }
 
-    pub fn next_pool_id(&self) -> u64 {
-        self.pools.fetch_add(1, Ordering::Relaxed)
+    pub fn next_pool_id(&self) -> PoolId {
+        PoolId(self.pools.fetch_add(1, Ordering::Relaxed))
     }
 
     pub fn retained_bytes(&self) -> usize {
@@ -134,7 +134,7 @@ impl CacheBudget {
     /// Looks up a typed immutable decoded page in the sharded hot-batch cache in O(1).
     pub fn get_decoded<T: Send + Sync + 'static>(
         &self,
-        unit: &ObjectKey,
+        unit: ScopedKey<PoolId, ObjectKey>,
         page: usize,
         projection_fingerprint: u64,
         accepts: impl FnOnce(&T) -> bool,
@@ -146,7 +146,7 @@ impl CacheBudget {
     /// A reader that does not charge the whole value to its own budget holds this for as long as it holds the value.
     pub fn get_decoded_held<T: Send + Sync + 'static>(
         &self,
-        unit: &ObjectKey,
+        unit: ScopedKey<PoolId, ObjectKey>,
         page: usize,
         projection_fingerprint: u64,
         accepts: impl FnOnce(&T) -> bool,
@@ -154,7 +154,7 @@ impl CacheBudget {
         if rtdb_effects::buggify!("cache.decoded.bypass_hit", 120_000) {
             return None;
         }
-        let key = DecodedCacheKey::new(unit.clone(), page, projection_fingerprint);
+        let key = DecodedCacheKey::new(unit, page, projection_fingerprint);
         let (value, reservation) = self.decoded_batches
             .get_if(&key, |value| value.downcast_ref::<T>().is_some_and(accepts))?;
         Some((value.downcast::<T>().ok()?, reservation))
@@ -163,7 +163,7 @@ impl CacheBudget {
     /// Inserts a typed immutable decoded page into the sharded hot-batch cache under [`MemoryBudget`].
     pub fn insert_decoded<T: Send + Sync + 'static>(
         &self,
-        unit: ObjectKey,
+        unit: ScopedKey<PoolId, ObjectKey>,
         page: usize,
         projection_fingerprint: u64,
         value: Arc<T>,
@@ -178,7 +178,7 @@ impl CacheBudget {
     /// As [`Self::insert_decoded`], answering with the entry's reservation, or `None` where it was not cached.
     pub fn insert_decoded_held<T: Send + Sync + 'static>(
         &self,
-        unit: ObjectKey,
+        unit: ScopedKey<PoolId, ObjectKey>,
         page: usize,
         projection_fingerprint: u64,
         value: Arc<T>,
@@ -197,7 +197,7 @@ impl CacheBudget {
         if *current == generation { publish(); }
     }
 
-    /// Immediately purges every cached decoded page belonging to `unit` and releases its memory credit.
+    /// Immediately purges every cached decoded page belonging to `unit`, of every pool, and releases its memory credit.
     pub fn invalidate_decoded_unit(&self, unit: &ObjectKey) -> usize {
         let mut generation = self.fills.write();
         *generation = generation.wrapping_add(1);
@@ -253,7 +253,8 @@ mod tests {
     fn reserve_in_sheds_decoded_cache_entries_under_pressure_and_invalidate_releases_credit() {
         let budget = CacheBudget::new(1024, rtdb_effects::system::monotonic());
         let key = ObjectKey::new("unit/hot").unwrap();
-        assert!(budget.insert_decoded(key.clone(), 0, 1, Arc::new(vec![1u8; 400]), 400));
+        let hot = ScopedKey::new(budget.next_pool_id(), key.clone());
+        assert!(budget.insert_decoded(hot.clone(), 0, 1, Arc::new(vec![1u8; 400]), 400));
         assert_eq!(budget.retained_bytes(), 400);
         assert_eq!(budget.decoded_cache_stats().resident_bytes, 400);
 
@@ -265,7 +266,7 @@ mod tests {
         assert_eq!(budget.retained_bytes(), 0);
 
         // Re-populate and verify cryptographic unit invalidation drops credit immediately.
-        assert!(budget.insert_decoded(key.clone(), 0, 1, Arc::new(vec![2u8; 300]), 300));
+        assert!(budget.insert_decoded(hot.clone(), 0, 1, Arc::new(vec![2u8; 300]), 300));
         assert_eq!(budget.retained_bytes(), 300);
         assert_eq!(budget.invalidate_decoded_unit(&key), 1);
         assert_eq!(budget.retained_bytes(), 0);
@@ -276,9 +277,10 @@ mod tests {
     fn a_held_entry_keeps_its_credit_through_eviction_and_invalidation_until_its_reader_drops() {
         let budget = CacheBudget::new(1024, rtdb_effects::system::monotonic());
         let key = ObjectKey::new("unit/hot").unwrap();
-        let inserted = budget.insert_decoded_held(key.clone(), 0, 1, Arc::new(vec![1u8; 400]), 400).unwrap();
+        let hot = ScopedKey::new(budget.next_pool_id(), key.clone());
+        let inserted = budget.insert_decoded_held(hot.clone(), 0, 1, Arc::new(vec![1u8; 400]), 400).unwrap();
         drop(inserted);
-        let (value, held) = budget.get_decoded_held::<Vec<u8>>(&key, 0, 1, |_| true).unwrap();
+        let (value, held) = budget.get_decoded_held::<Vec<u8>>(hot.clone(), 0, 1, |_| true).unwrap();
 
         // Pressure sheds the entry, but its storage is still in use, so the read past the ceiling is refused.
         assert!(budget.reserve_in(budget.memory(), 800).is_err());
@@ -290,11 +292,11 @@ mod tests {
 
         let (value, held) = {
             let value = Arc::new(vec![2u8; 300]);
-            let held = budget.insert_decoded_held(key.clone(), 0, 1, Arc::clone(&value), 300).unwrap();
+            let held = budget.insert_decoded_held(hot.clone(), 0, 1, Arc::clone(&value), 300).unwrap();
             (value, held)
         };
         assert_eq!(budget.invalidate_decoded_unit(&key), 1);
-        assert!(budget.get_decoded::<Vec<u8>>(&key, 0, 1, |_| true).is_none(), "no new reader finds an invalidated entry");
+        assert!(budget.get_decoded::<Vec<u8>>(hot.clone(), 0, 1, |_| true).is_none(), "no new reader finds an invalidated entry");
         assert_eq!(budget.retained_bytes(), 300);
         drop((value, held));
         assert_eq!(budget.retained_bytes(), 0);

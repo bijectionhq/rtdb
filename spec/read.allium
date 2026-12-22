@@ -238,6 +238,8 @@
 -- Reuse of decoded persisted pages never substitutes for the current cut, fork, mask, admission or erasure decisions.
 -- Every reader reserves its page bound including any required builder charge even on a hit.
 -- Reuse of decoded persisted index sections, trie metadata and physical IID membership blocks is bound to their sealed digests and unit keyring leases, accounted under the shared cache memory budget and purged immediately on unit erasure.
+-- A decoded page is known in the shared cache only under the buffer pool that cached it, so a database never reads a page another database decoded.
+-- The erase of a unit purges its pages of every pool.
 -- A cached persisted index section charges the caller's read admission for its selected range and applies the current cut and lineage erasure mask on every read.
 -- Whether or not the cache holds a section's run, a ranged read holds, masks and filters only the entries of its range.
 -- A read that shares a cached run keeps the run's cache credit until it finishes, so eviction or an erase purge never releases credit for storage still in use.

@@ -484,7 +484,7 @@ async fn read_section_cached(
     let identity = section_cache_fingerprint(key, &expected.sha256, cap, owned);
     let fp = u64::from_le_bytes(identity[..8].try_into().expect("digest prefix"));
 
-    if let Some((cached, resident)) = storage.budget().get_decoded_held::<ResidentSection>(
+    if let Some((cached, resident)) = storage.get_decoded_held::<ResidentSection>(
         &object.key,
         0,
         fp,
@@ -555,7 +555,7 @@ async fn read_section_cached(
                                     fingerprint: identity,
                                     object_digest: expected.sha256,
                                 });
-                                resident = storage.budget().insert_decoded_held(object.key.clone(), 0, fp, cached, size_bytes);
+                                resident = storage.insert_decoded_held(object.key.clone(), 0, fp, cached, size_bytes);
                             });
                         }
                     }

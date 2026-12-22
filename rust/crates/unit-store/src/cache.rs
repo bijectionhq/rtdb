@@ -8,7 +8,8 @@ use logkeeper_contract::effects::Monotonic;
 use std::ops::Range;
 use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
 
-use rtdb_read_tiers::cache::CacheBudget;
+use rtdb_blob::ScopedKey;
+use rtdb_read_tiers::{PoolId, cache::CacheBudget};
 
 #[derive(Clone)]
 pub struct CacheLease {
@@ -25,7 +26,7 @@ impl AsRef<[u8]> for CacheLease {
 pub struct DecodedLease {
     lease: crate::keyrings::RangeLease,
     generation: u64,
-    pool: u64,
+    pool: PoolId,
     budget: std::sync::Weak<CacheBudget>,
     unit: ObjectKey,
     evict: Arc<dyn Fn() + Send + Sync>,
@@ -122,7 +123,7 @@ pub struct BufferPool {
     store: Arc<UnitStore>,
     budget: Arc<CacheBudget>,
     memory: Arc<MemoryBudget>,
-    id: u64,
+    id: PoolId,
     scan_timing: Arc<ScanTiming>,
     read_ctx: crate::ReadContextSource,
 }
@@ -312,6 +313,34 @@ impl BufferPool {
     pub fn pool_retained_bytes(&self) -> usize { self.memory.used_bytes() }
 
     pub fn object_store(&self) -> &Arc<UnitStore> { &self.store }
+
+    /// A decoded page of `unit` that this pool or a view of it cached, if `accepts` takes it.
+    pub fn get_decoded<T: Send + Sync + 'static>(
+        &self, unit: &ObjectKey, page: usize, projection_fingerprint: u64, accepts: impl FnOnce(&T) -> bool,
+    ) -> Option<Arc<T>> {
+        self.budget.get_decoded(ScopedKey::new(self.id, unit.clone()), page, projection_fingerprint, accepts)
+    }
+
+    /// As [`Self::get_decoded`], with the reservation that funds the entry ([`CacheBudget::get_decoded_held`]).
+    pub fn get_decoded_held<T: Send + Sync + 'static>(
+        &self, unit: &ObjectKey, page: usize, projection_fingerprint: u64, accepts: impl FnOnce(&T) -> bool,
+    ) -> Option<(Arc<T>, Arc<MemoryReservation>)> {
+        self.budget.get_decoded_held(ScopedKey::new(self.id, unit.clone()), page, projection_fingerprint, accepts)
+    }
+
+    /// Caches a decoded page of `unit` for this pool and its views.
+    pub fn insert_decoded<T: Send + Sync + 'static>(
+        &self, unit: ObjectKey, page: usize, projection_fingerprint: u64, value: Arc<T>, size_bytes: usize,
+    ) -> bool {
+        self.budget.insert_decoded(ScopedKey::new(self.id, unit), page, projection_fingerprint, value, size_bytes)
+    }
+
+    /// As [`Self::insert_decoded`], answering with the entry's reservation, or `None` where it was not cached.
+    pub fn insert_decoded_held<T: Send + Sync + 'static>(
+        &self, unit: ObjectKey, page: usize, projection_fingerprint: u64, value: Arc<T>, size_bytes: usize,
+    ) -> Option<Arc<MemoryReservation>> {
+        self.budget.insert_decoded_held(ScopedKey::new(self.id, unit), page, projection_fingerprint, value, size_bytes)
+    }
 
     fn reserve(&self, bytes: usize) -> Result<Arc<MemoryReservation>> {
         self.budget.reserve_in(&self.memory, bytes)
@@ -598,6 +627,22 @@ mod pool_tests {
         assert_eq!(lease.as_slice(), b"first");
         drop(lease);
         assert_eq!(budget.retained_bytes(), 0, "the pool keeps nothing once the lease is dropped");
+    }
+
+    #[test]
+    fn a_decoded_page_serves_the_pool_that_cached_it_and_its_views_and_no_other_pool_of_the_budget() {
+        let budget = CacheBudget::new(1 << 20, rtdb_effects::system::monotonic());
+        let units = Arc::new(crate::memory::units());
+        let [first, second] = [(); 2].map(|()| BufferPool::with_budget(units.clone(), budget.clone()));
+        let unit = ObjectKey::new("~objects/a/0").unwrap();
+        let read = |pool: &BufferPool| pool.get_decoded::<u64>(&unit, 0, 1, |_| true).map(|value| *value);
+
+        assert!(first.insert_decoded(unit.clone(), 0, 1, Arc::new(7_u64), 64));
+        assert_eq!((read(&first), read(&first.observe_io().0), read(&second)), (Some(7), Some(7), None));
+        assert!(second.insert_decoded(unit.clone(), 0, 1, Arc::new(8_u64), 64));
+        assert_eq!((read(&first), read(&second)), (Some(7), Some(8)));
+        assert_eq!(budget.invalidate_decoded_unit(&unit), 2);
+        assert_eq!((read(&first), read(&second)), (None, None));
     }
 
     #[tokio::test]

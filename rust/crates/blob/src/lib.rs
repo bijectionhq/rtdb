@@ -15,6 +15,7 @@ pub mod profile;
 pub mod publish;
 pub mod read_lease;
 pub mod read_reservation;
+pub mod scoped;
 pub mod spaces;
 pub mod store;
 
@@ -44,6 +45,7 @@ pub use publish::{
 };
 pub use read_lease::ReadLease;
 pub use read_reservation::{ObjectReadAllocation, ReadReservation, RetainedBytes, reserve_read};
+pub use scoped::ScopedKey;
 pub use spaces::{
     ImmutableSpace, LeaseSpace, OpenedProvider, ProviderSpaces, RegisterSpace, RetirementHandle, UnitSpace,
 };

@@ -11,7 +11,7 @@ pub mod peer_cache;
 pub mod read_tiers;
 
 pub use cache::CacheBudget;
-pub use decoded_cache::{DECODED_CACHE_SHARDS, DecodedBatchCache, DecodedCacheKey, DecodedCacheStats};
+pub use decoded_cache::{DECODED_CACHE_SHARDS, DecodedBatchCache, DecodedCacheKey, DecodedCacheStats, PoolId};
 pub use disk_cache::{DiskCache, DiskCacheStats, DiskCacheTraffic, Geometry, Staged};
 pub use peer_cache::{
     MAX_PEER_RANGE_BYTES, PEER_CACHE_DOMAIN, PeerBytes, PeerCacheConfig, PeerFetch, PeerTransport,

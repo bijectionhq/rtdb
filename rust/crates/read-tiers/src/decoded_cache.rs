@@ -16,24 +16,39 @@ use std::{
 };
 
 use parking_lot::Mutex;
-use rtdb_blob::key::ObjectKey;
+use rtdb_blob::{ScopedKey, key::ObjectKey};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 
 /// Number of lock-striped LRU shards in [`DecodedBatchCache`].
 pub const DECODED_CACHE_SHARDS: usize = 16;
 
+/// One buffer pool of a [`crate::CacheBudget`], which alone makes these.
+///
+/// The budget's decoded cache is shared by every pool on a node, and it holds what a pool had to open a keyring for. A hit
+/// opens nothing, so an entry is known only under the pool that filled it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct PoolId(pub(crate) u64);
+
 /// Composite lookup key for a decoded persisted page.
 ///
 /// Includes the projection fingerprint so projected and full decoded pages never collide.
+///
+/// A unit without its pool names no entry:
+///
+/// ```compile_fail,E0308
+/// use rtdb_blob::ObjectKey;
+/// use rtdb_read_tiers::DecodedCacheKey;
+/// DecodedCacheKey::new(ObjectKey::new("~objects/a/1").unwrap(), 0, 0);
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct DecodedCacheKey {
-    pub unit: ObjectKey,
+    pub unit: ScopedKey<PoolId, ObjectKey>,
     pub page: usize,
     pub projection_fingerprint: u64,
 }
 
 impl DecodedCacheKey {
-    pub fn new(unit: ObjectKey, page: usize, projection_fingerprint: u64) -> Self {
+    pub fn new(unit: ScopedKey<PoolId, ObjectKey>, page: usize, projection_fingerprint: u64) -> Self {
         Self {
             unit,
             page,
@@ -42,10 +57,10 @@ impl DecodedCacheKey {
     }
 
     fn shard_index(&self) -> usize {
-        // FNV-1a 64-bit over (unit, page, projection_fingerprint) with SplitMix64 finalizer
+        // FNV-1a 64-bit over (unit, page, projection_fingerprint), whatever the pool, with SplitMix64 finalizer
         // so sequential page indices of the same hot unit distribute evenly across all 16 shards.
         let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-        for &b in self.unit.as_str().as_bytes() {
+        for &b in self.unit.key().as_str().as_bytes() {
             h ^= u64::from(b);
             h = h.wrapping_mul(0x0000_0100_0000_01b3);
         }
@@ -92,6 +107,7 @@ struct Shard<V: ?Sized> {
     head: Option<usize>,
     tail: Option<usize>,
     entries: HashMap<DecodedCacheKey, usize>,
+    /// By unit alone: an erase purges a unit under every pool.
     unit_keys: HashMap<ObjectKey, HashSet<DecodedCacheKey>>,
 }
 
@@ -175,7 +191,7 @@ impl<V: ?Sized> Shard<V> {
             }
         };
         self.unit_keys
-            .entry(key.unit.clone())
+            .entry(key.unit.key().clone())
             .or_default()
             .insert(key.clone());
         self.entries.insert(key.clone(), idx);
@@ -191,14 +207,14 @@ impl<V: ?Sized> Shard<V> {
     }
 
     fn remove_unit_key_ref(&mut self, key: &DecodedCacheKey) {
-        let remove_unit = if let Some(keys) = self.unit_keys.get_mut(&key.unit) {
+        let remove_unit = if let Some(keys) = self.unit_keys.get_mut(key.unit.key()) {
             keys.remove(key);
             keys.is_empty()
         } else {
             false
         };
         if remove_unit {
-            self.unit_keys.remove(&key.unit);
+            self.unit_keys.remove(key.unit.key());
         }
     }
 
@@ -451,7 +467,7 @@ impl<V: ?Sized + Send + Sync + 'static> DecodedBatchCache<V> {
     }
 
     /// Cryptographic erasure invalidation: immediately purges EVERY cached decoded page belonging
-    /// to `unit` across all shards and projection fingerprints, dropping their [`MemoryReservation`]s.
+    /// to `unit` across all pools, shards and projection fingerprints, dropping their [`MemoryReservation`]s.
     ///
     /// Returns the number of cached entries purged.
     pub fn invalidate_unit(&self, unit: &ObjectKey) -> usize {
@@ -545,13 +561,33 @@ mod tests {
         ObjectKey::new(name).unwrap()
     }
 
+    fn page_of(unit: ObjectKey, page: usize, projection_fingerprint: u64) -> DecodedCacheKey {
+        DecodedCacheKey::new(ScopedKey::new(PoolId(1), unit), page, projection_fingerprint)
+    }
+
+    #[test]
+    fn a_unit_cached_by_one_pool_is_absent_from_every_other_and_an_erase_purges_it_from_all() {
+        let budget = MemoryBudget::new(64 << 10);
+        let cache: DecodedBatchCache<u64> = DecodedBatchCache::new(32 << 10, Arc::clone(&budget));
+        let shared = unit("unit/a");
+        let of = |pool| DecodedCacheKey::new(ScopedKey::new(PoolId(pool), shared.clone()), 0, 1);
+
+        assert!(cache.insert(of(1), Arc::new(10), 64));
+        assert!(cache.get(&of(2)).is_none());
+        assert!(cache.insert(of(2), Arc::new(20), 64));
+        assert_eq!((*cache.get(&of(1)).unwrap(), *cache.get(&of(2)).unwrap()), (10, 20));
+        assert_eq!(cache.invalidate_unit(&shared), 2);
+        assert!(cache.get(&of(1)).is_none() && cache.get(&of(2)).is_none());
+        assert_eq!(budget.used_bytes(), 0);
+    }
+
     #[test]
     fn hot_decoded_cache_hits_return_same_arc_with_zero_repeat_decodes() {
         let budget = MemoryBudget::new(64 << 10);
         let cache: DecodedBatchCache<Vec<u8>> = DecodedBatchCache::new(32 << 10, Arc::clone(&budget));
 
-        let k_full = DecodedCacheKey::new(unit("unit/a"), 0, 1);
-        let k_proj = DecodedCacheKey::new(unit("unit/a"), 0, 2);
+        let k_full = page_of(unit("unit/a"), 0, 1);
+        let k_proj = page_of(unit("unit/a"), 0, 2);
 
         assert!(cache.get(&k_full).is_none());
         let full_val = Arc::new(vec![0xAA; 1024]);
@@ -583,11 +619,11 @@ mod tests {
 
         let u = unit("unit/hot");
         // Find 4 keys that land in the same shard so LRU ordering within a shard is exact.
-        let target_shard = DecodedCacheKey::new(u.clone(), 0, 1).shard_index();
+        let target_shard = page_of(u.clone(), 0, 1).shard_index();
         let mut same_shard_keys = Vec::new();
         let mut page = 0usize;
         while same_shard_keys.len() < 4 {
-            let k = DecodedCacheKey::new(u.clone(), page, 1);
+            let k = page_of(u.clone(), page, 1);
             if k.shard_index() == target_shard {
                 same_shard_keys.push(k);
             }
@@ -614,7 +650,7 @@ mod tests {
         assert_eq!(cache.stats().evictions, 1);
 
         // An entry larger than max_bytes is rejected cleanly without disturbing resident entries.
-        assert!(!cache.insert(DecodedCacheKey::new(u, 999, 1), Arc::new(999), 301));
+        assert!(!cache.insert(page_of(u, 999, 1), Arc::new(999), 301));
         assert_eq!(cache.resident_bytes(), 300);
         assert_eq!(budget.used_bytes(), 300);
     }
@@ -625,7 +661,7 @@ mod tests {
         let cache: DecodedBatchCache<usize> = DecodedBatchCache::new(1000, Arc::clone(&budget));
 
         for page in 0..32usize {
-            let key = DecodedCacheKey::new(unit("unit/spread"), page, 7);
+            let key = page_of(unit("unit/spread"), page, 7);
             assert!(cache.insert(key, Arc::new(page), 100));
             assert!(cache.resident_bytes() <= 1000);
             assert!(budget.used_bytes() <= 1000);
@@ -644,7 +680,7 @@ mod tests {
         let held = budget.reserve(budget.limit_bytes() - budget.used_bytes()).unwrap();
         assert_eq!(budget.used_bytes(), 1000);
         // Evicting existing cache entries makes room for a small insert, but a 900-byte insert fails.
-        assert!(!cache.insert(DecodedCacheKey::new(unit("unit/big"), 0, 1), Arc::new(1), 900));
+        assert!(!cache.insert(page_of(unit("unit/big"), 0, 1), Arc::new(1), 900));
         drop(held);
     }
 
@@ -660,7 +696,7 @@ mod tests {
         for page in 0..20usize {
             for fp in [1u64, 2, 3] {
                 assert!(cache.insert(
-                    DecodedCacheKey::new(erased_unit.clone(), page, fp),
+                    page_of(erased_unit.clone(), page, fp),
                     Arc::new(vec![1; 256]),
                     256,
                 ));
@@ -669,7 +705,7 @@ mod tests {
         // Populate 5 pages for surviving_unit.
         for page in 0..5usize {
             assert!(cache.insert(
-                DecodedCacheKey::new(surviving_unit.clone(), page, 1),
+                page_of(surviving_unit.clone(), page, 1),
                 Arc::new(vec![2; 512]),
                 512,
             ));
@@ -690,11 +726,11 @@ mod tests {
 
         for page in 0..20usize {
             for fp in [1u64, 2, 3] {
-                assert!(cache.get(&DecodedCacheKey::new(erased_unit.clone(), page, fp)).is_none());
+                assert!(cache.get(&page_of(erased_unit.clone(), page, fp)).is_none());
             }
         }
         for page in 0..5usize {
-            assert!(cache.get(&DecodedCacheKey::new(surviving_unit.clone(), page, 1)).is_some());
+            assert!(cache.get(&page_of(surviving_unit.clone(), page, 1)).is_some());
         }
 
         // Idempotent second invalidation purges 0 entries.
@@ -723,11 +759,11 @@ mod tests {
                         } else {
                             ((tid * 31 + iter) % 64, (iter % 3) as u64)
                         };
-                        let key = DecodedCacheKey::new(u_hot.clone(), page, fp);
+                        let key = page_of(u_hot.clone(), page, fp);
                         if cache.get(&key).is_none() {
                             cache.insert(key, Arc::new(page), 128);
                         }
-                        let ekey = DecodedCacheKey::new(u_ephemeral.clone(), iter % 8, 99);
+                        let ekey = page_of(u_ephemeral.clone(), iter % 8, 99);
                         cache.insert(ekey, Arc::new(iter), 128);
                         if iter % 25 == 0 {
                             cache.invalidate_unit(&u_ephemeral);
@@ -759,7 +795,7 @@ mod tests {
         let u = unit("unit/sharded-counters");
         let num_pages = 32usize;
         for p in 0..num_pages {
-            assert!(cache.insert(DecodedCacheKey::new(u.clone(), p, 1), Arc::new(p), 64));
+            assert!(cache.insert(page_of(u.clone(), p, 1), Arc::new(p), 64));
         }
 
         let threads = 8usize;
@@ -773,9 +809,9 @@ mod tests {
                 scope.spawn(move || {
                     barrier.wait();
                     for i in 0..iters {
-                        let hit_key = DecodedCacheKey::new(u.clone(), (tid * 7 + i) % num_pages, 1);
+                        let hit_key = page_of(u.clone(), (tid * 7 + i) % num_pages, 1);
                         assert!(cache.get(&hit_key).is_some());
-                        let miss_key = DecodedCacheKey::new(u.clone(), num_pages + ((tid + i) % 16), 1);
+                        let miss_key = page_of(u.clone(), num_pages + ((tid + i) % 16), 1);
                         assert!(cache.get(&miss_key).is_none());
                     }
                 });

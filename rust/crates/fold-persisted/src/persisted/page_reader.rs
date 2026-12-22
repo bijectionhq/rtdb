@@ -181,7 +181,7 @@ pub fn resident_trie_leases(
         let meta_digest = trie.metadata_file.expected.as_ref()?.sha256;
         let meta_length = trie.metadata_file_size?;
         let meta_fp = metadata_cache_fingerprint(&meta_digest, meta_length);
-        let cached_meta = storage.budget().get_decoded::<ResidentKeyedMetadata>(
+        let cached_meta = storage.get_decoded::<ResidentKeyedMetadata>(
             &meta_key,
             0,
             meta_fp,
@@ -196,7 +196,7 @@ pub fn resident_trie_leases(
             let data_key = trie.data_key();
             let data_digest = trie.data.expected.as_ref()?.sha256;
             let data_lease = cached_meta.pages.iter().find_map(|page| {
-                storage.budget().get_decoded::<ResidentPage>(
+                storage.get_decoded::<ResidentPage>(
                     &data_key,
                     page.page,
                     full_fp,
@@ -206,7 +206,7 @@ pub fn resident_trie_leases(
                             && cached.object == Some(data_digest)
                     },
                 ).or_else(|| {
-                    storage.budget().get_decoded::<ResidentPage>(
+                    storage.get_decoded::<ResidentPage>(
                         &data_key,
                         page.page,
                         id_fp,
@@ -732,7 +732,7 @@ impl PageReader {
         // The small fingerprint selects a candidate only. Bind the complete projection,
         // published object and page commitment before considering it a hit.
         let reusable = digest.is_some() && self.published_digest().is_some();
-        if reusable && let Some(cached) = self.storage.budget().get_decoded::<ResidentPage>(
+        if reusable && let Some(cached) = self.storage.get_decoded::<ResidentPage>(
             &self.key, page, fp, |cached| {
                 cached.lease.admits(&self.storage, &self.key)
                     && cached.projection == identity && cached.digest == digest
@@ -786,7 +786,7 @@ impl PageReader {
                     entry: Arc::clone(&entry), lease: lease.clone(), projection: identity,
                     object: self.published_digest(), digest, bound: base,
                 });
-                self.storage.budget().insert_decoded(self.key.clone(), page, fp, resident, size_bytes);
+                self.storage.insert_decoded(self.key.clone(), page, fp, resident, size_bytes);
             });
         }
         Ok((entry, charged))
@@ -1134,7 +1134,7 @@ pub async fn read_point_directory(
     let meta_digest = trie.and_then(|trie| trie.metadata_file.expected.as_ref().map(|expected| expected.sha256));
     if let Some(digest) = meta_digest {
         let fp = point_directory_cache_fingerprint(&digest, length, index.prefix_length);
-        if let Some(cached) = storage.budget().get_decoded::<ResidentPointDirectory>(
+        if let Some(cached) = storage.get_decoded::<ResidentPointDirectory>(
             key,
             0,
             fp,
@@ -1185,7 +1185,7 @@ pub async fn read_point_directory(
                 prefix_length: index.prefix_length,
                 charge_bytes: bound,
             });
-            storage.budget().insert_decoded(key.clone(), 0, fp, resident, cache_bytes);
+            storage.insert_decoded(key.clone(), 0, fp, resident, cache_bytes);
         });
         point
     } else {
@@ -1296,7 +1296,7 @@ impl MembershipReader {
         }
         if let Some(digest) = self.meta_digest {
             let fp = membership_cache_fingerprint(&digest, page, &range);
-            if let Some(cached) = storage.budget().get_decoded::<ResidentMembershipBlock>(
+            if let Some(cached) = storage.get_decoded::<ResidentMembershipBlock>(
                 &self.key,
                 page,
                 fp,
@@ -1339,7 +1339,7 @@ impl MembershipReader {
                             lease: decoded_lease.clone(),
                             object_digest: digest,
                         });
-                        storage.budget().insert_decoded(self.key.clone(), page, fp, resident, size_bytes);
+                        storage.insert_decoded(self.key.clone(), page, fp, resident, size_bytes);
                     });
                 }
             }
@@ -2015,7 +2015,7 @@ impl KeyedTrie {
 
         if let (Some(digest), Some(length)) = (meta_digest, trie.metadata_file_size) {
             let fp = metadata_cache_fingerprint(&digest, length);
-            if let Some(cached) = storage.budget().get_decoded::<ResidentKeyedMetadata>(
+            if let Some(cached) = storage.get_decoded::<ResidentKeyedMetadata>(
                 &meta_key,
                 0,
                 fp,
@@ -2105,7 +2105,7 @@ impl KeyedTrie {
                                 object_digest: digest,
                                 charge_bytes,
                             });
-                            storage.budget().insert_decoded(meta_key.clone(), 0, fp, resident, cache_bytes);
+                            storage.insert_decoded(meta_key.clone(), 0, fp, resident, cache_bytes);
                         });
                     }
                 }
