@@ -5,7 +5,7 @@
   "verus_areas": ["verification/verus", "verification/rtdb/dependencies"],
   "links": ["verification/rtdb/link/specs.json"],
   "mechanical_glue": {
-    "local_crates": ["rtdb_"],
+    "libraries": ["std", "bytes", "parking_lot", "tokio"],
     "macros": ["format", "format_args", "write", "writeln", "vec", "concat", "stringify", "line", "file", "column",
                "module_path", "trace", "debug", "info", "warn", "error"],
     "paths": ["Arc::new", "Arc::clone", "Rc::new", "Rc::clone", "Box::new", "Box::pin", "Vec::new", "Vec::with_capacity",
@@ -15,9 +15,7 @@
               "Duration::from_nanos", "Bytes::from_static", "Bytes::new", "PhantomData::default", "io::Error::new", "io::Error::other"],
     "methods": ["clone", "as_ref", "as_mut", "borrow", "borrow_mut", "as_slice", "as_str", "as_bytes", "as_path",
                 "to_vec", "to_owned", "into", "iter", "iter_mut", "into_iter", "into_inner", "cloned", "copied",
-                "by_ref", "as_deref"],
-    "functions": ["drop"],
-    "aliases": {"into": "from"}
+                "by_ref", "as_deref"]
   },
   "units": [
     {"prefix": "rust/crates/", "tier": "kernel"},

@@ -1,0 +1,1158 @@
+"""Mechanical glue: which production functions provably decide nothing.
+
+`certify` takes the census rows and marks an open function `glue` when
+
+  1. its body parses in the mechanical grammar of `rust_ast.BodyReader` (projection,
+     construction, assignment, calls, `?`, `.await`, listed macros; every branch, loop,
+     closure, operator, cast, index and range is outside that grammar),
+  2. it answers with something it was given or called for, not a constant, and does not
+     discard a `Result`, and
+  3. every function it calls, found through modules, imports and types, is verified,
+     linked or itself glue, or is a listed decision-free library operation.
+
+A callee is never found by its name alone. When the source does not determine a
+receiver's type, or a path does not resolve, the function stays open and `reason` on its
+row says so. A call through a trait counts only when every production implementation does.
+Glue is the least fixpoint: recursion certifies nothing.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import tomllib
+from collections import defaultdict
+from pathlib import Path
+
+from rust_ast import (Adt, Alias, Const, Decides, FORMAT_MACROS, Fn, Impl, ItemReader, Module, TRACE_MACROS, Trait,
+                      BodyReader, Unreadable)
+
+COVERED = ("verified", "linked", "glue")
+BASIS = "mechanical: no branch, calls only covered code"
+
+# Attributes that leave a function's body as written. Any other may rewrite it.
+INERT_ATTRIBUTES = {
+    "allow", "expect", "warn", "deny", "forbid", "inline", "must_use", "doc", "deprecated", "cold", "track_caller",
+    "cfg", "cfg_attr", "instrument", "tracing::instrument", "rustfmt::skip", "clippy::allow", "no_mangle",
+}
+PRIMITIVES = {"bool", "char", "str", "u8", "u16", "u32", "u64", "u128", "usize", "i8", "i16", "i32", "i64", "i128",
+              "isize", "f32", "f64"}
+PRELUDE = {
+    **{n: ("std", "option", n) for n in ("Option",)}, "Some": ("std", "option", "Option", "Some"),
+    "None": ("std", "option", "Option", "None"), "Result": ("std", "result", "Result"),
+    "Ok": ("std", "result", "Result", "Ok"), "Err": ("std", "result", "Result", "Err"),
+    "Vec": ("std", "vec", "Vec"), "String": ("std", "string", "String"), "Box": ("std", "boxed", "Box"),
+    "Default": ("std", "default", "Default"), "From": ("std", "convert", "From"), "Into": ("std", "convert", "Into"),
+    "AsRef": ("std", "convert", "AsRef"), "AsMut": ("std", "convert", "AsMut"), "TryFrom": ("std", "convert", "TryFrom"),
+    "TryInto": ("std", "convert", "TryInto"), "Clone": ("std", "clone", "Clone"), "Copy": ("std", "marker", "Copy"),
+    "Send": ("std", "marker", "Send"), "Sync": ("std", "marker", "Sync"), "Sized": ("std", "marker", "Sized"),
+    "Unpin": ("std", "marker", "Unpin"), "Drop": ("std", "ops", "Drop"), "drop": ("std", "mem", "drop"),
+    "Fn": ("std", "ops", "Fn"), "FnMut": ("std", "ops", "FnMut"), "FnOnce": ("std", "ops", "FnOnce"),
+    "Iterator": ("std", "iter", "Iterator"), "IntoIterator": ("std", "iter", "IntoIterator"),
+    "Extend": ("std", "iter", "Extend"), "ToString": ("std", "string", "ToString"),
+    "ToOwned": ("std", "borrow", "ToOwned"), "PartialEq": ("std", "cmp", "PartialEq"), "Eq": ("std", "cmp", "Eq"),
+    "PartialOrd": ("std", "cmp", "PartialOrd"), "Ord": ("std", "cmp", "Ord"),
+    **{n: ("std", n) for n in PRIMITIVES},
+}
+STD_DERIVES = {"Clone", "Copy", "Debug", "Default", "PartialEq", "Eq", "PartialOrd", "Ord", "Hash"}
+# Library types whose methods reach the value they hold.
+DEREF = {"std:Arc", "std:Rc", "std:Box", "std:Pin", "std:Guard", "std:Cow"}
+COLLECTIONS = {"std:" + n for n in ("Vec", "VecDeque", "BTreeSet", "BTreeMap", "HashSet", "HashMap", "BinaryHeap",
+                                    "String")}
+# Building a std collection decides nothing of its own (22 Dec coordinator ruling).
+BUILDING = {"extend", "insert", "push", "push_back", "push_front", "retain"}
+# Taking a lock guard is a trusted library call for these locks only (assumptions.md).
+POISONING_LOCKS = {"std:Mutex", "std:RwLock"}
+PLAIN_LOCKS = {"parking_lot:Mutex", "parking_lot:RwLock"}
+SAME_TYPE = {"clone", "cloned", "copied", "by_ref", "to_owned", "as_mut", "as_ref", "borrow", "borrow_mut", "to_vec",
+             "as_slice"}
+RESULT, OPTION, FUTURE = ("std", "result", "Result"), ("std", "option", "Option"), ("std", "future", "Future")
+UNIT = ("tuple", ())
+
+
+# Types: ("repo", Adt, args) ("lib", path, args) ("param", name, traits) ("dyn", traits)
+#        ("tuple", types) ("poison", T), the answer of a poisoning lock, ("value", Fn, T), a named
+#        function passed as a value, or None when the source does not determine it.
+# `traits` holds Trait objects and library trait paths. References are erased.
+
+def lib(path, *args):
+    return ("lib", path, args)
+
+
+def short(ty) -> str:
+    return f"{ty[1][0]}:{ty[1][-1]}" if ty and ty[0] == "lib" else ""
+
+
+def show(ty) -> str:
+    if ty is None:
+        return "an undetermined type"
+    if ty[0] == "repo":
+        return ty[1].name
+    return ty[1][-1] if ty[0] == "lib" else ty[1] if ty[0] == "param" else "a " + ty[0] + " type"
+
+
+class Scope:
+    """Where a type is written: its module, `Self`, and what each generic name stands for."""
+
+    def __init__(self, module, self_ty=None, generics=None, impl=None):
+        self.module, self.self_ty, self.generics, self.impl = module, self_ty, generics or {}, impl
+
+
+class Index:
+    """The repository's modules, types, traits and impls."""
+
+    def __init__(self, root: Path, files, wanted, macros, library_dirs=()):
+        """`files` are the production sources; bodies are read for the (path, line) in `wanted`."""
+        self.root, self.files = root, set(files)
+        self.wanted, self.listed_macros = wanted, set(macros)
+        self.bodies: dict[int, object] = {}          # id(Fn) -> block, or the reason it decides
+        self.fns: dict[tuple[str, int, str], list[Fn]] = defaultdict(list)
+        self.crates: dict[str, Module] = {}           # crate id -> root module
+        self.externs: dict[str, dict[str, object]] = {}  # crate id -> extern name -> crate id or None (library)
+        self.macro_names: set[str] = set()
+        self.unseen_traits: set[str] = set()          # traits a macro or a derive may implement
+        self.modules: list[Module] = []
+        self.found: dict = {}
+        self.library_dirs = tuple(library_dirs)
+        self.read_crates()
+        self.macros_ok = self.listed_macros - self.macro_names
+        self.index_impls()
+
+    # ------------------------------------------------------------ loading
+
+    def read_crates(self):
+        manifests = {}
+        for path in sorted({p for f in self.files for p in map(str, Path(f).parents)}):
+            manifest = self.root / path / "Cargo.toml"
+            if manifest.is_file():
+                manifests[path] = tomllib.loads(manifest.read_text())
+        workspace = {}
+        for data in manifests.values():
+            workspace.update(data.get("workspace", {}).get("dependencies", {}))
+        roots, by_package = {}, {}
+        for path, data in manifests.items():
+            if "package" not in data or path.startswith(self.library_dirs):
+                continue
+            package = data["package"]["name"]
+            source = str(Path(path) / data.get("lib", {}).get("path", "src/lib.rs"))
+            if source in self.files:
+                roots[path] = source
+                by_package[package] = path
+            mains = [b.get("path") for b in data.get("bin", []) if b.get("path")] + ["src/main.rs"]
+            mains += [str(Path(f).relative_to(path)) for f in self.files if f.startswith(f"{path}/src/bin/")]
+            for main in mains:
+                if str(Path(path) / main) in self.files:
+                    roots[f"{path}#{main}"] = str(Path(path) / main)
+        names = {}
+        for package, path in by_package.items():
+            names[package] = manifests[path].get("lib", {}).get("name", package).replace("-", "_")
+        for crate in roots:
+            path = crate.split("#")[0]
+            data, externs = manifests[path], {}
+            tables = [data] + list(data.get("target", {}).values())
+            for table in tables:
+                for section in ("dependencies", "build-dependencies"):
+                    for key, spec in table.get(section, {}).items():
+                        spec = spec if isinstance(spec, dict) else {}
+                        if spec.get("workspace"):
+                            shared = workspace.get(key, {})
+                            spec = {**(shared if isinstance(shared, dict) else {}), **spec}
+                        package = spec.get("package", key)
+                        local = by_package.get(package)
+                        if local is None and "path" in spec:
+                            local = next((by_package[p] for p, n in names.items() if n == key.replace("-", "_")), None)
+                        name = names[package] if package in names and "package" not in spec else key.replace("-", "_")
+                        externs[name] = local
+            if "#" in crate and path in roots:
+                externs[names[data["package"]["name"]]] = path
+            self.externs[crate] = externs
+        for crate, source in roots.items():
+            root = Module(crate, (), source, None)
+            self.crates[crate] = root
+            self.load(root, source, str(Path(source).parent))
+
+    def load(self, module: Module, source: str, directory: str):
+        """Read `source` into `module`; its child modules live under `directory`."""
+        module.file = source
+        try:
+            reader = ItemReader((self.root / source).read_text(errors="replace"), source)
+        except Unreadable:
+            module.unread += 1
+            return
+        reader.items(reader.cursor(), module)
+        self.macro_names |= reader.macros
+        self.unseen_traits |= reader.macro_traits | (reader.derives - STD_DERIVES)
+        body = BodyReader(reader.tokens, reader.pairs, self.listed_macros)
+        self.adopt(module, source, directory, body)
+
+    def adopt(self, module: Module, source: str, directory: str, body: BodyReader):
+        self.modules.append(module)
+        for fn in module.fns:
+            self.fns[(source, fn.line, fn.name)].append(fn)
+            if (source, fn.line) in self.wanted and fn.span:
+                try:
+                    self.bodies[id(fn)] = body.body(fn.span)
+                except Decides as reason:
+                    self.bodies[id(fn)] = str(reason)
+        for name, path, child in module.children:
+            if child.file is not None:
+                self.adopt(child, source, f"{directory}/{name}", body)
+                continue
+            here = str(Path(source).parent)
+            options = [f"{here}/{path}"] if path else [f"{directory}/{name}.rs", f"{directory}/{name}/mod.rs"]
+            for option in options:
+                option = os.path.normpath(option)
+                if option in self.files:
+                    own = Path(option).name == "mod.rs" or path
+                    self.load(child, option, str(Path(option).parent) if own else str(Path(option).with_suffix("")))
+                    break
+            else:
+                module.unread += 1
+
+    def index_impls(self):
+        self.inherent: dict = defaultdict(list)     # (type head, name) -> [(Impl, Fn)]
+        self.by_trait: dict = defaultdict(list)     # trait -> [Impl]
+        self.of_type: dict = defaultdict(list)      # type head -> [Impl] with a trait
+        self.blanket: list[Impl] = []
+        self.unknown_impls: dict = defaultdict(list)  # method name -> [Fn] of impls on undetermined types
+        self.implements: dict[int, object] = {}     # id(Impl) -> its Trait, library path or None
+        for module in self.modules:
+            for im in module.impls:
+                scope = self.impl_scope(im)
+                head = self.head(scope.self_ty)
+                trait = self.implements[id(im)] = self.trait_of(im)
+                for fns in im.fns.values():
+                    for fn in fns:
+                        if head is None:
+                            self.unknown_impls[fn.name].append(fn)
+                if im.trait is None:
+                    for name, fns in im.fns.items():
+                        self.inherent[(head, name)].extend((im, fn) for fn in fns)
+                    continue
+                self.by_trait[self.trait_key(trait)].append(im)
+                if head == "param":
+                    self.blanket.append(im)
+                elif head is not None:
+                    self.of_type[head].append(im)
+
+    @staticmethod
+    def trait_key(trait):
+        return trait.key if isinstance(trait, Trait) else trait[-1] if trait else None
+
+    def trait_of(self, im: Impl):
+        """The Trait, or the library path, an impl implements; None when undetermined."""
+        if im.trait is None or im.trait[0] != "path":
+            return None
+        refs = self.traits((("path", im.trait[1], ()),), Scope(im.module))
+        return refs[0] if refs else None
+
+    @staticmethod
+    def head(ty):
+        if ty is None:
+            return None
+        if ty[0] == "repo":
+            return ty[1].key
+        if ty[0] == "lib":
+            return short(ty)
+        return ty[0]
+
+    # ------------------------------------------------------------ names
+
+    def extern(self, crate: str, name: str):
+        if name in ("std", "core", "alloc"):
+            return [("std",)]
+        externs = self.externs.get(crate, {})
+        if name in externs:
+            local = externs[name]
+            return [self.crates[local]] if local else [(name,)]
+        return []
+
+    def find(self, module: Module, name: str, seen=frozenset()):
+        """What `name` means in `module`: items, or library paths as tuples."""
+        key = (id(module), name)
+        if key in seen:
+            return []
+        if not seen and key in self.found:
+            return self.found[key]
+        inner = seen | {key}
+        out = list(module.items.get(name, ()))
+        for path in module.uses.get(name, ()):
+            out += self.path(path, module, inner)
+        if not out:
+            for glob in module.globs:
+                for target in self.path(glob, module, inner):
+                    if isinstance(target, Module):
+                        out += self.find(target, name, inner)
+                    elif isinstance(target, Adt) and name in target.variants:
+                        out.append(("variant", target, name))
+        unique = []
+        for item in out:
+            if not any(item is other or (isinstance(item, tuple) and item == other) for other in unique):
+                unique.append(item)
+        if not seen:
+            self.found[key] = unique
+        return unique
+
+    def path(self, names, module: Module, seen=frozenset()):
+        """What a path means. Beyond a type or trait the rest is ("assoc", item, name)."""
+        first, rest = names[0], names[1:]
+        if first == "::":
+            current = self.extern(module.crate, rest[0]) if rest else []
+            rest = rest[1:]
+        elif first == "crate":
+            current = [self.crates[module.crate]]
+        elif first == "self":
+            current = [module]
+        elif first == "super":
+            current = [module.parent] if module.parent else []
+        else:
+            current = self.find(module, first, seen)
+            if rest:
+                current = [x for x in current if not isinstance(x, (Fn, Const))]
+            current = current or self.extern(module.crate, first) or ([PRELUDE[first]] if first in PRELUDE else [])
+        for name in rest:
+            following = []
+            for item in current:
+                if isinstance(item, Module):
+                    if name == "super":
+                        following += [item.parent] if item.parent else []
+                    else:
+                        following += self.find(item, name, seen)
+                elif isinstance(item, Adt) and name in item.variants:
+                    following.append(("variant", item, name))
+                elif isinstance(item, (Adt, Alias, Trait)):
+                    following.append(("assoc", item, name))
+                elif isinstance(item, tuple) and item[0] not in ("variant", "assoc"):
+                    following.append(item + (name,))
+            current = following
+        return current
+
+    # ------------------------------------------------------------ types
+
+    def traits(self, bounds, scope: Scope) -> tuple:
+        out = []
+        for bound in bounds:
+            found = [x for x in self.path(tuple(s for s, _ in bound[1]), scope.module)
+                     if isinstance(x, Trait) or self.is_library(x)]
+            out.append(found[0] if len(found) == 1 else None)
+        return tuple(out)
+
+    @staticmethod
+    def is_library(item) -> bool:
+        return isinstance(item, tuple) and item[0] not in ("variant", "assoc")
+
+    def type(self, ast, scope: Scope, depth=0):
+        if ast is None or depth > 12:
+            return None
+        kind = ast[0]
+        if kind == "tuple":
+            return ("tuple", tuple(self.type(t, scope, depth + 1) for t in ast[1]))
+        if kind == "slice":
+            return lib(("std", "slice", "[]"), self.type(ast[1], scope, depth + 1))
+        if kind in ("dyn", "impl"):
+            output = None
+            for bound in ast[1]:
+                output = dict(bound[2]).get("Output", output)
+            traits = self.traits(ast[1], scope)
+            if any(t is not None and not isinstance(t, Trait) and t[-1] == "Future" for t in traits):
+                return lib(FUTURE, self.type(output, scope, depth + 1))
+            return ("dyn", traits)
+        if kind != "path":
+            return None
+        segments = ast[1]
+        names = tuple(s for s, _ in segments)
+        args = tuple(self.type(a, scope, depth + 1) for a in segments[-1][1])
+        if names[0] == "Self":
+            if len(names) == 1:
+                return scope.self_ty
+            assoc = scope.impl.assoc.get(names[1]) if isinstance(scope.impl, Impl) and len(names) == 2 else None
+            return self.type(assoc, scope, depth + 1) if assoc else None
+        if names[0] in scope.generics:
+            return scope.generics[names[0]] if len(names) == 1 else None
+        found = [x for x in self.path(names, scope.module) if isinstance(x, (Adt, Alias)) or self.is_library(x)]
+        if len(found) != 1:
+            return None
+        item = found[0]
+        if isinstance(item, Adt):
+            return ("repo", item, args)
+        if isinstance(item, Alias):
+            given = dict(zip(item.generics, args + (None,) * len(item.generics)))
+            return self.type(item.ty, Scope(item.module, None, given), depth + 1)
+        if item[-1] == "Result" and item != RESULT:
+            error = lib(item[:-1] + ("Error",))
+            return lib(RESULT, args[0] if args else UNIT, args[1] if len(args) > 1 else error)
+        if item[-1] in ("BoxFuture", "LocalBoxFuture"):
+            return lib(FUTURE, *args[-1:])
+        ty = ("lib", item, args)
+        if short(ty) in ("std:Pin", "std:Box") and args and short(args[0]) in ("std:Future", "std:Box"):
+            return args[0]
+        return ty
+
+    def bounds(self, generics, scope: Scope) -> dict:
+        return {name: ("param", name, self.traits(b, scope)) for name, b in generics.items()}
+
+    def impl_scope(self, im: Impl) -> Scope:
+        scope = Scope(im.module, impl=im)
+        scope.generics = self.bounds(im.generics, scope)
+        scope.self_ty = self.type(im.self_ty, scope)
+        return scope
+
+    def scope(self, fn: Fn) -> Scope:
+        """The scope of a function's own signature and body."""
+        if isinstance(fn.impl, Impl):
+            scope = self.impl_scope(fn.impl)
+        else:
+            scope = Scope(fn.module, impl=fn.impl)
+            if isinstance(fn.impl, Trait):
+                scope.generics = self.bounds(fn.impl.generics, scope)
+                scope.self_ty = ("param", "Self", (fn.impl,))
+        scope.generics = {**scope.generics, **self.bounds(fn.generics, scope)}
+        return scope
+
+    def callee_scope(self, fn: Fn, receiver) -> Scope:
+        """The scope of a callee's signature seen from a call on `receiver`: a generic the
+        receiver fixes is that type, and one it does not fix is undetermined."""
+        scope = Scope(fn.module, receiver, impl=fn.impl)
+        if isinstance(fn.impl, Impl):
+            scope.generics = dict.fromkeys(fn.impl.generics)
+            pattern = fn.impl.self_ty
+            if receiver and pattern[0] == "path" and receiver[0] in ("repo", "lib"):
+                for formal, actual in zip(pattern[1][-1][1], receiver[2]):
+                    if formal[0] == "path" and formal[1][0][0] in scope.generics:
+                        scope.generics[formal[1][0][0]] = actual
+            if receiver is None:
+                scope.self_ty = self.type(pattern, scope)
+        elif isinstance(fn.impl, Trait):
+            scope.generics = dict.fromkeys(fn.impl.generics)
+        scope.generics.update(dict.fromkeys(fn.generics))
+        return scope
+
+    def result(self, fn: Fn, receiver=None):
+        ty = self.type(fn.ret, self.callee_scope(fn, receiver))
+        return lib(FUTURE, ty) if fn.is_async else ty
+
+    # ------------------------------------------------------------ dispatch
+
+    def of_trait(self, trait, name: str) -> list[Fn]:
+        """Every production function a call of `name` through `trait` may run."""
+        key = self.trait_key(trait)
+        if (trait.name if isinstance(trait, Trait) else key) in self.unseen_traits:
+            raise Decides(f"calls {name} through {key[-1] if isinstance(key, tuple) else key}, "
+                          "which a macro or derive may implement unseen")
+        out, impls = [], [im for im in self.by_trait.get(key, ()) if not self.excluded(im)]
+        for im in impls + self.by_trait.get(None, []):
+            fns = im.fns.get(name)
+            if fns:
+                out += fns
+            elif isinstance(trait, Trait) and im in impls:
+                out += trait.fns.get(name, [])
+        out = self.running(out)
+        if isinstance(trait, Trait) and not out:
+            raise Decides(f"calls {trait.name}::{name}, which no production code implements")
+        return out
+
+    @staticmethod
+    def running(fns) -> list[Fn]:
+        """The functions with a body that production code can run."""
+        return [fn for fn in fns if fn.span and not (fn.row is not None and fn.row["basis"] == "test code")]
+
+    def excluded(self, im: Impl) -> bool:
+        """An impl every function of which the census leaves out (test code)."""
+        fns = [fn for group in im.fns.values() for fn in group]
+        return bool(fns) and all(fn.row is not None and fn.row["status"] == "out-of-scope" for fn in fns)
+
+    def supertraits(self, traits):
+        out, pending = [], list(traits)
+        while pending:
+            trait = pending.pop()
+            if any(trait is t for t in out):
+                continue
+            out.append(trait)
+            if isinstance(trait, Trait):
+                pending += self.traits(trait.supers, Scope(trait.module))
+        return out
+
+    def methods(self, ty, name: str, argument=None):
+        """The functions `name` runs on exactly `ty` (no dereference): a list, "derived"
+        for a derived impl, or None when the type has no such function."""
+        if ty is None:
+            return None
+        if ty[0] in ("param", "dyn"):
+            traits = self.supertraits(ty[-1])
+            owning = [t for t in traits if isinstance(t, Trait) and name in t.fns]
+            if owning:
+                return [fn for t in owning for fn in self.of_trait(t, name)]
+            if None in traits:
+                raise Decides(f"calls {name} on a type parameter with an unresolved bound")
+            return None
+        head = self.head(ty)
+        own = self.running(fn for _, fn in self.inherent.get((head, name), ()))
+        if own:
+            return own
+        out, derived = [], ty[0] == "repo" and {"clone": "Clone", "default": "Default"}.get(name) in ty[1].derives
+        for im in self.of_type.get(head, []) + self.blanket:
+            trait, fns = self.implements[id(im)], im.fns.get(name)
+            if not fns and isinstance(trait, Trait):
+                fns = trait.fns.get(name)
+            if not fns:
+                continue
+            if name == "from" and argument is not None and im.trait[1][-1][1]:
+                scope = self.impl_scope(im)
+                source = self.head(self.type(im.trait[1][-1][1][0], scope))
+                if source not in (None, "param") and source != self.head(argument) and \
+                        self.head(argument) not in ("param", "dyn"):
+                    continue
+            out += self.running(fns)
+        if derived and not out:
+            return "derived"  # coherence: no other impl of the trait covers this type
+        # An impl whose type the source does not determine may be this one.
+        return out + self.running(self.unknown_impls.get(name, ())) or None
+
+
+class Judge:
+    """Types one parsed body and collects the functions it calls, or raises Decides."""
+
+    def __init__(self, index: Index, config: dict, fn: Fn):
+        self.x, self.config, self.fn = index, config, fn
+        self.scope = index.scope(fn)
+        self.calls: list[Fn] = []
+        self.fixed: set[str] = set()  # locals bound to a value fixed in code
+        self.locals: dict[str, object] = {}
+        for pattern, ast in fn.params:
+            if pattern == "self":
+                self.locals["self"] = self.x.type(ast, self.scope) if ast else self.scope.self_ty
+            else:
+                self.bind(pattern, self.x.type(ast, self.scope))
+        ret = self.x.type(fn.ret, self.scope)
+        self.ret = ret
+        self.outcome = ret[2][0] if ret and short(ret) == "std:Future" and ret[2] else ret
+
+    def judge(self, block) -> list[Fn]:
+        strange = [a for a in self.fn.attrs if a not in INERT_ATTRIBUTES and not a.startswith(("verifier", "verus"))]
+        if strange:
+            raise Decides(f"carries #[{strange[0]}], which may rewrite its body")
+        if self.fn.is_async or block[2] is None or block[2][0] != "async":
+            self.answer(block)
+        self.block(block, self.outcome if self.fn.is_async else self.ret)
+        return self.calls
+
+    def answer(self, block):
+        """Refuse an answer the code fixes: a constant, or success with nothing done."""
+        _, statements, tail = block
+        if tail is None:
+            if not statements:
+                raise Decides("does nothing")
+            return
+        fixed = {n for s in statements if s[0] == "let" and s[1][0] == "bind" and self.closed(s[3], ()) for n in [s[1][1]]}
+        if not self.closed(tail, fixed):
+            return
+        if tail == ("tuple", ()) or (tail[0] == "call" and tail[1][1][-1][0] == "Ok" and tail[2] == (("tuple", ()),)):
+            if any(s[0] == "expr" for s in statements) or any(s[0] == "let" and not self.closed(s[3], fixed)
+                                                             for s in statements):
+                return
+            raise Decides("answers success without doing anything")
+        raise Decides("answers a constant fixed in code")
+
+    def closed(self, e, fixed) -> bool:
+        """Whether an expression uses nothing the function was given or called for."""
+        kind = e[0]
+        if kind == "lit":
+            return True
+        if kind == "path":
+            name = e[1][0][0]
+            return name in fixed or not (len(e[1]) == 1 and (name in self.locals or name[:1].islower() or name[:1] == "_"))
+        if kind in ("ref", "deref"):
+            return self.closed(e[1], fixed)
+        if kind in ("tuple", "array"):
+            return all(self.closed(p, fixed) for p in e[1])
+        if kind == "struct":
+            return all(self.closed(v, fixed) for _, v in e[2]) and (e[3] is None or self.closed(e[3], fixed))
+        if kind == "call":
+            return e[1][1][-1][0][:1].isupper() and all(self.closed(a, fixed) for a in e[2])
+        if kind == "block":
+            return not e[1] and e[2] is not None and self.closed(e[2], fixed)
+        return False
+
+    # ------------------------------------------------------------ statements
+
+    def bind(self, pattern, ty):
+        kind = pattern[0]
+        if kind == "bind":
+            self.locals[pattern[1]] = ty
+        elif kind == "tuple":
+            parts = ty[1] if ty and ty[0] == "tuple" and len(ty[1]) == len(pattern[1]) else [None] * len(pattern[1])
+            for part, t in zip(pattern[1], parts):
+                if part:
+                    self.bind(part, t)
+        elif kind == "fields":
+            fields = self.fields(ty) if ty and ty[0] == "repo" and ty[1].kind == "struct" else {}
+            for name, part in pattern[2]:
+                self.bind(part, fields.get(name))
+
+    def block(self, block, want=None):
+        outer = dict(self.locals)
+        _, statements, tail = block
+        for s in statements:
+            if s[0] == "let":
+                ty = self.x.type(s[2], self.scope) if s[2] else None
+                value = self.eval(s[3], ty)
+                if s[1] == ("wild",) or (s[1][0] == "bind" and s[1][1].startswith("_")):
+                    self.discard(s[3], value)
+                self.bind(s[1], ty or value)
+                if s[1][0] == "bind":
+                    self.fixed -= {s[1][1]}
+                    if self.closed(s[3], self.fixed):
+                        self.fixed |= {s[1][1]}
+            elif s[0] == "assign":
+                place = self.eval(s[1])
+                if self.closed(s[2], self.fixed):
+                    raise Decides("sets a value fixed in code")
+                self.eval(s[2], place)
+            else:
+                self.discard(s[1], self.eval(s[1]))
+        ty = self.eval(tail, want) if tail else UNIT
+        self.locals = outer
+        return ty
+
+    @staticmethod
+    def discard(e, ty):
+        """Refuse to drop an error, or a future nothing awaits, or a call's unknown answer."""
+        if ty is None and e[0] not in ("path", "field") or ty and (
+                ty[0] == "poison" or short(ty) in ("std:Result", "std:Future")):
+            raise Decides("discards a value that may be an error")
+
+    # ------------------------------------------------------------ expressions
+
+    def eval(self, e, want=None):
+        return getattr(self, "on_" + e[0])(e, want)
+
+    def on_lit(self, e, want):
+        return lib(("std", "str")) if e[1].endswith(('"', "#")) else want or lib(("std", "number"))
+
+    def on_ref(self, e, want):
+        return self.eval(e[1], want)
+
+    def on_deref(self, e, want):
+        ty = self.eval(e[1])
+        if ty is None:
+            raise Decides("dereferences a value whose type the source does not give")
+        if short(ty) in DEREF and ty[2]:
+            return ty[2][0]
+        if ty[0] == "repo" and (fns := self.x.methods(ty, "deref")):
+            self.require(fns)
+            return None
+        return ty
+
+    def on_tuple(self, e, want):
+        wants = want[1] if want and want[0] == "tuple" and len(want[1]) == len(e[1]) else [None] * len(e[1])
+        return ("tuple", tuple(self.eval(p, w) for p, w in zip(e[1], wants)))
+
+    def on_array(self, e, want):
+        types = [self.eval(p, want[2][0] if want and want[0] == "lib" and want[2] else None) for p in e[1]]
+        return lib(("std", "slice", "[]"), types[0] if types else None)
+
+    def on_block(self, e, want):
+        return self.block(e, want)
+
+    def on_async(self, e, want):
+        outer = self.outcome
+        self.outcome = want[2][0] if want and short(want) == "std:Future" and want[2] else None
+        ty = self.block(e, self.outcome)
+        self.outcome = outer
+        return lib(FUTURE, ty)
+
+    def fields(self, ty) -> dict:
+        adt, args = ty[1], ty[2]
+        given = dict(zip(adt.generics, args + (None,) * len(adt.generics)))
+        scope = Scope(adt.module, ty, given)
+        return {name: self.x.type(ast, scope) for name, ast in adt.fields.items()}
+
+    def on_field(self, e, want):
+        ty = self.eval(e[1])
+        for _ in range(8):
+            if ty is None:
+                return None
+            if ty[0] == "tuple":
+                return ty[1][int(e[2])] if e[2].isdigit() and int(e[2]) < len(ty[1]) else None
+            if ty[0] == "repo":
+                if e[2] in ty[1].fields:
+                    return self.fields(ty).get(e[2])
+                ty = self.step(ty)
+            elif short(ty) in DEREF and ty[2]:
+                ty = ty[2][0]
+            else:
+                return None
+        return None
+
+    def step(self, ty):
+        """The target of a repository type's `Deref`, whose `deref` runs unseen here."""
+        for im in self.x.of_type.get(self.x.head(ty), ()):
+            if "deref" in im.fns and "Target" in im.assoc:
+                self.require(im.fns["deref"])
+                scope = self.x.callee_scope(im.fns["deref"][0], ty)
+                return self.x.type(im.assoc["Target"], scope)
+        return None
+
+    def on_path(self, e, want):
+        segments, qself = e[1], e[2]
+        name = segments[-1][0]
+        if qself is None and len(segments) == 1 and name in self.locals:
+            return self.locals[name]
+        if qself is not None:
+            raise Decides(f"names an associated item ({name}) through a qualified path")
+        kind, found = self.target(segments)
+        if kind == "fn":
+            self.require(found)
+            return ("value", found[0], self.x.result(found[0]))
+        if kind == "const":
+            return self.x.type(found.ty, Scope(found.module))
+        if kind == "build":
+            return found[0]
+        if kind == "library" and name[:1].isupper():
+            return want if name == "None" else None
+        if kind == "member" and name.isupper():
+            return None  # an associated constant
+        if kind == "member":
+            ty, fns = found
+            fns = self.x.methods(ty, name)
+            if isinstance(fns, list):
+                self.require(fns)
+                return ("value", fns[0], self.x.result(fns[0], ty))
+        raise Decides(f"passes {name}, which the source does not resolve to covered code")
+
+    def target(self, segments):
+        """What a value path names: ("fn", [Fn]) ("const", Const) ("build", (type, fields))
+        ("member", (type, None)) ("trait", (Trait or path, name)) ("library", path)."""
+        names = tuple(s for s, _ in segments)
+        label = "::".join(names)
+        first = names[0]
+        if first in ("Self", *self.scope.generics) and len(names) <= 2:
+            ty = self.scope.self_ty if first == "Self" else self.scope.generics[first]
+            if len(names) == 1:
+                if ty and ty[0] == "repo":
+                    return "build", (ty, self.fields(ty))
+                raise Decides(f"builds {label}, whose type the source does not give")
+            if ty and ty[0] == "repo" and names[1] in ty[1].variants:
+                return "build", self.variant(ty, names[1])
+            return "member", (ty, None)
+        found = self.x.path(names, self.scope.module)
+        if not found:
+            raise Decides(f"names {label}, which the source does not resolve")
+        values = [f for f in found if not isinstance(f, (Module, Trait))]
+        if values and all(isinstance(f, Fn) for f in values):
+            return "fn", values
+        if len(values) != 1:
+            raise Decides(f"names {label}, which has more than one meaning")
+        item = values[0]
+        if isinstance(item, Const):
+            return "const", item
+        args = lambda n: tuple(self.x.type(a, self.scope) for a in segments[n][1]) if len(segments) >= -n else ()
+        if isinstance(item, Adt):
+            ty = ("repo", item, args(-1))
+            return "build", (ty, self.fields(ty))
+        if isinstance(item, Alias):
+            ty = self.x.type(("path", segments, ()), self.scope)
+            if ty and ty[0] == "repo":
+                return "build", (ty, self.fields(ty))
+            raise Decides(f"builds {label}, whose type the source does not give")
+        if item[0] == "variant":
+            return "build", self.variant(("repo", item[1], args(-2)), item[2])
+        if item[0] == "assoc":
+            owner, name = item[1], item[2]
+            if isinstance(owner, Trait):
+                return "trait", (owner, name)
+            ty = self.x.type(("path", segments[:-1], ()), self.scope)
+            if ty and ty[0] == "repo" and name in ty[1].variants:
+                return "build", self.variant(ty, name)
+            return "member", (ty, None)
+        return "library", item
+
+    def variant(self, ty, name):
+        shape, fields = ty[1].variants[name]
+        given = dict(zip(ty[1].generics, ty[2] + (None,) * len(ty[1].generics)))
+        scope = Scope(ty[1].module, ty, given)
+        return ty, {n: self.x.type(a, scope) for n, a in fields.items()}
+
+    def on_struct(self, e, want):
+        (segments, qself), fields, base = e[1], e[2], e[3]
+        if qself is not None:
+            raise Decides("builds a type through a qualified path")
+        kind, found = self.target(segments)
+        if kind == "build":
+            ty, wants = found
+        elif kind == "library":
+            ty, wants = None, {}
+        else:
+            raise Decides(f"builds {segments[-1][0]}, which is not a type")
+        for name, value in fields:
+            self.eval(value, wants.get(name))
+        if base is not None:
+            self.eval(base, ty)
+        if ty and want and want[0] == "repo" and want[1] is ty[1]:
+            return want
+        return ty
+
+    def on_macro(self, e, want):
+        name, args, text = e[1], e[2], e[3]
+        if name not in self.x.macros_ok:
+            raise Decides(f"expands {name}!, which the repository also defines")
+        types = [self.eval(a) for a in args]
+        if name in FORMAT_MACROS:
+            shown = [(t, a) for t, a in zip(types, args) if a[0] != "lit"][1 if name.startswith("write") else 0:]
+            for inline in re.findall(r"(?<!\{)(?:\{\{)*\{([A-Za-z_]\w*)", text or ""):
+                if inline in self.locals:
+                    shown.append((self.locals[inline], ("path", ((inline, ()),), None)))
+            for ty, _ in shown:
+                self.formatted(ty)
+            return lib(("std", "string", "String")) if name == "format" else lib(RESULT, UNIT, lib(("std", "fmt", "Error")))
+        if name in TRACE_MACROS:
+            return UNIT
+        return lib(("std", "vec", "Vec"), types[0] if types else None) if name == "vec" else lib(("std", "str"))
+
+    def formatted(self, ty):
+        """Formatting runs the value's own Display or Debug."""
+        if ty is None or ty[0] in ("param", "dyn", "value", "poison"):
+            raise Decides("formats a value whose type the source does not give")
+        for part in ty[1] if ty[0] == "tuple" else ty[2]:
+            self.formatted(part)
+        if ty[0] == "repo":
+            fns = self.x.methods(ty, "fmt")
+            if isinstance(fns, list):
+                self.require(fns)
+            elif not ty[1].derives & {"Debug", "Error", "Display"}:
+                raise Decides(f"formats {ty[1].name}, whose formatting the source does not show")
+
+    # ------------------------------------------------------------ propagation
+
+    @staticmethod
+    def is_call(e) -> bool:
+        return e[0] in ("call", "method") or (e[0] == "await" and e[1][0] in ("call", "method"))
+
+    def on_await(self, e, want):
+        if e[1][0] not in ("call", "method", "async"):
+            raise Decides("awaits a value it did not call")
+        ty = self.eval(e[1])
+        return ty[2][0] if ty and short(ty) == "std:Future" and ty[2] else None
+
+    def on_try(self, e, want):
+        if not self.is_call(e[1]):
+            raise Decides("propagates something other than a call's result")
+        ty = self.eval(e[1])
+        if ty and ty[0] == "poison":
+            self.convert(lib(("std", "sync", "PoisonError")), self.error())
+            return ty[1]
+        if ty and short(ty) == "std:Option":
+            return ty[2][0] if ty[2] else None
+        known = ty and short(ty) == "std:Result" and len(ty[2]) == 2
+        if ty is not None and not known:
+            raise Decides(f"propagates {show(ty)}")
+        self.convert(ty[2][1] if known else None, self.error())
+        return ty[2][0] if known else None
+
+    def error(self):
+        ty = self.outcome
+        return ty[2][1] if ty and short(ty) == "std:Result" and len(ty[2]) == 2 else None
+
+    def convert(self, source, target):
+        """Account for the `From` a `?` or `.into()` runs from `source` to `target`."""
+        x = self.x
+        if target is None or target[0] not in ("repo", "lib"):
+            raise Decides("converts into a type the source does not give")
+        if source and x.head(source) == x.head(target):
+            if target[0] == "repo" and not target[2]:
+                return  # the reflexive `From<T> for T`
+        into = x.methods(source, "into") if source and source[0] in ("repo", "lib") else None
+        fns = x.methods(target, "from", source)
+        if source is None or source[0] in ("param", "dyn"):
+            into = x.of_trait(("std", "convert", "Into"), "into")
+        for found in (fns, into):
+            if isinstance(found, list):
+                self.require(found)
+        if fns or into:
+            return
+        if target[0] == "repo":
+            raise Decides(f"converts into {show(target)} by an impl the source does not show")
+        if source and source[0] == "repo" and target[1][-1] not in ("Error", "Arc", "Rc", "Box", "Option"):
+            raise Decides(f"converts {show(source)} into {show(target)} by an impl the source does not show")
+
+    # ------------------------------------------------------------ calls
+
+    def require(self, fns):
+        self.calls.extend(fns)
+
+    def arguments(self, args, fn: Fn | None = None, receiver=None, skip_self=False):
+        """Evaluate every argument, expecting the callee's parameter types when known."""
+        wants = []
+        if fn is not None:
+            scope = self.x.callee_scope(fn, receiver)
+            formals = fn.params[1:] if skip_self and fn.receiver else fn.params
+            wants = [self.x.type(ast, scope) if ast else receiver for _, ast in formals]
+        wants += [None] * (len(args) - len(wants))
+        return [self.eval(a, w) for a, w in zip(args, wants)]
+
+    def run(self, fns, args, receiver, skip_self=False):
+        self.require(fns)
+        self.arguments(args, fns[0], receiver, skip_self)
+        types = [self.x.result(fn, receiver) for fn in fns]
+        return types[0] if all(repr(t) == repr(types[0]) for t in types[1:]) else None
+
+    def on_call(self, e, want):
+        segments, qself, args = e[1][1], e[1][2], e[2]
+        name = segments[-1][0]
+        if qself is not None:
+            ty = self.x.type(qself[0], self.scope)
+            return self.member(ty, name, args, want)
+        if len(segments) == 1 and name in self.locals:
+            raise Decides(f"calls through the local value {name}")
+        kind, found = self.target(segments)
+        if kind == "fn":
+            return self.run(found, args, None)
+        if kind == "build":
+            ty, wants = found
+            for i, arg in enumerate(args):
+                self.eval(arg, wants.get(str(i)))
+            return want if want and want[0] == "repo" and want[1] is ty[1] else ty
+        if kind == "member":
+            return self.member(found[0], name, args, want)
+        if kind == "trait":
+            return self.through(found[0], name, args)
+        if kind == "const":
+            raise Decides(f"calls through the constant {name}")
+        return self.library(found, args, want, segments)
+
+    def through(self, trait: Trait, name, args):
+        types = self.arguments(args)
+        ty = types[0] if types else None
+        fns = self.x.methods(ty, name) if ty and ty[0] != "value" else None
+        fns = fns if isinstance(fns, list) else self.x.of_trait(trait, name)
+        self.require(fns)
+        return self.x.result(fns[0], ty)
+
+    def member(self, ty, name, args, want):
+        """`Type::name(args)`."""
+        if ty is None:
+            raise Decides(f"calls {name} of a type the source does not give")
+        if name == "from" and len(args) == 1 and ty[0] in ("repo", "lib"):
+            own = self.x.inherent.get((self.x.head(ty), "from"))
+            if not own:
+                self.convert(self.arguments(args)[0], ty)
+                return ty
+        fns = self.x.methods(ty, name)
+        if fns == "derived":
+            self.arguments(args)
+            return ty
+        if fns:
+            return self.run(fns, args, ty)
+        if ty[0] == "lib":
+            return self.library(ty[1] + (name,), args, want, ())
+        if ty[0] in ("param", "dyn"):
+            for trait in self.x.supertraits(ty[-1]):
+                if not isinstance(trait, Trait) and (trait[-1], name) in (("Default", "default"), ("Clone", "clone")):
+                    self.require(self.x.of_trait(trait, name))
+                    self.arguments(args)
+                    return ty
+        raise Decides(f"calls {show(ty)}::{name}, which the source does not show")
+
+    def listed(self, path) -> bool:
+        """Whether a library path is on the scope's list: from a listed crate, ending in an entry."""
+        if path[0] not in self.config.get("libraries", ("std",)):
+            return False
+        return any(path[-len(entry):] == entry for entry in
+                   (tuple(p.split("::")) for p in self.config.get("paths", [])))
+
+    def library(self, path, args, want, segments):
+        name, label = path[-1], "::".join(path)
+        if name[:1].isupper():  # a tuple struct or variant of a library type
+            inner = want[2] if want and want[0] == "lib" else ()
+            position = {"Ok": 0, "Some": 0, "Err": 1}.get(name, 9)
+            types = [self.eval(a, inner[position] if position < len(inner) else None) for a in args]
+            if name in ("Ok", "Err") and path[:3] == RESULT:
+                known = list(inner) if len(inner) == 2 else [None, None]
+                known[position] = known[position] or types[0]
+                return lib(RESULT, *known)
+            if name == "Some":
+                return want if want and short(want) == "std:Option" else lib(OPTION, types[0])
+            return None
+        if path[0] == "std" and path[-2:] == ("mem", "drop"):
+            self.discard(args[0], self.arguments(args)[0])
+            return UNIT
+        if path[0] == "std" and path[-2:] in (("From", "from"), ("Into", "into")):
+            self.convert(self.arguments(args)[0], want)
+            return want
+        if path[0] == "std" and path[-2:] == ("Default", "default"):
+            return self.member(want, "default", args, want)
+        if path[0] == "std" and name == "from" and len(args) == 1:
+            ty = ("lib", path[:-1], ())
+            self.convert(self.arguments(args)[0], ty)
+            return ty
+        if path[0] == "std" and path[-2:] == ("Clone", "clone") and len(args) == 1:
+            return self.method_on(self.eval(args[0]), "clone", (), want)
+        if not self.listed(path):
+            raise Decides(f"calls {label}, which is not a listed decision-free library operation")
+        owner = ("lib", path[:-1], ())
+        inner = want[2][0] if want and want[0] == "lib" and want[1][-1] == path[-2] and want[2] else None
+        if path[-2:] == ("Box", "pin") and want and short(want) == "std:Future":
+            return self.eval(args[0], want)
+        types = self.arguments(args) if not (inner and len(args) == 1) else [self.eval(args[0], inner)]
+        if short(owner) == "std:Box" and types and short(types[0]) == "std:Future":
+            return types[0]
+        if path[-2] == "mem" or path[-1] == "clone":
+            return types[0] if types else None
+        if name in ("new", "pin", "with_capacity", "default"):
+            if want and want[0] == "lib" and want[1][-1] == path[-2]:
+                return want
+            return ("lib", path[:-1], tuple(types) if name in ("new", "pin") else ())
+        return ("lib", path[:-1], ())
+
+    def on_method(self, e, want):
+        receiver, name, args = e[1], e[2], e[3]
+        return self.method_on(self.eval(receiver), name, args, want)
+
+    def method_on(self, ty, name, args, want):
+        x = self.x
+        if ty and ty[0] == "poison" and (name, len(args)) in (("unwrap", 0), ("expect", 1)):
+            self.arguments(args)
+            return ty[1]
+        for _ in range(8):
+            if ty is None or ty[0] in ("value", "poison"):
+                raise Decides(f"calls .{name}() on a receiver whose type the source does not give")
+            fns = x.methods(ty, name)
+            if isinstance(fns, list):
+                return self.run(fns, args, ty, skip_self=True)
+            if fns == "derived":
+                return ty
+            if name == "into" and not args:
+                self.convert(ty, want)
+                return want
+            if ty[0] in ("param", "dyn"):
+                return self.bounded(ty, name, args)
+            if ty[0] == "repo":
+                target = self.step(ty)
+                if target is None:
+                    raise Decides(f"calls {ty[1].name}.{name}(), which the source does not show")
+                ty = target
+                continue
+            if ty[0] == "tuple":
+                raise Decides(f"calls .{name}() on a tuple")
+            kind = short(ty)
+            held = ty[2][0] if ty[2] else None
+            if name in ("lock", "read", "write") and not args and kind in POISONING_LOCKS | PLAIN_LOCKS:
+                guard = lib(("std", "sync", "Guard"), held)
+                return ("poison", guard) if kind in POISONING_LOCKS else guard
+            if kind in COLLECTIONS and name in BUILDING:
+                if name == "retain" and not (args and args[0][0] == "path" and not (
+                        len(args[0][1]) == 1 and args[0][1][0][0] in self.locals)):
+                    raise Decides("retains through a predicate that is not a named function")
+                self.arguments(args)
+                return lib(("std", "bool")) if name == "insert" else UNIT
+            if kind == "std:Result" and name == "map_err" and len(args) == 1:
+                return self.map_error(ty, args[0], want)
+            if kind in DEREF and (kind == "std:Guard" or name not in ("clone", "as_ref", "as_mut")):
+                ty = held
+                continue
+            if name in self.config.get("methods", ()):
+                self.arguments(args)
+                return self.trusted(ty, kind, held, name)
+            raise Decides(f"calls {show(ty)}.{name}(), which is not a listed decision-free library operation")
+        raise Decides(f"calls .{name}() through too many dereferences")
+
+    def bounded(self, ty, name, args):
+        """A library trait's method on a type parameter: every production impl must count."""
+        if name not in self.config.get("methods", ()):
+            raise Decides(f"calls .{name}() of a library trait on {show(ty)}")
+        traits = [t for t in self.x.supertraits(ty[-1]) if not isinstance(t, Trait)]
+        if not traits:
+            raise Decides(f"calls .{name}() on {show(ty)}, whose bounds do not name it")
+        for trait in traits:
+            self.require(self.x.of_trait(trait, name))
+        self.arguments(args)
+        return ty if name in ("clone", "to_owned", "by_ref") else None
+
+    def trusted(self, ty, kind, held, name):
+        """The type a listed library method answers; copying runs the held values' `clone`."""
+        if name in ("clone", "to_vec", "to_owned", "cloned") and kind not in ("std:Arc", "std:Rc"):
+            pending = [t for t in ty[2] if t]
+            while pending:
+                part = pending.pop()
+                if part[0] == "repo":
+                    if isinstance(fns := self.x.methods(part, "clone"), list):
+                        self.require(fns)
+                elif part[0] == "tuple":
+                    pending += [t for t in part[1] if t]
+                elif part[0] == "lib" and short(part) not in ("std:Arc", "std:Rc"):
+                    pending += [t for t in part[2] if t]
+        if kind in DEREF and name in ("as_ref", "as_mut"):
+            return held
+        if kind in ("std:Mutex", "std:RwLock", "std:Cell", "std:RefCell", "parking_lot:Mutex", "parking_lot:RwLock"):
+            return held if name in ("into_inner", "borrow", "borrow_mut") and not kind.endswith(("Mutex", "RwLock")) else None
+        if name == "as_deref":
+            return lib(OPTION, held[2][0]) if held and short(held) in DEREF and held[2] else None
+        if name == "as_str":
+            return lib(("std", "str"))
+        if name in SAME_TYPE:
+            return ty
+        return None
+
+    def map_error(self, ty, e, want):
+        """`.map_err(f)` with a named `f` is the conversion `?` runs, spelled out."""
+        value = ty[2][0] if ty[2] else None
+        target = want[2][1] if want and short(want) == "std:Result" and len(want[2]) == 2 else self.error()
+        if e[0] != "path" or (len(e[1]) == 1 and e[1][0][0] in self.locals):
+            raise Decides("maps an error through something other than a named function")
+        kind, found = self.target(e[1])
+        if kind == "build":
+            return lib(RESULT, value, found[0])
+        if kind == "library" and found[0] == "std" and found[-1] in ("from", "into"):
+            self.convert(ty[2][1] if len(ty[2]) > 1 else None, target)
+            return lib(RESULT, value, target)
+        if kind == "library" and found[-1][:1].isupper():
+            return lib(RESULT, value, None)
+        if kind == "member" and found[0] and e[1][-1][0] == "from":
+            self.convert(ty[2][1] if len(ty[2]) > 1 else None, found[0])
+            return lib(RESULT, value, found[0])
+        answer = self.eval(e)
+        return lib(RESULT, value, answer[2] if answer and answer[0] == "value" else None)
+
+
+def certify(rows, config: dict, root: Path, files, library_dirs=()) -> None:
+    """Mark mechanical functions `glue`; leave the reason on every other open one.
+
+    `files` are all production sources, also those without a function: module
+    declarations, re-exports and types decide what a name means."""
+    live = [r for r in rows if r["kind"] == "fn"]
+    wanted = {(r["path"], r["line"]): r for r in live if r["status"] == "open" and not r["item"].get("divergent")}
+    own = [f for f in files if not f.startswith(tuple(library_dirs))]
+    index = Index(root, own, wanted, config.get("macros", ()), library_dirs)
+    for r in live:
+        for fn in index.fns.get((r["path"], r["line"], r["name"]), ()):
+            fn.row = r
+    calls: dict[int, tuple[dict, list[Fn]]] = {}
+    for (path, line), r in wanted.items():
+        r["reason"] = "is in a file no crate's module tree reaches, or could not be read"
+        needs: list[Fn] = []
+        try:
+            fns = index.fns.get((path, line, r["name"]))
+            for fn in fns or ():
+                block = index.bodies.get(id(fn), "has no readable body")
+                if isinstance(block, str):
+                    raise Decides(block)
+                needs += Judge(index, config, fn).judge(block)
+            if fns:
+                calls[id(r)] = (r, needs)
+        except Decides as reason:
+            r["reason"] = str(reason)
+    pending = list(calls.values())
+    while pending:
+        waiting = []
+        for r, needs in pending:
+            if all(fn.row is not None and fn.row["status"] in COVERED for fn in needs):
+                r["status"], r["basis"] = "glue", BASIS
+                r.pop("reason")
+            else:
+                waiting.append((r, needs))
+        if len(waiting) == len(pending):
+            break
+        pending = waiting
+    for r, needs in pending:
+        blocked = next(fn for fn in needs if fn.row is None or fn.row["status"] not in COVERED)
+        r["reason"] = f"calls {blocked.name} ({blocked.file}:{blocked.line}), which is not covered"
