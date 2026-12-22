@@ -315,11 +315,54 @@ pub fn verify_birth_cut(
 pub(super) fn birth_cut_frame(
     evidence: &proto::ReadCutEvidence, cut: &proto::Cut, database: [u8; 16],
 ) -> Result<(SealedFrame, BirthCut)> {
+    if cut.database_id.as_ref() != database { return Err(Invalid::Identity.anomaly()); }
+    let (frame, birth) = birth_frame(evidence, database)?;
+    let point = birth.birth.point().ok_or_else(|| Invalid::Malformed.anomaly())?.cut;
+    if cut.position == 0 || cut.position != point.basis.position() || cut.time_micros != Some(point.system_time.0) {
+        return Err(Invalid::Judge.anomaly());
+    }
+    Ok((frame, birth))
+}
+
+/// Verifies a requested change page that ends in the history `database` began with, and its exact resume position.
+///
+/// The birth record proves that the page's range belongs to the history this database began with, and from which root;
+/// [`BirthCut::root`] is `None` when the evidence names none, and then only the cut is proved. It signs no frame of the
+/// page's end, so [`verify_change_page`] refuses such a page, and the time of an end below the birth cut is the server's
+/// word. That the page leaves no change out rests on the server running its own code (X-13), as for a page with its own
+/// frame. The caller checks the writer, or asks
+/// [`super::reply::ReplyVerifier::inherited_page`].
+pub fn verify_inherited_page(page: &proto::RowChangePage, database: [u8; 16], after: u64) -> Result<BirthCut> {
+    inherited_page_frame(page, database, after).map(|(_, birth)| birth)
+}
+
+pub(super) fn inherited_page_frame(
+    page: &proto::RowChangePage, database: [u8; 16], after: u64,
+) -> Result<(SealedFrame, BirthCut)> {
+    let invalid = || Invalid::Malformed.anomaly();
+    let cut = required(&page.through)?;
+    if cut.database_id.as_ref() != database { return Err(Invalid::Identity.anomaly()); }
+    if page.after != after || cut.position < after || cut.position == 0
+        || page.sealed.is_some() || page.frame.is_some() || page.certificate.is_some() || page.owner_complete_through.is_some()
+    {
+        return Err(invalid());
+    }
+    super::edep::admit(page.edep_evidence.as_ref(), Some(super::edep::Opening::SingleLog))?;
+    let (frame, birth) = birth_frame(required(&page.inherited)?, database)?;
+    let point = birth.birth.point().ok_or_else(invalid)?.cut;
+    let ends_at = point.basis.position();
+    if cut.position > ends_at || (cut.position == ends_at && cut.time_micros != Some(point.system_time.0)) {
+        return Err(Invalid::Judge.anomaly());
+    }
+    Ok((frame, birth))
+}
+
+/// Opens a birth anchor of `database`, whatever cut it states.
+fn birth_frame(evidence: &proto::ReadCutEvidence, database: [u8; 16]) -> Result<(SealedFrame, BirthCut)> {
     use rtdb_history::frame_facts::FrameFacts as _;
     let invalid = || Invalid::Malformed.anomaly();
     let Some(proto::read_cut_evidence::Anchor::Birth(anchor)) = &evidence.anchor else { return Err(invalid()) };
     if evidence.certificate.is_some() { return Err(invalid()); }
-    if cut.database_id.as_ref() != database { return Err(Invalid::Identity.anomaly()); }
     let (sealed, opened) = (required(&evidence.sealed)?, required(&evidence.frame)?);
     if sealed.kind() != proto::SealKind::Exact || sealed.genesis.is_empty() || sealed.seal.is_empty() { return Err(invalid()); }
     let frame = SealedFrame::decode_birth(
@@ -329,10 +372,6 @@ pub(super) fn birth_cut_frame(
     let facts = &rtdb_history::frame_facts::AlignedFacts;
     let birth = frame.birth(facts)?.forked().ok_or_else(invalid)?;
     if birth.child().0 != database { return Err(Invalid::Identity.anomaly()); }
-    let point = birth.point().ok_or_else(invalid)?.cut;
-    if cut.position == 0 || cut.position != point.basis.position() || cut.time_micros != Some(point.system_time.0) {
-        return Err(Invalid::Judge.anomaly());
-    }
     let root = birth.imported_root().or_else(|| frame.genesis_root());
     if birth.imported_root().is_some()
         && facts.imported(&frame.verified_opening().map_err(Invalid::anomaly)?)?.is_none()
@@ -381,6 +420,7 @@ pub fn verify_change_page(
     let invalid = || Invalid::Malformed.anomaly();
     let cut = required(&page.through)?;
     if cut.database_id.as_ref() != database || page.after != after || cut.position < after || page.owner_complete_through.is_some()
+        || page.inherited.is_some()
     {
         return Err(invalid());
     }
@@ -425,7 +465,7 @@ pub fn verify_owner_change_page(
             })
         }))
         || complete.owner != owner || page.certificate.is_some()
-        || page.sealed.is_some() || page.frame.is_some()
+        || page.sealed.is_some() || page.frame.is_some() || page.inherited.is_some()
     {
         return Err(invalid());
     }

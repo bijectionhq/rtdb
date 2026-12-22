@@ -21,7 +21,7 @@
         "rust/crates/adapter-server/src/data/adapter.rs"
       ],
       "require": {
-        "SR1 cap the read at through": "let cap = request\\.open\\.through;[\\s\\S]*?through: cap,"
+        "SR1 cap the read at through": "let mut cap = request\\.open\\.through;[\\s\\S]*?cap = cap\\.into_iter\\(\\)\\.chain\\(inherited\\)\\.min\\(\\);[\\s\\S]*?through: cap,"
       }
     }
   ]

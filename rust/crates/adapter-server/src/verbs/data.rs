@@ -170,10 +170,12 @@ pub(crate) fn change_page<A>(
         || open.through.is_some_and(|target| through > target)
         || (open.through == Some(through) && !page.certificate.as_ref().is_some_and(|proof| proof.version == through)
             && !page.owner_complete_through.as_ref().is_some_and(|owner| owner.version == through)
+            && page.inherited.is_none()
             && !(page.certificate.is_none() && page.frame.is_some()
                 && page.sealed.as_ref().is_some_and(|seal| seal.kind() == proto::SealKind::Exact)))
         || (open.limit_groups != 0 && page.groups.len() > open.limit_groups as usize)
-        || ((page.sealed.is_some() || page.certificate.is_some() || page.frame.is_some()) && !open.cut_evidence)
+        || ((page.sealed.is_some() || page.certificate.is_some() || page.frame.is_some() || page.inherited.is_some())
+            && !open.cut_evidence)
     {
         return Err(invalid());
     }
@@ -188,8 +190,12 @@ pub(crate) fn change_page<A>(
         }
     } else {
         if page.owner_complete_through.is_some() { return Err(invalid()); }
-        sealed_at(page.sealed.as_ref(), page.frame.as_ref(), cut)?;
-        if open.cut_evidence && page.certificate.is_none() && through > 0 {
+        if page.inherited.is_some() {
+            rtdb_adapter_api::evidence::certificate::verify_inherited_page(page, open.database.0, after).map_err(|_| invalid())?;
+        } else {
+            sealed_at(page.sealed.as_ref(), page.frame.as_ref(), cut)?;
+        }
+        if page.inherited.is_none() && open.cut_evidence && page.certificate.is_none() && through > 0 {
             seal_kind(page.sealed.as_ref(), proto::SealKind::Exact)?;
         }
     }

@@ -322,7 +322,11 @@
 -- The rows at that cut are those of the birth root, whose digest the first segment's genesis signs, or the birth record itself for a regional import.
 -- When an empty segment precedes the birth record, only its record leaf commits to that root, and the verifier reports no root.
 -- A verifier returns the origin, and evidence of a birth never passes for the record of a commit.
--- Every other inherited position is refused with the version of that cut, and a strict scan, an audit or a global generation there is refused too.
+-- A read at any other inherited position is refused with the version of that cut, and a strict scan, an audit or a global generation there is refused too.
+-- A change page that ends at or below the birth cut carries the birth record in a field of its own: the record attests the inherited range as a whole and never a position above it.
+-- Below the birth cut that page's end time is unsigned, and a check for a sealed page refuses the page.
+-- That a page leaves no change out between its two positions rests on X-13 for this page as for one with its own frame, never on the birth record.
+-- A page with evidence that starts below the birth cut ends at or below it, so no frame of this log vouches for inherited changes.
 -- An Exact floor carries the same signed position-to-version binding for a Home frame.
 -- Every authenticated frame's original signed span must end within the issuing genesis cutoff, even for an interior request.
 -- A compatible reseal can witness the same body but cannot recreate an earlier acknowledgement.

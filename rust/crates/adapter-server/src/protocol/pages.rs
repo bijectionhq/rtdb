@@ -349,7 +349,7 @@ async fn project_change_window<A>(
                 owners.iter().flat_map(|owner| owner.covers_at(Version(last))).chain(mask_covers.iter().copied()).max(),
                 edep::Opening::SingleLog,
             ).map_err(|error| crate::protocol::lifecycle::refusal(&error))?,
-            certificate: None, frame: None, owner_complete_through: None,
+            certificate: None, frame: None, owner_complete_through: None, inherited: None,
             after: read.after,
             through: Some(proto::Cut { database_id: to_wire(database), position: last, time_micros: (last > 0).then_some(time.0) }),
             groups: encoded.groups,

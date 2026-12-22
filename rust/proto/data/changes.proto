@@ -381,6 +381,21 @@ message RowChangePage {
   // Concatenate streams for the same table in encounter order to resolve
   // zero-based before and put indexes. Share only within an identical projection.
   repeated ChangeImages rows = 16;
+  // On a page that asks for evidence and ends in the history this database began
+  // with: the birth anchor of ReadCutEvidence, with its seal and frame. This
+  // database's log holds no frame of through.position, so sealed, frame and
+  // certificate are absent.
+  // The record proves that the range of the page belongs to the history this
+  // database began with: it signs the birth cut, which is at or above
+  // through.position, and the root object that holds that history. If an empty
+  // segment came before the record, the evidence names no root and proves only
+  // the cut. It signs the time of the birth cut only: if the page ends below
+  // it, the time of through is the server's word.
+  // It does not prove that the page leaves no change out. As on every page, that
+  // rests on the server running its own code (premise X-13 in spec/rtdb.allium).
+  // A page with evidence never crosses the birth cut. One that starts below it
+  // ends at or below it, and the next one carries this database's own frame.
+  ReadCutEvidence inherited = 18;
 }
 
 message OwnerCompleteThrough {

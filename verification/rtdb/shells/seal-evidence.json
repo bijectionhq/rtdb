@@ -642,7 +642,7 @@
         "rust/crates/writer/src/pipeline/cut_evidence.rs"
       ],
       "require": {
-        "a birth record opens only the cut it states, for the database it names": "if cut\\.version\\(\\) == inherited \\{ return Ok\\(birth\\); \\}[\\s\\S]*?Err\\(if cut\\.version\\(\\) < inherited"
+        "a birth record opens only the cut it states, for the database it names": "match cut\\.version\\(\\)\\.cmp\\(&inherited\\) \\{\\s+std::cmp::Ordering::Equal => Ok\\(CutOpening::Birth\\(birth\\)\\),\\s+std::cmp::Ordering::Less => Ok\\(CutOpening::Inherited \\{ birth, through: inherited \\}\\),\\s+std::cmp::Ordering::Greater => Err\\("
       }
     },
     {
@@ -650,7 +650,9 @@
         "rust/crates/adapter-api/src/evidence/certificate.rs"
       ],
       "require": {
-        "a birth opened for a read is the first frame of its log and names this database, this cut and its time": "let birth = frame\\.birth\\(facts\\)\\?\\.forked\\(\\)\\.ok_or_else\\(invalid\\)\\?;\\s+if birth\\.child\\(\\)\\.0 != database \\{[^}]*\\}\\s+let point = birth\\.point\\(\\)\\.ok_or_else\\(invalid\\)\\?\\.cut;\\s+if cut\\.position == 0 \\|\\| cut\\.position != point\\.basis\\.position\\(\\) \\|\\| cut\\.time_micros != Some\\(point\\.system_time\\.0\\) \\{",
+        "a birth opened for a read is the first frame of its log and names this database": "let birth = frame\\.birth\\(facts\\)\\?\\.forked\\(\\)\\.ok_or_else\\(invalid\\)\\?;\\s+if birth\\.child\\(\\)\\.0 != database \\{",
+        "a read of the birth cut names exactly the signed cut and its time": "if cut\\.position == 0 \\|\\| cut\\.position != point\\.basis\\.position\\(\\) \\|\\| cut\\.time_micros != Some\\(point\\.system_time\\.0\\) \\{",
+        "an inherited page never ends above the birth cut": "if cut\\.position > ends_at \\|\\| \\(cut\\.position == ends_at && cut\\.time_micros != Some\\(point\\.system_time\\.0\\)\\) \\{",
         "an ordinary read check refuses the evidence of a birth": "judge\\(&evidence, database, cut\\.position, selection, kind, &mut state\\.history\\)\\.map\\(Some\\)\\s+\\}\\s+_ => Err\\(invalid\\(\\)\\),\\s+\\}\\s+\\}\\s+/// The signed birth"
       }
     },
@@ -660,6 +662,14 @@
       ],
       "require": {
         "a stated version is compared with the version its frame states, never with a log position": "seal_evidence::exact_version_frame\\(&cut\\.database_id, rtdb_value::coord::Version\\(cut\\.position\\), evidence, frame, facts\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/adapter.rs"
+      ],
+      "require": {
+        "a page with evidence never crosses the cut its database was born at": "let inherited = HostedDatabase::inherited_page_end\\(&head, request\\.after, request\\.after_event\\.is_some\\(\\)\\);\\s+cap = cap\\.into_iter\\(\\)\\.chain\\(inherited\\)\\.min\\(\\);"
       }
     }
   ]

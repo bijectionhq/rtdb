@@ -1059,10 +1059,12 @@ impl ReadCall {
     ) -> Outcome<RowChangeResponse> {
         let database = self.database_id();
         let cut_evidence = request.open.cut_evidence;
+        let mut cap = request.open.through;
         if cut_evidence {
-            self.attachment().admitted_feed_head().await.map_err(|error| refusal_of(&error))?;
+            let head = self.attachment().admitted_feed_head().await.map_err(|error| refusal_of(&error))?;
+            let inherited = HostedDatabase::inherited_page_end(&head, request.after, request.after_event.is_some());
+            cap = cap.into_iter().chain(inherited).min();
         }
-        let cap = request.open.through;
         let touched_rows = request.interests.tables().next().is_some() || request.interests.keyed().next().is_some();
         let source = AttachedChanges {
             attachment: self.attachment(), database, cancellation: &self.cancellation, cut_evidence,
@@ -1085,7 +1087,7 @@ impl ReadCall {
                             .transpose().map_err(|error| refusal_of(&error))?.flatten(),
                         edep::Opening::SingleLog,
                     ).map_err(|error| refusal_of(&error))?,
-                    certificate: None, frame: None, owner_complete_through: None,
+                    certificate: None, frame: None, owner_complete_through: None, inherited: None,
                     after: request.after,
                     through: Some(proto::Cut {
                         database_id: to_wire(database), position: through,

@@ -1269,7 +1269,7 @@ impl HostedDatabase {
                     if let Some(custody) = custody { rows.bind_answers(&self.tokens, custody, &head).await?; }
                     let position = rows.cut.basis.position();
                     if position != 0 && (strict_scan || evidence != AdapterReadEvidence::None) {
-                        use rtdb_writer::cut_evidence::{CutOpening, INHERITED_THROUGH};
+                        use rtdb_writer::cut_evidence::{CutOpening, inherited_cut};
                         let opening = self.handle.read_cut_opening(position).await?
                             .ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::SEAL_UNAVAILABLE, "The cut's Exact frame is unavailable")
                                 .with_context("position", position.into()))?;
@@ -1286,9 +1286,9 @@ impl HostedDatabase {
                             // The birth record signs the cut and what the database was born on. A window, a row or a
                             // register at the cut needs a frame of its own, so those reads have nothing to open.
                             CutOpening::Birth(_) if strict_scan || evidence == AdapterReadEvidence::Audit || !globals.is_empty() => {
-                                return Err(Anomaly::from_code(rtdb_writer::errors::CUT_UNSEALABLE, "The birth record opens a plain read of its cut")
-                                    .with_context("position", position.into()).with_context(INHERITED_THROUGH, position.into()));
+                                return Err(inherited_cut(position, rtdb_value::coord::Version(position)));
                             }
+                            CutOpening::Inherited { through, .. } => return Err(inherited_cut(position, through)),
                             CutOpening::Birth(birth) => rows.birth = Some(birth),
                         }
                     }
@@ -1612,9 +1612,9 @@ impl HostedDatabase {
     }
 
 
-    /// The retained Exact anchor used by a single-log adapter reply.
-    pub async fn adapter_cut_frame(&self, position: u64) -> Result<Option<rtdb_log::sealed_frame::SealedFrame>> {
-        self.serve(self.handle.adapter_acknowledged_cut_evidence(position)).await
+    /// What opens the last position of a change page: its frame, or the birth record for history this database began with.
+    pub async fn adapter_cut_opening(&self, position: u64) -> Result<Option<rtdb_writer::cut_evidence::CutOpening>> {
+        self.serve(self.handle.read_cut_opening(position)).await
     }
 
     /// The typed row changes of the selected tables after a feed cursor, or the marker of the restore the cursor sits
@@ -1723,6 +1723,13 @@ impl HostedDatabase {
 
     pub async fn admitted_feed_head(&self) -> Result<CapturedHead> {
         Ok(self.admitted_change_head().await?.0)
+    }
+
+    /// Where a change page with evidence must end when it starts in the history this database began with: the cut it was
+    /// born at. A page crosses that cut in two, because one kind of evidence opens each side of it.
+    pub fn inherited_page_end(head: &CapturedHead, after: u64, within_commit: bool) -> Option<u64> {
+        let born = head.state().meta.inherited_birth_version()?.0;
+        (after < born || (after == born && within_commit)).then_some(born)
     }
 
     /// The SQL change feed's masked head and the live floor governing its cursor. A page from it ends at the cut it names.

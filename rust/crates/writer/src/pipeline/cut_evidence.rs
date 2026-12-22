@@ -43,6 +43,9 @@ pub enum CutOpening {
     Frame(Box<SealedFrame>),
     /// The signed record of this database's birth, and the cut is the one it was born at.
     Birth(Box<SealedBirth>),
+    /// The same record, and the cut lies below the one it states. It signs nothing of this cut by itself: only that the
+    /// history through `through`, which holds the cut, is what this database began with.
+    Inherited { birth: Box<SealedBirth>, through: Version },
 }
 
 /// The position of this database's birth record when `version` lies below it, on history the database began with.
@@ -51,23 +54,31 @@ fn born_above(state: &rtdb_tx::replay::Committed, version: Version) -> Result<Op
     Ok((version < state.stream.version(first)?).then_some(first))
 }
 
-/// `birth` for a read of exactly the cut it states. Every other version below the record is refused: this database holds
-/// nothing signed about it, and the one it inherited it from may.
-fn opens_birth_cut(birth: SealedBirth, cut: Cut, facts: &dyn rtdb_history::frame_facts::FrameFacts) -> Result<SealedBirth> {
+/// What `birth` says of a cut below the record: it states the cut, or a later one.
+fn opens_inherited_cut(birth: SealedBirth, cut: Cut, facts: &dyn rtdb_history::frame_facts::FrameFacts) -> Result<CutOpening> {
     let born = birth.forked(facts)?.filter(|fork| fork.child() == cut.database).ok_or_else(invalid_evidence)?;
     let inherited = born.point().map_or(Version(0), |point| point.cut.basis.version());
-    if cut.version() == inherited { return Ok(birth); }
-    let refused = Anomaly::from_code(crate::errors::CUT_UNSEALABLE, "The cut has no committed frame in this database's log")
-        .with_context("position", cut.position().into());
-    Err(if cut.version() < inherited { refused.with_context(INHERITED_THROUGH, inherited.0.into()) } else { refused })
+    let birth = Box::new(birth);
+    match cut.version().cmp(&inherited) {
+        std::cmp::Ordering::Equal => Ok(CutOpening::Birth(birth)),
+        std::cmp::Ordering::Less => Ok(CutOpening::Inherited { birth, through: inherited }),
+        std::cmp::Ordering::Greater => Err(Anomaly::from_code(crate::errors::CUT_UNSEALABLE, "The cut has no committed frame in this database's log")
+            .with_context("position", cut.position().into())),
+    }
+}
+
+/// Refuses evidence of a cut this database inherited, naming the version it was born at.
+pub fn inherited_cut(position: u64, through: Version) -> Anomaly {
+    Anomaly::from_code(crate::errors::CUT_UNSEALABLE, "The cut was inherited, and no frame of this database's log holds it")
+        .with_context("position", position.into()).with_context(INHERITED_THROUGH, through.0.into())
 }
 
 /// The context of a refused cut that this database inherited: the version it was born at.
 pub const INHERITED_THROUGH: &str = "inherited_through";
 
 impl WriteView<'_> {
-    /// Opens an already-applied cut for a read: its own frame, or this database's signed birth record at the cut it was born
-    /// at. `None` when the seal is still pending.
+    /// Opens an already-applied cut: its own frame, or this database's signed birth record for history it began with.
+    /// `None` when the seal is still pending.
     pub async fn read_cut_opening(&self, position: u64) -> Result<Option<CutOpening>> {
         let cut = Cut::new(self.database.options.database.into_bytes(), position);
         let Some(at) = born_above(self.database.require_prefix()?, cut.version())? else {
@@ -82,7 +93,7 @@ impl WriteView<'_> {
                 None => return Ok(None),
             },
         };
-        opens_birth_cut(birth, cut, self.database.db_log.facts()).map(|birth| Some(CutOpening::Birth(Box::new(birth))))
+        opens_inherited_cut(birth, cut, self.database.db_log.facts()).map(Some)
     }
 
     /// Reads a retained frame with its inclusion proof under its batch's original seal.
@@ -667,7 +678,7 @@ impl ArchiveSource {
                 None => return Ok(None),
             },
         };
-        opens_birth_cut(birth, cut, log.facts()).map(|birth| Some(CutOpening::Birth(Box::new(birth))))
+        opens_inherited_cut(birth, cut, log.facts()).map(Some)
     }
 
     /// Reads the original Home frame for a cut already applied by `follower`,

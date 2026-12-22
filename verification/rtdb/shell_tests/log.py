@@ -785,11 +785,15 @@ class LogShellTests(ShellCase):
     def test_a_birth_record_opens_only_the_cut_it_was_born_at(self):
         for law, original, mutants in (
             ("a birth record opens only the cut it states, for the database it names",
-             "if cut.version() == inherited { return Ok(birth); }", ("if cut.version() <= inherited { return Ok(birth); }", "return Ok(birth);")),
-            ("a birth opened for a read is the first frame of its log and names this database, this cut and its time",
+             "std::cmp::Ordering::Less => Ok(CutOpening::Inherited { birth, through: inherited }),", ("std::cmp::Ordering::Less => Ok(CutOpening::Birth(birth)),",)),
+            ("a birth opened for a read is the first frame of its log and names this database",
              "let birth = frame.birth(facts)?.forked().ok_or_else(invalid)?;", ("let birth = frame.forked_birth(facts)?;",)),
-            ("a birth opened for a read is the first frame of its log and names this database, this cut and its time",
+            ("a read of the birth cut names exactly the signed cut and its time",
              "cut.position != point.basis.position() || cut.time_micros", ("cut.position > point.basis.position() || cut.time_micros",)),
+            ("an inherited page never ends above the birth cut",
+             "if cut.position > ends_at || (cut", ("if (cut",)),
+            ("a page with evidence never crosses the cut its database was born at",
+             "cap = cap.into_iter().chain(inherited).min();", ("cap = cap.into_iter().min();",)),
             ("an ordinary read check refuses the evidence of a birth",
              "        _ => Err(invalid()),\n    }\n}\n\n/// The signed birth", ("        _ => Ok(None),\n    }\n}\n\n/// The signed birth",)),
             ("a stated version is compared with the version its frame states, never with a log position",

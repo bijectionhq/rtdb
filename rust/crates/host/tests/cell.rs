@@ -859,6 +859,19 @@ async fn a_loss_successor_opens_at_the_surviving_cut_with_evidence() {
         assert_eq!(opened.succeeds_loss().unwrap().0, lost.0.into_bytes());
         assert!(opened.root.is_some());
     }
+    // A reaction lane that starts at the beginning reads inherited pages, then the successor's own.
+    let database = node.attached(successor).unwrap();
+    let adapter = database.serving().placed();
+    let opening = adapter.adapter_cut_opening(1).await.unwrap();
+    assert!(matches!(opening, Some(rtdb_writer::cut_evidence::CutOpening::Inherited { through, .. }) if through.0 == surviving));
+    assert!(matches!(adapter.adapter_cut_opening(surviving).await.unwrap(), Some(rtdb_writer::cut_evidence::CutOpening::Birth(_))));
+    let head = adapter.admitted_feed_head().await.unwrap();
+    let end = |after, within| rtdb_database::serving::HostedDatabase::inherited_page_end(&head, after, within);
+    assert_eq!((end(1, false), end(surviving, true), end(surviving, false)), (Some(surviving), Some(surviving), None),
+        "a page with evidence stops at the birth cut and the next one starts past it");
+    let own = node.adapter_read_at_head(successor, scope.writer_epoch).await.unwrap();
+    assert!(matches!(adapter.adapter_cut_opening(own).await.unwrap(), Some(rtdb_writer::cut_evidence::CutOpening::Frame(_))));
+
     let below = node.adapter_read_at(successor, scope.writer_epoch, surviving - 1, AdapterReadEvidence::Exact).await.map(|_| ()).unwrap_err();
     // The loss begins the successor's retained history at the cut, so a read below it is retired before evidence is asked.
     assert!(below.code.name == rtdb_value::error::CUT_RETIRED || below.context.get(INHERITED_THROUGH).is_some(), "{below:?}");

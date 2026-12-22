@@ -1190,6 +1190,49 @@ mod birth_cut {
         assert_eq!(opened.root, None);
     }
 
+    /// A lane that starts below the birth takes two inherited pages, then one of this database's own frames.
+    #[test]
+    fn a_lane_that_starts_below_the_birth_passes_it() {
+        let signer = Signer::generate().unwrap();
+        let segment = forked_segment(&signer);
+        let birth = evidence(&signer, &segment, successor(SOURCE), 0, 0);
+        let trust = TestIdentities::new();
+        let verifier = ReplyVerifier::new("cell", child().0, &trust);
+        let interests = crate::protocol::interests::InterestIndex::<()>::default();
+        let feed = |after| crate::protocol::decode::data::DecodedChangesOpen::try_from(&proto::ChangesOpen {
+            database_id: Bytes::copy_from_slice(&child().0), after, require_seal_evidence: true, ..Default::default()
+        }).unwrap();
+        let served = |page: &proto::RowChangePage, after| crate::verbs::data::change_page(page, &feed(after), after, None, &interests).is_ok();
+        let ordinary = |page: &proto::RowChangePage, after| rtdb_adapter_api::evidence::certificate::verify_change_page(
+            page, child().0, after, &Selection { tables: Vec::new(), windows: Vec::new() }, &mut ClientState::default(),
+        ).is_ok();
+        let inherited = |after, through| proto::RowChangePage {
+            after, through: Some(cut(through)), inherited: Some(birth.clone()), ..Default::default()
+        };
+        for (after, through) in [(VERSION - 9, VERSION - 5), (VERSION - 5, VERSION)] {
+            let page = inherited(after, through);
+            assert!(served(&page, after));
+            assert_eq!(verifier.inherited_page(&page, after).unwrap().succeeds_loss().unwrap(), DatabaseId(SOURCE));
+            assert!(!ordinary(&page, after), "it does not pass for a sealed page");
+            assert!(verifier.inherited_page(&page, after + 1).is_err(), "another resume position");
+            let bare = proto::RowChangePage { inherited: None, ..page };
+            assert!(!served(&bare, after) && !ordinary(&bare, after), "a page without evidence never leaves as a sealed one");
+        }
+        let past = inherited(VERSION, VERSION + 2);
+        assert!(!served(&past, VERSION) && verifier.inherited_page(&past, VERSION).is_err(), "the record vouches for nothing above its cut");
+        let late = proto::RowChangePage { through: Some(proto::Cut { time_micros: Some(TIME + 1), ..cut(VERSION) }), ..inherited(VERSION - 5, VERSION) };
+        assert!(verifier.inherited_page(&late, VERSION - 5).is_err(), "at the birth cut the time is signed");
+
+        let (sealed, frame) = sealed_frame(&signer, &segment, VERSION + 1, VERSION + 2, VERSION + 2, 0);
+        let own = proto::RowChangePage {
+            after: VERSION, through: Some(cut(VERSION + 2)), sealed: Some(sealed), frame: Some(frame), ..Default::default()
+        };
+        assert!(served(&own, VERSION));
+        assert!(verifier.inherited_page(&own, VERSION).is_err());
+        let both = proto::RowChangePage { inherited: Some(birth.clone()), ..own };
+        assert!(!served(&both, VERSION) && !ordinary(&both, VERSION), "a page carries one kind of evidence");
+    }
+
     /// An import counts its versions on from its cut, so version 42 is its log position 2.
     #[test]
     fn an_import_proves_its_own_later_positions_by_version() {

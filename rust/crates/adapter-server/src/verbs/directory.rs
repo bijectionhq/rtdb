@@ -132,7 +132,7 @@ pub(super) fn owner_change_evidence(
             && progress.certificate.as_ref().is_some_and(|proof| proof.version == progress.version)
             && progress.time_micros.is_some() == progress.time_witness.is_some()
     });
-    certified && page.sealed.is_none() && page.frame.is_none()
+    certified && page.sealed.is_none() && page.frame.is_none() && page.inherited.is_none()
         && page.range_completeness.is_empty()
 }
 

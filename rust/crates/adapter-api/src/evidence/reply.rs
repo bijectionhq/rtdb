@@ -300,6 +300,15 @@ impl<'a> ReplyVerifier<'a> {
         Ok(birth)
     }
 
+    /// Verifies a change page that ends in the history this database began with, under a writer the cell certified.
+    ///
+    /// The caller judges the origin as for [`Self::birth_cut`], and goes on from the page's end as from any other page.
+    pub fn inherited_page(&self, page: &proto::RowChangePage, after: u64) -> Result<super::certificate::BirthCut> {
+        let (frame, birth) = super::certificate::inherited_page_frame(page, self.database, after)?;
+        self.admit_writer(&frame)?;
+        Ok(birth)
+    }
+
     /// Requires `frame`'s segment to be this database's, in this cell, written by a writer the cell certified.
     pub(super) fn admit_writer(&self, frame: &SealedFrame) -> Result<()> {
         let named = &frame.genesis.db;
