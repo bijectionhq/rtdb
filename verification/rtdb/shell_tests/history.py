@@ -1416,16 +1416,20 @@ class HistoryShellTests(ShellCase):
 
     def test_system_time_does_not_fall_with_versions_and_may_tie(self):
         shell = "version-time"
-        self.check_forbidden_replacements(
-            shell, "no replay check requires a record's time to rise strictly above the head's",
-            "receipt.system_time < head.system_time)", ("receipt.system_time <= head.system_time)",),
-        )
-        self.check_rejected_replacements(
-            shell, "a record's system time may tie the head's, never fall below it",
-            "receipt.system_time < head.system_time)",
-            ("receipt.system_time <= head.system_time)", "receipt.system_time > head.system_time)", "false)"),
-        )
         for law, original, replacement in (
+            ("the ordinary replay passes its current cut and census floor",
+             "self.check_staged_record(position, tx, self.cut(), self.head.meta.census_fold().moment_time())",
+             "self.check_staged_record(position, tx, self.cut(), Timestamp::MIN)"),
+            ("the receipt clock is checked once and its cut reaches adapter replay",
+             "receipt.timed_cut(), receipt.replayed, census_moment_floor", "receipt.timed_cut(), false, census_moment_floor"),
+            ("the receipt clock is checked once and its cut reaches adapter replay",
+             "super::adapter_resolve::check_record(tx, &self.head, order, self.receipt_replay)", "Ok(())"),
+            ("the decoded frame checks the coordinator's predecessor rule against the supplied receipt cut",
+             "if !frame.matches_order(&order, local_predecessor)", "if !frame.matches_order(&order, false)"),
+            ("a decoded frame uses the checked database and order",
+             "self.log == LogId::of(order.head().basis.database) && order.accepts(self.order, local)", "true"),
+            ("a typed submit uses the decision time before trailing controls",
+             "time: view.cut.predecessor_time(),", "time: Some(view.cut.system_time),"),
             ("the codec takes and emits all nine order fields",
              "effective_observed: frame.effective_observed.take(),", "effective_observed: frame.observed.take(),"),
             ("the codec takes and emits all nine order fields",

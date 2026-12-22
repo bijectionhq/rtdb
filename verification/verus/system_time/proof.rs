@@ -17,7 +17,14 @@ mod transact;
 mod time_window;
 
 #[path = "../../../rust/crates/value/src/coord/line.rs"]
-mod coord;
+mod line;
+
+#[path = "../../../rust/crates/value/src/coord/cut.rs"]
+mod cut;
+
+mod coord {
+    pub use crate::{cut::{Cut, TimedCut}, line::{Lsn, Version}};
+}
 
 #[path = "../../../rust/crates/value/src/position/key.rs"]
 mod position;

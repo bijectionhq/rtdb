@@ -6,8 +6,10 @@ use super::*;
 /// frame decodes and binds the request, the receipt is the frame's, and a whole record repeats every lowered storage definition and row effect in order.
 /// A record without a frame carries no adapter receipt.
 pub(in crate::transact) fn check_record(
-    tx: &ResolvedTransact, view: &rtdb_fold_persisted::head::HeadState, head: Cut, runtime: &dyn super::super::ReceiptReplay,
+    tx: &ResolvedTransact, view: &rtdb_fold_persisted::head::HeadState, order: crate::model::RecordOrder,
+    runtime: &dyn super::super::ReceiptReplay,
 ) -> Result<()> {
+    let head = order.head();
     let meta = &view.meta;
     let route = runtime.route(view, &tx.receipt, tx.anchor())?;
     let Some(frame_bytes) = &tx.adapter_frame else {
@@ -36,14 +38,12 @@ pub(in crate::transact) fn check_record(
     let receipt = &tx.receipt;
     crate::transact::outcome::check_adapter_receipt(receipt)?;
     let applied = frame.head();
-    let db_log = LogId::of(head.basis.database);
-    let predecessor = receipt.basis.position().checked_sub(1).ok_or_else(invalid_record)?;
     let global_share = tx.carries_r114_global() && request.anchor.is_home();
     let routed = route.coordinator.filter(|_| global_share || submit.binding_points().next().is_some());
     let partial = routed.is_some();
     let local_predecessor = routed.is_none_or(|coordinator| tx.kept_owner == Some(coordinator));
 
-    if predecessor < head.basis.position()
+    if !frame.matches_order(&order, local_predecessor)
         || frame.publication_manifest() != manifest
         || tx.staging_settlement().is_some_and(|edit| {
             edit.decision_time().is_some() || edit.next.charged_bytes() >= edit.predecessor.charged_bytes()
@@ -51,10 +51,6 @@ pub(in crate::transact) fn check_record(
         })
         || frame.principal() != principal || frame.retry_key() != &submit.retry_key
         || frame.fingerprint() != &tx.fingerprint
-        || frame.predecessor().cut != (LogCut { log: db_log, through: Version(predecessor) })
-        || (local_predecessor && frame.predecessor().time != (head.basis.position() > 0).then_some(head.system_time))
-        || frame.predecessor().time.is_some_and(|time| time > receipt.system_time)
-        || applied != crate::transact::outcome::evidence_head(receipt.timed_cut())
         || receipt.adapter != Some(frame.evidence(adapter::batch_digest(frame_bytes)))
     {
         return Err(invalid_record());

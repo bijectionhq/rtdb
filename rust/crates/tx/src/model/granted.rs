@@ -1,6 +1,6 @@
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::{coord::Version, timestamp::Timestamp};
+use rtdb_value::{coord::{TimedCut, Version}, timestamp::Timestamp};
 
 use crate::system_time::{TimeRefusal, TimeReq, assign};
 
@@ -133,7 +133,8 @@ impl GrantedTime {
     /// above the snapshot time, and strictly inside the upper deadline.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures out == {
-            let prior = if previous.0 == 0 { None } else { Some(head) };
+            let previous = head.basis.version;
+            let prior = if previous.0 == 0 { None } else { Some(head.system_time) };
             if previous.0 + 1 != position.0 || !self.covers(prior) { Ok(None) }
             else {
                 match self.result() {
@@ -148,10 +149,11 @@ impl GrantedTime {
             }
         },
     ))]
-    pub(crate) fn rebound(self, previous: Version, head: Timestamp, position: Version,
+    pub(crate) fn rebound(self, head: TimedCut, position: Version,
         observed: Timestamp, snapshot: Timestamp, before: Option<Timestamp>,
     ) -> Result<Option<FrameOrder>, TimeRefusal> {
-        let prior = if previous.0 == 0 { None } else { Some(head) };
+        let previous = head.basis.version();
+        let prior = head.predecessor_time();
         if previous.0.checked_add(1) != Some(position.0) || !self.follows(prior) {
             return Ok(None);
         }
@@ -242,5 +244,90 @@ impl OrderFields {
             predecessor_position: Version(previous), predecessor_time: prior,
             position: Version(position), time: Timestamp(time), observed: Timestamp(observed), assignment,
         })
+    }
+}
+
+/// A record follows the database's current cut. The intervening versions
+/// may be control records. Only the decision, not a replayed answer, can
+/// occupy this position.
+pub(crate) struct RecordOrder {
+    head: TimedCut,
+    receipt: TimedCut,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    impl RecordOrder {
+        pub(crate) closed spec fn pair(&self) -> (TimedCut, TimedCut) { (self.head, self.receipt) }
+
+        #[verifier::type_invariant]
+        closed spec fn ordered(&self) -> bool {
+            &&& self.head.basis.database == self.receipt.basis.database
+            &&& self.head.basis.version.0 < self.receipt.basis.version.0
+            &&& self.receipt.system_time.0 < i64::MAX
+            &&& self.head.basis.version.0 > 0 ==> self.head.system_time.0 <= self.receipt.system_time.0
+        }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl RecordOrder {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            (out is Some) == (!replayed
+                && head.basis.database == receipt.basis.database
+                && head.basis.version.0 < position && receipt.basis.version.0 == position
+                && receipt.system_time.0 < i64::MAX
+                && floor.0 <= census.0 < i64::MAX
+                && (head.basis.version.0 == 0 || head.system_time.0 <= receipt.system_time.0)),
+            out matches Some(o) ==> o.pair() == (head, receipt),
+    ))]
+    pub(crate) fn check(head: TimedCut, position: u64, receipt: TimedCut, replayed: bool,
+        floor: Timestamp, census: Timestamp,
+    ) -> Option<Self> {
+        if replayed || position <= head.basis.position()
+            || !receipt.basis.is_at(head.basis.database_id(), position)
+            || receipt.system_time.0 == i64::MAX || census.0 == i64::MAX || census.0 < floor.0
+        {
+            return None;
+        }
+        if let Some(t) = head.predecessor_time() {
+            if receipt.system_time.0 < t.0 { return None; }
+        }
+        Some(Self { head, receipt })
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.pair().0))]
+    pub(crate) fn head(&self) -> TimedCut { self.head }
+
+    /// The decoded frame already establishes adjacency and time order.
+    /// A remote coordinator can supply a different predecessor time.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out == {
+            let (prior, applied) = self.pair();
+            let last = if prior.basis.version.0 == 0 { None } else { Some(prior.system_time) };
+            frame.position == applied.basis.version && frame.time == applied.system_time
+                && (!local || frame.predecessor_time == last)
+        },
+        forall|timed_refusal: bool| #[trigger] frame.valid(timed_refusal) && out ==> {
+            let (prior, applied) = self.pair();
+            &&& prior.basis.database == applied.basis.database
+            &&& prior.basis.version.0 <= frame.predecessor_position.0
+            &&& frame.predecessor_position.0 + 1 == applied.basis.version.0
+            &&& frame.predecessor_time matches Some(t) ==> t.0 <= applied.system_time.0
+        },
+    ))]
+    pub(crate) fn accepts(&self, frame: FrameOrder, local: bool) -> bool {
+        #[cfg(verus_keep_ghost)]
+        proof! { use_type_invariant(self); }
+        if frame.position.0 != self.receipt.basis.position() || frame.time.0 != self.receipt.system_time.0 {
+            return false;
+        }
+        if !local { return true; }
+        match (frame.predecessor_time, self.head.predecessor_time()) {
+            (Some(a), Some(b)) => a.0 == b.0,
+            (None, None) => true,
+            _ => false,
+        }
     }
 }

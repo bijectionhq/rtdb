@@ -1,8 +1,8 @@
 use crate::production::{TimeRefusal, TimeReq, assign, after, step_past, earliest, predecessor};
-use crate::{coord::Version, cursor, sequencer::{self, Fault}, version_line};
+use crate::{coord::{Cut, TimedCut, Version}, cursor, sequencer::{self, Fault}, version_line};
 use crate::time_window::{TimeWindow, WindowFit};
 use crate::timestamp::Timestamp;
-use crate::transact::{FrameOrder, GrantedTime, OrderFields};
+use crate::transact::{FrameOrder, GrantedTime, OrderFields, RecordOrder};
 use crate::position::TransactionKey;
 use vstd::{prelude::*, std_specs::iter::IteratorSpec};
 
@@ -174,10 +174,12 @@ pub fn order_inverse(order: FrameOrder, wire: OrderFields, timed_refusal: bool) 
 
 // Rebinding rejects a stale grant before assigning a time. Every
 // successful rebind can be reopened under either outcome tag.
-pub fn rebound_order(g: GrantedTime, prior: u64, head: Timestamp, position: u64, now: Timestamp,
+pub fn rebound_order(g: GrantedTime, cut: TimedCut, position: u64, now: Timestamp,
     snapshot: Timestamp, before: Option<Timestamp>, timed_refusal: bool,
 ) {
-    let out = g.rebound(Version(prior), head, Version(position), now, snapshot, before);
+    let prior = cut.basis.position();
+    let head = cut.system_time;
+    let out = g.rebound(cut, Version(position), now, snapshot, before);
     let ghost last = if prior == 0 { None } else { Some(head) };
     let ghost stale = last matches Some(t) && !(g.predecessor matches Some(p) && t.0 <= p.0);
     if prior.checked_add(1) != Some(position) {
@@ -197,6 +199,32 @@ pub fn rebound_order(g: GrantedTime, prior: u64, head: Timestamp, position: u64,
     assert(order.position.0 == position && order.observed == now);
     assert(order.assignment == Some(g) && assigned == Ok(order.time));
     assert(prior > 0 ==> head.0 < order.time.0 < i64::MAX);
+}
+
+// No well-formedness obligation on the supplied receipt or fields.
+// A successful replay derives the predecessor comparison and address
+// from the two actual openings, including intervening control records.
+pub fn record_replay(head: TimedCut, at: u64, receipt: TimedCut, replayed: bool, floor: Timestamp,
+    census: Timestamp, wire: OrderFields, timed_refusal: bool, local: bool,
+) {
+    let checked = RecordOrder::check(head, at, receipt, replayed, floor, census);
+    assert((checked is Some) == (
+        head.basis.database.0 == receipt.basis.database.0
+        && head.basis.version.0 < at && at == receipt.basis.version.0 && !replayed
+        && (head.basis.version.0 == 0 || head.system_time.0 <= receipt.system_time.0)
+        && receipt.system_time.0 < i64::MAX && floor.0 <= census.0 < i64::MAX));
+    let Some(order) = checked else { return };
+    let prior = order.head();
+    assert(prior == head);
+    let Some(frame) = wire.open(timed_refusal) else { return };
+    let matches = order.accepts(frame, local);
+    let ghost last = if head.basis.version.0 == 0 { None } else { Some(head.system_time) };
+    assert(matches == (
+        head.basis.version.0 <= frame.predecessor_position.0
+        && frame.predecessor_position.0 + 1 == receipt.basis.version.0
+        && (!local || frame.predecessor_time == last)
+        && (frame.predecessor_time matches Some(t) ==> t.0 <= receipt.system_time.0)
+        && frame.position == receipt.basis.version && frame.time == receipt.system_time));
 }
 
 // The writer prepares and stages by traversing two copies of the same
@@ -233,7 +261,7 @@ fn paired(batch: sequencer::Batch, i: usize) -> (out: Option<(sequencer::Grant, 
 
 // Preflight is both necessary and sufficient on an arbitrary signed
 // stream. Both inclusive position bounds and the open time end matter.
-pub fn mapped_batch(last: u64, next: u64, offset: i64, previous: Option<Timestamp>,
+pub fn mapped_batch(db: [u8; 16], last: u64, next: u64, offset: i64, previous: Option<Timestamp>,
     floor: Timestamp, count: usize, i: usize,
 ) {
     let Some(v) = version_line::version(next, offset) else { return };
@@ -266,13 +294,18 @@ pub fn mapped_batch(last: u64, next: u64, offset: i64, previous: Option<Timestam
         assert(key.tx_id.0 == prior.tx_id.0 + 1 && key.system_time.0 == prior.system_time.0 + 1);
         assert(grant.time.predecessor == Some(prior.system_time));
         let prev = prior.version().unwrap();
-        let rebound = grant.time.rebound(prev, prior.system_time, grant.version, floor, prior.system_time, None);
+        let head = TimedCut { basis: Cut::new(db, prev.0), system_time: prior.system_time };
+        let rebound = grant.time.rebound(head, grant.version, floor, prior.system_time, None);
         let frame = rebound.ok().unwrap().unwrap();
         let fields = frame.fields();
         let readback = fields.open(false).unwrap();
         assert(readback == frame && readback.assignment == Some(grant.time));
         assert(readback.position == grant.version && readback.time == key.system_time);
         assert(readback.predecessor_position == prev && readback.predecessor_time == Some(prior.system_time));
+        let receipt = TimedCut { basis: Cut::new(db, grant.version.0), system_time: key.system_time };
+        let checked = RecordOrder::check(head, grant.version.0, receipt, false, prior.system_time, time).unwrap();
+        let same_record = checked.accepts(readback, true);
+        assert(same_record);
         let ordered = crate::boundary::stage(Some(prior), key);
         let installed = crate::boundary::opened(Some(prior));
         let (applied, address) = installed.advance(ordered.unwrap()).ok().unwrap();

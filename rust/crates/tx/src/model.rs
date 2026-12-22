@@ -86,7 +86,7 @@ impl Receipt {
     }
 
     pub(crate) fn original_at(&self, database: [u8; 16], position: u64) -> bool {
-        !self.replayed && self.basis == Basis::new(database, position)
+        !self.replayed && self.basis.is_at(database, position)
     }
 }
 
@@ -113,7 +113,7 @@ pub enum Decision {
 
 mod granted;
 pub use granted::GrantedTime;
-pub(crate) use granted::{FrameOrder, OrderFields};
+pub(crate) use granted::{FrameOrder, OrderFields, RecordOrder};
 
 /// The version and time one decision takes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

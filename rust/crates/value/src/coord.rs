@@ -7,7 +7,9 @@ use std::fmt;
 /// Ordinal of the sole owner on the aligned Home log.
 pub const HOME_OWNER: u32 = 0;
 
+mod cut;
 mod line;
+pub use cut::{Cut, DatabaseId, TimedCut};
 pub use line::{Lsn, Version};
 
 impl Version {
@@ -24,11 +26,6 @@ impl fmt::Display for Version {
 impl fmt::Display for Lsn {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { self.0.fmt(f) }
 }
-
-/// The identity of a database on the history line.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct DatabaseId(pub [u8; 16]);
 
 impl DatabaseId {
     /// Admits the exact 16-byte database identity from a protocol message.
@@ -171,48 +168,13 @@ pub struct PageToken {
     pub erasure: [u8; 32],
 }
 
-/// The basis token names a history version on a database.
-///
-/// Versions are ordered only on one database's line: a fork child or a replacement database starts its own, which may
-/// be numerically lower than the source's at the same history. So a cut has no `PartialOrd` or `Ord`, and a comparison
-/// of cuts from two databases does not compile; [`Cut::order`] answers `None` across databases (Bijection Phase 2E
-/// wave-4 #1).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename = "Basis")]
-pub struct Cut {
-    #[serde(rename = "database_id")]
-    pub database: DatabaseId,
-    #[serde(rename = "position")]
-    pub version: Version,
-}
-
 impl Cut {
     pub const WIDTH: usize = 24;
-
-    pub fn new(database_id: [u8; 16], version: u64) -> Self {
-        Self {
-            database: DatabaseId(database_id),
-            version: Version(version),
-        }
-    }
-
-    pub fn database_id(self) -> [u8; 16] {
-        self.database.0
-    }
-
-    pub fn version(self) -> Version {
-        self.version
-    }
 
     /// The order of `self` and `other` on their database's version line, or `None` when they name different databases
     /// and no order exists between them.
     pub fn order(self, other: Self) -> Option<std::cmp::Ordering> {
         (self.database == other.database).then(|| self.version.cmp(&other.version))
-    }
-
-    /// [`Self::version`] as a bare number, the form every basis took before versions were typed.
-    pub fn position(self) -> u64 {
-        self.version.0
     }
 
     pub fn to_bytes(self) -> [u8; Self::WIDTH] {
@@ -231,13 +193,6 @@ impl Cut {
 
 fn invalid_basis() -> Anomaly {
     Anomaly::from_code(crate::errors::BASIS_ENCODING, "Invalid basis encoding")
-}
-
-/// An applied transaction cut: the position a request reads or writes at, and its system time.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TimedCut {
-    pub basis: Cut,
-    pub system_time: Timestamp,
 }
 
 /// A position in a database's history and its optional cut time in microseconds.

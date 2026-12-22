@@ -1100,8 +1100,7 @@ impl RebindableAppend {
         let Some(time) = frame.time else { return Ok(None) };
         let Some(census_moment) = frame.census_moment else { return Ok(None) };
         let Some(order) = time.rebound(
-            rtdb_value::coord::Version(predecessor.basis.position()), predecessor.system_time,
-            frame.position, now, snapshot_cut.system_time, before_bound,
+            predecessor, frame.position, now, snapshot_cut.system_time, before_bound,
         ).map_err(crate::system_time::time_refusal)? else { return Ok(None) };
         let cut = Cut {
             basis: Basis::new(predecessor.basis.database_id(), order.position.0),
@@ -1929,14 +1928,10 @@ impl TransactState {
     /// The checks a record must pass at the committed position. A follower holds no read set,
     /// so a check that needs prior rows or receipts is the leader's, made when it resolved.
     fn check_record(&self, position: u64, tx: &ResolvedTransact) -> Result<()> {
-        let head = self.cut();
-        self.check_record_fields(position, tx, head, self.head.meta.census_fold().moment_time())?;
-        // A typed refusal can carry R95 reclamation. The frame check verifies its exact effects.
-        super::adapter_resolve::check_record(tx, &self.head, head, self.receipt_replay)?;
-        Ok(())
+        self.check_staged_record(position, tx, self.cut(), self.head.meta.census_fold().moment_time())
     }
 
-    fn check_record_fields(
+    fn check_staged_record(
         &self,
         position: u64,
         tx: &ResolvedTransact,
@@ -1988,19 +1983,17 @@ impl TransactState {
         }) {
             return Err(invalid_record());
         }
-        if position <= head.basis.position()
-            || !receipt.original_at(head.basis.database_id(), position)
-            || receipt.system_time == Timestamp::MAX
-            || tx.census_moment == Timestamp::MAX
-            || tx.census_moment < census_moment_floor
-            || (head.basis.position() > 0 && receipt.system_time < head.system_time)
-            || (matches!(&receipt.outcome, Outcome::Refused { .. })
+        let order = crate::model::RecordOrder::check(
+            head, position, receipt.timed_cut(), receipt.replayed, census_moment_floor, tx.census_moment,
+        ).ok_or_else(invalid_record)?;
+        if (matches!(&receipt.outcome, Outcome::Refused { .. })
                 && (!tx.metadata.is_empty() || (tx.adapter_frame.is_none() && !tx.effects.is_empty())))
             || !erasure_stated
         {
             return Err(invalid_record());
         }
-        Ok(())
+        // A typed refusal can carry R95 reclamation. The frame check verifies its exact effects.
+        super::adapter_resolve::check_record(tx, &self.head, order, self.receipt_replay)
     }
 
     /// The writer's own decision, acknowledged: the same fold as [`Self::apply`] of its record,
@@ -2063,19 +2056,6 @@ pub(crate) struct StagedAdoption<'a> {
 }
 
 impl TransactState {
-
-    fn check_staged_record(
-        &self,
-        position: u64,
-        tx: &ResolvedTransact,
-        head_cut: Cut,
-        census_moment_floor: Timestamp,
-    ) -> Result<()> {
-        self.check_record_fields(position, tx, head_cut, census_moment_floor)?;
-        super::adapter_resolve::check_record(tx, &self.head, head_cut, self.receipt_replay)?;
-        Ok(())
-    }
-
     pub(super) fn adopt(&mut self, tx: &ResolvedTransact, write: Arc<StagedWrite>, meta: Arc<DbHead>, cut: Cut) -> Result<Receipt> {
         let position = cut.basis.position();
         self.check_record(position, tx)?;

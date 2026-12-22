@@ -161,7 +161,7 @@ pub(super) fn head(view: &View<'_>) -> Head {
     let applied = view.head.applied_version().0.max(view.cut.basis.position());
     Head {
         cut: LogCut { log: LogId::of(view.cut.basis.database), through: Version(applied) },
-        time: (view.cut.basis.position() > 0).then_some(view.cut.system_time),
+        time: view.cut.predecessor_time(),
     }
 }
 

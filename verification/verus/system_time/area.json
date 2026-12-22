@@ -1,5 +1,5 @@
 {
-  "summary": "Exact one-word assignment clock, half-open windows and parallel reservation after recovery, rebound and replay of SubmitFrame orders and signed keys through staging.",
+  "summary": "Clock quotient, exact receipt and Submit frame order on typed database cuts from recovery, reservation and rebind through stage and readback.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline.rs",
     "rust/crates/writer/src/pipeline/writer.rs",
@@ -10,14 +10,24 @@
     "rust/crates/tx/src/transact/decide.rs",
     "rust/crates/tx/src/adapter/frame.rs",
     "rust/crates/tx/src/transact/state.rs",
-    "rust/crates/tx/proto/outcome.proto"
+    "rust/crates/tx/proto/outcome.proto",
+    "rust/crates/tx/src/model.rs",
+    "rust/crates/tx/src/transact/adapter_resolve/replay.rs",
+    "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs",
+    "rust/crates/value/src/coord.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::coord::Version::tx_id": "rust/crates/value/src/position/key.rs",
-    "proof::coord::Version::transaction_key": "rust/crates/value/src/position/key.rs",
+    "proof::cut::Cut::new": "rust/crates/value/src/coord/cut.rs",
+    "proof::cut::Cut::database_id": "rust/crates/value/src/coord/cut.rs",
+    "proof::cut::Cut::position": "rust/crates/value/src/coord/cut.rs",
+    "proof::cut::Cut::version": "rust/crates/value/src/coord/cut.rs",
+    "proof::cut::Cut::is_at": "rust/crates/value/src/coord/cut.rs",
+    "proof::cut::TimedCut::predecessor_time": "rust/crates/value/src/coord/cut.rs",
+    "proof::line::Version::tx_id": "rust/crates/value/src/position/key.rs",
+    "proof::line::Version::transaction_key": "rust/crates/value/src/position/key.rs",
     "proof::position::TransactionKey::version": "rust/crates/value/src/position/key.rs",
     "proof::position::TransactionKey::advances": "rust/crates/value/src/position/key.rs",
     "proof::boundary::stage": "rust/crates/fold-persisted/src/live/boundary.rs",
@@ -46,6 +56,10 @@
     "proof::transact::GrantedTime::rebound": "rust/crates/tx/src/model/granted.rs",
     "proof::transact::FrameOrder::fields": "rust/crates/tx/src/model/granted.rs",
     "proof::transact::OrderFields::open": "rust/crates/tx/src/model/granted.rs",
+    "proof::transact::RecordOrder::check": "rust/crates/tx/src/model/granted.rs",
+    "proof::transact::RecordOrder::head": "rust/crates/tx/src/model/granted.rs",
+    "proof::transact::RecordOrder::accepts": "rust/crates/tx/src/model/granted.rs",
+    "proof::laws::record_replay": "verification/verus/system_time/laws.rs",
     "proof::laws::order_inverse": "verification/verus/system_time/laws.rs",
     "proof::laws::rebound_order": "verification/verus/system_time/laws.rs",
     "proof::time_window::TimeWindow::fit": "rust/crates/tx/src/time_window/fit.rs",
@@ -71,6 +85,261 @@
     "proof::laws::a_write_admitted_at_its_window_is_never_before_not_before": "verification/verus/system_time/laws.rs"
   },
   "controls": {
+    "cut_first_byte": {
+      "defect": "Only the first byte selects the database.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/coord/cut.rs",
+          "find": "self.database.0 == database;",
+          "replace": "self.database.0[0] == database[0];"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/coord/cut.rs",
+          "function": "is_at",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "cut_positive_min": {
+      "defect": "An actual batch committed at the minimum timestamp is confused with genesis.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/coord/cut.rs",
+          "find": "if self.basis.position() == 0 { None }",
+          "replace": "if self.system_time.0 == i64::MIN { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/coord/cut.rs",
+          "function": "predecessor_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cut_version": {
+      "defect": "Reading a version silently returns zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/coord/cut.rs",
+          "find": "pub fn position(self) -> u64 {\n        self.version.0",
+          "replace": "pub fn position(self) -> u64 {\n        0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/coord/cut.rs",
+          "function": "position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "record_replayed": {
+      "defect": "A prior answer occupies another commit slot.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "find": "if replayed || position <= head.basis.position()",
+          "replace": "if position <= head.basis.position()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "function": "check",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "record_same_position": {
+      "defect": "A record can follow its own version.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "find": "if replayed || position <= head.basis.position()",
+          "replace": "if replayed || position < head.basis.position()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "function": "check",
+          "category": "constructed value may fail to meet its declared type invariant"
+        }
+      ]
+    },
+    "record_gap": {
+      "defect": "Intervening nondecision controls incorrectly prevent replay.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "find": "if replayed || position <= head.basis.position()",
+          "replace": "if replayed || head.basis.position().checked_add(1) != Some(position)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "function": "check",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "record_foreign_line": {
+      "defect": "The receipt compares its database with itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "find": "!receipt.basis.is_at(head.basis.database_id(), position)",
+          "replace": "!receipt.basis.is_at(receipt.basis.database_id(), position)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "function": "check",
+          "category": "constructed value may fail to meet its declared type invariant"
+        }
+      ]
+    },
+    "record_time_tie": {
+      "defect": "A legal tie between batch times is rejected.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "find": "if receipt.system_time.0 < t.0",
+          "replace": "if receipt.system_time.0 <= t.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "function": "check",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "record_census_tie": {
+      "defect": "The inclusive census floor becomes exclusive.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "find": "census.0 < floor.0",
+          "replace": "census.0 <= floor.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "function": "check",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "record_stale_census": {
+      "defect": "A census from before the prefix is allowed.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "find": " || census.0 < floor.0",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "function": "check",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "record_loses_head": {
+      "defect": "A replay caller validates slot ownership at the applied cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "find": "fn head(&self) -> TimedCut { self.head }",
+          "replace": "fn head(&self) -> TimedCut { self.receipt }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "function": "head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "record_no_local_predecessor": {
+      "defect": "Local replay ignores a wrong predecessor time.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "find": "if !local { return true; }",
+          "replace": "if true { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "function": "accepts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "record_no_coordinator": {
+      "defect": "A routed record is forced to share the local predecessor time.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "find": "if !local { return true; }",
+          "replace": "if false { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "function": "accepts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "record_loses_version": {
+      "defect": "The frame's application version need not match its receipt.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "find": "frame.position.0 != self.receipt.basis.position() || ",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "function": "accepts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "record_loses_time": {
+      "defect": "The receipt can carry an arbitrary applied time.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "find": " || frame.time.0 != self.receipt.system_time.0",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "function": "accepts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "order_spare_hint": {
       "defect": "An absent grant carries an unrelated hint.",
       "mutate": [
@@ -246,8 +515,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/model/granted.rs",
-          "find": "let prior = if previous.0 == 0 { None } else { Some(head) };\n        if",
-          "replace": "let prior = Some(head);\n        if"
+          "find": "let prior = head.predecessor_time();",
+          "replace": "let prior = Some(head.system_time);"
         }
       ],
       "expect": [

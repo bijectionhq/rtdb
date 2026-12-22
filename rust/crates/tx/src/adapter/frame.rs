@@ -316,6 +316,10 @@ impl SubmitFrame {
         Ok(opened)
     }
 
+    pub(crate) fn matches_order(&self, order: &crate::model::RecordOrder, local: bool) -> bool {
+        self.log == LogId::of(order.head().basis.database) && order.accepts(self.order, local)
+    }
+
     pub fn predecessor(&self) -> Head {
         Head {
             cut: LogCut { log: self.log, through: self.order.predecessor_position },
@@ -554,6 +558,37 @@ mod tests {
             let wrong = proto::SubmitFrame { time: Some(time + 1), ..wire };
             assert!(SubmitFrame::decode(&wrong.encode_to_vec()).is_err());
         }
+    }
+
+    #[test]
+    fn a_checked_receipt_allows_controls_and_preserves_local_predecessor_time() {
+        use crate::model::RecordOrder;
+        use rtdb_value::coord::{Cut, DatabaseId, TimedCut};
+
+        let db = [7; 16];
+        let wire = proto::SubmitFrame {
+            database_id: Some(LogId::of(DatabaseId(db)).bytes().to_vec()), ..valid()
+        };
+        let frame = SubmitFrame::decode(&wire.encode_to_vec()).unwrap();
+        let cut = |db, version, time| TimedCut { basis: Cut::new(db, version), system_time: Timestamp(time) };
+        let receipt = cut(db, 6, 101);
+        let checked = |head, position, committed, replayed| {
+            RecordOrder::check(head, position, committed, replayed, Timestamp(101), Timestamp(101))
+        };
+        let earlier = cut(db, 3, 100);
+        let local = checked(earlier, 6, receipt, false).unwrap();
+        assert!(frame.matches_order(&local, true));
+        let routed = checked(cut(db, 3, 99), 6, receipt, false).unwrap();
+        assert!(!frame.matches_order(&routed, true));
+        assert!(frame.matches_order(&routed, false));
+        let tied = checked(cut(db, 3, 101), 6, receipt, false).unwrap();
+        assert!(frame.matches_order(&tied, false));
+        assert!(checked(cut(db, 3, 102), 6, receipt, false).is_none());
+        assert!(checked(cut([8; 16], 3, 100), 6, receipt, false).is_none());
+        assert!(checked(earlier, 5, receipt, false).is_none());
+        assert!(checked(earlier, 6, receipt, true).is_none());
+        let later = checked(earlier, 7, cut(db, 7, 101), false).unwrap();
+        assert!(!frame.matches_order(&later, false));
     }
 
     #[test]

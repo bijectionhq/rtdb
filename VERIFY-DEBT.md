@@ -1373,3 +1373,7 @@ Written, not run (no cargo, no terraform under the owner rule):
   the existing Submit frame and split rebind regressions and `version-time` shell controls when authorized.
   The Verus proof covers the scalar fields after extraction, including exact recovery from a successful
   rebind. The Protobuf codec and the native callers remain unexecuted.
+- refactor(tx): run `a_checked_receipt_allows_controls_and_preserves_local_predecessor_time`,
+  the ordinary and staged receipt replay regressions, value cut serialization tests and
+  `version-time` shell controls when authorized. The Verus proof covers actual cut fields
+  and replay comparisons. These native tests and shell controls remain unexecuted.
