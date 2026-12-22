@@ -2902,6 +2902,10 @@ Written, not run (no cargo, no terraform under the owner rule):
 
 - Unrun: `RestoreLink::below_floor` in the `restore_spans` area with its control `collected_early`, and the writer test `a_legal_hold_passes_an_evicted_restore_only_once_the_floor_reaches_its_marker`. That collection deletes a restored root only below the floor its database's head folded is a premise of `capture_undone_cuts`, discharged by root retirement and not by this contract.
 
+- feat(cell)!: a drop's hold decision names the database it allows to drop. Nothing was compiled, proved or run.
+  Owes `cargo test --locked -p rtdb-wire -p rtdb-cell-records -p rtdb-cell -p rtdb-adapter-server -p rtdb-host`, the Lean build of `RTDB.Reclaim.UnreadDisposal` (`Orders.clears`) and the shell gates `disposal-tombstone` and `drop-deadline` with their mutants.
+  Regenerate `tools/crate-graph/persisted-names.json` for `rtdb.admission.v1.HoldDecision.dropped_database_id=5`. A drop recorded before this change does not decode, so a cell that holds one needs a reset.
+
 - fix(log): a restore's private log ends its key-holding calls at the same limit. Nothing was compiled or run.
   Owes `cargo test --locked -p rtdb-log`, the restore suites of `rtdb-cell` and `rtdb-host`, and the shell gate `hold-private-rewind`.
   No test holds a restore's seal or page read past the limit.

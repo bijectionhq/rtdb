@@ -12,7 +12,7 @@ use rtdb_value::coord::DatabaseId;
 use serde::Serialize;
 
 use rtdb_cell_records::fences::{FenceEnrollment, FenceEnrollments, FenceLineages, invalid_record, registers_unavailable};
-use rtdb_cell_records::records::HoldDecision;
+use rtdb_cell_records::records::HoldStatement;
 use rtdb_cell_records::fences::census::{
     CensusMember, CensusPage, DisposalKind, DisposalReceipt, DisposalStep, FenceCensus, FenceRebuildIdentity, MemberStanding,
     census_unsettled,
@@ -31,7 +31,7 @@ const RECOVERY_HEAD_READS: usize = 32;
 enum OperatorFenceRequest<'a> {
     Rebuild { identity: &'a FenceRebuildIdentity, limit: usize },
     Read { rebuild: Uuid, after: Option<DatabaseId>, limit: usize },
-    Dispose { rebuild: Uuid, database: DatabaseId, caller_label: &'a [u8], holds: &'a HoldDecision },
+    Dispose { rebuild: Uuid, database: DatabaseId, caller_label: &'a [u8], holds: &'a HoldStatement },
 }
 
 fn fence_operation(identity: &FenceRebuildIdentity, request: &OperatorFenceRequest<'_>) -> OperatorOperation {
@@ -110,7 +110,7 @@ impl ControlPlane {
     /// refused. The Drop of a born member records `holds`, what the owner of the legal holds decided. The lost ledger may
     /// have been the only place that recorded a hold, so the owner orders nothing until it has read its holds again.
     pub async fn dispose_fence_rebuild_member(
-        &self, operator: OperatorActor, rebuild: Uuid, database: DatabaseId, caller_label: Vec<u8>, holds: HoldDecision,
+        &self, operator: OperatorActor, rebuild: Uuid, database: DatabaseId, caller_label: Vec<u8>, holds: HoldStatement,
     ) -> Result<(FenceRebuildIdentity, CensusMember)> {
         let census = self.fence_census();
         let identity = census.identity(rebuild).await?;
@@ -134,8 +134,9 @@ impl ControlPlane {
     }
 
     async fn dispose_member(
-        &self, census: &FenceCensus, rebuild: Uuid, database: DatabaseId, caller_label: &[u8], holds: &HoldDecision,
+        &self, census: &FenceCensus, rebuild: Uuid, database: DatabaseId, caller_label: &[u8], holds: &HoldStatement,
     ) -> Result<CensusMember> {
+        holds.require_dropped(Db(database.uuid()))?;
         let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
         let (member, issued_at_millis) = match census.begin_disposal(rebuild, database, caller_label, now).await? {
             DisposalStep::Settled(member) => return Ok(member),
@@ -165,7 +166,7 @@ impl ControlPlane {
     #[allow(clippy::too_many_arguments)]
     async fn drop_census_member(
         &self, rebuild: Uuid, database: DatabaseId, census_pool: Pool, writer_epoch: u64, caller_label: &[u8],
-        issued_at_millis: i64, holds: &HoldDecision,
+        issued_at_millis: i64, holds: &HoldStatement,
     ) -> Result<(DisposalKind, Option<i64>)> {
         let db = Db(database.uuid());
         let pool = self.desk.records().read_route(self.desk.cell(), db).await?

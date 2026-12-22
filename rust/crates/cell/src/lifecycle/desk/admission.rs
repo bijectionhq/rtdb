@@ -38,16 +38,17 @@ impl LifecycleDesk {
     }
 
     /// Opens an authenticated scope's original Drop before resolving a fresh name or deadline. A replay keeps the
-    /// original's hold decision.
+    /// original's hold decision. The decision must name `database`, also in a replay.
     #[allow(clippy::too_many_arguments)]
     pub async fn admit_scoped_drop(
         &self, caller: &CallerScope, receipt_key: &ReceiptKey, now_millis: i64,
-        pool: Pool, database: Db, writer_epoch: u64, caller_label: Vec<u8>, holds: rtdb_cell_records::records::HoldDecision,
+        pool: Pool, database: Db, writer_epoch: u64, caller_label: Vec<u8>, holds: rtdb_cell_records::records::HoldStatement,
     ) -> Result<LifecycleOutcome> {
         let budget = &DispatchBudget::standard(&self.monotonic);
         if receipt_key.principal != caller.principal() || !caller.admits_pool(&pool) {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::ACCESS_DENIED, "Caller does not own this Drop receipt"));
         }
+        let holds = rtdb_cell_records::records::DropHolds::ordered(holds, database)?;
         let key = self.records.receipt_key(&pool, receipt_key)?;
         let original = self.records.receipts().read(&key).await?.and_then(|record| record.value.drop_plan);
         let origin = rtdb_cell_records::records::DropOrigin { caller_label, retry: None, scope_epoch: Some(writer_epoch) };
@@ -63,7 +64,7 @@ impl LifecycleDesk {
                 }
                 let LifecycleReadAnswer::ForkTime { lo_micros, .. } = self.dispatcher.read(&pool, LifecycleRead::fork_time(), budget).await?
                     else { return Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "The pool did not answer the keeper time for Drop")); };
-                (name, self.drop_record(lo_micros, origin, rtdb_cell_records::records::DropHolds::Ordered(holds)))
+                (name, self.drop_record(lo_micros, origin, holds))
             }
         };
         self.admit_until(caller, receipt_key, now_millis, LifecycleRequest::Drop {
@@ -75,9 +76,11 @@ impl LifecycleDesk {
     /// recorded. A retry can come after the birth record was forgotten. Then only the branch is compared, and nothing is at
     /// risk: the disposal compares both ids itself before it uses the decision (`rtdb_reclaim::later_holds_step`).
     async fn refuse_foreign_branch_end(&self, db: Db, holds: &rtdb_cell_records::records::DropHolds) -> Result<()> {
-        use rtdb_cell_records::records::{DropHolds, HoldDecision};
+        use rtdb_cell_records::records::{DropHolds, HoldDecision, HoldStatement};
 
-        let DropHolds::Ordered(HoldDecision::BranchRetired { database, branch, .. }) = holds else { return Ok(()) };
+        let DropHolds::Ordered(HoldStatement { decision: HoldDecision::BranchRetired { database, branch, .. }, .. }) = holds else {
+            return Ok(());
+        };
         let born = self.records.named(&self.cell, db).await?.map(|named| named.value);
         if *branch != db || born.is_some_and(|born| born.fork_source.is_none_or(|source| source.parent != *database)) {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK,

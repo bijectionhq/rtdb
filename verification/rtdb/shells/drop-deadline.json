@@ -5,7 +5,7 @@
         "rust/crates/cell/src/lifecycle/desk/admission.rs"
       ],
       "require": {
-        "a scoped Drop reuses its recorded deadline or stamps the keeper lower bound (K11)": "pub async fn admit_scoped_drop\\([\\s\\S]*?Some\\(plan\\) if plan\\.database == database => \\(plan\\.name, DropRecord \\{ origin, \\.\\.plan\\.record \\}\\),[\\s\\S]*?let LifecycleReadAnswer::ForkTime \\{ lo_micros, \\.\\. \\} = self\\.dispatcher\\.read\\(&pool, LifecycleRead::fork_time\\(\\), budget\\)\\.await\\?[\\s\\S]*?\\(name, self\\.drop_record\\(lo_micros, origin, rtdb_cell_records::records::DropHolds::Ordered\\(holds\\)\\)\\)"
+        "a scoped Drop reuses its recorded deadline or stamps the keeper lower bound (K11)": "pub async fn admit_scoped_drop\\([\\s\\S]*?Some\\(plan\\) if plan\\.database == database => \\(plan\\.name, DropRecord \\{ origin, \\.\\.plan\\.record \\}\\),[\\s\\S]*?let LifecycleReadAnswer::ForkTime \\{ lo_micros, \\.\\. \\} = self\\.dispatcher\\.read\\(&pool, LifecycleRead::fork_time\\(\\), budget\\)\\.await\\?[\\s\\S]*?\\(name, self\\.drop_record\\(lo_micros, origin, holds\\)\\)"
       }
     },
     {
@@ -172,7 +172,7 @@
         "rust/crates/cell/src/control.rs"
       ],
       "require": {
-        "the control plane's drop is stamped through its desk's configured bound (K11)": "let\\s+origin\\s*=\\s*DropOrigin\\s*\\{\\s*caller_label:\\s*caller\\.principal\\(\\)\\.as_bytes\\(\\)\\.to_vec\\(\\),\\s*\\.\\.Default::default\\(\\)\\s*\\};\\s*let\\s+record\\s*=\\s*self\\.desk\\.drop_record\\(lo_micros,\\s*origin,\\s*rtdb_cell_records::records::DropHolds::Ordered\\(holds\\)\\);"
+        "the control plane's drop is stamped through its desk's configured bound (K11)": "let\\s+origin\\s*=\\s*DropOrigin\\s*\\{\\s*caller_label:\\s*caller\\.principal\\(\\)\\.as_bytes\\(\\)\\.to_vec\\(\\),\\s*\\.\\.Default::default\\(\\)\\s*\\};\\s*let\\s+record\\s*=\\s*self\\.desk\\.drop_record\\(lo_micros,\\s*origin,\\s*holds\\);"
       }
     },
     {

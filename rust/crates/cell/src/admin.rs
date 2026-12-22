@@ -34,8 +34,9 @@ pub enum Request {
         explicit_ceilings: rtdb_domain::tenant::ExplicitCeilings,
     },
     /// End the database `name` binds, a quarantined one included; disposal follows from its timer.
-    /// `holds` is what the owner of the legal holds decided about this database. A hold decision never comes from RTDB.
-    Drop { name: String, holds: rtdb_cell_records::records::HoldDecision },
+    /// `holds` is what the owner of the legal holds decided, with the id of the database it decided about. It is refused if
+    /// `name` binds another one. A hold decision never comes from RTDB.
+    Drop { name: String, holds: rtdb_cell_records::records::HoldStatement },
     /// A new database `child`, forked from `parent` as of `(as_of_micros, valid_time_micros)` or at its head.
     /// `window_secs` defaults to the parent's window, capped by the pool's `HistoryPolicy`.
     Fork {

@@ -103,6 +103,32 @@ theorem a_partial_empty_list_hides_a_hold :
     archive.seen.isEmpty = true ∧ 7 ∈ standing ∧ noneStands archive = false := by
   decide
 
+/-- `HoldStatement`: an answer with the database it allows to drop. The owner states that id where it decides. RTDB cannot
+relate the ledger that was read to a database, so it does not judge the ledger. -/
+structure Statement where
+  dropped : Nat
+  listing : Listing
+
+/-- `HoldStatement::require_dropped` and then the answer. -/
+def clears (s : Statement) (database : Nat) : Bool := s.dropped == database && noneStands s.listing
+
+/-- An order that is accepted for `database` rests on an answer about `database`, and no hold on it stands. -/
+theorem an_accepted_order_is_clear {s : Statement} {database : Nat} {standing : Nat → List Nat}
+    (accepted : clears s database = true)
+    (sound : s.listing.complete = true → ∀ hold, hold ∈ standing s.dropped → hold ∈ s.listing.seen) :
+    s.dropped = database ∧ ∀ hold, hold ∉ standing database := by
+  simp only [clears, Bool.and_eq_true, beq_iff_eq] at accepted
+  obtain ⟨rfl, answer⟩ := accepted
+  exact ⟨rfl, no_hold_stands answer sound⟩
+
+/-- **Control.** The answer alone, as the order carried it before: true of database 1, it is accepted for database 2,
+where a hold stands. -/
+theorem an_answer_without_its_database_drops_another :
+    let s : Statement := ⟨1, ⟨[], true⟩⟩
+    let standing : Nat → List Nat := fun database => if database = 2 then [7] else []
+    noneStands s.listing = true ∧ 7 ∈ standing 2 ∧ clears s 1 = true ∧ clears s 2 = false := by
+  decide
+
 /-- What the owner of the holds does over time: it acknowledges a hold, or it orders the drop on the holds that stand. -/
 inductive Event where
   | hold (id : Nat)

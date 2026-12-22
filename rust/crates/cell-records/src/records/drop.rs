@@ -27,7 +27,7 @@ pub struct DropRecord {
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum HoldDecision {
     /// No hold stood at `position` of `database`, which records the owner's holds. For a quarantined installation that is
-    /// its custody ledger, never the quarantined database.
+    /// its custody ledger, never the quarantined database. Both are kept as evidence, and RTDB judges neither.
     NoneStands { database: Db, position: u64 },
     /// The holds that still stood were released by the signed statement of this digest.
     Released { statement: [u8; 32] },
@@ -40,15 +40,41 @@ pub enum HoldDecision {
     BranchRetired { database: Db, branch: Db, position: u64 },
 }
 
+/// A hold decision with the database it allows to drop. Every order carries one, and RTDB refuses it for another database.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HoldStatement {
+    pub dropped: Db,
+    pub decision: HoldDecision,
+}
+
+impl HoldStatement {
+    /// Refuses the statement for a drop of any other database than the one it names.
+    pub fn require_dropped(&self, database: Db) -> Result<()> {
+        if self.dropped == database { return Ok(()); }
+        Err(Anomaly::from_code(crate::errors::DROP_STATEMENT, format!(
+            "The hold decision allows the drop of {}, and the order drops {database}", self.dropped,
+        )))
+    }
+}
+
 /// Why no legal hold keeps the dropped database.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum DropHolds {
-    /// The decision the drop's order carried.
-    Ordered(HoldDecision),
+    /// What the drop's order carried ([`DropHolds::ordered`]).
+    Ordered(HoldStatement),
     /// RTDB itself ends a database that no name serves, such as an expired fork that was never attached. Nobody ordered
     /// this drop, so nobody decided about holds. No order can claim this.
     Unbound,
+}
+
+impl DropHolds {
+    /// The holds of an order that drops `database`: `statement`, unless it names another database.
+    pub fn ordered(statement: HoldStatement, database: Db) -> Result<Self> {
+        statement.require_dropped(database)?;
+        Ok(Self::Ordered(statement))
+    }
 }
 
 impl DropRecord {

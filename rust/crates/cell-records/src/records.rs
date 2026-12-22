@@ -68,7 +68,7 @@ mod reservation_limits;
 pub use reservation_limits::{ReservationLimitEdit, ReservationLimitRecord};
 mod store_admission;
 pub use store_admission::{STORE_ADMISSION_TERM_MICROS, StoreAdmissionEdit, StoreAdmissionRecord};
-pub use drop::{DropHolds, DropOrigin, DropRecord, HoldDecision, MAX_DROP_CALLER_LABEL_BYTES};
+pub use drop::{DropHolds, DropOrigin, DropRecord, HoldDecision, HoldStatement, MAX_DROP_CALLER_LABEL_BYTES};
 pub use fork::{DiscardedBirth, ForkDiscard, ForkDiscardFence, ForkDiscardTarget, ForkDisposition};
 pub use loss::{LostHome, LossCut, LossRecord, LossStage, SurvivingCut, UndoneInterval};
 pub use quarantine::{QuarantineBound, QuarantineEvidenceRecord, QuarantineRecord, QuarantineStatus};

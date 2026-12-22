@@ -67,8 +67,13 @@ message PermitProvenance {
 // cannot check this answer. It stores the answer with the Drop and refuses an order that has none. The owner orders no
 // Drop while a hold stands, or while it cannot tell.
 message HoldDecision {
+  // Required: the 16-byte id of the database that the decision allows to drop. RTDB refuses an order that drops another
+  // one, so a decision about one database never drops a second. The issuer states it where it decides; it does not copy
+  // it from the order.
+  bytes dropped_database_id = 5;
   // No hold stood at `position` of the database that records the owner's holds. That is not always the database the
-  // order drops: the holds of a quarantined installation are read from its custody ledger.
+  // order drops: the holds of a quarantined installation are read from its custody ledger. RTDB records both fields and
+  // does not judge them.
   message NoneStands {
     bytes database_id = 1;
     uint64 position = 2;

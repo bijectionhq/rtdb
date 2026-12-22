@@ -212,10 +212,50 @@
     },
     {
       "paths": [
+        "rust/crates/cell-records/src/records/drop.rs"
+      ],
+      "require": {
+        "a hold decision that names another database than its order drops is refused": "if self\\.dropped == database \\{ return Ok\\(\\(\\)\\); \\}[\\s\\S]*?statement\\.require_dropped\\(database\\)\\?;\\s*Ok\\(Self::Ordered\\(statement\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/desk/admission.rs"
+      ],
+      "require": {
+        "a scoped drop checks its hold decision before it opens a recorded plan": "let holds = rtdb_cell_records::records::DropHolds::ordered\\(holds, database\\)\\?;[\\s\\S]*?let original ="
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/control.rs"
+      ],
+      "require": {
+        "an operator drop checks its hold decision against the bound database": "let Some\\(db\\) = self\\.bound\\(&pool, &name\\)\\.await\\? else \\{ return Ok\\(Reply::Done\\) \\};\\s*let holds = rtdb_cell_records::records::DropHolds::ordered\\(holds, db\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/control/fence_recovery.rs"
+      ],
+      "require": {
+        "a census disposal checks its hold decision before it records the disposal": "holds\\.require_dropped\\(Db\\(database\\.uuid\\(\\)\\)\\)\\?;[\\s\\S]*?census\\.begin_disposal\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/lifecycle/hosted.rs"
+      ],
+      "require": {
+        "an installation delete checks its hold decision against the named database": "let holds = DropHolds::ordered\\(holds, db\\)\\.map_err\\(\\|e\\| refusal\\(&e\\)\\)\\?;\\s*let lo_micros"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/cell/src/disposal.rs"
       ],
       "require": {
-        "only a stored order that decided over a list of holds clears an unread range": "SelectedOrder::Record\\(record\\) => record == \\*stored,\\s*SelectedOrder::Unnamed \\| SelectedOrder::Discard => false,[\\s\\S]*?DropHolds::Ordered\\(HoldDecision::NoInstallation\\) \\| DropHolds::Unbound => OrderedHolds::Unknown,\\s*DropHolds::Ordered\\(decision @ \\(HoldDecision::NoneStands \\{ \\.\\. \\} \\| HoldDecision::Released \\{ \\.\\. \\}\\)\\) => clear\\(decision, None\\),\\s*DropHolds::Ordered\\(decision @ HoldDecision::BranchRetired \\{ database, branch, \\.\\. \\}\\) =>\\s*clear\\(decision, Some\\(EndedBranch \\{ branch: branch\\.0\\.as_u128\\(\\), original: database\\.0\\.as_u128\\(\\) \\}\\)\\),"
+        "only a stored order that decided over a list of holds clears an unread range": "SelectedOrder::Record\\(record\\) => record == \\*stored,\\s*SelectedOrder::Unnamed \\| SelectedOrder::Discard => false,[\\s\\S]*?DropHolds::Unbound => OrderedHolds::Unknown,\\s*DropHolds::Ordered\\(statement\\) if statement\\.dropped != dropped \\|\\| statement\\.decision == HoldDecision::NoInstallation => OrderedHolds::Unknown,\\s*DropHolds::Ordered\\(statement\\) => match serde_json::to_string\\(statement\\) \\{\\s*Ok\\(decision\\) => OrderedHolds::Clear \\{ decision, ended: ended_branch\\(&statement\\.decision\\) \\},[\\s\\S]*?HoldDecision::BranchRetired \\{ database, branch, \\.\\. \\} =>\\s*Some\\(EndedBranch \\{ branch: branch\\.0\\.as_u128\\(\\), original: database\\.0\\.as_u128\\(\\) \\}\\),"
       }
     },
     {

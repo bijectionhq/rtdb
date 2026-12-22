@@ -373,6 +373,12 @@ It records the fact only when all of these hold:
 The review runs with the frame review, from the same follow-up, and deletes nothing.
 Inside the deadline margin the follow-up collects, wakes a cold member that must publish, and raises `rtdb_erasure_images_held_late_total` for what is still held.
 
+A drop ends the retention of the dropped database itself.
+Its own backup pins keep nothing once it is dropped: disposal waits only for a retention hold on the End, for living forks and open fork edges, and for a legal hold where a range is uncertified.
+A recovery image is a copy, so a finished one needs nothing of the source.
+An export that is still running fails when an object, a key or a log record it needs is gone.
+It is never short: `export_image` reads the whole closure and every record to exactly the cut before it returns anything, and a certificate is published only over that result.
+
 The evidence separates four distinct states and keeps its limits explicit:
 - **Logical masking** (`family_masked`, logged `Punctured` records, live head index mask) hides erased rows at commit and proves nothing destroyed.
 - **Inaccessible ciphertext** (`Log`, `Objects`, `Backups`, `Replica` settling as `Punctured`) requires two-region key tombstones or punctures plus keeper-witnessed `L_KEY` lease expiry (`FramesDestroyed`, `ImagesRetired` with `RetiredKeyLeases`, and regional recovery settlement).

@@ -14,7 +14,7 @@ use rtdb_cell::lifecycle::desk::{
 use rtdb_cell_records::name::DatabaseName;
 use rtdb_cell_records::standing::ReceiptKey;
 use rtdb_cell_records::records::{
-    Cell, Db, DiscardedBirth, DropHolds, DropOrigin, ForkDiscard, HoldDecision,
+    Cell, Db, DiscardedBirth, DropHolds, DropOrigin, ForkDiscard, HoldStatement,
     ForkDiscardFence, ForkDiscardTarget, LifecycleOutcome, NameRecord, Pool, ScopeRef,
     ServingScope, TerminalSealEvidenceRecord,
 };
@@ -159,7 +159,7 @@ impl LifecycleApi {
         &self,
         caller: &CallerScope,
         request: &admin::DeleteInstallationRequest,
-        holds: HoldDecision,
+        holds: HoldStatement,
     ) -> Reply<Done> {
         let name = DatabaseName::parse(&request.installation).map_err(|e| refusal(&e))?;
         let db = match self.desk.records().name(&self.pool, name.as_str()).await.map_err(|e| refusal(&e))? {
@@ -169,10 +169,11 @@ impl LifecycleApi {
             },
             None => return Err(gone(GoneCause::Unspecified)),
         };
+        let holds = DropHolds::ordered(holds, db).map_err(|e| refusal(&e))?;
         let lo_micros = self.fork_time_lower(caller, &name).await.map_err(|e| refusal(&e))?;
         let record = self.desk.drop_record(lo_micros, DropOrigin {
             caller_label: caller.principal().as_bytes().to_vec(), retry: None, scope_epoch: None,
-        }, DropHolds::Ordered(holds));
+        }, holds);
         let (now, key) = self.receipt_key(caller, &[]);
         let req = LifecycleRequest::Drop {
             name,

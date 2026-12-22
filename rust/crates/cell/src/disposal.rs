@@ -5,7 +5,7 @@ use rtdb_log::{DeadlineVerdict, KeeperTime, PoolLog, WitnessedDeadline, log_erro
 use rtdb_log::ended::LogEnded;
 use rtdb_store::register::{Cell, Db, Millis, NodeId, Pool};
 use {logkeeper_contract::effects::WallClock, rtdb_value::{error::{IncorrectKind, Kind, Result}, timestamp::Timestamp}};
-use rtdb_cell_records::records::{ControlRecords, DropHolds, DropRecord, HoldDecision};
+use rtdb_cell_records::records::{ControlRecords, DropHolds, DropRecord, HoldDecision, HoldStatement};
 use rtdb_erasure::{DisposalStep, DropOrder, EndedBranch, OrderedHolds};
 
 use crate::databases::WriterDatabases;
@@ -63,8 +63,9 @@ enum SelectedOrder {
 
 /// What a drop's order says about legal holds: its decision, but only from the stored record, and only where the End
 /// selected exactly that record. Everything else is unknown, which counts as a hold. So does `NoInstallation`: it refers to
-/// no list of holds, so nothing says that such a list was complete.
-fn ordered_holds(stored: Option<&DropRecord>, selected: &SelectedOrder) -> OrderedHolds {
+/// no list of holds, so nothing says that such a list was complete. A decision about another database than `dropped` was
+/// refused with its order, and here it is unknown as well.
+fn ordered_holds(dropped: Db, stored: Option<&DropRecord>, selected: &SelectedOrder) -> OrderedHolds {
     let Some(stored) = stored.filter(|stored| match selected {
         SelectedOrder::Record(record) => record == *stored,
         SelectedOrder::Unnamed | SelectedOrder::Discard => false,
@@ -72,17 +73,21 @@ fn ordered_holds(stored: Option<&DropRecord>, selected: &SelectedOrder) -> Order
         return OrderedHolds::Unknown;
     };
     match &stored.holds {
-        DropHolds::Ordered(HoldDecision::NoInstallation) | DropHolds::Unbound => OrderedHolds::Unknown,
-        DropHolds::Ordered(decision @ (HoldDecision::NoneStands { .. } | HoldDecision::Released { .. })) => clear(decision, None),
-        DropHolds::Ordered(decision @ HoldDecision::BranchRetired { database, branch, .. }) =>
-            clear(decision, Some(EndedBranch { branch: branch.0.as_u128(), original: database.0.as_u128() })),
+        DropHolds::Unbound => OrderedHolds::Unknown,
+        DropHolds::Ordered(statement) if statement.dropped != dropped || statement.decision == HoldDecision::NoInstallation => OrderedHolds::Unknown,
+        DropHolds::Ordered(statement) => match serde_json::to_string(statement) {
+            Ok(decision) => OrderedHolds::Clear { decision, ended: ended_branch(&statement.decision) },
+            Err(_) => OrderedHolds::Unknown,
+        },
     }
 }
 
-fn clear(decision: &HoldDecision, ended: Option<EndedBranch>) -> OrderedHolds {
-    match serde_json::to_string(decision) {
-        Ok(decision) => OrderedHolds::Clear { decision, ended },
-        Err(_) => OrderedHolds::Unknown,
+/// The branch whose recorded end the decision names. No other decision rules out a hold placed later.
+fn ended_branch(decision: &HoldDecision) -> Option<EndedBranch> {
+    match decision {
+        HoldDecision::BranchRetired { database, branch, .. } =>
+            Some(EndedBranch { branch: branch.0.as_u128(), original: database.0.as_u128() }),
+        HoldDecision::NoneStands { .. } | HoldDecision::Released { .. } | HoldDecision::NoInstallation => None,
     }
 }
 
@@ -249,7 +254,7 @@ impl DisposalRunner {
     async fn dispose_step(&self, ended: LogEnded, selected: &SelectedOrder) -> Result<Option<Millis>> {
         let records = self.registers.control_records();
         let holds = match records.dropped(&self.pool, Db(ended.db())).await {
-            Ok(stored) => ordered_holds(stored.as_ref(), selected),
+            Ok(stored) => ordered_holds(Db(ended.db()), stored.as_ref(), selected),
             Err(error) => {
                 tracing::warn!(db = %ended.db(), code = %error.code.name, "A drop's order is unread, which counts as a legal hold");
                 OrderedHolds::Unknown
@@ -329,7 +334,10 @@ fn only_the_stored_order_with_a_hold_decision_says_that_no_hold_applies() {
     use rtdb_cell_records::records::DropOrigin;
 
     let drop = |holds| DropRecord { unreadable_by_micros: 7, origin: DropOrigin::default(), holds };
-    let ordered = drop(DropHolds::Ordered(HoldDecision::Released { statement: [3; 32] }));
+    let (dropped, ledger) = (Db(uuid::Uuid::from_u128(1)), Db(uuid::Uuid::from_u128(4)));
+    let said = |decision| DropHolds::ordered(HoldStatement { dropped, decision }, dropped).unwrap();
+    let ordered_holds = |stored: Option<&DropRecord>, selected: &SelectedOrder| self::ordered_holds(dropped, stored, selected);
+    let ordered = drop(said(HoldDecision::Released { statement: [3; 32] }));
     let clear = |holds| matches!(holds, OrderedHolds::Clear { .. });
     let named = |record: &DropRecord| SelectedOrder::Record(record.clone());
     assert!(clear(ordered_holds(Some(&ordered), &named(&ordered))));
@@ -338,13 +346,16 @@ fn only_the_stored_order_with_a_hold_decision_says_that_no_hold_applies() {
     assert!(!clear(ordered_holds(Some(&ordered), &SelectedOrder::Discard)), "a discarded fork");
     let unbound = drop(DropHolds::Unbound);
     assert!(!clear(ordered_holds(Some(&unbound), &named(&unbound))), "a drop nobody ordered");
-    let outside = drop(DropHolds::Ordered(HoldDecision::NoInstallation));
+    let outside = drop(said(HoldDecision::NoInstallation));
     assert!(!clear(ordered_holds(Some(&outside), &named(&outside))), "a decision that read no list of holds");
-    let other = drop(DropHolds::Ordered(HoldDecision::NoneStands { database: Db(uuid::Uuid::from_u128(4)), position: 9 }));
+    let other = drop(said(HoldDecision::NoneStands { database: ledger, position: 9 }));
+    assert!(clear(ordered_holds(Some(&other), &named(&other))), "the ledger that was read is not judged");
+    let foreign = drop(DropHolds::Ordered(HoldStatement { dropped: ledger, decision: HoldDecision::Released { statement: [3; 32] } }));
+    assert!(!clear(ordered_holds(Some(&foreign), &named(&foreign))), "a decision about another database");
     assert!(!clear(ordered_holds(Some(&ordered), &named(&other))), "another decision than the End selected");
     assert!(matches!(ordered_holds(Some(&other), &named(&other)), OrderedHolds::Clear { ended: None, .. }), "it names no ended branch");
     let id = |id| Db(uuid::Uuid::from_u128(id));
-    let retired = drop(DropHolds::Ordered(HoldDecision::BranchRetired { database: id(4), branch: id(5), position: 9 }));
+    let retired = drop(said(HoldDecision::BranchRetired { database: id(4), branch: id(5), position: 9 }));
     assert!(matches!(ordered_holds(Some(&retired), &named(&retired)),
         OrderedHolds::Clear { ended: Some(EndedBranch { branch: 5, original: 4 }), .. }));
 }

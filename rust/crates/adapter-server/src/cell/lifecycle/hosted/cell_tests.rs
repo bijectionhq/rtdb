@@ -217,12 +217,21 @@ async fn drop_reopens_the_original_plan_after_the_binding_is_gone() {
         scope: Some(proto::ScopeRef { database_id: Bytes::copy_from_slice(db.0.as_bytes()), writer_epoch: 2 }),
         retry_key: Bytes::from(vec![8; 16]),
         caller_label: Bytes::from_static(b"tenant-request"),
-        holds: Some(rtdb_wire::admission::v1::HoldDecision { decision: Some(rtdb_wire::admission::v1::hold_decision::Decision::NoInstallation(Default::default())) }),
+        holds: Some(rtdb_wire::admission::v1::HoldDecision {
+            dropped_database_id: db.0.as_bytes().to_vec(),
+            decision: Some(rtdb_wire::admission::v1::hold_decision::Decision::NoInstallation(Default::default())),
+        }),
     }).unwrap();
+    let mut another = req.clone();
+    another.holds.dropped = Db(Uuid::from_u128(97));
+    assert!(api.dispatch(&caller, None, None, Request::Drop(another)).await.is_err(), "a decision about another database drops nothing");
+    assert!(dispatcher.acts.lock().is_empty());
     let first = api.dispatch(&caller, None, None, Request::Drop(req.clone())).await.unwrap();
     records.forget_named(&cell, db).await.unwrap();
     // A retry decides about its holds again, at a later position. The first decision stays.
-    let later = rtdb_cell_records::records::HoldDecision::NoneStands { database: Db(Uuid::from_u128(98)), position: 40 };
+    let later = rtdb_cell_records::records::HoldStatement {
+        dropped: db, decision: rtdb_cell_records::records::HoldDecision::NoneStands { database: Db(Uuid::from_u128(98)), position: 40 },
+    };
     let replayed = api.dispatch(&caller, None, None, Request::Drop(DecodedDrop { holds: later, ..req })).await.unwrap();
     assert_eq!(first, replayed);
     let Done::Dropped(dropped) = replayed else { panic!("expected Dropped"); };
@@ -235,7 +244,7 @@ async fn drop_reopens_the_original_plan_after_the_binding_is_gone() {
 
 #[tokio::test]
 async fn a_drop_names_the_end_of_its_own_branch_in_its_own_parent() {
-    use rtdb_cell_records::records::{ForkSource, HoldDecision, NamedRecord};
+    use rtdb_cell_records::records::{ForkSource, HoldDecision, HoldStatement, NamedRecord};
 
     let (api, dispatcher, records) = api_harness();
     let caller = CallerScope::Pool { principal: "alice".into(), pool: Pool::new("pool-1") };
@@ -246,12 +255,12 @@ async fn a_drop_names_the_end_of_its_own_branch_in_its_own_parent() {
         ..NamedRecord::new("branch", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
     }).await.unwrap();
     let order = |database, named, retry: u8| Request::Drop(DecodedDrop {
-        holds: HoldDecision::BranchRetired { database, branch: named, position: 40 },
+        holds: HoldStatement { dropped: branch, decision: HoldDecision::BranchRetired { database, branch: named, position: 40 } },
         ..DecodedDrop::try_from(proto::DropRequest {
             scope: Some(proto::ScopeRef { database_id: Bytes::copy_from_slice(branch.0.as_bytes()), writer_epoch: 2 }),
             retry_key: Bytes::from(vec![retry; 16]),
             caller_label: Bytes::from_static(b"retirement"),
-            holds: Some(rtdb_wire::admission::v1::HoldDecision { decision: Some(rtdb_wire::admission::v1::hold_decision::Decision::NoInstallation(Default::default())) }),
+            holds: Some(rtdb_wire::admission::v1::HoldDecision { dropped_database_id: branch.0.as_bytes().to_vec(), decision: Some(rtdb_wire::admission::v1::hold_decision::Decision::NoInstallation(Default::default())) }),
         }).unwrap()
     });
     assert!(api.dispatch(&caller, None, None, order(parent, id(97), 1)).await.is_err(), "the end of a sibling");

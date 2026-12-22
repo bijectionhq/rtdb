@@ -722,6 +722,18 @@ fn a_drop_record_without_its_hold_decision_is_refused() {
     ).is_err());
 }
 
+#[test]
+fn a_hold_decision_drops_only_the_database_it_names() {
+    let (dropped, other) = (Db(Uuid::from_u128(1)), Db(Uuid::from_u128(2)));
+    // The ledger that the decision was read from names neither, and is not judged.
+    let ledger = HoldDecision::NoneStands { database: Db(Uuid::from_u128(3)), position: 7 };
+    for decision in [ledger, HoldDecision::Released { statement: [3; 32] }, HoldDecision::NoInstallation] {
+        let statement = HoldStatement { dropped, decision };
+        assert_eq!(DropHolds::ordered(statement.clone(), dropped).unwrap(), DropHolds::Ordered(statement.clone()));
+        assert_eq!(DropHolds::ordered(statement, other).unwrap_err().code, crate::errors::DROP_STATEMENT);
+    }
+}
+
 #[tokio::test]
 async fn the_first_recorded_drop_stands() {
     let records = ControlRecords::on(RegisterStore::in_memory());
@@ -731,7 +743,9 @@ async fn the_first_recorded_drop_stands() {
     let first = DropRecord {
         unreadable_by_micros: 10,
         origin: DropOrigin { caller_label: vec![0, 255], ..DropOrigin::default() },
-        holds: DropHolds::Ordered(HoldDecision::NoneStands { database: Db(Uuid::from_u128(3)), position: 7 }),
+        holds: DropHolds::ordered(HoldStatement {
+            dropped: db1, decision: HoldDecision::NoneStands { database: Db(Uuid::from_u128(3)), position: 7 },
+        }, db1).unwrap(),
     };
     assert_eq!(records.record_drop(&pool, db1, &first).await.unwrap(), first);
     assert_eq!(
