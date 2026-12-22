@@ -8,7 +8,7 @@ from translate import ty
 
 IMPORTS = ("Logkeeper.Fold", "Logkeeper.WitnessedTime", "RTDB.Log.Port", "RTDB.Read.CutView",
            "RTDB.Read.SectionStatus", "RTDB.Recovery.Cover", "RTDB.Recovery.Tail",
-           "RTDB.Query.Relational", "RTDB.Query.Scoping")
+           "RTDB.Query.Relational", "RTDB.Query.Scoping", "RTDB.Query.Operators")
 
 SHAPES = {}
 
@@ -41,6 +41,9 @@ ENUMS = {
     }),
     "Scoping": ("RTDB.Query.Scoping.Scoping", (), {
         "Next": (".next", ()), "Resolve": (".resolve", ()), "Refuse": (".refuse", ()),
+    }),
+    "NullEquality": ("RTDB.Query.Operators.NullEquality", (), {
+        "Equal": (".equal", ()), "Unknown": (".unknown", ()), "Grouped": (".grouped", ()),
     }),
     "Relation": ("RTDB.Query.Relational.Comparison", (), {
         "Eq": (".eq", ()), "NotEq": (".ne", ()), "Lt": (".lt", ()), "LtEq": (".le", ()),

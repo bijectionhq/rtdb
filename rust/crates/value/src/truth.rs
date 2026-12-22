@@ -70,8 +70,32 @@ pub enum Relation {
     GtEq,
 }
 
+/// How two keys compare when either is absent. Present keys compare by SQL equality in all three.
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[derive(Clone, Copy)]
+pub enum NullEquality {
+    /// SQL equality, with NULL equal to NULL: `IS NOT DISTINCT FROM` keys.
+    Equal,
+    /// SQL equality, unknown beside a NULL: join keys.
+    Unknown,
+    /// Membership of one group: NULL equals NULL, and a zoned timestamp equals neither a date nor a local timestamp.
+    Grouped,
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
+
+/// The equality of two keys when either is absent: `None` when both are present and compare by value.
+pub open spec fn absent_rule(nulls: NullEquality, left_absent: bool, right_absent: bool) -> Option<Option<bool>> {
+    if !left_absent && !right_absent {
+        None
+    } else {
+        match nulls {
+            NullEquality::Unknown => Some(None),
+            _ => Some(Some(left_absent && right_absent)),
+        }
+    }
+}
 
 /// Whether an order between the operands satisfies the comparison.
 pub open spec fn holds(relation: Relation, order: Order) -> bool {
@@ -238,6 +262,21 @@ pub fn compared_words(held: u64, present: u64) -> u64 {
         assert((held & present) & !present == 0) by (bit_vector);
     }
     out
+}
+
+/// The equality of two keys when either is absent (Lean `Operators.absentEquality`).
+/// `None` when both are present: they then compare by SQL equality.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == absent_rule(nulls, left_absent, right_absent),
+))]
+pub fn absent_equality(nulls: NullEquality, left_absent: bool, right_absent: bool) -> Option<Option<bool>> {
+    if !left_absent && !right_absent {
+        return None;
+    }
+    Some(match nulls {
+        NullEquality::Unknown => None,
+        NullEquality::Equal | NullEquality::Grouped => Some(left_absent && right_absent),
+    })
 }
 
 /// 64 rows of one truth: `(value, known)`.

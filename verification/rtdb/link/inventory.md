@@ -111,7 +111,7 @@ These names come from the current area manifests and their matching equivalence 
 | `search_member` | `link_begins_by` |
 | `search_visibility` | `link_merge_rule`, `link_can_shadow_rule` |
 | `search_windows` | `link_scans_document` |
-| `three_valued` | `link_and`, `link_or`, `link_not`, `link_compared`, `link_membership` |
+| `three_valued` | `link_and`, `link_or`, `link_not`, `link_compared`, `link_membership`, `link_absent_equality` |
 | `key_order` | `link_by_rank`, `link_by_absence`, `link_directed` |
 | `sql_scoping` | `link_scoping` |
 | `sql_resolution_candidate` | `link_counter_sum_is_bounded` |

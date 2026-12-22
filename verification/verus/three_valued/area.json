@@ -25,9 +25,23 @@
     "proof::production::compared": "rust/crates/value/src/truth.rs",
     "proof::production::compared_words": "rust/crates/value/src/truth.rs",
     "proof::production::constant_words": "rust/crates/value/src/truth.rs",
-    "proof::production::within_words": "rust/crates/value/src/truth.rs"
+    "proof::production::within_words": "rust/crates/value/src/truth.rs",
+    "proof::production::absent_equality": "rust/crates/value/src/truth.rs"
   },
   "controls": {
+    "join_null_matches_null": {
+      "defect": "Join keys put NULL with NULL, so an inner join pairs absent keys.",
+      "mutate": [{
+        "file": "rust/crates/value/src/truth.rs",
+        "find": "        NullEquality::Unknown => None,\n        NullEquality::Equal | NullEquality::Grouped => Some(left_absent && right_absent),",
+        "replace": "        NullEquality::Unknown | NullEquality::Equal | NullEquality::Grouped => Some(left_absent && right_absent),"
+      }],
+      "expect": [{
+        "file": "rust/crates/value/src/truth.rs",
+        "function": "absent_equality",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "in_with_null_answers_false": {
       "defect": "A row that matched nothing is false even when the list holds a NULL, so NOT IN admits it.",
       "mutate": [{

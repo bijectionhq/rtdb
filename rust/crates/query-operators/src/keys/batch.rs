@@ -323,12 +323,15 @@ impl<'a> DirectKey<'a> {
         FloatVector::value(value).map(Self::FloatList)
     }
 
+    fn is_null(&self) -> bool {
+        matches!(self, Self::Scalar(ScalarKey::Null))
+    }
+
     fn equal(self, right: Self, nulls: NullEquality) -> Option<Option<bool>> {
+        if let Some(equal) = rtdb_value::truth::absent_equality(nulls, self.is_null(), right.is_null()) {
+            return Some(equal);
+        }
         match (self, right) {
-            (Self::Scalar(ScalarKey::Null), Self::Scalar(ScalarKey::Null)) =>
-                Some(nulls.nulls_equal().then_some(true)),
-            (Self::Scalar(ScalarKey::Null), _) | (_, Self::Scalar(ScalarKey::Null)) =>
-                Some(nulls.nulls_equal().then_some(false)),
             (Self::Scalar(left), Self::Scalar(right)) => left.equal(right).map(Some),
             (Self::ScalarList(left), Self::ScalarList(right)) => left.equal(&right),
             (Self::ScalarList(list), Self::FloatList(vector)) | (Self::FloatList(vector), Self::ScalarList(list)) =>
@@ -368,7 +371,7 @@ impl<'a> DirectKey<'a> {
         let Self::FloatList(vector) = self else { return None; };
         let list = match value {
             Value::List(list) | Value::FixedSizeList(list) => list,
-            Value::Null | Value::Undefined => return Some(nulls.nulls_equal().then_some(false)),
+            Value::Null | Value::Undefined => return rtdb_value::truth::absent_equality(nulls, false, true),
             _ => return Some(Some(false)),
         };
         if vector.range.len() != list.len() { return Some(Some(false)); }
@@ -565,10 +568,9 @@ impl<'a> Key<'a> {
             Some(scope) => scope,
             None => { local = AllocationScope::new(context.memory())?; &local }
         };
-        if nulls.nulls_equal() {
-            if matches!(l.as_ref(), Value::Null | Value::Undefined) || matches!(r.as_ref(), Value::Null | Value::Undefined) {
-                return Ok(Some(matches!(l.as_ref(), Value::Null | Value::Undefined) && matches!(r.as_ref(), Value::Null | Value::Undefined)));
-            }
+        let absent = |value: &Value| matches!(value, Value::Null | Value::Undefined);
+        if let Some(equal) = rtdb_value::truth::absent_equality(nulls, absent(l.as_ref()), absent(r.as_ref())) {
+            return Ok(equal);
         }
         let equal = context.compare_key_values(&l, &r, nulls, scope)?;
         scope.reset()?;

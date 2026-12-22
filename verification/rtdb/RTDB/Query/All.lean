@@ -5,6 +5,7 @@ import RTDB.Query.EncodedText
 import RTDB.Query.ExplicitSession
 import RTDB.Query.LimitOpen
 import RTDB.Query.MemoryAdmission
+import RTDB.Query.Operators
 import RTDB.Query.OuterJoin
 import RTDB.Query.PartitionedTopK
 import RTDB.Query.Phantom

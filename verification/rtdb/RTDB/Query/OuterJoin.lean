@@ -25,6 +25,29 @@ def matchFor (on : Left → Right → Truth) (left : Left) (right : List Right) 
 def leftJoin (on : Left → Right → Truth) (left : List Left) (right : List Right) : List (Left × Option Right) :=
   left.flatMap fun row => (matchFor on row right).map (fun matched => (row, matched))
 
+/-- A left join keeps every left row. -/
+theorem left_join_keeps_every_left_row {Left Right : Type} (on : Left → Right → Truth) (left : List Left)
+    (right : List Right) (row : Left) (kept : row ∈ left) : ∃ matched, (row, matched) ∈ leftJoin on left right := by
+  have some_match : ∃ matched, matched ∈ matchFor on row right := by
+    cases h : right.filter (fun item => accepts (on row item)) with
+    | nil => exact ⟨none, by simp [matchFor, h]⟩
+    | cons head rest => exact ⟨some head, by simp [matchFor, h]⟩
+  obtain ⟨matched, found⟩ := some_match
+  exact ⟨matched, List.mem_flatMap.mpr ⟨row, kept, List.mem_map.mpr ⟨matched, found, rfl⟩⟩⟩
+
+/-- A left row that no right row matches is extended with NULL, once. -/
+theorem unmatched_left_row_is_null_extended {Left Right : Type} (on : Left → Right → Truth) (row : Left)
+    (right : List Right) (unmatched : ∀ item ∈ right, accepts (on row item) = false) :
+    matchFor on row right = [none] := by
+  have nothing_kept : right.filter (fun item => accepts (on row item)) = [] := by
+    induction right with
+    | nil => rfl
+    | cons item rest ih =>
+      rw [List.filter_cons, if_neg (by simp [unmatched item (by simp)])]
+      exact ih (fun other found => unmatched other (by simp [found]))
+  unfold matchFor
+  rw [nothing_kept]
+
 theorem preserved_side_group_filter (predicate : Left → Truth) (left : Left) (rows : List (Option Right)) :
     ((rows.map fun matched => (left, matched)).filter (fun pair => accepts (predicate pair.1))) =
       if accepts (predicate left) then rows.map (fun matched => (left, matched)) else [] := by

@@ -1,5 +1,6 @@
 import RTDB.Link.Generated
 import RTDB.Query.Relational
+import RTDB.Query.Operators
 
 namespace RTDB.Link.three_valued
 
@@ -28,5 +29,11 @@ theorem link_membership (absent present matched : Bool) :
     RTDB.Link.three_valued.membership absent present matched
       = RTDB.Query.Relational.membership absent present matched := by
   cases absent <;> cases present <;> cases matched <;> rfl
+
+/-- `truth::absent_equality` is `Operators.absentEquality`, the rule `keyEq` and `inner_join_keys_present` use. -/
+theorem link_absent_equality (nulls : RTDB.Query.Operators.NullEquality) (leftAbsent rightAbsent : Bool) :
+    RTDB.Link.three_valued.absent_equality nulls leftAbsent rightAbsent
+      = RTDB.Query.Operators.absentEquality nulls leftAbsent rightAbsent := by
+  cases nulls <;> cases leftAbsent <;> cases rightAbsent <;> rfl
 
 end RTDB.Link.three_valued

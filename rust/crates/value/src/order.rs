@@ -462,8 +462,8 @@ impl<'a> OrderKey<'a> {
     /// timestamp. Equality compares those at an instant, which two different local readings can share, so grouping by
     /// it would depend on which row arrived first. This relation is an equivalence.
     pub fn same_group(&self, other: &OrderKey<'a>) -> bool {
-        if self.is_null() || other.is_null() {
-            return self.is_null() && other.is_null();
+        if let Some(equal) = truth::absent_equality(truth::NullEquality::Grouped, self.is_null(), other.is_null()) {
+            return equal == Some(true);
         }
         self.sql_eq(other) == Some(true) && self.same_kind(other)
     }

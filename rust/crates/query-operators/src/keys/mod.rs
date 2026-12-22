@@ -20,20 +20,9 @@ pub use batch::{
 #[cfg(test)]
 pub(crate) use batch::hash_failure;
 
-/// How two key cells compare. All three take the equality of values from `rtdb_value::order::OrderKey`.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum NullEquality {
-    /// SQL equality, with NULL equal to NULL.
-    Equal,
-    /// SQL equality, unknown beside a NULL.
-    Unknown,
-    /// Membership of one group: NULL equals NULL, and a zoned timestamp equals neither a date nor a local timestamp.
-    Grouped,
-}
-
-impl NullEquality {
-    fn nulls_equal(self) -> bool { self != Self::Unknown }
-}
+/// How two key cells compare. All three take the equality of values from `rtdb_value::order::OrderKey`,
+/// and decide absent cells by the verified `rtdb_value::truth::absent_equality`.
+pub use rtdb_value::truth::NullEquality;
 
 pub trait KeyWork: BatchWork {
     fn timezone(&self) -> &str;
