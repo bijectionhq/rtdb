@@ -291,7 +291,7 @@ impl DomainJobs {
 
     pub(super) fn observer(&self) -> &dyn crate::CompactionObserver { self.observer.as_ref() }
 
-    /// Reports the files `error` refuses of `request`'s table and leaves them out of the next plans. Any other error does
+    /// Reports the files `error` refuses of `request`'s table and plans the table around them. Any other error does
     /// nothing. Every caller that asks for a compaction to be built hands its error here.
     pub fn note_refusal(&self, request: &JobRequest, error: &Anomaly) {
         let JobKind::Compaction { table, .. } = &request.job else { return };
@@ -302,7 +302,7 @@ impl DomainJobs {
         for refused in self.refusals.note(database, files, self.monotonic.now()) { self.observer.refused(&refused); }
     }
 
-    /// Whether a refused file of `db_id` waits for its next attempt or report, so that an idle database is planned again.
+    /// Whether a refused file or table of `db_id` waits for its next attempt or report, so that an idle database is planned again.
     pub(super) fn refuses(&self, db_id: Uuid) -> bool { !self.refusals.tables(db_id).is_empty() }
 
     /// The refused files of `catalog` as a plan treats them now. Reports again those that are due and forgets those that
@@ -315,7 +315,7 @@ impl DomainJobs {
             }
         }
         let review = self.refusals.review(db_id, &live, self.monotonic.now());
-        for refused in &review.due { self.observer.refused(refused); }
+        for refused in &review.reports { self.observer.refused(refused); }
         Ok(review.held)
     }
 

@@ -73,7 +73,7 @@ mod tests {
         let request = JobRequest {
             database_id: *Uuid::from_u128(1).as_bytes(), root: JobRoot::covering(1, 1, [0; 32], Timestamp::MIN, 1),
             ledger: rtdb_fold_core::erasure::LedgerMark::empty(),
-            withheld: Vec::new(), tried: Vec::new(),
+            held: Default::default(),
             job: JobKind::Compaction { table: TableRef::new("public", "docs"), output: "unplanned".into() },
         };
         let admitted = network_caps::bind(JobClient, &network, &context(writer)).unwrap();

@@ -126,11 +126,15 @@ rule PlanAvailableJob {
     -- The node that plans the database raises rtdb_rewrite_unaccounted_total with the database, the table, the file and both counts.
     -- It raises it again at most once a minute while the catalog holds the file, and stops when the file is merged or gone.
     -- That node leaves a refused file out of every compaction job until its trial, and a new process tries every file at once.
-    -- Refused files are tried apart: each file above level 0 alone at its own trie position, and one level-0 file at a time in the roll-up.
-    -- A file refused by itself is tried again after an hour, and the files of a refused whole rewrite are tried from the next plan on.
+    -- Refused files are tried apart: a level-0 file in a roll-up of its own, and a file above level 0 alone at its own trie position.
+    -- A refused file of a slot that must be rewritten whole is tried with the whole slot, which is one trial.
+    -- A plan makes at most four trials of a table, in turn and after its other compactions, so a refused trial stops no good file.
+    -- A file refused on trial is tried again after an hour, and the files of a refused whole rewrite are tried from the next plan on.
     -- A whole rewrite refused with a file on trial holds that file only.
-    -- A trial is spent by a refusal, not by a plan, and a file no job takes passes its turn on.
-    -- The request carries the files left out and the files tried, so the worker plans the same job.
+    -- A trial is spent by a refusal, not by a plan, and a file no job can take uses up no trial.
+    -- When a second whole rewrite of a table is refused within an hour and no refused trial came between, its files are at fault together only.
+    -- For the next hour each level-0 file of that table rolls up alone, and no split, historical merge or pruning of the table is planned.
+    -- The request carries the files left out, the files that wait for a trial and whether the table is apart, so the worker plans the same job.
     -- Roll-ups and current splits go past a file left out, as they go past a tainted file without a mask, and such a job has no horizon.
     -- A historical window never spans a file left out, and a pruning rewrite of its table waits.
     -- A roll-up that later takes such a file takes an epoch above its planning base when an earlier roll-up ended at the same position.

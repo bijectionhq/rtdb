@@ -358,7 +358,8 @@ fn slot_file(seq: u64, level: i64, day: Option<u32>, through: u64) -> publicatio
 #[tokio::test]
 async fn a_capped_historical_file_is_rewritten_with_its_slot_and_dated_again() {
     let inherited = catalog(vec![slot_file(1, 1, None, 3), slot_file(2, 1, Some(2), 3), slot_file(3, 1, Some(9), 3), slot_file(4, 1, Some(2), 4)]);
-    let capped = inherited.with_head_image_with(&capped_fold(4), &rtdb_fold_persisted::BaseHead, &rtdb_fold_persisted::catalog::roots::base_inventory()).unwrap();
+    // The last file is admitted at position 5.
+    let capped = inherited.with_head_image_with(&capped_fold(5), &rtdb_fold_persisted::BaseHead, &rtdb_fold_persisted::catalog::roots::base_inventory()).unwrap();
     let jobs = available_jobs(&capped).await.unwrap();
     let slots: Vec<Vec<u64>> = jobs.iter().map(|job| job.names().map(|name| name.seq).collect()).collect();
     assert_eq!(slots, [vec![1, 2, 3], vec![4]], "each slot is rewritten once and whole");
@@ -495,17 +496,72 @@ async fn a_file_a_roll_up_went_past_is_later_merged_under_a_key_of_its_own() {
     assert!(job.output().epoch() > catalog.at().0, "the earlier outputs of the same positions keep their keys");
 }
 
-#[tokio::test]
-async fn a_refused_file_above_level_zero_is_tried_alone_beside_the_roll_up() {
-    use crate::job::HeldFiles;
-
+/// The jobs of `catalog` planned around `held` on `turn`.
+async fn planned_around(catalog: &BoundedCatalog, held: &crate::job::HeldFiles, turn: u64) -> Vec<crate::CompactionJob> {
     let table = TableRef::new("public", "foo");
-    let catalog = catalog((1..=4).map(|seq| file(seq, 2, &[0])).chain([file(5, 0, &[]), file(6, 0, &[])]).collect());
-    let held = HeldFiles { withheld: [name(1), name(5)].into(), tried: [name(2), name(6)].into() };
     let hits = crate::unit_purge::UnitHits::none();
-    let jobs = crate::job::plan_catalog_tables(
-        &catalog, &rtdb_fold_persisted::BaseHead, None, None, &hits, false, None, &held, 0, std::iter::once(&table),
-    ).await.unwrap();
-    assert_eq!(taken(&jobs), [vec![2], vec![6]]);
-    assert_eq!((jobs[0].output().level(), jobs[0].output().through(), jobs[0].output().epoch()), (2, Version(2), 1));
+    crate::job::plan_catalog_tables(
+        catalog, &rtdb_fold_persisted::BaseHead, None, None, &hits, false, None, held, turn, std::iter::once(&table),
+    ).await.unwrap()
+}
+
+fn refused_files(withheld: impl IntoIterator<Item = u64>, due: impl IntoIterator<Item = u64>) -> crate::job::HeldFiles {
+    crate::job::HeldFiles { withheld: withheld.into_iter().map(name).collect(), due: due.into_iter().map(name).collect(), ..Default::default() }
+}
+
+#[tokio::test]
+async fn refused_files_are_tried_alone_after_the_roll_up_of_the_good_ones() {
+    let files = (1..=4).map(|seq| file(seq, 2, &[0])).chain((5..=9).map(|seq| file(seq, 0, &[]))).collect();
+    let catalog = catalog(files);
+    let jobs = planned_around(&catalog, &refused_files([1, 5], [2, 6, 7]), 0).await;
+    let mut trials = taken(&jobs);
+    assert_eq!(trials.remove(0), [8, 9], "no trial is in the way of the good files, however many are refused");
+    trials.sort();
+    assert_eq!(trials, [vec![2], vec![6], vec![7]]);
+    for job in &jobs[1..] {
+        let seq = job.names().next().unwrap().seq;
+        assert_eq!((job.output().level(), job.output().through(), job.output().epoch()), if seq == 2 { (2, Version(2), 1) } else { (1, Version(seq), 0) });
+    }
+}
+
+#[tokio::test]
+async fn a_plan_makes_four_trials_of_a_table_and_the_next_plans_reach_the_others() {
+    let catalog = catalog((1..=6).map(|seq| file(seq, 2, &[seq as u8])).collect());
+    let held = refused_files([], 1..=6);
+    let mut tried = std::collections::BTreeSet::new();
+    for turn in 0..6 {
+        let jobs = taken(&planned_around(&catalog, &held, turn).await);
+        assert_eq!(jobs.len(), crate::job::TRIALS_PER_PLAN);
+        tried.extend(jobs.into_iter().flatten());
+    }
+    assert_eq!(tried.into_iter().collect::<Vec<_>>(), [1, 2, 3, 4, 5, 6]);
+}
+
+/// The files are admitted at positions 2 to 7, so the fork at 7 caps them all.
+#[tokio::test]
+async fn a_refused_slot_of_more_files_than_a_plan_has_trials_is_tried_whole() {
+    let slot = (1..=6).map(|seq| slot_file(seq, 1, Some(seq as u32), 3)).collect();
+    let capped = catalog(slot).with_head_image_with(&capped_fold(7), &rtdb_fold_persisted::BaseHead, &rtdb_fold_persisted::catalog::roots::base_inventory()).unwrap();
+    for turn in 0..6 {
+        let jobs = planned_around(&capped, &refused_files([], 1..=6), turn).await;
+        let [job] = jobs.as_slice() else { panic!("expected one trial of the slot") };
+        assert_eq!(job.names().map(|name| name.seq).collect::<std::collections::BTreeSet<_>>(), (1..=6).collect());
+        assert_eq!((job.recency_mode(), job.output().recency()), (RecencyMode::Partition, None));
+    }
+    assert!(planned_around(&capped, &refused_files([6], 1..=5), 0).await.is_empty(), "a slot is rewritten whole or not at all");
+}
+
+#[tokio::test]
+async fn a_table_whose_files_are_refused_together_rolls_each_level_zero_file_up_alone() {
+    let level_two = || (1..=4).map(|seq| file(seq, 2, &[0]));
+    let apart = crate::job::HeldFiles { apart: [TableRef::new("public", "foo")].into(), ..Default::default() };
+    let rolling = catalog(level_two().chain([file(5, 1, &[]), file(6, 0, &[]), file(7, 0, &[])]).collect());
+    let jobs = planned_around(&rolling, &apart, 0).await;
+    let mut alone = taken(&jobs);
+    alone.sort();
+    assert_eq!(alone, [vec![6], vec![7]]);
+    assert_ne!(jobs[0].output(), jobs[1].output());
+    let settled = catalog(level_two().collect());
+    assert!(planned_around(&settled, &apart, 0).await.is_empty(), "no split");
+    assert_eq!(taken(&planned_around(&settled, &Default::default(), 0).await), [vec![1, 2, 3, 4]]);
 }

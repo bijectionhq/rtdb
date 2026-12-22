@@ -186,22 +186,31 @@ pub struct JobRequest {
     /// The erase ledgers of the database's lineage chain as the writer read them when it planned the job: the worker
     /// drops every version their erases name, and the writer refuses the result once any of them holds a newer entry.
     pub ledger: LedgerMark,
-    /// The store keys of the files the writer planned a compaction without, because a rewrite could not account for
-    /// their rows. The worker plans without them too, and so finds the same job.
+    /// What the writer's plan did with the files a rewrite could not account for. The worker plans the same way, and so
+    /// finds the same job.
+    pub held: HeldKeys,
+}
+
+/// The refused files a compaction was planned around, by store key.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HeldKeys {
+    /// The files no job takes.
     pub withheld: Vec<String>,
-    /// The store keys of the refused files the plan tried again, apart from each other.
-    pub tried: Vec<String>,
+    /// The files that wait for a trial.
+    pub due: Vec<String>,
+    /// Whether the files of the job's table are refused together only, so that each is rewritten alone.
+    pub apart: bool,
 }
 
 impl JobRequest {
     /// The request for `job`, planned at `root` of the database `database id`.
     pub fn compaction(database_id: [u8; 16], root: JobRoot, ledger: LedgerMark, job: &CompactionJob) -> Self {
-        Self { database_id, root, ledger, withheld: Vec::new(), tried: Vec::new(), job: JobKind::Compaction { table: job.table.clone(), output: job.output.to_string() } }
+        Self { database_id, root, ledger, held: HeldKeys::default(), job: JobKind::Compaction { table: job.table.clone(), output: job.output.to_string() } }
     }
 
     /// The request for the derived job `job` a database's lane planned at `root`.
     pub fn derived(database_id: [u8; 16], root: JobRoot, ledger: LedgerMark, job: &DerivedJob) -> Self {
-        Self { database_id, root, ledger, withheld: Vec::new(), tried: Vec::new(), job: JobKind::Artefact {
+        Self { database_id, root, ledger, held: HeldKeys::default(), job: JobKind::Artefact {
             table: job.table.clone(), kind: ENTITY_HISTORY.id.to_string(), generation: None,
             tries: vec![job.trie.to_string()], repair: false,
         } }
@@ -209,34 +218,35 @@ impl JobRequest {
 
     /// The request to materialize one live trie's complete sidecar.
     pub fn sections(database_id: [u8; 16], root: JobRoot, ledger: LedgerMark, key: SectionKey, trie: String) -> Self {
-        Self { database_id, root, ledger, withheld: Vec::new(), tried: Vec::new(), job: JobKind::Sections { key, trie } }
+        Self { database_id, root, ledger, held: HeldKeys::default(), job: JobKind::Sections { key, trie } }
     }
 
     /// The request to offload aged compacted cold runs of `table` out of the hot catalog into a `ColdManifest`.
     pub fn cold_offload(database_id: [u8; 16], root: JobRoot, ledger: LedgerMark, table: TableRef) -> Self {
-        Self { database_id, root, ledger, withheld: Vec::new(), tried: Vec::new(), job: JobKind::ColdOffload { table } }
+        Self { database_id, root, ledger, held: HeldKeys::default(), job: JobKind::ColdOffload { table } }
     }
 
     /// The request to record `key`'s section on the runs of its table's cold manifest `manifest` that owe it.
     pub fn cold_sections(database_id: [u8; 16], root: JobRoot, ledger: LedgerMark, key: SectionKey, manifest: String) -> Self {
-        Self { database_id, root, ledger, withheld: Vec::new(), tried: Vec::new(), job: JobKind::ColdSections { key, manifest } }
+        Self { database_id, root, ledger, held: HeldKeys::default(), job: JobKind::ColdSections { key, manifest } }
     }
 
     /// The request to settle the erasure of every run of `table`'s cold manifest `manifest` through the table's latest erase.
     pub fn cold_erasure(database_id: [u8; 16], root: JobRoot, ledger: LedgerMark, table: TableRef, manifest: String) -> Self {
-        Self { database_id, root, ledger, withheld: Vec::new(), tried: Vec::new(), job: JobKind::ColdErasure { table, manifest } }
+        Self { database_id, root, ledger, held: HeldKeys::default(), job: JobKind::ColdErasure { table, manifest } }
     }
 
     /// This request, planned around the refused files `held`.
     fn around(mut self, held: &crate::job::HeldFiles) -> Result<Self> {
         let keys = |names: &std::collections::BTreeSet<_>| names.iter().map(|name| rtdb_value::object::published_object_key(*name)).collect::<Result<_>>();
-        (self.withheld, self.tried) = (keys(&held.withheld)?, keys(&held.tried)?);
+        self.held = HeldKeys { withheld: keys(&held.withheld)?, due: keys(&held.due)?, apart: held.apart.contains(self.job.table()) };
         Ok(self)
     }
 
     fn held_files(&self) -> Result<crate::job::HeldFiles> {
         let names = |keys: &[String]| keys.iter().map(|key| crate::failure::named(key)).collect::<Result<_>>();
-        Ok(crate::job::HeldFiles { withheld: names(&self.withheld)?, tried: names(&self.tried)? })
+        let apart = self.held.apart.then(|| self.job.table().clone()).into_iter().collect();
+        Ok(crate::job::HeldFiles { withheld: names(&self.held.withheld)?, due: names(&self.held.due)?, apart })
     }
 
     /// What a dispatcher ranks workers by: one table's jobs go to the same worker while it lives.
@@ -565,7 +575,7 @@ use std::sync::Mutex;
     fn request(output: &str) -> JobRequest {
         JobRequest {
             database_id: [1; 16], root: JobRoot::covering(9, 9, [2; 32], Timestamp::MIN, 1),
-            ledger: LedgerMark::empty(), withheld: Vec::new(), tried: Vec::new(), job: JobKind::Compaction { table: TableRef::new("public", "docs"), output: output.into() },
+            ledger: LedgerMark::empty(), held: HeldKeys::default(), job: JobKind::Compaction { table: TableRef::new("public", "docs"), output: output.into() },
         }
     }
 
