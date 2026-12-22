@@ -60,6 +60,7 @@ pub open spec fn goes_untold(erase: IntervalErase, cap: u64, at: u64, starts_emp
 
 } // verus!
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl IntervalErases {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.ends() == (cap, at), out.list() == erases@))]
     pub fn whole(cap: u64, at: u64, erases: Vec<IntervalErase>) -> Self {
@@ -67,6 +68,7 @@ impl IntervalErases {
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl PastRestore {
     /// The restore for a cursor inside `(cap, at)`: it rebuilds from the cap, so no erase of the interval escapes it.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>

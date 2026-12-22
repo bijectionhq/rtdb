@@ -12,7 +12,8 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub enum EraseNotice {
     /// The feed delivers the erase.
     Show,
@@ -23,7 +24,8 @@ pub enum EraseNotice {
 }
 
 /// What a store knows about one reader and one erased row. The erase left no label of the row itself.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
 pub struct ErasedRow {
     /// The reader reads every row of the table, or a slice or an address of this row it can still be shown to read.
     pub reads: bool,
