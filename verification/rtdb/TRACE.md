@@ -1413,6 +1413,24 @@ A provider that can certify a smaller ceiling, an exact high-water mark or a cor
 A concurrent provider may violate the stable-directory premise.
 A failed listing still aborts an attempt and any collision at a write remains a refusal.
 
+[Catalog retries](RTDB/Reclaim/CatalogRetry.lean) connects this scan to repeated issuance after a terminal refusal.
+At width w the next start covers the observed cursor and advances by at least max(1, w).
+`Plan.least_start`, `Plan.offset` and `Plan.optimal` give the minimum start at every index among sequences of disjoint preparations with strict counter progress.
+`clears` uses the actual inventory fold to exclude every observed child after the first move.
+A successful send, immutable conflict and terminal admission are different replies.
+`trace` certifies the run at any finite budget and `Trace.fatal` disallows passing a conflict.
+`Trace.cost` bounds retries by the budget and the remaining slot count even if the directory changes.
+`Trace.full` shows that no such disjoint schedule can fit the next attempt under the same observations.
+If each terminal refusal names an attempted key in the listing and the opaque top keys of different counts are distinct, `paid` charges a separate row for each refusal.
+`Trace.saturated` shows that saturating the row count at a maximum at least as large as the namespace capacity preserves this bound.
+`progress` gives success or a real conflict whenever the final permitted attempt fits.
+`tight` exhibits n opaque retired tops that require n retries, even for width zero.
+`last` closes the last legal top and witnesses slot exhaustion.
+`shared_top` and `raced` exhibit failure of progress when either key separation or inventory coverage is omitted.
+This model counts preparations after successful inventory discovery.
+The production caller must bind the attempted key to the classified refusal and a stable listing in the same store.
+The proof assumes each attempted operation returns and does not establish provider termination.
+
 The [continuation quotient](RTDB/Reclaim/Continuations.lean) treats provider tokens as opaque nonempty strings and distinguishes an empty field from an absent one.
 `pending` and `append` characterize exactly the token histories of an unfinished traversal and compose them with arbitrary later replies.
 `exact` identifies the observed token set as the residual for the length of the accepted prefix and the outcome of completion, refusal or pending work.

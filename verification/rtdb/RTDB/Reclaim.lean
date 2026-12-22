@@ -6,6 +6,7 @@ import RTDB.Reclaim.CatalogSweep
 import RTDB.Reclaim.CatalogWalk
 import RTDB.Reclaim.CatalogAllocation
 import RTDB.Reclaim.CatalogInventory
+import RTDB.Reclaim.CatalogRetry
 import RTDB.Reclaim.Continuations
 import RTDB.Reclaim.Admission
 import RTDB.Reclaim.State

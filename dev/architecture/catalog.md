@@ -154,7 +154,10 @@ A top-only publication chooses max(a + 1, h) because the counter must change for
 Neither case consumes any part of the preceding preparation, including its unwritten suffix.
 A move always starts from the original image, avoiding repeated translation of earlier references.
 The same scan counts all n rows, including opaque top names that reveal no child ordinal.
-There are at most n extra attempts and at most one per available counter increment.
+The [retry bound](../../verification/rtdb/RTDB/Reclaim/CatalogRetry.lean) gives at most n extra attempts and at most one per available counter increment.
+At width w and original base b, reaching retry k requires b + k × max(1, w) + w slots.
+A high observed reservation can require more.
+An inventory of n closed top keys with no higher child reservations can force all n retries even when w = 0.
 On a stable, complete listing with distinct physical keys for distinct top images, every permanent refusal consumes a different listed name.
 A new concurrent reservation may instead cause a bounded refusal.
 An unobserved, longer competing preparation can still race for a future name.
