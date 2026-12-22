@@ -180,7 +180,7 @@ impl Seats {
 
     /// Arms the attempt-scoped due item that closes `child`'s edge on `parent` once keeper time passes its deadline,
     /// and immediately opens the [`EdgeOwner::BirthAttempt`] edge on `parent`'s lineage manifest.
-    /// No crash or >5-minute stall can leave an unowned edge: the due item never deletes itself before keeper time
+    /// No crash or stall past the bound can leave an unowned edge: the due item never deletes itself before keeper time
     /// passes `expires_at`, only closes its own `attempt`, and parent collection prunes any expired `BirthAttempt`
     /// edge even if a delayed open lands after the due item fired.
     pub(super) async fn arm_fork_edge(&self, parent: Db, child: Db) -> Result<ArmedForkEdge> {

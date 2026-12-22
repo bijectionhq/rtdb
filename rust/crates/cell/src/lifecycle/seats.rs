@@ -81,7 +81,12 @@ const SEAL_ATTEMPTS: usize = 3;
 const STAGING_BOUND: Duration = Duration::from_secs(300);
 
 /// How long after a birth attempt begins its fork edge and its unbound timer take back what it left.
-pub(super) const BIRTH_BOUND: Duration = Duration::from_secs(300);
+pub(super) const BIRTH_BOUND: Duration = Duration::from_secs(420);
+
+/// How long a storage request that an attempt sent last may still land after the attempt gave up. The store runs each
+/// request in a task of its own, so giving up does not stop it. Google Cloud Storage and Azure end one after 120 s
+/// (`REQUEST_TIMEOUT`).
+pub(super) const BIRTH_IN_FLIGHT: Duration = Duration::from_secs(180);
 
 struct MoveMembership {
     read: Arc<dyn ReadPipeline>,

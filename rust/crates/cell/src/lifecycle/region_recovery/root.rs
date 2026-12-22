@@ -16,6 +16,7 @@ use logkeeper_contract::{Refusal, RootBasis, WriteError};
 use rtdb_domain::names::CellName;
 use rtdb_fold_persisted::durable_roots::{ColdImage, ColdRoot, birth_object, put_birth_root};
 use rtdb_keys::family_head::recovery::image::{CertifiedImage, ImageBinding};
+use rtdb_reclaim_ledger::collection::CollectionRecords;
 use rtdb_store::register::Cell;
 use uuid::Uuid;
 use rtdb_log::{PoolLog, log_error, write_error};
@@ -26,6 +27,10 @@ use super::installer::ReplacementBirth;
 use crate::databases::WriterDatabases;
 
 /// Passive Object over this Cell's writer storage domain and its pool's log.
+///
+/// An import arms no birth timer. That timer ends a database that no name binds, and a lost source can be imported into
+/// one replacement only, so ending an unfinished one would lose the source for good. The import record in Control stays
+/// claimed until a retry of the same import installs it, however late.
 pub struct ImportedRoots {
     cell: Cell,
     databases: Arc<dyn WriterDatabases>,
@@ -77,6 +82,9 @@ impl ReplacementRoot for ImportedRoots {
             Some(published) => published,
             None => {
                 if storage.disposal_admitted(*replacement).await? {
+                    // This attempt outlived the replacement that another one bore, and has recorded its birth in the
+                    // family again. A record of a disposed database would hold every erase of the family open.
+                    CollectionRecords::new(storage.store().as_ref()).withdraw_late_birth(*replacement).await?;
                     return Err(Anomaly::from_code(rtdb_cell_records::errors::PLANNED_ENDED, format!("{replacement} is disposed")));
                 }
                 let cold = storage.import_image(*replacement, image, binding, &self.realm()?).await?;
@@ -119,6 +127,7 @@ mod tests {
     };
     use rtdb_keys::family_head::recovery::replaced::{ReplacedRegion, ReplacedRegions};
     use rtdb_keys::keyrings::LineageKey;
+    use rtdb_reclaim_ledger::collection::DisposalEnd;
     use rtdb_value::timestamp::Timestamp;
     use rtdb_writer::{DatabaseOpener, WriterHandle};
     use rtdb_tx::transact::{Cell, Effects, GuardedWrite, Row, RowEffect, Window};
@@ -247,6 +256,18 @@ mod tests {
         cell.create(OTHER).await;
         let refused = roots.bear(&birth(OTHER)).await.unwrap_err();
         assert_eq!(refused.code, Kind::Conflict(ConflictKind::Fenced).code());
+
+        // An attempt that outlived the replacement another attempt bore leaves no birth record in the family.
+        let spent = Uuid::from_u128(44);
+        let records = CollectionRecords::new(cell.store().as_ref());
+        records.write_tombstone(spent, None, DisposalEnd::Unborn).await.unwrap();
+        let tombstones = records.tombstones(spent).await.unwrap();
+        assert!(records.prepare_disposal_completion(&tombstones[0], true).await.unwrap());
+        records.forget_tombstones(tombstones).await.unwrap();
+        rtdb_lineage::lineage_secrets::inherit_birth(cell.store().as_ref(), spent, SOURCE, &regions).await.unwrap();
+        assert_eq!(roots.bear(&birth(spent)).await.unwrap_err().code, rtdb_cell_records::errors::PLANNED_ENDED);
+        assert!(!rtdb_lineage::lineage_secrets::has_birth(cell.store().as_ref(), spent).await.unwrap());
+        assert!(rtdb_lineage::lineage_secrets::has_birth(cell.store().as_ref(), REPLACEMENT).await.unwrap());
 
         // A birth off its binding's cut is refused before the storage plane.
         let mut later = birth(REPLACEMENT);

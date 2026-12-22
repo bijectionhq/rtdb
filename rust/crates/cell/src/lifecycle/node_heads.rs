@@ -30,9 +30,9 @@ use rtdb_cell_records::records::{
 };
 use rtdb_cell_records::standing::Standing;
 
-/// How long one birth attempt may write. It ends a minute before its fork edge and its unbound timer do
-/// ([`super::seats::BIRTH_BOUND`]), which leaves a request it sent last the time to land.
-const BIRTH_ATTEMPT: Duration = super::seats::BIRTH_BOUND.saturating_sub(Duration::from_secs(60));
+/// How long one birth attempt may write. Its fork edge and its unbound timer end later ([`super::seats::BIRTH_BOUND`]),
+/// which leaves a request it sent last the time to land.
+const BIRTH_ATTEMPT: Duration = super::seats::BIRTH_BOUND.saturating_sub(super::seats::BIRTH_IN_FLIGHT);
 
 /// The evidence that `db` may be created again must be about `db`.
 fn require_source(source: Rebuildable, db: Db) -> Result<()> {
