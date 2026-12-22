@@ -144,6 +144,9 @@ class Rejected(unittest.TestCase):
                                 ("-> Option<u64>", "Some(3)"), ("-> u64", "let x = 7; x"), ("", "")):
             self.reject(f"fn f(&self) {signature} {{ {body} }}")
         self.reject("fn f(&mut self) { self.inner.state = State::Open; }", "fixed in code")
+        self.reject("fn f(&self) -> impl Future<Output = State> { async move { State::Open } }", "fixed in code",
+                    extra="use std::future::Future;")
+        self.reject("fn f(&self) -> futures::future::BoxFuture<'_, State> { Box::pin(async move { State::Open }) }")
         self.reject("fn f(&mut self) { let next = State::Open; self.inner.state = next; }", "fixed in code")
         self.reject("fn f(&mut self) { self.open = true; }", "boolean")
 
@@ -236,6 +239,7 @@ class Accepted(unittest.TestCase):
         self.accept("fn f(&self, n: u64) -> Result<u64, Failure> { self.inner.checked(n) }")
         self.accept("fn f(&self, n: u64) -> Result<u64, Failure> { let x = self.shared.checked(n)?; Ok(x) }")
         self.accept("async fn f(&self) -> Result<u64, Failure> { Ok(self.inner.arrives().await?) }")
+        self.accept("fn f(&self, n: u64) -> impl std::future::Future<Output = u64> { async move { checked(n) } }")
         self.accept("fn f(&self, n: u64) -> u64 { crate::checked(n) }")
         self.accept("fn f(&self, n: u64) -> u64 { self.even.even(n) }")
         self.accept('fn f(&self, n: u64) -> u64 { tracing::info!(count = n, "asked"); checked(n) }')

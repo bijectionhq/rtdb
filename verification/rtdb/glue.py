@@ -531,7 +531,7 @@ class Judge:
         strange = [a for a in self.fn.attrs if a not in INERT_ATTRIBUTES and not a.startswith(("verifier", "verus"))]
         if strange:
             raise Decides(f"carries #[{strange[0]}], which may rewrite its body")
-        if self.fn.is_async or block[2] is None or block[2][0] != "async":
+        if block[2] is None or block[2][0] != "async":  # on_async judges its own answer
             self.answer(block)
         self.block(block, self.outcome if self.fn.is_async else self.ret)
         return self.calls
@@ -657,7 +657,8 @@ class Judge:
     def on_async(self, e, want):
         outer = self.outcome
         self.outcome = want[2][0] if want and short(want) == "std:Future" and want[2] else None
-        ty = self.block(e, self.outcome)
+        self.answer(e[1])
+        ty = self.block(e[1], self.outcome)
         self.outcome = outer
         return lib(FUTURE, ty)
 
