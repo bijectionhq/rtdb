@@ -362,14 +362,20 @@ impl<'a> ErasureRecords<'a> {
         if settlement.members.keys().any(|db| !purge.logs.contains_key(&db.uuid())) {
             return Ok(Settlement::Pending);
         }
-        let Some(parts) = self.parts_settled(position, entry, &settlement).await? else { return Ok(Settlement::Pending) };
+        let Some(parts) = self.resolutions_settled(position, entry, &settlement).await? else { return Ok(Settlement::Pending) };
         Ok(Settlement::Purged(Settled { routers, kept_totals, purge, settlement, family_mask_digest, parts }))
     }
 
     /// When the last entry settled that names rows of the erase by unit at `position` in place of its own: those of an issuer
-    /// that left its rows to them, and those of a member whose resolution took several. `Timestamp::MIN` where no database
-    /// has any, and `None` while one is not settled. A database that is gone holds none of the rows.
-    async fn parts_settled(&self, position: u64, entry: &Entry, settlement: &DurableSettlement) -> Result<Option<Timestamp>> {
+    /// that left its rows to them, and those with which each other member resolved the erase. `Timestamp::MIN` where no
+    /// database has any, and `None` while one is not settled. A database that is gone holds none of the rows.
+    ///
+    /// Only these entries name what a member wrote itself, so only their own passes rewrite the files that hold it. The
+    /// evidence of this erase proves that each root of the member is past its resolution and says nothing of those files.
+    /// A member without a resolution shares the erase with its issuer, or its images are not retired yet, and the state is
+    /// pending for that. An entry is written after its record committed and goes only after the erase it resolves is retired,
+    /// so each one that is found settles, and none is missed.
+    async fn resolutions_settled(&self, position: u64, entry: &Entry, settlement: &DurableSettlement) -> Result<Option<Timestamp>> {
         let mut settled = Timestamp::MIN;
         if entry.units.is_empty() || !entry.resolves.is_empty() { return Ok(Some(settled)); }
         for (database, discharge) in &settlement.members {
@@ -377,7 +383,7 @@ impl<'a> ErasureRecords<'a> {
             let member = database.uuid();
             let resolution = erase_ledger::resolution(self.store, self.domain, member, self.issuer, position).await?;
             let owes = member == self.issuer && entry.rows_owed;
-            if !owes && resolution.parts.is_empty() { continue; }
+            if !owes && resolution.parts.is_empty() && resolution.last.is_none() { continue; }
             let Some(entries) = resolution.entries() else { return Ok(None) };
             let records = ErasureRecords::new(self.store, self.domain, member, self.marks);
             for at in entries {
@@ -449,7 +455,7 @@ struct Settled {
     purge: MemberPurge,
     settlement: DurableSettlement,
     family_mask_digest: [u8; 32],
-    /// When the last of the other entries that name its rows settled ([`ErasureRecords::parts_settled`]).
+    /// When the last of the other entries that name its rows settled ([`ErasureRecords::resolutions_settled`]).
     parts: Timestamp,
 }
 

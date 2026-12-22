@@ -6219,6 +6219,11 @@ async fn a_row_inherited_from_the_fork_between_is_named_by_whichever_of_the_two_
         assert_eq!(below.len(), if middle_first { 1 } else { 2 });
         assert_eq!(above.is_disjoint(&below), middle_first);
         assert_eq!(above.union(&below).count(), 2, "together they name both rows");
+        let due = async |database, at| erase_ledger::entry(cell.store.as_ref(), &root.options.domain, database, at).await.unwrap().erase_by;
+        for (writer, member) in [(&middle, CHILD), (&leaf, OTHER)] {
+            let resolved = resolution_of(writer, member, DATABASE, position).await.unwrap();
+            assert_eq!(due(member, resolved).await, due(DATABASE, position).await, "a resolution is due when the erase is");
+        }
     }
 }
 

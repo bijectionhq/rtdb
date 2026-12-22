@@ -186,6 +186,8 @@ pub struct LineageErasures {
     /// The erases by unit another database of the chain issued, by issuer and position, each with its units: what the
     /// reading database owes a resolution of its own history.
     family: BTreeMap<([u8; 16], u64), BTreeSet<[u8; 32]>>,
+    /// The legal deadline of each of them, which every resolution of it takes.
+    family_due: BTreeMap<([u8; 16], u64), Timestamp>,
     /// First local resolution version for each (issuer, issuer position) in the member’s own ledger.
     resolved: BTreeMap<([u8; 16], u64), Version>,
     /// The erases by unit whose own entry left rows to later ones, by issuer and position.
@@ -645,13 +647,24 @@ impl LineageErasures {
         self.family.keys().any(|erase| !captured.family.contains_key(erase))
     }
 
-    /// Records the erase by unit `issuer` issued at `position`, closing `units`: an entry of a ledger read as the
+    /// Records the erase by unit `issuer` issued at `position`, closing `units` and due by `erase_by`: an entry of a ledger read as the
     /// issuer's, not as a resolution of another's. Records nothing for an erase that closed no unit.
-    pub fn issue_family(&mut self, issuer: [u8; 16], position: u64, units: impl IntoIterator<Item = [u8; 32]>) {
+    pub fn issue_family(&mut self, issuer: [u8; 16], position: u64, erase_by: Timestamp, units: impl IntoIterator<Item = [u8; 32]>) {
         let mut units = units.into_iter().peekable();
         if units.peek().is_some() {
             self.family.entry((issuer, position)).or_default().extend(units);
+            self.due_family((issuer, position), erase_by);
         }
+    }
+
+    fn due_family(&mut self, erase: ([u8; 16], u64), erase_by: Timestamp) {
+        self.family_due.entry(erase).and_modify(|due| *due = (*due).min(erase_by)).or_insert(erase_by);
+    }
+
+    /// The legal deadline of the erase by unit at `position` of `issuer`. It belongs to the erase and not to its units: an
+    /// erase that closes an old unit again has a deadline of its own.
+    pub fn family_due(&self, issuer: [u8; 16], position: u64) -> Option<Timestamp> {
+        self.family_due.get(&(issuer, position)).copied()
     }
 
     /// Records that the entry of the erase by unit `issuer` issued at `position` closed its units and left rows to later entries. Every
@@ -794,6 +807,7 @@ impl LineageErasures {
         for (&unit, &erase_by) in &other.due {
             self.due_units([unit], erase_by);
         }
+        for (&erase, &erase_by) in &other.family_due { self.due_family(erase, erase_by); }
         for (t_e, until) in &other.inflight_until {
             self.record_inflight_until(*t_e, *until);
         }
@@ -1048,7 +1062,7 @@ mod tests {
             let mut issuer = LineageErasures::default();
             issuer.record_boundaries([1; 16], &ErasedSubjects { t_e: Timestamp(70), version: 8, tables: BTreeMap::new(), versions });
             issuer.close_units([[7; 32]], Timestamp(75));
-            issuer.issue_family([1; 16], 8, [[7; 32]]);
+            issuer.issue_family([1; 16], 8, Timestamp(900), [[7; 32]]);
             let mut member = LineageErasures::default();
             member.extend_inherited(&issuer);
             member
@@ -1092,7 +1106,7 @@ mod tests {
             t_e: Timestamp(70), version: 8, tables: BTreeMap::from([whole(&postings), whole(&other)]), versions: BTreeMap::new(),
         });
         issuer.close_units([[7; 32]], Timestamp(75));
-        issuer.issue_family([1; 16], 8, [[7; 32]]);
+        issuer.issue_family([1; 16], 8, Timestamp(900), [[7; 32]]);
         let mut member = LineageErasures::default();
         member.extend_inherited(&issuer);
         let seen = |masks: &LineageErasures, shared: Option<u64>| {
@@ -1272,8 +1286,8 @@ mod tests {
         let (gone, other) = ([7; 32], [8; 32]);
         let mut issued = LineageErasures::default();
         issued.close_units([gone], Timestamp(40));
-        issued.issue_family(root, 5, [gone]);
-        issued.issue_family(root, 6, []);
+        issued.issue_family(root, 5, Timestamp(900), [gone]);
+        issued.issue_family(root, 6, Timestamp(900), []);
         let mut own = LineageErasures::default();
         own.extend(&issued);
         assert!(own.unresolved().is_empty(), "the issuer owes no resolution of its own erase");
@@ -1305,7 +1319,7 @@ mod tests {
         let (root, member, gone) = ([1; 16], [2; 16], [7; 32]);
         let mut opened = LineageErasures::default();
         opened.close_units([gone], Timestamp(100));
-        opened.issue_family(root, 5, [gone]);
+        opened.issue_family(root, 5, Timestamp(900), [gone]);
         opened.owe_rows(root, 5);
         opened.record_part(root, 5, Timestamp(900));
         let mut issuer = LineageErasures::default();
@@ -1331,6 +1345,7 @@ mod tests {
         fork.extend_inherited(&issuer);
         fork.extend_inherited(&opened);
         assert_eq!(fork.unresolved().len(), 1);
+        assert_eq!((fork.family_due(root, 5), fork.family_due(root, 6)), (Some(Timestamp(900)), None));
         assert_eq!(fork.resolution_parts(root, 5), None, "the parts of another ledger are none of its own");
         let mut own = LineageErasures::default();
         own.record_part(root, 5, Timestamp(980));
@@ -1348,13 +1363,13 @@ mod tests {
         let (a, b) = ([1; 16], [2; 16]);
         let (x, y) = ([7; 32], [8; 32]);
         let mut parent = LineageErasures::default();
-        parent.issue_family(b, 7, [x]);
-        parent.issue_family(a, 7, [y, y]);
-        parent.issue_family(a, 8, []);
+        parent.issue_family(b, 7, Timestamp(900), [x]);
+        parent.issue_family(a, 7, Timestamp(900), [y, y]);
+        parent.issue_family(a, 8, Timestamp(900), []);
         parent.resolve(a, 7, Version(41));
         let mut child = LineageErasures::default();
         assert!(!child.has_unresolved());
-        child.issue_family(a, 7, [x]);
+        child.issue_family(a, 7, Timestamp(900), [x]);
         child.extend_inherited(&parent);
         child.extend_inherited(&parent);
         let other = FamilyErase { issuer: b, position: 7, units: BTreeSet::from([x]) };
@@ -1394,7 +1409,7 @@ mod tests {
     fn a_feed_observes_an_inherited_mask_once_independent_of_member_resolution() {
         let root = [1; 16];
         let mut issuer = LineageErasures::default();
-        issuer.issue_family(root, 1, [[7; 32]]);
+        issuer.issue_family(root, 1, Timestamp(900), [[7; 32]]);
         let baseline = LineageErasures::default();
         let mut member = baseline.clone();
         member.extend(&issuer);

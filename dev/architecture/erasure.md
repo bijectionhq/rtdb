@@ -373,7 +373,7 @@ After a crash the next open, write, flush or job result finds the erase owed in 
 A failed attempt raises `rtdb_erase_parts_stalled_total`.
 
 - **Deadline.** Every part takes the legal deadline of the first record. A part that lands later is due at once.
-- **Purged.** The erase is purged only once the entry of each part is purged, and its receipt is dated by the latest.
+- **Purged.** The erase is purged only once the entry of each part is purged, and its receipt is dated by the latest. The entries with which forks resolve it count too ([below](#when-a-fork-has-resolved-an-erase)).
 - **Holds.** The first record decides. It carries the copies of its own hold, and a hold ordered before it is honoured. A later one finds the units closed.
 - **Forks.** A fork that has too many rows of its own resolves in the same way. It names the rows it inherited itself where the issuer has not named them yet.
 - **Room.** The first record asks for the ledger room of all of them, so no part is refused for room.
@@ -397,6 +397,16 @@ Three batches cannot be recorded in this way. They are refused as `rtdb/log-reco
 - **The other operations do not fit.** Taken apart, they would no longer land whole. The same holds for the names of the rows that they change, which only a very long history of one row makes large.
 - **The copies under a hold do not fit.** Between the records, a held row would be hidden by the closed unit and not yet be in the hold, and a reader of the hold could not tell that copies are missing.
 - **The erase names rows and not units.** No closed unit hides the rows that the first record leaves out, so they would stay readable, and a crash would leave a part of the erase.
+
+## When a fork has resolved an erase
+
+A fork ends the rows it wrote itself with a resolution, and only the ledger entry of that resolution names them.
+The erase job of the issuer visits the files that its own entry names. It proves that every root of the fork is past the resolution, and says nothing of the fork's own files.
+So `purged` waits for the entry of each resolution too (`ErasureRecords::resolutions_settled`). Without this the receipt could say that the rows are gone while the fork still stores them, though no read shows them.
+A fork that is gone holds nothing, and its disposal answers for it.
+
+The deadline of a resolution is that of the erase, or its own where that is earlier. A fork that sleeps past it resolves late, and its entry is due at once.
+Writes are held back only a day after such a late entry lands (`Entry::removal_due`), so a fork that wakes is not stopped by it.
 
 ## Chains of successors
 

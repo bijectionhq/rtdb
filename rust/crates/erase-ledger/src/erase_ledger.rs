@@ -176,13 +176,14 @@ impl Entry {
     /// When the files that hold its units are due to be rewritten, by which writes are held back where the removal falls
     /// behind: the legal deadline. One that runs from an earlier request leaves the removal a day
     /// ([`rtdb_fold_core::erasure::ERASE_WINDOW`]) from the commit at least, or an erase that was late when it arrived would
-    /// stop the writes of its database at once. The entry's own `erase_by` still drives its passes and raises its incidents.
+    /// stop the writes of its database at once. An entry that resolves an erase, or names a part of its rows, takes the
+    /// deadline of that erase and leaves the same day. The entry's own `erase_by` still drives its passes and raises its
+    /// incidents.
     fn removal_due(&self) -> Timestamp {
-        match self.requested_at {
-            Some(requested) if requested < self.t_e => rtdb_value::lapse::arm(self.t_e, rtdb_fold_core::erasure::ERASE_WINDOW)
-                .map_or(self.erase_by, |window| self.erase_by.max(window)),
-            _ => self.erase_by,
-        }
+        let earlier = self.requested_at.is_some_and(|requested| requested < self.t_e) || !self.resolves.is_empty() || self.part_of.is_some();
+        if !earlier { return self.erase_by; }
+        rtdb_value::lapse::arm(self.t_e, rtdb_fold_core::erasure::ERASE_WINDOW)
+            .map_or(self.erase_by, |window| self.erase_by.max(window))
     }
 
     /// Projects only the effect other members owe from an issuer's erase by unit.
@@ -216,7 +217,7 @@ impl Entry {
         erased.close_generations(&self.purged_generations);
         erased.due_units(self.units.iter().copied(), self.removal_due());
         if self.resolves.is_empty() {
-            erased.issue_family(*issuer.as_bytes(), position, self.units.iter().copied());
+            erased.issue_family(*issuer.as_bytes(), position, self.erase_by, self.units.iter().copied());
         }
         if self.rows_owed {
             erased.owe_rows(*issuer.as_bytes(), position);
@@ -1309,7 +1310,7 @@ pub fn birth_masks(owed: &[AppliedClosure]) -> Result<LineageErasures> {
         masks.record_inflight_until(erase.t_e, deadline);
         masks.close_units(erase.units.iter().copied(), deadline);
         masks.due_units(erase.units.iter().copied(), erase.erase_by);
-        masks.issue_family(closure.issuer.into_bytes(), closure.position, erase.units.iter().copied());
+        masks.issue_family(closure.issuer.into_bytes(), closure.position, erase.erase_by, erase.units.iter().copied());
     }
     Ok(masks)
 }

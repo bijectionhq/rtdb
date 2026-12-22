@@ -70,11 +70,14 @@ pub(crate) fn decide_resolution<'v>(view: &View<'v>, resolution: &FamilyResoluti
     if resolution.part == 0 {
         effects.extend(super::router::erase_models(view, &resolution.erase.units, Version(position))?);
     }
-    // The deadline of the erase in this database runs from its first record. A part that lands after it is due at once.
-    let first = view.head.snapshot().lineage_erasures().resolution_parts(resolution.erase.issuer, resolution.erase.position);
+    // The deadline of the erase counts here too, and its first record here can have set an earlier one. A resolution that lands
+    // later than that is due at once.
+    let masks = view.head.snapshot().lineage_erasures();
+    let (issuer, erased_at) = (resolution.erase.issuer, resolution.erase.position);
+    let first = masks.resolution_parts(issuer, erased_at).map(|first| first.erase_by);
     let erase_by = crate::time_window::erase_by(cut.system_time, legal_erasure_bound)?;
-    let erase_by = first.map_or(erase_by, |first| erase_by.min(first.erase_by)).max(cut.system_time);
-    let dependency = view.head.snapshot().lineage_erasures().custody_edep(resolution.erase.issuer, resolution.erase.position);
+    let erase_by = [masks.family_due(issuer, erased_at), first].into_iter().flatten().fold(erase_by, Timestamp::min).max(cut.system_time);
+    let dependency = masks.custody_edep(issuer, erased_at);
     metadata.set_custody_edep(dependency, &effects);
     let receipt = Receipt {
         key: key.key.clone(),

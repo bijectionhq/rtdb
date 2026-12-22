@@ -527,7 +527,8 @@ rule MemberResolvesFamilyEraseInOrder {
     -- The reader may reuse a merged capture across equal birth masks, including issuer positions, units and deadline maps, only under the existing ledger and retirement checks.
     -- An invalid closure refuses the entire replacement before any cached mask changes.
     -- A prepared entry, a sibling member's resolution and an empty mask cache cannot discharge it.
-    -- Its legal deadline runs from the resolution, and its own erase job records the physical progress.
+    -- Its legal deadline is the earlier of its own and the issuer's for that erase, never before it lands, and its own erase job records the physical progress.
+    -- One that lands after the deadline is due at once, and the removal still has a day before writes are held back.
     -- One log record names about 4 MiB of versions. A resolution of more takes several records in order, each with an entry of the member's ledger and its mark before the next.
     -- The last one resolves the erase. Each one before it is a part: its entry names its versions and the erase, closes nothing and resolves nothing.
     -- The number of parts is read from the member's own ledger, so a writer that opens after a crash goes on after the last one. No write, flush or job result passes before the last.
@@ -1338,7 +1339,8 @@ rule FamilyEraseCompletesInTwoPhases {
     -- The pending answer reports family_masked once the issuer's live masking mark covers the erase entry.
     -- Each member must apply that mask or refuse admission, including before its own resolving entry is published.
     -- From then on no admitted read returns a version carrying the unit.
-    -- An erase that left its rows to later entries is purged once each of those entries settled too, and a member that resolved it in several counts with every one of them. The receipt is dated by the latest.
+    -- An erase that left its rows to later entries is purged once each of those entries settled too. The receipt is dated by the latest entry that counts.
+    -- Every entry with which a member resolved the erase counts, unless the member is gone: only the pass of that entry rewrites the files that hold what the member wrote itself.
     -- An image or a frame of a history reflects such an erase once it reflects the last of those entries. Where the issuer ended first, each history that still holds the rows names them itself.
     -- It answers purged with its receipt only when durable records establish that its family window is purged.
     -- Before rewriting, a family pass claims its window from the current member roots and previously claimed members.

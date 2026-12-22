@@ -92,7 +92,7 @@
       "rust/crates/erasure/src/settlement.rs"
     ],
     "require": {
-      "a hosted receipt binds the audited mask from the committed ledger to its settled surfaces": "family_mask_digest: Some\\(family_mask_digest\\),[\\s\\S]*?let family_mask_digest = erase_ledger::family_mask_digest\\(self\\.issuer, units, \\&subjects\\);\\s*if !evidence\\.audited_masks\\.contains\\(\\&family_mask_digest\\) \\|\\| evidence\\.audit_owed\\(\\) \\{\\s*return Ok\\(Settlement::Pending\\);\\s*\\}[\\s\\S]*?let Some\\(parts\\) = self\\.parts_settled\\(position, entry, &settlement\\)\\.await\\? else \\{ return Ok\\(Settlement::Pending\\) \\};\\s*Ok\\(Settlement::Purged\\(Settled \\{ routers, kept_totals, purge, settlement, family_mask_digest, parts \\}\\)\\)"
+      "a hosted receipt binds the audited mask from the committed ledger to its settled surfaces": "family_mask_digest: Some\\(family_mask_digest\\),[\\s\\S]*?let family_mask_digest = erase_ledger::family_mask_digest\\(self\\.issuer, units, \\&subjects\\);\\s*if !evidence\\.audited_masks\\.contains\\(\\&family_mask_digest\\) \\|\\| evidence\\.audit_owed\\(\\) \\{\\s*return Ok\\(Settlement::Pending\\);\\s*\\}[\\s\\S]*?let Some\\(parts\\) = self\\.resolutions_settled\\(position, entry, &settlement\\)\\.await\\? else \\{ return Ok\\(Settlement::Pending\\) \\};\\s*Ok\\(Settlement::Purged\\(Settled \\{ routers, kept_totals, purge, settlement, family_mask_digest, parts \\}\\)\\)[\\s\\S]*?if !owes && resolution\\.parts\\.is_empty\\(\\) && resolution\\.last\\.is_none\\(\\) \\{ continue; \\}"
     }
   },
     {

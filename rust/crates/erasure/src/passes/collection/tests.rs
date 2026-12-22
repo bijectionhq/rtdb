@@ -2361,6 +2361,58 @@ mod erase_retirement {
         assert_eq!(Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE)).retire_erases(DATABASE).await.unwrap().pending, 1);
     }
 
+    /// Every review of the issuer's erase passed for the fork, so its roots are past its resolution. The files that hold the rows
+    /// which the fork wrote itself are rewritten by the pass of the resolution's own entry, which has not run.
+    #[tokio::test]
+    async fn an_erase_is_purged_only_once_the_resolution_of_each_fork_settled() {
+        use crate::settlement::ErasureRecords;
+        use rtdb_typed::purge::ErasureState;
+
+        let (cell, ledger, writer) = retirement_fixture();
+        let store = &cell.store;
+        lineage_secrets::write_birth(store, DATABASE, DATABASE).await.unwrap();
+        lineage_secrets::write_birth(store, CHILD, DATABASE).await.unwrap();
+        publish_erase(&ledger, &writer, 8, &[[1; 32]], Default::default()).await;
+        let _ = observed_receipt(&cell, 8).await;
+        record_child_clear(&cell, 8, 25).await;
+        let records = ErasureRecords::new(store, DOMAIN, DATABASE, cell.erasure.masking_marks());
+        let committed = records.committed(8).await.unwrap().unwrap();
+        let state = async || records.state(Cut::new(DATABASE.into_bytes(), 8), &committed, None, |_| 0).await.unwrap();
+        let ErasureState::Purged { observed: before, .. } = state().await else { panic!("a fork that shares the erase resolves nothing") };
+
+        let resolves = [(DATABASE.into_bytes(), 8)];
+        let own = EraseLedger::new(Arc::clone(store), store.as_ref().clone(), DOMAIN.into(), CHILD, cell.erasure.masking_marks().cloned());
+        own.write(&writer, OwedEntry {
+            held_losses: Default::default(), requested_at: None, after: None, erase_ordinals: Default::default(), position: 5, t_e: ERASED,
+            erase_by: ERASE_BY, erased: &[], versions: &[], places: &BTreeSet::new(), units: &[[1; 32]], resolves: &resolves,
+            rows_owed: false, part_of: None, scope: vec![CHILD], inflight: EraseInflight::recorded(EraseInflight::MIN).unwrap(),
+        }).await.unwrap();
+        assert!(matches!(state().await, ErasureState::Pending { .. }), "the entry is not acknowledged");
+        own.publish_and_mark(5, None, rtdb_erase_ledger::erase_ledger::Issued {
+            held_losses: &Default::default(), requested_at: None, time: ERASED, ordinals: &BTreeSet::new(), units: &[[1; 32]],
+            resolves: &resolves, rows_owed: false, part_of: None, rows: rtdb_erase_ledger::erase_ledger::Rows::NONE,
+        }).await.unwrap();
+        assert!(matches!(state().await, ErasureState::Pending { .. }), "the pass of the entry has not run");
+
+        let (_, subjects) = erase_ledger::subjects(store, DOMAIN, CHILD, 5).await.unwrap();
+        let mask = erase_ledger::family_mask_digest(CHILD, &[[1; 32]], &subjects);
+        let tag = rtdb_unit_store::publication::UploadTag::erase_job(Arc::clone(store), CHILD, 5);
+        let (keys, found) = store.as_ref().clone().confined_to(rtdb_keys::names::LineageId(DATABASE.into_bytes())).publication(tag);
+        let keyrings = EraseProgressRecords::new(store, DOMAIN).evidence(CHILD, 5).await.unwrap().keyrings_digest();
+        let late = before.0 + 40;
+        for fact in [
+            EraseProgress::Covered { db: CHILD.into_bytes(), through: 5 },
+            EraseProgress::Settled { at_micros: Some(late), family_mask_digest: Some(mask), answers: BTreeSet::new() },
+            EraseProgress::FramesDestroyed { db: CHILD.into_bytes(), through: 5, at_micros: late },
+            EraseProgress::ImagesRetired { db: CHILD.into_bytes(), through: 5, inventory: [8; 32], keyrings, lower: late, at_micros: late + 1 },
+        ] {
+            EraseProgressRecords::new(&found, DOMAIN).write(CHILD, 5, &fact).await.unwrap();
+        }
+        keys.publish().await.unwrap();
+        let ErasureState::Purged { observed, .. } = state().await else { panic!("every entry that names its rows settled") };
+        assert_eq!(observed, Timestamp(late + 1), "the receipt is dated by the last of them");
+    }
+
     #[tokio::test]
     async fn a_late_fork_outside_the_published_receipt_keeps_the_selector() {
         let (cell, ledger, writer) = retirement_fixture();
