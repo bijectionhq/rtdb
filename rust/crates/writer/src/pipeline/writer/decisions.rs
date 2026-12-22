@@ -925,7 +925,7 @@ impl Writes<'_> {
             let Some(writer) = self.database.seat.phase.writer_mut() else { break; };
             let frame = grant.frame().with_witnessed_lower(now).with_census_moment(census_moment);
             let Ok((ceiling, decided_wall_us)) = member_clock.append_ceiling(&grant) else { break; };
-            let candidate = match writer.pipeline.finalize_parallel_rebound(cand.identity, frame, payload) {
+            let candidate = match writer.pipeline.finalize_parallel_rebound(cand.identity, frame, payload, requests[cand.index].request) {
                 Ok(candidate) => candidate,
                 Err(_) => break,
             };

@@ -1108,6 +1108,57 @@ async fn serving_scope_reads_only_the_head_register_of_the_authorized_database()
     assert!(matches!(after.value, Head::Cold(..)));
 }
 
+/// Bijection finds its birth ledger by id, so the directory's class must be the recorded one wherever the database serves.
+#[tokio::test]
+async fn the_directory_answers_the_recorded_class_across_writer_and_pool_moves() {
+    let fixture = Fixture::new();
+    let records = fixture.registers.control_records();
+    let (cell, source, dest) = (Cell::new("cell"), Pool::new("pool"), Pool::new("dest"));
+    let ledger = Db(Uuid::from_u128(52));
+    records.create_named(&cell, ledger, &NamedRecord {
+        birth_access: Some(rtdb_database::attached::TenantAccess::Open),
+        class: rtdb_history::lineage::DatabaseClass::Ledger, ..NamedRecord::new("journal")
+    }).await.unwrap();
+    records.claim_route(&cell, "journal", &source, ledger, true).await.unwrap();
+    records.put_name(&source, "journal", None, &NameRecord::bound(ledger)).await.unwrap();
+    let image = rtdb_fold_persisted::durable_roots::ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).unwrap();
+    fixture.log.birth(&address(ledger), logkeeper_contract::Birth::empty(address(ledger).db, image.root)).await.unwrap();
+    let data = fixture.create("orders", 51).await;
+    let destinations = fixture.add_destination(&dest);
+    let principal = reader(&["orders", "journal"]).await;
+    let route = Arc::clone(&fixture.heads);
+
+    for (db, name, expected) in [
+        (data, "orders", proto::DatabaseClass::Data), (ledger, "journal", proto::DatabaseClass::Ledger),
+    ] {
+        let id = DatabaseId(*db.0.as_bytes());
+        let answer = || async {
+            let bound = Arc::clone(&route).bind(Arc::clone(&principal), None);
+            let (scope, class) = bound.classed_scope(id).await.unwrap();
+            assert_eq!(bound.opened_scope(id).await.unwrap(), (scope.clone(), class, None));
+            assert_eq!(class, expected, "{name}");
+            scope
+        };
+        let parked = answer().await;
+        let source_log = fixture.logs.of(&source).await.unwrap().database(db.0);
+        let move_id = Uuid::from_u128(53);
+        source_log.fence_parked_for_move(&source_log.observe_head().await.unwrap(), move_id, Bytes::from_static(b"class move")).await.unwrap();
+        let destination = destinations.database(db.0);
+        destination.adopt_move_at(&source_log.observe_head().await.unwrap(), move_id).await.unwrap();
+        records.put_name(&dest, name, None, &NameRecord::bound(db)).await.unwrap();
+        let bound = records.name(&source, name).await.unwrap().unwrap();
+        records.put_name(&source, name, Some(&bound), &NameRecord::Moved { db, pool: dest.clone() }).await.unwrap();
+        records.move_route(&cell, name, &source, &dest, db).await.unwrap();
+        destination.finish_move(&destination.observe_head().await.unwrap(), move_id, Bytes::new()).await.unwrap();
+        let moved = answer().await;
+        assert_eq!((parked.pool.as_str(), moved.pool.as_str()), ("pool", "dest"));
+
+        let cold = destination.head().await.unwrap();
+        let _writer = destination.seal(cold.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap();
+        assert!(answer().await.r#ref.unwrap().writer_epoch > moved.r#ref.unwrap().writer_epoch);
+    }
+}
+
 #[tokio::test]
 async fn the_route_read_after_a_pool_move_shows_the_destination_and_the_next_route_generation() {
     let fixture = Fixture::new();

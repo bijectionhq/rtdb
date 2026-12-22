@@ -24,7 +24,7 @@ use crate::protocol::{
     DataSubmitError, RefusalEffect, SubmitResult, Verb, WriterBinding,
     database::{rebound, to_wire}, lower_publication_part,
     proto::{self, refusal::Reason, submit_reply},
-    status::{RefusalVerbExt as _, effect_for, reason_for_anomaly, status_from_anomaly, status_from_refusal, unsettled_write_status, unsupported_status},
+    status::{RefusalVerbExt as _, effect_for, reason_for_anomaly, status_from_anomaly, status_from_refusal, unappended_write_status, unsettled_write_status, unsupported_status},
     fields,
 };
 
@@ -243,7 +243,7 @@ impl WriteCall {
         let PublishOrder {
             epoch, manifest, within, kind, turn, reserve_dedicated_turn_before, custody_edep, terminal, writer, id,
             visibility, write_admission,
-        } = self.publish_order(&target, request, tag).await.map_err(unsettled_write_status)?;
+        } = self.publish_order(&target, request, tag).await.map_err(unappended_write_status)?;
         let seal = match kind {
             proto::SealKind::Covering => SubmitSeal::ReceiptOnly,
             proto::SealKind::Exact => SubmitSeal::Exact,
@@ -363,7 +363,7 @@ fn publish_reply(
         SubmitResult::FenceNoop(_) => return Err(crate::protocol::status::internal_status(
             "Publications must settle their staged parts", crate::protocol::RefusalEffect::MayHaveApplied,
         )),
-        SubmitResult::Refused { recorded_at, reason, site, effect, evidence } => {
+        SubmitResult::Refused { recorded_at, reason, site, effect, evidence, appended_nothing } => {
             refusal_site = site.map(|site| site as i32);
             refusal_evidence = evidence;
             let refusal = match recorded_at {
@@ -371,7 +371,7 @@ fn publish_reply(
                     data::recorded_refusal(&cut, &database_id)?;
                     proto::Refusal::recorded(cut, reason)
                 }
-                None => proto::Refusal::new(reason, effect),
+                None => proto::Refusal { appended_nothing, ..proto::Refusal::new(reason, effect) },
             };
             submit_reply::Outcome::Refusal(refusal)
         }

@@ -125,7 +125,7 @@ impl SubmitSession {
                     data::fence_noop(&applied, &database)?;
                     Outcome::Applied(applied)
                 }
-                Ok(SubmitResult::Refused { recorded_at, reason, site, effect, evidence }) => {
+                Ok(SubmitResult::Refused { recorded_at, reason, site, effect, evidence, appended_nothing }) => {
                     refusal_site = site.map(|site| site as i32);
                     refusal_evidence = evidence;
                     let refusal = match recorded_at {
@@ -133,7 +133,7 @@ impl SubmitSession {
                             data::recorded_refusal(&cut, &database)?;
                             proto::Refusal::recorded(cut, reason)
                         }
-                        None => proto::Refusal::new(reason, effect),
+                        None => proto::Refusal { appended_nothing, ..proto::Refusal::new(reason, effect) },
                     };
                     Outcome::Refusal(refusal)
                 }

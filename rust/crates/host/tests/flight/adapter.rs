@@ -3600,6 +3600,7 @@ async fn a_publish_refused_before_the_receipt_lookup_leaves_its_key_unsettled() 
         for error in [unary, paged] {
             let refusal = decode_status_refusal(&error).unwrap();
             assert_eq!(refusal.effect(), Effect::MayHaveApplied);
+            assert!(refusal.appended_nothing);
             assert!(match refusal.reason {
                 Some(Reason::InvalidRequest(_)) => invalid,
                 Some(Reason::Gone(_)) => !invalid,
@@ -3651,6 +3652,8 @@ async fn a_submit_refused_before_the_receipt_lookup_leaves_the_applied_key_to_an
     for (error, expected) in [(denied, 0), (skewed, 1), (unrouted, 2)] {
         let refusal = decode_status_refusal(&error).unwrap();
         assert_eq!(refusal.effect(), Effect::MayHaveApplied, "{refusal:?}");
+        // The key applied under the first send, and each of these resends still appended nothing itself.
+        assert!(refusal.appended_nothing, "{refusal:?}");
         assert!(match refusal.reason {
             Some(Reason::Unauthorized(_)) => expected == 0,
             Some(Reason::Unsupported(feature)) => expected == 1 && feature.feature == "typed.future",
@@ -3663,6 +3666,50 @@ async fn a_submit_refused_before_the_receipt_lookup_leaves_the_applied_key_to_an
         panic!("expected the original Submit");
     };
     assert_eq!(replayed.cut, original.cut);
+    running.stop().await;
+}
+
+#[tokio::test]
+async fn a_refusal_that_appended_nothing_settles_a_first_send_and_not_a_key_two_processes_share() {
+    use proto::{refusal::Effect, submit_reply::Outcome};
+
+    let running = Running::start_with_data(
+        Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Catalog, &["tenant"],
+    ).await;
+    let submit = |key: u8| proto::SubmitRequest {
+        database: "tenant".into(),
+        database_id: running.database_id("tenant").to_vec().into(),
+        retry_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![key; 16].into())) }),
+        mutations: vec![proto::Mutation { bound_debits: Vec::new(), op: Some(proto::mutation::Op::SetGlobal(proto::SetGlobal {
+            key: Bytes::copy_from_slice(&[key]), value_digest: Bytes::from_static(&[8; 32]),
+        })) }],
+        ..Default::default()
+    };
+    let mut first = Data::connect(&running.server, Some("rtdb:secret")).await;
+    let mut second = Data::connect(&running.server, Some("rtdb:secret")).await;
+    let position = |mut replies: Vec<proto::SubmitReply>| match replies.pop().unwrap().outcome {
+        Some(Outcome::Applied(applied)) => applied.cut.unwrap().position,
+        other => panic!("expected an applied Submit, not {other:?}"),
+    };
+    let refused = |reply: Result<Vec<proto::SubmitReply>, tonic::Status>| match reply {
+        Ok(mut replies) => match replies.pop().unwrap().outcome {
+            Some(Outcome::Refusal(refusal)) => refusal,
+            other => panic!("expected a refusal, not {other:?}"),
+        },
+        Err(status) => decode_status_refusal(&status).unwrap(),
+    };
+
+    // The first send of a key names an epoch no writer holds. A later write is ordered before the key's first append.
+    let refusal = refused(first.submit(vec![proto::SubmitRequest { writer_epoch: Some(u64::MAX), ..submit(91) }]).await);
+    assert_eq!((refusal.effect(), refusal.appended_nothing), (Effect::MayHaveApplied, true));
+    let later = position(first.submit(vec![submit(92)]).await.unwrap());
+    assert!(position(first.submit(vec![submit(91)]).await.unwrap()) > later);
+
+    // Two processes share a key: the refused one appended nothing, and the other applied the write.
+    let applied = position(second.submit(vec![submit(93)]).await.unwrap());
+    let refusal = refused(first.submit(vec![proto::SubmitRequest { database: "missing".into(), ..submit(93) }]).await);
+    assert_eq!((refusal.effect(), refusal.appended_nothing), (Effect::MayHaveApplied, true));
+    assert_eq!(position(first.submit(vec![submit(93)]).await.unwrap()), applied);
     running.stop().await;
 }
 

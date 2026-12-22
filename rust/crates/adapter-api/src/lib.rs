@@ -34,6 +34,7 @@ pub mod data {
                     work: Vec::new(),
                     edep_evidence: None,
                     registry_owners: Vec::new(),
+                    appended_nothing: false,
                 }
             }
 
@@ -46,6 +47,7 @@ pub mod data {
                     work: Vec::new(),
                     edep_evidence: None,
                     registry_owners: Vec::new(),
+                    appended_nothing: false,
                 }
             }
         }

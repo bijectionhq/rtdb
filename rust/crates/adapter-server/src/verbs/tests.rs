@@ -196,6 +196,7 @@ impl TestBackend {
                 site: None,
                 effect: RefusalEffect::NotApplied,
                 evidence: None,
+                appended_nothing: false,
             });
         }
         Ok(SubmitResult::Validated(proto::Validated {

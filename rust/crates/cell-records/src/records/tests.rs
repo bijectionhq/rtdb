@@ -1120,6 +1120,16 @@ fn the_loss_record_refuses_a_retired_certificate() {
     assert!(error.is_data());
 }
 
+#[test]
+fn a_birth_record_states_its_class_and_never_decodes_without_one() {
+    for class in [DatabaseClass::Data, DatabaseClass::Ledger] {
+        let mut record = serde_json::to_value(NamedRecord { class, ..NamedRecord::new("orders") }).unwrap();
+        assert_eq!(serde_json::from_value::<NamedRecord>(record.clone()).unwrap().class, class);
+        assert!(record.as_object_mut().unwrap().remove("class").is_some());
+        assert!(serde_json::from_value::<NamedRecord>(record).is_err());
+    }
+}
+
 #[tokio::test]
 async fn a_cells_named_census_lists_its_cell_pool_catalog_root_beside_installation_databases() {
     let records = ControlRecords::on(RegisterStore::in_memory());
@@ -1136,6 +1146,12 @@ async fn a_cells_named_census_lists_its_cell_pool_catalog_root_beside_installati
     records.create_named(&elsewhere, Db(Uuid::from_u128(0x02)), &NamedRecord::at_birth(None)).await.unwrap();
 
     assert_eq!(records.named_databases(&cell).await.unwrap(), vec![installation, ledger, catalog_root]);
+    assert_eq!(records.class(&cell, installation).await.unwrap(), DatabaseClass::Data);
+    assert_eq!(records.class(&cell, ledger).await.unwrap(), DatabaseClass::Ledger);
+    let unrecorded = records.class(&cell, Db(Uuid::from_u128(0x02))).await.unwrap_err();
+    assert_eq!(unrecorded.code, crate::errors::CLASS_UNRECORDED);
+    records.require_rebuildable(&cell, installation).await.unwrap();
+    assert_eq!(records.require_rebuildable(&cell, ledger).await.unwrap_err().code, crate::errors::LEDGER_CLASS);
     assert_eq!(records.named_databases(&Cell::new("empty")).await.unwrap(), Vec::<Db>::new());
 }
 

@@ -18,7 +18,7 @@ use tonic_prost::{ProstCodec, ProstEncoder};
 
 use crate::protocol::fields::{MAX_HEADS, require, require_limit, table};
 use crate::protocol::interests::SealedInterests;
-use crate::protocol::status::{RefusalEffect, internal_status, status_from_external, unsettled_write_status};
+use crate::protocol::status::{RefusalEffect, internal_status, status_from_external, unappended_write_status};
 use rtdb_adapter_api::data::v1 as proto;
 
 /// Borrowed only for synchronous codec work. Never retain a large frame.
@@ -257,7 +257,7 @@ impl<Request: Name + Default> Decoder for KeyedRequestDecoder<Request> {
     type Error = Status;
 
     fn decode(&mut self, frame: &mut DecodeBuf<'_>) -> std::result::Result<Option<Request>, Status> {
-        self.0.decode(frame).map_err(unsettled_write_status)
+        self.0.decode(frame).map_err(unappended_write_status)
     }
 }
 

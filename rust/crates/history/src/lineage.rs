@@ -39,10 +39,6 @@ pub enum DatabaseClass {
     Ledger,
 }
 
-impl DatabaseClass {
-    pub fn is_data(&self) -> bool { matches!(self, Self::Data) }
-}
-
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Birth {
     Created { database: DatabaseId, writer_epoch: WriterEpoch, class: DatabaseClass },

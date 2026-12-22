@@ -2157,3 +2157,8 @@ Written, not run (no cargo, no terraform under the owner rule):
   and the metavariables of `decode_settlement` and `decode_opening` when they are given a list tail).
 - verify(compose): LogkeeperWitness.headRequest is the successor's issuable inquiry (seen 0, applied 0); head_answers/head_observed restated on it, successor_learns_version added.
   Owes Lean `RTDB.System.Compose.LogkeeperWitness` and its importers.
+
+- feat(adapter): say when a refused keyed write appended nothing, and never read a missing class as Data.
+  Owes `cargo test --locked -p rtdb-adapter-api -p rtdb-adapter-server -p rtdb-tx -p rtdb-writer -p rtdb-cell-records -p rtdb-host`, Lean `RTDB.Transaction.AppendedNothing`, Verus `system_time`, `receipt_visibility` and `retained_watch_ack`, and the `group-commit`, `window-pending`, `cell-ingress`, `suspension`, `adapter-erase`, `saturating-adds`, `speculative-submit-settlement` and `staged-publication` shell gates with their mutants.
+  The Lean model is not linked to the Rust: that `unpublished` in `writer/src/speculation.rs` is the only source of an append candidate is a source rule.
+  Nothing was compiled or run.

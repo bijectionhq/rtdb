@@ -506,8 +506,7 @@ pub struct NamedRecord {
     pub ordering: rtdb_typed::reservation::DatabaseOrdering,
     pub name: Option<String>,
     pub feed_key: Vec<u8>,
-    /// The class the database was created with, fixed at birth.
-    #[serde(default, skip_serializing_if = "DatabaseClass::is_data")]
+    /// The class the database was created with, fixed at birth. A record without one does not decode.
     pub class: DatabaseClass,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provisioned: Option<Provisioned>,
@@ -927,16 +926,18 @@ impl ControlRecords {
         Ok(databases)
     }
 
-    /// The class `db` was created with; a database with no birth record yet is a data database.
+    /// The class `db` was created with. A database without a birth record has no known class, never the Data class.
     pub async fn class(&self, cell: &Cell, db: Db) -> Result<DatabaseClass> {
-        Ok(self.named(cell, db).await?.map_or(DatabaseClass::Data, |named| named.value.class))
+        self.named(cell, db).await?.map(|named| named.value.class)
+            .ok_or_else(|| Anomaly::from_code(crate::errors::CLASS_UNRECORDED, format!("{db} has no birth record, so its class is unknown")))
     }
 
     /// Refuses [`crate::errors::LEDGER_CLASS`] an act that would re-create `db`'s state from an earlier cut when `db` is a ledger.
+    /// A ledger's birth record precedes its head, so an absent record names no ledger.
     pub async fn require_rebuildable(&self, cell: &Cell, db: Db) -> Result<()> {
-        match self.class(cell, db).await? {
-            DatabaseClass::Data => Ok(()),
-            DatabaseClass::Ledger => Err(Anomaly::from_code(crate::errors::LEDGER_CLASS, format!("{db} is a ledger database: it is never forked, restored, rewound or succeeded"))),
+        match self.named(cell, db).await?.map(|named| named.value.class) {
+            Some(DatabaseClass::Data) | None => Ok(()),
+            Some(DatabaseClass::Ledger) => Err(Anomaly::from_code(crate::errors::LEDGER_CLASS, format!("{db} is a ledger database: it is never forked, restored, rewound or succeeded"))),
         }
     }
 

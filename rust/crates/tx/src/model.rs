@@ -229,6 +229,7 @@ pub struct AdapterSubmission {
     /// It travels in the canonical request beside the name, never in the submitted message.
     pub(crate) fence_actor: Option<rtdb_typed::fence::FenceActor>,
     pub(crate) work: Option<rtdb_typed::submit::SubmitWork>,
+    pub(crate) append: crate::adapter::AppendMark,
     /// The exact ordered parts of a publication, when it is this submission's source.
     pub(crate) publication_manifest: Option<[u8; 32]>,
     /// The caller's exact terminal operation, comparable after the staged bytes are released.
@@ -603,6 +604,20 @@ impl GuardedWrite {
             adapter.work = work;
         }
         self
+    }
+
+    pub fn with_append_mark(mut self, append: crate::adapter::AppendMark) -> Self {
+        if let Some(adapter) = &mut self.adapter {
+            adapter.append = append;
+        }
+        self
+    }
+
+    /// Marks the exchange that carries this request: an append candidate of its write exists.
+    pub fn decide_append(&self) {
+        if let Some(adapter) = &self.adapter {
+            adapter.append.decide();
+        }
     }
 
     /// The reader scope the request's decision reads under, `None` for a request with no adapter submission.

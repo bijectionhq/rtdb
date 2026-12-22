@@ -45,6 +45,19 @@ impl FreshPremises<'_> {
     pub const NONE: Self = Self { generation: None, epochs: None };
 }
 
+/// Whether the writer has decided an append of one exchange's write. Every copy of the request shares it.
+/// The writer sets it when it builds the write's append candidate, before any keeper can see the write, and never
+/// clears it. Once the writer has answered the exchange, an unset mark proves that the exchange appended nothing
+/// (RTDB.Transaction.AppendedNothing). An exchange abandoned without an answer proves nothing: its work may still be ordered.
+#[derive(Clone, Debug, Default)]
+pub struct AppendMark(std::sync::Arc<std::sync::atomic::AtomicBool>);
+
+impl AppendMark {
+    pub fn decide(&self) { self.0.store(true, std::sync::atomic::Ordering::SeqCst); }
+
+    pub fn is_decided(&self) -> bool { self.0.load(std::sync::atomic::Ordering::SeqCst) }
+}
+
 /// Fresh admission, basis and progress of one typed adapter submit.
 #[derive(Default)]
 pub struct AdapterSubmitOptions {
@@ -63,6 +76,8 @@ pub struct AdapterSubmitOptions {
     /// The digest of the wire request (`rtdb_adapter_api::evidence::request`). With one, the recorded decision signs a
     /// commitment that a reply can open. An in-process caller has no wire request and gets no such evidence.
     pub request: Option<rtdb_value::hash::Digest>,
+    /// Set once the writer decides an append of this submit.
+    pub append: AppendMark,
 }
 
 impl AdapterSubmitOptions {

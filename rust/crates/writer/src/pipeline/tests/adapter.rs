@@ -2181,19 +2181,21 @@ async fn a_basis_from_another_incarnation_takes_no_position_and_emits_no_decided
     let old = rtdb_value::coord::SpeculativeGeneration { generation: generation.generation, ..old };
     let (rejected_progress, rejected) = tokio::sync::oneshot::channel();
     let (accepted_progress, accepted) = tokio::sync::oneshot::channel();
+    let (refused_mark, applied_mark) = (rtdb_tx::adapter::AppendMark::default(), rtdb_tx::adapter::AppendMark::default());
     let (refusal, receipt) = logkeeper_contract::effects::join2(
         writer.adapter_submit_ordered(epoch, PRINCIPAL, stale, adapter::SubmitSeal::ReceiptOnly, None,
             DecisionVisibility::unrestricted(), Default::default(), None, AdapterSubmitOptions {
-                basis_generation: Some(old), decided: Some(rejected_progress), ..Default::default()
+                basis_generation: Some(old), decided: Some(rejected_progress), append: refused_mark.clone(), ..Default::default()
             }),
         writer.adapter_submit_ordered(epoch, PRINCIPAL, current, adapter::SubmitSeal::ReceiptOnly, None,
             DecisionVisibility::unrestricted(), Default::default(), None, AdapterSubmitOptions {
-                basis_generation: Some(generation), decided: Some(accepted_progress), ..Default::default()
+                basis_generation: Some(generation), decided: Some(accepted_progress), append: applied_mark.clone(), ..Default::default()
             }),
     ).await;
     let refusal = refusal.unwrap_err();
     assert!(refusal.is(&Kind::Conflict(ConflictKind::GenerationEnded)));
     assert_eq!(refusal.effect(), OutcomeEffect::MayHaveApplied);
+    assert!(!refused_mark.is_decided() && applied_mark.is_decided());
     assert!(rejected.await.is_err());
     let decided = accepted.await.unwrap();
     assert_eq!(decided.position, before + 1);
@@ -2236,18 +2238,21 @@ async fn a_serial_submit_replays_an_applied_receipt_after_its_basis_ends() {
     let erase = submission(&cell, &writer, 2, vec![], vec![erase_unit(UNIT)]);
     let writer = crate::WriterHandle::new(writer);
     let (_, generation, _) = writer.speculative_head(Some(epoch), None).await.unwrap();
-    let submit = |write: adapter::Submit, basis_generation| {
+    let submit = |write: adapter::Submit, basis_generation, mark: &rtdb_tx::adapter::AppendMark| {
         writer.adapter_submit_ordered(epoch, PRINCIPAL, write, adapter::SubmitSeal::ReceiptOnly, None,
             DecisionVisibility::unrestricted(), Default::default(), None,
-            AdapterSubmitOptions { basis_generation, ..Default::default() })
+            AdapterSubmitOptions { basis_generation, append: mark.clone(), ..Default::default() })
     };
+    let (sent, erasing, resent) = (rtdb_tx::adapter::AppendMark::default(), rtdb_tx::adapter::AppendMark::default(), rtdb_tx::adapter::AppendMark::default());
 
-    let (applied, _) = submit(write.clone(), Some(generation)).await.unwrap();
+    let (applied, _) = submit(write.clone(), Some(generation), &sent).await.unwrap();
     assert!(matches!(applied.adapter, Some(Evidence::Applied { .. })));
-    let (erased, _) = submit(erase, None).await.unwrap();
+    let (erased, _) = submit(erase, None, &erasing).await.unwrap();
+    assert!(sent.is_decided() && erasing.is_decided());
     let (_, current, _) = writer.speculative_head(Some(epoch), None).await.unwrap();
     assert_ne!(generation, current);
-    let (replayed, _) = submit(write, Some(generation)).await.unwrap();
+    let (replayed, _) = submit(write, Some(generation), &resent).await.unwrap();
+    assert!(!resent.is_decided(), "a replay appends nothing");
 
     assert_eq!(replayed, Receipt { replayed: true, ..applied });
     assert_eq!(writer.speculative_head(Some(epoch), None).await.unwrap().2, erased.basis.position());

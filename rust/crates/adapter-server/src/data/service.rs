@@ -56,7 +56,7 @@ use crate::protocol::{
     proto::{self, SubmitRequest, refusal::Reason},
     status::{
         cancelled_status, forbidden_status, internal_status, read_status, status_from_anomaly,
-        RefusalVerbExt as _, status_before_handoff, status_from_external, status_from_refusal, unmet_requirement_status, unsettled_write_status, unavailable_status, unsupported_status,
+        RefusalVerbExt as _, status_before_handoff, status_from_external, status_from_refusal, unmet_requirement_status, unappended_write_status, unsettled_write_status, unavailable_status, unsupported_status,
     },
 };
 use rtdb_auth::chain::ChainAdmission;
@@ -2070,14 +2070,17 @@ impl DataService {
 
     /// One submit session, whose definite answers travel only in a `SubmitReply`. A `Status` here or on its stream was
     /// raised without comparing the receipt of the caller's key, so it leaves that key unsettled and keeps its reason.
+    /// One raised before a request reached a writer also states that this exchange appended nothing for the requests it
+    /// has not answered. The session answers its requests in order, so no unanswered one precedes the refused one.
     async fn submit(&self, request: Request<Streaming<SubmitRequest>>) -> Result<Response<Replies<proto::SubmitReply>>, Status> {
-        let replies = self.submit_session(request).await.map_err(unsettled_write_status)?;
+        let replies = self.submit_session(request).await.map_err(unappended_write_status)?.map_err(unsettled_write_status)?;
         Ok(replies.map(|replies| replies.map_err(unsettled_write_status).boxed()))
     }
 
     /// The first request fixes the session's database and requested writer epoch.
     /// The serving writer compares retained receipts before admitting that epoch for fresh work.
-    async fn submit_session(&self, request: Request<Streaming<SubmitRequest>>) -> Result<Response<Replies<proto::SubmitReply>>, Status> {
+    /// The outer error precedes every handoff of a request; the inner one is a relayed session's own.
+    async fn submit_session(&self, request: Request<Streaming<SubmitRequest>>) -> Result<Result<Response<Replies<proto::SubmitReply>>, Status>, Status> {
         if rtdb_effects::buggify!("adapter_server.data.yield_before_submit", 100_000) {
             rtdb_effects::yield_now().await;
         }
@@ -2089,7 +2092,7 @@ impl DataService {
         let Some(first) = run_until(&admitted, self.0.monotonic.as_ref(), deadline, requests.message(), RefusalEffect::NotApplied).await?
             .map_err(|error| status_from_external(error, RefusalEffect::NotApplied))?
         else {
-            return Ok(Response::new(futures::stream::empty().boxed()));
+            return Ok(Ok(Response::new(futures::stream::empty().boxed())));
         };
         let (name, writer_epoch) = (first.database.clone(), first.writer_epoch);
         let first_wire_bytes = first.encoded_len();
@@ -2121,7 +2124,7 @@ impl DataService {
                 };
                 match target.map_err(pre)? {
                     WriterTarget::Local { catalog, hold } => self.attachment(&admitted, &catalog, Some(hold))?,
-                    WriterTarget::Peer(peer) => return self.relay_submit(admitted, peer, metadata, first, requests, deadline).await,
+                    WriterTarget::Peer(peer) => return Ok(self.relay_submit(admitted, peer, metadata, first, requests, deadline).await),
                 }
             }
             None => self.attachment(&admitted, &name, None)?,
@@ -2141,16 +2144,16 @@ impl DataService {
                 let (request, _charged, digest) = match pending.take() {
                     Some(request) => request,
                     None => {
-                        let Some(request) = run(&admitted, requests.message(), RefusalEffect::NotApplied).await?
-                            .map_err(|error| status_from_external(error, RefusalEffect::NotApplied))?
+                        let Some(request) = run(&admitted, requests.message(), RefusalEffect::NotApplied).await
+                            .map_err(unappended_write_status)?.map_err(unappended_write_status)?
                         else { break };
                         if request.database != name || request.writer_epoch != writer_epoch {
-                            Err(invalid_request_status("A submit session names one database and writer epoch"))?;
+                            Err(unappended_write_status(invalid_request_status("A submit session names one database and writer epoch")))?;
                         }
                         let wire_bytes = request.encoded_len();
-                        let charged = charge(admitted.memory(), wire_bytes, 32)?;
+                        let charged = charge(admitted.memory(), wire_bytes, 32).map_err(unappended_write_status)?;
                         let digest = rtdb_adapter_api::evidence::member_read::message_digest(&request);
-                        (DecodedSubmit::decode(&request, wire_bytes)?, charged, digest)
+                        (DecodedSubmit::decode(&request, wire_bytes).map_err(unappended_write_status)?, charged, digest)
                     }
                 };
                 call.descendant_reader = service.family_subjects().and_then(|family| family.descendant_reader(&admitted, &metadata, digest));
@@ -2186,7 +2189,7 @@ impl DataService {
                 }
             }
         });
-        Ok(Response::new(replies))
+        Ok(Ok(Response::new(replies)))
     }
 
     /// Relays a submit session to the writer's node: the submit read ahead first, then the rest as they arrive.
@@ -2194,7 +2197,7 @@ impl DataService {
         &self, admitted: Admitted, peer: CellChannel, metadata: MetadataMap, first: SubmitRequest,
         mut requests: Streaming<SubmitRequest>, deadline: Option<Tick>,
     ) -> Result<Response<Replies<proto::SubmitReply>>, Status> {
-        let mut client = relay_to_peer(peer).await?;
+        let mut client = relay_to_peer(peer).await.map_err(unappended_write_status)?;
         let (input_failure, mut failed_input) = tokio::sync::oneshot::channel();
         let forwarded = async_stream::stream! {
             yield first;
@@ -2210,7 +2213,8 @@ impl DataService {
             }
         };
         let effect = relay_effect(Verb::Submit);
-        let relayed_req = relayed_with_deadline(&metadata, forwarded, self.0.monotonic.as_ref(), deadline, RefusalEffect::NotApplied)?;
+        let relayed_req = relayed_with_deadline(&metadata, forwarded, self.0.monotonic.as_ref(), deadline, RefusalEffect::NotApplied)
+            .map_err(unappended_write_status)?;
         let replies = relayed_reply(run_until(&admitted, self.0.monotonic.as_ref(), deadline, client.submit(relayed_req), effect).await, effect)?;
         let mut peer_replies = replies.into_inner();
         let replies: Replies<proto::SubmitReply> = Box::pin(async_stream::try_stream! {
@@ -2611,6 +2615,16 @@ mod tests {
         let error = relayed_reply::<()>(Ok(Err(peer)), relay_effect(Verb::Submit)).unwrap_err();
         let refusal = crate::protocol::status::decode_status_refusal(&error).unwrap();
         assert_eq!(refusal.effect(), proto::refusal::Effect::MayHaveApplied);
+        assert!(!refusal.appended_nothing);
+    }
+
+    #[test]
+    fn a_relay_forwards_the_peers_claim_that_it_appended_nothing() {
+        let peer = unappended_write_status(unavailable_status("refused before delivery", RefusalEffect::NotApplied));
+        let error = relayed_reply::<()>(Ok(Err(peer)), relay_effect(Verb::Submit)).unwrap_err();
+        let refusal = crate::protocol::status::decode_status_refusal(&unsettled_write_status(error)).unwrap();
+        assert_eq!(refusal.effect(), proto::refusal::Effect::MayHaveApplied);
+        assert!(refusal.appended_nothing);
     }
 
     #[test]
@@ -2745,6 +2759,7 @@ mod tests {
                 let refusal = crate::protocol::status::decode_status_refusal(&refused).unwrap();
                 assert_eq!(refusal.effect(), expected, "{path}");
                 assert_eq!(refusal.reason, reason, "{path}");
+                assert_eq!(refusal.appended_nothing, expected == proto::refusal::Effect::MayHaveApplied, "{path}");
                 if let Some(anomaly) = rtdb_wire::grpc::decode_status_anomaly(&refused) {
                     assert_eq!(anomaly.effect() == OutcomeEffect::MayHaveApplied, expected == proto::refusal::Effect::MayHaveApplied, "{path}");
                 }

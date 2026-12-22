@@ -597,11 +597,12 @@ impl SpeculativeHead {
         identity: TxKey,
         frame: Frame,
         payload: rtdb_tx::transact::ReboundAdapterPayload,
+        request: &GuardedWrite,
     ) -> Result<UnpublishedDecision> {
         self.require_append_room()?;
         self.require_after_decided(frame.position.0)?;
         let (prepared, write, footprint) = payload.finish_meta(self.meta())?;
-        self.unpublished(identity, frame, prepared, write, Some(footprint))
+        self.unpublished(identity, frame, prepared, write, Some(footprint), Some(request))
     }
 
     /// Validate every dependency against the retained suffix before consuming the provisional append.
@@ -652,7 +653,7 @@ impl SpeculativeHead {
         )?
             else { return Ok(None) };
         if write.retained_batch_bytes() > staging_room { return Ok(None); }
-        self.unpublished(identity, context.frame, prepared, write, Some(footprint)).map(Some)
+        self.unpublished(identity, context.frame, prepared, write, Some(footprint), Some(request)).map(Some)
     }
 
     /// Dispatches any closed [`Request`] and prepares transaction decisions without advancing the head.
@@ -727,12 +728,17 @@ impl SpeculativeHead {
         if write.retained_batch_bytes() > staging_room {
             return Err(rtdb_catalog::WritePressure::UnpublishedBytes.into_anomaly());
         }
-        self.unpublished(identity, frame, prepared, write, None).map(SpeculationDecision::Append)
+        let caller = match request { Request::Write(write) => Some(&**write), _ => None };
+        self.unpublished(identity, frame, prepared, write, None, caller).map(SpeculationDecision::Append)
     }
 
+    /// The only constructor of an append candidate. It marks the `request` it orders before the candidate exists, so an
+    /// exchange whose mark is unset has appended nothing. A candidate no exchange waits on names no request.
     fn unpublished(
         &self, identity: TxKey, frame: Frame, prepared: PreparedAppend, write: Arc<StagedWrite>, footprint: Option<ReadFootprint>,
+        request: Option<&GuardedWrite>,
     ) -> Result<UnpublishedDecision> {
+        if let Some(request) = request { request.decide_append(); }
         let cut = prepared.cut();
         let position = order::candidate_position(cut, frame.position, footprint.as_ref().map(ReadFootprint::position))
             .ok_or_else(|| order_error("The prepared cut and conflict footprint must match the candidate's decision version"))?;

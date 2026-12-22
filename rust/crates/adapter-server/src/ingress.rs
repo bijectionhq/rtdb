@@ -1,7 +1,7 @@
 //! The cell ingress: one cell-wide client HTTP/2 session, with a pool selected and authorized for each RPC and the
 //! call forwarded to a serving node of that pool.
 
-use std::{collections::BTreeMap, convert::Infallible, net::SocketAddr, sync::Arc, time::SystemTime};
+use std::{collections::BTreeMap, convert::Infallible, net::SocketAddr, sync::{Arc, atomic::{AtomicBool, Ordering}}, time::SystemTime};
 
 use futures::future::BoxFuture;
 use hyper::{body::Incoming, server::conn::http2, service::service_fn};
@@ -28,7 +28,7 @@ use tower::ServiceExt;
 
 use crate::protocol::{Verb, status::{
     RefusalEffect, forbidden_status, has_terminal_status, status_from_anomaly, status_from_external,
-    unavailable_status, unknown_transport_status, unsettled_write_status,
+    unavailable_status, unknown_transport_status, unappended_write_status, unsettled_write_status,
 }};
 
 mod family;
@@ -106,8 +106,11 @@ impl RoutedIngress {
             let (ingress, client, hint, fence) = (self.clone(), client.clone(), hint.clone(), Arc::new(StreamEgress::default()));
             Box::pin(async move {
                 let verb = Verb::from_path(request.uri().path());
-                let response = ingress.forward(request, client, hint, remote, Arc::clone(&fence)).await;
-                let response = response.unwrap_or_else(|status| rtdb_grpc::status::map_status(ingress_refusal(verb, status)).into_http());
+                let sent = Arc::new(AtomicBool::new(false));
+                let response = ingress.forward(request, client, hint, remote, Arc::clone(&fence), Arc::clone(&sent)).await;
+                let response = response.unwrap_or_else(|status| {
+                    rtdb_grpc::status::map_status(ingress_refusal(verb, status, sent.load(Ordering::SeqCst))).into_http()
+                });
                 Ok(rtdb_grpc::egress::fenced(response, fence))
             })
         });
@@ -118,7 +121,7 @@ impl RoutedIngress {
 
     fn forward(
         self: Arc<Self>, mut request: http::Request<Incoming>, client: Arc<IngressClient>, hint: Arc<str>,
-        remote: Option<SocketAddr>, fence: Arc<StreamEgress>,
+        remote: Option<SocketAddr>, fence: Arc<StreamEgress>, sent: Arc<AtomicBool>,
     ) -> BoxFuture<'static, std::result::Result<http::Response<Body>, Status>> {
         Box::pin(async move {
             if rtdb_effects::buggify!("adapter_server.ingress.yield_before_forward", 100_000) {
@@ -150,7 +153,7 @@ impl RoutedIngress {
             }
             let after_handoff = forwarded_effect(request.uri().path());
             let anchor = RelayAnchor::sample(self.effects.monotonic());
-            let mut response = Self::send(&mut channel.channel, request.map(Body::new), after_handoff).await?;
+            let mut response = Self::send(&mut channel.channel, request.map(Body::new), after_handoff, &sent).await?;
             self.admit_answer(&mut response, bounded, &channel.peer, &fence, &anchor, after_handoff)?;
             if !report_deadline {
                 response.headers_mut().remove(GATEWAY_RELAY_WITNESS_HEADER);
@@ -159,13 +162,15 @@ impl RoutedIngress {
         })
     }
 
-    fn send(
-        channel: &mut Channel, request: http::Request<Body>, after_handoff: RefusalEffect,
-    ) -> BoxFuture<'_, std::result::Result<http::Response<Body>, Status>> {
+    /// Sets `sent` before the pool can receive any of the call.
+    fn send<'a>(
+        channel: &'a mut Channel, request: http::Request<Body>, after_handoff: RefusalEffect, sent: &'a AtomicBool,
+    ) -> BoxFuture<'a, std::result::Result<http::Response<Body>, Status>> {
         Box::pin(async move {
             let ready = channel.ready().await.map_err(|_| {
                 unavailable_status("The target pool connection is unavailable", RefusalEffect::NotApplied)
             })?;
+            sent.store(true, Ordering::SeqCst);
             ready.call(request).await.map_err(|_| unknown_transport_status("The routed RPC lost its pool connection", after_handoff))
         })
     }
@@ -301,8 +306,13 @@ fn forwarded_effect(path: &str) -> RefusalEffect {
 }
 
 /// The ingress never compares a retry key's receipt, so its own refusal of a keyed write leaves the key unsettled.
-fn ingress_refusal(verb: Option<Verb>, status: Status) -> Status {
-    if verb.is_some_and(Verb::is_keyed_write) { unsettled_write_status(status) } else { status }
+/// A keyed write the ingress never sent on was not appended by this exchange.
+fn ingress_refusal(verb: Option<Verb>, status: Status, sent: bool) -> Status {
+    match verb.is_some_and(Verb::is_keyed_write) {
+        true if sent => unsettled_write_status(status),
+        true => unappended_write_status(status),
+        false => status,
+    }
 }
 
 fn admit_route<B>(
@@ -370,11 +380,14 @@ mod tests {
             (DATA_READ, Effect::NotApplied),
             (cell_paths::CREATE, Effect::NotApplied),
         ] {
-            let status = ingress_refusal(Verb::from_path(path), forbidden_status("another pool"));
-            assert_eq!(status.code(), tonic::Code::PermissionDenied);
-            let refusal = crate::protocol::status::decode_status_refusal(&status).unwrap();
-            assert_eq!(refusal.effect(), expected, "{path}");
-            assert!(matches!(refusal.reason, Some(Reason::Forbidden(_))));
+            for sent in [false, true] {
+                let status = ingress_refusal(Verb::from_path(path), forbidden_status("another pool"), sent);
+                assert_eq!(status.code(), tonic::Code::PermissionDenied);
+                let refusal = crate::protocol::status::decode_status_refusal(&status).unwrap();
+                assert_eq!(refusal.effect(), expected, "{path}");
+                assert_eq!(refusal.appended_nothing, expected == Effect::MayHaveApplied && !sent, "{path}");
+                assert!(matches!(refusal.reason, Some(Reason::Forbidden(_))));
+            }
         }
     }
 

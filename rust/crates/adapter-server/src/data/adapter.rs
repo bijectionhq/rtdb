@@ -1184,15 +1184,25 @@ impl WriteCall {
     ) -> Outcome<SubmitResult> {
         // A submit over the inline envelope has no transaction and settles nothing: Publish may still order its key.
         let retry_key = order.transaction.as_ref().ok().map(|transaction| transaction.retry_key().clone());
-        match (self.submit_decided(writer, order, decided, work, fence_actor).await, retry_key) {
+        let append = rtdb_tx::adapter::AppendMark::default();
+        let outcome = self.submit_decided(writer, order, decided, work, fence_actor, append.clone()).await;
+        // A cancelled call leaves its work with the writer, which can still order it.
+        let nothing_appended = !self.cancellation.is_cancelled() && !append.is_decided();
+        let unsettled = crate::protocol::status::RefusalEffect::MayHaveApplied;
+        match (outcome, retry_key) {
             (Err(reason), Some(retry_key)) => {
                 let key = rtdb_typed::submit::receipt_key(&self.receipt_principal(), &retry_key);
                 let effect = crate::protocol::status::effect_for(crate::protocol::Verb::Submit, &reason, true);
                 match self.settled_effect(&key, effect).await {
-                    settled if settled == effect => Err(reason),
-                    effect => Ok(SubmitResult::Refused { recorded_at: None, reason, site: None, effect, evidence: None }),
+                    settled if settled == effect && settled != unsettled => Err(reason),
+                    effect => Ok(SubmitResult::Refused {
+                        recorded_at: None, reason, site: None, effect, evidence: None,
+                        appended_nothing: nothing_appended && effect == unsettled,
+                    }),
                 }
             }
+            (Ok(SubmitResult::Refused { recorded_at: None, reason, site, effect, evidence, .. }), _) if effect == unsettled =>
+                Ok(SubmitResult::Refused { recorded_at: None, reason, site, effect, evidence, appended_nothing: nothing_appended }),
             (outcome, _) => outcome,
         }
     }
@@ -1222,7 +1232,7 @@ impl WriteCall {
     async fn submit_decided(
         &self, writer: WriterBinding, order: SubmitOrder,
         decided: tokio::sync::oneshot::Sender<rtdb_typed::submit::Decided>,
-        work: Option<SubmitWork>, fence_actor: Option<rtdb_typed::fence::FenceActor>,
+        work: Option<SubmitWork>, fence_actor: Option<rtdb_typed::fence::FenceActor>, append: rtdb_tx::adapter::AppendMark,
     ) -> Outcome<SubmitResult> {
         use crate::protocol::status::indeterminate_submit;
 
@@ -1278,6 +1288,7 @@ impl WriteCall {
             span,
             request: Some(order.request),
             epochs: expected_epochs.clone(),
+            append,
         };
         let principal = self.receipt_principal();
         let retry_key = submit.retry_key.clone();
@@ -1398,7 +1409,7 @@ impl WriteCall {
                 };
                 Ok(SubmitResult::Applied(proto::Applied { sealed, frame, commit, ..applied }))
             }
-            SubmitResult::Refused { recorded_at: Some(cut), reason, site, effect, evidence: _ } if kind == proto::SealKind::Exact => {
+            SubmitResult::Refused { recorded_at: Some(cut), reason, site, effect, evidence: _, appended_nothing: _ } if kind == proto::SealKind::Exact => {
                 require_plain_cut()?;
                 // A decision of an in-process caller signed no commitment, and its refusal stays unproved.
                 let evidence = match receipt.decision {
@@ -1411,7 +1422,7 @@ impl WriteCall {
                     }
                     None => None,
                 };
-                Ok(SubmitResult::Refused { recorded_at: Some(cut), reason, site, effect, evidence })
+                Ok(SubmitResult::Refused { recorded_at: Some(cut), reason, site, effect, evidence, appended_nothing: false })
             }
             answered => Ok(answered),
         }
@@ -1549,7 +1560,13 @@ impl WriteCall {
         fence_actor: Option<rtdb_typed::fence::FenceActor>,
     ) -> SubmitAnswer {
         // An unauthorized caller learns its reason and that the key is unsettled, never whether a receipt exists.
-        let unsettled = |reason| SubmitAnswer { outcome: Ok(crate::protocol::status::indeterminate_submit(reason)), work: None };
+        let unsettled = |reason| SubmitAnswer {
+            outcome: Ok(SubmitResult::Refused {
+                recorded_at: None, reason, site: None, effect: crate::protocol::status::RefusalEffect::MayHaveApplied,
+                evidence: None, appended_nothing: true,
+            }),
+            work: None,
+        };
         if let Err(reason) = self.check_reader_authority().await {
             return unsettled(reason);
         }

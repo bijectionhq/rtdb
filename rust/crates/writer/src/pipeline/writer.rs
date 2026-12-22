@@ -840,6 +840,7 @@ impl WriterHandle {
             .with_generation_lease(options.generation_lease.take())
             .with_decision(super::bind_decision(self.buffers.object_store().keys().entropy().as_ref(), options.request).map_err(Anomaly::with_prior_use_unknown)?)
             .with_fence_actor(options.fence_actor.take())
+            .with_append_mark(options.append.clone())
             .open_adapter_witnesses(database, self.tokens.as_ref(), holds, options.is_writer_bound)).await;
         let mut reordering = Reordering::new(binding_caller_end(request.adapter_submit().and_then(|(_, submit)| submit.within), grant));
         let mut probes = ProbeRound::new(descendant_reader);

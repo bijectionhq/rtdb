@@ -360,6 +360,7 @@ fn every_reason_and_verb_sets_a_non_unspecified_effect_and_round_trips_through_s
             assert_eq!(pre.reason.as_ref(), Some(reason));
             // Nothing compared the key's receipt, so no reason settles an earlier attempt under it.
             assert_eq!(pre.effect(), if verb.is_keyed_write() { Effect::MayHaveApplied } else { Effect::NotApplied });
+            assert_eq!(pre.appended_nothing, verb.is_keyed_write());
 
             // After hand-off: read verbs stay NotApplied; mutating verbs mark ambiguous reasons MayHaveApplied.
             let post = Refusal::for_verb(*verb, reason.clone(), true);
@@ -370,6 +371,8 @@ fn every_reason_and_verb_sets_a_non_unspecified_effect_and_round_trips_through_s
                 Effect::NotApplied
             };
             assert_eq!(post.effect(), expected_post, "verb={verb:?} reason={reason:?}");
+            // The backend ran, so the verb alone cannot say what it appended.
+            assert!(!post.appended_nothing);
 
             // Every Refusal converts into a Status whose details decode back to the identical Refusal.
             let status = status_from_refusal(post.clone(), "typed refusal");
@@ -411,6 +414,7 @@ fn decode_status_refusal_rejects_missing_or_unspecified_refusals() {
         work: Vec::new(),
         edep_evidence: None,
         registry_owners: Vec::new(),
+        appended_nothing: false,
     };
     let bad_effect = Status::with_details_and_metadata(
         Code::InvalidArgument,
@@ -428,6 +432,7 @@ fn decode_status_refusal_rejects_missing_or_unspecified_refusals() {
         work: Vec::new(),
         edep_evidence: None,
         registry_owners: Vec::new(),
+        appended_nothing: false,
     };
     let no_reason = Status::with_details_and_metadata(
         Code::InvalidArgument,

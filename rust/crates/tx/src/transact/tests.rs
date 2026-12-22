@@ -703,6 +703,7 @@ fn request_value(key: Vec<u8>) -> GuardedWrite {
         adapter: Some(AdapterSubmission { principal: [6; 32], span: None, custody_edep: None, decision: None, generation_lease: None, visibility: rtdb_value::labels::DecisionVisibility::unrestricted(),
             fences: FencePremises::default(), fence_gate: None, fence_admission: None, fence_read_count: None, fence_actor: None,
             work: None,
+            append: Default::default(),
             publication_manifest: None, publication_intent: None, publication_settlement: None, publication_live_until: None,
             staged_unchanged: Default::default(),
             staged_absent: Default::default(),

@@ -924,4 +924,10 @@ The set is compatibility and never authority: which build may write is the cell'
 A process cannot change that commit, whereas a check made once per connection can be followed by a call to another process of the pool.
 Submit, Publish and PublishPages judge their requirements before reading the key's receipt.
 Their refusal is therefore `MAY_HAVE_APPLIED`: after a lost reply, a retry that reaches an unaccepted process says nothing about the first attempt.
+The refusal also sets `Refusal.appended_nothing`, because no append of this exchange was issued.
+The adapter sets the field on every keyed refusal raised before a handoff: in admission, cell ingress before it sends, routing, a relay before it connects, decoding and authorization.
+After a Submit reaches the writer, the adapter reads the exchange's `AppendMark`, which `SpeculativeHead::unpublished` sets before an append candidate exists.
+A cancelled call makes no claim, because its work stays with the writer, and a refusal the writer gives a Publish makes none either.
+The field says nothing of other exchanges under the key, from this process or another (`RTDB.Transaction.AppendedNothing`).
+Only a caller that knows this was the key's first send may conclude that the write did not happen.
 `rtdb-adapter-server::cell::service` refuses a served revision set, because Control or another node can apply a lifecycle action.

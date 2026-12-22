@@ -2354,7 +2354,7 @@ class TransactionShellTests(ShellCase):
             ("publication routing passes the admitted target to the local call",
              "local(call, target, body, wire_bytes)", "local(call, publication_target(&None)?, body, wire_bytes)"),
             ("every hosted Publish check before the receipt lookup leaves the key unsettled",
-             "self.publish_order(&target, request, tag).await.map_err(unsettled_write_status)?;",
+             "self.publish_order(&target, request, tag).await.map_err(unappended_write_status)?;",
              "self.publish_order(&target, request, tag).await?;"),
             ("the shared writer classifies publication routing failures before handoff",
              "right, route.purpose).await\n            .map_err(|error| status_before_handoff(verb, error))?;",

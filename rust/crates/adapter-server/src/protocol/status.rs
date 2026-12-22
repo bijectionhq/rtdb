@@ -37,7 +37,7 @@ pub trait RefusalVerbExt: Sized {
 impl RefusalVerbExt for Refusal {
     fn for_verb(verb: Verb, reason: Reason, after_handoff: bool) -> Self {
         let effect = effect_for(verb, &reason, after_handoff);
-        Self::new(reason, effect)
+        Self { appended_nothing: !after_handoff && verb.is_keyed_write(), ..Self::new(reason, effect) }
     }
 }
 
@@ -389,7 +389,7 @@ pub fn decode_status_refusal(status: &Status) -> Option<Refusal> {
 
 pub fn indeterminate_submit(reason: Reason) -> super::SubmitResult {
     super::SubmitResult::Refused {
-        recorded_at: None, reason, site: None, effect: RefusalEffect::MayHaveApplied, evidence: None,
+        recorded_at: None, reason, site: None, effect: RefusalEffect::MayHaveApplied, evidence: None, appended_nothing: false,
     }
 }
 
@@ -457,10 +457,20 @@ pub fn unsettled_write_status(error: Status) -> Status {
     }
 }
 
-/// The status of `verb` refused before its backend ran. A keyed write keeps its reason and leaves its key unsettled.
+/// [`unsettled_write_status`] of an exchange refused before it could append its write (`Refusal.appended_nothing`,
+/// RTDB.Transaction.AppendedNothing). Only a caller on a path that precedes every append may use it.
+pub fn unappended_write_status(error: Status) -> Status {
+    let error = unsettled_write_status(error);
+    let mut refusal = decode_status_refusal(&error).expect("an unsettled status carries a refusal");
+    refusal.appended_nothing = true;
+    status_with_metadata(error.code(), error.message(), refusal, error.metadata().clone())
+}
+
+/// The status of `verb` refused before its backend ran. A keyed write keeps its reason, leaves its key unsettled and
+/// states that this exchange appended nothing.
 pub fn status_before_handoff(verb: Verb, error: Status) -> Status {
     if verb.is_keyed_write() {
-        unsettled_write_status(error)
+        unappended_write_status(error)
     } else {
         status_from_external(error, RefusalEffect::NotApplied)
     }

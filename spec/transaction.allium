@@ -248,7 +248,11 @@
 -- A refusal of Submit, Publish or PublishPages raised before the writer compares the key's receipt keeps its typed reason and returns key-relative MAY_HAVE_APPLIED.
 -- This covers feature and revision requirements, listener admission, credentials, overload, deadline, decoding, authorization, routing, peer relay, cell ingress, a closing attachment and a cancelled call.
 -- Another build, pool or credential may have applied the same key, so neither the reason nor an unchanged request makes such a refusal definite.
--- Only an exact retry by the authenticated principal settles it, and an unauthorized caller learns the same refusal for an applied key and a vacant one.
+-- Such a refusal also carries appended_nothing when the exchange's path proves that it issued no append of the write and none can follow.
+-- The writer marks the exchange before it builds an append candidate, so an answered exchange with no mark appended nothing.
+-- A cancelled call, a call sent to a peer whose answer was lost and a publication the writer started to judge carry no such claim.
+-- The claim covers this exchange alone: a caller that knows it is the key's first send concludes the write did not happen.
+-- For every other caller only an exact retry by the authenticated principal settles it, and an unauthorized caller learns the same refusal for an applied key and a vacant one.
 -- A NOT_APPLIED refusal without a recorded cut speaks up to its decision only, because an earlier attempt still in flight may be ordered later.
 -- Only a refusal recorded under the key closes it for a caller that has an unanswered attempt.
 -- A process that repeats a durable key cannot know whether an earlier process has one, so it reads an unrecorded refusal the same way.

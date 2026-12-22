@@ -239,7 +239,7 @@ impl GuardedWrite {
             otherwise: Effects::default(),
             requires: Vec::new(),
             adapter: Some(AdapterSubmission {
-                principal, span: None, submit, custody_edep: None, decision: None, generation_lease: None, work: None, publication_manifest, publication_intent, publication_settlement: None,
+                principal, span: None, submit, custody_edep: None, decision: None, generation_lease: None, work: None, append: Default::default(), publication_manifest, publication_intent, publication_settlement: None,
                 fences: FencePremises::default(), fence_gate: None, fence_admission: None, fence_read_count: None, fence_actor: None,
                 publication_live_until: None,
                 staged_unchanged: Default::default(), staged_absent: Default::default(), visibility,
