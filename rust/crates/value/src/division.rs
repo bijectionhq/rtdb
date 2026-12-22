@@ -196,8 +196,8 @@ pub fn quotient(dividend: i128, divisor: i128) -> Result<i128, Refusal> {
 /// SQL integer remainder: what the truncated quotient leaves, with the dividend's sign. Refuses a zero divisor.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        (out is Err) == (divisor == 0),
-        out matches Err(refusal) ==> refusal == Refusal::ByZero,
+        (out matches Err(Refusal::ByZero)) == (divisor == 0),
+        !(out matches Err(Refusal::Overflow)),
         out matches Ok(rest) ==> rest as int == remainder_of(dividend as int, divisor as int)
             && truncates(dividend as int, divisor as int, quotient_of(dividend as int, divisor as int)),
 ))]
