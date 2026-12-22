@@ -1949,7 +1949,8 @@ Written, not run (no cargo, no terraform under the owner rule):
 - verify(lean): state the reader floor and the trim basis as `Logkeeper.Licence`.
   Unbuilt.
   Owes: Lean `RTDB.Reclaim.ReleaseBeforeDeletion` (`Closed.licence`, `sent`, `late_session_loses`), `RTDB.System.Multi.RegisteredDrop` (`reachingStable`, `Trim.licence`, `unregisteredLoses`) and `check_inventory.py`.
-  Open: no contract shows that `RootRegister::for_writer` at a new epoch, or `RootRegister::park`, releases a covered entry only behind one at or beyond its cut.
+  Open: `RootRegister::for_writer` and `RootRegister::park` do not state that the newest covered cut never falls.
+  By reading, their callers ensure it: a successor replays the acknowledged `RootCovered` record, and a park's seal ends at or past every applied record.
 
 - verify(lean): make the root register an instance of `Logkeeper.Seat`.
   Unbuilt.
