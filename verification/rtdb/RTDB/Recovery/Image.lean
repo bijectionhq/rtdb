@@ -51,22 +51,25 @@ theorem codec_window (codec : Codec S Encoded Digest) (image : Encoded)
     codec.restore image = .error .codecUnsupported :=
   codec.unsupported image outside
 
-theorem certified_restore (codec : Codec S Encoded Digest) (version : Nat) (fullState : S)
+/-- `hashed` is the set of images the run hashed. Equal roots are claimed to name one image only among those (X-1). -/
+theorem certified_restore {hashed : Encoded → Prop} (codec : Codec S Encoded Digest) (version : Nat) (fullState : S)
     (image : Encoded) (allowed : supported codec.current version = true)
     (rootMatches : codec.root image = codec.root (codec.checkpoint version fullState))
-    (bindsImage : ∀ left right, codec.root left = codec.root right → left = right) :
+    (bindsImage : ∀ left right, hashed left → hashed right → codec.root left = codec.root right → left = right)
+    (read : hashed image) (built : hashed (codec.checkpoint version fullState)) :
     codec.restore image = .ok fullState := by
-  rw [bindsImage _ _ rootMatches]
+  rw [bindsImage _ _ read built rootMatches]
   exact codec.roundtrip version fullState allowed
 
-theorem erased_absent (codec : Codec S Encoded Digest) (version : Nat) (image : Encoded)
+theorem erased_absent {hashed : Encoded → Prop} (codec : Codec S Encoded Digest) (version : Nat) (image : Encoded)
     (fullState : S) (containsErased : S → Prop) (clean : ¬ containsErased fullState)
     (allowed : supported codec.current version = true)
     (rootMatches : codec.root image = codec.root (codec.checkpoint version fullState))
-    (bindsImage : ∀ left right, codec.root left = codec.root right → left = right) :
+    (bindsImage : ∀ left right, hashed left → hashed right → codec.root left = codec.root right → left = right)
+    (read : hashed image) (built : hashed (codec.checkpoint version fullState)) :
     ∀ recovered, codec.restore image = .ok recovered → ¬ containsErased recovered := by
   intro recovered restored
-  have known := certified_restore codec version fullState image allowed rootMatches bindsImage
+  have known := certified_restore codec version fullState image allowed rootMatches bindsImage read built
   rw [known] at restored
   cases restored
   exact clean

@@ -13,6 +13,7 @@ theorem epoch_key_lease_expires_after_forget
     (shared : Assumptions params env)
     (keeper : env.Process) (lease : Duration) {requested forgetReturned now startNanos useNanos : Nat}
     (requestBeforeForget : requested ≤ forgetReturned) (forgetBeforeUse : forgetReturned ≤ now)
+    (requestRead : env.clockRead keeper requested) (useRead : env.clockRead keeper now)
     (requestSample : env.monotonicReading keeper requested = startNanos / 1000)
     (useSample : env.monotonicReading keeper now = useNanos / 1000)
     (elapsed : (lease.microseconds + 1) * partsPerMillion ≤
@@ -27,11 +28,9 @@ theorem epoch_key_lease_expires_after_forget
     intro live
     have permitted : Serve.Lease.valid (env.monotonicReading keeper requested)
         (env.monotonicReading keeper now) (lease.microseconds + 1) :=
-      ⟨(shared.aRate keeper _ _ requestBeforeUse).1, live⟩
+      ⟨(shared.aRate keeper _ _ requestRead useRead requestBeforeUse).1, live⟩
     have measured := Serve.Lease.stale_service_bounded
-      (Serve.Lease.toServingRate params.rateErrorPpm (env.monotonicReading keeper)
-        (fun start finish ordered => (shared.aRate keeper start finish ordered).2))
-      permitted requestBeforeUse
+      (shared.clockRate keeper) requestRead useRead permitted requestBeforeUse
     exact Nat.not_lt_of_ge (Nat.le_trans elapsed span) measured
   rw [requestSample, useSample] at localElapsed
   have nanos := floorMicros_elapsed_lower_bound localElapsed
@@ -63,13 +62,14 @@ private theorem key_lease_wait_covers_rounding (lease : Duration) {rate : Nat}
 
 /-- A reader acquired before regional agreement cannot use its cached key at a
 later decryption once the stored deadline is past. The effective rate covers
-the reader's clock under X-5. The upper and lower bounds come from X-7. -/
+the reader's clock under X-5 between its two readings. The upper and lower bounds come from X-7. -/
 theorem regional_reader_expired
     (shared : Assumptions params env)
     (reader : env.Process) (lease : Duration) {requested settled upper lower now startNanos useNanos rate : Nat}
     (before : requested ≤ settled) (postSettlement : settled ≤ upper)
     (past : upper + keyLeaseWait lease rate ≤ lower) (witnessed : lower ≤ now)
     (covers : params.rateErrorPpm ≤ rate) (valid : rate ≤ 5000)
+    (requestRead : env.clockRead reader requested) (useRead : env.clockRead reader now)
     (requestSample : env.monotonicReading reader requested = startNanos / 1000)
     (useSample : env.monotonicReading reader now = useNanos / 1000) :
     ¬ Serve.Lease.valid startNanos useNanos (lease.microseconds * 1000) := by
@@ -77,7 +77,7 @@ theorem regional_reader_expired
   have scale : partsPerMillion - rate ≤ partsPerMillion - params.rateErrorPpm := by omega
   have wait := Nat.le_trans (key_lease_wait_covers_rounding lease valid) (Nat.mul_le_mul elapsed scale)
   have expired := epoch_key_lease_expires_after_forget shared reader lease before
-    (show settled ≤ now by omega) requestSample useSample wait
+    (show settled ≤ now by omega) requestRead useRead requestSample useSample wait
   intro live
   have short : useNanos - startNanos < lease.microseconds * 1000 := live.2
   omega
@@ -97,6 +97,7 @@ theorem destroyed_segment_key_lease_cannot_authorize_decryption
     (requestBeforeAuthorization : requested ≤ authorized)
     (readableWhenAuthorized : env.keys.readable authorized segmentKey)
     (destroyed : env.keys.destroyed destroyedAt segmentKey) (destructionBeforeDecrypt : destroyedAt ≤ now)
+    (requestRead : env.clockRead process requested) (useRead : env.clockRead process now)
     (requestSample : env.monotonicReading process requested = startNanos / 1000)
     (decryptSample : env.monotonicReading process now = decryptNanos / 1000)
     (elapsed : (lease.microseconds + 1) * partsPerMillion ≤
@@ -106,7 +107,7 @@ theorem destroyed_segment_key_lease_cannot_authorize_decryption
     Nat.lt_of_not_ge fun later => shared.aKeys.2 destroyedAt authorized segmentKey later destroyed readableWhenAuthorized
   have expired := epoch_key_lease_expires_after_forget shared process lease
     (Nat.le_trans requestBeforeAuthorization (Nat.le_of_lt authorizedBeforeDestruction)) destructionBeforeDecrypt
-    requestSample decryptSample elapsed
+    requestRead useRead requestSample decryptSample elapsed
   intro valid
   have : decryptNanos - startNanos < lease.microseconds * 1000 := valid.2
   omega

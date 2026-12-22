@@ -23,6 +23,8 @@ theorem provisioned_retry_keeps_first_outcome
     (shared : Assumptions params env)
     (databasePrincipal : env.Principal) (encode : env.Principal → Digest)
     {first retry : env.Request} {firstCap retryCap : env.Capability}
+    (firstPresented : env.authorization.presented firstCap first)
+    (retryPresented : env.authorization.presented retryCap retry)
     (firstAccepted : env.authorization.accepts firstCap first = true)
     (retryAccepted : env.authorization.accepts retryCap retry = true)
     (firstProvisioned : env.authorization.transportIdentity first = databasePrincipal)
@@ -48,8 +50,8 @@ theorem provisioned_retry_keeps_first_outcome
       rw [exactAnswer]
       exact Retry.possible_iff _ _ _
   unfold answer
-  have samePrincipal := ((shared.aAuth retryCap retry retryAccepted).1.trans retryProvisioned).trans
-    (((shared.aAuth firstCap first firstAccepted).1.trans firstProvisioned).symm)
+  have samePrincipal := ((shared.aAuth retryCap retry retryPresented retryAccepted).1.trans retryProvisioned).trans
+    (((shared.aAuth firstCap first firstPresented firstAccepted).1.trans firstProvisioned).symm)
   have same : authorRequest (env := env) encode retry tx.request = tx.request := by
     simpa [authorRequest, samePrincipal] using bound.symm
   have last : Serialized orders (project history) [.tx tx] :=

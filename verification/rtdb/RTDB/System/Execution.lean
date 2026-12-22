@@ -224,7 +224,11 @@ theorem install_from_announced_cover {Value Output Encoded : Type} {view : Log.V
     (certifiedRoot : announced.root =
       codec.root (codec.checkpoint announced.codec
         (Core.fold fold ((view.history.take announced.through).filterMap frameEntry))))
-    (bindsImage : ∀ a b, codec.root a = codec.root b → a = b) :
+    {hashed : Encoded → Prop}
+    (bindsImage : ∀ a b, hashed a → hashed b → codec.root a = codec.root b → a = b)
+    (imageHashed : hashed image)
+    (certifiedHashed : hashed (codec.checkpoint announced.codec
+      (Core.fold fold ((view.history.take announced.through).filterMap frameEntry)))) :
     ∃ cut : Recovery.Install.VerifiedCut (applySlot fold) fold.init,
       view.floor < base.position ∧
       (recoveryPage retained).records[base.position - announced.through - 1]? = some (some frame) ∧
@@ -241,7 +245,7 @@ theorem install_from_announced_cover {Value Output Encoded : Type} {view : Log.V
     dsimp only [initial]
     rw [← cutMatches]
     exact Recovery.Image.certified_restore codec announced.codec _ image supported
-      (imageRoot.trans (root.symm.trans certifiedRoot)) bindsImage
+      (imageRoot.trans (root.symm.trans certifiedRoot)) bindsImage imageHashed certifiedHashed
   obtain ⟨cut, source, certifiedAt, target, suffix, installed⟩ :=
     install_from_retained_page page fold initial rfl
   have present : (recoveryPage retained).records[base.position - announced.through - 1]? = some (some frame) := by

@@ -263,6 +263,7 @@ theorem image_release_safe {runs : Address → Run} {home : Nat} {registered cur
     (sample : observed ≤ upper) (witness : lower ≤ now)
     (release : ImageRelease registered current previous upper (Assumptions.keyLeaseWait lease rate) lower)
     (before : requested ≤ observed) (covers : params.rateErrorPpm ≤ rate) (valid : rate ≤ 5000)
+    (requestRead : env.clockRead reader requested) (useRead : env.clockRead reader now)
     (requestSample : env.monotonicReading reader requested = startNanos / 1000)
     (useSample : env.monotonicReading reader now = useNanos / 1000) :
     (∀ t ∈ current, ∀ base, ¬ CanLand t.generation base ((runs ⟨home, t.ring⟩).h now).primary) ∧
@@ -274,6 +275,6 @@ theorem image_release_safe {runs : Address → Run} {home : Nat} {registered cur
     have both := regions_stay_closed confirmed member (show observed ≤ now by omega)
     exact both.1.excludes (registered_covered member) base
   · exact Assumptions.regional_reader_expired shared reader lease before sample reached
-      witness covers valid requestSample useSample
+      witness covers valid requestRead useRead requestSample useSample
 
 end RTDB.Reclaim.Residual

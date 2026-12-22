@@ -66,12 +66,16 @@ theorem keeper_counter_rounding_costs_at_most_one_millisecond {«from» to quiet
 theorem a_final_local_check_precedes_a_successors_quiet_fence
     {error sent acknowledged snapshot checked fenced quietMs : Nat}
     (writer : Nat → Nat) (keeper : Nat → Nat → Nat)
-    (writerBounded : boundedReading error writer) (keeperBounded : ∀ member, boundedReading error (keeper member))
+    {writerRead : Nat → Prop} {keeperRead : Nat → Nat → Prop}
+    (writerBounded : boundedReading error writerRead writer)
+    (keeperBounded : ∀ member, boundedReading error (keeperRead member) (keeper member))
+    (sendRead : writerRead sent) (checkRead : writerRead checked)
     (acks fence : Quorum) (received signed : Nat → Nat)
     (rate : error < scale) (ackSeen : acknowledged ≤ checked) (captured : snapshot ≤ checked)
     (receipts : ∀ member ∈ acks.members, sent ≤ received member ∧ received member ≤ acknowledged)
     (quietFence : ∀ member ∈ fence.members, member ∈ acks.members →
-      received member ≤ signed member ∧
+      (keeperRead member (received member) ∧ keeperRead member (signed member)) ∧
+        received member ≤ signed member ∧
         keeper member (received member) ≤ keeper member (signed member) ∧
         quietMs ≤ keeper member (signed member) / nanosPerMillisecond -
           keeper member (received member) / nanosPerMillisecond)
@@ -80,9 +84,10 @@ theorem a_final_local_check_precedes_a_successors_quiet_fence
     snapshot ≤ checked ∧ checked < fenced := by
   obtain ⟨member, acked, signing⟩ := keepers_quorums_intersect acks fence
   obtain ⟨sentBefore, heard⟩ := receipts member acked
-  obtain ⟨signedAfterReceipt, monotone, quiet⟩ := quietFence member signing acked
-  have beforeSignature := quiet_claim_excludes_prior_service (toServingRate error writer writerBounded)
-    (toServingRate error (keeper member) (keeperBounded member))
+  obtain ⟨⟨receiptRead, signingRead⟩, signedAfterReceipt, monotone, quiet⟩ := quietFence member signing acked
+  have beforeSignature := quiet_claim_excludes_prior_service (toServingRate error writerRead writer writerBounded)
+    (toServingRate error (keeperRead member) (keeper member) (keeperBounded member))
+    sendRead checkRead receiptRead signingRead
     sentBefore signedAfterReceipt (Nat.le_trans sentBefore (Nat.le_trans heard ackSeen))
     leased monotone (keeper_counter_rounding_costs_at_most_one_millisecond quiet)
     (integer_margin_covers_clock_rate_and_timer_precision rate
@@ -262,7 +267,11 @@ def lossDeadline (receiptReading quietMs : Nat) : Nat :=
 
 theorem the_loss_deadline_outlasts_a_lease_started_before_termination
     {error sent terminated observed turn checked quietMs : Nat} (writer declarer : Nat → Nat)
-    (writerBounded : boundedReading error writer) (declarerBounded : boundedReading error declarer)
+    {writerRead declarerRead : Nat → Prop}
+    (writerBounded : boundedReading error writerRead writer)
+    (declarerBounded : boundedReading error declarerRead declarer)
+    (sendRead : writerRead sent) (checkRead : writerRead checked)
+    (observationRead : declarerRead observed) (turnRead : declarerRead turn)
     (rate : error < scale) (oldSend : sent ≤ terminated) (confirmed : terminated ≤ observed)
     (takeTurn : observed ≤ turn) (sentBeforeCheck : sent ≤ checked)
     (monotone : declarer observed ≤ declarer turn)
@@ -273,8 +282,8 @@ theorem the_loss_deadline_outlasts_a_lease_started_before_termination
       declarer turn - declarer observed := by
     unfold lossDeadline at waited
     omega
-  exact quiet_claim_excludes_prior_service (toServingRate error writer writerBounded)
-    (toServingRate error declarer declarerBounded) (Nat.le_trans oldSend confirmed)
+  exact quiet_claim_excludes_prior_service (toServingRate error writerRead writer writerBounded)
+    (toServingRate error declarerRead declarer declarerBounded) sendRead checkRead observationRead turnRead (Nat.le_trans oldSend confirmed)
     takeTurn sentBeforeCheck leased monotone elapsed
     (integer_margin_covers_clock_rate_and_timer_precision rate
       (Nat.lt_of_le_of_lt (Nat.zero_le _) leased.2))

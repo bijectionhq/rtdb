@@ -22,16 +22,21 @@ structure CryptoPrimitives where
   builtGenesis : Genesis → Prop
   streamId : Genesis → StreamId
   verifies : SigningKey → Message → Signature → Bool
+  /-- The signatures this run checked. -/
+  checked : SigningKey → Message → Signature → Prop
   signed : SigningKey → Message → Prop
   everStolen : SigningKey → Bool
 
 /-- X-1 over one run. Two inputs hashed in the run with one digest are one input. The claim is not made of every
-input: a digest of fixed width has more inputs than values, so no shipped hash would satisfy it. -/
+input: a digest of fixed width has more inputs than values, so no shipped hash would satisfy it. Nor is a signature
+that verifies claimed to come from the key's holder for every signature. One that verifies exists for each message,
+whether or not anyone made it. The claim covers those the run checked. -/
 structure CryptoModel (crypto : CryptoPrimitives) : Prop where
   hashInjective : ∀ ⦃a b⦄, crypto.hashed a → crypto.hashed b → crypto.hash a = crypto.hash b → a = b
   genesisInjective : ∀ ⦃a b⦄, crypto.builtGenesis a → crypto.builtGenesis b →
     crypto.streamId a = crypto.streamId b → a = b
-  unforgeable : ∀ ⦃key message signature⦄, crypto.verifies key message signature = true →
+  unforgeable : ∀ ⦃key message signature⦄, crypto.checked key message signature →
+    crypto.verifies key message signature = true →
     crypto.everStolen key = false → crypto.signed key message
 
 theorem CryptoModel.digest_injective {crypto : CryptoPrimitives} (model : CryptoModel crypto)
@@ -63,6 +68,8 @@ structure Authorization (Principal Capability Request : Type) where
   presentedAs : Request → Principal
   transportIdentity : Request → Principal
   accepts : Capability → Request → Bool
+  /-- The credentials this run judged, each with its request. -/
+  presented : Capability → Request → Prop
   issuedFor : Capability → Principal → Request → Prop
 
 /-- One keeper time round the execution verified through `rtdb_log::Witnessed` (Logkeeper `DurableTime`): its selected
@@ -102,6 +109,8 @@ structure Environment where
   stabilizedAt : Duration
   deliveries : List Delivery
   monotonicReading : Process → Nat → Nat
+  /-- The instants at which the run read each process's clock. -/
+  clockRead : Process → Nat → Prop
   keeperRounds : List KeeperRound
 
 /-- External premises over the composed execution's environment. Each field is
@@ -126,13 +135,16 @@ structure Assumptions (params : Params) (env : Environment) : Prop where
     (role, signers) ∈ env.governingSigners →
     signers.countP env.crypto.everStolen ≤ role.faultBudget
   /-- X-11 (principal identity); `spec/rtdb.allium` Premise ledger. -/
-  aAuth : ∀ capability request, env.authorization.accepts capability request = true →
+  aAuth : ∀ capability request, env.authorization.presented capability request →
+    env.authorization.accepts capability request = true →
     env.authorization.presentedAs request = env.authorization.transportIdentity request ∧
     env.authorization.issuedFor capability (env.authorization.transportIdentity request) request
   /-- X-1 (cryptography); `spec/rtdb.allium` Premise ledger. -/
   aCrypto : CryptoModel env.crypto
-  /-- X-5 (local clock rate); `spec/rtdb.allium` Premise ledger. -/
-  aRate : ∀ process start finish, start ≤ finish →
+  /-- X-5 (local clock rate), between the instants at which the run read the clock. Over every pair of microseconds
+  only a clock without drift would meet it (`Serve.Lease.bounded_everywhere_has_no_drift`); `spec/rtdb.allium` Premise
+  ledger. -/
+  aRate : ∀ process start finish, env.clockRead process start → env.clockRead process finish → start ≤ finish →
     env.monotonicReading process start ≤ env.monotonicReading process finish ∧
     RateBound params.rateErrorPpm (finish - start)
       (env.monotonicReading process finish - env.monotonicReading process start)
@@ -152,6 +164,12 @@ structure Assumptions (params : Params) (env : Environment) : Prop where
 namespace Assumptions
 
 variable {params : Params} {env : Environment}
+
+/-- X-5 read: a process's clock as the serving-lease laws take it. -/
+abbrev clockRate (assumptions : Assumptions params env) (process : env.Process) :
+    Serve.Lease.Rate params.rateErrorPpm :=
+  Serve.Lease.toServingRate params.rateErrorPpm (env.clockRead process) (env.monotonicReading process)
+    fun start finish first last ordered => (assumptions.aRate process start finish first last ordered).2
 
 theorem one_zone_loss_leaves_majority [DecidableEq env.Zone]
     (assumptions : Assumptions params env)
@@ -187,6 +205,7 @@ theorem governing_quorum_has_an_honest_signer
     {role : StreamRole} {signers : List env.crypto.SigningKey}
     (governing : (role, signers) ∈ env.governingSigners)
     {message : env.crypto.Message} {signature : env.crypto.SigningKey → env.crypto.Signature}
+    (checked : ∀ key ∈ signers, env.crypto.checked key message (signature key))
     (quorum : role.faultBudget <
       signers.countP (fun key => env.crypto.verifies key message (signature key))) :
     ∃ key ∈ signers, env.crypto.signed key message := by
@@ -204,7 +223,7 @@ theorem governing_quorum_has_an_honest_signer
       | false => exact absurd ⟨key, member, verified, stolen⟩ noHonest
     omega
   obtain ⟨key, member, verified, unstolen⟩ := honest
-  exact ⟨key, member, assumptions.aCrypto.unforgeable verified unstolen⟩
+  exact ⟨key, member, assumptions.aCrypto.unforgeable (checked key member) verified unstolen⟩
 
 /-- A cryptography whose keys 0 and 1 are stolen and verify every message, though no holder signs
 anything: it satisfies `CryptoModel` (X-1), so only X-6's budget can exclude it. -/
@@ -221,6 +240,7 @@ def stolenPairCrypto : CryptoPrimitives where
   builtGenesis := fun _ => True
   streamId := fun genesis => genesis
   verifies := fun key _ _ => decide (key ≤ 1)
+  checked := fun _ _ _ => True
   signed := fun _ _ => False
   everStolen := fun key => decide (key ≤ 1)
 
@@ -239,23 +259,27 @@ theorem stolen_keys_beyond_the_budget_verify_an_unsigned_message :
     exact same
   · intro _ _ _ _ same
     exact same
-  · intro _ _ _ verified unstolen
+  · intro _ _ _ _ verified unstolen
     exact absurd (verified.symm.trans unstolen) (by decide)
   · rintro ⟨_, _, never⟩
     exact never
 
 theorem keeper_clock_monotone (assumptions : Assumptions params env)
-    (process : env.Process) {start finish : Nat} (ordered : start ≤ finish) :
+    (process : env.Process) {start finish : Nat}
+    (first : env.clockRead process (ofMillis start).microseconds)
+    (last : env.clockRead process (ofMillis finish).microseconds) (ordered : start ≤ finish) :
     keeperReading (env.monotonicReading process) start ≤ keeperReading (env.monotonicReading process) finish :=
-  floorMillis_monotone (assumptions.aRate process _ _ (ofMillis_le_ofMillis.mpr ordered)).1
+  floorMillis_monotone (assumptions.aRate process _ _ first last (ofMillis_le_ofMillis.mpr ordered)).1
 
 theorem keeper_clock_rate (assumptions : Assumptions params env)
-    (process : env.Process) {start finish : Nat} (ordered : start ≤ finish) :
+    (process : env.Process) {start finish : Nat}
+    (first : env.clockRead process (ofMillis start).microseconds)
+    (last : env.clockRead process (ofMillis finish).microseconds) (ordered : start ≤ finish) :
     let localElapsed := keeperReading (env.monotonicReading process) finish -
       keeperReading (env.monotonicReading process) start
     (finish - start) * (partsPerMillion - params.rateErrorPpm) ≤ localElapsed * partsPerMillion + (partsPerMillion - 1) ∧
       localElapsed * partsPerMillion ≤ (finish - start) * (partsPerMillion + params.rateErrorPpm) + (partsPerMillion - 1) := by
-  have limit := assumptions.aRate process _ _ (ofMillis_le_ofMillis.mpr ordered)
+  have limit := assumptions.aRate process _ _ first last (ofMillis_le_ofMillis.mpr ordered)
   exact keeperReading_rate limit.1 limit.2
 
 theorem keeper_delivery_bound (assumptions : Assumptions params env)

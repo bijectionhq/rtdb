@@ -17,42 +17,70 @@ def drainElapsed (closureSeen now window rateError : Nat) : Prop :=
   rateError < scale ∧ closureSeen ≤ now ∧
     window * (scale + rateError) ≤ (now - closureSeen) * (scale - rateError)
 
+/-- One process's clock and the instants at which the run read it. The rate is bounded between two of those readings.
+A bound between every two instants would leave no room for drift (`bounded_everywhere_has_no_drift`). -/
 structure Rate (error : Nat) where
   reading : Nat → Nat
-  lower (a b : Nat) : a ≤ b →
+  read : Nat → Prop
+  lower (a b : Nat) : read a → read b → a ≤ b →
     (b - a) * (scale - error) ≤ (reading b - reading a) * scale
-  upper (a b : Nat) : a ≤ b →
+  upper (a b : Nat) : read a → read b → a ≤ b →
     (reading b - reading a) * scale ≤ (b - a) * (scale + error)
 
-/-- A clock reading whose elapsed time stays within `error` parts per `scale` of real elapsed time, stated over
-readings alone so that modules outside the clock fence can carry the bound. -/
-def boundedReading (error : Nat) (reading : Nat → Nat) : Prop :=
-  ∀ start finish, start ≤ finish →
+/-- A clock whose elapsed time stays within `error` parts per `scale` of real elapsed time between two instants at which
+the run read it, stated over readings alone so that modules outside the clock fence can carry the bound. -/
+def boundedReading (error : Nat) (read : Nat → Prop) (reading : Nat → Nat) : Prop :=
+  ∀ start finish, read start → read finish → start ≤ finish →
     (finish - start) * (scale - error) ≤ (reading finish - reading start) * scale ∧
       (reading finish - reading start) * scale ≤ (finish - start) * (scale + error)
 
-def toServingRate (errorPpm : Nat) (reading : Nat → Nat)
-    (bounded : ∀ start finish, start ≤ finish →
+/-- Bounded between every two instants, a clock gains exactly one unit in each unit of real time. No clock that drifts
+satisfies this form, whatever its rate error. -/
+theorem bounded_everywhere_has_no_drift {error : Nat} {reading : Nat → Nat} (small : error < scale)
+    (bounded : boundedReading error (fun _ => True) reading) (instant : Nat) :
+    reading (instant + 1) = reading instant + 1 := by
+  have unit := bounded instant (instant + 1) trivial trivial (Nat.le_succ instant)
+  rw [show instant + 1 - instant = 1 by omega] at unit
+  unfold scale at small unit
+  omega
+
+/-- A clock that loses one part in two thousand meets the default bound at two readings thirty seconds apart. -/
+theorem a_drifting_clock_is_bounded_at_its_readings :
+    boundedReading defaultRateError (fun instant => instant = 0 ∨ instant = 30_000_000)
+      (fun instant => instant - instant / 2000) := by
+  intro start finish first last ordered
+  rcases first with rfl | rfl <;> rcases last with rfl | rfl
+  · decide
+  · decide
+  · exact absurd ordered (by decide)
+  · decide
+
+def toServingRate (errorPpm : Nat) (read : Nat → Prop) (reading : Nat → Nat)
+    (bounded : ∀ start finish, read start → read finish → start ≤ finish →
       (finish - start) * (scale - errorPpm) ≤ (reading finish - reading start) * scale ∧
         (reading finish - reading start) * scale ≤ (finish - start) * (scale + errorPpm)) :
     Rate errorPpm where
   reading := reading
-  lower start finish ordered := (bounded start finish ordered).1
-  upper start finish ordered := (bounded start finish ordered).2
+  read := read
+  lower start finish first last ordered := (bounded start finish first last ordered).1
+  upper start finish first last ordered := (bounded start finish first last ordered).2
 
-example : (toServingRate 0 (fun t => t + 7) (by
-    intro start finish _
+example : (toServingRate 0 (fun _ => True) (fun t => t + 7) (by
+    intro start finish _ _ _
     simp [Nat.add_sub_add_right])).reading 3 = 10 := rfl
 
 theorem stale_service_bounded {error requested now window : Nat} (clock : Rate error)
+    (requestRead : clock.read requested) (useRead : clock.read now)
     (permitted : valid (clock.reading requested) (clock.reading now) window)
     (ordered : requested ≤ now) :
     (now - requested) * (scale - error) < window * scale :=
-  Nat.lt_of_le_of_lt (clock.lower requested now ordered)
+  Nat.lt_of_le_of_lt (clock.lower requested now requestRead useRead ordered)
     (Nat.mul_lt_mul_of_pos_right permitted.2 (by decide))
 
 theorem declared_successor_closes_acks {error requested closure observed published now window : Nat}
     (holder declarer : Rate error)
+    (requestRead : holder.read requested) (useRead : holder.read now)
+    (observationRead : declarer.read observed) (publicationRead : declarer.read published)
     (requestBeforeClosure : requested ≤ closure)
     (closureObserved : closure ≤ observed)
     (observationBeforePublish : observed ≤ published)
@@ -63,7 +91,7 @@ theorem declared_successor_closes_acks {error requested closure observed publish
   have ratePlusPositive : 0 < scale + error := by unfold scale; omega
   have enoughRealTime : window * scale ≤ (published - observed) * (scale - error) := by
     have bound := Nat.mul_le_mul_right (scale - error)
-      (declarer.upper observed published observationBeforePublish)
+      (declarer.upper observed published observationRead publicationRead observationBeforePublish)
     have composed := Nat.le_trans (Nat.mul_le_mul_right scale drained.2.2)
       (show ((declarer.reading published - declarer.reading observed) * (scale - error)) * scale ≤
         ((published - observed) * (scale + error)) * (scale - error) by
@@ -74,7 +102,7 @@ theorem declared_successor_closes_acks {error requested closure observed publish
   intro late
   have longer : published - observed ≤ now - requested := by omega
   exact (Nat.not_lt_of_ge (Nat.le_trans enoughRealTime (Nat.mul_le_mul_right _ longer)))
-    (stale_service_bounded holder leased requestBeforeUse)
+    (stale_service_bounded holder requestRead useRead leased requestBeforeUse)
 
 def quietFloorCoversLease (window rateError quiet : Nat) : Prop :=
   rateError < scale ∧ window * (scale + rateError) ≤ quiet * (scale - rateError)
@@ -82,13 +110,15 @@ def quietFloorCoversLease (window rateError quiet : Nat) : Prop :=
 /-- A keeper measuring quiet can run fast while the displaced holder runs slow. -/
 theorem quiet_claim_excludes_prior_service {error requested quietSince grant now window quiet : Nat}
     (holder keeper : Rate error)
+    (requestRead : holder.read requested) (useRead : holder.read now)
+    (quietRead : keeper.read quietSince) (grantRead : keeper.read grant)
     (requestBeforeQuiet : requested ≤ quietSince) (quietBeforeGrant : quietSince ≤ grant)
     (requestBeforeUse : requested ≤ now)
     (leased : valid (holder.reading requested) (holder.reading now) window)
     (keeperMonotonic : keeper.reading quietSince ≤ keeper.reading grant)
     (observed : quiet ≤ keeper.reading grant - keeper.reading quietSince)
     (floor : quietFloorCoversLease window error quiet) : now < grant :=
-  declared_successor_closes_acks holder keeper requestBeforeQuiet (Nat.le_refl quietSince)
+  declared_successor_closes_acks holder keeper requestRead useRead quietRead grantRead requestBeforeQuiet (Nat.le_refl quietSince)
     quietBeforeGrant requestBeforeUse leased
     ⟨floor.1, keeperMonotonic, Nat.le_trans floor.2 (Nat.mul_le_mul_right _ observed)⟩
 

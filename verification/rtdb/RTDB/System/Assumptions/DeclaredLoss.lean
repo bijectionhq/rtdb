@@ -190,16 +190,15 @@ theorem predecessor_lease_precedes_successor
     (predecessor declarer : env.Process) {lease : Units.Duration} {request closure observed published now : Nat}
     (requestedBeforeClosure : request ≤ closure) (observedAfterClosure : closure ≤ observed)
     (observedBeforePublish : observed ≤ published) (requestBeforeUse : request ≤ now)
+    (requestRead : env.clockRead predecessor request) (useRead : env.clockRead predecessor now)
+    (observationRead : env.clockRead declarer observed) (publicationRead : env.clockRead declarer published)
     (leased : Serve.Lease.valid (env.monotonicReading predecessor request)
       (env.monotonicReading predecessor now) lease.microseconds)
     (drained : Serve.Lease.drainElapsed (env.monotonicReading declarer observed)
       (env.monotonicReading declarer published) lease.microseconds params.rateErrorPpm) :
     now < published :=
   Serve.Lease.declared_successor_closes_acks
-    (Serve.Lease.toServingRate params.rateErrorPpm (env.monotonicReading predecessor)
-      (fun start finish ordered => (shared.aRate predecessor start finish ordered).2))
-    (Serve.Lease.toServingRate params.rateErrorPpm (env.monotonicReading declarer)
-      (fun start finish ordered => (shared.aRate declarer start finish ordered).2))
+    (shared.clockRate predecessor) (shared.clockRate declarer) requestRead useRead observationRead publicationRead
     requestedBeforeClosure observedAfterClosure observedBeforePublish requestBeforeUse leased drained
 
 end RTDB.System.Assumptions
