@@ -884,7 +884,7 @@
         {
           "file": "rust/crates/typed/src/submit/fit.rs",
           "function": "index",
-          "category": "invariant not satisfied at end of loop body"
+          "category": "assertion failed"
         }
       ]
     },
@@ -901,7 +901,7 @@
         {
           "file": "rust/crates/typed/src/submit/fit.rs",
           "function": "index",
-          "category": "invariant not satisfied at end of loop body"
+          "category": "assertion failed"
         }
       ]
     },
@@ -910,8 +910,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/submit/fit.rs",
-          "find": "let Some(&position) = index.get(key) else {\n            #[cfg(verus_keep_ghost)]\n            proof! { assert(!index@.contains_key(*crossed@[i as int])); }\n            return None;\n        };",
-          "replace": "let Some(&position) = index.get(key) else { i += 1; continue; };"
+          "find": "        let Some(&position) = found else {\n            #[cfg(verus_keep_ghost)]\n            proof! { assert(*crossed@[i as int] == *key); }\n            return None;\n        };\n",
+          "replace": "        let Some(&position) = found else { i += 1; continue; };\n"
         }
       ],
       "expect": [
@@ -935,6 +935,11 @@
         {
           "file": "rust/crates/typed/src/submit/fit.rs",
           "function": "locate",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/typed/src/submit/fit.rs",
+          "function": "locate",
           "category": "invariant not satisfied at end of loop body"
         }
       ]
@@ -944,7 +949,7 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/submit/fit.rs",
-          "find": "            && forall|q: int| 0 <= q < items.len() ==> #[trigger] at.contains(q) == crossed.contains(&keys[q])\n",
+          "find": "\n            && forall|q: int| 0 <= q < items.len() ==> #[trigger] at.contains(q) == crossed_at(keys, crossed, q)",
           "replace": ""
         }
       ],
