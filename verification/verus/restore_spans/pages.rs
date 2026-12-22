@@ -11,12 +11,12 @@ verus! {
 
 type Rows = Seq<Named>;
 
-spec fn physical(slots: Seq<u64>) -> bool {
+pub(crate) open(crate) spec fn physical(slots: Seq<u64>) -> bool {
     forall|i: int| 0 <= i < slots.len() ==> 0 < (#[trigger] slots[i])
         && (i + 1 < slots.len() ==> slots[i] < slots[i + 1])
 }
 
-spec fn permits(h: Rows, slots: Seq<u64>, i: int) -> bool {
+pub(crate) open(crate) spec fn permits(h: Rows, slots: Seq<u64>, i: int) -> bool {
     &&& 0 < slots[i]
     &&& h[i].1.record(h[i].0)
     &&& i + 1 < h.len() ==> {
@@ -28,16 +28,16 @@ spec fn permits(h: Rows, slots: Seq<u64>, i: int) -> bool {
         !(h[i].1.cap.0 < (#[trigger] h[j]).1.cap.0 < h[i].1.marker.0)
 }
 
-spec fn row(h: Rows, slots: Seq<u64>, i: int) -> bool {
+pub(crate) open(crate) spec fn row(h: Rows, slots: Seq<u64>, i: int) -> bool {
     permits(h, slots, i) && (h[i].0 is None <==> i == 0)
 }
 
 #[verifier::opaque]
-spec fn ready(h: Rows, slots: Seq<u64>, from: int) -> bool {
+pub(crate) open(crate) spec fn ready(h: Rows, slots: Seq<u64>, from: int) -> bool {
     forall|i: int| from <= i < h.len() ==> #[trigger] row(h, slots, i)
 }
 
-proof fn directions(h: Rows, slots: Seq<u64>)
+pub(crate) proof fn directions(h: Rows, slots: Seq<u64>)
     requires h.len() == slots.len(),
     ensures ready(h, slots, 0) == (physical(slots) && legal(h)),
 {

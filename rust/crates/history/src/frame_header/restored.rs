@@ -88,6 +88,22 @@ impl RestoredControlFields {
             && self.link().checked_time(self.predecessor()).is_some()
     }
 
+    /// Every signed field agrees. Destructuring keeps a new field from being ignored.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out == (*self == *other),
+    ))]
+    pub fn same(&self, other: &Self) -> bool {
+        let Self {
+            marker_position, marker_version, cap_position, cap_time_micros, previous_marker: _, restore_time_micros,
+        } = *self;
+        marker_position.0 == other.marker_position.0
+            && marker_version.0 == other.marker_version.0
+            && cap_position.0 == other.cap_position.0
+            && cap_time_micros == other.cap_time_micros
+            && self.predecessor() == other.predecessor()
+            && restore_time_micros == other.restore_time_micros
+    }
+
     /// Check this opened record against every newer record read so far.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires reverse::represents(newer, all@),

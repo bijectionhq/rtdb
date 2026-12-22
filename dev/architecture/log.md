@@ -581,7 +581,7 @@ Over `n` records from an empty boundary the loop inspects at most `2n` vector en
 The vector uses one word per live cap and may retain unused allocation from an earlier step.
 This sparse representation does not attain the dense worst-case bit bound.
 
-A [page verifier](../../rust/crates/adapter-server/src/protocol/seal_evidence.rs) returns `More(next)` only on progress.
+A [page verifier](../../rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs) returns `More(next)` only on progress.
 Use `next.marker()` as `from_marker` and `RestoreChainStart::Continue(next)` to check the reply.
 This binds the database and carries the order and cap obligations over the page break.
 A bare `FromMarker` starts a fresh query.
@@ -593,7 +593,15 @@ The second slice receives the issued boundary.
 Reading back to birth accepts exactly the histories admitted by forward checkpoint validation's `legal` predicate and strict physical order.
 The [receipt lifetime proof](../../verification/rtdb/dependencies/receipt_lifetime/proof.rs) also checks the actual projection from [opened records](../../rust/crates/history/src/frame_header/restored.rs).
 It uses the Logkeeper position type from the shared revision and verifies that the predecessor names a version even when its physical slot differs.
-Authentication, async reads, the outer pagination code and authenticated early floors are outside this proof.
+
+The [paged walk proof](../../verification/rtdb/dependencies/restore_pages/walk.rs) runs the client's own page verifier over any number of replies of any size.
+Each verdict is stated against the complete newest-first history, without reference to a page or a boundary.
+Resuming with the issued continuation accepts exactly what one page holding the same entries would accept, for every start and every claimed end.
+Every reply must be for the walk's database, make progress and name the marker its last entry names.
+A continuation opens no page of another database, and a cap from any earlier page still refuses an older interval that hides it.
+A walk from a verified head to birth accepts exactly the histories the forward checkpoint validator admits in strict physical order.
+The caller authenticates each record and any early floor before the verifier sees its fields or position.
+Those checks, async reads and the server's choice of page size are outside this proof.
 
 ## Whole packet observations
 

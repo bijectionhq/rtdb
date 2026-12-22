@@ -515,6 +515,10 @@ fn restore_chain_refuses_entry_after_birth_terminated_link() {
     );
 }
 
+fn birth_without_entries() -> proto::RestoreChainPage {
+    proto::RestoreChainPage { entries: Vec::new(), end: Some(proto::restore_chain_page::End::Birth(proto::Empty {})) }
+}
+
 #[test]
 fn reverse_pages_remember_nonadjacent_caps_and_commit_order() {
     use proto::restore_chain_page::End;
@@ -568,6 +572,10 @@ fn reverse_pages_remember_nonadjacent_caps_and_commit_order() {
     assert_eq!(
         verify_restore_chain_page(&other, RestoreChainStart::Continue(next.clone()), &tail, &AlignedFacts),
         Err(SealRefused::Discontinuous),
+    );
+    assert_eq!(
+        verify_restore_chain_page(&id[..15], RestoreChainStart::FromHead(None), &birth_without_entries(), &AlignedFacts),
+        Err(SealRefused::Malformed),
     );
     let floor = |at| proto::RestoreChainPage {
         entries: Vec::new(),

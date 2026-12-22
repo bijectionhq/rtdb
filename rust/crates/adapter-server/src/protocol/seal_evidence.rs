@@ -4,7 +4,6 @@
 //! FenceBacked evidence checks the certified cut under trusted keeper identities.
 
 use bytes::Bytes;
-use rtdb_history::basis::{RestoreBoundary, RestoreStep};
 use rtdb_history::frame_facts::{FrameFacts, VerifiedOpening};
 use rtdb_history::lineage::{Birth, ForkedBirth};
 use rtdb_value::coord::{DatabaseId, WriterEpoch};
@@ -13,6 +12,10 @@ use rtdb_history::writer_evidence::{SealVerificationError, VerifiedSeal};
 use rtdb_log::fence_backed::FenceBacked;
 
 use crate::protocol::proto;
+
+mod chain_page;
+pub use chain_page::{RestoreChainStart, RestoreContinuation, VerifiedChainEnd};
+use chain_page::{ChainPage, ClaimedEnd, Refused};
 
 /// `genesis`'s segment and the writer's seal of one of its batch ends, of `kind`, in the form every reply carries them.
 pub fn seal_evidence(genesis: &SegmentGenesis, seal: Option<&BatchSeal>, kind: proto::SealKind) -> proto::SealEvidence {
@@ -451,52 +454,6 @@ pub fn verify_sealed_restore(
     verify_restored_opening(database_id, sealed, frame, opening, facts)
 }
 
-/// Local state issued by a nonempty verified page. Send only the marker
-/// in the next request. Keep the continuation to verify its reply.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RestoreContinuation {
-    database: DatabaseId,
-    boundary: RestoreBoundary,
-}
-
-impl RestoreContinuation {
-    pub fn marker(&self) -> u64 { self.boundary.marker() }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum VerifiedChainEnd {
-    More(RestoreContinuation),
-    Birth,
-    Floor(u64),
-}
-
-/// How a client anchors the first entry of a `RestoreChainPage`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum RestoreChainStart<'a> {
-    /// Page requested with `from_marker: None`, bound to the `HeadEvidence.last_restore`
-    /// the client verified (`None` when the verified head carried no restore).
-    FromHead(Option<&'a rtdb_history::frame_header::RestoredControlFields>),
-    /// A fresh lookup from a known marker. This has no newer page to check.
-    FromMarker(u64),
-    /// Continue the same chain across a page break. Clone before checking
-    /// if a rejected reply must leave a copy available for another attempt.
-    Continue(RestoreContinuation),
-}
-
-enum ExpectedLink<'a> {
-    /// Outbound server reply validation for `from_marker: None`, where no `HeadEvidence` is in scope.
-    UnanchoredFirst,
-    /// First entry must equal the verified `HeadEvidence.last_restore` (or empty `Floor` above it).
-    Head(&'a rtdb_history::frame_header::RestoredControlFields),
-    /// First entry of a fresh lookup at a nonzero marker version.
-    Marker(u64),
-    /// Exact obligations from all newer entries in the same walk.
-    Earlier(RestoreBoundary),
-    /// Chain reached birth (either verified `last_restore` was `None`, or a verified entry had
-    /// `previous_marker == None`). Any further entry is refused and `End` must be `Birth`.
-    Birth,
-}
-
 /// Verifies a reverse-order page of `SealedRestore` entries, their backward `previous_marker`
 /// linkage, and the page's typed `end` (`next_marker`, `birth`, or authenticated `floor`).
 ///
@@ -512,16 +469,9 @@ pub fn verify_restore_chain_page(
     page: &proto::RestoreChainPage,
     facts: &dyn FrameFacts,
 ) -> Result<(Vec<rtdb_history::frame_header::RestoredControlFields>, VerifiedChainEnd), SealRefused> {
-    let expected = match start {
-        RestoreChainStart::FromHead(Some(last_restore)) => ExpectedLink::Head(last_restore),
-        RestoreChainStart::FromHead(None) => ExpectedLink::Birth,
-        RestoreChainStart::FromMarker(marker) => ExpectedLink::Marker(marker),
-        RestoreChainStart::Continue(next) => {
-            if database_id != next.database.0.as_slice() { return Err(SealRefused::Discontinuous); }
-            ExpectedLink::Earlier(next.boundary)
-        }
-    };
-    verify_restore_chain_page_with(database_id, expected, page, facts)
+    let database = DatabaseId::from_slice(database_id).ok_or(SealRefused::Malformed)?;
+    let walk = ChainPage::open(database, start).ok_or(SealRefused::Discontinuous)?;
+    read_restore_chain_page(database_id, walk, page, facts)
 }
 
 /// Server-side reply self-check for `RestoreChainRequest` -> `RestoreChainPage`, where no separate
@@ -533,74 +483,37 @@ pub fn verify_restore_chain_reply(
     page: &proto::RestoreChainPage,
     facts: &dyn FrameFacts,
 ) -> Result<(Vec<rtdb_history::frame_header::RestoredControlFields>, VerifiedChainEnd), SealRefused> {
-    let expected = match from_marker {
-        Some(marker) => ExpectedLink::Marker(marker),
-        None => ExpectedLink::UnanchoredFirst,
+    let database = DatabaseId::from_slice(database_id).ok_or(SealRefused::Malformed)?;
+    let walk = match from_marker {
+        Some(marker) => ChainPage::open(database, RestoreChainStart::FromMarker(marker)).ok_or(SealRefused::Discontinuous)?,
+        None => ChainPage::unanchored(database),
     };
-    verify_restore_chain_page_with(database_id, expected, page, facts)
+    read_restore_chain_page(database_id, walk, page, facts)
 }
 
-fn verify_restore_chain_page_with(
+/// Authenticate each record and the claimed end. `ChainPage` alone decides whether they continue the walk.
+fn read_restore_chain_page(
     database_id: &[u8],
-    mut expected: ExpectedLink<'_>,
+    walk: ChainPage<'_>,
     page: &proto::RestoreChainPage,
     facts: &dyn FrameFacts,
 ) -> Result<(Vec<rtdb_history::frame_header::RestoredControlFields>, VerifiedChainEnd), SealRefused> {
     use proto::restore_chain_page::End;
 
-    match &expected {
-        ExpectedLink::Marker(0) => return Err(SealRefused::Discontinuous),
-        ExpectedLink::Head(head) if !head.valid() => return Err(SealRefused::Malformed),
-        _ => {}
-    }
-
-    let mut verified = Vec::with_capacity(page.entries.len());
-    for entry in &page.entries {
-        let (fields, _) = verify_sealed_restore(database_id, entry, facts)?;
-        let newer = match expected {
-            ExpectedLink::UnanchoredFirst => None,
-            ExpectedLink::Head(head) if fields == *head => None,
-            ExpectedLink::Marker(marker) if fields.marker_version.0 == marker => None,
-            ExpectedLink::Earlier(boundary) => Some(boundary),
-            ExpectedLink::Head(_) | ExpectedLink::Marker(_) | ExpectedLink::Birth => {
-                return Err(SealRefused::Discontinuous);
-            }
-        };
-        expected = match fields.backlink(newer) {
-            RestoreStep::Discontinuous => return Err(SealRefused::Discontinuous),
-            RestoreStep::Earlier(boundary) => ExpectedLink::Earlier(boundary),
-            RestoreStep::Birth => ExpectedLink::Birth,
-        };
-        verified.push(fields);
-    }
-    let end = match page.end.as_ref().ok_or(SealRefused::Malformed)? {
-        End::NextMarker(next) => {
-            let ExpectedLink::Earlier(boundary) = expected else { return Err(SealRefused::Discontinuous) };
-            if verified.is_empty() || *next != boundary.marker() {
-                return Err(SealRefused::Discontinuous);
-            }
-            let database = DatabaseId(database_id.try_into().map_err(|_| SealRefused::Malformed)?);
-            VerifiedChainEnd::More(RestoreContinuation { database, boundary })
-        }
-        End::Birth(_) => {
-            if !matches!(expected, ExpectedLink::Birth | ExpectedLink::UnanchoredFirst) {
-                return Err(SealRefused::Discontinuous);
-            }
-            VerifiedChainEnd::Birth
-        }
-        End::Floor(floor) => {
-            let floor_pos = verify_restorable_floor(database_id, floor, facts)?;
-            match expected {
-                ExpectedLink::Marker(stopped_at) if stopped_at < floor_pos => {}
-                ExpectedLink::Earlier(boundary) if boundary.marker() < floor_pos => {}
-                ExpectedLink::Head(head) if head.marker_version.0 < floor_pos => {}
-                ExpectedLink::UnanchoredFirst if floor_pos > 1 => {}
-                _ => return Err(SealRefused::Discontinuous),
-            }
-            VerifiedChainEnd::Floor(floor_pos)
-        }
+    let read = walk
+        .read(&page.entries, |entry: &proto::SealedRestore| {
+            verify_sealed_restore(database_id, entry, facts).map(|(fields, _)| fields)
+        })
+        .map_err(|refused| match refused {
+            Refused::Entry(error) => error,
+            Refused::Chain => SealRefused::Discontinuous,
+        })?;
+    let claimed = match page.end.as_ref().ok_or(SealRefused::Malformed)? {
+        End::NextMarker(marker) => ClaimedEnd::More(*marker),
+        End::Birth(_) => ClaimedEnd::Birth,
+        End::Floor(floor) => ClaimedEnd::Floor(verify_restorable_floor(database_id, floor, facts)?),
     };
-    Ok((verified, end))
+    read.finish(claimed).ok_or(SealRefused::Discontinuous)
 }
 
 pub fn verify_restorable_floor(

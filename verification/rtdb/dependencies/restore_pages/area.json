@@ -1,0 +1,385 @@
+{
+  "summary": "Read a restore chain page by page through the production page verifier. A page is judged against the complete newest-first history: every newer cap, the strict physical and commit order, the named predecessor and the start of the walk. The continuation issued at each break keeps exactly the remaining effect of the entries already read. For any page sizes, resuming with it reaches the verdict of the same entries in one page. A continuation opens no page of another database. A page that names a different next marker, makes no progress, claims birth early or retires a marker its floor still retains is refused. A walk from a verified head to birth accepts exactly the histories the forward checkpoint validator admits in strict physical order.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "logkeeper_sources": [
+    "contract/src/positions.rs"
+  ],
+  "caller_sources": [
+    "rust/crates/adapter-server/src/protocol/seal_evidence.rs",
+    "rust/crates/history/src/basis.rs",
+    "rust/crates/history/src/frame_header.rs",
+    "rust/crates/value/src/coord.rs"
+  ],
+  "required_functions": {
+    "proof::restored::RestoredControlFields::predecessor": "rust/crates/history/src/frame_header/restored.rs",
+    "proof::restored::RestoredControlFields::valid": "rust/crates/history/src/frame_header/restored.rs",
+    "proof::restored::RestoredControlFields::timestamp": "rust/crates/history/src/frame_header/restored.rs",
+    "proof::restored::RestoredControlFields::backlink": "rust/crates/history/src/frame_header/restored.rs",
+    "proof::restored::RestoredControlFields::link": "rust/crates/history/src/frame_header/restored.rs",
+    "proof::restored::RestoredControlFields::same": "rust/crates/history/src/frame_header/restored.rs",
+    "proof::walk::complete": "verification/rtdb/dependencies/restore_pages/walk.rs",
+    "proof::walk::foreign": "verification/rtdb/dependencies/restore_pages/walk.rs",
+    "proof::walk::pending": "verification/rtdb/dependencies/restore_pages/walk.rs",
+    "proof::walk::entries": "verification/rtdb/dependencies/restore_pages/walk.rs",
+    "proof::walk::paged": "verification/rtdb/dependencies/restore_pages/walk.rs",
+    "proof::walk::single": "verification/rtdb/dependencies/restore_pages/walk.rs",
+    "proof::walk::forward": "verification/rtdb/dependencies/restore_pages/walk.rs",
+    "proof::walk::grows": "verification/rtdb/dependencies/restore_pages/walk.rs",
+    "proof::walk::same_verdict": "verification/rtdb/dependencies/restore_pages/walk.rs",
+    "proof::pages::directions": "verification/verus/restore_spans/pages.rs",
+    "proof::walk::chain_page::RestoreContinuation::marker": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
+    "proof::walk::chain_page::ChainPage::open": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
+    "proof::walk::chain_page::RestoreContinuation::names": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
+    "proof::walk::chain_page::extend": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
+    "proof::walk::chain_page::decided": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
+    "proof::walk::chain_page::prefix": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
+    "proof::walk::chain_page::ChainPage::unanchored": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
+    "proof::walk::chain_page::ChainPage::take": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
+    "proof::walk::chain_page::ChainPage::read": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
+    "proof::walk::chain_page::ChainPage::finish": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs"
+  },
+  "controls": {
+    "other_database": {
+      "defect": "A continuation resumes against another database.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
+          "find": "let same = next.database.0 == database.0;",
+          "replace": "let same = true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
+          "function": "open",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "name_only_resume": {
+      "defect": "A page break keeps the next marker and drops the unresolved caps and order bounds.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
+          "find": "ExpectedLink::Earlier(next.boundary)",
+          "replace": "ExpectedLink::Marker(next.boundary.marker())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
+          "function": "open",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "forget_newer": {
+      "defect": "Each entry is checked alone and the caps still at risk are lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
+          "find": "ExpectedLink::Earlier(boundary) => Some(boundary),",
+          "replace": "ExpectedLink::Earlier(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
+          "function": "take",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "any_marker": {
+      "defect": "A marker lookup accepts whichever entry arrives first.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
+          "find": "if fields.marker_version.0 != marker { return None; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "stalled_page": {
+      "defect": "An empty page renews its continuation without progress.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
+          "find": "if entries.is_empty() || marker != boundary.marker() { return None; }",
+          "replace": "if marker != boundary.marker() { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
+          "function": "finish",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wrong_next": {
+      "defect": "The page continues at a marker its last entry does not name.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
+          "find": "if entries.is_empty() || marker != boundary.marker() { return None; }",
+          "replace": "if entries.is_empty() || marker == 0 { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
+          "function": "finish",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "early_birth": {
+      "defect": "A page claims birth while an older restore is still named.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
+          "find": "ExpectedLink::Birth | ExpectedLink::UnanchoredFirst => VerifiedChainEnd::Birth,",
+          "replace": "ExpectedLink::Birth | ExpectedLink::UnanchoredFirst | ExpectedLink::Earlier(_) => VerifiedChainEnd::Birth,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
+          "function": "finish",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "floor_at_marker": {
+      "defect": "A floor at the named marker retires a restore it still retains.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
+          "find": "ExpectedLink::Earlier(boundary) => boundary.marker() < at,",
+          "replace": "ExpectedLink::Earlier(boundary) => boundary.marker() <= at,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
+          "function": "finish",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "past_birth": {
+      "defect": "Entries continue after a restore with no predecessor.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
+          "find": "ExpectedLink::Birth => return None,",
+          "replace": "ExpectedLink::Birth => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
+          "function": "take",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "zero_marker": {
+      "defect": "Marker zero opens a page.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
+          "find": "if marker == 0 { return None; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
+          "function": "open",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "invalid_head": {
+      "defect": "An inadmissible head record anchors a walk.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
+          "find": "if !head.valid() { return None; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
+          "function": "open",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unanchored_birth": {
+      "defect": "A server page without a marker is treated as already at birth.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
+          "find": "Self { database, expected: ExpectedLink::UnanchoredFirst, entries: Vec::new() }",
+          "replace": "Self { database, expected: ExpectedLink::Birth, entries: Vec::new() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
+          "function": "unanchored",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "skipped_entry": {
+      "defect": "The first entry of a longer page is never checked.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
+          "find": "let mut i = 0;",
+          "replace": "let mut i = if records.len() > 1 { 1 } else { 0 };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
+          "function": "read",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "swallowed_entry": {
+      "defect": "An entry that fails to open is ignored.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
+          "find": "return Err(Refused::Entry(error));",
+          "replace": "i += 1; continue;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
+          "function": "read",
+          "category": "loop invariant not satisfied"
+        }
+      ]
+    },
+    "foreign_owner": {
+      "defect": "The continuation is issued to a fixed database.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
+          "find": "VerifiedChainEnd::More(RestoreContinuation { database, boundary })",
+          "replace": "VerifiedChainEnd::More(RestoreContinuation { database: DatabaseId([0u8; 16]), boundary })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
+          "function": "finish",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "same_time": {
+      "defect": "The head comparison ignores the signed commit instant.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/restored.rs",
+          "find": "            && restore_time_micros == other.restore_time_micros",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/restored.rs",
+          "function": "same",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "adjacent_caps": {
+      "defect": "Each entry is compared with its immediate successor alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
+          "find": "&&& forall|j: int| 0 <= j < i ==>",
+          "replace": "&&& forall|j: int| 0 <= j < i && j == i - 1 ==>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
+          "function": "decided",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
+          "function": "extend",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
+          "function": "prefix",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/rtdb/dependencies/restore_pages/walk.rs",
+          "function": "forward",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/rtdb/dependencies/restore_pages/walk.rs",
+          "function": "pending",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/rtdb/dependencies/restore_pages/walk.rs",
+          "function": "pending",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "restart_each_page": {
+      "defect": "A client restarts a fresh marker lookup at every page break.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/restore_pages/walk.rs",
+          "find": "start = RestoreChainStart::Continue(next);",
+          "replace": "start = RestoreChainStart::FromMarker(next.marker());"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/restore_pages/walk.rs",
+          "function": "paged",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    }
+  }
+}

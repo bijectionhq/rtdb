@@ -7,8 +7,8 @@ RESTORE-CHAIN: the client's walk of an authenticated restore chain page (374e2d8
 
 Production correspondence (`shells/restore-chain.json`):
 `rust/crates/adapter-server/src/protocol/seal_evidence.rs` `verify_restore_chain_page` (`Start.expected`),
-`verify_restore_chain_reply` (`Expected.unanchored`) and `verify_restore_chain_page_with` (`verify`, with
-`accepts`, `follow` and `finish` for its loop and its typed end).
+`verify_restore_chain_reply` (`Expected.unanchored`), and `ChainPage::{open, read, finish}` in
+`seal_evidence/chain_page.rs` (`verify`, with `accepts`, `follow` and `finish` for its loop and its typed end).
 
 The name and page-end projection uses the authenticated `marker_version` and `previous_marker`.
 It models equality to a supplied head at those coordinates. Production compares every signed field.
@@ -88,7 +88,7 @@ def finish (expected : Expected) (nonempty : Bool) : PageEnd → Option ChainEnd
   | .floor position authenticated =>
     if authenticated = true ∧ stopsBelow expected position = true then some (.floor position) else none
 
-/-- `verify_restore_chain_page_with`: the page's end when it verifies. -/
+/-- `ChainPage::read` then `ChainPage::finish`: the page's end when it verifies. -/
 def verify (start : Expected) (entries : List Link) (pageEnd : PageEnd) : Option ChainEnd :=
   if start = .marker 0 then none
   else
