@@ -549,6 +549,7 @@ entity TypedRead {
     -- A scope on the place label can use a compatible order over exact places it admits, opening the sections separately for each place.
     -- Ordered sections retain the effective valid slices and expiry of the versions that carry them.
     -- A valid-time selection excludes index keys without a live slice in the requested window before it resolves points.
+    -- An index stores an open end as the greatest instant, so a row selection that starts at that instant is refused rather than answered as empty.
     -- The page intersects each range with the exclusive keyset bound, merges the suffixes, and point-reads only candidates it needs through the limit and one lookahead.
     -- An exact stop must settle the projection, continuation and every dependency used for later comparison at the same pin.
     -- Count and byte overflow retain the first excluded match in the observed range and resume from the last delivered position.

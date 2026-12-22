@@ -807,6 +807,11 @@ impl Predicate {
         if !def.valid_time() && self.valid != ValidSelect::All {
             return Err(format!("Table {} has no valid time", def.table));
         }
+        // An index stores an open end as the greatest instant, so a window that starts there would skip every open row.
+        // An instant series keeps a sample at that instant and reads it through its own ranges.
+        if !def.instant_series() && self.valid.section_window().width() == 0 {
+            return Err("A valid-time selection starts before the greatest instant, which marks an open end".to_owned());
+        }
         filter.map_or(Ok(()), |filter| filter.check(def))
     }
 
@@ -916,6 +921,28 @@ mod tests {
         assert!(addresses.admits(&row_key(b"p\0member", b"a"), &ValidTime::ALWAYS));
         assert!(!addresses.admits(&row_key(b"p\0member", b"b"), &ValidTime::ALWAYS));
         assert!(!addresses.admits(&row_key(b"q\0member", b"a"), &ValidTime::ALWAYS));
+    }
+
+    #[test]
+    fn a_selection_an_index_cannot_hold_is_refused() {
+        use crate::model::ValidMode;
+        let def = |valid_mode| TableDef {
+            table: TableName::new("app", "t").unwrap(), columns: vec![], indexes: vec![], valid_mode, expires: false, place_by: None, domain: None,
+        };
+        let predicate = |valid| Predicate {
+            table: TableName::new("app", "t").unwrap(), places: BTreeSet::from([b"p".to_vec()]), families: BTreeSet::new(), valid, filter: None,
+        };
+        let open = ValidTime { from: 0, to: None };
+        for valid in [
+            ValidSelect::At(i64::MAX), ValidSelect::Present(i64::MAX), ValidSelect::Overlaps(ValidTime { from: i64::MAX, to: None }),
+        ] {
+            assert!(valid.admits(&open), "the open row is in the selection {valid:?} whose window is empty");
+            assert!(predicate(valid).check(&def(ValidMode::Period)).is_err(), "{valid:?}");
+            assert!(predicate(valid).check(&def(ValidMode::Instant)).is_ok(), "a series reads {valid:?} through its own ranges");
+        }
+        for valid in [ValidSelect::All, ValidSelect::At(i64::MAX - 1), ValidSelect::Present(i64::MAX - 1), ValidSelect::At(i64::MIN)] {
+            assert!(predicate(valid).check(&def(ValidMode::Period)).is_ok(), "{valid:?}");
+        }
     }
 
     #[test]

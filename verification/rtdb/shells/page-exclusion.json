@@ -113,6 +113,14 @@
       "require": {
         "the greatest instant leaves an expiry range open": "Compare::Le\\ =>\\ \\(None,\\ at\\.checked_add\\(1\\)\\),\\s*Compare::Eq\\ =>\\ \\(Some\\(\\*at\\),\\ at\\.checked_add\\(1\\)\\),"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/filter.rs"
+      ],
+      "require": {
+        "no selection starts where an index marks an open end": "if\\ !def\\.instant_series\\(\\)\\ \\&\\&\\ self\\.valid\\.section_window\\(\\)\\.width\\(\\)\\ ==\\ 0\\ \\{\\s*return Err\\("
+      }
     }
   ]
 }
