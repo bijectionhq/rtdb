@@ -358,6 +358,11 @@ impl LogkeeperLogs {
         self.tier.refresh_keepers().await.map_err(rtdb_log::log_error)
     }
 
+    /// The one client of this process, which every pool log shares.
+    pub(crate) fn client(&self) -> Result<Arc<logkeeper::Log>> {
+        self.tier.log().map_err(tier_error)
+    }
+
     pub(crate) fn start_retirements(&self) -> Result<()> {
         self.writes.member()?;
         self.tier.log().map_err(tier_error)?.start_retirements().map_err(rtdb_log::log_error)

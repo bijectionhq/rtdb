@@ -37,3 +37,7 @@ groups:
         expr: increase(keyhome_secondary_repair_stuck_total{job="rtdb"}[1h]) > 0
         annotations:
           summary: A corrupt secondary key-home copy could not be repaired and awaits an operator
+      - alert: RtdbWriterKeyStolen
+        expr: increase(logkeeper_writer_key_rival_batches_total{job="rtdb"}[1h]) > 0
+        annotations:
+          summary: Two different batches of one segment carry the signature of the same writer key, so the key is in other hands

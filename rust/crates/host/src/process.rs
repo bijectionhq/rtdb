@@ -386,6 +386,8 @@ struct NodeSettings {
     registers: rtdb_cell_due::due_store::DueStore,
     /// The head registers of the cell's pools (SPEC r4 §5.2), through Logkeeper.
     logs: rtdb_cell::lifecycle::LifecycleLogs,
+    /// The process's Logkeeper client, whose counts the node exports.
+    log_client: Arc<logkeeper::Log>,
     access: rtdb_cell::head_access::HeadAccess,
     own_log: rtdb_log::PoolLog,
     recovery_coverage: Option<Arc<dyn rtdb_keys::family_head::recovery::cell::CellCoverageRead>>,
@@ -742,7 +744,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders,
     };
     let follower_read_target = follower_read_target.unwrap_or(std::num::NonZeroU32::new(200).unwrap());
     let settings = NodeSettings {
-        effects, network, identity, registers, logs: lifecycle_logs, access, own_log, runtime, standing, store_admitted, configuration, allocation_limit_bytes, memory,
+        effects, network, identity, registers, logs: lifecycle_logs, log_client: logs.client()?, access, own_log, runtime, standing, store_admitted, configuration, allocation_limit_bytes, memory,
         recovery_coverage: region_recovery.as_ref().map(|recovery| Arc::clone(&recovery.coverage)),
         recovery_shipping: region_recovery.and_then(|recovery| recovery.shipping),
         peer, client, local, client_tls, advertise_host, cache_dir, local_compaction, drain_within, agent, history_policy,
@@ -905,6 +907,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                     own_log.append_capacity().map(|capacity| {
                         crate::logkeeper_logs::register_append_metrics(metrics, &cell, &pool, Arc::clone(capacity))
                     }).transpose()?,
+                    crate::metrics::register_writer_key(metrics, Arc::clone(&settings.log_client))?,
                 );
                 let seal_history = rtdb_cell_records::seal_history::SealHistory::new(
                     opener.buffers().object_store().clone(), opener.domain_name().into(),

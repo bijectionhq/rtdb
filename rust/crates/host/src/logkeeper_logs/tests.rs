@@ -560,3 +560,17 @@ async fn deferred_frames_refill_the_seat_and_publish_client_group_totals() {
     assert_eq!(counter("acked_submits"), count as f64);
     assert_eq!(counter("ack_elapsed_ns"), capacity.try_totals().unwrap().elapsed.as_nanos() as f64);
 }
+
+#[tokio::test]
+async fn a_node_exports_the_rival_batches_of_its_writer_key() {
+    use rtdb_observe::CatalogMetrics;
+
+    let (logs, _) = keeper_logs().await;
+    let registry = crate::metrics::Registry::new(
+        "node-1", rtdb_budget::memory::MemoryBudget::new(1 << 22), rtdb_effects::system::monotonic(),
+    ).unwrap();
+    let _registration = crate::metrics::register_writer_key(&registry, logs.client().unwrap()).unwrap();
+    let rows = registry.metrics().unwrap();
+    // monitoring/rtdb-alerts.yml names this series.
+    assert!(rows.rows().iter().any(|row| row.name() == "logkeeper_writer_key_rival_batches_total"));
+}
