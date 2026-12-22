@@ -55,9 +55,14 @@ pub(in crate::pipeline) use attempt::{RestoreAttempt, RestoreStep, Unsent};
 /// [`RestoreAttempt::finish`] opens it, and only `finish` reaches the private segment's writer. So the work cannot send,
 /// and its outcome cannot be used, without the decision that ends the attempt:
 ///
-/// - no append was started: the attempt is declined, whatever the error was. The private segment is fenced, the fence shows
-///   that it is empty and lets nothing in later, and the head returns to its parked base;
-/// - the append was started, or an earlier writer's fence holds its record: the attempt stands, and a retry finishes it.
+/// - no append was started, or the log refused the started one for certain: the attempt is declined, whatever the error
+///   was. The private segment is fenced, the fence shows that it is empty and lets nothing in later, and the head returns
+///   to its parked base;
+/// - the outcome of the append is unknown, or a fence holds a record: the attempt stands, and a retry finishes it. The error
+///   then says that the restore may have been applied.
+///
+/// The fence decides both cases, so a refusal that was wrong about the segment releases nothing. An equivocation is not
+/// such a refusal: another holder of the segment's key may have written there, so the mark stays.
 ///
 /// A decline that cannot be carried out leaves the pending mark: keepers without a fence quorum, or a register that does
 /// not answer or has moved. So does a writer that stops here. The next writer with the same retry then decides from its own
@@ -103,6 +108,28 @@ mod attempt {
         pending: logkeeper_contract::Pending,
         expected: logkeeper_contract::AppendExpectation,
         ticket: Option<GateTicket>,
+    }
+
+    /// Why an append did not land.
+    enum NotLanded {
+        /// No keeper took the record.
+        Refused(Anomaly),
+        /// The segment may hold it.
+        Unknown(Anomaly),
+    }
+
+    impl NotLanded {
+        fn of(error: logkeeper_contract::VerifiedAppendError) -> Self {
+            use logkeeper_contract::{VerifiedAppendError, WriteError};
+            match error {
+                VerifiedAppendError::Write(error @ WriteError::Definite(Refusal::Equivocated { .. })) => Self::unknown(write_anomaly(error)),
+                VerifiedAppendError::Write(error @ WriteError::Definite(_)) => Self::Refused(write_anomaly(error)),
+                VerifiedAppendError::Write(error @ WriteError::Unknown(_)) => Self::unknown(write_anomaly(error)),
+                VerifiedAppendError::ExpectationMismatch | VerifiedAppendError::InvalidAck(_) => Self::unknown(invalid_restore()),
+            }
+        }
+
+        fn unknown(error: Anomaly) -> Self { Self::Unknown(error.with_prior_use_unknown()) }
     }
 
     /// The working head, the private segment and its chain once the record is committed.
@@ -168,17 +195,27 @@ mod attempt {
                     return Ok(Some(((self.working, segment, chain), prepared)));
                 }
                 Ok(RestoreStep::Append { at, record, gate, prepared }) => {
-                    let started = self.start_append(at, record, gate.as_deref()).await;
-                    match started {
-                        Ok(started) => return Ok(Some((self.land(at, started).await?, prepared))),
-                        Err(error) => Some(error),
+                    let landed = match self.start_append(at, record, gate.as_deref()).await {
+                        Ok(started) => self.land(at, started).await,
+                        Err(error) => Err(NotLanded::Refused(error)),
+                    };
+                    match landed {
+                        Ok(landed) => return Ok(Some((landed, prepared))),
+                        Err(NotLanded::Unknown(error)) => return Err(error),
+                        Err(NotLanded::Refused(error)) => Some(error),
                     }
                 }
                 Ok(RestoreStep::Unchanged) => None,
                 Err(error) => Some(error),
             };
+            self.refuse(refused).await
+        }
+
+        /// Ends an attempt that sent nothing or was refused, unless the fence finds a record.
+        async fn refuse<T>(self, refused: Option<Anomaly>) -> Result<Option<T>> {
             match (self.decline().await?, refused) {
-                (_, Some(error)) => Err(error),
+                (RestoreEnd::Empty, Some(error)) => Err(error),
+                (RestoreEnd::Recorded, Some(error)) => Err(error.with_prior_use_unknown()),
                 (RestoreEnd::Empty, None) => Ok(None),
                 (RestoreEnd::Recorded, None) => Err(log_anomaly(Refusal::Busy)),
             }
@@ -234,19 +271,78 @@ mod attempt {
             }
         }
 
-        async fn land(self, at: Lsn, Started { pending, expected, ticket }: Started) -> Result<Landed> {
-            let Stage::Reserved { head, writer } = self.stage else { return Err(invalid_restore()) };
+        /// Waits for a started append. Every error after its acknowledgement leaves the committed record where it is.
+        async fn land(&self, at: Lsn, Started { pending, expected, ticket }: Started) -> std::result::Result<Landed, NotLanded> {
+            let Stage::Reserved { head, writer } = &self.stage else { return Err(NotLanded::unknown(invalid_restore())) };
             let segment = writer.segment().clone();
-            let verified = pending.resolve_verified(&segment, &expected, self.log.verifier.as_ref()).await.map_err(|error| match error {
-                logkeeper_contract::VerifiedAppendError::Write(error) => write_anomaly(error),
-                logkeeper_contract::VerifiedAppendError::ExpectationMismatch
-                | logkeeper_contract::VerifiedAppendError::InvalidAck(_) => invalid_restore(),
-            })?;
-            self.log.check_cell_writer().await.map_err(|error| log_anomaly(error).with_prior_use_unknown())?;
+            let verified = pending.resolve_verified(&segment, &expected, self.log.verifier.as_ref()).await.map_err(NotLanded::of)?;
+            self.log.check_cell_writer().await.map_err(|error| NotLanded::unknown(log_anomaly(error)))?;
             drop(ticket);
-            let (end, chain) = self.log.fence_restore(&segment).await?.recovered();
-            if verified.end() != at || end != at || verified.chain() != chain { return Err(invalid_restore()); }
-            Ok((head, segment, chain))
+            let (end, chain) = self.log.fence_restore(&segment).await.map_err(NotLanded::unknown)?.recovered();
+            if verified.end() != at || end != at || verified.chain() != chain { return Err(NotLanded::unknown(invalid_restore())); }
+            Ok((head.clone(), segment, chain))
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use logkeeper_contract::{AppendExpectation, Pending, Record as KeeperRecord, UnknownCause, WriteError};
+
+        use super::*;
+        use crate::{pipeline::tests::seated::restorable, test_support::Cell};
+
+        const RETRY: [u8; 32] = [7; 32];
+
+        /// The attempt ends as `finish` ends one whose append answered `error`, with the record in the segment when `stored`.
+        async fn ended(error: WriteError, stored: bool) -> (Anomaly, bool, bool) {
+            let cell = Cell::new();
+            let (log, mut writer, _) = restorable(&cell).await;
+            let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+            let base = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+            drop(writer);
+            let epoch = log.observe_head().await.unwrap().writer_epoch;
+            let registers = log.scoped_heads.as_ref().unwrap();
+            let (_, working, claim) = registers.begin_restore(&log.db, base.version, RETRY, epoch).await.unwrap();
+            let private = log.for_restore(&claim).unwrap();
+            let at = Lsn(base.value.recorded().0 + 1);
+            let mut attempt = RestoreAttempt::new(&private, Some(&claim), working);
+            attempt.reserve(at).await.unwrap();
+            let Stage::Reserved { writer, .. } = &attempt.stage else { panic!("the segment is reserved") };
+            let records = vec![KeeperRecord::plain(b"restore".to_vec().into(), [0; 32])];
+            let expected = AppendExpectation::for_records(writer.segment().id, at, &records, None).unwrap();
+            if stored { writer.append_with_ceiling(at, records, None).unwrap().await.unwrap(); }
+            let pending = Pending::new(expected, Box::pin(async move { Err(error) }));
+            let refused = match attempt.land(at, Started { pending, expected, ticket: None }).await {
+                Ok(_) => panic!("the append answered an error"),
+                Err(NotLanded::Unknown(error)) => error,
+                Err(NotLanded::Refused(error)) => attempt.refuse::<()>(Some(error)).await.unwrap_err(),
+            };
+            let marked = registers.restore_state(&log.db, RETRY, epoch).await.unwrap().is_some();
+            let returned = !marked && log.head().await.unwrap() == base;
+            (refused, marked, returned)
+        }
+
+        #[tokio::test]
+        async fn a_started_append_that_the_log_refuses_for_certain_returns_the_head() {
+            let (error, marked, returned) = ended(WriteError::Definite(Refusal::Unreachable), false).await;
+            assert!(returned && !marked, "no retry is needed to release the head");
+            assert!(!error.prior_use_unknown(), "nothing was restored");
+        }
+
+        #[tokio::test]
+        async fn a_started_append_with_an_unknown_outcome_keeps_the_mark() {
+            for stored in [false, true] {
+                let (error, marked, _) = ended(WriteError::unknown(UnknownCause::Append), stored).await;
+                assert!(marked, "stored: {stored}");
+                assert!(error.prior_use_unknown(), "stored: {stored}");
+            }
+        }
+
+        #[tokio::test]
+        async fn a_refusal_over_a_segment_that_holds_the_record_keeps_the_mark() {
+            let (error, marked, _) = ended(WriteError::Definite(Refusal::Unreachable), true).await;
+            assert!(marked, "the fence decides, not the refusal");
+            assert!(error.prior_use_unknown());
         }
     }
 }

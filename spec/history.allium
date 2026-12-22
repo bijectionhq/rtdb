@@ -1154,7 +1154,8 @@ rule RecordInPlaceRestore {
     -- The Beacon binds the admitted cover and retry digest, joins the owner register and preserves the incarnation and masks.
     -- A parked restore that ends before its append is declined, whatever the error was: the private segment is fenced and shown to be empty, and the head returns to its parked base.
     -- An append that the writer refuses before it claims a position counts as not started.
-    -- Once the append is started, or the segment holds its record, the restore stands and a retry finishes it.
+    -- A started append that the log refuses for certain is declined in the same way, unless the refusal is an equivocation or the fence finds a record.
+    -- Once the outcome of the append is unknown, or the segment holds its record, the restore stands and a retry finishes it. The error then says that the restore may have been applied.
     -- A writer that stops before its append, or that cannot carry out the decline, leaves the restore pending.
     -- The next writer with the same retry fences the segment the pending head names: it begins again or declines when that segment is empty, and finishes the record otherwise.
     -- A restore with another retry is refused as busy until then.

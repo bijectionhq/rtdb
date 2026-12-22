@@ -3342,3 +3342,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes `cargo test --locked -p rtdb-writer` (the flush cut tests now take `.task()`).
 - fix(writer): an archiving task that stops without an answer is a failed archive, reported as a warning. Nothing was compiled or run.
   Owes the tests of `rtdb-writer` (new: `an_archiving_task_that_stops_without_an_answer_is_a_failed_archive`).
+- fix(writer): a restore whose started append is refused for certain is declined, and an error that leaves the mark says that the restore may have been applied. Nothing was compiled, proved or run.
+  Owes the tests of `rtdb-writer` (new: `a_started_append_that_the_log_refuses_for_certain_returns_the_head`, `a_started_append_with_an_unknown_outcome_keeps_the_mark`, `a_refusal_over_a_segment_that_holds_the_record_keeps_the_mark`) and shell `hold-private-rewind` with its three new mutants.
+  No test refuses a started append with an equivocation.
