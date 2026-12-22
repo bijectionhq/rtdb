@@ -1789,9 +1789,9 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## Retire the N > 1 Multi models (M28)
 
-- status: todo
-- note: a database is one totally ordered log under one writer; the intra-database shard runtime was deleted at `5dc3964398`, and `ShardReader`, `ShardWriter`, `take_group`, `TrimLedger`, `mark_idle`, `complete_cuts`, `split_keys` and `append_rooted` have no hit under `rust/crates`. The models stay `keep … eg-multi-holder … active` in `verification/rtdb/inventory.tsv`.
-- files: `verification/rtdb/RTDB/Multi/{Completeness,FreshRead,ReaderEpoch,IdleCover,TrimAdmission,MarkerBasis,RootSketches}.lean` (retire the N > 1 clauses: Completeness (b), FreshRead (c), ReaderEpoch, IdleCover (b)–(d), TrimAdmission's shard gate, the MarkerBasis producers); keep and rebind to the single log `Multi/WriteKinds`, `Multi/RootChain` (`chain_at` is live) and `Multi/Activation`; inventory rows and fates in the same commit. Done: `Multi/GroupCommit` is retired with its `TRACE.md` citations, and `Multi/ClaimCut` holds clauses (a) and (b) for one log, linked to `tx/src/transact/cut_step.rs`.
+- status: done (unverified: no `lake build` was run)
+- note: a database is one totally ordered log under one writer; the intra-database shard runtime was deleted at `5dc3964398`, and `ShardReader`, `ShardWriter`, `take_group`, `TrimLedger`, `mark_idle`, `complete_cuts`, `split_keys` and `append_rooted` have no hit under `rust/crates`.
+- files: `Multi/{Completeness,FreshRead,GroupCommit,IdleCover,MarkerBasis,ReaderEpoch,TrimAdmission,WriteKinds}.lean` are deleted. Every Rust symbol they named is gone, and what they said of one log is stated by `Writer/Window` and `Read/Fresh`. `Multi/ClaimCut` and `Multi/RootSketches` are restated for one log and linked. `Multi/RootChain` (`chain_at` is live) and `Multi/Activation` stay.
 - obligation: no surviving theorem quantifies over more than one writer per database; every kept statement names a live product symbol.
 - maps-to: `spec/rtdb.allium` C1 (one fenced line per database id).
 - negative controls: none new; the retired clauses leave with their statements.

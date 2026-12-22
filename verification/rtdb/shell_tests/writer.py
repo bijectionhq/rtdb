@@ -1818,8 +1818,8 @@ class WriterShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
-    def test_every_write_kind_runs_on_its_shard_writer_at_n_above_one(self):
-        # RTDB.Multi.WriteKinds laws and Controls.
+    def test_a_write_window_is_judged_at_its_grant(self):
+        # RTDB.Writer.Window laws.
         shell = "write-kinds"
         for law, original, replacement in (
             ("a write whose not_before the window instant has not reached is not yet, with no decision",
@@ -2203,7 +2203,7 @@ class WriterShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
-    def test_a_shard_s_completeness_admits_no_later_frame_at_or_below(self):
+    def test_the_sequencer_s_last_only_rises(self):
         shell = "shard-completeness"
         for law, original, replacement in (
             ("the sequencer's last only rises as versions are taken",
