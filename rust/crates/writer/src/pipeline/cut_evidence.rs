@@ -519,8 +519,9 @@ impl WriteView<'_> {
     /// The archive's account of `segment` through `through`. The writer that appended the segment kept its packs before it
     /// sealed a park or rolled, so a missing one means lost evidence, and the records stay.
     async fn kept_records(&self, log: &DatabaseLog, segment: &SegmentRef, through: Lsn) -> Result<KeptRecords> {
-        self.archive_account(log, segment, through).await?.ok_or_else(|| Anomaly::from_code(crate::errors::PARK_TAIL_RETAINED,
-                "The archive does not hold every record of this segment"))
+        self.archive_account(log, segment, through).await?.ok_or_else(|| Anomaly::from_code(
+            crate::errors::PARK_TAIL_RETAINED, "The archive does not hold every record of this segment",
+        ))
     }
 
     pub(super) async fn archive_account(

@@ -2622,6 +2622,10 @@ async fn a_parked_segment_stays_while_the_archive_lacks_its_records() {
     assert_eq!(refused.code, crate::errors::PARK_TAIL_RETAINED);
     assert!(world.holds_key(segment.id));
     assert_eq!(log.segments.read(&segment, segment.genesis.base, 1).await.unwrap().records.len(), 1);
+
+    // The next writer opens all the same, and the segment stays.
+    let _next = wake(&cell, &log, cold).await;
+    assert!(world.holds_key(segment.id));
 }
 
 #[tokio::test]
