@@ -176,8 +176,11 @@ fn restore_readback(
     requested: &[u8], same_database: bool,
 ) -> (result: Option<bool>)
     ensures
-        result is Some <==> pending.base@.len() <= u32::MAX
-            && 81 + pending.base@.len() + pending.working@.len() <= isize::MAX,
+        result is Some <==> 0 < pending.base@.len() <= u32::MAX
+            && pending.working@.len() > 0
+            && 81 + pending.base@.len()
+                + (if pending.working@ == pending.base@ { 0int } else { pending.working@.len() as int })
+                <= isize::MAX,
         result matches Some(allowed) ==> allowed == (
             same_database && restore::matches_turn(*pending, requested@)
         ),
@@ -199,6 +202,75 @@ fn restore_readback(
     Some(restore::owns(Some(&held), Some(requested), same_database))
 }
 
+/// Every prefix containing the private tag, up through the end of the
+/// base, either is the entire claim or refuses both views. In particular
+/// removing the whole working image of an edit cannot release it.
+fn partial_restore(
+    write: [u8; 16], pending: &restore::PendingRestore<'_>, end: usize,
+) -> (out: Option<bool>)
+    requires
+        restore::representable(pending.base@, pending.working@),
+        20 <= end <= 81 + pending.base@.len(),
+    ensures
+        out is Some <==> pending.base@ == pending.working@ && end == 81 + pending.base@.len(),
+        out matches Some(released) ==> released,
+{
+    let Some(bytes) = restore::encode(write, pending) else { assert(false); return None; };
+    proof {
+        restore::recover(write@, pending.retry@, pending.predecessor_epoch, pending.base@, pending.working@);
+    }
+    let raw = &bytes[..end];
+    proof {
+        assert(raw@.take(20) =~= bytes@.take(20));
+        if end >= 81 {
+            assert(raw@[20] == bytes@[20]);
+            assert(raw@.skip(77).take(4) =~= bytes@.skip(77).take(4));
+            assert(restore::length(raw@.skip(77)) == restore::length(bytes@.skip(77)));
+            assert(restore::original(bytes@).len() == restore::length(bytes@.skip(77)));
+        }
+        if end == bytes.len() { assert(raw@ =~= bytes@); }
+    }
+    let public = restore::select(raw, true);
+    let working = restore::select(raw, false);
+    let release = restore::unstarted(raw);
+    assert(public.is_some() == working.is_some());
+    assert(public.is_some() == release.is_some());
+    let (_, _) = working?;
+    Some(release.is_some())
+}
+
+/// At the framing boundary write is an arbitrary stamp, including the
+/// placeholder before a comparison. The phase is the only byte that
+/// separates a complete claim from an edit stripped of its working head.
+proof fn claim_boundary(
+    write: Seq<u8>, retry: Seq<u8>, epoch: u64, base: Seq<u8>, working: Seq<u8>,
+)
+    requires write.len() == 16, retry.len() == 32, restore::representable(base, working), base != working,
+    ensures ({
+        let claim = restore::frame(write, retry, epoch, base, base);
+        let edit = restore::frame(write, retry, epoch, base, working);
+        let short = edit.take(claim.len() as int);
+        &&& claim.len() == 81 + base.len()
+        &&& edit.len() == claim.len() + working.len()
+        &&& short.take(20) == claim.take(20) && short.skip(21) == claim.skip(21)
+        &&& short[20] != claim[20]
+        &&& restore::fits(claim) && !restore::fits(short)
+    }),
+{
+    let claim = restore::frame(write, retry, epoch, base, base);
+    let edit = restore::frame(write, retry, epoch, base, working);
+    let short = edit.take(claim.len() as int);
+    restore::recover(write, retry, epoch, base, base);
+    restore::recover(write, retry, epoch, base, working);
+    reveal(restore::frame);
+    assert(short.take(20) =~= claim.take(20));
+    assert(short.skip(21) =~= claim.skip(21));
+    assert(short[20] != claim[20]);
+    assert(short.skip(77).take(4) =~= edit.skip(77).take(4));
+    assert(restore::length(short.skip(77)) == restore::length(edit.skip(77)));
+    assert(restore::original(edit).len() == restore::length(edit.skip(77)));
+}
+
 /// The private frame and a checked empty fence must name one turn and
 /// one segment. Held fields come from the working head under the tag of
 /// the conditional write. The two projections still require authentic
@@ -209,8 +281,11 @@ fn cancel_original(
     end: u64, same_genesis: bool, same_writer: bool,
 ) -> (result: Option<bool>)
     ensures
-        result is Some <==> pending.base@.len() <= u32::MAX
-            && 81 + pending.base@.len() + pending.working@.len() <= isize::MAX,
+        result is Some <==> 0 < pending.base@.len() <= u32::MAX
+            && pending.working@.len() > 0
+            && 81 + pending.base@.len()
+                + (if pending.working@ == pending.base@ { 0int } else { pending.working@.len() as int })
+                <= isize::MAX,
         result matches Some(allowed) ==> allowed == (
             same_database && restore::matches_turn(*pending, requested@)
             && held.0 == fenced.0 && held.1 == fenced.1 && end as int + 1 == held.1

@@ -6,8 +6,6 @@ mod revision;
 use restore::PendingRestore;
 use revision::{PREFIX, WIDTH as HEADER_SIZE};
 pub(crate) use restore::empty as empty_restore;
-#[cfg(test)]
-use restore::RESTORE_TAG;
 pub(crate) use annex_step::ControlBasis;
 pub use annex_records::{checked_control_body, control_record_key};
 pub use cut::RecordedCut;
@@ -2178,7 +2176,7 @@ mod tests {
             retry: [7; 32], predecessor_epoch: 0x0102_0304_0506_0708, base: b"original", working: b"working",
         };
         let mut bytes = restore::encode([9; HEADER_SIZE], &pending).unwrap();
-        assert_eq!(&bytes[..21], b"rtdb/head-restore/v9\0");
+        assert_eq!(&bytes[..21], b"rtdb/head-pending/v1\x01");
         assert_eq!(&bytes[21..37], &[9; 16]);
         assert_eq!(&bytes[37..69], &[7; 32]);
         assert_eq!(&bytes[69..77], &pending.predecessor_epoch.to_be_bytes());
@@ -2189,12 +2187,40 @@ mod tests {
         let (working, selected) = restore::select(&bytes, false).unwrap();
         assert_eq!(working, pending.working);
         assert_eq!(selected.as_ref(), Some(&pending));
-        for len in 21..89 {
+        for len in 20..=81 + pending.base.len() {
             assert_eq!(restore::select(&bytes[..len], false), None);
+            assert_eq!(restore::select(&bytes[..len], true), None);
+            assert_eq!(restore::unstarted(&bytes[..len]), None);
         }
         bytes[77..81].copy_from_slice(&u32::MAX.to_be_bytes());
         assert_eq!(restore::select(&bytes, true), None);
         assert!(restore::marked(&bytes));
+    }
+
+    #[test]
+    fn an_unedited_claim_keeps_one_copy_and_a_malformed_edit_can_never_open_as_that_claim() {
+        let pending = PendingRestore {
+            retry: [7; 32], predecessor_epoch: 2, base: b"original", working: b"original",
+        };
+        let mut bytes = restore::encode([9; HEADER_SIZE], &pending).unwrap();
+        assert_eq!(&bytes[..21], b"rtdb/head-pending/v1\0");
+        assert_eq!(&bytes[81..], pending.base);
+        assert_eq!(restore::decode(&bytes).as_ref(), Some(&pending));
+        assert_eq!(restore::unstarted(&bytes), Some(pending.base));
+        for len in 20..bytes.len() {
+            assert!(restore::marked(&bytes[..len]));
+            assert!(restore::decode(&bytes[..len]).is_none());
+        }
+        bytes.extend_from_slice(pending.base);
+        for phase in [0, 1, 2, 255] {
+            bytes[20] = phase;
+            assert!(restore::select(&bytes, false).is_none());
+            assert!(restore::select(&bytes, true).is_none());
+            assert!(restore::unstarted(&bytes).is_none());
+        }
+        bytes[..21].copy_from_slice(b"rtdb/head-restore/v9\0");
+        assert!(restore::decode(&bytes).is_none());
+        assert!(decode_head_record(&bytes).is_none());
     }
 
     #[test]
@@ -2926,9 +2952,9 @@ mod tests {
 
         let pending = PendingRestore { retry: [4; 32], predecessor_epoch: 1, base: &current, working: &current }.encode().unwrap();
         let mut legacy = b"rtdb/head-restore/v7\0".to_vec();
-        legacy.extend_from_slice(&pending[RESTORE_TAG.len()..RESTORE_TAG.len() + HEADER_SIZE]);
+        legacy.extend_from_slice(&pending[PREFIX..PREFIX + HEADER_SIZE]);
         legacy.extend_from_slice(&[0u8; 24]);
-        legacy.extend_from_slice(&pending[RESTORE_TAG.len() + HEADER_SIZE..]);
+        legacy.extend_from_slice(&pending[PREFIX + HEADER_SIZE..]);
         assert!(restore::decode(&legacy).is_none());
     }
 
@@ -2947,8 +2973,8 @@ mod tests {
 
         let pending = PendingRestore { retry: [4; 32], predecessor_epoch: 1, base: &current, working: &current }.encode().unwrap();
         let mut legacy = b"rtdb/head-restore/v4\0".to_vec();
-        legacy.extend_from_slice(&pending[RESTORE_TAG.len()..RESTORE_TAG.len() + 16]);
-        legacy.extend_from_slice(&pending[RESTORE_TAG.len() + HEADER_SIZE..]);
+        legacy.extend_from_slice(&pending[PREFIX..PREFIX + 16]);
+        legacy.extend_from_slice(&pending[PREFIX + HEADER_SIZE..]);
         assert!(restore::decode(&legacy).is_none());
     }
 
@@ -2982,7 +3008,7 @@ mod tests {
 
         let pending = PendingRestore { retry: [4; 32], predecessor_epoch: 1, base: &current, working: &current }.encode().unwrap();
         let mut legacy_restore = b"rtdb/head-restore/v6\0".to_vec();
-        legacy_restore.extend_from_slice(&pending[RESTORE_TAG.len()..]);
+        legacy_restore.extend_from_slice(&pending[PREFIX..]);
         assert!(restore::decode(&legacy_restore).is_none());
     }
 

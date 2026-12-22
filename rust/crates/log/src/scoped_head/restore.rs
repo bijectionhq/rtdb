@@ -1,5 +1,6 @@
-//! A pending restore stores a public base and a private working head
-//! under a single tag. Every read selects one of those two byte ranges.
+//! A claim stores its parked base once. Only a private edit adds
+//! a second head. The discriminator and exact base length keep a
+//! truncated edit from being interpreted as an untouched claim.
 
 #![allow(unexpected_cfgs)]
 
@@ -9,7 +10,9 @@ use logkeeper_contract::BatchSeal;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-pub(super) const RESTORE_TAG: &[u8; revision::PREFIX] = b"rtdb/head-restore/v9\0";
+pub(super) const RESTORE_TAG: &[u8; revision::PREFIX - 1] = b"rtdb/head-pending/v1";
+pub(super) const CLAIM: u8 = 0;
+pub(super) const EDIT: u8 = 1;
 const HEADER_SIZE: usize = 16;
 // Metadata preceding the base and working byte strings.
 const FIXED: usize = 21 + HEADER_SIZE + 32 + 8 + 4;
@@ -61,48 +64,93 @@ proof fn width_length(raw: Seq<u8>)
     assert(width(n) =~= raw.take(4));
 }
 
+pub(super) open spec fn size(base: Seq<u8>, working: Seq<u8>) -> int {
+    81 + base.len() + (if working == base { 0int } else { working.len() as int })
+}
+
+pub(super) open spec fn representable(base: Seq<u8>, working: Seq<u8>) -> bool {
+    0 < base.len() <= u32::MAX && 0 < working.len() && size(base, working) <= isize::MAX
+}
+
+#[verifier::opaque]
 pub(super) open spec fn frame(
     write: Seq<u8>, retry: Seq<u8>, epoch: u64, base: Seq<u8>, working: Seq<u8>,
 ) -> Seq<u8> {
-    RESTORE_TAG@ + write + retry + big_endian::bytes(epoch) + width(base.len() as u32) + base + working
+    let tag = RESTORE_TAG@ + seq![if working == base { CLAIM } else { EDIT }];
+    let tail = if working == base { Seq::empty() } else { working };
+    tag + write + retry + big_endian::bytes(epoch) + width(base.len() as u32) + base + tail
 }
 
-pub(super) open spec fn fits(raw: Seq<u8>) -> bool {
-    raw.len() >= 81 && wrapped(raw)
-        && 81 + length(raw.skip(77)) <= raw.len()
+pub(super) open spec fn claimed(raw: Seq<u8>) -> bool {
+    raw.len() >= 21 && raw[20] == CLAIM
 }
 
 pub(super) open spec fn wrapped(raw: Seq<u8>) -> bool {
-    raw.len() >= RESTORE_TAG@.len() && raw.take(RESTORE_TAG@.len() as int) == RESTORE_TAG@
+    raw.len() >= 20 && raw.take(20) == RESTORE_TAG@
+}
+
+pub(super) open spec fn original(raw: Seq<u8>) -> Seq<u8> {
+    raw.skip(81).take(length(raw.skip(77)) as int)
+}
+
+pub(super) open spec fn current(raw: Seq<u8>) -> Seq<u8> {
+    if claimed(raw) { original(raw) } else { raw.skip(81).skip(length(raw.skip(77)) as int) }
+}
+
+pub(super) open spec fn fits(raw: Seq<u8>) -> bool {
+    &&& raw.len() >= 81 && wrapped(raw)
+    &&& length(raw.skip(77)) > 0
+    &&& if claimed(raw) {
+        81 + length(raw.skip(77)) == raw.len()
+    } else {
+        raw[20] == EDIT && 81 + length(raw.skip(77)) < raw.len() && original(raw) != current(raw)
+    }
+}
+
+pub(super) proof fn same_prefix(x: Seq<u8>, y: Seq<u8>)
+    requires x.len() >= 21, y.len() >= 21, x.take(21) == y.take(21),
+    ensures wrapped(x) == wrapped(y), claimed(x) == claimed(y),
+{
+    assert(x.take(21).take(20) =~= x.take(20));
+    assert(y.take(21).take(20) =~= y.take(20));
+    assert(x.take(21)[20] == x[20] && y.take(21)[20] == y[20]);
 }
 
 pub(super) proof fn recover(
     write: Seq<u8>, retry: Seq<u8>, epoch: u64, base: Seq<u8>, working: Seq<u8>,
 )
-    requires write.len() == 16, retry.len() == 32, base.len() <= u32::MAX,
+    requires write.len() == 16, retry.len() == 32, 0 < base.len() <= u32::MAX, 0 < working.len(),
     ensures ({
         let raw = frame(write, retry, epoch, base, working);
         &&& wrapped(raw)
         &&& fits(raw)
-        &&& raw.len() == 81 + base.len() + working.len()
+        &&& raw.len() == size(base, working)
+        &&& claimed(raw) == (base == working)
+        &&& base == working ==> raw.skip(81) == base
         &&& raw.subrange(21, 37) == write
         &&& raw.subrange(37, 69) == retry
         &&& big_endian::value(raw.skip(69)) == epoch
-        &&& raw.skip(81).take(length(raw.skip(77)) as int) == base
-        &&& raw.skip(81).skip(length(raw.skip(77)) as int) == working
+        &&& original(raw) == base
+        &&& current(raw) == working
     }),
 {
+    reveal(frame);
     let raw = frame(write, retry, epoch, base, working);
     big_endian::value_bytes(epoch);
     length_width(base.len() as u32);
-    assert(raw.take(21) =~= RESTORE_TAG@);
+    assert(raw.take(20) =~= RESTORE_TAG@);
+    assert(raw[20] == if base == working { CLAIM } else { EDIT });
     assert(raw.subrange(21, 37) =~= write);
     assert(raw.subrange(37, 69) =~= retry);
     assert(raw.skip(69).take(8) =~= big_endian::bytes(epoch));
     assert(raw.skip(77).take(4) =~= width(base.len() as u32));
     assert(length(raw.skip(77)) == base.len());
     assert(raw.skip(81).take(base.len() as int) =~= base);
-    assert(raw.skip(81).skip(base.len() as int) =~= working);
+    if base != working {
+        assert(raw.skip(81).skip(base.len() as int) =~= working);
+    } else {
+        assert(raw.skip(81) =~= base);
+    }
 }
 
 }
@@ -114,13 +162,10 @@ pub(super) fn marked(bytes: &[u8]) -> bool {
     let yes = bytes.starts_with(RESTORE_TAG);
     #[cfg(verus_keep_ghost)]
     proof! {
-        assert(RESTORE_TAG@.len() == 21);
-        if yes {
-            assert(bytes@.take(21) =~= RESTORE_TAG@);
-        }
+        if yes { assert(bytes@.take(20) =~= RESTORE_TAG@); }
         if wrapped(bytes@) {
             assert forall|i: int| 0 <= i < RESTORE_TAG@.len() implies bytes@[i] == RESTORE_TAG@[i] by {
-                assert(bytes@.take(21)[i] == bytes@[i]);
+                assert(bytes@.take(20)[i] == bytes@[i]);
             };
         }
     }
@@ -144,28 +189,32 @@ fn split_length(bytes: &[u8]) -> Option<(u32, &[u8])> {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out is Some <==> pending.base@.len() <= u32::MAX
-            && 81 + pending.base@.len() + pending.working@.len() <= isize::MAX,
+        out is Some <==> representable(pending.base@, pending.working@),
         out matches Some(bytes) ==> bytes@ == frame(
             write@, pending.retry@, pending.predecessor_epoch, pending.base@, pending.working@,
-        ) && bytes@.len() == 81 + pending.base@.len() + pending.working@.len(),
+        ) && bytes@.len() == size(pending.base@, pending.working@),
 ))]
 pub(super) fn encode(write: [u8; HEADER_SIZE], pending: &PendingRestore<'_>) -> Option<Vec<u8>> {
-    if pending.base.len() > u32::MAX as usize { return None; }
-    let size = FIXED.checked_add(pending.base.len())?.checked_add(pending.working.len())?;
+    if pending.base.is_empty() || pending.working.is_empty() || pending.base.len() > u32::MAX as usize {
+        return None;
+    }
+    let claim = untouched(pending);
+    let extra = if claim { 0 } else { pending.working.len() };
+    let size = FIXED.checked_add(pending.base.len())?.checked_add(extra)?;
     if size > isize::MAX as usize { return None; }
     let n = pending.base.len() as u32;
     let length = [(n >> 24) as u8, (n >> 16) as u8, (n >> 8) as u8, n as u8];
     #[cfg(verus_keep_ghost)]
-    proof! { assert(length@ =~= width(n)); };
+    proof! { reveal(frame); assert(length@ =~= width(n)); };
     let mut bytes = Vec::with_capacity(size);
     bytes.extend_from_slice(RESTORE_TAG);
+    bytes.push(if claim { CLAIM } else { EDIT });
     bytes.extend_from_slice(&write);
     bytes.extend_from_slice(&pending.retry);
     bytes.extend_from_slice(&big_endian::encode(pending.predecessor_epoch));
     bytes.extend_from_slice(&length);
     bytes.extend_from_slice(pending.base);
-    bytes.extend_from_slice(pending.working);
+    if !claim { bytes.extend_from_slice(pending.working); }
     Some(bytes)
 }
 
@@ -176,18 +225,38 @@ pub(super) fn encode(write: [u8; HEADER_SIZE], pending: &PendingRestore<'_>) -> 
             pending.retry@, pending.predecessor_epoch, pending.base@, pending.working@),
         out matches Some(pending) ==> pending.retry@ == bytes@.subrange(37, 69)
             && pending.predecessor_epoch == big_endian::value(bytes@.skip(69))
-            && pending.base@ == bytes@.skip(81).take(length(bytes@.skip(77)) as int)
-            && pending.working@ == bytes@.skip(81).skip(length(bytes@.skip(77)) as int),
+            && pending.base@ == original(bytes@)
+            && pending.working@ == current(bytes@)
+            && claimed(bytes@) == (pending.base@ == pending.working@),
 ))]
 pub(super) fn decode(bytes: &[u8]) -> Option<PendingRestore<'_>> {
     if !marked(bytes) || bytes.len() < FIXED { return None; }
-    let offset = RESTORE_TAG.len() + HEADER_SIZE;
+    let offset = RESTORE_TAG.len() + 1 + HEADER_SIZE;
     let mut retry = [0u8; 32];
     retry.copy_from_slice(&bytes[offset..offset + 32]);
     let (predecessor_epoch, rest) = big_endian::split(&bytes[offset + 32..])?;
     let (length, rest) = split_length(rest)?;
-    let (base, working) = rest.split_at_checked(length as usize)?;
-    Some(PendingRestore { retry, predecessor_epoch, base, working })
+    let (base, tail) = rest.split_at_checked(length as usize)?;
+    if base.is_empty() { return None; }
+    let working = if bytes[20] == CLAIM {
+        if !tail.is_empty() { return None; }
+        base
+    } else {
+        if bytes[20] != EDIT || tail.is_empty() { return None; }
+        tail
+    };
+    let pending = PendingRestore { retry, predecessor_epoch, base, working };
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        reveal(frame);
+        assert(rest@ =~= bytes@.skip(81));
+        assert(length == self::length(bytes@.skip(77)));
+        assert(base@ == original(bytes@));
+        assert(working@ == current(bytes@));
+        assert(claimed(bytes@) == (bytes[20] == CLAIM));
+    }
+    if bytes[20] == EDIT && untouched(&pending) { return None; }
+    Some(pending)
 }
 
 /// A private object has two evidence views. Neither is the public
@@ -200,8 +269,8 @@ pub(super) fn decode(bytes: &[u8]) -> Option<PendingRestore<'_>> {
         out matches Some((selected, Some(pending))) ==> fits(bytes@)
             && bytes@.subrange(37, 69) == pending.retry@
             && big_endian::value(bytes@.skip(69)) == pending.predecessor_epoch
-            && pending.base@ == bytes@.skip(81).take(length(bytes@.skip(77)) as int)
-            && pending.working@ == bytes@.skip(81).skip(length(bytes@.skip(77)) as int)
+            && pending.base@ == original(bytes@)
+            && pending.working@ == current(bytes@)
             && selected@ == if base { pending.base@ } else { pending.working@ },
 ))]
 pub(super) fn select(bytes: &[u8], base: bool) -> Option<(&[u8], Option<PendingRestore<'_>>)> {
@@ -235,7 +304,7 @@ pub(super) open spec fn matches_turn(held: PendingRestore<'_>, input: Seq<u8>) -
         out matches Some(input) ==> matches_turn(*pending, input@),
 ))]
 pub(super) fn issue(pending: &PendingRestore<'_>) -> Option<[u8; TURN]> {
-    let start = RESTORE_TAG.len();
+    let start = RESTORE_TAG.len() + 1;
     let end = start + HEADER_SIZE;
     if pending.base.len() < end { return None; }
     let mut input = [0u8; TURN];
@@ -561,13 +630,11 @@ fn untouched(pending: &PendingRestore<'_>) -> bool {
 /// is byte-for-byte identical to its parked base.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out is Some <==> fits(bytes@)
-            && bytes@.skip(81).take(length(bytes@.skip(77)) as int)
-                == bytes@.skip(81).skip(length(bytes@.skip(77)) as int),
-        out matches Some(base) ==> base@ == bytes@.skip(81).take(length(bytes@.skip(77)) as int),
+        out is Some <==> fits(bytes@) && original(bytes@) == current(bytes@),
+        out matches Some(base) ==> base@ == original(bytes@),
 ))]
 pub(super) fn unstarted(bytes: &[u8]) -> Option<&[u8]> {
     let pending = decode(bytes)?;
-    let unchanged = untouched(&pending);
+    let unchanged = bytes[20] == CLAIM;
     if unchanged { Some(pending.base) } else { None }
 }

@@ -3132,6 +3132,9 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - Verus `parked_receipt` checks both exposed epochs over the pinned batch encoding.
   `masking_witness` distinguishes a stamp from a rewind by the final masking position.
   Birth, saved scope, root publication, caller authentication and delivery still require refinement.
+- Verus `partial_restore` checks the compact claim encoding and the explicit edit phase.
+  A claim stores its base once. Removing all working bytes of an edit cannot turn it into a claim.
+  Validity and completeness of the opaque inner head bytes remain open.
 - Verus `rollback::cycle_round` and `cycle_history` connect production framing and cancellation to repeated equal-payload claims.
   `public_probe` witnesses an immediate success and a delayed refusal in one legal delivery trace.
   `public_count` and `returning_states` derive the exact count on this restricted comparison language.

@@ -218,7 +218,7 @@ During a restore, the administrative reader uses the original head and the resto
 Each reads its own evidence.
 Both retain the private wrapper as the object matched by the tag, so neither view can authorize a public edit.
 The [revision](../../rust/crates/log/src/scoped_head/revision.rs) counts successful conditional writes to one database head, starting at zero.
-It follows a 21-byte format discriminator in all three envelopes, `current`, `chained` and `restore`.
+It follows a 21-byte discriminator in the current, chained and pending envelopes.
 The chained form stores the predecessor epoch and digest immediately after the birth and restore evidence.
 Each write advances the big-endian 128-bit revision from the complete object under the provider tag.
 A short header or exhausted revision refuses the write before submission.
@@ -240,11 +240,18 @@ An implementation preserving those comparison answers needs that many distinguis
 The ordinal `k` suffices for this experiment, requiring 127 bits in a fixed-width code.
 The full protocol must also represent private working heads and unrelated edits.
 
-The [restore wrapper](../../rust/crates/log/src/scoped_head/restore.rs) adds 81 bytes to the two encoded heads.
-Its 21-byte prefix precedes a 16-byte revision, 32-byte retry identity, eight-byte predecessor epoch and four-byte base length.
+The [restore wrapper](../../rust/crates/log/src/scoped_head/restore.rs) adds 81 bytes of framing.
+Its 20-byte tag and one-byte phase precede a 16-byte revision, 32-byte retry identity, eight-byte predecessor epoch and four-byte base length.
 All three integers use big-endian order.
-The working head occupies the remaining bytes.
-A marked object with a truncated header or an impossible length cannot be opened as a public value.
+Phase zero stores the exact parked base once, saving one entire head including its evidence.
+Both views select that base.
+Phase one requires a nonempty working head distinct from the stored base.
+It occupies the remaining bytes after the base.
+Removing the working bytes leaves a truncated phase-one object.
+At the same outer stamp the phase byte alone distinguishes that truncated edit from a complete claim.
+This includes the placeholder stamp used before submission.
+It cannot be read as an untouched claim or used for cancellation.
+The private tag excludes public access even when the phase or length is malformed.
 Every private log handle opens from a captured claim in this database's own register.
 The seal input carries the 32-byte retry identity, eight-byte predecessor epoch and 16-byte revision of the stored parked base.
 This 56-byte input is unchanged across working edits because they retain that base.

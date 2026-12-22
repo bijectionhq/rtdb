@@ -441,7 +441,7 @@ proof fn frame_after_stamp(
     base: Seq<u8>, working: Seq<u8>, original: Seq<u8>,
 )
     requires
-        original.len() == 16, retry.len() == 32, base.len() <= u32::MAX,
+        original.len() == 16, retry.len() == 32, 0 < base.len() <= u32::MAX, 0 < working.len(),
         draft == restore::frame(original, retry, epoch, base, working),
         draft.take(21) == staged.take(21), draft.skip(37) == staged.skip(37), draft.len() == staged.len(),
     ensures
@@ -449,9 +449,11 @@ proof fn frame_after_stamp(
         restore::fits(staged),
         staged.subrange(37, 69) == retry,
         super::big_endian::value(staged.skip(69)) == epoch,
-        staged.skip(81).take(restore::length(staged.skip(77)) as int) == base,
-        staged.skip(81).skip(restore::length(staged.skip(77)) as int) == working,
+        restore::original(staged) == base,
+        restore::current(staged) == working,
+        base == working ==> staged.skip(81) == base,
 {
+    reveal(restore::frame);
     restore::recover(original, retry, epoch, base, working);
     let stamp = staged.subrange(21, 37);
     let expected = restore::frame(stamp, retry, epoch, base, working);
@@ -486,7 +488,7 @@ spec fn cycle_image(raw: Seq<u8>, retry: Seq<u8>, epoch: u64, i: int) -> Seq<u8>
 
 spec fn admissible_base(raw: Seq<u8>, retry: Seq<u8>) -> bool {
     &&& 37 <= raw.len() <= u32::MAX
-    &&& 81 + 2 * raw.len() <= isize::MAX
+    &&& 81 + raw.len() <= isize::MAX
     &&& !restore::wrapped(raw)
     &&& retry.len() == 32
 }
@@ -507,15 +509,15 @@ proof fn cycle_shape(raw: Seq<u8>, retry: Seq<u8>, epoch: u64, i: int)
             &&& revision::number(base) + 4 <= u128::MAX
             &&& restore::fits(bytes)
             &&& bytes == restore::frame(bytes.subrange(21, 37), retry, epoch, base, base)
-            &&& bytes.skip(81).take(restore::length(bytes.skip(77)) as int) == base
-            &&& bytes.skip(81).skip(restore::length(bytes.skip(77)) as int) == base
+            &&& restore::original(bytes) == base
+            &&& restore::current(bytes) == base
         }
     }),
 {
     reveal(cycle_image);
     if i % 2 == 0 {
         age_bytes(raw, i);
-        assert(restore::RESTORE_TAG@.len() == 21);
+        restore::same_prefix(raw, at_age(raw, i));
     } else {
         assert((i - 1) % 2 == 0 && i + 3 <= u128::MAX);
         age_bytes(raw, i - 1);
@@ -738,11 +740,12 @@ proof fn returning_states(raw: Seq<u8>, retry: Seq<u8>, epoch: u64)
 /// physical generation survive a cancellation.
 fn claim_round(base: &[u8], retry: [u8; 32], epoch: u64) -> (out: (Vec<u8>, Vec<u8>))
     requires
-        37 <= base@.len() <= u32::MAX, 81 + 2 * base@.len() <= isize::MAX,
+        37 <= base@.len() <= u32::MAX, 81 + base@.len() <= isize::MAX,
         !restore::wrapped(base@), revision::number(base@) + 2 <= u128::MAX,
     ensures
         offered(Some(base@), out.0@), offered(Some(out.0@), out.1@),
         out.0@ == restore::frame(out.0@.subrange(21, 37), retry@, epoch, base@, base@),
+        out.0@.len() == 81 + base@.len(), out.0@.skip(81) == base@,
         out.1@.len() == base@.len(), !restore::wrapped(out.1@),
         out.1@.take(21) == base@.take(21), out.1@.skip(37) == base@.skip(37),
         revision::number(out.1@) == revision::number(base@) + 2,
@@ -756,6 +759,7 @@ fn claim_round(base: &[u8], retry: [u8; 32], epoch: u64) -> (out: (Vec<u8>, Vec<
     let Ok(()) = revision::stamp(Some(base), &mut staged) else { assert(false); return (staged, Vec::new()); };
     proof {
         frame_after_stamp(draft, staged@, retry@, epoch, base@, base@, empty@);
+        assert(staged@.skip(81) == base@);
     }
     let Some(current) = restore::decode(&staged) else { assert(false); return (staged, Vec::new()); };
     assert(current.base@ == current.working@);
@@ -766,7 +770,7 @@ fn claim_round(base: &[u8], retry: [u8; 32], epoch: u64) -> (out: (Vec<u8>, Vec<
     released.extend_from_slice(untouched);
     assert(released@ =~= base@);
     let Ok(()) = revision::stamp(Some(&staged), &mut released) else { assert(false); return (staged, released); };
-    assert(restore::RESTORE_TAG@.len() == 21);
+    proof { restore::same_prefix(base@, released@); }
     (staged, released)
 }
 
@@ -798,11 +802,12 @@ proof fn same_stamp(x: Seq<u8>, y: Seq<u8>)
 proof fn unique_claim(x: Seq<u8>, y: Seq<u8>, retry: Seq<u8>, epoch: u64, base: Seq<u8>)
     requires
         x.len() >= 37, y.len() >= 37, revision::number(x) == revision::number(y),
-        retry.len() == 32, base.len() <= u32::MAX,
+        retry.len() == 32, 0 < base.len() <= u32::MAX,
         x == restore::frame(x.subrange(21, 37), retry, epoch, base, base),
         y == restore::frame(y.subrange(21, 37), retry, epoch, base, base),
     ensures x == y,
 {
+    reveal(restore::frame);
     let a = x.subrange(21, 37);
     let b = y.subrange(21, 37);
     restore::recover(a, retry, epoch, base, base);
@@ -854,7 +859,7 @@ fn cycle_round(
 /// and exact base copy for every well-sized public object and turn.
 fn claim_and_cancel(base: &[u8], retry: [u8; 32], epoch: u64) -> (released: Vec<u8>)
     requires
-        37 <= base@.len() <= u32::MAX, 81 + 2 * base@.len() <= isize::MAX,
+        37 <= base@.len() <= u32::MAX, 81 + base@.len() <= isize::MAX,
         !restore::wrapped(base@),
     ensures
         !restore::wrapped(released@),
@@ -865,7 +870,7 @@ fn claim_and_cancel(base: &[u8], retry: [u8; 32], epoch: u64) -> (released: Vec<
     initial.extend_from_slice(base);
     assert(initial@ =~= base@);
     let Ok(()) = revision::stamp(None, &mut initial) else { assert(false); return initial; };
-    assert(restore::RESTORE_TAG@.len() == 21);
+    proof { restore::same_prefix(base@, initial@); }
     let (staged, released) = claim_round(&initial, retry, epoch);
     let (again, rebound) = claim_round(&released, retry, epoch);
     proof {
@@ -991,8 +996,11 @@ proof fn no_rebinding(
 /// public selectors. Even equal-length heads need full comparison.
 fn untouched(write: [u8; 16], pending: &restore::PendingRestore<'_>) -> (out: Option<bool>)
     ensures
-        out is Some <==> pending.base@.len() <= u32::MAX
-            && 81 + pending.base@.len() + pending.working@.len() <= isize::MAX,
+        out is Some <==> 0 < pending.base@.len() <= u32::MAX
+            && pending.working@.len() > 0
+            && 81 + pending.base@.len()
+                + (if pending.working@ == pending.base@ { 0int } else { pending.working@.len() as int })
+                <= isize::MAX,
         out matches Some(allowed) ==> allowed == (pending.base@ == pending.working@),
 {
     let stored = restore::encode(write, pending)?;
