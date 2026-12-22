@@ -5,7 +5,7 @@ use rtdb_catalog::proto::publication;
 use rtdb_catalog::{CatalogTrie, NoSuccessors};
 use crate::footprint::{PageKind, Reach, Site, footprint};
 use rtdb_blob::{key::ObjectKey, error::SUCCESSOR_MOVED};
-use rtdb_unit_store::{publication::UploadTag, unit_store::UnitStore};
+use rtdb_unit_store::{publication::{LandedSwaps, UploadTag}, unit_store::UnitStore};
 use rtdb_unit_store::page_view::{PageView, PatchPage};
 use rtdb_unit_store::keyrings::{KeyringCommit, KeyringRegions, LeafPuncture, NonEmptySuccessors, ObjectChange, ObjectErasure, PageSuccessor, PublicationKeys, Successor};
 use {rtdb_value::{error::{Anomaly, ConflictKind, Kind, Result}, id::TableRef, timestamp::Timestamp}, rtdb_keys::names::KeyringId, rtdb_keys::names::UnitSeal};
@@ -402,10 +402,11 @@ impl<'a> EraseSwap<'a> {
     /// Deletes `objects` and then releases this attempt's claims on them, and on no other object: a claim that the attempt
     /// took after the caller chose `objects` stays.
     async fn retire_uploads(&self, uploads: &UploadTag, objects: &BTreeSet<ObjectKey>) -> Result<()> {
+        let mut gone = Vec::with_capacity(objects.len());
         for object in objects {
-            self.storage.object_retirement().retire(self.storage.store().as_ref(), object).await?;
+            gone.push(self.storage.object_retirement().retire(self.storage.store().as_ref(), object).await?);
         }
-        uploads.release_objects(objects).await
+        uploads.release_retired(&gone).await
     }
 
     /// Settles upload claims per target ring when a multi-ring swap stops partway:
@@ -417,10 +418,10 @@ impl<'a> EraseSwap<'a> {
         issuer: Uuid,
         position: u64,
         uploads: &UploadTag,
-        landed_objects: &BTreeSet<ObjectKey>,
+        landed: &LandedSwaps,
         ambiguous_objects: &BTreeSet<ObjectKey>,
     ) {
-        if let Err(error) = self.try_settle_partial_swap(issuer, uploads, landed_objects, ambiguous_objects).await {
+        if let Err(error) = self.try_settle_partial_swap(issuer, uploads, landed, ambiguous_objects).await {
             tracing::warn!(%issuer, position, code = %error.code.name,
                 "Could not finish partial erase swap cleanup; bounded-lease claims remain for collection");
         }
@@ -430,18 +431,18 @@ impl<'a> EraseSwap<'a> {
         &self,
         issuer: Uuid,
         uploads: &UploadTag,
-        landed_objects: &BTreeSet<ObjectKey>,
+        landed: &LandedSwaps,
         ambiguous_objects: &BTreeSet<ObjectKey>,
     ) -> Result<()> {
         let claimed = uploads.claimed()?;
+        let landed_objects = landed.objects();
         let live_upload_rings: BTreeSet<_> = claimed.iter()
             .filter(|claim| landed_objects.contains(&claim.object) || ambiguous_objects.contains(&claim.object))
             .filter_map(|claim| claim.ring)
             .collect();
         if !landed_objects.is_empty() {
             // A shared dependency keeps its claim until the ambiguous target is reconciled.
-            let releasable = landed_objects.difference(ambiguous_objects).cloned().collect();
-            uploads.release_objects(&releasable).await?;
+            uploads.release_landed(landed, ambiguous_objects).await?;
         }
         let discardable: Vec<_> = claimed.into_iter()
             .filter(|claim| !landed_objects.contains(&claim.object) && !ambiguous_objects.contains(&claim.object))
@@ -726,7 +727,7 @@ impl<'a> EraseSwap<'a> {
             return Ok(SwapAttempt::Closed(closed));
         }
         attempt.swapped = true;
-        let mut landed = BTreeSet::new();
+        let mut landed = LandedSwaps::default();
         let mut ambiguous = BTreeSet::new();
         for (ring, swap) in &ring_edits {
             let admission = self.time.witness_scope().await.and_then(|now| admit_swap(attempt.send_deadline, now.upper()));
@@ -734,10 +735,9 @@ impl<'a> EraseSwap<'a> {
                 self.settle_partial_swap(issuer, erased.position, &attempt.uploads, &landed, &ambiguous).await;
                 return admission.map(|_| SwapAttempt::MarginSpent);
             }
-            match self.storage.units().erase(*ring, generation, &swap.edits).await {
+            match landed.commit(self.storage.units(), *ring, generation, &swap.edits, &swap.dependencies).await {
                 Ok(KeyringCommit::InStep | KeyringCommit::NoEdits) => {
                     self.above_closed.observe_landed(generation.get());
-                    landed.extend(swap.dependencies.iter().cloned());
                 }
                 Ok(KeyringCommit::Behind) => {
                     // A fallback read can still miss the new successor. Retain its
@@ -770,7 +770,7 @@ impl<'a> EraseSwap<'a> {
             }
         }
         if ambiguous.is_empty() {
-            attempt.uploads.release_objects(&landed).await?;
+            attempt.uploads.release_landed(&landed, &ambiguous).await?;
         } else {
             self.try_settle_partial_swap(issuer, &attempt.uploads, &landed, &ambiguous).await?;
         }
@@ -1201,12 +1201,15 @@ async fn skewed_rings_rebuild_above_the_highest_floor_and_recheck_a_raced_close(
     let generation = NonZeroU64::new(job.lease(11)).unwrap();
     assert_eq!(generation.get(), 26);
     assert!(ClosedSwap::highest(&units, &targets, generation).await.is_none());
+    let [held, unheld] = ["held", "unheld"].map(|name| BTreeSet::from([ObjectKey::new(format!("~objects/a/{name}")).unwrap()]));
+    let mut landed = LandedSwaps::default();
     let (ring, swap) = &targets[0];
-    units.erase(*ring, generation, &swap.edits).await.unwrap();
+    landed.commit(&units, *ring, generation, &swap.edits, &held).await.unwrap();
     let (ring, swap) = &targets[1];
     units.keys().close_swaps(*ring, generation).await.unwrap().unwrap();
-    assert!(matches!(units.erase(*ring, generation, &swap.edits).await,
+    assert!(matches!(landed.commit(&units, *ring, generation, &swap.edits, &unheld).await,
         Err(rtdb_blob::error::Error::SwapGenerationClosed { closed_through: 26, .. })));
+    assert_eq!(landed.objects(), &held, "a refused swap holds nothing");
     let (first, published) = &targets[0];
     let edit = &published.edits[0];
     assert!(!edit.punctures());

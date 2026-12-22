@@ -430,8 +430,8 @@ class LogShellTests(ShellCase):
         self.check_rejected_replacements("terminal-disposal", law, record, (
             "", record.replace(".await?;", ";"), record.replace(".iter()", ".iter().take(1)"),
         ))
-        self.check_rejected_replacements("terminal-disposal", law, "            match self.storage.units().erase(*ring, generation, &swap.edits)", (
-            "            match self.storage.units().erase(*ring, generation.saturating_add(1), &swap.edits)",
+        self.check_rejected_replacements("terminal-disposal", law, "            match landed.commit(self.storage.units(), *ring, generation, &swap.edits, &swap.dependencies)", (
+            "            match landed.commit(self.storage.units(), *ring, generation.saturating_add(1), &swap.edits, &swap.dependencies)",
         ))
 
     def test_loss_witness_refuses_every_head_but_a_checked_loss_as_a_caller_error(self):

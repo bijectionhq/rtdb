@@ -135,6 +135,8 @@ The value names the database, the object and the time to which the store was loo
 | Type | Made by | Kind | Taken by |
 | --- | --- | --- | --- |
 | `rtdb_reclaim::Unneeded` | `Unneeded::decide`, called by the decisions of `rtdb_reclaim::removal` only | permanent once the name is closed, not copied | `RetirementProbe::close_after`, which closes the name, or `ObjectRetirement::retire_ungated` |
+| `retirement::Retired` | `ObjectRetirement::retire`, on a closed name, and `retire_ungated`, on the evidence it uses up, after the provider answered | permanent for a closed name; it names its object | `UploadTag::release_retired`, which ends the claims on that object only |
+| `publication::LandedSwaps` | `LandedSwaps::commit`, which sends the swap itself and counts its uploads where both regions have the edits | permanent: a landed swap is not taken back | `UploadTag::release_landed`, less what a swap of unknown outcome needs |
 | `rtdb_reclaim::Superseded` | `superseded_roots`, from the kernel ranking | proves nothing alone; it names what was ranked | `Superseded::unneeded`, with the readings after the probe |
 
 The time is a place in one order of the process (`rtdb_blob::ReadSince`), not a clock.

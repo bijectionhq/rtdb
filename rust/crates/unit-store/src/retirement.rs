@@ -33,6 +33,16 @@ pub const OBJECT_HELD: Code = Code::new("rtdb.storage/object-held", Kind::Unavai
 #[derive(Clone)]
 pub struct ObjectRetirement(Arc<RetirementHandle>);
 
+/// Evidence that this node deleted the object it names. [`ObjectRetirement::retire`] and
+/// [`ObjectRetirement::retire_ungated`] alone form one, after the provider answered. A closed name takes no object again.
+/// An object whose family closes no name can be written again.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Retired(ObjectKey);
+
+impl Retired {
+    pub fn object(&self) -> &ObjectKey { &self.0 }
+}
+
 impl ObjectRetirement {
     pub fn new(handle: Arc<RetirementHandle>) -> Self { Self(handle) }
 
@@ -42,10 +52,11 @@ impl ObjectRetirement {
     /// This node's copy of `key` is dropped before and after the provider erases it, as a store's delete drops it.
     /// An object under an active provider hold (`EraseOutcome::Held`) is refused as `Unavailable`
     /// so the collector never counts it as deleted and retries on the next pass.
-    pub async fn retire(&self, store: &UnitStore, key: &ObjectKey) -> Result<()> {
+    pub async fn retire(&self, store: &UnitStore, key: &ObjectKey) -> Result<Retired> {
         let family = mutation_family(key)?;
         if family.custody() == Custody::Ephemeral {
-            return self.retire_lease(&store.ephemeral_custody(), key).await;
+            self.retire_lease(&store.ephemeral_custody(), key).await?;
+            return Ok(Retired(key.clone()));
         }
         if !self.0.covers_registers(store.admission_mount()) {
             return Err(Error::InvalidKey(key.to_string()).into());
@@ -53,12 +64,13 @@ impl ObjectRetirement {
         // Never sample a new revision here. The collector must close the
         // revision it observed before checking reachability and claims.
         if !family.requires_close() { return Err(Error::InvalidKey(key.to_string()).into()); }
-        self.pay(store, key, family, Request::Retire).await
+        self.pay(store, key, family, Request::Retire).await?;
+        Ok(Retired(key.clone()))
     }
 
     /// Physically deletes an object whose family closes no name, such as a register. Nothing fences a creation that
     /// comes after the readings behind `unneeded`, and nothing compares their place.
-    pub async fn retire_ungated(&self, store: &UnitStore, unneeded: Unneeded) -> Result<()> {
+    pub async fn retire_ungated(&self, store: &UnitStore, unneeded: Unneeded) -> Result<Retired> {
         let key = unneeded.object();
         let family = mutation_family(key)?;
         if family.requires_close() || family.custody() == Custody::Ephemeral
@@ -69,7 +81,7 @@ impl ObjectRetirement {
         store.forget(key).await?;
         self.erase(key, family).await?;
         store.forget(key).await?;
-        Ok(())
+        Ok(Retired(key.clone()))
     }
 
     /// Scan one historical root name. Skipping work does not acknowledge absence.

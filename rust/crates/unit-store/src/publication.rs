@@ -8,7 +8,7 @@
 
 pub mod claims;
 
-use crate::unit_store::UnitStore;
+use crate::{keyrings::{KeyringCommit, ObjectErasure}, retirement::Retired, unit_store::UnitStore};
 use claims::{ClaimName, Claimant};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -192,7 +192,7 @@ impl UploadTag {
     }
 
     /// Releases every claim this pass recorded whatever stands, for a test. Production names the objects that something
-    /// else holds or that are deleted ([`Self::release_objects`]).
+    /// else holds or that are deleted ([`Self::release_retired`], [`Self::release_landed`], [`Self::release_objects`]).
     #[cfg(any(test, feature = "test-support"))]
     pub async fn release_all(&self) -> rtdb_value::error::Result<()> {
         let claim_keys: Vec<ObjectKey> = self.claimed.lock().keys().cloned().collect();
@@ -203,8 +203,20 @@ impl UploadTag {
         Ok(())
     }
 
-    /// Releases only the claims recorded by this pass whose object keys are in `objects`: each of these is deleted, or a
-    /// keyring swap that landed or a log-tail claim holds it.
+    /// Releases this pass's claims on the objects it deleted, and on no other.
+    pub async fn release_retired(&self, gone: &[Retired]) -> rtdb_value::error::Result<()> {
+        self.release_objects(&gone.iter().map(|gone| gone.object().clone()).collect()).await
+    }
+
+    /// Releases this pass's claims on what landed swaps hold, less the objects that a swap of unknown outcome also needs.
+    pub async fn release_landed(
+        &self, landed: &LandedSwaps, ambiguous: &BTreeSet<ObjectKey>,
+    ) -> rtdb_value::error::Result<()> {
+        self.release_objects(&landed.objects.difference(ambiguous).cloned().collect()).await
+    }
+
+    /// Releases only the claims recorded by this pass whose object keys are in `objects`: a log-tail claim holds each of
+    /// these. Another holder has a function of its own that takes the evidence.
     pub async fn release_objects(&self, objects: &BTreeSet<ObjectKey>) -> rtdb_value::error::Result<()> {
         let claim_keys: Vec<ObjectKey> = self.claimed.lock().iter()
             .filter_map(|(claim_key, object)| objects.contains(object).then(|| claim_key.clone()))
@@ -215,6 +227,30 @@ impl UploadTag {
         }
         Ok(())
     }
+}
+
+/// The uploads that keyring swaps hold since they landed. [`Self::commit`] alone adds some, and only once the serving
+/// region answered that the edits are in place.
+#[derive(Debug, Default)]
+pub struct LandedSwaps { objects: BTreeSet<ObjectKey> }
+
+impl LandedSwaps {
+    /// Applies `edits` to `ring` ([`UnitStore::erase`]). `dependencies` are the uploads that the edits lead to. They count as
+    /// held where the swap landed in both regions or had nothing to edit. A recovery region that is behind still reads the
+    /// former state, and an error leaves the outcome open, so neither adds any.
+    pub async fn commit(
+        &mut self, units: &UnitStore, ring: KeyringId, generation: std::num::NonZeroU64, edits: &[ObjectErasure],
+        dependencies: &BTreeSet<ObjectKey>,
+    ) -> Result<KeyringCommit> {
+        let commit = units.erase(ring, generation, edits).await?;
+        match commit {
+            KeyringCommit::InStep | KeyringCommit::NoEdits => self.objects.extend(dependencies.iter().cloned()),
+            KeyringCommit::Behind => {}
+        }
+        Ok(commit)
+    }
+
+    pub fn objects(&self) -> &BTreeSet<ObjectKey> { &self.objects }
 }
 
 /// Exhaustive origin of a published object (Pass L §3.2, invariant 11).

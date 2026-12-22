@@ -113,7 +113,7 @@
     {
       "paths": ["rust/crates/erasure/src/passes/erasure/swap.rs"],
       "require": {
-        "terminal admission reads the archive after complete registration": "intent\\.record\\(generation,\\s*ring_edits\\.iter\\(\\)\\.map\\(\\|\\(ring,\\s*_\\)\\|\\s*\\*ring\\)\\.collect\\(\\)\\)\\.await\\?;\\s*if\\s*!ring_edits\\.is_empty\\(\\)\\s*\\{[\\s\\S]*?archive\\.read\\(issuer,\\s*erased\\.position\\)\\.await\\?\\.is_some\\(\\)\\s*\\{\\s*return\\s*Err\\(rtdb_erase_ledger::retirement::erase_retired\\(\\)\\);[\\s\\S]*?self\\.storage\\.units\\(\\)\\.erase\\(\\*ring,\\s*generation,\\s*&swap\\.edits\\)"
+        "terminal admission reads the archive after complete registration": "intent\\.record\\(generation,\\s*ring_edits\\.iter\\(\\)\\.map\\(\\|\\(ring,\\s*_\\)\\|\\s*\\*ring\\)\\.collect\\(\\)\\)\\.await\\?;\\s*if\\s*!ring_edits\\.is_empty\\(\\)\\s*\\{[\\s\\S]*?archive\\.read\\(issuer,\\s*erased\\.position\\)\\.await\\?\\.is_some\\(\\)\\s*\\{\\s*return\\s*Err\\(rtdb_erase_ledger::retirement::erase_retired\\(\\)\\);[\\s\\S]*?landed\\.commit\\(self\\.storage\\.units\\(\\),\\s*\\*ring,\\s*generation,\\s*&swap\\.edits,\\s*&swap\\.dependencies\\)"
       }
     }
   ]

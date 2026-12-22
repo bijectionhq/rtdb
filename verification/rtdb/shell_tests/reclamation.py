@@ -912,7 +912,7 @@ class ReclamationShellTests(ShellCase):
             ("readback precedes registration and a serving only publisher must follow before retirement",
              "&& let Err(error) = self.require_publisher(*ring).await", "&& let Err(error) = Ok::<(), rtdb_value::error::Anomaly>(())"),
             ("unknown sends retain even shared dependencies and stop the ordered walk",
-             "landed_objects.difference(ambiguous_objects)", "landed_objects.iter()"),
+             "uploads.release_landed(landed, ambiguous_objects)", "uploads.release_landed(landed, &BTreeSet::new())"),
             ("incomplete recovery withholds audit and settlement",
              "outcomes.insert(position, outcome);\n                continue;", "state.finish();"),
             ("recovery fences all attempts before the regional walk and samples the reader deadline afterwards",

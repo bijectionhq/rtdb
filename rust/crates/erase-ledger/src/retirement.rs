@@ -642,7 +642,8 @@ pub async fn remove(
         close_retired_unit(store, domain, issuer, record.through, &object.key).await?;
         objects.retire(store, &object.key).await?;
     }
-    objects.retire(store, &entry).await
+    objects.retire(store, &entry).await?;
+    Ok(())
 }
 
 /// Closes the name of one stored unit of the erase at `position`. The record is read again after the probe, because the

@@ -12,7 +12,7 @@ use rtdb_unit_store::{retirement::{OBJECT_HELD, ObjectRetirement}, unit_store::{
 use rtdb_value::{error::AnomalyCategory, timestamp::Timestamp};
 
 #[tokio::test]
-async fn provider_retirement_erases_units_immutable_objects_and_registers_in_their_spaces() {
+async fn provider_retirement_erases_closed_units_and_immutable_objects_and_refuses_a_register() {
     let blob = MemoryBlobStore::new("test-ns");
     let root = StorageRoot::parse("data/test-domain").unwrap();
     let (opened, handle) = blob.open_with_retirement(&root).unwrap();
@@ -33,15 +33,15 @@ async fn provider_retirement_erases_units_immutable_objects_and_registers_in_the
     assert_eq!(retirement.retire(&store, &unit_key).await.unwrap_err().code, OBJECT_HELD);
     assert!(blob.head(&full_unit, &ctx).await.is_ok());
     assert!(rtdb_unit_store::retirement::RetirementProbe::begin(&store, &unit_key).await.unwrap().close(&store).await.unwrap());
-    retirement.retire(&store, &unit_key).await.unwrap();
+    assert_eq!(retirement.retire(&store, &unit_key).await.unwrap().object(), &unit_key);
     assert_eq!(retirement.retire(&store, &imm_key).await.unwrap_err().code, OBJECT_HELD);
     assert!(rtdb_unit_store::retirement::RetirementProbe::begin(&store, &imm_key).await.unwrap().close(&store).await.unwrap());
     retirement.retire(&store, &imm_key).await.unwrap();
-    retirement.retire(&store, &reg_key).await.unwrap();
+    assert!(retirement.retire(&store, &reg_key).await.is_err(), "a register closes no name, so its deletion takes evidence");
 
     assert!(matches!(blob.head(&full_unit, &ctx).await, Err(Error::MissingObject(_))));
     assert!(matches!(spaces.immutable.read(&imm_key, None, &ctx).await, Err(Error::MissingObject(_))));
-    assert!(spaces.registers.get_tagged(&reg_key, &ctx).await.unwrap().is_none());
+    assert!(spaces.registers.get_tagged(&reg_key, &ctx).await.unwrap().is_some());
 }
 
 #[tokio::test]
