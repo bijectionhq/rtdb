@@ -68,8 +68,15 @@
         "keyhome/src/segment.rs"
       ],
       "require": {
-        "the segment key write is create only": "(?s)pub async fn create_segment_key\\b.*?let aad = seg_aad\\(pool, generation, db, segment, expected\\);\\s*let sealed = crate::seal\\(&kek, &aad, key\\.as_bytes\\(\\), self\\.home\\.runtime\\(\\)\\.entropy\\.as_ref\\(\\)\\)\\?;\\s*let payload = seg_payload\\(pool, generation, expected, &sealed\\);(?:(?!\\n    \\}).)*?self\\s*\\.home\\s*\\.commit\\(&seg_path\\(db, segment\\), Change::Create\\(&payload\\)\\)\\s*\\.await\\?;\\s*if !created\\.won",
-        "the segment key envelope retains the expected head version": "fn seg_payload\\b[^\\{]+\\{(?s:.*?)payload\\.push\\(SEG_PAYLOAD_TAG\\);\\s*payload\\.extend_from_slice\\(&expected\\.to_be_bytes\\(\\)\\);"
+        "the segment key write is create only": "(?s)pub async fn create_segment_key\\b.*?let aad = segment_form::aad\\(named, generation, db, segment, expected\\);\\s*let sealed = crate::seal\\(&kek, &aad, key\\.as_bytes\\(\\), self\\.home\\.runtime\\(\\)\\.entropy\\.as_ref\\(\\)\\)\\?;\\s*let payload = segment_form::payload\\(named, generation, expected, &sealed\\);(?:(?!\\n    \\}).)*?self\\s*\\.home\\s*\\.commit\\(&seg_path\\(db, segment\\), Change::Create\\(&payload\\)\\)\\s*\\.await\\?;\\s*if !created\\.won"
+      }
+    },
+    {
+      "paths": [
+        "keyhome/src/segment_form.rs"
+      ],
+      "require": {
+        "the segment key envelope retains the expected head version": "pub\\(crate\\) fn payload\\(pool: Pool<'_>, kek_gen: u32, expected: u64, sealed: &\\[u8\\]\\) -> Vec<u8> \\{(?:(?!\\n\\})[\\s\\S])*?out\\.push\\(TAG\\);\\s*out\\.extend_from_slice\\(&big_endian::bytes\\(expected\\)\\);"
       }
     },
     {
@@ -216,7 +223,7 @@
         "keeper/src/core/fence.rs"
       ],
       "require": {
-        "a position is answered from the live slot under its own writer key": "live\\.answer_admitted\\(\\s+incoming,\\s+stamper\\.now_ms,\\s+quiet_ms,\\s+\\|genesis,\\s+id,\\s+proof\\|\\s+proof\\.verifies\\(id,\\s+&genesis\\.segment_key\\),\\s+Live::check_plain,\\s+\\|log,\\s+row\\|\\s+log\\.chain\\(row\\),\\s+stamper\\.position\\(\\),\\s+\\)"
+        "a position is answered from the live slot under its own writer key": "live\\.answer_admitted\\(\\s+incoming,\\s+stamper\\.now_ms,\\s+quiet_ms,\\s+\\|genesis,\\s+id,\\s+proof\\|\\s+proof\\.verifies\\(id,\\s+&genesis\\.segment_key\\),\\s+Live::check_plain,\\s+SegmentLog::chain,\\s+stamper\\.position\\(\\),\\s+\\)"
       }
     },
     {

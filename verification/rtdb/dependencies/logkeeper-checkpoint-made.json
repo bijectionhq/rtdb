@@ -13,7 +13,7 @@
         "contract/src/named_checkpoint.rs"
       ],
       "require": {
-        "a named checkpoint had its root fetched before the head was asked": "checkpoint\\.verify\\(verifier,\\s+fetch\\)\\.await\\?;\\s+let\\s+head\\s+=\\s+heads\\.public_head\\(\\&checkpoint\\.db\\)\\.await\\?\\.ok_or\\(Refusal::NotFound\\)\\?;\\s+checkpoint\\.named_by\\(head,\\s+segments,\\s+verifier\\)\\.await\\?;\\s+Ok\\(Self\\(checkpoint\\)\\)"
+        "a named checkpoint had its root fetched before the head was asked": "Self::confirm_past\\(checkpoint,\\s+&\\[\\],\\s+heads,\\s+segments,\\s+verifier,\\s+fetch\\)\\.await\\s+\\}[\\s\\S]*?checkpoint\\.verify\\(verifier,\\s+fetch\\)\\.await\\?;\\s+let\\s+head\\s+=\\s+heads\\.public_head\\(\\&checkpoint\\.db\\)\\.await\\?\\.ok_or\\(Refusal::NotFound\\)\\?;\\s+checkpoint\\.named_past\\(head,\\s+segments,\\s+unheld,\\s+verifier\\)\\.await\\?;\\s+Ok\\(Self\\(checkpoint\\)\\)"
       }
     },
     {

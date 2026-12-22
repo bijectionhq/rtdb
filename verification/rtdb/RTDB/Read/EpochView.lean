@@ -1,4 +1,5 @@
 import Logkeeper.Catalog
+import Logkeeper.Spending
 import RTDB.Read.CutView
 import RTDB.Core.Resolve
 
@@ -32,7 +33,10 @@ Laws (each through the catalog's stated laws, no CutView unfold):
 * `fresh_stricter_floor`: a stricter history floor only refuses more;
 * `allFresh_iff`: the structural epochs are one view per named epoch, admitted
   when every one admits (the conjunction is the predicate; no vector-clock
-  shape), as `StructuralEpochs::check` refuses when any entry differs.
+  shape), as `StructuralEpochs::check` refuses when any entry differs;
+* `evicted_reads`: a full history folds its oldest change into its base for a
+  new one (`Logkeeper.Spending.evict`), and every cut that it still reaches
+  reads the same epochs.
 
 `EpochMismatch` is the epoch view's refusal on either side of
 `read_isSome_iff`: below the floor (`BelowFloor`, as `law::trimmed_read`
@@ -172,6 +176,30 @@ theorem fresh_stricter_floor {E : Type} (F : Logkeeper.Fold.Fold E Nat) (at_ : E
     fresh F at_ v e s = fresh F at_ w e s := by
   unfold fresh
   rw [Logkeeper.Catalog.CutView.stricter_floor F at_ cut head le s h]
+
+/-- The register that a history keeps for a cut: its base, advanced by each kept
+change up to that cut (`StructuralEpochHistory::select`). -/
+def retained {E M : Type} (step : M → E → M) (at_ : E → Nat) (base : M) (cut : Nat) (kept : List E) : M :=
+  (kept.filter (fun e => decide (at_ e ≤ cut))).foldl step base
+
+/-- **Eviction loses no answer.** A full history takes a new change in the place
+of its oldest one, which its base takes over (`StructuralEpochHistory::advance`).
+Each cut from the new base on reads what the longer history reads. -/
+theorem evicted_reads {E M : Type} (step : M → E → M) (at_ : E → Nat) (base : M) (n cut : Nat)
+    (oldest newest : E) (kept : List E) (full : ¬ (oldest :: kept).length < n) (reached : at_ oldest ≤ cut) :
+    retained step at_ (step base oldest) cut (Logkeeper.Spending.evict n (oldest :: kept) newest) =
+      retained step at_ base cut ((oldest :: kept) ++ [newest]) := by
+  unfold Logkeeper.Spending.evict
+  rw [if_neg full]
+  show ((kept ++ [newest]).filter (fun e => decide (at_ e ≤ cut))).foldl step (step base oldest) =
+    ((oldest :: (kept ++ [newest])).filter (fun e => decide (at_ e ≤ cut))).foldl step base
+  rw [List.filter_cons_of_pos (p := fun e => decide (at_ e ≤ cut)) (decide_eq_true reached), List.foldl_cons]
+
+/-- Below the new base the two differ, so such a cut must be refused
+(`cut_retired`). -/
+theorem evicted_below_base_differs :
+    retained Nat.add id 1 0 (Logkeeper.Spending.evict 1 [1] 2) ≠ retained Nat.add id 0 0 [1, 2] := by
+  decide
 
 /-- The structural epochs an expectation names, each paired as
 `(expected, observed)`: one epoch view per entry, admitted when all admit. -/

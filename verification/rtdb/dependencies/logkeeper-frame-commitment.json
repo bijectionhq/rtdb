@@ -53,8 +53,16 @@
         "keeper/src/core/live.rs"
       ],
       "require": {
-        "live extension refuses incomplete ordered seal coverage": "frontier::extension\\(self\\.accepted\\(\\),\\s+from,\\s+records\\.len\\(\\),\\s+seals,\\s+\\|seal\\|\\s+\\{\\s+self\\.check_batch\\(seal,\\s+records\\)\\.err\\(\\)\\s+\\}\\)\\.map_err\\(\\|error\\|\\s+match\\s+error\\s+\\{\\s+frontier::ExtensionError::Coverage\\s+=>\\s+SegRefusal::Forged,",
+        "live extension refuses incomplete ordered seal coverage": "frontier::extension\\(self\\.accepted\\(\\),\\s+from,\\s+records\\.len\\(\\),\\s+seals,\\s+\\|seal\\|\\s+\\{\\s+self\\.check_batch\\(seal,\\s+records\\)\\.err\\(\\)\\s+\\}\\)\\.map_err\\(refused_by::uncovered\\)",
         "the keeper checks the captured commitments against the seal": "inner\\.history\\.plan_batch\\(\\s+&inner\\.window,\\s+Lsn\\(u64::MAX\\),\\s+seal,\\s+self\\.genesis\\.base,\\s+self\\.accepted\\(\\),\\s+records,\\s+\\)\\s+\\};?\\s+Self::check_plan\\(seal,\\s+plan\\)[\\s\\S]*?fn\\s+check_plan\\(seal:\\s+&BatchSeal,\\s+plan:\\s+PagePlan\\)\\s+\\->\\s+Result<Vec<Digest32>,\\s+SegRefusal>\\s+\\{\\s+super::history::open_plan\\(seal,\\s+plan\\)\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "keeper/src/core/refused_by.rs"
+      ],
+      "require": {
+        "rows that no seal of the request covers are refused as forged": "fn uncovered\\(error: ExtensionError<SegRefusal>\\) -> SegRefusal \\{\\s*match error \\{\\s*ExtensionError::Coverage => SegRefusal::Forged,\\s*ExtensionError::Plain\\(refusal\\) => refusal,\\s*ExtensionError::Conflict\\(held\\) => SegRefusal::Equivocated \\{ held: Some\\(held\\) \\},\\s*\\}\\s*\\}"
       }
     },
     {

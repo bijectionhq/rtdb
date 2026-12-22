@@ -5,7 +5,7 @@
   },
   "logkeeper-bounded-vec": {
     "caller": "rust/crates/value/src/budget.rs",
-    "discharge": {"unit": "verus/budget", "file": "law/src/bounded.rs", "functions": ["push_evicting"]}
+    "discharge": {"unit": "verus/budget", "file": "law/src/bounded.rs", "functions": ["push", "push_evicting"]}
   },
   "logkeeper-budget-spending": {
     "caller": "rust/crates/value/src/budget.rs",
