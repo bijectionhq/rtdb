@@ -2837,6 +2837,24 @@ Bijection's lost-reply theorem assumes `Faithful`: every signed header names the
 | A frame header that was hashed reads back as itself (`Reads` of Bijection's `Headers`) | `rust/crates/history/src/frame_header.rs` (`FrameHeader::commitment`) | Nothing is owed: the commitment decodes the bytes it hashes and refuses a header that they do not give back (source only, `shells/frame-commitment.json`). That equality of two headers is equality of their fields is derived `PartialEq`. |
 | A segment's key signs a record only after it was written to that segment | Logkeeper client | Logkeeper: a contract on the seat's seal. |
 
+### What `check` is given
+
+Bijection's `ReplyEvidence.Checks` names the functions that a reply is checked with.
+`ReplyVerifier::decision` hands `check` four closures, and each is one call of a function with a contract.
+[frame-commitment](shells/frame-commitment.json) keeps those calls in place.
+
+| `Checks` and `Opened` | Production | Contract |
+| --- | --- | --- |
+| `certified` | `ReplyVerifier::admit_writer`: `admit_segment` over `certifies` | [packet_cover](dependencies/packet_cover/area.json): the genesis names the caller's cell and database, is well formed, and `verify_writer_binding` accepted its certificate. That binding is Logkeeper's. |
+| `frame.Computes` | `FrameHeader::commitment` | [reply_inputs](../verus/reply_inputs/area.json) `plain_commitment::of`. |
+| `Verifies` | `FrameOpening::matches_seal`: `sealed_at` | packet_cover: the header names the seal's segment, the position is the one that the frame's place in its batch gives, and `verifies_plain_commitment_with_replication` accepted this commitment there. That path check is Logkeeper's. |
+| `decisionOf` | `FrameHeader::decision_digest` | [header_commitment](../verus/header_commitment/area.json) `commitment::decision`. |
+| `request`, `receipt` | `submit_digest` and `publish_digest`, `receipt_key` | reply_inputs `domain_hash::of` and `receipt::derived`. |
+| `decision`, `Commits` | `submit::decision::commitment` | [decision_encoding](../verus/decision_encoding/area.json) `layout::commitment` hashes exactly `statement`. |
+
+Production is stricter than `Opened`. `open_at_cut` also requires that the frame's own version, time and database are the cut that the reply states.
+A header that needs the frame extension is refused before its cut is read.
+
 ### Answers that no record holds
 
 `ReplyVerifier::unrecorded` gives each of these its own case of `UnrecordedAnswer`, so a caller cannot read one as proved.

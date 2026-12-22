@@ -162,7 +162,7 @@ impl SealedFrame {
 
     /// Whether the header commits to a typed decision.
     pub fn signs_decision(&self) -> bool {
-        matches!(&self.frame.opening.header, rtdb_history::frame_header::FrameHeader::Continuing(header) if header.decision_digest().is_some())
+        self.frame.opening.header.decision_digest().is_some()
     }
 
     pub fn home_version(&self, facts: &dyn FrameFacts) -> Result<Version> {

@@ -80,33 +80,37 @@ pub fn exact_applied_frame(
 pub(super) fn exact_frame_at(
     sealed: &proto::SealEvidence, frame: &proto::FrameEvidence, cut: &proto::Cut, database: [u8; 16],
 ) -> Result<(SealedFrame, AppliedOpening)> {
-    use rtdb_history::frame_facts::{AlignedFacts, FrameClock, FrameFacts};
-    use rtdb_history::frame_header::FrameHeader;
-    use rtdb_history::writer_evidence::{TimedVersion, at_cut};
+    use rtdb_history::frame_facts::{AlignedFacts, FrameClock, FrameFacts, VerifiedOpening};
+    use rtdb_history::writer_evidence::{TimedVersion, open_at_cut};
 
     let invalid = || Invalid::Ack.anomaly();
     let time = cut.time_micros.ok_or_else(invalid)?;
     let stated = TimedVersion {
         database: cut.database_id.as_ref().try_into().map_err(|_| invalid())?, version: cut.position, time: Some(time),
     };
-    let frame = sealed_frame(sealed, frame)?;
-    let opening = frame.verified_opening().map_err(Invalid::anomaly)?;
-    if opening.opening().header.requires_extension() {
-        return Err(unsupported_extension());
-    }
-    let signed = TimedVersion {
-        database: frame.genesis.db.db.0.to_be_bytes(),
-        version: AlignedFacts.home_version(&opening)?.0,
-        time: match AlignedFacts.clock(&opening)? {
-            FrameClock::Untimed => None,
-            FrameClock::Batch(time) => Some(time.0),
+    let ((frame, opening), decision) = open_at_cut(
+        &database, &stated,
+        || {
+            let frame = sealed_frame(sealed, frame)?;
+            let opening = frame.verified_opening().map_err(Invalid::anomaly)?;
+            Ok((frame, opening))
         },
-    };
-    if !at_cut(&database, &stated, &signed) { return Err(invalid()); }
-    let decision = match &opening.opening().header {
-        FrameHeader::Continuing(header) => header.decision_digest(),
-        FrameHeader::Genesis { .. } | FrameHeader::Extension { .. } => None,
-    };
+        |(frame, opening): &(SealedFrame, VerifiedOpening)| {
+            if opening.opening().header.requires_extension() {
+                return Err(unsupported_extension());
+            }
+            let signed = TimedVersion {
+                database: frame.genesis.db.db.0.to_be_bytes(),
+                version: AlignedFacts.home_version(opening)?.0,
+                time: match AlignedFacts.clock(opening)? {
+                    FrameClock::Untimed => None,
+                    FrameClock::Batch(time) => Some(time.0),
+                },
+            };
+            Ok((signed, opening.opening().header.decision_digest()))
+        },
+        invalid(),
+    )?;
     let opened = AppliedOpening { header_digest: opening.opening().header.digest(), version: cut.position, time, owner: 0, decision };
     Ok((frame, opened))
 }

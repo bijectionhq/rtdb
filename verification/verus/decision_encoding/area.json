@@ -1,5 +1,5 @@
 {
-  "summary": "The bytes a decision commitment hashes. Production's encoder writes exactly the layout of the salt, the request digest, the framed receipt key and the outcome, part for part, with every list after its length, typed values included. The link area decision_encoding equates that layout with the Lean grammar RTDB.Transaction.DecisionEncoding, which binds every field.",
+  "summary": "The bytes a decision commitment hashes. Production's encoder writes exactly the layout of the salt, the request digest, the framed receipt key and the outcome, part for part, with every list after its length, typed values included, and the commitment is the hash of exactly those bytes. The link area decision_encoding equates that layout with the Lean grammar RTDB.Transaction.DecisionEncoding, which binds every field.",
   "flags": [
     "--edition",
     "2024",
@@ -50,7 +50,10 @@
     "proof::big_endian::bytes_value": "rust/crates/value/src/big_endian.rs",
     "proof::big_endian::encode": "rust/crates/value/src/big_endian.rs",
     "proof::big_endian::split": "rust/crates/value/src/big_endian.rs",
-    "proof::layout::fence_key_binds": "rust/crates/typed/src/submit/decision/layout.rs"
+    "proof::layout::fence_key_binds": "rust/crates/typed/src/submit/decision/layout.rs",
+    "proof::layout::commitment": "rust/crates/typed/src/submit/decision/layout.rs",
+    "proof::hashing::Hashing::new": "verification/verus/reply_inputs/hashing.rs",
+    "proof::hashing::Hashing::finish": "verification/verus/reply_inputs/hashing.rs"
   },
   "controls": {
     "parts_swapped": {
@@ -203,6 +206,23 @@
           "file": "rust/crates/typed/src/submit/decision/layout.rs",
           "function": "put_fences",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "commitment_of_the_key": {
+      "defect": "The commitment hashes the receipt key in place of the statement.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/decision/layout.rs",
+          "find": "Some(Hashing::new(bytes.as_slice()).finish())",
+          "replace": "Some(Hashing::new(key).finish())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/decision/layout.rs",
+          "function": "commitment",
+          "category": "postcondition not satisfied"
         }
       ]
     }

@@ -3015,3 +3015,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes `cargo test --locked -p rtdb-erasure -p rtdb-cell` and the shell gate `disposal-tombstone`. No test runs two disposal passes against each other through `admit_close`.
 - test(log): two runs of the record of installed keepers, a crash before the head swap and an ended log whose newer segment nobody describes. Neither was compiled or run.
   Owes `a_crash_between_the_record_and_the_swap_leaves_no_installed_segment_off_the_record` and `an_ended_log_owes_an_older_segment_that_its_unreachable_successor_hides` in `rtdb-log`.
+- verify(history, adapter-api, typed): the functions a reply's `check` receives have contracts: `open_at_cut`, `sealed_at`, and `layout::commitment` over the hashed statement. Nothing was compiled, elaborated, proved or run.
+  Owes Verus `packet_cover` (+2 controls) and `decision_encoding` (+1 control), shell `frame-commitment` with its mutants, `cargo test -p rtdb-history -p rtdb-log -p rtdb-typed -p rtdb-adapter-api -p rtdb-adapter-server` (`seal_evidence`, `every_part_of_an_outcome_changes_its_commitment`), census regeneration.

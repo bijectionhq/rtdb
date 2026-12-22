@@ -15,8 +15,10 @@ use crate::submit::{
     AddResult, BoundGroup, Branch, DeadlineMinimumArm, Evidence, Key, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdited, TypedValue,
 };
 use rtdb_history::row_deadline::Armed;
-use rtdb_value::{coord::{DatabaseId, Version}, framing::Framing, hash::Digest, id::TableRef};
+use rtdb_value::{coord::{DatabaseId, Version}, framing::Framing, hash::Digest, hashing::Hashing, id::TableRef};
 use super::leaf;
+#[cfg(verus_keep_ghost)]
+use rtdb_value::hashing::sha256;
 #[cfg(verus_keep_ghost)]
 use rtdb_value::framing::{count_layout, framed_layout, half, half_binds, option_layout, tagged_layout, word};
 #[cfg(verus_keep_ghost)]
@@ -767,13 +769,26 @@ fn put_value(to: &mut Framing, value: &TypedValue) {
     proof! { assert(to@ =~= old(to)@ + value_bytes(*value)); }
 }
 
+/// The commitment itself. `None` where the evidence is not an applied batch's.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some == is_recorded(*outcome),
+        out matches Some(digest) ==> digest@ == sha256(domain@ + statement(*binding, key@, *outcome)),
+))]
+pub(super) fn commitment(domain: &[u8], binding: &Binding, key: &[u8], outcome: &Outcome<'_>) -> Option<Digest> {
+    match encoding(domain, binding, key, outcome) {
+        Some(bytes) => Some(Hashing::new(bytes.as_slice()).finish()),
+        None => None,
+    }
+}
+
 /// What the commitment hashes. `None` where the evidence is not an applied batch's.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is Some == is_recorded(*outcome),
         out matches Some(bytes) ==> bytes@ == domain@ + statement(*binding, key@, *outcome),
 ))]
-pub(super) fn encoding(domain: &[u8], binding: &Binding, key: &[u8], outcome: &Outcome<'_>) -> Option<Vec<u8>> {
+fn encoding(domain: &[u8], binding: &Binding, key: &[u8], outcome: &Outcome<'_>) -> Option<Vec<u8>> {
     let mut to = Framing::new(domain);
     let Binding { salt, request } = binding;
     to.fixed(salt);

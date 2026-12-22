@@ -225,6 +225,8 @@
     "proof::check::certifies": "rust/crates/history/src/writer_evidence/check.rs",
     "proof::check::admit_segment": "rust/crates/history/src/writer_evidence/check.rs",
     "proof::check::check": "rust/crates/history/src/writer_evidence/check.rs",
+    "proof::check::sealed_at": "rust/crates/history/src/writer_evidence/check.rs",
+    "proof::check::open_at_cut": "rust/crates/history/src/writer_evidence/check.rs",
     "proof::commit::advances": "rust/crates/history/src/writer_evidence/commit.rs",
     "proof::commit::shown": "rust/crates/history/src/writer_evidence/commit.rs",
     "proof::commit::settle": "rust/crates/history/src/writer_evidence/commit.rs",
@@ -238,6 +240,40 @@
     "proof::clock_envelope::ClockEnvelope::authenticated": "rust/crates/log/src/clock_envelope.rs"
   },
   "controls": {
+    "frame_moved": {
+      "defect": "A frame opens at a position that its place in the batch does not give it.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/check.rs",
+          "find": "if named != segment || !placed || !shaped { return false; }",
+          "replace": "if named != segment || !shaped { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/check.rs",
+          "function": "sealed_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "opened_elsewhere": {
+      "defect": "A reply's frame is not compared with the cut the reply states.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/check.rs",
+          "find": "    if !at_cut(asked, stated, &signed) { return Err(elsewhere); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/check.rs",
+          "function": "open_at_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "clock_floor_from_observation": {
       "defect": "A keeper's observed bounds widen the policy floor.",
       "mutate": [

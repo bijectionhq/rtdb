@@ -18,7 +18,7 @@
       "require": {
         "digest and leaf hash the salt and plaintext in separate domains": "pub\\s+fn\\s+record_leaf\\(salt:\\s+\\&\\[u8;\\s+32\\],\\s+plaintext:\\s+\\&\\[u8\\]\\)\\s+\\->\\s+\\[u8;\\s+32\\]\\s+\\{\\s+hash\\(b\"logkeeper/plain\\-record/v1\\\\0\",\\s+\\&\\[salt,\\s+plaintext\\]\\)\\s+\\}\\s+pub\\s+fn\\s+hiding_digest\\(salt:\\s+\\&\\[u8;\\s+32\\],\\s+plaintext:\\s+\\&\\[u8\\]\\)\\s+\\->\\s+\\[u8;\\s+32\\]\\s+\\{\\s+hash\\(b\"rtdb/frame\\-digest/v1\\\\0\",\\s+\\&\\[salt,\\s+plaintext\\]\\)\\s+\\}",
         "the commitment binds the encoded header and opaque record leaf": "let\\s+encoded\\s+=\\s+self\\.encode\\(\\)\\?;\\s+if\\s+Self::decode\\(\\&encoded\\)\\?\\s+!=\\s+\\*self\\s+\\{\\s+return\\s+Err\\(malformed\\(\\)\\);\\s+\\}\\s+Ok\\(plain_commitment::of\\(PLAIN_HEADER,\\s+PLAIN_COMMIT,\\s+\\&encoded,\\s+record_leaf\\)\\)",
-        "certificate openings must name the segment whose seal they open": "self\\.header\\.segment\\(\\) == genesis\\.id\\(\\) && self\\.batch_position\\(genesis, seal, path\\.index\\) == Some\\(at\\)\\s+&& genesis\\.well_formed_with_replication\\(replication\\)\\s*&& seal\\.verifies_plain_commitment_with_replication\\(&genesis\\.header\\(\\), at, &commitment, path, replication\\)",
+        "certificate openings must name the segment whose seal they open": "crate::writer_evidence::sealed_at\\(\\s+self\\.header\\.segment\\(\\)\\.0,\\s+genesis\\.id\\(\\)\\.0,\\s+self\\.batch_position\\(genesis,\\s+seal,\\s+path\\.index\\)\\.map\\(\\|position\\|\\s+position\\.0\\),\\s+at\\.0,\\s+genesis\\.well_formed_with_replication\\(replication\\),\\s+\\&commitment,\\s+\\|commitment\\|\\s+seal\\.verifies_plain_commitment_with_replication\\(\\&genesis\\.header\\(\\),\\s+at,\\s+commitment,\\s+path,\\s+replication\\),\\s+\\)",
         "point and packet placement bind the signed span and the birth identity": "(?s)pub fn batch_position\\(.*?let birth = self\\.header\\.birth\\(\\);\\s+if let Some\\(birth\\) = birth\\s+&& !placement::origin\\(\\s*genesis\\.db\\.db\\.0, u128::from_be_bytes\\(birth\\.database\\(\\)\\.0\\),\\s*birth\\.created\\(\\)\\.map\\(\\|\\(_, epoch\\)\\| epoch\\.0\\),\\s*matches!\\(genesis\\.predecessor, logkeeper_contract::Predecessor::Empty\\),\\s*\\)\\s*\\{\\s*return None;\\s*\\}\\s*placement::position\\(\\s*genesis\\.base\\.0, genesis\\.last_allowed\\.0, seal\\.previous_last\\.0, seal\\.last\\.0, index, birth\\.is_some\\(\\),\\s*\\)\\.map\\(Lsn\\)",
         "the retained opening encodes only the leaf and public header": "pub\\s+fn\\s+encode\\(\\&self\\)\\s+\\->\\s+Result<Vec<u8>>\\s+\\{\\s+let\\s+mut\\s+bytes\\s+=\\s+self\\.record_leaf\\.to_vec\\(\\);\\s+bytes\\.extend\\(self\\.header\\.encode\\(\\)\\?\\);\\s+Ok\\(bytes\\)\\s+\\}",
         "a fork header appends only the filter digest": "if\\s+let\\s+Some\\(birth\\)\\s+=\\s+self\\.birth\\(\\)\\s+\\{\\s+if\\s+let\\s+Birth::Created\\s+\\{\\s+database,\\s+writer_epoch,\\s+\\.\\.\\s+\\}\\s+=\\s+birth\\s+\\&\\&\\s+\\(database\\s+==\\s+DatabaseId::default\\(\\)\\s+\\|\\|\\s+writer_epoch\\.0\\s+==\\s+0\\)\\s+\\{\\s+return\\s+Err\\(malformed\\(\\)\\);\\s+\\}\\s+bytes\\.extend\\(birth\\.canonical_bytes\\(\\)\\);\\s+\\}\\s+Ok\\(bytes\\)\\s+\\}",
@@ -217,6 +217,25 @@
       ],
       "require": {
         "the aligned restore commitment uses the verified untimed frame's position and version": "fn\\s+restore_commitment\\(\\&self,\\s+frame:\\s+\\&VerifiedOpening\\)\\s+\\->\\s+Result<Option<RestoreCommitment>>\\s+\\{\\s+let header = &frame\\.opening\\(\\)\\.header;\\s+require_aligned\\(header\\)\\?;[\\s\\S]*?let\\s+FrameHeader::Continuing\\(next\\)\\s+=\\s+header\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\)\\s+\\};[\\s\\S]*?let\\s+Some\\(digest\\)\\s+=\\s+next\\.restore_digest\\(\\)\\.filter\\(\\|_\\|\\s+next\\.time\\s+==\\s+ContinuingTime::Untimed\\)\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\)\\s+\\};[\\s\\S]*?Ok\\(Some\\(RestoreCommitment\\s+\\{\\s+at:\\s+frame\\.at\\(\\),\\s+version:\\s+next\\.coordinates\\.version\\(frame\\.at\\(\\)\\)\\?,\\s+digest\\s+\\}\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-api/src/evidence/reply.rs"
+      ],
+      "require": {
+        "a reply's frame is opened at the cut it states and gives the decision its header signs": "let\\s+\\(frame,\\s+opened\\)\\s+=\\s+exact_frame_at\\(required\\(sealed\\)\\?,\\s+required\\(frame\\)\\?,\\s+required\\(cut\\)\\?,\\s+self\\.database\\)\\?;\\s+let\\s+signed\\s+=\\s+opened\\.decision;\\s+Ok\\(\\(\\(frame,\\s+opened\\),\\s+signed\\)\\)",
+        "a reply's writer is admitted by the segment check": "\\|\\(frame,\\s+_\\):\\s+\\&Opened\\|\\s+self\\.admit_writer\\(frame\\),",
+        "a reply's statement is the commitment of the request sent, under the caller's own receipt key": "let\\s+key\\s+=\\s+rtdb_typed::submit::receipt_key\\(principal,\\s+retry_key\\);\\s+commitment\\(\\&Binding\\s+\\{\\s+salt,\\s+request:\\s+\\*request\\s+\\},\\s+\\&key,\\s+outcome\\)\\.ok_or_else\\(\\|\\|\\s+Invalid::Malformed\\.anomaly\\(\\)\\)",
+        "a reply's commit is judged by the proof it carries": "\\|\\(frame,\\s+_\\):\\s+\\&Opened\\|\\s+\\{\\s+let\\s+proof\\s+=\\s+super::commit::from_wire\\(commit\\)\\.map_err\\(Invalid::anomaly\\)\\?;\\s+frame\\.committed\\(\\&proof,\\s+self\\.writers\\)\\.map_err\\(Invalid::anomaly\\)\\s+\\},\\s+replayed,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-api/src/evidence/certificate.rs"
+      ],
+      "require": {
+        "the opened decision is the one the verified header signs": "Ok\\(\\(signed,\\s+opening\\.opening\\(\\)\\.header\\.decision_digest\\(\\)\\)\\)"
       }
     }
   ]

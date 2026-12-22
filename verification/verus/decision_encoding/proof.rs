@@ -9,6 +9,9 @@ mod big_endian;
 #[path = "../../../rust/crates/value/src/framing.rs"]
 mod framing;
 
+#[path = "../reply_inputs/hashing.rs"]
+mod hashing;
+
 mod leaf;
 
 // The declarations of the parts `layout.rs` reads, with the names and types of production. Only a leaf's carrier differs.

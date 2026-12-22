@@ -503,6 +503,14 @@ impl FrameHeader {
         }
     }
 
+    /// The commitment to the typed decision that the frame records. An extension has none a reader may rely on.
+    pub fn decision_digest(&self) -> Option<[u8; 32]> {
+        match self {
+            Self::Continuing(header) => header.decision_digest(),
+            Self::Genesis { .. } | Self::Extension { .. } => None,
+        }
+    }
+
     pub fn restore_digest(&self) -> Result<Option<[u8; 32]>> {
         Ok(match self {
             Self::Genesis { .. } => None,
@@ -852,9 +860,11 @@ impl FrameOpening {
         replication: logkeeper_contract::Replication,
     ) -> Result<bool> {
         let commitment = self.commitment()?;
-        Ok(self.header.segment() == genesis.id() && self.batch_position(genesis, seal, path.index) == Some(at)
-            && genesis.well_formed_with_replication(replication)
-            && seal.verifies_plain_commitment_with_replication(&genesis.header(), at, &commitment, path, replication))
+        Ok(crate::writer_evidence::sealed_at(
+            self.header.segment().0, genesis.id().0, self.batch_position(genesis, seal, path.index).map(|position| position.0), at.0,
+            genesis.well_formed_with_replication(replication), &commitment,
+            |commitment| seal.verifies_plain_commitment_with_replication(&genesis.header(), at, commitment, path, replication),
+        ))
     }
 }
 

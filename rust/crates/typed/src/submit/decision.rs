@@ -6,7 +6,6 @@
 //! under the same retry key cannot pass as the answer.
 
 use rtdb_value::{hash::Digest, retry_identity::RetryIdentity};
-use sha2::{Digest as _, Sha256};
 
 use super::{Refusal, WindowSide};
 
@@ -55,7 +54,7 @@ impl std::fmt::Debug for Binding {
 /// The commitment to `outcome` recorded under the receipt key `key` ([`super::receipt_key`]).
 /// `None` where the evidence is not an applied batch's.
 pub fn commitment(binding: &Binding, key: &RetryIdentity, outcome: &Outcome<'_>) -> Option<Digest> {
-    Some(Sha256::digest(layout::encoding(DOMAIN, binding, key.as_bytes(), outcome)?).into())
+    layout::commitment(DOMAIN, binding, key.as_bytes(), outcome)
 }
 
 #[cfg(test)]

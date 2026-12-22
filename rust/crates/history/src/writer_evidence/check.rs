@@ -4,6 +4,10 @@
 //! arguments are the parts that read bytes and check signatures. Bijection's `ReplyEvidence.check` is the same function in
 //! Lean: `Opened` there is `open`, `certify` and the equality of `signed` with what `state` answers, `ProofOk` is `show`
 //! answering at all, and `Shown` is its answer.
+//!
+//! Each argument is one call of a function with a contract: `open` is [`open_at_cut`] over a frame that [`sealed_at`]
+//! accepted, `certify` is [`admit_segment`] over [`certifies`], `state` is `rtdb_typed::submit::decision::commitment` over
+//! the receipt key, and `show` is [`super::shown`].
 
 #![allow(unexpected_cfgs)]
 
@@ -48,6 +52,67 @@ pub fn at_cut(asked: &[u8; 16], stated: &TimedVersion, signed: &TimedVersion) ->
         }
     }
     databases && stated.version > 0 && signed.version == stated.version && time
+}
+
+/// Whether the writer's seal holds the frame of `commitment` at `at`: the header names the seal's segment, the frame's
+/// place in its batch is that position, and `verifies` opens the signed root to the commitment there. `shaped` is that
+/// the segment is well formed for the replication its seal is checked under.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires verifies.requires((commitment,)),
+    ensures
+        out ==> named == segment && position == Some(at) && shaped && verifies.ensures((commitment,), true),
+        !out ==> named != segment || position != Some(at) || !shaped || verifies.ensures((commitment,), false),
+))]
+pub(crate) fn sealed_at(
+    named: u128, segment: u128, position: Option<u64>, at: u64, shaped: bool, commitment: &Digest32,
+    verifies: impl FnOnce(&Digest32) -> bool,
+) -> bool {
+    let placed = match position { Some(position) => position == at, None => false };
+    if named != segment || !placed || !shaped { return false; }
+    verifies(commitment)
+}
+
+/// Opens a frame and requires it to be the batch that a reply states.
+///
+/// `verify` opens the frame under its writer's seal. `read` gives the batch its header signs and the decision commitment
+/// in that header. The commitment is returned as read, so nothing else can stand for it.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        verify.requires(()),
+        forall|frame: F| #[trigger] read.requires((&frame,)),
+    ensures
+        out matches Ok((frame, decision)) ==> verify.ensures((), Ok(frame))
+            && exists|signed: TimedVersion| #[trigger] read.ensures((&frame,), Ok((signed, decision)))
+                && same_batch(*asked, *stated, signed),
+        out matches Err(error) ==> verify.ensures((), Err(error))
+            || exists|frame: F| #[trigger] verify.ensures((), Ok(frame)) && (
+                read.ensures((&frame,), Err(error))
+                || (error == elsewhere && exists|signed: TimedVersion, decision: Option<Digest32>|
+                    #[trigger] read.ensures((&frame,), Ok((signed, decision))) && !same_batch(*asked, *stated, signed))
+            ),
+))]
+pub fn open_at_cut<F, E>(
+    asked: &[u8; 16], stated: &TimedVersion,
+    verify: impl FnOnce() -> Result<F, E>,
+    read: impl FnOnce(&F) -> Result<(TimedVersion, Option<Digest32>), E>,
+    elsewhere: E,
+) -> Result<(F, Option<Digest32>), E> {
+    let frame = match verify() {
+        Ok(frame) => frame,
+        Err(error) => return Err(error),
+    };
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(verify.ensures((), Ok(frame))); }
+    let (signed, decision) = match read(&frame) {
+        Ok(read) => read,
+        Err(error) => return Err(error),
+    };
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(read.ensures((&frame,), Ok((signed, decision)))); }
+    if !at_cut(asked, stated, &signed) { return Err(elsewhere); }
+    Ok((frame, decision))
 }
 
 /// Whether the cell's authority certified a segment's writer. `shaped` is that the segment is well formed for the
