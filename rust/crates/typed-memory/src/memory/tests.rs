@@ -7156,7 +7156,7 @@ fn commit_embedded_repartition(
     let mut effects = Effects::default();
     let ops = [Mutation::Reaction(ReactionMutation::Repartition { id, expected_generation, lane_count })];
     state.apply_reactions(version, Some(([4; 32], &ops)), &[], db, &mut effects.feed, &BTreeSet::new()).unwrap();
-    db.publish(version.0, state, effects);
+    db.publish(version.0, state, effects, &ancestry::Step::Control);
     version
 }
 

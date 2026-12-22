@@ -52,6 +52,7 @@ use rtdb_index_witness::{footprint::{Effect, Use}, witness::{KeptCount, SummaryC
 mod snapshot;
 pub use snapshot::MaterializedSnapshot;
 
+mod ancestry;
 mod deadlines;
 mod decided;
 mod epochs;
@@ -283,6 +284,8 @@ struct HeldAnswer {
 
 #[derive(Clone, Default)]
 struct State {
+    /// The log this cut descends from.
+    ancestry: ancestry::Ancestry,
     instant_series: imbl::OrdMap<(TableName, Vec<u8>, Vec<u8>), Arc<rtdb_typed::read::series::IndexedTimeline>>,
     custody_edep: Option<u64>,
     generation_floors: rtdb_typed::generation_floor::GenerationFloors,
@@ -1170,7 +1173,7 @@ impl MemoryDatabase {
         if rtdb_effects::buggify!("typed_memory.restore.eager_receipt_reclaim", 150_000) {
             let _ = self.reclaim_expired_receipts();
         }
-        self.publish(marker, state, Effects { changes, ..Effects::default() });
+        self.publish(marker, state, Effects { changes, ..Effects::default() }, &ancestry::Step::Restored(cap));
         Ok(self.cut())
     }
 

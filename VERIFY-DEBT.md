@@ -3607,3 +3607,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   Stays a contract: the protobuf codec of `TxBatch` and of the effects, zstd, and the plaintext commitment. No proof says that decoded effects equal the encoded ones.
 - verify(publication): Publish gathers every row of every staged part once, in manifest order (Verus area `gathered_parts`). Nothing was compiled, proved or run.
   Owes Verus `gathered_parts` (2 controls), the shell gate `staged-publication` with its mutants, `check_inventory.py`, the census, and the tests of `rtdb-tx` and `rtdb-writer`.
+- fix(typed-memory)!: a decided submission names the log it was decided on, and its form name is held to its shape. The record is form v2 and both snapshots are format 4. Nothing was compiled or run.
+  Owes the build and tests of `rtdb-typed-memory` (`decided_submits`, three new), and the shell gate `embedded-reservation` with its two new mutants and `test_a_positional_form_changes_its_name_with_its_shape`. The recorded digest was taken with the gate's own function, outside the gate.

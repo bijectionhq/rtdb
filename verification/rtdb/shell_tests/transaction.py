@@ -1,5 +1,8 @@
 """Mutation controls for the transaction shells (spec/transaction.allium): typed transactions, submission and sessions."""
 
+import json
+
+from shell_gate import REPOSITORY, RULES, positional_form_failures
 from shell_tests.base import ShellCase
 
 
@@ -5325,6 +5328,32 @@ class TransactionShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_a_positional_form_changes_its_name_with_its_shape(self):
+        check, = (check for check in json.loads((RULES / "embedded-reservation.json").read_text())["checks"] if "positional_form" in check)
+        form = check["positional_form"]
+        sources = {path: REPOSITORY.read(path) for path in REPOSITORY.paths(check["paths"])}
+
+        def failures(path, original, replacement):
+            changed = REPOSITORY.root / path
+            self.assertIn(original, sources[changed])
+            return list(positional_form_failures(
+                REPOSITORY.root, {**sources, changed: sources[changed].replace(original, replacement, 1)}, "form", form))
+
+        writer, submit = form["writer"], "rust/crates/typed/src/submit.rs"
+        self.assertEqual(failures(submit, "/// A whole row version, commit terms filled.", "/// Another comment."), [])
+        for path, original, replacement in (
+            (submit, "    Drop(TableName),\n    /// A whole row version", "    /// A whole row version"),
+            (submit, "ends_visible: bool },\n    SetGlobal", "ends_visible: bool, at: u64 },\n    SetGlobal"),
+            ("rust/crates/typed/src/model.rs", "    pub place: Vec<u8>,\n    pub units: BTreeSet<Vec<u8>>,", "    pub units: BTreeSet<Vec<u8>>,\n    pub place: Vec<u8>,"),
+            (writer, "self.predecessor.0, self.principal,", "self.principal, self.predecessor.0,"),
+            (submit, "pub enum DeleteValidTime {\n    FromCommit,", "pub enum DeleteValidTime {\n    FromCommit(Unlisted),"),
+        ):
+            with self.subTest(replacement=replacement):
+                self.assertTrue(failures(path, original, replacement))
+        self.assertIn("holds Unlisted", failures(submit, "    FromCommit,", "    FromCommit(Unlisted),")[0])
+        # A new name does not carry the digest of the old one.
+        self.assertTrue(failures(writer, form["name"], form["name"][:-1] + "9"))
+
     def test_embedded_reservations_defer_in_one_direction_and_expire_without_publication(self):
         shell = "embedded-reservation"
         for law, original, replacement in (
@@ -5384,6 +5413,10 @@ class TransactionShellTests(ShellCase):
              "        if self.receipts.contains_key(&decided.receipt_key()) { return Err(Refusal::KeyConflict); }\n", ""),
             ("an installed record is of this database, of the next position and under a free key",
              "if self.head.checked_add(1) != Some(head.cut.through.0)", "if false"),
+            ("an installed record continues the log it was decided on",
+             "\n            || decided.predecessor != self.state.ancestry\n", "\n"),
+            ("each position takes its name from the one before it and from what took it",
+             "        state.ancestry = self.state.ancestry.after(&self.key, &self.id, position, state.time, step);\n", ""),
             ("a record opens whole or not at all, and its fingerprint is that of its own parts",
              "        if !input.is_empty() { return Err(invalid()); }\n", ""),
             ("a record opens whole or not at all, and its fingerprint is that of its own parts",

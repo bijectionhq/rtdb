@@ -208,6 +208,10 @@ The native adapter binds fence premises in Submit and staged admission, and expo
 A fence-only no-op carries the committed cut and fence values without allocating a log position or providing a frame seal.
 The embedded database is a Passive Object that owns its current state, receipts, retained history, fork and restore state and family erase ledger.
 Its submit methods complete on the caller's task and use the caller's supplied time.
+Each retained cut carries one 32-byte name of the log it descends from (`Ancestry`), derived under the token key from the name before it, the position, its time and what took the position.
+A `DecidedSubmit` holds the name it was decided on, and `install_decided` refuses a record that names another log before it applies any of it.
+The owner of a journal holds the order from the decision to the install. A record whose position something else took installs nowhere: the owner removes its bytes and decides again under the same key.
+The record has no field names, so the shell `embedded-reservation` holds the digest of its types beside its form name and fails when they change under one name.
 The embedded submission module reads a retained receipt under the family erase lock and calls the same SubmitJudge::compare_receipt as the hosted retry adapter.
 The passive judge compares all 32 ordered bytes of the requested fingerprint against the retained body, stopping at the first difference.
 Native receipt lookup uses the same comparison directly.

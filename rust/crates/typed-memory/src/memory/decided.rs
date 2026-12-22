@@ -5,11 +5,11 @@
 //! so no guard, condition or operation stands in a journal that an erase does not reach. Installing it judges nothing: the
 //! live decision installs the same record, so both leave one state.
 
-use super::*;
+use super::{*, ancestry::{Ancestry, Step}};
 use rtdb_typed::submit::{ArmEffects, Branch, Commitments, HistoryWindow, Part, WindowSide};
 use rtdb_value::{epochs::StructuralMask, retry_identity::RetryIdentity};
 
-const FORM: &[u8; 32] = b"rtdb.memory/decided-submit/v1\0\0\0";
+const FORM: &[u8; 32] = b"rtdb.memory/decided-submit/v2\0\0\0";
 
 /// What a submission's fingerprint is taken over. No field holds the content of a part.
 #[derive(Clone, Debug, PartialEq)]
@@ -65,6 +65,8 @@ impl Identity {
 /// One decided submission, applied or refused, at the position it took.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DecidedSubmit {
+    /// The log it was decided on.
+    pub(super) predecessor: Ancestry,
     pub(super) principal: Digest,
     pub(super) request: Identity,
     /// The custody position the request named, which the fingerprint binds and an applied write raises.
@@ -83,8 +85,8 @@ pub struct DecidedSubmit {
 
 impl DecidedSubmit {
     pub(super) fn of(
-        principal: Digest, request: &Submit, identity: Identity, cover: Option<u64>, head: Head, prepared: PreparedBatch,
-        mut units: BTreeSet<UnitDigest>, folded: Folded,
+        predecessor: Ancestry, principal: Digest, request: &Submit, identity: Identity, cover: Option<u64>, head: Head,
+        prepared: PreparedBatch, mut units: BTreeSet<UnitDigest>, folded: Folded,
     ) -> Result<Self, Refusal> {
         units.extend(request.denied_units(prepared.outcome()).iter().map(|unit| UnitDigest::of(unit)));
         let fingerprint = *prepared.fingerprint();
@@ -100,7 +102,9 @@ impl DecidedSubmit {
             }
             BatchOutcome::Refused(cause) => (Recorded::Refused { head, cause }, reclaimed, ArmEffects::default()),
         };
-        let mut decided = Self { principal, request: identity, cover, fingerprint, recorded, writes, arm, units, folded, withheld: false };
+        let mut decided = Self {
+            predecessor, principal, request: identity, cover, fingerprint, recorded, writes, arm, units, folded, withheld: false,
+        };
         decided.withheld = decided.erases() && !Evidence::from(decided.recorded.clone()).acknowledges_only(request);
         Ok(decided)
     }
@@ -153,8 +157,8 @@ impl DecidedSubmit {
         });
         let recorded = self.recorded.checkpoint_bytes().map_err(|_| invalid())?;
         snapshot_write!(&mut out, (
-            self.principal, self.request.database_id, self.request.retry_key.as_bytes(), window, &self.request.fence_lineage,
-            &self.request.parts, self.cover, self.fingerprint,
+            self.predecessor.0, self.principal, self.request.database_id, self.request.retry_key.as_bytes(), window,
+            &self.request.fence_lineage, &self.request.parts, self.cover, self.fingerprint,
         ));
         snapshot_write!(&mut out, (recorded, &self.writes, &self.arm, &self.units, &self.folded.tables, self.folded.any, self.withheld));
         Ok(out)
@@ -166,8 +170,8 @@ impl DecidedSubmit {
         let mut input = bytes.strip_prefix(FORM.as_slice()).ok_or_else(invalid)?;
         let input = &mut input;
         type Window = (Option<Timestamp>, Option<Timestamp>);
-        let (principal, database_id, retry_key, window, fence_lineage, parts, cover, fingerprint):
-            (Digest, [u8; 32], Vec<u8>, Option<Window>, _, Commitments, Option<u64>, Digest) = snapshot_read!(input);
+        let (predecessor, principal, database_id, retry_key, window, fence_lineage, parts, cover, fingerprint):
+            (Digest, Digest, [u8; 32], Vec<u8>, Option<Window>, _, Commitments, Option<u64>, Digest) = snapshot_read!(input);
         let (recorded, writes, arm, units, tables, any, withheld):
             (Vec<u8>, Vec<Write>, ArmEffects, BTreeSet<UnitDigest>, BTreeSet<[u8; 16]>, bool, bool) = snapshot_read!(input);
         if !input.is_empty() { return Err(invalid()); }
@@ -176,7 +180,7 @@ impl DecidedSubmit {
             Some((not_before, before)) => Some(HistoryWindow::from_bounds(not_before, before).ok().flatten().ok_or_else(invalid)?),
         };
         let decided = Self {
-            principal,
+            predecessor: Ancestry(predecessor), principal,
             request: Identity { database_id, retry_key: RetryIdentity::decode_ledger_bytes(&retry_key)?, within, fence_lineage, parts },
             cover, fingerprint,
             recorded: Recorded::from_checkpoint_bytes(&recorded).map_err(|_| invalid())?,
@@ -203,6 +207,16 @@ impl MemoryDatabase {
     /// what the decision answered. Nothing of it is judged again: neither a guard, the window, a lease nor a bound. The
     /// receipt keys, the pin fence, the erases this member owes and the position are the engine's own and are checked as a
     /// live decision's are. A record of another database, another position or a key in use is refused and changes nothing.
+    /// So is one decided on another log, whatever its position: it names the log it continues.
+    ///
+    /// The owner holds the order from the decision to the install. Nothing else may take a position of this engine in
+    /// between: no submission, pin or restore, and no erase of the family. An erase that does so takes the record's
+    /// position, and the record installs nowhere (`HistoryRegressed`). Nobody was answered from it, so the owner removes its
+    /// bytes from the journal, which the erase does not reach, before or with the next entry it writes, and decides the
+    /// request again under the same key, which is still free. At recovery the owner installs the records in their order. One
+    /// that is refused there was not removed, so the journal and the checkpoint do not belong together: the owner stops and
+    /// does not skip it, since a caller may hold its answer. The erases of a linked family are part of that order: each is
+    /// issued again only after the records that were installed before it.
     ///
     /// A turn a live decision held is not in the record. An engine rebuilt from a snapshot lets such a turn lapse.
     pub fn install_decided(&mut self, decided: &DecidedSubmit) -> Result<SubmitOrder, Refusal> {
@@ -220,7 +234,9 @@ impl MemoryDatabase {
         // An erase this member owes takes its own position first, as it did before the decision.
         if head.cut.through.0 <= self.head || self.state.time.is_some_and(|last| time <= last) { return Err(regressed(self)); }
         self.resolve_before_write(time).map_err(unavailable)?;
-        if self.head.checked_add(1) != Some(head.cut.through.0) || self.state.time.is_some_and(|last| time <= last) {
+        if self.head.checked_add(1) != Some(head.cut.through.0) || self.state.time.is_some_and(|last| time <= last)
+            || decided.predecessor != self.state.ancestry
+        {
             return Err(regressed(self));
         }
         self.reservations.admit(self.id, decided.principal, None, time).map_err(|_| Refusal::EvidenceUnavailable)?;
@@ -347,8 +363,11 @@ impl MemoryDatabase {
                 since: family.erase_epoch(),
             }
         };
-        self.receipts.insert(decided.receipt_key(), receipt);
-        self.publish(position.0, state, effects);
+        let key = decided.receipt_key();
+        self.publish(position.0, state, effects, &Step::Decided {
+            receipt: &key, fingerprint: &decided.fingerprint, branch: decided.branch(),
+        });
+        self.receipts.insert(key, receipt);
         if erasures.is_some() { self.settle_issued(family, position, time); }
         Ok(())
     }

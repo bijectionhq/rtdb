@@ -312,7 +312,7 @@ impl MemoryDatabase {
         };
         let head = self.head_at(prepared.position().0, Some(prepared.time()));
         let identity = identity.into_inner().ok_or(Refusal::EvidenceUnavailable)?;
-        let decided = DecidedSubmit::of(principal, request, identity, cover, head, prepared, read_units, folded)?;
+        let decided = DecidedSubmit::of(self.state.ancestry, principal, request, identity, cover, head, prepared, read_units, folded)?;
         let advance = self.state.structural_change(decided.applied_writes(), decided.erases()).map_err(|table| {
             let ops = decided.branch().and_then(|branch| request.selected_ops(branch)).expect("a judged branch was submitted");
             let mutation = ops.iter().position(|op| op.definition().is_some_and(|defined| defined.table == table))
@@ -360,10 +360,11 @@ impl MemoryDatabase {
     pub(super) fn publish_control(&mut self, position: u64, time: Timestamp) {
         let mut state = self.state.as_ref().clone();
         state.time = Some(time);
-        self.publish(position, state, Effects::default());
+        self.publish(position, state, Effects::default(), &ancestry::Step::Control);
     }
 
-    pub(super) fn publish(&mut self, position: u64, state: State, effects: Effects) {
+    pub(super) fn publish(&mut self, position: u64, mut state: State, effects: Effects, step: &ancestry::Step<'_>) {
+        state.ancestry = self.state.ancestry.after(&self.key, &self.id, position, state.time, step);
         let Effects { delta, expiry_transfers, changes, erased, mut feed, named_globals, .. } = effects;
         for key in named_globals {
             self.named_global_history.entry(key).or_default().insert(Version(position));

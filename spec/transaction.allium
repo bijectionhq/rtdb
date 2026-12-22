@@ -1977,6 +1977,8 @@ rule RefuseIncompatibleDefinition {
 
 -- Durable and embedded submissions use the same passive transaction judge at a confirmed predecessor.
 -- The embedded log publishes its row histories and signed index entries together at the decided cut.
+-- An embedded decision that is installed again names the log it was decided on, and installs only on the engine whose log that is. An equal database, position and time are not enough.
+-- An erase that takes the position between the decision and the install leaves the record without one. Nothing was answered from it, its key is free, and the owner removes it from its journal.
 
 
 -- R73: Data Submit carries enrollment, withdrawal and a guarded cursor advance as selected-branch reaction edits.

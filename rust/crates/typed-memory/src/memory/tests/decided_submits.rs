@@ -22,7 +22,9 @@ fn seat(id: u8, scope: &str, unit: &[u8]) -> Mutation {
 }
 
 /// One seat for each body. The seat of `alice` is taken.
-fn seated() -> MemoryDatabase {
+fn seated() -> MemoryDatabase { seated_by(b"unit/kept") }
+
+fn seated_by(unit: &[u8]) -> MemoryDatabase {
     let Mutation::Define(mut def) = definition() else { panic!("a table definition") };
     def.indexes = vec![IndexDef { name: "charges".into(), kind: IndexKind::Total {
         group_by: vec!["body".into()], sums: Vec::new(), keeps_erased: false, overflow: Default::default(), on_expire: Default::default(),
@@ -30,7 +32,7 @@ fn seated() -> MemoryDatabase {
     } }];
     let mut db = MemoryDatabase::create([1; 16], KEY);
     apply(&mut db, 1, vec![Mutation::Define(def)]);
-    apply(&mut db, 2, vec![seat(1, "alice", b"unit/kept")]);
+    apply(&mut db, 2, vec![seat(1, "alice", unit)]);
     db
 }
 
@@ -41,8 +43,10 @@ fn submission(ops: Vec<Mutation>) -> Submit {
     }
 }
 
-fn decide(db: &mut MemoryDatabase, request: &Submit) -> (SubmitOrder, Option<DecidedSubmit>) {
-    db.submit_ordered_recording(request, PRINCIPAL, &DecisionVisibility::unrestricted(), Timestamp(3),
+fn decide(db: &mut MemoryDatabase, request: &Submit) -> (SubmitOrder, Option<DecidedSubmit>) { decide_at(db, request, 3) }
+
+fn decide_at(db: &mut MemoryDatabase, request: &Submit, time: i64) -> (SubmitOrder, Option<DecidedSubmit>) {
+    db.submit_ordered_recording(request, PRINCIPAL, &DecisionVisibility::unrestricted(), Timestamp(time),
         &reservation::Order { attempt: None }, Some(7), None, None).expect("no epoch was asked for")
 }
 
@@ -258,6 +262,54 @@ fn a_damaged_record_opens_nothing_and_a_foreign_one_installs_nothing() {
     let before = whole(&follower);
     assert_eq!(follower.install_decided(&decided).unwrap_err(), Refusal::KeyConflict);
     assert!(whole(&follower) == before);
+}
+
+/// Two engines of one database at one position and time differ in one unit of one row.
+#[test]
+fn a_record_installs_only_on_the_log_it_was_decided_on() {
+    let (base, mut twin) = (seated(), seated_by(b"unit/twin"));
+    assert_eq!(format!("{:?}", base.cut()), format!("{:?}", twin.cut()), "the cut does not tell them apart");
+    let before = whole(&twin);
+    for (name, request) in decisions() {
+        let decided = record(&mut base.fork_snapshot(), &request);
+        assert!(matches!(twin.install_decided(&decided), Err(Refusal::HistoryRegressed { .. })), "{name}");
+        assert!(whole(&twin) == before, "{name}");
+    }
+    // Control: with the name of the twin's log in it, nothing else stops the record.
+    let mut forged = record(&mut base.fork_snapshot(), &arms_a_deadline());
+    forged.predecessor = twin.state.ancestry;
+    twin.install_decided(&forged).unwrap();
+}
+
+#[test]
+fn a_restore_moves_the_log_and_a_checkpoint_keeps_its_name() {
+    let mut db = seated();
+    let decided = record(&mut db.fork_snapshot(), &denied_by_capacity());
+    // The restored state is that of the cut before it, and so are its rows.
+    let before = db.state.ancestry;
+    db.restore(db.head, Timestamp(3)).unwrap();
+    assert_ne!(db.state.ancestry, before);
+    assert!(matches!(db.install_decided(&decided), Err(Refusal::HistoryRegressed { .. })));
+    let mut reopened = MemoryDatabase::from_snapshot_bytes(KEY, &db.export_snapshot_bytes().unwrap()).unwrap();
+    assert_eq!(reopened.state.ancestry, db.state.ancestry);
+    let next = decide_at(&mut db, &denied_by_capacity(), 9).1.expect("a decision that takes a position");
+    reopened.install_decided(&next).unwrap();
+    assert_eq!(reopened.state.ancestry, db.state.ancestry);
+}
+
+#[test]
+fn an_erase_of_the_family_between_decision_and_install_leaves_the_key_free() {
+    let mut parent = seated();
+    let mut child = parent.fork([2; 16], parent.head, [8; 32], ForkShare::Branch(None)).unwrap();
+    let request = Submit {
+        database_id: LogId::of(DatabaseId([2; 16])).bytes(), ..submission(vec![seat(2, "bob", b"unit/new")])
+    };
+    let decided = decide_at(&mut child.fork_snapshot(), &request, 9).1.expect("a decision that takes a position");
+    apply(&mut parent, 3, vec![erase_unit(b"unit/kept")]);
+    assert!(matches!(child.install_decided(&decided), Err(Refusal::HistoryRegressed { .. })));
+    assert_eq!(child.head, decided.head().cut.through.0, "the erase has the position");
+    let (_, again) = decide_at(&mut child, &request, 9);
+    assert_eq!(again.expect("the key is free").head().cut.through.0, child.head);
 }
 
 #[test]

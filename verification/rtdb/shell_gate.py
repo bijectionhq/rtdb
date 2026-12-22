@@ -157,6 +157,54 @@ def proto_source_digest(source):
     return hashlib.sha256(" ".join(tokens).encode()).hexdigest()
 
 
+RUST_ITEM = r"(?:\b(?:struct|enum|fn)|\bmacro_rules!)\s+{}\b"
+RUST_PRELUDE = {"Bytes", "BTreeMap", "BTreeSet", "Option", "String", "Vec"}
+
+
+def rust_item(source, name):
+    """The tokens of one item: its serde attributes, those of its members and its body."""
+    code = re.sub(r"//[^\n]*|/\*.*?\*/", " ", source, flags=re.S)
+    found = list(re.finditer(RUST_ITEM.format(re.escape(name)), code))
+    if len(found) != 1:
+        raise ValueError(f"{len(found)} items are named {name}")
+    start = found[0].start()
+    opening = re.compile(r"[{;]").search(code, start)
+    end = opening.start() if opening[0] == ";" else cg.match_close(code, opening.start())
+    head = code[max(code.rfind("}", 0, start), code.rfind(";", 0, start)) + 1:start]
+    attributes = [line for line in head.splitlines() if "serde" in line]
+    derives = {trait for line in attributes for trait in re.findall(r"\b(?:Serialize|Deserialize)\b", line)}
+    kept = [line for line in attributes if "derive" not in line]
+    return re.findall(r"\w+|[^\w\s]", " ".join([*sorted(derives), *kept, code[start:end + 1]]))
+
+
+def positional_form_failures(root, sources, shell, form):
+    """A form without field names keeps its name only while no type in it changes.
+
+    `items` lists each type by file, `opaque` the types that carry their own names or whose shape is fixed elsewhere.
+    A type that is in neither fails, so a new member cannot escape the digest. The digest covers the name.
+    """
+    texts = {path.relative_to(root).as_posix(): source for path, source in sources.items()}
+    name = form["name"]
+    if f'b"{name}\\0' not in texts[form["writer"]]:
+        yield f"{shell}: {form['writer']} does not write {name}: record the digest of its new form"
+        return
+    known = {item.split()[-1] for items in form["items"].values() for item in items} | set(form["opaque"]) | RUST_PRELUDE
+    digest = hashlib.sha256(name.encode())
+    for path, items in sorted(form["items"].items()):
+        for item in items:
+            tokens = rust_item(texts[path], item)
+            digest.update(f"\0{path}\0{item}\0{' '.join(tokens)}".encode())
+            kind = tokens[tokens.index(item) - 1]
+            if path == form["writer"] or kind not in ("struct", "enum"):
+                continue
+            body = re.sub(r"#\s*\[.*?\]", " ", " ".join(tokens))
+            variants = set(re.findall(r"[{,]\s*([A-Z]\w*)\s*(?=[,({}])", body)) if kind == "enum" else set()
+            for used in sorted(set(re.findall(r"\b[A-Z]\w*[a-z]\w*\b|\b[FI]\d+\b", body)) - known - variants - {"Serialize", "Deserialize"}):
+                yield f"{shell}: {name}: {item} holds {used}, which the form does not list"
+    if digest.hexdigest() != form["digest"]:
+        yield f"{shell}: the shape of {name} changed: give the form a new name and record {digest.hexdigest()} for it"
+
+
 def check_shell(tree, manifest, *, chain=(), missing_only=False):
     if manifest.stem in chain:
         raise ValueError(f"shell dependency cycle: {' -> '.join((*chain, manifest.stem))}")
@@ -175,11 +223,11 @@ def check_shell(tree, manifest, *, chain=(), missing_only=False):
         failures.extend(check_shell(tree, dependency, chain=(*chain, manifest.stem), missing_only=missing_only))
     for check in checks:
         allowed = {"paths", "exclude", "require", "forbid", "cargo_aws_https", "terraform_outputs", "frame_stream_matches",
-                   "frozen_proto", "open_admissions", "note"}
+                   "frozen_proto", "open_admissions", "positional_form", "note"}
         if not check.get("paths") or check.keys() - allowed:
             raise ValueError(f"{manifest.name}: invalid shell check {check}")
         if not any(check.get(key) for key in ("require", "forbid", "cargo_aws_https", "terraform_outputs", "frame_stream_matches",
-                                             "frozen_proto", "open_admissions")):
+                                             "frozen_proto", "open_admissions", "positional_form")):
             raise ValueError(f"{manifest.name}: shell check has no expressions")
         if missing_only and not check.get("require"):
             continue
@@ -207,6 +255,8 @@ def check_shell(tree, manifest, *, chain=(), missing_only=False):
                         failures.append(f"{manifest.stem}: PO-1 open admission set changed: {path.relative_to(root)}")
             if law := check.get("cargo_aws_https"):
                 failures.extend(cargo_aws_https_failures(root, sources, manifest.stem, law))
+            if form := check.get("positional_form"):
+                failures.extend(positional_form_failures(root, sources, manifest.stem, form))
             if check.get("frame_stream_matches"):
                 failures.extend(frame_stream_matches(root, sources))
             if check.get("terraform_outputs"):

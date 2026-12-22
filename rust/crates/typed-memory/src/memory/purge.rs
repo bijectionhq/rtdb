@@ -566,7 +566,7 @@ impl MemoryDatabase {
         if pending.is_empty() { return Ok(()); }
 
         let position = self.next_cut(observed)?;
-        let units = pending.iter().flat_map(|key| family.erases[key].units.iter().copied()).collect();
+        let units: BTreeSet<UnitDigest> = pending.iter().flat_map(|key| family.erases[key].units.iter().copied()).collect();
         let (erased, mut feed) = self.purge_changes(&units, &family.closed_units(own));
         let deadline_state = if self.state.reactions.enrollments().any(|entry| entry.interest.keyed().is_some()) {
             let mut state = self.state.as_ref().clone();
@@ -590,7 +590,7 @@ impl MemoryDatabase {
         state.time = Some(observed);
         let mut effects = Effects { erased, feed, ..Effects::default() };
         state.apply_settlement(self.id, &settled, position, observed, &family.closed_units(own), &mut effects)?;
-        self.publish(position, state, effects);
+        self.publish(position, state, effects, &ancestry::Step::Resolved(&units));
         Ok(())
     }
 

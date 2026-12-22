@@ -1,19 +1,24 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/typed-memory/src/memory.rs"],
+      "paths": [
+        "rust/crates/typed-memory/src/memory.rs"
+      ],
       "require": {
         "an embedded receipt slot holds the digest of its key and never the key": "receipts: imbl::OrdMap<rtdb_value::retry_identity::RetryIdentity, MemoryReceipt>,"
       }
     },
     {
-      "paths": ["rust/crates/typed-memory/src/memory/decided.rs"],
+      "paths": [
+        "rust/crates/typed-memory/src/memory/decided.rs"
+      ],
       "require": {
         "a live decision and its record leave the engine through the same two steps": "let\\s+\\(state,\\s+effects\\)\\s+=\\s+self\\.stage\\(decided,\\s+&advance,\\s+carries,\\s+&erased\\)\\?;\\s+self\\.commit\\(decided,\\s+state,\\s+effects,\\s+&mut\\s+family,\\s+&erased\\)\\?;",
         "an installed record is of this database, of the next position and under a free key": "if\\s+decided\\.request\\.database_id\\s+!=\\s+LogId::of\\(DatabaseId\\(self\\.id\\)\\)\\.bytes\\(\\)\\s+\\|\\|\\s+head\\.cut\\.log\\.bytes\\(\\)\\s+!=\\s+decided\\.request\\.database_id\\s+\\{\\s+return\\s+Err\\(regressed\\(self\\)\\);\\s+\\}\\s+if\\s+self\\.receipts\\.contains_key\\(&decided\\.receipt_key\\(\\)\\)\\s+\\{\\s+return\\s+Err\\(Refusal::KeyConflict\\);\\s+\\}[\\s\\S]*?if\\s+self\\.head\\.checked_add\\(1\\)\\s+!=\\s+Some\\(head\\.cut\\.through\\.0\\)",
         "a record opens whole or not at all, and its fingerprint is that of its own parts": "bytes\\.strip_prefix\\(FORM\\.as_slice\\(\\)\\)\\.ok_or_else\\(invalid\\)\\?;[\\s\\S]*?if\\s+!input\\.is_empty\\(\\)\\s+\\{\\s+return\\s+Err\\(invalid\\(\\)\\);\\s+\\}[\\s\\S]*?if\\s+decided\\.coherent\\(\\)\\s+\\{\\s+Ok\\(decided\\)\\s+\\}\\s+else\\s+\\{\\s+Err\\(invalid\\(\\)\\)\\s+\\}[\\s\\S]*?self\\.request\\.fingerprint\\(self\\.cover\\)\\.is_ok_and\\(\\|fingerprint\\|\\s+fingerprint\\s+==\\s+self\\.fingerprint\\)",
         "an embedded receipt depends on the units of the arm its bound denied": "units\\.extend\\(request\\.denied_units\\(prepared\\.outcome\\(\\)\\)\\.iter\\(\\)\\.map\\(\\|unit\\|\\s+UnitDigest::of\\(unit\\)\\)\\);",
-        "the embedded commitments are taken under the blinding of their own part": "let\\s+blinding\\s+=\\s+submit\\.blinding\\.map\\(\\|blinding\\|\\s+blinding\\.of_part\\(part\\)\\);[\\s\\S]*?part\\.commit\\(b\"rtdb\\.memory/typed-submit/v3/\",\\s+&submit\\.retry_key,\\s+blinding\\.as_ref\\(\\)\\)"
+        "the embedded commitments are taken under the blinding of their own part": "let\\s+blinding\\s+=\\s+submit\\.blinding\\.map\\(\\|blinding\\|\\s+blinding\\.of_part\\(part\\)\\);[\\s\\S]*?part\\.commit\\(b\"rtdb\\.memory/typed-submit/v3/\",\\s+&submit\\.retry_key,\\s+blinding\\.as_ref\\(\\)\\)",
+        "an installed record continues the log it was decided on": "if self\\.head\\.checked_add\\(1\\) != Some\\(head\\.cut\\.through\\.0\\)[^{]*\\|\\| decided\\.predecessor != self\\.state\\.ancestry\\s*\\{\\s*return Err\\(regressed\\(self\\)\\);\\s*\\}[\\s\\S]*?self\\.commit\\(decided,"
       }
     },
     {
@@ -52,6 +57,107 @@
       ],
       "require": {
         "the serving order boundary preserves the lapsed turn's expiry kind": "RESERVATION_EXPIRED: Code = Code::new\\(\"rtdb.tx/reservation-expired\", Kind::Conflict\\(ConflictKind::Expired\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed-memory/src/memory/submissions.rs"
+      ],
+      "require": {
+        "each position takes its name from the one before it and from what took it": "fn publish\\(&mut self, position: u64, mut state: State, effects: Effects, step: &ancestry::Step<'_>\\) \\{\\s*state\\.ancestry = self\\.state\\.ancestry\\.after\\(&self\\.key, &self\\.id, position, state\\.time, step\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/history/src/row_deadline.rs",
+        "rust/crates/index/src/kept_total.rs",
+        "rust/crates/index/src/projection.rs",
+        "rust/crates/typed-memory/src/memory/decided.rs",
+        "rust/crates/typed/src/fence.rs",
+        "rust/crates/typed/src/generation_floor.rs",
+        "rust/crates/typed/src/instant.rs",
+        "rust/crates/typed/src/model.rs",
+        "rust/crates/typed/src/submit.rs",
+        "rust/crates/typed/src/submit/recorded.rs",
+        "rust/crates/value/src/id.rs",
+        "rust/crates/value/src/labels.rs",
+        "rust/crates/value/src/timestamp.rs",
+        "rust/crates/value/src/unit_digest/stored.rs"
+      ],
+      "positional_form": {
+        "name": "rtdb.memory/decided-submit/v2",
+        "writer": "rust/crates/typed-memory/src/memory/decided.rs",
+        "items": {
+          "rust/crates/typed-memory/src/memory/decided.rs": [
+            "encode",
+            "Identity",
+            "DecidedSubmit"
+          ],
+          "rust/crates/typed/src/submit.rs": [
+            "Write",
+            "DeleteValidTime",
+            "ExpiredEvent",
+            "VersionAt",
+            "Key",
+            "RowDeadlineAddress",
+            "RowDeadlineEdit"
+          ],
+          "rust/crates/typed/src/submit/recorded.rs": [
+            "Commitments",
+            "ArmEffects"
+          ],
+          "rust/crates/typed/src/instant.rs": [
+            "Edit",
+            "Op",
+            "Sample"
+          ],
+          "rust/crates/typed/src/model.rs": [
+            "Row",
+            "ValidTime",
+            "Value",
+            "TableName",
+            "total_float"
+          ],
+          "rust/crates/typed/src/generation_floor.rs": [
+            "GenerationFloor"
+          ],
+          "rust/crates/typed/src/fence.rs": [
+            "FenceLineageName"
+          ],
+          "rust/crates/history/src/row_deadline.rs": [
+            "Edit"
+          ],
+          "rust/crates/index/src/projection.rs": [
+            "VersionId"
+          ],
+          "rust/crates/index/src/kept_total.rs": [
+            "KeptGroup"
+          ],
+          "rust/crates/value/src/id.rs": [
+            "TableRef"
+          ],
+          "rust/crates/value/src/labels.rs": [
+            "Visibility"
+          ],
+          "rust/crates/value/src/timestamp.rs": [
+            "Timestamp"
+          ],
+          "rust/crates/value/src/unit_digest/stored.rs": [
+            "UnitDigest"
+          ]
+        },
+        "opaque": [
+          "Digest",
+          "F32",
+          "F64",
+          "Infallible",
+          "Lineage",
+          "Offset",
+          "ReactionMutation",
+          "TableDef",
+          "Uuid"
+        ],
+        "digest": "72884053a25db3c6c77c6c81946762f4cd9c020cad97a34d525e0eaaa08c649d"
       }
     }
   ]
