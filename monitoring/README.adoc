@@ -21,7 +21,7 @@ Prometheus receives OTLP/HTTP protobuf directly.
 Open http://127.0.0.1:3300/d/rtdb-host[RTDB Host in Grafana] with the local username and password `admin` and `admin`.
 Check the memory sample count first, then run queries and transactions to populate latency panels.
 Rates need at least two samples.
-The link:rtdb-alerts.yml[alert rules] cover a missing feed, memory pressure, latency, transaction errors, refused connections, stuck key-home repairs and writer keys in other hands.
+The link:rtdb-alerts.yml[alert rules] cover a missing feed, memory pressure, latency, transaction errors, refused connections, stuck key-home repairs, writer keys in other hands, stuck maintenance and lost masking marks.
 Inspect them at http://127.0.0.1:9090/alerts[Prometheus alerts].
 Run `docker compose down` to stop the stack.
 

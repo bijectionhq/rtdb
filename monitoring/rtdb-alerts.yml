@@ -49,6 +49,10 @@ groups:
         expr: increase(rtdb_job_unusable_reply_total{job="rtdb"}[15m]) > 0
         annotations:
           summary: A maintenance job got no usable reply from any worker, is asked again only once an hour, and an erasure can wait for it
+      - alert: RtdbMaskingMarkLost
+        expr: increase(rtdb_masking_mark_lost_total{job="rtdb"}[15m]) > 0
+        annotations:
+          summary: The masking mark of an erase ledger was lost, and until its writer puts it back the database and every fork of it refuse new readers and new erases
   - name: rtdb-keepers
     rules:
       - alert: RtdbKeeperSilent
