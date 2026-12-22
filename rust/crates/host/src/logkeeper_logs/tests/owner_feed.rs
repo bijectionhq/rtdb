@@ -147,7 +147,9 @@ impl OwnerFeed {
             "pool",
             Arc::new(logkeeper_testkit::MemorySegmentKeys::new()),
             |key, node, cell, _| {
-                let outside = keepers.port_in(key, node, cell, logkeeper_contract::Role::Control);
+                // A writer of another storage domain: no standing for this domain's feed.
+                let elsewhere = logkeeper_testkit::pool_in(logkeeper_contract::DomainId::new("elsewhere").unwrap(), "pool");
+                let outside = keepers.port_in(key, node, cell, logkeeper_contract::Role::Writer(elsewhere));
                 Arc::new(OwnerFeedPort { outside, cursor, target, reply, calls: calls.clone() })
             },
         ).await;

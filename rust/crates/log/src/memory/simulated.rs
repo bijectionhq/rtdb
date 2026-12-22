@@ -533,7 +533,7 @@ impl SimulatedKeepers {
                 key,
                 node,
                 cell: self.cell.clone(),
-                role: Role::Pool(pool),
+                role: Role::Writer(pool),
             },
         });
         KeeperBoundary::standard(port, Placement::Static(self.members()))
@@ -788,7 +788,7 @@ fn fork_snapshot_replays_signed_replies_and_isolates_media() {
 
     let cell = CellId::new("cell").unwrap();
     let caller = Caller {
-        key: [1; 32], node: NodeId(1), cell: cell.clone(), role: Role::Pool(logkeeper_testkit::test_pool("pool")),
+        key: [1; 32], node: NodeId(1), cell: cell.clone(), role: Role::Writer(logkeeper_testkit::test_pool("pool")),
     };
     let original = DeterministicEffects::new(Seed(7), FaultPlan::empty()).unwrap();
     let branch = DeterministicEffects::new(Seed(7), FaultPlan::empty()).unwrap();
@@ -847,7 +847,7 @@ fn idle_witness_requests_do_not_sync_either_wal_mode() {
     let cell = CellId::new("cell").unwrap();
     let sim = SimulatedKeepers::open_with_effects(cell.clone(), 2, 2, 1000, ClockBounds::DEFAULT, &det.effects()).unwrap();
     let caller = Caller {
-        key: [1; 32], node: NodeId(1), cell: cell.clone(), role: Role::Pool(logkeeper_testkit::test_pool("pool")),
+        key: [1; 32], node: NodeId(1), cell: cell.clone(), role: Role::Writer(logkeeper_testkit::test_pool("pool")),
     };
     let before = sim.disk_stats();
     for member in sim.members() {
@@ -872,7 +872,7 @@ fn a_retained_restart_rejects_an_already_admitted_attempt() {
     let member = sim.members().remove(0);
     let old = sim.slots[&member.keeper].lock().running.as_ref().unwrap().process.clone();
     let caller = Caller {
-        key: [1; 32], node: NodeId(1), cell: cell.clone(), role: Role::Pool(logkeeper_testkit::test_pool("pool")),
+        key: [1; 32], node: NodeId(1), cell: cell.clone(), role: Role::Writer(logkeeper_testkit::test_pool("pool")),
     };
     sim.crash_unfsynced(member.keeper, Skew::NONE).unwrap();
     assert_eq!(sim.members(), vec![member.clone()]);

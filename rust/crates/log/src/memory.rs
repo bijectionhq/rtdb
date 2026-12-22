@@ -110,7 +110,7 @@ impl IdentityVerifier for KeeperPublicKeys {
             key: identity.key,
             node: NodeId(identity.node),
             cell: CellId::new(identity.cell)?,
-            role: Role::Pool(PoolId::new(DomainId::new(identity.domain)?, PoolName::new(identity.pool)?)),
+            role: Role::Writer(PoolId::new(DomainId::new(identity.domain)?, PoolName::new(identity.pool)?)),
         })
     }
 
@@ -366,7 +366,7 @@ impl KeeperPorts {
                         key,
                         node,
                         cell: shared.cell.clone(),
-                        role: Role::Pool(pool),
+                        role: Role::Writer(pool),
                     },
                 });
                 // A snapshot, as a placement learns stores from hints it last read: a keeper started over `Fresh` media

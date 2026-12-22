@@ -254,12 +254,13 @@ fn write_identity(
                 "urn:logkeeper:{kind}:{name}"
             ))?));
     }
-    let scope = match pool {
-        POOL => Some(("domain", POOL)),
-        "keepers" => Some(("zone", ZONE)),
-        _ => None,
+    // A data-pool node states its access (B29): this fixture's node writes.
+    let scope: &[(&str, &str)] = match pool {
+        POOL => &[("domain", POOL), ("role", "writer")],
+        "keepers" => &[("zone", ZONE)],
+        _ => &[],
     };
-    if let Some((kind, name)) = scope {
+    for (kind, name) in scope {
         params
             .subject_alt_names
             .push(SanType::URI(Ia5String::try_from(format!(

@@ -284,11 +284,27 @@ pub trait SubjectCodec: Send + Sync {
 pub struct UrnSubjectCodec {
     prefix: &'static str,
     role_prefix: &'static str,
+    /// Whether a data-pool certificate states its Logkeeper access (`<prefix>role:writer` or `<prefix>role:reader`):
+    /// Logkeeper grants a data-pool certificate no caller without exactly one (B29).
+    access: bool,
 }
+
+/// The Logkeeper access a data-pool certificate of `role` states: only a member writes.
+const fn access_of(role: PoolRole) -> &'static str {
+    match role {
+        PoolRole::Member => WRITER_ACCESS,
+        PoolRole::Follower | PoolRole::AnalyticalReader => READER_ACCESS,
+    }
+}
+
+/// The value of a writing member's Logkeeper role URI.
+const WRITER_ACCESS: &str = "writer";
+/// The value of a read-only certificate's Logkeeper role URI.
+const READER_ACCESS: &str = "reader";
 
 impl UrnSubjectCodec {
     pub const fn new(prefix: &'static str) -> Self {
-        Self { prefix, role_prefix: prefix }
+        Self { prefix, role_prefix: prefix, access: false }
     }
 
     pub const fn rtdb() -> Self {
@@ -298,7 +314,7 @@ impl UrnSubjectCodec {
     /// The deployed certificate namespace. RTDB's follower and analytical reader roles are outside Logkeeper's subject
     /// URIs.
     pub const fn logkeeper() -> Self {
-        Self { prefix: "urn:logkeeper:", role_prefix: "urn:rtdb:" }
+        Self { prefix: "urn:logkeeper:", role_prefix: "urn:rtdb:", access: true }
     }
 }
 
@@ -313,6 +329,9 @@ impl SubjectCodec for UrnSubjectCodec {
         if let Some(role) = subject.role.uri_value() {
             names.push(format!("{}role:{role}", self.role_prefix));
         }
+        if self.access && subject.scope.is_data() {
+            names.push(format!("{prefix}role:{}", access_of(subject.role)));
+        }
         match &subject.placement {
             Some(CertificatePlacement::StorageDomain(domain)) => names.push(format!("{prefix}domain:{domain}")),
             Some(CertificatePlacement::KeeperZone(zone)) => names.push(format!("{prefix}zone:{}", zone.as_str())),
@@ -322,7 +341,7 @@ impl SubjectCodec for UrnSubjectCodec {
     }
 
     fn decode<'a>(&self, names: &mut dyn Iterator<Item = &'a str>) -> Result<NodeSubject> {
-        let (mut node, mut cell, mut pool, mut domain, mut zone) = (None, None, None, None, None);
+        let (mut node, mut cell, mut pool, mut domain, mut zone, mut access) = (None, None, None, None, None, None);
         let mut role = PoolRole::Member;
         for uri in names {
             if uri.starts_with("urn:rtdb:operator:") {
@@ -351,6 +370,8 @@ impl SubjectCodec for UrnSubjectCodec {
                 domain.replace(value).is_some()
             } else if let Some(value) = name.strip_prefix("zone:") {
                 zone.replace(value).is_some()
+            } else if let Some(value) = name.strip_prefix("role:").filter(|_| self.access) {
+                access.replace(value).is_some()
             } else {
                 return Err(invalid("The certificate carries an unknown subject URI"));
             };
@@ -362,6 +383,10 @@ impl SubjectCodec for UrnSubjectCodec {
             return Err(invalid("The certificate lacks a node, cell or pool URI"));
         };
         let scope = PoolAddress::new(cell, pool)?;
+        // A data-pool certificate states exactly the access its role has; no other certificate states one.
+        if access != (self.access && scope.is_data()).then(|| access_of(role)) {
+            return Err(invalid("The certificate must state its Logkeeper access exactly as its pool role has it"));
+        }
         if scope.pool == NodePool::Keeper {
             let zone = zone.and_then(AvailabilityZoneId::parse)
                 .filter(|_| role == PoolRole::Member && domain.is_none())
@@ -536,6 +561,30 @@ mod tests {
         ] {
             let uris = codec.encode(&subject(pool));
             assert!(codec.decode(&mut uris.iter().map(String::as_str).chain(extra.iter().copied())).is_err());
+        }
+    }
+
+    #[test]
+    fn a_logkeeper_data_certificate_states_writer_access_only_for_a_member() {
+        let codec = UrnSubjectCodec::logkeeper();
+        let member = subject("orders");
+        let uris = codec.encode(&member);
+        assert_eq!(uris.iter().filter(|uri| *uri == "urn:logkeeper:role:writer").count(), 1);
+        assert_eq!(codec.decode(&mut uris.iter().map(String::as_str)).unwrap(), member);
+        let follower = NodeSubject::follower(member.node, member.scope.clone()).unwrap();
+        let read_only = codec.encode(&follower);
+        assert!(read_only.contains(&"urn:logkeeper:role:reader".to_owned()));
+        assert!(!read_only.contains(&"urn:logkeeper:role:writer".to_owned()));
+
+        let unstated: Vec<_> = uris.iter().filter(|uri| !uri.starts_with("urn:logkeeper:role:")).cloned().collect();
+        assert!(codec.decode(&mut unstated.iter().map(String::as_str)).is_err());
+        let mut escalated = read_only.clone();
+        escalated.retain(|uri| uri != "urn:logkeeper:role:reader");
+        escalated.push("urn:logkeeper:role:writer".into());
+        assert!(codec.decode(&mut escalated.iter().map(String::as_str)).is_err());
+        for pool in ["control", KEEPERS_POOL] {
+            let uris = codec.encode(&subject(pool));
+            assert!(uris.iter().all(|uri| !uri.starts_with("urn:logkeeper:role:")), "{pool}");
         }
     }
 

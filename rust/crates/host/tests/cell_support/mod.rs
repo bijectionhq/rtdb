@@ -805,7 +805,7 @@ impl Cell {
     /// by an in-scope caller that is not the writer. A keeper that holds nothing for it (dropped, never placed)
     /// answers its refusal.
     pub async fn stored(&self, pool: &str, keeper: KeeperId, segment: SegmentId) -> Result<std::result::Result<Vec<(Lsn, Record)>, SegRefusal>> {
-        let reader = RawKeeper::new(&self.keepers, [0xE2; 32], KeeperNodeId(0), CELL, pool)?;
+        let reader = RawKeeper::new(&self.keepers, [0xE2; 32], KeeperNodeId(0), CELL, pool, false)?;
         let mut held = Vec::new();
         let mut from = Lsn(0);
         loop {
@@ -835,7 +835,8 @@ impl Cell {
     /// Keeper requests as `certified` speaks them: its key, cell and pool, as a keeper derives them from the
     /// authenticated peer.
     pub fn raw_keeper(&self, certified: &Certified) -> Result<RawKeeper> {
-        RawKeeper::new(&self.keepers, certified.key, KeeperNodeId(certified.node.as_uuid().as_u128()), &certified.scope.cell, &certified.scope.pool)
+        let writes = certified.role == rtdb_identity::PoolRole::Member;
+        RawKeeper::new(&self.keepers, certified.key, KeeperNodeId(certified.node.as_uuid().as_u128()), &certified.scope.cell, &certified.scope.pool, writes)
     }
 
     /// Moves every keeper's clock `by` further ahead: the time keepers witness, and so `LogApi::witness`, moves; the
@@ -959,13 +960,17 @@ impl Default for Cell {
 pub struct RawKeeper(Arc<dyn KeeperPort>);
 
 impl RawKeeper {
-    fn new(keepers: &MemoryKeepers, key: [u8; 32], node: KeeperNodeId, cell: &str, pool: &str) -> Result<Self> {
+    /// `writes` is the access a data-pool certificate states (B29); a control or ingress certificate names no caller.
+    fn new(keepers: &MemoryKeepers, key: [u8; 32], node: KeeperNodeId, cell: &str, pool: &str, writes: bool) -> Result<Self> {
         let cell = CellId::new(cell).ok_or_else(|| Anomaly::from_code(CELL_2, "not a cell name"))?;
         use logkeeper_contract::{PoolName, Role, Zone};
         let role = match pool {
             PoolName::KEEPERS => Role::Keeper(Zone::new("use1-az1").unwrap()),
-            PoolName::CONTROL => Role::Control,
-            _ => Role::Pool(fixture_pool_id(pool)?),
+            PoolName::CONTROL | PoolName::INGRESS => {
+                return Err(Anomaly::from_code(POOL_2, "a control or ingress certificate reaches no keeper"));
+            }
+            _ if writes => Role::Writer(fixture_pool_id(pool)?),
+            _ => Role::Reader(fixture_pool_id(pool)?),
         };
         Ok(Self(keepers.port_in(key, node, cell, role)))
     }
