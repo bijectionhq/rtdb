@@ -119,6 +119,33 @@ async fn full_evidence_holds_back_a_new_write_until_a_measure_finds_room() {
     assert_eq!(visible_docs(&cell.writer(DATABASE, 2).await).await, 2);
 }
 
+/// An erase does not wait for the evidence of other writes to expire. Erases stop at a reserve that no other write draws on.
+#[tokio::test]
+async fn full_evidence_admits_an_erase_until_erasures_spend_their_reserve() {
+    use rtdb_typed::submit::{EraseUnits, Mutation, Submit};
+    let cell = small(QUOTA);
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let database_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes();
+    let erase = |key: u8, more: Option<Mutation>| rtdb_tx::transact::GuardedWrite::adapter([4; 32], Submit {
+        fence_lineage: None, database_id, guards: vec![], alternative: None, within: None,
+        retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([key; 16]).unwrap(),
+        ops: [Mutation::Erase(EraseUnits { units: [vec![key]].into(), permit: [7; 32], hold: None })].into_iter().chain(more).collect(),
+    });
+    let delete = Mutation::Delete {
+        table: rtdb_typed::model::TableName { schema: "public".into(), name: "notes".into() },
+        place: b"tenant".to_vec(), id: b"a".to_vec(), units: Default::default(),
+    };
+    writer.kept_evidence.measured(u64::MAX);
+    writer.apply_transaction(&erase(1, None)).await.expect("the evidence of other writes holds back no erase");
+    assert_eq!(writer.kept_evidence.erasures_past_limit().get(), 1);
+    assert_eq!(writer.apply_transaction(&put(2, 2, "new")).await.unwrap_err().code, crate::errors::EVIDENCE_FULL);
+    assert!(writer.apply_transaction(&erase(3, Some(delete))).await.is_err(), "an erase beside a write is a write");
+    assert_eq!(writer.kept_evidence.erasures_past_limit().get(), 1, "what waits spends nothing");
+    writer.kept_evidence.erasures_past_limit().set(crate::pipeline::cut_evidence::ERASURE_RESERVE_RECORDS);
+    assert_eq!(writer.apply_transaction(&erase(4, None)).await.unwrap_err().code, crate::errors::EVIDENCE_FULL);
+}
+
 /// One append above a quarter of the quota is accepted, and the segment that holds it rolls.
 #[tokio::test]
 async fn an_append_larger_than_the_roll_threshold_is_accepted_and_released() {

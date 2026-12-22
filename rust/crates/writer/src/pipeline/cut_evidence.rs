@@ -24,8 +24,8 @@ pub use home_archive::{HOME_OWNER,
 const ARCHIVE_PAGE: usize = 128;
 pub(super) use packs::PACK_RECORDS;
 #[cfg(test)]
-pub(crate) use packs::KEPT_EVIDENCE_QUOTAS;
-pub(crate) use packs::{FullEvidence, RolledEvidence, evidence_has_room, packs_due};
+pub(crate) use packs::{ERASURE_RESERVE_RECORDS, KEPT_EVIDENCE_QUOTAS};
+pub(crate) use packs::{FullEvidence, RolledEvidence, evidence_has_room, packs_due, spent_past_limit};
 #[cfg(verus_keep_ghost)]
 pub(crate) use packs::obligations;
 

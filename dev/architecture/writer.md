@@ -194,7 +194,18 @@ The limit is 48 times the database's retained-log quota (`KEPT_EVIDENCE_QUOTAS`)
 At the limit `LogBudget::admit` refuses new client writes with `rtdb/evidence-full`, a busy refusal that appended nothing and can be sent again.
 Nothing deletes evidence to make room: writes resume as the oldest packs expire and collection deletes them.
 A retry of a decided key appends nothing, so it is answered at any stock.
-An erase is a client write and waits like the others.
+
+An erase does not wait for that room, because ordinary writes could otherwise fill the packs and hold it back for a day.
+At the limit a batch that commits only erasure draws on a reserve of 2^24 records (`ERASURE_RESERVE_RECORDS`), counted by `spent_past_limit`.
+Only such batches spend it, so an erase waits behind other erases and never behind ordinary writes, whatever evidence they left.
+`rtdb_tx::log_entry::commits_beyond_erasure` classifies the batch, the same rule that admits an erase to a suspended database: erases by unit, family resolutions and router retirements pass, and an erase in one submit with another write does not.
+A floor raise is owed work (`LogAppend::Control`) and is never held back.
+One such record keeps at most 160 bytes of opening and, alone in its batch, a 184-byte batch seal, so the whole reserve adds less than 6 GiB.
+The reserve is whole again once the stock has room.
+Nothing else limits a flood of erases: only a principal with the erase right can send one, each erase is a batch of its own, and 2^24 records are 194 a second for a full day.
+Past the reserve an erase is refused `rtdb/evidence-full` until the oldest packs expire, at most 24 hours later.
+The count is in the writer's memory, so each new writer starts with a whole reserve.
+
 Packs above the floor are the history that reads need, and the history window bounds them, not this limit.
 
 ## Policy flush preparation

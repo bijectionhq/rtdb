@@ -37,12 +37,12 @@ pub(crate) fn packs_due(before: u64, through: u64, segment_base: u64) -> (bool, 
     (rolled, from / PACK_RECORDS < to / PACK_RECORDS)
 }
 
-/// How many times the retained-log quota the archive may keep below the history floor before client writes wait.
+/// How many times the retained-log quota the archive may keep below the history floor before client writes other than erasures wait.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub(crate) const KEPT_EVIDENCE_QUOTAS: u64 = 48;
 
-/// Whether a database that keeps `kept` bytes of evidence below its history floor may take client writes under the retained-log
-/// quota `quota`. Without a quota nothing is limited.
+/// Whether a database that keeps `kept` bytes of evidence below its history floor may take any client write under the
+/// retained-log quota `quota`. Without a quota nothing is limited.
 ///
 /// The answer is about new writes only. It never lets evidence go: a pack leaves when `Archive::evidence_bound` says that no
 /// retry can need it.
@@ -53,6 +53,41 @@ pub(crate) fn evidence_has_room(kept: u64, quota: Option<u64>) -> bool {
     match quota {
         None => true,
         Some(quota) => kept / KEPT_EVIDENCE_QUOTAS < quota,
+    }
+}
+
+/// How many erasure records a database may append while the evidence below its floor is at the limit.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(crate) const ERASURE_RESERVE_RECORDS: u64 = 1 << 24;
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    /// Lean `RTDB.Writer.LogHeadroom.past`.
+    pub(crate) open spec fn past(room: bool, erasures: Option<u64>, spent: u64) -> Option<u64> {
+        if room {
+            Some(0u64)
+        } else {
+            match erasures {
+                Some(records) => if spent + records <= ERASURE_RESERVE_RECORDS { Some((spent + records) as u64) } else { None::<u64> },
+                None => None::<u64>,
+            }
+        }
+    }
+}
+
+/// The erasure records appended past the limit once a group of client work is admitted, or `None` when the group waits.
+///
+/// `room` is [`evidence_has_room`]. `erasures` counts the group's records when all of it is erasure, and is `None` for any
+/// other client work. `spent` is the count before the group. The count is of erasures alone, so other work, however much
+/// evidence it left, takes nothing from what erasures may still append.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == past(room, erasures, spent)))]
+pub(crate) fn spent_past_limit(room: bool, erasures: Option<u64>, spent: u64) -> Option<u64> {
+    if room { return Some(0); }
+    match erasures {
+        Some(records) => {
+            if spent <= ERASURE_RESERVE_RECORDS && records <= ERASURE_RESERVE_RECORDS - spent { Some(spent + records) } else { None }
+        }
+        None => None,
     }
 }
 

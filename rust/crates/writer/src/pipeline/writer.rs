@@ -3082,6 +3082,7 @@ impl WriteView<'_> {
             next: next(writer.acknowledged)?,
             stream: self.database.state().stream,
             budget: self.log_budget(),
+            erasures_past_limit: self.database.kept_evidence.erasures_past_limit().clone(),
             wal_schemas: Arc::clone(self.database.state().wal_schemas()),
             wal_emitted: Arc::clone(self.database.state().wal_emitted()),
             runtime: Arc::clone(&self.database.options.monotonic),
@@ -3644,6 +3645,7 @@ impl WriteView<'_> {
             retained_bytes: state.retained_bytes(),
             crowded: self.database.log_crowded(),
             evidence_has_room: self.database.evidence_has_room(),
+            erasures_past_limit: self.database.kept_evidence.erasures_past_limit().get(),
         }
     }
 

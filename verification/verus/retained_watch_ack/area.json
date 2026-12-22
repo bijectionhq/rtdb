@@ -57,6 +57,7 @@
     "proof::publish_order::Due::kept": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
     "proof::packs::packs_due": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs",
     "proof::packs::evidence_has_room": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs",
+    "proof::packs::spent_past_limit": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs",
     "proof::packs::RolledEvidence::kept": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs",
     "proof::packs::RolledEvidence::epoch": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs",
     "proof::packs::FullEvidence::kept": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs",
@@ -3718,6 +3719,8 @@
     },
     "evidence_limit_inclusive": {"mutate": [{"file": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs", "find": "Some(quota) => kept / KEPT_EVIDENCE_QUOTAS < quota,", "replace": "Some(quota) => kept / KEPT_EVIDENCE_QUOTAS <= quota,"}], "expect": [{"file": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs", "function": "evidence_has_room", "category": "postcondition not satisfied"}]},
     "evidence_unlimited": {"mutate": [{"file": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs", "find": "Some(quota) => kept / KEPT_EVIDENCE_QUOTAS < quota,", "replace": "Some(_) => true,"}], "expect": [{"file": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs", "function": "evidence_has_room", "category": "postcondition not satisfied"}]},
+    "evidence_reserve_for_any_write": {"mutate": [{"file": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs", "find": "None => None,", "replace": "None => Some(spent),"}], "expect": [{"file": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs", "function": "spent_past_limit", "category": "postcondition not satisfied"}]},
+    "evidence_reserve_unbounded": {"mutate": [{"file": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs", "find": "if spent <= ERASURE_RESERVE_RECORDS && records <= ERASURE_RESERVE_RECORDS - spent {", "replace": "if records <= u64::MAX - spent {"}], "expect": [{"file": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs", "function": "spent_past_limit", "category": "postcondition not satisfied"}]},
     "packs_rolled_strict": {
       "mutate": [{
         "file": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs",

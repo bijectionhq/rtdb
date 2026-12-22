@@ -2484,3 +2484,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   Nothing was compiled or run. Owes the `rtdb-typed-memory` suite with `vopr_tree`.
 - fix(tx)!: a log that starts at its first position with no published root opens only from its stored birth root; an absent one is refused, and an empty birth's window, census and lost predecessor are kept on that path.
   Owes Verus `codec` (+controls `birth_foreign`, `birth_lost`), `cargo test --locked -p rtdb-tx -p rtdb-writer -p rtdb-database -p rtdb-cell` (new: `a_log_whose_birth_root_is_lost_is_refused_rather_than_opened_as_new`; a fixture that opens a log without a birth object now fails). Nothing was compiled or run.
+- fix(writer): an erase no longer waits at the kept evidence limit; it has a counted reserve that no other write spends (`spent_past_limit`, `LogAppend::Erasure`).
+  Owes the area `retained_watch_ack` with the controls `evidence_reserve_for_any_write` and `evidence_reserve_unbounded`, `lake build RTDB.Writer.LogHeadroom`, and `cargo test --locked -p rtdb-writer full_evidence`, `-p rtdb-writer log_headroom` and `-p rtdb-writer pipeline::tests::log_pressure`.
+  Nothing was compiled, proved or run.

@@ -81,6 +81,8 @@ pub(in crate::pipeline) struct Authority {
     /// The writer's stream map, which places each frame it appends on the version line.
     pub(super) stream: FrameCoordinates,
     pub(super) budget: LogBudget,
+    /// Where the budget's count of erasures past the evidence limit outlives this authority.
+    pub(super) erasures_past_limit: super::super::kept_evidence::ErasuresPastLimit,
     pub(super) wal_schemas: Arc<rtdb_format::batch_ipc::SchemaRegistry>,
     pub(super) wal_emitted: Arc<std::sync::RwLock<std::collections::HashSet<rtdb_format::batch_ipc::SchemaId>>>,
     /// The writer's runtime port: where a grouped append seals its frames. Sealing can await key assignment, so a
@@ -434,7 +436,14 @@ impl Authority {
             return Err(AttemptError::Local(Anomaly::from_code(crate::errors::SHARD_LATE, "The batch missed its admission deadline")));
         }
         let append = if application_batch || frames.iter().any(|frame| frame.write.records_client_command()) {
-            LogAppend::Client
+            // Only a full stock tells erasure apart from other client work, so only then is the group read for it.
+            let mut erasure = !self.budget.evidence_has_room;
+            for Frame { write, .. } in &frames {
+                erasure = erasure && !write.records_client_command()
+                    && !rtdb_tx::log_entry::commits_beyond_erasure(&write.entry.record, write.sections(), self.db_log.record_facts())
+                        .map_err(AttemptError::BeforeAppend)?;
+            }
+            if erasure { LogAppend::Erasure { records: frames.len() as u64 } } else { LogAppend::Client }
         } else {
             let sections = &frames[0].write.entry.sections;
             if rtdb_fold_persisted::sections::releases_log(sections) {
@@ -482,6 +491,7 @@ impl Authority {
         // Commit the provisional charge with the cursor, after the last fallible preparation.
         self.next = next(expected).map_err(AttemptError::Local)?;
         self.budget = budget;
+        self.erasures_past_limit.set(budget.erasures_past_limit);
         let witness_ceiling = frames.iter().filter_map(|frame| frame.write.witness_ceiling).min();
         let decided_wall_us = frames.iter().filter_map(|frame| frame.write.decided_wall_us).min();
         Ok(Prepared { witness_ceiling, member_ceiling: witness_ceiling, decided_wall_us, records: Arc::new(records), row_deadlines, cut, frames, tail, restore_opening })

@@ -2,14 +2,15 @@
 //!
 //! A raised floor ends the reads of the cuts it passes. The packs of those cuts stay until the horizon of every retry decided
 //! there has passed, so only new writes can be held back when they grow past the limit
-//! ([`super::cut_evidence::evidence_has_room`]).
+//! ([`super::cut_evidence::evidence_has_room`]). Erasures have a reserve of their own past it, counted in the records they
+//! append there ([`super::cut_evidence::spent_past_limit`]).
 //!
 //! The stock grows when the floor passes packs and falls when collection deletes them. Only this writer raises the floor of an
 //! awake database, so it measures after each raise, and once when it starts: an earlier writer, or a raise while the database
 //! was parked, may have left evidence behind. While the stock is over the limit it measures again until collection has
 //! made room.
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError, atomic::{AtomicU64, Ordering}};
 
 use logkeeper_contract::{Head, Lsn, Versioned};
 use tokio_util::task::AbortOnDropHandle;
@@ -30,9 +31,21 @@ impl Default for Stock {
     fn default() -> Self { Self { floor: Lsn(0), bytes: 0, current: false } }
 }
 
+/// The count an append authority carries on. Only the one authority with appends in flight writes it.
+#[derive(Clone, Default)]
+pub(super) struct ErasuresPastLimit(Arc<AtomicU64>);
+
+impl ErasuresPastLimit {
+    pub(super) fn get(&self) -> u64 { self.0.load(Ordering::Relaxed) }
+
+    pub(super) fn set(&self, records: u64) { self.0.store(records, Ordering::Relaxed); }
+}
+
 #[derive(Default)]
 pub(super) struct KeptEvidence {
     stock: Arc<Mutex<Stock>>,
+    /// Erasure records appended since the stock had room. A new writer starts at zero.
+    erasures_past_limit: ErasuresPastLimit,
     measuring: Option<AbortOnDropHandle<()>>,
 }
 
@@ -48,12 +61,14 @@ impl KeptEvidence {
 
     pub(super) fn bytes(&self) -> u64 { self.stock().bytes }
 
+    pub(super) fn erasures_past_limit(&self) -> &ErasuresPastLimit { &self.erasures_past_limit }
+
     #[cfg(test)]
     pub(super) fn measured(&self, bytes: u64) { self.stock.lock().unwrap().bytes = bytes; }
 }
 
 impl super::WriterCore {
-    /// Whether the evidence kept below the floor leaves room for client writes.
+    /// Whether the evidence kept below the floor leaves room for every client write.
     pub(super) fn evidence_has_room(&self) -> bool {
         super::cut_evidence::evidence_has_room(self.kept_evidence.bytes(), self.db_log.quota_bytes())
     }

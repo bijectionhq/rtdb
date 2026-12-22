@@ -36,8 +36,69 @@ theorem full_has_no_room (T : Nat) : room T (48 * T) = false := by
   simp only [room, decide_eq_false_iff_not]
   omega
 
+/-- `ERASURE_RESERVE_RECORDS`. -/
+def erasureReserve : Nat := 2 ^ 24
+
+/-- `spent_past_limit` (packs.rs), which has this value as its Verus contract: the erasure records appended past the limit
+after a group of client work, or `none` when the group waits. `erasures` is `none` for work that is not all erasure. -/
+def past (room : Bool) (erasures : Option Nat) (spent : Nat) : Option Nat :=
+  if room then some 0 else
+    match erasures with
+    | some n => if spent + n ≤ erasureReserve then some (spent + n) else none
+    | none => none
+
+/-- Work that is not erasure never takes from the reserve: without room it waits. -/
+theorem ordinary_waits (spent : Nat) : past false none spent = none := rfl
+
+/-- The client groups in order while the stock has no room: `none` for other work, `some n` for `n` erasure records. A group
+that waits appends nothing and leaves the count. -/
+def pastAll : Nat → List (Option Nat) → Nat
+  | spent, [] => spent
+  | spent, group :: rest => pastAll ((past false group spent).getD spent) rest
+
+def erased : List (Option Nat) → Nat
+  | [] => 0
+  | group :: rest => group.getD 0 + erased rest
+
+theorem pastAll_le (groups : List (Option Nat)) : ∀ spent, pastAll spent groups ≤ spent + erased groups := by
+  induction groups with
+  | nil => intro spent; simp [pastAll, erased]
+  | cons group rest ih =>
+      intro spent
+      have tail := ih ((past false group spent).getD spent)
+      have head : (past false group spent).getD spent ≤ spent + group.getD 0 := by
+        cases group with
+        | none => simp [past]
+        | some n =>
+            by_cases fits : spent + n ≤ erasureReserve <;> simp [past, fits]
+      simp only [pastAll, erased]
+      omega
+
+/-- An erase waits only behind erasures. Whatever other work was offered and whatever evidence it left, an erase of `n`
+records is admitted while the erasures offered since the stock had room leave `n` of the reserve. -/
+theorem erasures_wait_only_for_erasures (groups : List (Option Nat)) (n : Nat)
+    (fits : erased groups + n ≤ erasureReserve) :
+    past false (some n) (pastAll 0 groups) = some (pastAll 0 groups + n) := by
+  have := pastAll_le groups 0
+  have within : pastAll 0 groups + n ≤ erasureReserve := by omega
+  simp [past, within]
+
+/-- Erasures past the limit are bounded too. -/
+theorem past_bounded {erasures : Option Nat} {spent after : Nat} (h : past false erasures spent = some after) :
+    after ≤ erasureReserve := by
+  cases erasures with
+  | none => simp [past] at h
+  | some n =>
+      by_cases fits : spent + n ≤ erasureReserve
+      · simp [past, fits] at h; omega
+      · simp [past, fits] at h
+
+/-- Control: a spent reserve admits no further erase. -/
+theorem spent_reserve_waits : past false (some 1) erasureReserve = none := by
+  simp [past]
+
 /-- `LogAppend`, lowest ceiling first.
-`client` holds application batches, history pin placements and renewals (a cursor pin's acknowledgement advance
+`client` holds application batches, erasures included (`LogAppend::Erasure` has the same ceiling), history pin placements and renewals (a cursor pin's acknowledgement advance
 included), and turn reservations and redemptions.
 A refusal (`run` answering `none`) is definite and unsent: it takes no position and leaves the stock, so a writer
 serving at its prefix resets locally rather than re-fencing; nothing here models recovery. -/

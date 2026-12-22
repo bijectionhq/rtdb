@@ -183,6 +183,8 @@ struct LogBudget {
     /// The evidence kept below the history floor is within its limit. Past it new client work waits, because the evidence
     /// answers retries and cannot go before their horizon. A retry of decided work appends nothing and is not held back.
     evidence_has_room: bool,
+    /// The erasure records appended since the evidence had room, against [`cut_evidence::spent_past_limit`]'s reserve.
+    erasures_past_limit: u64,
 }
 
 /// The class an append is admitted under, from the lowest ceiling to the highest.
@@ -191,6 +193,9 @@ struct LogBudget {
 enum LogAppend {
     /// A client's command.
     Client,
+    /// Client work that is only erasure, by the rule a suspension admits it. It has the client's log ceiling and a reserve
+    /// of its own past the evidence limit.
+    Erasure { records: u64 },
     /// A setting that can be changed later: no publication, revocation or erasure waits for it.
     Deferrable,
     /// Work the writer owes that settles nothing.
@@ -204,7 +209,7 @@ enum LogAppend {
 impl LogAppend {
     fn limit(self, total: u64, reserve: u64) -> u64 {
         match self {
-            Self::Client => total - total / 4,
+            Self::Client | Self::Erasure { .. } => total - total / 4,
             Self::Deferrable | Self::Control => total - 3 * reserve,
             Self::Settlement => total - 2 * reserve,
             Self::Flush => total - reserve,
@@ -218,11 +223,19 @@ impl LogBudget {
     fn admit(self, mut charges: impl Iterator<Item = u64>, append: LogAppend) -> Result<Self> {
         let pressure = || Anomaly::from_code(crate::errors::LOG_FLUSH_PRESSURE,
             "The retained log needs a flush cut before accepting another append");
-        if self.crowded && matches!(append, LogAppend::Client | LogAppend::Deferrable) { return Err(pressure()); }
-        if !self.evidence_has_room && matches!(append, LogAppend::Client | LogAppend::Deferrable) {
-            return Err(Anomaly::from_code(crate::errors::EVIDENCE_FULL,
-                "The evidence kept for retries below the history floor is at its limit until the oldest of it expires"));
-        }
+        let can_wait = matches!(append, LogAppend::Client | LogAppend::Erasure { .. } | LogAppend::Deferrable);
+        if self.crowded && can_wait { return Err(pressure()); }
+        let erasures_past_limit = if can_wait {
+            let erasures = match append {
+                LogAppend::Erasure { records } => Some(records),
+                _ => None,
+            };
+            cut_evidence::spent_past_limit(self.evidence_has_room, erasures, self.erasures_past_limit).ok_or_else(||
+                Anomaly::from_code(crate::errors::EVIDENCE_FULL,
+                    "The evidence kept for retries below the history floor is at its limit until the oldest of it expires"))?
+        } else {
+            self.erasures_past_limit
+        };
         let bytes = charges.try_fold(0u64, u64::checked_add).ok_or_else(pressure)?;
         if let Some(total) = self.byte_limit {
             let limit = append.limit(total, (total / 16).min(4_096));
@@ -231,13 +244,13 @@ impl LogBudget {
             }
         }
         let retained_bytes = self.retained_bytes.checked_add(bytes).ok_or_else(pressure)?;
-        Ok(Self { retained_bytes, ..self })
+        Ok(Self { retained_bytes, erasures_past_limit, ..self })
     }
 }
 
 #[test]
 fn log_headroom_charges_exactly_the_sealed_members_under_the_class_ceiling() {
-    let budget = LogBudget { byte_limit: Some(100), retained_bytes: 40, crowded: false, evidence_has_room: true };
+    let budget = LogBudget { byte_limit: Some(100), retained_bytes: 40, crowded: false, evidence_has_room: true, erasures_past_limit: 0 };
     let next = budget.admit([10, 20].into_iter(), LogAppend::Client).unwrap();
     assert_eq!(next.retained_bytes, 70);
     assert_eq!(budget.admit([10, 25].into_iter(), LogAppend::Client).unwrap().retained_bytes, 75);
@@ -248,9 +261,9 @@ fn log_headroom_charges_exactly_the_sealed_members_under_the_class_ceiling() {
     assert!(budget.admit([u64::MAX, 1].into_iter(), LogAppend::Client).is_err());
     let unlimited = LogBudget { byte_limit: None, ..budget };
     assert_eq!(unlimited.admit([1].into_iter(), LogAppend::Client).unwrap().retained_bytes, 41);
-    let full = LogBudget { byte_limit: None, retained_bytes: u64::MAX, crowded: false, evidence_has_room: true };
+    let full = LogBudget { byte_limit: None, retained_bytes: u64::MAX, crowded: false, evidence_has_room: true, erasures_past_limit: 0 };
     assert!(full.admit([1].into_iter(), LogAppend::Flush).is_err());
-    let largest = LogBudget { byte_limit: Some(u64::MAX), retained_bytes: 0, crowded: false, evidence_has_room: true };
+    let largest = LogBudget { byte_limit: Some(u64::MAX), retained_bytes: 0, crowded: false, evidence_has_room: true, erasures_past_limit: 0 };
     let ceiling = LogAppend::Client.limit(u64::MAX, 4_096);
     assert_eq!(largest.admit([ceiling].into_iter(), LogAppend::Client).unwrap().retained_bytes, ceiling);
     assert!(largest.admit([ceiling, 1].into_iter(), LogAppend::Client).is_err());
@@ -259,8 +272,8 @@ fn log_headroom_charges_exactly_the_sealed_members_under_the_class_ceiling() {
 
 #[test]
 fn crowded_keepers_refuse_only_what_can_wait() {
-    let crowded = LogBudget { byte_limit: Some(1 << 20), retained_bytes: 0, crowded: true, evidence_has_room: true };
-    for refused in [LogAppend::Client, LogAppend::Deferrable] {
+    let crowded = LogBudget { byte_limit: Some(1 << 20), retained_bytes: 0, crowded: true, evidence_has_room: true, erasures_past_limit: 0 };
+    for refused in [LogAppend::Client, LogAppend::Erasure { records: 1 }, LogAppend::Deferrable] {
         assert_eq!(crowded.admit([1].into_iter(), refused).err().unwrap().code, crate::errors::LOG_FLUSH_PRESSURE);
     }
     for owed in [LogAppend::Control, LogAppend::Settlement, LogAppend::Flush] {
@@ -270,13 +283,23 @@ fn crowded_keepers_refuse_only_what_can_wait() {
 
 #[test]
 fn full_evidence_refuses_new_client_work_and_nothing_owed() {
-    let full = LogBudget { byte_limit: Some(1 << 20), retained_bytes: 0, crowded: false, evidence_has_room: false };
+    let full = LogBudget { byte_limit: Some(1 << 20), retained_bytes: 0, crowded: false, evidence_has_room: false, erasures_past_limit: 0 };
     for refused in [LogAppend::Client, LogAppend::Deferrable] {
         assert_eq!(full.admit([1].into_iter(), refused).err().unwrap().code, crate::errors::EVIDENCE_FULL);
     }
     for owed in [LogAppend::Control, LogAppend::Settlement, LogAppend::Flush] {
         assert_eq!(full.admit([1].into_iter(), owed).unwrap().retained_bytes, 1);
     }
+    let reserve = cut_evidence::ERASURE_RESERVE_RECORDS;
+    let erased = full.admit([1].into_iter(), LogAppend::Erasure { records: 1 }).unwrap();
+    assert_eq!(erased.erasures_past_limit, 1);
+    assert_eq!(erased.admit([1].into_iter(), LogAppend::Control).unwrap().erasures_past_limit, 1, "owed work leaves the count");
+    let last = LogBudget { erasures_past_limit: reserve - 1, ..full };
+    let spent = last.admit([1].into_iter(), LogAppend::Erasure { records: 1 }).unwrap();
+    assert_eq!(spent.erasures_past_limit, reserve);
+    assert_eq!(spent.admit([1].into_iter(), LogAppend::Erasure { records: 1 }).err().unwrap().code, crate::errors::EVIDENCE_FULL);
+    let room = LogBudget { evidence_has_room: true, ..spent };
+    assert_eq!(room.admit([1].into_iter(), LogAppend::Client).unwrap().erasures_past_limit, 0, "room restores the reserve");
     let limit = cut_evidence::KEPT_EVIDENCE_QUOTAS << 20;
     assert!(cut_evidence::evidence_has_room(limit - 1, Some(1 << 20)));
     assert!(!cut_evidence::evidence_has_room(limit, Some(1 << 20)));
