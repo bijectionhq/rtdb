@@ -1,0 +1,16 @@
+[
+  {
+    "name": "an_unread_ledger_is_reached",
+    "file": "rust/crates/fold-core/src/erasure/mask_step.rs",
+    "find": "            Some(later) => newest <= later,\n            None => false,",
+    "replace": "            Some(later) => newest <= later,\n            None => true,",
+    "theorem": "link_reaching"
+  },
+  {
+    "name": "an_older_reading_reaches",
+    "file": "rust/crates/fold-core/src/erasure/mask_step.rs",
+    "find": "            Some(later) => newest <= later,\n            None => false,",
+    "replace": "            Some(later) => later <= newest,\n            None => false,",
+    "theorem": "link_reaching"
+  }
+]

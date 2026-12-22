@@ -83,6 +83,18 @@ pub open spec fn newer(later: Option<u64>, held: Option<u64>) -> bool {
     match (later, held) { (Some(a), Some(b)) => a > b, (Some(_), None) => true, (None, _) => false }
 }
 
+/// A reading that found `now` as a ledger's newest entry has every entry of one that found `applied`.
+// lean-link: ledger_reach = RTDB.System.ReceiptFinish.covers
+pub open spec fn reaching(now: Option<u64>, applied: Option<u64>) -> bool {
+    match applied {
+        None => true,
+        Some(newest) => match now {
+            Some(later) => newest <= later,
+            None => false,
+        },
+    }
+}
+
 }
 
 impl EventMask {
@@ -104,6 +116,19 @@ impl EventMask {
             (EventOp::Delete, None) => if closed { EventMask::Delete } else { EventMask::Retain },
             (EventOp::Redacted, None) => EventMask::Retain,
         }
+    }
+}
+
+/// Whether a reading of a ledger that found `now` has every entry of one that found `applied`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == reaching(now, applied),
+    out <==> !newer(applied, now),
+))]
+pub(super) fn reaches(now: Option<u64>, applied: Option<u64>) -> bool {
+    match (now, applied) {
+        (_, None) => true,
+        (None, Some(_)) => false,
+        (Some(later), Some(newest)) => newest <= later,
     }
 }
 

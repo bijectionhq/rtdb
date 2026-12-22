@@ -62,7 +62,8 @@ clock reaches the lapse. If that clock is behind the one of the writer before it
 earlier writer refused as expired (`Turns.a_clock_behind_admits`). This does not decide a key twice. A turn
 gives only an order among attempts, and the commit makes the same lookup as every other one.
 
-Lean was not run on this file. No link area ties `take`, `PlannedAt` or `Trims` to the Rust code.
+Lean was not run on this file. The link area `witnessed_floor` ties `raise` and `Covers` to `HeadWitness`. None ties `take`,
+`PlannedAt` or `Trims` to the Rust code.
 -/
 
 namespace RTDB.System.OpenedHead

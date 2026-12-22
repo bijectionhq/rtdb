@@ -96,6 +96,7 @@
     "proof::merge_order::every_row_is_written_or_left_for_a_true_reason": "verification/verus/compaction_step/merge_order.rs",
     "proof::mask_step::EventMask::of": "rust/crates/fold-core/src/erasure/mask_step.rs",
     "proof::mask_step::admits": "rust/crates/fold-core/src/erasure/mask_step.rs",
+    "proof::mask_step::reaches": "rust/crates/fold-core/src/erasure/mask_step.rs",
     "proof::laws::a_merge_loses_only_what_an_erase_hides": "verification/verus/compaction_step/laws.rs",
     "proof::laws::a_same_time_row_goes_only_where_a_newer_one_decides": "verification/verus/compaction_step/laws.rs",
     "proof::laws::a_masked_version_never_comes_back": "verification/verus/compaction_step/laws.rs",
@@ -119,6 +120,23 @@
     "proof::laws::the_floor_never_falls": "verification/verus/compaction_step/laws.rs"
   },
   "controls": {
+    "an_unread_ledger_is_reached": {
+      "defect": "A ledger that a finisher did not read counts as reached, so a finished rewind can show an erased row.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/mask_step.rs",
+          "find": "        (None, Some(_)) => false,\n        (Some(later)",
+          "replace": "        (None, Some(_)) => true,\n        (Some(later)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/mask_step.rs",
+          "function": "reaches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "copy_a_capped_date": {
       "defect": "A rewrite copies the date of a capped source, so a row the cap made current again is skipped past it.",
       "mutate": [

@@ -19,7 +19,7 @@ was shown or given up, is never pending again. So a later finisher can neither p
 | --- | --- |
 | The receipt holds what the record was made of (`Written`) | `restore_sections` makes the sections of the record and of a finish from the same arguments. A replayed record gives its custody dependency to the receipt. |
 | A later reading of a ledger has every entry of an earlier one (`Ledger` is one relation) | An erase ledger only grows, and each entry keeps its position. A ledger that lost an entry is refused by its own reader. |
-| The finisher read at least the erases of the receipt (`covers`) | `LedgerMark::covers`, asked before anything is folded or written. |
+| The finisher read at least the erases of the receipt (`covers`) | `LedgerMark::covers`, asked before anything is folded or written. The link area `ledger_reach` ties the two. |
 | Readers leave out what the ledgers that they read erase | `Erasure::masked`. Not proved here. |
 | A write replaces the object that it was judged on | `PublishedRestore.History`. |
 

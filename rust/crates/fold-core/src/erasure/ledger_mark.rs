@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::mask_step::{PublicationAdmission, admits};
+use super::mask_step::{PublicationAdmission, admits, reaches};
 
 /// The newest entry of each erase ledger of a lineage chain, by issuer, ascending; `None` for a
 /// ledger with no entry. Absent never defaults: callers construct a mark explicitly from observed
@@ -31,7 +31,7 @@ impl LedgerMark {
     /// Whether this mark reaches every entry that `applied` records, ledger by ledger. A ledger that this mark does not name
     /// reaches none.
     pub fn covers(&self, applied: &Self) -> bool {
-        applied.0.iter().all(|(issuer, newest)| self.newest(*issuer) >= *newest)
+        applied.0.iter().all(|(issuer, newest)| reaches(self.newest(*issuer), *newest))
     }
 
     /// The older of two marks, ledger by ledger: what a root holding versions masked under either

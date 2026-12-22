@@ -1,0 +1,16 @@
+[
+  {
+    "name": "a_weaker_bound_replaces_the_floor",
+    "file": "rust/crates/fold-persisted/src/history/witness.rs",
+    "find": "Some(prev) => if prev.0 >= lo.0 { prior } else { Some(lo) },",
+    "replace": "Some(prev) => Some(lo),",
+    "theorem": "link_combine"
+  },
+  {
+    "name": "a_lower_floor_covers",
+    "file": "rust/crates/fold-persisted/src/history/witness.rs",
+    "find": "(next matches Some(n) && h.0 <= n.0)",
+    "replace": "(next matches Some(n) && n.0 <= h.0)",
+    "theorem": "link_covering"
+  }
+]
