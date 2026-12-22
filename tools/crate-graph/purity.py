@@ -1,12 +1,14 @@
-"""purity.py: zero-allowance ambient-effect guard for RTDB's pure crates.
+"""purity.py: ambient-effect guard for RTDB's pure crates, and clock guard for all below the roots.
 
 Production code in PURE crates (the Foundation, Index, and Query engine bands,
 minus `rtdb-effects`) may not reach the async runtime, the file system, the
 network, a thread sleep, a spawned thread, the process environment, a child
 process, or ambient randomness.
 
-Clock and pacing distinctions are enforced by types (`Witnessed`, `SystemTime`,
-`WallClock`, `Monotonic`) and are not checked here. Test code (`#[test]`, `#[cfg(test)]`,
+No crate below the roots may read an OS clock either, except the `CLOCK_READERS`:
+time arrives as data or through the runtime port (`WallClock`, `Monotonic`). Which
+clock a decision may use is enforced by types and is not checked here. A listed
+reader that no longer reads a clock is itself a violation. Test code (`#[test]`, `#[cfg(test)]`,
 `tests/`/`benches/`/`examples/`, `build.rs`) and test-only features are exempt.
 
 usage:
@@ -33,6 +35,16 @@ PURE = {
     if band in {'Foundation', 'Index', 'Query engine'}
 } - {'rtdb-effects'}
 
+# The crates below the roots that still read an OS clock in production, and what each one reads it for.
+CLOCK_READERS = {
+    'rtdb-effects': 'implements the runtime port',
+    'rtdb-azure': 'dates a signed storage request',
+    'rtdb-cell-records': 'deadlines of register reads, on the runtime timeline of their timers',
+    'rtdb-cell-membership': 'how long a process has asked to enter its pool, on the runtime timeline',
+    'rtdb-grpc': 'how long a client has pulled no frame, on the runtime timeline',
+}
+CLOCKLESS = {name for name, band in ideal.MAP.items() if band != 'Roots'} - set(CLOCK_READERS)
+
 EFFECTS = {
     'runtime': re.compile(
         r'(?<![A-Za-z0-9_])tokio\s*::|\buse\s+tokio\b|\b(?:async_std|smol)\s*::'
@@ -52,17 +64,28 @@ EFFECTS = {
     'random': re.compile(
         r'\b(?:thread_rng|OsRng|getrandom)\b|\brand\s*::\s*(?:random|rng)\b'
     ),
+    'clock': re.compile(
+        r'\b\w*(?:Instant|SystemTime)\s*::\s*now\b|\b(?:Utc|Local)\s*::\s*now\b|'
+        r'\bUNIX_EPOCH\s*\.\s*elapsed\b|\bclock_gettime\b'
+    ),
 }
 
 ALL = re.compile('|'.join(f'(?P<{k}>{rx.pattern})' for k, rx in EFFECTS.items()))
 HINT = re.compile(
     r'tokio|async_std|smol|std\s*::\s*(?:fs|net|env|process)|\{[^}]*\b(?:fs|net)\b|'
-    r'File\s*::|Tcp|Udp|sleep|thread|rng|OsRng|getrandom|rand\s*::|env\s*::'
+    r'File\s*::|Tcp|Udp|sleep|thread|rng|OsRng|getrandom|rand\s*::|env\s*::|'
+    r'::\s*now\b|UNIX_EPOCH|clock_gettime'
 )
 
 
 def is_test_region(region, feats):
     return region in (cg.TEST, cg.BUILD) or bool(set(feats) & TEST_FEATURES)
+
+
+def forbidden(crate_name):
+    """The kinds of effect that production code of `crate_name` may not reach."""
+    kinds = set(EFFECTS) - {'clock'} if crate_name in PURE else set()
+    return kinds | {'clock'} if crate_name in CLOCKLESS else kinds
 
 
 def matches(code):
@@ -79,7 +102,8 @@ def matches(code):
 
 def check_file(crate_name, rel_path, source_file):
     """Return a list of (crate_name, rel_path, line, kind, snippet) violations."""
-    if crate_name not in PURE:
+    kinds = forbidden(crate_name)
+    if not kinds:
         return []
     if is_test_region(source_file.region, source_file.features):
         return []
@@ -87,6 +111,8 @@ def check_file(crate_name, rel_path, source_file):
     rel = rel_path.replace(os.sep, '/')
     violations = []
     for m in matches(source_file.code):
+        if m.lastgroup not in kinds:
+            continue
         region, feats = source_file.region_at(m.start())
         if is_test_region(region, feats):
             continue
@@ -97,9 +123,20 @@ def check_file(crate_name, rel_path, source_file):
     return violations
 
 
+def reads_clock(source_file):
+    return any(
+        m.lastgroup == 'clock' and not is_test_region(*source_file.region_at(m.start()))
+        for m in matches(source_file.code)
+    )
+
+
 def scan(root, crates):
     violations = []
-    for name in sorted(PURE):
+    for name in sorted(CLOCK_READERS):
+        c = crates.get(name)
+        if c and not any(reads_clock(source) for source in c.files.values()):
+            violations.append((name, os.path.relpath(__file__, root), 0, 'clock', 'CLOCK_READERS entry reads no clock'))
+    for name in sorted(PURE | CLOCKLESS):
         c = crates.get(name)
         if not c:
             continue
@@ -176,6 +213,41 @@ def selftest():
             'pub fn leak() { let _ = std::process::Command::new("sh"); }\n',
             'process',
         ),
+        (
+            'write-path crate reading std::time::Instant',
+            'rtdb-writer',
+            'rust/crates/writer/src/lib.rs',
+            'use std::time::Instant as StdInstant;\npub fn leak() { let _ = StdInstant::now(); }\n',
+            'clock',
+        ),
+        (
+            'storage crate reading the runtime clock',
+            'rtdb-reclaim-ledger',
+            'rust/crates/reclaim-ledger/src/lib.rs',
+            'pub fn leak() { let _ = tokio::time::Instant::now(); }\n',
+            'clock',
+        ),
+        (
+            'index crate reading std::time::SystemTime',
+            'rtdb-catalog',
+            'rust/crates/catalog/src/lib.rs',
+            'pub fn leak() { let _ = std::time::SystemTime::now(); }\n',
+            'clock',
+        ),
+        (
+            'control-plane crate reading the epoch clock without now()',
+            'rtdb-cell-due',
+            'rust/crates/cell-due/src/lib.rs',
+            'pub fn leak() { let _ = std::time::UNIX_EPOCH.elapsed(); }\n',
+            'clock',
+        ),
+        (
+            'data-plane crate reading chrono',
+            'rtdb-session',
+            'rust/crates/session/src/lib.rs',
+            'pub fn leak() { let _ = chrono::Utc::now(); }\n',
+            'clock',
+        ),
     ]
 
     positives = [
@@ -236,6 +308,38 @@ def selftest():
             (),
         ),
         (
+            'reads through the runtime port, and an order that is no clock',
+            'rtdb-writer',
+            'rust/crates/writer/src/lib.rs',
+            'pub fn ok(m: &dyn Monotonic) { let _ = m.now(); let _ = HeldSince::now(m); let _ = Observed::now(); }\n',
+            cg.PROD,
+            (),
+        ),
+        (
+            'storage crate may use the async runtime',
+            'rtdb-reclaim-ledger',
+            'rust/crates/reclaim-ledger/src/lib.rs',
+            'pub fn ok() { let _ = tokio::spawn(async {}); }\n',
+            cg.PROD,
+            (),
+        ),
+        (
+            'clock read in a test of a clockless crate',
+            'rtdb-writer',
+            'rust/crates/writer/src/lib.rs',
+            '#[cfg(test)]\nmod tests {\n    fn t() { let _ = std::time::Instant::now(); }\n}\n',
+            cg.PROD,
+            (),
+        ),
+        (
+            'listed clock reader',
+            'rtdb-grpc',
+            'rust/crates/grpc/src/egress.rs',
+            'pub fn ok() { let _ = tokio::time::Instant::now(); }\n',
+            cg.PROD,
+            (),
+        ),
+        (
             'comment mentioning ambient effects in pure crate',
             'rtdb-value',
             'rust/crates/value/src/lib.rs',
@@ -268,13 +372,13 @@ def selftest():
 def main(argv=None, loaded=None):
     ap = argparse.ArgumentParser(
         prog='purity.py',
-        description='Zero-allowance ambient-effect guard for pure RTDB crates.',
+        description='Ambient-effect guard for pure RTDB crates, and clock guard for every crate below the roots.',
     )
     ap.add_argument('--meta', help='path to cargo metadata JSON')
     ap.add_argument('--repo', default=REPO)
     mode = ap.add_mutually_exclusive_group(required=True)
-    mode.add_argument('--check', action='store_true', help='exit 1 on any production ambient effect in PURE')
-    mode.add_argument('--print', action='store_true', help='print ambient-effect summary for PURE crates')
+    mode.add_argument('--check', action='store_true', help='exit 1 on any forbidden production effect')
+    mode.add_argument('--print', action='store_true', help='print a summary of the forbidden effects')
     mode.add_argument('--selftest', action='store_true', help='run built-in mutant and control checks')
     args = ap.parse_args(argv)
 
@@ -291,7 +395,7 @@ def main(argv=None, loaded=None):
         by_kind = collections.Counter(kind for _, _, _, kind, _ in violations)
         by_crate = collections.Counter(crate for crate, _, _, _, _ in violations)
         print(
-            f'PURITY: {len(violations)} ambient effects in {len(PURE)} pure crates: '
+            f'PURITY: {len(violations)} forbidden effects in {len(PURE | CLOCKLESS)} crates: '
             + ', '.join(f'{k} {by_kind[k]}' for k in EFFECTS if by_kind[k])
         )
         if by_crate:
@@ -303,7 +407,7 @@ def main(argv=None, loaded=None):
     if violations:
         for crate, rel, line, kind, snippet in violations:
             print(
-                f'purity: {rel}:{line}: forbidden {kind} effect in pure crate {crate} ({snippet})',
+                f'purity: {rel}:{line}: forbidden {kind} effect in {crate} ({snippet})',
                 file=sys.stderr,
             )
         return 1

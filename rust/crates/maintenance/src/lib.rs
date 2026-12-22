@@ -1,3 +1,5 @@
+#![cfg_attr(not(test), deny(clippy::disallowed_methods))]
+
 pub(crate) mod allocation;
 pub mod compact;
 pub mod derived_lane;

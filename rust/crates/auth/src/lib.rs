@@ -1,5 +1,7 @@
 //! Native authentication, rights-based authorization, and capability admission.
 
+#![cfg_attr(not(test), deny(clippy::disallowed_methods))]
+
 mod oidc;
 mod password;
 pub mod chain;
@@ -589,7 +591,7 @@ impl Authenticator {
             AuthConfig::SingleRootUser { password } => Authentication::SingleRootUser { password },
             AuthConfig::InsecureLocalRoot => Authentication::InsecureLocalRoot,
             AuthConfig::UserList { users, rules, grants } => {
-                let passwords = password::PasswordAdmission::new(users.values().map(|account| &account.password))?;
+                let passwords = password::PasswordAdmission::new(users.values().map(|account| &account.password), monotonic)?;
                 Authentication::UserList { users, rules, grants, passwords }
             }
             AuthConfig::OpenIdConnect(config) => {

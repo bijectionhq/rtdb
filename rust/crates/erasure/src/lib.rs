@@ -1,3 +1,5 @@
+#![cfg_attr(not(test), deny(clippy::disallowed_methods))]
+
 pub mod incidents;
 pub mod errors;
 pub mod footprint;

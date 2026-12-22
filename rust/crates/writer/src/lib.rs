@@ -1,4 +1,5 @@
 #![recursion_limit = "256"]
+#![cfg_attr(not(test), deny(clippy::disallowed_methods))]
 
 mod acknowledged;
 pub mod due;

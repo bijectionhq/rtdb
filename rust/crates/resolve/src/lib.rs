@@ -5,6 +5,7 @@
 //! SQL syntax and name binding belong to rtdb-sql and rtdb-plan.
 
 #![recursion_limit = "256"]
+#![cfg_attr(not(test), deny(clippy::disallowed_methods))]
 
 mod lower;
 pub mod errors;

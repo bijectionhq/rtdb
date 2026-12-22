@@ -1,6 +1,8 @@
 #![recursion_limit = "256"]
 //! SQL session state and the ports that open a node’s reads and writes.
 
+#![cfg_attr(not(test), deny(clippy::disallowed_methods))]
+
 pub mod admission;
 pub use admission::{Admitted, ReplicaAdmission, ServiceAdmission, catalog_not_admitted, check_attachment};
 

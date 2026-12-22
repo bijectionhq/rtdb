@@ -1,5 +1,6 @@
 //! Durable due invitations, shard scheduling and the fired-due index.
 #![recursion_limit = "256"]
+#![cfg_attr(not(test), deny(clippy::disallowed_methods))]
 
 pub mod asked_dues;
 pub mod asked_step;

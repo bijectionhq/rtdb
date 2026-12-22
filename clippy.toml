@@ -1,0 +1,23 @@
+# The clocks and the randomness that deciding code may not reach. A crate opts in from its `lib.rs` with
+# `#![cfg_attr(not(test), deny(clippy::disallowed_methods))]`; elsewhere the workspace allows the lint. Time arrives as
+# data or through `logkeeper_contract::effects` (`WallClock`, `Monotonic`), randomness through its `Entropy`.
+# `tools/crate-graph/purity.py` holds every crate below the roots to the clock half without a build. This list resolves
+# types, so it also sees `Instant::elapsed`.
+# `allow-invalid`: Clippy resolves these paths only in a crate that depends on the library they are in.
+disallowed-methods = [
+    { path = "std::time::SystemTime::now", reason = "take the time as data, or read `WallClock`" },
+    { path = "std::time::SystemTime::elapsed", reason = "take the time as data, or read `WallClock`" },
+    { path = "std::time::Instant::now", reason = "take the time as data, or read `Monotonic`" },
+    { path = "std::time::Instant::elapsed", reason = "take the time as data, or read `Monotonic`" },
+    { path = "tokio::time::Instant::now", reason = "take the time as data, or read `Monotonic`", allow-invalid = true },
+    { path = "tokio::time::Instant::elapsed", reason = "take the time as data, or read `Monotonic`", allow-invalid = true },
+    { path = "libc::clock_gettime", reason = "take the time as data, or read the runtime port", allow-invalid = true },
+    { path = "chrono::Utc::now", reason = "take the time as data, or read `WallClock`", allow-invalid = true },
+    { path = "chrono::Local::now", reason = "take the time as data, or read `WallClock`", allow-invalid = true },
+    { path = "rand::random", reason = "draw from `Entropy`", allow-invalid = true },
+    { path = "rand::random_range", reason = "draw from `Entropy`", allow-invalid = true },
+    { path = "rand::random_bool", reason = "draw from `Entropy`", allow-invalid = true },
+    { path = "rand::random_ratio", reason = "draw from `Entropy`", allow-invalid = true },
+    { path = "rand::rng", reason = "draw from `Entropy`", allow-invalid = true },
+    { path = "rand::thread_rng", reason = "draw from `Entropy`", allow-invalid = true },
+]
