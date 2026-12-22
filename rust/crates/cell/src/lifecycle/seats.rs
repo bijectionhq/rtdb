@@ -48,6 +48,7 @@ use sha2::{Digest, Sha256};
 
 use rtdb_format::census::CensusRegister;
 
+mod asked_dues;
 mod birth;
 mod fence_recovery;
 mod loss;

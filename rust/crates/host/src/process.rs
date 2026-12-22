@@ -48,6 +48,7 @@ use rtdb_cell::head_access::{RemoteIdleBeacon, SealedChangesReader};
 use rtdb_cell::peer::{Dialer, advertised, idle_owner::IdleOwnerProtocol};
 use rtdb_cell::pool_reads::HomeRoute;
 use rtdb_cell::peer::node::{AdapterIngress, NodeHandler};
+use rtdb_cell::peer::pool_dues::{AskedWindows, PeerPoolDues};
 use rtdb_net::{NetAddress, NetStream, Network};
 use rtdb_cell::zone_peers;
 
@@ -732,6 +733,12 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders,
     }
     let lifecycle_logs = logs.lifecycle_logs();
     let own_log = lifecycle_logs.pools.of(&pool).await?;
+    // A node may write only its own pool's queue, so it asks the others for theirs.
+    let other_pools = PeerPoolDues::new(
+        cell.clone(), pool.clone(), own_log.clone(), registers.control_records(),
+        Dialer::new(network.clone(), identity.clone(), rtdb_cell_records::timing::ACT_TIMEOUT, Arc::clone(effects.wall()))?,
+    );
+    let registers = registers.with_peers(Arc::new(other_pools));
     let admission_time = rtdb_log::KeeperTime::new(&own_log.database(uuid::Uuid::nil()));
     if let Err(error) = admission.observe(&admission_time).await {
         tracing::warn!(code = %error.code.name, "The store admission could not be observed at startup; the node writes nothing until it is");
@@ -1188,6 +1195,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
         member_routes,
         grpc: grpc.map(|grpc| grpc as Arc<dyn AdapterIngress>), roots_rotated, membership, partner, images,
         served: settings.own_log.clone(),
+        asked: AskedWindows::new(Arc::clone(effects.monotonic())),
     });
     driver.spawn(rtdb_cell::peer::serve(peer, effects.monotonic().clone(), settings.identity, Arc::clone(effects.wall()), handler, cancellation.clone()));
     {

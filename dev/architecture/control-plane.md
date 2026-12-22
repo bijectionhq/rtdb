@@ -614,7 +614,26 @@ Each arm costs two reads of the route.
 A process that stops between its write and the second read can leave a due in a pool that does not hold the database.
 The runner of that pool hands it over when it is due: it arms the due where the head is, and removes its own copy after that (`DueRunner::hand_over`).
 Until then a row deadline left in this way keeps its row key in that pool, and no review of an erase finds it.
-A node may write only its own pool's queue on AWS, so an arm or a hand-over in another pool needs the grant or the relay that `rtdb-cell` owns. A refusal is an error: the caller still owes the due, and a hand-over that fails backs off and is told after an hour, whatever the kind of the due, because the alerts of an erase come only from its runs.
+A node may write only its own pool's queue on AWS, so it asks a node of the pool that holds the database (`PoolDues`, peer request `ArmDues`).
+The request names the database, the database it is made for and the work, from a closed list: the erase, a collection, a maintenance pass, a follow-up of an erase at its position, and the close of a hold.
+It carries no time, no payload, no permission and no result, so nothing that it says is taken on trust.
+The node that is asked never asks a third pool, and it decides from its own records in this order.
+
+1. The certificate names the asking node, its pool and its key, and the membership that this pool published must hold the node as live. A node may not read the member records of another pool, so a pool that never published its membership is refused and waits.
+2. One pool may have 16,384 works armed in a minute by one node. The count is taken before anything about the database is read.
+3. The asker must be one of four: a pool that the database left by a published move or to which it was attached from there, any pool for a database that ended here and has no route, and a pool that holds the head of a relative in the same fork family. The last one covers the writer of a fork, the issuer of a hold, and the birth of a fork, which asks as the parent because the child has no head yet.
+4. What is owed, and when, comes from this pool's ledger, hold fence and progress records.
+
+Until the third step passed, every refusal is the same one, whatever this pool knows or could not read.
+An `Ok` with nothing armed has three grounds, all of them records of this pool: the ledger retired the entry, the family's hold slot has no instance of the issuer, or the database ended here and its disposal took its birth record.
+An entry that is not written, and a member that this pool cannot place, are errors, and the asker keeps its due.
+So a pool with wrong or stolen credentials can at worst cause runs that find nothing to do.
+A wrong node of the pool that holds the database can still answer that all is armed; it could as well drop the due from its own queue.
+A repeated request arms the item that stands.
+A request that a move of the database overtook arms the due where the database is, or is refused.
+A refusal is an error: the caller still owes the due, and a hand-over that fails backs off and is told after an hour, whatever the kind of the due, because the alerts of an erase come only from its runs.
+A node that another pool refuses for an hour without one success between logs an incident under `rtdb.incident`, and once an hour while it lasts.
+The operator checks that the pool runs, that it published its membership, and why its log refuses the request.
 A timer that is armed again keeps its generation, so a removal by generation is safe because of that order.
 The whole index and the timers of a dropped or lost database go only after the last write of its fenced writer can have landed: the end of its leases, and then `REQUEST_IN_FLIGHT`.
 The row-deadline index belongs to the cell and the database, not to a pool, so a move copies and deletes no page.

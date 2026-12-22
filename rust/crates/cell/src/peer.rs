@@ -33,6 +33,7 @@ pub mod control_client;
 pub mod idle_owner;
 pub mod image_holders;
 pub mod node;
+pub mod pool_dues;
 pub mod served_claims;
 
 /// How many ranked candidates one act tries when they refuse or are unreachable.
@@ -148,6 +149,8 @@ pub enum Request {
     RegisterReceiptPolicy(rtdb_cell_records::timing::ValidatedClockBounds),
     /// Live data-pool node advances Control's monotone keeper-witnessed floor (with exact policy/effective bounds) and sweeps up to `limit` expired bounded births.
     ReclaimReceiptBirths { witness: rtdb_cell_records::timing::ForkTimeWitness, limit: u32 },
+    /// A node of another data pool asks this pool to arm work of a database that it holds ([`pool_dues`]).
+    ArmDues(rtdb_cell_due::asked_dues::AskedDues),
 }
 
 /// What one proof of a successor's keys is for. The answer repeats it whole.
@@ -283,6 +286,8 @@ pub fn admits(own: &PoolAddress, peer: &Certified, request: &Request) -> bool {
         | Request::CreatePlaced { .. } | Request::AttachPlaced(_)
         | Request::ReadReceiptBirth(_) | Request::BindReceiptBirth { .. } | Request::RegisterReceiptPolicy(_) | Request::ReclaimReceiptBirths { .. } =>
             own.is_control() && data_pool(peer.scope.pool()).is_ok(),
+        // A node arms its own pool's dues itself. The receiver proves the right from its own records.
+        Request::ArmDues(_) => own.is_data() && data_pool(peer.scope.pool()).is_ok() && !peer.scope.same_pool(own),
         Request::AppendRoutes { .. } => own.is_control() && peer.scope.is_control(),
         Request::RootsRotated { version } => !own.is_control() && peer.scope.is_control() && *version > 0,
         // Control dispatches any lifecycle act or read; a pool node forwards only pool-hosted acts
@@ -818,6 +823,30 @@ mod tests {
         assert!(!admits(&own, &certified(CONTROL_POOL), &ask));
         assert!(!admits(&own, &Certified { role: rtdb_identity::PoolRole::Follower, ..certified("pool-a") }, &ask));
         assert_eq!(serde_json::from_slice::<Request>(&serde_json::to_vec(&ask).unwrap()).unwrap(), ask);
+    }
+
+    #[test]
+    fn only_a_member_of_another_data_pool_asks_for_dues() {
+        use rtdb_cell_due::asked_dues::{AskedDues, AskedFollowUp, AskedWork};
+        let own = PoolAddress::new("cell-a", "pool-a").unwrap();
+        let (database, asker) = (Db(uuid::Uuid::from_u128(7)), Db(uuid::Uuid::from_u128(8)));
+        let ask = Request::ArmDues(AskedDues { database, asker, works: vec![
+            AskedWork::Erase, AskedWork::CloseHold,
+            AskedWork::AfterErase { position: 3, purpose: AskedFollowUp::RewriteCondemned { issuer: asker.0 } },
+        ] });
+        assert!(admits(&own, &certified("pool-b"), &ask));
+        assert!(!admits(&own, &certified("pool-a"), &ask), "a node writes its own pool's queue itself");
+        assert!(!admits(&own, &certified(CONTROL_POOL), &ask));
+        assert!(!admits(&own, &certified(KEEPERS_POOL), &ask));
+        assert!(!admits(&certified(CONTROL_POOL).scope, &certified("pool-b"), &ask));
+        for role in [PoolRole::Follower, PoolRole::AnalyticalReader] {
+            assert!(!admits(&own, &Certified { role, ..certified("pool-b") }, &ask));
+        }
+        let mut sent = serde_json::to_value(&ask).unwrap();
+        assert_eq!(serde_json::from_value::<Request>(sent.clone()).unwrap(), ask);
+        // A time or a payload has no place in the request, so nobody can send one that is taken on trust.
+        sent["ArmDues"]["at_micros"] = serde_json::json!(5);
+        assert!(serde_json::from_value::<Request>(sent).is_err());
     }
 
     #[tokio::test]

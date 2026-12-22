@@ -70,6 +70,8 @@ pub struct NodeHandler {
     pub partner: Option<Arc<crate::lifecycle::region_recovery::partner::PartnerRecovery>>,
     /// A source Cell's recovery images of the databases whose writer seat this node holds.
     pub images: Option<Arc<crate::lifecycle::region_recovery::shipping::HeldImages>>,
+    /// How much work each other pool asked this node to arm.
+    pub asked: peer::pool_dues::AskedWindows,
 }
 
 impl NodeHandler {
@@ -78,6 +80,19 @@ impl NodeHandler {
             Anomaly::from_code(rtdb_cell_records::errors::SERVED_CLAIMS, "This node keeps no served log")
         })?;
         own.open().await.map(|_| ())
+    }
+
+    /// Arms in this pool what a node of another one asks for. The certificate names the asking pool, its published
+    /// membership says that the node is live, and this pool's records say whether it may ask. A request counts against its
+    /// pool's share before anything about the database is read.
+    async fn arm_asked_dues(&self, peer: &Certified, asked: &rtdb_cell_due::asked_dues::AskedDues) -> Result<()> {
+        let seats = self.node.seats();
+        if !peer::pool_dues::admits_member(&self.records, seats.cell(), self.wall.as_ref(), peer).await? {
+            return Err(peer::unauthenticated());
+        }
+        let from = rtdb_store::register::Pool::new(peer.scope.pool());
+        self.asked.take(&from, asked.works.len())?;
+        seats.arm_asked_dues(&from, asked).await
     }
 
     async fn keep_served_claim(&self, peer: &Certified, db: Db, segment: uuid::Uuid, position: u64) -> Result<()> {
@@ -228,6 +243,14 @@ impl Handler for NodeHandler {
                     Err(error) => Answer::refused(&error),
                 }
             }
+            Request::ArmDues(asked) => match self.arm_asked_dues(&peer, &asked).await {
+                Ok(()) => Answer::Done,
+                Err(error) => {
+                    tracing::warn!(node = %peer.node, pool = peer.scope.pool(), database = %asked.database, asker = %asked.asker,
+                        works = asked.works.len(), code = %error.code.name, "This node did not arm the dues that another pool asked for");
+                    Answer::refused(&error)
+                }
+            },
             Request::Act(_) | Request::Read(_) => Answer::refused(&Anomaly::from_code(rtdb_cell_records::errors::CONTROL_ONLY, "Only the control process dispatches lifecycle acts and reads")),
             Request::DisposeRegisters { .. } | Request::RotateGrantRoot(_)
             | Request::ClaimRoute { .. } | Request::SucceedRoute { .. } | Request::AppendRoutes { .. }
@@ -351,7 +374,7 @@ impl Handler for FollowerHandler {
             Request::SealHandoff { .. } | Request::ProbeKeys(_)
             | Request::Act(_) | Request::Read(_) | Request::FenceRecovery(_) | Request::PartnerRecovery(_)
             | Request::ShipRecoveryImage(_) | Request::RefreshParkRecovery { .. } | Request::Maintain { .. } | Request::RunScopeJob { .. }
-            | Request::OpenServedClaims | Request::KeepServedClaim { .. } => {
+            | Request::OpenServedClaims | Request::KeepServedClaim { .. } | Request::ArmDues(_) => {
                 Answer::refused(&Anomaly::from_code(rtdb_cell_records::errors::FOLLOWER_READS, "A read follower writes, holds and moves no database"))
             }
             Request::DisposeRegisters { .. } | Request::RotateGrantRoot(_)
@@ -377,7 +400,7 @@ impl Handler for AnalyticalReaderHandler {
             Request::SealHandoff { .. } | Request::ProbeKeys(_) | Request::Act(_) | Request::Read(_) | Request::FenceRecovery(_)
             | Request::PartnerRecovery(_) | Request::ShipRecoveryImage(_) | Request::RefreshParkRecovery { .. }
             | Request::Maintain { .. } | Request::RunScopeJob { .. } | Request::RootsRotated { .. }
-            | Request::OpenServedClaims | Request::KeepServedClaim { .. } => {
+            | Request::OpenServedClaims | Request::KeepServedClaim { .. } | Request::ArmDues(_) => {
                 Answer::refused(&Anomaly::from_code(
                     rtdb_cell_records::errors::FOLLOWER_READS,
                     "A stateless analytical reader serves only Flight SQL reads at pinned cuts",

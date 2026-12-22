@@ -1,0 +1,141 @@
+//! What this pool arms when a node of another one asks for it ([`rtdb_cell_due::asked_dues`]).
+//!
+//! The request is a hint. This pool decides from its own records whether the asker may ask, what is owed and when, and it
+//! arms that in its own queue. So a pool with wrong or stolen credentials can at worst cause runs that find nothing to do.
+
+use super::*;
+use rtdb_cell_due::asked_dues::{AskedDues, AskedFollowUp, AskedWork, WORKS_PER_REQUEST};
+use rtdb_cell_due::asked_step::{Asker, closes_hold, may_ask};
+use rtdb_cell_due::database_dues::DatabaseDue;
+use rtdb_cell_records::records::ForkDisposition;
+use rtdb_value::error::{BusyKind, Kind};
+use rtdb_erasure::progress::EraseProgressRecords;
+use rtdb_lineage::{lineage::hold_fence::HoldFence, lineage_secrets};
+
+impl Seats {
+    /// Arms in this pool what `from`, the certified pool of the node that asks, asks for. `Ok` says that all of it that is
+    /// owed is armed. It never asks another pool in turn: a database that is not held here is refused.
+    ///
+    /// Until the right is proved, every answer is the same refusal, whatever this pool knows or could not read. After that
+    /// an error says what failed. Nothing that the request says makes this answer `Ok` with a due left out: only this
+    /// pool's records do, and one that is missing is an error.
+    pub async fn arm_asked_dues(&self, from: &Pool, asked: &AskedDues) -> Result<()> {
+        if asked.works.is_empty() || asked.works.len() > WORKS_PER_REQUEST || from == &self.pool {
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::DUE_KEY, "The request for dues is malformed"));
+        }
+        let asker = match self.asker(from, asked).await {
+            Ok(asker) if may_ask(asker) => asker,
+            Ok(asker) => {
+                tracing::warn!(database = %asked.database, asker = %asked.asker, pool = %from, ?asker, "A pool asked for dues without a right to them");
+                return Err(crate::peer::unauthenticated());
+            }
+            Err(error) => {
+                tracing::warn!(database = %asked.database, asker = %asked.asker, pool = %from, code = %error.code.name,
+                    "The right of a pool to ask for dues could not be read");
+                return Err(crate::peer::unauthenticated());
+            }
+        };
+        if self.disposed(asked.database).await? { return Ok(()); }
+        let mut dues = Vec::new();
+        for &work in &asked.works { dues.extend(self.owed(asked.database, asker, work).await?); }
+        if dues.is_empty() { return Ok(()); }
+        self.registers.arm_asked_dues(&self.cell, &self.pool, &dues).await
+    }
+
+    /// What this pool's records say about the request.
+    async fn asker(&self, from: &Pool, asked: &AskedDues) -> Result<Asker> {
+        if asked.asker != asked.database {
+            let held = self.observe(asked.asker).await?.is_some_and(|observed| observed.head.pool.name.as_str() == from.as_str());
+            // Read only for a pool that holds the asker. A disposed target has no family left, and nothing is armed for it.
+            let family = held && (self.disposed(asked.database).await? || self.same_family(asked.asker, asked.database).await?);
+            return Ok(Asker::Relative { held, family });
+        }
+        let ended = self.records.read_route(&self.cell, asked.database).await?.is_none()
+            && self.observe(asked.database).await?.is_some_and(|observed| {
+                observed.head.pool.name.as_str() == self.pool.as_str() && matches!(observed.head.value, Head::End { .. })
+            });
+        let departed = !ended && (self.records.has_move_from(&self.cell, from, asked.database).await?
+            || self.attached_from(from, asked.database).await?);
+        Ok(Asker::Itself { departed, ended })
+    }
+
+    /// Whether the disposal of `database`, which ended here, took its birth record, the last one. Nothing of it is owed then.
+    async fn disposed(&self, database: Db) -> Result<bool> {
+        let ended = self.observe(database).await?.is_some_and(|observed| {
+            observed.head.pool.name.as_str() == self.pool.as_str() && matches!(observed.head.value, Head::End { .. })
+        });
+        Ok(ended && !self.has_birth(database).await?)
+    }
+
+    async fn has_birth(&self, database: Db) -> Result<bool> {
+        match lineage_secrets::lineage_of(self.databases.opener().store().as_ref(), database.0).await {
+            Ok(_) => Ok(true),
+            Err(error) if error.code == rtdb_lineage::errors::LINEAGE_UNRESOLVED => Ok(false),
+            Err(error) => Err(error),
+        }
+    }
+
+    async fn same_family(&self, asker: Db, database: Db) -> Result<bool> {
+        let store = self.databases.opener().store();
+        Ok(lineage_secrets::lineage_of(store.as_ref(), asker.0).await? == lineage_secrets::lineage_of(store.as_ref(), database.0).await?)
+    }
+
+    /// Whether `member` is a relative of `issuer`, or ended and was disposed of, so that its family is no longer known. The
+    /// review of such a one finds nothing left and records that.
+    async fn reviewable(&self, member: Db, issuer: Db) -> Result<bool> {
+        if self.has_birth(member).await? { return self.same_family(member, issuer).await; }
+        Ok(self.observe(member).await?.is_some_and(|observed| matches!(observed.head.value, Head::End { .. })))
+    }
+
+    /// Whether `from` prepared the fork `database` and gave it to another pool. The route of such a fork begins in the pool
+    /// that attached it, so no move of the route says where it came from.
+    async fn attached_from(&self, from: &Pool, database: Db) -> Result<bool> {
+        Ok(self.records.fork_disposition(from, database).await?.is_some_and(|row| {
+            matches!(row.value, ForkDisposition::Attaching { .. } | ForkDisposition::Attached { .. })
+        }))
+    }
+
+    /// The due that this pool owes for `work`, at the time that its own records give, or `None` when nothing is owed.
+    async fn owed(&self, database: Db, asker: Asker, work: AskedWork) -> Result<Option<DatabaseDue>> {
+        let now = |kind| Some(DatabaseDue::now(&self.pool, database, kind, self.node.as_str()));
+        Ok(match work {
+            AskedWork::Erase => now(DueKind::Erasure),
+            AskedWork::Collect => now(DueKind::Collect),
+            AskedWork::Maintain => now(DueKind::Maintenance),
+            AskedWork::CloseHold => {
+                let store = self.databases.opener().store();
+                let family = lineage_secrets::lineage_of(store.as_ref(), database.0).await?;
+                closes_hold(asker, HoldFence::stands(store.as_ref(), family, database.0).await?)
+                    .then(|| DatabaseDue::close_holds_of(&self.pool, database, self.node.as_str())).transpose()?
+            }
+            AskedWork::AfterErase { position, purpose } => self.owed_follow_up(database, position, purpose).await?,
+        })
+    }
+
+    /// The follow-up at the time that the ledger entry of its erase gives. Only an entry that the ledger retired owes none.
+    /// One that is not written, and a member that is no relative and is not covered, are refused: the asker keeps its due.
+    async fn owed_follow_up(&self, database: Db, position: u64, purpose: AskedFollowUp) -> Result<Option<DatabaseDue>> {
+        let opener = self.databases.opener();
+        let issuer = Db(purpose.issuer(database));
+        let unknown = || Anomaly::from_code(Kind::Busy(BusyKind::Busy).code(),
+            format!("This pool's records do not show the erase of {issuer} at {position} that {database} is to follow up"));
+        let entry = match rtdb_erase_ledger::erase_ledger::written_entry(
+            opener.store().as_ref(), opener.domain_name(), issuer.0, position,
+        ).await {
+            Ok(Some(entry)) => entry,
+            Ok(None) => return Err(unknown()),
+            Err(error) if error.code == rtdb_erase_ledger::errors::ERASE_RETIRED => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        if let AskedFollowUp::DestroyFrames { member } = purpose && member != database.0 {
+            let evidence = EraseProgressRecords::new(opener.store().as_ref(), opener.domain_name()).evidence(issuer.0, position).await?;
+            if !evidence.covered.contains_key(&member) && !self.reviewable(Db(member), database).await? { return Err(unknown()); }
+        }
+        let due = match purpose {
+            AskedFollowUp::ReviewArchive | AskedFollowUp::RouterRetirement => Timestamp(0),
+            AskedFollowUp::RewriteCondemned { .. } => rtdb_erasure::rewrite_due(entry.erase_by),
+            AskedFollowUp::DestroyFrames { .. } => rtdb_erasure::frame_review_due(entry.t_e, entry.erase_by),
+        };
+        DatabaseDue::follow_up(&self.pool, &purpose.owed(database, &self.cell, position, due), self.node.as_str()).map(Some)
+    }
+}

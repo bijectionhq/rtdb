@@ -80,7 +80,7 @@ use rtdb_cell_records::records::{
 };
 use rtdb_cell_records::standing::{ReceiptKey, SuspensionId};
 use rtdb_cell::databases::catalog_name;
-use rtdb_cell::peer::{self, Verdict, node::NodeHandler};
+use rtdb_cell::peer::{self, Verdict, node::NodeHandler, pool_dues::{AskedWindows, PeerPoolDues}};
 use rtdb_value::coord::{DatabaseId, TerminalCut};
 use rtdb_cell::databases::WriterDatabases;
 use rtdb_host::assemble::assemble;
@@ -687,7 +687,13 @@ impl Cell {
         let pool = Pool::new(options.pool.as_str());
         let membership = Arc::default();
         let incidents = Arc::new(rtdb_observe::recording::IncidentRecorder::default());
-        let (opener, collection, jobs, keyrings) = self.domain(&memory, &pool, &node_id, Arc::clone(&parent_roots), incidents.clone(), &logs).await?;
+        // As a process has it: a node writes its own pool's queue and asks the others.
+        let other_pools = PeerPoolDues::new(
+            rtdb_store::register::Cell::new(CELL), pool.clone(), logs.of(&pool).await?, self.registers.control_records(),
+            peer::Dialer::new(network.clone(), identity.clone(), rtdb_cell_records::timing::ACT_TIMEOUT, Arc::clone(effects.wall()))?,
+        );
+        let registers = self.registers.clone().with_peers(Arc::new(other_pools));
+        let (opener, collection, jobs, keyrings) = self.domain(&registers, &memory, &pool, &node_id, Arc::clone(&parent_roots), incidents.clone(), &logs).await?;
         let databases = Arc::new(DomainDatabases { opener, collection, jobs, membership: Arc::clone(&membership) });
         let mut pgwire_listener = network.bind("[::1]:0".parse::<std::net::SocketAddr>().unwrap().into()).await?;
         let pgwire = pgwire_listener.local_addr().as_tcp()
@@ -716,7 +722,7 @@ impl Cell {
             monotonic: Arc::clone(effects.monotonic()),
             wall: Arc::clone(effects.wall()),
             identity: identity.clone(),
-            registers: self.registers.clone(),
+            registers,
             logs: LifecycleLogs { pools: Arc::clone(&logs), parent_roots: Some(parent_roots) },
             databases: Arc::clone(&databases) as Arc<dyn WriterDatabases>,
             opened,
@@ -765,6 +771,7 @@ impl Cell {
             partner: None,
             images: None,
             served: logs.of(&pool).await?,
+            asked: AskedWindows::new(Arc::clone(effects.monotonic())),
         });
         tasks.spawn(peer::serve(listener, effects.monotonic().clone(), identity.clone(), Arc::clone(effects.wall()), handler, cancellation.clone()));
         let agent_task = {
@@ -900,7 +907,7 @@ impl Cell {
     /// The node's own opening of the pool's storage domain over the cell's shared media, reporting to and reading from
     /// `pool`'s registers as `node`, as `rtdb_host::process::node_domain` opens it over S3, the key buckets and KMS.
     async fn domain(
-        &self, memory: &Arc<MemoryBudget>, pool: &Pool, node: &rtdb_store::register::NodeId,
+        &self, registers: &DueStore, memory: &Arc<MemoryBudget>, pool: &Pool, node: &rtdb_store::register::NodeId,
         parent_roots: Arc<rtdb_fold_persisted::durable_roots::ParentRoots>,
         incidents: Arc<dyn rtdb_observe::IncidentSink>, logs: &Arc<dyn PoolLogs>,
     ) -> Result<(DatabaseOpener, Arc<rtdb_cell::erasure_bridge::DomainCollection>, Arc<rtdb_maintenance::jobs::DomainJobs>, Arc<UnitKeyrings>)> {
@@ -944,7 +951,7 @@ impl Cell {
                 objects: rtdb_unit_store::retirement::ObjectRetirement::new(Arc::new(objects)),
             },
         ));
-        let mut ports = rtdb_host::database_runtime::install().pool_ports(&self.registers, &rtdb_store::register::Cell::new(CELL), pool, node, &domain, Arc::clone(keyrings.clock()));
+        let mut ports = rtdb_host::database_runtime::install().pool_ports(registers, &rtdb_store::register::Cell::new(CELL), pool, node, &domain, Arc::clone(keyrings.clock()));
         ports.equivocations = Some(Arc::new(rtdb_cell::lifecycle::equivocation::PoolEquivocations::new(
             rtdb_cell::lifecycle::pool_heads::PoolHeads::new(
                 rtdb_store::register::Cell::new(CELL), pool.clone(), logs.of(pool).await?, Arc::clone(logs), self.registers.control_records(),

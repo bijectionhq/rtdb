@@ -3,7 +3,7 @@
 //! A node may write only its own pool's queue. So a due that follows a database is asked for in the pool that holds the
 //! database, and that pool writes it. The request names the database, the database it is made for and the work, and no
 //! more: no time, no payload and no result. The pool that is asked makes each due from its own records, as its own code
-//! would arm it, and it decides from its own records who may ask.
+//! would arm it, and it decides from its own records who may ask ([`crate::asked_step::may_ask`]).
 //!
 //! What the head of a database names is never asked for: its row deadlines, reaction conversions, automatic row expiry and
 //! staged indexes. An adoption arms every one of these in the new pool before the route names it, so a copy in a pool that
