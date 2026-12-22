@@ -101,20 +101,7 @@ theorem permitted (run : Run (machine backend)) (db : DatabaseId) (node : NodeId
     (backend.journal (run.state t).log db).observed ⟨node, boot⟩ (.readBack epoch p digest true) := by
   have step : Next (run.state t) (run.action t) (run.state (t + 1)) := run.next t
   rw [action] at step
-  generalize run.state (t + 1) = nextState at step
-  cases step with
-  | replica running allowed _ =>
-    rw [live] at running
-    cases running
-    exact allowed
-
-/-- This predicate has the shape consumed by the registered journal adapter. -/
-def Acknowledged (run : Run (machine backend)) (db : DatabaseId) (t p : Nat) : Prop :=
-  ∃ (node : NodeId) (command : Database.Command) (boot : Nat)
-      (replicas : DatabaseId → Database.Replica),
-    run.action t = .replica db node command ∧
-    (run.state t).nodes node = .running boot replicas ∧
-    Writer.Session.Effect.ack p ∈ command.effects (replicas db)
+  exact Next.replica_permits step live
 
 variable (slots : Nat → Database.Slot V) (f : Core.Framed V)
   (run : Run (machine backend)) (db : DatabaseId) (node : NodeId) (boot : Nat)
@@ -135,7 +122,7 @@ structure Receipt {t : Nat} (page : Log.Logkeeper.VerifiedPage Multi.HistoryA.ha
   issued : (1, f.stored.digest) ∈ (replicas db).writes
   observed : (backend.journal (run.state t).log db).observed ⟨node, boot⟩
     (.readBack 1 (basis + 1) f.stored.digest true)
-  ack : Acknowledged run db t (basis + 1)
+  ack : Acknowledges (run.state t) (run.action t) db (basis + 1)
 
 /-- At the log turn require the particular append, not just an equal digest
 somewhere in the boot's writes. Fresh demand pins the submit turn and

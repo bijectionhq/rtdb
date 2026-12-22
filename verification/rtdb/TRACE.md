@@ -1466,6 +1466,12 @@ When the backend action determines its request list, [deployment](RTDB/System/Co
 The model permits a later sample to replace the first. It gives no linearizable read or delivery guarantee.
 The checkpoint certificate, correspondence of the supplied page, and refinement of native session identity remain separate obligations.
 
+[Writer acknowledgments](RTDB/System/Compose/Provenance.lean) describe the effect emitted on a running replica turn.
+`Database.Command.ack_source` identifies an own readback covered by the applied position.
+`Next.replica_permits` and `Acknowledges.source` recover the epoch and digest in the replica's write set and the journal observation for that boot.
+`PacketDelivery.Receipt.ack` uses that effect directly.
+Receipt by the external caller is a separate observation.
+
 The [ordinary page selector](../../rust/crates/log/src/segment_log/replay_order.rs) also handles the one-record unchanged-tip read.
 `unchanged` consumes the original payload through `deliver` after requiring one returned position, the same retained floor and the same page head.
 `unchanged_verifies_one_anchor` composes that selection, the fresh head decision and the cached anchor comparison on supplied digest values.

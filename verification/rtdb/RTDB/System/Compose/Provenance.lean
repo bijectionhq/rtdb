@@ -1,8 +1,67 @@
 import RTDB.System.Compose.Deployment
+import RTDB.Writer.Safety
 
 set_option autoImplicit false
 
 namespace RTDB.System.Compose
+
+/-- The state and action alone determine whether this turn emits
+a writer acknowledgment. A delivery to the client is separate. -/
+def Acknowledges {V : Type} {b : Backend V} (s : State b) (a : Action b)
+    (db : DatabaseId) (through : Nat) : Prop :=
+  ∃ (node : NodeId) (command : Database.Command) (boot : Nat)
+    (replicas : DatabaseId → Database.Replica),
+    a = .replica db node command ∧ s.nodes node = .running boot replicas ∧
+      Writer.Session.Effect.ack through ∈ command.effects (replicas db)
+
+theorem Database.Command.ack_source {command : Database.Command} {replica : Database.Replica} {through : Nat}
+    (ack : Writer.Session.Effect.ack through ∈ command.effects replica) :
+    ∃ epoch digest, command = .reply (.readBack epoch through digest true) ∧
+      through ≤ replica.writer.applied := by
+  unfold Database.Command.effects at ack
+  cases event : command.event with
+  | none => simp [event] at ack
+  | some delivered =>
+    simp only [event, Option.elim_some] at ack
+    obtain ⟨epoch, _, _, readBack, applied⟩ :=
+      Writer.Safety.ack_only_committed_applied_own replica.writer delivered through ack
+    rw [readBack] at event
+    cases command <;> simp [Database.Command.event] at event
+    case reply observation =>
+      cases observation <;> simp [Database.Observation.event] at event
+      case readBack observedEpoch observedThrough digest own =>
+        obtain ⟨rfl, rfl, rfl⟩ := event
+        exact ⟨_, digest, rfl, applied⟩
+
+theorem Next.replica_permits {Value : Type} {backend : Backend Value}
+    {before after : State backend}
+    {db : DatabaseId} {node : NodeId} {boot : Nat} {replicas : DatabaseId → Database.Replica}
+    {command : Database.Command} (step : Next before (.replica db node command) after)
+    (running : before.nodes node = .running boot replicas) :
+    command.allows (before.database db).journal (before.database db).ledger ⟨node, boot⟩ (replicas db) := by
+  cases step with
+  | replica runningHere allowed _ =>
+    rw [running] at runningHere
+    cases runningHere
+    exact allowed
+
+/-- Acknowledgments require both the earlier write in this replica and
+the journal's own readback of that digest. The read position cannot
+exceed the issuing replica's applied position. No run origin is needed. -/
+theorem Acknowledges.source {V : Type} {b : Backend V} {s t : State b} {a : Action b}
+    {db : DatabaseId} {through : Nat} (ack : Acknowledges s a db through) (step : Next s a t) :
+    ∃ node boot rs epoch digest,
+      a = .replica db node (.reply (.readBack epoch through digest true)) ∧
+      s.nodes node = .running boot rs ∧
+      through ≤ (rs db).writer.applied ∧ (epoch, digest) ∈ (rs db).writes ∧
+      (b.journal s.log db).observed ⟨node, boot⟩ (.readBack epoch through digest true) := by
+  obtain ⟨n, command, k, rs, rfl, running, emitted⟩ := ack
+  obtain ⟨e, d, rfl, applied⟩ := Database.Command.ack_source emitted
+  exact ⟨n, k, rs, e, d, rfl, running, applied, step.replica_permits running⟩
+
+#print axioms Database.Command.ack_source
+#print axioms Next.replica_permits
+#print axioms Acknowledges.source
 
 private theorem Request.consume_subsets {pending required remaining : List Request}
     (ok : Request.consume pending required = some remaining) :
