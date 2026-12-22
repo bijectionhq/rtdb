@@ -155,6 +155,9 @@ impl TableSlug {
     /// Every artefact derived from one trie lives under this prefix, so collecting the trie can list and delete them all.
     pub fn artefact_prefix(&self, trie: &TrieKey) -> String { self.owner_prefix(&ArtefactOwner::Trie(trie.clone())) }
 
+    /// Every artefact derived from a partition group's data files lives under this prefix, so collecting its last member can list and delete them all.
+    pub fn group_artefact_prefix(&self, group: &PartGroup) -> String { self.owner_prefix(&ArtefactOwner::Group(group.clone())) }
+
     fn owner_prefix(&self, owner: &ArtefactOwner) -> String {
         match owner {
             ArtefactOwner::Pack(_) => format!("{}/{owner}", self.packs_prefix()),
@@ -571,6 +574,9 @@ macro_rules! named_by_artefact_id {
             pub fn artefact_id(&self) -> ArtefactId { ArtefactId::new(self.definition_ordinal(), self.encoding()) }
 
             pub fn names(&self, id: &ArtefactId) -> bool { self.definition_ordinal() == id.ordinal && self.encoding() == id.encoding }
+
+            /// Whether the record names a definition at all: an empty encoding names none.
+            pub fn names_any(&self) -> bool { self.definition_ordinal.is_some() && !self.encoding().is_empty() && self.encoding().len() <= 512 }
         }
     )*};
 }
@@ -619,9 +625,22 @@ impl crate::trie::proto::ArtefactRecord {
         OwnerView::from_metadata_overlay(self.owner_view.as_deref())
     }
 
+    /// The declared read pattern of this derived object, defaulting to `Whole` when unset.
+    pub fn declared_read_pattern(&self) -> ReadPattern {
+        match self.read_pattern {
+            Some(1) => ReadPattern::Ranged,
+            _ => ReadPattern::Whole,
+        }
+    }
+
     /// The typed format generation of this derived record, when recorded and non-zero.
     pub fn typed_format_generation(&self) -> Option<FormatGeneration> {
         self.format_generation.and_then(FormatGeneration::new)
+    }
+
+    /// The unique build identity minted when this record's object was built, if recorded.
+    pub fn typed_build_id(&self) -> Result<Option<BuildId>> {
+        self.build_id.as_deref().map(BuildId::from_slice).transpose()
     }
 }
 

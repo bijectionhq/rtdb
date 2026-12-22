@@ -1648,6 +1648,28 @@ impl<K: Ord + Clone, V: Ord + Clone + PartialEq> Groups<K, V> {
         )
     }
 
+    /// Finalize touched groups while enforcing `max_bytes` BEFORE allocating the
+    /// update staging vector or committing newly published values (`CH-10`).
+    pub fn finish_within_budget(
+        &mut self,
+        global: Option<K>,
+        max_bytes: u64,
+        base_retained_bytes: u64,
+        key_bytes: impl Fn(&K) -> u64,
+        value_bytes: impl Fn(&V) -> u64,
+        emit: impl FnMut(&K, &[Cell<V>], i64),
+    ) -> Result<(), Refusal> {
+        let mut used = base_retained_bytes;
+        self.finish_with_budget(
+            global,
+            &mut used,
+            max_bytes,
+            |k| Ok(key_bytes(k)),
+            |v| Ok(value_bytes(v)),
+            emit,
+        )
+    }
+
     /// Publish all touched groups while checking `max_bytes` before allocating
     /// the staging vector or storing new published answers, preserving `touched`
     /// on [`Refusal::Overflow`] so a later retraction recovers atomically without

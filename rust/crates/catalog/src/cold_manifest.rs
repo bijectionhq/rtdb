@@ -448,6 +448,23 @@ impl ColdManifest {
         Ok(keys)
     }
 
+    /// Runs matching `[from, to]` (accounting for `cap`) and optional point `iid`.
+    pub fn matching_runs(
+        &self,
+        from: Timestamp,
+        to: Timestamp,
+        cap: Option<ForkCap>,
+        iid: Option<Iid>,
+    ) -> Vec<&ColdRunEntry> {
+        self.entries
+            .iter()
+            .filter(|entry| {
+                entry.matches_time_range_with_cap(from, to, cap)
+                    && iid.is_none_or(|iid| entry.matches_iid(iid))
+            })
+            .collect()
+    }
+
     /// The successor manifest recording `backfills`, each the outcome of one index section key for the run its trie key
     /// names, on that run's descriptor, derived through the metadata object `view` names: every run, bound and source
     /// stays as it is, so the successor reads exactly the rows this manifest does and advertises one more section (S3 in
@@ -462,6 +479,34 @@ impl ColdManifest {
             next[position] = next[position].clone().with_index_backfill(backfill, view)?;
         }
         Self::new(next)
+    }
+
+    /// Returns a copy-on-write successor manifest replacing the run matching `target_trie_key`.
+    pub fn with_replaced_entry(&self, target_trie_key: &TrieKey, replacement: ColdRunEntry) -> Result<Self> {
+        replacement.validate()?;
+        let mut next = self.entries.clone();
+        let position = next
+            .iter()
+            .position(|entry| &entry.trie_key == target_trie_key)
+            .ok_or_else(|| corrupt(format!("cold manifest does not hold run {target_trie_key}")))?;
+        next[position] = replacement;
+        Self::new(next)
+    }
+
+    /// Returns a copy-on-write successor manifest with every run belonging to `compartment_unit` removed,
+    /// or `Ok(None)` if every run in the manifest belonged to that compartment.
+    pub fn without_compartment(&self, compartment_unit: UnitDigest) -> Result<Option<Self>> {
+        let kept: Vec<ColdRunEntry> = self
+            .entries
+            .iter()
+            .filter(|entry| entry.compartment_unit != Some(compartment_unit))
+            .cloned()
+            .collect();
+        if kept.is_empty() {
+            Ok(None)
+        } else {
+            Self::new(kept).map(Some)
+        }
     }
 
     /// Returns a copy-on-write successor manifest whose entries have all settled at least through `version`.
@@ -685,6 +730,12 @@ impl ColdArchiveRoot {
         self.manifests[index] = replacement;
         self.sort();
         Ok(())
+    }
+
+    /// Removes and returns the summary named by `manifest_key`, if present.
+    pub fn remove_summary(&mut self, manifest_key: &ObjectKey) -> Option<ColdManifestSummary> {
+        let index = self.manifests.iter().position(|existing| &existing.manifest_key == manifest_key)?;
+        Some(self.manifests.remove(index))
     }
 
     /// O(1) crypto-shredding retirement of every compartment-aligned manifest whose `compartment`

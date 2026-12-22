@@ -179,6 +179,16 @@ impl SchemaRegistry {
         Ok(canonical)
     }
 
+    /// Registers a schema from its unframed canonical Arrow IPC `Schema` message bytes.
+    pub fn register_schema_message(&self, schema_ipc_bytes: &[u8]) -> Result<Arc<RegisteredSchema>> {
+        let registered = Arc::new(RegisteredSchema::from_schema_message(schema_ipc_bytes)?);
+        let mut state = self.inner.write().map_err(|_| invalid(crate::errors::FRAGMENT_DECODE, "Schema registry lock poisoned"))?;
+        let canonical = state.by_id.entry(registered.id).or_insert_with(|| Arc::clone(&registered));
+        let canonical = Arc::clone(canonical);
+        state.by_schema.entry(canonical.wire_schema.as_ref().clone()).or_insert_with(|| Arc::clone(&canonical));
+        Ok(canonical)
+    }
+
     /// Registers a wire schema and associates it with `(table_id, schema_version)`.
     pub fn register_table_schema(&self, table_id: u64, schema_version: u64, wire_schema: &Arc<ArrowSchema>) -> Result<Arc<RegisteredSchema>> {
         let registered = self.register_wire_schema(wire_schema)?;

@@ -459,6 +459,11 @@ impl<W: Write> HistoryWriter<W> {
         Ok(())
     }
 
+    pub fn append_forward(&mut self, page: u32, events: &EventBatch, columns: &[String],
+        mut revision: impl FnMut(crate::event::PutText<'_>) -> Result<Option<[u8; 32]>>) -> Result<()> {
+        self.append_forward_revisions(page, events, columns.len(), |_, event, column| revision(event.put_text(&columns[column])?))
+    }
+
     pub fn append_forward_revisions(&mut self, page: u32, events: &EventBatch, columns: usize,
         mut revision: impl FnMut(usize, &crate::event::EventRef<'_>, usize) -> Result<Option<[u8; 32]>>) -> Result<()> {
         let schema = forward_schema(columns);

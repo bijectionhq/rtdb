@@ -292,6 +292,11 @@ impl ZoneMapQuery {
         self
     }
 
+    pub fn with_erasure_epoch(mut self, epoch: u64) -> Self {
+        self.erasure_epoch = Some(epoch);
+        self
+    }
+
     pub fn with_closed_units(mut self, digests: Vec<[u8; 32]>) -> Self {
         self.prune_closed_units = !digests.is_empty();
         self.closed_unit_digests = digests;

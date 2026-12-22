@@ -224,6 +224,16 @@ impl<W: Write + Seek + Send> ParquetEventWriter<W> {
         )
     }
 
+    /// Reserves schema and footer metadata overhead with explicit [`ParquetWriteOptions`].
+    pub fn new_reserved_with_options(
+        file: W,
+        schema: &Schema,
+        options: ParquetWriteOptions,
+        memory: &Arc<MemoryBudget>,
+    ) -> Result<Self> {
+        Self::new_bounded_reserved_with_options(file, schema, options, u64::MAX, memory)
+    }
+
     /// Applies both the output byte limit and shared schema/footer memory budget.
     pub fn new_bounded_reserved(
         file: W,

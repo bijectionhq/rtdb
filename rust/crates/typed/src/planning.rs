@@ -24,7 +24,7 @@ use crate::{
         join_chain::{self, DagRelationship, MAX_RELATIONSHIPS},
         resumable::{SeekInputs, SeekPlan, plan_group_seek_with_receipt},
     },
-    read::ExactFallback,
+    read::{AccessPath, ExactFallback},
 };
 
 /// Capability feature advertised when `rtdb.data.v1.Data/PlanJoinOrder` is served.
@@ -139,6 +139,23 @@ impl PhysicalStrategy {
             Self::WindowStreamingIndex => "window_streaming_index",
             Self::WindowTopKPerPartition => "window_top_k_per_partition",
             Self::WindowMaterializedSort => "window_materialized_sort",
+        }
+    }
+
+    pub const fn from_access_path(access: AccessPath) -> Self {
+        match access {
+            AccessPath::NoAccess => Self::NoAccess,
+            AccessPath::PlaceSeek => Self::PlaceScan,
+            AccessPath::PrimaryKeySeek => Self::PrimaryKeySeek,
+            AccessPath::OrderedIndexSeek => Self::OrderedIndexSeek,
+            AccessPath::UnitsSeek => Self::UnitsSeek,
+            AccessPath::WholeTable => Self::WholeTableScan,
+            AccessPath::Text => Self::RankTextBm25,
+            AccessPath::VectorExact => Self::RankVectorExact,
+            AccessPath::VectorApproximate => Self::RankVectorApproximate,
+            AccessPath::Spatial => Self::RankSpatialDistance,
+            AccessPath::Fuse => Self::RankFused,
+            AccessPath::Total => Self::GroupIndexOnly,
         }
     }
 
@@ -441,6 +458,22 @@ impl PlanReceipt {
         allow_cost_alternatives: bool,
     ) -> Self {
         if !Self::is_public_clear(disclosure, allow_cost_alternatives) {
+            self.rejected.retain(|candidate| !candidate.reason.is_data_dependent());
+            if matches!(self.basis, SelectionBasis::CostEstimated | SelectionBasis::CompleteZero) {
+                self.basis = SelectionBasis::DeterministicFallback;
+            }
+        }
+        self
+    }
+
+    /// Like [`Self::sanitize_for_disclosure`], also stripping data-dependent reasons when
+    /// `props.valid_time` is non-atemporal (`CH-03`).
+    pub fn sanitize_for_properties(
+        mut self,
+        props: &Properties,
+        allow_cost_alternatives: bool,
+    ) -> Self {
+        if !Self::is_public_clear_atemporal(props, allow_cost_alternatives) {
             self.rejected.retain(|candidate| !candidate.reason.is_data_dependent());
             if matches!(self.basis, SelectionBasis::CostEstimated | SelectionBasis::CompleteZero) {
                 self.basis = SelectionBasis::DeterministicFallback;
@@ -800,6 +833,21 @@ impl RelationStats {
             mean_row_bytes: None,
             stale: false,
         }
+    }
+
+    /// Whether these statistics may legally steer physical cost selection on a public-clear scope.
+    pub const fn is_usable(
+        &self,
+        disclosure: &Disclosure,
+        staged: bool,
+        allow_cost_alternatives: bool,
+    ) -> bool {
+        !self.stale
+            && !staged
+            && PlanReceipt::is_public_clear(disclosure, allow_cost_alternatives)
+            && self.provenance.is_admissible(None)
+            && !self.provenance.sketches_dropped
+            && self.committed_rows.is_some()
     }
 
     /// Strict step-level usability check ensuring zero fabricated defaults and zero

@@ -73,6 +73,12 @@ impl PrefixChain {
         Self(hash.finalize().into())
     }
 
+    /// Extend this prefix commitment by one canonical encoded right row.
+    pub fn extend_bytes(self, canonical_row: &[u8]) -> Self {
+        let row_digest: [u8; 32] = Sha256::digest(canonical_row).into();
+        self.extend_digest(&row_digest)
+    }
+
     /// Extend this prefix commitment across a sequence of row digests in order.
     pub fn extend_all_digests<'a>(self, digests: impl IntoIterator<Item = &'a [u8; 32]>) -> Self {
         digests.into_iter().fold(self, Self::extend_digest)

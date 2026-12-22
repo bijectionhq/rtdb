@@ -411,6 +411,10 @@ impl PageDecoder {
 
     pub fn page_count(&self) -> usize { self.blocks.len() }
 
+    pub fn block_inventory_bytes(&self) -> usize {
+        (self.blocks.capacity() + self.dictionaries.capacity()) * size_of::<arrow_ipc::Block>()
+    }
+
     pub(super) fn block(&self, page: usize) -> Result<&arrow_ipc::Block> {
         self.blocks.get(page).ok_or_else(|| invalid(format!("Page {page} is outside its Arrow file")))
     }
@@ -955,6 +959,11 @@ impl OwnedStream {
     /// The input must end with an IPC end marker. Its allocation belongs to the caller.
     pub fn read_with_schema(bytes: &[u8], schema: SchemaRef, memory: &Arc<MemoryBudget>) -> Result<Self> {
         Self::read_contiguous_with_schema(StreamSource::Borrowed(bytes), schema, memory)
+    }
+
+    /// Requires a complete schema-less IPC stream whose input bytes own their allocation charge.
+    pub fn read_bytes_with_schema(bytes: Bytes, schema: SchemaRef, memory: &Arc<MemoryBudget>) -> Result<Self> {
+        Self::read_contiguous_with_schema(StreamSource::Bytes(&bytes), schema, memory)
     }
 
     /// Reads a schema-less IPC stream (`[DictionaryBatch*][RecordBatch*][EOS]`) against a pre-resolved `schema`.

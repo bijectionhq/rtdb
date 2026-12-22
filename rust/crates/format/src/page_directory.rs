@@ -283,6 +283,18 @@ impl PageDirectory {
         Ok(directory)
     }
 
+    /// Captures the page directory with salted audit commitments from a seekable reader.
+    pub fn capture_with_audit(
+        reader: &mut (impl Read + Seek),
+        unit_salt: &[u8; 32],
+        memory: &Arc<MemoryBudget>,
+    ) -> Result<Self> {
+        let mut bytes = Vec::new();
+        reader.seek(SeekFrom::Start(0)).map_err(invalid)?;
+        reader.read_to_end(&mut bytes).map_err(invalid)?;
+        Self::capture_bytes_with_audit(&bytes, unit_salt, memory)
+    }
+
     /// Captures the page directory together with salted per-page zone maps computed once at flush/compaction.
     /// `unit_salt` MUST be a 32-byte erasure-puncturable salt scoped to this published run.
     pub fn capture_bytes_with_zone_maps(
@@ -351,6 +363,32 @@ impl PageDirectory {
         Ok(directory)
     }
 
+    /// Captures the page directory with salted per-page zone maps from a seekable reader.
+    pub fn capture_with_zone_maps(
+        reader: &mut (impl Read + Seek),
+        unit_salt: &[u8; 32],
+        label_column: Option<&str>,
+        memory: &Arc<MemoryBudget>,
+    ) -> Result<Self> {
+        let mut bytes = Vec::new();
+        reader.seek(SeekFrom::Start(0)).map_err(invalid)?;
+        reader.read_to_end(&mut bytes).map_err(invalid)?;
+        Self::capture_bytes_with_zone_maps(&bytes, unit_salt, label_column, memory)
+    }
+
+    /// Captures the page directory with both salted audit commitments and salted per-page zone maps from a seekable reader.
+    pub fn capture_with_audit_and_zone_maps(
+        reader: &mut (impl Read + Seek),
+        unit_salt: &[u8; 32],
+        label_column: Option<&str>,
+        memory: &Arc<MemoryBudget>,
+    ) -> Result<Self> {
+        let mut bytes = Vec::new();
+        reader.seek(SeekFrom::Start(0)).map_err(invalid)?;
+        reader.read_to_end(&mut bytes).map_err(invalid)?;
+        Self::capture_bytes_with_audit_and_zone_maps(&bytes, unit_salt, label_column, memory)
+    }
+
     fn from_footer(
         footer_start: u64, footer: Vec<u8>, charge: Arc<MemoryReservation>,
         mut digest_frame: impl FnMut(std::ops::Range<u64>) -> Result<[u8; DIGEST_LEN]>,
@@ -361,6 +399,15 @@ impl PageDirectory {
             digests.push(digest_frame(decoder.page_range(page)?)?);
         }
         Ok(Self { footer_start, footer, digests, audit: None, zone_maps: None, charge })
+    }
+
+    /// Attaches salted audit commitments for every page of this directory.
+    pub fn with_audit(mut self, audit: PageDirectoryAudit) -> Result<Self> {
+        if audit.pages.len() != self.digests.len() {
+            return Err(invalid("Page audit entry count differs from page count"));
+        }
+        self.audit = Some(audit);
+        Ok(self)
     }
 
     /// Attaches salted per-page zone maps for every page of this directory.
@@ -448,6 +495,11 @@ impl PageDirectory {
             return ZoneMapDecision::MayMatch;
         };
         zms.evaluate(page, &zms.compile(query))
+    }
+
+    /// Returns true iff `page` may match `query` (conservatively `true` when zone maps are absent).
+    pub fn may_match_zone_map_query(&self, page: usize, query: &ZoneMapQuery) -> bool {
+        self.evaluate_zone_map_query(page, query).may_match()
     }
 
     /// The RFC 6962 Merkle tree over all page audit entries in this directory, if audit metadata is present.
@@ -701,6 +753,26 @@ impl PageDirectory {
         for (page, digest) in digests {
             *patched.digests.get_mut(page).ok_or_else(|| invalid("A patched page is outside the published directory"))? = digest;
         }
+        Ok(patched)
+    }
+
+    /// Replaces both digests and audit entries for patched pages, updating `dir_salt` for cryptographic erasure.
+    pub fn patched_with_audit(
+        &self,
+        updates: impl IntoIterator<Item = (usize, [u8; DIGEST_LEN], PageAuditEntry)>,
+        new_dir_salt: [u8; 32],
+    ) -> Result<Self> {
+        let mut audit = self.audit.clone().ok_or_else(|| invalid("Cannot patch audit entries without existing audit metadata"))?;
+        let mut patched = Self {
+            footer_start: self.footer_start, footer: self.footer.clone(), digests: self.digests.clone(),
+            audit: None, zone_maps: None, charge: Arc::clone(&self.charge),
+        };
+        for (page, digest, entry) in updates {
+            *patched.digests.get_mut(page).ok_or_else(|| invalid("A patched page is outside the published directory"))? = digest;
+            *audit.pages.get_mut(page).ok_or_else(|| invalid("A patched page is outside the published audit directory"))? = entry;
+        }
+        audit.dir_salt = new_dir_salt;
+        patched.audit = Some(audit);
         Ok(patched)
     }
 

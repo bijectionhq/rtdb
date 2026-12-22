@@ -139,6 +139,10 @@ impl OrderedTransaction {
         rtdb_tx::transact::peer::encode(&self.request)
     }
 
+    pub fn decode_peer(bytes: &[u8]) -> Result<Self> {
+        rtdb_tx::transact::peer::decode(bytes).map(Self::from)
+    }
+
     /// The request as built. Only [`Self::from_native`] takes a client anchor, which the database handle places with
     /// [`Self::anchored`] before it reaches the writer.
     pub fn into_kernel_request(self) -> GuardedWrite {

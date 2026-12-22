@@ -646,6 +646,8 @@ impl PageEvent {
         self.op = op;
     }
 
+    pub fn put_offset(&self) -> Option<usize> { self.put_ref().map(|put| put.offset) }
+
     /// The bytes the event's document decodes to at most, which encoding its cells may hold at once.
     pub fn document_bytes(&self) -> Result<usize> {
         if let Some(bytes) = self.bytes.get() { return Ok(*bytes); }

@@ -56,6 +56,14 @@ impl<'a> EntityIdRef<'a> {
         iids.iid_for_handle(tag, payload)
     }
 
+    pub fn owned_payload_bytes(self) -> usize {
+        match self {
+            Self::String(value) | Self::Keyword(value) => value.len(),
+            Self::Binary(value) => value.len(),
+            Self::Integer(_) | Self::Uuid(_) => 0,
+        }
+    }
+
     pub fn into_owned(self) -> EntityId {
         match self {
             Self::String(text) => EntityId::String(text.to_owned()),

@@ -91,6 +91,14 @@ impl publication::File {
         })
     }
 
+    /// Every object the descriptor names, with what its stored bytes are sealed under, if they are sealed.
+    pub fn sealed_objects(&self) -> impl Iterator<Item = (ObjectName, Option<UnitSeal>)> + '_ {
+        self.objects().filter_map(|object| {
+            let name = ObjectName::try_from(object.name.clone()?).ok()?;
+            Some((name, object.sealed.as_ref().and_then(publication::SealedUnder::seal)))
+        })
+    }
+
     pub fn objects(&self) -> impl Iterator<Item = &publication::PhysicalObject> {
         self.data.iter().chain(&self.metadata)
             .chain(self.sections.iter().filter_map(|section| section.object.as_ref()))

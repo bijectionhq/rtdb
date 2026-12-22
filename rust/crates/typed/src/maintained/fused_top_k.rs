@@ -212,6 +212,8 @@ impl<R: Clone + PartialEq> MaintainedExactFusedTopK<R> {
 
     pub fn limit(&self) -> usize { self.limit }
 
+    pub fn leg_count(&self) -> usize { self.legs.len() }
+
     pub fn all_legs_complete(&self) -> bool {
         self.poisoned.is_none() && self.legs.iter().all(|leg| leg.kind.is_complete())
     }
@@ -706,6 +708,13 @@ impl MaintainedRankedJoinGuard {
             total = total.checked_add(entry).ok_or(RefillReason::MemoryBound)?;
         }
         Ok(total)
+    }
+
+    pub fn update_left_keys(&mut self, left_complete: bool, left_keys: BTreeSet<Value>) {
+        if self.poisoned.is_none() {
+            self.left_complete = left_complete;
+            self.left_keys = left_keys;
+        }
     }
 
     pub fn check_right_version(&mut self, current: &RankedIndexVersion) -> Result<(), RefillReason> {

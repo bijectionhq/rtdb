@@ -320,6 +320,10 @@ impl PushFollowedReplica {
     pub async fn progress(&self) -> Result<(rtdb_value::coord::Cut, u64)> {
         self.replica.progress().await
     }
+
+    pub async fn check_scope(&self, writer_epoch: u64, pool: Option<&str>) -> Result<()> {
+        self.scope.check(writer_epoch, pool).await
+    }
 }
 
 /// Opens a push-tailing pool follower at the database's checked head, waking immediately on verified

@@ -305,6 +305,10 @@ pub enum Continuation {
 }
 
 impl Continuation {
+    pub const fn is_resumable_without_recompute(self) -> bool {
+        matches!(self, Self::OrderedSeek { .. } | Self::RetainedState { .. })
+    }
+
     pub const fn recomputes_per_page(self) -> bool {
         matches!(self, Self::RecomputesPerPage { .. })
     }
@@ -459,6 +463,12 @@ impl Properties {
             return Err(CompositionRefusal::WorkspaceUncharged);
         }
         Ok(())
+    }
+
+    /// Physical choices (`JoinStrategy`, `JoinAccess`, `ProbeAccess`, `chain::order`,
+    /// `chain::stages`, `optimizer::Choice`) must preserve every delivered property.
+    pub fn is_invariant_under_physical_choice(&self, other: &Self) -> bool {
+        self == other
     }
 
     /// Whether an admitted read may consult or populate bounded retained ordered pages.
@@ -1705,6 +1715,13 @@ pub enum FallbackReason {
 }
 
 impl FallbackReason {
+    pub const fn from_exact_fallback(reason: ExactFallback) -> Self {
+        match reason {
+            ExactFallback::ReaderLabels => Self::ReaderLabels,
+            ExactFallback::NoActiveRouter => Self::NoActiveRouter,
+        }
+    }
+
     /// True iff this reason depends solely on declared schema, query shape, or
     /// frame policy — never on underlying row statistics, cache residency, or
     /// cross-reader runtime state.

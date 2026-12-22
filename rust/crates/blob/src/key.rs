@@ -108,6 +108,14 @@ impl StorageRoot {
             None => Ok(relative.clone()),
         }
     }
+
+    /// Strips this storage root from a full provider key, returning `None` if outside the root.
+    pub fn unqualify(&self, full: &ObjectKey) -> Option<ObjectKey> {
+        match &self.prefix {
+            Some(prefix) => full.strip_prefix(prefix),
+            None => Some(full.clone()),
+        }
+    }
 }
 
 impl std::fmt::Display for StorageRoot {
