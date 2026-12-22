@@ -43,6 +43,7 @@
     "proof::acknowledged::Acknowledged::confirms": "rust/crates/writer/src/acknowledged.rs",
     "proof::acknowledged::Acknowledged::into_parts": "rust/crates/writer/src/acknowledged.rs",
     "proof::acknowledged::admits_entry": "rust/crates/writer/src/acknowledged.rs",
+    "proof::acknowledged::settled": "rust/crates/writer/src/acknowledged.rs",
     "proof::acknowledged::bind": "rust/crates/writer/src/acknowledged.rs",
     "proof::acknowledged::belongs_to": "rust/crates/writer/src/acknowledged.rs",
     "proof::charge::retained_charge": "rust/crates/log/src/segment_log/charge.rs",
@@ -299,6 +300,18 @@
       "expect": [{
         "file": "rust/crates/writer/src/acknowledged.rs",
         "function": "admits_entry",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "settle_with_writes_in_flight": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/acknowledged.rs",
+        "find": "in_flight == 0 && acknowledged.0 == head.0 && head.0.checked_add",
+        "replace": "acknowledged.0 == head.0 && head.0.checked_add"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/acknowledged.rs",
+        "function": "settled",
         "category": "postcondition not satisfied"
       }]
     },

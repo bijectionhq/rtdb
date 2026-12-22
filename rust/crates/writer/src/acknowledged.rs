@@ -291,6 +291,16 @@ pub(crate) fn admits_entry(next: Lsn, offset: usize, at: Lsn, writer: WriterEpoc
     next.0 > 0 && next.0.checked_add(offset as u64) == Some(at.0) && writer.0 == entry.0
 }
 
+/// Whether the log acknowledged and the writer applied everything it decided, so that its next position directly follows
+/// `head`. A record appended on its own, outside the group in flight, holds the position an append then admits
+/// ([`admits_entry`]) only while this holds.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (in_flight == 0 && acknowledged.0 == head.0 && head.0 as int + 1 == next.0 as int),
+))]
+pub(crate) fn settled(head: Lsn, acknowledged: Lsn, next: Lsn, in_flight: usize) -> bool {
+    in_flight == 0 && acknowledged.0 == head.0 && head.0.checked_add(1) == Some(next.0)
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     with Ghost(stamps): Ghost<Seq<Stamp>>
     requires projects(frames@, project, stamps),

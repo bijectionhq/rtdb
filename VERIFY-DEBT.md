@@ -3177,3 +3177,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes Verus `section_blocks` (new laws 5 and 6) and `ended_slices` (law 1 now also concludes `takes`), the Lean build of `RTDB.Read.PairedEntries` and `RTDB.Read.SeriesInstant`, and the link areas `section_blocks`, `ended_slices` and `series_walk` with their controls.
 - fix(tx): a refused log entry leaves the root history as it was. `fold_entry` edits it last, after the comparison of the head with its decisions. Nothing was compiled or run.
   Owes the replay tests of `rtdb-tx`.
+- fix(writer): a record that a decision appends on its own waits for the writes in flight. Nothing was compiled, proved or run.
+  Owes the tests of `rtdb-writer`, Verus `retained_watch_ack` with its new control, and the shell gates `group-commit`, `multi-replay` and `staged-publication` with their mutants.
+  No test drives a whole burst whose kept authority is opened again after such a record.

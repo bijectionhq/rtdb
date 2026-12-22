@@ -1413,6 +1413,16 @@ class WriterShellTests(ShellCase):
             "submission::applied_receipt(self, &request.key, original, receipts).map_err(Anomaly::with_prior_use_unknown)?",
             ("receipts.into_iter().next().ok_or_else(missing_receipt)?",))
         self.check_rejected_replacements(
+            "group-commit", "a family resolution takes its position only behind every write in flight",
+            "let authority = self.database.settled_prefix()?.authority;\n        let writer = self.database.seat.phase.writer().ok_or_else(no_writer)?;\n        let witnessed = writer.keeper_time.witness().await?;",
+            ("let authority = self.database.authority()?;\n        let writer = self.database.seat.phase.writer().ok_or_else(no_writer)?;\n        let witnessed = writer.keeper_time.witness().await?;",))
+        self.check_rejected_replacements(
+            "group-commit", "a section record of its own takes its position only behind every write in flight",
+            "self.database.require_settled_epoch(writer_epoch)?;\n        let mut write", ("let mut write",))
+        self.check_rejected_replacements(
+            "group-commit", "an authority kept past a separate record is opened again",
+            "&& authority.next != front.write.at", ("&& authority.next > front.write.at",))
+        self.check_rejected_replacements(
             "group-commit", "serial resolution uses the staged physical position",
             "self.commit_one(authority, write).await?;\n                submission::applied_receipt(self.database, &key.key, position, receipts)",
             ("self.commit_one(authority, write).await?;\n                receipts.into_iter().next().ok_or_else(missing_receipt)",))
@@ -2629,10 +2639,10 @@ class WriterShellTests(ShellCase):
             ("self.handle.watch_applied().position() < parked_cut", "false"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
-        settled = "writer.acknowledged == state.head\n            && writer.pipeline.in_flight() == 0"
+        settled = "crate::acknowledged::settled(state.head, writer.acknowledged, writer.next, writer.pipeline.in_flight())"
         self.check_rejected_replacements(
             shell, "a root cut waits for the acknowledged fold with no queued work", settled,
-            ("writer.acknowledged == state.head\n            ", " writer.pipeline.in_flight() == 0"),
+            ("true", settled.replace("writer.pipeline.in_flight()", "0"), settled.replace("writer.next", "next(state.head)?")),
         )
 
     def test_writer_activation_requires_catch_up_ledger_refresh_and_epoch_validation(self):

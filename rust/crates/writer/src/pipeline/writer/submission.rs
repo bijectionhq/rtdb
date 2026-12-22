@@ -486,6 +486,13 @@ async fn drive(
             && database.db_log.seat().and_then(|seat| seat.log.append_capacity())
                 .is_none_or(|capacity| capacity.can_dispatch(flight.len(), flight_bytes(&flight)))
         {
+            // A record the decision stage appended on its own moved the log past the authority kept from the last landing.
+            if flight.is_empty() && unclaimed.is_empty()
+                && let (Some(authority), Some(front)) = (stage.authority(), staged.front())
+                && authority.next != front.write.at
+            {
+                stage.clear_to_idle();
+            }
             if stage.is_idle() {
                 let Some(front) = staged.front() else { break };
                 match database.write_view().append_authority(front.write.entry.epoch) {

@@ -2718,9 +2718,7 @@ impl FlushRead<'_> {
         let state = self.database.require_prefix()?;
         if seat.epoch != epoch.epoch || state.epoch > epoch.epoch { return Err(no_writer()); }
         seat.require_current().map_err(rtdb_log::segment_log::segment_log_error)?;
-        Ok((writer.acknowledged == state.head
-            && writer.pipeline.in_flight() == 0
-            && writer.next == next(state.head)?).then_some(epoch))
+        Ok(crate::acknowledged::settled(state.head, writer.acknowledged, writer.next, writer.pipeline.in_flight()).then_some(epoch))
     }
 
     fn publication_order(&self) -> Result<(AppendAuthority, Lsn)> {

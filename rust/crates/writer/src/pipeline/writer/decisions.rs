@@ -359,7 +359,9 @@ impl Writes<'_> {
 
     async fn apply_resolution_once(&mut self, resolution: &FamilyResolution) -> Result<Receipt> {
         let admission = self.database.write_view().admit_resolution()?;
-        let authority = self.database.authority()?;
+        // A group closing over the family can meet the erase while earlier writes are in flight. Their positions come
+        // first, so the resolution waits for them, and the refused group is decided after it.
+        let authority = self.database.settled_prefix()?.authority;
         let writer = self.database.seat.phase.writer().ok_or_else(no_writer)?;
         let witnessed = writer.keeper_time.witness().await?;
         let census_moment = self.database.census_moment_at(witnessed.upper()).await?;

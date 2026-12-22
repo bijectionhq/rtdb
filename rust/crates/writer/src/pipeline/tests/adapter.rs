@@ -5277,6 +5277,44 @@ async fn a_forks_own_row_carrying_the_unit_is_masked_at_every_cut_by_its_own_res
     assert_eq!(newest_erase(&fork, CHILD).await, resolved, "a member resolves each family erase once");
 }
 
+/// The resolution of a family erase met while a write is in flight takes no position, and that write still lands. The
+/// resolution then follows it.
+#[tokio::test(start_paused = true)]
+async fn a_family_resolution_waits_for_the_writes_in_flight() {
+    use rtdb_fold_persisted::persisted::history::ForkFrom;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut root, root_epoch) = writer_with_history(&cell).await;
+    let (mut fork, fork_epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
+    assert!(!put_refused(&cell, &mut fork, fork_epoch, 1, b"own", UNIT).await);
+    let authority = fork.authority().unwrap();
+    end_idle_hold(&fork).await;
+    let request = submission(&cell, &fork, 2, vec![], vec![put_unit(b"kept", b"value", b"unit/other")]);
+    let claims = rtdb_unit_store::crypt::tokens::verify_claims_in(
+        fork.options.database, fork.tokens.as_ref(), std::iter::empty(), None,
+    ).await;
+    let crate::pipeline::writer::Planned::Append(write) = fork.writes()
+        .decide_one(&request, TransactionOrder::Local, &claims, None, rtdb_tx::adapter::FreshPremises::NONE).await.unwrap()
+        else { panic!("expected append plan") };
+
+    let erase = submission(&cell, &root, 1, vec![], vec![erase_unit(UNIT)]);
+    assert!(matches!(submit(&mut root, root_epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+    let position = newest_erase(&root, DATABASE).await;
+
+    let refused = fork.erasure_work().hold_family_closure().await.unwrap_err();
+    assert_eq!(refused.code, crate::errors::FLUSH_UNSETTLED);
+    assert!(!fork.seat.phase.recovering());
+    assert_eq!(fork.seat.phase.writer().unwrap().pipeline.in_flight(), 1);
+
+    fork.writes().commit_one(authority, write).await.unwrap();
+    fork.erasure_work().hold_family_closure().await.unwrap();
+    assert!(resolution_of(&fork, CHILD, DATABASE, position).await.is_some());
+    let rows = adapter_rows(&fork).await;
+    assert!(rows.iter().any(|(id, _)| id == b"kept"), "the write in flight landed");
+    assert!(!rows.iter().any(|(id, _)| id == b"own"));
+}
+
 #[tokio::test(start_paused = true)]
 async fn family_erasure_is_resolved_and_masked_in_flush_files() {
     use rtdb_fold_core::erasure::LineageErasures;

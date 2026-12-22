@@ -3386,6 +3386,9 @@ impl Writes<'_> {
         &mut self, writer_epoch: AppendAuthority, sections: rtdb_history::Entry,
     ) -> Result<()> {
         refuse_claimed_records(&sections)?;
+        // A decision inside a burst can owe a record of its own (`require_live_publication_time`). Refused here, it takes
+        // no position and leaves the writes in flight to land.
+        self.database.require_settled_epoch(writer_epoch)?;
         let mut write = self.reserve_control(writer_epoch, Record::Beacon)?;
         write.entry.sections = sections;
         self.commit_one(writer_epoch, write).await.map(drop)

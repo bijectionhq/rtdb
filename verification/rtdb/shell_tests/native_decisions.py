@@ -102,7 +102,7 @@ class NativeDecisions(ShellCase):
             "multi-replay", admission, "Refresh::Current => Some(self.opened_root_receipts().await?),", ("Refresh::Current => None,",))
         self.check_rejected_replacements(
             "staged-publication", "a settled epoch checks the live serving opening and the entire reservation frontier",
-            "writer.next == next(state.head)?", ("writer.next >= next(state.head)?",))
+            "writer.next, writer.pipeline.in_flight()", ("writer.next, 0", "next(state.head)?, writer.pipeline.in_flight()"))
 
     def test_root_publication(self):
         law = "the cut binds both digests even when its publication repeats"

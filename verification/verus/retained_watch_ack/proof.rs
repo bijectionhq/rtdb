@@ -188,7 +188,7 @@ mod promotion;
 #[path = "../../../rust/crates/writer/src/pipeline/writer/stages/queue.rs"]
 mod queue;
 
-use acknowledged::{Cut, Frame, Settled, admits_entry, belongs_to, bind, projects};
+use acknowledged::{Cut, Frame, Settled, admits_entry, belongs_to, bind, projects, settled};
 use coord::DatabaseId;
 use vstd::prelude::*;
 
@@ -1338,6 +1338,17 @@ fn input_entries_use_one_writer_epoch_and_contiguous_positions() {
     let foreign = admits_entry(Lsn(10), 1, Lsn(11), own, other);
     let exhausted = admits_entry(Lsn(u64::MAX), 1, Lsn(0), own, own);
     assert(next && !zero && !gap && !foreign && !exhausted);
+}
+
+/// A record reserved on a settled writer holds the one position that an authority opened at the acknowledged end admits.
+fn a_settled_writer_appends_a_record_of_its_own(head: Lsn, acknowledged: Lsn, next: Lsn, in_flight: usize, epoch: WriterEpoch) {
+    if settled(head, acknowledged, next, in_flight) {
+        assert(in_flight == 0);
+        let admitted = admits_entry(Lsn(acknowledged.0 + 1), 0, next, epoch, epoch);
+        assert(admitted);
+    }
+    let behind = settled(Lsn(9), Lsn(9), Lsn(13), 3);
+    assert(!behind);
 }
 
 }

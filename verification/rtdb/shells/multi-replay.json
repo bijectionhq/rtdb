@@ -190,7 +190,7 @@
         "rust/crates/writer/src/pipeline/flush.rs"
       ],
       "require": {
-        "a root cut waits for the acknowledged fold with no queued work": "\\(writer\\.acknowledged\\s+==\\s+state\\.head\\s+\\&\\&\\s+writer\\.pipeline\\.in_flight\\(\\)\\s+==\\s*0\\s*&&\\s*writer\\.next\\s*==\\s*next\\(state\\.head\\)"
+        "a root cut waits for the acknowledged fold with no queued work": "crate::acknowledged::settled\\(state\\.head, writer\\.acknowledged, writer\\.next, writer\\.pipeline\\.in_flight\\(\\)\\)\\.then_some\\(epoch\\)"
       }
     },
     {
