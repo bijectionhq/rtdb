@@ -40,5 +40,40 @@
     "find": "    ensures out == (subject == version && same_writer),",
     "replace": "    ensures out == same_writer,",
     "theorem": "link_covers"
+  },
+  {
+    "name": "foreign_head_is_here",
+    "file": "rust/crates/cell/src/lifecycle/succession.rs",
+    "find": "            Stage::Hot => if mine { Stand::Here } else { Stand::Other },\n        }\n",
+    "replace": "            Stage::Hot => Stand::Here,\n        }\n",
+    "theorem": "link_stand"
+  },
+  {
+    "name": "serving_head_ends",
+    "file": "rust/crates/cell/src/lifecycle/succession.rs",
+    "find": "        Stage::Hot => if quarantined { EndRoute::Disputed } else if last { EndRoute::LastHot } else { EndRoute::Refused },",
+    "replace": "        Stage::Hot => if quarantined { EndRoute::Disputed } else { EndRoute::LastHot },",
+    "theorem": "link_end_route"
+  },
+  {
+    "name": "onward_evidence_declares",
+    "file": "rust/crates/cell/src/lifecycle/succession.rs",
+    "find": "        Stage::Hot => if covered { LossRoute::Declare }",
+    "replace": "        Stage::Hot => if covered || onward { LossRoute::Declare }",
+    "theorem": "link_loss_route"
+  },
+  {
+    "name": "later_seal_adopts",
+    "file": "rust/crates/cell/src/lifecycle/succession.rs",
+    "find": "destination && last_seal == cut + 1 {",
+    "replace": "destination && last_seal > cut {",
+    "theorem": "link_move_step"
+  },
+  {
+    "name": "applied_adoption_lost",
+    "file": "rust/crates/cell/src/lifecycle/succession.rs",
+    "find": "        Landing::Another => if committed { Adoption::Unsettled } else { Adoption::Lost },\n        Landing::Unclear => Adoption::Unsettled,\n    },",
+    "replace": "        Landing::Another => Adoption::Lost,\n        Landing::Unclear => Adoption::Unsettled,\n    },",
+    "theorem": "link_adoption"
   }
 ]

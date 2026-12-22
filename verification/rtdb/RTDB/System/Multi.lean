@@ -97,6 +97,7 @@ import RTDB.System.Multi.SuccessorTenure
 import RTDB.System.Multi.SurvivingCheckpoint
 import RTDB.System.Multi.ServingAuthority
 import RTDB.System.Multi.SeatOwnership
+import RTDB.System.Multi.Succession
 import RTDB.System.Multi.ServingReservation
 import RTDB.System.Multi.ServingOpening
 import RTDB.System.Multi.SuccessorAdmission

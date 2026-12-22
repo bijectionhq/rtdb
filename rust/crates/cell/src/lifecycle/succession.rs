@@ -33,12 +33,13 @@ pub enum Stand {
 
 /// `in_pool` says that this node's pool holds the head, and `mine` that a `Hot` head names this node.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        (out is Elsewhere) == !in_pool,
-        (out is Ended) == (in_pool && stage is End),
-        (out is Other) == (in_pool && stage is Hot && !mine),
-        (out is Here) == (in_pool && stage is Hot && mine),
-        (out is Parked) == (in_pool && stage is Cold),
+    ensures out == if !in_pool { Stand::Elsewhere } else {
+        match stage {
+            Stage::End => Stand::Ended,
+            Stage::Cold => Stand::Parked,
+            Stage::Hot => if mine { Stand::Here } else { Stand::Other },
+        }
+    },
 ))]
 pub fn stand(in_pool: bool, stage: Stage, mine: bool) -> Stand {
     if !in_pool {
@@ -67,11 +68,11 @@ pub enum EndRoute {
 
 /// `last` says that the log admits no seal but the End over the head.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        (out is Parked) == (stage is Cold),
-        (out is Disputed) == (stage is Hot && quarantined),
-        (out is LastHot) == (stage is Hot && !quarantined && last),
-        (out is Refused) == (stage is End || (stage is Hot && !quarantined && !last)),
+    ensures out == match stage {
+        Stage::Cold => EndRoute::Parked,
+        Stage::End => EndRoute::Refused,
+        Stage::Hot => if quarantined { EndRoute::Disputed } else if last { EndRoute::LastHot } else { EndRoute::Refused },
+    },
 ))]
 pub fn end_route(stage: Stage, quarantined: bool, last: bool) -> EndRoute {
     match stage {
@@ -107,13 +108,11 @@ pub enum LossRoute {
 /// `covered` and `onward` say that the evidence names a lost quorum of the hot segment and of the one before it, and
 /// `declared` that an `End` is the loss to this declaration's own successor.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        (out is Declare) == (stage is Hot && covered),
-        (out is SealedOnward) == (stage is Hot && !covered && onward),
-        (out is Unproven) == (stage is Hot && !covered && !onward),
-        (out is Declared) == (stage is End && declared),
-        (out is NotLost) == (stage is Cold),
-        (out is NotHot) == (stage is End && !declared),
+    ensures out == match stage {
+        Stage::Hot => if covered { LossRoute::Declare } else if onward { LossRoute::SealedOnward } else { LossRoute::Unproven },
+        Stage::Cold => LossRoute::NotLost,
+        Stage::End => if declared { LossRoute::Declared } else { LossRoute::NotHot },
+    },
 ))]
 pub fn loss_route(stage: Stage, covered: bool, onward: bool, declared: bool) -> LossRoute {
     match stage {
@@ -144,9 +143,9 @@ pub enum MoveStep {
 /// The step of a move whose cut is the head version `cut`, or `None` for a head no step of it leaves. `source` and
 /// `destination` say which of its two pools holds the head at `version`, last sealed at `last_seal`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out == Some(MoveStep::Fenced) <==> source && version == cut,
-        out == Some(MoveStep::Adopted) <==> !(source && version == cut) && destination && last_seal == cut + 1,
+    ensures out == if source && version == cut { Some(MoveStep::Fenced) }
+        else if destination && last_seal == cut + 1 { Some(MoveStep::Adopted) }
+        else { None },
 ))]
 pub fn move_step(source: bool, destination: bool, version: u64, last_seal: u64, cut: u64) -> Option<MoveStep> {
     if source && version == cut {
@@ -182,10 +181,12 @@ pub enum Adoption {
 
 /// How a destination's seal settled. `committed` says that the keepers answered this node's own seal as applied.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        (out is Adopted) == (landing == (Landing::Seal { selected: true, exact: true })
-            || landing == (Landing::Seal { selected: true, exact: false })),
-        (out is Lost) == (!committed && (landing is Another || landing == (Landing::Seal { selected: false, exact: true }))),
+    ensures out == match landing {
+        Landing::Seal { selected, exact } => if selected { Adoption::Adopted }
+            else if exact && !committed { Adoption::Lost } else { Adoption::Unsettled },
+        Landing::Another => if committed { Adoption::Unsettled } else { Adoption::Lost },
+        Landing::Unclear => Adoption::Unsettled,
+    },
 ))]
 pub fn adoption(landing: Landing, committed: bool) -> Adoption {
     match landing {

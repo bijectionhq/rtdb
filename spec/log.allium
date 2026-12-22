@@ -1408,6 +1408,7 @@ invariant EveryQuarantineCanBeResolved {
     -- Drop needs neither. It ends a Cold head at its root, and a Hot head at the end its own fenced keepers hold, also when the head no longer names the disputed segment.
     -- The end of an unnamed database, an expired fork or a discarded fork uses the same Drop.
     -- Both need a keeper quorum that answers and is silent toward the old writer; without one they refuse and can be retried.
+    -- A mark releases a Resume that has not completed, because no seal passes a selected Resume.
 }
 
 invariant NoAppendWhileQuarantined {

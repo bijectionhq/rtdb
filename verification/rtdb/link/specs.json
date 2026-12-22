@@ -465,6 +465,24 @@
       "authorizes": "RTDB.System.Multi.SeatOwnership.authorizes",
       "succeeds": "RTDB.System.Multi.SeatOwnership.succeeds"
     },
+    "rust/crates/cell/src/lifecycle/succession.rs": {
+      "stand": "RTDB.System.Multi.Succession.stand",
+      "end_route": "RTDB.System.Multi.Succession.endRoute",
+      "loss_route": "RTDB.System.Multi.Succession.lossRoute",
+      "move_step": "RTDB.System.Multi.Succession.moveStep",
+      "adoption": "RTDB.System.Multi.Succession.adoption"
+    },
+    "types": {
+      "rust/crates/cell/src/lifecycle/succession.rs": [
+        "Stage",
+        "Stand",
+        "EndRoute",
+        "LossRoute",
+        "MoveStep",
+        "Landing",
+        "Adoption"
+      ]
+    },
     "rust/crates/cell-membership/src/membership/absence_step.rs": {
       "covers": "RTDB.System.Multi.SeatOwnership.covers"
     }

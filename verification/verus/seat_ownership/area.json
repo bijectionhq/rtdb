@@ -306,8 +306,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/succession.rs",
-          "find": "if mine { Stand::Here } else { Stand::Other }",
-          "replace": "Stand::Here"
+          "find": "        Stage::Hot => if mine { Stand::Here } else { Stand::Other },\n    }\n}",
+          "replace": "        Stage::Hot => Stand::Here,\n    }\n}"
         }
       ],
       "expect": [
@@ -374,8 +374,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/succession.rs",
-          "find": "if committed { Adoption::Unsettled } else { Adoption::Lost }",
-          "replace": "Adoption::Lost"
+          "find": "        Landing::Another => if committed { Adoption::Unsettled } else { Adoption::Lost },\n        Landing::Unclear => Adoption::Unsettled,\n    }\n}",
+          "replace": "        Landing::Another => Adoption::Lost,\n        Landing::Unclear => Adoption::Unsettled,\n    }\n}"
         }
       ],
       "expect": [
