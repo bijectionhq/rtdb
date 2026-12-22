@@ -25,6 +25,6 @@
     "file": "rust/crates/fold-persisted/src/live/coverage.rs",
     "find": "    match flushed { Some(at) => if at < cut { at } else { cut }, None => 0 }",
     "replace": "    match flushed { Some(at) => cut, None => 0 }",
-    "theorem": "link_timed"
+    "theorem": "link_timed_spec"
   }
 ]

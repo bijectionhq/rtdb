@@ -19,7 +19,7 @@
 // - `put`: a name enters an `InStore` after its put was confirmed, or after the provider answered for the object.
 // - `applied`: a `CatalogPublish` leaves the catalog the names it had, less those it takes out, and the record's own.
 // - `lapsed`: a collector ends a claim only as `rtdb_value::lapse::lapsed` says, on a keeper's floor.
-use crate::coverage::{Cover, Coverage, Covered, Extent, Leaving, Span, above, aside, clear, decide, lacking, natural, rebuilt, selects, timed};
+use crate::coverage::{Cover, Coverage, Covered, Extent, Leaving, Span, above, aside, clear, decide, lacking, natural, rebuilt, selects, timed_spec};
 use crate::page_statement::stores_every;
 use crate::coord::{DatabaseId, WriterEpoch};
 use crate::stored::{Name, PublishableNow, Stored, all_stored, names_agree, outlasts};
@@ -362,7 +362,7 @@ pub open spec fn partly(h: Head, next: Head, cut: u64) -> bool {
 /// The absorptions `decide` can answer: the rows may leave exactly when no table needs a file.
 pub open spec fn decided(times: Extent, tables: Seq<Extent>, cut: u64, leaving: Option<u64>) -> bool {
     match leaving {
-        Some(through) => through as nat == timed(natural(times.flushed), cut as nat)
+        Some(through) => through as nat == timed_spec(natural(times.flushed), cut as nat)
             && forall|i: int| 0 <= i < tables.len() ==> !(#[trigger] tables[i]).due(cut),
         None => exists|i: int| 0 <= i < tables.len() && (#[trigger] tables[i]).due(cut),
     }

@@ -11,6 +11,6 @@
     "file": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
     "find": "    reached(capped_at, cap) || (edged && inherited)\n",
     "replace": "    reached(capped_at, cap)\n",
-    "theorem": "link_needs"
+    "theorem": "link_needs_spec"
   }
 ]

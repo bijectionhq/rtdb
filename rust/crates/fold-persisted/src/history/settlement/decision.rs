@@ -44,7 +44,7 @@ pub open spec fn reached(capped_at: nat, cap: Option<nat>) -> bool {
 
 /// A run of this coordinate still needs the highest cap or the birth edge.
 // lean-link: cap_settlement = RTDB.System.Compose.CapSettlement.needsCap
-pub open spec fn needs(capped_at: nat, inherited: bool, cap: Option<nat>, edged: bool) -> bool {
+pub open spec fn needs_spec(capped_at: nat, inherited: bool, cap: Option<nat>, edged: bool) -> bool {
     reached(capped_at, cap) || (edged && inherited)
 }
 
@@ -63,7 +63,7 @@ pub open spec fn highest(top: Option<u64>, caps: Seq<u64>, upto: int) -> bool {
 
 impl Held {
     pub open spec fn waits(self, cap: Option<u64>, edge: Option<u64>) -> bool {
-        needs(self.capped_at as nat, self.inherited, natural(cap), edge is Some)
+        needs_spec(self.capped_at as nat, self.inherited, natural(cap), edge is Some)
     }
 }
 

@@ -4,14 +4,14 @@
     "file": "rust/crates/lineage/src/lineage/membership.rs",
     "find": "{ spent && !born }",
     "replace": "{ spent }",
-    "theorem": "link_ended"
+    "theorem": "link_ended_spec"
   },
   {
     "name": "a_spent_birth_bears",
     "file": "rust/crates/lineage/src/lineage/membership.rs",
     "find": "{ born && !spent }",
     "replace": "{ born }",
-    "theorem": "link_bears"
+    "theorem": "link_bears_spec"
   },
   {
     "name": "an_unfinished_edit_does_not_hold",
@@ -23,16 +23,16 @@
   {
     "name": "a_closed_database_opens_an_edge",
     "file": "rust/crates/lineage/src/lineage/membership.rs",
-    "find": "pub open spec fn opens(spent: bool, closed: bool) -> bool { !spent && !closed }",
-    "replace": "pub open spec fn opens(spent: bool, closed: bool) -> bool { !spent }",
-    "theorem": "link_opens"
+    "find": "pub open spec fn opens_spec(spent: bool, closed: bool) -> bool { !spent && !closed }",
+    "replace": "pub open spec fn opens_spec(spent: bool, closed: bool) -> bool { !spent }",
+    "theorem": "link_opens_spec"
   },
   {
     "name": "a_child_links_without_its_edge",
     "file": "rust/crates/lineage/src/lineage/membership.rs",
-    "find": "pub open spec fn admits(spent: bool, closed: bool, edge: bool) -> bool { !spent && (!closed || edge) }",
-    "replace": "pub open spec fn admits(spent: bool, closed: bool, edge: bool) -> bool { !spent }",
-    "theorem": "link_admits"
+    "find": "pub open spec fn admits_spec(spent: bool, closed: bool, edge: bool) -> bool { !spent && (!closed || edge) }",
+    "replace": "pub open spec fn admits_spec(spent: bool, closed: bool, edge: bool) -> bool { !spent }",
+    "theorem": "link_admits_spec"
   },
   {
     "name": "a_second_edit_opens",
@@ -46,6 +46,6 @@
     "file": "rust/crates/lineage/src/lineage/membership.rs",
     "find": "how is Leave || how is Uncount }",
     "replace": "how is Leave || how is Uncount || how is Keep }",
-    "theorem": "link_leaves"
+    "theorem": "link_leaves_spec"
   }
 ]

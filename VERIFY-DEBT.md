@@ -811,6 +811,12 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- fix(link): rename the seven spec functions whose name a method repeats, so that their areas can be translated.
+  The translator refuses a source that declares a registered name twice. `needs`, `ended`, `bears`, `opens`, `admits`, `leaves` and `timed` now end in `_spec` in the contracts, laws, controls and equivalences. The methods keep their names.
+  Run `python3 verification/rtdb/link/run.py --no-cache --area cap_settlement --area lineage_membership --area root_cover`, the Verus areas `cap_settlement`, `lineage_membership` and `root_cover` with their controls, and `cargo test --locked -p rtdb-fold-persisted -p rtdb-lineage`.
+- refactor(link): read registrations from `lean-link` comments in the Rust source (`4a340ab3b9`, `0ef3cac630`).
+  Run `python3 verification/rtdb/link/run.py --selftest`, `python3 verification/rtdb/link/run.py --no-cache` over every area with its controls, the Verus areas whose sources gained a marker, `python3 verification/rtdb/census.py` and the shell checks.
+  Not shown by a passing run: that the four `logkeeper/` entries left in `specs.json` match the Logkeeper sources at the pin.
 - refactor(index, fold-persisted): hold clearance sections and changed pages in key order.
   Run `cargo test --locked -p rtdb-index total::clearance`, `cargo test --locked -p rtdb-fold-persisted history::clearance`, `cargo test --locked -p rtdb-fold-persisted catalog::pages`, `cargo clippy --locked -p <crate> --all-targets -- -D warnings` for `rtdb-index`, `rtdb-fold-persisted`, `rtdb-catalog`, `rtdb-cow-tree`, `rtdb-erase-ledger`, `rtdb-fold-core` and `rtdb-row-deadlines`, which now deny `clippy::disallowed_types`, and `python3 -I -B tools/crate-graph/purity.py --selftest` and `--check`.
   Not measured: the cost of `OrdMap` against the hashed map in `ClearanceSection` for a table with many groups.

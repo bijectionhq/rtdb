@@ -389,7 +389,7 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/live/coverage.rs",
-          "find": "\n        && leaving.times() as nat == timed(natural(times.flushed), cut as nat),\n",
+          "find": "\n        && leaving.times() as nat == timed_spec(natural(times.flushed), cut as nat),\n",
           "replace": ",\n"
         }
       ],

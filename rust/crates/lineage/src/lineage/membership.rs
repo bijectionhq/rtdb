@@ -122,11 +122,11 @@ verus! {
 
 /// Only the spent id is left.
 // lean-link: lineage_membership = RTDB.System.Compose.Lifecycle.ended
-pub open spec fn ended(born: bool, spent: bool) -> bool { spent && !born }
+pub open spec fn ended_spec(born: bool, spent: bool) -> bool { spent && !born }
 
 /// Some attempt bore the database or still may, and nothing has ended it.
 // lean-link: lineage_membership = RTDB.System.Compose.Lifecycle.bears
-pub open spec fn bears(born: bool, spent: bool) -> bool { born && !spent }
+pub open spec fn bears_spec(born: bool, spent: bool) -> bool { born && !spent }
 
 /// No attempt bears the database from here on.
 pub open spec fn refused(spent: bool, birth: Fate) -> bool { spent || birth is Never }
@@ -141,11 +141,11 @@ pub open spec fn unheld(children: nat, editing: bool, edges: bool) -> bool { chi
 
 /// A new fork edge may open. `closed` says that the disposal of the database lets no new reader in.
 // lean-link: lineage_membership = RTDB.System.Compose.Lifecycle.opens
-pub open spec fn opens(spent: bool, closed: bool) -> bool { !spent && !closed }
+pub open spec fn opens_spec(spent: bool, closed: bool) -> bool { !spent && !closed }
 
 /// A child may link to the database. `edge` says that the child's own fork edge is open in the same read.
 // lean-link: lineage_membership = RTDB.System.Compose.Lifecycle.admits
-pub open spec fn admits(spent: bool, closed: bool, edge: bool) -> bool { !spent && (!closed || edge) }
+pub open spec fn admits_spec(spent: bool, closed: bool, edge: bool) -> bool { !spent && (!closed || edge) }
 
 /// A link or an unlink may start on the parent.
 // lean-link: lineage_membership = RTDB.System.Compose.Lifecycle.starts
@@ -153,7 +153,7 @@ pub open spec fn starts(spent: bool, editing: bool) -> bool { !spent && !editing
 
 /// The parent stops counting the child.
 // lean-link: lineage_membership = RTDB.System.Compose.Lifecycle.leaves
-pub open spec fn leaves(how: Finish) -> bool { how is Withdraw || how is Leave || how is Uncount }
+pub open spec fn leaves_spec(how: Finish) -> bool { how is Withdraw || how is Leave || how is Uncount }
 
 impl<P, E> Membership<P, E> {
     pub open spec fn free(self) -> bool { unheld(self.children as nat, self.edit is Some, self.edges) }
@@ -162,7 +162,7 @@ impl<P, E> Membership<P, E> {
 }
 
 impl Finish {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == leaves(*self)))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == leaves_spec(*self)))]
     pub fn leaves(&self) -> bool {
         match self {
             Finish::Withdraw | Finish::Leave | Finish::Uncount => true,
@@ -172,10 +172,10 @@ impl Finish {
 }
 
 impl<P, E> Membership<P, E> {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == ended(self.born is Some, self.spent)))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == ended_spec(self.born is Some, self.spent)))]
     pub fn ended(&self) -> bool { self.spent && self.born.is_none() }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == bears(self.born is Some, self.spent)))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == bears_spec(self.born is Some, self.spent)))]
     pub fn bears(&self) -> bool { self.born.is_some() && !self.spent }
 
     /// Whether something links to the database. Then it is alive, and neither a settled birth nor a disposal spends its id.
@@ -209,8 +209,8 @@ impl<P, E> Membership<P, E> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match out {
         Bearing::Record(next) =>
             self.born is None && !refused(self.spent, self.birth) && next == (Membership { born: Some(parent), ..self }),
-        Bearing::Recorded => bears(self.born is Some, self.spent) && !refused(self.spent, self.birth) && same,
-        Bearing::Other => bears(self.born is Some, self.spent) && !refused(self.spent, self.birth) && !same,
+        Bearing::Recorded => bears_spec(self.born is Some, self.spent) && !refused(self.spent, self.birth) && same,
+        Bearing::Other => bears_spec(self.born is Some, self.spent) && !refused(self.spent, self.birth) && !same,
         Bearing::Spent => refused(self.spent, self.birth),
     }))]
     pub fn bear(self, parent: P, same: bool) -> Bearing<P, E> {
@@ -226,13 +226,13 @@ impl<P, E> Membership<P, E> {
     }
 
     /// Whether a fork edge that is not open yet may open.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == opens(self.spent, self.closed)))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == opens_spec(self.spent, self.closed)))]
     pub fn opens(&self) -> bool { !self.spent && !self.closed }
 
     /// Whether a child that is not linked yet may link; `edge` is whether its own fork edge is open. Once the database is
     /// closed only such a child may: whoever read the edges after the close has seen it. An unlink may still count a child
     /// that never was linked ([`Self::begin`]), since it takes that child off again.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == admits(self.spent, self.closed, edge)))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == admits_spec(self.spent, self.closed, edge)))]
     pub fn admits(&self, edge: bool) -> bool { !self.spent && (!self.closed || edge) }
 
     /// Whether nothing links to the database, so that once it is closed nothing ever will. A closed database with a child, an
@@ -263,8 +263,8 @@ impl<P, E> Membership<P, E> {
 
     /// Lets no new reader in, for good. `None` when none is let in already.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match out {
-        Some(next) => opens(self.spent, self.closed) && next == (Membership { closed: true, ..self }),
-        None => !opens(self.spent, self.closed),
+        Some(next) => opens_spec(self.spent, self.closed) && next == (Membership { closed: true, ..self }),
+        None => !opens_spec(self.spent, self.closed),
     }))]
     pub fn close(self) -> Option<Self> {
         if self.opens() { Some(Membership { closed: true, ..self }) } else { None }
@@ -298,8 +298,8 @@ impl<P, E> Membership<P, E> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match out {
         Some(next) => self.edit is Some
             && next == (Membership { children: next.children, edit: None, ..self })
-            && next.children + (if leaves(how) { 1int } else { 0int }) == self.children,
-        None => self.edit is None || (leaves(how) && self.children == 0),
+            && next.children + (if leaves_spec(how) { 1int } else { 0int }) == self.children,
+        None => self.edit is None || (leaves_spec(how) && self.children == 0),
     }))]
     pub fn finish(self, how: Finish) -> Option<Self> {
         let leaves = how.leaves();
@@ -345,7 +345,7 @@ impl<P, E> Membership<P, E> {
         Founding::Spend(next) => self.born is None && !self.spent && self.free()
             && next == (Membership { spent: true, ..self }),
         Founding::Spent => self.spent,
-        Founding::Born => bears(self.born is Some, self.spent),
+        Founding::Born => bears_spec(self.born is Some, self.spent),
         Founding::Held => self.born is None && !self.spent && !self.free(),
     }))]
     pub fn spend_unborn(self) -> Founding<P, E> {
@@ -365,7 +365,7 @@ impl<P, E> Membership<P, E> {
             born: None::<P>, spent: true, children: 0, edit: None::<E>, edges: false, refused: None::<u128>, closed: false,
             birth: Fate::Open,
         }),
-        Ending::Ended => ended(self.born is Some, self.spent),
+        Ending::Ended => ended_spec(self.born is Some, self.spent),
         Ending::Held => !self.spent || (self.born is Some && !self.free()),
     }))]
     pub fn end(self) -> Ending<P, E> {

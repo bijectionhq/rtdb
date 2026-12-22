@@ -105,7 +105,7 @@ pub open spec fn owes(oldest: Option<nat>, flushed: Option<nat>, cut: nat) -> bo
 
 /// How far the batch times may leave with rows that leave at `cut`.
 // lean-link: root_cover = RTDB.System.Compose.CutCoverage.timesLeave
-pub open spec fn timed(flushed: Option<nat>, cut: nat) -> nat {
+pub open spec fn timed_spec(flushed: Option<nat>, cut: nat) -> nat {
     match flushed { Some(at) => if at < cut { at } else { cut }, None => 0 }
 }
 
@@ -280,7 +280,7 @@ impl Extent {
     },
     (out.leaving is Some) == (out.group.tables@.len() == 0),
     out.leaving matches Some(leaving) ==> leaving.owner() == database && leaving.cut() == cut
-        && leaving.times() as nat == timed(natural(times.flushed), cut as nat),
+        && leaving.times() as nat == timed_spec(natural(times.flushed), cut as nat),
 ))]
 pub fn decide(database: DatabaseId, times: Extent, tables: &[Extent], cut: u64) -> Coverage {
     let mut owed: Vec<usize> = Vec::new();
