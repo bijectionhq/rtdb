@@ -53,7 +53,7 @@ calls.
 | `Performed.hands` | RTDB | The table above. That no other principal writes the head bucket, the key home or a keeper is the deployment's (X-27). |
 | `Performed.events` | Logkeeper | Each operation makes only events that `Act` describes. Logkeeper's CONTRACT 9.5 lists them for each operation, read from its code. |
 | The commit in a recovered packet (`PacketTaken`) | Logkeeper | It is one that the writer had counted (`KeeperSlots.signed_noted`). |
-| `Backed` | As `NativeMoves` says: Logkeeper, the register and key home, cryptography, and `PresentedImage.Folded.folds` for `images` | |
+| `Backed` | As `NativeMoves` says: Logkeeper, the register and key home, cryptography, and `OneRun.InOrder.backed` for `images`, by induction over the run | |
 | `Counted` | RTDB and Logkeeper | A seal and a direct annex write carry the next version (`annex_step::{successor,accepts}`, asked by `put_head`), and so does a control write (`control::next_version`). Evidence carries the stored head unchanged (`write_head`). Each has a Verus contract. That these are the only writes is `Performed.hands`. |
 | `ControlWritten` | RTDB, `commit_exact_control` | It writes over the tag of the object that it judged (`commit_head`), and `annex_step::selects` refuses an ended head. |
 | `Rested` | RTDB | `PrivateRestore` lists what supplies each part. |

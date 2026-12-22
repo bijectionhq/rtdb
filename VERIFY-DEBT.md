@@ -3633,3 +3633,6 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(log,cell): a declared loss decides a reserved row deadline append from the durable point and settles it in the End, without reading the lost segment (`roots_at_durable_point`). Nothing was compiled, proved or run.
   Owes the builds of `rtdb-log` and `rtdb-cell`, the extended test `decided_row_deadline_roots_keeps_lapsed_lost_dropped_released_and_pending_a_retry`, and the shell gates `birth-deadlines`, `row-deadline-head` and `seal-evidence` with their mutants.
   That the record at a reserved position is the reserved group rests on the writer sending nothing else there before it cancels (`writer/row_deadlines.rs`), which no model states.
+- proof(system): one run carries the promises of the commit path, and its images are derived. `OneRun.one_run`, `InOrder.up_to`, `InOrder.backed`, `Grown.made` and `rule_of_act` are new. No earlier statement changed. Not elaborated.
+  Owes `lake build RTDB.System.OneRun` with its `#print axioms`, and `check_inventory.py`.
+  Open: no execution is exhibited that meets `InOrder` and the other premises at once, so a pass does not show that they can hold together. `InOrder.early` and `Performed.hands` are read from the code.

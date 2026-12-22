@@ -55,8 +55,9 @@ The state is whatever the fold gives. Nothing here depends on what a snapshot li
 | `kept`, in `FromLog.page` and in `Certified.named` | Operator | A declared loss kept these positions. Without a loss they hold of themselves. |
 
 `Backed.images` is a premise of the run and also a consequence of `Made` (`Made.folds`). The two do not support
-each other: a deletion rests on a root that was certified before it, and `Made` looks only at earlier folds. That
-order is not stated as an induction over the execution here.
+each other: a deletion rests on a root that was certified before it, and `Made` looks only at earlier folds.
+`OneRun.InOrder.up_to` states that order as an induction over the execution, and `OneRun.InOrder.backed` gives
+`Backed.images` from it.
 
 Lean was not run on this file. The link area `image_end` ties the comparison to the Rust code. Nothing ties
 `Made` or `Stored` to it.
