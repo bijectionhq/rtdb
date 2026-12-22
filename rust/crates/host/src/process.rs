@@ -1128,7 +1128,9 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                     let holders = Arc::new(PeerImageHolders::new(
                         cell.clone(), pool.clone(), logs.clone(), registers.control_records(), effects.wall().clone(), dialer, period,
                     ));
-                    let shipping = SourceRecovery::assemble(source, holders, cell, logs, databases, registers.control_records())?;
+                    let shipping = SourceRecovery::assemble(
+                        source, holders, cell, logs, databases, registers.control_records(), settings.own_log.clone(),
+                    )?;
                     let cancellation = cancellation.clone();
                     driver.spawn(async move { shipping.run(cancellation).await; Ok(()) });
                     let realm = rtdb_domain::names::CellName::try_from(settings.identity.scope().cell.to_string())?;

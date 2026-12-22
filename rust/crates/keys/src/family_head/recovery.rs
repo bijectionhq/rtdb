@@ -35,7 +35,7 @@ const CHAIN: &[u8] = b"rtdb.recovery-issuer-chain/v1\0";
 
 /// The owner releases this gate after the qualification recorded in VERIFY-DEBT.
 ///
-/// Three defects must be fixed first.
+/// Four defects must be fixed first.
 ///
 /// - A replacement roots its fork family in its own storage domain (`inherit_birth`), so the
 ///   family register of the source's domain does not list it. A dropped sibling there is then judged to have no living relative,
@@ -48,6 +48,10 @@ const CHAIN: &[u8] = b"rtdb.recovery-issuer-chain/v1\0";
 /// - The versions of an import run ahead of its log positions, and a birth takes the one for the other. Until births tell them
 ///   apart, no such database has a child: a fork, a filtered fork and the successor of a declared loss are refused
 ///   (`rtdb/fork-offset-source`). An imported database that is lost would then have no successor.
+/// - Witness time is a host clock, and each change of the Cell record keeps the highest reading (`RecoveryWitness`). One clock
+///   that runs fast destroys no bucket any more (`buckets::ExpiredBucket`), but until true time catches up every certificate
+///   is refused as expired, also for the partner of a lost region. Judge the liveness of a certificate on keeper rounds, and
+///   number the barriers without a clock.
 pub struct RecoveryActivation(());
 
 impl RecoveryActivation {

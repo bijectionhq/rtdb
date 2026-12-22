@@ -9,6 +9,7 @@
 
 use std::{num::NonZeroU64, sync::Arc};
 
+use logkeeper_contract::{DeadlineVerdict, IrreversibleDeadline, OnlineBounds};
 use rtdb_value::{
     coord::SpaceId,
     error::Result,
@@ -17,7 +18,7 @@ use rtdb_value::{
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use super::{Bucket, Generation, RegionalKey, Window, fault};
+use super::{Bucket, Generation, RegionalKey, Window, cell::LiveBucket, fault};
 use crate::{KeyRetirement, KeyService, StorageDomain, names::KeyName};
 
 const BUCKET_SPACE: &[u8] = b"rtdb.recovery-bucket-space/v1\0";
@@ -110,6 +111,36 @@ impl BucketSchedule {
     }
 }
 
+/// A bucket whose fixed expiry has passed for certain, the only one whose keys may be destroyed.
+pub struct ExpiredBucket(Bucket);
+
+impl ExpiredBucket {
+    /// `live` as an expired bucket, once `now`, an online keeper round, ended its uncertainty at or past the expiry
+    /// ([`DeadlineVerdict::Past`]). A round that straddles the expiry gives `None`, and a later one decides. No host clock
+    /// takes part, because one that runs fast would destroy keys that still protect a live certificate. `Past` stays true,
+    /// so the destruction needs no newer round.
+    pub fn of(live: &LiveBucket, now: OnlineBounds) -> Option<Self> {
+        match IrreversibleDeadline::at(live.bucket.expires_at.0).judge(now.into_bounded_interval()) {
+            DeadlineVerdict::Past => Some(Self(live.bucket.clone())),
+            DeadlineVerdict::NotYet | DeadlineVerdict::Undetermined => None,
+        }
+    }
+}
+
+/// An expired bucket whose three generations are tombstoned in both key buckets, the only one the witness closes.
+pub struct DestroyedBucket(Bucket);
+
+impl DestroyedBucket {
+    pub fn bucket(&self) -> &Bucket {
+        &self.0
+    }
+
+    #[cfg(test)]
+    pub(super) fn for_test(bucket: Bucket) -> Self {
+        Self(bucket)
+    }
+}
+
 /// Creates and destroys a recovery bucket's three generations in the storage domain's key home.
 /// Creation returns once both key buckets hold every generation; destruction once both hold every tombstone.
 pub struct BucketGenerations {
@@ -143,11 +174,11 @@ impl BucketGenerations {
     }
 
     /// Destroy the bucket's generations, regional first. A retry finishes a destruction an earlier pass left undone.
-    pub async fn destroy(&self, bucket: &Bucket) -> Result<()> {
-        for generation in self.generations(bucket)? {
+    pub async fn destroy(&self, ExpiredBucket(bucket): ExpiredBucket) -> Result<DestroyedBucket> {
+        for generation in self.generations(&bucket)? {
             self.retirement.destroy_generation(generation_name(generation)).await?;
         }
-        Ok(())
+        Ok(DestroyedBucket(bucket))
     }
 }
 
@@ -180,6 +211,21 @@ mod tests {
         first.check(schedule.window(), first.start).unwrap();
         second.check(schedule.window(), Timestamp(19)).unwrap();
         assert!(schedule.covering(database, founder, Timestamp(-1)).is_err());
+    }
+
+    #[test]
+    fn a_bucket_is_expired_only_on_a_round_that_ended_at_or_past_its_expiry() {
+        use crate::family_head::recovery::cell::keeper_rounds::round_at;
+        let schedule = schedule();
+        let bucket = schedule.covering(Uuid::from_u128(1), Uuid::from_u128(2), Timestamp(0)).unwrap();
+        let live = LiveBucket { bucket, window: schedule.window(), restorable_floor: 0 };
+        assert!(ExpiredBucket::of(&live, round_at(39)).is_none());
+        assert!(ExpiredBucket::of(&live, round_at(40)).is_some());
+        let straddling = logkeeper_contract::quorum_online_bounds(
+            &[40], 0, 0, logkeeper_contract::ClockBounds { max_behind_us: 10, max_ahead_us: 10, max_rate_ppm: 0 },
+        ).unwrap();
+        assert!(straddling.earliest_end_us() < 40 && straddling.latest_begin_us() >= 40);
+        assert!(ExpiredBucket::of(&live, straddling).is_none(), "a round that may have ended before the expiry destroys nothing");
     }
 
     #[test]

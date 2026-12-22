@@ -4299,3 +4299,6 @@ Written, not run (no cargo, no terraform under the owner rule):
 - refactor(adapter-server): the last position that a subscription reported is `opening::Reported`, which moves only in its contracted `report`. The opening round and every feed entry go through it. Nothing was compiled, proved or run.
   Owes the build and tests of `rtdb-adapter-server` (new: `a_subscription_reports_each_advance_once_and_in_order`), Verus `watch_opening` (three functions, one law, one control) and link `--area watch_opening` (`follow_is_reported`).
   Open: `WatchOpening.Sampled` has no instance.
+- fix(cell, keys): the keys of a recovery bucket are destroyed only on a keeper round that lies wholly at or past the expiry of the bucket. One fast host clock destroyed live buckets for good before. Nothing was compiled or tested.
+  Owes the builds and tests of `rtdb-keys` (new: `a_bucket_is_expired_only_on_a_round_that_ended_at_or_past_its_expiry`), `rtdb-cell` (new: `a_host_clock_that_runs_fast_destroys_no_live_bucket_and_registers_no_later_one`) and `rtdb-host`, and the gate `recovery-certificate` with its new mutant.
+  Open: a fast clock still raises the witness time of the Cell record for every later reader, so certificates are refused as expired until true time catches up. `RecoveryActivation` names it.

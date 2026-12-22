@@ -13,6 +13,9 @@
 //! Witness time admits no reader: a recovery reader is admitted only on a fresh keeper round
 //! ([`super::cell::WriterFence::admit_reader`]). Its remaining uses stamp records (`written_at`), order observations and
 //! refuse a loss decision or fence whose reader grant it reads as expired: refuse-only and liveness-only.
+//! It destroys nothing either: a bucket's keys go only on a keeper round past its expiry ([`super::buckets::ExpiredBucket`]).
+//! One host clock that runs fast still raises the record's witness time for every later reader, so coverage is refused until
+//! true time has caught up.
 
 use std::{num::NonZeroU64, sync::Arc, time::Duration};
 
@@ -29,6 +32,7 @@ use uuid::Uuid;
 use super::{
     Bucket, CertificatePublications, CertificateReadRefusal, ClosureLink, CommittedCertificatePublication,
     IssuerMark, Window, canonical, check_live_bucket, fault, require_bucket_family,
+    buckets::DestroyedBucket,
     cell::{
         AdmittedLoss, BarrierDatabase, CellBarrier, CellCertificate, CellCoverageRead, CellManifest, CellRecoveryRead,
         CellRecoveryView, CoverageJournal, DatabaseCut, LiveBucket, RegionLoss, ShippedDatabaseCut, WriterFence,
@@ -568,7 +572,8 @@ impl RecoveryWitness {
     }
 
     /// Record a bucket generation's destruction: it leaves the live set and its epoch can never be registered again.
-    pub async fn close_bucket(&self, cell: &str, bucket: &Bucket) -> Result<()> {
+    pub async fn close_bucket(&self, cell: &str, destroyed: &DestroyedBucket) -> Result<()> {
+        let bucket = destroyed.bucket();
         self.change_cell(cell, |record, now| {
             if record.live_bucket(bucket).is_none() {
                 return Err(fault("Bucket closure requires the exact live registration"));

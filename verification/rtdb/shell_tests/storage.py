@@ -124,6 +124,9 @@ class StorageShellTests(ShellCase):
              "Err(error) => Err(error.into()),", ("Err(_) => return Ok(proto::ReadSurvivingRecoveryCertificateReply::default()),",)),
             ("a changed Cell head, manifest or fence withholds the surviving evidence",
              "|| first.writer != current.writer", ("",)),
+            ("a recovery bucket is destroyed and closed only on a keeper round past its expiry",
+             "DeadlineVerdict::NotYet | DeadlineVerdict::Undetermined => None,",
+             ("DeadlineVerdict::Undetermined => Some(Self(live.bucket.clone())),\n            DeadlineVerdict::NotYet => None,",)),
         ):
             self.check_rejected_replacements("recovery-certificate", law, original, mutants)
 

@@ -1,27 +1,28 @@
 //! The source Cell's recovery bucket lifecycle: the recovery witness's only `register_bucket`, `advance_floor` and
 //! `close_bucket` caller.
 //!
-//! For every database with a birth record in this Cell whose head has not ended, each pass makes sure the bucket that
-//! covers the witness time and its successor exist: it creates their regional and escrow generations in the storage
+//! Each pass takes one online round of the keepers' clock, and no host clock decides anything here.
+//! For every database with a birth record in this Cell whose head has not ended, it makes sure the bucket that
+//! covers the round's ceiling and its successor exist: it creates their regional and escrow generations in the storage
 //! domain's key home ([`BucketGenerations`]), then registers each in the witness with the class window and the
 //! database's restorable floor.
 //! The successor exists before its width begins, so a capture at a width boundary always finds a live bucket.
 //! As the writer raises the database's restorable floor (the head annex's retained-history boundary), each pass raises
 //! the floor of that database's live buckets to it, so no certificate ever offers a cut below retained history.
-//! A live bucket at or past its fixed expiry is destroyed: its generations are tombstoned in both key buckets first,
-//! then the witness closes it, so a retried pass finishes a destruction an interrupted one left undone and a closed
+//! A live bucket is destroyed only when the whole round lies at or past its fixed expiry ([`ExpiredBucket`]): its generations
+//! are tombstoned in both key buckets first, then the witness closes it ([`DestroyedBucket`]), so a retried pass finishes a destruction an interrupted one left undone and a closed
 //! epoch is never registered again.
 //! A database whose head ended keeps its buckets until they expire.
 //! Each database's head is read in the pool its route names ([`CellDatabaseLogs`]), whichever pool serves it.
 
 use std::{sync::Arc, time::Duration};
 
-use logkeeper_contract::Head;
+use logkeeper_contract::{Head, OnlineBounds};
 use rtdb_cell_records::records::ControlRecords;
 use rtdb_keys::family_head::recovery::{
     Window,
-    buckets::{BucketGenerations, BucketSchedule},
-    cell::LiveBucket,
+    buckets::{BucketGenerations, BucketSchedule, ExpiredBucket},
+    cell::{KeeperClock, LiveBucket},
     witness::RecoveryWitness,
 };
 use rtdb_log::restorable_floor::RestorableFloor;
@@ -54,6 +55,7 @@ pub struct RecoveryBuckets {
     logs: CellDatabaseLogs,
     databases: Arc<dyn WriterDatabases>,
     records: ControlRecords,
+    clock: Arc<dyn KeeperClock>,
 }
 
 /// The witness and key-home half of a pass: given the Cell's census, it registers, raises and closes buckets.
@@ -76,10 +78,10 @@ impl RecoveryBuckets {
     pub fn new(
         witness: Arc<RecoveryWitness>, cell: Cell, schedule: BucketSchedule, generations: Arc<BucketGenerations>,
         period: Duration, shipper_period: Duration, logs: CellDatabaseLogs, databases: Arc<dyn WriterDatabases>,
-        records: ControlRecords,
+        records: ControlRecords, clock: Arc<dyn KeeperClock>,
     ) -> Result<Self> {
         check_cadence(schedule.window(), period, shipper_period)?;
-        Ok(Self { ledger: BucketLedger { witness, cell, schedule, generations }, period, logs, databases, records })
+        Ok(Self { ledger: BucketLedger { witness, cell, schedule, generations }, period, logs, databases, records, clock })
     }
 
     pub async fn run(self, cancel: CancellationToken) {
@@ -105,7 +107,8 @@ impl RecoveryBuckets {
 
     /// One pass over the Cell. A failure on one database leaves the others' buckets settled and is reported.
     pub async fn pass(&self) -> Result<()> {
-        self.ledger.pass(self.census().await?).await
+        let now = self.clock.round().await?;
+        self.ledger.pass(self.census().await?, now).await
     }
 
     async fn census(&self) -> Result<Vec<Census>> {
@@ -125,18 +128,18 @@ impl RecoveryBuckets {
 }
 
 impl BucketLedger {
-    async fn pass(&self, census: Vec<Census>) -> Result<()> {
+    async fn pass(&self, census: Vec<Census>, now: OnlineBounds) -> Result<()> {
         let cell = self.cell.as_str();
         let view = self.witness.view(cell).await?;
         let mut first_error = None;
         for database in census {
-            if let Err(error) = self.settle_database(&database, view.now, &view.live_buckets).await {
+            if let Err(error) = self.settle_database(&database, Timestamp(now.latest_begin_us()), &view.live_buckets).await {
                 tracing::warn!(cell, database = %database.database, code = %error.code.name, "recovery buckets did not settle");
                 first_error.get_or_insert(error);
             }
         }
-        for live in expired(&view.live_buckets, view.now) {
-            if let Err(error) = self.close(live).await {
+        for expired in view.live_buckets.iter().filter_map(|live| ExpiredBucket::of(live, now)) {
+            if let Err(error) = self.close(expired).await {
                 first_error.get_or_insert(error);
             }
         }
@@ -161,20 +164,15 @@ impl BucketLedger {
         Ok(())
     }
 
-    async fn close(&self, live: &LiveBucket) -> Result<()> {
-        self.generations.destroy(&live.bucket).await?;
-        self.witness.close_bucket(self.cell.as_str(), &live.bucket).await
+    async fn close(&self, expired: ExpiredBucket) -> Result<()> {
+        let destroyed = self.generations.destroy(expired).await?;
+        self.witness.close_bucket(self.cell.as_str(), &destroyed).await
     }
 }
 
 /// Live buckets of `database` whose restorable floor is below the database's retained-history floor.
 fn floors_to_raise(live: &[LiveBucket], database: Uuid, floor: u64) -> impl Iterator<Item = &LiveBucket> {
     live.iter().filter(move |live| live.bucket.database == database && live.restorable_floor < floor)
-}
-
-/// Live buckets at or past their fixed expiry at the witness time `now`.
-fn expired(live: &[LiveBucket], now: Timestamp) -> impl Iterator<Item = &LiveBucket> {
-    live.iter().filter(move |live| now >= live.bucket.expires_at)
 }
 
 fn fault(message: &'static str) -> Anomaly {
@@ -188,7 +186,7 @@ mod tests {
     use rtdb_effects::manual::SharedWall;
     use rtdb_keys::{
         BucketKeyService, GenerationState, KeyService, StorageDomain,
-        family_head::recovery::{Bucket, buckets::generation_name, witness::{WitnessTime, memory::MemoryWitnessTable}},
+        family_head::recovery::{Bucket, buckets::generation_name, cell::keeper_rounds::round_at, witness::{WitnessTime, memory::MemoryWitnessTable}},
     };
 
     use super::*;
@@ -216,16 +214,13 @@ mod tests {
     }
 
     #[test]
-    fn a_pass_raises_only_its_databases_lower_floors_and_closes_only_expired_buckets() {
+    fn a_pass_raises_only_its_databases_lower_floors() {
         let schedule = BucketSchedule::new(
             StorageDomain::new("domain").unwrap(), "standard".into(), window(10, 40), ["a".into(), "b".into()],
         ).unwrap();
         let buckets = [live(&schedule, 1, 0, 3), live(&schedule, 1, 10, 7), live(&schedule, 2, 0, 1)];
         let raised: Vec<_> = floors_to_raise(&buckets, Uuid::from_u128(1), 5).map(|live| live.bucket.epoch.get()).collect();
         assert_eq!(raised, vec![1]);
-        assert_eq!(expired(&buckets, Timestamp(39)).count(), 0);
-        let closed: Vec<_> = expired(&buckets, Timestamp(40)).map(|live| (live.bucket.database, live.bucket.epoch.get())).collect();
-        assert_eq!(closed, vec![(Uuid::from_u128(1), 1), (Uuid::from_u128(2), 1)]);
     }
 
     const CELL: &str = "source";
@@ -262,8 +257,13 @@ mod tests {
         }
 
         async fn at(&self, now: i64, floor: u64) -> Vec<LiveBucket> {
-            self.clock.store(now, std::sync::atomic::Ordering::SeqCst);
-            self.ledger.pass(vec![Census { database: DATABASE, founder: FOUNDER, floor }]).await.unwrap();
+            self.with_host_clock(now, now, floor).await
+        }
+
+        /// One pass at keeper time `now` on a host whose clock reads `host`.
+        async fn with_host_clock(&self, now: i64, host: i64, floor: u64) -> Vec<LiveBucket> {
+            self.clock.store(host, std::sync::atomic::Ordering::SeqCst);
+            self.ledger.pass(vec![Census { database: DATABASE, founder: FOUNDER, floor }], round_at(now)).await.unwrap();
             self.ledger.witness.view(CELL).await.unwrap().live_buckets
         }
 
@@ -279,6 +279,18 @@ mod tests {
 
     fn epochs(live: &[LiveBucket]) -> Vec<(u64, u64)> {
         live.iter().map(|live| (live.bucket.epoch.get(), live.restorable_floor)).collect()
+    }
+
+    #[tokio::test]
+    async fn a_host_clock_that_runs_fast_destroys_no_live_bucket_and_registers_no_later_one() {
+        let pass = Pass::open().await;
+        let first = pass.at(0, 3).await[0].bucket.clone();
+        let live = pass.with_host_clock(5, first.expires_at.0 * 100, 4).await;
+        assert_eq!(epochs(&live), vec![(1, 4), (2, 4)]);
+        assert!(pass.states(&first).await.iter().all(|state| *state == GenerationState::Live));
+        // The raised floor stored the fast reading in the witness. A later pass with a right clock reads it and destroys nothing.
+        assert_eq!(epochs(&pass.at(6, 5).await), vec![(1, 5), (2, 5)]);
+        assert!(pass.states(&first).await.iter().all(|state| *state == GenerationState::Live));
     }
 
     #[tokio::test]

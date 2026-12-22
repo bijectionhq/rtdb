@@ -9,7 +9,7 @@ use super::{
 };
 use crate::family_head::recovery::{
     ClosureReplay, CommittedRecoveryState, Exposure, Generation, RecoveryAuthority, RecoveryExposure, RegionalKey,
-    Tenure, activation_for_test,
+    Tenure, activation_for_test, buckets::DestroyedBucket,
     cell::{
         JournalWriterAuthority, ShippedDatabaseCut, WriterAuthority, keeper_rounds::round_at, publish_cell_cut,
         verify_latest_cell_cut,
@@ -110,9 +110,9 @@ async fn changing_class_cannot_duplicate_close_or_revive_the_same_physical_keys(
     let original = bucket(1);
     let alias = Bucket { class: "other".into(), ..original.clone() };
     assert!(witness.register_bucket(CELL, &alias, window(), 0).await.is_err());
-    assert!(witness.close_bucket(CELL, &alias).await.is_err());
-    witness.close_bucket(CELL, &original).await.unwrap();
-    witness.close_bucket(CELL, &original).await.unwrap();
+    assert!(witness.close_bucket(CELL, &DestroyedBucket::for_test(alias.clone())).await.is_err());
+    witness.close_bucket(CELL, &DestroyedBucket::for_test(original.clone())).await.unwrap();
+    witness.close_bucket(CELL, &DestroyedBucket::for_test(original.clone())).await.unwrap();
     assert!(witness.register_bucket(CELL, &alias, window(), 0).await.is_err());
 }
 

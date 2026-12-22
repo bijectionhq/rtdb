@@ -2,6 +2,14 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/keys/src/family_head/recovery/buckets.rs"
+      ],
+      "require": {
+        "a recovery bucket is destroyed and closed only on a keeper round past its expiry": "(?s)pub fn of\\(live: &LiveBucket, now: OnlineBounds\\) -> Option<Self> \\{\\s*match IrreversibleDeadline::at\\(live\\.bucket\\.expires_at\\.0\\)\\.judge\\(now\\.into_bounded_interval\\(\\)\\) \\{\\s*DeadlineVerdict::Past => Some\\(Self\\(live\\.bucket\\.clone\\(\\)\\)\\),\\s*DeadlineVerdict::NotYet \\| DeadlineVerdict::Undetermined => None,.*?pub async fn destroy\\(&self, ExpiredBucket\\(bucket\\): ExpiredBucket\\) -> Result<DestroyedBucket>"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/adapter-api/src/evidence/recovery_certificate_read.rs"
       ],
       "require": {

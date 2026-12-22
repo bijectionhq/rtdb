@@ -136,10 +136,11 @@ pub struct SourceRecovery {
 
 impl SourceRecovery {
     /// Assemble over the node holders it asks to ship, the Cell's database logs in their routed pools, and the node's
-    /// databases and Control records.
+    /// databases and Control records. `own` is the node's own pool log, the keepers' clock its bucket lifecycle runs on
+    /// ([`PoolKeeperClock`]).
     pub fn assemble(
         ports: SourceRecoveryPorts, holders: Arc<dyn ImageHolders>, cell: Cell, logs: CellDatabaseLogs,
-        databases: Arc<dyn WriterDatabases>, records: ControlRecords,
+        databases: Arc<dyn WriterDatabases>, records: ControlRecords, own: PoolLog,
     ) -> Result<Self> {
         let SourceRecoveryPorts {
             active, witness, authority, custody, heads: _, generations, keeper: _, domain: _, schedule, class: _,
@@ -147,7 +148,7 @@ impl SourceRecovery {
         } = ports;
         let buckets = RecoveryBuckets::new(
             witness.clone(), cell.clone(), schedule, generations, bucket_period, shipper_period, logs.clone(),
-            databases.clone(), records.clone(),
+            databases.clone(), records.clone(), Arc::new(PoolKeeperClock::new(own)),
         )?;
         let barriers = WitnessBarriers::new(witness.clone(), cell.clone(), placement, logs, databases, records, holders.clone())?;
         let shipper = ImageShipper::new(active, cell.as_str().to_owned(), shipper_period, ShipperPorts {
