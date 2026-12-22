@@ -1,0 +1,54 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/history/src/lineage/audience.rs"
+      ],
+      "require": {
+        "every identity gives its names to the encoder of its kind": "TenantSelector::Local\\s+\\{\\s+realm,\\s+subject,\\s+incarnation\\s+\\}\\s+=>\\s+Identity::Local\\s+\\{\\s+realm:\\s+realm\\.as_str\\(\\)\\.as_bytes\\(\\),\\s+subject:\\s+subject\\.as_bytes\\(\\),\\s+incarnation:\\s+incarnation\\.as_bytes\\(\\),\\s+\\},\\s+TenantSelector::Oidc\\s+\\{\\s+issuer,\\s+subject\\s+\\}\\s+=>\\s+Identity::Oidc\\s+\\{\\s+issuer:\\s+issuer\\.as_bytes\\(\\),\\s+subject:\\s+subject\\.as_bytes\\(\\)\\s+\\},\\s+TenantSelector::CapabilityKey\\s+\\{\\s+cell,\\s+key_digest\\s+\\}\\s+=>\\s+Identity::Key\\s+\\{\\s+cell:\\s+cell\\.as_str\\(\\)\\.as_bytes\\(\\),\\s+digest:\\s+key_digest\\s+\\},",
+        "an audience digest hashes every identity and every ceiling": "AudienceDigest::new\\(layout::digest\\(DOMAIN,\\s+\\&match\\s+self\\s+\\{\\s+Self::Closed\\s+=>\\s+Admits::None,\\s+Self::Open\\s+=>\\s+Admits::Every,\\s+Self::Restricted\\s+\\{\\s+identities,\\s+ceilings\\s+\\}\\s+=>\\s+Admits::Only\\s+\\{\\s+identities:\\s+identities\\.selectors\\(\\)\\.map\\(identity\\)\\.collect\\(\\),\\s+ceilings:\\s+ceilings\\.entries\\(\\)\\.iter\\(\\)\\.map\\(\\|ceiling\\|\\s+Ceiling\\s+\\{\\s+identity:\\s+identity\\(\\&ceiling\\.identity\\),\\s+erase:\\s+ceiling\\.rights\\.erase,\\s+export:\\s+ceiling\\.rights\\.export,\\s+\\}\\)\\.collect\\(\\),\\s+\\},\\s+\\}\\)\\)",
+        "the terms over an audience hold its digest": "BirthTerms\\s+\\{\\s+statement:\\s+self,\\s+audience:\\s+audience\\.digest\\(\\)\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell-records/src/records.rs"
+      ],
+      "require": {
+        "a birth record signs the access it stores, or the digest a prepared fork was sent": "Ok\\(match\\s+self\\.prepared_audience\\s+\\{\\s+Some\\(audience\\)\\s+=>\\s+BirthTerms\\s+\\{\\s+statement,\\s+audience\\s+\\},\\s+None\\s+=>\\s+statement\\.over\\(TenantAccess::stored\\(self\\.birth_access\\.as_ref\\(\\)\\)\\),\\s+\\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/attached.rs"
+      ],
+      "require": {
+        "a stored access names its own audience": "Self::Hidden\\s+=>\\s+Audience::Closed,\\s+Self::Open\\s+=>\\s+Audience::Open,\\s+Self::Restricted\\s+\\{\\s+identities,\\s+ceilings\\s+\\}\\s+=>\\s+Audience::Restricted\\s+\\{\\s+identities,\\s+ceilings\\s+\\},"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/acts/birth.rs"
+      ],
+      "require": {
+        "a birth signs the terms of the record that is written": "self\\.heads\\.birth\\(db,\\s+plan,\\s+named\\.terms\\(db\\)\\?,\\s+admission\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/region_recovery/history.rs"
+      ],
+      "require": {
+        "a regional replacement signs the access its record keeps": "self\\.statement\\.over\\(TenantAccess::stored\\(self\\.access\\.as_ref\\(\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/desk/operations.rs"
+      ],
+      "require": {
+        "Attach binds only the audience and ceilings the birth signed": "let\\s+bound\\s+=\\s+rtdb_history::lineage::Audience::Restricted\\s+\\{\\s+identities:\\s+audience,\\s+ceilings:\\s+\\&ceilings\\s+\\}\\.digest\\(\\);\\s+if\\s+!child_birth\\.prepared_audience\\.is_some_and\\(\\|signed\\|\\s+signed\\.admits\\(bound\\)\\)\\s+\\{"
+      }
+    }
+  ]
+}

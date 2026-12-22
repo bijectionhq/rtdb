@@ -4,7 +4,9 @@
       "count_layout": "RTDB.Core.Values.bigEndian",
       "framed_layout": "RTDB.Transaction.DecisionEncoding.framed",
       "tagged_layout": "RTDB.Transaction.DecisionEncoding.Code.either",
-      "option_layout": "RTDB.Transaction.DecisionEncoding.Code.opt"
+      "option_layout": "RTDB.Transaction.DecisionEncoding.Code.opt",
+      "joined_layout": "RTDB.Transaction.DecisionEncoding.body",
+      "many_layout": "RTDB.Transaction.DecisionEncoding.Code.many"
     },
     "rust/crates/value/src/retry_identity/receipt.rs": {
       "receipt_layout": "RTDB.Transaction.ReplyHashes.receiptBytes",
@@ -16,6 +18,13 @@
     "rust/crates/history/src/frame_header/plain_commitment.rs": {
       "commit_layout": "RTDB.Transaction.ReplyHashes.commitBytes"
     },
+    "rust/crates/history/src/lineage/audience/layout.rs": {
+      "local_member_layout": "RTDB.Cell.AudienceBytes.Identity.enc",
+      "oidc_member_layout": "RTDB.Cell.AudienceBytes.Identity.enc",
+      "key_member_layout": "RTDB.Cell.AudienceBytes.Identity.enc",
+      "ceiling_layout": "RTDB.Cell.AudienceBytes.ceiling",
+      "restricted_layout": "RTDB.Cell.AudienceBytes.Audience.enc"
+    },
     "rust/crates/trust/src/receipt_namespace/owner.rs": {
       "account_layout": "RTDB.Transaction.ReplyHashes.account",
       "oidc_layout": "RTDB.Transaction.ReplyHashes.oidc",
@@ -25,8 +34,6 @@
     },
     "rust/crates/typed/src/submit/decision/layout.rs": {
       "kind_layout": "RTDB.Transaction.DecisionEncoding.Leaf.tag",
-      "joined_layout": "RTDB.Transaction.DecisionEncoding.body",
-      "many_layout": "RTDB.Transaction.DecisionEncoding.Code.many",
       "field_layout": "RTDB.Transaction.DecisionEncoding.Fields.enc",
       "address_layout": "RTDB.Transaction.DecisionEncoding.address",
       "group_layout": "RTDB.Transaction.DecisionEncoding.group",

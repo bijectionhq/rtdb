@@ -73,7 +73,7 @@ impl BornReplacement {
     /// What the replacement's birth signs: the source's statement, and the digest of the source's audience as this Cell
     /// names it.
     pub(super) fn terms(&self) -> rtdb_history::lineage::BirthTerms {
-        self.statement.over(self.access.as_ref().map_or(rtdb_history::lineage::Audience::Closed, TenantAccess::audience))
+        self.statement.over(TenantAccess::stored(self.access.as_ref()))
     }
 
     pub(super) fn named(&self, replacement: Uuid) -> NamedRecord {

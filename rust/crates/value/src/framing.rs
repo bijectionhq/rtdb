@@ -52,6 +52,55 @@ pub open spec fn option_layout(item: Option<Seq<u8>>) -> Seq<u8> {
     }
 }
 
+/// Lean `body`.
+pub open spec fn joined_layout(items: Seq<Seq<u8>>) -> Seq<u8>
+    decreases items.len(),
+{
+    if items.len() == 0 {
+        Seq::empty()
+    } else {
+        items[0] + joined_layout(items.drop_first())
+    }
+}
+
+/// Lean `Code.many`: a list after the number of its items.
+pub open spec fn many_layout(items: Seq<Seq<u8>>) -> Seq<u8> {
+    count_layout(items.len()) + joined_layout(items)
+}
+
+/// The first `n` items of a list, each by its own bytes.
+pub open spec fn each<T>(items: Seq<T>, one: spec_fn(T) -> Seq<u8>, n: nat) -> Seq<Seq<u8>> {
+    Seq::new(n, |i: int| one(items[i]))
+}
+
+pub open spec fn all<T>(items: Seq<T>, one: spec_fn(T) -> Seq<u8>) -> Seq<Seq<u8>> {
+    each(items, one, items.len())
+}
+
+pub proof fn joined_push(items: Seq<Seq<u8>>, item: Seq<u8>)
+    ensures joined_layout(items.push(item)) == joined_layout(items) + item,
+    decreases items.len(),
+{
+    let more = items.push(item);
+    if items.len() == 0 {
+        assert(more.drop_first() =~= Seq::<Seq<u8>>::empty());
+        assert(joined_layout(more.drop_first()) =~= Seq::<u8>::empty());
+        assert(joined_layout(more) =~= joined_layout(items) + item);
+    } else {
+        assert(more.drop_first() =~= items.drop_first().push(item));
+        joined_push(items.drop_first(), item);
+        assert(joined_layout(more) =~= joined_layout(items) + item);
+    }
+}
+
+/// One more item of a list adds its bytes at the end.
+pub proof fn each_push<T>(items: Seq<T>, one: spec_fn(T) -> Seq<u8>, n: nat)
+    ensures joined_layout(each(items, one, n + 1)) == joined_layout(each(items, one, n)) + one(items[n as int]),
+{
+    assert(each(items, one, n + 1) =~= each(items, one, n).push(one(items[n as int])));
+    joined_push(each(items, one, n), one(items[n as int]));
+}
+
 pub proof fn count_word(n: u64)
     ensures count_layout(n as nat) == word(n),
 {

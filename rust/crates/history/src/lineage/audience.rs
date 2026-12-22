@@ -4,19 +4,14 @@
 //! compares it with the one the verified birth signed. RTDB computes the digest from the access it stores. Only a fork states one, because its birth is signed before Attach
 //! binds the audience, and Attach refuses an audience with another digest.
 //!
-//! The digest is SHA-256 over the domain [`DOMAIN`] and then:
-//! - one byte for the access: 0 when no tenant is admitted, 1 when every tenant is, and 2 for a restricted audience;
-//! - for a restricted audience, the number of identities and each identity, then the number of explicit ceilings and
-//!   each one's identity followed by a byte whose bit 0 grants Erase and bit 1 grants Export.
-//!
-//! An identity is one byte for its kind and then its fields: 0 for a local account (realm, subject, 16-byte
-//! incarnation), 1 for an OIDC subject (issuer, subject) and 2 for a capability key (Cell, 32-byte key digest).
-//! A count and the byte length before a text are 32-bit big-endian. Identities are distinct and ordered by kind and then
-//! by their fields in the order above, each compared as bytes. Ceilings follow the order of their identities.
+//! [`layout`] states the bytes that are hashed. Identities are distinct and ordered by kind and then by their fields, each
+//! compared as bytes, and ceilings follow the order of their identities, so one audience has one digest.
+
+mod layout;
 
 use rtdb_domain::tenant::{ExplicitCeilings, TenantSelector, TenantSelectors};
-use sha2::{Digest as _, Sha256};
 
+use layout::{Admits, Ceiling, Identity};
 use super::{AudienceDigest, BirthStatement, BirthTerms};
 
 const DOMAIN: &[u8] = b"rtdb-birth-audience-v1\0";
@@ -31,22 +26,16 @@ pub enum Audience<'a> {
 
 impl Audience<'_> {
     pub fn digest(self) -> AudienceDigest {
-        let mut hash = Sha256::new_with_prefix(DOMAIN);
-        match self {
-            Self::Closed => hash.update([0]),
-            Self::Open => hash.update([1]),
-            Self::Restricted { identities, ceilings } => {
-                hash.update([2]);
-                hash.update(length(identities.selectors().len()));
-                for identity in identities.selectors() { hash_identity(&mut hash, identity); }
-                hash.update(length(ceilings.entries().len()));
-                for ceiling in ceilings.entries() {
-                    hash_identity(&mut hash, &ceiling.identity);
-                    hash.update([u8::from(ceiling.rights.erase) | u8::from(ceiling.rights.export) << 1]);
-                }
-            }
-        }
-        AudienceDigest::new(hash.finalize().into())
+        AudienceDigest::new(layout::digest(DOMAIN, &match self {
+            Self::Closed => Admits::None,
+            Self::Open => Admits::Every,
+            Self::Restricted { identities, ceilings } => Admits::Only {
+                identities: identities.selectors().map(identity).collect(),
+                ceilings: ceilings.entries().iter().map(|ceiling| Ceiling {
+                    identity: identity(&ceiling.identity), erase: ceiling.rights.erase, export: ceiling.rights.export,
+                }).collect(),
+            },
+        }))
     }
 }
 
@@ -57,41 +46,21 @@ impl BirthStatement {
     }
 }
 
-fn hash_identity(hash: &mut Sha256, identity: &TenantSelector) {
-    match identity {
-        TenantSelector::Local { realm, subject, incarnation } => {
-            hash.update([0]);
-            hash_text(hash, realm.as_str());
-            hash_text(hash, subject);
-            hash.update(incarnation.as_bytes());
-        }
-        TenantSelector::Oidc { issuer, subject } => {
-            hash.update([1]);
-            hash_text(hash, issuer);
-            hash_text(hash, subject);
-        }
-        TenantSelector::CapabilityKey { cell, key_digest } => {
-            hash.update([2]);
-            hash_text(hash, cell.as_str());
-            hash.update(key_digest);
-        }
+fn identity(selector: &TenantSelector) -> Identity<'_> {
+    match selector {
+        TenantSelector::Local { realm, subject, incarnation } => Identity::Local {
+            realm: realm.as_str().as_bytes(), subject: subject.as_bytes(), incarnation: incarnation.as_bytes(),
+        },
+        TenantSelector::Oidc { issuer, subject } => Identity::Oidc { issuer: issuer.as_bytes(), subject: subject.as_bytes() },
+        TenantSelector::CapabilityKey { cell, key_digest } => Identity::Key { cell: cell.as_str().as_bytes(), digest: key_digest },
     }
-}
-
-fn hash_text(hash: &mut Sha256, text: &str) {
-    hash.update(length(text.len()));
-    hash.update(text);
-}
-
-/// An audience is decoded from messages and registers far below 4 GiB.
-fn length(count: usize) -> [u8; 4] {
-    u32::try_from(count).expect("an audience holds fewer than 2^32 entries and bytes").to_be_bytes()
 }
 
 #[cfg(test)]
 mod tests {
     use rtdb_domain::names::CellName;
     use rtdb_domain::tenant::{AccountIncarnation, ExplicitCeiling, ExtendedRights};
+    use sha2::{Digest as _, Sha256};
 
     use super::*;
 
@@ -113,12 +82,13 @@ mod tests {
         let subject = TenantSelector::Oidc { issuer: "https://i.example".into(), subject: "bob".into() };
         let identities = members([key(3), subject, account]);
         let ceilings = ExplicitCeilings::try_from(vec![ceiling(3, true, true)]).unwrap();
+        let count = |n: u64| n.to_be_bytes();
         let bytes = [
-            &b"rtdb-birth-audience-v1\0"[..], &[2], &[0, 0, 0, 3],
-            &[0], &[0, 0, 0, 2], b"c1", &[0, 0, 0, 3], b"ann", &[7; 16],
-            &[1], &[0, 0, 0, 17], b"https://i.example", &[0, 0, 0, 3], b"bob",
-            &[2], &[0, 0, 0, 2], b"c1", &[3; 32],
-            &[0, 0, 0, 1], &[2], &[0, 0, 0, 2], b"c1", &[3; 32], &[3],
+            &b"rtdb-birth-audience-v1\0"[..], &[2], &count(3),
+            &[0], &count(2), b"c1", &count(3), b"ann", &[7; 16],
+            &[1], &count(17), b"https://i.example", &count(3), b"bob",
+            &[2], &count(2), b"c1", &[3; 32],
+            &count(1), &[2], &count(2), b"c1", &[3; 32], &[3],
         ].concat();
         let expected: [u8; 32] = Sha256::digest(bytes).into();
         assert_eq!(Audience::Restricted { identities: &identities, ceilings: &ceilings }.digest().bytes(), expected);

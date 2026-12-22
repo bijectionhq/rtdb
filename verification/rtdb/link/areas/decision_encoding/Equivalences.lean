@@ -1,6 +1,7 @@
 import RTDB.Link.Generated
 import RTDB.Transaction.DecisionEncoding
 import RTDB.Transaction.ReplyHashes
+import RTDB.Cell.AudienceBytes
 
 set_option linter.unusedSimpArgs false
 
@@ -286,6 +287,40 @@ theorem link_operator_layout (root key : List Byte) :
   rw [operator_layout, link_framed_layout, ← lift_append]
   exact link_tagged_layout 1 _
 
+/-! ## The audience that a birth signs -/
+
+open RTDB.Cell.AudienceBytes in
+theorem link_local_member_layout (realm subject incarnation : List Byte) :
+    local_member_layout (lift realm) (lift subject) (lift incarnation) =
+      lift (Identity.enc (.account (realm, subject, incarnation))) := by
+  rw [local_member_layout, link_framed_layout, link_framed_layout, ← lift_append, ← lift_append]
+  exact link_tagged_layout 0 _
+
+open RTDB.Cell.AudienceBytes in
+theorem link_oidc_member_layout (issuer subject : List Byte) :
+    oidc_member_layout (lift issuer) (lift subject) = lift (Identity.enc (.oidc (issuer, subject))) := by
+  rw [oidc_member_layout, link_framed_layout, link_framed_layout, ← lift_append]
+  exact link_tagged_layout 1 _
+
+open RTDB.Cell.AudienceBytes in
+theorem link_key_member_layout (cell digest : List Byte) :
+    key_member_layout (lift cell) (lift digest) = lift (Identity.enc (.key (cell, digest))) := by
+  rw [key_member_layout, link_framed_layout, ← lift_append]
+  exact link_tagged_layout 2 _
+
+open RTDB.Cell.AudienceBytes in
+theorem link_ceiling_layout (member : Identity) (rights : Byte) :
+    ceiling_layout (lift member.enc) (byte rights) = lift (ceiling.enc (member, [rights])) := by
+  rw [ceiling_layout]
+  exact (lift_append member.enc [rights]).symm
+
+open RTDB.Cell.AudienceBytes in
+theorem link_restricted_layout (members : List Identity) (ceilings : List (Identity × List Byte)) :
+    restricted_layout ((members.map identity.enc).map lift) ((ceilings.map ceiling.enc).map lift) =
+      lift (Audience.enc (.only (members, ceilings))) := by
+  rw [restricted_layout, link_many_layout, link_many_layout, ← lift_append]
+  exact link_tagged_layout 2 _
+
 #print axioms link_applied_layout
 #print axioms link_statement_layout
 #print axioms list_value
@@ -300,5 +335,10 @@ theorem link_operator_layout (root key : List Byte) :
 #print axioms link_member_layout
 #print axioms link_pool_layout
 #print axioms link_operator_layout
+#print axioms link_local_member_layout
+#print axioms link_oidc_member_layout
+#print axioms link_key_member_layout
+#print axioms link_ceiling_layout
+#print axioms link_restricted_layout
 
 end RTDB.Link.decision_encoding

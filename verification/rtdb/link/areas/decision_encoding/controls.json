@@ -15,7 +15,7 @@
   },
   {
     "name": "list_uncounted",
-    "file": "rust/crates/typed/src/submit/decision/layout.rs",
+    "file": "rust/crates/value/src/framing.rs",
     "find": "count_layout(items.len()) + joined_layout(items)",
     "replace": "joined_layout(items)",
     "theorem": "link_many_layout"
@@ -68,5 +68,19 @@
     "find": "domain + (header + leaf)",
     "replace": "domain + (leaf + header)",
     "theorem": "link_commit_layout"
+  },
+  {
+    "name": "ceilings_before_members",
+    "file": "rust/crates/history/src/lineage/audience/layout.rs",
+    "find": "many_layout(identities) + many_layout(ceilings)",
+    "replace": "many_layout(ceilings) + many_layout(identities)",
+    "theorem": "link_restricted_layout"
+  },
+  {
+    "name": "key_tagged_as_oidc",
+    "file": "rust/crates/history/src/lineage/audience/layout.rs",
+    "find": "tagged_layout(2u8, framed_layout(cell) + digest)",
+    "replace": "tagged_layout(1u8, framed_layout(cell) + digest)",
+    "theorem": "link_key_member_layout"
   }
 ]

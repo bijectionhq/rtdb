@@ -29,6 +29,9 @@ mod owner;
 #[path = "../../../rust/crates/history/src/frame_header/plain_commitment.rs"]
 mod plain_commitment;
 
+#[path = "../../../rust/crates/history/src/lineage/audience/layout.rs"]
+mod audience;
+
 use vstd::prelude::*;
 
 verus! {

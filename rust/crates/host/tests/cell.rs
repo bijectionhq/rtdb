@@ -3168,10 +3168,9 @@ async fn discard_of_an_unsigned_fork_fences_the_child_root_lsn() {
         &rtdb_cell_records::records::Cell::new(cell_support::CELL), parent,
     ).await.unwrap();
     let born = node.seats().birth(child, &BirthPlan::Forked {
-        terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed),
         custody_edep: None,
         parent: source, cut_position: version, filter: None, window: rtdb_history::history_pin::MAX_HISTORY_WINDOW,
-    }, BirthAdmission::Fresh).await.unwrap();
+    }, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed), BirthAdmission::Fresh).await.unwrap();
     assert!(born.birth_bytes.is_empty());
     assert!(born.lsn > version);
 

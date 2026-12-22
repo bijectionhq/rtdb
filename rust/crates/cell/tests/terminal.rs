@@ -97,7 +97,7 @@ impl HeadAuthority for StubHeads {
         }
         Ok(SealOutcome::Sealed { version: entry.0, lsn: entry.1, writer_epoch: 1 })
     }
-    async fn birth(&self, db: Db, _: BirthPlan, _: rtdb_cell::lifecycle::acts::BirthAdmission) -> Result<Born> {
+    async fn birth(&self, db: Db, _: BirthPlan, _: rtdb_history::lineage::BirthTerms, _: rtdb_cell::lifecycle::acts::BirthAdmission) -> Result<Born> {
         self.standings.lock().insert(db, (1, 0, Standing::default()));
         Ok(Born { version: 1, lsn: 0, writer_epoch: 1, birth_bytes: Vec::new(), loss_cut: None })
     }

@@ -96,7 +96,8 @@ impl LifecycleActs {
             None
         };
         let is_created = matches!(plan, BirthPlan::Created { .. });
-        let mut born = self.heads.birth(db, plan, admission).await?;
+        // The birth signs what this record stores, and nothing else can give it terms.
+        let mut born = self.heads.birth(db, plan, named.terms(db)?, admission).await?;
         if claim != IdClaim::Genesis
             && let CasOutcome::Conflict = self.records.create_named(&self.cell, db, &named).await?
         {
@@ -171,9 +172,8 @@ impl LifecycleActs {
     pub async fn create(&self, db: Db, name: &DatabaseName, created: Created) -> Result<LifecycleOutcome> {
         let Created { window, class, census, access, statement, claim, custody_edep } = created;
         let founder = self.records.open_founder_birth(&self.cell, db, &self.pool).await?;
-        let terms = statement.over(access.audience());
         let named = NamedRecord { class, birth_access: Some(access), ..NamedRecord::new(name.as_str(), statement) };
-        let born = self.execute_birth(db, BirthPlan::Created { founder, window, class, census, custody_edep, terms }, named, claim).await?;
+        let born = self.execute_birth(db, BirthPlan::Created { founder, window, class, census, custody_edep }, named, claim).await?;
         Ok(LifecycleOutcome::Created {
             database: db,
             writer_epoch: born.writer_epoch,
@@ -198,17 +198,17 @@ impl LifecycleActs {
             admit_fork_filter(filter)?;
         }
         let source = self.records.require_rebuildable(&self.cell, parent).await?;
-        // The child takes its parent's whole audience, so its birth signs the same terms.
-        let terms = self.records.birth_terms(&self.cell, parent).await?;
+        // The child takes its parent's whole audience, so it keeps its parent's statement.
+        let statement = self.records.birth_terms(&self.cell, parent).await?.statement;
         let named = NamedRecord {
             birth_access: Some(self.inherited_tenant_access(parent).await?),
             fork_source: Some(ForkSource {
                 parent,
                 cut: rtdb_value::coord::TerminalCut { position: cut_position, time_micros: None },
             }),
-            ..NamedRecord::new(name.as_str(), terms.statement)
+            ..NamedRecord::new(name.as_str(), statement)
         };
-        let plan = BirthPlan::Forked { parent: source, cut_position, filter, window, custody_edep, terms };
+        let plan = BirthPlan::Forked { parent: source, cut_position, filter, window, custody_edep };
         let born = self.execute_birth(child, plan, named, IdClaim::Again).await?;
         Ok(LifecycleOutcome::Forked {
             child,

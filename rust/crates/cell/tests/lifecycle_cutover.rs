@@ -220,7 +220,7 @@ impl HeadAuthority for FakeHeads {
         Ok(SealOutcome::Sealed { version: entry.0, lsn: entry.1, writer_epoch: entry.2 })
     }
 
-    async fn birth(&self, db: Db, _plan: BirthPlan, _: rtdb_cell::lifecycle::acts::BirthAdmission) -> Result<Born> {
+    async fn birth(&self, db: Db, _plan: BirthPlan, _: rtdb_history::lineage::BirthTerms, _: rtdb_cell::lifecycle::acts::BirthAdmission) -> Result<Born> {
         self.heads.lock().entry(db).or_insert((1, 0, 1, Standing::default()));
         let bytes = db.0.as_bytes().to_vec();
         self.births.lock().insert(db, bytes.clone());

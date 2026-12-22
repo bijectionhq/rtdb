@@ -233,8 +233,10 @@ impl HeadAuthority for NodeHeads {
         self.seats.roll(db, reopening).await
     }
 
-    async fn birth(&self, db: Db, plan: BirthPlan, admission: super::acts::BirthAdmission) -> Result<Born> {
-        self.within_birth_attempt(self.seats.birth(db, &plan, admission)).await
+    async fn birth(
+        &self, db: Db, plan: BirthPlan, terms: rtdb_history::lineage::BirthTerms, admission: super::acts::BirthAdmission,
+    ) -> Result<Born> {
+        self.within_birth_attempt(self.seats.birth(db, &plan, terms, admission)).await
     }
 
     async fn prepare_fork(&self, child: Db, parent: Rebuildable, fork: PreparedFork) -> Result<Born> {

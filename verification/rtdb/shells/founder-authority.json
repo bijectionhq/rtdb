@@ -77,7 +77,7 @@
         "rust/crates/cell/src/lifecycle/acts/birth.rs"
       ],
       "require": {
-        "Birth opens the committed founder entry for the exact database and pool": "(?s)pub async fn create\\(&self, db: Db,.*?let founder = self\\.records\\.open_founder_birth\\(&self\\.cell, db, &self\\.pool\\)\\.await\\?;.*?self\\.execute_birth\\(db, BirthPlan::Created \\{ founder, window, class, census, custody_edep, terms \\}, named, claim\\)\\.await\\?;"
+        "Birth opens the committed founder entry for the exact database and pool": "(?s)pub async fn create\\(&self, db: Db,.*?let founder = self\\.records\\.open_founder_birth\\(&self\\.cell, db, &self\\.pool\\)\\.await\\?;.*?self\\.execute_birth\\(db, BirthPlan::Created \\{ founder, window, class, census, custody_edep \\}, named, claim\\)\\.await\\?;"
       }
     },
     {

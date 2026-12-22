@@ -41,7 +41,7 @@ struct Trace {
     restore_marker_lsn: Mutex<Option<u64>>,
     restore_frontier: Mutex<Option<Version>>,
     epoch: Mutex<u64>,
-    births: Mutex<Vec<(Db, BirthPlan)>>,
+    births: Mutex<Vec<(Db, (BirthPlan, rtdb_history::lineage::BirthTerms))>>,
     windows: Mutex<Vec<(Db, Duration)>>,
     retired: Mutex<Vec<Db>>,
     quiet_waits: Mutex<usize>,
@@ -261,16 +261,18 @@ impl HeadAuthority for Trace {
         Ok(SealOutcome::Sealed { version: state.0, lsn: state.1, writer_epoch: *self.epoch.lock() })
     }
 
-    async fn birth(&self, db: Db, plan: BirthPlan, admission: BirthAdmission) -> Result<Born> {
+    async fn birth(
+        &self, db: Db, plan: BirthPlan, terms: rtdb_history::lineage::BirthTerms, admission: BirthAdmission,
+    ) -> Result<Born> {
         let mut births = self.births.lock();
         if let Some(index) = births.iter().position(|(born, _)| *born == db) {
             if admission == BirthAdmission::Fresh {
                 return Err(Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_TAKEN, format!("{db} is used")));
             }
-            assert_eq!(births[index].1, plan, "a retried birth replays the same plan");
+            assert_eq!(births[index].1, (plan, terms), "a retried birth replays the same plan");
             self.events.lock().push(format!("birth-replayed:{db}"));
         } else {
-            births.push((db, plan));
+            births.push((db, (plan, terms)));
             self.events.lock().push(format!("birth:{db}"));
         }
         Ok(Born { version: 1, lsn: 0, writer_epoch: 1, birth_bytes: db.0.as_bytes().to_vec(), loss_cut: None })
@@ -280,13 +282,13 @@ impl HeadAuthority for Trace {
         self.birth(
             child,
             BirthPlan::Forked {
-                terms: fork.terms,
                 parent,
                 cut_position: fork.cut.position,
                 filter: fork.filter,
                 window: fork.window,
                 custody_edep: fork.custody_edep,
             },
+            fork.terms,
             BirthAdmission::Replay,
         )
         .await
@@ -759,7 +761,8 @@ async fn a_first_claim_is_born_only_where_nothing_used_the_id_and_a_retry_finish
     let control = founder_control().await;
     records.create_founder_authority(&acts.cell, db, &acts.pool, rtdb_tx::founder_authority::StaleWorkBound::Undeclared, &control).await.unwrap();
     let founder = records.open_founder_birth(&acts.cell, db, &acts.pool).await.unwrap();
-    acts.heads.birth(db, BirthPlan::Created { terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed), founder, custody_edep: None, window, class: DatabaseClass::Data, census: CensusRegister::ungrouped() }, BirthAdmission::Fresh).await.unwrap();
+    acts.heads.birth(db, BirthPlan::Created { founder, custody_edep: None, window, class: DatabaseClass::Data, census: CensusRegister::ungrouped() },
+        rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed), BirthAdmission::Fresh).await.unwrap();
 
     let refused = acts.act(create(IdClaim::First)).await.unwrap_err();
     assert_eq!(refused.code, rtdb_cell_records::errors::CLAIMED_ID_TAKEN);
@@ -877,7 +880,7 @@ async fn fork_records_its_parent_cut_and_a_restore_with_keep_as_forks_before_it_
     let bound = records.binding(&Cell::new("c1"), kept).await.unwrap().unwrap();
     assert_eq!(bound.birth.fork_source.map(|source| (source.parent, source.cut.position)), Some((parent, 10)));
     assert_eq!(records.name(&Pool::new("p1"), "orders-before").await.unwrap().unwrap().value.serving(), Some(kept));
-    assert!(matches!(trace.births.lock()[0].1, BirthPlan::Forked { parent: p, cut_position: 10, .. } if p.db() == parent));
+    assert!(matches!(trace.births.lock()[0].1.0, BirthPlan::Forked { parent: p, cut_position: 10, .. } if p.db() == parent));
 
     let past = acts
         .act(LifecycleAct::Restore { custody_edep: None, db: parent, target_position: 99, keep_as: None, window: Duration::from_secs(60), retry_digest: [2; 32] })

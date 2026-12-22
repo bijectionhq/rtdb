@@ -43,9 +43,10 @@ impl Seats {
         Ok(())
     }
 
-    /// Publishes a cold head create-only and settles a replay against the occupying head.
+    /// Publishes a cold head create-only, whose birth signs `terms`, and settles a replay against the occupying head.
     pub async fn birth(
-        &self, db: Db, plan: &crate::lifecycle::acts::BirthPlan, admission: crate::lifecycle::acts::BirthAdmission,
+        &self, db: Db, plan: &crate::lifecycle::acts::BirthPlan, terms: rtdb_history::lineage::BirthTerms,
+        admission: crate::lifecycle::acts::BirthAdmission,
     ) -> Result<crate::lifecycle::acts::Born> {
         use crate::lifecycle::acts::{BirthAdmission, BirthPlan};
         if let BirthPlan::Created { founder, .. } = plan {
@@ -63,18 +64,18 @@ impl Seats {
         };
         let prepared: Result<(Bytes, RootBasis)> = async {
             match plan {
-                BirthPlan::Created { window, census, class, custody_edep, terms, .. } => {
-                    let cold = RootImage::empty_birth(*window, census.clone(), *class, *terms)?.with_birth_custody_edep(*custody_edep)?;
+                BirthPlan::Created { window, census, class, custody_edep, .. } => {
+                    let cold = RootImage::empty_birth(*window, census.clone(), *class, terms)?.with_birth_custody_edep(*custody_edep)?;
                     // Before the head: a failover finds the birth window only in this object.
                     let buffers = self.databases.opener().buffers();
                     rtdb_fold_persisted::durable_roots::put_birth_root(buffers.object_store().as_ref(), db.0, &cold, None).await?;
                     Ok((cold.root, RootBasis::Empty))
                 }
-                BirthPlan::Forked { parent, cut_position, filter, window, custody_edep, terms } => {
-                    self.fork_root(parent.db(), db, *cut_position, filter.as_ref(), *window, *custody_edep, *terms).await
+                BirthPlan::Forked { parent, cut_position, filter, window, custody_edep } => {
+                    self.fork_root(parent.db(), db, *cut_position, filter.as_ref(), *window, *custody_edep, terms).await
                 }
-                BirthPlan::LossSuccessor { lost, custody_edep, terms, .. } =>
-                    self.loss_successor_root(lost.db(), db, *custody_edep, *terms).await,
+                BirthPlan::LossSuccessor { lost, custody_edep, .. } =>
+                    self.loss_successor_root(lost.db(), db, *custody_edep, terms).await,
             }
         }.await;
         let (root, basis) = match prepared {

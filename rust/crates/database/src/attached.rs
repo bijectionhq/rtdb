@@ -311,6 +311,11 @@ impl TenantAccess {
         }
     }
 
+    /// The audience of a birth record, which stores no access when no tenant is served.
+    pub fn stored(access: Option<&Self>) -> rtdb_history::lineage::Audience<'_> {
+        access.map_or(rtdb_history::lineage::Audience::Closed, Self::audience)
+    }
+
     pub fn restricted(identities: rtdb_domain::tenant::TenantSelectors, ceilings: rtdb_domain::tenant::ExplicitCeilings) -> Self {
         Self::Restricted { identities, ceilings }
     }

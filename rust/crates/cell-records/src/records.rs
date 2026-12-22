@@ -562,6 +562,16 @@ impl NamedRecord {
         }
     }
 
+    /// What the birth of `db` signs: the statement of this record, and the digest of the access it stores.
+    /// A prepared fork stores no access yet, and signs the digest its caller sent.
+    pub fn terms(&self, db: Db) -> Result<BirthTerms> {
+        let statement = self.statement.ok_or_else(|| unrecorded_statement(db))?;
+        Ok(match self.prepared_audience {
+            Some(audience) => BirthTerms { statement, audience },
+            None => statement.over(TenantAccess::stored(self.birth_access.as_ref())),
+        })
+    }
+
     pub fn inherits_founder(&self) -> bool {
         self.fork_source.is_some() || self.fork_reservation_pool.is_some() || self.succeeds.is_some()
     }

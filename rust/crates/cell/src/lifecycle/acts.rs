@@ -17,6 +17,7 @@ use async_trait::async_trait;
 use rtdb_cell_records::standing::errors::STANDING_STATE;
 use rtdb_format::census::CensusRegister;
 use rtdb_history::fork_filter::ForkFilter;
+use rtdb_history::lineage::BirthTerms;
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use rtdb_writer::EquivocationReport;
@@ -172,11 +173,11 @@ pub struct PreparedFork {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BirthPlan {
     /// A new empty database, born with its class and census register.
-    Created { founder: rtdb_cell_records::records::OpenedFounder, window: Duration, class: rtdb_history::lineage::DatabaseClass, census: CensusRegister, custody_edep: Option<u64>, terms: rtdb_history::lineage::BirthTerms },
+    Created { founder: rtdb_cell_records::records::OpenedFounder, window: Duration, class: rtdb_history::lineage::DatabaseClass, census: CensusRegister, custody_edep: Option<u64> },
     /// A child of `parent` at its `cut_position`, optionally filtered to admitted key ranges.
-    Forked { parent: Rebuildable, cut_position: u64, filter: Option<ForkFilter>, window: Duration, custody_edep: Option<u64>, terms: rtdb_history::lineage::BirthTerms },
+    Forked { parent: Rebuildable, cut_position: u64, filter: Option<ForkFilter>, window: Duration, custody_edep: Option<u64> },
     /// The successor of a database declared lost, inheriting its newest durable root.
-    LossSuccessor { lost: Rebuildable, window: Duration, custody_edep: Option<u64>, terms: rtdb_history::lineage::BirthTerms },
+    LossSuccessor { lost: Rebuildable, window: Duration, custody_edep: Option<u64> },
 }
 
 /// A confirmed birth.
@@ -304,8 +305,9 @@ pub trait HeadAuthority: Send + Sync {
     /// births a successor or recovers a root, so a refusal leaves nothing behind.
     async fn admit_loss(&self, db: Db, version: u64, successor: Db, evidence: &LossEvidence) -> Result<()>;
     async fn resume_cut(&self, db: Db, expected_version: u64, fence: SuspensionCut) -> Result<ResumeCut>;
-    /// Births `db` (`Heads::birth` → `Cold`); create-only, so a retry answers the birth that stands.
-    async fn birth(&self, db: Db, plan: BirthPlan, admission: BirthAdmission) -> Result<Born>;
+    /// Births `db` (`Heads::birth` → `Cold`) under a birth that signs `terms`; create-only, so a retry answers the birth
+    /// that stands.
+    async fn birth(&self, db: Db, plan: BirthPlan, terms: BirthTerms, admission: BirthAdmission) -> Result<Born>;
     /// Prepares a two-phase fork child (`PrepareFork` / `PrepareFilteredFork`): verifies parent cut
     /// evidence and time, arms fork expiry and stages the child's `Cold{ForkRoot}` without binding a name.
     async fn prepare_fork(&self, child: Db, parent: Rebuildable, fork: PreparedFork) -> Result<Born>;

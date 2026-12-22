@@ -667,6 +667,28 @@ class TrustShellTests(ShellCase):
         ):
             self.check_rejected_replacements("receipt-namespace-encoding", law, original, (mutant,))
 
+    def test_birth_audience_mutants(self):
+        for law, original, mutant in (
+            ("every identity gives its names to the encoder of its kind",
+             "issuer: issuer.as_bytes(), subject", "issuer: subject.as_bytes(), subject"),
+            ("an audience digest hashes every identity and every ceiling",
+             "erase: ceiling.rights.erase, export: ceiling.rights.export", "erase: ceiling.rights.erase, export: false"),
+            ("the terms over an audience hold its digest",
+             "audience: audience.digest() }", "audience: Audience::Open.digest() }"),
+            ("a birth record signs the access it stores, or the digest a prepared fork was sent",
+             "None => statement.over(TenantAccess::stored(self.birth_access.as_ref())),",
+             "None => statement.over(TenantAccess::stored(None)),"),
+            ("a stored access names its own audience",
+             "Self::Hidden => Audience::Closed,", "Self::Hidden => Audience::Open,"),
+            ("a birth signs the terms of the record that is written",
+             "self.heads.birth(db, plan, named.terms(db)?, admission)", "self.heads.birth(db, plan, terms, admission)"),
+            ("a regional replacement signs the access its record keeps",
+             "self.statement.over(TenantAccess::stored(self.access.as_ref()))", "self.statement.over(TenantAccess::stored(None))"),
+            ("Attach binds only the audience and ceilings the birth signed",
+             "signed.admits(bound)", "bound.admits(bound)"),
+        ):
+            self.check_rejected_replacements("birth-audience", law, original, (mutant,))
+
     def test_receipt_f2_candidate_mutants(self):
         for law, original, mutant in (
             ("the capability candidate checks the exact birth and both pool facts",

@@ -16,8 +16,9 @@ Production correspondence:
 - `World.ended`: `disposal_admitted`, a tombstone followed by the disposal completion, which nothing deletes.
 - `states`: `BirthTerms::fork` in `history/src/lineage/statement.rs`, whose Verus contract is `may_state`. The desk
   judges it before it writes the fork's birth.
-- `digest`: `Audience::digest` in `history/src/lineage/audience.rs`, over the audience and its explicit ceilings. RTDB
-  computes it from the access it stores, except for a prepared fork, whose caller states it.
+- `digest`: `Audience::digest` in `history/src/lineage/audience.rs`, over the audience and its explicit ceilings. Its bytes
+  are those of `RTDB.Cell.AudienceBytes`. A birth in its own Cell signs `NamedRecord::terms`, the digest of the access in
+  the record that is written, and no caller gives it other terms. A prepared fork's caller states the digest.
 - `bound` in `Step.attach`: `AudienceDigest::admits`, which `claim_attach` asks before it writes the binding.
 - `Step.serve`: every operation that writes neither: a pool move, a wake, a checkpoint, a restore, a suspension, a
   recovery of the same id and the genesis replay.
