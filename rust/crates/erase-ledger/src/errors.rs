@@ -8,6 +8,9 @@ pub const ERASE_LEDGER_BUDGET: Code = Code::new(rtdb_value::error::Overload::Era
 pub const ERASE_RETIRED: Code = Code::new("rtdb.erasure/erase-retired", Kind::Conflict(ConflictKind::EraseRetired));
 pub const FORMAT_UNSUPPORTED: Code = Code::new("rtdb/format-unsupported", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const MASKING_MARK_CONTENDED: Code = Code::new("rtdb.directory/masking-mark-contended", Kind::Busy(BusyKind::Busy));
+/// A ledger holds entries, or retired some, and its database has no masking mark. The first entry follows the first mark, so
+/// the mark was lost, and which erases were acknowledged is unknown.
+pub const MASKING_MARK_MISSING: Code = Code::new("rtdb.erasure/masking-mark-missing", Kind::Fault(FaultKind::Internal));
 /// A writer refuses a job's output once a ledger of its chain holds an entry newer than the job was planned against.
 pub const PUBLISH_LEDGER_OVERTAKEN: Code =
     Code::new("rtdb/publish-ledger-overtaken", Kind::Conflict(ConflictKind::LedgerOvertaken));

@@ -8,6 +8,8 @@ use serde::{Deserialize, Serialize};
 /// `masking-mark/<domain>/<db>`: the newest position of a database's erase ledger, which a descendant reads
 /// in place of listing it. Its writer advances it before acknowledging the erase at that position, so
 /// a ledger listing that ends past the mark holds only what was never acknowledged.
+/// Its writer opens it at no position before it writes its first entry. A ledger with entries therefore always has a mark,
+/// and a reader refuses one without.
 ///
 /// Wire shape: `{"erase": <position> | null}`, position as the ledger names its entries.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

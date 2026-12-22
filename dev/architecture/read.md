@@ -1754,6 +1754,8 @@ Head reads first confirm the writer, and bounded follower reads still wait for t
 The typed plaintext delivery path requires the admission value before it can capture any rows.
 The mark commits the mask prefix even when storage already lists a later prepared entry.
 If the marked entry is missing, admission refuses.
+The writer opens the mark at no position before it writes a ledger's first entry, so a ledger with entries and no mark means a lost mark, and admission refuses `rtdb.erasure/masking-mark-missing`.
+A new database, a fork before the first erase and a writer that stopped before its first mark have either no entries or an open mark, so they are admitted.
 Concurrent refreshes of the same ledger can only advance the cached prefix.
 
 ## Where an answer comes from

@@ -320,6 +320,7 @@ rule LedgerEntryCreateOnly {
 -- The hold refuses nothing; it closes a fast path and costs only latency.
 -- The ordered erase closes units locally at commit, including when it reaches no versions.
 -- It owes an issuer ledger entry and masking mark before acknowledgement.
+-- The mark is opened at no position before the ledger's first entry. A ledger with entries and no mark is refused, never read as having erased nothing.
 -- The closure reaches every current and future fork and restored incarnation, including a rewind past the marker.
 -- The family follows lineage across pools within the storage domain.
 -- Each member consults its own, ancestor and loss-predecessor ledgers.

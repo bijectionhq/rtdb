@@ -3006,14 +3006,15 @@ async fn a_writer_stopped_between_an_erase_entry_and_its_masking_mark_leaves_its
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.transact(put(1, 1, "erased")).await.unwrap();
-    cell.marks.failing.store(true, Ordering::SeqCst);
-    cell.at(2_000);
-    writer.transact(erase(2, 1)).await.unwrap_err();
     let marks = rtdb_erase_ledger::erase_ledger::MaskingMarks::new(
         rtdb_log::terminal_register::Registers::new(cell.marks_space()),
         "test".to_owned(),
         cell.lease.clone(),
     );
+    marks.open(DATABASE).await.unwrap();
+    cell.marks.failing.store(true, Ordering::SeqCst);
+    cell.at(2_000);
+    writer.transact(erase(2, 1)).await.unwrap_err();
     assert_eq!(marks.read(DATABASE).await.unwrap().erase, None);
     let entries = rtdb_erase_ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap();
     assert!(!entries.is_empty(), "the entry was written before the mark");

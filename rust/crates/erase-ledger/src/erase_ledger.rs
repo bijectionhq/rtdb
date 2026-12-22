@@ -302,6 +302,20 @@ impl MaskingMarks {
         Ok((positions, prepared))
     }
 
+    /// Gives `db` a mark at no position, unless it has one. A ledger's first entry follows it.
+    pub async fn open(&self, db: Uuid) -> Result<()> { self.advance(db, MaskingMark::default()).await }
+
+    /// Refuses `db`'s ledger, which the caller saw hold entries or a retirement, when `db` has no mark. A `mark` that names
+    /// no position may be older than the ledger's first entry, so the register is read once more: the entry follows it.
+    async fn require_opened(&self, db: Uuid, mark: MaskingMark) -> Result<()> {
+        if mark.erase.is_some()
+            || MaskingMarkRegisters::new(self.registers.objects()).masking_mark(&self.domain, Db(db)).await?.is_some()
+        {
+            return Ok(());
+        }
+        Err(Anomaly::from_code(crate::errors::MASKING_MARK_MISSING, format!("The erase ledger of {db} has entries and no masking mark")))
+    }
+
     async fn advance(&self, db: Uuid, to: MaskingMark) -> Result<()> {
         MaskingMarkRegisters::new(self.registers.objects()).advance_masking_mark(&self.domain, Db(db), to).await
     }
@@ -310,6 +324,7 @@ impl MaskingMarks {
     async fn marked_past(&self, ledgers: &LedgerMark) -> Result<bool> {
         for (db, newest) in &ledgers.0 {
             let mark = self.read(Uuid::from_bytes(*db)).await?;
+            if newest.is_some() { self.require_opened(Uuid::from_bytes(*db), mark).await?; }
             if mark.erase > *newest { return Ok(true); }
         }
         Ok(false)
@@ -834,6 +849,7 @@ impl EraseLedger {
             custody_edep: Option<u64>,
     ) -> Result<()> {
         retirement::require_entry(&self.store, &self.domain, self.database, owed.position).await?;
+        if let Some(marks) = &self.marks { marks.open(self.database).await?; }
         write_entry(
             sealing, &self.domain, self.database, owed.position, owed.t_e, owed.erase_by, owed.erased, owed.versions, owed.units,
             owed.resolves, &owed.scope, owed.inflight, kept_totals, purged_generations, custody_edep, owed.erase_ordinals,
@@ -1082,6 +1098,9 @@ impl ErasureReader {
             None => None,
         };
         let (retired, positions) = retained_positions(&self.store, &self.domain, issuer).await?;
+        if let (Some(marks), Some(mark)) = (&self.marks, mark) && (retired.is_some() || !positions.is_empty()) {
+            marks.require_opened(issuer, mark).await?;
+        }
         let positions = match mark.as_ref().map(|record| record.erase) {
             Some(Some(through)) => committed_prefix(positions, issuer, through.max(retired.unwrap_or(0)), retired)?,
             Some(None) => Vec::new(),
@@ -1102,6 +1121,8 @@ impl ErasureReader {
     /// `limit` bytes.
     /// With masking marks configured, a ledger is listed only once its database's masking mark is past what was last
     /// read of it: `own`'s mark read afresh, each other database's as `ancestors` says.
+    /// A ledger with entries whose database has no mark refuses `rtdb.erasure/masking-mark-missing`. An entry past a mark
+    /// is one its writer has not acknowledged, the first one included, and stays out.
     pub async fn refresh(&self, chain: &[Uuid], limit: u64, ancestors: AncestorMarks) -> Result<Arc<LineageErasures>> {
         let captured = {
             let cache = self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -1125,6 +1146,11 @@ impl ErasureReader {
             let before = retirement::frontier(store, domain, *db).await?;
             let retired = before.map(|record| record.through);
             let cached = captured.get(db).filter(|ledger| ledger.retired == retired);
+            if let (Some(marks), Some(mark)) = (&self.marks, masked.get(db))
+                && (retired.is_some() || cached.is_some_and(|ledger| ledger.newest().is_some()))
+            {
+                marks.require_opened(*db, *mark).await?;
+            }
             if let Some(mark) = masked.get(db)
                 && cached.is_some_and(|ledger| mark.erase.max(retired) <= ledger.newest())
             {
@@ -1132,6 +1158,9 @@ impl ErasureReader {
             }
             let advance = async {
                 let positions = positions_above(store, domain, *db, retired).await?;
+                if let (Some(marks), Some(mark)) = (&self.marks, masked.get(db)) && !positions.is_empty() {
+                    marks.require_opened(*db, *mark).await?;
+                }
                 let positions = match masked.get(db) {
                     Some(MaskingMark { erase: Some(through) }) => committed_prefix(positions, *db, (*through).max(retired.unwrap_or(0)), retired)?,
                     Some(_) => Vec::new(),
@@ -1216,6 +1245,7 @@ impl ErasureReader {
             if retired > *newest {
                 return Err(retirement::erase_retired());
             }
+            if newest.is_some() || !positions.is_empty() { marks.require_opened(db, mark).await?; }
             if mark.erase > *newest {
                 moved = true;
                 let through = mark.erase.unwrap_or_default();
@@ -1853,6 +1883,7 @@ mod tests {
         let recorded = EraseInflight::recorded(Duration::from_secs(60 * 60)).unwrap();
         let deadline = recorded.deadline(Timestamp(60));
         let captured = member.mark();
+        marks.open(root).await.unwrap();
         write(store.as_ref(), "test", root, 6, Timestamp(60), Timestamp(90), &[], &[], &[gone], &[], &[root, fork], None, recorded)
             .await.unwrap();
         let unraised = member.refresh(&[fork, root], 1024 * SUBJECT_BYTES, AncestorMarks::Fresh).await.unwrap();
@@ -1959,6 +1990,46 @@ mod tests {
         assert!(member.refresh(&[fork, root], limit, AncestorMarks::Fresh).await.is_err());
     }
 
+    /// Entries with no mark are a lost mark, for the database itself and for its forks. The first entry follows an open mark,
+    /// so a new database, a fork before the first erase and a writer stopped before its first mark all read.
+    #[tokio::test]
+    async fn a_ledger_with_entries_and_no_mark_is_refused_and_every_first_entry_has_one() {
+        let store = rtdb_unit_store::memory::writer();
+        let limit = 1024 * SUBJECT_BYTES;
+        let (root, fork) = (Uuid::from_u128(85), Uuid::from_u128(86));
+        let gone = [0xce; 32];
+        let marked = || MaskingMarks::new(Registers::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
+        let reader = |own, marks: &MaskingMarks| ErasureReader::new(Arc::clone(&store) as Arc<UnitStore>, "test".into(), own, Some(marks.clone()));
+
+        let marks = marked();
+        let (own, member) = (reader(root, &marks), reader(fork, &marks));
+        own.refresh(&[root], limit, AncestorMarks::Fresh).await.unwrap();
+        member.refresh(&[fork, root], limit, AncestorMarks::Leased).await.unwrap();
+        let ledger = EraseLedger::new(Arc::clone(&store) as Arc<UnitStore>, store.as_ref().clone(), "test".into(), root, Some(marks.clone()));
+        ledger.write(store.as_ref(), OwedEntry {
+            erase_ordinals: Default::default(), position: 6, t_e: Timestamp(60), erase_by: Timestamp(90), erased: &[], versions: &[],
+            units: &[gone], resolves: &[], scope: vec![root, fork], inflight: EraseInflight::DEFAULT,
+        }).await.unwrap();
+        for masks in [own.refresh(&[root], limit, AncestorMarks::Fresh).await.unwrap(),
+            member.refresh(&[fork, root], limit, AncestorMarks::Leased).await.unwrap()] {
+            assert!(!masks.closes(&gone), "the writer stopped before the mark, so nobody was told");
+        }
+
+        let lost = marked();
+        for (own, chain) in [(root, vec![root]), (fork, vec![fork, root])] {
+            for ancestors in [AncestorMarks::Fresh, AncestorMarks::Leased] {
+                let refused = reader(own, &lost).refresh(&chain, limit, ancestors).await.unwrap_err();
+                assert_eq!(refused.code, crate::errors::MASKING_MARK_MISSING);
+            }
+        }
+
+        marks.advance(root, MaskingMark { erase: Some(6) }).await.unwrap();
+        assert!(own.refresh(&[root], limit, AncestorMarks::Fresh).await.unwrap().closes(&gone));
+        MaskingMarkRegisters::new(marks.registers.objects()).forget("test", Db(root)).await.unwrap();
+        assert_eq!(own.refresh(&[root], limit, AncestorMarks::Fresh).await.unwrap_err().code, crate::errors::MASKING_MARK_MISSING);
+        assert_eq!(own.confirmed_masks(&[root]).await.unwrap_err().code, crate::errors::MASKING_MARK_MISSING);
+    }
+
     /// R5c: every other member of the family owes the root's erase by unit a resolution of its own history until its own
     /// ledger holds an entry naming that erase; the root owes none, and a member's resolution is no resolution for its
     /// own forks, which read it as an ancestor's ledger.
@@ -1983,6 +2054,7 @@ mod tests {
 
         let version = EraseMark { time: Timestamp(20), version: 0, ordinal: 1 };
         let docs = TableRef::new("public", "docs");
+        marks.open(member).await.unwrap();
         write(store.as_ref(), "test", member, 7, Timestamp(70), Timestamp(99), &[], &[(docs.clone(), Iid([5; 16]), version)], &[gone],
             &[(*root.as_bytes(), 3)], &[member, grandchild], None, EraseInflight::default()).await.unwrap();
         let prepared = reader.refresh(&[member, root], limit, AncestorMarks::Fresh).await.unwrap();
