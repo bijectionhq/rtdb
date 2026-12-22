@@ -40,7 +40,7 @@ const TEMPORAL_HASH: u32 = 0x7e3a_11c5;
 /// the session zone share this hash. It may be coarser than equality and never finer, in groups as in joins.
 ///
 /// Contract, for every two values and at every depth (Lean `RTDB.Query.KeyHash.hash_of_together`):
-/// `same_group(a, b)` implies `group.value(a) == group.value(b)`, and `sql_eq(a, b) == Some(true)` implies the same of
+/// `same_sql_group(a, b)` implies `group.value(a) == group.value(b)`, and `sql_eq(a, b) == Some(true)` implies the same of
 /// `join`. A leaf hashes only what its equality reads: a number its value rounded to binary64, with one zero and one NaN
 /// (Verus `float_bits::numeric_classes`), and a text, keyword, binary or UUID its bytes alone, whatever its type. A date or
 /// a time hashes the instant it is placed at (`Time.hash_of_same`). The members of a set, a map or a struct are summed,

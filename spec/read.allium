@@ -155,7 +155,7 @@
 -- A join of several relationships is a tree or DAG over one base: each relationship reads its single or composite left keys from the base or from earlier relations that emit their rows.
 -- Each relationship decides its partners from its key values alone, so every topological order that respects its parent relations folds the same groups.
 -- Under standard equality any null key component matches nothing; under null-safe exact equality null equals null in every key position, and a presence-guarded child join never probes from an absent outer partner.
--- Computed scalar expressions over joined tuples evaluate under exact relation IR semantics: a comparison with null is unknown and floats follow IEEE 754, membership over zero or more literals is unknown for a null and for an unmatched value beside a null literal (empty membership is false), short-circuiting three-valued logical connectives, coalesce and case, checked integer and decimal arithmetic refusing overflow or rounding, and null on integer divide-by-zero or non-finite floating results.
+-- Computed scalar expressions over joined tuples evaluate under exact relation IR semantics: a comparison with null is unknown and floats follow the value total order, membership over zero or more literals is unknown for a null and for an unmatched value beside a null literal (empty membership is false), short-circuiting three-valued logical connectives, coalesce and case, checked integer and decimal arithmetic refusing overflow or rounding, and null on integer divide-by-zero or non-finite floating results.
 -- A bounded materialized right relation sorts its rows by join key in original input order, charges its keys and rows to the caller's budget before holding them, and folds every matching partner slice with exact multiplicity.
 -- A tuple predicate tests each pair after matching, and only a true one keeps it: a comparison with null is unknown, and an explicit is-null test asks for an unmatched left row. It drops rows but never creates one.
 -- A typed read's filter, a guard's predicate and a feed selection follow the same rule: each test but is-null is unknown beside a null.
@@ -257,7 +257,9 @@
 -- The bounded in-memory evidence neither supplies a row nor suppresses live segments or another published file.
 -- Typed floats and vector components use the value total order.
 -- Negative zero precedes positive zero, and every NaN compares equal after positive infinity.
--- A group is that of SQL: it holds both zeros and shows positive zero. A distinct count counts those groups. A total answers for the one zero that its request names.
+-- Predicates, groups, distinct counts and extrema of native typed reads use that order too: the two zeros are two groups, an equality with one zero does not match the other, and NaN equals NaN.
+-- This profile is not that of SQL, where both zeros are one number (`sql.allium`).
+-- A total answers for the one zero that its request names.
 -- Human-readable typed float identities use the unsigned binary64 order key as 16 lowercase hexadecimal digits, widening vector components exactly.
 -- Decoding rejects keys that fail to round-trip at the declared width, including alternate NaN keys.
 -- Physical binary samples retain their original payload bits.

@@ -63,9 +63,9 @@ pub enum SeriesMeasure {
     ExactSum(String),
     /// The exact sum of the same rounded squares as [`Self::SumSquares`], unrounded, as the same text.
     ExactSumSquares(String),
-    /// The least number. Among equal numbers (`-0.0` and `0.0` included) the earliest sample's.
+    /// The least number, `-0.0` below `0.0`. Among equal numbers the earliest sample's.
     Min(String),
-    /// The greatest number. Among equal numbers the earliest sample's.
+    /// The greatest number, `0.0` above `-0.0`. Among equal numbers the earliest sample's.
     Max(String),
     /// The earliest sample's number.
     First(String),
@@ -217,12 +217,15 @@ impl Number {
         }
     }
 
-    /// Numeric order: the SQL value order (`OrderKey`), exact across integers, decimals and doubles at every
-    /// magnitude (an integer above 2^53 is never rounded through binary64, verified `scalar_order::int_float`), with
-    /// `-0.0` equal to `0.0` and every NaN one value after `+inf`, so the order is total and transitive.
+    /// The canonical order of the native typed profile, over every number a field can mix. It is exact across integers,
+    /// decimals and doubles at every magnitude (an integer above 2^53 is never rounded through binary64, verified
+    /// `scalar_order::int_float`), and every NaN is one value after `+inf`. `OrderKey` takes both zeros as one number,
+    /// as SQL does, so `-0.0` is then put below every other zero, as `F64` orders it.
     fn compare(self, other: Self) -> Ordering {
-        self.order_key().cmp(&other.order_key())
+        self.order_key().cmp(&other.order_key()).then_with(|| other.is_negative_zero().cmp(&self.is_negative_zero()))
     }
+
+    fn is_negative_zero(self) -> bool { matches!(self, Self::Float(x) if x == 0.0 && x.is_sign_negative()) }
 
     fn order_key(self) -> OrderKey<'static> {
         match self {
@@ -580,9 +583,9 @@ mod tests {
     fn float(x: f64) -> Value { Value::Float64(F64(x)) }
 
     /// Control for the extremum order: a NaN no longer ties with every number (which broke transitivity:
-    /// 1 = NaN = 2 but 1 < 2), and the zeros stay one value.
+    /// 1 = NaN = 2 but 1 < 2), and negative zero is below every other zero.
     #[test]
-    fn number_order_is_total_with_nan_last_and_zeros_equal() {
+    fn number_order_is_total_with_nan_last_and_negative_zero_first() {
         let nan = Number::Float(f64::NAN);
         for number in [Number::Integer(1), Number::Float(2.0), Number::Float(f64::INFINITY),
             Number::Decimal { scale: 1, unscaled: 25 }] {
@@ -590,8 +593,13 @@ mod tests {
             assert_eq!(nan.compare(number), Ordering::Greater);
         }
         assert_eq!(nan.compare(Number::Float(-f64::NAN)), Ordering::Equal);
-        assert_eq!(Number::Float(-0.0).compare(Number::Float(0.0)), Ordering::Equal);
-        assert_eq!(Number::Float(-0.0).compare(Number::Integer(0)), Ordering::Equal);
+        for zero in [Number::Float(0.0), Number::Integer(0), Number::Decimal { scale: 1, unscaled: 0 }] {
+            assert_eq!(Number::Float(-0.0).compare(zero), Ordering::Less);
+            assert_eq!(zero.compare(Number::Float(-0.0)), Ordering::Greater);
+            assert_eq!(zero.compare(Number::Float(0.0)), Ordering::Equal);
+            assert_eq!(Number::Float(-1.0).compare(zero), Ordering::Less);
+        }
+        assert_eq!(Number::Float(-0.0).compare(Number::Float(-0.0)), Ordering::Equal);
         assert_eq!(Number::Integer(1).compare(Number::Float(1.5)), Ordering::Less);
     }
 
@@ -744,10 +752,12 @@ mod tests {
         assert_eq!(bucket.measures[5], float(1e16));
         assert_eq!(bucket.measures[6], float(1e16));
         assert_eq!(bucket.measures[7], float(0.0));
-        // `-0.0` and `0.0` tie as an extremum: the earlier sample's stands, also when the tie spans two panes.
+        // The least zero is `-0.0` and the greatest `0.0`, whichever came first and in whichever pane.
         for panes in [panes, Panes::every(0, 2, 1, 0).unwrap().rolling(2).unwrap()] {
-            let Value::Float64(F64(min)) = fold(&panes, &[(0, float(-0.0)), (1, float(0.0))])[0].measures[4] else { panic!("a double") };
-            assert!(min.is_sign_negative());
+            for zeros in [[-0.0, 0.0], [0.0, -0.0]] {
+                let bucket = &fold(&panes, &[(0, float(zeros[0])), (1, float(zeros[1]))])[0];
+                assert_eq!(bucket.measures[4..6], [float(-0.0), float(0.0)]);
+            }
         }
     }
 

@@ -133,7 +133,8 @@ pub struct JoinStepSpec {
 pub enum RelationMeasure {
     Count,
     CountField(ScalarExpr<TupleColumn>),
-    /// Count of the groups that SQL makes of the non-null values ([`RelationValue::grouped`]), bounded by
+    /// Distinct non-null value count under the canonical order of [`RelationValue`] (cross-scale decimal equality,
+    /// one NaN, two zeros), bounded by
     /// `RelationSpec::distinct_limit` and `RelationSpec::max_bytes`.
     CountDistinct(ScalarExpr<TupleColumn>),
     /// Exact sum over Int64, Float64, or exact widening Decimal expressions.
@@ -452,7 +453,7 @@ fn measure_cell(tuple: &ComposedTuple, measure: &RelationMeasure) -> Result<Cell
         },
         RelationMeasure::CountDistinct(expr) => {
             let value = expr.eval(&read).map_err(scalar_error_to_refusal)?;
-            if value.is_null() { Ok(Cell::Null) } else { Ok(Cell::Ordered(RelationValue::grouped(value))) }
+            if value.is_null() { Ok(Cell::Null) } else { Ok(Cell::Ordered(RelationValue::canonical(value))) }
         },
         RelationMeasure::Sum(expr) => match expr.eval(&read).map_err(scalar_error_to_refusal)? {
             Value::Null => Ok(Cell::Null),
@@ -2658,7 +2659,7 @@ mod tests {
     }
 
     #[test]
-    fn a_maintained_distinct_count_takes_the_two_zeros_and_every_nan_as_one() {
+    fn a_maintained_distinct_count_keeps_the_two_zeros_and_takes_every_nan_as_one() {
         let mut rel = MaintainedRelation::new(RelationSpec {
             steps: vec![],
             matching: TuplePredicate::All(vec![]),
@@ -2675,8 +2676,7 @@ mod tests {
             all.change(0, float(id, value), 1).unwrap();
         }
         rel.apply_batch(all).unwrap();
-        assert_eq!(rel.snapshot_groups().unwrap()[0].measures, vec![Value::Int64(2)]);
-        // One zero remains when the other goes.
+        assert_eq!(rel.snapshot_groups().unwrap()[0].measures, vec![Value::Int64(3)]);
         for (id, value, left) in [("1", 0.0, 2), ("2", -0.0, 1)] {
             let mut gone = RelationBatch::new();
             gone.delete(0, [float(id, value)]).unwrap();

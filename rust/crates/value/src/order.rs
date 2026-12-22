@@ -453,12 +453,13 @@ impl<'a> OrderKey<'a> {
         }
     }
 
-    /// Whether GROUP BY, DISTINCT and set operations put two keys together.
+    /// Whether SQL's GROUP BY, DISTINCT and set operations put two keys together. Both zeros are one group.
+    /// A native typed read groups by another relation, which keeps the zeros apart (`rtdb_typed` `tuple_expr::GroupKey`).
     ///
     /// It is SQL equality with NULL equal to NULL at any depth, except that a zoned timestamp never joins a date or a
     /// local timestamp: a group holds values of one kind, so the kind of the value it shows does not depend on which row
     /// arrived first. The relation is an equivalence, so every value is in one group with itself.
-    pub fn same_group(&self, other: &OrderKey<'a>) -> bool {
+    pub fn same_sql_group(&self, other: &OrderKey<'a>) -> bool {
         self.not_distinct(other) && self.same_kind(other)
     }
 
@@ -1930,24 +1931,24 @@ mod tests {
             keys.push(time);
         }
         for a in &keys {
-            assert!(a.same_group(a), "{a:?}");
+            assert!(a.same_sql_group(a), "{a:?}");
             for b in &keys {
-                assert_eq!(a.same_group(b), b.same_group(a), "{a:?} and {b:?}");
+                assert_eq!(a.same_sql_group(b), b.same_sql_group(a), "{a:?} and {b:?}");
                 for c in &keys {
-                    assert!(!(a.same_group(b) && b.same_group(c)) || a.same_group(c), "{a:?}, {b:?} and {c:?}");
+                    assert!(!(a.same_sql_group(b) && b.same_sql_group(c)) || a.same_sql_group(c), "{a:?}, {b:?} and {c:?}");
                 }
             }
         }
-        assert!(keys[1].same_group(&keys[2]) && !keys[1].same_group(&keys[3]) && keys[4].same_group(&keys[5]));
-        assert!(keys[6].same_group(&keys[7]) && !keys[7].same_group(&keys[8]) && !keys[6].same_group(&keys[8]));
+        assert!(keys[1].same_sql_group(&keys[2]) && !keys[1].same_sql_group(&keys[3]) && keys[4].same_sql_group(&keys[5]));
+        assert!(keys[6].same_sql_group(&keys[7]) && !keys[7].same_sql_group(&keys[8]) && !keys[6].same_sql_group(&keys[8]));
         assert_eq!(keys[6].sql_eq(&keys[8]), Some(true));
-        assert!(keys[9].same_group(&keys[10]) && !keys[9].same_group(&keys[11]));
-        assert!(!OrderKey::Null.same_group(&keys[1]));
+        assert!(keys[9].same_sql_group(&keys[10]) && !keys[9].same_sql_group(&keys[11]));
+        assert!(!OrderKey::Null.same_sql_group(&keys[1]));
         for (index, key) in keys[nested..nested + 8].iter().enumerate() {
             for (other, right) in keys[nested..nested + 8].iter().enumerate() {
-                assert_eq!(key.same_group(right), index == other || (index.min(other), index.max(other)) == (1, 2), "{key:?} and {right:?}");
+                assert_eq!(key.same_sql_group(right), index == other || (index.min(other), index.max(other)) == (1, 2), "{key:?} and {right:?}");
             }
-            assert!(!key.same_group(&OrderKey::Null));
+            assert!(!key.same_sql_group(&OrderKey::Null));
         }
         assert_eq!(keys[nested].sql_eq(&keys[nested]), None, "a filter does not put two NULLs together");
     }

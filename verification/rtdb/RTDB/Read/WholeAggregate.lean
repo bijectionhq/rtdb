@@ -1,4 +1,5 @@
 import RTDB.Query.Aggregates
+import RTDB.Query.Binary64
 import RTDB.Query.Operators
 import RTDB.Read.WholeAnswer
 
@@ -20,12 +21,15 @@ cursor at one cut, merged in page order, they are those of the whole answer.
 * `a_null_sum_beside_an_extremum_overflowed`: a native sum is null both without an input and past its range. A minimum
   over the same column tells the two apart.
 
-* `a_finished_grouping`: the groups are those that SQL makes with `Query.Operators.together`. Every group has one
-  `form`, so equal forms are one group and no other (`together_iff_form`).
+* `a_finished_grouping`: the groups are those of `Query.Operators.together`, null with null at any depth, for one equality
+  `same` of scalars. Every group has one `form`, so equal forms are one group and no other (`together_iff_form`).
 
 `K` is the group key, and `order` is the one order of values (Rust `tuple_expr::compare_values`, which `RelationValue`
-follows). Premises, by reading: that order is total, and Rust `GroupKey` compares by `form`: a number's value, one zero
-and one NaN.
+follows). Premises, by reading: that order is total, and Rust `GroupKey` compares by `form`.
+
+Two profiles choose `canon` and `same`, and they differ (`a_typed_group_keeps_the_zeros_apart`). A native typed read takes
+a float's order word, `Binary64.word`, so the two zeros are two groups. SQL takes its numeric form, `Binary64.numeric`, so
+they are one. Both have one NaN. This module serves the native typed read.
 
 Rust refinement: `rtdb_typed::query::{AggregateFold, AggregateMerger}` and `read::minimum::ordered_minimum`. All three
 take an extremum by `rtdb_value::extremum::replaces` (Verus and link area `extremum`).
@@ -110,7 +114,7 @@ theorem a_finished_aggregate {A : Type} {answer : List R → A} {join : A → A 
   have held : (pages.map Page.rows).flatten = whole := a_finished_cursor_is_the_whole_answer reads kept
   rw [pages_merge joins key k, List.nil_append, held]
 
-/-! ### The groups of SQL -/
+/-! ### Null groups with null, in either profile -/
 
 section Together
 
@@ -131,7 +135,7 @@ def formAll (canon : α → Q) : List (Nested α) → List (Nested Q)
 end
 
 mutual
-/-- SQL puts two keys in one group exactly when their forms are equal. -/
+/-- Two keys are in one group exactly when their forms are equal. -/
 theorem together_iff_form (canon : α → Q) (same : α → α → Bool) (reads : ∀ a b, same a b = true ↔ canon a = canon b) :
     ∀ x y : Nested α, together true same x y = true ↔ form canon x = form canon y
   | .absent, .absent => by simp [together, form]
@@ -154,7 +158,7 @@ theorem togetherAll_iff_form (canon : α → Q) (same : α → α → Bool)
   | _ :: _, [] => by simp [togetherAll, formAll]
 end
 
-/-- The rows that a fold by form puts in the group of `k` are the rows whose key SQL puts together with `k`. -/
+/-- The rows that a fold by form puts in the group of `k` are the rows whose key goes together with `k`. -/
 theorem group_is_together [DecidableEq (Nested Q)] (canon : α → Q) (same : α → α → Bool)
     (reads : ∀ a b, same a b = true ↔ canon a = canon b) (key : R → Nested α) (k : Nested α) (rows : List R) :
     group (fun r => form canon (key r)) (form canon k) rows = rows.filter (fun r => together true same (key r) k) := by
@@ -173,7 +177,7 @@ theorem group_is_together [DecidableEq (Nested Q)] (canon : α → Q) (same : α
     rw [apart]
     exact decide_eq_false h
 
-/-- The merged fragments of a finished cursor are, for each group of SQL, the answer over the whole answer's rows. -/
+/-- The merged fragments of a finished cursor are, for each group, the answer over the whole answer's rows. -/
 theorem a_finished_grouping [DecidableEq (Nested Q)] {A : Type} {answer : List R → A} {join : A → A → A}
     (joins : ∀ xs ys, answer (xs ++ ys) = join (answer xs) (answer ys)) (canon : α → Q) (same : α → α → Bool)
     (reads : ∀ a b, same a b = true ↔ canon a = canon b) (key : R → Nested α) (k : Nested α)
@@ -184,6 +188,18 @@ theorem a_finished_grouping [DecidableEq (Nested Q)] {A : Type} {answer : List R
       answer (whole.filter fun r => together true same (key r) k) := by
   rw [a_finished_aggregate joins (fun r => form canon (key r)) (form canon k) cursor kept,
     group_is_together canon same reads]
+
+/-- The two profiles: by order word the zeros (bits `0` and `2^63`) are two groups, and by numeric form one. -/
+theorem a_typed_group_keeps_the_zeros_apart :
+    form RTDB.Query.Binary64.word (.atom 0) ≠ form RTDB.Query.Binary64.word (.atom 9223372036854775808) ∧
+      form RTDB.Query.Binary64.numeric (.atom 0) = form RTDB.Query.Binary64.numeric (.atom 9223372036854775808) := by
+  have apart : RTDB.Query.Binary64.word 0 ≠ RTDB.Query.Binary64.word 9223372036854775808 := by decide
+  have one : RTDB.Query.Binary64.numeric 0 = RTDB.Query.Binary64.numeric 9223372036854775808 := by decide
+  constructor
+  · intro same
+    simp only [form, Nested.atom.injEq] at same
+    exact apart same
+  · simp only [form, one]
 
 end Together
 

@@ -238,25 +238,19 @@ pub enum Value {
 }
 
 impl Value {
-    /// Owned projection for binary identity preimages. Binary history itself
-    /// keeps physical bits. Normalize only the equivalence classes of Ord.
-    pub(crate) fn identity(&self) -> Self {
-        let mut value = self.clone();
-        value.normalize_floats(false);
-        value
-    }
+    /// Owned projection for binary identity preimages. Binary history itself keeps physical bits.
+    pub(crate) fn identity(&self) -> Self { self.clone().canonical() }
 
-    /// The one value that stands for all that SQL groups with this one ([`rtdb_value::order::OrderKey::same_group`]): the
-    /// two zeros are one zero, and every NaN is one NaN. [`Ord`] keeps the two zeros apart.
-    pub(crate) fn grouped(mut self) -> Self {
-        self.normalize_floats(true);
+    /// The one form of this value in the native typed profile: every NaN is one NaN, and the two zeros stay two values.
+    /// SQL has another profile, where the zeros are one number (`rtdb_value::order::OrderKey::same_sql_group`).
+    pub(crate) fn canonical(mut self) -> Self {
+        self.normalize_floats();
         self
     }
 
-    fn normalize_floats(&mut self, one_zero: bool) {
+    fn normalize_floats(&mut self) {
         let normalize = |value: &mut F64| {
             if value.0.is_nan() { value.0 = f64::NAN; }
-            if one_zero && value.0 == 0.0 { value.0 = 0.0; }
         };
         match self {
             Self::Float64(value) => normalize(value),
@@ -264,11 +258,10 @@ impl Value {
             Self::Vector(values) => {
                 for value in values {
                     if value.0.is_nan() { value.0 = f32::NAN; }
-                    if one_zero && value.0 == 0.0 { value.0 = 0.0; }
                 }
             }
-            Self::List(values) => values.iter_mut().for_each(|value| value.normalize_floats(one_zero)),
-            Self::Struct(fields) => fields.values_mut().for_each(|value| value.normalize_floats(one_zero)),
+            Self::List(values) => values.iter_mut().for_each(Self::normalize_floats),
+            Self::Struct(fields) => fields.values_mut().for_each(Self::normalize_floats),
             Self::Null | Self::Bool(_) | Self::Int64(_) | Self::Utf8(_) | Self::Binary(_)
             | Self::Timestamp(_) | Self::Id(_) | Self::Decimal { .. } | Self::Geometry(_) => {}
         }

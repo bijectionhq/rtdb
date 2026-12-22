@@ -19,7 +19,7 @@ symmetric (`keyEq_refl`, `keyEq_symm`), NULL included. A left join keeps every l
 (`groupBy_size`).
 
 Rust refinement: `rtdb_value::truth::absent_equality` (Verus area `three_valued`, link `link_absent_equality`),
-called by the key readers of `rtdb-query-operators` and by `OrderKey::same_group`.
+called by the key readers of `rtdb-query-operators` and by `OrderKey::same_sql_group`.
 -/
 
 namespace RTDB.Query.Operators

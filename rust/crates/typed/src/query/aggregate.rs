@@ -232,19 +232,21 @@ mod tests {
         assert_eq!(groups[0].measures, [decimal(2, 150), decimal(2, 300)]);
     }
 
-    /// The typed key groups exactly as SQL does, and two pages can start at the two zeros.
+    /// The two profiles: a typed group keeps the two zeros apart, and a SQL group holds both. In each, every NaN is one.
     #[test]
-    fn a_group_of_pages_is_a_group_of_sql() {
+    fn a_typed_group_keeps_the_two_zeros_apart_and_a_sql_group_joins_them() {
         use crate::model::F64;
-        use rtdb_value::order::OrderKey;
+        use rtdb_value::order::{OrderKey, TotalF64};
 
         let float = |value| Value::Float64(F64(value));
         let nan = f64::from_bits(f64::NAN.to_bits() | 1);
-        let floats = [0.0, -0.0, f64::NAN, nan, 1.0, -1.0, f64::INFINITY];
-        for left in floats {
-            for right in floats {
+        let floats = [(0, -0.0), (1, 0.0), (2, f64::NAN), (2, nan), (3, 1.0), (4, -1.0), (5, f64::INFINITY)];
+        for (at, left) in floats {
+            for (other, right) in floats {
                 let keys = [left, right].map(|value| GroupKey::from_values(vec![float(value)]));
-                assert_eq!(keys[0] == keys[1], OrderKey::Float(left).same_group(&OrderKey::Float(right)), "{left} {right}");
+                assert_eq!(keys[0] == keys[1], at == other, "{left} {right}");
+                let sql = OrderKey::Float(TotalF64::new(left)).same_sql_group(&OrderKey::Float(TotalF64::new(right)));
+                assert_eq!(sql, at == other || (left == 0.0 && right == 0.0), "{left} {right}");
             }
         }
 
@@ -254,11 +256,10 @@ mod tests {
         }]);
         let mut merger = AggregateMerger::new(&shape).unwrap();
         let state = &mut Workspace::default();
-        merger.push(page(-0.0), state).unwrap();
-        merger.push(page(0.0), state).unwrap();
+        for key in [nan, 0.0, -0.0, f64::NAN] { merger.push(page(key), state).unwrap(); }
         let MergedAggregate::Groups(groups) = merger.finish() else { panic!("Expected groups") };
-        let [group] = groups.as_slice() else { panic!("Expected one group") };
-        assert_eq!(group, &Group { key: vec![float(0.0)], measures: vec![Value::Int64(4)] });
+        let group = |key, count| Group { key: vec![float(key)], measures: vec![Value::Int64(count)] };
+        assert_eq!(groups, [group(-0.0, 2), group(0.0, 2), group(f64::NAN, 4)]);
     }
 
     #[test]

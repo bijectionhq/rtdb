@@ -22,7 +22,7 @@ Premises, by reading: the conversion of an integer or decimal to binary64 depend
 `rtdb_columnar::xxhash32` is a function of its bytes.
 
 Rust refinement: `rtdb_query_operators::keys::equality::KeyHash::{scalar, value}` and `keys::member_hash`, beside
-`OrderKey::{equality, same_group}`. The numeric form of a float is Verus `float_bits::numeric_classes`.
+`OrderKey::{equality, same_sql_group}`. The numeric form of a float is Verus `float_bits::numeric_classes`.
 -/
 
 namespace RTDB.Query.KeyHash

@@ -1,10 +1,12 @@
 //! Passive computed scalar expressions over the composed tuples of a join.
 //!
 //! Expressions evaluate under the relation IR's exact semantics:
-//! - A comparison follows SQL: beside a `Null` it is unknown, which is `Null`, and `IsNull` asks for a null.
-//!   `Decimal` compares numerically across scales without rounding, and `Float64` follows IEEE 754, where both zeros
-//!   are equal and only `Ne` holds with a `NaN` side ([`compare_truth`]). Keys and orders keep one place for `Null`
-//!   and the binary64 total order ([`compare_values`]), and a group holds both zeros ([`GroupKey`]).
+//! - A comparison beside a `Null` is unknown, which is `Null`, and `IsNull` asks for a null ([`compare_truth`]).
+//! - Predicates, keys, groups, orders and distinct counts share one canonical order ([`compare_values`]). `Decimal`
+//!   compares numerically across scales without rounding. `Float64` follows the binary64 total order: `-0` is below
+//!   `+0`, and every `NaN` is one value, equal to itself and above `+inf`. A row filter compares so too.
+//!   This is the native typed profile. In the SQL profile both zeros are one number (`spec/sql.allium`), and
+//!   `rtdb_value::order::OrderKey` decides it, never this module.
 //! - Logical `And`, `Or` and `Not` follow three-valued SQL logic and short-circuit left-to-right so
 //!   unreachable operands never trigger checked arithmetic errors.
 //! - `Coalesce` and `Case` short-circuit so unreachable branches never evaluate.
@@ -488,27 +490,23 @@ pub fn compare_values(left: &Value, right: &Value) -> Ordering {
     }
 }
 
-/// Domain-checked order of two operands, `None` where a `NaN` leaves them unordered. A null has its place in the
-/// canonical order here; a predicate asks [`compare_truth`]. Refuses non-comparable variants and cross-domain pairs (such as `Int64` vs `Float64`)
+/// Domain-checked [`compare_values`]. A null has its place in the canonical order here; a predicate asks
+/// [`compare_truth`]. Refuses non-comparable variants and cross-domain pairs (such as `Int64` vs `Float64`)
 /// instead of falling through to enum-discriminant order.
-pub fn try_compare_values(left: &Value, right: &Value) -> Result<Option<Ordering>, ScalarError> {
+pub fn try_compare_values(left: &Value, right: &Value) -> Result<Ordering, ScalarError> {
     if !same_value_domain(left, right) {
         return Err(ScalarError::Invalid(format!(
             "Cannot compare values of incompatible domains: {left:?} and {right:?}"
         )));
     }
-    Ok(match (left, right) {
-        // The one IEEE predicate relation (verified `scalar_order::ieee`, Lean `Relational.predicateRelation`).
-        (Value::Float64(left), Value::Float64(right)) => rtdb_value::float_order::ieee_f64(left.0, right.0),
-        _ => Some(compare_values(left, right)),
-    })
+    Ok(compare_values(left, right))
 }
 
-/// The SQL truth of a comparison: unknown (`None`) beside a null, and otherwise decided by the order of the operands.
+/// The truth of a comparison: unknown (`None`) beside a null, and otherwise decided by the canonical order of the operands.
 /// Refuses what [`try_compare_values`] refuses, so a null operand hides no operand of a domain that has no order.
 pub fn compare_truth(op: Compare, left: &Value, right: &Value) -> Result<Option<bool>, ScalarError> {
     let order = try_compare_values(left, right)?;
-    Ok((!left.is_null() && !right.is_null()).then(|| op.holds_partial(order)))
+    Ok((!left.is_null() && !right.is_null()).then(|| op.holds(order)))
 }
 
 /// Compare two composite key tuples componentwise under [`compare_values`].
@@ -531,9 +529,8 @@ pub fn compare_key(left: &[Value], right: &[Value]) -> Ordering {
 pub struct RelationValue(pub Value);
 
 impl RelationValue {
-    /// The value that stands for its SQL group ([`rtdb_value::order::OrderKey::same_group`]): one zero and one NaN. Two
-    /// of these are equal exactly when SQL groups their values together, so a distinct count and a group key agree.
-    pub(crate) fn grouped(value: Value) -> Self { Self(value.grouped()) }
+    /// The value in its canonical form, which a group key and a distinct count keep: one NaN, and two zeros.
+    pub(crate) fn canonical(value: Value) -> Self { Self(value.canonical()) }
 
     pub fn as_value(&self) -> &Value {
         &self.0
@@ -573,11 +570,11 @@ impl Ord for RelationValue {
 /// (`12.5` vs `12.50`) collapse into one group in both snapshot and maintained
 /// operators.
 ///
-/// Two keys are equal exactly when SQL puts them in one group ([`rtdb_value::order::OrderKey::same_group`], Lean
-/// `Operators.together`): null with null, and the two zeros together. [`Self::from_values`] keeps one form of each
-/// float, so the zero that a group shows does not depend on which row came first.
+/// This is grouping in the native typed profile: null groups with null, every NaN is one group, and the two zeros are two
+/// groups. A SQL group holds both zeros and is another relation (`rtdb_value::order::OrderKey::same_sql_group`).
+/// [`Self::from_values`] keeps one form of each NaN, so the bits that a group shows do not depend on which row came first.
 #[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
-pub struct GroupKey(pub(super) Vec<RelationValue>);
+pub struct GroupKey(pub Vec<RelationValue>);
 
 impl GroupKey {
     pub fn empty() -> Self {
@@ -585,7 +582,7 @@ impl GroupKey {
     }
 
     pub fn from_values(values: Vec<Value>) -> Self {
-        Self(values.into_iter().map(RelationValue::grouped).collect())
+        Self(values.into_iter().map(RelationValue::canonical).collect())
     }
 
     pub fn to_values(&self) -> Vec<Value> {
@@ -1097,24 +1094,30 @@ mod tests {
         assert_eq!(null_cond_case.eval(&read).unwrap(), Value::Int64(99));
     }
 
-    /// Every comparison of two floats is the IEEE 754 one, and membership is its equality.
+    /// Every comparison of two floats is that of their places in the canonical order, and membership is its equality.
     #[test]
-    fn float_comparisons_follow_ieee_754() {
-        let samples = [f64::NEG_INFINITY, -1.0, -0.0, 0.0, 1.0, f64::INFINITY, f64::NAN];
-        for left in samples {
-            for right in samples {
+    fn float_comparisons_follow_the_canonical_order() {
+        let samples = [
+            (0, f64::NEG_INFINITY), (1, -1.0), (2, -0.0), (3, 0.0), (4, 1.0), (5, f64::INFINITY), (6, f64::NAN), (6, -f64::NAN),
+        ];
+        for (at, left) in samples {
+            for (other, right) in samples {
                 let row = [Value::Float64(F64(left)), Value::Float64(F64(right))];
                 let read = |at: &usize| &row[*at];
                 for (op, holds) in [
-                    (ScalarOp::Eq, left == right), (ScalarOp::Ne, left != right), (ScalarOp::Lt, left < right),
-                    (ScalarOp::Le, left <= right), (ScalarOp::Gt, left > right), (ScalarOp::Ge, left >= right),
+                    (ScalarOp::Eq, at == other), (ScalarOp::Ne, at != other), (ScalarOp::Lt, at < other),
+                    (ScalarOp::Le, at <= other), (ScalarOp::Gt, at > other), (ScalarOp::Ge, at >= other),
                 ] {
                     assert_eq!(apply(op, vec![col(0), col(1)]).eval(&read).unwrap(), Value::Bool(holds), "{left} {op:?} {right}");
                 }
                 let member = ScalarExpr::Membership { value: Box::new(col(0)), members: vec![row[1].clone()] };
-                assert_eq!(member.eval(&read).unwrap(), Value::Bool(left == right));
+                assert_eq!(member.eval(&read).unwrap(), Value::Bool(at == other));
             }
         }
+        // A null stays unknown, also beside a NaN.
+        let row = [Value::Null, Value::Float64(F64(f64::NAN))];
+        let read = |at: &usize| &row[*at];
+        assert_eq!(apply(ScalarOp::Eq, vec![col(0), col(1)]).eval(&read).unwrap(), Value::Null);
     }
 
     #[test]
@@ -1144,7 +1147,7 @@ mod tests {
         assert!(!same_value_domain(&row[0], &row[3]));
 
         // Exact numeric cross-domain (Int64 vs Decimal) succeeds.
-        assert_eq!(try_compare_values(&row[0], &row[2]).unwrap(), Some(Ordering::Equal));
+        assert_eq!(try_compare_values(&row[0], &row[2]).unwrap(), Ordering::Equal);
         assert_eq!(apply(ScalarOp::Eq, vec![col(0), col(2)]).eval(&read).unwrap(), Value::Bool(true));
 
         // Int64 vs Float64 and Decimal vs Float64 refuse instead of enum-discriminant order.

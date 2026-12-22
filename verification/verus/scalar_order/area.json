@@ -43,8 +43,8 @@
       "mutate": [
         {
           "file": "rust/crates/value/src/scalar_order.rs",
-          "find": "    } else if left > right {\n        Order::Greater",
-          "replace": "    } else if left >= right {\n        Order::Greater"
+          "find": "pub fn integers(left: i128, right: i128) -> Order {\n    if left < right {\n        Order::Less\n    } else if left > right {\n        Order::Greater",
+          "replace": "pub fn integers(left: i128, right: i128) -> Order {\n    if left < right {\n        Order::Less\n    } else if left >= right {\n        Order::Greater"
         }
       ],
       "expect": [

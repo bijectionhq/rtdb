@@ -22,6 +22,14 @@ An opener computes the digest with `Audience::digest`, whose signature is unchan
 `complete_through_us` covers the databases that the request resumed and those named in the first `named_in_pages` pages of the subscription.
 It says nothing about another database, and it is about when a change was acknowledged: a later page can carry an older commit time.
 
+=== Floats in native typed reads
+
+A native typed read has one order of floats for predicates, keys, groups, distinct counts and extrema: `-0` is below `+0`, and every NaN is one value above `+inf`.
+The predicate of a joined read used IEEE 754 before.
+Now `x = 0` does not match `-0`, `x = NaN` matches a NaN, and a NaN is greater than every number. A comparison with null stays unknown.
+The minimum of a series bucket that holds both zeros is `-0`, and its maximum `+0`.
+SQL is unchanged: both zeros are one number there.
+
 === Store admission
 
 `rtdb store-admission set --expected-generation N --revisions COMMIT[,COMMIT...]` names the RTDB builds that may write in a cell.

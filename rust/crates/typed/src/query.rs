@@ -856,7 +856,7 @@ enum MeasureFold {
     Count(Option<i64>),
     /// Non-null value count; increments only when the measured value is present.
     CountNonNull(Option<i64>),
-    /// Count of the groups that SQL makes of the non-null values ([`tuple_expr::RelationValue::grouped`]),
+    /// Distinct non-null value count under the canonical order of [`tuple_expr::RelationValue`],
     /// tracking exact transient bytes charged to the request [`Admission`] budget.
     CountDistinct { seen: BTreeSet<tuple_expr::RelationValue>, bytes: u64 },
     /// Integer and floating contributors share one exact state. See [`LinearSum`].
@@ -894,7 +894,7 @@ impl MeasureFold {
             (Self::CountDistinct { seen, bytes }, Some(value)) => {
                 let entry_bytes = (workspace::entry_bytes::<tuple_expr::RelationValue, ()>() + value.heap_bytes()) as u64;
                 budget.charge(entry_bytes)?;
-                if seen.insert(tuple_expr::RelationValue::grouped(value.clone())) {
+                if seen.insert(tuple_expr::RelationValue::canonical(value.clone())) {
                     *bytes = bytes.saturating_add(entry_bytes);
                 } else {
                     budget.release(entry_bytes);

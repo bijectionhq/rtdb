@@ -460,10 +460,10 @@ pub(crate) fn sql_eq_values(left: &Value, right: &Value, zone: rtdb_value::zone:
     Ok(ka.sql_eq(&kb))
 }
 
-/// Whether GROUP BY, DISTINCT and set operations put two values together, in `timezone` ([`OrderKey::same_group`]).
+/// Whether GROUP BY, DISTINCT and set operations put two values together, in `timezone` ([`OrderKey::same_sql_group`]).
 pub fn same_group_in_timezone(left: &Value, right: &Value, timezone: &str) -> Result<bool> {
     let zone = parse_zone(timezone)?;
-    Ok(OrderKey::from_value(left, zone)?.same_group(&OrderKey::from_value(right, zone)?))
+    Ok(OrderKey::from_value(left, zone)?.same_sql_group(&OrderKey::from_value(right, zone)?))
 }
 
 fn coefficient(value: &DecimalValue) -> BigInt {

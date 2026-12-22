@@ -139,6 +139,7 @@
 -- A join key that can hold a URI on both sides has no Bloom filter.
 -- A predicate that names an id selects every id of the column that SQL finds equal to it, including a keyword equal to a text.
 -- A join or membership test compares only rows whose keys share a hash, so every two values SQL equality calls equal in the session zone share it.
+-- SQL and native typed reads have different float profiles: here both signed zeros are one number, and a native typed read keeps them apart (`read.allium`).
 -- Both signed zeros, one instant in two units, a date and the instant it is placed at, and two spellings of a URI are equal keys.
 -- A comparison that a join decides itself has the result a filter gives it: integers and floats compare exactly, the zeros are equal and NaN is the greatest number.
 
