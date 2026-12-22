@@ -1269,6 +1269,9 @@ class ProtocolsShellTests(ShellCase):
             ("a fork or loss successor captures a feed baseline even when placed",
              "if meta.ancestors().is_empty() && meta.succeeds_loss().is_none() {",
              ("if !head.shard_placement().is_absent() || (meta.ancestors().is_empty() && meta.succeeds_loss().is_none()) {",)),
+            ("a feed page clears only while no ancestor erase has passed its baseline",
+             "if let Some(basis) = basis && self.adapter_feed_family_advanced(basis).await? {",
+             ("if false {",)),
             ("the live family probe shares read admission and checks again without a local apply",
              "let masks = self.handle.observe_family_mask().await?;",
              ("let masks = self.handle.admit_replica_read(None).await?.family_closure().clone();",)),
@@ -2425,7 +2428,7 @@ class ProtocolsShellTests(ShellCase):
             ("R112 resolve the named enrollment against keeper expiry and the pinned cursor",
              "let live = pin.filter(|pin| pin.holds(Some(witnessed)));", ("let live = pin;",)),
             ("R112 bind the opener and recheck the same pin around each live page",
-             "self.require_history_pin(request.after).await?;\n        page.map", ("page.map",)),
+             "self.require_history_pin(request.after).await?;\n        page.transpose().map", ("page.transpose().map",)),
             ("R112 check the same pin on a freshly opened Home before releasing an owner archive page",
              "self.archive_pin(request, pool, current.home()).await?", ("self.archive_pin(request, pool, home).await?",)),
         ):

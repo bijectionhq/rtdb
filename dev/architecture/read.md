@@ -1410,7 +1410,8 @@ This section records how release is gated, the endgame in which every release sp
 - `rtdb_database::delivery::cleared` ties the erasure closure check to the value it covers.
   `Answer<T>` pairs a computed answer with its own view and only `Answer::clear`, which rechecks that view's closure, yields a `Cleared<T>`.
   `Cleared::unerasable` is the other mint: it names why no erase can reach the reply (`NoErasable`).
-  Today only the writer-port unary reads and `SubscribeGlobalChanges` require it.
+  A capture that holds its basis instead clears its page through `DatabaseHandle::clear_family` (sealed databases and owner archives) or `HostedDatabase::adapter_clear_feed` (a live feed's own baseline), and `Cleared::relayed` marks a frame its origin already cleared.
+  The writer-port unary reads, `SubscribeGlobalChanges`, every change feed frame (`FeedFrame::Released`), `SealedChanges` and `SealedRead` require it, and `ReleasedFrames::cleared` holds the custody it carries until the last frame has entered the stream.
   The other paths check the closure beside their release, so their list is still kept by hand.
 - `Data.Place` carries no database answer: it computes the catalog's declared cell for a key the caller supplies and reads no row, so it takes no release.
 - `PoolEnvelope` reports pool limits, headroom and writer capacity, and `GrantRoots` publishes public verification material.

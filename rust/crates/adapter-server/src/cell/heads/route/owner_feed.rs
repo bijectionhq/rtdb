@@ -216,7 +216,7 @@ impl OwnerFeedPort {
     pub async fn sealed(
         heads: Arc<NodeHeads>, decoded: DecodedSealedChanges, scope: DecodedOwnerScope,
         authorized_pool: &str, opener: Arc<Principal>, origin: RequestOrigin,
-    ) -> Reply<(SealedChangeResponse, InterestIndex, AnswerRelease)> {
+    ) -> Reply<(Cleared<SealedChangeResponse>, InterestIndex, AnswerRelease)> {
         let request = decoded.range;
         let (port, _) = Self::open_archive(heads, OwnerFeedOpen {
             database: request.database, name: None, after: request.after, scope, pin_id: request.pin_id,
@@ -236,9 +236,9 @@ impl OwnerFeedPort {
             after_event: None, event_pages: None,
         }, Some((&snapshot.seat, &snapshot.head))).await?;
         let release = port.release_interest(&opener).await?;
-        snapshot.archive.check_family_closure().await.map_err(|error| refusal(&error))?;
+        let page = snapshot.archive.clear_family(SealedChangeResponse::Rows(page)).await.map_err(|error| refusal(&error))?;
         port.check_snapshot(request.after, &snapshot.seat).await?;
-        Ok((SealedChangeResponse::Rows(page), interests, release))
+        Ok((page, interests, release))
     }
 
     async fn capture_for_time(&self, after: u64, through: Option<u64>, partial: bool) -> Reply<OwnerSnapshot> {
@@ -423,10 +423,11 @@ impl ChangeFeedPort for OwnerFeedPort {
             Ok(None) => return Err(Reason::Unauthorized(Default::default())),
             Err(lapsed) => return Ok(FeedPage::AuthorityLapsed(lapsed)),
         };
-        snapshot.archive.check_family_closure().await.map_err(|error| refusal(&error))?;
+        let page = snapshot.archive.clear_family(page).await.map_err(|error| refusal(&error))?;
         self.check_snapshot(read.after, &snapshot.seat).await?;
+        let (page, closure) = page.split();
         Ok(match page? {
-            OwnerPage::Read(page) => FeedPage::Read(page, WitnessAdvances::default(), release),
+            OwnerPage::Read(page) => FeedPage::Read(closure.over(page), WitnessAdvances::default(), release),
             OwnerPage::Waiting => FeedPage::Waiting,
         })
     }

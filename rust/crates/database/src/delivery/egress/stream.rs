@@ -15,15 +15,27 @@ use logkeeper_contract::effects::{Monotonic, WallClock};
 use rtdb_trust::release::AnswerRelease;
 use rtdb_value::error::{Anomaly, Result};
 
-use crate::delivery::DeliveryCutoff;
+use crate::delivery::{DeliveryCutoff, DeliveryGrant, cleared::Cleared};
 
 /// One batch of a long-lived answer stream's frames, released together by the authority minted for them.
 pub struct ReleasedFrames<T> {
     frames: VecDeque<T>,
     cutoff: DeliveryCutoff,
+    /// The custody the frames' closure check left, held and checked until the last frame has entered the stream.
+    custody: Vec<DeliveryGrant>,
 }
 
 impl<T> ReleasedFrames<T> {
+    /// [`Self::release`] for frames whose erasure closure was rechecked after their read, or that no erase can reach.
+    pub fn cleared(
+        frames: Cleared<Vec<T>>, release: AnswerRelease, monotonic: Arc<dyn Monotonic>, wall: Arc<dyn WallClock>,
+    ) -> Result<Self> {
+        let (frames, custody) = frames.into_parts();
+        custody.iter().try_for_each(DeliveryGrant::check)?;
+        custody.iter().for_each(DeliveryGrant::observe_answer);
+        Ok(Self { custody, ..Self::release(frames, release, monotonic, wall)? })
+    }
+
     /// Consumes `release` for `frames`: they may enter their stream until the release's earliest window, and at most
     /// one answer window from now, lapses.
     pub fn release(
@@ -42,7 +54,7 @@ impl<T> ReleasedFrames<T> {
     }
 
     fn under(frames: Vec<T>, cutoff: DeliveryCutoff) -> Self {
-        Self { frames: frames.into(), cutoff }
+        Self { frames: frames.into(), cutoff, custody: Vec::new() }
     }
 
     /// The cutoff every frame of this batch is fenced by, which a routed origin caps its keeper witness by
@@ -58,6 +70,10 @@ impl<T> ReleasedFrames<T> {
         if !self.cutoff.is_live() {
             self.frames.clear();
             return Some(Err(lapsed()));
+        }
+        if let Err(error) = self.custody.iter().try_for_each(DeliveryGrant::check) {
+            self.frames.clear();
+            return Some(Err(error));
         }
         Some(Ok(frame))
     }

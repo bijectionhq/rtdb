@@ -657,6 +657,7 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
     let held = InflightBasis::of(&stale);
     let attachment = Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(&follower), Arc::clone(&cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open));
     let feed = attachment.placed().adapter_feed_family_basis().await.unwrap().unwrap();
+    assert!(attachment.placed().adapter_clear_feed(Some(&feed), ()).await.unwrap().is_some());
     let cancellation = CancellationToken::new();
     let query = rtdb_adapter_api::typed::queries(&count_at(child_db, post_erased_pos).queries).unwrap().remove(0).query;
     let until = rtdb_effects::system::monotonic().now().saturating_add(std::time::Duration::from_secs(10));
@@ -679,6 +680,7 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
         stale.cut().basis.position(), None, None, Some(stale.cut().system_time), &watch, Some(&feed), &cancellation,
     ).await.unwrap();
     assert!(matches!(advanced, FeedAdvance::FamilyMaskAdvanced));
+    assert!(attachment.placed().adapter_clear_feed(Some(&feed), ()).await.unwrap().is_none(), "a page read before the ancestor's erase never clears");
     assert_eq!(bounded(Some(post_erased_pos), None).await.unwrap().0.answers[0].answer, Answer::Count(0));
     assert_eq!(bounded(None, Some(post_erased_pos)).await.unwrap().0.answers[0].answer, Answer::Count(1));
     assert_eq!(follower.follower_head().unwrap().cut(), stale.cut());

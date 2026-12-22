@@ -46,7 +46,7 @@ use rtdb_budget::{
     traffic_lane::{LaneConcurrencyGate, LaneConcurrencyLimits, LanePermit, TRAFFIC_LANE_HEADER, TrafficLane},
 };
 use rtdb_database::ReadConsistency;
-use rtdb_database::delivery::{DeliveryCutoff, DeliveryGrant, RelayWitness, egress::{StreamEgress, routed_answer_cutoff, stream::ReleasedFrames}, parse_relay_witness_header, relay_witness_header};
+use rtdb_database::delivery::{DeliveryCutoff, DeliveryGrant, RelayWitness, cleared::Cleared, egress::{StreamEgress, routed_answer_cutoff, stream::ReleasedFrames}, parse_relay_witness_header, relay_witness_header};
 use crate::cell::heads::route::{BoundHeads, NodeHeads, OwnerFeedOpen, OwnerFeedPort};
 use crate::verbs;
 use crate::protocol::{
@@ -406,7 +406,7 @@ fn released_feed(
                     yield reply;
                 }
                 FeedFrame::Released(replies, release) => {
-                    let mut frames = ReleasedFrames::release(replies, release, Arc::clone(&monotonic), Arc::clone(&wall))
+                    let mut frames = ReleasedFrames::cleared(replies, release, Arc::clone(&monotonic), Arc::clone(&wall))
                         .map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))?;
                     let origin = match &witness {
                         FeedWitness::Origin(database) => Some(to_wire_witness(&origin_witness(database.serving(), frames.cutoff()).await?)),
@@ -458,7 +458,7 @@ pub(crate) fn relayed_feed(
             held = Some(judged);
             let release = AnswerRelease::relayed(session.answer(), &judged, &anchor, &ticks)
                 .ok_or_else(relay_read_deadline)?;
-            yield FeedFrame::Released(vec![reply], release);
+            yield FeedFrame::Released(Cleared::relayed(vec![reply], &judged), release);
         }
     };
     released_feed(Box::pin(feed), monotonic, wall, if routed { FeedWitness::Forward } else { FeedWitness::Unrouted })

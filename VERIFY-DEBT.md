@@ -2421,6 +2421,10 @@ Written, not run (no cargo, no terraform under the owner rule):
   the shell gates `authz-read-release`, `global-expectation` and `section-coverage` with their mutants, and the release-path export of `verification/authz`.
   Open: a reply relayed from a peer writer carries no relay witness, so the hop that forwards it does not bound its delivery.
   Nothing was compiled, proved or run.
+- refactor(adapter): change feed frames, sealed changes pages and sealed reads leave only as `Cleared`, minted by the closure check of their own basis or by a named reason they owe none.
+  Owes a build of `rtdb-database`, `rtdb-cell` and `rtdb-adapter-server` (its tests now enable `rtdb-database/test-support`), the unit tests of `rtdb-adapter-server` (`verbs`, `data::adapter`), the host tests `sealed_changes`, `flight` and `noninterference`,
+  the shell gates `authz-read-release`, `change-feed`, `sealed-changes`, `owner-archive-passive`, `sub-reader-common-to`, `sub-reader-pin-bound` and `suspension` with their mutants, and the release-path export of `verification/authz` (`ReleasedFrames::cleared` wraps `release`).
+  Nothing was compiled, proved or run.
 - fix(writer)!: a writer that opens a woken segment takes only the image its genesis names, on a basis that verifies.
   Nothing was compiled, tested, proved or run through a gate.
   Owes `cargo test --locked -p rtdb-writer pipeline::tests::seated` (new: `a_wake_opens_only_from_the_image_its_genesis_names`), `cargo test --locked -p rtdb-cell -p rtdb-adapter-server -p rtdb-host`,

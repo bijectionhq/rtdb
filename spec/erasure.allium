@@ -425,7 +425,8 @@ rule FamilyReadAdmitsCommittedErase {
 -- It is served only while the witness's upper bound lies strictly before the earliest such deadline less EraseInflight::DELIVERY_MARGIN, so its round provably began with enough margin for its delivery window to complete before the deadline whichever f answering keepers are faulty; a straddling, inside-margin, or unavailable witness refuses ErasedSinceBasis.
 -- A lower bound would not do: one slow faulty answer drags it arbitrarily far back.
 -- A writer-port read returns its reply only with its closure check, or with the named reason no erase can reach it (delivery::cleared::Cleared).
--- The exempt replies are the global generations, the fence register, the owner counters, a reaction's lane and layout, and an index's build coverage: each says nothing about a row.
+-- A change feed frame, a sealed changes page and a sealed read require the same evidence, and a relayed feed frame was cleared by the node that read it.
+-- The exempt replies are the database's history floors, the global generations, the fence register, the owner counters, a reaction's lane and layout, and an index's build coverage: each says nothing about a row.
 -- A live feed takes the closure when it opens and ends IncompleteHistory once an inherited unit mask advances, since an inherited mask has no position on its line.
 -- A sealed continuation stamps the admitted head's erasure fingerprint and refuses a resume under any other before reading a row: section, scan, census, ranked and native query continuations alike.
 -- A protected answer's delivery window (host monotonic, PLAINTEXT_DELIVERY_WINDOW) fits inside EraseInflight::DELIVERY_MARGIN, which is shorter than the least legal in-flight bound (keeper time, EraseInflight::MIN), so a single answer never needs the deadline judgment.

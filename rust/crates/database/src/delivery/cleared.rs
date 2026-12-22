@@ -6,7 +6,7 @@ use std::sync::Arc;
 use rtdb_value::error::Result;
 use tokio_util::sync::CancellationToken;
 
-use super::DeliveryGrant;
+use super::{DeliveryGrant, RelayWitness};
 use crate::feeds::AdapterReadDelivery;
 
 /// A computed answer together with the view it was read from. Only [`Self::clear`] turns it into something a transport
@@ -52,6 +52,8 @@ pub enum NoErasable {
     ReactionLayout,
     /// The name, lease and coverage counts of an index under construction.
     IndexCoverage,
+    /// The positions and times below which a database no longer restores or retains history, and who holds them.
+    HistoryFloors,
 }
 
 /// A value whose closure check has passed, with the custody that check left, or a value no erase can reach.
@@ -67,9 +69,49 @@ impl<T> Cleared<T> {
         Self { value, grants: Vec::new() }
     }
 
+    /// A value whose fork-family check has just passed. Only the check itself calls this.
+    pub(crate) fn checked(value: T) -> Self {
+        Self { value, grants: Vec::new() }
+    }
+
+    /// An answer another node cleared before it sent it, under the keeper witness it carries. The release minted from
+    /// that witness bounds how long this node may forward it.
+    pub fn relayed(value: T, _witness: &RelayWitness) -> Self {
+        Self { value, grants: Vec::new() }
+    }
+
+    /// An answer no read produced, for a test of what a transport does with one.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn fixture(value: T) -> Self {
+        Self { value, grants: Vec::new() }
+    }
+
+    pub fn value(&self) -> &T {
+        &self.value
+    }
+
+    /// The value, and its passed check for the reply built from it ([`Cleared::over`]).
+    pub fn split(self) -> (T, Cleared<()>) {
+        (self.value, Cleared { value: (), grants: self.grants })
+    }
+
     /// The value and the custody its transport holds and checks until the handoff.
     pub fn into_parts(self) -> (T, Vec<DeliveryGrant>) {
         (self.value, self.grants)
+    }
+}
+
+impl Cleared<()> {
+    /// The reply built from the value this check covered.
+    pub fn over<U>(self, reply: U) -> Cleared<U> {
+        Cleared { value: reply, grants: self.grants }
+    }
+}
+
+impl<T, E> Cleared<std::result::Result<T, E>> {
+    /// The cleared answer of a read that produced one, or the read's refusal.
+    pub fn transpose(self) -> std::result::Result<Cleared<T>, E> {
+        Ok(Cleared { value: self.value?, grants: self.grants })
     }
 }
 

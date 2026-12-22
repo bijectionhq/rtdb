@@ -6,6 +6,7 @@ use rtdb_value::{error::{Anomaly, Result}, coord::Cut as Basis};
 
 use super::read_capture::CapturedHead;
 use super::DatabaseHandle;
+use super::delivery::cleared::Cleared;
 use super::read_progress::{self, InflightBasis};
 
 use rtdb_value::cut_selection;
@@ -264,6 +265,14 @@ impl DatabaseHandle {
             report.observe_cover(masks.admitted_custody_edeps().max())?;
         }
         current
+    }
+
+    /// Clears `value` for delivery once the family of the basis it was read at is rechecked.
+    pub async fn clear_family<T>(
+        &self, basis: &InflightBasis, report: Option<&rtdb_typed::read::ReadReport>, value: T,
+    ) -> Result<Cleared<T>> {
+        self.check_current_family(basis, report).await?;
+        Ok(Cleared::checked(value))
     }
 
     fn followed_handle(&self) -> Result<&super::Followed> {

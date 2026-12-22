@@ -22,6 +22,7 @@ use rtdb_value::error::{Anomaly, Result};
 use crate::protocol::lifecycle::refusal;
 use crate::protocol::release::UnaryAnswer;
 use rtdb_auth::AnswerRelease;
+use rtdb_database::delivery::cleared::Cleared;
 use rtdb_trust::authorization::DirectoryRead;
 
 use super::basis_bytes;
@@ -332,11 +333,11 @@ impl BoundHeads {
 
     pub async fn sealed_changes(
         &self, request: DecodedSealedChanges,
-    ) -> Reply<(crate::protocol::SealedChangeResponse, crate::protocol::interests::InterestIndex, rtdb_auth::AnswerRelease)> {
+    ) -> Reply<(Cleared<crate::protocol::SealedChangeResponse>, crate::protocol::interests::InterestIndex, rtdb_auth::AnswerRelease)> {
         self.sealed_changes_read(request).await
     }
 
-    pub async fn sealed_read(&self, request: DecodedSealedRead) -> Reply<(proto::ReadPage, rtdb_auth::AnswerRelease)> {
+    pub async fn sealed_read(&self, request: DecodedSealedRead) -> Reply<(Cleared<proto::ReadPage>, rtdb_auth::AnswerRelease)> {
         self.sealed_snapshot_read(request).await
     }
 

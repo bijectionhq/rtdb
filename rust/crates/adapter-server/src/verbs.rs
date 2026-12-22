@@ -12,6 +12,7 @@ use rtdb_adapter_api::typed as typed_wire;
 use crate::protocol::database::{admit, rebound, to_wire};
 use crate::protocol::release::UnaryAnswer;
 use rtdb_auth::AnswerRelease;
+use rtdb_database::delivery::cleared::{Cleared, NoErasable};
 use std::{collections::{BTreeMap, BTreeSet, HashMap}, future::Future, sync::Arc};
 
 use bytes::Bytes;
@@ -491,9 +492,9 @@ pub fn change_feed<P: ChangeFeedPort>(
                                 if let Some(mut baseline) = retained.clone().filter(|floor| floor.collected_before > 0) {
                                     let delivered = port.retained_floor_for(&mut baseline, &interests, Some(id)).await;
                                     if let Some((ids, release)) = delivered {
-                                        yield FeedFrame::Released(vec![reply(Reply::RetainedFloorAdvanced(proto::RetainedFloorAdvanced {
+                                        yield FeedFrame::Released(Cleared::unerasable(vec![reply(Reply::RetainedFloorAdvanced(proto::RetainedFloorAdvanced {
                                             at: position, retained: Some(baseline), interests: ids,
-                                        }))], release);
+                                        }))], NoErasable::HistoryFloors), release);
                                     }
                                 }
                             }
@@ -576,9 +577,9 @@ pub fn change_feed<P: ChangeFeedPort>(
                             floors = Some(next.clone());
                             let delivered = if rose { port.floors_for(&mut next, &interests).await } else { None };
                             if let Some((ids, release)) = delivered {
-                                yield FeedFrame::Released(vec![reply(Reply::FloorsAdvanced(proto::RestorableFloorsAdvanced {
+                                yield FeedFrame::Released(Cleared::unerasable(vec![reply(Reply::FloorsAdvanced(proto::RestorableFloorsAdvanced {
                                     at: position, floors: Some(next), interests: ids,
-                                }))], release);
+                                }))], NoErasable::HistoryFloors), release);
                             }
                         }
                         Ok(None) => floors = None,
@@ -600,9 +601,9 @@ pub fn change_feed<P: ChangeFeedPort>(
                         retained = Some(next.clone());
                         let delivered = port.retained_floor_for(&mut next, &interests, None).await;
                         if let Some((ids, release)) = delivered {
-                            yield FeedFrame::Released(vec![reply(Reply::RetainedFloorAdvanced(proto::RetainedFloorAdvanced {
+                            yield FeedFrame::Released(Cleared::unerasable(vec![reply(Reply::RetainedFloorAdvanced(proto::RetainedFloorAdvanced {
                                 at: position, retained: Some(next), interests: ids,
-                            }))], release);
+                            }))], NoErasable::HistoryFloors), release);
                         }
                     }
                 }
@@ -640,7 +641,20 @@ pub fn change_feed<P: ChangeFeedPort>(
                     Ok(FeedPage::Waiting) => {
                         owed = false;
                     }
-                    Ok(FeedPage::Read(RowChangeResponse::Page(page), advances, release)) => {
+                    Ok(FeedPage::Read(answer, advances, release)) => {
+                        let (response, closure) = answer.split();
+                        let page = match response {
+                            RowChangeResponse::Page(page) => page,
+                            RowChangeResponse::Restored { cap, at, cap_time_micros } => {
+                                // A cursor in [cap, at) receives the marker.
+                                if cap > position || position >= at {
+                                    Err(internal_status("invalid adapter changes restore position", RefusalEffect::NotApplied))?;
+                                }
+                                let restored = reply(Reply::Restored(proto::ChangesRestored { cap: Some(cap), at: Some(at), cap_time_micros }));
+                                yield FeedFrame::Released(closure.over(vec![restored]), release);
+                                break;
+                            }
+                        };
                         data::change_page(&page, &open, position, after_event.as_ref(), &interests)?;
                         let through = page.through.as_ref().map_or(position, |cut| cut.position);
                         let progressed = through > position || page.through_event != after_event;
@@ -683,21 +697,12 @@ pub fn change_feed<P: ChangeFeedPort>(
                             }
                         }
                         if !released.is_empty() {
-                            yield FeedFrame::Released(released, release);
+                            yield FeedFrame::Released(closure.over(released), release);
                         }
                         // A bounded feed ends at its complete page at the limit, after the invalidations drained there.
                         if progressed && open.through == Some(through) && after_event.is_none() {
                             break;
                         }
-                    }
-                    Ok(FeedPage::Read(RowChangeResponse::Restored { cap, at, cap_time_micros }, _, release)) => {
-                        // A cursor in [cap, at) receives the marker.
-                        if cap > position || position >= at {
-                            Err(internal_status("invalid adapter changes restore position", RefusalEffect::NotApplied))?;
-                        }
-                        let restored = reply(Reply::Restored(proto::ChangesRestored { cap: Some(cap), at: Some(at), cap_time_micros }));
-                        yield FeedFrame::Released(vec![restored], release);
-                        break;
                     }
                     Err(reason) => {
                         yield FeedFrame::Control(reply(refused(reason)));
@@ -1267,11 +1272,15 @@ pub async fn sealed_changes(
 /// A sealed-changes answer as its reply, checked against the request: a page under an Exact seal of its cut, or the
 /// marker of the restore the cursor sits in, each released by the release its read minted; or a refusal.
 pub(crate) fn sealed_changes_reply(
-    request: SealedChangeRange, answer: Outcome<(crate::protocol::SealedChangeResponse, InterestIndex, AnswerRelease)>,
+    request: SealedChangeRange, answer: Outcome<(Cleared<crate::protocol::SealedChangeResponse>, InterestIndex, AnswerRelease)>,
 ) -> Result<UnaryAnswer<proto::SealedChangesReply>, Status> {
     use crate::protocol::SealedChangeResponse;
     use proto::sealed_changes_reply::Outcome;
     let database_id = to_wire(request.database);
+    let answer = answer.map(|(response, interests, release)| {
+        let (response, closure) = response.split();
+        (response, interests, (closure, release))
+    });
     let (outcome, release) = match answer {
         Ok((SealedChangeResponse::Rows(RowChangeResponse::Page(page)), interests, release)) => {
             if request.indexed {
@@ -1298,7 +1307,7 @@ pub(crate) fn sealed_changes_reply(
     };
     let reply = proto::SealedChangesReply { database_id, outcome: Some(outcome) };
     Ok(match release {
-        Some(release) => UnaryAnswer::released(reply, release),
+        Some((closure, release)) => UnaryAnswer::cleared(closure.over(reply), release),
         None => UnaryAnswer::refused(reply),
     })
 }
@@ -1313,7 +1322,7 @@ pub async fn sealed_read(
             let (database, at, queries, work) = (decoded.database, decoded.at, decoded.queries.len(), decoded.work.clone());
             let result = backend.sealed_read(decoded).await;
             if let Ok((page, _)) = &result {
-                directory::sealed_read_page(page, &database.0, at, queries, work.enabled())?;
+                directory::sealed_read_page(page.value(), &database.0, at, queries, work.enabled())?;
             }
             (database, result, work)
         }
@@ -1324,9 +1333,10 @@ pub async fn sealed_read(
     };
     let database_id = Bytes::copy_from_slice(&database.0);
     Ok(match result {
-        Ok((page, release)) => UnaryAnswer::released(
-            proto::SealedReadReply { database_id, outcome: Some(Outcome::Page(page)) }, release,
-        ),
+        Ok((page, release)) => {
+            let (page, closure) = page.split();
+            UnaryAnswer::cleared(closure.over(proto::SealedReadReply { database_id, outcome: Some(Outcome::Page(page)) }), release)
+        }
         Err(reason) => UnaryAnswer::refused(proto::SealedReadReply {
             database_id, outcome: Some(Outcome::Refusal(read_refusal_with_work(Verb::SealedRead, reason, &work))),
         }),

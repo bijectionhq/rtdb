@@ -15,7 +15,7 @@ use rtdb_value::{coord::{DatabaseId, Version}, timestamp::Timestamp};
 use uuid::Uuid;
 
 use crate::PoolLogs;
-use rtdb_database::{read_capture::CapturedHead, read_files::DatabaseFiles};
+use rtdb_database::{delivery::cleared::Cleared, read_capture::CapturedHead, read_files::DatabaseFiles};
 use crate::cut_views::{CutView, CutViews, HeadSelector};
 use crate::head_evidence::{self, BindingRefusal, ConfirmedHead, NameGone};
 use rtdb_pool_feed::{FeedChange, FeedEndKind, FeedStanding, PoolFeed, PoolFeedVerifier};
@@ -146,10 +146,10 @@ impl SealedDatabase {
     pub fn head(&self) -> &CapturedHead { &self.head }
 
 
-    /// An encoded page may have taken long enough for a new closure to overtake its read.
-    pub async fn check_family_closure(&self, report: Option<&rtdb_typed::read::ReadReport>) -> Result<()> {
+    /// Clears an encoded page for delivery: it may have taken long enough for a new closure to overtake its read.
+    pub async fn clear_family<T>(&self, report: Option<&rtdb_typed::read::ReadReport>, page: T) -> Result<Cleared<T>> {
         let basis = rtdb_database::read_progress::InflightBasis::of(&self.head);
-        self.view.handle().check_current_family(&basis, report).await
+        self.view.handle().clear_family(&basis, report, page).await
     }
 
     pub fn files(&self) -> DatabaseFiles { self.view.handle().files() }

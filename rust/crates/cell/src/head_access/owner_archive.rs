@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use crate::cut_views::CutView;
 use logkeeper_contract::{Head, PoolId};
-use rtdb_database::{read_capture::CapturedHead, read_files::DatabaseFiles};
+use rtdb_database::{delivery::cleared::Cleared, read_capture::CapturedHead, read_files::DatabaseFiles};
 use rtdb_history::certificate::{SealedFrame, Selection, SingleLogTimeWitness, VerifiedOwnerPage};
 use rtdb_log::restorable_floor::RestorableFloor;
 use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
@@ -119,7 +119,8 @@ impl OwnerArchive {
         rtdb_fold_persisted::persisted::recorded_time(self.home.state(), &self.opener.buffers(), through).await
     }
 
-    pub async fn check_family_closure(&self) -> Result<()> {
-        self.view.handle().require_current_family(&rtdb_database::read_progress::InflightBasis::of(&self.home)).await
+    /// Clears a page read from this archive once the home's family is rechecked.
+    pub async fn clear_family<T>(&self, page: T) -> Result<Cleared<T>> {
+        self.view.handle().clear_family(&rtdb_database::read_progress::InflightBasis::of(&self.home), None, page).await
     }
 }

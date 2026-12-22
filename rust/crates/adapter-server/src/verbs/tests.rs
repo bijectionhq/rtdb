@@ -1316,7 +1316,7 @@ impl change_feed::ChangeFeedPort for FeedBackend {
         }
         if let Some((cap, at)) = self.restored {
             return Ok(change_feed::FeedPage::Read(
-                RowChangeResponse::Restored { cap, at, cap_time_micros: Some(5) }, Default::default(),
+                Cleared::fixture(RowChangeResponse::Restored { cap, at, cap_time_micros: Some(5) }), Default::default(),
                 rtdb_auth::AnswerRelease::for_configured_read(),
             ));
         }
@@ -1342,14 +1342,14 @@ impl change_feed::ChangeFeedPort for FeedBackend {
         } else {
             vec![]
         };
-        Ok(change_feed::FeedPage::Read(RowChangeResponse::Page(proto::RowChangePage {
+        Ok(change_feed::FeedPage::Read(Cleared::fixture(RowChangeResponse::Page(proto::RowChangePage {
             edep_evidence: None,
             certificate: read.open.through.map(|_| proto::CutCertificate { version: head, ..Default::default() }),
             frame: None, owner_complete_through: None,
             after: read.after, through: Some(cut(head)), groups, rows: Vec::new(), sealed: None,
             after_event: None, through_event: None,
             range_completeness: Vec::new(),
-        }), self.witness_advances(read.interests, head), rtdb_auth::AnswerRelease::for_configured_read()))
+        })), self.witness_advances(read.interests, head), rtdb_auth::AnswerRelease::for_configured_read()))
     }
 
     async fn advanced(&self, read: change_feed::FeedRead<'_, Self::Authority>, _witnessed: Option<u64>) -> Outcome<()> {
@@ -1457,6 +1457,7 @@ fn open_feed(backend: &FeedBackend, open: proto::ChangesOpen, memory: usize) -> 
                 vec![Ok(reply)]
             }
             Ok(change_feed::FeedFrame::Released(replies, _)) => {
+                let (replies, _) = replies.split();
                 assert!(replies.iter().all(change_feed::answers));
                 replies.into_iter().map(Ok).collect()
             }
@@ -1630,6 +1631,7 @@ async fn a_feed_page_leaves_under_its_release_and_every_other_reply_as_control()
     let Some(Ok(change_feed::FeedFrame::Control(registered))) = frames.next().await else { panic!("the interest registers as control") };
     assert!(matches!(registered.outcome, Some(Outcome::Registered(_))));
     let Some(Ok(change_feed::FeedFrame::Released(page, _))) = frames.next().await else { panic!("the page leaves under its release") };
+    let (page, _) = page.split();
     assert!(matches!(page.as_slice(), [proto::ChangesReply { outcome: Some(Outcome::Page(_)), .. }]));
     assert!(page.iter().all(change_feed::answers));
     assert!(!change_feed::answers(&registered));
@@ -3822,11 +3824,11 @@ fn a_sealed_changes_reply_carries_an_exact_seal_of_its_cut_and_relays_a_refusal(
 
     for invalid in [None, Some(seal(3, proto::SealKind::Covering)), Some(seal(4, proto::SealKind::Exact))] {
         let answer = Ok(RowChangeResponse::Page(page(invalid)));
-        assert_eq!(sealed_changes_reply(range, answer.map(|response| (SealedChangeResponse::Rows(response), interests(), rtdb_auth::AnswerRelease::for_configured_read()))).unwrap_err().code(), tonic::Code::Internal);
+        assert_eq!(sealed_changes_reply(range, answer.map(|response| (Cleared::fixture(SealedChangeResponse::Rows(response)), interests(), rtdb_auth::AnswerRelease::for_configured_read()))).unwrap_err().code(), tonic::Code::Internal);
     }
 
     let answer = Ok(RowChangeResponse::Page(page(Some(seal(3, proto::SealKind::Exact)))));
-    let reply = sealed_changes_reply(range, answer.map(|response| (SealedChangeResponse::Rows(response), interests(), rtdb_auth::AnswerRelease::for_configured_read()))).unwrap();
+    let reply = sealed_changes_reply(range, answer.map(|response| (Cleared::fixture(SealedChangeResponse::Rows(response)), interests(), rtdb_auth::AnswerRelease::for_configured_read()))).unwrap();
     let (reply, release) = reply.into_parts();
     assert!(release.is_some(), "a sealed page leaves only under its release");
     assert_eq!(reply.database_id, request.database_id);
@@ -3860,9 +3862,9 @@ fn a_sealed_changes_reply_carries_an_exact_seal_of_its_cut_and_relays_a_refusal(
         guard_index: None,
     });
     let restored = Ok(RowChangeResponse::Restored { cap: 1, at: 2, cap_time_micros: None });
-    assert!(sealed_changes_reply(range, restored.map(|response| (SealedChangeResponse::Rows(response), interests(), rtdb_auth::AnswerRelease::for_configured_read()))).is_ok(), "a cursor in [cap, at) gets the marker");
+    assert!(sealed_changes_reply(range, restored.map(|response| (Cleared::fixture(SealedChangeResponse::Rows(response)), interests(), rtdb_auth::AnswerRelease::for_configured_read()))).is_ok(), "a cursor in [cap, at) gets the marker");
     let outside = Ok(RowChangeResponse::Restored { cap: 2, at: 3, cap_time_micros: None });
-    assert_eq!(sealed_changes_reply(range, outside.map(|response| (SealedChangeResponse::Rows(response), interests(), rtdb_auth::AnswerRelease::for_configured_read()))).unwrap_err().code(), tonic::Code::Internal);
+    assert_eq!(sealed_changes_reply(range, outside.map(|response| (Cleared::fixture(SealedChangeResponse::Rows(response)), interests(), rtdb_auth::AnswerRelease::for_configured_read()))).unwrap_err().code(), tonic::Code::Internal);
     let (reply, release) = sealed_changes_reply(range, Err(expired.clone())).unwrap().into_parts();
     assert!(release.is_none(), "a refusal carries no answer and takes no release");
     assert_eq!(reply.outcome, Some(proto::sealed_changes_reply::Outcome::Refusal(proto::Refusal::new(expired, RefusalEffect::NotApplied))));

@@ -850,10 +850,10 @@ class TrustShellTests(ShellCase):
             ("collection advance", "RetainedFloorAdvanced", "retained: Some(next)", 32),
         ):
             message = "RestorableFloorsAdvanced" if outcome == "FloorsAdvanced" else outcome
-            original = (f"yield FeedFrame::Released(vec![reply(Reply::{outcome}(proto::{message} {{\n"
+            original = (f"yield FeedFrame::Released(Cleared::unerasable(vec![reply(Reply::{outcome}(proto::{message} {{\n"
                         f"{' ' * spaces}at: position, {field}, interests: ids,\n"
-                        f"{' ' * (spaces - 4)}}}))], release);")
-            control = original.replace("Released(vec![", "Control(").replace("], release);", ");")
+                        f"{' ' * (spaces - 4)}}}))], NoErasable::HistoryFloors), release);")
+            control = original.replace("Released(Cleared::unerasable(vec![", "Control(").replace("], NoErasable::HistoryFloors), release);", ");")
             self.check_rejected_replacements(
                 "authz-read-release", f"{advance} leaves as a released feed answer", original, (control,))
         for law, original, mutant in (
@@ -1265,7 +1265,7 @@ class TrustShellTests(ShellCase):
             ("every upstream Changes frame is released again under the meet of the witnesses it and its predecessors carried",
              "let judged = held.map_or(arrived, |held| held.meet(&arrived));", "let judged = arrived;"),
             ("every upstream Changes frame is released again under the meet of the witnesses it and its predecessors carried",
-             "yield FeedFrame::Released(vec![reply], release);", "yield FeedFrame::Control(reply);"),
+             "yield FeedFrame::Released(Cleared::relayed(vec![reply], &judged), release);", "yield FeedFrame::Control(reply);"),
             ("every upstream Changes frame is released again under the meet of the witnesses it and its predecessors carried",
              "session.answer(), &judged, &anchor, &ticks", "session.answer(), &judged, &RelayAnchor::sample(&ticks), &ticks"),
             ("the writer feed relay requests and spends per-frame witnesses from its anchor",

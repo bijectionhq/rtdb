@@ -32,6 +32,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{
     AttachmentHealth, DatabaseHandle, MinCut, ReplicaCut, ReplicaRead, Source,
+    delivery::cleared::Cleared,
     feeds::{ChangePage, ChangeSource, Changes, MultiFollowerProgress, change_page},
     held_read::HeldRead,
     read_capture::CapturedHead,
@@ -1769,6 +1770,15 @@ impl HostedDatabase {
             let masks = self.handle.observe_family_mask().await?;
             Ok(masks.inherited_unit_masks_advanced_since(&basis.0))
         }).await
+    }
+
+    /// Clears a feed page read since `basis` was taken: `None` once an ancestor's erase advanced past it. A database
+    /// with no ancestor has no basis, and no family erase reaches its pages.
+    pub async fn adapter_clear_feed<T>(&self, basis: Option<&FeedFamilyBasis>, page: T) -> Result<Option<Cleared<T>>> {
+        if let Some(basis) = basis && self.adapter_feed_family_advanced(basis).await? {
+            return Ok(None);
+        }
+        Ok(Some(Cleared::checked(page)))
     }
 
     /// Waits for a watched applied touch, a progress boundary, or a new ancestor mask.

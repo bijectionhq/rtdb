@@ -64,16 +64,13 @@ impl FeedPort {
         Ok(())
     }
 
-    async fn require_feed_family(&self) -> Outcome<()> {
+    /// Clears what was read since the feed opened, unless an ancestor's erase advanced past the feed's baseline.
+    async fn clear_feed_family<T>(&self, read: T) -> Outcome<Cleared<T>> {
         let attachment = self.opened.attachment();
         let basis = self.family_basis.get_or_try_init(|| attachment.adapter_feed_family_basis()).await
             .map_err(|error| refusal_of(&error))?;
-        if let Some(basis) = basis
-            && attachment.adapter_feed_family_advanced(basis).await.map_err(|error| refusal_of(&error))?
-        {
-            return Err(Reason::IncompleteHistory(proto::Empty {}));
-        }
-        Ok(())
+        attachment.adapter_clear_feed(basis.as_ref(), read).await.map_err(|error| refusal_of(&error))?
+            .ok_or(Reason::IncompleteHistory(proto::Empty {}))
     }
 
     async fn floor_delivery(
@@ -131,7 +128,7 @@ impl FeedPort {
         if !lapsed.is_empty() { return Ok(FeedPage::AuthorityLapsed(lapsed)); }
         let lapsed = self.keyed_lapsed(request.interests).await;
         if !lapsed.is_empty() { return Ok(FeedPage::lapsed(lapsed)); }
-        self.require_feed_family().await?;
+        self.clear_feed_family(()).await.map(drop)?;
         self.require_history_pin(request.after).await?;
         let attachment = self.opened.attachment();
         let head = if request.interests.has_witnesses() {
@@ -151,9 +148,9 @@ impl FeedPort {
             Err(lapsed) => return Ok(FeedPage::AuthorityLapsed(lapsed)),
         };
         if !invalid.is_empty() { return Ok(FeedPage::Lapsed(invalid)); }
-        self.require_feed_family().await?;
+        let page = self.clear_feed_family(page).await?;
         self.require_history_pin(request.after).await?;
-        page.map(|page| FeedPage::Read(page, advances, release))
+        page.transpose().map(|page| FeedPage::Read(page, advances, release))
     }
 
     async fn keyed_lapsed(&self, interests: &InterestIndex<ReadCall>) -> Vec<(InterestId, Reason)> {

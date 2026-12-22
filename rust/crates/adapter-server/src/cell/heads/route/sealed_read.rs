@@ -14,7 +14,7 @@ use super::sealed_changes::sealed_error;
 use super::*;
 
 impl BoundHeads {
-    pub(super) async fn sealed_snapshot_read(&self, request: DecodedSealedRead) -> Reply<(proto::ReadPage, AnswerRelease)> {
+    pub(super) async fn sealed_snapshot_read(&self, request: DecodedSealedRead) -> Reply<(Cleared<proto::ReadPage>, AnswerRelease)> {
         let id = uuid::Uuid::from_bytes(request.database.0);
         let queries = request.queries;
         let (pool, scope) = self.sealed_read_scope(id).await?;
@@ -95,16 +95,16 @@ impl BoundHeads {
                 return Err(Reason::Unavailable(Empty {}));
             }
             let release = self.sealed_read_release(id).await?;
-            sealed.check_family_closure(Some(&request.work)).await.map_err(|error| refusal(&error))?;
-            Ok(release)
+            let page = sealed.clear_family(Some(&request.work), page).await.map_err(|error| refusal(&error))?;
+            Ok((page, release))
         }.await;
-        let release = match current {
-            Ok(release) => release,
+        let (page, release) = match current {
+            Ok(current) => current,
             Err(refusal) => {
                 request.work.discard();
                 return Err(refusal);
             }
         };
-        page.map(|page| (page, release))
+        page.transpose().map(|page| (page, release))
     }
 }

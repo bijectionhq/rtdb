@@ -3,6 +3,7 @@ use std::sync::Arc;
 use rtdb_adapter_api::typed as typed_wire;
 use rtdb_auth::AnswerRelease;
 use logkeeper_contract::effects::WallTime;
+use rtdb_database::delivery::cleared::Cleared;
 use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant};
 use rtdb_typed::read::ReadReport;
 
@@ -68,10 +69,10 @@ impl<A> Clone for FeedRead<'_, A> {
 impl<A> Copy for FeedRead<'_, A> {}
 
 /// A live feed's page read: the page or restore marker its interests read, with the joint release every live interest's
-/// own authority minted for it after its snapshot; or the live interests whose own authority no longer held before the
+/// own authority minted for it after its snapshot, and the closure check it passed after its read; or the live interests whose own authority no longer held before the
 /// read or after its snapshot, each with the refusal its check met, in which case nothing of the read is delivered.
 pub enum FeedPage {
-    Read(RowChangeResponse, WitnessAdvances, AnswerRelease),
+    Read(Cleared<RowChangeResponse>, WitnessAdvances, AnswerRelease),
     /// No new owner cut is yet certified. Keep the cursor and poll again on an advance.
     Waiting,
     Lapsed(Vec<(InterestId, proto::Refusal)>),
@@ -103,7 +104,7 @@ pub fn changes_read_refusal(
 /// page or floor observation produced, released together by the joint release its interests' authorities minted for that read.
 pub enum FeedFrame {
     Control(proto::ChangesReply),
-    Released(Vec<proto::ChangesReply>, AnswerRelease),
+    Released(Cleared<Vec<proto::ChangesReply>>, AnswerRelease),
 }
 
 impl FeedFrame {
