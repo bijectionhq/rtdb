@@ -1,4 +1,7 @@
-use crate::field::{Key, key_before, row_before, row_code, rows_split, split_extends, tuple_before};
+use crate::bound::within;
+use crate::comparison::{Comparison, admits, compared_range};
+use crate::field::{Key, Scalar, code, key, key_before, row_before, row_code, rows_split, split_extends, tuple_before, tuple_code};
+use crate::ordered::ordered_spec;
 use crate::float_bits;
 use crate::lex;
 use crate::page::{apart, entry, refined};
@@ -153,6 +156,25 @@ pub fn float_words_order_values(a: u64, b: u64)
         &&& (a & 0x8000_0000_0000_0000 != 0 && b & 0x8000_0000_0000_0000 != 0 ==> (x < y) == (a > b))
         &&& (a & 0x8000_0000_0000_0000 != 0 && b & 0x8000_0000_0000_0000 == 0 ==> x < y)
     });
+}
+
+// LAW READ-KEY-6-COMPARISON. The range of a comparison holds exactly the rows whose leading value answers it.
+// The rest of the row, its version and its slice do not matter, and no absent value or value of another variant is inside.
+pub fn a_comparison_reads_the_rows_that_answer_it(prefix: &[u8], op: Comparison, value: Scalar<'_>) -> (range: (Vec<u8>, Vec<u8>))
+    ensures
+        forall|row: Seq<Key>, id: Seq<u8>, tail: Seq<u8>| row.len() > 0 ==>
+            #[trigger] within(range, entry(prefix@, row_code(row, id), tail)) == admits(op, row[0], key(value)),
+{
+    let range = compared_range(prefix, op, value);
+    proof {
+        assert forall|row: Seq<Key>, id: Seq<u8>, tail: Seq<u8>| row.len() > 0 implies
+            #[trigger] within(range, entry(prefix@, row_code(row, id), tail)) == admits(op, row[0], key(value)) by {
+            let rest = tuple_code(row.drop_first()) + ordered_spec(id) + tail;
+            assert(entry(prefix@, row_code(row, id), tail) =~= prefix@ + code(row[0]) + rest);
+            assert(within(range, prefix@ + code(row[0]) + rest) == admits(op, row[0], key(value)));
+        }
+    }
+    range
 }
 
 }

@@ -17,8 +17,8 @@ use rtdb_index::section::SignedEntry;
 use rtdb_value::{
     error::{Anomaly, Result},
     id::{Iid, TableRef},
-    index_key::{KeyRange, ordered_place, prefix_range},
-    order::Direction,
+    index_key::{Comparison, KeyRange, compared_range, ordered_place, prefix_range},
+    order::{Direction, OrderKey},
     value::Value,
 };
 
@@ -74,18 +74,9 @@ impl IndexSpec for OrderedSpecCodec {
 pub enum OrderedClaimPayload {
     FullOrder,
     Predicate {
-        op: ClaimOp,
+        op: Comparison,
         bound: Fixed<Atom>,
     },
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ClaimOp {
-    Eq = 0,
-    Lt = 1,
-    LtEq = 2,
-    Gt = 3,
-    GtEq = 4,
 }
 
 impl OrderedClaimPayload {
@@ -107,11 +98,11 @@ impl OrderedClaimPayload {
             [0] => Self::FullOrder,
             [1] => {
                 let op = match read_array::<1>(&mut bytes)? {
-                    [0] => ClaimOp::Eq,
-                    [1] => ClaimOp::Lt,
-                    [2] => ClaimOp::LtEq,
-                    [3] => ClaimOp::Gt,
-                    [4] => ClaimOp::GtEq,
+                    [0] => Comparison::Eq,
+                    [1] => Comparison::Lt,
+                    [2] => Comparison::LtEq,
+                    [3] => Comparison::Gt,
+                    [4] => Comparison::GtEq,
                     _ => return Err(invalid_claim()),
                 };
                 let bound = decode_fixed(&mut bytes, KeyCodec::decode_atom)?;
@@ -163,22 +154,22 @@ fn extract_ordered_predicate(
             let (claim_op, data_type, rhs) = match (left.as_ref(), right.as_ref()) {
                 (Expr::Column { id, data_type }, other) if context.column_name(*id) == Some(column) => {
                     let mapped = match op {
-                        BinaryOp::Eq => ClaimOp::Eq,
-                        BinaryOp::Lt => ClaimOp::Lt,
-                        BinaryOp::LtEq => ClaimOp::LtEq,
-                        BinaryOp::Gt => ClaimOp::Gt,
-                        BinaryOp::GtEq => ClaimOp::GtEq,
+                        BinaryOp::Eq => Comparison::Eq,
+                        BinaryOp::Lt => Comparison::Lt,
+                        BinaryOp::LtEq => Comparison::LtEq,
+                        BinaryOp::Gt => Comparison::Gt,
+                        BinaryOp::GtEq => Comparison::GtEq,
                         _ => return None,
                     };
                     (mapped, data_type, other)
                 }
                 (other, Expr::Column { id, data_type }) if context.column_name(*id) == Some(column) => {
                     let mapped = match op {
-                        BinaryOp::Eq => ClaimOp::Eq,
-                        BinaryOp::Lt => ClaimOp::Gt,
-                        BinaryOp::LtEq => ClaimOp::GtEq,
-                        BinaryOp::Gt => ClaimOp::Lt,
-                        BinaryOp::GtEq => ClaimOp::LtEq,
+                        BinaryOp::Eq => Comparison::Eq,
+                        BinaryOp::Lt => Comparison::Gt,
+                        BinaryOp::LtEq => Comparison::GtEq,
+                        BinaryOp::Gt => Comparison::Lt,
+                        BinaryOp::GtEq => Comparison::LtEq,
                         _ => return None,
                     };
                     (mapped, data_type, other)
@@ -197,25 +188,13 @@ fn extract_ordered_predicate(
     }
 }
 
-fn key_range_for_predicate(op: ClaimOp, atom: &Atom) -> std::ops::Range<Vec<u8>> {
-    let encoded = KeyCodec::prefix_bound(&[atom.borrowed()]);
-    let succ = KeyCodec::prefix_successor(&encoded);
-    let min_key = Vec::new();
-    let max_key = vec![u8::MAX; encoded.len().max(1) + 1];
-    match op {
-        ClaimOp::Eq => encoded..succ,
-        ClaimOp::Lt => min_key..encoded,
-        ClaimOp::LtEq => min_key..succ,
-        ClaimOp::Gt => succ..max_key,
-        ClaimOp::GtEq => encoded..max_key,
-    }
-}
-
-fn section_range(place: &[u8], predicate: Option<&(ClaimOp, Atom)>) -> KeyRange {
+/// The stored keys at one place whose leading value answers the predicate.
+fn section_range(place: &[u8], predicate: Option<&(Comparison, Atom)>) -> KeyRange {
     let place = ordered_place(place);
-    let Some((op, atom)) = predicate else { return prefix_range(place); };
-    let range = key_range_for_predicate(*op, atom);
-    ([place.as_slice(), &range.start].concat(), [place.as_slice(), &range.end].concat())
+    match predicate {
+        None => prefix_range(place),
+        Some((op, atom)) => compared_range(&place, *op, atom.borrowed().scalar()),
+    }
 }
 
 fn section_lead(entry: &SignedEntry) -> Result<Atom> {
@@ -264,6 +243,8 @@ impl IndexReader for OrderedReader {
     }
 }
 
+/// Streams each nominated row at its earliest bound.
+/// A value without an order key may precede any bound, so one of them makes the answer an unordered nomination of every row.
 fn ordered_answer<'a>(
     entries: impl Iterator<Item = &'a SignedEntry>,
     direction: Direction,
@@ -271,12 +252,14 @@ fn ordered_answer<'a>(
     check_cancellation: impl Fn() -> Result<()>,
 ) -> Result<IndexAnswer> {
     let mut candidates = OrderedCandidates::new(direction, memory)?;
+    let mut bounded = true;
     for entry in entries {
         check_cancellation()?;
         let key = section_lead(entry)?.to_order_key();
-        candidates.insert(Iid(entry.version.iid), key, entry.key.len() as u64)?;
+        bounded &= key.is_some();
+        candidates.insert(Iid(entry.version.iid), key.unwrap_or(OrderKey::Null), entry.key.len() as u64)?;
     }
-    Ok(candidates.finish())
+    if bounded { Ok(candidates.finish()) } else { candidates.nominate() }
 }
 
 pub fn ordered_index_plugin() -> SideIndexPlugin {
@@ -339,11 +322,11 @@ mod tests {
             read.entries_bitemporal(&range, ScanDirection::Forward, TemporalBounds::default(), 10)
                 .map(|entry| (entry.version.iid[0], section_lead(entry).unwrap())).collect::<Vec<_>>()
         };
-        assert_eq!(scan(ClaimOp::Eq), [(1, Atom::Integer(21)), (3, Atom::Integer(21))]);
-        assert_eq!(scan(ClaimOp::Gt), [(2, Atom::Integer(22)), (4, Atom::Integer(i128::from(u64::MAX)))]);
+        assert_eq!(scan(Comparison::Eq), [(1, Atom::Integer(21)), (3, Atom::Integer(21))]);
+        assert_eq!(scan(Comparison::Gt), [(2, Atom::Integer(22)), (4, Atom::Integer(i128::from(u64::MAX)))]);
         let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
         let all = section_range(b"", None);
-        let equal = section_range(b"", Some(&(ClaimOp::Eq, Atom::Integer(21))));
+        let equal = section_range(b"", Some(&(Comparison::Eq, Atom::Integer(21))));
         let entries = |range| read.entries_bitemporal(range, ScanDirection::Forward, TemporalBounds::default(), 10);
         let union = entries(&equal).chain(entries(&all));
         let answer = Candidates::from_entries(union, &memory, || Ok(())).unwrap();
@@ -384,7 +367,7 @@ mod tests {
             .map(|row| row.iid).collect::<Vec<_>>();
         assert_eq!(resume(1, 10), [3, 2, 4].map(|i| Iid([i; 16])));
         assert_eq!(resume(2, 20), [3, 5, 2, 1, 4].map(|i| Iid([i; 16])));
-        let absent = section_range(b"", Some(&(ClaimOp::Eq, Atom::Integer(20))));
+        let absent = section_range(b"", Some(&(Comparison::Eq, Atom::Integer(20))));
         assert!(IndexRead::new(&history, 2, &mask)
             .entries_bitemporal(&absent, ScanDirection::Forward, TemporalBounds::default(), 20)
             .next().is_none());
@@ -415,8 +398,64 @@ mod tests {
             let IndexAnswer::Ordered(stream) = answer else { panic!("expected ordered bounds") };
             let rows = block_on(stream.try_collect::<Vec<_>>()).unwrap();
             assert_eq!(rows.iter().map(|row| row.iid).collect::<Vec<_>>(), [Iid([1; 16]), Iid([2; 16])]);
-            assert_eq!(*rows[0].bound.key(), Atom::Integer(best).to_order_key());
+            assert_eq!(Some(rows[0].bound.key()), Atom::Integer(best).to_order_key().as_ref());
         }
+    }
+
+    #[test]
+    fn a_predicate_reads_exactly_the_values_that_answer_it() {
+        let within = |range: &KeyRange, key: &[u8]| key >= range.0.as_slice() && key < range.1.as_slice();
+        let stored = |atom: &Atom| {
+            let mut key = ordered_place(b"");
+            KeyCodec::encode_atom(atom.borrowed(), &mut key);
+            [key.as_slice(), &[0xFF; 24]].concat()
+        };
+        let families: [Vec<Atom>; 3] = [
+            ["", "\0", "a", "a\0", "a\0b", "a\u{1}", "ab"].map(|text| Atom::Text(text.into())).to_vec(),
+            [i128::MIN, -1, 0, 1 << 64, i128::MAX].map(Atom::Integer).to_vec(),
+            [&[][..], &[0], &[0, 0xFF], &[0xFF], &[0xFF, 0xFF]].map(|bytes| Atom::Binary(bytes.to_vec())).to_vec(),
+        ];
+        for (at, family) in families.iter().enumerate() {
+            for bound in family {
+                for op in [Comparison::Eq, Comparison::Lt, Comparison::LtEq, Comparison::Gt, Comparison::GtEq] {
+                    let answers = |value: &Atom| match op {
+                        Comparison::Eq => value == bound,
+                        Comparison::Lt => value < bound,
+                        Comparison::LtEq => value <= bound,
+                        Comparison::Gt => value > bound,
+                        Comparison::GtEq => value >= bound,
+                    };
+                    let range = section_range(b"", Some(&(op, bound.clone())));
+                    for value in family {
+                        assert_eq!(within(&range, &stored(value)), answers(value), "{value:?} {op:?} {bound:?}");
+                    }
+                    let others = families.iter().enumerate().filter(|(other, _)| *other != at).flat_map(|(_, values)| values);
+                    for value in others.chain([&Atom::Null, &Atom::Unordered]) {
+                        assert!(!within(&range, &stored(value)), "{value:?} {op:?} {bound:?}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_value_without_an_order_key_declines_the_ordered_answer() {
+        use rtdb_index::{projection::VersionId, section::{Sign, Summary, ValidSlice}};
+
+        let posting = |iid, atom: Atom| {
+            let version = VersionId { iid: [iid; 16], system_from: 10, version: 0, ordinal: 1 };
+            let mut key = ordered_place(b"");
+            KeyCodec::encode_atom(atom.borrowed(), &mut key);
+            version.encode(&mut key);
+            ValidSlice { from: 0, to: 50 }.append(&mut key);
+            SignedEntry { key, version, at: 1, time: 10, sign: Sign::Plus, payload: i64::MAX.to_be_bytes().to_vec(), summary: Summary::default() }
+        };
+        let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
+        let answer = |entries: &[SignedEntry]| ordered_answer(entries.iter(), Direction::new(false, false), &memory, || Ok(())).unwrap();
+        assert!(matches!(answer(&[posting(1, Atom::Integer(3)), posting(2, Atom::Null)]), IndexAnswer::Ordered(_)));
+        let IndexAnswer::Candidates(rows) = answer(&[posting(1, Atom::Integer(3)), posting(2, Atom::Unordered), posting(3, Atom::Null)])
+            else { panic!("expected an unordered nomination") };
+        assert_eq!(rows.iter().collect::<Vec<_>>(), [1, 2, 3].map(|iid| Iid([iid; 16])));
     }
 
     #[test]
@@ -454,13 +493,13 @@ mod tests {
     #[test]
     fn ordered_claim_payload_round_trips_literal_and_parameter() {
         let lit = OrderedClaimPayload::Predicate {
-            op: ClaimOp::GtEq,
+            op: Comparison::GtEq,
             bound: Fixed::Literal(Atom::Integer(42)),
         };
         assert_eq!(OrderedClaimPayload::decode(&lit.encode()).unwrap(), lit);
 
         let param = OrderedClaimPayload::Predicate {
-            op: ClaimOp::Eq,
+            op: Comparison::Eq,
             bound: Fixed::Parameter(ParameterIndex(2)),
         };
         assert_eq!(OrderedClaimPayload::decode(&param.encode()).unwrap(), param);

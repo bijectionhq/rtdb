@@ -1,7 +1,8 @@
 use crate::lex;
 use crate::field::{Key, row_code};
 use crate::keys::suffixes_are_one_or_apart;
-use crate::page::{after, entry, resumes, row_follows, stops_at_allowance, stops_short, through, within};
+use crate::bound::within;
+use crate::page::{after, entry, resumes, row_follows, stops_at_allowance, stops_short, through};
 use crate::production::{Head, Position, Rank, advance, least, least_survives, no_later, ordered_from, ordered_position, position_before, position_order,
     rank, rank_before, rank_no_later, rank_order, root_is_least, succeeded};
 use vstd::prelude::*;

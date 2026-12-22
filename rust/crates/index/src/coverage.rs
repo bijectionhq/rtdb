@@ -165,7 +165,7 @@ impl IndexCoverageDescriptor {
         };
         let is_sql_rows = matches!(projection.kind, Kind::Ordered(Ordered::SqlRows { .. }));
         let mut classify = |name: &str| {
-            // `SqlRows` uses SQL's custom key codec rather than `rtdb_value::index_key::split_ordered_field`;
+            // `SqlRows` keys hold values `rtdb_value::index_key::split_ordered_field` does not decode;
             // mark as Lossy at the generic `rtdb-index` level unless explicitly described otherwise.
             if is_sql_rows {
                 ColumnFidelity::Lossy

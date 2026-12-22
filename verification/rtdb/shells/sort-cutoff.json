@@ -8,6 +8,8 @@
         "a sorted run stops early only when its prefix precedes the remaining bound": "if let Some\\(bound\\) = remaining\\s*&& candidates\\.prefix_precedes\\(&self\\.plan, &self\\.key_columns, self\\.shape, limit, &bound\\)\\?\\s*\\{\\s*return Ok\\(Sorted::Memory\\(candidates\\)\\);",
         "the run consults its cutoff row only when the bound cutoff admits it": "if !bound_cutoff::consults\\(\\s*direction == bound\\.direction\\(\\),\\s*is_bound_comparable_type\\(key_type\\),\\s*limit,\\s*ordered,?\\s*\\)\\s*\\{\\s*return Ok\\(false\\);\\s*\\}\\s*let \\(batch, row\\) = at\\(limit - 1\\);",
         "only an _iid tail the bound cutoff accepts breaks key ties": "if !bound_cutoff::iid_tie\\(direction\\.descending, tie\\.descending, is_iid\\)\\s*\\{\\s*return Ok\\(false\\);\\s*\\}",
+        "a day bound compares where the sort places the day": "let key = OrderKey::from_value\\(&value, zone\\)\\?;\\s*let Some\\(bound\\) = in_session\\(bound, zone\\) else \\{ return Ok\\(false\\) \\};",
+        "a day the session moves names no _iid": "OrderKey::Day\\(_\\) => Cow::Borrowed\\(bound\\),\\s*moved => Cow::Owned\\(OrderBound::new\\(moved, None, bound\\.direction\\(\\)\\)\\),",
         "a sorted run stops only when the bound cutoff says its prefix precedes the bound": "let order = bound_cutoff::Comparison::from\\(direction\\.compare_key\\(&key, bound\\.key\\(\\)\\)\\);(?s:.*?)Ok\\(bound_cutoff::precedes\\(direction\\.descending, order, row_iid, bound_iid\\)\\)\\s*\\}"
       },
       "forbid": {

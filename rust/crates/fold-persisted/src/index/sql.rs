@@ -467,7 +467,7 @@ mod tests {
             table: table.clone(), name: "by_body".into(), kind: SEARCH_KIND, columns: vec!["body".into()],
             partition_columns: vec![], generation: 1, spec: SearchSpec::named("simple", true).unwrap().encode(),
         };
-        assert_identity(&targets(&declaration, 1).unwrap()[0], "c0f372543a3f36ef2d19bd414d62daf3ef43ffa0c152f47d62c2f6d9f7a05636");
+        assert_identity(&targets(&declaration, 1).unwrap()[0], "ac5f6cbdc73080db1edfe7da8e36de95d75de95820c5891949662d86b1db812c");
         let cut = TimedCut { basis: Cut::new(database, 1), system_time: Timestamp(10) };
         let tx = |position| TransactionKey { tx_id: TxId(position), system_time: Timestamp(position * 10) };
         let mut first = TransactionBuffer::new(head.snapshot().clone(), tx(1), Arc::clone(&memory)).unwrap();
@@ -674,7 +674,7 @@ mod tests {
         let target = targets(&declaration, 0).unwrap().pop().unwrap();
         declaration.partition_columns.clear();
         assert_ne!(target.key, targets(&declaration, 0).unwrap()[0].key);
-        assert_identity(&target, "f91a513fe71e5cb50d3eb63658a0ff86071cc65ee4318a5af5eedc44db0a30bb");
+        assert_identity(&target, "079df0545ef7219d0247023b5703a3ac516f9aad55bc15e7debf92152233be83");
 
         let put = |at, zone: &str, location, valid_time| StoredEvent {
             admission: None,

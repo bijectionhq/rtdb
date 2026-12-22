@@ -804,6 +804,14 @@ class ReadShellTests(ShellCase):
             ("if !is_iid {", "if !bound_cutoff::iid_tie(direction.descending, direction.descending, is_iid) {"),
         )
         self.check_rejected_replacements(
+            "sort-cutoff", "a day bound compares where the sort places the day",
+            "let Some(bound) = in_session(bound, zone) else { return Ok(false) };", ("",),
+        )
+        self.check_rejected_replacements(
+            "sort-cutoff", "a day the session moves names no _iid",
+            "OrderBound::new(moved, None, bound.direction())", ("OrderBound::new(moved, bound.iid(), bound.direction())",),
+        )
+        self.check_rejected_replacements(
             "sort-cutoff", "a sorted run stops early only when its prefix precedes the remaining bound",
             "&& candidates.prefix_precedes(&self.plan, &self.key_columns, self.shape, limit, &bound)?",
             ("&& !candidates.positions.is_empty()", "&& (limit > 0 || candidates.prefix_precedes(&self.plan, &self.key_columns, self.shape, limit, &bound)?)"),

@@ -25,6 +25,14 @@ pub enum Scalar<'a> {
     Binary(&'a [u8]),
     Timestamp(i64),
     Id(&'a [u8]),
+    /// Every integer width of a SQL column, compared as one number.
+    Int128(i128),
+    /// A precision, the order byte of a scale and a coefficient. Only values of one precision and scale compare as numbers.
+    Decimal(u8, u8, i128),
+    /// Days since the Unix epoch.
+    Day(i64),
+    /// A SQL value with no place in key order. All of them share one key.
+    Unordered,
 }
 
 #[cfg(verus_keep_ghost)]
@@ -39,6 +47,10 @@ pub enum Key {
     Binary(Seq<u8>),
     Timestamp(i64),
     Id(Seq<u8>),
+    Int128(i128),
+    Decimal(u8, u8, i128),
+    Day(i64),
+    Unordered,
 }
 
 pub open spec fn key(scalar: Scalar<'_>) -> Key {
@@ -51,6 +63,10 @@ pub open spec fn key(scalar: Scalar<'_>) -> Key {
         Scalar::Binary(bytes) => Key::Binary(bytes@),
         Scalar::Timestamp(micros) => Key::Timestamp(micros),
         Scalar::Id(bytes) => Key::Id(bytes@),
+        Scalar::Int128(number) => Key::Int128(number),
+        Scalar::Decimal(precision, scale, coefficient) => Key::Decimal(precision, scale, coefficient),
+        Scalar::Day(day) => Key::Day(day),
+        Scalar::Unordered => Key::Unordered,
     }
 }
 
@@ -64,10 +80,20 @@ pub open spec fn tag(key: Key) -> u8 {
         Key::Binary(_) => 6u8,
         Key::Timestamp(_) => 7u8,
         Key::Id(_) => 8u8,
+        Key::Int128(_) => 9u8,
+        Key::Decimal(_, _, _) => 10u8,
+        Key::Day(_) => 11u8,
+        Key::Unordered => 12u8,
     }
 }
 
 pub open spec fn signed_spec(number: i64) -> u64 { (number as u64) ^ 0x8000_0000_0000_0000u64 }
+
+pub open spec fn wide_spec(number: i128) -> u128 { (number as u128) ^ 0x8000_0000_0000_0000_0000_0000_0000_0000u128 }
+
+pub open spec fn wide_bytes(number: i128) -> Seq<u8> {
+    big_endian::bytes((wide_spec(number) >> 64u128) as u64) + big_endian::bytes(wide_spec(number) as u64)
+}
 
 pub open spec fn body(key: Key) -> Seq<u8> {
     match key {
@@ -79,6 +105,10 @@ pub open spec fn body(key: Key) -> Seq<u8> {
         Key::Binary(bytes) => ordered_spec(bytes),
         Key::Timestamp(micros) => big_endian::bytes(signed_spec(micros)),
         Key::Id(bytes) => ordered_spec(bytes),
+        Key::Int128(number) => wide_bytes(number),
+        Key::Decimal(precision, scale, coefficient) => seq![precision, scale] + wide_bytes(coefficient),
+        Key::Day(day) => big_endian::bytes(signed_spec(day)),
+        Key::Unordered => Seq::empty(),
     }
 }
 
@@ -94,6 +124,9 @@ pub open spec fn key_before(a: Key, b: Key) -> bool {
         (Key::Binary(x), Key::Binary(y)) => lex::before(x, y),
         (Key::Timestamp(x), Key::Timestamp(y)) => x < y,
         (Key::Id(x), Key::Id(y)) => lex::before(x, y),
+        (Key::Int128(x), Key::Int128(y)) => x < y,
+        (Key::Decimal(p, s, x), Key::Decimal(q, t, y)) => p < q || (p == q && (s < t || (s == t && x < y))),
+        (Key::Day(x), Key::Day(y)) => x < y,
         _ => false,
     }
 }
@@ -145,7 +178,7 @@ pub proof fn split_extends(prefix: Seq<u8>, a: Seq<u8>, x: Seq<u8>, b: Seq<u8>, 
     lex::first_difference(right, left, at);
 }
 
-proof fn split_orders(a: Seq<u8>, b: Seq<u8>, i: int, less: bool)
+pub proof fn split_orders(a: Seq<u8>, b: Seq<u8>, i: int, less: bool)
     requires splits(a, b, i, less),
     ensures a != b, lex::before(a, b) == less, lex::before(b, a) == !less,
 {
@@ -209,6 +242,50 @@ proof fn signed_words(a: i64, b: i64)
 {
     assert((((a as u64) ^ 0x8000_0000_0000_0000u64) < ((b as u64) ^ 0x8000_0000_0000_0000u64)) == (a < b)) by (bit_vector);
     assert((((a as u64) ^ 0x8000_0000_0000_0000u64) == ((b as u64) ^ 0x8000_0000_0000_0000u64)) == (a == b)) by (bit_vector);
+}
+
+proof fn wide_words(a: i128, b: i128)
+    ensures ({
+        let (x, y) = (wide_spec(a), wide_spec(b));
+        let (high, other_high) = ((x >> 64u128) as u64, (y >> 64u128) as u64);
+        let (low, other_low) = (x as u64, y as u64);
+        &&& (a == b) == (high == other_high && low == other_low)
+        &&& (a < b) == (high < other_high || (high == other_high && low < other_low))
+    }),
+{
+    let x = wide_spec(a);
+    let y = wide_spec(b);
+    assert((x < y) == (a < b) && (x == y) == (a == b)) by (bit_vector)
+        requires
+            x == (a as u128) ^ 0x8000_0000_0000_0000_0000_0000_0000_0000u128,
+            y == (b as u128) ^ 0x8000_0000_0000_0000_0000_0000_0000_0000u128;
+    assert((x == y) == ((x >> 64u128) as u64 == (y >> 64u128) as u64 && x as u64 == y as u64)) by (bit_vector);
+    assert((x < y) == (((x >> 64u128) as u64) < ((y >> 64u128) as u64)
+        || ((x >> 64u128) as u64 == (y >> 64u128) as u64 && (x as u64) < (y as u64)))) by (bit_vector);
+}
+
+/// The high word decides, and the low word where the high words agree.
+proof fn wide_split(a: i128, b: i128) -> (i: int)
+    requires a != b,
+    ensures splits(wide_bytes(a), wide_bytes(b), i, a < b),
+{
+    wide_words(a, b);
+    let none = Seq::<u8>::empty();
+    let (high, low) = (big_endian::bytes((wide_spec(a) >> 64u128) as u64), big_endian::bytes(wide_spec(a) as u64));
+    let (other_high, other_low) = (big_endian::bytes((wide_spec(b) >> 64u128) as u64), big_endian::bytes(wide_spec(b) as u64));
+    if (wide_spec(a) >> 64u128) as u64 != (wide_spec(b) >> 64u128) as u64 {
+        let at = words_split((wide_spec(a) >> 64u128) as u64, (wide_spec(b) >> 64u128) as u64);
+        split_extends(none, high, low, other_high, other_low, at, a < b);
+        assert(none + high + low =~= wide_bytes(a));
+        assert(none + other_high + other_low =~= wide_bytes(b));
+        at
+    } else {
+        let at = words_split(wide_spec(a) as u64, wide_spec(b) as u64);
+        split_extends(high, low, none, other_low, none, at, a < b);
+        assert(high + low + none =~= wide_bytes(a));
+        assert(high + other_low + none =~= wide_bytes(b));
+        8 + at
+    }
 }
 
 proof fn same_head_keeps_order(a: Seq<u8>, b: Seq<u8>)
@@ -299,6 +376,27 @@ proof fn bodies_split(a: Key, b: Key) -> (i: int)
         (Key::Utf8(x), Key::Utf8(y)) => escaped_split(x, y),
         (Key::Binary(x), Key::Binary(y)) => escaped_split(x, y),
         (Key::Id(x), Key::Id(y)) => escaped_split(x, y),
+        (Key::Int128(x), Key::Int128(y)) => wide_split(x, y),
+        (Key::Day(x), Key::Day(y)) => {
+            signed_words(x, y);
+            words_split(signed_spec(x), signed_spec(y))
+        },
+        (Key::Decimal(p, s, x), Key::Decimal(q, t, y)) => {
+            if p != q {
+                assert(lex::shared(body(a), body(b), 0));
+                0
+            } else if s != t {
+                assert(lex::shared(body(a), body(b), 1));
+                1
+            } else {
+                let at = wide_split(x, y);
+                let none = Seq::<u8>::empty();
+                split_extends(seq![p, s], wide_bytes(x), none, wide_bytes(y), none, at, x < y);
+                assert(seq![p, s] + wide_bytes(x) + none =~= body(a));
+                assert(seq![p, s] + wide_bytes(y) + none =~= body(b));
+                2 + at
+            }
+        },
         _ => {
             assert(false);
             0
@@ -377,6 +475,18 @@ pub proof fn rows_split(a: Seq<Key>, id: Seq<u8>, b: Seq<Key>, other: Seq<u8>) -
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == signed_spec(number)))]
 pub fn signed_order(number: i64) -> u64 { (number as u64) ^ 0x8000_0000_0000_0000 }
 
+/// A signed wide number as its two order words, the high one first.
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    ensures final(out)@ == old(out)@ + wide_bytes(number),
+))]
+fn append_wide(number: i128, out: &mut Vec<u8>) {
+    let word = (number as u128) ^ 0x8000_0000_0000_0000_0000_0000_0000_0000;
+    out.extend_from_slice(&big_endian::encode((word >> 64) as u64));
+    out.extend_from_slice(&big_endian::encode(word as u64));
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(out@ =~= old(out)@ + wide_bytes(number)); }
+}
+
 /// Appends the encoding of one value.
 #[cfg_attr(verus_keep_ghost, verus_spec(
     ensures final(out)@ == old(out)@ + code(key(scalar)),
@@ -391,6 +501,15 @@ pub fn append_scalar(scalar: Scalar<'_>, out: &mut Vec<u8>) {
         Scalar::Binary(bytes) => { out.push(6); ordered_bytes(bytes, out); }
         Scalar::Timestamp(micros) => { out.push(7); out.extend_from_slice(&big_endian::encode(signed_order(micros))); }
         Scalar::Id(bytes) => { out.push(8); ordered_bytes(bytes, out); }
+        Scalar::Int128(number) => { out.push(9); append_wide(number, out); }
+        Scalar::Decimal(precision, scale, coefficient) => {
+            out.push(10);
+            out.push(precision);
+            out.push(scale);
+            append_wide(coefficient, out);
+        }
+        Scalar::Day(day) => { out.push(11); out.extend_from_slice(&big_endian::encode(signed_order(day))); }
+        Scalar::Unordered => out.push(12),
     }
     #[cfg(verus_keep_ghost)]
     proof! { assert(out@ =~= old(out)@ + code(key(scalar))); }

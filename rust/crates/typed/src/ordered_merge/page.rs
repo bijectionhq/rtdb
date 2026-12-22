@@ -11,18 +11,12 @@ use rtdb_value::{index_key::successor, lex};
 #[cfg(verus_keep_ghost)]
 use super::selection::position_before;
 #[cfg(verus_keep_ghost)]
-use rtdb_value::index_key::successor_spec;
+use rtdb_value::index_key::{below_successor, extends, extension_is_not_before, successor_spec, within};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {
-
-pub open spec fn within(range: (Vec<u8>, Vec<u8>), key: Seq<u8>) -> bool {
-    !lex::before(key, range.0@) && lex::before(key, range.1@)
-}
-
-pub open spec fn extends(key: Seq<u8>, prefix: Seq<u8>) -> bool { lex::shared(key, prefix, prefix.len() as int) }
 
 /// Neither key begins the other.
 pub open spec fn apart(a: Seq<u8>, b: Seq<u8>) -> bool {
@@ -54,72 +48,6 @@ pub open spec fn reversed(order: Ordering) -> Ordering {
 /// A comparison of position values so far, after the next pair compares as `next`.
 pub open spec fn refined(settled: Ordering, next: Ordering, descending: bool) -> Ordering {
     if settled != Ordering::Equal { settled } else if descending { reversed(next) } else { next }
-}
-
-proof fn extension_is_not_before(key: Seq<u8>, prefix: Seq<u8>)
-    requires extends(key, prefix),
-    ensures !lex::before(key, prefix),
-{
-    assert(lex::shared(prefix, key, prefix.len() as int));
-    lex::first_difference(prefix, key, prefix.len() as int);
-    lex::order(key, prefix);
-    if key.len() == prefix.len() { assert(key =~= prefix); }
-}
-
-/// The keys below a prefix's successor are the keys below the prefix and the keys it begins.
-pub proof fn below_successor(key: Seq<u8>, prefix: Seq<u8>)
-    ensures
-        (successor_spec(prefix).len() == 0 || lex::before(key, successor_spec(prefix)))
-            == (extends(key, prefix) || lex::before(key, prefix)),
-    decreases prefix.len(),
-{
-    let end = successor_spec(prefix);
-    if prefix.len() == 0 {
-        assert(extends(key, prefix));
-    } else {
-        let n = prefix.len() - 1;
-        let front = prefix.drop_last();
-        if prefix.last() < 255 {
-            assert(end == front.push((prefix.last() + 1) as u8));
-            if extends(key, prefix) {
-                assert(lex::shared(key, end, n));
-                assert(lex::smaller(key, end, n));
-            }
-            if lex::before(key, prefix) {
-                let i = choose|i: int| #[trigger] lex::shared(key, prefix, i) && lex::smaller(key, prefix, i);
-                assert(lex::shared(key, end, i));
-                assert(lex::smaller(key, end, i));
-            }
-            if lex::before(key, end) {
-                let i = choose|i: int| #[trigger] lex::shared(key, end, i) && lex::smaller(key, end, i);
-                assert(lex::shared(key, prefix, i));
-                if !lex::smaller(key, prefix, i) {
-                    assert(i == n && key[n] == prefix[n]);
-                    assert(extends(key, prefix));
-                }
-            }
-        } else {
-            below_successor(key, front);
-            if extends(key, prefix) { assert(extends(key, front)); }
-            if lex::before(key, prefix) {
-                let i = choose|i: int| #[trigger] lex::shared(key, prefix, i) && lex::smaller(key, prefix, i);
-                assert(lex::shared(key, front, i));
-                if i < n { assert(lex::smaller(key, front, i)); }
-            }
-            if extends(key, front) {
-                assert(lex::shared(key, prefix, n));
-                if !lex::smaller(key, prefix, n) {
-                    assert(key[n] == prefix[n]);
-                    assert(extends(key, prefix));
-                }
-            }
-            if lex::before(key, front) {
-                let i = choose|i: int| #[trigger] lex::shared(key, front, i) && lex::smaller(key, front, i);
-                assert(lex::shared(key, prefix, i));
-                assert(lex::smaller(key, prefix, i));
-            }
-        }
-    }
 }
 
 /// An entry at another suffix lies on the side of the cursor its suffix does, whatever follows either.

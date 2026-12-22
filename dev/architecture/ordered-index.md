@@ -7,10 +7,17 @@ Spec: [ordered-index.allium](../../spec/ordered-index.allium) · Lean namespace:
 The ordered stream keeps the earliest bound in the requested direction across all visible versions of each IID.
 
 The SQL ordered reader seeks the signed bitemporal sections of an active declaration at the admitted capture.
-Each key uses `rtdb-format::ordered_index_key::KeyCodec`, and the section reader nets writes, retractions and transaction-local overlays under the captured erasure mask.
+Each key uses `rtdb-format::ordered_index_key::KeyCodec`, which writes the encoding of `rtdb-value::index_key::append_scalar`.
+The range of a predicate is `rtdb-value::index_key::compared_range`: it holds exactly the leading values of the bound's family that answer it, and no null.
+The section reader nets writes, retractions and transaction-local overlays under the captured erasure mask.
 The pinned file's section key identifies the table incarnation and projection.
 The shared read validates the section format and stored digest, applies the file's fork cap, and reconstructs a missing or damaged section from that file's retained history.
 Readers emit `ClaimShape::Narrow` IID sets or `ClaimShape::Ordered` `(Iid, OrderBound)` streams for `BoundMerge` and `SortLimit`, with rank-cutoff stopping over `OrderBound` and `(order key, iid)` in `rtdb-query-operators::sort` and `rtdb-value::order`.
+
+A value that the key cannot order, such as a 256-bit decimal or a fixed-size binary, has no order key.
+One such value makes the partition answer an ordered claim with an unordered nomination of all its rows, which the scan reads before it consults a bound.
+A date bound is a day without a zone, while the sort places a day at its start in the session's zone.
+The cutoff therefore converts the bound to the session's zone, and a tie with a converted bound never ends the sort.
 
 ## Boundaries
 

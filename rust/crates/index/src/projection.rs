@@ -279,7 +279,8 @@ impl Projection {
                     Ordered::Total { .. } => 5,
                     Ordered::SlicedRows { .. } => 6,
                     Ordered::KeptTotal { .. } => 7,
-                    Ordered::SqlRows { .. } => 8,
+                    // 8 named the sections that ended a string with `00 00`.
+                    Ordered::SqlRows { .. } => 12,
                     Ordered::ExpiryFoldedTotal { keeps_erased: false, .. } => 9,
                     Ordered::ExpiryFoldedTotal { keeps_erased: true, .. } => 10,
                     Ordered::TotalClearance { .. } => 11,
@@ -335,7 +336,7 @@ impl Projection {
                     .chain_update(declared).chain_update(SQL_VECTOR_RECIPE).finalize().into()
             }
             Kind::Spatial { encoding: SpatialEncoding::SqlCover { spec }, .. } => {
-                Sha256::new_with_prefix(b"rtdb.index.v1/sql-spatial-iid\0")
+                Sha256::new_with_prefix(b"rtdb.index.v2/sql-spatial-iid\0")
                     .chain_update(declared).chain_update(rtdb_geometry::spatial_index::ENCODING)
                     .chain_update(spec).finalize().into()
             }

@@ -20,6 +20,9 @@ pub mod ordered;
 #[path = "../../../rust/crates/value/src/index_key/field.rs"]
 pub mod field;
 
+#[path = "../../../rust/crates/value/src/index_key/comparison.rs"]
+pub mod comparison;
+
 pub mod index_key {
     pub use crate::bound::*;
 }

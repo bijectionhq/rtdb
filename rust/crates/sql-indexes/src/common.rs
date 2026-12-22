@@ -234,6 +234,12 @@ impl OrderedCandidates {
         }
     }
 
+    /// Every nominated row without a claim about its order. The scan reads all of them before it consults a bound.
+    pub(crate) fn nominate(self) -> Result<IndexAnswer> {
+        let Self { admission, keys, .. } = self;
+        Ok(IndexAnswer::Candidates(CandidateIids::from_set(keys.into_keys().collect(), admission.reservation().budget())?))
+    }
+
     pub(crate) fn finish(self) -> IndexAnswer {
         let Self { direction, admission, keys } = self;
         let mut ordered: Vec<_> = keys.into_iter().map(|(iid, (key, _))| OrderedEntry {

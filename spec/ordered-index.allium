@@ -64,7 +64,10 @@ rule OrderedCandidatesNarrowExactResolution {
     -- An ascending point continuation excludes every pair through the last (value, IID) at the same admitted capture.
     -- A later write cannot move a delivered IID onto that continuation.
     -- An unavailable capture or lost authority cannot authorize a continuation against the new head.
+    -- The range of a predicate holds exactly the leading values of its family that answer it.
     -- Ordered claims also emit a sound bound on the leading order key.
+    -- A visible value without an order key withdraws the bounds of its partition, and every nominated row is read.
+    -- A bound compares with a row as the sort does, in the session's time zone.
     -- The ordered stream nominates each IID once using its earliest bound in the scan direction across visible versions.
     -- Row admission and predicate rechecks still apply.
     when: OrderedScanExecuted(section, snapshot, shape, candidates, visible_matches)

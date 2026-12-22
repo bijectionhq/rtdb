@@ -40,10 +40,13 @@ impl FieldValue<'_> {
 }
 
 mod bound;
+mod comparison;
 mod field;
 mod ordered;
 pub use bound::successor;
-use field::{Scalar, append_scalar, signed_order};
+pub use comparison::{Comparison, compared_range};
+pub use field::{Scalar, append_scalar};
+use field::signed_order;
 pub use ordered::{ordered_bytes, ordered_place};
 
 #[inline]
@@ -225,6 +228,34 @@ fn split_field(key: &[u8], float: fn(u64) -> f64) -> Option<(OrderedField, &[u8]
             };
             (value, end)
         }
+        _ => return None,
+    })
+}
+
+/// A value only a SQL row's key holds. No typed column has one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WideField {
+    Int128(i128),
+    Decimal(u8, u8, i128),
+    Day(i64),
+    Unordered,
+}
+
+/// Decodes the first value of a SQL key that [`split_ordered_field`] does not know.
+pub fn split_wide_field(key: &[u8]) -> Option<(WideField, &[u8])> {
+    let wide = |rest: &[u8]| rest.first_chunk::<16>().map(|bytes| (u128::from_be_bytes(*bytes) ^ (1 << 127)) as i128);
+    let (tag, rest) = key.split_first()?;
+    Some(match tag {
+        9 => (WideField::Int128(wide(rest)?), &rest[16..]),
+        10 => {
+            let ([precision, scale], rest) = rest.split_first_chunk::<2>()?;
+            (WideField::Decimal(*precision, *scale, wide(rest)?), &rest[16..])
+        }
+        11 => {
+            let (bytes, rest) = rest.split_first_chunk::<8>()?;
+            (WideField::Day((u64::from_be_bytes(*bytes) ^ (1 << 63)) as i64), rest)
+        }
+        12 => (WideField::Unordered, rest),
         _ => return None,
     })
 }

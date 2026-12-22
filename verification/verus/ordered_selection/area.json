@@ -7,7 +7,10 @@
     "rust/crates/typed/src/seek.rs",
     "rust/crates/typed/src/read.rs",
     "rust/crates/typed/src/recorded_answer.rs",
-    "rust/crates/database/src/feeds/adapter_read.rs"
+    "rust/crates/database/src/feeds/adapter_read.rs",
+    "rust/crates/format/src/ordered_index_key.rs",
+    "rust/crates/fold-persisted/src/index/sql.rs",
+    "rust/crates/sql-indexes/src/ordered.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -18,7 +21,13 @@
     "proof::big_endian::encode": "rust/crates/value/src/big_endian.rs",
     "proof::big_endian::value_bytes": "rust/crates/value/src/big_endian.rs",
     "proof::bound::successor": "rust/crates/value/src/index_key/bound.rs",
+    "proof::bound::below_successor": "rust/crates/value/src/index_key/bound.rs",
+    "proof::bound::extension_is_not_before": "rust/crates/value/src/index_key/bound.rs",
+    "proof::bound::has_successor": "rust/crates/value/src/index_key/bound.rs",
+    "proof::comparison::compared_range": "rust/crates/value/src/index_key/comparison.rs",
+    "proof::comparison::placed": "rust/crates/value/src/index_key/comparison.rs",
     "proof::field::append_scalar": "rust/crates/value/src/index_key/field.rs",
+    "proof::field::append_wide": "rust/crates/value/src/index_key/field.rs",
     "proof::field::bodies_split": "rust/crates/value/src/index_key/field.rs",
     "proof::field::escaped_split": "rust/crates/value/src/index_key/field.rs",
     "proof::field::keys_split": "rust/crates/value/src/index_key/field.rs",
@@ -29,9 +38,12 @@
     "proof::field::split_extends": "rust/crates/value/src/index_key/field.rs",
     "proof::field::split_orders": "rust/crates/value/src/index_key/field.rs",
     "proof::field::words_split": "rust/crates/value/src/index_key/field.rs",
+    "proof::field::wide_split": "rust/crates/value/src/index_key/field.rs",
+    "proof::field::wide_words": "rust/crates/value/src/index_key/field.rs",
     "proof::float_bits::classes": "rust/crates/value/src/float_bits.rs",
     "proof::float_bits::key": "rust/crates/value/src/float_bits.rs",
     "proof::keys::a_decided_comparison_stays": "verification/verus/ordered_selection/keys.rs",
+    "proof::keys::a_comparison_reads_the_rows_that_answer_it": "verification/verus/ordered_selection/keys.rs",
     "proof::keys::a_sorted_range_always_continues": "verification/verus/ordered_selection/keys.rs",
     "proof::keys::float_words_order_values": "verification/verus/ordered_selection/keys.rs",
     "proof::keys::keyset_values_follow_the_suffix": "verification/verus/ordered_selection/keys.rs",
@@ -69,10 +81,8 @@
     "proof::ordered::ordered_bytes": "rust/crates/value/src/index_key/ordered.rs",
     "proof::ordered::ordered_place": "rust/crates/value/src/index_key/ordered.rs",
     "proof::page::after": "rust/crates/typed/src/ordered_merge/page.rs",
-    "proof::page::below_successor": "rust/crates/typed/src/ordered_merge/page.rs",
     "proof::page::clip": "rust/crates/typed/src/ordered_merge/page.rs",
     "proof::page::earlier": "rust/crates/typed/src/ordered_merge/page.rs",
-    "proof::page::extension_is_not_before": "rust/crates/typed/src/ordered_merge/page.rs",
     "proof::page::later": "rust/crates/typed/src/ordered_merge/page.rs",
     "proof::page::position_key": "rust/crates/typed/src/ordered_merge/page.rs",
     "proof::page::refine": "rust/crates/typed/src/ordered_merge/page.rs",
@@ -352,6 +362,23 @@
         }
       ]
     },
+    "order_wide_negatives_last": {
+      "defect": "Write a signed wide number without moving its sign.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/index_key/field.rs",
+          "find": "    let word = (number as u128) ^ 0x8000_0000_0000_0000_0000_0000_0000_0000;",
+          "replace": "    let word = number as u128;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/index_key/field.rs",
+          "function": "append_wide",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "share_a_tag": {
       "defect": "Give text and binary values one tag.",
       "mutate": [
@@ -382,6 +409,40 @@
         {
           "file": "rust/crates/value/src/index_key/ordered.rs",
           "function": "ordered_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "compare_into_other_variants": {
+      "defect": "Start a `<` range at the prefix, so absent values enter it.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/index_key/comparison.rs",
+          "find": "        Comparison::Lt => (variant, at),",
+          "replace": "        Comparison::Lt => { let mut start = Vec::new(); start.extend_from_slice(prefix); (start, at) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/index_key/comparison.rs",
+          "function": "compared_range",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "keep_the_excluded_value": {
+      "defect": "Start a `>` range at its value, which the comparison excludes.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/index_key/comparison.rs",
+          "find": "Comparison::Gt => (successor(&at), successor(&variant))",
+          "replace": "Comparison::Gt => (at, successor(&variant))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/index_key/comparison.rs",
+          "function": "compared_range",
           "category": "postcondition not satisfied"
         }
       ]

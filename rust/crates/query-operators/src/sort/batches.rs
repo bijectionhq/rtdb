@@ -2,7 +2,7 @@
 //! run states (Pass I §3.4, §3.6, I06-17, I06-41).
 
 use crate::{BatchInput, BatchShape};
-use std::{cmp::Ordering, mem::size_of, sync::Arc};
+use std::{borrow::Cow, cmp::Ordering, mem::size_of, sync::Arc};
 
 use async_trait::async_trait;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
@@ -731,6 +731,17 @@ pub(super) struct MemoryRun {
     pub(super) _scratch: Arc<MemoryReservation>,
 }
 
+/// The bound as the sort compares it, or `None` for a day the session's zone cannot place.
+/// An index states a day without a zone, while the sort places a day at its start in the session's zone.
+/// Two days can start at one instant there, so a moved bound covers every row at its key and names no `_iid`.
+fn in_session(bound: &OrderBound, zone: ZoneId) -> Option<Cow<'_, OrderBound>> {
+    let OrderKey::Day(day) = bound.key() else { return Some(Cow::Borrowed(bound)) };
+    Some(match OrderKey::from_day(*day, zone).ok()? {
+        OrderKey::Day(_) => Cow::Borrowed(bound),
+        moved => Cow::Owned(OrderBound::new(moved, None, bound.direction())),
+    })
+}
+
 pub(super) fn cutoff_precedes<'a>(
     plan: &SortPlan,
     columns: &[usize],
@@ -762,7 +773,9 @@ pub(super) fn cutoff_precedes<'a>(
         .memory()
         .reserve(key_bound(batch, columns, row, size_of::<Value>())?)?;
     let value = batch.columns[columns[0]].execution_value(row, shape.admits_dates())?;
-    let key = OrderKey::from_value(&value, ZoneId::parse(plan.work.timezone())?)?;
+    let zone = ZoneId::parse(plan.work.timezone())?;
+    let key = OrderKey::from_value(&value, zone)?;
+    let Some(bound) = in_session(bound, zone) else { return Ok(false) };
     if matches!(&key, OrderKey::Float(value) if !value.get().is_finite()) {
         return Ok(false);
     }
@@ -1198,7 +1211,7 @@ fn limited_block_drops_unselected_payload_and_releases_each_consumed_source() {
     use rtdb_value::logical::{LogicalType, ScalarType};
 
     let memory = &MemoryBudget::new(1 << 24);
-    let work = Arc::new(TestWork(Arc::clone(memory)));
+    let work = Arc::new(TestWork(Arc::clone(memory), "UTC"));
     let key = Field {
         id: ColumnId(0),
         name: "key".into(),
@@ -1270,7 +1283,7 @@ fn sort_keys_compare_high_precision_decimals_exactly_without_f64_rounding() {
     use rtdb_value::decimal_text::DecimalValue;
 
     let memory = &MemoryBudget::new(1 << 24);
-    let work = Arc::new(TestWork(Arc::clone(memory)));
+    let work = Arc::new(TestWork(Arc::clone(memory), "UTC"));
     let dec_ty = LogicalType::Scalar(ScalarType::Decimal { precision: 38, scale: 0, bit_width: 128 });
     let key = Field {
         id: ColumnId(0),
@@ -1304,7 +1317,7 @@ fn sort_keys_compare_high_precision_decimals_exactly_without_f64_rounding() {
 }
 
 #[cfg(test)]
-struct TestWork(Arc<MemoryBudget>);
+struct TestWork(Arc<MemoryBudget>, &'static str);
 
 #[cfg(test)]
 impl rtdb_columnar::BatchWork for TestWork {
@@ -1314,7 +1327,7 @@ impl rtdb_columnar::BatchWork for TestWork {
 
 #[cfg(test)]
 impl crate::keys::KeyWork for TestWork {
-    fn timezone(&self) -> &str { "UTC" }
+    fn timezone(&self) -> &str { self.1 }
     fn compare_key_values(
         &self,
         left: &rtdb_value::value::Value,
@@ -1399,13 +1412,49 @@ mod bound_tests {
                 remaining: None,
                 polls: Arc::clone(&polls),
             };
-            let mut sort = BatchSort::new(BatchInput::native(Box::new(pages)), schema.clone(), order.clone(), Arc::new(TestWork(Arc::clone(&memory))), 1, 3).unwrap();
+            let mut sort = BatchSort::new(BatchInput::native(Box::new(pages)), schema.clone(), order.clone(), Arc::new(TestWork(Arc::clone(&memory), "UTC")), 1, 3).unwrap();
             let result = sort.next_batch().await.unwrap().unwrap();
             assert_eq!(result.len, 2);
             assert_eq!(result.columns[0].value(0).unwrap(), Value::I64(2));
             assert_eq!(result.columns[0].value(1).unwrap(), Value::I64(3));
             assert!(sort.next_batch().await.unwrap().is_none());
             assert_eq!(polls.load(Ordering::Relaxed), expected_polls);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_day_bound_ties_with_rows_of_its_day_in_any_session_zone() {
+        const DAY: i32 = 20_454;
+        let memory = MemoryBudget::new(1 << 20);
+        let fields = [ScalarType::DateDay, ScalarType::I64].into_iter().zip(["day", "id"]).enumerate()
+            .map(|(i, (data_type, name))| rtdb_plan::Field {
+                id: rtdb_plan::ColumnId(i as u32), name: name.into(), qualifier: None, qualified_only: false, unnamed: false,
+                data_type: LogicalType::Scalar(data_type),
+            }).collect::<Vec<_>>();
+        let schema = Schema::new(fields.clone()).unwrap();
+        let rows = |ids: &[i64]| ColumnBatch::from_rows(&ids.iter().map(|id|
+            vec![Value::DateDay(DAY), Value::I64(*id)]).collect::<Vec<_>>(), &memory).unwrap();
+        for zone in ["UTC", "Asia/Tokyo", "America/New_York"] {
+            for descending in [false, true] {
+                let order = fields.iter().enumerate().map(|(i, field)| SortExpr {
+                    expr: field.expression(), descending: i == 0 && descending, nulls_first: false,
+                }).collect::<Vec<_>>();
+                for (day, expected, reads) in [
+                    (DAY, [1, 2], 3), (if descending { DAY - 1 } else { DAY + 1 }, [2, 3], 1),
+                ] {
+                    let polls = Arc::new(AtomicUsize::new(0));
+                    let bound = OrderBound::new(OrderKey::Day(day.into()), Some(Iid([9; 16])), Direction::new(descending, false));
+                    let pages = Pages {
+                        pages: VecDeque::from([(rows(&[2, 3]), Some(bound)), (rows(&[1]), None)]),
+                        remaining: None, polls: Arc::clone(&polls),
+                    };
+                    let mut sort = BatchSort::new(BatchInput::native(Box::new(pages)), schema.clone(), order.clone(),
+                        Arc::new(TestWork(Arc::clone(&memory), zone)), 0, 2).unwrap();
+                    let result = sort.next_batch().await.unwrap().unwrap();
+                    assert_eq!([0, 1].map(|row| result.columns[1].value(row).unwrap()), expected.map(Value::I64), "{zone}");
+                    assert_eq!(polls.load(Ordering::Relaxed), reads, "{zone}");
+                }
+            }
         }
     }
 
@@ -1426,7 +1475,7 @@ mod bound_tests {
             remaining: None, polls: Arc::clone(&polls),
         };
         let mut sort = BatchSort::new(BatchInput::native(Box::new(pages)), Schema::new(vec![key]).unwrap(),
-            order, Arc::new(TestWork(Arc::clone(&memory))), 0, 1).unwrap();
+            order, Arc::new(TestWork(Arc::clone(&memory), "UTC")), 0, 1).unwrap();
         let result = sort.next_batch().await.unwrap().unwrap();
         assert_eq!(result.columns[0].value(0).unwrap(), Value::F64(2.0));
         assert_eq!(polls.load(Ordering::Relaxed), 3);
@@ -1452,7 +1501,7 @@ mod bound_tests {
         let input = Interrupted(Some(page(&[8; 64], &memory)));
         let config = MorselConfig::with_threads(2).with_morsel_rows(2).with_min_parallel_rows(1);
         let mut sort = BatchSort::new(BatchInput::native(Box::new(input)), Schema::new(vec![key]).unwrap(),
-            order, Arc::new(TestWork(memory)), 1, 4).unwrap().with_morsel_config(config);
+            order, Arc::new(TestWork(memory, "UTC")), 1, 4).unwrap().with_morsel_config(config);
         let Err(error) = sort.next_batch().await else { panic!("expected input cancellation") };
         assert_eq!(error.code, crate::errors::QUERY_CANCELLED);
     }
@@ -1480,7 +1529,7 @@ mod bound_tests {
                 };
                 let config = MorselConfig::with_threads(threads).with_morsel_rows(2).with_min_parallel_rows(1);
                 let mut sort = BatchSort::new(BatchInput::native(Box::new(pages)), schema.clone(), order,
-                    Arc::new(TestWork(Arc::clone(&memory))), 1, 4).unwrap().with_morsel_config(config);
+                    Arc::new(TestWork(Arc::clone(&memory), "UTC")), 1, 4).unwrap().with_morsel_config(config);
                 let result = sort.next_batch().await.unwrap().unwrap();
                 assert_eq!(result.len, expected.len());
                 for (row, arrival) in expected.into_iter().enumerate() {
@@ -1512,7 +1561,7 @@ mod bound_tests {
                 remaining: None, polls: Arc::clone(&polls),
             };
             let mut sort = BatchSort::new(BatchInput::native(Box::new(pages)), schema.clone(), order.clone(),
-                Arc::new(TestWork(Arc::clone(&memory))), 0, 2).unwrap();
+                Arc::new(TestWork(Arc::clone(&memory), "UTC")), 0, 2).unwrap();
             let result = sort.next_batch().await.unwrap().unwrap();
             assert_eq!(result.columns[1].value(0).unwrap(), Value::I64(expected));
             assert_eq!(result.columns[1].value(1).unwrap(), Value::I64(2));
@@ -1550,7 +1599,7 @@ mod bound_tests {
                 remaining: None,
                 polls: Arc::clone(&polls),
             };
-            let mut sort = BatchSort::new(BatchInput::native(Box::new(pages)), schema.clone(), order.clone(), Arc::new(TestWork(Arc::clone(&memory))), 0, 2).unwrap();
+            let mut sort = BatchSort::new(BatchInput::native(Box::new(pages)), schema.clone(), order.clone(), Arc::new(TestWork(Arc::clone(&memory), "UTC")), 0, 2).unwrap();
             let result = sort.next_batch().await.unwrap().unwrap();
             assert_eq!(result.columns[1].value(0).unwrap(), Value::FixedSizeBinary(vec![5; 16]));
             assert_eq!(result.columns[1].value(1).unwrap(), Value::FixedSizeBinary(vec![2; 16]));
