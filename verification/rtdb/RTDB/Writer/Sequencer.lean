@@ -467,6 +467,30 @@ theorem parallel_iff {b : StreamBasis} {after : Predecessor} {last count : Nat}
       omega
     · grind
 
+/-- The test `Sequencer::batch` makes of a parallel batch before it consumes an input. Its Verus contract states it in these
+terms (link area `sequencer`), beside the physical limit, which a nonnegative offset implies. -/
+def launches (last first : Nat) (previous : Option Int) (floor : Int) (count : Nat) : Prop :=
+  count = 0 ∨ (last < first ∧ first + count ≤ 2 ^ 63 ∧ stepPast previous floor + count ≤ tMax)
+
+/-- On a floor of the signed clock, `launches` is the condition of `parallel_iff`. -/
+theorem launches_iff {last first count : Nat} {previous : Option Int} {floor : Int} (clock : tMin ≤ floor) :
+    launches last first previous floor count ↔
+      (count = 0 ∨ (last < first ∧ first + count ≤ 2 ^ 63 ∧ tMin ≤ stepPast previous floor ∧
+        stepPast previous floor + count ≤ tMax)) := by
+  have low : floor ≤ stepPast previous floor := by
+    cases previous with
+    | none => exact Int.le_refl _
+    | some p => exact Int.le_max_left _ _
+  have start : tMin ≤ stepPast previous floor := Int.le_trans clock low
+  unfold launches
+  constructor
+  · rintro (empty | ⟨above, small, time⟩)
+    · exact .inl empty
+    · exact .inr ⟨above, small, start, time⟩
+  · rintro (empty | ⟨above, small, _, time⟩)
+    · exact .inl empty
+    · exact .inr ⟨above, small, time⟩
+
 end
 
 /-- One request's grant on the aligned line checks its version against its log position and names its terminal and

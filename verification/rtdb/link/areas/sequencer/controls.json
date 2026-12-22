@@ -1,0 +1,23 @@
+[
+  {
+    "name": "a_time_repeats_its_predecessor",
+    "file": "rust/crates/writer/src/pipeline/sequencer.rs",
+    "find": "Some(last) => if floor <= last { last + 1 }",
+    "replace": "Some(last) => if floor < last { last + 1 }",
+    "theorem": "link_first_time"
+  },
+  {
+    "name": "a_batch_starts_at_a_taken_version",
+    "file": "rust/crates/writer/src/pipeline/sequencer.rs",
+    "find": "count == 0 || (last < first &&",
+    "replace": "count == 0 || (last <= first &&",
+    "theorem": "link_launches"
+  },
+  {
+    "name": "a_batch_reaches_the_end_of_the_clock",
+    "file": "rust/crates/writer/src/pipeline/sequencer.rs",
+    "find": "first_time(previous, floor) + count <= i64::MAX)",
+    "replace": "first_time(previous, floor) + count <= i64::MAX + 1)",
+    "theorem": "link_launches"
+  }
+]

@@ -10,9 +10,15 @@ use vstd::prelude::*;
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub(super) const OPENED: &[u8; 12] = &[b'R', b'T', b'D', b'B', b'-', b'O', b'P', b'E', b'N', b'E', b'D', 3];
 
+#[cfg(verus_keep_ghost)]
+verus! {
+    /// The charge of a stored record of `len` bytes (Lean `Writer.RecordCharge.retained`; link area `record_charge`).
+    pub open spec fn retained(len: nat) -> nat { if len == 0 { 1 } else { len } }
+}
+
 /// The keeper charges at least one byte even for an empty payload.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out > 0, out == if payload_len == 0 { 1 } else { payload_len as u64 },
+    out > 0, out == retained(payload_len as nat),
 ))]
 pub fn retained_charge(payload_len: usize) -> u64 {
     if payload_len == 0 { 1 } else { payload_len as u64 }

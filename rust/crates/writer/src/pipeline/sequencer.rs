@@ -38,11 +38,27 @@ verus! {
         pub(super) closed spec fn taken(&self) -> Version { self.last }
     }
 
-    pub(super) open spec fn start(previous: Option<Timestamp>, floor: Timestamp) -> int {
+    /// The least time after `previous` that is no earlier than `floor` (Lean `Core.History.Time.stepPast`).
+    pub(super) open spec fn first_time(previous: Option<i64>, floor: i64) -> int {
         match previous {
-            Some(t) if floor.0 <= t.0 => t.0 + 1,
-            _ => floor.0 as int,
+            Some(last) => if floor <= last { last + 1 } else { floor as int },
+            None => floor as int,
         }
+    }
+
+    /// Every decision of a parallel batch gets a version above `last` that fits a signed id, and a time below the open end
+    /// of the clock (Lean `Writer.Sequencer.launches`).
+    pub(super) open spec fn launches(last: u64, first: u64, previous: Option<i64>, floor: i64, count: usize) -> bool {
+        count == 0 || (last < first && first + count <= i64::MAX + 1
+            && first_time(previous, floor) + count <= i64::MAX)
+    }
+
+    pub(super) open spec fn micros(time: Option<Timestamp>) -> Option<i64> {
+        match time { Some(t) => Some(t.0), None => None }
+    }
+
+    pub(super) open spec fn start(previous: Option<Timestamp>, floor: Timestamp) -> int {
+        first_time(micros(previous), floor.0)
     }
 
     pub(super) open spec fn judged(window: TimeWindow, time: int) -> WindowFit {
@@ -208,9 +224,8 @@ impl Sequencer {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             (out == Err(Fault::Order)) == (count > 0 && first.0 <= self.taken().0),
-            (out is Ok) == (count == 0 || (self.taken().0 < first.0
-                && next + count <= u64::MAX + 1 && first.0 + count <= i64::MAX + 1
-                && start(previous, floor) + count <= i64::MAX)),
+            (out is Ok) == (launches(self.taken().0, first.0, micros(previous), floor.0, count)
+                && (count == 0 || next + count <= u64::MAX + 1)),
             out matches Ok(batch) ==> {
                 &&& batch.state() == (first,
                     if previous == Some(Timestamp(i64::MAX)) { Some(Timestamp((i64::MAX - 1) as i64)) }

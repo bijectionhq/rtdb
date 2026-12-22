@@ -1,0 +1,9 @@
+[
+  {
+    "name": "an_empty_record_is_free",
+    "file": "rust/crates/log/src/segment_log/charge.rs",
+    "find": "if len == 0 { 1 } else { len }",
+    "replace": "if len == 0 { 0 } else { len }",
+    "theorem": "link_retained"
+  }
+]
