@@ -6,6 +6,18 @@ The [SQL specification](../../spec/sql.allium) covers statement settings, scalar
 `rtdb-eval` evaluates bound expressions, and `rtdb-query-operators` supplies the execution operators.
 The [read subsystem](read.md) admits the catalog, snapshot and visibility used by a statement.
 
+## Rewrite laws
+
+An operator or optimizer rule owes one local law: the two sides denote the same answer to an observer that sees row order, multiplicity or only membership.
+Lean `RTDB.Query.Semantics` defines these three equalities (`Same`) and proves which operators carry each one upwards.
+Inner, left and full joins carry all three, the tested side of a semi, anti or mark join matters only through its members, and grouping needs the bag.
+`LIMIT` carries equality of sequences only (`slice_needs_order`), so a rule that reorders rows, such as a join reorder, is sound below a limit only under a sort by a total order (`IndexBounds.sort_same`).
+A `WHERE` conjunct on one side of a join moves below it exactly when `join_push::pushes_into` says so (`where_left_moves_iff`, `where_right_moves_iff`).
+An `ON` conjunct moves into a side exactly when `pushes_into` allows the other side (`on_left_moves_iff`, `on_right_moves_iff`); the table in `optimize.rs` `join` states this in Rust and is not linked to Lean.
+`RTDB.Query.IndexBounds` proves that a covering index scan, rechecked and then cut, is the ordered page, and that the early stop of `bound_cutoff::precedes` keeps every row of the page.
+Scalar evaluation is total in these laws, so failure, volatility and memory admission stay separate obligations of each rule.
+Both modules are outside `RTDB.Query.All` until a Lean build has checked them.
+
 ## Ordered slices
 
 `rtdb_plan::prepare` uses `fuse_bounds` to rebuild only a successful path to an unfetched sort.

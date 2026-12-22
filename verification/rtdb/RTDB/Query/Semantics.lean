@@ -1,0 +1,984 @@
+import RTDB.Query.Operators
+import RTDB.Query.Decorrelate
+
+set_option autoImplicit false
+
+/-!
+# When a local rewrite is an equivalence of the whole query
+
+An operator denotes a function on lists of rows, defined by `Relational`, `OuterJoin`, `Operators` and `Aggregates`.
+A rewrite is a law about two such functions.
+This module says how equal the two sides are, and which operators carry that equality upwards, so an operator or an
+optimizer rule needs one local law and no proof about the plan around it.
+
+* `Same .sequence` is equality of lists, `Same .bag` keeps each row's multiplicity and `Same .members` only the rows.
+  Each implies the next (`Same.toBag`, `Same.toMembers`).
+* Selection, projection, `UNION ALL`, correlated expansion and every join carry each mode (`select_same`, `map_same`,
+  `append_same`, `flatMap_same`, `join_same`, `leftJoin_same`, `fullJoin_same`).
+  The right side of a semi, anti or mark join matters only through its members (`semiJoin_same`, `antiJoin_same`,
+  `markJoin_same`), so a `DISTINCT` there is redundant.
+* `DISTINCT` turns equal members into equal bags (`distinct_same`), and an aggregate that ignores row order turns equal
+  bags into one answer (`groups_same`). A sort by a total order turns equal bags into equal sequences
+  (`IndexBounds.sort_same`).
+* `LIMIT` carries equality of sequences only (`slice_needs_order`), so a rule that is an equality of bags must stay
+  below a sort by a total order.
+
+The rows are typed: a column list is a type, and a predicate reads a row.
+Scalar evaluation is total here. A rule that changes which rows an expression reads must separately show that the
+expression neither fails nor is volatile, as `rtdb-plan` `optimize.rs` checks before it applies one.
+Grouping and `DISTINCT` compare keys by `=`, so a key stands for its class under SQL equality
+(`Relational.via_eq`), such as one zero for both.
+-/
+
+namespace RTDB.Query.Semantics
+
+open RTDB.Query.Relational
+open RTDB.Query.OuterJoin (leftJoin matchFor semiJoin antiJoin matched keepsMember Preserved pushesInto)
+
+/-! ## Equality of answers -/
+
+/-- What an observer of an answer can tell apart. -/
+inductive Mode where
+  | sequence
+  | bag
+  | members
+
+/-- Two answers that an observer of the given mode cannot tell apart. -/
+def Same {α : Type} : Mode → List α → List α → Prop
+  | .sequence, a, b => a = b
+  | .bag, a, b => a.Perm b
+  | .members, a, b => ∀ x, x ∈ a ↔ x ∈ b
+
+section Equality
+
+variable {α : Type}
+
+theorem Same.refl (m : Mode) (a : List α) : Same m a a := by
+  cases m with
+  | sequence => show a = a; rfl
+  | bag => show a.Perm a; exact List.Perm.refl a
+  | members => show ∀ x, x ∈ a ↔ x ∈ a; exact fun _ => Iff.rfl
+
+/-- An equality of lists is an equality in every mode. -/
+theorem Same.of_eq (m : Mode) {a b : List α} (h : a = b) : Same m a b := by
+  subst h
+  exact Same.refl m a
+
+theorem Same.symm {m : Mode} {a b : List α} (h : Same m a b) : Same m b a := by
+  cases m with
+  | sequence => have h : a = b := h; show b = a; exact h.symm
+  | bag => have h : a.Perm b := h; show b.Perm a; exact h.symm
+  | members => have h : ∀ x, x ∈ a ↔ x ∈ b := h; show ∀ x, x ∈ b ↔ x ∈ a; exact fun x => (h x).symm
+
+theorem Same.trans {m : Mode} {a b c : List α} (h : Same m a b) (k : Same m b c) : Same m a c := by
+  cases m with
+  | sequence => have h : a = b := h; have k : b = c := k; show a = c; exact h.trans k
+  | bag => have h : a.Perm b := h; have k : b.Perm c := k; show a.Perm c; exact h.trans k
+  | members =>
+    have h : ∀ x, x ∈ a ↔ x ∈ b := h
+    have k : ∀ x, x ∈ b ↔ x ∈ c := k
+    show ∀ x, x ∈ a ↔ x ∈ c
+    exact fun x => (h x).trans (k x)
+
+theorem Same.toBag {a b : List α} (h : Same .sequence a b) : Same .bag a b := Same.of_eq .bag h
+
+theorem Same.toMembers {m : Mode} {a b : List α} (h : Same m a b) : Same .members a b := by
+  cases m with
+  | sequence => exact Same.of_eq .members h
+  | bag => have h : a.Perm b := h; show ∀ x, x ∈ a ↔ x ∈ b; exact fun _ => h.mem_iff
+  | members => exact h
+
+end Equality
+
+/-! ## The operators that carry every mode -/
+
+section Carry
+
+variable {α β : Type}
+
+theorem filter_same (keep : α → Bool) {m : Mode} {a b : List α} (h : Same m a b) :
+    Same m (a.filter keep) (b.filter keep) := by
+  cases m with
+  | sequence =>
+    have h : a = b := h
+    exact Same.of_eq .sequence (congrArg (List.filter keep) h)
+  | bag => have h : a.Perm b := h; show (a.filter keep).Perm (b.filter keep); exact h.filter keep
+  | members =>
+    have h : ∀ x, x ∈ a ↔ x ∈ b := h
+    show ∀ x, x ∈ a.filter keep ↔ x ∈ b.filter keep
+    intro x
+    rw [List.mem_filter, List.mem_filter, h x]
+
+theorem select_same (p : α → Truth) {m : Mode} {a b : List α} (h : Same m a b) :
+    Same m (select p a) (select p b) :=
+  filter_same (fun r => admits (p r)) h
+
+theorem map_same (f : α → β) {m : Mode} {a b : List α} (h : Same m a b) : Same m (a.map f) (b.map f) := by
+  cases m with
+  | sequence =>
+    have h : a = b := h
+    exact Same.of_eq .sequence (congrArg (List.map f) h)
+  | bag => have h : a.Perm b := h; show (a.map f).Perm (b.map f); exact h.map f
+  | members =>
+    have h : ∀ x, x ∈ a ↔ x ∈ b := h
+    show ∀ y, y ∈ a.map f ↔ y ∈ b.map f
+    intro y
+    rw [List.mem_map, List.mem_map]
+    constructor
+    · rintro ⟨x, hx, e⟩
+      exact ⟨x, (h x).mp hx, e⟩
+    · rintro ⟨x, hx, e⟩
+      exact ⟨x, (h x).mpr hx, e⟩
+
+/-- `UNION ALL`. -/
+theorem append_same {m : Mode} {a a' b b' : List α} (h : Same m a a') (k : Same m b b') :
+    Same m (a ++ b) (a' ++ b') := by
+  cases m with
+  | sequence =>
+    have h : a = a' := h
+    have k : b = b' := k
+    show a ++ b = a' ++ b'
+    rw [h, k]
+  | bag =>
+    have h : a.Perm a' := h
+    have k : b.Perm b' := k
+    show (a ++ b).Perm (a' ++ b')
+    exact h.append k
+  | members =>
+    have h : ∀ x, x ∈ a ↔ x ∈ a' := h
+    have k : ∀ x, x ∈ b ↔ x ∈ b' := k
+    show ∀ x, x ∈ a ++ b ↔ x ∈ a' ++ b'
+    intro x
+    rw [List.mem_append, List.mem_append, h x, k x]
+
+private theorem flatMap_pointwise {f g : α → List β} (h : ∀ a, (f a).Perm (g a)) :
+    ∀ l : List α, (l.flatMap f).Perm (l.flatMap g)
+  | [] => List.Perm.refl []
+  | a :: l => by
+    rw [List.flatMap_cons, List.flatMap_cons]
+    exact (h a).append (flatMap_pointwise h l)
+
+/-- A correlated expansion: an apply, an unnest, or the pairs a join forms for each outer row. -/
+theorem flatMap_same {m : Mode} {l l' : List α} {f g : α → List β} (outer : Same m l l')
+    (inner : ∀ a, Same m (f a) (g a)) : Same m (l.flatMap f) (l'.flatMap g) := by
+  cases m with
+  | sequence =>
+    have outer : l = l' := outer
+    have inner : f = g := funext inner
+    subst outer
+    subst inner
+    exact Same.refl .sequence _
+  | bag =>
+    have outer : l.Perm l' := outer
+    show (l.flatMap f).Perm (l'.flatMap g)
+    exact (outer.flatMap_right f).trans (flatMap_pointwise inner l')
+  | members =>
+    have outer : ∀ x, x ∈ l ↔ x ∈ l' := outer
+    have inner : ∀ a x, x ∈ f a ↔ x ∈ g a := inner
+    show ∀ x, x ∈ l.flatMap f ↔ x ∈ l'.flatMap g
+    intro x
+    rw [List.mem_flatMap, List.mem_flatMap]
+    constructor
+    · rintro ⟨a, ha, hx⟩
+      exact ⟨a, (outer a).mp ha, (inner a x).mp hx⟩
+    · rintro ⟨a, ha, hx⟩
+      exact ⟨a, (outer a).mpr ha, (inner a x).mpr hx⟩
+
+end Carry
+
+/-! ## Joins -/
+
+section Joins
+
+variable {α β : Type}
+
+theorem cross_flatMap (r : List β) : ∀ l : List α, cross l r = l.flatMap fun a => r.map fun b => (a, b)
+  | [] => rfl
+  | a :: l => by
+    rw [List.flatMap_cons, ← cross_flatMap r l]
+    rfl
+
+theorem cross_same {m : Mode} {l l' : List α} {r r' : List β} (left : Same m l l') (right : Same m r r') :
+    Same m (cross l r) (cross l' r') := by
+  rw [cross_flatMap, cross_flatMap]
+  exact flatMap_same left fun a => map_same (fun b => (a, b)) right
+
+theorem join_same (on : α × β → Truth) {m : Mode} {l l' : List α} {r r' : List β} (left : Same m l l')
+    (right : Same m r r') : Same m (join on l r) (join on l' r') :=
+  select_same on (cross_same left right)
+
+/-- The matches of a kept row: NULL once when there is none. -/
+def extend : List β → List (Option β)
+  | [] => [none]
+  | b :: rest => (b :: rest).map some
+
+theorem matchFor_extend (on : α → β → Truth) (a : α) (r : List β) :
+    matchFor on a r = extend (r.filter fun b => admits (on a b)) := by
+  unfold matchFor
+  cases r.filter (fun b => admits (on a b)) with
+  | nil => rfl
+  | cons _ _ => rfl
+
+theorem extend_same {m : Mode} {a b : List β} (h : Same m a b) : Same m (extend a) (extend b) := by
+  have members : ∀ x, x ∈ a ↔ x ∈ b := h.toMembers
+  cases a with
+  | nil =>
+    cases b with
+    | nil => exact Same.refl m _
+    | cons y _ => exact absurd ((members y).mpr List.mem_cons_self) List.not_mem_nil
+  | cons x _ =>
+    cases b with
+    | nil => exact absurd ((members x).mp List.mem_cons_self) List.not_mem_nil
+    | cons _ _ => exact map_same some h
+
+theorem leftJoin_same (on : α → β → Truth) {m : Mode} {l l' : List α} {r r' : List β} (left : Same m l l')
+    (right : Same m r r') : Same m (leftJoin on l r) (leftJoin on l' r') := by
+  refine flatMap_same left fun a => map_same (fun b => (a, b)) ?_
+  rw [matchFor_extend, matchFor_extend]
+  exact extend_same (filter_same _ right)
+
+/-- Whether some right row matches depends on the right side's members only. -/
+theorem matched_same (on : α → β → Truth) (a : α) {r r' : List β} (right : Same .members r r') :
+    matched on a r = matched on a r' := by
+  have right : ∀ x, x ∈ r ↔ x ∈ r' := right
+  unfold matched
+  rw [Bool.eq_iff_iff, List.any_eq_true, List.any_eq_true]
+  constructor
+  · rintro ⟨b, hb, t⟩
+    exact ⟨b, (right b).mp hb, t⟩
+  · rintro ⟨b, hb, t⟩
+    exact ⟨b, (right b).mpr hb, t⟩
+
+theorem semiJoin_same (on : α → β → Truth) {m : Mode} {l l' : List α} {r r' : List β} (left : Same m l l')
+    (right : Same .members r r') : Same m (semiJoin on l r) (semiJoin on l' r') := by
+  have e : (fun a => keepsMember true (matched on a r)) = fun a => keepsMember true (matched on a r') :=
+    funext fun a => congrArg (keepsMember true) (matched_same on a right)
+  unfold semiJoin
+  rw [e]
+  exact filter_same _ left
+
+theorem antiJoin_same (on : α → β → Truth) {m : Mode} {l l' : List α} {r r' : List β} (left : Same m l l')
+    (right : Same .members r r') : Same m (antiJoin on l r) (antiJoin on l' r') := by
+  have e : (fun a => keepsMember false (matched on a r)) = fun a => keepsMember false (matched on a r') :=
+    funext fun a => congrArg (keepsMember false) (matched_same on a right)
+  unfold antiJoin
+  rw [e]
+  exact filter_same _ left
+
+/-- A full join: the left join, then the right rows no left row matched. -/
+def fullJoin (on : α → β → Truth) (l : List α) (r : List β) : List (Option α × Option β) :=
+  (leftJoin on l r).map (fun x => (some x.1, x.2)) ++
+    (r.filter fun b => !matched (fun b a => on a b) b l).map fun b => (none, some b)
+
+theorem fullJoin_same (on : α → β → Truth) {m : Mode} {l l' : List α} {r r' : List β} (left : Same m l l')
+    (right : Same m r r') : Same m (fullJoin on l r) (fullJoin on l' r') := by
+  have e : (fun b => !matched (fun b a => on a b) b l) = fun b => !matched (fun b a => on a b) b l' :=
+    funext fun b => congrArg not (matched_same (fun b a => on a b) b left.toMembers)
+  unfold fullJoin
+  rw [e]
+  exact append_same (map_same _ (leftJoin_same on left right)) (map_same _ (filter_same _ right))
+
+end Joins
+
+/-! ### Inner joins: `WHERE` is `ON`, either side takes its own conjuncts, and the order of the inputs is free -/
+
+section Inner
+
+variable {α β γ : Type}
+
+/-- A selection over an inner join is a conjunct of its condition. -/
+theorem where_is_on (p on : α × β → Truth) (l : List α) (r : List β) :
+    select p (join on l r) = join (fun x => conj (on x) (p x)) l r :=
+  (select_conj on p (cross l r)).symm
+
+theorem inner_where_left (p : α → Truth) (on : α × β → Truth) (l : List α) (r : List β) :
+    select (fun x => p x.1) (join on l r) = join on (select p l) r := by
+  rw [where_is_on, ← select_pushes_into_join p on l r]
+  have e : (fun x : α × β => conj (on x) (p x.1)) = fun x => conj (p x.1) (on x) := funext fun x => conj_comm _ _
+  exact congrArg (fun q => select q (cross l r)) e
+
+theorem select_cross_right (p : β → Truth) (r : List β) :
+    ∀ l : List α, select (fun x => p x.2) (cross l r) = cross l (select p r)
+  | [] => rfl
+  | a :: l => by
+    have head : select (fun x : α × β => p x.2) (r.map fun b => (a, b)) = (select p r).map fun b => (a, b) :=
+      RTDB.Query.Operators.select_project (fun x : α × β => p x.2) (fun b => (a, b)) r
+    show select _ ((r.map fun b => (a, b)) ++ cross l r) = ((select p r).map fun b => (a, b)) ++ cross l (select p r)
+    rw [select_append, head, select_cross_right p r l]
+
+theorem inner_where_right (p : β → Truth) (on : α × β → Truth) (l : List α) (r : List β) :
+    select (fun x => p x.2) (join on l r) = join on l (select p r) := by
+  have e : (fun x : α × β => conj (on x) (p x.2)) = fun x => conj (p x.2) (on x) := funext fun x => conj_comm _ _
+  rw [where_is_on]
+  show select (fun x => conj (on x) (p x.2)) (cross l r) = select on (cross l (select p r))
+  rw [e, select_conj, select_cross_right]
+
+private theorem append_left_comm (x y z : List γ) : (x ++ (y ++ z)).Perm (y ++ (x ++ z)) := by
+  have h := (List.perm_append_comm (l₁ := x) (l₂ := y)).append_right z
+  rw [List.append_assoc, List.append_assoc] at h
+  exact h
+
+private theorem cross_nil : ∀ l : List α, cross l ([] : List β) = []
+  | [] => rfl
+  | _ :: l => cross_nil l
+
+private theorem cross_cons (b : β) (r : List β) :
+    ∀ l : List α, (cross l (b :: r)).Perm ((l.map fun a => (a, b)) ++ cross l r)
+  | [] => List.Perm.refl []
+  | a :: l => by
+    show ((a, b) :: ((r.map fun b => (a, b)) ++ cross l (b :: r))).Perm
+      ((a, b) :: ((l.map fun a => (a, b)) ++ ((r.map fun b => (a, b)) ++ cross l r)))
+    exact (((cross_cons b r l).append_left _).trans (append_left_comm _ _ _)).cons _
+
+theorem cross_comm (r : List β) : ∀ l : List α, ((cross l r).map fun x => (x.2, x.1)).Perm (cross r l)
+  | [] => by
+    rw [cross_nil]
+    exact List.Perm.refl []
+  | a :: l => by
+    show (((r.map fun b => (a, b)) ++ cross l r).map fun x => (x.2, x.1)).Perm (cross r (a :: l))
+    rw [List.map_append, List.map_map]
+    exact ((cross_comm r l).append_left _).trans (cross_cons a l r).symm
+
+/-- The inputs of an inner join swap, as a bag: the order of its rows changes. -/
+theorem inner_comm (on : α × β → Truth) (l : List α) (r : List β) :
+    Same .bag ((join on l r).map fun x => (x.2, x.1)) (join (fun x => on (x.2, x.1)) r l) := by
+  have e : (join on l r).map (fun x => (x.2, x.1)) =
+      select (fun x : β × α => on (x.2, x.1)) ((cross l r).map fun x => (x.2, x.1)) :=
+    (RTDB.Query.Operators.select_project (fun x : β × α => on (x.2, x.1)) (fun x : α × β => (x.2, x.1))
+      (cross l r)).symm
+  rw [e]
+  exact select_same _ (show Same .bag _ _ from cross_comm r l)
+
+private theorem cross_append (s : List γ) :
+    ∀ l l' : List α, cross (l ++ l') s = cross l s ++ cross l' s
+  | [], _ => rfl
+  | a :: l, l' => by
+    show (s.map fun c => (a, c)) ++ cross (l ++ l') s = ((s.map fun c => (a, c)) ++ cross l s) ++ cross l' s
+    rw [cross_append s l l', List.append_assoc]
+
+private theorem cross_paired (a : α) (s : List γ) :
+    ∀ r : List β, (cross (r.map fun b => (a, b)) s).map (fun x => (x.1.1, (x.1.2, x.2))) =
+      (cross r s).map fun y => (a, y)
+  | [] => rfl
+  | b :: r => by
+    show ((s.map fun c => ((a, b), c)) ++ cross (r.map fun b => (a, b)) s).map (fun x => (x.1.1, (x.1.2, x.2))) =
+      ((s.map fun c => (b, c)) ++ cross r s).map fun y => (a, y)
+    rw [List.map_append, List.map_append, cross_paired a s r, List.map_map, List.map_map]
+    try rfl
+
+theorem cross_assoc (r : List β) (s : List γ) :
+    ∀ l : List α, (cross (cross l r) s).map (fun x => (x.1.1, (x.1.2, x.2))) = cross l (cross r s)
+  | [] => rfl
+  | a :: l => by
+    show (cross ((r.map fun b => (a, b)) ++ cross l r) s).map (fun x => (x.1.1, (x.1.2, x.2))) =
+      ((cross r s).map fun y => (a, y)) ++ cross l (cross r s)
+    rw [cross_append, List.map_append, cross_paired, cross_assoc r s l]
+
+/-- Inner joins reassociate, conditions pooled. With `inner_comm`, `inner_where_left` and `inner_where_right` this is
+what a join reorder needs: `optimize.rs` `reorder_by` pools the conditions and joins the inputs in another order. -/
+theorem inner_assoc (first : α × β → Truth) (second : (α × β) × γ → Truth) (l : List α) (r : List β) (s : List γ) :
+    (join second (join first l r) s).map (fun x => (x.1.1, (x.1.2, x.2))) =
+      join (fun x => conj (first (x.1, x.2.1)) (second ((x.1, x.2.1), x.2.2))) l (cross r s) := by
+  have pooled : join second (join first l r) s =
+      select (fun x => conj (first x.1) (second x)) (cross (cross l r) s) :=
+    (select_pushes_into_join first second (cross l r) s).symm
+  rw [pooled]
+  unfold join
+  rw [← cross_assoc]
+  exact (RTDB.Query.Operators.select_project
+    (fun x : α × (β × γ) => conj (first (x.1, x.2.1)) (second ((x.1, x.2.1), x.2.2)))
+    (fun x : (α × β) × γ => (x.1.1, (x.1.2, x.2))) (cross (cross l r) s)).symm
+
+end Inner
+
+/-! ### Which conjuncts move below which join
+
+One statement for all four row-keeping joins. A `WHERE` conjunct on one side moves below the join exactly when
+`pushesInto` says so, and an `ON` conjunct on one side moves into it exactly when `pushesInto` allows the *other* side.
+`pushesInto` is the decision of Rust `join_push::pushes_into` (Verus area and link area `join_push`), which the
+selection rule consults. The table in `optimize.rs` `join` that places `ON` conjuncts is written out in Rust and has no
+link: `on_left_moves_iff` and `on_right_moves_iff` are the law it should satisfy for the kinds here. -/
+
+section Kept
+
+variable {α β : Type}
+
+/-- The join that keeps the given sides whole, with both sides' columns nullable. -/
+def keptJoin (kept : Preserved) (on : α → β → Truth) (l : List α) (r : List β) : List (Option α × Option β) :=
+  match kept with
+  | .neither => (join (fun x => on x.1 x.2) l r).map fun x => (some x.1, some x.2)
+  | .left => (leftJoin on l r).map fun x => (some x.1, x.2)
+  | .right => (leftJoin (fun b a => on a b) r l).map fun x => (x.2, some x.1)
+  | .both => fullJoin on l r
+
+def WhereLeftMoves (kept : Preserved) : Prop :=
+  ∀ (α β : Type) (p : Option α → Truth) (on : α → β → Truth) (l : List α) (r : List β),
+    Same .bag (select (fun x => p x.1) (keptJoin kept on l r)) (keptJoin kept on (select (fun a => p (some a)) l) r)
+
+def WhereRightMoves (kept : Preserved) : Prop :=
+  ∀ (α β : Type) (p : Option β → Truth) (on : α → β → Truth) (l : List α) (r : List β),
+    Same .bag (select (fun x => p x.2) (keptJoin kept on l r)) (keptJoin kept on l (select (fun b => p (some b)) r))
+
+def OnLeftMoves (kept : Preserved) : Prop :=
+  ∀ (α β : Type) (p : α → Truth) (on : α → β → Truth) (l : List α) (r : List β),
+    Same .bag (keptJoin kept (fun a b => conj (on a b) (p a)) l r) (keptJoin kept on (select p l) r)
+
+def OnRightMoves (kept : Preserved) : Prop :=
+  ∀ (α β : Type) (p : β → Truth) (on : α → β → Truth) (l : List α) (r : List β),
+    Same .bag (keptJoin kept (fun a b => conj (on a b) (p b)) l r) (keptJoin kept on l (select p r))
+
+private theorem not_bag {γ : Type} {a b : List γ} (h : Same .bag a b) (lengths : a.length ≠ b.length) : False :=
+  lengths (List.Perm.length_eq h)
+
+private def always : Unit → Unit → Truth := fun _ _ => some true
+
+theorem where_left_moves_iff (kept : Preserved) : WhereLeftMoves kept ↔ pushesInto kept true = true := by
+  constructor
+  · intro moves
+    have h := moves Unit Unit RTDB.Query.OuterJoin.isNull always [()] [()]
+    cases kept with
+    | neither => rfl
+    | left => rfl
+    | right => exact (not_bag h (by decide)).elim
+    | both => exact (not_bag h (by decide)).elim
+  · intro allowed α β p on l r
+    cases kept with
+    | neither =>
+      exact Same.of_eq .bag ((RTDB.Query.Operators.select_project (fun x : Option α × Option β => p x.1)
+        (fun x : α × β => (some x.1, some x.2)) (join (fun x => on x.1 x.2) l r)).trans
+        (congrArg (List.map _) (inner_where_left (fun a => p (some a)) (fun x => on x.1 x.2) l r)))
+    | left =>
+      exact Same.of_eq .bag ((RTDB.Query.Operators.select_project (fun x : Option α × Option β => p x.1)
+        (fun x : α × Option β => (some x.1, x.2)) (leftJoin on l r)).trans
+        (congrArg (List.map _) (RTDB.Query.OuterJoin.preserved_side_where_filters_before_left_join on
+          (fun a => p (some a)) l r)))
+    | right => exact absurd allowed (by decide)
+    | both => exact absurd allowed (by decide)
+
+theorem where_right_moves_iff (kept : Preserved) : WhereRightMoves kept ↔ pushesInto kept false = true := by
+  constructor
+  · intro moves
+    have h := moves Unit Unit RTDB.Query.OuterJoin.isNull always [()] [()]
+    cases kept with
+    | neither => rfl
+    | left => exact (not_bag h (by decide)).elim
+    | right => rfl
+    | both => exact (not_bag h (by decide)).elim
+  · intro allowed α β p on l r
+    cases kept with
+    | neither =>
+      exact Same.of_eq .bag ((RTDB.Query.Operators.select_project (fun x : Option α × Option β => p x.2)
+        (fun x : α × β => (some x.1, some x.2)) (join (fun x => on x.1 x.2) l r)).trans
+        (congrArg (List.map _) (inner_where_right (fun b => p (some b)) (fun x => on x.1 x.2) l r)))
+    | left => exact absurd allowed (by decide)
+    | right =>
+      exact Same.of_eq .bag ((RTDB.Query.Operators.select_project (fun x : Option α × Option β => p x.2)
+        (fun x : β × Option α => (x.2, some x.1)) (leftJoin (fun b a => on a b) r l)).trans
+        (congrArg (List.map _) (RTDB.Query.OuterJoin.preserved_side_where_filters_before_left_join
+          (fun b a => on a b) (fun b => p (some b)) r l)))
+    | both => exact absurd allowed (by decide)
+
+theorem on_left_moves_iff (kept : Preserved) : OnLeftMoves kept ↔ pushesInto kept false = true := by
+  constructor
+  · intro moves
+    have h := moves Unit Unit (fun _ => some false) always [()] [()]
+    cases kept with
+    | neither => rfl
+    | left => exact (not_bag h (by decide)).elim
+    | right => rfl
+    | both => exact (not_bag h (by decide)).elim
+  · intro allowed α β p on l r
+    cases kept with
+    | neither =>
+      exact Same.of_eq .bag (congrArg (List.map _)
+        ((where_is_on (fun x : α × β => p x.1) (fun x => on x.1 x.2) l r).symm.trans
+          (inner_where_left p (fun x => on x.1 x.2) l r)))
+    | left => exact absurd allowed (by decide)
+    | right =>
+      exact Same.of_eq .bag (congrArg (List.map _)
+        (RTDB.Query.OuterJoin.unpreserved_side_on_filters_before_left_join (fun b a => on a b) p r l))
+    | both => exact absurd allowed (by decide)
+
+theorem on_right_moves_iff (kept : Preserved) : OnRightMoves kept ↔ pushesInto kept true = true := by
+  constructor
+  · intro moves
+    have h := moves Unit Unit (fun _ => some false) always [()] [()]
+    cases kept with
+    | neither => rfl
+    | left => rfl
+    | right => exact (not_bag h (by decide)).elim
+    | both => exact (not_bag h (by decide)).elim
+  · intro allowed α β p on l r
+    cases kept with
+    | neither =>
+      exact Same.of_eq .bag (congrArg (List.map _)
+        ((where_is_on (fun x : α × β => p x.2) (fun x => on x.1 x.2) l r).symm.trans
+          (inner_where_right p (fun x => on x.1 x.2) l r)))
+    | left =>
+      exact Same.of_eq .bag (congrArg (List.map _)
+        (RTDB.Query.OuterJoin.unpreserved_side_on_filters_before_left_join on p l r))
+    | right => exact absurd allowed (by decide)
+    | both => exact absurd allowed (by decide)
+
+end Kept
+
+/-! ### Semi, anti and mark joins -/
+
+section Membership
+
+variable {α β : Type}
+
+private theorem filter_comm (p q : α → Bool) (l : List α) : (l.filter p).filter q = (l.filter q).filter p := by
+  rw [List.filter_filter, List.filter_filter]
+  exact congrArg (fun f => l.filter f) (funext fun _ => Bool.and_comm _ _)
+
+/-- A selection on the emitted side moves below a semi join. -/
+theorem semi_where (p : α → Truth) (on : α → β → Truth) (l : List α) (r : List β) :
+    select p (semiJoin on l r) = semiJoin on (select p l) r :=
+  filter_comm _ _ l
+
+/-- A selection on the emitted side moves below an anti join. -/
+theorem anti_where (p : α → Truth) (on : α → β → Truth) (l : List α) (r : List β) :
+    select p (antiJoin on l r) = antiJoin on (select p l) r :=
+  filter_comm _ _ l
+
+/-- A condition's conjunct on the tested side filters that side, for a semi join and an anti join alike. -/
+theorem matched_on_right (on : α → β → Truth) (p : β → Truth) (a : α) (r : List β) :
+    matched (fun a b => conj (on a b) (p b)) a r = matched on a (select p r) := by
+  unfold matched
+  rw [Bool.eq_iff_iff, List.any_eq_true, List.any_eq_true]
+  constructor
+  · rintro ⟨b, hb, t⟩
+    have t : admits (conj (on a b) (p b)) = true := t
+    rw [admits_conj, Bool.and_eq_true] at t
+    exact ⟨b, List.mem_filter.mpr ⟨hb, t.2⟩, t.1⟩
+  · rintro ⟨b, hb, t⟩
+    have kept := List.mem_filter.mp hb
+    refine ⟨b, kept.1, ?_⟩
+    show admits (conj (on a b) (p b)) = true
+    rw [admits_conj, Bool.and_eq_true]
+    exact ⟨t, kept.2⟩
+
+/-- The mark of a row: SQL's `ANY` over its comparisons, false over none. Rust `RelationNode::Mark`. -/
+def markOf (on : α → β → Truth) (a : α) : List β → Truth
+  | [] => some false
+  | b :: rest => disj (on a b) (markOf on a rest)
+
+/-- `IN` is the mark of an equality. -/
+theorem mark_is_within {γ : Type} (order : γ → γ → Ordering) (x : Option γ) :
+    ∀ values : List (Option γ), markOf (compared order .eq) x values = within order x values
+  | [] => rfl
+  | v :: rest => congrArg (disj (compared order .eq x v)) (mark_is_within order x rest)
+
+theorem mark_true (on : α → β → Truth) (a : α) (r : List β) :
+    markOf on a r = some true ↔ ∃ b ∈ r, on a b = some true := by
+  induction r with
+  | nil => simp [markOf]
+  | cons b rest ih => simp [markOf, disj_true, ih]
+
+theorem mark_false (on : α → β → Truth) (a : α) (r : List β) :
+    markOf on a r = some false ↔ ∀ b ∈ r, on a b = some false := by
+  induction r with
+  | nil => simp [markOf]
+  | cons b rest ih => simp [markOf, disj_false, ih]
+
+private theorem truth_ext : ∀ s t : Truth, (s = some true ↔ t = some true) → (s = some false ↔ t = some false) →
+    s = t := by decide
+
+private theorem admits_iff : ∀ t : Truth, admits t = true ↔ t = some true := by decide
+
+/-- A mark depends on the tested side's members only, unknown comparisons included. -/
+theorem markOf_same (on : α → β → Truth) (a : α) {r r' : List β} (right : Same .members r r') :
+    markOf on a r = markOf on a r' := by
+  have right : ∀ x, x ∈ r ↔ x ∈ r' := right
+  apply truth_ext
+  · rw [mark_true, mark_true]
+    constructor
+    · rintro ⟨b, hb, t⟩
+      exact ⟨b, (right b).mp hb, t⟩
+    · rintro ⟨b, hb, t⟩
+      exact ⟨b, (right b).mpr hb, t⟩
+  · rw [mark_false, mark_false]
+    constructor
+    · exact fun h b hb => h b ((right b).mpr hb)
+    · exact fun h b hb => h b ((right b).mp hb)
+
+def markJoin (on : α → β → Truth) (l : List α) (r : List β) : List (α × Truth) :=
+  l.map fun a => (a, markOf on a r)
+
+theorem markJoin_same (on : α → β → Truth) {m : Mode} {l l' : List α} {r r' : List β} (left : Same m l l')
+    (right : Same .members r r') : Same m (markJoin on l r) (markJoin on l' r') := by
+  have e : (fun a => (a, markOf on a r)) = fun a => (a, markOf on a r') :=
+    funext fun a => congrArg (Prod.mk a) (markOf_same on a right)
+  unfold markJoin
+  rw [e]
+  exact map_same _ left
+
+theorem admits_mark (on : α → β → Truth) (a : α) (r : List β) : admits (markOf on a r) = matched on a r := by
+  rw [Bool.eq_iff_iff, admits_iff, mark_true]
+  unfold matched
+  rw [List.any_eq_true]
+  constructor
+  · rintro ⟨b, hb, t⟩
+    exact ⟨b, hb, (admits_iff _).mpr t⟩
+  · rintro ⟨b, hb, t⟩
+    exact ⟨b, hb, (admits_iff _).mp t⟩
+
+/-- Selecting the rows whose mark is true is the semi join. -/
+theorem mark_is_semi (on : α → β → Truth) (l : List α) (r : List β) :
+    (select Prod.snd (markJoin on l r)).map Prod.fst = semiJoin on l r := by
+  have e : (fun a => admits (markOf on a r)) = fun a => matched on a r := funext fun a => admits_mark on a r
+  unfold markJoin
+  rw [RTDB.Query.Operators.select_project, List.map_map]
+  exact (List.map_id _).trans (congrArg (fun keep => l.filter keep) e)
+
+/-- `NOT IN` is not an anti join: an unknown comparison leaves the row out of `NOT IN`, and `NOT EXISTS` keeps it. -/
+theorem negated_mark_is_not_anti :
+    select (fun a => neg (markOf (fun (_ _ : Unit) => (none : Truth)) a [()])) [()] = [] ∧
+      antiJoin (fun (_ _ : Unit) => (none : Truth)) [()] [()] = [()] := by
+  decide
+
+end Membership
+
+/-! ### A selection that rejects the null extension undoes a left join -/
+
+/-- A `WHERE` that never accepts the null extension reads a left join as the inner one. -/
+theorem left_is_inner {α β : Type} (p : α × Option β → Truth) (rejects : ∀ a, admits (p (a, none)) = false)
+    (on : α → β → Truth) (r : List β) :
+    ∀ l : List α, select p (leftJoin on l r) =
+      select p ((join (fun x => on x.1 x.2) l r).map fun x => (x.1, some x.2))
+  | [] => rfl
+  | a :: l => by
+    have head : select p ((matchFor on a r).map fun b => (a, b)) =
+        select p ((r.filter fun b => admits (on a b)).map fun b => (a, some b)) := by
+      rw [matchFor_extend]
+      cases r.filter (fun b => admits (on a b)) with
+      | nil =>
+        show List.filter (fun x => admits (p x)) [(a, none)] = []
+        rw [List.filter_cons, rejects a]
+        try rfl
+      | cons b rest =>
+        show select p (((b :: rest).map some).map fun b => (a, b)) = _
+        rw [List.map_map]
+        try rfl
+    have pairs : select (fun x : α × β => on x.1 x.2) (r.map fun b => (a, b)) =
+        (r.filter fun b => admits (on a b)).map fun b => (a, b) :=
+      RTDB.Query.Operators.select_project (fun x : α × β => on x.1 x.2) (fun b => (a, b)) r
+    show select p (((matchFor on a r).map fun b => (a, b)) ++ leftJoin on l r) =
+      select p ((select (fun x => on x.1 x.2) ((r.map fun b => (a, b)) ++ cross l r)).map fun x => (x.1, some x.2))
+    rw [select_append, head, left_is_inner p rejects on r l, select_append, pairs, List.map_append, select_append,
+      List.map_map]
+    try rfl
+
+/-! ## `DISTINCT` and the set operations -/
+
+section Distinct
+
+variable {α : Type} [DecidableEq α]
+
+/-- One row of each class. -/
+def distinct (rows : List α) : List α := RTDB.Query.Aggregates.dedup (fun a b => decide (a = b)) rows
+
+theorem distinct_cons (a : α) (rows : List α) :
+    distinct (a :: rows) = if a ∈ distinct rows then distinct rows else a :: distinct rows := by
+  show (if (distinct rows).any (fun b => decide (a = b)) = true then distinct rows else a :: distinct rows) = _
+  by_cases h : a ∈ distinct rows
+  · have t : (distinct rows).any (fun b => decide (a = b)) = true :=
+      List.any_eq_true.mpr ⟨a, h, decide_eq_true rfl⟩
+    rw [ite_eq_left t, ite_eq_left h]
+  · have t : ¬ (distinct rows).any (fun b => decide (a = b)) = true := by
+      intro t
+      obtain ⟨b, hb, e⟩ := List.any_eq_true.mp t
+      have e : a = b := of_decide_eq_true e
+      apply h
+      rw [e]
+      exact hb
+    rw [ite_eq_right t, ite_eq_right h]
+
+theorem mem_distinct (x : α) (rows : List α) : x ∈ distinct rows ↔ x ∈ rows := by
+  induction rows with
+  | nil => exact Iff.rfl
+  | cons a rows ih =>
+    rw [distinct_cons]
+    by_cases h : a ∈ distinct rows
+    · rw [ite_eq_left h]
+      constructor
+      · exact fun hx => List.mem_cons_of_mem a (ih.mp hx)
+      · intro hx
+        rcases List.mem_cons.mp hx with e | hx
+        · rw [e]
+          exact h
+        · exact ih.mpr hx
+    · rw [ite_eq_right h, List.mem_cons, List.mem_cons, ih]
+
+theorem distinct_nodup (rows : List α) : (distinct rows).Nodup := by
+  induction rows with
+  | nil => exact List.nodup_nil
+  | cons a rows ih =>
+    rw [distinct_cons]
+    by_cases h : a ∈ distinct rows
+    · rw [ite_eq_left h]
+      exact ih
+    · rw [ite_eq_right h]
+      exact List.nodup_cons.mpr ⟨h, ih⟩
+
+omit [DecidableEq α] in
+private theorem nodup_bag {a b : List α} (na : a.Nodup) (nb : b.Nodup) (h : ∀ x, x ∈ a ↔ x ∈ b) : Same .bag a b :=
+  (List.perm_ext_iff_of_nodup na nb).mpr h
+
+/-- `DISTINCT` turns equal members into equal bags. -/
+theorem distinct_same {a b : List α} (h : Same .members a b) : Same .bag (distinct a) (distinct b) := by
+  have h : ∀ x, x ∈ a ↔ x ∈ b := h
+  exact nodup_bag (distinct_nodup a) (distinct_nodup b) fun x =>
+    (mem_distinct x a).trans ((h x).trans (mem_distinct x b).symm)
+
+/-- `DISTINCT` is invisible to an observer of members, such as the tested side of a semi join. -/
+theorem distinct_members (rows : List α) : Same .members (distinct rows) rows := by
+  show ∀ x, x ∈ distinct rows ↔ x ∈ rows
+  exact fun x => mem_distinct x rows
+
+theorem distinct_idem (rows : List α) : Same .bag (distinct (distinct rows)) (distinct rows) :=
+  distinct_same (distinct_members rows)
+
+/-- A selection moves below `DISTINCT`. -/
+theorem distinct_where (p : α → Truth) (rows : List α) :
+    Same .bag (select p (distinct rows)) (distinct (select p rows)) := by
+  refine nodup_bag (List.Pairwise.filter _ (distinct_nodup rows)) (distinct_nodup _) fun x => ?_
+  rw [mem_distinct]
+  unfold select
+  rw [List.mem_filter, List.mem_filter, mem_distinct]
+
+/-- `UNION`: the inputs' own `DISTINCT` is redundant. -/
+theorem union_distinct (a b : List α) : Same .bag (distinct (distinct a ++ distinct b)) (distinct (a ++ b)) :=
+  distinct_same (append_same (distinct_members a) (distinct_members b))
+
+/-- Set operations put rows together, NULL with NULL, so their condition is never unknown. -/
+def together (a b : α) : Truth := some (decide (a = b))
+
+def intersect (a b : List α) : List α := distinct (semiJoin together a b)
+
+def except (a b : List α) : List α := distinct (antiJoin together a b)
+
+private theorem matched_together (x : α) (rows : List α) : matched together x rows = true ↔ x ∈ rows := by
+  unfold matched
+  rw [List.any_eq_true]
+  constructor
+  · rintro ⟨y, hy, t⟩
+    have t : decide (x = y) = true := t
+    rw [of_decide_eq_true t]
+    exact hy
+  · exact fun hx => ⟨x, hx, show decide (x = x) = true from decide_eq_true rfl⟩
+
+theorem mem_intersect (x : α) (a b : List α) : x ∈ intersect a b ↔ x ∈ a ∧ x ∈ b := by
+  unfold intersect semiJoin
+  rw [mem_distinct, List.mem_filter]
+  exact and_congr Iff.rfl (matched_together x b)
+
+theorem mem_except (x : α) (a b : List α) : x ∈ except a b ↔ x ∈ a ∧ ¬ x ∈ b := by
+  unfold except antiJoin
+  rw [mem_distinct, List.mem_filter]
+  refine and_congr Iff.rfl ?_
+  show (!matched together x b) = true ↔ ¬ x ∈ b
+  rw [← matched_together x b]
+  cases matched together x b <;> decide
+
+end Distinct
+
+/-- Equal members are not equal bags: dropping a `DISTINCT` that something counts is wrong. -/
+theorem members_lose_multiplicity : Same .members [1, 1] [1] ∧ ¬ Same .bag [1, 1] [1] := by
+  constructor
+  · show ∀ x, x ∈ [1, 1] ↔ x ∈ [1]
+    intro x
+    simp
+  · intro h
+    exact absurd (List.Perm.length_eq h) (by decide)
+
+/-! ## Grouping and aggregates -/
+
+/-- An aggregate that reads a bag: its answer does not depend on row order. -/
+def RowOrderFree {α γ : Type} (agg : List α → γ) : Prop := ∀ a b, a.Perm b → agg a = agg b
+
+theorem count_row_order_free {α : Type} : RowOrderFree (RTDB.Query.Aggregates.count (α := α)) :=
+  fun _ _ h => RTDB.Query.Aggregates.count_perm h
+
+theorem sum_row_order_free : RowOrderFree RTDB.Query.Aggregates.sum :=
+  fun _ _ h => RTDB.Query.Aggregates.sum_perm h
+
+theorem average_row_order_free : RowOrderFree RTDB.Query.Aggregates.average :=
+  fun _ _ h => RTDB.Query.Aggregates.average_perm h
+
+theorem junction_row_order_free (every : Bool) : RowOrderFree (RTDB.Query.Aggregates.junctionFold every) :=
+  fun _ _ h => RTDB.Query.Aggregates.junctionFold_perm every h
+
+/-- An aggregate over one input expression is as free of row order as the aggregate. -/
+theorem RowOrderFree.over {α β γ : Type} {agg : List β → γ} (free : RowOrderFree agg) (input : α → β) :
+    RowOrderFree fun rows => agg (rows.map input) :=
+  fun _ _ h => free _ _ (h.map input)
+
+section Groups
+
+variable {α κ γ : Type} [DecidableEq κ]
+
+/-- `GROUP BY`: one row per key, with the aggregate of the rows that have it. -/
+def groups (key : α → κ) (agg : List α → γ) (rows : List α) : List (κ × γ) :=
+  (distinct (rows.map key)).map fun k => (k, agg (rows.filter fun r => decide (key r = k)))
+
+/-- Equal bags have equal groups. -/
+theorem groups_same (key : α → κ) {agg : List α → γ} (free : RowOrderFree agg) {a b : List α} (h : Same .bag a b) :
+    Same .bag (groups key agg a) (groups key agg b) := by
+  have perm : a.Perm b := h
+  have e : (fun k => (k, agg (a.filter fun r => decide (key r = k)))) =
+      fun k => (k, agg (b.filter fun r => decide (key r = k))) :=
+    funext fun k => congrArg (Prod.mk k) (free _ _ (perm.filter _))
+  unfold groups
+  rw [e]
+  exact map_same _ (distinct_same (map_same key h).toMembers)
+
+/-- A `HAVING` on the key moves below the grouping, whatever the aggregate. -/
+theorem having_key (key : α → κ) (agg : List α → γ) (p : κ → Truth) (rows : List α) :
+    Same .bag (select (fun g => p g.1) (groups key agg rows)) (groups key agg (select (fun r => p (key r)) rows)) := by
+  let whole : κ → κ × γ := fun k => (k, agg (rows.filter fun r => decide (key r = k)))
+  let kept : κ → κ × γ := fun k =>
+    (k, agg ((select (fun r => p (key r)) rows).filter fun r => decide (key r = k)))
+  have above : select (fun g => p g.1) (groups key agg rows) = (select p (distinct (rows.map key))).map whole :=
+    RTDB.Query.Operators.select_project (fun g : κ × γ => p g.1) whole (distinct (rows.map key))
+  have keys : (select (fun r => p (key r)) rows).map key = select p (rows.map key) :=
+    (RTDB.Query.Operators.select_project p key rows).symm
+  have below : groups key agg (select (fun r => p (key r)) rows) =
+      (distinct (select p (rows.map key))).map kept := by
+    rw [← keys]
+    rfl
+  have agree : (select p (distinct (rows.map key))).map whole = (select p (distinct (rows.map key))).map kept := by
+    apply List.map_congr_left
+    intro k hk
+    have admitted : admits (p k) = true := (List.mem_filter.mp hk).2
+    have same : (select (fun r => p (key r)) rows).filter (fun r => decide (key r = k)) =
+        rows.filter fun r => decide (key r = k) := by
+      unfold select
+      rw [List.filter_filter]
+      apply List.filter_congr
+      intro r _
+      show (decide (key r = k) && admits (p (key r))) = decide (key r = k)
+      by_cases e : key r = k
+      · rw [e, admitted, Bool.and_true]
+      · rw [decide_eq_false e, Bool.false_and]
+    show (k, agg _) = (k, agg _)
+    rw [same]
+  rw [above, below, agree]
+  exact map_same kept (distinct_where p (rows.map key))
+
+private theorem filter_one (a : κ) : ∀ l : List κ, l.Nodup → a ∈ l → l.filter (fun x => decide (x = a)) = [a]
+  | [], _, h => absurd h List.not_mem_nil
+  | b :: l, nodup, h => by
+    have parts := List.nodup_cons.mp nodup
+    by_cases e : b = a
+    · have absent : l.filter (fun x => decide (x = a)) = [] := by
+        rw [List.filter_eq_nil_iff]
+        intro x hx t
+        have t : x = a := of_decide_eq_true t
+        apply parts.1
+        rw [e, ← t]
+        exact hx
+      rw [List.filter_cons, decide_eq_true e, absent, e]
+      try rfl
+    · have rest : a ∈ l := by
+        rcases List.mem_cons.mp h with same | rest
+        · exact absurd same.symm e
+        · exact rest
+      rw [List.filter_cons, decide_eq_false e]
+      exact filter_one a l parts.2 rest
+
+/-- Rule 9 as a whole: an ungrouped aggregate applied to each input row is the left join grouped by the input row,
+whose aggregate reads the matched rows. `distinctInput` is what numbering the input provides
+(`decorrelate.rs` `ungrouped_aggregate`). `Decorrelate.rule9` is the law of one group. -/
+theorem apply_aggregate {β : Type} (on : κ → β → Truth) (agg : List β → γ) (l : List κ) (r : List β)
+    (distinctInput : l.Nodup) :
+    Same .bag (groups Prod.fst (fun pairs => agg (pairs.filterMap Prod.snd)) (leftJoin on l r))
+      (l.map fun a => (a, agg (r.filter fun b => admits (on a b)))) := by
+  have keys : Same .bag (distinct ((leftJoin on l r).map Prod.fst)) l := by
+    refine nodup_bag (distinct_nodup _) distinctInput fun a => ?_
+    rw [mem_distinct, List.mem_map]
+    constructor
+    · rintro ⟨pair, found, e⟩
+      obtain ⟨a', ha, carried⟩ := List.mem_flatMap.mp found
+      have same := RTDB.Query.OuterJoin.left_join_carries on r a' pair carried
+      rw [← e, same]
+      exact ha
+    · intro ha
+      obtain ⟨b, found⟩ := RTDB.Query.OuterJoin.left_join_keeps_every_left_row on l r a ha
+      exact ⟨(a, b), found, rfl⟩
+  have group : ∀ a ∈ l, ((leftJoin on l r).filter fun x => decide (x.1 = a)).filterMap Prod.snd =
+      r.filter fun b => admits (on a b) := by
+    intro a ha
+    have pushed : (leftJoin on l r).filter (fun x => decide (x.1 = a)) =
+        leftJoin on (l.filter fun x => decide (x = a)) r :=
+      RTDB.Query.OuterJoin.preserved_side_where_filters_before_left_join on (fun x => some (decide (x = a))) l r
+    have single : leftJoin on [a] r = (matchFor on a r).map fun b => (a, b) := List.append_nil _
+    rw [pushed, filter_one a l distinctInput ha, single, List.filterMap_map]
+    exact RTDB.Query.Decorrelate.matched_of_left_join on a r
+  have agree : (l.map fun a =>
+      (a, agg (((leftJoin on l r).filter fun x => decide (x.1 = a)).filterMap Prod.snd))) =
+      l.map fun a => (a, agg (r.filter fun b => admits (on a b))) := by
+    apply List.map_congr_left
+    intro a ha
+    rw [group a ha]
+  rw [← agree]
+  exact map_same _ keys
+
+end Groups
+
+/-! ## `OFFSET` and `FETCH` -/
+
+section Slice
+
+variable {α β : Type}
+
+/-- The rows a bounded query keeps. -/
+def slice (offset : Nat) (fetch : Option Nat) (rows : List α) : List α :=
+  match fetch with
+  | none => rows.drop offset
+  | some count => (rows.drop offset).take count
+
+/-- A projection moves past a slice, which is why a slice reaches a sort below one (`optimize.rs` `fuse_bounds`). -/
+theorem slice_map (f : α → β) (offset : Nat) (fetch : Option Nat) (rows : List α) :
+    slice offset fetch (rows.map f) = (slice offset fetch rows).map f := by
+  cases fetch with
+  | none =>
+    show (rows.map f).drop offset = (rows.drop offset).map f
+    rw [List.map_drop]
+  | some count =>
+    show ((rows.map f).drop offset).take count = ((rows.drop offset).take count).map f
+    rw [List.map_take, List.map_drop]
+
+/-- A slice of equal bags need not have even one row in common. -/
+theorem slice_needs_order : Same .bag [1, 2] [2, 1] ∧ ¬ Same .members (slice 0 (some 1) [1, 2]) (slice 0 (some 1) [2, 1]) := by
+  constructor
+  · exact List.Perm.swap 2 1 []
+  · intro h
+    have h : ∀ x, x ∈ [1] ↔ x ∈ [2] := h
+    exact absurd ((h 1).mp List.mem_cons_self) (by decide)
+
+end Slice
+
+#print axioms flatMap_same
+#print axioms join_same
+#print axioms leftJoin_same
+#print axioms fullJoin_same
+#print axioms semiJoin_same
+#print axioms antiJoin_same
+#print axioms markJoin_same
+#print axioms inner_comm
+#print axioms inner_assoc
+#print axioms where_left_moves_iff
+#print axioms where_right_moves_iff
+#print axioms on_left_moves_iff
+#print axioms on_right_moves_iff
+#print axioms mark_is_semi
+#print axioms left_is_inner
+#print axioms distinct_same
+#print axioms distinct_where
+#print axioms groups_same
+#print axioms having_key
+#print axioms apply_aggregate
+
+end RTDB.Query.Semantics
