@@ -8,6 +8,7 @@ use rtdb_value::big_endian as head_word;
 
 pub mod append_capacity;
 mod authority;
+mod clock_envelope;
 pub use authority::AppendAuthority;
 pub mod errors;
 mod fresh;

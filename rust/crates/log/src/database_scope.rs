@@ -580,20 +580,14 @@ pub struct PoolLog {
     append_capacity: Option<Arc<AppendCapacity>>,
     recovery: Option<SegmentShipper>,
     cell_write_fence: Option<Arc<dyn CellWriteFence>>,
-    policy_floor: Arc<std::sync::Mutex<ClockBounds>>,
-    observed_clock_bounds: Arc<std::sync::Mutex<Option<ClockBounds>>>,
+    /// The pool's X-7 clock envelope, shared by every handle of the pool.
+    clock_envelope: Arc<std::sync::Mutex<ClockEnvelope>>,
     /// Who keeps what this process served from unended tails: one per process, given by [`Self::for_node`]; a pool log
     /// built alone keeps its own served log.
     claims: ClaimKeeper,
 }
 
-fn join_clock_bounds(a: ClockBounds, b: ClockBounds) -> ClockBounds {
-    ClockBounds {
-        max_behind_us: a.max_behind_us.max(b.max_behind_us),
-        max_ahead_us: a.max_ahead_us.max(b.max_ahead_us),
-        max_rate_ppm: a.max_rate_ppm.max(b.max_rate_ppm),
-    }
-}
+use crate::clock_envelope::ClockEnvelope;
 
 impl PoolLog {
     pub fn monotonic(&self) -> &Arc<dyn logkeeper_contract::effects::Monotonic> { &self.monotonic }
@@ -657,8 +651,7 @@ impl PoolLog {
             append_capacity: None,
             recovery: None,
             cell_write_fence: None,
-            policy_floor: Arc::new(std::sync::Mutex::new(limits.clock_bounds)),
-            observed_clock_bounds: Arc::new(std::sync::Mutex::new(None)),
+            clock_envelope: Arc::new(std::sync::Mutex::new(ClockEnvelope::new(limits.clock_bounds))),
             claims,
         }
     }
@@ -672,37 +665,24 @@ impl PoolLog {
     /// Monotone required per-answer skew policy floor on this pool (`>= configured_clock_bounds()`).
     /// Never polluted by observing a single keeper's wider signed bounds during a mixed-fleet change.
     pub fn policy_floor(&self) -> ClockBounds {
-        *self
-            .policy_floor
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        self.clock_envelope().floor
+    }
+
+    /// The pool's clock envelope as it stands now.
+    fn clock_envelope(&self) -> ClockEnvelope {
+        *self.clock_envelope.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// Monotonically widens the required per-answer skew policy floor on this pool
     /// and returns the resulting active policy floor.
     pub fn widen_policy_floor(&self, required: ClockBounds) -> ClockBounds {
-        let mut slot = self
-            .policy_floor
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if required.is_valid() {
-            *slot = join_clock_bounds(*slot, required);
-        }
-        *slot
+        self.clock_envelope.lock().unwrap_or_else(std::sync::PoisonError::into_inner).widen(required)
     }
 
     /// Fleet/provenance X-7 envelope (`policy_floor ∪ observed_clock_bounds`) used for
     /// lease waits, rate inflation, and restorable-floor margins.
     pub fn fleet_clock_bounds(&self) -> ClockBounds {
-        let floor = self.policy_floor();
-        let observed = *self
-            .observed_clock_bounds
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        match observed {
-            Some(obs) => join_clock_bounds(floor, obs),
-            None => floor,
-        }
+        self.clock_envelope().fleet_bounds()
     }
 
     /// Alias of [`Self::fleet_clock_bounds`].
@@ -784,8 +764,7 @@ impl PoolLog {
             recovery: self.recovery.clone(),
             cell_write_fence: self.cell_write_fence.clone(),
             restore: None,
-            policy_floor: Arc::clone(&self.policy_floor),
-            observed_clock_bounds: Arc::clone(&self.observed_clock_bounds),
+            clock_envelope: Arc::clone(&self.clock_envelope),
             claims: self.claims.clone(),
         }
     }
@@ -813,8 +792,8 @@ pub struct DatabaseLog {
     recovery: Option<SegmentShipper>,
     cell_write_fence: Option<Arc<dyn CellWriteFence>>,
     restore: Option<RestoreTurn>,
-    policy_floor: Arc<std::sync::Mutex<ClockBounds>>,
-    observed_clock_bounds: Arc<std::sync::Mutex<Option<ClockBounds>>>,
+    /// The pool's X-7 clock envelope, shared by every handle of the pool.
+    clock_envelope: Arc<std::sync::Mutex<ClockEnvelope>>,
     claims: ClaimKeeper,
 }
 
@@ -931,8 +910,7 @@ impl DatabaseLog {
             append_capacity: self.append_capacity.clone(),
             recovery: self.recovery.clone(),
             cell_write_fence: self.cell_write_fence.clone(),
-            policy_floor: Arc::clone(&self.policy_floor),
-            observed_clock_bounds: Arc::clone(&self.observed_clock_bounds),
+            clock_envelope: Arc::clone(&self.clock_envelope),
             claims: self.claims.clone(),
         }
     }
@@ -945,37 +923,24 @@ impl DatabaseLog {
     /// Monotone required per-answer skew policy floor on this handle (`>= configured_clock_bounds()`).
     /// Never polluted by observing a single keeper's wider signed bounds during a mixed-fleet change.
     pub fn policy_floor(&self) -> ClockBounds {
-        *self
-            .policy_floor
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        self.clock_envelope().floor
+    }
+
+    /// The pool's clock envelope as it stands now.
+    fn clock_envelope(&self) -> ClockEnvelope {
+        *self.clock_envelope.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// Monotonically widens the required per-answer skew policy floor on this handle
     /// and returns the resulting active policy floor.
     pub fn widen_policy_floor(&self, required: ClockBounds) -> ClockBounds {
-        let mut slot = self
-            .policy_floor
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if required.is_valid() {
-            *slot = join_clock_bounds(*slot, required);
-        }
-        *slot
+        self.clock_envelope.lock().unwrap_or_else(std::sync::PoisonError::into_inner).widen(required)
     }
 
     /// Fleet/provenance X-7 envelope (`policy_floor ∪ observed_clock_bounds`) used for
     /// lease waits, rate inflation, and restorable-floor margins.
     pub fn fleet_clock_bounds(&self) -> ClockBounds {
-        let floor = self.policy_floor();
-        let observed = *self
-            .observed_clock_bounds
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        match observed {
-            Some(obs) => join_clock_bounds(floor, obs),
-            None => floor,
-        }
+        self.clock_envelope().fleet_bounds()
     }
 
     /// Alias of [`Self::fleet_clock_bounds`].
@@ -987,36 +952,14 @@ impl DatabaseLog {
     /// witness/stamp rounds (joined with the active policy floor), or `None` before
     /// any authenticated keeper reading has been observed on this pool handle.
     pub fn authenticated_clock_bounds(&self) -> Option<ClockBounds> {
-        let floor = self.policy_floor();
-        let observed = *self
-            .observed_clock_bounds
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        observed.map(|obs| join_clock_bounds(floor, obs))
+        self.clock_envelope().authenticated()
     }
 
     /// Records authenticated keeper-signed `ClockBounds` observed from a verified
     /// witness or stamp round, widening the shared pool fleet envelope monotonically
     /// (`policy_floor ∪ observed`) without mutating [`Self::policy_floor`].
     pub fn observe_clock_bounds(&self, observed: ClockBounds) -> ClockBounds {
-        let recorded = {
-            let mut slot = self
-                .observed_clock_bounds
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            if observed.is_valid() {
-                *slot = Some(match *slot {
-                    Some(current) => join_clock_bounds(current, observed),
-                    None => observed,
-                });
-            }
-            *slot
-        };
-        let floor = self.policy_floor();
-        match recorded {
-            Some(obs) => join_clock_bounds(floor, obs),
-            None => floor,
-        }
+        self.clock_envelope.lock().unwrap_or_else(std::sync::PoisonError::into_inner).observe(observed)
     }
 
     /// Another database of the same pool, through the same handle: a fork child, or a declared loss's successor.

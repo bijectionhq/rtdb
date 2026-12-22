@@ -2199,3 +2199,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   `drop_reopens_the_original_plan_after_the_binding_is_gone`, and the `cell-lifecycle-requests`, `drop-deadline` and `tenure-fences` shell gates with their mutants.
   Regenerate `tools/crate-graph/persisted-names.json` for `rtdb.admission.v1.HoldDecision` and the three `holds` fields.
   Rule texts were matched against the source by a script only. A drop recorded before this change does not decode, so a cell that holds one needs a reset.
+- refactor(log): the pool's X-7 clock envelope is one verified ClockEnvelope (log/src/clock_envelope.rs, packet_cover).
+  Owes Verus packet_cover (baseline + clock_floor_from_observation, clock_floor_narrows, clock_invalid_widens), cargo -p rtdb-log.

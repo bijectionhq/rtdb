@@ -61,6 +61,8 @@ pub use witnessed_time::*;
 mod cover;
 #[path = "../../../../rust/crates/log/src/seat/selection.rs"]
 mod selection;
+#[path = "../../../../rust/crates/log/src/clock_envelope.rs"]
+mod clock_envelope;
 #[path = "../../../../rust/crates/history/src/writer_evidence/path.rs"]
 mod path;
 use path as writer_evidence;
