@@ -45,9 +45,8 @@ impl Polygon {
     pub fn range_count(&self) -> usize { self.system_time_ceilings.len() }
 
     pub fn recency(&self) -> Timestamp {
-        Timestamp(event_step::recency(self.range_count(), |at| {
-            (self.valid_times[at].0, self.valid_times[at + 1].0, self.system_time_ceilings[at].0)
-        }))
+        range_recency(self.valid_times.windows(2).zip(&self.system_time_ceilings)
+            .map(|(valid, &system_to)| (valid[0], valid[1], system_to)))
     }
 }
 
@@ -57,6 +56,16 @@ impl TryFrom<PolygonParts> for Polygon {
 }
 impl From<Polygon> for PolygonParts {
     fn from(polygon: Polygon) -> Self { Self { valid_times: polygon.valid_times, system_time_ceilings: polygon.system_time_ceilings } }
+}
+
+fn range_recency(ranges: impl DoubleEndedIterator<Item = (Timestamp, Timestamp, Timestamp)>) -> Timestamp {
+    let mut recency = Timestamp::MIN;
+    for (valid_from, valid_to, system_to) in ranges.rev() {
+        let (bound, finished) = event_step::recency_step(recency.0, valid_from.0, valid_to.0, system_to.0);
+        recency = Timestamp(bound);
+        if finished { return recency; }
+    }
+    recency
 }
 
 /// The clipped ranges from the ceiling immediately before an event.
@@ -75,21 +84,14 @@ impl<'a> PolygonView<'a> {
     /// Yields each clipped valid-time lower bound, upper bound, and system-time ceiling in ascending valid-time order.
     /// An empty valid-time interval produces one zero-width range.
     pub fn ranges(&self) -> impl DoubleEndedIterator<Item = (Timestamp, Timestamp, Timestamp)> + '_ {
-        (0..self.system_time_ceilings.len()).map(move |at| self.range(at))
+        self.valid_times.windows(2).zip(self.system_time_ceilings)
+            .map(move |(valid, &system_to)| {
+                let (lower, upper) = ceiling_step::clip_cell((valid[0], valid[1]), (self.interval.lower(), self.interval.upper()));
+                (lower, upper, system_to)
+            })
     }
 
-    fn range(&self, at: usize) -> (Timestamp, Timestamp, Timestamp) {
-        let (lower, upper) = ceiling_step::clip_cell(
-            (self.valid_times[at], self.valid_times[at + 1]), (self.interval.lower(), self.interval.upper()));
-        (lower, upper, self.system_time_ceilings[at])
-    }
-
-    pub fn recency(&self) -> Timestamp {
-        Timestamp(event_step::recency(self.system_time_ceilings.len(), |at| {
-            let (lower, upper, system_to) = self.range(at);
-            (lower.0, upper.0, system_to.0)
-        }))
-    }
+    pub fn recency(&self) -> Timestamp { range_recency(self.ranges()) }
 
     fn to_polygon(&self) -> Polygon {
         let mut valid_times = Vec::with_capacity(self.valid_times.len());

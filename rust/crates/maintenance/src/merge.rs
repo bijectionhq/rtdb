@@ -19,7 +19,7 @@ use logkeeper_contract::effects::{Monotonic, run_offloaded};
 use tokio_util::sync::CancellationToken;
 
 use crate::{CompactionJob, RecencyMode, SnapshotSource, UnaccountedFile};
-use crate::compact::{account::{Accounted, Grants, Tally}, key::same_time_key, row_date::{self, Place}, step::{Fate, MergeStep, needs_same_time_resolution, resolve_same_time}};
+use crate::compact::{account::{Accounted, Grants, Tally}, key::same_time_key, step::{Fate, MergeStep, needs_same_time_resolution, resolve_same_time}};
 pub use crate::compact::route::{RecencyPartition, recency_partition};
 pub(crate) use input_io::{PrimaryData, primary_data_budget};
 use input_io::{InputMetadata, InputSegment, RETAINED_INPUT_METADATA_BYTES, decoded_bound, open_metadata};
@@ -615,11 +615,8 @@ fn historical_partition(recency: Timestamp, partition: RecencyPartition) -> Resu
         return Ok(None);
     }
     let date = recency_partition(recency, partition)?;
-    match row_date::place(recency.0, partition_ceiling(date).map(|end| end.0)) {
-        Place::Current => Ok(None),
-        Place::Dated => Ok(Some(date)),
-        Place::Short => Err(crate::invalid("A historical partition ends before a row it would hold")),
-    }
+    // A date that does not pass the row would hide it, so such a row stays with the current ones.
+    Ok((date.year() >= 0 && crate::compact::fate_step::date_holds(date.epoch_day(), recency.0)).then_some(date))
 }
 
 /// The date a row keeps from its source, which no cap may cover ([`crate::compact::kept_date`]).

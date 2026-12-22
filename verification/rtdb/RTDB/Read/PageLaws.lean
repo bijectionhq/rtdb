@@ -118,7 +118,8 @@ theorem shown_member : ∀ (log : List (Version V)) (t : Int) (v : Version V), s
 * `reports`: the keys of the page are the ones its walk reported.
 * `resolves`: each reported key resolved to the versions its reader kept.
 * `wrote`: `written` names each version of the log.
-* `readable`: the versions merges elided showed nothing at this cut. -/
+* `readable`: the versions merges elided showed nothing at this cut. Verus `a_merge_keeps_the_newest` concludes
+`KeepsNewest` of one merge, and `merged_is_readable` turns that into this field. -/
 structure Seen (log held : K → List (Version V)) (reported : K → Bool) (written : K → Nat → Bool)
     (kept : K → Nat → Bool) (asked : Int → Prop) (page : Page K V) : Prop where
   reports : ∀ k, k ∈ page.keys ↔ reported k = true

@@ -89,6 +89,8 @@ Keeping the last scan position preserves the maximum through position and avoids
 The existing preserve merge carries row recency or its conservative partition ceiling.
 The date alone grants no permission to prune, expire rows or release input objects.
 A restore or a fork below the root can hide the version that closed a row, so the row is current again past its file's date.
+`compact/fate_step.rs` leaves a version out only when no read from the horizon on finds it current.
+It gives a row to a dated file only when the date passes every time at which the row is current, and otherwise keeps it with the current rows.
 `compact/kept_date.rs` refuses to copy a date from a capped file, and `redate_capped` plans such a file as a partitioning merge of its whole slot.
 The normal complete-input horizon gate, ledger checks, catalog publication and independent lineage collection still apply.
 

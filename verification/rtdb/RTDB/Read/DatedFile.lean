@@ -24,16 +24,11 @@ A rewrite under a cap therefore computes the date again from the versions the ca
 leaves (`partial_history_bounds`, with `all` the visible closers).
 
 `may_hold` in `rtdb-format`'s `dated_file.rs` is the test of `never_skipped`.
-The date a merge writes comes from three Verus contracts, and `file_date_bounds`
-is their composition. `event_step::recency` (area `temporal`) gives a date that
-bounds each cell of a version: its `bounds` is `Bounds`. `row_date::of` only
-raises it, and `row_date::place` gives the row to a dated file only when the
-file's date passes the row's (area `compaction_step`). The calendar that picks
-the file's date is not trusted. A date it puts too early refuses the merge.
-
-The Verus and the Lean definitions are matched by reading. Premises: the cells
-of a version ascend, which `ceiling_step` keeps, and `redate_capped` runs for
-every capped historical file.
+Verus `compaction_step` `a_dated_output_bounds_its_rows` gives `Bounds` for the
+date a merge writes: `fate_step::current_until` passes every cell of the row and
+`date_holds` admits the row to a file only when the file's date passes that. The
+two statements are matched by reading. That `redate_capped` runs for every
+capped historical file is a premise.
 -/
 
 namespace RTDB.Read.DatedFile
@@ -57,11 +52,6 @@ theorem never_skipped {date floor valid system : Int} {cells : List Cell} (bound
   have := bounds c member
   obtain ⟨_, before, opened⟩ := current
   omega
-
-/-- A file whose date passes the date of a version bounds the version's cells too. -/
-theorem file_date_bounds {row file : Int} {cells : List Cell} (dated : Bounds row cells) (passes : row ≤ file) :
-    Bounds file cells :=
-  fun c member => Int.le_trans (dated c member) passes
 
 /-- When the closers `times` close a cell: the first of them, or `top` with none. -/
 def closing (top : Int) : List Int → Int

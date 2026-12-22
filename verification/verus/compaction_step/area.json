@@ -1,5 +1,5 @@
 {
-  "summary": "The ordered compaction predicates reject duplicate and inverted keys, elide erase markers only through an admitted bound, and send retained erase markers to the current file. A row keeps its source's date only from a source no cap covers. A rewrite settles an input only when every row it read is kept or left out for a granted reason. A row that stays is dated no earlier than its last end, and goes to a dated file only when the file's date passes it.",
+  "summary": "The ordered compaction predicates reject duplicate and inverted keys, elide erase markers only through an admitted bound, and send retained erase markers to the current file. A row keeps its source's date only from a source no cap covers. A rewrite settles an input only when every row it read is kept or left out for a granted reason. A merge leaves a version out only when no read from the horizon on finds it current, keeps the newest version of every instant, and dates a kept one by a time that passes all its cells.",
   "flags": [
     "--no-external-by-default",
     "--verify-module",
@@ -11,9 +11,9 @@
     "--verify-module",
     "laws",
     "--verify-module",
-    "account",
+    "fate_step",
     "--verify-module",
-    "row_date",
+    "account",
     "--rlimit",
     "40"
   ],
@@ -34,9 +34,12 @@
     "proof::account::Accounted::covers": "rust/crates/maintenance/src/compact/account.rs",
     "proof::account::Grants::of_receipts": "rust/crates/maintenance/src/compact/account.rs",
     "proof::laws::no_erase_drops_a_receipt": "verification/verus/compaction_step/laws.rs",
-    "proof::row_date::of": "rust/crates/maintenance/src/compact/row_date.rs",
-    "proof::row_date::place": "rust/crates/maintenance/src/compact/row_date.rs",
-    "proof::laws::a_dated_row_is_never_skipped": "verification/verus/compaction_step/laws.rs"
+    "proof::fate_step::CellsSeen::none": "rust/crates/maintenance/src/compact/fate_step.rs",
+    "proof::fate_step::CellsSeen::with": "rust/crates/maintenance/src/compact/fate_step.rs",
+    "proof::fate_step::CellsSeen::current_until": "rust/crates/maintenance/src/compact/fate_step.rs",
+    "proof::fate_step::date_holds": "rust/crates/maintenance/src/compact/fate_step.rs",
+    "proof::laws::a_dated_output_bounds_its_rows": "verification/verus/compaction_step/laws.rs",
+    "proof::laws::a_merge_keeps_the_newest": "verification/verus/compaction_step/laws.rs"
   },
   "controls": {
     "copy_a_capped_date": {
@@ -226,54 +229,88 @@
         }
       ]
     },
-    "date_a_cohort_too_early": {
-      "defect": "A version that shares its system time with later operations is dated before that time.",
+    "the_last_cell_decides": {
+      "defect": "One closed cell lets a merge drop a version another cell keeps readable.",
       "mutate": [
         {
-          "file": "rust/crates/maintenance/src/compact/row_date.rs",
-          "find": "        Some(system_from) if system_from > last_end => Some(system_from),\n",
+          "file": "rust/crates/maintenance/src/compact/fate_step.rs",
+          "find": "readable: self.readable || !shut, end };",
+          "replace": "readable: !shut, end };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/fate_step.rs",
+          "function": "with",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_version_is_dated_by_its_last_cell": {
+      "defect": "A version is dated by its last cell, so a file is skipped while an earlier cell is current.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/fate_step.rs",
+          "find": "let end = if self.end < cell_end { cell_end } else { self.end };",
+          "replace": "let end = cell_end;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/fate_step.rs",
+          "function": "with",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_marker_is_dropped": {
+      "defect": "An erase that newer versions closed is left out while older versions remain.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/fate_step.rs",
+          "find": "        if marker { return Some(i64::MAX); }\n        if !self.readable { return None; }",
+          "replace": "        if !self.readable { return None; }\n        if marker { return Some(i64::MAX); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/fate_step.rs",
+          "function": "current_until",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_date_before_its_rows": {
+      "defect": "A row goes to a file whose date it outlives.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/fate_step.rs",
+          "find": "    end as i128 <= micros && micros",
+          "replace": "    micros"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/fate_step.rs",
+          "function": "date_holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unreadable_cut_is_served": {
+      "defect": "A read at a cut from before the horizon finds the versions closed since.",
+      "mutate": [
+        {
+          "file": "verification/verus/compaction_step/laws.rs",
+          "find": "        last_prunable is Some ==> forall|i: int| 0 <= i < versions.len() && #[trigger] times[i] <= last_prunable->0\n            ==> versions[i].3 <= cut,\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/maintenance/src/compact/row_date.rs",
-          "function": "of",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "drop_a_closed_marker": {
-      "defect": "A marker whose cells all ended before the horizon is dropped.",
-      "mutate": [
-        {
-          "file": "rust/crates/maintenance/src/compact/row_date.rs",
-          "find": "    if marker { return Some(i64::MAX); }\n    if closed { return None; }\n",
-          "replace": "    if closed { return None; }\n    if marker { return Some(i64::MAX); }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/maintenance/src/compact/row_date.rs",
-          "function": "of",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "file_a_row_past_its_partition": {
-      "defect": "A row goes to a file whose date ends before the row does.",
-      "mutate": [
-        {
-          "file": "rust/crates/maintenance/src/compact/row_date.rs",
-          "find": "if date <= end { Place::Dated } else { Place::Short }",
-          "replace": "Place::Dated"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/maintenance/src/compact/row_date.rs",
-          "function": "place",
-          "category": "postcondition not satisfied"
+          "file": "verification/verus/compaction_step/laws.rs",
+          "function": "a_merge_keeps_the_newest",
+          "category": "assertion failed"
         }
       ]
     }
