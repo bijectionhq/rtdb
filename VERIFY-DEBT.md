@@ -3712,3 +3712,4 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes the build and tests of `rtdb-host` (new: `an_execution_budget_below_the_largest_page_schema_is_refused_with_both_numbers`), and of `rtdb-deploy` and `rtdb-ffi`, whose nodes start under the same check.
 - fix(sql): a KEYWORD literal takes the spellings a cast takes. Nothing was compiled or run.
   Owes the build and tests of `rtdb-sql` (changed: `keyword_literals_accept_one_optional_leading_colon`).
+- proof(shells): the rule `a public call is admitted before any credential or chain is read` follows `public` in `grpc/src/admission.rs`, which moved in 1778f63dd8. Its meaning holds. Owes the gate `threshold-root` with its mutants. Nothing was run.

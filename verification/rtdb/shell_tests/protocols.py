@@ -490,10 +490,10 @@ class ProtocolsShellTests(ShellCase):
             "if pool.as_str() != watch.pool.as_str() {", ("if false {",))
         self.check_rejected_replacements(
             shell, "a public call is admitted before any credential or chain is read",
-            "if route == Route::Public || route == Route::FamilyRelayCapabilities",
-            ("let _early = Credentials::parse(headers)?;\n        if route == Route::Public || route == Route::FamilyRelayCapabilities",
-             "let _chain = login::capability_chain(headers)?;\n        if route == Route::Public || route == Route::FamilyRelayCapabilities",
-             "if route == Route::Public && headers.is_empty() || route == Route::FamilyRelayCapabilities"))
+            "let public = route == Route::Public || route == Route::FamilyRelayCapabilities",
+            ("let _early = Credentials::parse(headers)?;\n        let public = route == Route::Public || route == Route::FamilyRelayCapabilities",
+             "let _chain = login::capability_chain(headers)?;\n        let public = route == Route::Public || route == Route::FamilyRelayCapabilities",
+             "let public = route == Route::Public && headers.is_empty() || route == Route::FamilyRelayCapabilities"))
         self.check_forbidden_replacements(
             shell, "a root-signed link never has its signatures taken one at a time against a single key",
             "pub(crate) fn verify<T: Signable + PartialEq>(&self, signed: &RootSigned<T>) -> Option<T> {",
