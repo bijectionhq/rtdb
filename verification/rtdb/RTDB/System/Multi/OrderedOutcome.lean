@@ -56,6 +56,56 @@ def read (fp : Retained.Request → Core.Digest) (key : Retained.Slot → Core.R
       Record.application tx.decision b.ops then some (tx, b.ops)
   else none
 
+/-- A direct owner opens exactly the transaction issued by the turn.
+This also rules out a usable owner for a retry, join or unrecorded refusal. -/
+theorem opened_iff (fp : Retained.Request → Core.Digest) (prior : Retained.State A)
+    (i : Record.Input V A) (tx : Retained.Tx A) :
+    checkedOwner fp («section» fp prior i) = some tx ↔
+      Retained.judge prior i.turn = .append tx ∧ directSlot tx.request.slot = true := by
+  constructor
+  · intro hit
+    cases h : i.append? prior with
+    | none =>
+      rw [«section», h] at hit
+      cases hit
+    | some x =>
+      have made := judged h
+      rw [sent fp prior i x made] at hit
+      simp only [checkedOwner, Option.bind_eq_bind, Option.bind_some,
+        aligned_record x (fp x.request) (sample_le made)] at hit
+      split at hit
+      · rename_i ok
+        obtain rfl := Option.some.inj hit
+        exact ⟨made, ok.2⟩
+      · cases hit
+  · rintro ⟨made, direct⟩
+    exact opened fp prior i tx made direct
+
+/-- The reader observes the operations carried by this frame. Equality
+with the selected write vector is a separate obligation of the producer. -/
+theorem read_iff (fp : Retained.Request → Core.Digest) (key : Retained.Slot → Core.RetryKey)
+    (basis : StreamBasis) (f : Core.Framed V) (prior : Retained.State A)
+    (i : Record.Input V A) (tx : Retained.Tx A) (ops : List (Core.Op V)) :
+    read fp key basis f («section» fp prior i) = some (tx, ops) ↔
+      Retained.judge prior i.turn = .append tx ∧ directSlot tx.request.slot = true ∧
+      basis.version f.pos = some tx.pos ∧ Record.application tx.decision ops = true ∧
+      ∃ b, f.stored.entry = .batch b ∧ b.t = tx.time ∧
+        b.key = some (key tx.request.slot) ∧ b.ops = ops := by
+  constructor
+  · intro hit
+    unfold read at hit
+    obtain ⟨x, owner, result⟩ := Option.bind_eq_some_iff.mp hit
+    obtain ⟨made, direct⟩ := (opened_iff fp prior i x).mp owner
+    cases entry : f.stored.entry <;> simp only [entry] at result <;> try cases result
+    rename_i b
+    split at result
+    · rename_i ok
+      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj result)
+      exact ⟨made, direct, ok.1, ok.2.2.2, b, rfl, ok.2.1, ok.2.2.1, rfl⟩
+    · cases result
+  · rintro ⟨made, direct, version, arm, b, entry, time, identity, effects⟩
+    simp [read, opened fp prior i tx made direct, entry, version, time, identity, effects, arm]
+
 theorem read_sent (fp : Retained.Request → Core.Digest) (key : Retained.Slot → Core.RetryKey)
     (basis : StreamBasis) (f : Core.Framed V) (prior : Retained.State A)
     (i : Record.Input V A) (tx : Retained.Tx A) (made : Retained.judge prior i.turn = .append tx)
@@ -63,8 +113,9 @@ theorem read_sent (fp : Retained.Request → Core.Digest) (key : Retained.Slot �
     {b : Core.Batch V} (batch : f.stored.entry = .batch b) (time : b.t = tx.time)
     (identity : b.key = some (key tx.request.slot)) (effects : b.ops = i.selected)
     (arm : Record.application tx.decision i.selected = true) :
-    read fp key basis f («section» fp prior i) = some (tx, i.selected) := by
-  simp [read, opened fp prior i tx made scope, batch, version, time, identity, effects, arm]
+    read fp key basis f («section» fp prior i) = some (tx, i.selected) :=
+  (read_iff fp key basis f prior i tx i.selected).mpr
+    ⟨made, scope, version, arm, b, batch, time, identity, effects⟩
 
 open RecoveredImage
 
