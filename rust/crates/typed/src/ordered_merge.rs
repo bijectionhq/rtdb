@@ -1,0 +1,200 @@
+//! The ordered page's one merge. The secondary-index row paths take their candidates from here:
+//! the general evaluator, the index-only projection and the late materialization.
+//!
+//! [`selection`] owns the comparator and the step. This shell only pulls the next entry of the range the step emitted.
+
+mod selection;
+
+use rtdb_index::errors::CORRUPT_SECTION;
+use rtdb_value::error::{Anomaly, Result};
+
+pub use selection::ordered_position;
+use selection::Head;
+
+use crate::seek::OrderedRun;
+
+/// The entries of one candidate row: every entry at its suffix and place, from every range that holds one.
+pub struct Candidate<'a, T> {
+    pub suffix: &'a [u8],
+    pub place: &'a [u8],
+    first: (&'a [u8], T),
+    ties: Vec<(&'a [u8], T)>,
+}
+
+impl<'a, T> Candidate<'a, T> {
+    /// The logical key of its first entry. Every entry of a candidate names the same row.
+    pub fn key(&self) -> &'a [u8] { self.first.0 }
+
+    pub fn first_entry(&self) -> &T { &self.first.1 }
+
+    pub fn entries(&self) -> impl Iterator<Item = &T> { std::iter::once(&self.first).chain(&self.ties).map(|(_, entry)| entry) }
+
+    pub fn count(&self) -> usize { 1 + self.ties.len() }
+
+    /// Its logical keys, each once. Slices of one version timeline share a key and arrive together.
+    pub fn keys(&self) -> impl Iterator<Item = &'a [u8]> {
+        let mut previous = None;
+        std::iter::once(&self.first).chain(&self.ties).map(|(key, _)| *key).filter(move |key| previous.replace(*key) != Some(*key))
+    }
+}
+
+struct Run<'a, I, T> {
+    entries: I,
+    head: Option<(&'a [u8], T)>,
+    suffix_start: usize,
+}
+
+/// Merges the ranges of one ordered page. Each range yields `(logical key, entry)` in the page's direction.
+/// It holds one entry of each range, so a caller that stops early has read one entry past its last candidate at most
+/// in each range.
+pub struct OrderedMerge<'a, I, T> {
+    reverse: bool,
+    heads: Vec<Head<'a>>,
+    runs: Vec<Run<'a, I, T>>,
+}
+
+impl<'a, I: Iterator<Item = (&'a [u8], T)>, T> OrderedMerge<'a, I, T> {
+    pub fn new<'run>(reverse: bool, ranges: impl IntoIterator<Item = (&'run OrderedRun<'a>, I)>) -> Result<Self>
+    where 'a: 'run {
+        let mut heads = Vec::new();
+        let mut runs = Vec::new();
+        for (range, (bound, mut entries)) in ranges.into_iter().enumerate() {
+            let head = entries.next();
+            if let Some(&(key, _)) = head.as_ref() {
+                heads.push((suffix_of(key, bound.suffix_start)?, bound.place, range));
+            }
+            runs.push(Run { entries, head, suffix_start: bound.suffix_start });
+        }
+        selection::arrange(reverse, &mut heads);
+        Ok(Self { reverse, heads, runs })
+    }
+
+    /// Whether a candidate remains, without reading another entry.
+    pub fn has_more(&self) -> bool { !self.heads.is_empty() }
+
+    /// The next candidate in page order with every entry tied at its position, so no page or work limit splits a tie.
+    pub fn next_candidate(&mut self) -> Result<Option<Candidate<'a, T>>> {
+        let Some(&(suffix, place, _)) = self.heads.first() else { return Ok(None) };
+        let first = self.advance()?;
+        let mut ties = Vec::new();
+        while self.heads.first().is_some_and(|next| ordered_position(self.reverse, next.0, next.1, suffix, place).is_eq()) {
+            ties.push(self.advance()?);
+        }
+        Ok(Some(Candidate { suffix, place, first, ties }))
+    }
+
+    /// Takes the least head's entry and offers the step the next entry of the same range.
+    fn advance(&mut self) -> Result<(&'a [u8], T)> {
+        let &(_, _, range) = self.heads.first().ok_or_else(disordered)?;
+        let run = &mut self.runs[range];
+        let next = run.entries.next();
+        let suffix = match next.as_ref() {
+            Some(&(key, _)) => Some(suffix_of(key, run.suffix_start)?),
+            None => None,
+        };
+        selection::advance(self.reverse, &mut self.heads, suffix).ok_or_else(disordered)?;
+        std::mem::replace(&mut run.head, next).ok_or_else(disordered)
+    }
+}
+
+/// Slices of one row version timeline follow ascending valid time in either page direction.
+/// The sort is stable, and the slices of one row are disjoint.
+pub fn order_slices<T>(slices: &mut [T], valid_from: impl FnMut(&T) -> i64) { slices.sort_by_key(valid_from); }
+
+fn suffix_of(key: &[u8], start: usize) -> Result<&[u8]> { key.get(start..).ok_or_else(disordered) }
+
+fn disordered() -> Anomaly { Anomaly::from_code(CORRUPT_SECTION, "An ordered index range is not in key order") }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    type Entry = (&'static [u8], u8);
+    type Range = (OrderedRun<'static>, Vec<Entry>);
+    type Emitted = (&'static [u8], &'static [u8], Vec<u8>);
+
+    /// Every test key carries a one-byte prefix that its range fixes.
+    fn range(place: &'static [u8], entries: Vec<Entry>) -> Range {
+        (OrderedRun { range: (Vec::new(), Vec::new()), suffix_start: 1, place }, entries)
+    }
+
+    fn entry(key: &'static [u8], number: u8) -> Entry { (key, number) }
+
+    fn emitted(suffix: &'static [u8], place: &'static [u8], entries: Vec<u8>) -> Emitted { (suffix, place, entries) }
+
+    fn merge(reverse: bool, ranges: &[Range]) -> Result<OrderedMerge<'static, std::vec::IntoIter<Entry>, u8>> {
+        OrderedMerge::new(reverse, ranges.iter().map(|(bound, entries)| (bound, entries.clone().into_iter())))
+    }
+
+    fn drain(reverse: bool, ranges: &[Range]) -> Result<Vec<Emitted>> {
+        let mut merge = merge(reverse, ranges)?;
+        let mut out = Vec::new();
+        while let Some(candidate) = merge.next_candidate()? {
+            out.push(emitted(candidate.suffix, candidate.place, candidate.entries().copied().collect()));
+        }
+        assert!(!merge.has_more());
+        Ok(out)
+    }
+
+    #[test]
+    fn suffixes_follow_the_direction_and_places_ascend_in_both() {
+        let forward = drain(false, &[
+            range(b"q", vec![entry(b"xa", 1), entry(b"xc", 2)]), range(b"p", vec![entry(b"ya", 3), entry(b"yb", 4)]),
+        ]).unwrap();
+        assert_eq!(forward, vec![
+            emitted(b"a", b"p", vec![3]), emitted(b"a", b"q", vec![1]), emitted(b"b", b"p", vec![4]), emitted(b"c", b"q", vec![2]),
+        ]);
+        let reverse = drain(true, &[
+            range(b"q", vec![entry(b"xc", 2), entry(b"xa", 1)]), range(b"p", vec![entry(b"yb", 4), entry(b"ya", 3)]),
+        ]).unwrap();
+        assert_eq!(reverse, vec![
+            emitted(b"c", b"q", vec![2]), emitted(b"b", b"p", vec![4]), emitted(b"a", b"p", vec![3]), emitted(b"a", b"q", vec![1]),
+        ]);
+    }
+
+    #[test]
+    fn a_candidate_holds_every_tied_slice_so_a_limit_cannot_split_it() {
+        // Two ranges hold slices of one row at one suffix. A caller that stops after one candidate has all four.
+        let mut merge = merge(false, &[
+            range(b"p", vec![entry(b"xa", 1), entry(b"xa", 2), entry(b"xb", 5)]), range(b"p", vec![entry(b"ya", 3), entry(b"ya", 4)]),
+        ]).unwrap();
+        let first = merge.next_candidate().unwrap().unwrap();
+        assert_eq!(first.entries().copied().collect::<Vec<_>>(), vec![1, 2, 3, 4]);
+        assert_eq!(first.count(), 4);
+        assert_eq!(first.keys().map(<[u8]>::to_vec).collect::<Vec<_>>(), vec![b"xa".to_vec(), b"ya".to_vec()]);
+        assert!(merge.has_more());
+    }
+
+    #[test]
+    fn the_order_of_the_ranges_changes_no_candidate() {
+        let ranges = || [
+            range(b"r", vec![entry(b"xb", 1)]),
+            range(b"p", vec![entry(b"xb", 2), entry(b"xd", 3)]),
+            range(b"q", vec![entry(b"xa", 4), entry(b"xb", 5)]),
+        ];
+        let expected = drain(false, &ranges()).unwrap();
+        for turn in 0..3 {
+            let mut turned = ranges();
+            turned.rotate_left(turn);
+            assert_eq!(drain(false, &turned).unwrap(), expected);
+            turned.reverse();
+            assert_eq!(drain(false, &turned).unwrap(), expected);
+        }
+    }
+
+    #[test]
+    fn a_range_that_goes_backwards_is_corrupt_and_never_misordered() {
+        for (reverse, entries) in [
+            (false, vec![entry(b"xb", 1), entry(b"xa", 2)]), (true, vec![entry(b"xa", 1), entry(b"xb", 2)]),
+        ] {
+            assert_eq!(drain(reverse, &[range(b"p", entries)]).unwrap_err().code, CORRUPT_SECTION);
+        }
+    }
+
+    #[test]
+    fn slices_ascend_in_valid_time() {
+        let mut slices = [(30, 'c'), (10, 'a'), (20, 'b')];
+        order_slices(&mut slices, |slice| slice.0);
+        assert_eq!(slices, [(10, 'a'), (20, 'b'), (30, 'c')]);
+    }
+}

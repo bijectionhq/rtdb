@@ -52,6 +52,7 @@ use crate::{
     filter::{Column, Filter, Keyset, MembershipOperand, MembershipRegistry, MembershipSelectorRef, Predicate, ValidSelect},
     index_projection::{ordered_slices, section_key},
     maintained::{RankedIndexVersion, TextCorpusMode},
+    ordered_merge::{Candidate, OrderedMerge, order_slices},
     model::{ColumnType, Defined, F64, IndexKind, Row, TableDef, TableName, Value as TypedValue},
     query::{AggregateFold, AggregateFragment, Answer, ExpiryUnknown, FirstExpiry, JoinCursor, LeafOrder, LiveRows, Nearness, Projection, Query, Rank, RankedPage, RankedPageMeta, RankedPosition, RankedWindow, ReadFootprint, SectionCursor, SectionPosition, Shape, SpatialProbe, TextServed, VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics, effective_limit},
     seek::{self as index, Index, ReadSeek},
@@ -2855,39 +2856,6 @@ impl PartialEq for LeafHead<'_> {
 }
 impl Eq for LeafHead<'_> {}
 
-/// One range's next ordered entry. Each heap merges either ascending suffixes or descending suffixes.
-#[derive(PartialEq, Eq)]
-struct OrderedEntry<'a> {
-    key: &'a [u8],
-    suffix: &'a [u8],
-    place: &'a [u8],
-    range: usize,
-    reverse: bool,
-}
-
-impl<'a> OrderedEntry<'a> {
-    fn new(key: &'a [u8], range: usize, bound: &index::OrderedRun<'a>, reverse: bool) -> Self {
-        Self { key, suffix: &key[bound.suffix_start..], place: bound.place, range, reverse }
-    }
-}
-
-impl Ord for OrderedEntry<'_> {
-    fn cmp(&self, other: &Self) -> Ordering {
-        self.reverse.cmp(&other.reverse)
-            .then_with(|| ordered_position(self.reverse, other.suffix, other.place, self.suffix, self.place))
-            .then_with(|| (other.range, other.key).cmp(&(self.range, self.key)))
-    }
-}
-
-pub(crate) fn ordered_position(reverse: bool, left: &[u8], left_place: &[u8], right: &[u8], right_place: &[u8]) -> Ordering {
-    let order = left.cmp(right);
-    (if reverse { order.reverse() } else { order }).then_with(|| left_place.cmp(right_place))
-}
-
-impl PartialOrd for OrderedEntry<'_> {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }
-}
-
 #[allow(clippy::too_many_arguments)]
 async fn ordered_answer<S: SectionSource>(
     captured: &S, at: &SectionPageCut, defined: &Defined, query: &Query, plan: &index::OrderedPage,
@@ -2921,26 +2889,18 @@ async fn ordered_answer<S: SectionSource>(
     let direction = if plan.reverse { ScanDirection::Reverse } else { ScanDirection::Forward };
     let temporal = ordered_slices(&defined.def).then(|| (query.predicate.valid.section_window(), cut.system_time.0));
     let mut runs = Vec::with_capacity(bounds.len());
-    for bound in &bounds { runs.push(ordered_keys(reads.at(&bound.range)?, &bound.range, direction, temporal)); }
-    let mut heap = BinaryHeap::new();
-    for (range, run) in runs.iter_mut().enumerate() {
-        if let Some(next) = run.next() { heap.push(OrderedEntry::new(next, range, &bounds[range], plan.reverse)); }
+    for bound in &bounds {
+        runs.push((bound, ordered_keys(reads.at(&bound.range)?, &bound.range, direction, temporal).map(|key| (key, ()))));
     }
-    let mut ordered = std::iter::from_fn(|| {
-        let current = heap.pop()?;
-        if let Some(next) = runs[current.range].next() {
-            heap.push(OrderedEntry::new(next, current.range, &bounds[current.range], plan.reverse));
-        }
-        Some(current)
-    }).peekable();
+    let mut ordered = OrderedMerge::new(plan.reverse, runs)?;
     let limit = effective_limit(*limit);
     let mut last = None;
-    let mut last_examined: Option<OrderedEntry<'_>> = None;
+    let mut last_examined: Option<Candidate<'_, ()>> = None;
     loop {
         if row_work.examined == row_work.limit || row_work.strict && rows.len() == limit {
             // Grouping drained every tie of the last examined key. One merge
             // head witnesses pending work, even if its entire group is a hole.
-            if !row_work.strict && ordered.peek().is_none() { break; }
+            if !row_work.strict && !ordered.has_more() { break; }
             let stop = last_examined.expect("each page can examine a candidate");
             // A continuation also observes that at least one candidate remains after the work cap.
             let context = context.unwrap_or_else(|| SectionCursor::context(query, &section, at.scope, at.erasures, at.incarnation));
@@ -2955,35 +2915,29 @@ async fn ordered_answer<S: SectionSource>(
         }
         let lookahead = usize::from(!row_work.strict);
         let wanted = (limit + lookahead - rows.len()).min(32).min(row_work.limit - row_work.examined);
-        let batch = std::iter::from_fn(|| {
-            let first = ordered.next()?;
-            let mut keys = vec![first.key];
-            while let Some(entry) = ordered.next_if(|next| next.suffix == first.suffix && next.place == first.place) {
-                keys.push(entry.key);
-            }
-            Some((first, keys))
-        }).take(wanted).map(|(entry, keys)| {
-            let key = rtdb_index::derive::entry_row(entry.key, plan.arity())
+        let mut batch = Vec::with_capacity(wanted);
+        while batch.len() < wanted && let Some(candidate) = ordered.next_candidate()? {
+            let key = rtdb_index::derive::entry_row(candidate.key(), plan.arity())
                 .ok_or_else(|| invalid_predicate("An ordered entry names no row"))?;
-            Ok((entry, key, keys))
-        }).collect::<Result<Vec<_>>>()?;
+            batch.push((candidate, key));
+        }
         if batch.is_empty() { break; }
         row_work.examined += batch.len();
-        let found = captured.rows(defined, batch.iter().map(|(_, key, _)| index::row_point(key)).collect(), None, budget).await?;
-        require_point_groups(batch.iter().map(|(_, key, _)| key.as_slice()), &found)?;
-        for ((entry, _, keys), histories) in batch.into_iter().zip(found) {
+        let found = captured.rows(defined, batch.iter().map(|(_, key)| index::row_point(key)).collect(), None, budget).await?;
+        require_point_groups(batch.iter().map(|(_, key)| key.as_slice()), &found)?;
+        for ((candidate, _), histories) in batch.into_iter().zip(found) {
             {
                 let mut versions = histories;
-                if defined.def.valid_time() { versions.sort_by_key(|(_, (row, _))| row.valid.from); }
+                if defined.def.valid_time() { order_slices(&mut versions, |(_, (row, _))| row.valid.from); }
                 for (version, (row, origin)) in versions {
                     // A retained key can name a row whose current ordered values have moved.
-                    if !keys.iter().any(|key| plan.matches_entry(key, &row)) { continue; }
+                    if !candidate.keys().any(|key| plan.matches_entry(key, &row)) { continue; }
                     if !query.predicate.valid.admits(&row.valid) { continue; }
                     erasure.add_version(&table, version, &row, budget)?;
                     if let Some(work) = &mut work { work.examined(1, true); }
                     if plan.matches_candidate(&query.predicate, order, after.as_ref(), &row) {
                         if rows.len() == limit {
-                            let ranges = bounds.iter().filter_map(|bound| bound.through(entry.suffix, entry.place, plan.reverse)).collect();
+                            let ranges = bounds.iter().filter_map(|bound| bound.through(candidate.suffix, candidate.place, plan.reverse)).collect();
                             let footprint = range_footprint(&query.predicate, section, ranges);
                             if let Some(work) = &mut work { work.section(work.index_entries > 0); }
                             return Ok((Answer::Rows { rows, resume: last }, footprint));
@@ -3005,7 +2959,7 @@ async fn ordered_answer<S: SectionSource>(
                                 if rows.is_empty() {
                                     return Err(crate::errors::read_page_bytes_exceeded(cap));
                                 }
-                                let ranges = bounds.iter().filter_map(|bound| bound.through(entry.suffix, entry.place, plan.reverse)).collect();
+                                let ranges = bounds.iter().filter_map(|bound| bound.through(candidate.suffix, candidate.place, plan.reverse)).collect();
                                 let footprint = range_footprint(&query.predicate, section, ranges);
                                 if let Some(work) = &mut work { work.section(work.index_entries > 0); }
                                 return Ok((Answer::Rows { rows, resume: last }, footprint));
@@ -3017,7 +2971,7 @@ async fn ordered_answer<S: SectionSource>(
                     }
                 }
             }
-            last_examined = Some(entry);
+            last_examined = Some(candidate);
         }
     }
     let footprint = range_footprint(&query.predicate, section, bounds.iter().map(|bound| bound.range.clone()).collect());

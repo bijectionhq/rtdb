@@ -55,9 +55,28 @@
         "rust/crates/database/src/feeds/adapter_read.rs"
       ],
       "forbid": {
-        "the shard layer orders nothing in a placed read: the sections of the owners are only concatenated and the typed read merges them in the index order (SHARD-v2 typed reads, R34)": "^impl (?:Owner)?SectionSource for DurableSections<'_> \\{(?:(?!^\\})[\\s\\S])*?(?:\\.sort|sort_by|BinaryHeap|\\.cmp\\(|fn merge)"
+        "the section sources of a placed read order nothing: they concatenate the owners' sections (SHARD-v2 typed reads, R34)": "^impl (?:Owner)?SectionSource for DurableSections<'_> \\{(?:(?!^\\})[\\s\\S])*?(?:\\.sort|sort_by|BinaryHeap|\\.cmp\\(|fn merge)",
+        "a covering row path orders no answer itself: only the ordered merge and its slice order do (SHARD-v2 typed reads, R34)": "^async fn eval_(?:index_only|late_materialize)_rows\\((?:(?!^\\})[\\s\\S])*?(?:BinaryHeap|\\.sort_by|\\.sort\\(|\\.sort_unstable_by|\\.cmp\\(|\\.peekable\\()"
       },
-      "require": {}
+      "require": {
+        "a covering row path takes every candidate and slice order from the ordered merge (SHARD-v2 typed reads, R34)": "^async fn eval_index_only_rows\\((?:(?!^\\})[\\s\\S])*?OrderedMerge::new\\(page_plan\\.reverse, runs\\)\\?;(?:(?!^\\})[\\s\\S])*?ordered\\.next_candidate\\(\\)\\?(?:(?!^\\})[\\s\\S])*?order_slices\\(&mut decoded_rows, \\|\\(_, row\\)\\| row\\.valid\\.from\\)[\\s\\S]*?^async fn eval_late_materialize_rows\\((?:(?!^\\})[\\s\\S])*?OrderedMerge::new\\(page_plan\\.reverse, runs\\)\\?;(?:(?!^\\})[\\s\\S])*?ordered\\.next_candidate\\(\\)\\?(?:(?!^\\})[\\s\\S])*?order_slices\\(&mut decoded_rows\\[start\\.\\.\\],"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/read.rs"
+      ],
+      "require": {
+        "the general ordered page takes every candidate and slice order from the ordered merge (SHARD-v2 typed reads, R34)": "^async fn ordered_answer<(?:(?!^\\})[\\s\\S])*?OrderedMerge::new\\(plan\\.reverse, runs\\)\\?;(?:(?!^\\})[\\s\\S])*?ordered\\.next_candidate\\(\\)\\?(?:(?!^\\})[\\s\\S])*?order_slices\\(&mut versions, \\|\\(_, \\(row, _\\)\\)\\| row\\.valid\\.from\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/ordered_merge.rs"
+      ],
+      "require": {
+        "the ordered merge emits only what its proven step selects and drains a tie before a limit applies (SHARD-v2 typed reads, R34)": "selection::arrange\\(reverse, &mut heads\\);[\\s\\S]*?pub fn next_candidate\\([\\s\\S]*?let first = self\\.advance\\(\\)\\?;[\\s\\S]*?while self\\.heads\\.first\\(\\)\\.is_some_and\\(\\|next\\| ordered_position\\(self\\.reverse, next\\.0, next\\.1, suffix, place\\)\\.is_eq\\(\\)\\) \\{\\s*ties\\.push\\(self\\.advance\\(\\)\\?\\);\\s*\\}[\\s\\S]*?fn advance\\([\\s\\S]*?let next = run\\.entries\\.next\\(\\);[\\s\\S]*?selection::advance\\(self\\.reverse, &mut self\\.heads, suffix\\)\\.ok_or_else\\(disordered\\)\\?;\\s*std::mem::replace\\(&mut run\\.head, next\\)"
+      }
     },
     {
       "paths": [

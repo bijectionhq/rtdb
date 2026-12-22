@@ -2145,6 +2145,16 @@ The host must start with no position, echo each returned position and wait for c
 The correspondence of the held count to the canonical list, primary key encoding, scope and erasure checks, staged overlay, version opening, projection and budget charging are still caller obligations.
 The numerical links do not translate callback contracts or the ordering relation.
 
+## Ordered page selection
+
+The `ordered_selection` harness mounts the shared [byte order](../../rust/crates/value/src/lex.rs) and `rtdb-typed`'s [selection step](../../rust/crates/typed/src/ordered_merge/selection.rs).
+`ordered_position` orders suffixes in the page direction and tied suffixes by ascending place.
+The contract of `advance` returns the least head, conserves the other heads, installs the successor of the same range and refuses a successor that precedes the emitted head.
+`distinct_ranges_are_strictly_ordered` leaves no tie to the heap, `arrival_order_changes_no_selection` compares two arrangements of the same heads, and `one_input_has_one_order` makes an ordered permutation of the input unique.
+The [shell](../../rust/crates/typed/src/ordered_merge.rs) drains equal positions into one candidate, and the three row paths of an ordered page take their candidates from it.
+That each range's iterator yields the range's admitted entries, and that hydration returns the rows a candidate names, remain caller obligations.
+The harness and its controls have not been executed.
+
 ## Retained pass scheduling
 
 `Stand::segment_holding` projects the bases of the active segment and retained tail into `selection::select`.

@@ -451,6 +451,10 @@ The keyset bounds each range before scanning, and the reader merges the ordered 
 The valid-time row cursor includes the place and valid start after the order values and id.
 Its range retains the tied row at that place so its subsequent valid slices remain eligible.
 The read counts logical candidates independent of the number of files.
+`typed/src/ordered_merge.rs` owns that merge for the general reader, index-only rows and late materialization.
+Its candidate holds every entry at one suffix and place, so a row limit or work bound never falls inside a tie, and the slices of a row ascend by valid start.
+A range whose next key precedes the one it just gave is refused as a corrupt section.
+The sorts of ranges and instance ids beside it order fetches only.
 At the ordinary page work bound, `ordered_answer` has drained all equal suffix and place entries of the last candidate.
 One pending merge head establishes that work remains, without allocating its group or finding a passing row.
 The fragment retains the full planned ranges and continues after the last examined candidate.

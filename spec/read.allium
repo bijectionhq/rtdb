@@ -624,6 +624,8 @@ entity TypedRead {
     -- every file visible at the cut, netted, with every erased version masked.
     -- A missing or damaged file section is derived again.
     -- Ordered pages with compatible order merge the selected places' section runs by order suffix.
+    -- The general reader, index-only rows and late materialization take candidates from the same merge, so the chosen path never changes the order.
+    -- A section range whose next key precedes one already emitted is corrupt and refuses the page.
     -- Equal order values and ids across places are resolved in ascending place order, including for descending order keys.
     -- A multi-place response appends that place to the row cursor's existing values.
     -- On a valid-time table, place and valid start break ties after the order values and id.

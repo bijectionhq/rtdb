@@ -25,6 +25,7 @@ use rtdb_typed::{
     filter::Predicate,
     interest::{IndexedSelection, RegistrySnapshot, WitnessInterest},
     model::{Defined, ID, Row, TableName, ValidTime, legal_hold_definition},
+    ordered_merge::{Candidate, OrderedMerge, order_slices},
     query::Query,
     read::{self, AdapterOrigin, AdapterRow, KeyIndex, OwnerSectionSource, PrimaryWalk, RowWindow, SectionSource, QueryWork, StageProgress, TypedAnswer, unknown_table},
     recorded_answer::RecordedAnswer,
@@ -3928,6 +3929,7 @@ async fn eval_index_only_count(
         budget.charge((range.0.capacity() + range.1.capacity() + std::mem::size_of::<KeyRange>()) as u64)?;
         ranges.push(range);
     }
+    // Fetch order only: a count or a presence has no row order.
     ranges.sort_unstable();
 
     let enclosing = ranges
@@ -4077,6 +4079,7 @@ async fn eval_index_only_exists(
         budget.charge((range.0.capacity() + range.1.capacity() + std::mem::size_of::<KeyRange>()) as u64)?;
         ranges.push(range);
     }
+    // Fetch order only: a count or a presence has no row order.
     ranges.sort_unstable();
     let Some((first, last)) = ranges.first().zip(ranges.last()) else {
         return Ok(false);
@@ -4167,6 +4170,7 @@ async fn eval_late_materialize_exists(
         budget.charge((range.0.capacity() + range.1.capacity() + std::mem::size_of::<KeyRange>()) as u64)?;
         ranges.push(range);
     }
+    // Fetch order only: a count or a presence has no row order.
     ranges.sort_unstable();
     let Some((first, last)) = ranges.first().zip(ranges.last()) else {
         return Ok(false);
@@ -4260,6 +4264,7 @@ async fn eval_late_materialize_exists(
         if batch_iids.is_empty() {
             break;
         }
+        // Fetch order only: a count or a presence has no row order.
         batch_iids.sort_unstable();
 
         let mut local_stats = rtdb_fold_persisted::persisted::ZoneMapPruningStats::default();
@@ -4351,6 +4356,7 @@ async fn eval_late_materialize_count(
         budget.charge((range.0.capacity() + range.1.capacity() + std::mem::size_of::<KeyRange>()) as u64)?;
         ranges.push(range);
     }
+    // Fetch order only: a count or a presence has no row order.
     ranges.sort_unstable();
 
     let enclosing = ranges
@@ -4568,52 +4574,28 @@ async fn eval_late_materialize_count(
     Ok((answer, query_work))
 }
 
-#[derive(PartialEq, Eq)]
-struct CoveringHeapEntry<'a> {
-    entry: &'a rtdb_index::section::SignedEntry,
-    logical_key: &'a [u8],
-    suffix: &'a [u8],
-    place: &'a [u8],
-    range: usize,
-    reverse: bool,
-}
+type CoveringEntries<'read> = Box<dyn Iterator<Item = (&'read [u8], &'read rtdb_index::section::SignedEntry)> + Send + 'read>;
 
-impl Ord for CoveringHeapEntry<'_> {
-    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        let ord = other.suffix.cmp(self.suffix);
-        let dir = if self.reverse { ord.reverse() } else { ord };
-        self.reverse
-            .cmp(&other.reverse)
-            .then_with(|| dir.then_with(|| other.place.cmp(self.place)))
-            .then_with(|| (other.range, other.logical_key, other.entry.version).cmp(&(self.range, self.logical_key, self.entry.version)))
-    }
-}
-
-impl PartialOrd for CoveringHeapEntry<'_> {
-    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-fn make_covering_heap_entry<'a>(
-    entry: &'a rtdb_index::section::SignedEntry,
-    range: usize,
-    bound: &rtdb_typed::seek::OrderedRun<'a>,
+/// One range's live entries in the page's direction, each beside its logical key.
+/// The shared ordered merge takes the row order from the keys and carries the entries along.
+fn covering_entries<'read>(
+    view: &'read rtdb_index::section::IndexRead<'read>,
+    range: &KeyRange,
+    direction: ScanDirection,
+    temporal: Option<(rtdb_index::section::ValidSlice, i64)>,
     carries_valid_slices: bool,
-    reverse: bool,
-) -> CoveringHeapEntry<'a> {
-    let logical_key = if carries_valid_slices {
-        rtdb_index::derive::sliced_entry_key(&entry.key).unwrap_or(&entry.key)
-    } else {
-        &entry.key
+) -> CoveringEntries<'read> {
+    let logical_key = move |entry: &'read rtdb_index::section::SignedEntry| {
+        let key = if carries_valid_slices {
+            rtdb_index::derive::sliced_entry_key(&entry.key).unwrap_or(&entry.key)
+        } else {
+            &entry.key
+        };
+        (key, entry)
     };
-    CoveringHeapEntry {
-        entry,
-        logical_key,
-        suffix: &logical_key[bound.suffix_start..],
-        place: bound.place,
-        range,
-        reverse,
+    match temporal {
+        Some((window, now)) => Box::new(view.entries_valid_slices(range, direction, window, now).map(logical_key)),
+        None => Box::new(view.entries(range, direction).map(logical_key)),
     }
 }
 
@@ -4637,7 +4619,6 @@ async fn eval_index_only_rows(
     now_clock: &(dyn Fn() -> std::time::Instant + Sync),
     budget: &mut ReadBudget,
 ) -> Result<(TypedAnswer, Option<read::ColumnarRows>, Option<QueryWork>)> {
-    use std::collections::BinaryHeap;
     use rtdb_index::{
         encoding::decode_ordered_entry,
         zone_map::section_label_mask,
@@ -4753,36 +4734,10 @@ async fn eval_index_only_rows(
         total_pruned += p;
     }
 
-    let mut runs: Vec<Box<dyn Iterator<Item = &rtdb_index::section::SignedEntry> + Send + '_>> = windows
-        .into_iter()
-        .zip(&views)
-        .flat_map(|(window, view)| {
-            window.iter().map(move |bound| -> Box<dyn Iterator<Item = &rtdb_index::section::SignedEntry> + Send + '_> {
-                match temporal {
-                    Some((win, now)) => Box::new(view.entries_valid_slices(&bound.range, direction, win, now)),
-                    None => Box::new(view.entries(&bound.range, direction)),
-                }
-            })
-        })
-        .collect();
-
-    let carries_slices = planned.descriptor.carries_valid_slices;
-    let reverse = page_plan.reverse;
-    let mut heap = BinaryHeap::new();
-    for (range, run) in runs.iter_mut().enumerate() {
-        if let Some(next) = run.next() {
-            heap.push(make_covering_heap_entry(next, range, &bounds[range], carries_slices, reverse));
-        }
-    }
-
-    let mut ordered = std::iter::from_fn(|| {
-        let current = heap.pop()?;
-        if let Some(next) = runs[current.range].next() {
-            heap.push(make_covering_heap_entry(next, current.range, &bounds[current.range], carries_slices, reverse));
-        }
-        Some(current)
-    })
-    .peekable();
+    let runs = windows.into_iter().zip(&views).flat_map(|(window, view)| window.iter().map(move |bound| {
+        (bound, covering_entries(view, &bound.range, direction, temporal, planned.descriptor.carries_valid_slices))
+    }));
+    let mut ordered = OrderedMerge::new(page_plan.reverse, runs)?;
 
     let project_keeps_all_index_cols = planned
         .index_columns
@@ -4799,18 +4754,16 @@ async fn eval_index_only_rows(
     let mut hit_lookahead: Option<(&[u8], &[u8])> = None;
     let mut hit_work_cap = false;
 
-    while let Some(first) = ordered.next() {
+    // One buffer serves every candidate.
+    let mut decoded_rows: Vec<(VersionId, Row)> = Vec::new();
+    loop {
         if candidates_examined == read::SECTION_PAGE_WORK {
-            hit_work_cap = true;
+            hit_work_cap = ordered.has_more();
             break;
         }
-        let group_suffix = first.suffix;
-        let group_place = first.place;
-        let mut extra_group: Option<Vec<&rtdb_index::section::SignedEntry>> = None;
-        while let Some(next) = ordered.next_if(|n| n.suffix == group_suffix && n.place == group_place) {
-            extra_group.get_or_insert_with(|| vec![first.entry]).push(next.entry);
-        }
+        let Some(candidate) = ordered.next_candidate()? else { break; };
         candidates_examined += 1;
+        entries_scanned += candidate.count();
 
         let decode_one = |entry: &rtdb_index::section::SignedEntry| -> Result<(VersionId, Row)> {
             let decoded = decode_ordered_entry(
@@ -4829,29 +4782,10 @@ async fn eval_index_only_rows(
             Ok(decoded_entry_into_row(defined, planned, decoded))
         };
 
-        let mut single_row;
-        let mut multi_rows;
-        let decoded_iter: &mut (dyn Iterator<Item = (VersionId, Row)> + Send) = match extra_group {
-            None => {
-                entries_scanned += 1;
-                single_row = Some(decode_one(first.entry)?).into_iter();
-                &mut single_row
-            }
-            Some(group) => {
-                let mut decoded_group = Vec::with_capacity(group.len());
-                for entry in group {
-                    entries_scanned += 1;
-                    decoded_group.push(decode_one(entry)?);
-                }
-                if defined.def.valid_time() && decoded_group.len() > 1 {
-                    decoded_group.sort_by_key(|(_, row)| row.valid.from);
-                }
-                multi_rows = decoded_group.into_iter();
-                &mut multi_rows
-            }
-        };
+        for entry in candidate.entries() { decoded_rows.push(decode_one(entry)?); }
+        if defined.def.valid_time() { order_slices(&mut decoded_rows, |(_, row)| row.valid.from); }
 
-        for (version, row) in decoded_iter {
+        for (version, row) in decoded_rows.drain(..) {
             if !entry_visibility_admitted(&row, planned.indexed_visibility_column.as_deref(), access) {
                 continue;
             }
@@ -4864,7 +4798,7 @@ async fn eval_index_only_rows(
             }
             if page_plan.matches_candidate(&query.predicate, order, after.as_ref(), &row) {
                 if rows.len() == limit {
-                    hit_lookahead = Some((group_suffix, group_place));
+                    hit_lookahead = Some((candidate.suffix, candidate.place));
                     break;
                 }
                 let position = if version.version != 0 {
@@ -4885,7 +4819,7 @@ async fn eval_index_only_rows(
                 rows.push((projected_row, origin));
             }
         }
-        last_suffix_place = Some((group_suffix, group_place));
+        last_suffix_place = Some((candidate.suffix, candidate.place));
         if hit_lookahead.is_some() {
             break;
         }
@@ -5002,7 +4936,6 @@ async fn eval_late_materialize_rows(
     now_clock: &(dyn Fn() -> std::time::Instant + Sync),
     budget: &mut ReadBudget,
 ) -> Result<(TypedAnswer, Option<read::ColumnarRows>, Option<QueryWork>)> {
-    use std::collections::BinaryHeap;
     use rtdb_index::{
         derive::entry_row,
         encoding::decode_ordered_entry,
@@ -5161,36 +5094,10 @@ async fn eval_late_materialize_rows(
         total_pruned += p;
     }
 
-    let mut runs: Vec<Box<dyn Iterator<Item = &rtdb_index::section::SignedEntry> + Send + '_>> = windows
-        .into_iter()
-        .zip(&views)
-        .flat_map(|(window, view)| {
-            window.iter().map(move |bound| -> Box<dyn Iterator<Item = &rtdb_index::section::SignedEntry> + Send + '_> {
-                match temporal {
-                    Some((win, now)) => Box::new(view.entries_valid_slices(&bound.range, direction, win, now)),
-                    None => Box::new(view.entries(&bound.range, direction)),
-                }
-            })
-        })
-        .collect();
-
-    let carries_slices = planned.descriptor.carries_valid_slices;
-    let reverse = page_plan.reverse;
-    let mut heap = BinaryHeap::new();
-    for (range, run) in runs.iter_mut().enumerate() {
-        if let Some(next) = run.next() {
-            heap.push(make_covering_heap_entry(next, range, &bounds[range], carries_slices, reverse));
-        }
-    }
-
-    let mut ordered = std::iter::from_fn(|| {
-        let current = heap.pop()?;
-        if let Some(next) = runs[current.range].next() {
-            heap.push(make_covering_heap_entry(next, current.range, &bounds[current.range], carries_slices, reverse));
-        }
-        Some(current)
-    })
-    .peekable();
+    let runs = windows.into_iter().zip(&views).flat_map(|(window, view)| window.iter().map(move |bound| {
+        (bound, covering_entries(view, &bound.range, direction, temporal, planned.descriptor.carries_valid_slices))
+    }));
+    let mut ordered = OrderedMerge::new(page_plan.reverse, runs)?;
 
     enum GroupIids {
         One(Iid),
@@ -5200,24 +5107,6 @@ async fn eval_late_materialize_rows(
         fn as_slice(&self) -> &[Iid] {
             match self {
                 Self::One(iid) => std::slice::from_ref(iid),
-                Self::Many(v) => v.as_slice(),
-            }
-        }
-    }
-    enum GroupKeys<'a> {
-        One(&'a [u8]),
-        Many(Vec<&'a [u8]>),
-    }
-    impl<'a> GroupKeys<'a> {
-        fn first(&self) -> &'a [u8] {
-            match self {
-                Self::One(k) => k,
-                Self::Many(v) => v[0],
-            }
-        }
-        fn as_slice(&self) -> &[&'a [u8]] {
-            match self {
-                Self::One(k) => std::slice::from_ref(k),
                 Self::Many(v) => v.as_slice(),
             }
         }
@@ -5240,9 +5129,7 @@ async fn eval_late_materialize_rows(
 
     loop {
         if candidates_examined == read::SECTION_PAGE_WORK {
-            if ordered.peek().is_some() {
-                hit_work_cap = true;
-            }
+            hit_work_cap = ordered.has_more();
             break;
         }
         let remaining = limit + 1 - rows.len();
@@ -5250,37 +5137,17 @@ async fn eval_late_materialize_rows(
             .max(min_batch)
             .min(MAX_LATE_MATERIALIZE_BATCH)
             .min(read::SECTION_PAGE_WORK - candidates_examined);
-        let mut batch: Vec<(&[u8], &[u8], GroupIids, GroupKeys<'_>)> = Vec::with_capacity(wanted.min(1024));
+        let mut batch: Vec<(Candidate<'_, &rtdb_index::section::SignedEntry>, GroupIids)> = Vec::with_capacity(wanted.min(1024));
 
         while batch.len() < wanted {
-            let Some(first) = ordered.next() else { break; };
-            let group_suffix = first.suffix;
-            let group_place = first.place;
-            let mut extra_entries: Option<Vec<&rtdb_index::section::SignedEntry>> = None;
-            let mut group_keys = GroupKeys::One(first.logical_key);
-            while let Some(next) = ordered.next_if(|n| n.suffix == group_suffix && n.place == group_place) {
-                extra_entries.get_or_insert_with(|| vec![first.entry]).push(next.entry);
-                match &mut group_keys {
-                    GroupKeys::One(k) if *k != next.logical_key => {
-                        group_keys = GroupKeys::Many(vec![*k, next.logical_key]);
-                    }
-                    GroupKeys::Many(v) if v.last().copied() != Some(next.logical_key) => {
-                        v.push(next.logical_key);
-                    }
-                    _ => {}
-                }
-            }
+            let Some(candidate) = ordered.next_candidate()? else { break; };
             candidates_examined += 1;
-            last_suffix_place = Some((group_suffix, group_place));
+            last_suffix_place = Some((candidate.suffix, candidate.place));
 
             // Recorded reads owe version and unit dependencies even for a rejected
             // candidate. Get them from the base row before checking the residual.
-            let group_slice: &[&rtdb_index::section::SignedEntry] = match &extra_entries {
-                Some(v) => v.as_slice(),
-                None => std::slice::from_ref(&first.entry),
-            };
-            entries_scanned += group_slice.len();
-            let any_entry_passes_index_filter = index_terms.is_empty() || group_slice.iter().any(|entry| {
+            entries_scanned += candidate.count();
+            let any_entry_passes_index_filter = index_terms.is_empty() || candidate.entries().any(|entry| {
                 let Some(decoded) = decode_ordered_entry(
                     entry,
                     planned.descriptor.partitions.len(),
@@ -5298,13 +5165,14 @@ async fn eval_late_materialize_rows(
                 }
                 continue;
             }
-            let _row_storage_key = entry_row(group_keys.first(), page_plan.arity()).ok_or_else(|| {
+            let _row_storage_key = entry_row(candidate.key(), page_plan.arity()).ok_or_else(|| {
                 Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "An ordered entry names no row")
             })?;
-            let group_iids = if group_slice.len() == 1 {
-                GroupIids::One(Iid(group_slice[0].version.iid))
+            // Fetch order only: the entries of one candidate name one row.
+            let group_iids = if candidate.count() == 1 {
+                GroupIids::One(Iid(candidate.first_entry().version.iid))
             } else {
-                let mut iids: Vec<Iid> = group_slice.iter().map(|entry| Iid(entry.version.iid)).collect();
+                let mut iids: Vec<Iid> = candidate.entries().map(|entry| Iid(entry.version.iid)).collect();
                 iids.sort_unstable();
                 iids.dedup();
                 if iids.len() == 1 {
@@ -5313,25 +5181,24 @@ async fn eval_late_materialize_rows(
                     GroupIids::Many(iids)
                 }
             };
-            batch.push((group_suffix, group_place, group_iids, group_keys));
+            batch.push((candidate, group_iids));
             if candidates_examined == read::SECTION_PAGE_WORK {
                 break;
             }
         }
 
         if batch.is_empty() {
-            if ordered.peek().is_none() {
-                break;
-            }
+            if !ordered.has_more() { break; }
             continue;
         }
 
         // Fetch ONLY surviving physical IIDs directly with ONLY minimal `put_columns`, loading each
         // overlapping persisted leaf page at most once (zero Pass-1 `_id` nomination scans).
         let mut batch_iids: Vec<Iid> = Vec::with_capacity(batch.len());
-        for (_, _, iids, _) in &batch {
+        for (_, iids) in &batch {
             batch_iids.extend_from_slice(iids.as_slice());
         }
+        // Fetch order only. `batch` keeps the answer order.
         batch_iids.sort_unstable();
         batch_iids.dedup();
 
@@ -5375,7 +5242,7 @@ async fn eval_late_materialize_rows(
             )
             .await?;
             if defined.def.valid_time() {
-                decoded_rows[start..].sort_by_key(|(_, entry)| entry.as_ref().expect("present").0.valid.from);
+                order_slices(&mut decoded_rows[start..], |(_, entry)| entry.as_ref().expect("present").0.valid.from);
             }
             iid_ranges.push(start..decoded_rows.len());
         }
@@ -5383,7 +5250,7 @@ async fn eval_late_materialize_rows(
 
         // Track remaining references per batch IID so single-use rows move without deep cloning.
         let mut iid_remaining_uses = vec![0u32; batch_iids.len()];
-        for (_, _, group_iids, _) in &batch {
+        for (_, group_iids) in &batch {
             for iid in group_iids.as_slice() {
                 if let Ok(idx) = batch_iids.binary_search(iid) {
                     iid_remaining_uses[idx] = iid_remaining_uses[idx].saturating_add(1);
@@ -5391,7 +5258,7 @@ async fn eval_late_materialize_rows(
             }
         }
 
-        for (suffix, place, group_iids, keys) in batch {
+        for (candidate, group_iids) in batch {
             for &iid in group_iids.as_slice() {
                 let idx = batch_iids
                     .binary_search(&iid)
@@ -5402,7 +5269,7 @@ async fn eval_late_materialize_rows(
                     let version = decoded_rows[pos].0;
                     let (matches_key, valid_admitted, matches_pred) = {
                         let (row, _) = decoded_rows[pos].1.as_ref().expect("row live while referenced");
-                        let matches_key = keys.as_slice().iter().any(|k| page_plan.matches_entry(k, row));
+                        let matches_key = candidate.keys().any(|key| page_plan.matches_entry(key, row));
                         if !matches_key {
                             (false, false, false)
                         } else {
@@ -5430,7 +5297,7 @@ async fn eval_late_materialize_rows(
                     }
                     if matches_pred {
                         if rows.len() == limit {
-                            hit_lookahead = Some((suffix, place));
+                            hit_lookahead = Some((candidate.suffix, candidate.place));
                             break;
                         }
                         let (row, origin) = if can_move {
