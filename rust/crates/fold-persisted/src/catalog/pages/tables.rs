@@ -208,6 +208,51 @@ impl TopTables {
         Ok(())
     }
 
+    pub(super) fn shift_fresh(
+        &mut self,
+        is_fresh: &impl Fn(&ObjectName) -> bool,
+        shift_name: &impl Fn(ObjectName) -> Result<ObjectName>,
+    ) -> Result<()> {
+        let tables: Vec<TableRef> = self.slots.iter()
+            .filter(|(_, slot)| is_fresh(&slot.page.name))
+            .map(|(table, _)| table.clone())
+            .collect();
+        for table in tables {
+            let slot = self.slots.get_mut(&table).expect("table exists in slots");
+            let body = slot.body.as_ref().ok_or_else(|| {
+                Anomaly::from_code(crate::errors::DELTA, "A changed table's leaves are not resident")
+            })?;
+            let mut leaves = OrdMap::new();
+            for (prefix, page) in body.leaves.iter() {
+                let shifted = if is_fresh(&page.name) {
+                    PageRef { name: shift_name(page.name)?, digest: page.digest }
+                } else {
+                    *page
+                };
+                leaves.insert(prefix.clone(), shifted);
+            }
+            let mut masks = OrdMap::new();
+            for (prefix, page) in body.masks.iter() {
+                let shifted = if is_fresh(&page.name) {
+                    PageRef { name: shift_name(page.name)?, digest: page.digest }
+                } else {
+                    *page
+                };
+                masks.insert(prefix.clone(), shifted);
+            }
+            let table_bytes = encode_table(&TablePage::of(&leaves));
+            slot.page = PageRef { name: shift_name(slot.page.name)?, digest: super::sha256(&table_bytes) };
+            slot.masks = Arc::new(masks.iter().map(|(prefix, page)| (prefix.clone(), page.edge())).collect());
+            slot.body = Some(Arc::new(TableBody {
+                objects: body.objects.clone(),
+                cat: body.cat.clone(),
+                leaves,
+                masks,
+            }));
+        }
+        Ok(())
+    }
+
     fn lookup_resident(&self, table: &TableRef, store: &PageStore, cache: &PageCache) -> ResidentTable {
         let Some(slot) = self.slots.get(table) else { return ResidentTable::Absent; };
         if let Some(body) = slot.body.as_ref().or_else(|| self.prepared.get(table)) { return ResidentTable::Hit(Arc::clone(body)); }

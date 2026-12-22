@@ -673,7 +673,7 @@ impl<'a> Reachability<'a> {
                 self.project_member(member, disposed, roots).await?;
             }
             MissingEvidence::RootObjects(root) => {
-                let reached = self.probes.catalog_matches(root, false, |object| object == key).await?;
+                let reached = self.probes.catalog_contains(root, false, key).await?;
                 self.evidence.root_objects.insert(root, reached.then(|| key.clone()).into_iter().collect());
             }
             MissingEvidence::BirthIndexPages(root) => {
@@ -686,7 +686,7 @@ impl<'a> Reachability<'a> {
                 self.evidence.birth_index_pages.insert(root, reached.then(|| key.clone()).into_iter().collect());
             }
             MissingEvidence::BirthHistoricalObjects(root) => {
-                let reached = self.probes.catalog_matches(root, true, |object| object == key).await?;
+                let reached = self.probes.catalog_contains(root, true, key).await?;
                 self.evidence.birth_historical_objects.insert(root, reached.then(|| key.clone()).into_iter().collect());
             }
         }
@@ -722,7 +722,7 @@ impl<'a> Reachability<'a> {
             };
             if let Some(check_roots) = check_roots {
                 for &root in check_roots {
-                    if self.probes.catalog_matches(root, false, |object| object == key).await? {
+                    if self.probes.catalog_contains(root, false, key).await? {
                         return Ok(Some(member));
                     }
                 }
@@ -835,7 +835,7 @@ impl<'a> Reachability<'a> {
         for root in roots.cut.live {
             if (roots.birth == Some(root) || roots.fork_pins.contains(&root)
                 || (root.0 == reader && roots.cut.published.contains(&(root.1, root.2))))
-                && self.probes.catalog_matches(root, false, |object| object == key).await?
+                && self.probes.catalog_contains(root, false, key).await?
             {
                 return Ok(true);
             }
@@ -906,21 +906,61 @@ impl<'a> Reachability<'a> {
     }
 }
 
+const MAX_CACHED_ROOT_OBJECTS: usize = 65_536;
+const MAX_CACHED_ROOTS: usize = 16;
+
 /// Passive visitor over the catalog snapshots of reverse references.
 pub(crate) struct BranchProbes<'a> {
     storage: &'a ErasureStorage,
     cache: Arc<PageCache>,
+    /// Bounded cache of immutable content-addressed catalog roots to their reachable object keys
+    /// (`None` marks a root that exceeded `MAX_CACHED_ROOT_OBJECTS` and falls back to streaming).
+    objects: std::sync::Mutex<BTreeMap<(CatalogRoot, bool), Option<Arc<BTreeSet<ObjectKey>>>>>,
 }
 
 impl<'a> BranchProbes<'a> {
     pub(crate) fn new(storage: &'a ErasureStorage) -> Self {
-        Self { storage, cache: crate::storage::page_cache(storage.options().cache_bytes, &storage.options().memory) }
+        Self {
+            storage,
+            cache: crate::storage::page_cache(storage.options().cache_bytes, &storage.options().memory),
+            objects: std::sync::Mutex::new(BTreeMap::new()),
+        }
     }
 
     async fn pages(&self, root: CatalogRoot) -> Result<impl futures::Stream<Item = Result<ObjectKey>> + Send + 'static> {
         let storage = self.storage;
         Ok(reachable_index_pages(root_ref(root.0, rtdb_value::coord::Lsn(root.1), root.2), storage.store().clone(),
             storage.object_names(root.0).await?, Arc::clone(&self.cache), storage.head_codec()))
+    }
+
+    async fn catalog_contains(&self, root: CatalogRoot, historical: bool, target: &ObjectKey) -> Result<bool> {
+        let cached = self.objects.lock().unwrap().get(&(root, historical)).cloned();
+        if let Some(entry) = cached {
+            return match entry {
+                Some(keys) => Ok(keys.contains(target)),
+                None => self.catalog_matches(root, historical, |object| object == target).await,
+            };
+        }
+        let mut collected: Option<BTreeSet<ObjectKey>> = Some(BTreeSet::new());
+        let mut found = false;
+        visit_catalog_objects(self.storage, &[db_root(root.0, root.1, root.2)], historical, &self.cache, |key| {
+            if key == *target {
+                found = true;
+            }
+            if let Some(set) = collected.as_mut() {
+                set.insert(key);
+                if set.len() > MAX_CACHED_ROOT_OBJECTS {
+                    collected = None;
+                }
+            }
+            ready(Ok(collected.is_some() || !found))
+        }).await?;
+        let mut guard = self.objects.lock().unwrap();
+        if guard.len() >= MAX_CACHED_ROOTS {
+            guard.clear();
+        }
+        guard.insert((root, historical), collected.map(Arc::new));
+        Ok(found)
     }
 
     async fn catalog_matches(&self, (owner, through, digest): CatalogRoot, historical: bool, matches: impl Fn(&ObjectKey) -> bool + Send + Sync) -> Result<bool> {
@@ -960,7 +1000,7 @@ impl<'a> BranchProbes<'a> {
         if let Some(&shared) = cache.get(&root) {
             return Ok(shared);
         }
-        let shared = self.catalog_matches(root, true, |object| object == key).await?;
+        let shared = self.catalog_contains(root, true, key).await?;
         if cache.len() >= REACH_ENTRIES {
             cache.clear();
         }
@@ -1669,60 +1709,69 @@ impl Reclamation<'_> {
         // root can still name its inputs after abort, retry or re-admission.
         // Final disposal has already withdrawn the owner's own registration.
         let readers = if at.is_some() { ReachReaders::Any } else { ReachReaders::OtherThan(db) };
+        let mut probed = Vec::new();
         for key in retired.into_iter().filter(|key| !added.contains(key)) {
             if claims.get(&key).is_some_and(|claims| at.is_some() || claims.iter().any(leased_swap_claim)) {
                 left = true;
                 continue;
             }
             let probe = RetirementProbe::begin(store, &key).await?;
-            // Claims can arrive after this pass took its inventory.
-            if CollectionRecords::new(store).claims(db).await?.get(&key).is_some_and(|current| {
-                settlement.is_some() || current.iter().any(leased_swap_claim)
-                    || current.iter().any(|claim| !claims.get(&key).is_some_and(|prior| prior.contains(claim)))
-            }) {
-                left = true;
-                continue;
-            }
+            probed.push((key, probe));
+        }
+        if !probed.is_empty() {
+            // Claims and roots can arrive after this pass took its inventory; observe both once
+            // strictly after every probe in this pass has begun so each key's happens-before order
+            // holds without O(N^2) claim listings or per-candidate reachability cache wipes.
+            let current_claims = CollectionRecords::new(store).claims(db).await?;
             family.refresh(db).await?;
-            match family.decide(db, &key, at, &no_claims, false, readers).await? {
-                RemovalDecision::Delete => {}
-                RemovalDecision::Keep(KeepReason::UnsettledRetirement | KeepReason::UnknownCoverage) => {
-                    left = true;
-                    break;
-                }
-                RemovalDecision::Keep(_) => {
+            for (key, probe) in probed {
+                if current_claims.get(&key).is_some_and(|current| {
+                    settlement.is_some() || current.iter().any(leased_swap_claim)
+                        || current.iter().any(|claim| !claims.get(&key).is_some_and(|prior| prior.contains(claim)))
+                }) {
                     left = true;
                     continue;
                 }
+                match family.decide(db, &key, at, &no_claims, false, readers).await? {
+                    RemovalDecision::Delete => {}
+                    RemovalDecision::Keep(KeepReason::UnsettledRetirement | KeepReason::UnknownCoverage) => {
+                        left = true;
+                        break;
+                    }
+                    RemovalDecision::Keep(_) => {
+                        left = true;
+                        continue;
+                    }
+                }
+                let seal = seals_by_key.get(&key).copied();
+                if let Some(revision) = settlement.as_deref_mut() {
+                    if seal.is_some() {
+                        batch.leases.prepare(self, &[lease_scope]).await?;
+                    }
+                    // A republish can add this very key or extend the set of seals.
+                    if !revision.reserve(probe).await? {
+                        left = true;
+                        break;
+                    }
+                    if let Some(current) = self.seal_of(&key).await?
+                        && Some(current) != seal
+                    {
+                        return Err(StorageError::ConflictingObject(key.to_string()).into());
+                    }
+                    self.storage.object_retirement().retire(store, &key).await?;
+                } else {
+                    // Final retirement carries no seals. Settle before losing the stored header.
+                    if rtdb_unit_store::unit_name::KeyFamily::of(&key)?.requires_close() && !probe.close(store).await? {
+                        left = true;
+                        continue;
+                    }
+                    self.puncture_then_delete(family, &mut batch, &key, self.seal_of(&key).await?, &[lease_scope]).await?;
+                }
+                if let Some(claims_of_key) = claims.get(&key) {
+                    batch.releases.push(Release::Deleted(claims_of_key));
+                }
+                deleted.insert(key);
             }
-            let seal = seals_by_key.get(&key).copied();
-            if let Some(revision) = settlement.as_deref_mut() {
-                if seal.is_some() {
-                    batch.leases.prepare(self, &[lease_scope]).await?;
-                }
-                // A republish can add this very key or extend the set of seals.
-                if !revision.reserve(probe).await? {
-                    left = true;
-                    break;
-                }
-                if let Some(current) = self.seal_of(&key).await?
-                    && Some(current) != seal
-                {
-                    return Err(StorageError::ConflictingObject(key.to_string()).into());
-                }
-                self.storage.object_retirement().retire(store, &key).await?;
-            } else {
-                // Final retirement carries no seals. Settle before losing the stored header.
-                if rtdb_unit_store::unit_name::KeyFamily::of(&key)?.requires_close() && !probe.close(store).await? {
-                    left = true;
-                    continue;
-                }
-                self.puncture_then_delete(family, &mut batch, &key, self.seal_of(&key).await?, &[lease_scope]).await?;
-            }
-            if let Some(claims_of_key) = claims.get(&key) {
-                batch.releases.push(Release::Deleted(claims_of_key));
-            }
-            deleted.insert(key);
         }
         // A replay can have only the recorded seals left. It still owes every unshared puncture.
         if at.is_some() {
@@ -2019,19 +2068,33 @@ impl Reclamation<'_> {
         let mut first_error = None;
         // An archive upload past its floor has expired: no claim or log tail keeps it, only reach does.
         let expired_claims = Claims::default();
+        let mut probed = Vec::with_capacity(candidates.len());
+        let mut any_probe = false;
         for (key, claims_of_key) in candidates {
             let probe = if rtdb_unit_store::unit_name::KeyFamily::of(key)?.requires_close() {
-                let probe = RetirementProbe::begin(store, key).await?;
-                if collection.claims(db).await?.get(key).is_some_and(|now| now.iter().any(|claim| !claims_of_key.contains(claim))) {
-                    continue;
-                }
-                Some(probe)
+                any_probe = true;
+                Some(RetirementProbe::begin(store, key).await?)
             } else {
                 None
             };
+            probed.push((key, claims_of_key, probe));
+        }
+        // Recheck claims and refresh reachability once strictly after every probe in this pass
+        // has begun, preserving the per-key happens-before order without O(N^2) claim listings
+        // or per-candidate reachability cache wipes.
+        let rechecked_claims = if any_probe { Some(collection.claims(db).await?) } else { None };
+        if !probed.is_empty() {
+            family.refresh(db).await?;
+        }
+        for (key, claims_of_key, probe) in probed {
+            if probe.is_some()
+                && rechecked_claims.as_ref().and_then(|current| current.get(key))
+                    .is_some_and(|now| now.iter().any(|claim| !claims_of_key.contains(claim)))
+            {
+                continue;
+            }
             // A header read before the probe could predate a completed upload.
             let seal = self.seal_of(key).await?;
-            family.refresh(db).await?;
             let evidence = if expired.contains(key) { &expired_claims } else { &claims };
             let decision = match family.decide(db, key, None, evidence, ended, ReachReaders::Any).await {
                 Ok(decision) => decision,
@@ -2182,28 +2245,35 @@ impl Reclamation<'_> {
         let mut deleted = 0usize;
         let mut leases = RetirementLeases::new(db);
         let no_claims = Claims::default();
+        let mut probed = Vec::new();
         for key in candidates {
             let Some(seal) = self.seal_of(&key).await? else { continue };
             if self.storage.units().keys().settle(seal.ring()).await? != KeyringRegions::Retired {
                 continue;
             }
             let probe = RetirementProbe::begin(store, &key).await?;
-            if collection.claims(db).await?.contains_key(&key) { continue; }
+            probed.push((key, seal, probe));
+        }
+        if !probed.is_empty() {
+            let current_claims = collection.claims(db).await?;
             family.refresh(db).await?;
-            match family.decide(db, &key, None, &no_claims, ended, ReachReaders::Any).await {
-                Ok(RemovalDecision::Delete) => {}
-                Ok(RemovalDecision::Keep(_)) => continue,
-                Err(error) => {
-                    tracing::warn!(database = %db, object = %key, code = %error.code.name,
-                        "Keeping retired-keyring catalog page because reachability could not be proved");
-                    continue;
+            for (key, seal, probe) in probed {
+                if current_claims.contains_key(&key) { continue; }
+                match family.decide(db, &key, None, &no_claims, ended, ReachReaders::Any).await {
+                    Ok(RemovalDecision::Delete) => {}
+                    Ok(RemovalDecision::Keep(_)) => continue,
+                    Err(error) => {
+                        tracing::warn!(database = %db, object = %key, code = %error.code.name,
+                            "Keeping retired-keyring catalog page because reachability could not be proved");
+                        continue;
+                    }
                 }
+                if !probe.close(store).await? || self.seal_of(&key).await? != Some(seal) { continue; }
+                // These keyrings were already settled in both regions. Only the page is deleted.
+                leases.prepare(self, &[LeaseScope::Unbounded]).await?;
+                self.storage.object_retirement().retire(store, &key).await?;
+                deleted += 1;
             }
-            if !probe.close(store).await? || self.seal_of(&key).await? != Some(seal) { continue; }
-            // These keyrings were already settled in both regions. Only the page is deleted.
-            leases.prepare(self, &[LeaseScope::Unbounded]).await?;
-            self.storage.object_retirement().retire(store, &key).await?;
-            deleted += 1;
         }
         Ok(deleted)
     }

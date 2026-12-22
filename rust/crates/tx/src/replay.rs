@@ -1447,11 +1447,27 @@ impl Committed {
             }
         }
         let root_publish = entry.sections.decode_section::<rtdb_fold_persisted::sections::RootPublish>()?;
-        if let Some(root_publish) = root_publish.as_ref() && self.transactions.head().catalog().adopts_sketches() {
+        if let Some(root_publish) = root_publish.as_ref() {
             let head = self.transactions.head();
             let root = ObjectRef { name: rtdb_fold_persisted::catalog::root_name(head.catalog().database_id(), root_publish.0.through), digest: root_publish.0.root };
-            let adopted = head.with_adopted_sketches(root).await?;
-            self.transactions.rebase(adopted)?;
+            let own_opened = self.opened_before_publish
+                && self.root.as_ref().is_some_and(|opened| opened.names_root_of(&root_publish.0));
+            if !self.rooted_catalog(lsn) && !own_opened && self.publication_at(Lsn(root_publish.0.through.0)).is_none() {
+                let meta = self.cut.as_ref().map_or(head.meta.as_ref(), |cut| cut.meta.as_ref());
+                let since_next_page = self.delta_base().map_or(0, |base| base.next_page());
+                let local_image = self.checkpoint_image(head.catalog(), meta)?;
+                if local_image.matches_publication(&root_publish.0).ok() != Some(true)
+                    && let Some(shift) = head.catalog().published_page_shift(root, local_image.next_page()).await?
+                {
+                    let shifted = head.with_shifted_fresh_pages(since_next_page, shift)?;
+                    self.transactions.rebase(shifted)?;
+                }
+            }
+            if self.transactions.head().catalog().adopts_sketches() {
+                let head = self.transactions.head();
+                let adopted = head.with_adopted_sketches(root).await?;
+                self.transactions.rebase(adopted)?;
+            }
         }
         // Last, at the head the record applies to: the reads its index entries derive from (wave 46 I1).
         if let Some(EntryBatch::Application(tx)) = batch

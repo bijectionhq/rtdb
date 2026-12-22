@@ -503,6 +503,71 @@ impl BoundedCatalog {
         Ok(next)
     }
 
+    /// The catalog's next page sequence number in the `LEAF_PAGE_SEQ` subspace.
+    pub fn next_page(&self) -> u64 { self.root.next_page }
+
+    /// Shifts every fresh catalog page allocated at or above `since_next_page` (and `next_page` itself) by `shift`,
+    /// preserving all page plaintexts while allocating fresh physical object names and updating parent digests.
+    pub fn with_shifted_fresh_pages(&self, since_next_page: u64, shift: u64) -> Result<Self> {
+        const MAX_LEAF_SEQ: u64 = 1u64 << 62;
+        if shift == 0 {
+            return Ok(self.clone());
+        }
+        if since_next_page > self.root.next_page {
+            return Err(Anomaly::from_code(
+                crate::errors::DELTA_BASE,
+                "A catalog page shift must start at or below this catalog's next page",
+            ));
+        }
+        let next_page = self.root.next_page.checked_add(shift).filter(|&v| v < MAX_LEAF_SEQ)
+            .ok_or_else(|| Anomaly::from_code(crate::errors::DELTA, "Catalog page sequence overflow"))?;
+        let own = ObjectSpace::from(self.root.database_id);
+        let is_fresh = |name: &ObjectName| -> bool {
+            name.space == own && (name.seq & !LEAF_PAGE_SEQ) >= since_next_page
+        };
+        let shift_name = |name: ObjectName| -> Result<ObjectName> {
+            if !is_fresh(&name) {
+                return Ok(name);
+            }
+            let raw = name.seq & !LEAF_PAGE_SEQ;
+            let shifted = raw.checked_add(shift).filter(|&v| v < MAX_LEAF_SEQ)
+                .ok_or_else(|| Anomaly::from_code(crate::errors::DELTA, "Catalog page sequence overflow"))?;
+            Ok(ObjectName { space: name.space, seq: LEAF_PAGE_SEQ | shifted })
+        };
+        let shift_ref = |page: PageRef| -> Result<PageRef> {
+            Ok(PageRef { name: shift_name(page.name)?, digest: page.digest })
+        };
+        let mut next = self.clone();
+        next.tables.shift_fresh(&is_fresh, &shift_name)?;
+        if let Some(page) = next.root.schema_page.page {
+            next.root.schema_page.page = Some(shift_ref(page)?);
+        }
+        if let Some(page) = next.root.stats_page.page {
+            next.root.stats_page.page = Some(shift_ref(page)?);
+        }
+        let mut head_pages = Vec::with_capacity(next.root.head.pages.len());
+        for &page in next.root.head.pages.iter() {
+            head_pages.push(shift_ref(page)?);
+        }
+        next.root.head.pages = head_pages.into();
+        next.root.census = next.root.census.shift_fresh(&is_fresh, &shift_name)?;
+        next.sketches = next.sketches.shift_fresh(&is_fresh, &shift_name)?;
+        next.root.next_page = next_page;
+        Ok(next)
+    }
+
+    /// Reads the authenticated top page of `root` and returns the positive `next_page` shift applied by the writer
+    /// relative to `expected_next_page`, if any. Returns `Ok(None)` when the root is absent or unshifted so callers
+    /// preserve ordinary publication mismatch diagnostics.
+    pub async fn published_page_shift(&self, root: ObjectRef, expected_next_page: u64) -> Result<Option<u64>> {
+        let checked = match self.store.checked_top(PageRef::from(root)).await {
+            Ok(checked) => checked,
+            Err(error) if error.code == rtdb_blob::error::MISSING_OBJECT => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        Ok(checked.top.next_page.checked_sub(expected_next_page).filter(|&shift| shift > 0))
+    }
+
     /// Advance the live read view. Only a subsequent checkpoint names new schema bytes.
     pub fn with_published(&self, t_through: Timestamp, window: std::time::Duration, pin: Option<Timestamp>) -> Self {
         let mut next = self.clone();

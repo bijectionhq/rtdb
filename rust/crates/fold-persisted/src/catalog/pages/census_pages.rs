@@ -94,6 +94,15 @@ impl CensusPages {
         Ok(Self { rows: self.rows.clone(), tree })
     }
 
+    pub(super) fn shift_fresh(
+        &self,
+        is_fresh: &impl Fn(&ObjectName) -> bool,
+        shift_name: &impl Fn(ObjectName) -> Result<ObjectName>,
+    ) -> Result<Self> {
+        let tree = self.tree.as_ref().map(|node| Node::shift_fresh(node, is_fresh, shift_name)).transpose()?;
+        Ok(Self { rows: self.rows.clone(), tree })
+    }
+
     pub(super) fn write(&self, fresh: &impl Fn(&PageRef) -> bool, pages: &mut Vec<(ObjectName, Bytes)>) {
         if let Some(tree) = &self.tree { tree.write(fresh, pages); }
     }
@@ -219,6 +228,29 @@ impl Node {
             return Ok(Arc::clone(node));
         }
         Self::branch(names, children)
+    }
+
+    fn shift_fresh(
+        node: &Arc<Self>,
+        is_fresh: &impl Fn(&ObjectName) -> bool,
+        shift_name: &impl Fn(ObjectName) -> Result<ObjectName>,
+    ) -> Result<Arc<Self>> {
+        if !is_fresh(&node.page.name) {
+            return Ok(Arc::clone(node));
+        }
+        let name = shift_name(node.page.name)?;
+        if node.children.is_empty() {
+            let page = PageRef { name, digest: node.page.digest };
+            return Ok(Arc::new(Self { page, bytes: node.bytes.clone(), children: BTreeMap::new() }));
+        }
+        let mut children = BTreeMap::new();
+        for (&key, child) in &node.children {
+            children.insert(key, Self::shift_fresh(child, is_fresh, shift_name)?);
+        }
+        let wire: Vec<(u8, PageRef)> = children.iter().map(|(&key, child)| (key, child.page)).collect();
+        let bytes = encode(&CensusPage::Branch(wire))?;
+        let page = PageRef { name, digest: sha256(&bytes) };
+        Ok(Arc::new(Self { page, bytes, children }))
     }
 
     fn write(&self, fresh: &impl Fn(&PageRef) -> bool, pages: &mut Vec<(ObjectName, Bytes)>) {

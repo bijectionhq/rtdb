@@ -372,6 +372,13 @@ impl HeadState {
         Ok(self.with_statistics_of(self.catalog().with_adopted_sketches(root).await?))
     }
 
+    /// Shifts every fresh catalog page allocated at or above `since_next_page` by `shift`, adopting a writer's
+    /// conflict-avoiding page rebase before comparing against `RootPublish`.
+    pub fn with_shifted_fresh_pages(&self, since_next_page: u64, shift: u64) -> Result<Self> {
+        if shift == 0 { return Ok(self.clone()); }
+        Ok(self.clone().with_catalog(Arc::new(self.catalog().with_shifted_fresh_pages(since_next_page, shift)?)))
+    }
+
     pub async fn localize_fork_pages(&self) -> Result<Self> {
         Ok(self.clone().with_catalog(Arc::new(self.catalog().localize_fork_pages().await?)))
     }

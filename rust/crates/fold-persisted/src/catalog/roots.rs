@@ -466,21 +466,54 @@ pub fn catalog_event(sections: &rtdb_history::Entry) -> Result<Option<CatalogEve
 /// Writes the catalog pages named since `since`, its sketch pages first, ending with the top page named for the cut
 /// `through`, and returns the root an `RootPublish` with that `through` names with the image it is the root of: `catalog`
 /// holding each sketch page by the digest storing it gave, which is what the root commits to.
+///
+/// If a prior uncommitted flush attempt left a conflicting or permanently settled admission register on one of the
+/// fresh catalog page names (including the top page), this rebases the fresh page sequence numbers to a fresh
+/// non-colliding range and retries so the database cannot be bricked by retired orphan pages.
 pub async fn write_root(
     catalog: &BoundedCatalog,
     since: &BoundedCatalog,
     through: rtdb_value::coord::Lsn,
     store: &Arc<UnitStore>,
 ) -> Result<(ObjectRef, BoundedCatalog)> {
-    let sealed = catalog.with_sealed_sketches(store.as_ref()).await?;
-    let delta = sealed.write_delta(since, through)?;
-    for (key, bytes) in delta.objects()? {
-        store.put_unit(&UnitName::new(key)?, &FIXED, bytes).await?;
+    const MAX_CONFLICT_RETRIES: usize = 8;
+    let since_next_page = since.next_page();
+    let mut cumulative_shift = 0u64;
+    let mut attempt = 0usize;
+    loop {
+        let candidate = if cumulative_shift == 0 {
+            catalog.clone()
+        } else {
+            catalog.with_shifted_fresh_pages(since_next_page, cumulative_shift)?
+        };
+        let upload = async {
+            let sealed = candidate.with_sealed_sketches(store.as_ref()).await?;
+            let delta = sealed.write_delta(since, through)?;
+            for (key, bytes) in delta.objects()? {
+                store.put_unit(&UnitName::new(key)?, &FIXED, bytes).await?;
+            }
+            let root = delta
+                .root()
+                .ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_FLUSH, "A catalog delta always ends with its top page"))?;
+            Ok::<_, Anomaly>((root, sealed))
+        }.await;
+        match upload {
+            Ok(result) => return Ok(result),
+            Err(error) if error.code == rtdb_blob::error::IMMUTABLE_OBJECT_CONFLICT && attempt < MAX_CONFLICT_RETRIES => {
+                attempt += 1;
+                let random = rtdb_effects::entropy::random_uuid_bytes();
+                let step = u64::from(u32::from_le_bytes([random[0], random[1], random[2], random[3]])).max(1);
+                cumulative_shift = cumulative_shift.saturating_add(step);
+                tracing::info!(
+                    attempt,
+                    shift = cumulative_shift,
+                    through = through.0,
+                    "Rebasing fresh catalog pages past an occupied or settled physical page name"
+                );
+            }
+            Err(error) => return Err(error),
+        }
     }
-    let root = delta
-        .root()
-        .ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_FLUSH, "A catalog delta always ends with its top page"))?;
-    Ok((root, sealed))
 }
 
 #[cfg(test)]
@@ -963,6 +996,73 @@ mod tests {
         assert_eq!(head.meta.census_register(), &register);
         assert_eq!(head.meta.census_register().digest(), register.digest());
         assert_eq!(head.meta.census_fold().moment_time(), Timestamp(900));
+    }
+
+    #[tokio::test]
+    async fn write_root_rebases_fresh_pages_past_settled_uncommitted_orphan_pages() {
+        use rtdb_blob::{StorageRoot, memory::MemoryBlobStore};
+        use rtdb_unit_store::{
+            memory::WRITER_LINEAGE,
+            publication::{UploadTag, WriterEpoch},
+            retirement::{ObjectRetirement, RetirementProbe},
+        };
+
+        let leaf = MemoryBlobStore::content_tagged("rebased-root");
+        let (_, deletion) = leaf.open_with_retirement(&StorageRoot::root()).unwrap();
+        let retirement = ObjectRetirement::new(Arc::new(deletion));
+        let base_store = rtdb_unit_store::memory::units_of(&leaf, rtdb_keys::memory::boot_clock_keyrings())
+            .confined_to(WRITER_LINEAGE);
+        let (_keys, store) = base_store.publication(UploadTag::writer(base_store.store(), PARENT, WriterEpoch::GENESIS));
+        let catalogs = Catalogs { store: Arc::clone(&store), ..catalogs() };
+
+        let before = BoundedCatalog::empty(
+            database_id(PARENT),
+            rtdb_catalog::TableCatalog::default(),
+            Arc::clone(&store),
+            catalogs.lineage_keys.object_names().clone(),
+            Arc::clone(&catalogs.cache),
+        );
+        let parent = parent_meta();
+        let registry = rtdb_catalog::TableCatalog::default().with_entries_for([table()]).unwrap();
+        let unshifted_head = before.with_table_catalog(Arc::new(registry));
+        let image = catalogs.checkpoint(&unshifted_head, &parent).unwrap();
+        let through = Lsn(7);
+
+        // Simulate an earlier uncommitted flush whose fresh pages (including the top page)
+        // were subsequently retired to permanent `Admission::Settled` tombstones.
+        let initial_delta = image.write_delta(&before, through).unwrap();
+        let initial_objects = initial_delta.objects().unwrap();
+        assert!(initial_objects.len() >= 2, "expected non-top pages and top page");
+        for (key, bytes) in &initial_objects {
+            store.put_unit(&UnitName::new(key.clone()).unwrap(), &FIXED, bytes.clone()).await.unwrap();
+            let probe = RetirementProbe::begin(&store, key).await.unwrap();
+            assert!(probe.close(&store).await.unwrap());
+            retirement.retire(&store, key).await.unwrap();
+        }
+
+        // Retrying `write_root` must rebase fresh pages past the settled physical names instead
+        // of permanently failing with `rtdb.storage/immutable-object-conflict`.
+        let (rebased_root, sealed) = write_root(&image, &before, through, &store).await.unwrap();
+        assert!(sealed.next_page() > image.next_page());
+
+        // A follower holding the unshifted local head adopts the exact shift from the
+        // authenticated top page and reproduces the writer's exact top digest.
+        let shift = unshifted_head.published_page_shift(rebased_root, image.next_page()).await.unwrap()
+            .expect("published root carries a positive page shift");
+        assert_eq!(image.next_page() + shift, sealed.next_page());
+        let adopted_head = unshifted_head.with_shifted_fresh_pages(before.next_page(), shift).unwrap();
+        let adopted_image = catalogs.checkpoint(&adopted_head, &parent).unwrap();
+        assert_eq!(adopted_image.top_digest(through).unwrap(), rebased_root.digest);
+
+        // The rebased root also installs cleanly from storage.
+        let installed = BoundedCatalog::install(
+            rebased_root,
+            Arc::clone(&store),
+            catalogs.lineage_keys.object_names().clone(),
+            Arc::clone(&catalogs.cache),
+            catalogs.head_extension,
+        ).await.unwrap();
+        assert_eq!(installed.next_page(), sealed.next_page());
     }
 }
 

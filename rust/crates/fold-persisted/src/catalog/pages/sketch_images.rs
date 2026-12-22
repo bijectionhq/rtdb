@@ -139,6 +139,27 @@ impl SketchImages {
         Ok(())
     }
 
+    pub(super) fn shift_fresh(
+        &self,
+        is_fresh: &impl Fn(&ObjectName) -> bool,
+        shift_name: &impl Fn(ObjectName) -> Result<ObjectName>,
+    ) -> Result<Self> {
+        let mut next = Self::default();
+        for (&oid, image) in self.0.iter() {
+            let shifted = match image {
+                SketchImage::Unsealed { name, bytes } if is_fresh(name) => {
+                    SketchImage::Unsealed { name: shift_name(*name)?, bytes: bytes.clone() }
+                }
+                SketchImage::Held { page, bytes } if is_fresh(&page.name) => {
+                    SketchImage::Unsealed { name: shift_name(page.name)?, bytes: Some(bytes.clone()) }
+                }
+                _ => image.clone(),
+            };
+            next.insert(oid, shifted);
+        }
+        Ok(next)
+    }
+
     /// The stored pages, punctured or not.
     pub(super) fn pages(&self) -> impl Iterator<Item = PageRef> + '_ { self.0.values().filter_map(SketchImage::page) }
 
