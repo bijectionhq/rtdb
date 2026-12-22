@@ -724,10 +724,6 @@ pub(crate) fn checked_entry_bytes<S, K, R>(
     overhead.checked_add(measure(key, score, row)).ok_or(RefillReason::MemoryBound)
 }
 
-fn entry_bytes<S, K, R>(measure: &impl Fn(&K, &S, &R) -> u64, key: &K, score: &S, row: &R) -> u64 {
-    checked_entry_bytes(measure, key, score, row).unwrap_or(u64::MAX)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1094,7 +1090,7 @@ mod tests {
 
     #[test]
     fn pre_insertion_memory_bound_refuses_wide_payloads_and_ignores_unretained_tail() {
-        let single_overhead = entry_bytes(&flat_bytes, &"a".to_owned(), &F64(1.0), &"x".to_owned());
+        let single_overhead = checked_entry_bytes(&flat_bytes, &"a".to_owned(), &F64(1.0), &"x".to_owned()).unwrap();
         let max_bytes = single_overhead * 3 + 32;
 
         // Seed admits two small rows plus one lookahead row within max_bytes,
