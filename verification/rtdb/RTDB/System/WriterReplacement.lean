@@ -31,7 +31,7 @@ seat commits nothing past its fixed end, gathers no fresh quorum and never insta
 | `DeploymentOwes` | Deployment | A linearizable head register and key home, and disks that keep what they synced. |
 | `RtdbOwes.images` | Recovery | Each checkpoint that RTDB presents carries the digest of its log, and its image holds that log. |
 | `Available` | Operator | A quorum of the old segment's members never lost its store. |
-| `Installed.observed`, twice | Ownership | `HeadObservation::names_segment` or `names_tenure` named the seat. `Multi.SeatOwnership.installed_of_read` turns that into this premise, given that the observation is an authentic read of the register. |
+| `SeatOwnership.Reads`, twice | Ownership | Each confirming observation is an authentic read of the register. The comparison itself is no premise: `replaced_writer_is_refused` takes the verdict of `Named::read` (link area `seat_ownership`), whose expected epoch comes only from a `HeldTenure`. |
 | `ends` of `contract_of_run` | Logkeeper | A seal with a held batch ends exactly at that batch. `LogCalls.contract_of_calls` takes it from `Chosen.ends_held`. |
 
 `Places` constrains nobody. It says where the round, the CAS and the reader stand in the execution.
@@ -180,6 +180,44 @@ theorem replaced_seat_is_refused (hash : ChainInjective H) {key : W → Nat} {t 
   Multi.SeatOwnership.replaced_owner_is_refused hash (b.reachable (Nat.min_le_right i n))
     (line.interval order).tenureSteps mine theirs changed
 
+/-- **The same from what the code compares.** `first` is the Hot head that the old seat was confirmed by and `second`
+the one that its successor was confirmed by. `names` is the verdict of `Named::read`, and `serves` says that the writer
+occupies the seat at the epoch named. What is left to trust is that both heads are authentic reads (`Reads`). -/
+theorem replaced_writer_is_refused {K : Type} [DecidableEq K] (hash : ChainInjective H) {key : W → Nat}
+    {t : Execution W R X} {G : Nat → Ledger Nat R X} {n : Nat} (b : Built H d0 t n G)
+    (line : Timeline H d0 key (fun i => inRun t G (min i n))) {i j : Nat} (order : i ≤ j)
+    {owner : K → Nat} {first second : Multi.SeatOwnership.HotHead K}
+    {poolA poolB recordedA recordedB epochA epochB : Nat} {inA inB scopedA scopedB : Bool}
+    {seatA seatB : Multi.SeatOwnership.SeatName K} {occupiedA occupiedB : Option Nat}
+    (readA : Multi.SeatOwnership.Reads (line.prefixAt i).tenure owner poolA inA recordedA (some first))
+    (namedA : Multi.SeatOwnership.names inA scopedA recordedA epochA (some first) seatA = true)
+    (servesA : Multi.SeatOwnership.serves occupiedA (some epochA) = true)
+    (readB : Multi.SeatOwnership.Reads (line.prefixAt j).tenure owner poolB inB recordedB (some second))
+    (namedB : Multi.SeatOwnership.names inB scopedB recordedB epochB (some second) seatB = true)
+    (servesB : Multi.SeatOwnership.serves occupiedB (some epochB) = true)
+    (changed : first.segment ≠ second.segment) :
+    ∃ (old : Writer.Tenure.Grant) (sr : SealRec Nat), old.segment = first.segment ∧ old.pool = poolA ∧
+      (scopedA = true → occupiedA = some old.epoch) ∧
+      (inRun t G (min j n)).sealed first.segment = some sr ∧
+      ∀ {v : Sys Nat W R X}, Steps H d0 (inRun t G (min j n)) v →
+        (∀ q, Committed v first.segment q → q ≤ sr.E) ∧ ¬ Writer.Tenure.FreshQuorum v first.segment ∧
+        ∀ wv : Export.WriterFaithfulTenure v, Multi.SeatOwnership.Installed wv old → False := by
+  obtain ⟨old, ⟨mine⟩, pooled, epochs⟩ := Multi.SeatOwnership.installed_of_read readA namedA servesA
+  obtain ⟨next, ⟨theirs⟩, _, _⟩ := Multi.SeatOwnership.installed_of_read readB namedB servesB
+  have here : old.segment = first.segment := by
+    have same := mine.matches.1.symm.trans (readA.head first rfl).1
+    exact Head.hot.inj same
+  have there : next.segment = second.segment := by
+    have same := theirs.matches.1.symm.trans (readB.head second rfl).1
+    exact Head.hot.inj same
+  obtain ⟨sr, closed, refused⟩ := replaced_seat_is_refused hash b line order mine theirs
+    (by rw [here, there]; exact changed)
+  rw [here] at closed
+  refine ⟨old, sr, here, pooled, epochs, closed, fun later => ?_⟩
+  obtain ⟨bounded, silent, never⟩ := refused later
+  rw [here] at bounded silent
+  exact ⟨bounded, silent, never⟩
+
 /-! ## The successor-cut contract -/
 
 /-- **RTDB's contract on every route, from the run.** A won seal ends at or after every position that a quorum had
@@ -197,6 +235,7 @@ theorem contract_of_run {t : Execution W R X} (native : Native H d0 t) (hash : C
 #print axioms replaced_of_built
 #print axioms writer_replacement
 #print axioms replaced_seat_is_refused
+#print axioms replaced_writer_is_refused
 #print axioms contract_of_run
 
 end RTDB.System.WriterReplacement

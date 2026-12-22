@@ -2979,3 +2979,5 @@ Written, not run (no cargo, no terraform under the owner rule):
 - proof(system): LK-16 is carried into the drop, and the shell rules `receipt-handoff` and `restorable-floor` match their sources again. Nothing was compiled, elaborated or run.
   Owes `lake build RTDB.System.PublishedPoint`, the shell gates `receipt-handoff`, `restorable-floor` and `disposal-tombstone`, and `python3 -m unittest` over `verification/rtdb/shell_tests` for `test_every_change_of_a_keeper_or_a_key_has_one_hand` and the changed history mutants.
   Not shown by a passing build: Logkeeper's admission of covered keys reaches each segment's end (`Rested.reach`), a deletion after a final `End` has no event in Logkeeper's model, and no event stands for a puncture.
+- proof(system): a replaced writer is refused from the two register reads, without `Installed.observed`. Nothing was elaborated.
+  Owes `lake build RTDB.System.WriterReplacement`. That each observation shows the register's own state (`Reads`) stays a premise.
