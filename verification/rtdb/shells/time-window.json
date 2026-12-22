@@ -15,7 +15,7 @@
         "rust/crates/writer/src/pipeline/sequencer.rs"
       ],
       "require": {
-        "the sequencer judges the instant it assigned against the submission's window at grant, once": "let time = GrantedTime \\{ predecessor: previous, request: TimeReq::Observed\\(floor\\.0\\), lead: None \\};\\s*let \\(fit, following\\) = match time\\.assigned\\(\\) \\{\\s*Ok\\(at\\) => \\(window\\.fit\\(at\\), Some\\(at\\)\\),\\s*Err\\(_\\) => \\(WindowFit::Inside, previous\\),\\s*\\};\\s*\\(Grant \\{ version, time, fit \\}, following\\)"
+        "the sequencer judges the instant it assigned against the submission's window at grant, once": "let time = GrantedTime \\{ predecessor: previous, request: TimeReq::Observed\\(floor\\.0\\), lead: None \\};\\s*let \\(fit, assigned\\) = match time\\.assigned\\(\\) \\{\\s*Ok\\(at\\) => \\(window\\.fit\\(at\\), Some\\(at\\)\\),\\s*Err\\(_\\) => \\(WindowFit::Inside, None\\),\\s*\\};\\s*\\(Grant \\{ version, time, fit \\}, assigned\\)"
       }
     },
     {

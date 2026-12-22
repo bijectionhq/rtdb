@@ -56,7 +56,7 @@
         "rust/crates/writer/src/pipeline/sequencer.rs"
       ],
       "require": {
-        "a witnessed time is the verified automatic assignment over the witnessed upper bound and the predecessor": "let time = GrantedTime \\{ predecessor: previous, request: TimeReq::Observed\\(floor\\.0\\), lead: None \\};\\s*let \\(fit, following\\) = match time\\.assigned\\(\\) \\{\\s*Ok\\(at\\) => \\(window\\.fit\\(at\\), Some\\(at\\)\\),\\s*Err\\(_\\) => \\(WindowFit::Inside, previous\\),\\s*\\};\\s*\\(Grant \\{ version, time, fit \\}, following\\)"
+        "a witnessed time is the verified automatic assignment over the witnessed upper bound and the predecessor": "let time = GrantedTime \\{ predecessor: previous, request: TimeReq::Observed\\(floor\\.0\\), lead: None \\};\\s*let \\(fit, assigned\\) = match time\\.assigned\\(\\) \\{\\s*Ok\\(at\\) => \\(window\\.fit\\(at\\), Some\\(at\\)\\),\\s*Err\\(_\\) => \\(WindowFit::Inside, None\\),\\s*\\};\\s*\\(Grant \\{ version, time, fit \\}, assigned\\)"
       }
     }
   ]
