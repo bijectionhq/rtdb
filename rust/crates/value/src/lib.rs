@@ -38,6 +38,7 @@ pub mod extremum;
 pub mod float_bits;
 pub mod float_order;
 pub mod float_text;
+pub mod format_tag;
 pub mod framing;
 pub mod hash;
 pub mod hashing;

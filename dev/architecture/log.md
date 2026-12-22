@@ -468,7 +468,8 @@ Whoever finishes a committed restore derives the standing of the restored head f
 `HeadObservation::shows_restore` says whether a visible head lists a restore, never listed it, or lists a later one that may have dropped it.
 
 An explicit seal always follows seal admission.
-A [bounded control](../../rust/crates/log/src/head_annex/control.rs) uses one kind byte in the annex and the immutable record.
+A [bounded control](../../rust/crates/log/src/head_annex/control.rs) uses one kind byte in the annex.
+The immutable record it selects opens with a tag that names the kind and the version of the body, and the digest covers the tag.
 A direct update may carry standing data.
 A move, terminal or resume selection requires the corresponding prepared operation.
 An otherwise valid direct successor cannot reserve a move by copying a prepared digest.

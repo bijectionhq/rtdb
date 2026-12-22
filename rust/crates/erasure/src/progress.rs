@@ -504,8 +504,11 @@ fn unhex_32(text: &str, key: &ObjectKey) -> Result<[u8; 32]> {
     Ok(out)
 }
 
+/// The version of a progress record. Its name digests these bytes with the rest.
+const PROGRESS: &[u8] = rtdb_value::format_tag::named(b"rtdb/erase-progress/v1\0");
+
 fn canonical_bytes(value: &EraseProgress) -> Result<(Vec<u8>, [u8; 32])> {
-    let mut bytes = Vec::new();
+    let mut bytes = PROGRESS.to_vec();
     ciborium::into_writer(value, &mut bytes).map_err(fault)?;
     let digest: [u8; 32] = Sha256::digest(&bytes).into();
     Ok((bytes, digest))
@@ -763,6 +766,8 @@ fn verify_and_decode(key: &ObjectKey, expected_digest: [u8; 32], bytes: &[u8]) -
     if actual != expected_digest {
         return Err(fault(format!("Erase-progress unit {} digest does not match its value", key.as_str())));
     }
+    let bytes = rtdb_value::format_tag::body(PROGRESS, bytes)
+        .ok_or_else(|| fault(format!("Erase-progress unit {} has another format version", key.as_str())))?;
     ciborium::from_reader(bytes).map_err(fault)
 }
 
@@ -945,12 +950,24 @@ mod tests {
         #[derive(Serialize)]
         enum Older { RewriteClaimed { pass: [u8; 16], owners: BTreeSet<[u8; 16]> } }
         let older = Older::RewriteClaimed { pass: [8; 16], owners: BTreeSet::from([[1; 16]]) };
-        let mut bytes = Vec::new();
+        let mut bytes = PROGRESS.to_vec();
         ciborium::into_writer(&older, &mut bytes).unwrap();
-        let decoded: EraseProgress = ciborium::from_reader(bytes.as_slice()).unwrap();
+        let decoded: EraseProgress = ciborium::from_reader(&bytes[PROGRESS.len()..]).unwrap();
         let windowless = EraseProgress::RewriteClaimed { pass: [8; 16], owners: BTreeSet::from([[1; 16]]), clear: BTreeSet::new(), retired: BTreeSet::new(), staged: BTreeSet::new() };
         assert_eq!(decoded, windowless);
         assert_eq!(canonical_bytes(&windowless).unwrap().0, bytes, "an empty window adds nothing to the record");
+    }
+
+    #[test]
+    fn a_progress_record_of_another_version_is_refused() {
+        let key = ObjectKey::new("erase-progress").unwrap();
+        let (bytes, digest) = canonical_bytes(&EraseProgress::Landed { landing: "a".into() }).unwrap();
+        assert!(verify_and_decode(&key, digest, &bytes).is_ok());
+        let untagged = &bytes[PROGRESS.len()..];
+        for other in [untagged.to_vec(), [b"rtdb/erase-progress/v2\0".as_slice(), untagged].concat()] {
+            let digest = Sha256::digest(&other).into();
+            assert_eq!(verify_and_decode(&key, digest, &other).unwrap_err().code, crate::errors::ERASE_PROGRESS);
+        }
     }
 
     #[test]
@@ -979,7 +996,7 @@ mod tests {
                 pass, owners: BTreeSet::from([database]), checkpointed: BTreeSet::new(),
             },
         ] {
-            let mut bytes = Vec::new();
+            let mut bytes = PROGRESS.to_vec();
             ciborium::into_writer(&record, &mut bytes).unwrap();
             let digest = Sha256::digest(&bytes).into();
             assert_eq!(verify_and_decode(&key, digest, &bytes).unwrap_err().code, crate::errors::ERASE_PROGRESS);
@@ -1251,7 +1268,7 @@ mod tests {
         let writer = EraseProgressRecords::new(sealing.as_ref(), "test");
         let object = audited_name(&ObjectKey::new("~objects/files/0").unwrap());
         let objects = BTreeSet::from([object.clone()]);
-        let mut bytes = Vec::new();
+        let mut bytes = PROGRESS.to_vec();
         ciborium::into_writer(&UnknownField::AuditedBatch { objects: &objects, extra: true }, &mut bytes).unwrap();
         let authentic_digest = Sha256::digest(&bytes).into();
         let key = writer.record_key(issuer, 9, &authentic_digest).unwrap();

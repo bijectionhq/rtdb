@@ -358,6 +358,7 @@ rule LedgerEntryCreateOnly {
     -- A mismatch refuses publication, including a different set of the same size.
     -- Every read of the erase, its status and receipt among them, takes the admission time, legal deadline, in-flight bound and scope from that one entry.
     -- The erase job's progress facts are sealed create-only under the digest of their value, so a racing pass that records a fact again leaves the first standing.
+    -- Entries, their pages, retirements, progress facts and metadata patches each open with a tag naming their format and version, and any other tag is refused before the body is decoded.
     when: LedgerEntryRaced(erase)
     ensures:
         erase.first_entry_stands = true

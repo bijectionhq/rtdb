@@ -2,13 +2,40 @@
 
 use std::collections::BTreeMap;
 
+use rtdb_value::format_tag;
 use sha2::{Digest, Sha256};
 
 use super::*;
 use crate::head_annex::{ControlDigest, ControlKind, NeutralDigest};
 use crate::held_votes::{self, KeptVotes, VoteLedger};
 
-const NEUTRAL: &[u8] = b"rtdb/annex-neutral/v1\0";
+const NEUTRAL: &[u8] = format_tag::named(b"rtdb/annex-neutral/v1\0");
+const PREPARATIONS: &[u8] = format_tag::named(b"rtdb/seal-preparations/v1\0");
+
+/// What opens a control record. It names the kind and the version of the body behind it, whichever crate owns the body's
+/// type: Standing is `cell-records`' `Standing`, Move is `cell`'s `MoveFence` behind its id, Terminal is `cell`'s
+/// `PreparedTerminal`, which `LossRecord` reads too, and Resume is the Standing a resuming head takes. A change to one of
+/// those types takes that kind's next version here.
+const fn control_tag(kind: ControlKind) -> &'static [u8] {
+    match kind {
+        ControlKind::Standing => const { format_tag::named(b"rtdb/annex-standing/v1\0") },
+        ControlKind::Move => const { format_tag::named(b"rtdb/annex-move/v1\0") },
+        ControlKind::Terminal => const { format_tag::named(b"rtdb/annex-terminal/v1\0") },
+        ControlKind::Resume => const { format_tag::named(b"rtdb/annex-resume/v1\0") },
+    }
+}
+
+/// `value` as JSON behind `tag`.
+pub(super) fn tagged_json(tag: &[u8], value: &impl serde::Serialize) -> Result<Bytes, RegisterError> {
+    let mut bytes = tag.to_vec();
+    serde_json::to_writer(&mut bytes, value).map_err(|_| malformed())?;
+    Ok(bytes.into())
+}
+
+/// The JSON value behind `tag`, which is checked first.
+pub(super) fn read_tagged_json<T: serde::de::DeserializeOwned>(tag: &[u8], bytes: &[u8]) -> Result<T, RegisterError> {
+    serde_json::from_slice(format_tag::body(tag, bytes).ok_or_else(malformed)?).map_err(|_| malformed())
+}
 
 pub fn control_record_key(db: &DbRef, digest: Digest32) -> String {
     logkeeper::locator::head_annex_key(db, &rtdb_value::ordered_hex::hex_bytes(&digest))
@@ -70,10 +97,9 @@ pub(super) fn check_park_birth(
 /// Opens the exact content-addressed body selected by a head.
 pub fn checked_control_body(bytes: Bytes, control: ControlDigest) -> ReadResult<Bytes> {
     let found: Digest32 = Sha256::digest(&bytes).into();
-    if found != control.digest || bytes.first() != Some(&control.kind.wire()) {
-        return Err(Refusal::Corrupted);
-    }
-    Ok(bytes.slice(1..))
+    if found != control.digest { return Err(Refusal::Corrupted); }
+    let body = format_tag::body(control_tag(control.kind), &bytes).ok_or(Refusal::Corrupted)?;
+    Ok(bytes.slice_ref(body))
 }
 
 impl ScopedHeadRegisters {
@@ -106,16 +132,15 @@ impl ScopedHeadRegisters {
     async fn read_preparations(&self, key: &str) -> Result<(SealPreparations, Tag), RegisterError> {
         let (bytes, tag) = self.store.get(key).await?
             .ok_or_else(|| RegisterError::unprovisioned(key))?;
-        let records = serde_json::from_slice(&bytes).map_err(|_| malformed())?;
-        Ok((records, tag))
+        Ok((read_tagged_json(PREPARATIONS, &bytes)?, tag))
     }
 
     pub(super) async fn provision_annex(&self, db: &DbRef) -> Result<(), RegisterError> {
         for kind in [MaintenanceCursor::Retirement, MaintenanceCursor::Orphan] {
             self.provision_if_absent(&self.cursor_key(db, kind)?, Bytes::from_static(&[0; 16])).await?;
         }
-        let empty = serde_json::to_vec(&SealPreparations::default()).map_err(|_| malformed())?;
-        self.provision_if_absent(&preparations_key(db), empty.into()).await?;
+        let empty = tagged_json(PREPARATIONS, &SealPreparations::default())?;
+        self.provision_if_absent(&preparations_key(db), empty).await?;
         self.provision_installed_keepers(db).await
     }
 
@@ -137,8 +162,8 @@ impl ScopedHeadRegisters {
         for _ in 0..MAX_HEAD_CAS_ATTEMPTS {
             let (mut records, tag) = self.read_preparations(&key).await?;
             if !update(&mut records)? { return Ok(()); }
-            let bytes = serde_json::to_vec(&records).map_err(|_| malformed())?;
-            match put_if_exact(self.store.as_ref(), &key, bytes.into(), Condition::Matches(tag)).await {
+            let bytes = tagged_json(PREPARATIONS, &records)?;
+            match put_if_exact(self.store.as_ref(), &key, bytes, Condition::Matches(tag)).await {
                 Ok(_) => return Ok(()),
                 Err(RegisterError::Lost) => continue,
                 Err(error) => return Err(error),
@@ -267,9 +292,7 @@ impl ScopedHeadRegisters {
     pub(crate) async fn prepare_control(
         &self, db: &DbRef, kind: ControlKind, body: Bytes,
     ) -> Result<ControlDigest, RegisterError> {
-        let mut bytes = Vec::with_capacity(body.len() + 1);
-        bytes.push(kind.wire());
-        bytes.extend_from_slice(&body);
+        let bytes = [control_tag(kind), body.as_ref()].concat();
         let digest = self.create_annex_record(db, bytes.into()).await?;
         Ok(ControlDigest { kind, digest })
     }
@@ -292,7 +315,7 @@ impl ScopedHeadRegisters {
         let mut annex = HeadAnnex::decode(encoded).ok_or_else(malformed)?;
         if let Some(neutral) = annex.neutral_digest {
             let bytes = self.open_annex_record(db, neutral.digest).await?;
-            annex.open_neutral(bytes.strip_prefix(NEUTRAL).ok_or_else(malformed)?).ok_or_else(malformed)?;
+            annex.open_neutral(format_tag::body(NEUTRAL, &bytes).ok_or_else(malformed)?).ok_or_else(malformed)?;
             if neutral.pending_append != annex.row_deadline_append.is_some() { return Err(malformed()); }
         }
         Ok(annex)
@@ -429,5 +452,28 @@ mod tests {
         let missing = ControlDigest { digest: [0; 32], ..control };
         assert_eq!(registers.open_control(&db, missing).await.unwrap_err(),
             RegisterError::unprovisioned(control_record_key(&db, missing.digest)));
+    }
+
+    #[tokio::test]
+    async fn an_annex_object_of_another_version_is_refused() {
+        let body = b"{}";
+        for kind in [ControlKind::Standing, ControlKind::Move, ControlKind::Terminal, ControlKind::Resume] {
+            let of = |bytes: Vec<u8>| {
+                let digest = Sha256::digest(&bytes).into();
+                checked_control_body(bytes.into(), ControlDigest { kind, digest })
+            };
+            let tag = control_tag(kind);
+            assert_eq!(of([tag, body].concat()).unwrap().as_ref(), body);
+            let mut later = tag.to_vec();
+            later[tag.len() - 2] += 1;
+            assert_eq!(of([later.as_slice(), body].concat()), Err(Refusal::Corrupted));
+            assert_eq!(of([&[kind.wire()][..], body].concat()), Err(Refusal::Corrupted), "the form without a version");
+        }
+        let current = tagged_json(PREPARATIONS, &SealPreparations::default()).unwrap();
+        assert!(read_tagged_json::<SealPreparations>(PREPARATIONS, &current).is_ok());
+        let untagged = &current[PREPARATIONS.len()..];
+        assert_eq!(read_tagged_json::<SealPreparations>(PREPARATIONS, untagged).err(), Some(malformed()));
+        let later = [b"rtdb/seal-preparations/v2\0".as_slice(), untagged].concat();
+        assert_eq!(read_tagged_json::<SealPreparations>(PREPARATIONS, &later).err(), Some(malformed()));
     }
 }

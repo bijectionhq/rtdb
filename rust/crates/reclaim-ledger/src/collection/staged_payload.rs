@@ -37,12 +37,12 @@ impl StagedPayloadKey {
 
     fn decode(key: &ObjectKey, address: PhysicalObjectName, bytes: &[u8]) -> Result<Self> {
         let (version, bytes) = bytes.split_first().ok_or_else(|| bad_key(key, "empty staged payload custody"))?;
+        if *version != 2 { return Err(bad_key(key, "unknown staged payload custody format")); }
         let Some((epoch, bytes)) = bytes.split_first_chunk::<8>() else { return Err(bad_key(key, "missing writer epoch")); };
         let Some((lineage, bytes)) = bytes.split_first_chunk::<16>() else { return Err(bad_key(key, "missing lineage")); };
         let Some((ring, bytes)) = bytes.split_first_chunk::<16>() else { return Err(bad_key(key, "missing keyring")); };
         let Some((ordinal, bytes)) = bytes.split_first_chunk::<2>() else { return Err(bad_key(key, "invalid staged payload ordinal")); };
         let Some((count, bytes)) = bytes.split_first_chunk::<4>() else { return Err(bad_key(key, "missing staged payload unit count")); };
-        if *version != 2 { return Err(bad_key(key, "unknown staged payload custody format")); }
         let count = u32::from_be_bytes(*count) as usize;
         if count.checked_mul(32) != Some(bytes.len()) { return Err(bad_key(key, "invalid staged payload units")); }
         let units: BTreeSet<UnitDigest> = bytes.as_chunks::<32>().0.iter().map(|&unit| UnitDigest(unit)).collect();

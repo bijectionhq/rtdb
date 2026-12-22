@@ -11,7 +11,7 @@ use rtdb_reclaim::decide_retired_erase;
 use rtdb_typed::purge::{StoreSurface, router_line};
 use rtdb_store::ObjectRead;
 use rtdb_unit_store::{retirement::ObjectRetirement, unit_store::UnitStore};
-use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, unit_digest::PurgedGenerations};
+use rtdb_value::{error::{Anomaly, Result}, format_tag, timestamp::Timestamp, unit_digest::PurgedGenerations};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -20,6 +20,9 @@ use super::{
     erase_ledger::{self, Entry},
     purge_archive::ArchivedPurge,
 };
+
+const RECORD: &[u8] = format_tag::named(b"rtdb/erase-retirement/v1\0");
+const HEAD: &[u8] = format_tag::named(b"rtdb/erase-retirement-head/v1\0");
 
 /// A durable commitment through one ledger position. Deletion can follow only a published record.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -153,13 +156,13 @@ fn head_key(domain: &str, issuer: Uuid) -> Result<ObjectKey> {
 }
 
 fn decode(bytes: &[u8]) -> Result<Retirement> {
-    let record: Retirement = ciborium::from_reader(bytes).map_err(|_| invalid())?;
+    let record: Retirement = ciborium::from_reader(format_tag::body(RECORD, bytes).ok_or_else(invalid)?).map_err(|_| invalid())?;
     if record.through >= record.floor { return Err(invalid()); }
     Ok(record)
 }
 
 fn encode(record: &Retirement) -> Result<Bytes> {
-    let mut bytes = Vec::new();
+    let mut bytes = RECORD.to_vec();
     ciborium::into_writer(record, &mut bytes).map_err(|_| invalid())?;
     Ok(Bytes::from(bytes))
 }
@@ -189,7 +192,7 @@ pub async fn at(store: &UnitStore, domain: &str, issuer: Uuid, position: u64) ->
 
 async fn observed_head(store: &UnitStore, key: &ObjectKey) -> Result<Option<(Head, Tag)>> {
     store.get_tagged(key).await?.map(|(bytes, tag)| {
-        let head: Head = ciborium::from_reader(bytes.as_ref()).map_err(|_| invalid())?;
+        let head: Head = ciborium::from_reader(format_tag::body(HEAD, &bytes).ok_or_else(invalid)?).map_err(|_| invalid())?;
         if head.retirement.through >= head.retirement.floor { return Err(invalid()); }
         Ok((head, tag))
     }).transpose()
@@ -338,7 +341,7 @@ pub async fn publish(store: &UnitStore, domain: &str, eligible: EligibleRetireme
         generations.join(&old.generations);
         windows = windows.join(old.windows);
     }
-    let mut body = Vec::new();
+    let mut body = HEAD.to_vec();
     // This swap makes the entry retired. Its policy moves in the same swap, before any deletion.
     ciborium::into_writer(&Head { retirement: record, generations, windows, retired_through }, &mut body).map_err(|_| invalid())?;
     let bytes = Bytes::from(body);
@@ -567,7 +570,7 @@ pub(crate) mod tests {
         let issuer = Uuid::from_u128(1);
         let (entry, _) = archived(issuer, 8);
         let key = erase_ledger::entry_key("domain", issuer, 8).unwrap();
-        let mut bytes = Vec::new();
+        let mut bytes = erase_ledger::ENTRY.to_vec();
         ciborium::into_writer(&entry, &mut bytes).unwrap();
         erase_ledger::put_unit(store, key.clone(), Bytes::from(bytes)).await.unwrap();
         assert!(erase_ledger::written_entry(store, "domain", issuer, 8).await.unwrap().is_some());

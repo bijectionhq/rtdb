@@ -1,0 +1,81 @@
+{
+  "summary": "Every object read through rtdb_value::format_tag is decoded only behind the tag that names its format and version: what the tag's own writer stored is read back whole, and bytes under any other tag, or shorter than the tag, are refused.",
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "format_tag",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::format_tag::body": "rust/crates/value/src/format_tag.rs",
+    "proof::laws::a_stored_body_is_read_back": "verification/verus/format_tag/laws.rs",
+    "proof::laws::another_version_is_refused": "verification/verus/format_tag/laws.rs",
+    "proof::laws::a_short_object_is_refused": "verification/verus/format_tag/laws.rs"
+  },
+  "controls": {
+    "any_version_is_read": {
+      "defect": "An object is read without its tag being compared, so one of another version is decoded.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/format_tag.rs",
+          "find": "if bytes.len() < tag.len() || !bytes.starts_with(tag) { return None; }",
+          "replace": "if bytes.len() < tag.len() { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/format_tag.rs",
+          "function": "body",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_tag_stays_in_the_body": {
+      "defect": "The body still holds the tag that was checked.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/format_tag.rs",
+          "find": "let body = &bytes[tag.len()..];",
+          "replace": "let body = bytes;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/format_tag.rs",
+          "function": "body",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "contract_dropped": {
+      "defect": "Opening a tagged object promises nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/format_tag.rs",
+          "find": "out is Some == (bytes@.len() >= tag@.len() && bytes@.take(tag@.len() as int) == tag@),",
+          "replace": "true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/format_tag/laws.rs",
+          "function": "a_stored_body_is_read_back",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/format_tag/laws.rs",
+          "function": "another_version_is_refused",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/format_tag/laws.rs",
+          "function": "a_short_object_is_refused",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

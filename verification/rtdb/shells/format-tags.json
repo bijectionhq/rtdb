@@ -1,0 +1,87 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/log/src/scoped_head/annex_records.rs"
+      ],
+      "require": {
+        "a control record opens only behind the tag of its kind and version": "pub fn checked_control_body\\([\\s\\S]*?if found != control\\.digest \\{ return Err\\(Refusal::Corrupted\\); \\}\\s*let body = format_tag::body\\(control_tag\\(control\\.kind\\), &bytes\\)\\.ok_or\\(Refusal::Corrupted\\)\\?;\\s*Ok\\(bytes\\.slice_ref\\(body\\)\\)",
+        "a JSON annex object is decoded only behind its tag": "fn read_tagged_json[\\s\\S]*?serde_json::from_slice\\(format_tag::body\\(tag, bytes\\)\\.ok_or_else\\(malformed\\)\\?\\)[\\s\\S]*?read_tagged_json\\(PREPARATIONS, &bytes\\)\\?"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/scoped_head/installed_keepers.rs"
+      ],
+      "require": {
+        "the installed keepers are decoded only behind their tag": "Ok\\(\\(read_tagged_json\\(INSTALLED, &bytes\\)\\?, tag\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/unit-store/src/ephemeral.rs"
+      ],
+      "require": {
+        "a witness fence is decoded only behind its tag": "let bytes: &\\[u8; 16\\] = rtdb_value::format_tag::body\\(WITNESS_FENCE, bytes\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/unit-store/src/retirement.rs"
+      ],
+      "require": {
+        "an object admission is decoded only behind its tag": "let bytes = rtdb_value::format_tag::body\\(ADMISSION_REGISTER, &bytes\\)[^;]*;\\s*let state = Self::restore\\(bytes,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erase-ledger/src/erase_ledger.rs"
+      ],
+      "require": {
+        "an erase entry is decoded only behind its tag": "ciborium::from_reader\\(tagged\\(ENTRY, bytes\\)\\?\\)",
+        "a page of erased subjects is decoded only behind its tag": "ciborium::from_reader\\(tagged\\(PAGE, bytes\\)\\?\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erase-ledger/src/retirement.rs"
+      ],
+      "require": {
+        "an erase retirement is decoded only behind its tag": "ciborium::from_reader\\(format_tag::body\\(RECORD, bytes\\)\\.ok_or_else\\(invalid\\)\\?\\)",
+        "the head of the erase retirements is decoded only behind its tag": "ciborium::from_reader\\(format_tag::body\\(HEAD, &bytes\\)\\.ok_or_else\\(invalid\\)\\?\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/progress.rs"
+      ],
+      "require": {
+        "a progress record is decoded only behind its tag": "let bytes = rtdb_value::format_tag::body\\(PROGRESS, bytes\\)[\\s\\S]*?\\?;\\s*ciborium::from_reader\\(bytes\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/erasure/patch.rs"
+      ],
+      "require": {
+        "a metadata patch is decoded only behind its tag": "let bytes = rtdb_value::format_tag::body\\(METADATA_PATCH, bytes\\)[\\s\\S]*?\\?;\\s*let MetadataPatch \\{ file, overlay \\} = ciborium::from_reader\\(bytes\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/reclaim-ledger/src/receipt_seals.rs"
+      ],
+      "require": {
+        "a restore version is read only behind its tag": "let pointer = format_tag::body\\(RESTORE_VERSION, &pointer\\)\\.ok_or_else\\(rtdb_log::seal_pack::malformed\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/reclaim-ledger/src/collection/staged_payload.rs"
+      ],
+      "require": {
+        "staged payload custody checks its version before it reads a field": "let \\(version, bytes\\) = bytes\\.split_first\\(\\)[^;]*;\\s*if \\*version != 2 \\{ return Err\\([^;]*; \\}\\s*let Some\\(\\(epoch, bytes\\)\\)"
+      }
+    }
+  ]
+}

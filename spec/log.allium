@@ -392,6 +392,8 @@
 -- A checked floor raise that records its physical archive boundary adds a single v7 prefix with that big-endian log position before the complete v6, v5 or v4 encoding.
 -- An empty annex encodes as no bytes.
 -- An annex that selects a control digest uses the bounded v10 encoding instead, and its pending deadline append and lineage namespaces live in the neutral record it names.
+-- Every annex object (control, neutral, seal preparations, installed keepers) opens with a tag naming its format and version, and a reader refuses any other tag before it decodes the body.
+-- The tag of a control record names its kind.
 -- Both layouts encode the collection section in zero, eight or twenty-four bytes, all words big-endian.
 -- Without a pending claim only a nonzero collected position is written.
 -- With a pending claim the collected position is present even at zero, followed by the strictly higher claim and signed deadline.

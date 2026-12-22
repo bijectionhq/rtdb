@@ -839,6 +839,7 @@ rule CollectUnreachableObjects {
     -- A nonempty destination identifies one recovery bucket.
     -- Only an open register carries a revision and a debt, in that order, as minimal unsigned base-128 integers.
     -- Settlement is the single zero byte.
+    -- A tag naming the format and version precedes the stored admission, and a register under another tag, or none, admits, closes and settles nothing.
     -- Strict prefixes, extra bytes, substitutions of the first byte and malformed fields refuse.
     -- Every destination must leave room for the tag, its length and nineteen counter bytes within one byte vector.
     -- Internally, the answers for every length of a run of admissions and every length of a run of replies distinguish all reachable local open counter pairs.

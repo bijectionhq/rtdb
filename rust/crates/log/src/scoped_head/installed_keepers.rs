@@ -11,7 +11,10 @@ use std::{collections::BTreeMap, future::Future};
 use logkeeper_contract::{KeeperId, Member, PoolName, SegmentGenesis, StoreIncarnation, Zone};
 
 use super::*;
+use super::annex_records::{read_tagged_json, tagged_json};
 use crate::database_scope::SegmentKeepers;
+
+const INSTALLED: &[u8] = rtdb_value::format_tag::named(b"rtdb/installed-keepers/v1\0");
 
 fn installed_keepers_key(db: &DbRef) -> String {
     logkeeper::locator::head_annex_key(db, "installed-keepers")
@@ -115,14 +118,14 @@ impl KeepersOnRecord {
 impl ScopedHeadRegisters {
     /// The object is there from the database's birth, so a missing one is a fault and never an empty set.
     pub(super) async fn provision_installed_keepers(&self, db: &DbRef) -> Result<(), RegisterError> {
-        let empty = serde_json::to_vec(&InstalledKeepers::default()).map_err(|_| malformed())?;
-        self.provision_if_absent(&installed_keepers_key(db), empty.into()).await
+        let empty = tagged_json(INSTALLED, &InstalledKeepers::default())?;
+        self.provision_if_absent(&installed_keepers_key(db), empty).await
     }
 
     async fn read_installed_keepers(&self, db: &DbRef) -> Result<(InstalledKeepers, Tag), RegisterError> {
         let key = installed_keepers_key(db);
         let (bytes, tag) = self.store.get(&key).await?.ok_or_else(|| RegisterError::unprovisioned(&key))?;
-        Ok((serde_json::from_slice(&bytes).map_err(|_| malformed())?, tag))
+        Ok((read_tagged_json(INSTALLED, &bytes)?, tag))
     }
 
     async fn update_installed_keepers(
@@ -132,8 +135,8 @@ impl ScopedHeadRegisters {
         for _ in 0..MAX_HEAD_CAS_ATTEMPTS {
             let (mut installed, tag) = self.read_installed_keepers(db).await?;
             if !update(&mut installed)? { return Ok(()); }
-            let bytes = serde_json::to_vec(&installed).map_err(|_| malformed())?;
-            match put_if_exact(self.store.as_ref(), &key, bytes.into(), Condition::Matches(tag)).await {
+            let bytes = tagged_json(INSTALLED, &installed)?;
+            match put_if_exact(self.store.as_ref(), &key, bytes, Condition::Matches(tag)).await {
                 Ok(_) => return Ok(()),
                 // An ambiguous write may have landed. The next read decides.
                 Err(RegisterError::Lost | RegisterError::Ambiguous) => continue,
@@ -236,5 +239,15 @@ mod tests {
         assert_eq!(held.record(Uuid::from_u128(7), segment("p1", 7)), Ok(true));
         assert_eq!(held.record(Uuid::from_u128(7), segment("p1", 7)), Ok(false));
         assert_eq!(held.record(Uuid::from_u128(7), segment("p1", 8)), Err(malformed()));
+    }
+
+    #[test]
+    fn a_record_of_another_version_is_refused() {
+        let current = tagged_json(INSTALLED, &InstalledKeepers::default()).unwrap();
+        assert!(read_tagged_json::<InstalledKeepers>(INSTALLED, &current).is_ok());
+        let untagged = &current[INSTALLED.len()..];
+        for other in [untagged.to_vec(), [b"rtdb/installed-keepers/v2\0".as_slice(), untagged].concat()] {
+            assert_eq!(read_tagged_json::<InstalledKeepers>(INSTALLED, &other).err(), Some(malformed()));
+        }
     }
 }

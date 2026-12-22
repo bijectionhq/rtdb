@@ -113,6 +113,14 @@ mod packed_scope {
     }
 }
 
+pub(super) const ENTRY: &[u8] = rtdb_value::format_tag::named(b"rtdb/erase-entry/v1\0");
+const PAGE: &[u8] = rtdb_value::format_tag::named(b"rtdb/erase-page/v1\0");
+
+/// What an object of the ledger holds behind `tag`, which is checked before the object is decoded.
+fn tagged<'a>(tag: &[u8], bytes: &'a [u8]) -> Result<&'a [u8]> {
+    rtdb_value::format_tag::body(tag, bytes).ok_or_else(|| corrupt("An erase ledger object has another format version"))
+}
+
 /// One erase: the tables it removed subjects from, each with how many pages of them the entry holds, and its scope:
 /// the issuer and every historical descendant reached through permanent custody edges.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -997,7 +1005,7 @@ pub async fn resolution(store: &UnitStore, domain: &str, member: Uuid, issuer: U
 }
 
 fn decode_entry(bytes: &[u8]) -> Result<Entry> {
-    ciborium::from_reader(bytes).map_err(corrupt)
+    ciborium::from_reader(tagged(ENTRY, bytes)?).map_err(corrupt)
 }
 
 /// Opens an entry for a scan whose caller fences retirement across the whole read.
@@ -1035,7 +1043,7 @@ fn unopened_page(error: rtdb_blob::error::Error) -> Anomaly {
 }
 
 fn open_page(bytes: &[u8]) -> Result<PageSubjects> {
-    let Page { subjects, versions, places } = ciborium::from_reader(bytes).map_err(corrupt)?;
+    let Page { subjects, versions, places } = ciborium::from_reader(tagged(PAGE, bytes)?).map_err(corrupt)?;
     Ok(PageSubjects {
         whole: subjects.into_iter().map(|(iid, ordinal)| (Iid(iid), ordinal)).collect(),
         exact: versions.into_iter().map(|(iid, time, version, ordinal)| (Iid(iid), EraseMark { time: Timestamp(time), version, ordinal })).collect(),
@@ -1176,7 +1184,7 @@ fn form_pages(rows: Rows<'_>) -> Result<FormedPages> {
             .collect();
         let count = u32::try_from(pages.len()).map_err(corrupt)?;
         for (number, page) in (0..count).zip(pages) {
-            let mut bytes = Vec::new();
+            let mut bytes = PAGE.to_vec();
             ciborium::into_writer(&page, &mut bytes).map_err(corrupt)?;
             formed.pages.push((index, number, Bytes::from(bytes)));
         }
@@ -1237,7 +1245,7 @@ async fn write_entry(
 ) -> Result<()> {
     let FormedPages { tables, pages } = form_pages(Rows { erased, versions, places })?;
     let page_set = store_pages(sealing, domain, issuer, position, &pages).await?;
-    let mut bytes = Vec::new();
+    let mut bytes = ENTRY.to_vec();
     let scope = scope.iter().map(|database| *database.as_bytes()).collect();
     let inflight_micros = u64::try_from(inflight.duration().as_micros()).map_err(corrupt)?;
     let units = each_once(units);
@@ -1994,7 +2002,7 @@ mod tests {
         struct Unordered {
             iids: Vec<[u8; 16]>,
         }
-        let mut page = Vec::new();
+        let mut page = PAGE.to_vec();
         ciborium::into_writer(&Unordered { iids: vec![[1; 16]] }, &mut page).unwrap();
         put_unit(store.as_ref(), page_key("test", issuer, 8, 0, 0, 0).unwrap(), Bytes::from(page)).await.unwrap();
         let entry = Entry {
@@ -2003,7 +2011,7 @@ mod tests {
             kept_totals: BTreeSet::new(), purged_generations: Default::default(),
             custody_edep: None, page_set: 0, held_losses: Default::default(), requested_at: None,
         };
-        let mut bytes = Vec::new();
+        let mut bytes = ENTRY.to_vec();
         ciborium::into_writer(&entry, &mut bytes).unwrap();
         put_unit(store.as_ref(), entry_key("test", issuer, 8).unwrap(), Bytes::from(bytes)).await.unwrap();
         assert_eq!(subjects(store.as_ref(), "test", issuer, 8).await.unwrap_err().code.name, "rtdb.multi/erase-ledger",
@@ -2149,14 +2157,14 @@ mod tests {
         let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
         let ledger = EraseLedger::new(Arc::clone(&units) as Arc<UnitStore>, units.as_ref().clone(), "test".into(), issuer, Some(marks));
         let docs = TableRef::new("public", "docs");
-        let cbor = |value: &dyn Fn(&mut Vec<u8>)| { let mut bytes = Vec::new(); value(&mut bytes); Bytes::from(bytes) };
+        let cbor = |tag: &[u8], value: &dyn Fn(&mut Vec<u8>)| { let mut bytes = tag.to_vec(); value(&mut bytes); Bytes::from(bytes) };
         let pages = [
             Page { subjects: Vec::new(), versions: Vec::new(), places: vec![[4; 16]] },
             Page { subjects: vec![([2; 16], 0)], versions: Vec::new(), places: Vec::new() },
             Page { subjects: vec![([1; 16], 0)], versions: Vec::new(), places: Vec::new() },
         ];
         for (number, page) in (0..).zip(&pages) {
-            let bytes = cbor(&|out| ciborium::into_writer(page, out).unwrap());
+            let bytes = cbor(PAGE, &|out| ciborium::into_writer(page, out).unwrap());
             put_unit(sealing.as_ref(), page_key("test", issuer, 9, 0, 0, number).unwrap(), bytes).await.unwrap();
         }
         let standing = Entry {
@@ -2164,7 +2172,7 @@ mod tests {
             inflight_micros: 3_600_000_000, units: Vec::new(), purged_generations: Default::default(),
             custody_edep: None, page_set: 0, held_losses: Default::default(), requested_at: None, resolves: Vec::new(), rows_owed: false, part_of: None, kept_totals: BTreeSet::new(),
         };
-        let bytes = cbor(&|out| ciborium::into_writer(&standing, out).unwrap());
+        let bytes = cbor(ENTRY, &|out| ciborium::into_writer(&standing, out).unwrap());
         put_unit(sealing.as_ref(), entry_key("test", issuer, 9).unwrap(), bytes).await.unwrap();
 
         let erased = [(docs.clone(), Iid([1; 16]), 0), (docs.clone(), Iid([2; 16]), 0)];
@@ -2187,7 +2195,7 @@ mod tests {
         let docs = TableRef::new("public", "docs");
         let erased = [(docs.clone(), Iid([1; 16]), 0), (docs.clone(), Iid([2; 16]), 0)];
         let places = BTreeSet::from([(docs.clone(), Iid([4; 16]))]);
-        let mut left = Vec::new();
+        let mut left = PAGE.to_vec();
         ciborium::into_writer(&Page { subjects: vec![([1; 16], 0)], versions: Vec::new(), places: Vec::new() }, &mut left).unwrap();
         let (_, stopped) = sealing_handle(&units, issuer).await;
         put_unit(stopped.as_ref(), page_key("test", issuer, 9, 0, 0, 0).unwrap(), Bytes::from(left)).await.unwrap();
@@ -2291,6 +2299,20 @@ mod tests {
         ledger.put_lost_pages_back(sealing.as_ref(), 9, Rows { erased: &further, ..rows }).await.unwrap();
         for back in [&page, &entry] { assert_eq!(raw.read(back).await, copies.0.lock().unwrap()[back]); }
         assert_eq!(ledger.publish_and_mark(9, None, issued).await.unwrap(), 9);
+    }
+
+    #[test]
+    fn a_ledger_object_of_another_version_is_refused() {
+        let mut page = PAGE.to_vec();
+        ciborium::into_writer(&Page { subjects: Vec::new(), versions: Vec::new(), places: Vec::new() }, &mut page).unwrap();
+        assert!(open_page(&page).is_ok());
+        let untagged = &page[PAGE.len()..];
+        for other in [untagged.to_vec(), [b"rtdb/erase-page/v2\0".as_slice(), untagged].concat(), [ENTRY, untagged].concat()] {
+            assert_eq!(open_page(&other).err().unwrap().code, crate::errors::ERASE_LEDGER);
+        }
+        for tag in [b"".as_slice(), b"rtdb/erase-entry/v2\0", PAGE] {
+            assert_eq!(tagged(ENTRY, &[tag, b"entry"].concat()).unwrap_err().code, crate::errors::ERASE_LEDGER);
+        }
     }
 
     #[test]
@@ -2407,7 +2429,7 @@ mod tests {
             let at = index as u64 + 9;
             let Value::Map(mut body) = Value::serialized(&base).unwrap() else { panic!("entry is a map") };
             body.push((Value::Text(field.into()), Value::Array(Vec::new())));
-            let mut bytes = Vec::new();
+            let mut bytes = ENTRY.to_vec();
             ciborium::into_writer(&Value::Map(body), &mut bytes).unwrap();
             put_unit(sealing.as_ref(), entry_key("test", issuer, at).unwrap(), Bytes::from(bytes)).await.unwrap();
             keys.publish().await.unwrap();

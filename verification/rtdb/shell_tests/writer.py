@@ -910,7 +910,7 @@ class WriterShellTests(ShellCase):
     def test_restore_versions_are_never_used_as_log_position_keys(self):
         for law, original, replacement in (
             ("a restore version resolves through the retained index and authenticates the resulting LSN",
-             "let at = Lsn(u64::from_be_bytes(pointer.as_ref().try_into().map_err(|_| rtdb_log::seal_pack::malformed())?));",
+             "let at = Lsn(u64::from_be_bytes(pointer.try_into().map_err(|_| rtdb_log::seal_pack::malformed())?));",
              "let at = Lsn(version.0);"),
             ("a restore version resolves through the retained index and authenticates the resulting LSN",
              "restore.marker_version() != version", "false"),

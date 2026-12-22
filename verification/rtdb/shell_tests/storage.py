@@ -449,3 +449,34 @@ class StorageShellTests(ShellCase):
              '"rtdb.data.v1/recovery-certificate-read/v2"', '"rtdb.data.v1/recovery-certificate-read/v1"'),
         ):
             self.check_rejected_replacements("recovery-certificate", law, original, (mutant,))
+
+    def test_every_tagged_object_is_opened_behind_its_tag(self):
+        for law, original, mutant in (
+            ("a control record opens only behind the tag of its kind and version",
+             'format_tag::body(control_tag(control.kind), &bytes).ok_or(Refusal::Corrupted)?', '&bytes[control_tag(control.kind).len()..]'),
+            ("a JSON annex object is decoded only behind its tag",
+             'serde_json::from_slice(format_tag::body(tag, bytes).ok_or_else(malformed)?)', 'serde_json::from_slice(&bytes[tag.len()..])'),
+            ("the installed keepers are decoded only behind their tag",
+             'read_tagged_json(INSTALLED, &bytes)?, tag', 'read_tagged_json(b"", &bytes)?, tag'),
+            ("a witness fence is decoded only behind its tag",
+             'rtdb_value::format_tag::body(WITNESS_FENCE, bytes)', 'bytes.get(WITNESS_FENCE.len()..)'),
+            ("an object admission is decoded only behind its tag",
+             'rtdb_value::format_tag::body(ADMISSION_REGISTER, &bytes)', 'bytes.get(ADMISSION_REGISTER.len()..)'),
+            ("an erase entry is decoded only behind its tag",
+             'ciborium::from_reader(tagged(ENTRY, bytes)?)', 'ciborium::from_reader(&bytes[ENTRY.len()..])'),
+            ("a page of erased subjects is decoded only behind its tag",
+             'ciborium::from_reader(tagged(PAGE, bytes)?)', 'ciborium::from_reader(&bytes[PAGE.len()..])'),
+            ("an erase retirement is decoded only behind its tag",
+             'format_tag::body(RECORD, bytes).ok_or_else(invalid)?', '&bytes[RECORD.len()..]'),
+            ("the head of the erase retirements is decoded only behind its tag",
+             'format_tag::body(HEAD, &bytes).ok_or_else(invalid)?', '&bytes[HEAD.len()..]'),
+            ("a progress record is decoded only behind its tag",
+             'rtdb_value::format_tag::body(PROGRESS, bytes)', 'bytes.get(PROGRESS.len()..)'),
+            ("a metadata patch is decoded only behind its tag",
+             'rtdb_value::format_tag::body(METADATA_PATCH, bytes)', 'bytes.get(METADATA_PATCH.len()..)'),
+            ("a restore version is read only behind its tag",
+             'format_tag::body(RESTORE_VERSION, &pointer)', 'pointer.get(RESTORE_VERSION.len()..)'),
+            ("staged payload custody checks its version before it reads a field",
+             'if *version != 2 {', 'if false {'),
+        ):
+            self.check_rejected_replacements("format-tags", law, original, (mutant,))

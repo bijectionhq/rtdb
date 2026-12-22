@@ -1,0 +1,99 @@
+# Version fence
+
+Every stored object and every connection names its format and version before the bytes that depend on it.
+A reader compares that name first and refuses anything else.
+There is no reader for an unnamed layout, and a changed layout takes the next version in the same commit.
+
+This page lists each format, what opens it and where it is checked.
+It was made by reading the source on 2026-12-23. It is not generated, and no checker keeps it complete.
+
+## Tags
+
+A new format takes a tag from [`rtdb_value::format_tag`](../../rust/crates/value/src/format_tag.rs): an ASCII name and version ended by its only NUL byte.
+`named` refuses to compile a tag of another shape, and `body` is the one way past it.
+The Verus area `format_tag` shows that a stored body reads back whole, that two different tags never open the same bytes, and that a shorter object is refused.
+The shell `format-tags` binds each reader below to its tag.
+
+| Object | Tag | Reader | On mismatch |
+| --- | --- | --- | --- |
+| Annex control record | `rtdb/annex-standing/v1`, `rtdb/annex-move/v1`, `rtdb/annex-terminal/v1`, `rtdb/annex-resume/v1` | `log` `annex_records::checked_control_body` | `Corrupted` |
+| Annex neutral record | `rtdb/annex-neutral/v1` | `log` `annex_records::open_annex` | malformed register |
+| Seal preparations | `rtdb/seal-preparations/v1` | `log` `annex_records::read_preparations` | malformed register |
+| Installed keepers | `rtdb/installed-keepers/v1` | `log` `installed_keepers::read_installed_keepers` | malformed register |
+| Object admission register | `rtdb/object-admission/v1` | `unit-store` `Admission::read` | `ConflictingObject` |
+| Held-answer fence | `rtdb/witness-fence/v1` | `unit-store` `WitnessFence::decode` | `CorruptUnit` |
+| Erase entry and its pages | `rtdb/erase-entry/v1`, `rtdb/erase-page/v1` | `erase-ledger` `decode_entry`, `open_page` | `ERASE_LEDGER` |
+| Erase retirement and its head | `rtdb/erase-retirement/v1`, `rtdb/erase-retirement-head/v1` | `erase-ledger` `retirement::{decode, observed_head}` | invalid retirement |
+| Erase progress | `rtdb/erase-progress/v1` | `erasure` `progress::verify_and_decode` | `ERASE_PROGRESS` |
+| Erase metadata patch | `rtdb/erase-metadata-patch/v1` | `erasure` `Replacement::decode` | corrupt patch |
+| Restore version pointer | `rtdb/restore-version/v1` | `reclaim-ledger` `receipt_seals::restore_marker` | malformed seal pack |
+
+The names of an annex control record and a progress record digest the tag with the body.
+
+## Formats with their own version
+
+| Object | Version | Crate and check |
+| --- | --- | --- |
+| Head | `rtdb/head-current/v3`, `rtdb/head-pending/v2` | `log` `scoped_head/evidence.rs`, `scoped_head/restore.rs` |
+| Head annex | `rtdb/head-annex/v4` to `v7` inline, `v10` bounded; `v8` and `v9` refused; no bytes is the empty annex | `log` `head_annex.rs` |
+| Standing, held votes | `rtdb/standing/v2`, `rtdb/held-votes/v1` | `log` `standing.rs`, `held_votes.rs` |
+| Recovery segment | `rtdb/recovery-segment/v1` | `log` `recovery_history/segments.rs` |
+| Terminal register, memo | 6, 1 | `log` `terminal_register.rs`, `terminal_memo.rs` |
+| Log record | `RTDB-RECORD`, frame header 10, entry schema 18 | `log` `segment_log`, `history` `frame_header.rs`, `entry/wire.rs` |
+| Seal pack, seal index | `RTDB-SEALS` 5, `RTDB-SEAL-INDEX` 2 | `log` `seal_pack/header.rs`, `reclaim-ledger` `seal_archive.rs` |
+| Restore opening, receipt, stamped head, give-up | 1, `RTDB-RESTORED` 6, `RTDB-STAMPED-HEAD` 1, `RTDB-RESTORE-GIVEN-UP` 1 | `log`, `writer` `pipeline/restore.rs` |
+| Root object | frame 2, root 23, catalog page 32, census snapshot 3 | `fold-persisted` `durable_roots`, `catalog/pages` |
+| Cold manifest | `RCM1` 4 | `catalog` `cold_manifest.rs` |
+| Unit segments, unit sets | `RSI1`, `RUS1` | `catalog` `unit_segments.rs`, `unit_set.rs` |
+| Data files | `PAR1`, `ARROW1` | `format` `magic.rs`, Verus area `data_format` |
+| Page directory | `RTDBDIR1`, `RTDBDIR2`, `RTDBDIR3` | `format` `page_directory.rs` |
+| Run index | `RTDBIDX1`, `RTDBIDX2` | `format` `run_index.rs` |
+| Entity history, timelines, time series, copied pages | `RTDBHST2`, `RTDBTL01`, `RTDBTS03`, `RTDBCOW2` | `format` |
+| Encoded columns, compact batches | `ALP1`, `DOD1`, `RSB1`, `RTCS` 1 | `format` |
+| Index section, vector router | `rtdbix` 5, `RTDBROUTER` 1 | `index` `section.rs`, `router.rs` |
+| Sealed frames, sealed records | `RTDBF` 1, `RTDBR` 1 | `seal` `frames.rs`, `record.rs` |
+| Keyring, pool lineage key, key bucket | 3, `RLP1`, `rtdb/key/v1` and `rtdb/key-destroyed/v1` | `keys` |
+| Lineage manifest, historical edges, fork root | 8, 2, 2 | `lineage` `lineage.rs`, `custody.rs` |
+| Fence slot, fence lease, lost mark, owed erase, disposal | 5, 2, 1, 4, 3 | `lineage` |
+| Family birth, replaced region, destroyed region | 3, 2, 2 | `lineage` `lineage_secrets.rs` |
+| Root register | 7 | `reclaim-ledger` `collection.rs`, before the codec runs |
+| Retirement, segment retirement, keeper release, lease | 1, 5, 2, 1 | `reclaim-ledger` `collection` |
+| Staged payload custody | 2, checked before any field | `reclaim-ledger` `staged_payload.rs` |
+| Control-plane registers | `format` of the register envelope, checked before the value | `store` `decode_envelope`, `decode_value` |
+| Purge receipts, masking marks | the same envelope, 1 | `log` `terminal_register::read` |
+| Due queue, fired dues, row deadlines | the same envelope, one number for each value type | `cell-due`, `row-deadlines` |
+| Memory snapshot | `RTDBTMEM` 6, `RTDBTFUL` 6 | `typed-memory` `snapshot.rs` |
+| Unique claims | `rtdb.tx/unique-claims/v1` | `tx` `unique_claims.rs` |
+| Portable session | 1 | `session` `portable.rs` |
+| Local read cache | `RDC2` | `read-tiers` `disk_cache.rs` |
+| Aligned rows | `RTDBAF01` | `value` `aligned.rs` |
+
+A segment retirement and a keeper release are JSON objects whose `format` is compared after the parse, which refuses unknown fields, and before any other field is used.
+A page directory and a run index accept each listed version by its own magic.
+
+## Values inside a versioned object
+
+These bytes have no version of their own. The object that holds them has one, and a change to them raises it.
+
+| Value | Holder |
+| --- | --- |
+| Catalog page bodies | root object |
+| Sealed birth, sealed frame, record payload | head, log record |
+| Fork wire, staging parts | root object, log record |
+| Keeper cursor token (`host` `logkeeper_logs.rs`) | pool feed position |
+
+## Connections
+
+| Connection | Version |
+| --- | --- |
+| Cell peers | protocol string `rtdb.peer.cell.v2`, compared before the frame is decoded |
+| Gossip | `rtdb.peer.gossip.v4`, compared before the frame is decoded |
+| TLS services | ALPN `rtdb-maintenance/1`, `rtdb-adapter/1`, `rtdb-pool-http2/1`, `rtdb-shard/1`, `rtdb-membership/4`, `rtdb-jobs/1`, `rtdb-cache/1` |
+| gRPC | the package in the method path: `rtdb.data.v1`, `rtdb.cell.v1`, `rtdb.peer.v1` and the others in `rust/proto` |
+| Pool feed position | `rtdb/pool-feed-pos/v1`, `rtdb/pool-feed-pos/v2` |
+
+## Open
+
+- The retirement and orphan scan positions hold sixteen untagged bytes. Logkeeper has versioned them, and RTDB takes the change with its next Logkeeper pin.
+- The Azure upload token (`azure` `blob_store.rs` `decode_token`) is JSON without a version. It is checked for its namespace and its block ids.
+- `ScanFragment::{encode_wire, decode_wire}` in `query-scan` has no version. Only tests were found to call it.

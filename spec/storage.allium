@@ -478,7 +478,8 @@ entity PublicationReceipt {
 -- An all-version settled erase and a fresh provider absence are both necessary to finish sealed retirement.
 -- A record in ephemeral custody is a Lease's holding (a read witness under `held-answers/`), and losing one only ends its lease, which its redeemer refuses.
 -- Ephemeral records live under `leases/` and are written through `EphemeralCustody::hold` without a durability barrier.
--- The durable 16-byte fence pairs the big-endian retained floor and purge generation in one compare-and-swap register.
+-- The durable fence pairs the big-endian retained floor and purge generation behind its format tag in one compare-and-swap register.
+-- A fence under another tag, or none, refuses as a corrupt unit.
 -- A stale floor or generation observed before reservation refuses without creating a marker.
 -- This preflight confers no right to fill and a concurrent rotation can still leave a payload-free marker.
 -- A single-send create reserves the exact witness key with generation and fresh nonce before the writer rechecks this fence.

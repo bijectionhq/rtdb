@@ -50,6 +50,8 @@ pub struct EphemeralCustody {
     entropy: Arc<dyn logkeeper_contract::effects::Entropy>,
 }
 
+const WITNESS_FENCE: &[u8] = rtdb_value::format_tag::named(b"rtdb/witness-fence/v1\0");
+
 /// The one durable register controlling publication and lapse. Neither coordinate may roll back.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct WitnessFence {
@@ -64,9 +66,9 @@ impl WitnessFence {
 
     pub fn decode(key: &ObjectKey, bytes: Option<&[u8]>) -> Result<Self> {
         let Some(bytes) = bytes else { return Ok(Self::default()) };
-        let bytes: &[u8; 16] = bytes.try_into().map_err(|_| Error::CorruptUnit {
-            key: key.to_string(), reason: "invalid witness fence".into(),
-        })?;
+        let bytes: &[u8; 16] = rtdb_value::format_tag::body(WITNESS_FENCE, bytes)
+            .and_then(|body| body.try_into().ok())
+            .ok_or_else(|| Error::CorruptUnit { key: key.to_string(), reason: "invalid witness fence".into() })?;
         let (floor, generation) = bytes.split_at(8);
         Ok(Self {
             floor: u64::from_be_bytes(floor.try_into().expect("eight bytes")),
@@ -75,7 +77,7 @@ impl WitnessFence {
     }
 
     pub fn encode(self) -> Bytes {
-        [self.floor.to_be_bytes(), self.generation.to_be_bytes()].concat().into()
+        [WITNESS_FENCE, &self.floor.to_be_bytes(), &self.generation.to_be_bytes()].concat().into()
     }
 }
 
@@ -312,6 +314,18 @@ mod tests {
 
     thread_local! {
         pub(super) static REGISTER_READS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    }
+
+    #[test]
+    fn a_witness_fence_of_another_version_is_refused() {
+        let key = WitnessFence::key(Uuid::nil()).unwrap();
+        let fence = WitnessFence { floor: 7, generation: 2 };
+        let current = fence.encode();
+        assert_eq!(WitnessFence::decode(&key, Some(&current)).unwrap(), fence);
+        let untagged = &current[WITNESS_FENCE.len()..];
+        for other in [untagged.to_vec(), [b"rtdb/witness-fence/v2\0".as_slice(), untagged].concat()] {
+            assert!(matches!(WitnessFence::decode(&key, Some(&other)), Err(Error::CorruptUnit { .. })));
+        }
     }
 
     fn home(database: Uuid) -> AnswerHome { AnswerHome::new(database, rtdb_keys::memory::object_name_key()) }

@@ -185,6 +185,11 @@ fn admission_key(object: &ObjectKey) -> StorageResult<ObjectKey> {
     }
 }
 
+const ADMISSION_REGISTER: &[u8] = rtdb_value::format_tag::named(b"rtdb/object-admission/v1\0");
+
+/// The register that holds the admission encoded as `record`.
+fn stored(record: Vec<u8>) -> Bytes { [ADMISSION_REGISTER, &record].concat().into() }
+
 impl Admission {
     fn require_open(object: &ObjectKey, sample: &Option<(Self, Tag)>) -> StorageResult<()> {
         if Self::retired(sample) {
@@ -194,12 +199,13 @@ impl Admission {
     }
 
     fn encode(&self, key: &ObjectKey) -> StorageResult<Bytes> {
-        self.payload().map(Bytes::from).ok_or_else(|| Error::ConflictingObject(key.to_string()))
+        self.payload().map(stored).ok_or_else(|| Error::ConflictingObject(key.to_string()))
     }
 
     async fn read(store: &UnitStore, key: &ObjectKey) -> StorageResult<Option<(Self, Tag)>> {
         let Some((bytes, tag)) = store.get_tagged(key).await? else { return Ok(None); };
-        let state = Self::restore(&bytes, |raw| std::str::from_utf8(raw).ok().map(str::to_owned))
+        let bytes = rtdb_value::format_tag::body(ADMISSION_REGISTER, &bytes).ok_or_else(|| Error::ConflictingObject(key.to_string()))?;
+        let state = Self::restore(bytes, |raw| std::str::from_utf8(raw).ok().map(str::to_owned))
             .ok_or_else(|| Error::ConflictingObject(key.to_string()))?;
         Ok(Some((state, tag)))
     }
@@ -258,7 +264,7 @@ impl RetirementProbe {
             Closing::AlreadyClosed => Ok(true),
             Closing::Pending => Ok(false),
             Closing::Compare(tag, bytes) =>
-                Ok(matches!(mount.replace(&self.register, &tag, Bytes::from(bytes)).await?, ReplaceOutcome::Replaced(_))),
+                Ok(matches!(mount.replace(&self.register, &tag, stored(bytes)).await?, ReplaceOutcome::Replaced(_))),
         }
     }
 }
@@ -392,7 +398,7 @@ impl UnitStore {
                 Admission::require_open(object, &sample)?;
             }
             let (tag, bytes) = Admission::edit(sample, change).ok_or_else(conflict)?;
-            let bytes = Bytes::from(bytes);
+            let bytes = stored(bytes);
             let mount = self.admission_mount();
             let installed = match tag {
                 None => matches!(mount.create(&key, bytes).await?, CreateOutcome::Created(_)),
@@ -506,6 +512,21 @@ mod tests {
         assert!(matches!(store.admit_object(&object).await, Err(Error::ConflictingObject(_))));
         assert!(RetirementProbe::begin(&store, &object).await.unwrap().close(&store).await.unwrap());
         assert_eq!(Anomaly::from(store.admit_object(&object).await.unwrap_err()).code, ADMISSION_CLOSED);
+    }
+
+    #[tokio::test]
+    async fn an_admission_register_of_another_version_opens_and_closes_nothing() {
+        let leaf = MemoryBlobStore::content_tagged("other-admission");
+        let store = crate::memory::units_of(&leaf, rtdb_keys::memory::boot_clock_keyrings());
+        let record = Admission::initial().payload().unwrap();
+        for (index, other) in [record.clone(), [b"rtdb/object-admission/v2\0".as_slice(), &record].concat()].into_iter().enumerate() {
+            let object = ObjectKey::new(format!("catalog/other-{index}")).unwrap();
+            let key = admission_key(&object).unwrap();
+            assert!(matches!(store.admission_mount().create(&key, other.into()).await.unwrap(), CreateOutcome::Created(_)));
+            assert!(matches!(store.admit_object(&object).await, Err(Error::ConflictingObject(_))));
+            assert!(matches!(store.require_open_name(&object).await, Err(Error::ConflictingObject(_))));
+            assert!(RetirementProbe::begin(&store, &object).await.is_err());
+        }
     }
 
     #[tokio::test]

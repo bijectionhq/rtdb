@@ -22,6 +22,8 @@ use super::{ErasureIncident, corrupt, sealed_object, swap::successors_over, unse
 use crate::ErasureStorage;
 use rtdb_erase_ledger::erase_ledger;
 
+const METADATA_PATCH: &[u8] = rtdb_value::format_tag::named(b"rtdb/erase-metadata-patch/v1\0");
+
 /// A metadata patch as stored: the descriptor body of a file holding only the metadata object and run index that
 /// replace the metadata a successor names it on, together with the exact Arrow page overlay whose page digests that
 /// replacement's `PageDirectory` commits to.
@@ -42,6 +44,8 @@ pub(super) struct Replacement {
 
 impl Replacement {
     fn decode(key: &ObjectKey, bytes: &[u8]) -> Result<Self> {
+        let bytes = rtdb_value::format_tag::body(METADATA_PATCH, bytes)
+            .ok_or_else(|| corrupt(format!("The metadata patch {key} has another format version")))?;
         let MetadataPatch { file, overlay } = ciborium::from_reader(bytes).map_err(corrupt)?;
         let file = publication::File::decode_descriptor_body(&file)?;
         if file.metadata.is_none() { return Err(corrupt(format!("{key} names no metadata object"))) }
@@ -54,7 +58,7 @@ impl Replacement {
     }
 
     fn encode(&self) -> Result<Vec<u8>> {
-        let mut record = Vec::new();
+        let mut record = METADATA_PATCH.to_vec();
         let overlay = self.overlay.as_ref().map(|pages| {
             pages.iter().map(|(&base_page, page)| (base_page, (page.patch.to_string(), page.page))).collect()
         });
