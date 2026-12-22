@@ -50,7 +50,12 @@ impl ReactionInterests {
 }
 
 pub(super) fn observe(index: &InterestIndex, owner: &ResolvedTransact, keys: &LineageKeys, decision: &mut ReactionDecision) -> Result<()> {
-    index.observe(decision, owner.effects().iter().filter_map(changed_key), |table, key| keys.row_coordinate(table, key))
+    if index.is_empty() { return Ok(()); }
+    // A series edit is no row effect. The transaction carries it beside them.
+    let series = owner.metadata().instant_edits().iter()
+        .map(|edit| (edit.table.table_ref(), edit.row_key())).collect::<Vec<_>>();
+    let changed = owner.effects().iter().filter_map(changed_key).chain(series.iter().map(|(table, key)| (table, key.as_slice())));
+    index.observe(decision, changed, |table, key| keys.row_coordinate(table, key))
 }
 
 /// A decided frame's signed observations, before the deadline reservation resolves their current lanes.

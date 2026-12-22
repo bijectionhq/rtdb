@@ -7614,12 +7614,16 @@ struct FollowedPlace {
     writer: WriterCore,
     epoch: u64,
     commits: u128,
+    table: rtdb_typed::model::TableName,
 }
 
 impl FollowedPlace {
     const REACTION: Uuid = Uuid::from_u128(121);
 
-    async fn open() -> Self {
+    async fn open() -> Self { Self::open_on(adapter_table(), Vec::new()).await }
+
+    /// Follows the place in `table`, which `definition` defines first.
+    async fn open_on(table: rtdb_typed::model::TableName, definition: Vec<adapter::Mutation>) -> Self {
         use crate::due::{DueReporter, DueSet, ReportPosition, RowDeadlineDue};
         use rtdb_typed::submit::reaction::{ReactionInterest, ReactionMutation};
 
@@ -7639,18 +7643,26 @@ impl FollowedPlace {
         writer.options.due_reporter = Some(Arc::new(Timers));
         writer.options.firing_authority = Some(Arc::new(
             crate::writer::firing_gate::test_support::Answering(crate::writer::firing_gate::SourceClass::Live)));
-        let mut followed = Self { cell, writer, epoch, commits: 1_000 };
-        let enroll = ReactionMutation::Enroll(ReactionInterest::new(Self::REACTION, adapter_table(), None, None).unwrap());
+        let mut followed = Self { cell, writer, epoch, commits: 1_000, table };
+        if !definition.is_empty() { followed.write(definition).await.unwrap(); }
+        let enroll = ReactionMutation::Enroll(ReactionInterest::new(Self::REACTION, followed.table.clone(), None, None).unwrap());
         followed.write(vec![adapter::Mutation::Reaction(enroll)]).await.unwrap();
         followed
     }
 
     /// Orders `ops` under their own recorded admission and a fresh key, and answers the version that applied them.
     async fn write(&mut self, ops: Vec<adapter::Mutation>) -> Result<Version> {
+        let submit = submission(&self.cell, &self.writer, 1, vec![], ops);
+        let receipt = self.order(submit).await?;
+        assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "{receipt:?}");
+        Ok(receipt.basis.version())
+    }
+
+    /// Orders `submit` under its own recorded admission and a fresh key.
+    async fn order(&mut self, mut submit: adapter::Submit) -> Result<Receipt> {
         use rtdb_domain::{admission::{AuthorityPosition, PermitOrigin, PermitProvenance}, names::CellName, tenant::{AccountIncarnation, TenantSelector}};
 
         self.commits += 1;
-        let mut submit = submission(&self.cell, &self.writer, 1, vec![], ops);
         submit.retry_key = rtdb_value::retry_identity::RetryIdentity::perpetual(self.commits.to_be_bytes()).unwrap();
         let realm = CellName::try_from("cell".to_owned())?;
         let actor = TenantSelector::Local { realm: realm.clone(), subject: "handler".into(), incarnation: AccountIncarnation::from_bytes([1; 16]) };
@@ -7659,9 +7671,7 @@ impl FollowedPlace {
         let request = GuardedWrite::adapter_admitted(PRINCIPAL, submit, DecisionVisibility::unrestricted())
             .with_fence_actor(Some(FENCE_ACTOR)).with_permit_provenance(Some(provenance))?;
         let order = TransactionOrder::Bound { epoch: self.epoch };
-        let receipt = self.writer.apply_serial_transaction(&request, order, rtdb_tx::adapter::FreshPremises::NONE).await?.into_receipt();
-        assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "{receipt:?}");
-        Ok(receipt.basis.version())
+        Ok(self.writer.apply_serial_transaction(&request, order, rtdb_tx::adapter::FreshPremises::NONE).await?.into_receipt())
     }
 
     /// Commits `count` changes of `place`, and answers the version of the last one.
@@ -7688,7 +7698,7 @@ impl FollowedPlace {
         let objects = self.writer.options.row_deadline_store.clone().unwrap();
         let index = RowDeadlineIndex::new(&objects, &self.writer.options.memory, log.db.cell.as_str(), Db(DATABASE))
             .with_lineage(self.writer.head().snapshot().lineage_keys());
-        let address = ReactionAddress::new(adapter_table().table_ref(), ADAPTER_PLACE, Self::REACTION).unwrap();
+        let address = ReactionAddress::new(self.table.table_ref(), ADAPTER_PLACE, Self::REACTION).unwrap();
         let observed = log.head().await.unwrap();
         let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed).await.unwrap() else { panic!("expected an open head"); };
         let after = index.member_progress(roots, &address).await.unwrap().map(|progress| progress.after());
@@ -7745,6 +7755,50 @@ async fn a_firing_over_more_changes_than_the_limit_passes_in_parts() {
     let (event, after) = followed.fire().await;
     assert_eq!(after, Some(full), "the next part starts where this one ended");
     followed.consume(event, last).await.unwrap();
+}
+
+/// No series edit is a row effect, so the reaction never woke, and the gate refused every firing over the table.
+#[tokio::test]
+async fn a_reaction_on_an_instant_series_wakes_and_its_firing_passes_until_an_erase_takes_a_sample() {
+    use rtdb_typed::{instant::{Edit, Op, Sample}, model::{ColumnDef, ColumnType, TableDef, TableName, ValidMode}};
+
+    let samples = TableName::new("app", "samples").unwrap();
+    let define = adapter::Mutation::Define(TableDef {
+        table: samples.clone(), valid_mode: ValidMode::Instant, expires: true,
+        columns: ["value", "label"].map(|name| ColumnDef {
+            name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
+        }).into(), indexes: vec![], place_by: None, domain: None,
+    });
+    let edit = |place: &[u8], op| vec![adapter::Mutation::InstantSeries(Edit {
+        table: samples.clone(), place: place.to_vec(), series_id: b"s".to_vec(), label: place.to_vec(), key_payload: vec![], op,
+    })];
+    let put = |place: &[u8], at_micros| edit(place, Op::Put(Sample {
+        at_micros, accepted_micros: None, expires_after_micros: None, expires_micros: None, value: b"v".to_vec(),
+        label: place.to_vec(), units: [UNIT.to_vec()].into(),
+    }));
+    let mut followed = FollowedPlace::open_on(samples.clone(), vec![define]).await;
+    let first = followed.write(put(ADAPTER_PLACE, 4)).await.unwrap();
+    followed.write(put(b"elsewhere", 4)).await.unwrap();
+    let last = followed.write(edit(ADAPTER_PLACE, Op::Span { from: 1, to: Some(3) })).await.unwrap();
+    let (event, after) = followed.fire().await;
+    assert_eq!(after, Some(Version(first.0 - 1)));
+    followed.consume(event, last).await.unwrap();
+
+    let next = followed.write(put(ADAPTER_PLACE, 5)).await.unwrap();
+    let (event, after) = followed.fire().await;
+    assert_eq!(after, Some(last));
+    followed.write(vec![erase_unit(UNIT)]).await.unwrap();
+    let head = followed.writer.head();
+    let consume = submission(&followed.cell, &followed.writer, 1, vec![], vec![
+        put_value(b"derived", b"late"),
+        adapter::Mutation::Reaction(rtdb_typed::submit::reaction::ReactionMutation::Advance {
+            interest: FollowedPlace::REACTION, place: ADAPTER_PLACE.to_vec(), event, through: next, lost: None,
+        }),
+    ]);
+    let receipt = followed.order(consume).await.unwrap();
+    assert!(matches!(&receipt.outcome, Outcome::Refused { error } if error.is(&Kind::Conflict(ConflictKind::ReactionSourcesRetired))),
+        "nothing derived from an erased sample publishes: {receipt:?}");
+    assert!(head.meta.instant_series().events.contains_key(&next));
 }
 
 #[tokio::test]

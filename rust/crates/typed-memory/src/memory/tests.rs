@@ -11154,6 +11154,42 @@ fn series_hold_distinguishes_retained_edits_and_fork_writers_but_counts_inherite
 }
 
 #[test]
+fn a_series_edit_wakes_the_reaction_on_its_table_and_no_keyed_reaction_follows_one() {
+    use rtdb_history::row_deadline::RowRange;
+    use rtdb_typed::{changes::{KeySelector, lanes::LaneCount}, instant::{Edit, Op}};
+    use rtdb_typed::submit::reaction::{ReactionAddress, ReactionInterest, ReactionMutation};
+    use uuid::Uuid;
+
+    let mut db = series_hold_database();
+    let id = Uuid::from_u128(73);
+    let enroll = |interest| Mutation::Reaction(ReactionMutation::Enroll(interest));
+    for key in [KeySelector::RowId, KeySelector::DeclaredColumn("value".into())] {
+        let keyed = Submit {
+            fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(2),
+            guards: Vec::new(), alternative: None, within: None,
+            ops: vec![enroll(ReactionInterest::new_keyed(id, table(), None, key, LaneCount::ONE).unwrap())],
+        };
+        let refused = db.submit(&keyed, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(2));
+        assert!(matches!(&refused, Err(Refusal::Reaction(_)) | Ok(Evidence::Refused(Refusal::Reaction(_)))), "{refused:?}");
+    }
+
+    let place = rtdb_value::place::Selector::Places([b"one".to_vec()].into());
+    apply(&mut db, 3, vec![enroll(ReactionInterest::new(id, table(), Some(place), None).unwrap())]);
+    let edit = |place: &[u8]| Mutation::InstantSeries(Edit {
+        table: table(), place: place.to_vec(), series_id: b"s".to_vec(), label: place.to_vec(), key_payload: vec![], op: Op::Point(4),
+    });
+    let source = table().table_ref();
+    let prefix = ReactionAddress::prefix(id);
+    let rows = RowRange { table: Some(&source), start: &prefix, end: None };
+    apply(&mut db, 4, vec![edit(b"two")]);
+    db.fire_due_deadlines(Timestamp(4)).unwrap();
+    assert!(db.fired_deadlines(rows, None, 0).unwrap().is_empty(), "another place wakes nothing");
+    apply(&mut db, 5, vec![edit(b"one")]);
+    db.fire_due_deadlines(Timestamp(5)).unwrap();
+    assert_eq!(db.fired_deadlines(rows, None, 0).unwrap().len(), 1);
+}
+
+#[test]
 fn series_purge_scrubs_retained_cuts_and_a_child_born_before_closure() {
     use rtdb_typed::instant::{Edit, Op, Sample};
     let mut parent = series_hold_database();

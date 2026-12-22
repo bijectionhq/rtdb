@@ -10,6 +10,9 @@
 //! the lane for a keyed one. A longer range passes in parts, each an Advance to an earlier cursor under the wake pending
 //! then. The progress starts the next part where the last one ended, so no source is skipped or judged twice.
 //!
+//! An instant series signs no row address. The head retains its edits themselves from the raised history floor on, also
+//! after an erase blanks one, so a non-keyed reaction takes its commits from there. No keyed reaction follows a series.
+//!
 //! A range without a source is admitted only where the signed line covers it whole. The line names every row that a write
 //! or an exact erase changed. A family erase that names no row of the place is not in it, and is the owner's own order.
 //!
@@ -21,13 +24,15 @@ use std::{collections::BTreeMap, ops::Bound};
 
 use rtdb_domain::cell::{KeyHashRange, PLACE_CELLS};
 use rtdb_fold_core::erasure::LineageErasures;
-use rtdb_fold_persisted::{head::HeadState, history::{AddressCoverage, DbHead, IndexHead, KeyedRetirement, ReactionRetirements}};
+use rtdb_fold_persisted::{head::HeadState, history::{AddressCoverage, DbHead, IndexHead, InstantSeriesManifest, KeyedRetirement, ReactionRetirements}};
 use rtdb_format::event::{is_writer_change_key, writer_change_ordinal};
+use rtdb_keys::lineage::LineageKeys;
 use rtdb_row_deadlines::RowDeadlineIndex;
 use rtdb_store::register::Db;
 use rtdb_tx::{record_effect::Effect, transact::{FiringRefusal, GuardedWrite, ResolvedTransact}};
 use rtdb_typed::{
-    changes::{ChangeLimits, KeySelector, LossReason, LostHistory, WriterChangeCursor, lanes::{LaneCommit, LaneRetirement}},
+    changes::{ChangeLimits, KeySelector, LossReason, LostHistory, WriterChangeCursor, lanes::{LaneCommit, LaneRetirement}, series_label},
+    instant::{Edit, Op},
     submit::{Mutation, SWEEP_PRINCIPAL, Submit, reaction::{SourceConsume, gated_consumes}},
 };
 use rtdb_value::{
@@ -116,6 +121,8 @@ impl WriterCore {
                 SourceConsume::Keyed(mutation) => {
                     let gated = index.gated_reaction_lane(roots, mutation.reaction, &mutation.place, *principal, at, mutation.commit).await?;
                     let table = gated.address.row().table.clone();
+                    // No posting names a change of an instant series, so an empty lane would read as one without a change.
+                    if head.meta.instant_series().is_instant_series_table(&table) { return Err(unsigned()); }
                     let place = keys.change_place(&table, &mutation.place);
                     let through = mutation.commit.through();
                     head.meta.check_not_undone(through.version().0)?;
@@ -147,7 +154,7 @@ impl WriterCore {
                         if through.receipt().is_some() || matches!(mutation.commit, LaneCommit::CheckFiring { .. }) {
                             return Err(unbound());
                         }
-                        if !all_lost { require_signed(&head.meta, &table, judged)?; }
+                        if !all_lost { require_signed(&head.meta, judged)?; }
                     }
                     keyed.insert(edit, KeyedEdit { address: gated.address, lane: guard, firing });
                 }
@@ -163,11 +170,18 @@ impl WriterCore {
                     let table = entry.interest.table.table_ref();
                     let after = judged_after(&head.meta, WriterChangeCursor::commit(after), through, *lost)?.version();
                     if after == through { continue; }
-                    // Every commit that the matcher selects changed a row of the place and signed its address.
-                    require_signed(&head.meta, &table, WriterChangeCursor::commit(after))?;
+                    // Every commit that the matcher selects changed a row of the place and signed its address, or edited a
+                    // series of the place and left the edit in the head.
+                    require_signed(&head.meta, WriterChangeCursor::commit(after))?;
                     let digest = keys.change_place(&table, place);
                     let left = limit.saturating_sub(prefix.len());
-                    for version in changed_commits(&receipts, &table, digest, entry.interest.range, after, through, left)? {
+                    let series = head.meta.instant_series();
+                    let commits = if series.is_instant_series_table(&table) {
+                        changed_series(series, keys, &table, place, entry.interest.range, after, through, left)?
+                    } else {
+                        changed_commits(&receipts, &table, digest, entry.interest.range, after, through, left)?
+                    };
+                    for version in commits {
                         let transactions = self.retained_transactions(version).await?.ok_or_else(authority_unavailable)?;
                         for (transaction, tx) in transactions.iter().enumerate() {
                             if !matcher.decide(tx, keys)?.slots().contains_key(&address) { continue; }
@@ -243,8 +257,17 @@ impl WriterCore {
             SourceEvent::Member { transaction, .. } => transactions.get(*transaction),
         }.ok_or_else(|| Anomaly::from_code(crate::errors::ROW_DEADLINE_EDIT,
             "A retained reaction source has no stored event at its posting"))?;
+        let keys = head.snapshot().lineage_keys();
+        let edits = || tx.metadata().instant_edits().iter().filter(move |edit| edit.table.table_ref() == source.table);
         let keyed = match &source.event {
             SourceEvent::Keyed(event) => Some(event),
+            SourceEvent::Member { place, .. } if head.meta.instant_series().is_instant_series_table(&source.table) => {
+                // The committed entry keeps the sample that an erase took from the head.
+                let erased = edits().any(|edit| keys.change_place(&source.table, &edit.place) == *place
+                    && matches!(&edit.op, Op::Put(sample) if sample.is_erased(|unit| masks.closes(&unit.0))));
+                if erased { return Ok(SourceEvidence::Masked); }
+                None
+            }
             SourceEvent::Member { place, .. } => {
                 if masks.table(&source.table).is_some() {
                     let Some(addresses) = tx.row_addresses() else { return Ok(SourceEvidence::Absent) };
@@ -271,7 +294,6 @@ impl WriterCore {
             return Ok(SourceEvidence::Owner(order));
         }
         let Some(admission) = tx.write_admission() else { return Ok(SourceEvidence::Absent) };
-        let keys = head.snapshot().lineage_keys();
         let visibility = head.meta.visibility_at(&source.table, tx.receipt().system_time);
         let labels = tx.effects().iter().filter_map(|effect| match effect {
             Effect::Put { table, cells, .. } if *table == source.table => match cells.get(rtdb_typed::model::ID) {
@@ -280,7 +302,9 @@ impl WriterCore {
                 _ => None,
             },
             _ => None,
-        }).filter_map(|cells| visibility.and_then(|visibility| visibility.label(cells)).map(<[u8]>::to_vec)).collect();
+        }).filter_map(|cells| visibility.and_then(|visibility| visibility.label(cells)))
+            .chain(edits().filter_map(|edit| series_label(edit, visibility)))
+            .map(<[u8]>::to_vec).collect();
         let transaction = i64::try_from(source.version.0).map(TxId).map_err(|_| {
             Anomaly::from_code(crate::errors::ROW_DEADLINE_EDIT, "A reaction source version exceeds the event coordinate range")
         })?;
@@ -309,6 +333,23 @@ fn changed_commits(
         last = version;
     }
     Ok(commits)
+}
+
+/// The commits in `(after, through]` that edited a series of `place` in `range`, in order, at most `limit` of them. An erase
+/// blanks a retained edit and keeps it in its place, so it still names its commit. This reads every edit that the head
+/// retains in the range, as the feed of the table does.
+fn changed_series(
+    series: &InstantSeriesManifest, keys: &LineageKeys, table: &TableRef, place: &[u8], range: Option<KeyHashRange>,
+    after: Version, through: Version, limit: usize,
+) -> Result<Vec<Version>> {
+    if after >= through { return Ok(Vec::new()); }
+    let names = |edit: &Edit| edit.place == place && edit.table.table_ref() == *table
+        && range.is_none_or(|range| range.contains(keys.row_coordinate(table, &edit.row_key())));
+    let mut commits = series.events.range((Bound::Excluded(after), Bound::Included(through)))
+        .filter(|(_, edits)| edits.iter().any(|(_, edit)| names(edit))).map(|(&version, _)| version);
+    let taken = commits.by_ref().take(limit).collect();
+    if commits.next().is_some() { return Err(over_budget()); }
+    Ok(taken)
 }
 
 /// Where the writer can name every change of its line from, and why it cannot below that.
@@ -369,15 +410,15 @@ fn first_version(after: WriterChangeCursor) -> Version {
 }
 
 /// Refuses a range after `after` whose changes the signed line cannot all name: one that starts below the raised history
-/// floor, below the cut a fork inherits or before the writer signed, and one of an instant series, whose edits have no row
-/// address. Without this, history that is missing would read as a range without a change.
+/// floor, below the cut a fork inherits or before the writer signed. Without this, history that is missing would read as a
+/// range without a change.
 ///
 /// An inherited erase has no address either and does not refuse the range: it is no change that a firing consumes. The
 /// lane's feed ends for it (`read_adapter_keyed_changes`), and this commit is how the lane goes on after its rebuild.
-fn require_signed(head: &DbHead, table: &TableRef, after: WriterChangeCursor) -> Result<()> {
+fn require_signed(head: &DbHead, after: WriterChangeCursor) -> Result<()> {
     let first = first_version(after);
     head.check_retained_version(first)?;
-    if head.index().address_coverage(first) != AddressCoverage::Missing && !head.instant_series().is_instant_series_table(table) { return Ok(()); }
+    if head.index().address_coverage(first) != AddressCoverage::Missing { return Ok(()); }
     Err(unsigned())
 }
 
@@ -596,6 +637,45 @@ mod tests {
     }
 
     #[test]
+    fn a_series_is_judged_from_the_edits_that_the_head_retains() {
+        use rtdb_typed::{instant::Sample, model::TableName};
+
+        let keys = rtdb_keys::memory::lineage_keys();
+        let name = TableName::new("app", "jobs").unwrap();
+        let edit = |place: &[u8], id: &[u8], op| Edit {
+            table: name.clone(), place: place.to_vec(), series_id: id.to_vec(), op, key_payload: Vec::new(), label: b"l".to_vec(),
+        };
+        let sample = Sample {
+            at_micros: 4, accepted_micros: Some(1), expires_after_micros: None, expires_micros: None, value: b"v".to_vec(),
+            label: b"l".to_vec(), units: [b"unit".to_vec()].into(),
+        };
+        let mut series = InstantSeriesManifest::default();
+        // Two edits of one commit are one source, and another place or table is none.
+        series.record_edits(Version(2), &[edit(b"p", b"a", Op::Put(sample)), edit(b"p", b"b", Op::Point(5))]);
+        series.record_edits(Version(3), &[edit(b"q", b"a", Op::Point(5))]);
+        series.record_edits(Version(4), &[Edit { table: TableName::new("app", "others").unwrap(), ..edit(b"p", b"a", Op::Point(5)) }]);
+        series.record_edits(Version(6), &[edit(b"p", b"b", Op::Span { from: 1, to: None })]);
+        let commits = |series: &InstantSeriesManifest, range, after, through, limit| {
+            changed_series(series, &keys, &table(), b"p", range, Version(after), Version(through), limit)
+                .map(|commits| commits.into_iter().map(|at| at.0).collect::<Vec<_>>())
+        };
+        assert_eq!(commits(&series, None, 0, 9, 2).unwrap(), [2, 6], "exactly the limit passes");
+        assert_eq!(commits(&series, None, 2, 6, 2).unwrap(), [6], "the start is excluded and the end included");
+        assert!(commits(&series, None, 2, 5, 0).unwrap().is_empty(), "a quiet range costs nothing of the limit");
+        assert!(commits(&series, None, 6, 6, 2).unwrap().is_empty());
+        assert_eq!(commits(&series, None, 0, 9, 1).unwrap_err().kind,
+            Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(LimitKind::RowCount)));
+        let only_b = keys.row_coordinate(&table(), &edit(b"p", b"b", Op::Point(0)).row_key());
+        let range = KeyHashRange::new(only_b, u64::from(only_b) + 1);
+        assert_eq!(commits(&series, range, 0, 9, 2).unwrap(), [2, 6]);
+        let only_a = keys.row_coordinate(&table(), &edit(b"p", b"a", Op::Point(0)).row_key());
+        assert_eq!(commits(&series, KeyHashRange::new(only_a, u64::from(only_a) + 1), 0, 9, 2).unwrap(), [2]);
+
+        series.purge_events(|_| true);
+        assert_eq!(commits(&series, None, 0, 9, 2).unwrap(), [2, 6], "an erased sample leaves its commit named");
+    }
+
+    #[test]
     fn a_ranged_interest_counts_only_the_rows_it_selects() {
         let head = signed(0, [(1, PLACE)], 1);
         let count = |start, end| changed_commits(head.index(), &table(), PLACE, KeyHashRange::new(start, end), Version(0), Version(1), 1)
@@ -606,7 +686,7 @@ mod tests {
     #[test]
     fn missing_history_is_refused_and_never_reads_as_a_range_without_a_change() {
         let head = signed(4, [(7, PLACE)], 9);
-        let from = |after| require_signed(&head, &table(), after);
+        let from = |after| require_signed(&head, after);
         for after in [WriterChangeCursor::commit(Version(3)), WriterChangeCursor::event(Version(4), [1; 32])] {
             let refused = from(after).unwrap_err();
             assert_eq!((refused.code, refused.kind), (crate::errors::CHANGES_UNSIGNED, Kind::NotFound(NotFoundKind::IncompleteHistory)));

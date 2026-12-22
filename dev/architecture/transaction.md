@@ -915,7 +915,11 @@ The changes after the loss are judged as always, and only they count against the
 Only an Advance beside an effect can state a loss.
 In a fork, the first firing of each inherited place of a non-keyed reaction needs one, because the place starts at its enrollment. A keyed reaction starts at the birth cut and needs none.
 The ordinary Changes feed may still show the rows of an inherited or unsigned range. The statement says that the gate judged no source there, so a handler that wants those rows reads them and still gives the range up.
-An instant series table signs no row address for its edits, so a firing over a judged part of it stays refused.
+An instant series table signs no row address for its edits.
+A non-keyed reaction can follow such a table: each edit wakes it as a row change does (`row_deadlines::reactions::observe`), and the gate takes the commits of a range from the edits that the head retains from the raised history floor on (`firing_sources::changed_series`).
+An erase blanks a retained edit and keeps its place, so its commit is still named. A source whose committed entry holds an erased sample is retired, as an erased row is.
+The erase itself wakes no reaction on a series. The feed of a reader that may hold the sample ends, and the reader rebuilds.
+A keyed reaction finds its changes by signed addresses alone, so its enrollment on an instant series is refused.
 The enroller can withdraw its interest through the same Submit route.
 
 ### Native retries after a name rebind

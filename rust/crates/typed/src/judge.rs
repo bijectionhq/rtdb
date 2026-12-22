@@ -4,6 +4,7 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use {rtdb_value::hash::Digest, rtdb_value::coord::Version};
+use rtdb_value::error::{Anomaly, IncorrectKind, Kind};
 use rtdb_value::{labels::{DecisionSupport, DecisionVisibility}, timestamp::Timestamp};
 use crate::submit::{erasure_id, AddResult, Alternative, BoundedAdd, Branch, ChangeError, Condition, Guard, Head, Instant, Key, Lineage, Mutation, Predecessor, PutRow, Recorded, Refusal, RetainedReceipt, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, SubmitSite, Term, VersionAt, Write, DeleteValidTime, ExpiryEntry};
 use crate::client_write::{self, Admitted};
@@ -1742,6 +1743,10 @@ fn materialize<'v, V: Predecessor>(
                     && let Some(keyed) = interest.keyed()
                 {
                     let definition = overlay.defined(&interest.table)?;
+                    if definition.instant_series() {
+                        return Err(Refusal::Reaction(Box::new(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
+                            "A keyed reaction cannot follow an instant series, whose edits have no row address"))));
+                    }
                     if let crate::changes::KeySelector::DeclaredColumn(column) = keyed.key() {
                         crate::changes::DeclaredReactionKey::bind(&definition, column)
                             .map_err(|error| Refusal::Reaction(Box::new(error)))?;

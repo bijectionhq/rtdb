@@ -330,8 +330,12 @@ pub fn purge_series_event(edit: &mut crate::instant::Edit, closed: impl Fn(&rtdb
 pub fn admits_series_event(edit: &crate::instant::Edit, scope: &rtdb_value::labels::ReaderScope,
     visibility: Option<&rtdb_value::labels::Visibility>,
 ) -> bool {
-    let label = visibility.map(|v| if v.column == crate::model::PLACE { edit.place.as_slice() } else { edit.label.as_slice() });
-    scope.for_table(visibility.is_some()).admits(label)
+    scope.for_table(visibility.is_some()).admits(series_label(edit, visibility))
+}
+
+/// The label that a series edit is read under, `None` for a table without a visibility.
+pub fn series_label<'a>(edit: &'a crate::instant::Edit, visibility: Option<&rtdb_value::labels::Visibility>) -> Option<&'a [u8]> {
+    visibility.map(|v| if v.column == crate::model::PLACE { edit.place.as_slice() } else { edit.label.as_slice() })
 }
 
 /// Whether the reader read an erased sample of `place`, and whether it may have. The erase leaves no label of the sample, so

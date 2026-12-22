@@ -2074,6 +2074,14 @@ impl Write {
             Self::Define { .. } | Self::Drop(_) | Self::EndExpiries { .. } | Self::FoldExpired { .. } | Self::SetGlobal { .. } | Self::InstantSeries(_) => None,
         }
     }
+
+    /// The address whose change a reaction observes: the row that the write names, or the series that it edits.
+    pub fn changed_address(&self) -> Option<(&TableName, Vec<u8>)> {
+        match self {
+            Self::InstantSeries(edit) => Some((&edit.table, edit.row_key())),
+            write => write.row_key(),
+        }
+    }
 }
 
 #[cfg(test)]

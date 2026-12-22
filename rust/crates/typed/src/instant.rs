@@ -95,6 +95,9 @@ impl Edit {
         }).map(|edit| &edit.op)
     }
 
+    /// The address that the change feed names the edited series by, in the form of a row key.
+    pub fn row_key(&self) -> Vec<u8> { rtdb_value::place::row_key(&self.place, &self.series_id) }
+
     pub fn valid(&self) -> bool {
         let key = |bytes: &[u8]| !bytes.is_empty() && bytes.len() <= MAX_KEY_BYTES;
         key(&self.place) && key(&self.series_id) && key(&self.label) && match &self.op {

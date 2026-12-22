@@ -445,7 +445,7 @@ impl State {
         let keys = &db.row_iids;
         let decision = self.reactions.decide(at, selected, |interests, decision| {
             if interests.is_empty() { return Ok(()); }
-            let rows: Vec<_> = writes.iter().filter_map(Write::row_key).map(|(table, key)| (table.table_ref(), key)).collect();
+            let rows: Vec<_> = writes.iter().filter_map(Write::changed_address).map(|(table, key)| (table.table_ref(), key)).collect();
             interests.observe(decision, rows.iter().map(|(table, key)| (table, key.as_slice())),
                 |table, key| keys.row_coordinate(table, key))
         })?;
