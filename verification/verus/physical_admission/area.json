@@ -50,7 +50,8 @@
     "proof::full_width": "verification/verus/physical_admission/proof.rs",
     "proof::same_target": "verification/verus/physical_admission/proof.rs",
     "proof::reopen": "verification/verus/physical_admission/proof.rs",
-    "proof::reencode": "verification/verus/physical_admission/proof.rs"
+    "proof::reencode": "verification/verus/physical_admission/proof.rs",
+    "proof::admission::Admission::edit": "rust/crates/unit-store/src/retirement/admission.rs"
   },
   "controls": {
     "last_slot": {
@@ -126,8 +127,8 @@
       "mutate": [
         {
           "file": "rust/crates/unit-store/src/retirement/admission.rs",
-          "find": "Self::Open { sends: 0, target, .. } => Closing::Compare(target),",
-          "replace": "Self::Open { sends: 0 | 1, target, .. } => Closing::Compare(target),"
+          "find": "Self::Open { sends: 0, target, .. } => Closing::Compare(tag, Self::Closed { target }.payload()?),",
+          "replace": "Self::Open { sends: 0 | 1, target, .. } => Closing::Compare(tag, Self::Closed { target }.payload()?),"
         }
       ],
       "expect": [
@@ -143,8 +144,8 @@
       "mutate": [
         {
           "file": "rust/crates/unit-store/src/retirement/admission.rs",
-          "find": "=> Closing::Compare(target),",
-          "replace": "=> Closing::Compare(RecoveryTarget::Local),"
+          "find": "Closing::Compare(tag, Self::Closed { target }.payload()?),",
+          "replace": "Closing::Compare(tag, Self::Closed { target: RecoveryTarget::Local }.payload()?),"
         }
       ],
       "expect": [
@@ -373,6 +374,57 @@
           "file": "rust/crates/unit-store/src/retirement/codec.rs",
           "function": "read",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "stale_guard": {
+      "defect": "Submit a create-only attempt for a sampled existing record.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/admission.rs",
+          "find": "Some((tag, bytes))",
+          "replace": "Some((None, bytes))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/admission.rs",
+          "function": "edit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "missing_edit": {
+      "defect": "Refuse first edits on absent registers.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/admission.rs",
+          "find": "None => (Self::initial(), None),",
+          "replace": "None => return None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/admission.rs",
+          "function": "edit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "duplicate_record": {
+      "defect": "Publish the initial record in place of the transition.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/admission.rs",
+          "find": "let bytes = next.payload()?;",
+          "replace": "let bytes = Self::initial().payload()?;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/admission.rs",
+          "function": "edit",
+          "category": "assertion failed"
         }
       ]
     }

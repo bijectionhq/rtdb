@@ -122,6 +122,9 @@ Every bucket must leave this much space in a byte vector so that an already rese
 A truncated object, a trailing byte or a substituted leading tag fails to authorize any operation.
 An arbitrary substitution inside the record can still yield another legal record.
 The provider must retain and return the exact bytes selected by its comparison tag.
+An ordinary edit selects create-only on absence and replacement against the observed tag on presence.
+Closing uses the tag captured before reachability checks, with the original recovery target already encoded in the replacement.
+The store never refreshes that comparison tag between the probe and the write.
 Root collection grants keys through the ranking of the [root retention model](../../verification/rtdb/RTDB/Reclaim/RootRetention.lean), and the retirement probe fixes the version, so the released campaign ranking, the probe, the certificate and the removal form one chain there.
 
 * **Authority.** Logkeeper `src/log/heads/seal.rs` (`seal_steps`, `seal_attempt`) checks scope and predecessor, relinquishes the old writer for fencing and reads back a lost comparison without retrying over a new version.

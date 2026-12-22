@@ -20,10 +20,10 @@ pub(super) enum Admission {
 #[derive(Clone, Copy)]
 pub(super) enum Change<'a> { Admit, Send, Answer, Ship(&'a str) }
 
-pub(super) enum Closing {
+pub(super) enum Closing<T> {
     AlreadyClosed,
     Pending,
-    Compare(RecoveryTarget),
+    Compare(T, Vec<u8>),
 }
 
 #[cfg(verus_keep_ghost)]
@@ -48,6 +48,22 @@ verus! {
     }
 
     impl Admission {
+        pub(super) open spec fn prior<T>(sample: Option<(Self, T)>) -> Self {
+            match sample {
+                None => Self::Open { revision: 0, sends: 0, target: RecoveryTarget::Local },
+                Some((state, _)) => state,
+            }
+        }
+
+        pub(super) open spec fn guard<T>(sample: Option<(Self, T)>) -> Option<T> {
+            match sample { None => None, Some((_, tag)) => Some(tag) }
+        }
+
+        pub(super) open spec fn replacement(&self, change: Change<'_>, bytes: Seq<u8>) -> bool {
+            exists|next: Self| next.valid() && self.applied(change, next) &&
+                #[trigger] next.record().wire() == bytes
+        }
+
         pub(super) open spec fn valid(&self) -> bool {
             match *self {
                 Self::Open { revision, sends, target } =>
@@ -139,19 +155,48 @@ impl Admission {
         matches!(self, Self::Open { sends, .. } if *sends != 0)
     }
 
+    /// Hand back exactly the comparison tag of the inspected record.
+    /// No later read can refresh the tag after a reachability probe.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures match self {
-            Self::Open { sends, target, .. } =>
-                out == if sends == 0 { Closing::Compare(target) } else { Closing::Pending },
-            _ => out == Closing::AlreadyClosed,
-        },
+        requires self.valid(),
+        ensures
+            out.is_some(),
+            match self {
+                Self::Open { sends, target, .. } =>
+                    if sends == 0 {
+                        out matches Some(Closing::Compare(t, raw)) &&
+                            t == tag && raw@ == (Self::Closed { target }).record().wire()
+                    } else { out == Some(Closing::Pending) },
+                _ => out == Some(Closing::AlreadyClosed),
+            },
     ))]
-    pub(super) fn closing(self) -> Closing {
-        match self {
+    pub(super) fn closing<T>(self, tag: T) -> Option<Closing<T>> {
+        Some(match self {
             Self::Closed { .. } | Self::Settled => Closing::AlreadyClosed,
-            Self::Open { sends: 0, target, .. } => Closing::Compare(target),
+            Self::Open { sends: 0, target, .. } => Closing::Compare(tag, Self::Closed { target }.payload()?),
             Self::Open { .. } => Closing::Pending,
-        }
+        })
+    }
+
+    /// Missing records use create-only. Every other edit compares the
+    /// exact tag returned together with the old bytes.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires Self::prior(sample).valid(),
+        ensures
+            out.is_some() == Self::prior(sample).permits(change),
+            out matches Some((guard, raw)) ==> guard == Self::guard(sample) &&
+                Self::prior(sample).replacement(change, raw@),
+    ))]
+    pub(super) fn edit<T>(sample: Option<(Self, T)>, change: Change<'_>) -> Option<(Option<T>, Vec<u8>)> {
+        let (current, tag) = match sample {
+            None => (Self::initial(), None),
+            Some((state, tag)) => (state, Some(tag)),
+        };
+        let next = current.changed(change)?;
+        let bytes = next.payload()?;
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(next.valid() && current.applied(change, next) && next.record().wire() == bytes@); }
+        Some((tag, bytes))
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>

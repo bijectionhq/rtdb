@@ -1382,7 +1382,9 @@ The [physical admission proof](../verus/physical_admission/proof.rs) follows the
 `changed` admits a send exactly when two positions fit beyond the revision and its existing debt.
 Each successful change strictly advances the revision.
 A transfer requires an unassigned or identical nonempty recovery bucket.
-`closing` defers every pending send and returns the selected target only on a quiescent open record.
+`edit` consumes the whole sample before returning a comparison guard and bytes for exactly the requested transition.
+Absence alone selects create-only, and an existing record passes on its own observed tag.
+`closing` defers every pending send and returns the exact selected target bytes and original tag only on a quiescent open record.
 `drain` consumes all definite replies without another admission, preserving the sum of revision and debt.
 `last_reply` excludes every other change while the final revision is reserved.
 `retries` proves that any number of successful retries with their own replies preserves the earlier outstanding debt, subject to available space.

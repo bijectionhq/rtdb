@@ -209,13 +209,11 @@ impl RetirementProbe {
             return Err(Error::InvalidKey(self.object.to_string()));
         }
         let (state, tag) = self.observed;
-        match state.closing() {
+        match state.closing(tag).ok_or_else(|| Error::ConflictingObject(self.register.to_string()))? {
             Closing::AlreadyClosed => Ok(true),
             Closing::Pending => Ok(false),
-            Closing::Compare(target) => {
-                let bytes = Admission::Closed { target }.encode(&self.register)?;
-                Ok(matches!(mount.replace(&self.register, &tag, bytes).await?, ReplaceOutcome::Replaced(_)))
-            }
+            Closing::Compare(tag, bytes) =>
+                Ok(matches!(mount.replace(&self.register, &tag, Bytes::from(bytes)).await?, ReplaceOutcome::Replaced(_))),
         }
     }
 }
@@ -338,12 +336,9 @@ impl UnitStore {
         let mut backoff = self.cas_backoff();
         loop {
             backoff.wait().await;
-            let (current, tag) = match Admission::read(self, &key).await? {
-                None => (Admission::initial(), None),
-                Some((state, tag)) => (state, Some(tag)),
-            };
-            let next = current.changed(change).ok_or_else(conflict)?;
-            let bytes = next.encode(&key)?;
+            let sample = Admission::read(self, &key).await?;
+            let (tag, bytes) = Admission::edit(sample, change).ok_or_else(conflict)?;
+            let bytes = Bytes::from(bytes);
             let mount = self.admission_mount();
             let installed = match tag {
                 None => matches!(mount.create(&key, bytes).await?, CreateOutcome::Created(_)),

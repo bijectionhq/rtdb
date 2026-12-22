@@ -66,8 +66,9 @@ fn capacity(state: Admission) {
         assert(consumed(sent) == consumed(state) + 2);
         let cleared = drain(sent);
         assert(consumed(cleared) == consumed(state) + 2);
-        let close = cleared.closing();
-        assert(close == Closing::Compare(target(state)));
+        let close = cleared.closing(()).unwrap();
+        assert(close matches Closing::Compare(_, raw) &&
+            raw@ == Record::Closed(target(state).raw()).wire());
     }
 }
 
@@ -93,7 +94,7 @@ fn retries(initial: Admission, count: u64)
         state = sent.changed(Change::Answer).unwrap();
         i += 1;
     }
-    let stopped = state.closing();
+    let stopped = state.closing(()).unwrap();
     assert(stopped == Closing::Pending);
 }
 
@@ -110,8 +111,9 @@ fn last_reply(change: Change<'_>) {
         assert(admitted == (Admission::Open {
             revision: u64::MAX, sends: 0, target: RecoveryTarget::Local,
         }));
-        let close = admitted.closing();
-        assert(close == Closing::Compare(RecoveryTarget::Local));
+        let close = admitted.closing(()).unwrap();
+        assert(close matches Closing::Compare(_, raw) &&
+            raw@ == Record::Closed(Seq::empty()).wire());
     }
 }
 
@@ -121,10 +123,10 @@ fn selected_bucket(bucket: &str, second: &str, change: Change<'_>) {
     let retry = first.changed(Change::Ship(second));
     assert(retry.is_some() == (bucket@ == second@));
     if let Some(again) = retry {
-        let attempt = again.closing();
-        if let Closing::Compare(selected) = attempt {
-            assert(selected matches RecoveryTarget::Bucket(name) && name@ == bucket@);
-            let final_state = Admission::Closed { target: selected };
+        let attempt = again.closing(()).unwrap();
+        if let Closing::Compare(_, bytes) = attempt {
+            assert(bytes@ == Record::Closed(utf8::encode_utf8(bucket@)).wire());
+            let final_state = Admission::Closed { target: RecoveryTarget::Bucket(bucket.to_owned()) };
             let refused = final_state.changed(change);
             assert(refused.is_none());
         } else {
