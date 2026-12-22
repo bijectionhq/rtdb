@@ -52,6 +52,29 @@ impl<'a> ArrowCell<'a> {
         Some(array.as_primitive::<Int64Type>().value(row))
     }
 
+    /// Reads an unannotated timestamp in microseconds, whatever unit its array holds.
+    /// Nulls and other layouts have no timestamp value.
+    pub fn timestamp_micros(self) -> Option<i64> {
+        use arrow_array::types::{TimestampMicrosecondType, TimestampMillisecondType, TimestampNanosecondType, TimestampSecondType};
+        use arrow_schema::TimeUnit as ArrowTimeUnit;
+        use rtdb_value::logical::TimeUnit;
+
+        let Self { field, array, row } = self.physical().ok()?;
+        if field.metadata().contains_key(crate::EXTENSION_NAME_KEY) || array.is_null(row) { return None; }
+        let (unit, ticks) = match field.data_type() {
+            DataType::Timestamp(ArrowTimeUnit::Second, _) =>
+                (TimeUnit::Second, array.as_primitive_opt::<TimestampSecondType>()?.value(row)),
+            DataType::Timestamp(ArrowTimeUnit::Millisecond, _) =>
+                (TimeUnit::Millisecond, array.as_primitive_opt::<TimestampMillisecondType>()?.value(row)),
+            DataType::Timestamp(ArrowTimeUnit::Microsecond, _) =>
+                (TimeUnit::Microsecond, array.as_primitive_opt::<TimestampMicrosecondType>()?.value(row)),
+            DataType::Timestamp(ArrowTimeUnit::Nanosecond, _) =>
+                (TimeUnit::Nanosecond, array.as_primitive_opt::<TimestampNanosecondType>()?.value(row)),
+            _ => return None,
+        };
+        unit.rescale_ticks(ticks, TimeUnit::Microsecond).ok()
+    }
+
     pub fn list(self) -> Option<impl ExactSizeIterator<Item = Self> + 'a> {
         if self.sequence_kind() != Some(ListKind::List) {
             return None;

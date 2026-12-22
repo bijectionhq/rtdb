@@ -1,14 +1,11 @@
 //! Reads typed cells from an event page in place, including the selected legs of compacted columns.
 
-use arrow_array::{
-    BooleanArray, FixedSizeBinaryArray, Float32Array, Float64Array, TimestampMicrosecondArray,
-    TimestampMillisecondArray, TimestampNanosecondArray, TimestampSecondArray,
-};
-use arrow_schema::{DataType, TimeUnit as ArrowTimeUnit};
+use arrow_array::{BooleanArray, FixedSizeBinaryArray, Float32Array, Float64Array};
+use arrow_schema::DataType;
 use rtdb_columnar::{ArrowCell, EXTENSION_NAME_KEY};
 use rtdb_format::{SystemColumn, event::EventRef};
 use rtdb_typed::model::{ColumnType, EXPIRES, F32, F64, TableName, UNITS, Value};
-use rtdb_value::{coord::Cut as Basis, error::Result, logical::{ListKind, TimeUnit}};
+use rtdb_value::{coord::Cut as Basis, error::Result, logical::ListKind};
 
 use super::common::{LATITUDE, LONGITUDE, decimal_value, invalid, type_mismatch};
 
@@ -53,7 +50,7 @@ pub(crate) fn event_units<'a>(
 
 pub(super) fn event_expiry(event: &EventRef<'_>) -> Result<Option<i64>> {
     match cell(event, EXPIRES) {
-        Some(cell) if !cell.is_null()? => timestamp_micros(cell).map(Some)
+        Some(cell) if !cell.is_null()? => cell.timestamp_micros().map(Some)
             .ok_or_else(|| invalid("A stored expiry is not a timestamp")),
         _ => Ok(None),
     }
@@ -61,23 +58,6 @@ pub(super) fn event_expiry(event: &EventRef<'_>) -> Result<Option<i64>> {
 
 pub(super) fn event_column_value(event: &EventRef<'_>, name: &str, ty: &ColumnType) -> Result<Value> {
     cell(event, name).map_or(Ok(Value::Null), |cell| value(ty, cell))
-}
-
-fn timestamp_micros(cell: ArrowCell<'_>) -> Option<i64> {
-    let ArrowCell { field, array, row } = cell.physical().ok()?;
-    if field.metadata().contains_key(EXTENSION_NAME_KEY) || array.is_null(row) { return None; }
-    let (unit, ticks) = match field.data_type() {
-        DataType::Timestamp(ArrowTimeUnit::Second, _) =>
-            (TimeUnit::Second, array.as_any().downcast_ref::<TimestampSecondArray>()?.value(row)),
-        DataType::Timestamp(ArrowTimeUnit::Millisecond, _) =>
-            (TimeUnit::Millisecond, array.as_any().downcast_ref::<TimestampMillisecondArray>()?.value(row)),
-        DataType::Timestamp(ArrowTimeUnit::Microsecond, _) =>
-            (TimeUnit::Microsecond, array.as_any().downcast_ref::<TimestampMicrosecondArray>()?.value(row)),
-        DataType::Timestamp(ArrowTimeUnit::Nanosecond, _) =>
-            (TimeUnit::Nanosecond, array.as_any().downcast_ref::<TimestampNanosecondArray>()?.value(row)),
-        _ => return None,
-    };
-    unit.rescale_ticks(ticks, TimeUnit::Microsecond).ok()
 }
 
 fn float64(cell: ArrowCell<'_>) -> Option<f64> {
@@ -108,7 +88,7 @@ fn value(ty: &ColumnType, cell: ArrowCell<'_>) -> Result<Value> {
         ColumnType::Binary => Value::Binary(cell.binary().ok_or_else(mismatch)?.to_vec()),
         ColumnType::Id => Value::Id(cell.binary().ok_or_else(mismatch)?.to_vec()),
         ColumnType::Geometry => Value::Geometry(cell.binary().ok_or_else(mismatch)?.to_vec()),
-        ColumnType::Timestamp => Value::Timestamp(timestamp_micros(cell).ok_or_else(mismatch)?),
+        ColumnType::Timestamp => Value::Timestamp(cell.timestamp_micros().ok_or_else(mismatch)?),
         ColumnType::Vector { .. } if matches!(cell.sequence_kind(), Some(ListKind::List | ListKind::FixedSizeList(_))) => {
             Value::Vector(cell.sequence().ok_or_else(mismatch)?.map(|element| {
                 float64(element).map(|value| F32(value as f32)).ok_or_else(mismatch)

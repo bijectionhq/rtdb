@@ -2205,39 +2205,6 @@ struct ColumnarSlice {
     origin: AdapterOrigin,
 }
 
-fn columnar_timestamp_micros(cell: rtdb_columnar::ArrowCell<'_>) -> Option<i64> {
-    use arrow_array::{
-        TimestampMicrosecondArray, TimestampMillisecondArray, TimestampNanosecondArray, TimestampSecondArray,
-    };
-    use arrow_schema::{DataType, TimeUnit as ArrowTimeUnit};
-    use rtdb_value::logical::TimeUnit;
-
-    let cell = cell.physical().ok()?;
-    if cell.field.metadata().contains_key(rtdb_columnar::EXTENSION_NAME_KEY) || cell.array.is_null(cell.row) {
-        return None;
-    }
-    let (unit, ticks) = match cell.field.data_type() {
-        DataType::Timestamp(ArrowTimeUnit::Second, _) => (
-            TimeUnit::Second,
-            cell.array.as_any().downcast_ref::<TimestampSecondArray>()?.value(cell.row),
-        ),
-        DataType::Timestamp(ArrowTimeUnit::Millisecond, _) => (
-            TimeUnit::Millisecond,
-            cell.array.as_any().downcast_ref::<TimestampMillisecondArray>()?.value(cell.row),
-        ),
-        DataType::Timestamp(ArrowTimeUnit::Microsecond, _) => (
-            TimeUnit::Microsecond,
-            cell.array.as_any().downcast_ref::<TimestampMicrosecondArray>()?.value(cell.row),
-        ),
-        DataType::Timestamp(ArrowTimeUnit::Nanosecond, _) => (
-            TimeUnit::Nanosecond,
-            cell.array.as_any().downcast_ref::<TimestampNanosecondArray>()?.value(cell.row),
-        ),
-        _ => return None,
-    };
-    unit.rescale_ticks(ticks, TimeUnit::Microsecond).ok()
-}
-
 fn columnar_float64(cell: rtdb_columnar::ArrowCell<'_>) -> Option<f64> {
     use arrow_array::{Float32Array, Float64Array};
     let cell = cell.physical().ok()?;
@@ -2301,7 +2268,7 @@ fn columnar_put<'a>(
                     if cell.is_null()? {
                         None
                     } else {
-                        Some(columnar_timestamp_micros(cell).ok_or_else(|| {
+                        Some(cell.timestamp_micros().ok_or_else(|| {
                             Anomaly::from_code(rtdb_tx::errors::STORED_ROW, "A stored expiry is not a timestamp")
                         })?)
                     }
@@ -2527,7 +2494,7 @@ fn cell_to_typed_value(ty: &rtdb_typed::model::ColumnType, cell: rtdb_columnar::
         ColumnType::Binary => TV::Binary(cell.binary().ok_or_else(mismatch)?.to_vec()),
         ColumnType::Id => TV::Id(cell.binary().ok_or_else(mismatch)?.to_vec()),
         ColumnType::Geometry => TV::Geometry(cell.binary().ok_or_else(mismatch)?.to_vec()),
-        ColumnType::Timestamp => TV::Timestamp(columnar_timestamp_micros(cell).ok_or_else(mismatch)?),
+        ColumnType::Timestamp => TV::Timestamp(cell.timestamp_micros().ok_or_else(mismatch)?),
         ColumnType::Vector { .. } if matches!(cell.sequence_kind(), Some(ListKind::List | ListKind::FixedSizeList(_))) => {
             TV::Vector(
                 cell.sequence()
@@ -2799,7 +2766,7 @@ fn build_column_from_slices(
                     if cell.is_null()? {
                         out.push(None);
                     } else {
-                        out.push(Some(columnar_timestamp_micros(cell).ok_or_else(mismatch)?));
+                        out.push(Some(cell.timestamp_micros().ok_or_else(mismatch)?));
                     }
                 } else {
                     out.push(None);
@@ -3293,7 +3260,7 @@ fn projected_typed_put<'a>(
                     if cell.is_null()? {
                         None
                     } else {
-                        Some(columnar_timestamp_micros(cell).ok_or_else(|| {
+                        Some(cell.timestamp_micros().ok_or_else(|| {
                             Anomaly::from_code(rtdb_tx::errors::STORED_ROW, "A stored expiry is not a timestamp")
                         })?)
                     }
