@@ -2626,3 +2626,5 @@ Written, not run (no cargo, no terraform under the owner rule):
 - verify(read): a held head lease covers every acknowledged commit (`RTDB.Read.HeadLease`), and `confirm_leased` answers through verified `leased`.
   Owes the Lean build of `RTDB.Read.HeadLease` with its axiom audit, Verus `fresh_cut` with its new control `a_lapsed_lease_answers`, the `certified-read-index` shell gate with its mutants, and the `rtdb-writer` tests of leased reads.
   Nothing was compiled, proved or run.
+- feat(evidence): `ReplyVerifier::unrecorded` names what RTDB says in an answer no record holds (`UnrecordedAnswer`) and refuses a recorded answer stripped of its proof.
+  Owes `cargo test --locked -p rtdb-adapter-server an_answer_without_a_record_is_named_as_rtdbs_word_and_a_stripped_record_is_not`. Nothing was compiled or run.

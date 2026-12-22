@@ -542,6 +542,46 @@ fn an_erased_answer_proves_some_decision_and_never_whose_or_which() {
 }
 
 #[test]
+fn an_answer_without_a_record_is_named_as_rtdbs_word_and_a_stripped_record_is_not() {
+    use proto::{refusal::{Effect, Reason}, submit_reply::Outcome};
+    use rtdb_adapter_api::evidence::reply::{ReplyVerifier, UnrecordedAnswer};
+
+    let database = [7; 16];
+    let trust = TestIdentities::new();
+    let verifier = ReplyVerifier::new("cell", database, &trust);
+    let cut = proto::Cut { database_id: Bytes::copy_from_slice(&database), position: 5, time_micros: Some(5) };
+    let reply = |outcome| proto::SubmitReply {
+        database_id: Bytes::copy_from_slice(&database), outcome: Some(outcome), ..Default::default()
+    };
+    let refusal = |effect: Effect, appended_nothing| proto::Refusal {
+        reason: Some(Reason::Unauthorized(Default::default())), effect: effect as i32, appended_nothing, ..Default::default()
+    };
+    let fences = proto::Applied { cut: Some(cut.clone()), fences: vec![Default::default()], ..Default::default() };
+    let validated = proto::Validated { cut: Some(cut.clone()), took_alternative: true };
+    for (outcome, expected) in [
+        (Outcome::Refusal(refusal(Effect::NotApplied, false)), UnrecordedAnswer::RtdbSaysNotApplied),
+        (Outcome::Refusal(refusal(Effect::MayHaveApplied, true)), UnrecordedAnswer::RtdbSaysNothingAppended),
+        (Outcome::Refusal(refusal(Effect::MayHaveApplied, false)), UnrecordedAnswer::MayHaveApplied),
+        (Outcome::Validated(validated.clone()), UnrecordedAnswer::RtdbSaysValidatedAt { position: 5, took_alternative: true }),
+        (Outcome::Applied(fences.clone()), UnrecordedAnswer::RtdbSaysFencesStoodAt { position: 5 }),
+    ] {
+        assert_eq!(verifier.unrecorded(&reply(outcome)).unwrap(), expected);
+    }
+    let elsewhere = proto::Cut { database_id: Bytes::from_static(&[8; 16]), ..cut.clone() };
+    for (part, outcome) in [
+        ("a recorded refusal without its proof", Outcome::Refusal(proto::Refusal { recorded_cut: Some(cut.clone()), ..refusal(Effect::NotApplied, false) })),
+        ("an unstated effect", Outcome::Refusal(refusal(Effect::Unspecified, false))),
+        ("a definite refusal that also claims no append", Outcome::Refusal(refusal(Effect::NotApplied, true))),
+        ("an applied batch without its proof", Outcome::Applied(proto::Applied { batch_digest: Bytes::from_static(&[1; 32]), ..fences.clone() })),
+        ("an applied reply that raised no fence", Outcome::Applied(proto::Applied { fences: Vec::new(), ..fences })),
+        ("a validation in another database", Outcome::Validated(proto::Validated { cut: Some(elsewhere), ..validated })),
+        ("an erased answer", Outcome::AnswerErased(proto::AnswerErased { cut: Some(cut), ..Default::default() })),
+    ] {
+        assert!(verifier.unrecorded(&reply(outcome)).is_err(), "{part}");
+    }
+}
+
+#[test]
 fn a_signed_cut_names_its_database_and_writer_and_reaches_only_a_committed_cut() {
     use rtdb_adapter_api::evidence::{cut::CutStanding, reply::ReplyVerifier};
     use rtdb_log::writer_seal::WriterSeal;

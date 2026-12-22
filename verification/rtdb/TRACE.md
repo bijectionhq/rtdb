@@ -2638,6 +2638,18 @@ Bijection's lost-reply theorem assumes `Faithful`: every signed header names the
 | A string's bytes, a float's bits, a `Uuid`'s bytes and a `BTreeMap`'s entries lose nothing | `rust/crates/typed/src/submit/decision/leaf.rs` | The standard library, `bytes` and `uuid`. [decision_encoding](../verus/decision_encoding/area.json) proves that `encoding` writes exactly the layout of `layout.rs`, and the [link](link/areas/decision_encoding/Equivalences.lean) equates that layout with `DecisionEncoding.statement`, which binds every field (`production_binds`, `commitment_binds`). |
 | A segment's key signs a record only after it was written to that segment | Logkeeper client | Logkeeper: a contract on the seat's seal. |
 
+### Answers that no record holds
+
+`ReplyVerifier::unrecorded` gives each of these its own case of `UnrecordedAnswer`, so a caller cannot read one as proved.
+Nothing in the log could discharge them. A caller avoids them by asking for a recorded decision: a closing request in place of the first two, a request that also writes a row in place of the third.
+
+| Trusted | Where | What stands behind it in RTDB |
+| --- | --- | --- |
+| An unrecorded refusal with effect `NOT_APPLIED` was given after the key's receipt was compared and found absent | `rust/crates/adapter-server/src/data/adapter.rs` (`submit_bound`, `settled_effect`) | `RTDB.Core.DecidedOnce` over the receipt lookup (Verus `decided_once`). |
+| `Refusal.appended_nothing`: the exchange sent no append and none can follow | `rust/crates/adapter-server/src/data/adapter.rs` (`submit_bound`), `rust/crates/tx/src/adapter.rs` (`AppendMark`) | `RTDB.Transaction.AppendedNothing`. |
+| `Validated`: every guard held at the stated cut and the batch was empty there | `rust/crates/adapter-server/src/protocol/native.rs` (`receipt_submit`) | The judge's contracts (Verus `adapter_submit_judge`). |
+| A fence no-op: the raised fences already stood at the stated cut | the same | The fence register's fold. |
+
 ### The fold encoder
 
 | Trusted | Where | What would discharge it |

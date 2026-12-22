@@ -63,6 +63,29 @@ pub struct SomeDecision {
     pub standing: Standing,
 }
 
+/// An answer to a Submit that RTDB wrote no record for.
+///
+/// Nothing in the log holds it, so no signature can show it and each case is RTDB's word, named for what RTDB says.
+/// None of them closes the retry key: a later attempt under it can still be decided another way.
+/// A caller that needs evidence asks for a decision that is recorded. A closing request under the key
+/// (`dev/architecture/transaction.md`) shows by [`ReplyVerifier::refused`] that the earlier send was not applied, and a
+/// request that also writes a row is answered by an `Applied` that [`ReplyVerifier::applied`] checks.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[must_use]
+pub enum UnrecordedAnswer {
+    /// The writer compared the key's receipt, found none, and refused the request on its current state. An attempt still
+    /// in flight can be ordered later.
+    RtdbSaysNotApplied,
+    /// This exchange sent no append of the request and none can follow. Another exchange under the key may have applied it.
+    RtdbSaysNothingAppended,
+    /// RTDB does not say whether the request was applied. Only an exact retry or a closing request settles it.
+    MayHaveApplied,
+    /// Every guard held at this position and the request had nothing to write there.
+    RtdbSaysValidatedAt { position: u64, took_alternative: bool },
+    /// The fences the request raised already stood at the stated values at this position.
+    RtdbSaysFencesStoodAt { position: u64 },
+}
+
 /// The scope a caller verifies replies for.
 #[derive(Clone, Copy)]
 pub struct ReplyVerifier<'a> {
@@ -185,6 +208,43 @@ impl<'a> ReplyVerifier<'a> {
             _ => return Err(malformed()),
         };
         Ok(ErasedAnswer { rtdb_says_decided_at: cut.position, signed })
+    }
+
+    /// Names what RTDB says in a reply that claims no record, and proves none of it.
+    ///
+    /// A reply that names or carries part of a record is refused, so an answer that lost its evidence on the way does not
+    /// pass for one that never had any: [`Self::applied`], [`Self::refused`] and [`Self::erased`] judge those.
+    pub fn unrecorded(&self, reply: &proto::SubmitReply) -> Result<UnrecordedAnswer> {
+        use proto::{refusal::Effect, submit_reply::Outcome as Wire};
+        let malformed = || Invalid::Malformed.anomaly();
+        if reply.database_id.as_ref() != self.database { return Err(Invalid::Identity.anomaly()); }
+        if reply.refusal_evidence.is_some() { return Err(malformed()); }
+        let position = |cut: &Option<proto::Cut>| {
+            let cut = required(cut)?;
+            if cut.database_id.as_ref() != self.database { return Err(Invalid::Identity.anomaly()); }
+            Ok(cut.position)
+        };
+        match reply.outcome.as_ref().ok_or_else(malformed)? {
+            Wire::Refusal(refusal) => {
+                if refusal.recorded_cut.is_some() || refusal.reason.is_none() { return Err(malformed()); }
+                match (Effect::try_from(refusal.effect), refusal.appended_nothing) {
+                    (Ok(Effect::NotApplied), false) => Ok(UnrecordedAnswer::RtdbSaysNotApplied),
+                    (Ok(Effect::MayHaveApplied), true) => Ok(UnrecordedAnswer::RtdbSaysNothingAppended),
+                    (Ok(Effect::MayHaveApplied), false) => Ok(UnrecordedAnswer::MayHaveApplied),
+                    _ => Err(malformed()),
+                }
+            }
+            Wire::Validated(validated) => Ok(UnrecordedAnswer::RtdbSaysValidatedAt {
+                position: position(&validated.cut)?, took_alternative: validated.took_alternative,
+            }),
+            // An applied batch always carries its digest and its proof. A fence no-op carries its cut and fences alone.
+            Wire::Applied(applied) => {
+                let only_fences = proto::Applied { cut: applied.cut.clone(), fences: applied.fences.clone(), ..Default::default() };
+                if *applied != only_fences || applied.fences.is_empty() { return Err(malformed()); }
+                Ok(UnrecordedAnswer::RtdbSaysFencesStoodAt { position: position(&applied.cut)? })
+            }
+            Wire::Decided(_) | Wire::AnswerErased(_) => Err(malformed()),
+        }
     }
 
     /// Verifies that the frame at `cut` is a certified writer's and commits to `outcome` of `request`, sent by `principal`

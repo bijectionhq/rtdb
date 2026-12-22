@@ -78,6 +78,19 @@ The commitment does not cover the details of a recorded refusal beyond its class
 A refusal whose evidence has retired with its cut is answered as one that may have applied, as an applied retry is.
 A decision of an in-process caller has no wire request, so it signs no commitment.
 
+RTDB writes no record for a refusal without a recorded cut, for `Validated` and for a raise of fences that already stand, so no signature can show them.
+`ReplyVerifier::unrecorded` returns each as an `UnrecordedAnswer` named for what RTDB says, and refuses a reply that names or carries part of a record.
+What a caller then trusts is one of these statements.
+- `RtdbSaysNotApplied`: the writer compared the key's receipt, found none, and refused on its current state.
+- `RtdbSaysNothingAppended`: this exchange sent no append of the request and none can follow.
+- `RtdbSaysValidatedAt`: every guard held at the stated position and the request had nothing to write there.
+- `RtdbSaysFencesStoodAt`: the fences the request raised already stood at the stated values at the stated position.
+
+None of them closes the key.
+A caller that needs evidence asks for a recorded decision.
+A recorded refusal of the closing request shows that the earlier send was not applied, because a key has one decision.
+A request that also writes a row is answered by an `Applied` with its proof in place of `Validated`.
+
 ## Ordered point decisions
 
 The hosted and memory judges give the passive `AtCommit` one assigned time.

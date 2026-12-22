@@ -257,6 +257,7 @@
 -- Only a refusal recorded under the key closes it for a caller that has an unanswered attempt.
 -- A process that repeats a durable key cannot know whether an earlier process has one, so it reads an unrecorded refusal the same way.
 -- It closes the key with a closing request: another body under the same key and principal whose window ends before any recorded time.
+-- No record holds an unrecorded refusal, a validation or a fence raise that changed nothing, so the caller trusts RTDB for them (UnrecordedAnswer names each statement).
 -- The writer compares the receipt first and judges the window before fences, guards and mutations, so a vacant key records OutsideWindow(Late).
 -- Every other body under that key then returns KeyConflict, including the earlier attempt.
 -- If the closing request itself returns KeyConflict, a receipt already holds the key and an exact retry of the original returns it.

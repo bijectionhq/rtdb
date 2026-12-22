@@ -617,6 +617,8 @@ message AddResult {
   sint64 effective_delta = 2;
 }
 
+// No record holds it, so its truth is RTDB's word: ReplyVerifier::unrecorded names it.
+// A caller that needs evidence also writes a row, and is then answered by Applied.
 message Validated {
   // The cut at which the write-free outcome was validated.
   // Its time is the last history time at that cut. A resend can revalidate.
