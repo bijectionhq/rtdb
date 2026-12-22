@@ -40,6 +40,7 @@ import RTDB.System.Params.ScopedJournal
 import RTDB.System.PresentedImage
 import RTDB.System.PrivateRestore
 import RTDB.System.PublishedPoint
+import RTDB.System.PublishedRestore
 import RTDB.System.RecoveredState
 import RTDB.System.RetentionSafety
 import RTDB.System.StandingImage

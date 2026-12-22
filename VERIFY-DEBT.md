@@ -3656,3 +3656,6 @@ Written, not run (no cargo, no terraform under the owner rule):
 - feat(erasure,cell): an erase that waits for a lost region pages near its deadline, and a drop names the lost region. Nothing was compiled, tested, proved or run.
   Owes the build and tests of `rtdb-reclaim`, `rtdb-erasure` (the test of the imported family is longer) and `rtdb-cell`, Lean `RTDB.Erase.ReplacedRegion` (`a_row_absent_from_the_image_may_be_held_by_the_source`), and the shell `lost-regions` with two more mutants.
   No test fires the follow-up of an issuer whose frames and images are settled while a lost region is outstanding.
+- proof(system): `PublishedRestore` derives from the writes of the head object what Logkeeper's `PublicReads.Published` asks: no public head write lands from the claim of a restore to its publication, and the published head is the working head. `PrivateRestore` no longer says that every reader sees the parked base meanwhile. Nothing was elaborated or run.
+  Owes the Lean build of `RTDB.System.PublishedRestore` with its `#print axioms`, the gate `hold-private-rewind` with its three new mutants in `writer.py`, and `check_inventory.py`.
+  Open: apply `reads_in_order` once RTDB's Logkeeper pin reaches 86c985e5. The example shows that the premises can hold together, on traces that are no executions.

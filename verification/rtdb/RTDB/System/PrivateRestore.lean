@@ -5,8 +5,9 @@ set_option autoImplicit false
 /-!
 # What a private restore changes for everybody else
 
-A restore works on a head that only it sees. The register object holds the parked base, which every other reader
-sees, and the working head. `Rested` lists the writes of RTDB that change nothing public. `LogCalls.Made` takes each of
+A restore works on a head that only it sees. The register object holds the parked base and the working head. An
+ordinary read gets neither: RTDB refuses it as `Busy` (`restore::owns` without a turn). `observe_restore_basis` gets the
+parked base. `Rested` lists the writes of RTDB that change nothing public. `LogCalls.Made` takes each of
 them as an author of `Event.rest`.
 
 `cancelled_restore_keeps` is about a restore that replaced its working head and then cancelled. What RTDB's code
@@ -26,9 +27,9 @@ one is in the parked image. An append that reaches the private segment after the
 ## A restore that publishes
 
 Its execution has the working head as its register, from the claim on. The publication changes nothing in that
-execution. A public read between the claim and the publication sees the parked base, so in that execution it stands
-before the claim. That such an order of the events exists is not proved here or in Logkeeper: the private moves and the
-public ones of that time touch different segments, and no public write passes the claim.
+execution. In that time RTDB answers no ordinary read, and a read of the restore basis gets the parked base. Logkeeper's
+`PublicReads` (86c985e5) proves that no public read goes back around such a restore. `PublishedRestore` derives what it
+asks of RTDB.
 
 Lean was not run on this file.
 -/

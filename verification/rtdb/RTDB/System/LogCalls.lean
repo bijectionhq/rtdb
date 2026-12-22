@@ -62,8 +62,9 @@ calls.
 ## What this does not cover
 
 * **The order of public reads around a published restore.** The execution of a restore that publishes has the working
-  head as its register. A public read between the claim and the publication sees the parked base, so it has to stand
-  before the claim. `PrivateRestore` says why that order should exist. No theorem makes it.
+  head as its register, and that of everybody else keeps the parked base until then. Logkeeper's `PublicReads` orders
+  the reads of the two, and `PublishedRestore` derives its premises. They are not joined yet, because RTDB's Logkeeper
+  pin is older than `PublicReads`.
 * **Both executions of a cancelled restore.** In the public one the restore's moves are `Event.rest`. In the one of
   the view they are events like any others, and `PrivateRestore.cancelled_restore_keeps` speaks there. That one run of
   the code gives both is read from the code.
