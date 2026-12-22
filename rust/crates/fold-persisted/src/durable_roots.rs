@@ -2171,6 +2171,48 @@ pub(crate) mod tests {
             writer.checkpoint(root.through, logkeeper_contract::root_digest(&bytes), Lsn(0)).unwrap()
         }
 
+        /// The ledger's evidence for an object under `checkpoint`. Its bytes play no part in the register's decision.
+        async fn parked_object(
+            records: &rtdb_reclaim_ledger::collection::CollectionRecords<'_>, db: Uuid, epoch: u64, checkpoint: &Checkpoint,
+        ) -> rtdb_reclaim_ledger::collection::ParkedObject {
+            let bytes = Bytes::from(checkpoint.root.0.to_vec());
+            let object = root_object(db, checkpoint.through, epoch, &bytes).unwrap();
+            records.store_parked(db, epoch, checkpoint, &object, bytes).await.unwrap()
+        }
+
+        /// A trim may rest on a register entry as soon as it lands, so the object comes first.
+        #[tokio::test]
+        async fn a_sealed_head_registers_after_its_object_and_only_at_its_admitted_cut() {
+            use rtdb_reclaim_ledger::{collection::CollectionRecords, errors::ROOT_REGISTRY};
+
+            let db = Uuid::from_u128(1);
+            let (store, _, writer) = seven_records(db).await;
+            let records = CollectionRecords::new(&store);
+            let root = root_at(7, 3);
+            let checkpoint = certified(writer.as_ref(), &root);
+            let registered = (7, root.root_publish.root);
+            let authority = AppendAuthority::fixture(1);
+
+            let other = certified(writer.as_ref(), &root_at(7, 4));
+            let cases = [
+                (6, parked_object(&records, db, 1, &checkpoint).await, "admitted at another cut"),
+                (7, parked_object(&records, db, 1, &other).await, "the object of another root"),
+                (7, parked_object(&records, db, 2, &checkpoint).await, "an object claimed for another epoch"),
+                (7, parked_object(&records, Uuid::from_u128(2), 1, &checkpoint).await, "an object of another database"),
+            ];
+            for (at, stored, why) in cases {
+                let admission = records.admit_park(db, at).await.unwrap();
+                let refused = records.park_checkpoint(db, authority, registered, &checkpoint, admission, stored).await.unwrap_err();
+                assert_eq!(refused.code, ROOT_REGISTRY, "{why}");
+                assert!(records.read_root_register(db).await.unwrap().is_none(), "{why}");
+            }
+
+            let admission = records.admit_park(db, 7).await.unwrap();
+            let stored = parked_object(&records, db, 1, &checkpoint).await;
+            records.park_checkpoint(db, authority, registered, &checkpoint, admission, stored).await.unwrap();
+            assert!(records.read_root_register(db).await.unwrap().unwrap().selects_seal(&checkpoint));
+        }
+
         #[tokio::test]
         async fn unbound_checkpoints_leave_the_staged_root_unpublished() {
             use rtdb_reclaim_ledger::{collection::CollectionRecords, errors::ROOT_REGISTRY, root_history::RootHistory};
@@ -2198,7 +2240,9 @@ pub(crate) mod tests {
             ] {
                 assert_eq!(records.cover_boundary(db, AppendAuthority::fixture(1), registered, &bad).await.unwrap_err().code, ROOT_REGISTRY);
                 assert_eq!(records.wake_checkpoint(db, AppendAuthority::fixture(2), registered, &bad).await.unwrap_err().code, ROOT_REGISTRY);
-                assert_eq!(records.park_checkpoint(db, AppendAuthority::fixture(2), registered, &bad).await.unwrap_err().code, ROOT_REGISTRY);
+                let admission = records.admit_park(db, registered.0).await.unwrap();
+                let stored = parked_object(&records, db, 2, &bad).await;
+                assert_eq!(records.park_checkpoint(db, AppendAuthority::fixture(2), registered, &bad, admission, stored).await.unwrap_err().code, ROOT_REGISTRY);
                 assert_eq!(records.read_root_register(db).await.unwrap().unwrap(), staged);
                 assert_eq!(history.observe_seal(db, registered, &bad).unwrap_err().code, ROOT_REGISTRY);
                 assert_eq!(history, RootHistory::default());
@@ -2587,7 +2631,9 @@ pub(crate) mod tests {
             assert_eq!(handover(logkeeper_contract::SegmentId(segment.0 ^ 1)).await, None, "another segment's root hands nothing over");
 
             let stale = of(&twin.root_publish).await.unwrap();
-            records.park_checkpoint(db, AppendAuthority::fixture(2), first, &covering).await.unwrap();
+            let admission = records.admit_park(db, first.0).await.unwrap();
+            let stored = parked_object(&records, db, 2, &covering).await;
+            records.park_checkpoint(db, AppendAuthority::fixture(2), first, &covering, admission, stored).await.unwrap();
             let register = records.read_root_register(db).await.unwrap().unwrap();
             assert_eq!(stale.published_reference(&register), None);
             assert_eq!(of(&twin.root_publish).await, None);

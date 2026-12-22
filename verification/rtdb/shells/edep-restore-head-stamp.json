@@ -5,7 +5,7 @@
         "rust/crates/writer/src/pipeline/restore.rs"
       ],
       "require": {
-        "R123b a parked restore appends only with an admitted stamp": "(?s)\\&\\&\\s+let\\s+Some\\(cover\\)\\s+=\\s+custody_edep\\s+\\{.*?self\\.append_stamped_head\\(log,\\s+\\&base,\\s+working,\\s+\\&attempt,\\s+opened\\.as_ref\\(\\),\\s+\\&scope,\\s+Version\\(to\\.position\\),\\s+time,\\s+cover\\.clone\\(\\)\\)\\.await\\?.*?if\\s+exact\\.is_err\\(\\)\\s+\\|\\|\\s+unchanged\\s+\\{"
+        "R123b a parked restore appends only with an admitted stamp": "(?s)\\&\\&\\s+let\\s+Some\\(cover\\)\\s+=\\s+custody_edep\\s+\\{.*?self\\.append_stamped_head\\(log,\\s+\\&base,\\s+working,\\s+\\&attempt,\\s+opened\\.as_ref\\(\\),\\s+\\&scope,\\s+Version\\(to\\.position\\),\\s+time,\\s+cover\\.clone\\(\\),\\s+admission\\)\\.await\\?.*?if\\s+exact\\.is_err\\(\\)\\s+\\|\\|\\s+unchanged\\s+\\{"
       }
     },
     {

@@ -1077,6 +1077,37 @@ async fn a_segment_a_failed_parked_drop_left_drops_before_the_woken_writer_admit
     assert_eq!(super::visible_docs(&woken).await, 2);
 }
 
+/// A drop is decided on one entry and can land after a later writer moved the register on. The entry is gone, and a
+/// covered root still reaches every record the drop took.
+#[tokio::test]
+async fn a_trim_basis_outlives_the_entry_it_was_decided_on() {
+    use rtdb_reclaim_ledger::collection::{CollectionRecords, TrimEvidence};
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.apply_transaction(&put(1, 1, "before")).await.unwrap();
+    let epoch = writer.authority().unwrap().epoch.0;
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    let sealed = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+    let coverage = sealed.value.checkpoint().unwrap().clone();
+    let (through, above) = (coverage.through, Lsn(coverage.through.0 + 1));
+
+    let basis = writer.write_view().trim_basis(&handle, TrimEvidence::Parked(coverage.clone())).await.unwrap();
+    assert!(basis.covers(&coverage.db, through) && !basis.covers(&coverage.db, above));
+    assert_eq!((basis.limit(above), basis.limit(Lsn(0))), (through, Lsn(0)));
+
+    let records = CollectionRecords::new(cell.store.as_ref());
+    records.write_root_register(DATABASE, epoch + 1, [(above.0, [4; 32])], None).await.unwrap();
+    let refused = writer.write_view().trim_basis(&handle, TrimEvidence::Parked(coverage.clone())).await.err()
+        .expect("the register replaced the parked entry");
+    assert_eq!(refused.code, crate::errors::PARK_TAIL_RETAINED);
+    assert!(basis.covers(&coverage.db, through));
+    let register = records.read_root_register(DATABASE).await.unwrap().unwrap();
+    assert!(register.root_published().any(|(at, _)| at >= through.0), "a covered root answers for what the drop takes");
+}
+
 /// Seals `writer`'s parked root and stores its object, then stops before the register write that ends a park.
 async fn park_stopped_before_registration(cell: &Cell, writer: &mut WriterCore) -> Versioned<Head> {
     let parked = writer.seat_lifecycle().park_cold().await.unwrap();
@@ -1109,7 +1140,7 @@ async fn a_parked_segment_outlives_a_seal_the_register_does_not_select() {
 
     let refused = writer.write_view().drop_parked_history(&handle, &parked_on, coverage).await.unwrap_err();
     assert_eq!(refused.code, crate::errors::PARK_TAIL_RETAINED);
-    let refused = writer.write_view().trim_basis(&handle, rtdb_reclaim_ledger::collection::TrimEvidence::Parked(coverage)).await.err().expect("an unregistered checkpoint lets no record go");
+    let refused = writer.write_view().trim_basis(&handle, rtdb_reclaim_ledger::collection::TrimEvidence::Parked(coverage.clone())).await.err().expect("an unregistered checkpoint lets no record go");
     assert_eq!(refused.code, crate::errors::PARK_TAIL_RETAINED);
     assert!(log.holds_key(parked_on.id));
     assert!(rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref())
@@ -1459,6 +1490,39 @@ async fn a_parked_restore_writes_and_archives_the_first_batch_of_its_successor()
     assert_eq!(super::visible_docs(&woken).await, 1);
 }
 
+/// A restore registers its root after its seal, as a park does. A register that covers a cut past that root must refuse
+/// the restore before its record, or every retry would meet the refusal with the head already sealed.
+#[tokio::test]
+async fn a_restore_below_the_newest_covered_root_is_refused_with_the_parked_head_in_place() {
+    use rtdb_history::lineage::restore::RestoreScopeChange;
+    use rtdb_reclaim_ledger::collection::CollectionRecords;
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    let first = writer.apply_transaction(&put(1, 1, "kept")).await.unwrap();
+    writer.apply_transaction(&put(2, 2, "undone")).await.unwrap();
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    let base = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+    let parked_segment = base.value.checkpoint().unwrap().genesis().id();
+    let past = (base.value.recorded().0 + 100, [7; 32]);
+    let own = ColdImage::of_cold_head(&base.value).unwrap().parked_publication(DATABASE).unwrap();
+    CollectionRecords::new(cell.store.as_ref()).write_root_register(DATABASE, base.version.0, [past], [own]).await.unwrap();
+
+    let mut restorer = cell.storage.reader_state(DATABASE).await.unwrap();
+    let scope = RestoreScopeChange {
+        database: DATABASE.into_bytes(), retry_digest: [7; 32], kept_database: None,
+        predecessor_epoch: base.version.0, successor_epoch: base.version.0 + 1,
+        pool: handle.db.pool.name.as_str().into(), cell: handle.db.cell.as_str().into(), cut_time_micros: None, proof: None,
+    };
+    let to = rtdb_value::coord::TerminalCut { position: first.basis.position(), time_micros: Some(first.system_time.0) };
+    let refused = restorer.forks().restore_cold_cut(&handle, to, base.version, scope, None).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_reclaim_ledger::errors::ROOT_REGRESSED);
+    assert_eq!(handle.head().await.unwrap(), base);
+    assert!(log.holds_key(parked_segment), "the refusal comes before the parked segment is dropped");
+}
+
 /// A cut at which no batch assigned a time, here a root whose records are the wake's and the park's, reads no time
 /// rather than an unretained one: the time a `seal_terminal` expects there is absent. A batch written since reads its
 /// own.
@@ -1605,7 +1669,7 @@ async fn collector_resume_cannot_delete_a_key_while_writer_drop_is_refused_as_ne
 
     let records = CollectionRecords::new(cell.store.as_ref());
     let roots = cell.storage.parent_roots();
-    let basis = writer.write_view().trim_basis(&log, rtdb_reclaim_ledger::collection::TrimEvidence::Parked(coverage)).await.unwrap();
+    let basis = writer.write_view().trim_basis(&log, rtdb_reclaim_ledger::collection::TrimEvidence::Parked(coverage.clone())).await.unwrap();
     let send = records.drop_journalled_segment(
         &writing, &segment, coverage.through, &basis, roots.as_ref(), || async { Ok(()) },
     );
@@ -2064,7 +2128,7 @@ async fn a_covered_resume_refused_as_not_found_keeps_a_live_segment_pending() {
     let extent = SegmentExtent::fenced(&segment.genesis, coverage.through);
     let id = Uuid::from_u128(segment.id.0);
     records.record_outstanding_segment_drop(DATABASE, id, extent).await.unwrap();
-    let basis = writer.write_view().trim_basis(&log, rtdb_reclaim_ledger::collection::TrimEvidence::Parked(coverage)).await.unwrap();
+    let basis = writer.write_view().trim_basis(&log, rtdb_reclaim_ledger::collection::TrimEvidence::Parked(coverage.clone())).await.unwrap();
     let rejected = records.drop_journalled_segment(
         &log, &segment, coverage.through, &basis, roots.as_ref(), || async { Err(rtdb_log::no_writer()) },
     ).await;
@@ -2130,7 +2194,7 @@ async fn archived_birth_evidence_is_collected_strictly_below_the_committed_floor
     let available = child.segments.read(&segment, at, 1).await.unwrap();
     assert!(writer.db_log.open_frame(&available, at, &segment).await.unwrap().is_some());
     let coverage = cold.value.checkpoint().unwrap();
-    let basis = writer.write_view().trim_basis(&child, rtdb_reclaim_ledger::collection::TrimEvidence::Parked(coverage)).await.unwrap();
+    let basis = writer.write_view().trim_basis(&child, rtdb_reclaim_ledger::collection::TrimEvidence::Parked(coverage.clone())).await.unwrap();
     let above = Lsn(coverage.through.0 + 1);
     assert!(writer.write_view().puncture_segment_records(&child, &segment, above, &basis).await.is_err(), "nothing above the basis goes");
     assert!(writer.db_log.open_frame(&available, at, &segment).await.unwrap().is_some());
@@ -2495,7 +2559,7 @@ async fn prefix_disposal_refuses_a_forked_genesis_segment_without_a_durable_birt
     let manifest = rtdb_blob::key::ObjectKey::new(format!("{}/manifest", rtdb_reclaim_ledger::receipt_seals::prefix("test", CHILD))).unwrap();
     cell.lose(&manifest).await;
     let coverage = cold.value.checkpoint().unwrap();
-    let basis = writer.write_view().trim_basis(&child, rtdb_reclaim_ledger::collection::TrimEvidence::Parked(coverage)).await.unwrap();
+    let basis = writer.write_view().trim_basis(&child, rtdb_reclaim_ledger::collection::TrimEvidence::Parked(coverage.clone())).await.unwrap();
     let refused = writer.write_view()
         .puncture_segment_records(&child, &genesis, coverage.through, &basis)
         .await
@@ -5368,7 +5432,8 @@ async fn takeover_after_the_boundary_control_lands_before_promotion() {
     let image = ColdImage::of_cold_head(&sealed.value).unwrap();
     let ColdRoot::Root(root) = image.decode().unwrap() else { panic!("parked checkpoint") };
     let stored = rtdb_fold_persisted::durable_roots::publication::put_cold(&cell.store, DATABASE, own.epoch.0, &image).await.unwrap();
-    let refused = third.flush_read().register_parked_root(own, &hot, stored).await.unwrap_err();
+    let admission = records.admit_park(DATABASE, image.through.0).await.unwrap();
+    let refused = third.flush_read().register_parked_root(own, &hot, admission, stored).await.unwrap_err();
     assert_eq!(refused.code, crate::errors::PARK_HEAD, "a Hot head names no parked root, whatever object was written");
     let final_roots = records.read_root_register(DATABASE).await.unwrap().unwrap();
     assert_eq!(final_roots.root_published().collect::<Vec<_>>(), [(image.through.0, root.root_publish.root)]);

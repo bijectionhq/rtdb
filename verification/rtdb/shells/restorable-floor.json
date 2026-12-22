@@ -282,7 +282,7 @@
         "rust/crates/reclaim-ledger/src/collection/trim.rs"
       ],
       "require": {
-        "a trim basis is a registered root that opens and reaches the cut": "(?s)pub fn covers\\(&self, db: &DbRef, through: Lsn\\) -> bool \\{\\s*self\\.checkpoint\\(\\)\\.db\\.same_database\\(db\\) && through <= self\\.through\\s*\\}.*?let register = self\\.read_root_register\\(log\\.database\\(\\)\\)\\.await\\?;\\s*let checkpoint = evidence\\.checkpoint\\(\\);\\s*let registered = register\\.is_some_and\\(\\|register\\| match evidence \\{\\s*TrimEvidence::Published \\{ catalog, checkpoint \\} =>\\s*register\\.published_image\\(\\(checkpoint\\.through\\.0, catalog\\), &checkpoint\\.root\\)\\.is_some\\(\\),\\s*TrimEvidence::Parked\\(sealed\\) => register\\.selects_seal\\(sealed\\),\\s*\\}\\);\\s*if !registered \\{ return Ok\\(Err\\(TrimRefusal::Unregistered\\)\\); \\}\\s*let through = opened\\.await\\?\\.min\\(checkpoint\\.through\\);\\s*match log\\.name_checkpoint\\(checkpoint, roots\\)\\.await \\{\\s*Ok\\(named\\) => Ok\\(Ok\\(TrimBasis \\{ named, through \\}\\)\\),"
+        "a trim basis is a registered root that opens and reaches the cut": "(?s)pub fn covers\\(&self, db: &DbRef, through: Lsn\\) -> bool \\{ self\\.cut\\.covers\\(db, through\\) \\}.*?let register = self\\.read_root_register\\(log\\.database\\(\\)\\)\\.await\\?;\\s*let Some\\(selected\\) = register\\.and_then\\(\\|register\\| register\\.select\\(evidence\\)\\) else \\{\\s*return Ok\\(Err\\(TrimRefusal::Unregistered\\)\\);\\s*\\};\\s*let cut = selected\\.basis\\(opened\\.await\\?\\);\\s*match log\\.name_checkpoint\\(cut\\.checkpoint\\(\\), roots\\)\\.await \\{\\s*Ok\\(named\\) => Ok\\(Ok\\(TrimBasis \\{ cut, named \\}\\)\\)"
       }
     }
   ]

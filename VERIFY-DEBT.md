@@ -1988,7 +1988,19 @@ Written, not run (no cargo, no terraform under the owner rule):
   Nothing was compiled, tested or proved.
   Owes `cargo test --locked -p rtdb-reclaim-ledger -p rtdb-writer`, the Verus area `segment_collection` (`RootRegister::admits_park`) with its control `park_admits_any`,
   and the `restore-chain`, `scoped-delivery`, `seal-evidence`, `seat-roll` and `terminal-successor` shell gates, which read `writer/src/pipeline/park.rs`.
-  Open: a completed restore also registers after its seal and has no earlier check.
+  A restore has the same check since the next entry.
+
+- feat(reclaim-ledger): one verified function edits the root register and one makes a trim basis.
+  Nothing was compiled, tested, proved, elaborated or run through a gate.
+  Owes `cargo test --locked -p rtdb-reclaim-ledger -p rtdb-fold-persisted -p rtdb-erasure -p rtdb-writer -p rtdb-cell -p rtdb-maintenance`, including
+  `a_sealed_head_registers_after_its_object_and_only_at_its_admitted_cut`, `a_trim_basis_outlives_the_entry_it_was_decided_on` and
+  `a_restore_below_the_newest_covered_root_is_refused_with_the_parked_head_in_place`,
+  the Verus area `segment_collection` (`RootRegister::{edited,admit_park,select,newest_cut,keeps_newest,selects_seal}`, `basis::*`, `boundary::{newest_decides,extended,kept_by_cuts}`, `winners::sourced` and the harnesses `trim_then_edit`, `carried_takeover`, `admitted_park`) with its controls `newest_*`, `edit_*`, `admission_moves`, `select_*`, `basis_ignores_opened`, `covers_*` and `limit_past_end`,
+  the link area `register_edit` with its two controls, the Lean module `RTDB.System.Multi.RegisteredDrop` (`shelvedStable`, `shelved`, `reachingStable`, `Trim.licence`, `ownEntryEnds`, `unstoredLoses`),
+  the shell gates `registered-retained-roots`, `restorable-floor`, `frame-commitment`, `edep-restore-head-stamp`, `frame-extension`, `hold-private-rewind`, `inherited-restore`, `seal-evidence`, `seat-roll` and `terminal-successor`, and `check_inventory.py`.
+  Open: a takeover whose replay lacks a logged entry (`winners::carried`) is refused. That a replay never lacks one is not yet proved from the replay token.
+  That a logged entry's object was stored before its publication rests on `Stored` and `Publishable` at the append, and no proof joins them to `RootEdit::brings`.
+  `ParkedObject` and the two joins in `CollectionRecords::{park_checkpoint,trim_basis}` are plain Rust, outside Verus.
 
 - fix(fold-persisted): keep a batch time live until the batch-time table holds it.
   Nothing was compiled or tested.

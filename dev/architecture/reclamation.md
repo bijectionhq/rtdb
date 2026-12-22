@@ -220,10 +220,17 @@ Every root-register edit goes through one passive command, `CollectionRecords::e
 An equal register written by another edit therefore never shares stored bytes or a content-derived tag, so a delayed send scheduled against an earlier revision (for example a first-split release against a hold that was released and taken again) is refused.
 A lost reply is settled by one read-back of the same key through Logkeeper's `settle_tagged_mutation`: the edit's own stored bytes return its answer, another write or absence recomputes the edit, and a still-standing predecessor surfaces `OUTCOME_UNKNOWN`.
 The command never credits an edit from an equal decoded register.
-No edit lowers the newest covered cut: `RootRegister::keeps_newest` compares the two newest entries, and `edit_roots` refuses the write with `rtdb/root-regressed` before it is sent.
+`RootRegister::edited` decides each edit, and only the register it returns can be written.
+It keeps a covered root at or beyond every cut covered before: `RootRegister::keeps_newest` compares the two newest cuts, and `edit_roots` answers a refusal with `rtdb/root-regressed` before any send.
 A takeover carries every sealed entry itself and every logged one through its replay, and a park's seal ends at or past every applied record, so neither meets the refusal while the log keeps what it acknowledged.
 A refused takeover fails to open and withdraws its writer. Only disposal removes a register.
-A park asks the same question through `CollectionRecords::admit_park` before it fences its segment, since its own edit follows the seal: a refusal there leaves the head Hot, the log in place and the writer admitting again.
+A park and a restore register their root after their seal, so each first asks `CollectionRecords::admit_park` and carries the `ParkAdmission` it returns to `park_checkpoint`.
+A park asks before it fences its segment: a refusal leaves the head Hot, the log in place and the writer admitting again.
+A restore asks before it drops the parked segment or takes its claim: a refusal leaves the parked head and its segment as they were.
+A resumed restore asks again before it commits its record, and a refusal there gives the claim back.
+The admission is one read of the register, so it can go stale when a writer of a later epoch covers a later cut.
+`RootRegister::edited` decides again on the register it changes and then refuses the edit.
+`CollectionRecords::store_parked` writes the root object under the writer's own claim and returns the `ParkedObject` that `park_checkpoint` also takes, so an entry never precedes its object and a collection cannot take the object in between.
 A caller names its writer epoch with `rtdb_log::AppendAuthority`, which other crates obtain only from an observed head or from the head a seal replaces.
 A fenced writer still holds the lower epoch it installed, so the register compares the epoch on every pass.
 `WriterRoots` carries the history, newest root, proposed upload and required positions of one opened writer, so an edit cannot combine two openings.
@@ -380,6 +387,8 @@ Its records stay, and the writer owes one new root (`WriterCore::unnamed_root`),
 A parked probe that meets this, or whose root a newer one replaced, reports the segment undropped, and the segment goes under the newer root.
 A successor does the same when it opens over a deferred parked segment whose seal the register no longer selects: it records the outstanding drop and serves.
 Nothing above that root's cut goes, so a replacement writer always finds what it recovers from.
+The residual key sweep stops at the lower of the log's drop limit and that cut (`TrimBasis::limit`).
+A drop can land after later writers have replaced the entry it was decided on, since every edit keeps a covered root at or beyond that cut.
 Absent a covering checkpoint, eligible listing, purged barrier, fresh ownership or collection reporter, the live key remains held.
 A delayed primary landing instead permits regional follow and independent confirmation by name.
 An explicit raise keeps its collection due through a park and through suspension.

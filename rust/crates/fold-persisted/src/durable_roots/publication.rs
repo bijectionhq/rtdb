@@ -15,7 +15,7 @@ pub use stored::{Publishable, Stored, claim_outlasts};
 use rtdb_unit_store::unit_store::UnitStore;
 use logkeeper_contract::{Checkpoint, Lsn, RootBasis, SegmentId, root_digest};
 use rtdb_catalog::publish::RootPublish;
-use rtdb_reclaim_ledger::collection::{CollectionRecords, PublishedRoot, RootRegister, TrimEvidence};
+use rtdb_reclaim_ledger::collection::{CollectionRecords, ParkedObject, PublishedRoot, RootRegister, TrimEvidence};
 use super::{ColdImage, ColdRoot, RootNamed, RootRef, carried_checkpoint, malformed, object_at, object_keys_at, root_object, select_image};
 use rtdb_value::error::Result;
 use uuid::Uuid;
@@ -78,8 +78,8 @@ impl PublishedCheckpoint {
     pub fn into_checkpoint(self) -> Checkpoint { self.checkpoint }
 
     /// What the ledger's trim decision checks against the register.
-    pub fn trim_evidence(&self) -> TrimEvidence<'_> {
-        TrimEvidence::Published { catalog: self.catalog, checkpoint: &self.checkpoint }
+    pub fn trim_evidence(&self) -> TrimEvidence {
+        TrimEvidence::Published { catalog: self.catalog, checkpoint: self.checkpoint.clone() }
     }
 
     /// Recheck this database's current registration before retirement.
@@ -116,18 +116,6 @@ pub async fn put_root_leased(
     Ok(stored::stored(root.root_publish.clone(), expires))
 }
 
-/// A parked root's object is in the store under the checkpoint its sealed head carries. Only [`put_cold`] and its repair
-/// form one, and a parked publication is registered only from one, so the register never names a parked root whose object
-/// was not written. Until then the `Cold` head itself is the root's image.
-#[derive(Debug)]
-pub struct ParkedObject {
-    checkpoint: logkeeper_contract::RootReference,
-}
-
-impl ParkedObject {
-    pub fn stands_for(&self, checkpoint: &Checkpoint) -> bool { self.checkpoint == checkpoint.reference() }
-}
-
 /// Writes the root object of a `Cold` head after the log supplies its sealed checkpoint. A wake writes it
 /// again when it is missing, so a crash between the two leaves nothing a
 /// failover walks to without its object.
@@ -135,17 +123,20 @@ pub async fn put_cold(store: &UnitStore, db: Uuid, epoch: u64, image: &ColdImage
     let (RootBasis::Checkpoint(checkpoint), ColdRoot::Root(_)) = (&image.basis, image.decode()?) else {
         return Err(malformed("a parked root object requires a Checkpoint basis"));
     };
-    put_object(store, db, epoch, 0, image).await?;
-    Ok(ParkedObject { checkpoint: checkpoint.reference() })
+    image.require_owner(db)?;
+    let bytes = image.object().encode()?;
+    let object = root_object(db, image.through, epoch, &bytes)?;
+    CollectionRecords::new(store).store_parked(db, epoch, checkpoint, &object, bytes).await
 }
 
 /// [`put_cold`] when `db` holds no root object at `image`'s position: a wake's repair of a park whose seal
-/// landed and whose object did not.
-pub async fn put_cold_if_missing(store: &UnitStore, db: Uuid, epoch: u64, image: &ColdImage) -> Result<ParkedObject> {
+/// landed and whose object did not. An object it finds can lie under an ended claim, so it is no [`ParkedObject`]. A wake
+/// registers through [`super::register_woken_root`], which opens the object first.
+pub async fn put_cold_if_missing(store: &UnitStore, db: Uuid, epoch: u64, image: &ColdImage) -> Result<()> {
     let checkpoint = image.basis.checkpoint().ok_or_else(|| malformed("a parked root needs its checkpoint"))?;
     match object_at(store, db, image.through, RootNamed::Checkpoint(&checkpoint.reference())).await {
-        Ok(_) => Ok(ParkedObject { checkpoint: checkpoint.reference() }),
-        Err(error) if error.is(&rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::MissingObject)) => put_cold(store, db, epoch, image).await,
+        Ok(_) => Ok(()),
+        Err(error) if error.is(&rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::MissingObject)) => put_cold(store, db, epoch, image).await.map(drop),
         Err(error) => Err(error),
     }
 }

@@ -108,6 +108,12 @@ mod register;
 #[path = "../../../../rust/crates/reclaim-ledger/src/collection/boundary.rs"]
 mod boundary;
 
+#[path = "../../../../rust/crates/reclaim-ledger/src/collection/edit.rs"]
+mod edit;
+
+#[path = "../../../../rust/crates/reclaim-ledger/src/collection/basis.rs"]
+mod basis;
+
 #[path = "../../../../rust/crates/reclaim-ledger/src/collection/validation.rs"]
 mod validation;
 
@@ -679,6 +685,75 @@ fn installed_checkpoint(
     let mut inspected = Ghost(0nat);
     let admitted = register.published_image(winner, &candidate, &mut inspected).is_some();
     Some((winner, admitted))
+}
+
+/// Decide a drop, then let another writer edit the same register before
+/// the drop lands. Whatever the edit is, a covered root still lies at or
+/// beyond every record that the basis lets go.
+fn trim_then_edit(
+    register: register::RootRegister, evidence: basis::TrimEvidence, opened: Lsn,
+    epoch: u64, change: edit::RootEdit<'_>,
+) -> (out: Option<(basis::TrimCut, edit::Edited)>)
+    requires register.consistent(), change.offered(),
+    ensures
+        out matches Some((given, edited)) ==> {
+            &&& given.named() == evidence.named()
+            &&& given.end() <= evidence.named().through.0 && given.end() <= opened.0
+            &&& boundary::answers(edited.held().covered@, Some(given.end()))
+        },
+        out.is_none() ==> !evidence.selected_by(register) || register.epoch > epoch
+            || change.regresses(register, epoch),
+{
+    let ghost before = register.covered@;
+    let ghost at = evidence.named().through.0;
+    let given = register.select(evidence)?.basis(opened);
+    proof { basis::lower(before, at, given.end()); }
+    match register.edited(epoch, change) {
+        Ok(edited) => {
+            proof { basis::carried_on(before, edited.held().covered@, given.end()); }
+            Some((given, edited))
+        }
+        Err(_) => None,
+    }
+}
+
+/// A takeover whose replay carries the logged entries is never refused.
+fn carried_takeover(
+    register: register::RootRegister, epoch: u64, history: &coverage::RootHistory,
+    newest: Option<RegisteredRoot>, staging: Option<RegisteredRoot>,
+    required: &std::collections::BTreeSet<u64>,
+) -> (out: Option<edit::Edited>)
+    requires
+        register.consistent(), register.epoch <= epoch, coverage::ordered(history.covered@),
+        vstd::std_specs::btree::btree_set_inv(required),
+        winners::carried(register.covered@, register.epoch == epoch, history.covered@),
+    ensures out matches Some(edited) && edited.held().consistent(),
+{
+    match register.edited(epoch, edit::RootEdit::Writer { history, newest, staging, required }) {
+        Ok(edited) => Some(edited),
+        Err(edit::Refused::Fenced) => { assert(false); None }
+        Err(edit::Refused::Regressed) => { assert(false); None }
+    }
+}
+
+/// A sealed head that the register admitted registers its root. The check
+/// comes before the seal, so an unchanged register cannot refuse afterwards.
+fn admitted_park(
+    register: register::RootRegister, epoch: u64, database: u128, root: RegisteredRoot, checkpoint: &Checkpoint,
+) -> (out: Option<edit::Edited>)
+    requires register.consistent(), register.epoch <= epoch,
+    ensures
+        out.is_some() == (coverage::bound(database, root, *checkpoint) && !register.newer(root.0)),
+{
+    let admission = register.admit_park(database, root.0)?;
+    let record = CoveredRoot::from_checkpoint(database, root, checkpoint)?;
+    let own = admission.names(database, root.0);
+    assert(own);
+    match register.edited(epoch, edit::RootEdit::Park(record)) {
+        Ok(edited) => Some(edited),
+        Err(edit::Refused::Fenced) => { assert(false); None }
+        Err(edit::Refused::Regressed) => { assert(false); None }
+    }
 }
 
 /// Freeze, lose the older journal, open the image and shrink the set

@@ -176,6 +176,10 @@ pub(super) open spec fn carried(prior: Seq<RegisteredEntry>, all: bool, replay: 
         || exists|j: int| 0 <= j < replay.len() && prior[i].root.0 <= (#[trigger] replay[j]).root.0
 }
 
+pub(super) open spec fn replayed(replay: Seq<CoveredRoot>, entry: RegisteredEntry) -> bool {
+    exists|j: int| 0 <= j < replay.len() && (#[trigger] replay[j]).observation() == entry
+}
+
 proof fn crowned(prior: Seq<RegisteredEntry>, all: bool, replay: Seq<CoveredRoot>, at: u64) -> (top: u64)
     requires winner(prior, all, replay, at).is_some(),
     ensures top >= at, greatest(prior, all, replay, top),
@@ -217,6 +221,31 @@ proof fn retained(
         let k = choose|k: int| holds(out, top, k);
         assert(holds(out, top, k));
         assert(at <= out[k].root.0);
+    }
+}
+
+// A selection invents nothing. Each entry was held before or was replayed.
+pub(super) proof fn sourced(
+    prior: Seq<RegisteredEntry>, all: bool, replay: Seq<CoveredRoot>, wanted: Set<u64>, out: Seq<RegisteredEntry>,
+)
+    requires selects(prior, all, replay, wanted, out),
+    ensures forall|i: int| 0 <= i < out.len() ==> prior.contains(#[trigger] out[i]) || replayed(replay, out[i]),
+{
+    assert forall|i: int| 0 <= i < out.len() implies
+        prior.contains(#[trigger] out[i]) || replayed(replay, out[i]) by {
+        let at = out[i].root.0;
+        found(out, at, i);
+        assert(lookup(out, at) == Some(out[i]));
+        assert(winner(prior, all, replay, at) == Some(out[i]));
+        if offered(prior, all, at).is_some() {
+            let k = choose|k: int| holds(prior, at, k);
+            assert(holds(prior, at, k));
+            assert(prior[k] == out[i]);
+        } else {
+            let k = choose|k: int| holds(replay, at, k);
+            assert(holds(replay, at, k));
+            assert(replay[k].observation() == out[i]);
+        }
     }
 }
 

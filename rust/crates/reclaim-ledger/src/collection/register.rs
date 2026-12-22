@@ -232,6 +232,24 @@ impl RootRegister {
         }
     }
 
+    pub closed spec fn sealed_at(self, at: u64, object: [u8; 32], i: int) -> bool {
+        &&& 0 <= i < self.covered@.len()
+        &&& self.covered@[i].root.0 == at
+        &&& PublishedRoot(&self.covered@[i]).constraint() == Some(object)
+    }
+
+    pub closed spec fn seals(self, at: u64, object: [u8; 32]) -> bool {
+        exists|i: int| self.sealed_at(at, object, i)
+    }
+
+    pub(super) proof fn seal_covers(&self, at: u64, object: [u8; 32])
+        requires self.seals(at, object),
+        ensures exists|i: int| 0 <= i < self.covered@.len() && (#[trigger] self.covered@[i]).root.0 == at,
+    {
+        let i = choose|i: int| self.sealed_at(at, object, i);
+        assert(self.covered@[i].root.0 == at);
+    }
+
     pub closed spec fn listed(self, root: RegisteredRoot) -> bool {
         exists|i: int| 0 <= i < self.covered@.len() && self.covered@[i].root == root
     }
@@ -439,6 +457,32 @@ impl RootRegister {
         let entry = self.publication(root, #[cfg(verus_keep_ghost)] inspected)?;
         if entry.admits(object) { Some(entry) } else { None }
     }
+
+    /// Whether a covered entry holds the whole-image seal of `checkpoint`'s own object at its cut. A pending root,
+    /// another object at that cut and a catalog-only entry do not.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.seals(checkpoint.through.0, checkpoint.root)))]
+    pub fn selects_seal(&self, checkpoint: &logkeeper_contract::Checkpoint) -> bool {
+        let mut i = 0;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                i <= self.covered@.len(),
+                forall|j: int| 0 <= j < i ==> !self.sealed_at(checkpoint.through.0, checkpoint.root, j),
+            decreases self.covered@.len() - i,
+        ))]
+        while i < self.covered.len() {
+            let entry = PublishedRoot(&self.covered[i]);
+            let own = match entry.object() { Some(held) => digest_eq(&held, &checkpoint.root), None => false };
+            if own && entry.root().0 == checkpoint.through.0 {
+                #[cfg(verus_keep_ghost)]
+                proof! { assert(self.sealed_at(checkpoint.through.0, checkpoint.root, i as int)); }
+                return true;
+            }
+            i += 1;
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! { assert forall|j: int| !self.sealed_at(checkpoint.through.0, checkpoint.root, j) by {} }
+        false
+    }
 }
 
 #[cfg(not(verus_keep_ghost))]
@@ -449,12 +493,5 @@ impl RootRegister {
 
     pub fn root_published(&self) -> impl Iterator<Item = RegisteredRoot> + '_ {
         self.published_objects().map(PublishedRoot::root)
-    }
-
-    /// Whether a covered entry holds the whole-image seal of `checkpoint`'s own object at its cut. A pending root,
-    /// another object at that cut and a catalog-only entry do not.
-    pub fn selects_seal(&self, checkpoint: &logkeeper_contract::Checkpoint) -> bool {
-        self.published_objects()
-            .any(|entry| entry.root().0 == checkpoint.through.0 && entry.object() == Some(checkpoint.root))
     }
 }

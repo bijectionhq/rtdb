@@ -1,4 +1,9 @@
 {
+  "register_edit": {
+    "rust/crates/reclaim-ledger/src/collection/boundary.rs": {
+      "cuts_kept": "RTDB.System.Multi.RegisteredDrop.Kept"
+    }
+  },
   "change_posting": {
     "rust/crates/value/src/index_key/ordered.rs": {
       "ordered_spec": "RTDB.Core.ChangePosting.ordered"

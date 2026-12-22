@@ -454,13 +454,13 @@ impl WriteView<'_> {
     /// The ledger's trim decision for a checkpoint whose object opens as this database's root, since a replacement writer
     /// has nothing else to recover from.
     pub(super) async fn trim_decision(
-        &self, log: &DatabaseLog, evidence: TrimEvidence<'_>,
+        &self, log: &DatabaseLog, evidence: TrimEvidence,
     ) -> Result<std::result::Result<TrimBasis, TrimRefusal>> {
         use rtdb_fold_persisted::durable_roots::{ColdRoot, RootNamed, object_at};
 
         let database = self.database.options.database;
         let store = self.database.store.as_ref();
-        let checkpoint = evidence.checkpoint();
+        let checkpoint = evidence.checkpoint().clone();
         let opened = async {
             let image = object_at(store, database, checkpoint.through, RootNamed::Checkpoint(&checkpoint.reference())).await?;
             if logkeeper_contract::root_digest(&image.root) != checkpoint.root { return Err(invalid_evidence()); }
@@ -472,7 +472,7 @@ impl WriteView<'_> {
     }
 
     /// [`Self::trim_decision`] for a caller that can only try again later.
-    pub(super) async fn trim_basis(&self, log: &DatabaseLog, evidence: TrimEvidence<'_>) -> Result<TrimBasis> {
+    pub(super) async fn trim_basis(&self, log: &DatabaseLog, evidence: TrimEvidence) -> Result<TrimBasis> {
         self.trim_decision(log, evidence).await?.map_err(records_kept)
     }
 
@@ -489,7 +489,7 @@ impl WriteView<'_> {
         if matches!(state, Some(rtdb_reclaim_ledger::collection::SegmentRetirementState::Settled(_))) {
             return Ok(());
         }
-        let basis = &self.trim_basis(log, TrimEvidence::Parked(coverage)).await?;
+        let basis = &self.trim_basis(log, TrimEvidence::Parked(coverage.clone())).await?;
         let drop = records.drop_journalled_segment(log, segment, coverage.through, basis, roots.as_ref(),
             || self.puncture_segment_records(log, segment, coverage.through, basis)).await;
         match drop {

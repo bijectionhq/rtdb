@@ -11,7 +11,7 @@ use super::validation::before;
 #[cfg(not(verus_keep_ghost))]
 use crate::root_history::RootHistory;
 #[cfg(verus_keep_ghost)]
-use super::{coverage::{self, RootHistory}, validation::{self, ascending, precedes}};
+use super::{coverage::{self, RootHistory}, validation::{self, ascending, precedes}, winners::positions};
 #[cfg(verus_keep_ghost)]
 use super::register::Coverage;
 #[cfg(verus_keep_ghost)]
@@ -30,6 +30,84 @@ pub(super) open spec fn positioned(entries: Seq<RegisteredEntry>) -> bool {
 pub(super) open spec fn reaches(old: Seq<RegisteredEntry>, new: Seq<RegisteredEntry>) -> bool {
     forall|i: int| 0 <= i < old.len() ==> exists|j: int| 0 <= j < new.len()
         && (#[trigger] old[i]).root.0 <= (#[trigger] new[j]).root.0
+}
+
+// The same statement over the cuts alone. It is linked to the Lean contract
+// `RegisteredDrop.Kept` in verification/rtdb/link/areas/register_edit.
+pub(super) open spec fn cuts_kept(old: Seq<u64>, new: Seq<u64>) -> bool {
+    forall|i: int| #![trigger old[i]] 0 <= i < old.len() ==>
+        exists|j: int| #![trigger new[j]] 0 <= j < new.len() && old[i] <= new[j]
+}
+
+pub(super) proof fn kept_by_cuts(old: Seq<RegisteredEntry>, new: Seq<RegisteredEntry>)
+    ensures reaches(old, new) == cuts_kept(positions(old), positions(new)),
+{
+    let a = positions(old);
+    let b = positions(new);
+    if reaches(old, new) {
+        assert forall|i: int| #![trigger a[i]] 0 <= i < a.len() implies
+            exists|j: int| #![trigger b[j]] 0 <= j < b.len() && a[i] <= b[j] by {
+            assert(a[i] == old[i].root.0);
+            let j = choose|j: int| 0 <= j < new.len() && old[i].root.0 <= (#[trigger] new[j]).root.0;
+            assert(b[j] == new[j].root.0);
+        }
+    }
+    if cuts_kept(a, b) {
+        assert forall|i: int| 0 <= i < old.len() implies exists|j: int| 0 <= j < new.len()
+            && (#[trigger] old[i]).root.0 <= (#[trigger] new[j]).root.0 by {
+            assert(a[i] == old[i].root.0);
+            let j = choose|j: int| #![trigger b[j]] 0 <= j < b.len() && a[i] <= b[j];
+            assert(b[j] == new[j].root.0);
+            assert(old[i].root.0 <= new[j].root.0);
+        }
+    }
+}
+
+// Some covered root answers for every position through `at`.
+pub(super) open spec fn answers(entries: Seq<RegisteredEntry>, at: Option<u64>) -> bool {
+    at matches Some(at) ==> exists|j: int| 0 <= j < entries.len() && at <= (#[trigger] entries[j]).root.0
+}
+
+pub(super) open spec fn newest_of(entries: Seq<RegisteredEntry>, at: Option<u64>) -> bool {
+    match at {
+        Some(at) => entries.len() > 0 && at == entries.last().root.0,
+        None => entries.len() == 0,
+    }
+}
+
+// Answering for the newest cut is the whole contract of an edit.
+pub(super) proof fn newest_decides(old: Seq<RegisteredEntry>, held: Option<u64>, new: Seq<RegisteredEntry>)
+    requires positioned(old), newest_of(old, held),
+    ensures answers(new, held) == reaches(old, new),
+{
+    if let Some(at) = held {
+        let last = old.len() - 1;
+        assert(old[last].root.0 == at);
+        if answers(new, held) {
+            let j = choose|j: int| 0 <= j < new.len() && at <= (#[trigger] new[j]).root.0;
+            assert forall|i: int| 0 <= i < old.len() implies exists|j: int| 0 <= j < new.len()
+                && (#[trigger] old[i]).root.0 <= (#[trigger] new[j]).root.0 by {
+                if i < last { assert(old[i].root.0 < old[last].root.0); }
+                assert(old[i].root.0 <= new[j].root.0);
+            }
+        }
+        if reaches(old, new) {
+            let j = choose|j: int| 0 <= j < new.len() && old[last].root.0 <= (#[trigger] new[j]).root.0;
+            assert(at <= new[j].root.0);
+        }
+    }
+}
+
+// An edit that only adds entries keeps every cut.
+pub(super) proof fn extended(old: Seq<RegisteredEntry>, new: Seq<RegisteredEntry>)
+    requires old.len() <= new.len(), forall|i: int| 0 <= i < old.len() ==> #[trigger] new[i] == old[i],
+    ensures reaches(old, new),
+{
+    assert forall|i: int| 0 <= i < old.len() implies exists|j: int| 0 <= j < new.len()
+        && (#[trigger] old[i]).root.0 <= (#[trigger] new[j]).root.0 by {
+        assert(new[i] == old[i]);
+        assert(old[i].root.0 <= new[i].root.0);
+    }
 }
 
 impl RootRegister {
@@ -551,38 +629,38 @@ impl RootRegister {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !self.newer(at)))]
     pub(super) fn admits_park(&self, at: u64) -> bool { self.winner(at, true).is_ok() }
 
-    /// Whether `next` still covers a root at or beyond every cut this register covers.
-    /// The newest entry is stored last, so the two newest cuts decide it.
+    /// The newest covered cut. Covered roots ascend, so it is stored last.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures newest_of(self.covered@, out)))]
+    pub(super) fn newest_cut(&self) -> Option<u64> {
+        let n = self.covered.len();
+        if n == 0 { None } else { Some(self.covered[n - 1].root.0) }
+    }
+
+    /// Whether this register still covers a root at or beyond `held`, the newest cut covered before an edit. That
+    /// decides it for every cut covered then ([`reaches`], by `newest_decides`).
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        requires self.consistent(), next.consistent(),
-        ensures out == reaches(self.covered@, next.covered@),
+        requires self.consistent(),
+        ensures out == answers(self.covered@, held),
     ))]
-    pub(super) fn keeps_newest(&self, next: &Self) -> bool {
-        let held = self.covered.len();
-        let kept = next.covered.len();
-        if held == 0 { return true; }
-        if kept == 0 {
-            #[cfg(verus_keep_ghost)]
-            proof! { assert(self.covered@[0].root.0 >= 0); }
-            return false;
-        }
-        let out = self.covered[held - 1].root.0 <= next.covered[kept - 1].root.0;
+    pub(super) fn keeps_newest(&self, held: Option<u64>) -> bool {
+        let out = match (held, self.newest_cut()) {
+            (None, _) => true,
+            (Some(_), None) => false,
+            (Some(held), Some(kept)) => held <= kept,
+        };
         #[cfg(verus_keep_ghost)]
         proof! {
-            let old = self.covered@;
-            let new = next.covered@;
-            if out {
-                assert forall|i: int| 0 <= i < old.len() implies exists|j: int| 0 <= j < new.len()
-                    && (#[trigger] old[i]).root.0 <= (#[trigger] new[j]).root.0 by {
-                    if i < held - 1 { assert(old[i].root.0 < old[held - 1].root.0); }
-                    assert(old[i].root.0 <= new[kept - 1].root.0);
+            let new = self.covered@;
+            if held is Some && new.len() > 0 {
+                let at = held.unwrap();
+                let last = new.len() - 1;
+                if out {
+                    assert(at <= new[last].root.0);
+                } else {
+                    assert forall|j: int| 0 <= j < new.len() implies (#[trigger] new[j]).root.0 < at by {
+                        if j < last { assert(new[j].root.0 < new[last].root.0); }
+                    }
                 }
-            } else {
-                assert forall|j: int| 0 <= j < new.len() implies
-                    (#[trigger] new[j]).root.0 < old[held - 1].root.0 by {
-                    if j < kept - 1 { assert(new[j].root.0 < new[kept - 1].root.0); }
-                }
-                assert(!reaches(old, new));
             }
         }
         out
@@ -867,6 +945,8 @@ impl RootRegister {
         requires old(self).epoch <= epoch, old(self).consistent(),
         ensures
             out.is_none() == old(self).newer(root.0),
+            final(self).consistent(), final(self).covered@ == old(self).covered@,
+            out.is_some() ==> final(self).epoch == epoch,
             out.is_none() ==> *final(self) == *old(self),
             out matches Some(held) ==> held == old(self).answer(root)
                 && old(self).staged(*final(self), epoch, root),

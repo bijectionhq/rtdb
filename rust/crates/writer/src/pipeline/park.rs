@@ -29,6 +29,8 @@ pub struct ColdParked {
     pub due: DueSet,
     pub owes_maintenance: bool,
     pub(super) recorded: RecordedCut,
+    /// Taken before the fence. The seal registers the root with it.
+    pub(super) admission: rtdb_reclaim_ledger::collection::ParkAdmission,
 }
 
 /// The prepared final root and the segment authority that can certify it before a park fences.
@@ -124,7 +126,7 @@ impl SeatLifecycle<'_> {
             self.database.flush_writer().open_for_checkpoint(writer_epoch).await?;
             let end = self.database.state().head;
             // The register's own refusal would come once the head is Cold, where every later wake would meet it again.
-            rtdb_reclaim_ledger::collection::CollectionRecords::new(self.database.store.as_ref())
+            let admission = rtdb_reclaim_ledger::collection::CollectionRecords::new(self.database.store.as_ref())
                 .admit_park(self.database.options.database, end.0).await?;
             let through = self.database.state().stream.version(end)?;
             let chain = self.database.flush_read().chain_at(through).await?;
@@ -174,7 +176,7 @@ impl SeatLifecycle<'_> {
             if fenced != end {
                 return Err(tail_moving());
             }
-            Ok(ColdParked { due, root, chain: recovered, owes_maintenance, recorded })
+            Ok(ColdParked { due, root, chain: recovered, owes_maintenance, recorded, admission })
         }.await;
         self.end_parking(parked.is_ok());
         match parked {
@@ -217,6 +219,7 @@ impl SeatLifecycle<'_> {
     ) -> Result<Versioned<Head>> {
         let seat = self.database.db_log.seat().cloned().ok_or_else(no_writer)?;
         let own = self.database.seat.phase.opened().ok_or_else(no_writer)?.authority;
+        let admission = parked.admission;
         let version = super::seat::seat_version(&seat).await?;
         let next = parked.root.park(parked.chain)?;
         let sealed = match prepared {
@@ -238,7 +241,7 @@ impl SeatLifecycle<'_> {
                 let image = ColdImage::of_cold_head(&head.value)
                     .ok_or_else(|| Anomaly::from_code(crate::errors::PARK_HEAD, "A park's seal installed no Cold head"))?;
                 let stored = put_cold(self.database.store.as_ref(), self.database.options.database, own.epoch.0, &image).await?;
-                self.database.flush_read().register_parked_root(own, &head, stored).await?;
+                self.database.flush_read().register_parked_root(own, &head, admission, stored).await?;
                 Ok(head)
             }
             Err(WriteError::Definite(Refusal::TailBeyondRoot { .. })) => Err(tail_moving()),

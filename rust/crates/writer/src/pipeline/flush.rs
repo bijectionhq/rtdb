@@ -28,7 +28,7 @@ use rtdb_maintenance::jobs::{JobReply, JobRequest, JobRoot, RetirementOwner};
 use crate::flush_cut::{FlushPolicy, PublicationStores, flush_cut};
 use rtdb_fold_persisted::catalog::roots::write_root;
 use rtdb_blob::key::ObjectKey;
-use rtdb_reclaim_ledger::collection::{CollectionRecords, RegisteredRoot, Retirement, RetirementWrite, TrimBasis, TrimEvidence, TrimRefusal, WriterRoots};
+use rtdb_reclaim_ledger::collection::{CollectionRecords, ParkAdmission, ParkedObject, RegisteredRoot, Retirement, RetirementWrite, TrimBasis, TrimEvidence, TrimRefusal, WriterRoots};
 use rtdb_unit_store::publication::UploadTag;
 use rtdb_unit_store::publication::WriterEpoch;
 use rtdb_unit_store::unit_store::LineageStore;
@@ -42,7 +42,7 @@ use {
 use crate::due::{Disposition, DueSet};
 use super::{AppendAuthority, WriterCore};
 use rtdb_tx::replay::{BoundaryError, Committed, CutTip, PendingCut, SegmentOpening, SegmentStart};
-use rtdb_fold_persisted::durable_roots::{RootRef, publication::{ParkedObject, Publishable, PublishedCheckpoint, Stored, claim_outlasts}};
+use rtdb_fold_persisted::durable_roots::{RootRef, publication::{Publishable, PublishedCheckpoint, Stored, claim_outlasts}};
 use rtdb_log::segment_log::next;
 
 /// The window a root cut's `Collect` due item is rounded up to.
@@ -324,7 +324,7 @@ impl ResidualSweep {
             seat.stand().mark_fenced();
             return Err(no_writer());
         }
-        let drop_limit = self.basis.checkpoint().through.min(database.drop_limit());
+        let drop_limit = self.basis.limit(database.drop_limit());
         if observed.head.version != self.auth.head_version()
             || self.auth.drop_limit() != drop_limit || records.read_root_register(db).await? != self.register
             || self.basis.checkpoint().verify(log.verifier.as_ref(), database.options.parent_roots.as_ref()).await.is_err()
@@ -1952,7 +1952,7 @@ impl FlushWriter<'_> {
         }
         let trimmed = match carried.as_ref() {
             Some(published) => published.trim_evidence(),
-            None => TrimEvidence::Parked(coverage),
+            None => TrimEvidence::Parked(coverage.clone()),
         };
         let decided = self.database.write_view().trim_decision(&seat.log, trimmed).await?;
         let basis = &match decided {
@@ -1964,6 +1964,7 @@ impl FlushWriter<'_> {
             }
             Err(refusal) => return Err(super::cut_evidence::records_kept(refusal)),
         };
+        let drop_limit = basis.limit(drop_limit);
         // An unreachable log fails only the drop, which the next flush retries: it fences nothing, so the writer stays.
 
         let result: std::result::Result<(), DropCoveredError> = {
@@ -2153,7 +2154,7 @@ impl FlushWriter<'_> {
                     let header = parked.map_or(checkpoint, |cp| cp.as_ref()).genesis();
                     // The register may have moved past the park's own seal. The segment then goes under the current root.
                     let seal = match parked.filter(|cp| root_register.as_ref().is_some_and(|register| register.selects_seal(cp))) {
-                        Some(cp) => Some(database.write_view().trim_basis(log, TrimEvidence::Parked(cp)).await?),
+                        Some(cp) => Some(database.write_view().trim_basis(log, TrimEvidence::Parked(cp.as_ref().clone())).await?),
                         None => None,
                     };
                     let basis = seal.as_ref().unwrap_or(basis);
@@ -2734,9 +2735,10 @@ impl FlushRead<'_> {
         Ok(())
     }
 
-    /// The seal supplies the publication independently of any proposed upload, and `stored` that its object was written.
+    /// Registers a sealed head. The seal supplies the publication independently of any proposed upload, `admission` that
+    /// the register allowed this end before the seal, and `stored` that its object was written.
     pub(super) async fn register_parked_root(
-        &self, writer_epoch: AppendAuthority, head: &Versioned<Head>, stored: ParkedObject,
+        &self, writer_epoch: AppendAuthority, head: &Versioned<Head>, admission: ParkAdmission, stored: ParkedObject,
     ) -> Result<()> {
         let db = self.database.options.database;
         let image = rtdb_fold_persisted::durable_roots::ColdImage::of_cold_head(&head.value)
@@ -2744,10 +2746,8 @@ impl FlushRead<'_> {
         let published = image.parked_publication(db)?;
         let checkpoint = image.basis.checkpoint()
             .ok_or_else(|| Anomaly::from_code(crate::errors::PARK_HEAD, "The sealed head has no checkpoint"))?;
-        if !stored.stands_for(checkpoint) {
-            return Err(Anomaly::from_code(crate::errors::PARK_HEAD, "The stored root object belongs to another parked head"));
-        }
-        CollectionRecords::new(self.database.store.as_ref()).park_checkpoint(db, writer_epoch, published, checkpoint).await
+        CollectionRecords::new(self.database.store.as_ref())
+            .park_checkpoint(db, writer_epoch, published, checkpoint, admission, stored).await
     }
 }
 

@@ -50,9 +50,12 @@ pub const RETIRED_PREFIX: &str = "collection/retired";
 pub const COLLECTION_FORMAT: u8 = 1;
 
 
+mod basis;
 mod boundary;
 mod codec;
+mod edit;
 mod opening;
+mod parked;
 mod readback;
 mod register;
 mod trim;
@@ -61,7 +64,11 @@ mod winners;
 pub use opening::WriterRoots;
 pub use register::{PublishedRoot, RegisteredRoot, RootRegister};
 pub(crate) use register::{Coverage, CoveredRoot};
-pub use trim::{TrimBasis, TrimEvidence, TrimRefusal};
+pub use basis::TrimEvidence;
+pub use edit::ParkAdmission;
+pub use parked::ParkedObject;
+use edit::{Edited, Refused, RootEdit};
+pub use trim::{TrimBasis, TrimRefusal};
 
 /// Lowercase hex encoding helper used for fixed-width storage key segments.
 pub fn hex(bytes: &[u8]) -> String {
@@ -366,13 +373,13 @@ struct RootWrite {
 }
 
 impl RootWrite {
-    fn schedule(next: &RootRegister, observed: Option<&ObservedRoot>) -> Result<Self> {
+    fn schedule(edited: &Edited, observed: Option<&ObservedRoot>) -> Result<Self> {
         let mut write = WriteId::fresh();
         while observed.is_some_and(|held| held.write == write) {
             write = WriteId::fresh();
         }
         let predecessor = observed.map(|held| (held.tag.clone(), held.bytes.clone()));
-        Ok(Self { predecessor, bytes: next.encode(write)? })
+        Ok(Self { predecessor, bytes: edited.register().encode(write)? })
     }
 
     /// Sends the scheduled bytes once. Only a provider error that may have applied leaves the outcome unknown.
@@ -1024,7 +1031,7 @@ impl<'a> CollectionRecords<'a> {
         &self, database: Uuid, authority: AppendAuthority, root: RegisteredRoot,
     ) -> Result<Option<RegisteredRoot>> {
         let epoch = authority.epoch.0;
-        self.edit_roots(database, epoch, |next| Ok(next.stage(epoch, root))).await
+        self.edit_roots(database, epoch, RootEdit::Stage(root)).await
     }
 
     /// The predecessor's certified complete object binds this observation to a cut.
@@ -1044,12 +1051,11 @@ impl<'a> CollectionRecords<'a> {
     async fn observe_boundary(
         &self, database: Uuid, authority: AppendAuthority, record: CoveredRoot, requires_stage: bool,
     ) -> Result<Option<RegisteredRoot>> {
-        let epoch = authority.epoch.0;
-        self.edit_roots(database, epoch, |next| Ok(next.boundary(epoch, record, requires_stage))).await
+        self.edit_roots(database, authority.epoch.0, RootEdit::Boundary { record, requires_stage }).await
     }
 
-    /// The one durable root-register command. Each pass reads the register once, computes the edit from that
-    /// observation and, when it changes the register, schedules fresh bytes under the observed `(tag, write)`.
+    /// The one durable root-register command. Each pass reads the register once, decides the edit on that
+    /// observation ([`RootRegister::edited`]) and, when it changes the register, schedules fresh bytes under the observed `(tag, write)`.
     ///
     /// - A crash or cancellation before the send leaves the observed bytes persisted.
     /// - A refused send persisted nothing and is retried from a fresh read.
@@ -1064,15 +1070,15 @@ impl<'a> CollectionRecords<'a> {
     /// An edit that would lower the newest covered cut is refused as `ROOT_REGRESSED` before any send, and the stored
     /// register stands. A log prefix may already have gone on that cut. The refusal does not depend on timing, so this
     /// command never retries it. Two edits can meet it. A takeover whose replay lacks the newest covered root fails its
-    /// open or restore, which withdraws the writer. A park sealed below that root would fail with the head already Cold,
-    /// so a park asks [`Self::admit_park`] before it fences its segment.
-    async fn edit_roots<T>(
-        &self, database: Uuid, epoch: u64, edit: impl Fn(&mut RootRegister) -> Result<T>,
-    ) -> Result<T> {
+    /// open or restore, which withdraws the writer. A park or a restore sealed below that root would fail with the head
+    /// already Cold, so each asks [`Self::admit_park`] before the step it cannot take back.
+    async fn edit_roots(
+        &self, database: Uuid, epoch: u64, edit: RootEdit<'_>,
+    ) -> Result<Option<RegisteredRoot>> {
         let key = CollectionKey::RootRegister { database }.encode()?;
         let mut backoff = self.store.cas_backoff();
         let empty = RootRegister::default();
-        let mut in_doubt: Option<(RootWrite, T)> = None;
+        let mut in_doubt: Option<(RootWrite, Option<RegisteredRoot>)> = None;
         loop {
             backoff.wait().await;
             if rtdb_effects::buggify!("reclaim_ledger::delay_root_edit") {
@@ -1097,24 +1103,19 @@ impl<'a> CollectionRecords<'a> {
                 }
             }
             let current = observed.as_ref().map_or(&empty, |held| &held.register);
-            if !current.permits(epoch) {
-                return Err(Anomaly::from_code(
+            let edited = current.clone().edited(epoch, edit).map_err(|refused| match refused {
+                Refused::Fenced => Anomaly::from_code(
                     crate::errors::WRITER_FENCED,
                     format!("Root register for {database} is at writer epoch {}, refusing stale epoch {epoch}", current.epoch),
-                ));
-            }
-            let mut next = current.clone();
-            let answer = edit(&mut next)?;
-            if &next == current { return Ok(answer); }
-            let write = RootWrite::schedule(&next, observed.as_ref())?;
-            if !current.keeps_newest(&next) {
-                let newest = |register: &RootRegister| register.covered.last().map(|entry| entry.root.0);
-                return Err(Anomaly::from_code(
+                ),
+                Refused::Regressed => Anomaly::from_code(
                     crate::errors::ROOT_REGRESSED,
-                    format!("Epoch {epoch} would move the newest covered root of {database} from {:?} back to {:?}",
-                        newest(current), newest(&next)),
-                ));
-            }
+                    format!("Epoch {epoch} would leave {database} no covered root at or past {:?}", current.newest_cut()),
+                ),
+            })?;
+            let answer = edited.answer();
+            if edited.register() == current { return Ok(answer); }
+            let write = RootWrite::schedule(&edited, observed.as_ref())?;
             match write.send(self.store, &key).await? {
                 RootSend::Applied => return Ok(answer),
                 RootSend::Refused => {}
@@ -1126,34 +1127,38 @@ impl<'a> CollectionRecords<'a> {
     pub async fn register_writer_roots(
         &self, database: Uuid, authority: AppendAuthority, roots: &WriterRoots<'_>,
     ) -> Result<Option<RegisteredRoot>> {
-        let epoch = authority.epoch.0;
-        self.edit_roots(database, epoch, |current| {
-            let (next, answer) = current.for_writer(epoch, roots.history, roots.newest, roots.staging, &roots.required);
-            *current = next;
-            Ok(answer)
+        self.edit_roots(database, authority.epoch.0, RootEdit::Writer {
+            history: roots.history, newest: roots.newest, staging: roots.staging, required: &roots.required,
         }).await
     }
 
-    /// Refuses with `ROOT_REGRESSED` a park at `through` whose [`Self::park_checkpoint`] would lower the newest covered
-    /// cut. The caller asks before its fence, so the refusal leaves a Hot head, its log and its writer. Under one writer
-    /// epoch only that writer raises the cut, so the answer holds until its own seal.
-    pub async fn admit_park(&self, database: Uuid, through: u64) -> Result<()> {
-        if self.read_root_register(database).await?.is_none_or(|held| held.admits_park(through)) { return Ok(()); }
-        Err(Anomaly::from_code(
-            crate::errors::ROOT_REGRESSED,
-            format!("A park of {database} at {through} lies below its newest covered root"),
-        ))
+    /// Refuses with `ROOT_REGRESSED` a head sealed at `through` whose [`Self::park_checkpoint`] would lower the newest
+    /// covered cut. A park asks before its fence, so the refusal leaves a Hot head, its log and its writer. A restore asks
+    /// before its claim and before its record, so the refusal leaves the parked head. The answer is one read of the
+    /// register: [`ParkAdmission`] says until when it holds and what checks it again.
+    pub async fn admit_park(&self, database: Uuid, through: u64) -> Result<ParkAdmission> {
+        self.read_root_register(database).await?.unwrap_or_default().admit_park(database.as_u128(), through)
+            .ok_or_else(|| Anomaly::from_code(
+                crate::errors::ROOT_REGRESSED,
+                format!("A head of {database} sealed at {through} lies below its newest covered root"),
+            ))
     }
 
+    /// Registers a sealed head as the one covered root. `stored` exists only once the checkpoint's object is written under
+    /// this epoch's claim, so the register never names an object that a recovery cannot open. `admission` says that
+    /// the caller asked before its seal, and the edit decides again on the register it reads.
     pub async fn park_checkpoint(
         &self, database: Uuid, authority: AppendAuthority, root: RegisteredRoot, checkpoint: &logkeeper_contract::Checkpoint,
+        admission: ParkAdmission, stored: ParkedObject,
     ) -> Result<()> {
         let record = sealed_root(database, root, checkpoint)?;
-        let epoch = authority.epoch.0;
-        self.edit_roots(database, epoch, |current| {
-            current.park(epoch, record);
-            Ok(())
-        }).await
+        if !admission.names(database.as_u128(), root.0) {
+            return Err(Anomaly::from_code(crate::errors::ROOT_REGISTRY, "The sealed head was admitted at another cut"));
+        }
+        if !stored.stands_for(database, authority.epoch.0, checkpoint) {
+            return Err(Anomaly::from_code(crate::errors::ROOT_REGISTRY, "The stored root object belongs to another sealed head"));
+        }
+        self.edit_roots(database, authority.epoch.0, RootEdit::Park(record)).await.map(drop)
     }
 
     /// Installs a register outright. One that ends below the stored register replaces it through a deletion, since no
@@ -1168,13 +1173,10 @@ impl<'a> CollectionRecords<'a> {
         covered.sort_by_key(|entry| entry.root);
         pending.sort();
         let next = RootRegister { epoch, covered, pending };
-        if self.read_root_register(database).await?.is_some_and(|held| held.permits(epoch) && !held.keeps_newest(&next)) {
+        if self.read_root_register(database).await?.is_some_and(|held| held.permits(epoch) && !next.keeps_newest(held.newest_cut())) {
             delete_missing_ok(self.store, &CollectionKey::RootRegister { database }.encode()?).await?;
         }
-        self.edit_roots(database, epoch, |current| {
-            *current = next.clone();
-            Ok(())
-        }).await
+        self.edit_roots(database, epoch, RootEdit::Install(&next)).await.map(drop)
     }
 
     /// The register as one fresh tagged read of the key every root write targets.
@@ -3760,7 +3762,7 @@ mod tests {
         }
         open(2, &RootHistory::default()).await.unwrap();
         assert_eq!(store.get_tagged(&key).await.unwrap().unwrap(), stored, "the same epoch keeps its own entries");
-        let parked = records.edit_roots(db, 3, |current| { current.park(3, test_seal(older)); Ok(()) }).await.unwrap_err();
+        let parked = records.edit_roots(db, 3, RootEdit::Park(test_seal(older))).await.unwrap_err();
         assert_eq!(parked.code, crate::errors::ROOT_REGRESSED);
         assert_eq!(records.admit_park(db, older.0).await.unwrap_err().code, crate::errors::ROOT_REGRESSED);
         records.admit_park(db, newest.0).await.unwrap();
@@ -3771,7 +3773,7 @@ mod tests {
         open(3, &history).await.unwrap();
         let held = records.read_root_register(db).await.unwrap().unwrap();
         assert_eq!((held.epoch, held.root_published().collect::<Vec<_>>()), (3, vec![newest]));
-        records.edit_roots(db, 4, |current| { current.park(4, test_seal(newest)); Ok(()) }).await.unwrap();
+        records.edit_roots(db, 4, RootEdit::Park(test_seal(newest))).await.unwrap();
         assert!(records.registered_root(db, newest.0, newest.1).await.unwrap());
     }
 

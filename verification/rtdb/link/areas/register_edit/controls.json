@@ -1,0 +1,16 @@
+[
+  {
+    "name": "edit_may_lower_a_cut",
+    "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+    "find": "0 <= j < new.len() && old[i] <= new[j]\n}",
+    "replace": "0 <= j < new.len() && old[i] >= new[j]\n}",
+    "theorem": "link_cuts_kept"
+  },
+  {
+    "name": "edit_may_forget_the_oldest_cut",
+    "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+    "find": "forall|i: int| #![trigger old[i]] 0 <= i < old.len() ==>",
+    "replace": "forall|i: int| #![trigger old[i]] 0 < i < old.len() ==>",
+    "theorem": "link_cuts_kept"
+  }
+]

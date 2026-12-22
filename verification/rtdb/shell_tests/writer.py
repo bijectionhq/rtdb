@@ -3446,7 +3446,7 @@ class WriterShellTests(ShellCase):
             ('edep-restore-head-stamp', 'R123b a parked restore appends only with an admitted stamp',
              '&& let Some(cover) = custody_edep {', ('{ let cover = 0;',)),
             ('edep-restore-head-stamp', 'R123b a parked restore appends only with an admitted stamp',
-             'time, cover.clone()).await?;', ('time, Default::default()).await?;',)),
+             'time, cover.clone(), admission).await?;', ('time, Default::default(), admission).await?;',)),
             ('edep-restore-head-stamp', 'R123b the Beacon joins the cover at the new version without rewinding',
              'with_stamped_restore_head(frame_version, cover, is_unwritten_birth)', ('with_stamped_restore_head(marker.cut, cover, is_unwritten_birth)',)),
         ):

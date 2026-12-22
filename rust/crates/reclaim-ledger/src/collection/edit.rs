@@ -1,0 +1,211 @@
+//! The one decision that changes a root register.
+//! Log records may already be gone below a covered root. An edit therefore
+//! keeps a covered root at or beyond every cut covered before it, or it is
+//! refused. Only [`RootRegister::edited`] makes an [`Edited`], and only an
+//! [`Edited`] can be written.
+
+#![allow(unexpected_cfgs)]
+
+use std::collections::BTreeSet;
+
+use super::register::{CoveredRoot, RegisteredRoot, RootRegister};
+#[cfg(not(verus_keep_ghost))]
+use crate::root_history::RootHistory;
+#[cfg(verus_keep_ghost)]
+use super::{
+    boundary::{extended, newest_decides, reaches}, coverage::{self, RootHistory}, register::RegisteredEntry,
+    winners::{self, carried, replayed},
+};
+#[cfg(verus_keep_ghost)]
+use vstd::{prelude::*, std_specs::btree::btree_set_inv};
+
+/// Every way to change a register.
+#[derive(Clone, Copy)]
+pub(super) enum RootEdit<'a> {
+    /// One opened writer's applied history, uploads and required positions.
+    Writer {
+        history: &'a RootHistory,
+        newest: Option<RegisteredRoot>,
+        staging: Option<RegisteredRoot>,
+        required: &'a BTreeSet<u64>,
+    },
+    /// Withholds the files of a boundary root before its upload.
+    Stage(RegisteredRoot),
+    /// Covers a sealed boundary, after its own stage or from a parked head.
+    Boundary { record: CoveredRoot, requires_stage: bool },
+    /// Replaces the writer's obligations with one sealed head.
+    Park(CoveredRoot),
+    /// Any register, for fixtures.
+    #[cfg(any(test, feature = "test-support"))]
+    Install(&'a RootRegister),
+}
+
+pub(super) enum Refused {
+    /// The register is at a later writer epoch.
+    Fenced,
+    /// No covered root would reach the newest covered cut.
+    Regressed,
+}
+
+/// A register that an edit made, with the edit's answer.
+pub(super) struct Edited {
+    next: RootRegister,
+    answer: Option<RegisteredRoot>,
+}
+
+/// The register covered no cut past `through` when it was read. A caller asks for this before the step it cannot take
+/// back, and [`super::CollectionRecords::park_checkpoint`] takes it. A park that tries its seal again clones it.
+///
+/// It is perishable. It holds until some writer covers a later cut, and the caller, which owns the head, covers none
+/// between the two calls. A writer of a later epoch can. So it licenses no edit: [`RootRegister::edited`] decides again on
+/// the register it changes, and answers a stale admission with [`Refused::Fenced`] or [`Refused::Regressed`]. A stale
+/// admission costs a sealed head that is not registered, never a covered root.
+#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq))]
+pub struct ParkAdmission {
+    database: u128,
+    through: u64,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+impl<'a> RootEdit<'a> {
+    // What a caller holds already. A history keeps its winners in order,
+    // and a sealed record names a root object at a usable cut.
+    pub(super) open spec fn offered(self) -> bool {
+        match self {
+            RootEdit::Writer { history, required, .. } =>
+                coverage::ordered(history.covered@) && btree_set_inv(required),
+            RootEdit::Stage(_) => true,
+            RootEdit::Boundary { record, .. } => record.well_formed(),
+            RootEdit::Park(record) => record.well_formed(),
+        }
+    }
+
+    // The covered entries an edit can add. The caller has their objects.
+    pub(super) open spec fn brings(self, entry: RegisteredEntry) -> bool {
+        match self {
+            RootEdit::Writer { history, .. } => replayed(history.covered@, entry),
+            RootEdit::Stage(_) => false,
+            RootEdit::Boundary { record, .. } => record.observation() == entry,
+            RootEdit::Park(record) => record.observation() == entry,
+        }
+    }
+
+    // The two facts whose absence lets an edit be refused. A takeover needs
+    // a replay that reaches the entries it drops. A park needs a seal that
+    // reaches every covered root.
+    pub(super) open spec fn regresses(self, prior: RootRegister, epoch: u64) -> bool {
+        match self {
+            RootEdit::Writer { history, .. } => !carried(prior.covered@, prior.epoch == epoch, history.covered@),
+            RootEdit::Park(record) => prior.newer(record.root.0),
+            _ => false,
+        }
+    }
+}
+
+impl Edited {
+    pub(super) closed spec fn held(self) -> RootRegister { self.next }
+}
+
+impl ParkAdmission {
+    pub closed spec fn at(self) -> (u128, u64) { (self.database, self.through) }
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Edited {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures *out == self.held()))]
+    pub(super) fn register(&self) -> &RootRegister { &self.next }
+
+    pub(super) fn answer(&self) -> Option<RegisteredRoot> { self.answer }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl ParkAdmission {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.at() == (database, through))))]
+    pub(super) fn names(&self, database: u128, through: u64) -> bool {
+        self.database == database && self.through == through
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl RootRegister {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.is_some() == !self.newer(through),
+        out matches Some(admission) ==> admission.at() == (database, through),
+    ))]
+    pub(super) fn admit_park(&self, database: u128, through: u64) -> Option<ParkAdmission> {
+        if self.admits_park(through) { Some(ParkAdmission { database, through }) } else { None }
+    }
+
+    /// Decides `edit` on the register observed for this write.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires self.consistent(), edit.offered(),
+        ensures
+            out matches Ok(edited) ==> {
+                &&& edited.held().consistent()
+                &&& edited.held().epoch == epoch || edited.held() == self
+                &&& reaches(self.covered@, edited.held().covered@)
+                &&& forall|i: int| 0 <= i < edited.held().covered@.len() ==>
+                    self.covered@.contains(#[trigger] edited.held().covered@[i])
+                        || edit.brings(edited.held().covered@[i])
+            },
+            out matches Err(Refused::Fenced) ==> self.epoch > epoch,
+            out matches Err(Refused::Regressed) ==> self.epoch <= epoch && edit.regresses(self, epoch),
+    ))]
+    pub(super) fn edited(self, epoch: u64, edit: RootEdit<'_>) -> Result<Edited, Refused> {
+        let mut next = self;
+        #[cfg(verus_keep_ghost)]
+        let prior = verus_exec_expr! { Ghost(next) };
+        if !next.permits(epoch) { return Err(Refused::Fenced); }
+        let held = next.newest_cut();
+        let answer = match edit {
+            RootEdit::Writer { history, newest, staging, required } => {
+                let (taken, answer) = next.for_writer(epoch, history, newest, staging, required);
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    winners::sourced(prior@.covered@, prior@.epoch == epoch, history.covered@,
+                        winners::demands(required@, newest, staging), taken.covered@);
+                }
+                next = taken;
+                answer
+            }
+            RootEdit::Stage(root) => {
+                let answer = next.stage(epoch, root);
+                #[cfg(verus_keep_ghost)]
+                proof! { extended(prior@.covered@, next.covered@); }
+                answer
+            }
+            RootEdit::Boundary { record, requires_stage } => {
+                let answer = next.boundary(epoch, record, requires_stage);
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    if answer.is_some() { prior@.promotion_consistent(&next, epoch, record); }
+                    extended(prior@.covered@, next.covered@);
+                }
+                answer
+            }
+            RootEdit::Park(record) => {
+                next.park(epoch, record);
+                Some(record.root)
+            }
+            #[cfg(any(test, feature = "test-support"))]
+            RootEdit::Install(register) => {
+                next = register.clone();
+                None
+            }
+        };
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            newest_decides(prior@.covered@, held, next.covered@);
+            assert forall|i: int| 0 <= i < next.covered@.len() implies
+                prior@.covered@.contains(#[trigger] next.covered@[i]) || edit.brings(next.covered@[i]) by {
+                if i < prior@.covered@.len() && next.covered@[i] == prior@.covered@[i] {
+                    assert(prior@.covered@.contains(prior@.covered@[i]));
+                }
+            }
+        }
+        if !next.keeps_newest(held) { return Err(Refused::Regressed); }
+        Ok(Edited { next, answer })
+    }
+}

@@ -31,6 +31,7 @@ use rtdb_value::coord::{TerminalCut, Version};
 use super::{AppendAuthority, fork::{ForkHistory, Forks}};
 use {rtdb_value::coord::WriterEpoch, rtdb_log::segment_log::{Entry, next}};
 use rtdb_log::scoped_head::{HeadObservation, RecordedCut, RestoreDebt, restore_debt};
+use rtdb_reclaim_ledger::collection::ParkAdmission;
 use super::cut_evidence::{HomeFrameLookup, archive_range};
 use rtdb_tx::log_entry::{DecodedEntry, RecordLog};
 
@@ -55,6 +56,14 @@ enum RestoreAttempt<'a> {
 }
 
 impl RestoreAttempt<'_> {
+    /// Whether no restore record is committed in the private segment.
+    fn uncommitted(&self) -> bool {
+        match self {
+            Self::Unscoped | Self::Claimed(_) => true,
+            Self::Fenced(fence) => fence.is_empty(),
+        }
+    }
+
     async fn decline(&self) -> Result<()> {
         match self {
             Self::Unscoped => Ok(()),
@@ -400,12 +409,14 @@ impl Forks<'_> {
         rtdb_log::head_annex::HeadAnnex::decode(&base.annex).ok_or_else(|| log_anomaly(Refusal::Corrupted))?;
         let scope = RestoreScopeChange { successor_epoch: successor_epoch(base.version)?, ..scope };
         let epoch = AppendAuthority::succeeding(&base).ok_or_else(invalid_restore)?;
+        let at = next(base.value.recorded())?;
         if working.version > base.version && matches!(working.value, Head::Cold(..)) {
+            let admission = self.admit_restored_head(log, at).await?;
             if let Some(recorded) = &saved_head {
                 if recorded.publication_epoch != scope.successor_epoch || recorded.serving_epoch != scope.predecessor_epoch {
                     return Err(invalid_restore());
                 }
-                self.expose_stamped_head(log, epoch, &working, recorded).await?;
+                self.expose_stamped_head(log, epoch, &working, recorded, admission).await?;
                 return Ok((working, None));
             }
             if saved.is_none() {
@@ -414,7 +425,7 @@ impl Forks<'_> {
             let recorded = saved.as_ref().ok_or_else(invalid_restore)?;
             let bound = recorded.restore.scope_change.as_ref().ok_or_else(invalid_restore)?;
             if !matches_restore(&scope, to, recorded.restore.position, bound) { return Err(invalid_restore()); }
-            self.expose_restore(log, epoch, &working, recorded).await?;
+            self.expose_restore(log, epoch, &working, recorded, admission).await?;
             return Ok((working, saved));
         }
 
@@ -439,13 +450,21 @@ impl Forks<'_> {
                 return Err(error);
             }
         };
+        // The register's own refusal would come once the record is committed and the head Cold, where every retry meets it.
+        let admission = match self.admit_restored_head(log, at).await {
+            Err(error) if error.code == rtdb_reclaim_ledger::errors::ROOT_REGRESSED && attempt.uncommitted() => {
+                attempt.decline().await?;
+                return Err(error);
+            }
+            admitted => admitted?,
+        };
         if self.database.fork_history().at_restore_head(Version(to.position)) && let Some(cover) = custody_edep {
             let exact = self.database.fork_history().exact_restore_cut(log, to).await;
             if exact.as_ref().is_err_and(|error| matches!(error.category(), AnomalyCategory::NotFound | AnomalyCategory::Incorrect)) {
                 attempt.decline().await?;
             }
             let (time, _) = exact?;
-            let head = self.append_stamped_head(log, &base, working, &attempt, opened.as_ref(), &scope, Version(to.position), time, cover.clone()).await?;
+            let head = self.append_stamped_head(log, &base, working, &attempt, opened.as_ref(), &scope, Version(to.position), time, cover.clone(), admission).await?;
             return Ok((head, None));
         }
         let Some(parked) = opened else {
@@ -454,7 +473,6 @@ impl Forks<'_> {
             exact?;
             return Ok((base, None));
         };
-        let at = next(parked.through)?;
         let hold_gate = self.database.family_hold_gate(log.database(), scope.successor_epoch, parked.through);
         let recovered = Self::recover_restore_frame(log, &attempt, at, hold_gate.as_deref()).await?;
         let mut private = None;
@@ -650,7 +668,7 @@ impl Forks<'_> {
         let cut = parked_restore_cut(at, &sealed_restore.opening, recorded.marker.frame_digest)?;
         let sealed = log.seal_parked_with_row_deadlines(hot.version, root.park(keeper_chain)?, cut, restored_deadlines)
             .await.map_err(write_anomaly)?;
-        self.expose_restore(log, epoch, &sealed, &recorded).await?;
+        self.expose_restore(log, epoch, &sealed, &recorded, admission).await?;
         let sealed = if log.scoped_heads.is_none()
             && let Some(roots) = restored_deadlines
         {
@@ -663,10 +681,18 @@ impl Forks<'_> {
 
     /// Drops the parked segment through the public head, before a claim gives the restore its private view. A claim can be
     /// cancelled back to this head, so nothing named through its view may destroy a key. Every claim follows this step.
+    /// A register that would refuse the restored root refuses here, with the parked head and its segment in place.
     async fn settle_restore_base(&mut self, log: &DatabaseLog, base: &Versioned<Head>) -> Result<()> {
         if !matches!(base.value, Head::Cold(..)) || base.value.checkpoint().is_none() { return Ok(()); }
+        self.admit_restored_head(log, next(base.value.recorded())?).await?;
         self.open_restore_base(log, base).await?;
         self.drop_parked_restore_segment(log, base).await
+    }
+
+    /// The register's permission for the head this restore seals at `at`, the record it adds to its parked base.
+    async fn admit_restored_head(&self, log: &DatabaseLog, at: Lsn) -> Result<ParkAdmission> {
+        rtdb_reclaim_ledger::collection::CollectionRecords::new(self.database.store.as_ref())
+            .admit_park(log.database(), at.0).await
     }
 
     async fn drop_parked_restore_segment(&mut self, log: &DatabaseLog, base: &Versioned<Head>) -> Result<()> {
@@ -760,7 +786,7 @@ impl Forks<'_> {
     async fn append_stamped_head(
         &mut self, log: &DatabaseLog, base: &Versioned<Head>, working: Versioned<Head>,
         attempt: &RestoreAttempt<'_>, parked: Option<&rtdb_fold_persisted::durable_roots::RootRef>, scope: &RestoreScopeChange,
-        cut: Version, time: Option<Timestamp>, cover: u64,
+        cut: Version, time: Option<Timestamp>, cover: u64, admission: ParkAdmission,
     ) -> Result<Versioned<Head>> {
         use rtdb_fold_persisted::history::custody_edep::EdepHeadRestore;
 
@@ -866,21 +892,22 @@ impl Forks<'_> {
             Some(proof) => log.seal_parked_with_birth(hot.version, park, recorded.cut(), &proof).await,
             None => log.seal_parked(hot.version, park, recorded.cut()).await,
         }.map_err(write_anomaly)?;
-        self.expose_stamped_head(log, epoch, &sealed, &recorded).await?;
+        self.expose_stamped_head(log, epoch, &sealed, &recorded, admission).await?;
         Ok(sealed)
     }
 
     async fn expose_stamped_head(
         &self, log: &DatabaseLog, epoch: AppendAuthority, head: &Versioned<Head>, recorded: &RecordedHeadRestore,
+        admission: ParkAdmission,
     ) -> Result<()> {
         if head.value.recorded().0 != recorded.at || recorded.publication_epoch != epoch.epoch.0 {
             return Err(invalid_restore());
         }
         let image = ColdImage::of_cold_head(&head.value).ok_or_else(invalid_restore)?;
-        let stored = rtdb_fold_persisted::durable_roots::publication::put_cold_if_missing(
+        let stored = rtdb_fold_persisted::durable_roots::publication::put_cold(
             self.database.store.as_ref(), log.database(), epoch.epoch.0, &image,
         ).await?;
-        self.database.flush_read().register_parked_root(epoch, head, stored).await?;
+        self.database.flush_read().register_parked_root(epoch, head, admission, stored).await?;
         if log.scoped_heads.is_some() {
             log.expose_restore(recorded.retry, head, recorded.cut(), None).await?;
         }
@@ -1070,6 +1097,7 @@ impl Forks<'_> {
 
     async fn expose_restore(
         &self, log: &DatabaseLog, epoch: AppendAuthority, head: &Versioned<Head>, recorded: &RecordedRestore,
+        admission: ParkAdmission,
     ) -> Result<()> {
         let scope = recorded.restore.scope_change.as_ref().ok_or_else(invalid_restore)?;
         if scope.successor_epoch != epoch.epoch.0 { return Err(invalid_restore()); }
@@ -1078,8 +1106,8 @@ impl Forks<'_> {
         rtdb_reclaim_ledger::collection::CollectionRecords::new(&self.database.store)
             .raise_held_answer_floor(self.database.options.database, recorded.restore.at).await?;
         let image = ColdImage::of_cold_head(&head.value).ok_or_else(invalid_restore)?;
-        let stored = rtdb_fold_persisted::durable_roots::publication::put_cold_if_missing(self.database.store.as_ref(), log.database(), epoch.epoch.0, &image).await?;
-        self.database.flush_read().register_parked_root(epoch, head, stored).await?;
+        let stored = rtdb_fold_persisted::durable_roots::publication::put_cold(self.database.store.as_ref(), log.database(), epoch.epoch.0, &image).await?;
+        self.database.flush_read().register_parked_root(epoch, head, admission, stored).await?;
         if log.scoped_heads.is_some() {
             log.expose_restore(scope.retry_digest, head, evidence, Some(&last_restore)).await?;
         }

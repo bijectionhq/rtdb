@@ -36,20 +36,41 @@ lost reply. `Shelf` is what can move in between: the register's entries and the
 stored objects. `Trim.licence` says that the one reading suffices for every
 later landing (`Logkeeper.Licence`). It does not say that the entry stays. A
 later writer releases it behind a further one (`ownEntryEnds`), and what stays
-is that some registered object reaches the cut. An object that opens without
+is that the newest registered object reaches the cut. `basis::stands` is the
+Verus statement for the production register. An object that opens without
 an entry is no licence: a collection may take it before the drop lands
 (`unregisteredLoses`).
 
-`Move.edit` is one write of `CollectionRecords::edit_roots`, and `Kept` is the
-contract it cites. In production `Kept` is `boundary::reaches`. The function
-`RootRegister::keeps_newest` decides it from the two newest entries (`newest`),
-and `edit_roots` refuses any other edit before it is sent. The postconditions
-of `RootRegister::for_writer` and `RootRegister::park` give `Kept` when the
-recovered history carries the logged entries (`winners::carried`) and when no
-entry lies past the park. The async callers supply those two facts, and no
-Verus proof reaches them. That every entry an edit leaves has a stored object
-stays a premise of `Move.edit`. Removing the register of a disposed database is
-not a move here, because nothing recovers that database.
+`Move.edit` is one write of `CollectionRecords::edit_roots`. Its three premises
+follow the contract of `RootRegister::edited`, the only function that makes a
+writable register.
+
+* `kept` is `boundary::reaches`. `RootRegister::keeps_newest` decides it from
+  the two newest entries (`newest`), and a refused edit is never sent.
+* `tops`: a register with an entry has a newest one (`RootRegister::newest_cut`).
+* `brought`: a newest entry was registered before, or its object is stored.
+  `RootEdit::brings` says where a new entry comes from. A park's or a restore's
+  comes through `CollectionRecords::park_checkpoint`, which takes the
+  `ParkedObject` that `store_parked` returns once the object is written. A
+  boundary's follows the store of its object. A wake's names a parked head
+  whose object `register_woken_root` opened first. A logged one comes from a replayed `RootCovered`, whose
+  object the writer stored before it appended the publication. These orders are
+  read from the callers and no Verus proof reaches them.
+
+`edited` can refuse. A takeover needs a recovered history that carries the
+logged entries (`winners::carried`), which is a fact of the replay. A park and
+a restore need a seal at or beyond every covered root, which they ask for with
+`RootRegister::admit_park` before the step they cannot take back. Without
+either fact the edit is refused and no record is lost.
+
+`brought` speaks of the newest entry only. An older entry can come back from
+the replayed history when a floor rises to it, after its object was collected.
+It then opens nothing, and the newest entry still answers.
+
+`Trim.licence` starts from the empty shelf, so it proves that the newest entry
+has a stored object (`shelved`) and does not assume it. Removing the register
+of a disposed database is not a move here, because nothing recovers that
+database.
 
 Scope. The entries are one decoded observation of the register. `RootRegister`
 also requires covered roots to ascend strictly by position, so it holds at most
@@ -284,78 +305,128 @@ theorem newest {old next : Entry D → Prop} {held kept : Entry D} (named : old 
   · intro beyond e there
     exact ⟨kept, last, Nat.le_trans (top e there) beyond⟩
 
-/-- One change. An edit of the register keeps the contract, and an object is
-collected only once no entry names it. -/
+/-- `e` is registered and no entry lies past it. -/
+def Newest (registered : Entry D → Prop) (e : Entry D) : Prop :=
+  registered e ∧ ∀ x, registered x → x.cut ≤ e.cut
+
+/-- One change. An edit of the register keeps the contract and brings no
+newest entry before its object. An object is collected only while no entry
+names it. -/
 inductive Move (s : Shelf D) : Shelf D → Prop
   | upload (e : Entry D) : Move s ⟨s.registered, fun x => s.stored x ∨ x = e⟩
   | edit (next : Entry D → Prop) (kept : Kept s.registered next)
-      (there : ∀ e, next e → s.stored e) : Move s ⟨next, s.stored⟩
+      (tops : ∀ e, next e → ∃ top, Newest next top)
+      (brought : ∀ e, Newest next e → s.registered e ∨ s.stored e) :
+      Move s ⟨next, s.stored⟩
   | collect (e : Entry D) (free : ¬ s.registered e) :
       Move s ⟨s.registered, fun x => s.stored x ∧ x ≠ e⟩
+
+/-- A register with an entry has a newest one, and its object is stored. -/
+def Shelved (s : Shelf D) : Prop :=
+  (∀ e, s.registered e → ∃ top, Newest s.registered top) ∧
+    ∀ e, Newest s.registered e → s.stored e
+
+theorem shelvedStable : Stable Move (Shelved (D := D)) := by
+  intro s t held move
+  cases move with
+  | upload _ => exact ⟨held.1, fun x top => Or.inl (held.2 x top)⟩
+  | edit next kept tops brought =>
+    refine ⟨tops, fun e top => ?_⟩
+    rcases brought e top with old | stored
+    · refine held.2 e ⟨old, fun x there => ?_⟩
+      obtain ⟨further, after, beyond⟩ := kept x there
+      exact Nat.le_trans beyond (top.2 further after)
+    · exact stored
+  | collect e free =>
+    refine ⟨held.1, fun x top => And.intro (held.2 x top) (fun same => free ?_)⟩
+    rw [← same]
+    exact top.1
+
+/-- A database before its first root. -/
+def Shelf.empty : Shelf D := ⟨fun _ => False, fun _ => False⟩
+
+theorem shelved {s : Shelf D} (run : Later Move Shelf.empty s) : Shelved s := by
+  have start : Shelved (Shelf.empty : Shelf D) :=
+    ⟨fun _ there => False.elim there, fun _ top => False.elim top.1⟩
+  exact shelvedStable.later start run
 
 /-- A replacement writer needs every record. A stored object at or beyond the
 record's position answers for it. -/
 def recovery : Duty (Shelf D) Nat :=
   ⟨fun _ _ => True, fun s p => ∃ e, s.stored e ∧ p ≤ e.cut⟩
 
-/-- Some registered object reaches `n`. -/
+/-- Some entry reaches `n`, and the newest entry has its object. -/
 def Reaching (n : Nat) (s : Shelf D) : Prop :=
-  ∃ e, s.registered e ∧ s.stored e ∧ n ≤ e.cut
+  (∃ e, s.registered e ∧ n ≤ e.cut) ∧ Shelved s
 
 theorem reachingStable (n : Nat) : Stable Move (Reaching (D := D) n) := by
   intro s t held move
-  obtain ⟨x, named, there, reaches⟩ := held
+  refine ⟨?_, shelvedStable s t held.2 move⟩
+  obtain ⟨x, named, reaches⟩ := held.1
   cases move with
-  | upload _ => exact ⟨x, named, Or.inl there, reaches⟩
-  | edit next kept stored =>
+  | upload _ => exact ⟨x, named, reaches⟩
+  | edit next kept _ _ =>
     obtain ⟨further, after, beyond⟩ := kept x named
-    exact ⟨further, after, stored further after, Nat.le_trans reaches beyond⟩
-  | collect e free =>
-    refine ⟨x, named, ⟨there, fun same => free ?_⟩, reaches⟩
-    rw [← same]
-    exact named
+    exact ⟨further, after, Nat.le_trans reaches beyond⟩
+  | collect _ _ => exact ⟨x, named, reaches⟩
 
 theorem licensed {s : Shelf D} {n : Nat} (held : Reaching n s) :
     recovery.Licence Move (fun p => p ≤ n) s := by
   refine Duty.licence_of (reachingStable n) ?_ held
   intro u kept p within _
-  obtain ⟨e, _, there, reaches⟩ := kept
-  exact ⟨e, there, Nat.le_trans within reaches⟩
+  obtain ⟨⟨e, named, reaches⟩, tops, stored⟩ := kept
+  obtain ⟨top, last⟩ := tops e named
+  exact ⟨top, stored top last,
+    Nat.le_trans within (Nat.le_trans reaches (last.2 e named))⟩
 
-/-- **The trim basis is a licence.** The decision read `book` from the register
-and opened its object. Every record through the basis may then go, whenever
-the drop lands and however often it is sent. -/
+/-- **The trim basis is a licence.** The decision read `book` from a register
+that these moves made. Every record through the basis may then go, whenever
+the drop lands, whichever writer sent it and however often. -/
 theorem Trim.licence {book : List (Entry D)} {store : Store A D} {ref : RootRef Nat D}
-    (trim : Trim book store ref) {s : Shelf D} (read : ∀ e, e ∈ book → s.registered e)
-    (opened : Opened store ref → ∀ e, e ∈ book → e.cut = ref.through → s.stored e) :
+    (trim : Trim book store ref) {s : Shelf D} (run : Later Move Shelf.empty s)
+    (read : ∀ e, e ∈ book → s.registered e) :
     recovery.Licence Move (fun p => p ≤ ref.through) s := by
-  obtain ⟨object⟩ := trim.opens
   cases trim.registered with
   | parked h =>
     obtain ⟨e, mem, cut, _⟩ := h
-    exact licensed ⟨e, read e mem, opened object e mem cut, Nat.le_of_eq cut.symm⟩
+    exact licensed ⟨⟨e, read e mem, Nat.le_of_eq cut.symm⟩, shelved run⟩
   | logged _ h =>
     obtain ⟨e, mem, cut, _⟩ := h
-    exact licensed ⟨e, read e mem, opened object e mem cut, Nat.le_of_eq cut.symm⟩
+    exact licensed ⟨⟨e, read e mem, Nat.le_of_eq cut.symm⟩, shelved run⟩
 
 /-- The entry a drop was decided on can leave the register before the drop
-lands. The licence stands, because a further entry took its place. -/
-theorem ownEntryEnds {s : Shelf D} {e further : Entry D} (named : s.registered e)
-    (stored : ∀ x, s.registered x → s.stored x) (next : s.registered further)
-    (other : further ≠ e) (beyond : e.cut ≤ further.cut) :
+lands. The licence stands, because the newest entry is a further one. -/
+theorem ownEntryEnds {s : Shelf D} {e further : Entry D} (held : Shelved s)
+    (named : s.registered e) (top : Newest s.registered further) (other : further ≠ e) :
     ∃ t, Move s t ∧ ¬ t.registered e ∧ recovery.Licence Move (fun p => p ≤ e.cut) t := by
-  have kept : Kept s.registered (fun x => s.registered x ∧ x ≠ e) := by
-    intro x there
-    rcases Classical.em (x = e) with same | differs
-    · refine ⟨further, ⟨next, other⟩, ?_⟩
-      rw [same]
-      exact beyond
-    · exact ⟨x, ⟨there, differs⟩, Nat.le_refl _⟩
+  have kept : Kept s.registered (fun x => s.registered x ∧ x ≠ e) :=
+    fun x there => ⟨further, ⟨top.1, other⟩, top.2 x there⟩
   have move : Move s ⟨fun x => s.registered x ∧ x ≠ e, s.stored⟩ :=
-    .edit _ kept (fun x left => stored x left.1)
+    .edit _ kept
+      (fun _ _ => ⟨further, ⟨top.1, other⟩, fun x left => top.2 x left.1⟩)
+      (fun _ after => Or.inl after.1.1)
   have given : recovery.Licence Move (fun p => p ≤ e.cut) s :=
-    licensed ⟨e, named, stored e named, Nat.le_refl _⟩
-  exact ⟨⟨fun x => s.registered x ∧ x ≠ e, s.stored⟩, move, fun still => still.2 rfl, given.later (Later.one move)⟩
+    licensed ⟨⟨e, named, Nat.le_refl _⟩, held⟩
+  exact ⟨⟨fun x => s.registered x ∧ x ≠ e, s.stored⟩, move, fun still => still.2 rfl,
+    given.later (Later.one move)⟩
+
+/-- Keeping the cut is not enough. An entry registered before its object
+passes the comparison of cuts and frees the object behind it. Once that object
+is collected, nothing answers for the records. -/
+theorem unstoredLoses (e further : Entry D) (beyond : e.cut ≤ further.cut)
+    (other : further ≠ e) :
+    Kept (fun x => x = e) (fun x => x = further) ∧
+      ∃ u, Move (⟨fun x => x = further, fun x => x = e⟩ : Shelf D) u ∧
+        recovery.asks u e.cut ∧ ¬ recovery.holds u e.cut := by
+  refine ⟨fun x there => ⟨further, rfl, ?_⟩,
+    ⟨fun x => x = further, fun x => x = e ∧ x ≠ e⟩,
+    .collect e (fun same => other (Eq.symm same)), trivial, ?_⟩
+  · have same : x = e := there
+    rw [same]
+    exact beyond
+  · intro held
+    obtain ⟨x, there, _⟩ := held
+    exact there.2 there.1
 
 /-- The object opens and no entry names it. The drop is harmless in the state
 that was read. The object is collected before the drop lands, and the records
