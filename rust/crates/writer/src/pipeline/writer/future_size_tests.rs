@@ -14,7 +14,7 @@ use super::{
 };
 use rtdb_keys::claims::ClaimVerifier;
 use rtdb_log::append_capacity::AppendKind;
-use rtdb_typed::submit::{Submit, SubmitGrant, SubmitSeal};
+use rtdb_typed::submit::{Submit, SubmitGrant};
 use rtdb_value::labels::DecisionVisibility;
 use tokio::sync::mpsc;
 
@@ -43,15 +43,14 @@ fn hot_writer_commit_and_append_futures_stay_within_size_budgets() {
         &mut violations,
     );
     check_future_budget(
-        |(handle, epoch, principal, submit, seal, grant, visibility): (
+        |(handle, epoch, principal, submit, grant, visibility): (
             &WriterHandle,
             u64,
             [u8; 32],
             Submit,
-            SubmitSeal,
             Option<SubmitGrant>,
             DecisionVisibility,
-        )| handle.adapter_submit(epoch, principal, submit, seal, grant, visibility),
+        )| handle.adapter_submit(epoch, principal, submit, grant, visibility),
         "writer::WriterHandle::adapter_submit",
         18_432,
         &mut violations,

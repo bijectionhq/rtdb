@@ -36,7 +36,6 @@ pub fn submit_digest(request: &proto::SubmitRequest) -> Digest {
         database: Default::default(),
         writer_epoch: Default::default(),
         basis_generation: Default::default(),
-        seal_evidence: Default::default(),
         report_work: Default::default(),
         dedicated_turn: Default::default(),
         reserve_dedicated_turn_before_micros: Default::default(),
@@ -61,7 +60,6 @@ pub fn publish_digest(request: &proto::PublishRequest) -> Digest {
         expect_global: request.expect_global.clone(),
         custody_edep: request.custody_edep,
         client_admission_tag: request.client_admission_tag.clone(),
-        seal_evidence: Default::default(),
         dedicated_turn: Default::default(),
         reserve_dedicated_turn_before_micros: Default::default(),
         generation_lease: Default::default(),
@@ -85,11 +83,10 @@ mod tests {
             custody_edep: Some(3), ..Default::default()
         };
         let digest = submit_digest(&request);
-        let attempts: [fn(&mut proto::SubmitRequest); 9] = [
+        let attempts: [fn(&mut proto::SubmitRequest); 8] = [
             |request| request.database = "renamed".into(),
             |request| request.writer_epoch = Some(9),
             |request| request.basis_generation = Some(Default::default()),
-            |request| request.seal_evidence = proto::SealKind::Exact.into(),
             |request| request.report_work = true,
             |request| request.dedicated_turn = Some(Default::default()),
             |request| request.reserve_dedicated_turn_before_micros = Some(4),
@@ -133,10 +130,9 @@ mod tests {
             manifest: Bytes::from_static(&[2; 32]), ..Default::default()
         };
         let digest = publish_digest(&request);
-        let attempts: [fn(&mut proto::PublishRequest); 6] = [
+        let attempts: [fn(&mut proto::PublishRequest); 5] = [
             |request| request.target.as_mut().unwrap().database = "renamed".into(),
             |request| request.target.as_mut().unwrap().writer_epoch = Some(3),
-            |request| request.seal_evidence = proto::SealKind::Exact.into(),
             |request| request.dedicated_turn = Some(Default::default()),
             |request| request.reserve_dedicated_turn_before_micros = Some(4),
             |request| request.generation_lease = Bytes::from_static(b"lease"),

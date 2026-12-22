@@ -12,7 +12,7 @@ use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant, HistoryPinStat
 use rtdb_tx::publication::{Part, PartKey, PublicationId};
 use rtdb_typed::{
     changes::{KeySelector, WriterChangeCursor, lanes::{Lane, LaneGuard}},
-    submit::{HistoryWindow, SubmitSeal, reaction::{ReactionAddress, ReactionFiring, ReactionLaneLookup}},
+    submit::{HistoryWindow, reaction::{ReactionAddress, ReactionFiring, ReactionLaneLookup}},
 };
 use rtdb_value::coord::TerminalCut;
 use rtdb_store::{fork_upload::staging::WritingForkStaging};
@@ -164,7 +164,6 @@ pub(super) enum AfterCutControl {
         tail: Option<Part>,
         within: Option<HistoryWindow>,
         visibility: DecisionVisibility,
-        seal: SubmitSeal,
         /// The reservation turn the assembled decision is ordered by (SHARD-v2 R40).
         turn: rtdb_typed::reservation::Turn,
         require_turn_support: bool,
@@ -635,11 +634,11 @@ impl AfterCutControl {
                 let result = db.stage_publication_part(admission, &id, key, expected, part, staging_limit).await;
                 finish(db, status, reply, result);
             }
-            Self::PublishParts { admission, id, manifest, tail, within, visibility, seal, turn, require_turn_support, custody_edep, write_admission, generation_lease, adoption, reply } => {
+            Self::PublishParts { admission, id, manifest, tail, within, visibility, turn, require_turn_support, custody_edep, write_admission, generation_lease, adoption, reply } => {
                 let result = async {
                     let receipt = db.publish_publication_ordered(admission, &id, manifest, tail.as_ref(), within, visibility, turn, require_turn_support, custody_edep, write_admission, generation_lease, adoption).await?;
                     // The publication seals its receipt as a typed submit's (SHARD-v2 R37).
-                    db.write_view().submit_seal(receipt, seal).await
+                    db.write_view().submit_seal(receipt).await
                 }.await;
                 finish(db, status, reply, result);
             }
@@ -735,12 +734,12 @@ impl WriterHandle {
         }
     }
 
-    /// Decide a manifest as one ordered submission and return its requested evidence.
+    /// Decide a manifest as one ordered submission and return its receipt with the frame that proves it.
     pub async fn publish_publication(
         &self, admission: PublicationAdmission, id: PublicationId, manifest: [u8; 32], tail: Option<Part>,
-        within: Option<HistoryWindow>, visibility: DecisionVisibility, seal: SubmitSeal,
+        within: Option<HistoryWindow>, visibility: DecisionVisibility,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
-        self.publish_publication_ordered(admission, id, manifest, tail, within, visibility, seal, Default::default()).await
+        self.publish_publication_ordered(admission, id, manifest, tail, within, visibility, Default::default()).await
     }
 
     /// [`Self::publish_publication`] under the caller's reservation `turn` (SHARD-v2 R40, K1): the decision that assembles the
@@ -749,16 +748,16 @@ impl WriterHandle {
     /// ordered again once that turn ends or lapses, as a submission is. The default turn orders as [`Self::publish_publication`].
     pub async fn publish_publication_ordered(
         &self, admission: PublicationAdmission, id: PublicationId, manifest: [u8; 32], tail: Option<Part>,
-        within: Option<HistoryWindow>, visibility: DecisionVisibility, seal: SubmitSeal, turn: rtdb_typed::reservation::Turn,
+        within: Option<HistoryWindow>, visibility: DecisionVisibility, turn: rtdb_typed::reservation::Turn,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
-        self.publish_publication_with_edep(admission, id, manifest, tail, within, visibility, seal, turn, false, None, None, None, None).await
+        self.publish_publication_with_edep(admission, id, manifest, tail, within, visibility, turn, false, None, None, None, None).await
     }
 
     /// Orders Publish with the client stamp committed into the manifest's decision.
     /// Hosted requests for a dedicated turn require its configured support on fresh ordering.
     pub async fn publish_publication_with_edep(
         &self, admission: PublicationAdmission, id: PublicationId, manifest: [u8; 32], tail: Option<Part>,
-        within: Option<HistoryWindow>, visibility: DecisionVisibility, seal: SubmitSeal, turn: rtdb_typed::reservation::Turn,
+        within: Option<HistoryWindow>, visibility: DecisionVisibility, turn: rtdb_typed::reservation::Turn,
         require_turn_support: bool, custody_edep: Option<u64>,
         write_admission: Option<rtdb_domain::admission::WriteAdmission>,
         generation_lease: Option<rtdb_typed::generation_floor::GenerationLease>,
@@ -771,7 +770,7 @@ impl WriterHandle {
         loop {
             let mut applied = self.watch_applied();
             let result = self.call_after_cut(|reply| AfterCutControl::PublishParts {
-                admission, id: id.clone(), manifest, tail: tail.clone(), within, visibility: visibility.clone(), seal,
+                admission, id: id.clone(), manifest, tail: tail.clone(), within, visibility: visibility.clone(),
                 turn: turn.clone(), require_turn_support, custody_edep, write_admission: write_admission.clone(),
                 generation_lease: generation_lease.clone(), adoption: probes.evidence(), reply,
             }).await;

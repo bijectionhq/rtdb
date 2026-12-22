@@ -56,8 +56,8 @@ message EdepStamp {
 //     Parked heads and terminal receipts label it FenceBacked, separate from SealEvidence.
 //     Exact writer-batch checks require the writer's batch signature.
 //
-// Requests choose with seal_evidence, COVERING by default. Erase replies
-// always carry EXACT.
+// Reads and change feeds choose with seal_evidence, COVERING by default.
+// Submit, Publish and erase replies always carry EXACT.
 
 enum SealKind {
   SEAL_KIND_COVERING = 0;

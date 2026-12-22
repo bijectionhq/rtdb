@@ -43,7 +43,7 @@ pub use rtdb_value::retry_identity::RECEIPT_RETENTION as ADAPTER_RECEIPT_RETENTI
 
 /// The retention of an adapter receipt configured to `configured` in a database keeping `history_window`: bounded by the
 /// window, past which the guards a retry was judged under are no longer readable, and by [`ADAPTER_RECEIPT_RETENTION`],
-/// past which the archive no longer keeps the frame an Exact retry returns.
+/// past which the archive no longer keeps the frame a retry returns.
 pub fn adapter_receipt_retention(configured: std::time::Duration, history_window: std::time::Duration) -> std::time::Duration {
     configured.min(ADAPTER_RECEIPT_RETENTION).min(history_window)
 }

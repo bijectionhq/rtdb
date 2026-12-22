@@ -3116,7 +3116,7 @@ fn typed_guard_competitor_version_accuracy_under_concurrent_writers_and_restarts
                     within: None,
                 };
                 handle
-                    .adapter_submit(epoch, [7; 32], req, adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted())
+                    .adapter_submit(epoch, [7; 32], req, None, DecisionVisibility::unrestricted())
                     .await
                     .unwrap()
                     .0

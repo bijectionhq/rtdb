@@ -167,7 +167,7 @@ impl Scope {
 }
 
 /// Who ordered a queued write and how it is answered: the authority it is decided under travels with the reply it
-/// owes, so a typed submit always carries its epoch and the seal it asked for, and every other write a receipt reply.
+/// owes, so a typed submit always carries its epoch and is answered with its own sealed frame, and every other write a receipt reply.
 pub enum Origin {
     Local(Reply<Receipt>),
     Admitted { visibility: DecisionVisibility, namespace: Option<[u8; 32]>, reply: Reply<Receipt> },
@@ -175,11 +175,10 @@ pub enum Origin {
     /// A serving write under a workload grant that carries no erase rights.
     Serving { epoch: u64, expiry: Timestamp, reply: Reply<Receipt> },
     /// A typed submit under the writer epoch its exchange bound, under `grant` when it names one, answered with its
-    /// receipt and the seal it asked for.
+    /// receipt and the frame that proves it.
     Typed {
         epoch: u64,
         grant: Option<rtdb_typed::submit::SubmitGrant>,
-        seal: rtdb_typed::submit::SubmitSeal,
         options: AdapterSubmitOptions,
         reply: Reply<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)>,
     },
@@ -252,13 +251,13 @@ impl Origin {
         }
     }
 
-    /// An Exact seal is the original seal of the batch holding this submit's own frame.
+    /// A typed submit's reply carries its own frame under the original seal of the batch holding it.
     async fn reply(self, database: &WriterCore, result: Result<Answer>) {
-        let Self::Typed { seal, reply, .. } = self else {
+        let Self::Typed { reply, .. } = self else {
             return self.reply_sync(database, result);
         };
         let sealed = match result {
-            Ok(answer) => database.write_view().submit_seal(answer.into_receipt(), seal).await,
+            Ok(answer) => database.write_view().submit_seal(answer.into_receipt()).await,
             Err(error) => Err(error),
         };
         Self::send_live(database, reply, sealed);
@@ -797,13 +796,13 @@ impl WriterHandle {
     /// Resolves an adapter submission on the writer even if the caller drops the reply.
     /// The submit joins the ordered queue as a write under `epoch`: it is decided in arrival order on the speculative
     /// head and group-committed with the writes beside it, one frame of a shared batch, and keeps its own receipt.
-    /// An Exact request returns its own frame with its inclusion proof under the original seal of the batch holding it.
+    /// The answer carries its own frame with its inclusion proof under the original seal of the batch holding it.
     pub async fn adapter_submit(
-        &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed::submit::Submit, seal: rtdb_typed::submit::SubmitSeal,
+        &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed::submit::Submit,
         grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::labels::DecisionVisibility,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         self.adapter_submit_with_fences(
-            epoch, principal, submit, seal, grant, visibility,
+            epoch, principal, submit, grant, visibility,
             Default::default(), None, AdapterSubmitOptions::default(),
             Default::default(), None, None, None,
         ).await
@@ -812,16 +811,16 @@ impl WriterHandle {
     /// Carries the optional attempt and the writer's standing to the owner that decides the submission.
     /// Public writers also use the reservation book because they can overlap a public reservation.
     pub async fn adapter_submit_ordered(
-        &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed::submit::Submit, seal: rtdb_typed::submit::SubmitSeal,
+        &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed::submit::Submit,
         grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::labels::DecisionVisibility,
         turn: rtdb_typed::reservation::Turn, work: Option<rtdb_typed::submit::SubmitWork>, options: AdapterSubmitOptions,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
-        self.adapter_submit_with_fences(epoch, principal, submit, seal, grant, visibility, turn, work, options,
+        self.adapter_submit_with_fences(epoch, principal, submit, grant, visibility, turn, work, options,
             Default::default(), None, None, None).await
     }
 
     pub async fn adapter_submit_with_fences(
-        &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed::submit::Submit, seal: rtdb_typed::submit::SubmitSeal,
+        &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed::submit::Submit,
         grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::labels::DecisionVisibility,
         turn: rtdb_typed::reservation::Turn, work: Option<rtdb_typed::submit::SubmitWork>, options: AdapterSubmitOptions,
         fences: rtdb_tx::transact::FencePremises, custody_edep: Option<u64>,
@@ -866,7 +865,7 @@ impl WriterHandle {
                 request.clone().with_binding_adoption(probes.evidence())
             };
             let submitted = self.order(attempt_request, claims, |reply| Origin::Typed {
-                epoch, grant, seal, options: attempt, reply,
+                epoch, grant, options: attempt, reply,
             });
             let (result, progress) = logkeeper_contract::effects::join2(submitted, progress).await;
             let result = match result {

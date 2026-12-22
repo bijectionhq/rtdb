@@ -177,7 +177,7 @@ fn expect_to_wire(record: &GlobalRef, generation: Version) -> Result<proto::Expe
 ///
 /// Returns InvalidRequest for a mismatched log identity, unencodable rows or an internal expiry sweep.
 pub fn submit_to_wire(
-    submit: &Submit, database: DatabaseId, name: &str, writer_epoch: Option<u64>, seal_evidence: proto::SealKind,
+    submit: &Submit, database: DatabaseId, name: &str, writer_epoch: Option<u64>,
     basis_generation: Option<SpeculativeGeneration>,
 ) -> Result<proto::SubmitRequest, Status> {
     if submit.database_id != LogId::of(database).bytes() {
@@ -266,7 +266,6 @@ pub fn submit_to_wire(
         expect_global,
         mutations,
         alternative,
-        seal_evidence: seal_evidence as i32,
         within,
         rows,
         dedicated_turn: None,

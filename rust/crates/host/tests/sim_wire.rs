@@ -1568,7 +1568,6 @@ fn adapter_submit_body(
         adapter_db_id(),
         "rtdb",
         None,
-        rtdb_adapter_api::data::v1::SealKind::Covering,
         None,
     )
     .unwrap()

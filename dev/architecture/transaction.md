@@ -64,14 +64,15 @@ The cut and its time are header fields of their own.
 The header outlives an erasure, so the commitment is salted with 32 random bytes that the writer draws per submission.
 The salt lives only in the record's `DecisionBinding` section and the receipt row's `decision` column, and redacting the row removes it.
 Replay recomputes the commitment from the opened record, and `agrees_with_header` refuses a header that differs from it, that lacks it or that carries one for another transaction.
-An Exact reply returns the salt in `Applied.decision`.
+Every Submit and Publish reply that states a commit carries its own frame under that frame's Exact seal, and the salt in `Applied.decision`.
+There is no weaker form of that reply: a node without the proof answers a refusal whose effect is unsettled.
 The caller supplies the rest of the opening: its receipt namespace, its retry key and the [digest of the request](../../rust/crates/adapter-api/src/evidence/request.rs) it sent.
-That digest leaves out the fields a retry can change: the routing name, the writer epoch, the speculative generation, the queue turn, the lease, the expected epochs, the seal kind and the work report.
+That digest leaves out the fields a retry can change: the routing name, the writer epoch, the speculative generation, the queue turn, the lease, the expected epochs and the work report.
 A retry must repeat every other field, or its replayed reply does not verify.
 The batch digest cannot stand in for it, since it covers the resolved frame and the caller cannot rebuild that from its request.
 `rtdb_adapter_api::evidence::reply::ReplyVerifier::applied` rebuilds the outcome from the reply and checks the writer certificate, the seal, the frame, the cut and the commitment.
 A stated part that differs from the recorded one, an added part and a missing part are all refused.
-A recorded refusal answers an Exact request with the same proof in `SubmitReply.refusal_evidence`, and `ReplyVerifier::refused` returns its signed class.
+A recorded refusal carries the same proof in `SubmitReply.refusal_evidence`, and `ReplyVerifier::refused` returns its signed class.
 It settles only the send with that request digest as not applied.
 The commitment does not cover the details of a recorded refusal beyond its class, so a caller trusts RTDB for those and for the refusal site.
 A refusal whose evidence has retired with its cut is answered as one that may have applied, as an applied retry is.

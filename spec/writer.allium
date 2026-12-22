@@ -934,10 +934,10 @@ rule GroupCommitQueuedWrites {
     -- The writer clears publication of the discarded suffix before returning Withdrawn.
     -- If the append may have landed, the reply remains MAY_HAVE_APPLIED and the caller resolves it by retry key before re-executing.
     -- A typed submit's Exact seal is the original seal of the batch holding its frame (seal.previous_last < position <= seal.last), so a frame need not end its batch.
-    -- An acknowledged submit requesting Exact opens its frame from the writer's bounded memory of acknowledged records, under a seal the writer signs once its commit covers the batch.
+    -- An acknowledged submit opens its frame from the writer's bounded memory of acknowledged records, under a seal the writer signs once its commit covers the batch.
     -- When the record is no longer held there, the reply can wait for its batch to become visible to keeper reads after the commit beacon.
     -- Its reply carries its own frame's inclusion proof under that seal (`Applied.frame`): the frame opens at log position seal.previous_last + 1 + its batch index, and its header carries the submit's version and commit time, so each submit of a group proves its own frame, not its neighbours'.
-    -- The reply's seal and frame are the Exact evidence a read at the submit's cut returns, live or from the seal archive after the segment drops, and an Exact retry returns the same.
+    -- The reply's seal and frame are the Exact evidence a read at the submit's cut returns, live or from the seal archive after the segment drops, and a retry returns the same.
     -- An adapter lookup of a cut's Exact seal returns the seal carried by that same verified frame.
     -- An erase or a validation-only write stays alone, decided and appended between groups.
     -- Before queueing a batchable write, its caller prepares reads at the published speculative prefix with that write's claims, visibility, features and receipt namespace, including scoped writes.

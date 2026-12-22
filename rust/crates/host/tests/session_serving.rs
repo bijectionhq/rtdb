@@ -1555,7 +1555,7 @@ macro_rules! submit_typed {
     ($writer:expr, $epoch:expr, $retry:expr, $ops:expr) => {{
         let writer = $writer;
         let submit = typed_submit(writer.database_id(), $retry, $ops);
-        writer.adapter_submit($epoch, [4; 32], submit, rtdb_typed::submit::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap().0
+        writer.adapter_submit($epoch, [4; 32], submit, None, DecisionVisibility::unrestricted()).await.unwrap().0
     }};
 }
 
@@ -3186,7 +3186,7 @@ async fn typed_read_work_uses_the_family_erase_mask_at_a_retained_cut() {
     assert_eq!((before.work[0].rows_examined, before.work[0].rows_returned), (2, 2));
     drop(before);
     let request = typed_submit(driver.database_id(), 2, vec![Mutation::Erase(EraseUnits { units, permit: [7; 32], hold: None })]);
-    let erased = driver.adapter_submit(epoch, [4; 32], request, rtdb_typed::submit::SubmitSeal::ReceiptOnly,
+    let erased = driver.adapter_submit(epoch, [4; 32], request,
         None, DecisionVisibility::unrestricted(), &cancel).await.unwrap().0;
     assert!(matches!(erased.adapter, Some(Evidence::Applied { .. })));
 
@@ -3454,7 +3454,6 @@ async fn a_typed_read_hides_a_row_expired_at_its_cut_time_and_an_earlier_cut_sho
 #[tokio::test]
 async fn a_follower_proves_the_exact_frame_applied_after_it_opened() {
     use rtdb_database::feeds::AdapterReadEvidence::Exact;
-    use rtdb_typed::submit::SubmitSeal;
 
     let (cell, clock) = HostedClock::new(100);
     let id = Uuid::from_u128(1);
@@ -3465,11 +3464,11 @@ async fn a_follower_proves_the_exact_frame_applied_after_it_opened() {
     let put = typed_submit(writer.database_id(), 2, vec![note_write(b"k", Some("after"))]);
     let driver = HostedDatabase::new(DatabaseHandle::open(Arc::new(writer)), Arc::clone(&cell.memory));
     let cancel = CancellationToken::new();
-    driver.adapter_submit(epoch, [4; 32], define, SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(), &cancel).await.unwrap();
+    driver.adapter_submit(epoch, [4; 32], define, None, DecisionVisibility::unrestricted(), &cancel).await.unwrap();
     let follower = HostedDatabase::new(DatabaseHandle::follow(Arc::new(cell.reader(id).await)).await.unwrap(), Arc::clone(&cell.memory));
 
     clock.advance_by(10);
-    let (receipt, frame) = driver.adapter_submit(epoch, [4; 32], put, SubmitSeal::Exact, None, DecisionVisibility::unrestricted(), &cancel).await.unwrap();
+    let (receipt, frame) = driver.adapter_submit(epoch, [4; 32], put, None, DecisionVisibility::unrestricted(), &cancel).await.unwrap();
     let original = frame.unwrap();
     let position = receipt.basis.position();
     let until = follower.handle().monotonic().now().saturating_add(Duration::from_secs(10));
@@ -3537,8 +3536,8 @@ async fn adapter_readback_keeps_exact_rows_and_receipt_across_a_pinned_segment_d
     let driver = HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory));
     let cancel = CancellationToken::new();
     let principal = [4; 32];
-    driver.adapter_submit(epoch, principal, defined, rtdb_typed::submit::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(), &cancel).await.unwrap();
-    let (first, original) = driver.adapter_submit(epoch, principal, initial.clone(), rtdb_typed::submit::SubmitSeal::Exact, None, DecisionVisibility::unrestricted(), &cancel).await.unwrap();
+    driver.adapter_submit(epoch, principal, defined, None, DecisionVisibility::unrestricted(), &cancel).await.unwrap();
+    let (first, original) = driver.adapter_submit(epoch, principal, initial.clone(), None, DecisionVisibility::unrestricted(), &cancel).await.unwrap();
     let Some(Evidence::Applied { batch_digest, .. }) = &first.adapter else { panic!("the batch applied") };
     let position = first.basis.position();
     let query = || vec![notes_rows(1, false, None)];
@@ -3556,7 +3555,7 @@ async fn adapter_readback_keeps_exact_rows_and_receipt_across_a_pinned_segment_d
     seat.handle().pin_time("original", first.system_time, Timestamp(10_000)).await.unwrap();
 
     clock.advance_to(1_000);
-    driver.adapter_submit(epoch, principal, second, rtdb_typed::submit::SubmitSeal::Exact, None, DecisionVisibility::unrestricted(), &cancel).await.unwrap();
+    driver.adapter_submit(epoch, principal, second, None, DecisionVisibility::unrestricted(), &cancel).await.unwrap();
     let log = cell.logs().database_log(Arc::new(cell.logs().handle(1)), id);
     let segment = log.head().await.unwrap().value.segment().unwrap();
     let cold = seat.maintenance().park_cold().await.unwrap();
@@ -3569,7 +3568,7 @@ async fn adapter_readback_keeps_exact_rows_and_receipt_across_a_pinned_segment_d
     let next_epoch = writer.adapter_writer().await.unwrap().epoch;
     let reopened_seat = Seat::new(writer);
     let reopened = HostedDatabase::new(Arc::clone(reopened_seat.handle()), Arc::clone(&cell.memory));
-    let (replay, seal) = reopened.adapter_submit(next_epoch, principal, initial.clone(), rtdb_typed::submit::SubmitSeal::Exact, None, DecisionVisibility::unrestricted(), &cancel).await.unwrap();
+    let (replay, seal) = reopened.adapter_submit(next_epoch, principal, initial.clone(), None, DecisionVisibility::unrestricted(), &cancel).await.unwrap();
     // The receipt no longer carries a replay flag: a replay is the first receipt again.
     assert_eq!((replay.basis, replay.adapter), (first.basis, first.adapter.clone()));
     assert_eq!(seal, Some(original), "a retry after the drop returns the original frame and seal from the archive");
@@ -3580,12 +3579,12 @@ async fn adapter_readback_keeps_exact_rows_and_receipt_across_a_pinned_segment_d
     assert_eq!(note_text(&answered_rows(&read).0[0].0), Some("one"));
 
     clock.advance_to(2_000);
-    let (third, _) = reopened.adapter_submit(next_epoch, principal, third, rtdb_typed::submit::SubmitSeal::Exact, None, DecisionVisibility::unrestricted(), &cancel).await.unwrap();
+    let (third, _) = reopened.adapter_submit(next_epoch, principal, third, None, DecisionVisibility::unrestricted(), &cancel).await.unwrap();
     // Retry expiry uses keeper time folded by a Beacon, and the sample must exceed the data head.
     clock.advance_to(third.system_time.0 + 1);
     tokio::time::sleep(Duration::from_secs(1)).await;
     assert!(reopened_seat.advance_idle_owner_time(third.basis.version(), Version(u64::MAX)).await.unwrap().is_some());
-    let (expired, seal) = reopened.adapter_submit(next_epoch, principal, initial, rtdb_typed::submit::SubmitSeal::Exact, None, DecisionVisibility::unrestricted(), &cancel).await.unwrap();
+    let (expired, seal) = reopened.adapter_submit(next_epoch, principal, initial, None, DecisionVisibility::unrestricted(), &cancel).await.unwrap();
     assert!(matches!(expired.adapter, Some(Evidence::Unrecorded(rtdb_typed::submit::Refusal::KeyExpired))), "{:?}", expired.adapter);
     assert!(seal.is_none());
     let (pinned, _) = reopened.adapter_read(query(), Some(position), Exact, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel, false).await.unwrap();
@@ -3594,7 +3593,7 @@ async fn adapter_readback_keeps_exact_rows_and_receipt_across_a_pinned_segment_d
 
     reopened_seat.handle().release_pin("original").await.unwrap();
     clock.advance_to(3_000);
-    reopened.adapter_submit(next_epoch, principal, fourth, rtdb_typed::submit::SubmitSeal::Exact, None, DecisionVisibility::unrestricted(), &cancel).await.unwrap();
+    reopened.adapter_submit(next_epoch, principal, fourth, None, DecisionVisibility::unrestricted(), &cancel).await.unwrap();
     reopened_seat.maintenance().flush().await.unwrap();
     let refused = reopened.adapter_read(query(), Some(position), Exact, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel, false).await.err().unwrap();
     assert_eq!(refused.code.name, rtdb_value::error::CUT_RETIRED);
@@ -3607,7 +3606,7 @@ async fn an_answer_guard_replays_the_indexed_place_set_at_the_writer() {
         filter::{Filter, IndexedMembership, MembershipRegistry, MembershipSelector},
         model::{IndexDef, IndexKind, TableName, Value},
         query::{Answer, Projection, Shape},
-        submit::{Evidence, Instant, Mutation, Refusal, SubmitSeal},
+        submit::{Evidence, Instant, Mutation, Refusal},
     };
     use rtdb_value::labels::ReaderScope;
 
@@ -3684,7 +3683,7 @@ async fn an_answer_guard_replays_the_indexed_place_set_at_the_writer() {
     let since = page.cut.basis.position();
     let observation = page.recorded_answers[0].clone().unwrap();
     let sealed = page.hold_answer(&driver.read_tokens(), &observation).await.unwrap();
-    let submit = |request| driver.adapter_submit(epoch, [4; 32], request, SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(), &cancel);
+    let submit = |request| driver.adapter_submit(epoch, [4; 32], request, None, DecisionVisibility::unrestricted(), &cancel);
     let check = |retry, guard| {
         let mut request = typed_submit(driver.database_id(), retry, Vec::new());
         request.guards.push(guard);
@@ -3732,7 +3731,7 @@ async fn a_batch_never_prunes_what_a_recorded_answer_depends_on() {
         filter::{Column, Compare, Filter, IndexedMembership, MembershipRegistry, MembershipSelector, ValidSelect},
         model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableName, Value},
         query::{Answer, Projection, Query, Shape},
-        submit::{EraseUnits, Evidence, Instant, Mutation, SubmitSeal, Term},
+        submit::{EraseUnits, Evidence, Instant, Mutation, Term},
     };
     use rtdb_value::{labels::ReaderScope, unit_digest::UnitDigest};
 
@@ -3834,7 +3833,7 @@ async fn a_batch_never_prunes_what_a_recorded_answer_depends_on() {
     }
 
     let submit = |request| driver.adapter_submit(
-        epoch, [4; 32], request, SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(), &cancel,
+        epoch, [4; 32], request, None, DecisionVisibility::unrestricted(), &cancel,
     );
     let mut retry = 10;
     let mut guarded = |answer: &rtdb_typed::recorded_answer::AnswerObservation| {
@@ -3874,7 +3873,7 @@ async fn check_text_answer_guard_ranked_continuation(uses_valid_time: bool) {
     use rtdb_typed::{
         filter::ValidSelect,
         model::{IndexDef, IndexKind}, query::{Answer, Projection, Shape},
-        submit::{Evidence, Instant, Mutation, Refusal, SubmitSeal},
+        submit::{Evidence, Instant, Mutation, Refusal},
     };
     use rtdb_value::labels::ReaderScope;
 
@@ -3928,7 +3927,7 @@ async fn check_text_answer_guard_ranked_continuation(uses_valid_time: bool) {
         &sealed.sealed, Some(&sealed.recipe), &head, &scope, Arc::get_mut(&mut charge).unwrap(),
     ).await.unwrap();
     assert_eq!(witness.cut(), observed.witness().cut());
-    let submit = |request| driver.adapter_submit(epoch, [4; 32], request, SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(), &cancel);
+    let submit = |request| driver.adapter_submit(epoch, [4; 32], request, None, DecisionVisibility::unrestricted(), &cancel);
     let check = |retry| {
         let mut request = typed_submit(driver.database_id(), retry, Vec::new());
         request.guards.push(sealed.clone().guard());
@@ -3953,7 +3952,7 @@ async fn vector_and_fused_guards_replay_scored_pages_and_serving_evidence() {
     use rtdb_typed::{
         model::{ColumnDef, ColumnType, F32, F64, IndexDef, IndexKind, Value},
         query::{Answer, Nearness, Projection, Shape},
-        submit::{Evidence, Mutation, Refusal, SubmitSeal, Term},
+        submit::{Evidence, Mutation, Refusal, Term},
     };
     use rtdb_value::labels::ReaderScope;
 
@@ -4006,7 +4005,7 @@ async fn vector_and_fused_guards_replay_scored_pages_and_serving_evidence() {
         let answer = page.recorded_answers[0].clone().unwrap();
         observations.push(page.hold_answer(&driver.read_tokens(), &answer).await.unwrap().guard());
     }
-    let submit = |request| driver.adapter_submit(epoch, [4; 32], request, SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(), &cancel);
+    let submit = |request| driver.adapter_submit(epoch, [4; 32], request, None, DecisionVisibility::unrestricted(), &cancel);
     let check = |retry, guard: &rtdb_typed::submit::Guard| {
         let mut request = typed_submit(driver.database_id(), retry, Vec::new());
         request.guards.push(guard.clone());
@@ -4028,7 +4027,7 @@ async fn signed_ranked_answer_guards_replay_valid_slices_and_unindexed_family_me
     use rtdb_typed::{
         model::{ColumnDef, ColumnType, F32, IndexDef, IndexKind, Value},
         query::{Answer, Nearness, Projection, Shape},
-        submit::{Evidence, Instant, Mutation, Refusal, SubmitSeal, Term},
+        submit::{Evidence, Instant, Mutation, Refusal, Term},
     };
     use rtdb_value::labels::ReaderScope;
 
@@ -4100,7 +4099,7 @@ async fn signed_ranked_answer_guards_replay_valid_slices_and_unindexed_family_me
         guards.push(page.hold_answer(&driver.read_tokens(), &answer).await.unwrap().guard());
     }
 
-    let submit = |request| driver.adapter_submit(epoch, [4; 32], request, SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(), &cancel);
+    let submit = |request| driver.adapter_submit(epoch, [4; 32], request, None, DecisionVisibility::unrestricted(), &cancel);
     let check = |retry, guard: &rtdb_typed::submit::Guard| {
         let mut request = typed_submit(driver.database_id(), retry, Vec::new());
         request.guards.push(guard.clone());
@@ -5100,7 +5099,7 @@ async fn typed_memory_and_durable_paths_answer_the_same_pages_guards_and_interes
         vec![note_write(b"a", Some("owl"))],
     ].into_iter().enumerate() {
         let request = typed_submit(*id.as_bytes(), number as u8, operations);
-        let receipt = writer.adapter_submit(epoch, [4; 32], request.clone(), rtdb_typed::submit::SubmitSeal::ReceiptOnly, None, authority.clone()).await.unwrap().0;
+        let receipt = writer.adapter_submit(epoch, [4; 32], request.clone(), None, authority.clone()).await.unwrap().0;
         assert!(matches!(&receipt.adapter, Some(Evidence::Applied { .. })), "{:?}", receipt.adapter);
         assert!(matches!(memory.submit(&request, [4; 32], &authority, receipt.system_time).unwrap(), Evidence::Applied { .. }));
         cuts.push((receipt.basis.position(), memory.cut().basis.position()));
@@ -5113,7 +5112,7 @@ async fn typed_memory_and_durable_paths_answer_the_same_pages_guards_and_interes
     let mut guard = typed_submit(*id.as_bytes(), 10, vec![note_write(b"c", Some("fox"))]);
     guard.guards.push(Guard::Absent { predicate: notes_rows(1, false, None).predicate });
     assert!(matches!(memory.submit(&guard, [4; 32], &authority, clock.now()), Err(Refusal::AssertFailed { guard: 0, competitor: Some(_) })));
-    let refusal = writer.adapter_submit(epoch, [4; 32], guard, rtdb_typed::submit::SubmitSeal::ReceiptOnly, None, authority).await.unwrap().0;
+    let refusal = writer.adapter_submit(epoch, [4; 32], guard, None, authority).await.unwrap().0;
     assert!(matches!(refusal.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0, competitor: Some(_) }))));
     let seat = Seat::new(writer);
     let driver = HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory));
@@ -5182,7 +5181,7 @@ async fn a_long_hourly_timeline_is_read_and_written_by_valid_time_across_flushes
         request.retry_key = rtdb_value::retry_identity::RetryIdentity::perpetual([vec![0; 12], sent.to_be_bytes().to_vec()].concat()).unwrap();
         let writer = Arc::clone(&writer);
         async move {
-            writer.adapter_submit(epoch, [4; 32], request, rtdb_typed::submit::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted())
+            writer.adapter_submit(epoch, [4; 32], request, None, DecisionVisibility::unrestricted())
                 .await.map(drop).map_err(|error| format!("{error:?}"))
         }
     };
@@ -5264,7 +5263,7 @@ fn a_reader_delayed_between_capture_and_hold_cannot_recreate_a_purged_answer() {
     use rtdb_database::feeds::AdapterReadEvidence;
     use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
     use rtdb_index::read_token::{AnswerReadToken, TokenPayload};
-    use rtdb_typed::{query::Shape, submit::{Evidence, Refusal, SubmitSeal}};
+    use rtdb_typed::{query::Shape, submit::{Evidence, Refusal}};
 
     let runtime = DeterministicEffects::with_epoch(Seed(29), WallTime::from_secs(1_700_000_000).unwrap(), FaultPlan::empty()).unwrap();
     let effects = runtime.effects();
@@ -5435,7 +5434,7 @@ fn a_reader_delayed_between_capture_and_hold_cannot_recreate_a_purged_answer() {
         let validate = |retry, guard| {
             let mut request = typed_submit(reader.database_id(), retry, Vec::new());
             request.guards.push(guard);
-            reader.adapter_submit(successor_epoch, [4; 32], request, SubmitSeal::ReceiptOnly, None,
+            reader.adapter_submit(successor_epoch, [4; 32], request, None,
                 DecisionVisibility::unrestricted(), &cancel)
         };
         let (retired, _) = validate(5, current.guard()).await.unwrap();
@@ -5623,7 +5622,7 @@ async fn all_place_series_answer_needs_a_writer_and_conflicts_on_the_first_new_p
         model::{ColumnDef, ColumnType},
         query::Shape,
         recorded_answer::RecordedAnswer,
-        submit::{Evidence, Mutation, Refusal, SubmitSeal},
+        submit::{Evidence, Mutation, Refusal},
     };
     use rtdb_value::labels::ReaderScope;
 
@@ -5655,7 +5654,7 @@ async fn all_place_series_answer_needs_a_writer_and_conflicts_on_the_first_new_p
     let check = |retry, is_writer_bound| {
         let mut submit = typed_submit(driver.database_id(), retry, Vec::new());
         submit.guards.push(held.clone().guard());
-        driver.adapter_submit_ordered(epoch, [4; 32], submit, SubmitSeal::ReceiptOnly, None,
+        driver.adapter_submit_ordered(epoch, [4; 32], submit, None,
             DecisionVisibility::unrestricted(), Default::default(), None,
             rtdb_tx::adapter::AdapterSubmitOptions { is_writer_bound, ..Default::default() },
             Default::default(), None, None, None, &cancel)
@@ -5669,7 +5668,7 @@ async fn all_place_series_answer_needs_a_writer_and_conflicts_on_the_first_new_p
         label: b"new".to_vec(), op: Op::Span { from: 0, to: Some(11) },
     });
     let (removed, _) = driver.adapter_submit(epoch, [4; 32], typed_submit(driver.database_id(), 4, vec![gap.clone()]),
-        SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(), &cancel).await.unwrap();
+        None, DecisionVisibility::unrestricted(), &cancel).await.unwrap();
     assert!(matches!(removed.adapter, Some(Evidence::Applied { .. })));
     let (vacant, _) = check(5, true).await.unwrap();
     assert!(matches!(vacant.adapter, Some(Evidence::Validated { .. })));
@@ -5681,12 +5680,12 @@ async fn all_place_series_answer_needs_a_writer_and_conflicts_on_the_first_new_p
         }),
     });
     let (written, _) = driver.adapter_submit(epoch, [4; 32], typed_submit(driver.database_id(), 6, vec![put]),
-        SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(), &cancel).await.unwrap();
+        None, DecisionVisibility::unrestricted(), &cancel).await.unwrap();
     assert!(matches!(written.adapter, Some(Evidence::Applied { .. })));
     let (changed, _) = check(7, true).await.unwrap();
     assert!(matches!(changed.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0, .. }))));
     let (restored, _) = driver.adapter_submit(epoch, [4; 32], typed_submit(driver.database_id(), 8, vec![gap]),
-        SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(), &cancel).await.unwrap();
+        None, DecisionVisibility::unrestricted(), &cancel).await.unwrap();
     assert!(matches!(restored.adapter, Some(Evidence::Applied { .. })));
     let (transient, _) = check(9, true).await.unwrap();
     assert!(matches!(transient.adapter,
@@ -5704,7 +5703,7 @@ fn an_empty_series_page_after_retraction_cannot_replace_its_earlier_witness() {
         instant::{Edit, Op, Sample},
         model::{ColumnDef, ColumnType, ValidTime},
         query::{Answer, Shape},
-        submit::{Evidence, Mutation, Refusal, SubmitSeal},
+        submit::{Evidence, Mutation, Refusal},
     };
     use rtdb_typed_memory::memory::MemoryDatabase;
     use rtdb_value::labels::{LabelScope, Visibility};
@@ -5753,7 +5752,7 @@ fn an_empty_series_page_after_retraction_cannot_replace_its_earlier_witness() {
         ] {
             clock.store(i64::from(retry) * 100, Ordering::SeqCst);
             let request = typed_submit(*id.as_bytes(), retry, ops);
-            let receipt = writer.adapter_submit(epoch, [4; 32], request.clone(), SubmitSeal::ReceiptOnly, None, authority.clone()).await.unwrap().0;
+            let receipt = writer.adapter_submit(epoch, [4; 32], request.clone(), None, authority.clone()).await.unwrap().0;
             assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
             assert!(matches!(memory.submit(&request, [4; 32], &authority, receipt.system_time).unwrap(), Evidence::Applied { .. }));
             if retry == 2 { writer.flush().await.unwrap(); }
@@ -5789,7 +5788,7 @@ fn an_empty_series_page_after_retraction_cannot_replace_its_earlier_witness() {
             clock.store(time, Ordering::SeqCst);
             let mut request = typed_submit(*id.as_bytes(), retry, vec![]);
             request.guards.push(native);
-            let receipt = writer.adapter_submit(epoch, [4; 32], request.clone(), SubmitSeal::ReceiptOnly, None, authority.clone()).await.unwrap().0;
+            let receipt = writer.adapter_submit(epoch, [4; 32], request.clone(), None, authority.clone()).await.unwrap().0;
             request.guards[0] = embedded;
             let peer = memory.submit(&request, [4; 32], &authority, Timestamp(time));
             if retry == 5 {
@@ -5815,7 +5814,7 @@ fn an_empty_series_page_after_retraction_cannot_replace_its_earlier_witness() {
         ] {
             clock.store(i64::from(retry) * 100, Ordering::SeqCst);
             let request = typed_submit(*id.as_bytes(), retry, vec![Mutation::InstantSeries(change)]);
-            let receipt = writer.adapter_submit(epoch, [4; 32], request.clone(), SubmitSeal::ReceiptOnly, None, authority.clone()).await.unwrap().0;
+            let receipt = writer.adapter_submit(epoch, [4; 32], request.clone(), None, authority.clone()).await.unwrap().0;
             assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
             assert!(matches!(memory.submit(&request, [4; 32], &authority, receipt.system_time).unwrap(), Evidence::Applied { .. }));
             writer.flush().await.unwrap();

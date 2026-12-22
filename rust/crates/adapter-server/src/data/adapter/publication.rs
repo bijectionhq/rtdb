@@ -11,7 +11,7 @@ use rtdb_tx::{anchors::StageBindingLocation, publication::{Part, PartCell, PartK
 use rtdb_typed::erase::binding::BindingRef;
 use rtdb_typed::fence::FenceIncarnation;
 use rtdb_typed::generation_floor::GenerationLease;
-use rtdb_typed::submit::{AdapterWriter, HistoryWindow, SubmitSeal};
+use rtdb_typed::submit::{AdapterWriter, HistoryWindow};
 use rtdb_value::{admission::ClientAdmissionTag, coord::DatabaseId, error::{Anomaly, Kind, NotFoundKind}, hash::Digest, labels::DecisionVisibility, retry_identity::RetryIdentity, timestamp::Timestamp};
 use rtdb_domain::{admission::WriteAdmission, cell::CellRange};
 use sha2::{Digest as _, Sha256};
@@ -85,7 +85,6 @@ struct PublishOrder {
     epoch: u64,
     manifest: Digest,
     within: Option<HistoryWindow>,
-    kind: proto::SealKind,
     turn: rtdb_typed::reservation::Turn,
     reserve_dedicated_turn_before: Option<Timestamp>,
     custody_edep: Option<u64>,
@@ -210,8 +209,6 @@ impl WriteCall {
             HistoryWindow::from_bounds(window.not_before_micros.map(Timestamp), window.before_micros.map(Timestamp))
                 .map_err(invalid_request_status)
         }).transpose()?.flatten();
-        let kind = proto::SealKind::try_from(request.seal_evidence)
-            .map_err(|_| invalid_request_status("Unknown publication seal kind"))?;
         // SHARD-v2 R40: the reservation turn the assembled decision is ordered by, decoded as Submit's is.
         let turn = crate::protocol::dedicated_turn(request.dedicated_turn.as_ref())
             .map_err(|reason| refusal(Verb::Publish, reason, false))?;
@@ -230,7 +227,7 @@ impl WriteCall {
         }
         let (visibility, write_admission) = self.submit_admission(RightSet::only(Right::Write), tag).map_err(publish_refusal)?;
         Ok(PublishOrder {
-            epoch, manifest, within, kind, turn, reserve_dedicated_turn_before, custody_edep, terminal, writer, id,
+            epoch, manifest, within, turn, reserve_dedicated_turn_before, custody_edep, terminal, writer, id,
             visibility, write_admission,
         })
     }
@@ -241,19 +238,15 @@ impl WriteCall {
     ) -> Result<proto::SubmitReply, Status> {
         let request_digest = rtdb_adapter_api::evidence::request::publish_digest(&request);
         let PublishOrder {
-            epoch, manifest, within, kind, turn, reserve_dedicated_turn_before, custody_edep, terminal, writer, id,
+            epoch, manifest, within, turn, reserve_dedicated_turn_before, custody_edep, terminal, writer, id,
             visibility, write_admission,
         } = self.publish_order(&target, request, tag).await.map_err(unappended_write_status)?;
-        let seal = match kind {
-            proto::SealKind::Covering => SubmitSeal::ReceiptOnly,
-            proto::SealKind::Exact => SubmitSeal::Exact,
-        };
         let require_turn_support = turn.attempt.is_some() || reserve_dedicated_turn_before.is_some();
         let principal = id.principal;
         let retry_key = id.receipt_key();
         let published = self.attachment().adapter_publish(
             AdapterWriter { db_log: writer.db_log, epoch }, submit_grant(&self.principal), Some(request_digest),
-            id, manifest, terminal.as_ref(), within, visibility, seal, turn, require_turn_support, custody_edep, write_admission, generation_lease, self.descendant_reader.clone(), &self.cancellation,
+            id, manifest, terminal.as_ref(), within, visibility, turn, require_turn_support, custody_edep, write_admission, generation_lease, self.descendant_reader.clone(), &self.cancellation,
         )
             .await;
         let (receipt, exact) = match published {
@@ -269,13 +262,13 @@ impl WriteCall {
                 return Err(status_from_anomaly(error, self.settled_effect(&retry_key, effect).await));
             }
         };
-        let mut result = self.submit_receipt(writer.database, &receipt, exact, kind).await
+        let mut result = self.submit_receipt(writer.database, &receipt, exact).await
             .map_err(publish_refusal)?;
         self.add_conflict_reservation(writer.epoch.0, principal, &retry_key, &receipt, within, reserve_dedicated_turn_before, &mut result).await
             .map_err(publish_refusal)?;
         self.publish_scope(writer.epoch.0).await?;
         self.check_reader_authority().await.map_err(publish_refusal)?;
-        publish_reply(to_wire(target.database), result, kind)
+        publish_reply(to_wire(target.database), result)
             .map_err(unsettled_write_status)
     }
 
@@ -347,13 +340,12 @@ impl Iterator for PublicationPages {
 }
 
 fn publish_reply(
-    database_id: Bytes, result: SubmitResult, kind: proto::SealKind,
+    database_id: Bytes, result: SubmitResult,
 ) -> Result<proto::SubmitReply, Status> {
     let (mut refusal_site, mut refusal_evidence) = (None, None);
     let outcome = match result {
         SubmitResult::Applied(applied) => {
             data::applied(&applied, &database_id)?;
-            fields::seal_kind(applied.sealed.as_ref(), kind)?;
             submit_reply::Outcome::Applied(applied)
         }
         SubmitResult::Validated(validated) => {

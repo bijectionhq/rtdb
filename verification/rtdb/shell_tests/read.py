@@ -519,8 +519,8 @@ class ReadShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "seal-evidence", "erase records carry the writer seal type",
-            "  // An Exact seal always inlines the segment genesis.\n  SealEvidence sealed = 4;",
-            ("  // An Exact seal always inlines the segment genesis.\n",),
+            "  // digest and Exact seal for as long as that cut is retained.\n  SealEvidence sealed = 4;",
+            ("  // digest and Exact seal for as long as that cut is retained.\n",),
         )
         self.check_rejected_replacements(
             "view-cache", "only a catalog write call can obtain the required lifecycle port",

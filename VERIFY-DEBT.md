@@ -2315,3 +2315,7 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes `lake build RTDB.Query.Relational` (risks: `show` unfolding `compared`, `rfl` on `compare` over Nat ranks), Verus `three_valued`, `cargo test --locked -p rtdb-query-operators keys`. Nothing was built.
 - refactor(query): the null rule of comparisons is the verified `truth::compared` / `compared_words`, linked to Relational.decided (`compared_decided`); lang `<`, `<=`, `>`, `>=`, `<>`, the Arrow comparison kernel, eval BETWEEN and the vectorized null masks call it.
   Owes Verus `three_valued` (baseline + 3 new controls), link `--area three_valued` (link_compared, 2 new controls; new mappings `Order`, `Relation`, import `RTDB.Query.Relational`), `cargo test --locked -p rtdb-value truth -p rtdb-lang -p rtdb-eval -p rtdb-query-operators`. Nothing was compiled or run.
+- refactor(submit)!: every Submit and Publish reply carries its own frame; the Covering write form, `SubmitSeal` and both `seal_evidence` fields are gone.
+  Owes a workspace build with warnings denied, `cargo test --locked -p rtdb-adapter-server verbs`, `-p rtdb-adapter-api evidence::request`, `-p rtdb-writer pipeline::tests::adapter`, `-p rtdb-host --test session_serving --test sealed_changes --test flight`, and the changed shell gates with their mutants.
+  In-process tests that took no frame now look one up, so watch for fixtures whose log shows no commit.
+  Nothing was compiled or run.

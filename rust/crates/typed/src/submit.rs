@@ -88,13 +88,6 @@ pub struct SubmitGrant {
     pub erases: bool,
 }
 
-/// The writer evidence requested with an adapter submission.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum SubmitSeal {
-    ReceiptOnly,
-    Exact,
-}
-
 /// The applied cut and adapter outcome from a submission.
 pub struct AdapterReceipt {
     pub basis: rtdb_value::coord::Cut,

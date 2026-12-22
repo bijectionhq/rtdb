@@ -950,7 +950,6 @@ impl Adapter {
                 retry_identity: Some(wire::RetryKey {
                     kind: Some(wire::retry_key::Kind::Perpetual(retry_key.into())),
                 }),
-                seal_evidence: wire::SealKind::Exact as i32,
                 expected_incarnation: Some(incarnation.clone()),
                 mutations: vec![wire::Mutation {
                     bound_debits: Vec::new(),

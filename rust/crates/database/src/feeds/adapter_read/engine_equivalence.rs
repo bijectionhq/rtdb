@@ -12,7 +12,7 @@ use rtdb_typed::{
     model::{ColumnDef, ColumnType, TableDef, TableName, ValidTime, Value},
     query::{Answer, Projection, Query, Shape},
     read::AdapterRow,
-    submit::{Evidence, Guard, Instant, Mutation, PutRow, Refusal, Submit, SubmitSeal, Term},
+    submit::{Evidence, Guard, Instant, Mutation, PutRow, Refusal, Submit, Term},
 };
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::{
@@ -189,7 +189,7 @@ impl<R: Reference> InMemoryHostedHarness<R> {
         };
         let visibility = DecisionVisibility::unrestricted();
         let (receipt, _) = self.hosted.handle().adapter_submit(
-            seat.epoch, [4; 32], request.clone(), SubmitSeal::ReceiptOnly, None, visibility,
+            seat.epoch, [4; 32], request.clone(), None, visibility,
         ).await.unwrap_or_else(|e| panic!("submit {} {e:?}", self.serial));
         let actual = receipt.adapter.unwrap();
         let captured = self.hosted.current_head().await.unwrap();
@@ -475,7 +475,7 @@ fn instant_series_writer_cuts_and_compacted_arrow_pages_agree() {
                 ops, guards: vec![], alternative: None, within: None, fence_lineage: None,
             };
             let (receipt, _) = pair.hosted.handle().adapter_submit(
-                seat.epoch, [4; 32], request, SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(),
+                seat.epoch, [4; 32], request, None, DecisionVisibility::unrestricted(),
             ).await.unwrap();
             assert!(receipt.adapter.as_ref().unwrap().applied_primary(), "{:?}", receipt.adapter);
             cuts.push(receipt.basis.version());

@@ -1905,14 +1905,14 @@ impl HostedDatabase {
         self.serve(async { self.handle.writes.bind_submit_writer() }).await
     }
 
-    /// The adapter's submit, under the writer epoch its exchange bound. An Exact request returns its own frame with its
+    /// The adapter's submit, under the writer epoch its exchange bound. The answer carries its own frame with its
     /// inclusion proof under the original seal of its batch.
     pub async fn adapter_submit(
-        &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed::submit::Submit, seal: rtdb_typed::submit::SubmitSeal,
+        &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed::submit::Submit,
         grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::labels::DecisionVisibility,
         cancellation: &CancellationToken,
     ) -> Result<(rtdb_typed::submit::AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
-        self.adapter_submit_ordered(epoch, principal, submit, seal, grant, visibility, Default::default(), None, Default::default(), Default::default(), None, None, None, cancellation).await
+        self.adapter_submit_ordered(epoch, principal, submit, grant, visibility, Default::default(), None, Default::default(), Default::default(), None, None, None, cancellation).await
     }
 
     /// Runs a write under a retry key. A closing attachment or a cancelled call, started or not, ends it without the
@@ -1923,7 +1923,7 @@ impl HostedDatabase {
     }
 
     pub async fn adapter_submit_ordered(
-        &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed::submit::Submit, seal: rtdb_typed::submit::SubmitSeal,
+        &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed::submit::Submit,
         grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::labels::DecisionVisibility,
         turn: rtdb_typed::reservation::Turn, work: Option<rtdb_typed::submit::SubmitWork>, options: rtdb_tx::adapter::AdapterSubmitOptions,
         fences: rtdb_tx::transact::FencePremises, custody_edep: Option<u64>,
@@ -1932,7 +1932,7 @@ impl HostedDatabase {
         cancellation: &CancellationToken,
     ) -> Result<(rtdb_typed::submit::AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         self.serve_keyed(cancellation, self.handle.adapter_submit_ordered(
-            epoch, principal, submit, seal, grant, visibility, turn, work, options, fences, custody_edep, write_admission, descendant_reader,
+            epoch, principal, submit, grant, visibility, turn, work, options, fences, custody_edep, write_admission, descendant_reader,
         )).await
     }
 
@@ -1964,7 +1964,7 @@ impl HostedDatabase {
         request: Option<rtdb_value::hash::Digest>,
         id: rtdb_tx::publication::PublicationId,
         manifest: rtdb_value::hash::Digest, terminal: Option<&rtdb_tx::publication::Part>, within: Option<rtdb_typed::submit::HistoryWindow>,
-        visibility: rtdb_value::labels::DecisionVisibility, seal: rtdb_typed::submit::SubmitSeal,
+        visibility: rtdb_value::labels::DecisionVisibility,
         turn: rtdb_typed::reservation::Turn, require_turn_support: bool, custody_edep: Option<u64>,
         write_admission: Option<rtdb_domain::admission::WriteAdmission>,
         generation_lease: Option<rtdb_typed::generation_floor::GenerationLease>,
@@ -1973,7 +1973,7 @@ impl HostedDatabase {
     ) -> Result<(rtdb_typed::submit::AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         let admission = rtdb_writer::publication::PublicationAdmission { writer, grant, request };
         self.serve_keyed(cancellation, self.handle.publish_publication(
-            admission, id, manifest, terminal, within, visibility, seal, turn, require_turn_support, custody_edep, write_admission, generation_lease, descendant_reader,
+            admission, id, manifest, terminal, within, visibility, turn, require_turn_support, custody_edep, write_admission, generation_lease, descendant_reader,
         )).await
     }
 

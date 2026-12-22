@@ -1760,7 +1760,6 @@ async fn erase_unit(cell: &Cell, writer: &mut WriterHandle, database: Uuid, unit
             within: None,
             fence_lineage: None,
         },
-        rtdb_typed::submit::SubmitSeal::ReceiptOnly,
         None,
         rtdb_value::labels::DecisionVisibility::unrestricted(),
     ).await.unwrap();

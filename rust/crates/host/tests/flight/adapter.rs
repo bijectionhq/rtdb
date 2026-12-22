@@ -192,7 +192,7 @@ async fn changes_admits_signed_interests_over_tls_and_uses_their_own_read_rights
     };
     use rtdb_typed::{
         model::{TableDef, TableName},
-        submit::{Evidence, Mutation, PutRow, Submit, SubmitSeal},
+        submit::{Evidence, Mutation, PutRow, Submit},
     };
     use rtdb_value::{coord::LogId, labels::Visibility, timestamp::Timestamp};
     use rtdb_domain::{names::{CellName, PoolName, RootId}};
@@ -271,7 +271,7 @@ async fn changes_admits_signed_interests_over_tls_and_uses_their_own_read_rights
             database_id: LogId::of(database).bytes(),
             retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![key; 16]).unwrap(), ops, guards: vec![], alternative: None, within: None,
         };
-        let (receipt, _) = handle.adapter_submit(epoch, [7; 32], request, SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted())
+        let (receipt, _) = handle.adapter_submit(epoch, [7; 32], request, None, DecisionVisibility::unrestricted())
             .await.unwrap();
         assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
         receipt.basis.position()
@@ -696,7 +696,7 @@ async fn never_placed_changes_opens_an_owner_pass_and_reads_it_from_home() {
     use rtdb_history::certificate::Selection;
     use rtdb_store::register::{Cell as CellId, Db, Pool};
     use rtdb_trust::trust_roots::TrustRootFreshness;
-    use rtdb_typed::{model::{TableDef, TableName}, submit::{Mutation, PutRow, Submit, SubmitSeal}};
+    use rtdb_typed::{model::{TableDef, TableName}, submit::{Mutation, PutRow, Submit}};
     use rtdb_value::{coord::LogId};
     use rtdb_domain::{cell::CellRange};
 
@@ -743,7 +743,7 @@ async fn never_placed_changes_opens_an_owner_pass_and_reads_it_from_home() {
     let submit = |retry, op| handle.adapter_submit(
         epoch, [7; 32], Submit { fence_lineage: None, database_id: LogId::of(database).bytes(),
             retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(), ops: vec![op], guards: vec![], alternative: None, within: None },
-        SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(),
+        None, DecisionVisibility::unrestricted(),
     );
     let after = submit(1, Mutation::Define(TableDef {
         table: table.clone(), columns: vec![], indexes: vec![], valid_mode: false.into(), expires: false, place_by: None,
@@ -861,7 +861,7 @@ async fn pool_data_calls_route_many_databases_locally_and_relay_the_write() {
         }
     });
     futures::future::join_all(reads).await;
-    let write = proto::SubmitRequest { seal_evidence: proto::SealKind::Exact as i32, ..ordered_submit("tenant", 51) };
+    let write = ordered_submit("tenant", 51);
     let replies = client.clone().submit(vec![write]).await.unwrap();
     let [reply] = replies.as_slice() else { panic!("expected one Submit reply: {replies:?}") };
     assert!(answered(reply), "the relayed write is answered by the writer's node: {reply:?}");
@@ -1956,7 +1956,7 @@ mod writer_scope {
             ..Default::default()
         };
         let submit = rtdb_adapter_server::protocol::lower_data_submit(&binding, &request, request.encoded_len()).unwrap();
-        writer.placed().adapter_submit(bound.epoch, [0; 32], submit, rtdb_typed::submit::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(), &cancellation)
+        writer.placed().adapter_submit(bound.epoch, [0; 32], submit, None, DecisionVisibility::unrestricted(), &cancellation)
             .await.unwrap();
     }
 
@@ -3456,7 +3456,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
             let request = define_and_put(1, &[row(b"a", ERASED_UNIT), row(b"b", KEPT_UNIT)]);
             let lowered = rtdb_adapter_server::protocol::lower_data_submit(&binding, &request, request.encoded_len()).unwrap();
             let (receipt, _) = initial.placed().adapter_submit(
-                bound.epoch, [0; 32], lowered, rtdb_typed::submit::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(), &cancellation,
+                bound.epoch, [0; 32], lowered, None, DecisionVisibility::unrestricted(), &cancellation,
             ).await.unwrap();
             receipt.basis.position()
         };

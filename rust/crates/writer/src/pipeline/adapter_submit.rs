@@ -174,17 +174,11 @@ impl WriteView<'_> {
         }
     }
 
-    /// `receipt` with the seal a typed submit asked for: none for a receipt-only submit, and for an Exact one its own
-    /// frame with that frame's inclusion proof under the original seal of the batch holding it
-    /// ([`Self::adapter_exact_seal`]).
-    pub(super) async fn submit_seal(&self, receipt: Receipt, seal: adapter::SubmitSeal) -> Result<(Receipt, Option<SealedFrame>)> {
-        match seal {
-            adapter::SubmitSeal::ReceiptOnly => Ok((receipt, None)),
-            adapter::SubmitSeal::Exact => {
-                let seal = Box::pin(self.adapter_exact_seal(&receipt)).await?;
-                Ok((receipt, seal))
-            }
-        }
+    /// `receipt` with its own frame and that frame's inclusion proof under the original seal of the batch holding it
+    /// ([`Self::adapter_exact_seal`]); no frame for an answer that recorded none.
+    pub(super) async fn submit_seal(&self, receipt: Receipt) -> Result<(Receipt, Option<SealedFrame>)> {
+        let seal = Box::pin(self.adapter_exact_seal(&receipt)).await?;
+        Ok((receipt, seal))
     }
 
     /// A caller-supplied receipt is a nomination. Only the durable Home row

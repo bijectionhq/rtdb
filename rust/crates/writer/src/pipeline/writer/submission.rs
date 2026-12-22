@@ -1688,9 +1688,9 @@ impl JoinedRetries {
         answer: Answer,
     ) {
         let has_labels = origin.transaction().authority().and_then(|authority| authority.labels).is_some();
-        let needs_exact_seal = matches!(origin, Origin::Typed { seal: rtdb_typed::submit::SubmitSeal::Exact, .. });
+        let owes_frame = matches!(origin, Origin::Typed { .. });
         // A replay carries the admission its receipt row holds, so it needs no read before it answers.
-        if retries.is_none() && !has_labels && !needs_exact_seal {
+        if retries.is_none() && !has_labels && !owes_frame {
             if let Some(timing) = timing { timing.report(database.options.monotonic.now()); }
             origin.reply_sync(database, Ok(answer));
             return;
@@ -1800,7 +1800,7 @@ mod tests {
         let origin = Origin::Typed {
             epoch,
             grant: None,
-            seal: rtdb_typed::submit::SubmitSeal::ReceiptOnly,
+            seal:
             options: AdapterSubmitOptions { basis_generation: Some(basis), ..Default::default() },
             reply,
         };

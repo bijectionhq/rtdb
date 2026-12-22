@@ -447,7 +447,7 @@ fn a_pool_move_preserves_pending_dues_and_only_the_destination_fires_the_armed_e
                 },
             },
         ],
-    }, rtdb_typed::submit::SubmitSeal::ReceiptOnly, None, rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap();
+    }, None, rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap();
     let cold = writer.park_cold().await.unwrap();
     let parked = writer.seal_parked(cold).await.unwrap();
     drop(writer);
@@ -703,7 +703,7 @@ fn a_due_row_deadline_is_deferred_while_suspended_reported_by_pending_row_dues_a
                 },
             },
         ],
-    }, rtdb_typed::submit::SubmitSeal::ReceiptOnly, None, rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap();
+    }, None, rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap();
     let cold = writer.park_cold().await.unwrap();
     let parked = writer.seal_parked(cold).await.unwrap();
     drop(writer);
@@ -931,7 +931,7 @@ fn in_place_restore_reconciles_due_timers_refires_with_new_event_id_and_reports_
             edit_op("keep", Edit::Set { at_micros: 900_000 }),
             edit_op("fire_above", Edit::Set { at_micros: 20_000 }),
         ],
-    }, rtdb_typed::submit::SubmitSeal::ReceiptOnly, None, rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap();
+    }, None, rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap();
     let Some(Evidence::Applied { row_deadlines: cap_receipts, .. }) = &r1.adapter else { panic!("expected applied receipt"); };
     let keep_id = cap_receipts[0].armed.unwrap().event_id;
     let fire_above_id = cap_receipts[1].armed.unwrap().event_id;
@@ -948,7 +948,7 @@ fn in_place_restore_reconciles_due_timers_refires_with_new_event_id_and_reports_
             edit_op("armed_above", Edit::Set { at_micros: 30_000 }),
             edit_op("stale_above", Edit::Set { at_micros: 800_000 }),
         ],
-    }, rtdb_typed::submit::SubmitSeal::ReceiptOnly, None, rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap();
+    }, None, rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap();
     let Some(Evidence::Applied { row_deadlines: above_receipts, .. }) = &r2.adapter else { panic!("expected applied receipt"); };
     let armed_above_id = above_receipts[1].armed.unwrap().event_id;
     let cold = writer.park_cold().await.unwrap();

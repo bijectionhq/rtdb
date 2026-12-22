@@ -272,14 +272,12 @@ pub fn lower_publication_part(request: &proto::SubmitRequest, wire_bytes: usize)
 
 pub struct DecodedSubmit {
     pub database: DatabaseId,
-    pub seal: proto::SealKind,
     pub order: Option<SubmitOrder>,
 }
 
 pub struct SubmitOrder {
     pub transaction: Result<SubmitTransaction, DataSubmitError>,
     pub turn: Outcome<Turn>,
-    pub seal: proto::SealKind,
     pub basis: Option<SpeculativeGeneration>,
     pub reserve_dedicated_turn_before: Option<Timestamp>,
     pub report_work: bool,
@@ -295,13 +293,11 @@ pub struct SubmitOrder {
 impl DecodedSubmit {
     pub fn decode(request: &proto::SubmitRequest, wire_bytes: usize) -> Result<Self, Status> {
         let frame = submit(request, wire_bytes)?;
-        let seal = request.seal_evidence();
         let custody_edep = request.custody_edep;
         let epochs = crate::protocol::epochs::expectation(request.expect_epochs.as_ref())?;
         let order = frame.append_bytes.map(|append_bytes| SubmitOrder {
             transaction: decode_transaction(request, frame.within, append_bytes),
             turn: dedicated_turn(request.dedicated_turn.as_ref()),
-            seal,
             basis: frame.basis,
             reserve_dedicated_turn_before: request.reserve_dedicated_turn_before_micros.map(Timestamp),
             report_work: request.report_work,
@@ -311,7 +307,7 @@ impl DecodedSubmit {
             epochs,
             request: rtdb_adapter_api::evidence::request::submit_digest(request),
         });
-        Ok(Self { database: frame.database, seal, order })
+        Ok(Self { database: frame.database, order })
     }
 
     pub fn required_rights(&self) -> RightSet {
@@ -805,7 +801,7 @@ mod tests {
             }),
             within: None,
         };
-        let wire = typed_wire::submit_to_wire(&submit, database, "jobs", Some(1), proto::SealKind::Covering, None).unwrap();
+        let wire = typed_wire::submit_to_wire(&submit, database, "jobs", Some(1), None).unwrap();
         let lowered = lower_submit_branches(&wire);
         assert!(matches!(lowered, Err(DataSubmitError::UnitIdTooShort)), "{lowered:?}");
     }
@@ -821,7 +817,7 @@ mod tests {
         ];
         let submit = tx::Submit { fence_lineage: None, database_id: LogId::of(database).bytes(), retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap(), guards: vec![],
             ops: ops.clone(), alternative: None, within: None };
-        let wire = typed_wire::submit_to_wire(&submit, database, "jobs", Some(1), proto::SealKind::Covering, None).unwrap();
+        let wire = typed_wire::submit_to_wire(&submit, database, "jobs", Some(1), None).unwrap();
         assert_eq!(lower_submit_branches(&wire).unwrap().0, ops);
     }
 
@@ -848,7 +844,7 @@ mod tests {
             database_id: LogId::of(database).bytes(), retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap(), guards: vec![],
             ops: ops.clone(), alternative: None, within: None,
         };
-        let mut wire = typed_wire::submit_to_wire(&submit, database, "jobs", Some(1), proto::SealKind::Covering, None).unwrap();
+        let mut wire = typed_wire::submit_to_wire(&submit, database, "jobs", Some(1), None).unwrap();
         assert_eq!(lower_submit_branches(&wire).unwrap().0, ops);
         let Some(proto::mutation::Op::Reaction(advance)) = &mut wire.mutations[1].op else { panic!("expected a reaction mutation"); };
         let Some(proto::reaction_edit::Edit::Advance(advance)) = &mut advance.edit else { panic!("expected a cursor advance"); };
@@ -902,7 +898,6 @@ mod tests {
         let mut request = proto::SubmitRequest {
             database_id: to_wire(database),
             retry_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(Bytes::from_static(&[8; 16]))) }),
-            seal_evidence: proto::SealKind::Exact.into(),
             basis_generation: Some(typed_wire::speculative_generation_to_wire(basis)),
             dedicated_turn: Some(proto::DedicatedTurnTicket { database_id: to_wire(database), sequence: 3, lapse_micros: Some(7) }),
             mutations: vec![proto::Mutation { bound_debits: Vec::new(), op: Some(proto::mutation::Op::Erase(proto::EraseUnits {
@@ -912,11 +907,9 @@ mod tests {
         };
         let decoded = DecodedSubmit::decode(&request, request.encoded_len()).unwrap();
         assert_eq!(decoded.database, database);
-        assert_eq!(decoded.seal, proto::SealKind::Exact);
         assert_eq!(decoded.required_rights(), RightSet::only(Right::Erase));
         let order = decoded.order.unwrap();
         assert_eq!(order.basis, Some(basis));
-        assert_eq!(order.seal, proto::SealKind::Exact);
         let turn = order.turn.unwrap();
         assert_eq!(turn.attempt, Some(Ticket::new(database.0, 3, Timestamp(7))));
         let log = LogId::from_bytes([4; 32]);
@@ -985,7 +978,7 @@ mod tests {
             retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap(),
             guards: vec![], ops: vec![delta.clone()], alternative: None, within: None,
         };
-        let wire = typed_wire::submit_to_wire(&single, database, "named", Some(4), proto::SealKind::Exact, None).unwrap();
+        let wire = typed_wire::submit_to_wire(&single, database, "named", Some(4), None).unwrap();
         let decoded = DecodedSubmit::decode(&wire, wire.encoded_len()).unwrap();
         assert_eq!(decoded.required_rights(), RightSet::only(Right::Write).with(Right::Read));
         assert_eq!(decoded.order.unwrap().transaction.unwrap().bind(db_log), single);
@@ -1039,11 +1032,10 @@ mod tests {
                 }),
                 within: tx::HistoryWindow::between(Timestamp(10), Timestamp(20)),
             };
-            let wire = typed_wire::submit_to_wire(&submit, database, "named", Some(4), proto::SealKind::Exact, None).unwrap();
+            let wire = typed_wire::submit_to_wire(&submit, database, "named", Some(4), None).unwrap();
             assert_eq!(wire.database, "named");
             assert_eq!(wire.database_id.as_ref(), database.0);
             assert_eq!(wire.writer_epoch, Some(4));
-            assert_eq!(wire.seal_evidence(), proto::SealKind::Exact);
             assert_eq!(wire.rows.len(), 2);
             let binding = WriterBinding { database, db_log, epoch: WriterEpoch(4) };
             assert_eq!(lower_data_submit(&binding, &wire, wire.encoded_len()).unwrap(), submit);
@@ -1085,7 +1077,7 @@ mod tests {
             fence_lineage: None,
             database_id: db_log.bytes(), retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap(), guards: vec![], ops, alternative: None, within: None,
         };
-        let wire = typed_wire::submit_to_wire(&submit, database, "named", Some(4), proto::SealKind::Exact, None).unwrap();
+        let wire = typed_wire::submit_to_wire(&submit, database, "named", Some(4), None).unwrap();
         let bytes = wire.encode_to_vec();
         let wire = proto::SubmitRequest::decode(bytes.as_slice()).unwrap();
         let binding = WriterBinding { database, db_log, epoch: WriterEpoch(4) };
@@ -1235,7 +1227,7 @@ mod tests {
             fence_lineage: FenceLineageName::new("installation-a"), database_id: LogId::of(database).bytes(),
             retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap(), guards: vec![], ops: vec![raise], alternative: None, within: None,
         };
-        let mut wire = typed_wire::submit_to_wire(&submit, database, "ledger", Some(1), proto::SealKind::Exact, None).unwrap();
+        let mut wire = typed_wire::submit_to_wire(&submit, database, "ledger", Some(1), None).unwrap();
         assert_eq!(wire.fence_lineage.as_deref(), Some("installation-a"));
         assert_eq!(decode_transaction(&wire, None, 1 << 20).unwrap().bind(LogId::of(database)), submit);
 

@@ -444,7 +444,6 @@ async fn a_recorded_fence_publish_keeps_its_original_refusal_after_abandon() {
     use crate::publication::PublicationAdmission;
     use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
     use rtdb_typed::fence::{FenceClaim, FenceId, FenceIssuer, FenceKey, FenceLineage, FenceRefusal, FenceValue, FenceWrite, LineageStamp};
-    use rtdb_typed::submit::SubmitSeal;
     use rtdb_value::coord::DatabaseId;
 
     let cell = Cell::new();
@@ -483,7 +482,7 @@ async fn a_recorded_fence_publish_keeps_its_original_refusal_after_abandon() {
     let tail = part.clone().with_fence_claims(vec![FenceClaim { fence, value: NonZeroU64::MIN }])
         .with_expected_incarnation(Some(incarnation)).unwrap();
     let publish = || writer.publish_publication(admission, id.clone(), staged.manifest, Some(tail.clone()), None,
-        DecisionVisibility::unrestricted(), SubmitSeal::ReceiptOnly);
+        DecisionVisibility::unrestricted());
     let original = publish().await.unwrap().0;
     assert!(matches!(&original.adapter, Some(Evidence::Refused(Refusal::Fence(FenceRefusal::Fenced { .. })))));
     assert_eq!(writer.applied_head().await.unwrap().meta.staging_root(), &held);
@@ -2134,7 +2133,7 @@ async fn a_conditional_erase_withholds_its_branch_from_every_retry() {
 type SubmitReply = (Receipt, Option<rtdb_log::sealed_frame::SealedFrame>);
 
 fn queued_submit(
-    epoch: u64, submit: adapter::Submit, seal: adapter::SubmitSeal,
+    epoch: u64, submit: adapter::Submit,
 ) -> ((GuardedWrite, crate::pipeline::writer::Origin), tokio::sync::oneshot::Receiver<Result<SubmitReply>>) {
     let (reply, result) = tokio::sync::oneshot::channel();
     let request = GuardedWrite::adapter(PRINCIPAL, submit);
@@ -2152,12 +2151,12 @@ async fn an_enqueued_adapter_submit_finishes_after_its_reply_is_dropped() {
     let first = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"one")]);
 
     let pipeline = crate::WriterHandle::new(writer);
-    let (queued, reply) = queued_submit(epoch, first.clone(), adapter::SubmitSeal::Exact);
+    let (queued, reply) = queued_submit(epoch, first.clone());
     pipeline.enqueue_pinned_writes([queued]);
     drop(reply);
     pipeline.inspect(|_| ()).await;
 
-    let (retried, seal) = pipeline.adapter_submit(epoch, PRINCIPAL, first.clone(), adapter::SubmitSeal::Exact, None, DecisionVisibility::unrestricted()).await.unwrap();
+    let (retried, seal) = pipeline.adapter_submit(epoch, PRINCIPAL, first.clone(), None, DecisionVisibility::unrestricted()).await.unwrap();
     frame_sealed_exactly(seal, retried.basis.position());
     assert!(retried.replayed, "the dropped reply did not stop the original append");
     assert!(retried.system_time > before);
@@ -2185,11 +2184,11 @@ async fn a_basis_from_another_incarnation_takes_no_position_and_emits_no_decided
     let (accepted_progress, accepted) = tokio::sync::oneshot::channel();
     let (refused_mark, applied_mark) = (rtdb_tx::adapter::AppendMark::default(), rtdb_tx::adapter::AppendMark::default());
     let (refusal, receipt) = logkeeper_contract::effects::join2(
-        writer.adapter_submit_ordered(epoch, PRINCIPAL, stale, adapter::SubmitSeal::ReceiptOnly, None,
+        writer.adapter_submit_ordered(epoch, PRINCIPAL, stale, None,
             DecisionVisibility::unrestricted(), Default::default(), None, AdapterSubmitOptions {
                 basis_generation: Some(old), decided: Some(rejected_progress), append: refused_mark.clone(), ..Default::default()
             }),
-        writer.adapter_submit_ordered(epoch, PRINCIPAL, current, adapter::SubmitSeal::ReceiptOnly, None,
+        writer.adapter_submit_ordered(epoch, PRINCIPAL, current, None,
             DecisionVisibility::unrestricted(), Default::default(), None, AdapterSubmitOptions {
                 basis_generation: Some(generation), decided: Some(accepted_progress), append: applied_mark.clone(), ..Default::default()
             }),
@@ -2241,7 +2240,7 @@ async fn a_serial_submit_replays_an_applied_receipt_after_its_basis_ends() {
     let writer = crate::WriterHandle::new(writer);
     let (_, generation, _) = writer.speculative_head(Some(epoch), None).await.unwrap();
     let submit = |write: adapter::Submit, basis_generation, mark: &rtdb_tx::adapter::AppendMark| {
-        writer.adapter_submit_ordered(epoch, PRINCIPAL, write, adapter::SubmitSeal::ReceiptOnly, None,
+        writer.adapter_submit_ordered(epoch, PRINCIPAL, write, None,
             DecisionVisibility::unrestricted(), Default::default(), None,
             AdapterSubmitOptions { basis_generation, append: mark.clone(), ..Default::default() })
     };
@@ -2673,9 +2672,9 @@ async fn a_shared_writer_refuses_dedicated_turn_admission_only_after_receipt_com
     let (writer, epoch) = writer_with_history(&cell).await;
     let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"value")]);
     let handle = crate::WriterHandle::new(writer);
-    let (applied, _) = handle.adapter_submit(epoch, PRINCIPAL, write.clone(), adapter::SubmitSeal::ReceiptOnly,
+    let (applied, _) = handle.adapter_submit(epoch, PRINCIPAL, write.clone(),
         None, DecisionVisibility::unrestricted()).await.unwrap();
-    let with_dedicated_turn = |write| handle.adapter_submit_ordered(epoch, PRINCIPAL, write, adapter::SubmitSeal::ReceiptOnly,
+    let with_dedicated_turn = |write| handle.adapter_submit_ordered(epoch, PRINCIPAL, write,
         None, DecisionVisibility::unrestricted(), Default::default(), None,
         AdapterSubmitOptions { require_dedicated_turn: true, ..Default::default() });
     let (replayed, _) = with_dedicated_turn(write.clone()).await.unwrap();
@@ -2686,21 +2685,23 @@ async fn a_shared_writer_refuses_dedicated_turn_admission_only_after_receipt_com
 }
 
 #[tokio::test]
-async fn a_receipt_only_submit_keeps_the_original_seal_for_an_exact_retry() {
+async fn a_retry_returns_the_frame_its_submit_returned() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (writer, epoch) = writer_with_history(&cell).await;
     let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"v")]);
     let pipeline = crate::WriterHandle::new(writer);
 
-    let (receipt, seal) = pipeline.adapter_submit(epoch, PRINCIPAL, write.clone(), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+    let (receipt, first) = pipeline.adapter_submit(epoch, PRINCIPAL, write.clone(), None, DecisionVisibility::unrestricted()).await.unwrap();
     assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
-    assert!(seal.is_none());
+    let first = first.expect("an applied submit has a frame");
 
-    let (retried, seal) = pipeline.adapter_submit(epoch, PRINCIPAL, write, adapter::SubmitSeal::Exact, None, DecisionVisibility::unrestricted()).await.unwrap();
+    let (retried, seal) = pipeline.adapter_submit(epoch, PRINCIPAL, write, None, DecisionVisibility::unrestricted()).await.unwrap();
     assert!(retried.replayed);
     assert_eq!(retried.basis, receipt.basis);
-    seals_exactly(seal.map(|sealed| sealed.witness), receipt.basis.position());
+    let seal = seal.expect("a retry has the original frame");
+    assert_eq!(seal.frame, first.frame);
+    seals_exactly(Some(seal.witness), receipt.basis.position());
 }
 
 #[tokio::test]
@@ -2718,7 +2719,7 @@ async fn an_exact_submit_proves_its_recorded_refusal_first_and_on_retry() {
     };
     let (sent, unnamed) = (late(1), late(2));
     let pipeline = crate::WriterHandle::new(writer);
-    let submit = |request, digest| pipeline.adapter_submit_ordered(epoch, PRINCIPAL, request, adapter::SubmitSeal::Exact, None,
+    let submit = |request, digest| pipeline.adapter_submit_ordered(epoch, PRINCIPAL, request, None,
         DecisionVisibility::unrestricted(), Default::default(), None, AdapterSubmitOptions { request: digest, ..Default::default() });
     let (refused, first) = submit(sent.clone(), Some([7; 32])).await.unwrap();
     assert_eq!(refused.adapter, Some(Evidence::Refused(Refusal::OutsideWindow(WindowSide::Late))));
@@ -2751,7 +2752,7 @@ async fn an_exact_submit_opens_the_original_frame_after_the_commit_beacon() {
 
     // The writer proves its own acknowledged record from memory, so the keepers' refusal waits for the read below.
     faults.inject(LogCall::Read, WriteError::Definite(logkeeper_contract::Refusal::NotFound));
-    let (receipt, recent) = writer.write_view().submit_seal(receipt, adapter::SubmitSeal::Exact).await.unwrap();
+    let (receipt, recent) = writer.write_view().submit_seal(receipt).await.unwrap();
     let recent = recent.unwrap();
     assert_eq!(faults.pending(LogCall::Read), 1, "a fresh reply reads no keeper");
     recent.verify().unwrap();
@@ -2760,7 +2761,7 @@ async fn an_exact_submit_opens_the_original_frame_after_the_commit_beacon() {
 
     // An evicted record costs a keeper read and changes no answer.
     writer.recent_frames.clear();
-    let (receipt, sealed) = writer.write_view().submit_seal(receipt, adapter::SubmitSeal::Exact).await.unwrap();
+    let (receipt, sealed) = writer.write_view().submit_seal(receipt).await.unwrap();
     assert_eq!(faults.pending(LogCall::Read), 0);
     assert_eq!(sealed.as_ref().unwrap().frame, recent.frame);
     assert_eq!(sealed, writer.write_view().adapter_cut_evidence(receipt.basis.position()).await.unwrap());
@@ -2776,8 +2777,8 @@ async fn queued_typed_submits_share_one_batch_and_each_keeps_its_receipt_and_exa
     let keys = (GuardedWrite::adapter(PRINCIPAL, first.clone()).key, GuardedWrite::adapter(PRINCIPAL, second.clone()).key);
     let pipeline = crate::WriterHandle::new(writer);
 
-    let (first, first_reply) = queued_submit(epoch, first, adapter::SubmitSeal::Exact);
-    let (second, second_reply) = queued_submit(epoch, second, adapter::SubmitSeal::Exact);
+    let (first, first_reply) = queued_submit(epoch, first);
+    let (second, second_reply) = queued_submit(epoch, second);
     pipeline.enqueue_pinned_writes([first, second]);
     let (first, first_seal) = first_reply.await.unwrap().unwrap();
     let (second, second_seal) = second_reply.await.unwrap().unwrap();
@@ -2812,10 +2813,10 @@ async fn checkpoint_inquiry_recovers_the_unanswered_member_and_rejects_reordered
     let (writer, epoch) = writer_with_history(&cell).await;
     let request = submission(&cell, &writer, 7, vec![], vec![put_value(b"a", b"one"), put_value(b"b", b"two")]);
     let other = submission(&cell, &writer, 8, vec![], vec![put_value(b"c", b"three")]);
-    let (first, lost) = queued_submit(epoch, request.clone(), adapter::SubmitSeal::Exact);
+    let (first, lost) = queued_submit(epoch, request.clone());
     let key = first.0.key.clone();
-    let (second, reply) = queued_submit(epoch, other, adapter::SubmitSeal::Exact);
-    let (retry, joined) = queued_submit(epoch, request.clone(), adapter::SubmitSeal::Exact);
+    let (second, reply) = queued_submit(epoch, other);
+    let (retry, joined) = queued_submit(epoch, request.clone());
     let writer = crate::WriterHandle::new(writer);
     writer.enqueue_ready_writes([first, second, retry]).await;
     drop(lost);
@@ -2858,7 +2859,7 @@ async fn a_later_typed_submit_in_a_group_is_judged_after_the_earlier_one_it_conf
 
     let enqueue = |request| {
         let work = rtdb_typed::submit::SubmitWork::default();
-        let ((write, origin), reply) = queued_submit(epoch, request, adapter::SubmitSeal::ReceiptOnly);
+        let ((write, origin), reply) = queued_submit(epoch, request);
         ((write.with_submit_work(Some(work.clone())), origin), reply, work)
     };
     let (retry, replay, retry_work) = enqueue(creates.clone());
@@ -3153,8 +3154,8 @@ async fn a_typed_submit_bound_to_a_departed_epoch_is_fenced_without_failing_its_
     let pipeline = crate::WriterHandle::new(writer);
 
     let (stale, current) = logkeeper_contract::effects::join2(
-        pipeline.adapter_submit(epoch + 1, PRINCIPAL, stale, adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()),
-        pipeline.adapter_submit(epoch, PRINCIPAL, current, adapter::SubmitSeal::Exact, None, DecisionVisibility::unrestricted()),
+        pipeline.adapter_submit(epoch + 1, PRINCIPAL, stale, None, DecisionVisibility::unrestricted()),
+        pipeline.adapter_submit(epoch, PRINCIPAL, current, None, DecisionVisibility::unrestricted()),
     ).await;
     let stale = stale.unwrap_err();
     assert_eq!((stale.code.name, stale.effect()), (ADAPTER_FENCED, OutcomeEffect::MayHaveApplied));
@@ -3173,7 +3174,7 @@ async fn a_plain_write_and_a_typed_submit_queued_together_commit_in_one_batch() 
 
     let (reply, plain) = tokio::sync::oneshot::channel();
     let local = (crate::pipeline::tests::put(9, 1, "plain"), crate::pipeline::writer::Origin::Local(reply));
-    let (submit, typed) = queued_submit(epoch, typed, adapter::SubmitSeal::Exact);
+    let (submit, typed) = queued_submit(epoch, typed);
     pipeline.enqueue_pinned_writes([local, submit]);
     let plain = plain.await.unwrap().unwrap();
     let (typed, seal) = typed.await.unwrap().unwrap();
@@ -3193,7 +3194,7 @@ async fn an_adapter_write_starts_a_due_flush_cut() {
     let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"one")]);
     let key = adapter::receipt_key(&PRINCIPAL, &write.retry_key);
     let pipeline = crate::WriterHandle::new(writer);
-    let (receipt, _) = pipeline.adapter_submit(epoch, PRINCIPAL, write, adapter::SubmitSeal::Exact, None, DecisionVisibility::unrestricted()).await.unwrap();
+    let (receipt, _) = pipeline.adapter_submit(epoch, PRINCIPAL, write, None, DecisionVisibility::unrestricted()).await.unwrap();
     assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
 
     let status = pipeline.tx_status(&key).await.unwrap();
@@ -3942,7 +3943,7 @@ use rtdb_row_deadlines::{RowDeadlineIndex};
     ];
     let pipeline = crate::WriterHandle::new(writer);
     let (writes, replies): (Vec<_>, Vec<_>) = requests.into_iter()
-        .map(|request| queued_submit(epoch, request, adapter::SubmitSeal::Exact))
+        .map(|request| queued_submit(epoch, request))
         .unzip();
     pipeline.enqueue_pinned_writes(writes);
     let replies = logkeeper_contract::effects::join_all(replies).await.into_iter()
@@ -5783,7 +5784,7 @@ async fn staged_reaction_edits_settle_only_at_publish() {
     use rtdb_log::deadline::RowDeadlineHead;
     use rtdb_store::register::{Db, Pool};
     use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
-    use rtdb_typed::submit::{SubmitSeal, reaction::{ReactionAddress, ReactionInterest, ReactionMutation}};
+    use rtdb_typed::submit::{reaction::{ReactionAddress, ReactionInterest, ReactionMutation}};
 
     struct Timers;
     impl DueReporter for Timers {
@@ -5814,7 +5815,7 @@ async fn staged_reaction_edits_settle_only_at_publish() {
     };
     let publish = async |(publication, manifest)| {
         writer.publish_publication(admission, publication, manifest, None, None,
-            DecisionVisibility::unrestricted(), SubmitSeal::ReceiptOnly).await
+            DecisionVisibility::unrestricted()).await
     };
     let log = cell.logs.observer(DATABASE);
     let pool = Pool::new(log.db.pool.name.as_str());

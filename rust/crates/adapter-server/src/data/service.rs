@@ -2134,7 +2134,7 @@ impl DataService {
         let first_digest = rtdb_adapter_api::evidence::member_read::message_digest(&first);
         let binding = Ok(run(&admitted, call.bind_submit_writer(), RefusalEffect::MayHaveApplied).await?.map_err(pre)?);
         let database = Arc::clone(call.database());
-        let mut session = verbs::SubmitSession::new(binding);
+        let session = verbs::SubmitSession::new(binding);
         let service = self.clone();
         let replies: Replies<proto::SubmitReply> = Box::pin(async_stream::try_stream! {
             let _held = held;
@@ -3256,7 +3256,7 @@ mod tests {
             },
         };
         let body = |submit: &Submit| {
-            rtdb_adapter_api::typed::submit_to_wire(submit, db_id, "orders", None, proto::SealKind::Covering, None).unwrap()
+            rtdb_adapter_api::typed::submit_to_wire(submit, db_id, "orders", None, None).unwrap()
         };
 
         // A guessed expectation learns the intrinsic epochs in one round trip, naming exactly the entry that differed.
@@ -3523,7 +3523,7 @@ mod tests {
             within: None,
         };
         let body = |submit: &Submit| {
-            rtdb_adapter_api::typed::submit_to_wire(submit, db_id, "orders", None, proto::SealKind::Covering, None).unwrap()
+            rtdb_adapter_api::typed::submit_to_wire(submit, db_id, "orders", None, None).unwrap()
         };
         async fn submitted(client: &mut DataClient<LocalGrpcChannel>, body: SubmitRequest) -> proto::Applied {
             let replies = client.submit(Request::new(futures::stream::once(std::future::ready(body)))).await.unwrap();
@@ -3805,7 +3805,7 @@ mod tests {
             within: None,
         };
         let body = |submit: &Submit| {
-            rtdb_adapter_api::typed::submit_to_wire(submit, db_id, "itemsdb", None, proto::SealKind::Covering, None).unwrap()
+            rtdb_adapter_api::typed::submit_to_wire(submit, db_id, "itemsdb", None, None).unwrap()
         };
         let definition = Mutation::Define(TableDef {
             table: items_table.clone(),
@@ -4203,7 +4203,6 @@ mod tests {
                 db_id,
                 "orders",
                 None,
-                proto::SealKind::Covering,
                 None,
             )
             .unwrap();

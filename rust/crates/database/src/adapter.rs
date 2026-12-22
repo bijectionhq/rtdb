@@ -11,7 +11,7 @@ use rtdb_writer::publication::{PublicationAdmission, StagedPart};
 
 use {
     rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::TimedCut as Cut},
-    rtdb_typed::submit::{AdapterHandoff, AdapterReceipt, AdapterWriter, Submit, SubmitSeal},
+    rtdb_typed::submit::{AdapterHandoff, AdapterReceipt, AdapterWriter, Submit},
     rtdb_log::writer_seal::WriterSeal,
 };
 
@@ -54,21 +54,21 @@ impl DatabaseHandle {
     }
 
     pub async fn adapter_submit(
-        &self, epoch: u64, principal: [u8; 32], submit: Submit, seal: SubmitSeal,
+        &self, epoch: u64, principal: [u8; 32], submit: Submit,
         grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::labels::DecisionVisibility,
     ) -> Result<(AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
-        self.adapter_submit_ordered(epoch, principal, submit, seal, grant, visibility, Default::default(), None, AdapterSubmitOptions::default(), Default::default(), None, None, None).await
+        self.adapter_submit_ordered(epoch, principal, submit, grant, visibility, Default::default(), None, AdapterSubmitOptions::default(), Default::default(), None, None, None).await
     }
 
     pub async fn adapter_submit_ordered(
-        &self, epoch: u64, principal: [u8; 32], submit: Submit, seal: SubmitSeal,
+        &self, epoch: u64, principal: [u8; 32], submit: Submit,
         grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::labels::DecisionVisibility,
         turn: rtdb_typed::reservation::Turn, work: Option<rtdb_typed::submit::SubmitWork>, options: AdapterSubmitOptions,
         fences: rtdb_tx::transact::FencePremises, custody_edep: Option<u64>,
         write_admission: Option<rtdb_domain::admission::WriteAdmission>,
         descendant_reader: Option<Arc<dyn rtdb_typed::erase::binding::DescendantBindingReader>>,
     ) -> Result<(AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
-        let (receipt, seal) = self.writes.adapter_submit_with_fences(epoch, principal, submit, seal, grant, visibility, turn, work, options, fences, custody_edep, write_admission, descendant_reader).await?;
+        let (receipt, seal) = self.writes.adapter_submit_with_fences(epoch, principal, submit, grant, visibility, turn, work, options, fences, custody_edep, write_admission, descendant_reader).await?;
         Ok((adapter_answer(receipt), seal))
     }
 
@@ -91,12 +91,12 @@ impl DatabaseHandle {
 
     pub(crate) async fn publish_publication(
         &self, admission: PublicationAdmission, id: PublicationId, manifest: Digest, terminal: Option<&Part>, within: Option<HistoryWindow>,
-        visibility: DecisionVisibility, seal: SubmitSeal, turn: rtdb_typed::reservation::Turn, require_turn_support: bool, custody_edep: Option<u64>,
+        visibility: DecisionVisibility, turn: rtdb_typed::reservation::Turn, require_turn_support: bool, custody_edep: Option<u64>,
         write_admission: Option<rtdb_domain::admission::WriteAdmission>,
         generation_lease: Option<rtdb_typed::generation_floor::GenerationLease>,
         descendant_reader: Option<Arc<dyn rtdb_typed::erase::binding::DescendantBindingReader>>,
     ) -> Result<(AdapterReceipt, Option<SealedFrame>)> {
-        let (receipt, seal) = self.writes.publish_publication_with_edep(admission, id, manifest, terminal.cloned(), within, visibility, seal, turn, require_turn_support, custody_edep, write_admission, generation_lease, descendant_reader).await?;
+        let (receipt, seal) = self.writes.publish_publication_with_edep(admission, id, manifest, terminal.cloned(), within, visibility, turn, require_turn_support, custody_edep, write_admission, generation_lease, descendant_reader).await?;
         Ok((adapter_answer(receipt), seal))
     }
 
@@ -228,7 +228,7 @@ impl DatabaseHandle {
         let epoch = call.epoch;
         let submit = registry.bind(call)?;
         let options = AdapterSubmitOptions { is_writer_bound: true, ..Default::default() };
-        Ok(self.adapter_submit_ordered(epoch, principal, submit, SubmitSeal::Exact, grant, visibility,
+        Ok(self.adapter_submit_ordered(epoch, principal, submit, grant, visibility,
             Default::default(), None, options, Default::default(), None, None, None).await)
     }
 }

@@ -113,7 +113,7 @@ impl Adapter {
             alternative: batch.alternative.clone(),
             within: batch.within,
         };
-        let mut body = typed::submit_to_wire(&submit, database, &self.target.name, self.target.writer_epoch, wire::SealKind::Exact, None)?;
+        let mut body = typed::submit_to_wire(&submit, database, &self.target.name, self.target.writer_epoch, None)?;
         if let Some(lease) = batch.generation_lease(database.0) {
             body.generation_lease = lease.encode().into();
         }

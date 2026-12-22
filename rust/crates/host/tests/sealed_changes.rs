@@ -260,7 +260,7 @@ async fn remote_idle_beacon_requires_an_eligible_checked_archive_and_an_advanced
             database_id: rtdb_value::coord::LogId::of(db).bytes(), retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![1; 16]).unwrap(),
             guards: vec![], ops: vec![define()], alternative: None, within: None,
         },
-        adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(),
+        None, DecisionVisibility::unrestricted(),
     ).await.unwrap();
     let at = receipt.basis.version();
     let through = Version(at.0 + 1);
@@ -306,7 +306,7 @@ async fn never_placed_sealed_changes_certifies_home_from_the_retained_single_log
     let submit = |retry, ops| writer.adapter_submit(
         epoch, [4; 32],
         adapter::Submit { fence_lineage: None, database_id, retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(), guards: vec![], ops, alternative: None, within: None },
-        adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(),
+        None, DecisionVisibility::unrestricted(),
     );
     let after = submit(1, vec![define()]).await.unwrap().0.basis.position();
     clock.store(120, Ordering::SeqCst);
@@ -386,31 +386,31 @@ async fn sealed_changes_pages_exact_writes_within_hold_including_after_drop_and_
     };
 
     clock.store(105, Ordering::SeqCst);
-    writer.adapter_submit(epoch, [4; 32], submit(1, 105, vec![define()]), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+    writer.adapter_submit(epoch, [4; 32], submit(1, 105, vec![define()]), None, DecisionVisibility::unrestricted()).await.unwrap();
 
     clock.store(110, Ordering::SeqCst);
     let floor_pos = writer.adapter_submit(epoch, [4; 32], submit(2, 110, vec![put(b"floor", b"f0", b"unit-floor")]),
-        adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap().0.basis.position();
+        None, DecisionVisibility::unrestricted()).await.unwrap().0.basis.position();
 
     clock.store(120, Ordering::SeqCst);
     let _erased_put = writer.adapter_submit(epoch, [4; 32], submit(3, 120, vec![put(b"erased", b"pii", b"unit-erased")]),
-        adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap().0.basis.position();
+        None, DecisionVisibility::unrestricted()).await.unwrap().0.basis.position();
 
     clock.store(130, Ordering::SeqCst);
     let receipt_put = writer.adapter_submit(epoch, [4; 32], submit(4, 130, vec![put(b"receipt", b"v1", b"unit-receipt")]),
-        adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap().0.basis.position();
+        None, DecisionVisibility::unrestricted()).await.unwrap().0.basis.position();
 
     clock.store(140, Ordering::SeqCst);
     let receipt_del = writer.adapter_submit(epoch, [4; 32], submit(5, 140, vec![delete(b"receipt")]),
-        adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap().0.basis.position();
+        None, DecisionVisibility::unrestricted()).await.unwrap().0.basis.position();
 
     clock.store(150, Ordering::SeqCst);
     let tail_put = writer.adapter_submit(epoch, [4; 32], submit(6, 150, vec![put(b"tail", b"v2", b"unit-tail")]),
-        adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap().0.basis.position();
+        None, DecisionVisibility::unrestricted()).await.unwrap().0.basis.position();
 
     clock.store(160, Ordering::SeqCst);
     let erase_pos = writer.adapter_submit(epoch, [4; 32], submit(7, 160, vec![erase(b"unit-erased")]),
-        adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap().0.basis.position();
+        None, DecisionVisibility::unrestricted()).await.unwrap().0.basis.position();
 
     let parked = writer.park_cold().await.unwrap();
     assert!(matches!(writer.seal_parked(parked).await.unwrap().value, logkeeper_contract::Head::Cold(_)));
@@ -544,10 +544,10 @@ async fn a_lagging_follower_refuses_both_bounds_below_an_acknowledged_raise() {
         within: None,
     };
     let (older, _) = writer.adapter_submit(epoch, [4; 32], submit(1, vec![define()]),
-        adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+        None, DecisionVisibility::unrestricted()).await.unwrap();
     clock.store(200, Ordering::SeqCst);
     let (newer, _) = writer.adapter_submit(epoch, [4; 32], submit(2, vec![put(b"kept", b"v", b"unit-kept")]),
-        adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+        None, DecisionVisibility::unrestricted()).await.unwrap();
     writer.park().await.unwrap();
     drop(writer);
 
@@ -622,7 +622,7 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
         alternative: None,
         within: None,
     };
-    parent.adapter_submit(parent_epoch, [4; 32], parent_submit(1, vec![define()]), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+    parent.adapter_submit(parent_epoch, [4; 32], parent_submit(1, vec![define()]), None, DecisionVisibility::unrestricted()).await.unwrap();
     let (fork_at, fork_root) = parent.retained_root(None).await.unwrap();
     parent.fork_at(rtdb_value::coord::DatabaseId::from(child_db.0), fork_at).await.unwrap();
     cell.logs().bear_fork(child_db.0, parent_db.0, fork_at, fork_root, ForkCut::Head, DEFAULT_HISTORY_WINDOW).await.unwrap();
@@ -642,11 +642,11 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
 
     clock.store(210, Ordering::SeqCst);
     let post_erased_pos = child.adapter_submit(child_epoch, [4; 32], submit(2, 210, vec![put(b"post_erased", b"secret", b"unit-post")]),
-        adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap().0.basis.position();
+        None, DecisionVisibility::unrestricted()).await.unwrap().0.basis.position();
 
     clock.store(220, Ordering::SeqCst);
     let kept_pos = child.adapter_submit(child_epoch, [4; 32], submit(3, 220, vec![put(b"child_kept", b"ok", b"unit-kept")]),
-        adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap().0.basis.position();
+        None, DecisionVisibility::unrestricted()).await.unwrap().0.basis.position();
 
     let parked = child.park_cold().await.unwrap();
     assert!(matches!(child.seal_parked(parked).await.unwrap().value, logkeeper_contract::Head::Cold(_)));
@@ -668,7 +668,7 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
     assert_eq!(rows.answers[0].answer, Answer::Count(1));
 
     clock.store(300, Ordering::SeqCst);
-    parent.adapter_submit(parent_epoch, [4; 32], parent_submit(4, vec![erase(b"unit-post")]), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted())
+    parent.adapter_submit(parent_epoch, [4; 32], parent_submit(4, vec![erase(b"unit-post")]), None, DecisionVisibility::unrestricted())
         .await.unwrap();
     let watch = rtdb_database::read_progress::FeedWatch::default();
     let reached = attachment.placed().adapter_wait_applied(
@@ -717,7 +717,7 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
 
     clock.store(400, Ordering::SeqCst);
     let erased = parent.adapter_submit(parent_epoch, [4; 32], parent_submit(5, vec![erase(b"unit-kept")]),
-        adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap().0.basis;
+        None, DecisionVisibility::unrestricted()).await.unwrap().0.basis;
     let parent = DatabaseHandle::open(Arc::new(parent));
     let head = parent.current_head().await.unwrap();
     assert!(matches!(parent.erase_status(erased, &head, None).await.unwrap(),
@@ -749,7 +749,7 @@ async fn speculative_read_and_delivery_admit_the_live_family_mask_without_a_chil
         retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(), guards: vec![], ops, alternative: None, within: None,
     };
     root.adapter_submit(root_epoch, [4; 32], submit(parent, 1, vec![define()]),
-        adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+        None, DecisionVisibility::unrestricted()).await.unwrap();
     let (fork_at, fork_root) = root.retained_root(None).await.unwrap();
     root.fork_at(DatabaseId::from(child.0), fork_at).await.unwrap();
     cell.logs().bear_fork(child.0, parent.0, fork_at, fork_root, ForkCut::Head, DEFAULT_HISTORY_WINDOW).await.unwrap();
@@ -757,7 +757,7 @@ async fn speculative_read_and_delivery_admit_the_live_family_mask_without_a_chil
     let member_epoch = member.adapter_writer().await.unwrap().epoch;
     clock.store(200, Ordering::SeqCst);
     let pos = member.adapter_submit(member_epoch, [4; 32], submit(child, 2, vec![put(b"own", b"secret", b"unit-own")]),
-        adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap().0.basis.position();
+        None, DecisionVisibility::unrestricted()).await.unwrap().0.basis.position();
 
     let handle = Arc::new(DatabaseHandle::open(member));
     let serving = HostedDatabase::new(Arc::clone(&handle), Arc::clone(&cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open);
@@ -769,7 +769,7 @@ async fn speculative_read_and_delivery_admit_the_live_family_mask_without_a_chil
 
     clock.store(300, Ordering::SeqCst);
     root.adapter_submit(root_epoch, [4; 32], submit(parent, 3, vec![erase(b"unit-own")]),
-        adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+        None, DecisionVisibility::unrestricted()).await.unwrap();
 
     assert_eq!(held.grant(&cancellation).await.err().unwrap().code, rtdb_fold_core::errors::ERASED_SINCE_BASIS);
     let (after, delivery, next_generation, next_position) = read().await.unwrap();
@@ -799,7 +799,7 @@ async fn speculative_delivery_refuses_a_capture_below_a_new_live_floor() {
         retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(), guards: vec![], ops, alternative: None, within: None,
     };
     writer.adapter_submit(epoch, [4; 32], submit(1, vec![define()]),
-        adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+        None, DecisionVisibility::unrestricted()).await.unwrap();
     let serving = HostedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&writer))), Arc::clone(&cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open);
     let cancellation = CancellationToken::new();
     let capture = || serving.adapter_read_speculative(vec![], None, None, &ReaderScope::Unrestricted, &cancellation, false);
@@ -807,7 +807,7 @@ async fn speculative_delivery_refuses_a_capture_below_a_new_live_floor() {
 
     clock.store(200, Ordering::SeqCst);
     let (newer, _) = writer.adapter_submit(epoch, [4; 32], submit(2, vec![put(b"new", b"v", b"unit-new")]),
-        adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+        None, DecisionVisibility::unrestricted()).await.unwrap();
     let floor = newer.basis.position();
     assert!(older < floor);
     assert_eq!(writer.speculative_head(Some(epoch), None).await.unwrap().1, generation);
@@ -857,7 +857,7 @@ async fn configured_read_cannot_open_governed_census_or_footprint_evidence() {
             define(), adapter::Mutation::DefineGoverned { def, visibility: Visibility { column: "value".into() } },
             put(b"public", b"visible", b"public-unit"), hidden,
         ],
-    }, adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+    }, None, DecisionVisibility::unrestricted()).await.unwrap();
     assert!(matches!(receipt.adapter, Some(adapter::Evidence::Applied { .. })));
     writer.park().await.unwrap();
     drop(writer);
@@ -929,7 +929,7 @@ async fn reaction_debt_observes_the_armed_successor_at_the_conversion_root() {
         fence_lineage: None,
         database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(*db.0.as_bytes())).bytes(),
         within: None, retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![8; 16]).unwrap(), guards: vec![], alternative: None, ops: vec![define()],
-    }, adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+    }, None, DecisionVisibility::unrestricted()).await.unwrap();
     assert!(matches!(receipt.adapter, Some(adapter::Evidence::Applied { .. })));
     writer.park().await.unwrap();
     drop(writer);
@@ -1057,18 +1057,18 @@ async fn sealed_changes_refuses_undone_after_and_through_positions() {
     clock.store(105, Ordering::SeqCst);
     cell.logs().set_time(105);
     let (definition, _) = writer.adapter_submit(epoch, [4; 32], submit(0, 105, b""),
-        adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+        None, DecisionVisibility::unrestricted()).await.unwrap();
     let floor_pos = definition.basis.position();
 
     clock.store(110, Ordering::SeqCst);
     cell.logs().set_time(110);
-    let (cap_receipt, _) = writer.adapter_submit(epoch, [4; 32], submit(1, 110, b"v1"), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+    let (cap_receipt, _) = writer.adapter_submit(epoch, [4; 32], submit(1, 110, b"v1"), None, DecisionVisibility::unrestricted()).await.unwrap();
     let (cap_pos, cap_time) = (cap_receipt.basis.position(), cap_receipt.system_time);
     writer.flush().await.unwrap();
 
     clock.store(120, Ordering::SeqCst);
     cell.logs().set_time(120);
-    let (undone_receipt, _) = writer.adapter_submit(epoch, [4; 32], submit(2, 120, b"v2"), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+    let (undone_receipt, _) = writer.adapter_submit(epoch, [4; 32], submit(2, 120, b"v2"), None, DecisionVisibility::unrestricted()).await.unwrap();
     assert!(cap_time < undone_receipt.system_time);
     let undone_pos = undone_receipt.basis.position();
     writer.flush().await.unwrap();
@@ -1079,7 +1079,7 @@ async fn sealed_changes_refuses_undone_after_and_through_positions() {
 
     clock.store(150, Ordering::SeqCst);
     cell.logs().set_time(150);
-    let after_restore = writer.adapter_submit(epoch, [4; 32], submit(3, 150, b"v3"), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap().0.basis.position();
+    let after_restore = writer.adapter_submit(epoch, [4; 32], submit(3, 150, b"v3"), None, DecisionVisibility::unrestricted()).await.unwrap().0.basis.position();
     let parked = writer.park_cold().await.unwrap();
     assert!(matches!(writer.seal_parked(parked).await.unwrap().value, Head::Cold(_)));
     drop(writer);
@@ -1175,7 +1175,7 @@ async fn bitemporal_place_census_keeps_ended_and_boundary_puts_but_excludes_futu
         temporal(b"future", 201, 300),
     ];
     let (receipt, _) = parent.adapter_submit(parent_epoch, [4; 32], batch(parent_id, 1, ops),
-        adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+        None, DecisionVisibility::unrestricted()).await.unwrap();
     assert!(matches!(receipt.adapter, Some(adapter::Evidence::Applied { .. })), "{:?}", receipt.adapter);
     assert!(receipt.system_time > Timestamp(200));
     let (at, root) = parent.retained_root(None).await.unwrap();
@@ -1194,7 +1194,7 @@ async fn bitemporal_place_census_keeps_ended_and_boundary_puts_but_excludes_futu
     assert_eq!(answer.page.places, [b"boundary".to_vec(), b"ended".to_vec()], "root {at}, receipt {:?} at {:?}", receipt.basis, receipt.system_time);
     let epoch = child.adapter_writer().await.unwrap().epoch;
     let (own, _) = child.adapter_submit(epoch, [4; 32], batch(child_id, 2, vec![temporal(b"own", 201, 300)]),
-        adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+        None, DecisionVisibility::unrestricted()).await.unwrap();
     assert!(matches!(own.adapter, Some(adapter::Evidence::Applied { .. })), "{:?}, parent {:?} at {:?}, root {at}", own.adapter, receipt.basis, receipt.system_time);
     let report = rtdb_typed::read::ReadReport::default();
     let (answer, _) = driver.place_census(request(), &ReaderScope::Unrestricted, &CancellationToken::new(), &report).await.unwrap();
@@ -1231,22 +1231,22 @@ async fn retained_place_census_on_a_fork_includes_its_inherited_cap_and_own_hist
         adapter::Mutation::Put { table, row }
     };
     parent.adapter_submit(parent_epoch, [4; 32], batch(parent_id, 1, vec![define(), put(b"inherited", b"old", b"unit-old")]),
-        adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+        None, DecisionVisibility::unrestricted()).await.unwrap();
     clock.store(110, Ordering::SeqCst);
     parent.adapter_submit(parent_epoch, [4; 32], batch(parent_id, 2, vec![delete(b"inherited")]),
-        adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+        None, DecisionVisibility::unrestricted()).await.unwrap();
     let (at, root) = parent.retained_root(None).await.unwrap();
     parent.fork_at(DatabaseId::from(child_id), at).await.unwrap();
     cell.logs().bear_fork(child_id, parent_id, at, root, ForkCut::Head, DEFAULT_HISTORY_WINDOW).await.unwrap();
     clock.store(120, Ordering::SeqCst);
     parent.adapter_submit(parent_epoch, [4; 32], batch(parent_id, 3, vec![at_place(b"later", b"parent-later", b"unit-later")]),
-        adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+        None, DecisionVisibility::unrestricted()).await.unwrap();
 
     let child = Arc::new(cell.writer(child_id, 2).await);
     let child_epoch = child.adapter_writer().await.unwrap().epoch;
     clock.store(130, Ordering::SeqCst);
     let (own_write, _) = child.adapter_submit(child_epoch, [4; 32], batch(child_id, 5, vec![at_place(b"local", b"own", b"unit-own")]),
-        adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+        None, DecisionVisibility::unrestricted()).await.unwrap();
     assert!(matches!(own_write.adapter, Some(adapter::Evidence::Applied { .. })), "{:?}", own_write.adapter);
     let driver = HostedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&child))), Arc::clone(&cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open);
     let cancellation = CancellationToken::new();
@@ -1258,7 +1258,7 @@ async fn retained_place_census_on_a_fork_includes_its_inherited_cap_and_own_hist
 
     clock.store(140, Ordering::SeqCst);
     parent.adapter_submit(parent_epoch, [4; 32], batch(parent_id, 4, vec![erase(b"unit-old")]),
-        adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+        None, DecisionVisibility::unrestricted()).await.unwrap();
     let report = rtdb_typed::read::ReadReport::default();
     let (after, _) = driver.place_census(request(), &ReaderScope::Unrestricted, &cancellation, &report).await.unwrap();
     assert_eq!(after.page.places, [b"own".to_vec()]);
@@ -1293,7 +1293,7 @@ async fn indexed_sealed_changes_stop_before_the_registry_commit_and_reopen_at_it
     let write = async |retry: u8, ops: Vec<adapter::Mutation>| {
         clock.store(100 + i64::from(retry), Ordering::SeqCst);
         let write = adapter::Submit { fence_lineage: None, database_id, retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(), guards: vec![], ops, alternative: None, within: None };
-        writer.adapter_submit(epoch, [4; 32], write, adapter::SubmitSeal::ReceiptOnly, None,
+        writer.adapter_submit(epoch, [4; 32], write, None,
             DecisionVisibility::unrestricted()).await.unwrap().0.basis.position()
     };
     let registry = TableName::new("app", "grants").unwrap();
@@ -1429,7 +1429,7 @@ async fn family_subject_scan_finds_a_parked_child_binding_for_root_erasure() {
     parent.adapter_submit(parent_epoch, [4; 32], batch(parent_id, 1, vec![
         define(),
         adapter::Mutation::DefineGoverned { def: binding::definition(), visibility: Visibility { column: "_place".into() } },
-    ]), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+    ]), None, DecisionVisibility::unrestricted()).await.unwrap();
     let (at, root) = parent.retained_root(None).await.unwrap();
     parent.fork_at(DatabaseId::from(child_id), at).await.unwrap();
     cell.logs().bear_fork(child_id, parent_id, at, root, ForkCut::Head, DEFAULT_HISTORY_WINDOW).await.unwrap();
@@ -1454,7 +1454,7 @@ async fn family_subject_scan_finds_a_parked_child_binding_for_root_erasure() {
     clock.store(105, Ordering::SeqCst);
     let (own_write, _) = child.adapter_submit(child_epoch, [4; 32], batch(child_id, 3, vec![
         adapter::Mutation::PutBound { table, row, bindings: vec![binding] },
-    ]), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+    ]), None, DecisionVisibility::unrestricted()).await.unwrap();
     assert!(matches!(own_write.adapter, Some(adapter::Evidence::Applied { .. })), "{:?}", own_write.adapter);
     let member_database_id = DatabaseId::from(child_id);
     let expected = vec![SubjectHit { member_database_id, unit, place: place.clone() }];
@@ -1530,7 +1530,7 @@ async fn family_subject_scan_finds_a_parked_child_binding_for_root_erasure() {
         adapter::Mutation::Erase(adapter::EraseUnits {
             units: hits.into_iter().map(|hit| hit.unit.bytes()).collect(), permit: [8; 32], hold: None,
         }),
-    ]), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+    ]), None, DecisionVisibility::unrestricted()).await.unwrap();
     assert!(read_parked().await.is_empty());
     assert!(matches!(logs.database(child_id).head().await.unwrap().value, Head::Cold(_)));
 }

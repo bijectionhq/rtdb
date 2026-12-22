@@ -11,9 +11,9 @@ use crate::protocol::{
 };
 use crate::protocol::fields::*;
 
-/// An applied submit's reply: its cut, frame digest and time, and its seal. An Exact seal comes with the inclusion
-/// proof of the submit's own frame, which opens under that seal at the frame's log position and whose header carries the
-/// cut's version and time; a covering seal, or none, comes without one.
+/// An applied submit's reply: its cut, frame digest and time, and the proof of its own frame. The frame opens under the
+/// reply's Exact seal at its log position, its header carries the cut's version and time, and the reply opens the
+/// decision the header signs. A reply without any of them is a fault, never a weaker answer.
 pub(crate) fn applied(
     applied: &proto::Applied,
     database: &[u8],
@@ -23,26 +23,17 @@ pub(crate) fn applied(
     for fence in &applied.fences {
         rtdb_adapter_api::typed::fences::state(fence).map_err(|_| internal("adapter applied fence state is invalid"))?;
     }
-    let Some(cut) = cut.filter(|cut| applied.batch_digest.len() == 32 && cut.position > 0 && cut.time_micros.is_some()) else {
+    if !cut.is_some_and(|cut| applied.batch_digest.len() == 32 && cut.position > 0 && cut.time_micros.is_some()) {
         return Err(internal(
             "adapter commit has invalid frame identity or time",
         ));
-    };
-    let exact = applied.sealed.as_ref().filter(|sealed| sealed.kind() == proto::SealKind::Exact);
-    match (exact, applied.frame.as_ref()) {
-        (Some(_), Some(_)) => {
-            let database = database.try_into().map_err(|_| internal("adapter commit has an invalid database"))?;
-            rtdb_adapter_api::evidence::certificate::exact_applied_frame(applied, database)
-                .map_err(|_| internal("adapter frame proof does not open its cut under its Exact seal"))?;
-            match &applied.decision {
-                Some(decision) if decision.salt.len() == 32 => Ok(()),
-                _ => Err(internal("an Exact reply carries the opening of its signed decision")),
-            }
-        }
-        (None, None) => sealed(applied.sealed.as_ref(), cut.position),
-        _ => Err(internal(
-            "an applied submit's frame proof comes exactly with its Exact seal",
-        )),
+    }
+    let database = database.try_into().map_err(|_| internal("adapter commit has an invalid database"))?;
+    rtdb_adapter_api::evidence::certificate::exact_applied_frame(applied, database)
+        .map_err(|_| internal("an applied reply carries its own frame's proof, opening its cut under an Exact seal"))?;
+    match &applied.decision {
+        Some(decision) if decision.salt.len() == 32 => Ok(()),
+        _ => Err(internal("an applied reply carries the opening of its signed decision")),
     }
 }
 

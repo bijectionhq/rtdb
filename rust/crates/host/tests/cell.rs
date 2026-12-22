@@ -3237,7 +3237,7 @@ async fn a_family_erase_purges_idle_members_without_waking_or_resolving_them() {
     use rtdb_database::DatabaseHandle;
     use rtdb_typed::purge::ErasureState;
     use rtdb_erase_ledger::erase_ledger;
-    use rtdb_typed::{submit::{EraseUnits, Mutation, PutRow, Submit, SubmitSeal, Term}, model::{ColumnDef, ColumnType, TableDef, TableName, Value}};
+    use rtdb_typed::{submit::{EraseUnits, Mutation, PutRow, Submit, Term}, model::{ColumnDef, ColumnType, TableDef, TableName, Value}};
 
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
@@ -3260,7 +3260,7 @@ async fn a_family_erase_purges_idle_members_without_waking_or_resolving_them() {
             fence_lineage: None,
             database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes(),
             retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(), guards: vec![], ops, alternative: None, within: None,
-        }, SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap().0.basis
+        }, None, DecisionVisibility::unrestricted()).await.unwrap().0.basis
     }
 
     submit(writer.handle(), 1, vec![Mutation::Define(TableDef {
@@ -3342,7 +3342,7 @@ async fn two_erase_only_submits_back_to_back_on_a_parked_suspended_database_both
     use rtdb_cell::agent::{mover::AdapterOrigin, residency::WakeKind};
     use rtdb_typed::{
         model::{ColumnDef, ColumnType, TableDef, TableName, Value},
-        submit::{Evidence, Mutation, PutRow, Submit, SubmitSeal, Term},
+        submit::{Evidence, Mutation, PutRow, Submit, Term},
     };
     use rtdb_value::{coord::{DatabaseId, LogId}, error::{ConflictKind, Kind}};
 
@@ -3376,7 +3376,7 @@ async fn two_erase_only_submits_back_to_back_on_a_parked_suspended_database_both
         fence_lineage: None,
         database_id: LogId::of(db_id).bytes(), retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![1; 16]).unwrap(), guards: vec![],
         ops: std::iter::once(define).chain(rows).collect(), alternative: None, within: None,
-    }, SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+    }, None, DecisionVisibility::unrestricted()).await.unwrap();
     assert!(matches!(seeded.adapter, Some(Evidence::Applied { .. })), "the three seeded rows apply");
     let writer_epoch = node.serving_scope(db).await.unwrap().r#ref.writer_epoch;
     let identity = SuspensionId { database_id: db.0, writer_epoch, retry_key: vec![9; 16] };

@@ -1292,14 +1292,9 @@ impl WriteCall {
         };
         let principal = self.receipt_principal();
         let retry_key = submit.retry_key.clone();
-        let kind = order.seal;
-        let seal = match kind {
-            proto::SealKind::Covering => rtdb_typed::submit::SubmitSeal::ReceiptOnly,
-            proto::SealKind::Exact => rtdb_typed::submit::SubmitSeal::Exact,
-        };
         let result = self.attachment()
             .adapter_submit_ordered(
-                epoch, principal, submit, seal, grant,
+                epoch, principal, submit, grant,
                 visibility, turn, work, options, fences, order.custody_edep, write_admission, self.descendant_reader.clone(), &self.cancellation,
             ).await;
         let (receipt, exact) = match result {
@@ -1318,7 +1313,7 @@ impl WriteCall {
         };
         // Failure to disclose an ordered receipt cannot justify refusing a pin
         // or stamping a new refusal at the current head.
-        let mut reply = match self.submit_receipt(writer.database, &receipt, exact, kind).await {
+        let mut reply = match self.submit_receipt(writer.database, &receipt, exact).await {
             Ok(reply) => reply,
             Err(reason) => return Ok(indeterminate_submit(reason)),
         };
@@ -1383,11 +1378,11 @@ impl WriteCall {
         submit_principal(&self.principal)
     }
 
-    /// The reply to `receipt`, with the evidence its caller asked for. An Exact reply proves an applied batch and a recorded
+    /// The reply to `receipt`, with its own frame under that frame's Exact seal. It proves an applied batch and a recorded
     /// refusal alike: a caller that cannot check a refusal could not tell a lost write from a refused one.
     async fn submit_receipt(
         &self, database: DatabaseId, receipt: &rtdb_typed::submit::AdapterReceipt,
-        exact: Option<rtdb_log::sealed_frame::SealedFrame>, kind: proto::SealKind,
+        exact: Option<rtdb_log::sealed_frame::SealedFrame>,
     ) -> Outcome<SubmitResult> {
         let require_plain_cut = || match receipt.extension {
             Some(_) => Err(refusal_of(&Anomaly::from_code(
@@ -1400,16 +1395,10 @@ impl WriteCall {
             SubmitResult::Applied(applied) => {
                 let cut = applied.cut.clone().ok_or(Reason::Unavailable(proto::Empty {}))?;
                 require_plain_cut()?;
-                let (sealed, frame, commit) = match kind {
-                    proto::SealKind::Covering => (tip_evidence(self.attachment(), &self.cancellation).await, None, None),
-                    proto::SealKind::Exact => {
-                        let (sealed, frame, commit) = frame_sealed_exactly(exact, &cut)?;
-                        (Some(sealed), Some(frame), commit)
-                    }
-                };
-                Ok(SubmitResult::Applied(proto::Applied { sealed, frame, commit, ..applied }))
+                let (sealed, frame, commit) = frame_sealed_exactly(exact, &cut)?;
+                Ok(SubmitResult::Applied(proto::Applied { sealed: Some(sealed), frame: Some(frame), commit, ..applied }))
             }
-            SubmitResult::Refused { recorded_at: Some(cut), reason, site, effect, evidence: _, appended_nothing: _ } if kind == proto::SealKind::Exact => {
+            SubmitResult::Refused { recorded_at: Some(cut), reason, site, effect, evidence: _, appended_nothing: _ } => {
                 require_plain_cut()?;
                 // A decision of an in-process caller signed no commitment, and its refusal stays unproved.
                 let evidence = match receipt.decision {
@@ -2094,7 +2083,7 @@ mod tests {
                 ..Default::default()
             };
             let submit = lower_data_submit(&binding, &request, request.encoded_len()).unwrap();
-            writer.adapter_submit(bound.epoch, [0; 32], submit, rtdb_typed::submit::SubmitSeal::ReceiptOnly, None, rtdb_value::labels::DecisionVisibility::unrestricted(), &cancellation)
+            writer.adapter_submit(bound.epoch, [0; 32], submit, None, rtdb_value::labels::DecisionVisibility::unrestricted(), &cancellation)
                 .await.unwrap();
         }
 
@@ -2146,7 +2135,7 @@ mod tests {
                 guards: Vec::new(), alternative: None, within: None, ops: vec![definition("docs"), definition("notes")],
             };
             writer.adapter_submit(
-                epoch, [7; 32], submit, typed::SubmitSeal::ReceiptOnly, None,
+                epoch, [7; 32], submit, None,
                 ReaderScope::Unrestricted.for_decision(), &CancellationToken::new(),
             ).await.unwrap();
 
@@ -2213,7 +2202,7 @@ mod tests {
                 epoch, [7; 32],
                 typed::Submit { fence_lineage: None, database_id: rtdb_value::coord::LogId::of(TENANT).bytes(), retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([retry.max(1); 16]).unwrap(),
                     guards, ops, alternative: None, within: None },
-                typed::SubmitSeal::ReceiptOnly, None, ReaderScope::Unrestricted.for_decision(),
+                None, ReaderScope::Unrestricted.for_decision(),
             );
             let table = TableName::new("app", "rows").unwrap();
             let registry = TableName::new("app", "grants").unwrap();
@@ -2460,7 +2449,7 @@ mod tests {
                         alternative: None, within: None,
                     };
                     writer.adapter_submit(
-                        epoch, [7; 32], request, typed::SubmitSeal::ReceiptOnly, None,
+                        epoch, [7; 32], request, None,
                         ReaderScope::Unrestricted.for_decision(), &CancellationToken::new(),
                     ).await.unwrap().0
                 }
@@ -2569,7 +2558,7 @@ mod tests {
                         retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([retry.max(1); 16]).unwrap(), guards: Vec::new(), ops: vec![op], alternative: None, within: None,
                     };
                     writer.adapter_submit(
-                        epoch, [7; 32], request, typed::SubmitSeal::ReceiptOnly, None,
+                        epoch, [7; 32], request, None,
                         ReaderScope::Unrestricted.for_decision(), &CancellationToken::new(),
                     ).await.unwrap().0
                 }
@@ -2844,7 +2833,7 @@ mod tests {
                 within: None,
             };
             let receipt = writer.adapter_submit(
-                epoch, [0; 32], change, typed::SubmitSeal::ReceiptOnly, None,
+                epoch, [0; 32], change, None,
                 rtdb_value::labels::DecisionVisibility::unrestricted(), &CancellationToken::new(),
             ).await.unwrap().0;
             assert!(matches!(receipt.adapter, Some(typed::Evidence::Applied { branch: typed::Branch::Primary, .. })));
@@ -2894,7 +2883,7 @@ mod tests {
                         ops, guards: vec![], alternative: None, within: None,
                     };
                     let (receipt, _) = writer.adapter_submit(
-                        epoch, [0; 32], change, typed::SubmitSeal::ReceiptOnly, None,
+                        epoch, [0; 32], change, None,
                         rtdb_value::labels::DecisionVisibility::unrestricted(), &CancellationToken::new(),
                     ).await.unwrap();
                     assert!(matches!(receipt.adapter, Some(typed::Evidence::Applied { .. })));
@@ -3033,7 +3022,7 @@ mod tests {
                 ..Default::default()
             };
             let define = lower_data_submit(&binding, &request, request.encoded_len()).unwrap();
-            let declaration = writer.adapter_submit(epoch, [7; 32], define, typed::SubmitSeal::ReceiptOnly, None,
+            let declaration = writer.adapter_submit(epoch, [7; 32], define, None,
                 rtdb_value::labels::DecisionVisibility::unrestricted(), &cancellation).await.unwrap().0;
             assert!(matches!(declaration.adapter, Some(typed::Evidence::Applied { branch: typed::Branch::Primary, .. })));
             let put = submit(23, typed::Mutation::Put {
@@ -3045,7 +3034,7 @@ mod tests {
                     columns: Default::default(),
                 },
             });
-            let receipt = writer.adapter_submit(epoch, [7; 32], put, typed::SubmitSeal::ReceiptOnly, None, rtdb_value::labels::DecisionVisibility::unrestricted(), &cancellation).await.unwrap().0;
+            let receipt = writer.adapter_submit(epoch, [7; 32], put, None, rtdb_value::labels::DecisionVisibility::unrestricted(), &cancellation).await.unwrap().0;
             let at = receipt.basis.position();
             let guarded = typed::Submit {
                 fence_lineage: None,
@@ -3058,7 +3047,7 @@ mod tests {
                 ops: vec![], alternative: None, within: None,
             };
             let refused = writer.adapter_submit(
-                epoch, [7; 32], guarded, typed::SubmitSeal::ReceiptOnly, None,
+                epoch, [7; 32], guarded, None,
                 ReaderScope::PublicOnly.for_decision(), &cancellation,
             ).await.err().expect("unreadable winner refuses the guard");
             assert!(matches!(refusal_of(&refused), Reason::ProtectedRowUnreadable(_)));
@@ -3195,7 +3184,7 @@ mod tests {
                         bound_debits: Default::default(),
                     },
                 }],
-            }, typed::SubmitSeal::ReceiptOnly, None, ReaderScope::Unrestricted.for_decision(), &CancellationToken::new())
+            }, None, ReaderScope::Unrestricted.for_decision(), &CancellationToken::new())
                 .await.unwrap();
             assert!(matches!(newer.adapter, Some(typed::Evidence::Applied { .. })));
             let followed = rtdb_database::DatabaseHandle::follow(Arc::new(cell.reader(DATABASE).await)).await.unwrap();
@@ -3312,7 +3301,6 @@ mod tests {
                                 },
                             }],
                         },
-                        typed::SubmitSeal::ReceiptOnly,
                         None,
                         ReaderScope::Unrestricted.for_decision(),
                         &CancellationToken::new(),

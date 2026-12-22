@@ -324,8 +324,8 @@ message SubmitRequest {
   repeated Guard guards = 4;
   repeated Mutation mutations = 5;
   Alternative alternative = 6;
-  // The kind of seal an Applied reply carries (SealKind).
-  SealKind seal_evidence = 7;
+  reserved 7;
+  reserved "seal_evidence";
   // Optional witnessed history-time window judged against the RTDB-assigned time.
   HistoryWindow within = 9;
   // The rows puts name, one entry per table.
@@ -452,7 +452,8 @@ message PublishRequest {
   // The exact SHA-256 manifest returned by AdmitPublicationPart.
   bytes manifest = 2;
   HistoryWindow within = 3;
-  SealKind seal_evidence = 4;
+  reserved 4;
+  reserved "seal_evidence";
   reserved 5;
   reserved "reader_scope_token";
   // One bounded final part, ordered with the staged manifest. It may carry erasure.
@@ -516,9 +517,11 @@ message Applied {
   bool took_alternative = 2;
   // SHA-256 of the committed frame bytes at cut.position.
   bytes batch_digest = 3;
-  // The seal of the kind requested. An applied submit is one frame of the
-  // batch holding cut.position, which other submits may share.
-  // An Exact retry under the same key returns a seal of the same batch and the
+  // The Exact seal of the batch holding cut.position, which other submits may
+  // share, with the segment genesis inlined. Every commit reply carries it
+  // with frame and decision; a node that has no proof answers a refusal with
+  // effect MAY_HAVE_APPLIED instead.
+  // A retry under the same key returns a seal of the same batch and the
   // original frame digest while the receipt is retained, including after the
   // segment is dropped and after RaiseFloor passes the cut. The
   // writer can sign one batch again as its commit advances, so only the seal's
@@ -530,8 +533,6 @@ message Applied {
   // effect MAY_HAVE_APPLIED, and neither says that nothing was applied.
   // A read at cut.position returns the rows there with the same frame
   // digest and Exact seal for as long as that cut is retained.
-  // A covering reply may omit its seal when the writer cannot seal its tip.
-  // An Exact seal always inlines the segment genesis.
   SealEvidence sealed = 4;
   // Present exactly with an Exact seal: the inclusion proof of this submit's
   // own frame under that seal, whose header carries cut.position (through its

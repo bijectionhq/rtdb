@@ -2500,7 +2500,7 @@ pub(super) mod tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
     #[ignore = "release throughput measurement"]
     async fn disjoint_writer_throughput() {
-        use rtdb_typed::submit::{Evidence, Mutation, SubmitSeal};
+        use rtdb_typed::submit::{Evidence, Mutation};
         use std::time::Instant;
 
         const TOTAL: usize = 2048;
@@ -2529,7 +2529,7 @@ pub(super) mod tests {
                         submit.retry_key = rtdb_value::retry_identity::RetryIdentity::perpetual(key).unwrap();
                         let start = Instant::now();
                         let (receipt, _) = writer.adapter_submit(
-                            epoch, [4; 32], submit, SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(),
+                            epoch, [4; 32], submit, None, DecisionVisibility::unrestricted(),
                         ).await.unwrap();
                         times.push(start.elapsed());
                         assert!(!receipt.replayed && matches!(receipt.adapter, Some(Evidence::Applied { .. })));
@@ -2553,7 +2553,7 @@ pub(super) mod tests {
 
     #[tokio::test]
     async fn typed_adapter_open_and_before_bounded_submits_commit_in_one_rtt() {
-        use rtdb_typed::submit::{Evidence, HistoryWindow, Mutation, SubmitSeal};
+        use rtdb_typed::submit::{Evidence, HistoryWindow, Mutation};
 
         let cell = Cell::new();
         cell.create(DATABASE).await;
@@ -2574,7 +2574,7 @@ pub(super) mod tests {
         // 1. Open typed adapter submit commits in 1 RTT (0 Stamp rounds).
         let (r1, _) = writer.adapter_submit(
             epoch, [4; 32], typed_submit(db_id, 10, vec![typed_put(b"p1", b"open", b"v", 1)], None),
-            SubmitSeal::ReceiptOnly, None, vis.clone(),
+            None, vis.clone(),
         ).await.unwrap();
         assert!(matches!(r1.adapter, Some(Evidence::Applied { .. })), "{r1:?}");
         assert_eq!(seat.stamp_rounds(), rounds, "open typed adapter submit must commit in 1 RTT");
@@ -2583,7 +2583,7 @@ pub(super) mod tests {
         let (r2, _) = writer.adapter_submit(
             epoch, [4; 32],
             typed_submit(db_id, 11, vec![typed_put(b"p1", b"before_ok", b"v", 2)], Some(HistoryWindow::Before(Timestamp(30_000_000)))),
-            SubmitSeal::ReceiptOnly, None, vis.clone(),
+            None, vis.clone(),
         ).await.unwrap();
         assert!(matches!(r2.adapter, Some(Evidence::Applied { .. })), "{r2:?}");
         assert_eq!(seat.stamp_rounds(), rounds, "Before-bounded typed adapter submit past ceiling must commit in 1 RTT");
@@ -2597,7 +2597,7 @@ pub(super) mod tests {
                 w.adapter_submit(
                     epoch, [4; 32],
                     typed_submit(db_id, 30 + i, vec![typed_put(b"p1", format!("c-{i}").as_bytes(), b"v", i64::from(i))], within),
-                    SubmitSeal::ReceiptOnly, None, vis,
+                    None, vis,
                 ).await
             }
         })).await;
@@ -2611,7 +2611,7 @@ pub(super) mod tests {
         let (r_tight, _) = writer.adapter_submit(
             epoch, [4; 32],
             typed_submit(db_id, 50, vec![typed_put(b"p1", b"tight", b"v", 1)], Some(HistoryWindow::Before(Timestamp(15_000)))),
-            SubmitSeal::ReceiptOnly, None, vis.clone(),
+            None, vis.clone(),
         ).await.unwrap();
         assert!(matches!(r_tight.adapter, Some(Evidence::Refused(_))), "{r_tight:?}");
         assert_eq!(seat.stamp_rounds(), rounds + 1, "tight Before window must fall back to a stamp round");
@@ -2619,7 +2619,7 @@ pub(super) mod tests {
         let (r_nb, _) = writer.adapter_submit(
             epoch, [4; 32],
             typed_submit(db_id, 51, vec![typed_put(b"p1", b"nb", b"v", 1)], Some(HistoryWindow::NotBefore(Timestamp(5_000)))),
-            SubmitSeal::ReceiptOnly, None, vis,
+            None, vis,
         ).await.unwrap();
         assert!(matches!(r_nb.adapter, Some(Evidence::Applied { .. })), "{r_nb:?}");
         assert_eq!(seat.stamp_rounds(), rounds + 2, "NotBefore window must stamp before append");

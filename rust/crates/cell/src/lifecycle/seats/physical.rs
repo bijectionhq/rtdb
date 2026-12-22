@@ -6,7 +6,7 @@ use rtdb_cell_records::records::ServingScope;
 use rtdb_typed::{
     instant::{Edit, Op, Sample},
     model::{ColumnDef, ColumnType, TableDef, TableName, ValidMode},
-    submit::{Evidence, Mutation, Submit, SubmitSeal},
+    submit::{Evidence, Mutation, Submit},
 };
 use rtdb_value::{
     error::{Anomaly, Result}, labels::DecisionVisibility, retry_identity::RetryIdentity, timestamp::Timestamp,
@@ -37,7 +37,7 @@ async fn submit(seat: &Seat, retry: u8, ops: Vec<Mutation>) -> Result<(u64, i64)
         retry_key: RetryIdentity::perpetual([retry; 16])?, guards: vec![], ops, alternative: None, within: None,
     };
     let (receipt, _) = writer.adapter_submit(binding.epoch, [14; 32], request,
-        SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await?;
+        None, DecisionVisibility::unrestricted()).await?;
     if !matches!(receipt.adapter, Some(Evidence::Applied { .. })) {
         return Err(Anomaly::from_code(rtdb_writer::errors::MISSING_RECEIPT,
             format!("Expected applied instant batch {retry}, got {:?}", receipt.adapter)));
@@ -257,7 +257,7 @@ impl Seats {
                 ops: starts.map(|at| put(id, at)).into(), alternative: None, within: None,
             };
             let (receipt, frame) = writer.adapter_submit(binding.epoch, [14; 32], request.clone(),
-                SubmitSeal::Exact, None, DecisionVisibility::unrestricted()).await?;
+                None, DecisionVisibility::unrestricted()).await?;
             let frame = frame.ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::MISSING_RECEIPT,
                 "The instant edit has no exact opening"))?;
             Ok::<_, Anomaly>((request, receipt, frame))

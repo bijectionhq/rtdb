@@ -187,7 +187,7 @@ async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasur
         ],
         alternative: None,
         within: None,
-    }, rtdb_typed::submit::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+    }, None, DecisionVisibility::unrestricted()).await.unwrap();
     let cut = Cut { basis: submitted.basis, system_time: submitted.system_time };
     let parked = database.park_cold().await.unwrap();
     database.seal_parked(parked).await.unwrap();
@@ -460,7 +460,7 @@ async fn private_restore_retry() {
         domain: None,
     });
     let (retained, _) = database.adapter_submit(scope_epoch, [1; 32], order(1, define),
-        rtdb_typed::submit::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+        None, DecisionVisibility::unrestricted()).await.unwrap();
     assert!(matches!(retained.adapter, Some(rtdb_typed::submit::Evidence::Applied { .. })));
     let (covered, _) = database.retained_root(None).await.unwrap();
     assert!(covered >= retained.basis.position());
@@ -474,7 +474,7 @@ async fn private_restore_retry() {
         },
     };
     let (undone, _) = database.adapter_submit(scope_epoch, [1; 32], order(2, put),
-        rtdb_typed::submit::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+        None, DecisionVisibility::unrestricted()).await.unwrap();
     assert!(matches!(undone.adapter, Some(rtdb_typed::submit::Evidence::Applied { .. })));
     assert!(undone.basis.position() > retained.basis.position());
     let to = TerminalCut { position: retained.basis.position(), time_micros: Some(retained.system_time.0) };

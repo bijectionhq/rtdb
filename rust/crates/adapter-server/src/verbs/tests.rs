@@ -41,7 +41,7 @@ where
     F: Future<Output = Outcome<SubmitResult>> + Send + 'static,
 {
     let requests = requests.into_iter().collect::<Vec<_>>();
-    let mut session = verbs::SubmitSession::new(writer);
+    let session = verbs::SubmitSession::new(writer);
     try_stream! {
         for request in requests {
             let wire_bytes = request.encoded_len();
@@ -354,10 +354,10 @@ impl TestBackend {
 }
 
 /// Applies every submission at its requested time as its position, sealed in the segment `segments` names for it with
-/// the seal of the batch ending there, of the kind the request asked for unless `kind` overrides it.
+/// the seal of the batch ending there, of kind `kind`.
 struct SealedSubmits {
     segments: Vec<(logkeeper_contract::Signer, logkeeper_contract::SegmentGenesis)>,
-    kind: Option<proto::SealKind>,
+    kind: proto::SealKind,
 }
 
 impl SealedSubmits {
@@ -370,7 +370,7 @@ impl SealedSubmits {
             let genesis = logkeeper_testkit::bind_writer(genesis);
             (signer, genesis)
         }).collect();
-        Self { segments, kind: None }
+        Self { segments, kind: proto::SealKind::Exact }
     }
 }
 
@@ -388,7 +388,7 @@ impl SealedSubmits {
         let (signer, genesis) = &self.segments[usize::try_from(time / 10).unwrap()];
         let chain = logkeeper_contract::chain_base(genesis.id());
         let last = u64::try_from(time).unwrap();
-        let (sealed, frame) = match self.kind.unwrap_or(request.seal_evidence()) {
+        let (sealed, frame) = match self.kind {
             proto::SealKind::Exact => {
                 let (sealed, frame) = crate::protocol::seal_evidence::tests::sealed_frame(signer, genesis, last - 1, last, last, 0);
                 (sealed, Some(frame))
@@ -419,25 +419,10 @@ impl SealedSubmits {
     }
 }
 
-#[tokio::test]
-async fn a_submit_exchange_carries_each_segments_genesis_once() {
+async fn applied_seals(backend: SealedSubmits) -> Vec<Result<proto::SealEvidence, tonic::Code>> {
     use proto::submit_reply::Outcome;
 
-    let mut output = SealedSubmits::new(2).submit_session([1, 2, 11].map(submit));
-    let mut carried = Vec::new();
-    while let Some(reply) = output.next().await {
-        let reply = reply.unwrap();
-        let Some(Outcome::Applied(applied)) = reply.outcome else { panic!("every submission applies") };
-        carried.push(!applied.sealed.unwrap().genesis.is_empty());
-    }
-    assert_eq!(carried, [true, false, true], "the first reply sealed in each segment carries its genesis");
-}
-
-async fn applied_seals(backend: SealedSubmits, kind: proto::SealKind) -> Vec<Result<proto::SealEvidence, tonic::Code>> {
-    use proto::submit_reply::Outcome;
-
-    let request = |time| proto::SubmitRequest { seal_evidence: kind.into(), ..submit(time) };
-    let mut output = backend.submit_session([1, 2].map(request));
+    let mut output = backend.submit_session([1, 2].map(submit));
     let mut seals = Vec::new();
     while let Some(reply) = output.next().await {
         seals.push(match reply {
@@ -452,59 +437,17 @@ async fn applied_seals(backend: SealedSubmits, kind: proto::SealKind) -> Vec<Res
 }
 
 #[tokio::test]
-async fn a_submit_asking_for_an_exact_seal_gets_the_seal_of_its_own_batch() {
-    let seals = applied_seals(SealedSubmits::new(1), proto::SealKind::Exact).await;
+async fn every_applied_submit_carries_its_own_frame_under_the_seal_of_its_own_batch() {
+    let seals = applied_seals(SealedSubmits::new(1)).await;
+    assert_eq!(seals.len(), 2);
     for (seal, position) in seals.iter().zip([1, 2]) {
         let seal = seal.as_ref().unwrap();
         assert_eq!(seal.kind(), proto::SealKind::Exact);
         assert_eq!(logkeeper_contract::BatchSeal::decode(&seal.seal).unwrap().last.0, position, "the batch that holds the cut");
+        assert!(!seal.genesis.is_empty(), "a later reply never leaves its genesis to an earlier one");
     }
-    let covering = SealedSubmits { kind: Some(proto::SealKind::Covering), ..SealedSubmits::new(1) };
-    assert_eq!(applied_seals(covering, proto::SealKind::Exact).await, [Err(tonic::Code::Internal)], "an exact seal never falls back to a covering one");
-}
-
-#[tokio::test]
-async fn a_submit_that_asks_for_no_kind_gets_a_covering_seal() {
-    assert_eq!(proto::SubmitRequest::default().seal_evidence(), proto::SealKind::Covering);
-    let seals = applied_seals(SealedSubmits::new(1), proto::SealKind::Covering).await;
-    assert!(seals.iter().all(|seal| seal.as_ref().is_ok_and(|seal| seal.kind() == proto::SealKind::Covering)), "{seals:?}");
-}
-
-#[test]
-fn an_applied_receipt_sealed_below_its_cut_is_refused() {
-    let segments = SealedSubmits::new(1);
-    let (signer, genesis) = &segments.segments[0];
-    let chain = logkeeper_contract::chain_base(genesis.id());
-    let applied = |last: u64| proto::Applied {
-        fences: Vec::new(),
-        cut: Some(cut(3)),
-        took_alternative: false,
-        batch_digest: Bytes::from_static(&[9; 32]),
-        sealed: Some(crate::protocol::seal_evidence::seal_evidence(genesis, Some(&crate::protocol::seal_evidence::tests::seal(signer, genesis, last - 1, last, chain, chain, last)), proto::SealKind::Covering)),
-        frame: None,
-        decision: None,
-        adds: vec![],
-        condition_adds: vec![],
-        row_deadlines: vec![],
-        erasures: vec![],
-        cancelled_deadlines: vec![],
-        fit_denials: vec![],
-        write_admission: None,
-        replayed: false,
-        commit: None,
-    };
-    assert!(data::applied(&applied(3), &DATABASE).is_ok());
-    assert!(data::applied(&applied(4), &DATABASE).is_ok(), "a covering seal of a later batch end");
-    let exact = |last: u64| {
-        let mut applied = applied(last);
-        applied.sealed.as_mut().unwrap().kind = proto::SealKind::Exact.into();
-        applied
-    };
-    assert!(data::applied(&exact(3), &DATABASE).is_err(), "an exact seal comes with its frame's proof");
-    assert!(data::applied(&applied(2), &DATABASE).is_err(), "a seal of a batch end below the cut does not cover it");
-    let mut other = applied(3);
-    other.sealed.as_mut().unwrap().segment_id = Bytes::from_static(&[0; 16]);
-    assert!(data::applied(&other, &DATABASE).is_err(), "the genesis digests to the segment id it names");
+    let covering = SealedSubmits { kind: proto::SealKind::Covering, ..SealedSubmits::new(1) };
+    assert_eq!(applied_seals(covering).await, [Err(tonic::Code::Internal)], "a commit is never answered with a covering seal");
 }
 
 #[test]
@@ -574,20 +517,6 @@ fn an_applied_exact_seal_carries_the_inclusion_proof_of_the_submits_own_frame() 
     let chain = logkeeper_contract::chain_base(genesis.id());
     covering.sealed = Some(crate::protocol::seal_evidence::seal_evidence(genesis, Some(&seal(signer, genesis, 0, 3, chain, chain, 3)), proto::SealKind::Covering));
     assert!(data::applied(&covering, &DATABASE).is_err(), "a covering seal carries no frame proof");
-}
-
-#[tokio::test]
-async fn a_submit_asking_for_an_exact_seal_gets_its_own_frames_proof_and_a_covering_one_gets_none() {
-    use proto::submit_reply::Outcome;
-
-    for kind in [proto::SealKind::Exact, proto::SealKind::Covering] {
-        let request = |time| proto::SubmitRequest { seal_evidence: kind.into(), ..submit(time) };
-        let mut output = SealedSubmits::new(1).submit_session([1, 2].map(request));
-        while let Some(reply) = output.next().await {
-            let Some(Outcome::Applied(applied)) = reply.unwrap().outcome else { panic!("every submission applies") };
-            assert_eq!(applied.frame.is_some(), kind == proto::SealKind::Exact, "{kind:?}");
-        }
-    }
 }
 
 #[tokio::test]
@@ -1137,7 +1066,7 @@ async fn adapter_submit_reply_carries_the_refusal_site_with_its_original_reason(
     let writer = WriterBinding {
         database: BOUND, db_log: LogId::of(BOUND), epoch: WriterEpoch(1),
     };
-    let mut session = SubmitSession::new(Ok(writer));
+    let session = SubmitSession::new(Ok(writer));
     for (site, wire) in [
         (SubmitSite::Condition, proto::SubmitSite::Condition),
         (SubmitSite::Primary, proto::SubmitSite::Primary),
@@ -1165,14 +1094,17 @@ async fn adapter_submit_reply_carries_the_refusal_site_with_its_original_reason(
 
 #[test]
 fn adapter_contract_applied_receipt_requires_time_and_frame_digest() {
+    let segments = SealedSubmits::new(1);
+    let (signer, genesis) = &segments.segments[0];
+    let (sealed, frame) = crate::protocol::seal_evidence::tests::sealed_frame(signer, genesis, 0, 1, 1, 0);
     let mut applied = proto::Applied {
         fences: Vec::new(),
-        cut: Some(cut(1)),
+        cut: Some(proto::Cut { time_micros: Some(1), ..cut(1) }),
         took_alternative: false,
         batch_digest: Bytes::from_static(&[9; 32]),
-        sealed: None,
-        frame: None,
-        decision: None,
+        sealed: Some(sealed),
+        frame: Some(frame),
+        decision: Some(crate::protocol::seal_evidence::tests::opening()),
         adds: vec![],
         condition_adds: vec![],
         row_deadlines: vec![],
@@ -1187,6 +1119,8 @@ fn adapter_contract_applied_receipt_requires_time_and_frame_digest() {
     let mut untimed = applied.clone();
     untimed.cut.as_mut().unwrap().time_micros = None;
     assert!(data::applied(&untimed, &DATABASE).is_err());
+    let bare = proto::Applied { sealed: None, frame: None, decision: None, ..applied.clone() };
+    assert!(data::applied(&bare, &DATABASE).is_err(), "a commit reply without its proof is a fault");
     applied.batch_digest = Bytes::new();
     assert!(data::applied(&applied, &DATABASE).is_err());
 }
@@ -3399,12 +3333,6 @@ fn a_custody_receipt_carries_only_an_exact_seal_with_its_genesis_inlined() {
     assert!(lifecycle::suspension_receipt(&receipt(bare), Some(&scope), Some(&retry_key)).is_err(), "a custody receipt never leaves its genesis to an earlier reply");
 }
 
-#[tokio::test]
-async fn an_exact_seal_in_a_submit_exchange_always_inlines_its_genesis() {
-    let seals = applied_seals(SealedSubmits::new(1), proto::SealKind::Exact).await;
-    assert!(seals.iter().all(|seal| seal.as_ref().is_ok_and(|seal| !seal.genesis.is_empty())), "{seals:?}");
-}
-
 /// One watch session over decoded commands, each charged at its encoded size, as the gRPC service serves it.
 fn watch<F, Admit>(
     commands: impl Stream<Item = Result<proto::WatchSessionRequest, Status>> + Send + 'static,
@@ -4208,7 +4136,7 @@ async fn stale_keyed_order_is_indeterminate_in_hosted_submit_and_status() {
 
     let database = DatabaseId([4; 16]);
     let writer = WriterBinding { database, db_log: LogId::of(database), epoch: WriterEpoch(1) };
-    let mut session = SubmitSession::new(Ok(writer));
+    let session = SubmitSession::new(Ok(writer));
     let request = proto::SubmitRequest {
         database_id: Bytes::copy_from_slice(&database.0),
         retry_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(Bytes::from_static(&[9; 16]))) }),
@@ -4268,7 +4196,7 @@ fn arm_observations_round_trip_on_both_wire_arms() {
             on_false: vec![tx::Mutation::Observe(observed(4))],
         }),
     };
-    let wire = typed_wire::submit_to_wire(&request, database, "ledger-data", None, proto::SealKind::Exact, None).unwrap();
+    let wire = typed_wire::submit_to_wire(&request, database, "ledger-data", None, None).unwrap();
     let lower = DecodedSubmit::decode(&wire, wire.encoded_len()).unwrap().order.unwrap().transaction.unwrap();
     assert_eq!(lower.bind(log), request);
     assert!(super::data_features().iter().any(|name| name == "typed.arm-observations"));
@@ -4292,7 +4220,7 @@ fn tenure_fence_submit_carries_claims_and_returns_committed_noop_values() {
         database_id: log.bytes(), retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([7; 16]).unwrap(), guards: vec![],
         ops: vec![tx::Mutation::Fence(operation)], alternative: None, within: None,
     };
-    let wire = typed_wire::submit_to_wire(&submit, database, "ledger-data", None, proto::SealKind::Exact, None).unwrap();
+    let wire = typed_wire::submit_to_wire(&submit, database, "ledger-data", None, None).unwrap();
     let claim = FenceClaim { fence: id, value: std::num::NonZeroU64::MIN };
     let incarnation = FenceIncarnation { database, marker: Version(2) };
     let wire = typed_wire::fences::submit_premises(wire, &[claim], Some(incarnation));

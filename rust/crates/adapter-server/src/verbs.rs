@@ -56,10 +56,9 @@ pub struct Answered<R> {
     pub handed_off: bool,
 }
 
-/// One admitted submit session: its fixed writer binding, and the Covering seal genesis already sent.
+/// One admitted submit session, with its fixed writer binding.
 pub struct SubmitSession {
     writer: Outcome<WriterBinding>,
-    carried_genesis: Option<Bytes>,
 }
 
 /// One submit's reply, whether it was handed to the writer, and whether the session ends after it.
@@ -74,12 +73,12 @@ impl SubmitSession {
     pub fn new(
         writer: Outcome<WriterBinding>,
     ) -> Self {
-        Self { writer, carried_genesis: None }
+        Self { writer }
     }
 
     /// Answer one submit of the session in request order. The writer confirms the binding at the ordered append.
     pub(crate) async fn submit<F>(
-        &mut self,
+        &self,
         request: DecodedSubmit,
         dispatch: impl FnOnce(WriterBinding, SubmitOrder) -> F,
     ) -> Result<Submitted, Status>
@@ -88,7 +87,6 @@ impl SubmitSession {
     {
         use proto::{refusal::Reason, submit_reply::Outcome};
         let database = to_wire(request.database);
-        let seal_kind = request.seal;
         let mut after_handoff = false;
         let SubmitAnswer { outcome: resolved, work } = match &self.writer {
             Ok(writer) if writer.database == request.database => match request.order {
@@ -102,19 +100,11 @@ impl SubmitSession {
             Err(reason) => SubmitAnswer { outcome: Err(reason.clone()), work: None },
         };
         let post = |error| status_after_handoff(Verb::Submit, error);
-        let carried_genesis = &mut self.carried_genesis;
         let (mut refusal_site, mut refusal_evidence) = (None, None);
         let mut outcome = (|| -> Result<Outcome, Status> {
             Ok(match resolved {
-                Ok(SubmitResult::Applied(mut applied)) => {
+                Ok(SubmitResult::Applied(applied)) => {
                     data::applied(&applied, &database)?;
-                    fields::seal_kind(applied.sealed.as_ref(), seal_kind)?;
-                    if let Some(sealed) = applied.sealed.as_mut().filter(|sealed| sealed.kind() == proto::SealKind::Covering) {
-                        match carried_genesis.as_ref() == Some(&sealed.segment_id) {
-                            true => sealed.genesis = Bytes::new(),
-                            false => *carried_genesis = Some(sealed.segment_id.clone()),
-                        }
-                    }
                     Outcome::Applied(applied)
                 }
                 Ok(SubmitResult::Validated(validated)) => {

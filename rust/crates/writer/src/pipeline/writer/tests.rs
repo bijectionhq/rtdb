@@ -762,7 +762,7 @@ async fn staged_parts_survive_writer_replay_and_abandon_has_no_row_effects() {
 async fn publication_commands_require_the_seated_writer_binding() {
     use crate::test_support::{Cell, DATABASE};
     use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
-    use rtdb_typed::submit::{AdapterWriter, Evidence, SubmitGrant, SubmitSeal};
+    use rtdb_typed::submit::{AdapterWriter, Evidence, SubmitGrant};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -787,7 +787,7 @@ async fn publication_commands_require_the_seated_writer_binding() {
     );
     let staged = stage(admission).await.unwrap();
     let publish = |admission| handle.publish_publication(admission, id.clone(), staged.manifest,
-        None, None, DecisionVisibility::unrestricted(), SubmitSeal::ReceiptOnly);
+        None, None, DecisionVisibility::unrestricted());
     assert_eq!(handle.abandon_publication(stale, id.clone(), staged.manifest).await.unwrap_err().code, crate::errors::FENCED);
     let refused = publish(stale).await.unwrap_err();
     assert_eq!(refused.code, crate::errors::FENCED);

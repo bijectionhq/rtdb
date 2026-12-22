@@ -1496,7 +1496,7 @@ impl Node {
 
     /// Writes the typed rows the filtered fork cases select by place and id.
     pub async fn put_fork_docs(&self, db: Db, rows: &[(&[u8], &[u8], &str)], define: bool) -> Result<()> {
-        use rtdb_typed::{model::{ColumnDef, ColumnType, TableDef, TableName, Value}, submit::{Evidence, Mutation, PutRow, Submit, SubmitSeal, Term}};
+        use rtdb_typed::{model::{ColumnDef, ColumnType, TableDef, TableName, Value}, submit::{Evidence, Mutation, PutRow, Submit, Term}};
         let db_id = DatabaseId::from(db.0);
         let (verdict, hold) = self.agent.residency().wake(db_id, WakeKind::Demand).await?;
         let _hold = hold.ok_or_else(|| Anomaly::from_code(NOT_ACCEPTED, format!("{verdict:?}")))?;
@@ -1522,7 +1522,7 @@ impl Node {
             database_id: rtdb_value::coord::LogId::of(db_id).bytes(),
             retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(uuid::Uuid::new_v4().into_bytes()).unwrap(), guards: vec![],
             ops: declaration.into_iter().chain(writes).collect(), alternative: None, within: None,
-        }, SubmitSeal::ReceiptOnly, None, rtdb_value::labels::DecisionVisibility::unrestricted()).await?.0;
+        }, None, rtdb_value::labels::DecisionVisibility::unrestricted()).await?.0;
         assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "the fork fixture rows apply: {:?}", receipt.adapter);
         Ok(())
     }
@@ -1538,7 +1538,7 @@ impl Node {
     /// on the writer reached, held in use for it.
     pub async fn erase_through_ingress(&self, db: Db, unit: Vec<u8>) -> Result<()> {
         use rtdb_cell::agent::mover::{AdapterOrigin, AdapterWriter};
-        use rtdb_typed::submit::{EraseUnits, Evidence, Mutation, Submit, SubmitSeal};
+        use rtdb_typed::submit::{EraseUnits, Evidence, Mutation, Submit};
         let db_id = DatabaseId::from(db.0);
         let client = || AdapterOrigin::Client { proof: rtdb_crypto::ConnectionProof::Anonymous, remote: None };
         let mover = self.agent.mover();
@@ -1560,7 +1560,7 @@ impl Node {
             ops: vec![Mutation::Erase(EraseUnits { units: [unit].into(), permit: [8; 32], hold: None })],
             alternative: None,
             within: None,
-        }, SubmitSeal::ReceiptOnly, None, rtdb_value::labels::DecisionVisibility::unrestricted(),
+        }, None, rtdb_value::labels::DecisionVisibility::unrestricted(),
         &CancellationToken::new()).await?;
         drop(hold);
         assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "the typed erasure applies");

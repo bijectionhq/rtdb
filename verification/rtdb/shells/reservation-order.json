@@ -94,7 +94,7 @@
         "rust/crates/adapter-server/src/data/adapter/publication.rs"
       ],
       "require": {
-        "a hosted Publish orders under exactly its decoded dedicated ticket (SHARD-v2 R40)": "let turn = crate::protocol::dedicated_turn\\(request\\.dedicated_turn\\.as_ref\\(\\)\\)\\s*\\.map_err\\(\\|reason\\| refusal\\(Verb::Publish, reason, false\\)\\)\\?;[\\s\\S]+?adapter_publish\\([\\s\\S]+?id, manifest, terminal\\.as_ref\\(\\), within, visibility, seal, turn, require_turn_support, custody_edep,"
+        "a hosted Publish orders under exactly its decoded dedicated ticket (SHARD-v2 R40)": "let turn = crate::protocol::dedicated_turn\\(request\\.dedicated_turn\\.as_ref\\(\\)\\)\\s*\\.map_err\\(\\|reason\\| refusal\\(Verb::Publish, reason, false\\)\\)\\?;[\\s\\S]+?adapter_publish\\([\\s\\S]+?id, manifest, terminal\\.as_ref\\(\\), within, visibility, turn, require_turn_support, custody_edep,"
       }
     },
     {
@@ -102,7 +102,7 @@
         "rust/crates/database/src/adapter.rs"
       ],
       "require": {
-        "the database adapter passes a Publish's turn to the writer (SHARD-v2 R40)": "self\\.writes\\.publish_publication_with_edep\\(admission, id, manifest, terminal\\.cloned\\(\\), within, visibility, seal, turn, require_turn_support, custody_edep, write_admission, generation_lease, descendant_reader\\)\\.await\\?"
+        "the database adapter passes a Publish's turn to the writer (SHARD-v2 R40)": "self\\.writes\\.publish_publication_with_edep\\(admission, id, manifest, terminal\\.cloned\\(\\), within, visibility, turn, require_turn_support, custody_edep, write_admission, generation_lease, descendant_reader\\)\\.await\\?"
       }
     },
     {
@@ -110,7 +110,7 @@
         "rust/crates/writer/src/pipeline/writer/ports.rs"
       ],
       "require": {
-        "the writer queues a Publish with its turn and orders it again after a deferral (SHARD-v2 R40)": "loop\\s+\\{\\s+let\\s+mut\\s+applied\\s+=\\s+self\\.watch_applied\\(\\);\\s+let\\s+result\\s+=\\s+self\\.call_after_cut\\(\\|reply\\|\\s+AfterCutControl::PublishParts\\s+\\{\\s+admission,\\s+id:\\s+id\\.clone\\(\\),\\s+manifest,\\s+tail:\\s+tail\\.clone\\(\\),\\s+within,\\s+visibility:\\s+visibility\\.clone\\(\\),\\s+seal,\\s+turn:\\s+turn\\.clone\\(\\),\\s+require_turn_support,\\s+custody_edep,\\s+write_admission:\\s+write_admission\\.clone\\(\\),\\s+generation_lease:\\s+generation_lease\\.clone\\(\\),\\s+adoption:\\s+probes\\.evidence\\(\\),\\s+reply,\\s+\\}\\)\\.await;\\s+match\\s+result\\s+\\{\\s+Err\\(error\\)\\s+=>\\s+self\\.reorder\\(\\&mut\\s+reordering,\\s+\\&mut\\s+applied,\\s+error\\)\\.await\\?,",
+        "the writer queues a Publish with its turn and orders it again after a deferral (SHARD-v2 R40)": "loop\\s+\\{\\s+let\\s+mut\\s+applied\\s+=\\s+self\\.watch_applied\\(\\);\\s+let\\s+result\\s+=\\s+self\\.call_after_cut\\(\\|reply\\|\\s+AfterCutControl::PublishParts\\s+\\{\\s+admission,\\s+id:\\s+id\\.clone\\(\\),\\s+manifest,\\s+tail:\\s+tail\\.clone\\(\\),\\s+within,\\s+visibility:\\s+visibility\\.clone\\(\\),\\s+turn:\\s+turn\\.clone\\(\\),\\s+require_turn_support,\\s+custody_edep,\\s+write_admission:\\s+write_admission\\.clone\\(\\),\\s+generation_lease:\\s+generation_lease\\.clone\\(\\),\\s+adoption:\\s+probes\\.evidence\\(\\),\\s+reply,\\s+\\}\\)\\.await;\\s+match\\s+result\\s+\\{\\s+Err\\(error\\)\\s+=>\\s+self\\.reorder\\(\\&mut\\s+reordering,\\s+\\&mut\\s+applied,\\s+error\\)\\.await\\?,",
         "the writer decides a Publish under the turn it queued (SHARD-v2 R40)": "let\\s+receipt\\s+=\\s+db\\.publish_publication_ordered\\(admission,\\s+\\&id,\\s+manifest,\\s+tail\\.as_ref\\(\\),\\s+within,\\s+visibility,\\s+turn,\\s+require_turn_support,\\s+custody_edep,\\s+write_admission,\\s+generation_lease,\\s+adoption\\)\\.await\\?;"
       }
     },
@@ -189,7 +189,7 @@
         "rust/crates/adapter-server/src/data/adapter.rs"
       ],
       "require": {
-        "the hosted submit orders under exactly its decoded dedicated ticket": "let turn = order\\.turn\\?;[\\s\\S]+?\\.adapter_submit_ordered\\(\\s*epoch, principal, submit, seal, grant,\\s*visibility, turn,"
+        "the hosted submit orders under exactly its decoded dedicated ticket": "let turn = order\\.turn\\?;[\\s\\S]+?\\.adapter_submit_ordered\\(\\s*epoch, principal, submit, grant,\\s*visibility, turn,"
       }
     },
     {
@@ -197,7 +197,7 @@
         "rust/crates/database/src/adapter.rs"
       ],
       "require": {
-        "the database adapter passes the turn to the writer": "self\\.writes\\.adapter_submit_with_fences\\(epoch, principal, submit, seal, grant, visibility, turn, work, options, fences, custody_edep, write_admission, descendant_reader\\)\\.await\\?"
+        "the database adapter passes the turn to the writer": "self\\.writes\\.adapter_submit_with_fences\\(epoch, principal, submit, grant, visibility, turn, work, options, fences, custody_edep, write_admission, descendant_reader\\)\\.await\\?"
       }
     },
     {
@@ -393,7 +393,7 @@
         "rust/crates/adapter-server/src/data/adapter.rs"
       ],
       "require": {
-        "Submit carries the dedicated authority requirement for either a ticket or a grant request (P11)": "let options = rtdb_tx::adapter::AdapterSubmitOptions \\{[\\s\\S]*?require_dedicated_turn: turn\\.attempt\\.is_some\\(\\) \\|\\| reserve_dedicated_turn_before\\.is_some\\(\\),[\\s\\S]*?\\.adapter_submit_ordered\\(\\s*epoch, principal, submit, seal, grant,\\s*visibility, turn, work, options,"
+        "Submit carries the dedicated authority requirement for either a ticket or a grant request (P11)": "let options = rtdb_tx::adapter::AdapterSubmitOptions \\{[\\s\\S]*?require_dedicated_turn: turn\\.attempt\\.is_some\\(\\) \\|\\| reserve_dedicated_turn_before\\.is_some\\(\\),[\\s\\S]*?\\.adapter_submit_ordered\\(\\s*epoch, principal, submit, grant,\\s*visibility, turn, work, options,"
       }
     },
     {
@@ -401,7 +401,7 @@
         "rust/crates/adapter-server/src/data/adapter/publication.rs"
       ],
       "require": {
-        "Publish forwards the dedicated authority requirement for either a ticket or a grant request (P11)": "let require_turn_support = turn\\.attempt\\.is_some\\(\\) \\|\\| reserve_dedicated_turn_before\\.is_some\\(\\);[\\s\\S]+?\\.adapter_publish\\([\\s\\S]+?visibility, seal, turn, require_turn_support, custody_edep,"
+        "Publish forwards the dedicated authority requirement for either a ticket or a grant request (P11)": "let require_turn_support = turn\\.attempt\\.is_some\\(\\) \\|\\| reserve_dedicated_turn_before\\.is_some\\(\\);[\\s\\S]+?\\.adapter_publish\\([\\s\\S]+?visibility, turn, require_turn_support, custody_edep,"
       }
     },
     {

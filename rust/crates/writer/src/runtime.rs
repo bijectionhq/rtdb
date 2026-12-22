@@ -18,7 +18,7 @@ use rtdb_tx::{floor::FloorRaise, transact::{FencePremises, GuardedWrite, Receipt
 use rtdb_typed::{
     erase::binding::DescendantBindingReader,
     reservation::Turn,
-    submit::{Submit, SubmitGrant, SubmitSeal, SubmitWork},
+    submit::{Submit, SubmitGrant, SubmitWork},
 };
 use rtdb_reclaim_ledger::seal_archive::Archive;
 use rtdb_value::{
@@ -162,7 +162,6 @@ pub struct AdmittedAdapterWrite {
     pub epoch: u64,
     pub principal: [u8; 32],
     pub submit: Submit,
-    pub seal: SubmitSeal,
     pub grant: Option<SubmitGrant>,
     pub visibility: DecisionVisibility,
     pub turn: Turn,
@@ -272,11 +271,11 @@ impl WritePipeline for BasePipeline {
             AdmittedWrite::Granted { write, epoch, expiry } => self.0.transact_at_epoch(write, epoch, expiry).await?,
             AdmittedWrite::Adapter(write) => {
                 let AdmittedAdapterWrite {
-                    epoch, principal, submit, seal, grant, visibility, turn, work, options, fences, custody_edep,
+                    epoch, principal, submit, grant, visibility, turn, work, options, fences, custody_edep,
                     descendant_reader,
                 } = *write;
                 let (receipt, frame) = self.0.adapter_submit_with_fences(
-                    epoch, principal, submit, seal, grant, visibility, turn, work, options, fences, custody_edep,
+                    epoch, principal, submit, grant, visibility, turn, work, options, fences, custody_edep,
                     None, descendant_reader,
                 ).await?;
                 return Ok(AppliedWrite { receipt, frame });

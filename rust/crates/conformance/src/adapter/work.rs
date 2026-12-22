@@ -89,7 +89,7 @@ impl Adapter {
                 ops: vec![Mutation::Put { table: table.clone(), row: Self::work_row(&table, 3) }],
                 alternative: None, within: None,
             };
-            let mut body = typed::submit_to_wire(&submit, database, &self.target.name, self.target.writer_epoch, wire::SealKind::Exact, None)?;
+            let mut body = typed::submit_to_wire(&submit, database, &self.target.name, self.target.writer_epoch, None)?;
             body.report_work = report_work;
             let SubmitTerminal::Reply(reply, _) = self.submit_terminal(body).await? else {
                 return Err("expected a typed submit refusal".into());
@@ -171,7 +171,7 @@ impl Adapter {
                     kind: Some(wire::retry_key::Kind::Perpetual(retry_key.into())),
                 }),
                 guards,
-                seal_evidence: wire::SealKind::Exact as i32, ..Default::default()
+                ..Default::default()
             }
         };
         let admitted = self.submit_refusal(body(20, vec![guard(per_operation + 1)])).await?;
