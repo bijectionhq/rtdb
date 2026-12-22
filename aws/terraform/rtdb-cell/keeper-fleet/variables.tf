@@ -137,6 +137,17 @@ variable "metrics" {
   }
 }
 
+variable "retained_alarm_topic_arn" {
+  description = "The SNS topic, in this region, that hears when a keeper's instance is retained and when none is left. Null creates no alarm."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.retained_alarm_topic_arn == null || can(regex("^arn:[a-z0-9-]+:sns:[a-z0-9-]+:[0-9]{12}:[A-Za-z0-9_.-]+$", var.retained_alarm_topic_arn))
+    error_message = "Give retained_alarm_topic_arn as an SNS topic ARN."
+  }
+}
+
 variable "issuer" {
   description = "The RTDB issuer function URL and ARN, its HTTPS trust anchors, and the cell's certificate trust anchors."
   type = object({

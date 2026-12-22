@@ -343,3 +343,23 @@ resource "aws_autoscaling_lifecycle_hook" "drain" {
   heartbeat_timeout      = 1800
   default_result         = "ABANDON"
 }
+
+# The group's count is a CloudWatch metric. The host's agent scrapes only the
+# keeper, so no Prometheus rule can see it. Missing data keeps the last state:
+# a silent metric does not mean that the instance is gone.
+resource "aws_cloudwatch_metric_alarm" "retained" {
+  for_each            = var.retained_alarm_topic_arn == null ? {} : aws_autoscaling_group.keeper
+  alarm_name          = "${each.value.name}-retained"
+  alarm_description   = "A keeper in ${each.key} may not go yet, or its host is dead, and the group retains its instance. Refresh no other zone. RTDB's rtdb-cell README, Keepers, says what to check."
+  namespace           = "AWS/AutoScaling"
+  metric_name         = "GroupTerminatingRetainedInstances"
+  dimensions          = { AutoScalingGroupName = each.value.name }
+  statistic           = "Maximum"
+  period              = 60
+  evaluation_periods  = 1
+  comparison_operator = "GreaterThanThreshold"
+  threshold           = 0
+  treat_missing_data  = "ignore"
+  alarm_actions       = [var.retained_alarm_topic_arn]
+  ok_actions          = [var.retained_alarm_topic_arn]
+}

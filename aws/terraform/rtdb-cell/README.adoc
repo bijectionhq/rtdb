@@ -241,7 +241,17 @@ Its host drains it when Auto Scaling wants to terminate it, asks `logkeeper leav
 Within 1800 seconds without that answer, the group retains the instance (`Terminating:Retained`) and terminates nothing.
 So a second zone that is refreshed too early keeps its keepers: they are refused while a segment still names a store that the first zone lost.
 Auto Scaling still starts the replacements, and an instance refresh does not stop or fail because of a retained instance.
-After each refresh, look for retained instances before you start the next zone: the group metric `GroupTerminatingRetainedInstances` counts them, and nothing here alarms on it.
+So a refresh that succeeded does not say that its old keepers are gone.
+Start the next zone only when every instance of this zone is `InService`: none in `Terminating:Wait`, which can still become retained, and none in `Terminating:Retained`.
+`aws autoscaling describe-auto-scaling-groups --auto-scaling-group-names <name>-keepers-<zone>` lists them with their state.
+
+Set `keepers.retained_alarm_topic_arn` to an SNS topic in the cell's region that a person reads, or nobody learns of a retained instance.
+The module then creates the CloudWatch alarm `<name>-keepers-<zone>-retained` for each zone, on the group metric `GroupTerminatingRetainedInstances`.
+The topic's policy, and its KMS key if it has one, must let CloudWatch publish.
+The alarm tells the topic when the zone has a retained instance, and again when it has none left.
+It says nothing of a second instance in a zone that already has one, and nothing during the 1800 seconds before the group retains an instance.
+Without the topic, which is the default, there is no alarm.
+When it fires, start no other zone, and check the instance as follows.
 
 A retained keeper goes on serving its segments, drained, and its host goes on asking.
 The host's journal (`journalctl -u logkeeper`) says `This instance stays` with the reason, and the keeper's log names the stores that it waits for.

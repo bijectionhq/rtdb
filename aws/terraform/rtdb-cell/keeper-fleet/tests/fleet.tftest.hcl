@@ -187,6 +187,37 @@ run "no_metrics_leave_a_keeper_without_a_workspace" {
   }
 }
 
+run "no_topic_creates_no_retained_alarm" {
+  command = apply
+
+  assert {
+    condition     = length(aws_cloudwatch_metric_alarm.retained) == 0
+    error_message = "Without a receiver the module creates no alarm."
+  }
+}
+
+run "a_retained_keeper_reaches_the_configured_topic" {
+  command = apply
+
+  variables {
+    retained_alarm_topic_arn = "arn:aws:sns:eu-west-1:123456789012:cell-a-operators"
+  }
+
+  assert {
+    condition = length(aws_cloudwatch_metric_alarm.retained) == 3 && alltrue([
+      for zone, alarm in aws_cloudwatch_metric_alarm.retained :
+      alarm.namespace == "AWS/AutoScaling" &&
+      alarm.dimensions == tomap({ AutoScalingGroupName = aws_autoscaling_group.keeper[zone].name }) &&
+      contains(aws_autoscaling_group.keeper[zone].enabled_metrics, alarm.metric_name) &&
+      alarm.comparison_operator == "GreaterThanThreshold" && alarm.threshold == 0 &&
+      alarm.treat_missing_data == "ignore" &&
+      toset(alarm.alarm_actions) == toset([var.retained_alarm_topic_arn]) &&
+      toset(alarm.ok_actions) == toset([var.retained_alarm_topic_arn])
+    ])
+    error_message = "Each zone's alarm reads a metric that its group publishes, fires on one retained instance and tells the topic."
+  }
+}
+
 run "metrics_go_to_the_configured_workspace_and_open_no_port" {
   command = apply
 
