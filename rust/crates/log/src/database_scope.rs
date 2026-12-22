@@ -12,7 +12,7 @@ use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::coord::Version;
 use uuid::Uuid;
 
-use crate::{CellLimits, deadline::RowDeadlineRoots, restorable_floor::RestorableFloor, scoped_head::{ControlBasis, HeadObservation, RecordedCut, RestoreTurn, ScopedHeadRegisters, ScopedHeads, check_seal_predecessor}};
+use crate::{CellLimits, deadline::RowDeadlineRoots, restorable_floor::RestorableFloor, scoped_head::{ControlBasis, HeadObservation, RecordedCut, RestoreClaim, RestoreTurn, ScopedHeadRegisters, ScopedHeads, check_seal_predecessor}};
 use crate::head_annex::{ControlDigest, ControlKind, HeadAnnex};
 use crate::log_address;
 use crate::append_capacity::AppendCapacity;
@@ -1585,7 +1585,7 @@ impl DatabaseLog {
         }
         let owner = match &self.scoped_heads {
             Some(registers) => {
-                let turn = self.restore.as_ref().filter(|turn| !turn.parking && turn.db == self.db)
+                let turn = self.restore.as_ref().filter(|turn| turn.db == self.db)
                     .ok_or_else(|| crate::log_anomaly(Refusal::InvalidBasis))?;
                 Some((registers.as_ref(), turn))
             }
@@ -1596,10 +1596,11 @@ impl DatabaseLog {
         Ok(RestoreFence { owner, segment, end, chain })
     }
 
-    /// Returns a handle authorized to read and seal this database's private restore.
-    pub fn for_restore(&self, turn: RestoreTurn) -> ReadResult<Self> {
-        if turn.db != self.db { return Err(Refusal::InvalidBasis); }
+    /// The acquired register claim fixes the private view for all
+    /// reads, seals and writer rolls, including lost-response retries.
+    pub fn for_restore(&self, claim: &RestoreClaim<'_>) -> ReadResult<Self> {
         let registers = self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
+        let turn = claim.turn(registers, &self.db)?;
         let input = turn.register_input();
         let native = Arc::new(registers.restore_log(&turn.db, input.clone())?);
         Ok(Self {

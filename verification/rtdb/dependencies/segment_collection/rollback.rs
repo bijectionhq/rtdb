@@ -3,7 +3,7 @@
 //! tag must identify the bytes captured at the original read. No liveness,
 //! tag generation rule, request order or reply delivery is assumed.
 
-use super::{restore, revision};
+use super::{big_endian, restore, revision};
 use vstd::prelude::*;
 
 verus! {
@@ -360,6 +360,80 @@ proof fn delayed_release(
     assert(won(wrong, 4));
     assert(replay(wrong, 5) == Some(rebound));
     assert(replay(h, 5) != replay(wrong, 5));
+}
+
+/// The opaque provider input has exactly the retry, predecessor epoch
+/// and physical generation read from the immutable base.
+proof fn binding(held: restore::PendingRestore<'_>, input: Seq<u8>)
+    requires held.base@.len() >= 37, restore::matches_turn(held, input),
+    ensures
+        input.len() == 56,
+        input.take(32) == held.retry@,
+        big_endian::value(input.skip(32)) == held.predecessor_epoch,
+        revision::ordinal(big_endian::value(input.skip(40)), big_endian::value(input.skip(48)))
+            == revision::number(held.base@),
+{
+    big_endian::value_bytes(held.predecessor_epoch);
+    assert(input.take(32) =~= held.retry@);
+    assert(input.skip(32).take(8) =~= big_endian::bytes(held.predecessor_epoch));
+    assert(input.skip(40).take(8) =~= held.base@.skip(21).take(8));
+    assert(input.skip(48).take(8) =~= held.base@.skip(29).take(8));
+}
+
+/// Re-read an arbitrary retained working edit after a crash. The
+/// register may have advanced any number of times since either base
+/// was acquired. No request crossing a release can use the new claim.
+fn reservation<I>(
+    first: &restore::PendingRestore<'_>, later: &restore::PendingRestore<'_>,
+    Ghost(project): Ghost<spec_fn(Seq<u8>) -> I>,
+    Ghost(answer): Ghost<spec_fn(I, Seq<u8>) -> bool>,
+) -> (out: (bool, bool))
+    requires
+        first.base@.len() >= 37, later.base@.len() >= 37,
+        first.retry@ == later.retry@, first.predecessor_epoch == later.predecessor_epoch,
+    ensures
+        out.0,
+        out.1 <==> first.base@.subrange(21, 37) == later.base@.subrange(21, 37),
+        revision::number(first.base@) != revision::number(later.base@) ==> !out.1,
+        ({
+            let request = restore::ticket(first.retry@, first.predecessor_epoch, first.base@);
+            answer(project(first.base@), request) == out.0 && answer(project(later.base@), request) == out.1
+                && !out.1
+        }) ==> project(first.base@) != project(later.base@),
+{
+    let Some(input) = restore::issue(first) else { assert(false); return (false, false); };
+    let before = restore::owns(Some(first), Some(&input), true);
+    let after = restore::owns(Some(later), Some(&input), true);
+    proof {
+        binding(*first, input@);
+        if after {
+            binding(*later, input@);
+            assert(input@.skip(40) =~= first.base@.subrange(21, 37));
+            assert(input@.skip(40) =~= later.base@.subrange(21, 37));
+        }
+    }
+    (before, after)
+}
+
+/// A winner after the first base invalidates the first turn for
+/// every subsequent base in this register lifetime.
+proof fn no_rebinding(
+    h: History, earlier: int, change: int, later: int,
+    first: restore::PendingRestore<'_>, next: restore::PendingRestore<'_>, input: Seq<u8>,
+)
+    requires
+        well_formed(h), 0 <= earlier <= change < later <= h.len(), won(h, change),
+        replay(h, earlier) == Some(first.base@), replay(h, later) == Some(next.base@),
+        restore::matches_turn(first, input),
+    ensures !restore::matches_turn(next, input),
+{
+    order(h, earlier, change);
+    step(h, change);
+    order(h, change + 1, later);
+    if restore::matches_turn(next, input) {
+        binding(first, input);
+        binding(next, input);
+    }
 }
 
 /// The release gate reads the same byte ranges as the working and

@@ -375,7 +375,6 @@ async fn keeper_resume_seats_only_its_selected_predecessor_and_keeps_standing_th
 
 #[tokio::test(start_paused = true)]
 async fn a_private_restore_seals_and_rolls_under_its_own_turn() {
-    use crate::scoped_head::RestoreTurn;
     use logkeeper_contract::{Lsn, Record, SealEnvelope, SegmentId};
 
     let cell = CellId::new("cell").unwrap();
@@ -388,12 +387,11 @@ async fn a_private_restore_seals_and_rolls_under_its_own_turn() {
     let cold = log.create(Bytes::from_static(b"root")).await.unwrap();
     let cold = log.heads.set_annex(&log.db, cold.version, cold.annex.clone()).await.unwrap();
     let epoch = log.observe_head().await.unwrap().writer_epoch;
-    let turn = RestoreTurn { db: log.db.clone(), retry: [7; 32], predecessor_epoch: epoch, parking: false };
-    let input = turn.register_input();
-    let private = log.for_restore(turn.clone()).unwrap();
+    let (_, _, claim) = registers.begin_restore(&log.db, cold.version, [7; 32], epoch).await.unwrap();
+    let input = claim.turn(&registers, &log.db).unwrap().register_input();
+    let private = log.for_restore(&claim).unwrap();
     assert_eq!(private.heads.set_annex(&log.db, cold.version, cold.annex.clone()).await,
         Err(WriteError::Definite(Refusal::InvalidBasis)));
-    registers.begin_restore(&log.db, cold.version, turn.retry, turn.predecessor_epoch).await.unwrap();
     for captured in [private.observe_head().await.unwrap(), registers.observe_restore_basis(&log.db).await.unwrap()] {
         assert_eq!(captured.head, cold);
         assert_eq!(log.begin_resume(&captured, Bytes::from_static(b"resume")).await,
@@ -402,12 +400,13 @@ async fn a_private_restore_seals_and_rolls_under_its_own_turn() {
             Err(WriteError::Definite(Refusal::Busy)));
     }
     assert_eq!(log.head().await, Err(Refusal::Busy));
-    let wrong = RestoreTurn { retry: [8; 32], ..turn };
+    let mut wrong = input.to_vec();
+    wrong[0] ^= 1;
     let wake = Next::Hot { checkpoint: None, last_allowed: None };
     let implicit = SealEnvelope::new(&log.db, cold.version, wake.clone());
     assert!(matches!(private.heads.seal(implicit).await, Err(WriteError::Definite(Refusal::InvalidBasis))));
     let misbound = SealEnvelope::new(&log.db, cold.version, wake.clone())
-        .with_register_input(wrong.register_input());
+        .with_register_input(wrong.into());
     assert!(matches!(private.heads.seal(misbound).await, Err(WriteError::Definite(Refusal::InvalidBasis))));
     assert_eq!(private.head().await.unwrap(), cold);
 
@@ -440,7 +439,6 @@ async fn a_private_restore_seals_and_rolls_under_its_own_turn() {
 
 #[tokio::test(start_paused = true)]
 async fn a_delayed_empty_fence_cannot_cancel_a_retried_private_segment_at_the_same_position() {
-    use crate::scoped_head::RestoreTurn;
     use logkeeper_contract::Record;
 
     let cell = CellId::new("cell").unwrap();
@@ -452,17 +450,18 @@ async fn a_delayed_empty_fence_cannot_cancel_a_retried_private_segment_at_the_sa
         .with_scoped_heads(registers.clone()).database(uuid::Uuid::from_u128(78));
     let cold = log.create(Bytes::from_static(b"root")).await.unwrap();
     let epoch = log.observe_head().await.unwrap().writer_epoch;
-    let turn = RestoreTurn { db: log.db.clone(), retry: [9; 32], predecessor_epoch: epoch, parking: false };
-    let private = log.for_restore(turn.clone()).unwrap();
+    let retry = [9; 32];
+    let (_, _, claim) = registers.begin_restore(&log.db, cold.version, retry, epoch).await.unwrap();
+    let private = log.for_restore(&claim).unwrap();
     let wake = Next::Hot { checkpoint: None, last_allowed: None };
 
-    registers.begin_restore(&log.db, cold.version, turn.retry, epoch).await.unwrap();
     let Sealed::Hot { head: earlier, writer } = private.seal(cold.version, wake.clone()).await.unwrap()
         else { panic!("expected the original private segment"); };
     let first = writer.segment().clone();
     drop(writer);
-    let (_, _, started) = registers.restore_state(&log.db, turn.retry, epoch).await.unwrap().unwrap();
+    let (_, _, started) = registers.restore_state(&log.db, retry, epoch).await.unwrap().unwrap();
     assert_eq!(started.cancel_unstarted().await, Err(Refusal::Busy));
+    assert_eq!(log.for_restore(&started).unwrap().head().await.unwrap(), earlier);
     let fence = private.fence_restore(&first).await.unwrap();
     assert!(fence.is_empty());
     fence.cancel_empty().await.unwrap();
@@ -470,8 +469,13 @@ async fn a_delayed_empty_fence_cannot_cancel_a_retried_private_segment_at_the_sa
     assert_eq!(fence.cancel_empty().await, Err(Refusal::Busy));
 
     // Reopen the same request at the original epoch and base.
-    let reopened = log.for_restore(turn.clone()).unwrap();
-    registers.begin_restore(&log.db, cold.version, turn.retry, epoch).await.unwrap();
+    assert_eq!(private.head().await, Err(Refusal::Busy));
+    assert!(matches!(private.seal(cold.version, wake.clone()).await, Err(WriteError::Definite(Refusal::Busy))));
+    let (_, _, next) = registers.begin_restore(&log.db, cold.version, retry, epoch).await.unwrap();
+    let reopened = log.for_restore(&next).unwrap();
+    assert_eq!(private.head().await, Err(Refusal::Busy));
+    assert!(matches!(private.seal(cold.version, wake.clone()).await, Err(WriteError::Definite(Refusal::Busy))));
+    assert_eq!(reopened.head().await.unwrap(), cold);
     let Sealed::Hot { head, writer } = reopened.seal(cold.version, wake).await.unwrap()
         else { panic!("expected the replacement private segment"); };
     let second = writer.segment().clone();
@@ -491,29 +495,31 @@ async fn a_delayed_empty_fence_cannot_cancel_a_retried_private_segment_at_the_sa
 }
 
 #[tokio::test(start_paused = true)]
-async fn resume_seat_reopens_the_preparation_bound_to_the_restore_input() {
-    use crate::{database_scope::ResumeSeat, scoped_head::RestoreTurn};
+async fn only_the_public_resume_can_install_and_replay_after_a_restore_withdraws() {
+    use crate::database_scope::ResumeSeat;
 
     let cell = CellId::new("cell").unwrap();
     let pool = logkeeper_testkit::test_pool("pool");
     let keepers = MemoryKeepers::new(3, 3, 1000).in_cell(cell.clone()).unwrap();
     let tier = tier(&keepers, &cell, &pool, &cell);
+    let registers = tier.scoped_heads();
     let log = crate::PoolLog::new(tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell, pool })
-        .with_scoped_heads(tier.scoped_heads()).database(uuid::Uuid::from_u128(77));
+        .with_scoped_heads(registers.clone()).database(uuid::Uuid::from_u128(77));
     log.create(Bytes::from_static(b"root")).await.unwrap();
+    let cold = log.observe_head().await.unwrap();
+    let (_, _, claim) = registers.begin_restore(&log.db, cold.head.version, [9; 32], cold.writer_epoch).await.unwrap();
+    let stale = log.for_restore(&claim).unwrap();
+    claim.cancel_unstarted().await.unwrap();
     let cold = log.observe_head().await.unwrap();
     log.begin_resume(&cold, Bytes::from_static(b"verified resume")).await.unwrap();
     let selected = log.observe_head().await.unwrap();
-    let private = log.for_restore(RestoreTurn {
-        db: log.db.clone(), retry: [9; 32], predecessor_epoch: selected.head.version.0, parking: false,
-    }).unwrap();
-
-    let ResumeSeat::Installed { head, writer: _writer } = private.resume_seat_at(&selected).await.unwrap()
-        else { panic!("expected the private Resume seat"); };
+    assert!(matches!(stale.resume_seat_at(&selected).await, Err(WriteError::Definite(Refusal::Busy))));
+    assert!(registers.begin_restore(&log.db, selected.head.version, [9; 32], selected.writer_epoch).await.is_err());
+    let ResumeSeat::Installed { head, writer: _writer } = log.resume_seat_at(&selected).await.unwrap()
+        else { panic!("expected the public Resume seat"); };
     assert_eq!(head.annex, selected.head.annex);
-    assert_eq!(private.head().await.unwrap(), head);
-    assert_eq!(log.head().await, Err(Refusal::Busy));
-    assert!(matches!(private.resume_seat_at(&selected).await, Ok(ResumeSeat::Replayed(original)) if original == head));
+    assert_eq!(log.head().await.unwrap(), head);
+    assert!(matches!(log.resume_seat_at(&selected).await, Ok(ResumeSeat::Replayed(original)) if original == head));
 }
 
 #[tokio::test(start_paused = true)]

@@ -77,19 +77,18 @@ use vstd::prelude::*;
 
 verus! {
 
-/// An administrative basis and a working view differ only in which
-/// recorded bytes are selected. Both remain private. Any submitted turn
-/// is judged against the captured retry and epoch, even if the two views
-/// happen to have identical bytes. The write tag has no effect on access.
+/// Both views retain the base revision. A working edit changes the
+/// outer stamp, leaving exactly the original reservation in force.
 fn restore_readback(
     write: [u8; 16], pending: &restore::PendingRestore<'_>, base: bool,
-    requested: [u8; 32], expected: u64, same_database: bool,
+    requested: &[u8], same_database: bool,
 ) -> (result: Option<bool>)
     ensures
         result is Some <==> pending.base@.len() <= u32::MAX
             && 81 + pending.base@.len() + pending.working@.len() <= isize::MAX,
-        result matches Some(allowed) ==> allowed == (same_database && requested@ == pending.retry@
-            && expected == pending.predecessor_epoch),
+        result matches Some(allowed) ==> allowed == (
+            same_database && restore::matches_turn(*pending, requested@)
+        ),
 {
     let bytes = restore::encode(write, pending)?;
     proof {
@@ -97,14 +96,15 @@ fn restore_readback(
     }
     let private = restore::marked(&bytes);
     assert(private);
-    let Some((selected, Some((retry, epoch)))) = restore::select(&bytes, base) else {
+    let Some((selected, Some(held))) = restore::select(&bytes, base) else {
         assert(false);
         return None;
     };
     assert(selected@ == if base { pending.base@ } else { pending.working@ });
-    assert(retry@ == pending.retry@);
-    assert(epoch == pending.predecessor_epoch);
-    Some(restore::owns(retry, epoch, requested, expected, same_database))
+    assert(held.base@ == pending.base@);
+    assert(held.retry@ == pending.retry@);
+    assert(held.predecessor_epoch == pending.predecessor_epoch);
+    Some(restore::owns(Some(&held), Some(requested), same_database))
 }
 
 /// The private frame and a checked empty fence must name one turn and
@@ -112,20 +112,20 @@ fn restore_readback(
 /// the conditional write. The two projections still require authentic
 /// Logkeeper decoding, signature verification and a matched storage tag.
 fn cancel_original(
-    write: [u8; 16], pending: &restore::PendingRestore<'_>, requested: [u8; 32],
-    expected: u64, same_database: bool, held: (u128, u64), fenced: (u128, u64),
+    write: [u8; 16], pending: &restore::PendingRestore<'_>, requested: &[u8],
+    same_database: bool, held: (u128, u64), fenced: (u128, u64),
     end: u64, same_genesis: bool, same_writer: bool,
 ) -> (result: Option<bool>)
     ensures
         result is Some <==> pending.base@.len() <= u32::MAX
             && 81 + pending.base@.len() + pending.working@.len() <= isize::MAX,
         result matches Some(allowed) ==> allowed == (
-            same_database && requested@ == pending.retry@ && expected == pending.predecessor_epoch
+            same_database && restore::matches_turn(*pending, requested@)
             && held.0 == fenced.0 && held.1 == fenced.1 && end as int + 1 == held.1
             && same_genesis && same_writer
         ),
 {
-    let owned = restore_readback(write, pending, false, requested, expected, same_database)?;
+    let owned = restore_readback(write, pending, false, requested, same_database)?;
     Some(owned && restore::cancels(held, fenced, end, same_genesis, same_writer))
 }
 

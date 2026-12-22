@@ -45,30 +45,18 @@ const MAX_HEAD_CAS_ATTEMPTS: usize = 16;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RestoreTurn {
-    pub db: DbRef,
-    pub retry: [u8; 32],
-    pub predecessor_epoch: u64,
-    pub parking: bool,
+    pub(crate) db: DbRef,
+    input: Bytes,
 }
 
 impl RestoreTurn {
     pub(crate) fn register_input(&self) -> Bytes {
-        let mut bytes = Vec::with_capacity(self.retry.len() + std::mem::size_of::<u64>() + 1);
-        bytes.extend_from_slice(&self.retry);
-        bytes.extend_from_slice(&self.predecessor_epoch.to_be_bytes());
-        bytes.push(u8::from(self.parking));
-        bytes.into()
+        self.input.clone()
     }
 
-    fn from_register_input(db: &DbRef, input: &[u8]) -> Result<Self, RegisterError> {
-        let (retry, tail) = input.split_first_chunk().ok_or_else(malformed)?;
-        let (epoch, parking) = tail.split_first_chunk().ok_or_else(malformed)?;
-        let parking = match parking {
-            [0] => false,
-            [1] => true,
-            _ => return Err(malformed()),
-        };
-        Ok(Self { db: db.clone(), retry: *retry, predecessor_epoch: u64::from_be_bytes(*epoch), parking })
+    fn from_register_input(db: &DbRef, input: &Bytes) -> Result<Self, RegisterError> {
+        if input.len() != restore::TURN { return Err(malformed()); }
+        Ok(Self { db: db.clone(), input: input.clone() })
     }
 
     fn from_seal(envelope: &SealEnvelope) -> Result<Option<Self>, RegisterError> {
@@ -114,6 +102,18 @@ pub struct RestoreClaim<'a> {
 }
 
 impl RestoreClaim<'_> {
+    /// Bind the native seal input to the parked head captured by this
+    /// claim. A recovered working edit still contains the original base.
+    pub(crate) fn turn(&self, registers: &ScopedHeadRegisters, db: &DbRef) -> ReadResult<RestoreTurn> {
+        if !std::ptr::eq(self.registers, registers) || self.key != head_key(db) {
+            return Err(Refusal::InvalidBasis);
+        }
+        let pending = restore::decode(&self.stored).ok_or(Refusal::Corrupted)?;
+        pending.base(db).ok_or(Refusal::InvalidBasis)?;
+        let input = restore::issue(&pending).ok_or(Refusal::Corrupted)?;
+        Ok(RestoreTurn { db: db.clone(), input: Bytes::copy_from_slice(&input) })
+    }
+
     pub async fn cancel_unstarted(&self) -> ReadResult<()> {
         let base = restore::unstarted(&self.stored).ok_or(Refusal::Busy)?;
         self.registers.write_head(&self.key, &self.stored, self.tag.clone(), self.stored.slice_ref(base))
@@ -1036,7 +1036,7 @@ impl ScopedHeadRegisters {
         let Head::Hot { segment, writer, genesis } = &working.head else { return Err(Refusal::Busy) };
         let named = fence.segment();
         let (end, _) = fence.recovered();
-        if !restore::owns(pending.retry, pending.predecessor_epoch, turn.retry, turn.predecessor_epoch, working.db == *db && named.db() == db)
+        if !restore::owns(Some(&pending), Some(&turn.input), working.db == *db && named.db() == db)
             || !restore::cancels(
                 (segment.0, genesis.base.0), (named.id.0, named.genesis.base.0), end.0,
                 genesis == &named.genesis, *writer == genesis.writer,
@@ -1182,20 +1182,20 @@ pub(crate) fn decode(bytes: &[u8]) -> Option<(HeadRecord, u64, RecordedCut, &[u8
 fn visible<'a>(bytes: &'a [u8], view: HeadView<'_>) -> Result<(HeadRecord, u64, RecordedCut, &'a [u8], HeadVersion), RegisterError> {
     let (selected, private) = restore::select(bytes, matches!(view, HeadView::RestoreBasis(_))).ok_or_else(malformed)?;
     let observed = decode(selected).ok_or_else(malformed)?;
-    if let Some((retry, epoch)) = private {
-        let head = &observed.0;
-        match view {
-            HeadView::RestoreBasis(db) => {
-                if !restore::basis(head.db == *db, matches!(head.head, Head::Cold(..)), epoch, head.version.0) {
-                    return Err(malformed());
-                }
+    let head = &observed.0;
+    match view {
+        HeadView::RestoreBasis(db) => {
+            if let Some(pending) = private
+                && !restore::basis(head.db == *db, matches!(head.head, Head::Cold(..)), pending.predecessor_epoch, head.version.0)
+            {
+                return Err(malformed());
             }
-            HeadView::Current(turn) => {
-                if !turn.is_some_and(|turn| restore::owns(
-                    retry, epoch, turn.retry, turn.predecessor_epoch, turn.db == head.db,
-                )) {
-                    return Err(RegisterError::Busy);
-                }
+        }
+        HeadView::Current(turn) => {
+            if !restore::owns(
+                private.as_ref(), turn.map(|t| t.input.as_ref()), turn.is_none_or(|t| t.db == head.db),
+            ) {
+                return Err(RegisterError::Busy);
             }
         }
     }
@@ -1986,32 +1986,19 @@ impl ScopedHeadRegisters {
                     self.require_unfenced_write(current).await?;
                 }
             }
-            if let Some((turn, prior)) = turn.zip(prior) {
-                let staged = if let Some(pending) = restore::decode(prior) {
-                    let base = pending.base(&next.db).ok_or_else(malformed)?;
-                    let restore_epoch = base.version.0.checked_add(1).ok_or_else(malformed)?;
-                    let (epoch, birth) = match roll_epoch {
-                        Some(epoch) => (epoch, birth),
-                        None => (restore_epoch, birth.after_seal(&next.head, restore_epoch)),
-                    };
-                    let working = encode_with_birth(epoch, cut, &bytes, birth, next.version)?;
-                    Some(PendingRestore { working: &working, ..pending }.encode()?)
-                } else {
-                    let current = &before.as_ref().ok_or_else(malformed)?.0;
-                    let epoch = next.version.0;
-                    let working = encode_with_birth(epoch, cut, &bytes, birth.after_seal(&next.head, epoch), next.version)?;
-                    let base = match (&current.head, &next.head) {
-                        (Head::Hot { .. }, Head::Cold(..)) if turn.parking => Some(working.as_ref()),
-                        (Head::Cold(..), Head::Hot { .. }) if !turn.parking => Some(prior),
-                        _ => None,
-                    };
-                    base.map(|base| PendingRestore {
-                        retry: turn.retry, predecessor_epoch: turn.predecessor_epoch, base, working: &working,
-                    }.encode()).transpose()?
+            if let Some(turn) = turn {
+                let prior = prior.ok_or_else(malformed)?;
+                let pending = restore::decode(prior).ok_or(RegisterError::Busy)?;
+                if turn.db != next.db || resumed { return Err(malformed()); }
+                let base = pending.base(&next.db).ok_or_else(malformed)?;
+                let restore_epoch = base.version.0.checked_add(1).ok_or_else(malformed)?;
+                let (epoch, birth) = match roll_epoch {
+                    Some(epoch) => (epoch, birth),
+                    None => (restore_epoch, birth.after_seal(&next.head, restore_epoch)),
                 };
-                if let Some(staged) = staged {
-                    return self.commit_head(key, held, staged).await.map(|(_, tag)| tag);
-                }
+                let working = encode_with_birth(epoch, cut, &bytes, birth, next.version)?;
+                let staged = PendingRestore { working: &working, ..pending }.encode()?;
+                return self.commit_head(key, held, staged).await.map(|(_, tag)| tag);
             }
             let (epoch, birth) = match roll_epoch {
                 Some(epoch) => (epoch, birth),
@@ -2180,9 +2167,12 @@ mod tests {
         assert_eq!(&bytes[37..69], &[7; 32]);
         assert_eq!(&bytes[69..77], &pending.predecessor_epoch.to_be_bytes());
         assert_eq!(&bytes[77..81], &8u32.to_be_bytes());
-        let turn = Some((pending.retry, pending.predecessor_epoch));
-        assert_eq!(restore::select(&bytes, true), Some((pending.base, turn)));
-        assert_eq!(restore::select(&bytes, false), Some((pending.working, turn)));
+        let (base, selected) = restore::select(&bytes, true).unwrap();
+        assert_eq!(base, pending.base);
+        assert_eq!(selected.as_ref(), Some(&pending));
+        let (working, selected) = restore::select(&bytes, false).unwrap();
+        assert_eq!(working, pending.working);
+        assert_eq!(selected.as_ref(), Some(&pending));
         for len in 21..89 {
             assert_eq!(restore::select(&bytes[..len], false), None);
         }
@@ -3036,8 +3026,11 @@ mod tests {
         let pending = PendingRestore { retry: [9; 32], predecessor_epoch: 1, base: &current, working: &current }.encode().unwrap();
         store.put_if(&head_key(&db), pending, Condition::Absent).await.unwrap();
 
-        let turn = RestoreTurn { db: db.clone(), retry: [9; 32], predecessor_epoch: 1, parking: false };
-        let wrong = RestoreTurn { retry: [8; 32], ..turn.clone() };
+        let (_, _, claim) = registers.restore_state(&db, [9; 32], 1).await.unwrap().unwrap();
+        let turn = claim.turn(&registers, &db).unwrap();
+        let mut input = turn.input.to_vec();
+        input[0] ^= 1;
+        let wrong = RestoreTurn { db: db.clone(), input: input.into() };
         assert_eq!(registers.read(&db, None).await, Err(Refusal::Busy));
         assert_eq!(registers.read(&db, Some(&wrong)).await, Err(Refusal::Busy));
         assert_eq!(registers.read(&db, Some(&turn)).await.unwrap().head.version, HeadVersion(1));

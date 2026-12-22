@@ -658,14 +658,17 @@ class ProtocolsShellTests(ShellCase):
             ("the register CAS checks the Restore input and the roll source independently",
              "let roll = envelope.and_then(SealEnvelope::roll);", "let roll = None;"),
             ("the register CAS checks the Restore input and the roll source independently",
+             "return self.commit_head(key, held, staged).await.map(|(_, tag)| tag);",
+             "return self.commit_head(key, held, working).await.map(|(_, tag)| tag);"),
+            ("the register CAS checks the Restore input and the roll source independently",
              "&& *previous == *writer", "&& true"),
             ("the register CAS checks the Restore input and the roll source independently",
              "&& prior_genesis.writer_node == next_genesis.writer_node", "&& true"),
             ("the register CAS checks the Restore input and the roll source independently",
              "Predecessor::Segment { id, .. } if *id == segment", "Predecessor::Segment { .. }"),
             ("the register CAS checks the Restore input and the roll source independently",
-             "Some(epoch) => (epoch, birth),\n                        None => (restore_epoch",
-             "Some(epoch) => (epoch, birth.after_seal(&next.head, epoch)),\n                        None => (restore_epoch"),
+             "Some(epoch) => (epoch, birth),\n                    None => (restore_epoch",
+             "Some(epoch) => (epoch, birth.after_seal(&next.head, epoch)),\n                    None => (restore_epoch"),
         ):
             self.check_rejected_replacements("seal-evidence", law, original, (mutant,))
 

@@ -28,7 +28,7 @@ use rtdb_value::coord::{TerminalCut, Version};
 
 use super::{AppendAuthority, fork::{ForkHistory, Forks}};
 use {rtdb_value::coord::WriterEpoch, rtdb_log::segment_log::{Entry, next}};
-use rtdb_log::scoped_head::{HeadObservation, RecordedCut, RestoreTurn};
+use rtdb_log::scoped_head::{HeadObservation, RecordedCut};
 use super::cut_evidence::{HomeFrameLookup, archive_range};
 use rtdb_tx::log_entry::{DecodedEntry, RecordLog};
 
@@ -234,19 +234,15 @@ impl Forks<'_> {
         &mut self, log: &DatabaseLog, to: TerminalCut, expected: HeadVersion, scope: RestoreScopeChange,
         custody_edep: Option<u64>,
     ) -> Result<(Versioned<Head>, Option<RecordedRestore>)> {
-        let private = log.scoped_heads.as_ref().map(|_| log.for_restore(RestoreTurn {
-            db: log.db.clone(), retry: scope.retry_digest, predecessor_epoch: scope.predecessor_epoch, parking: false,
-        })).transpose().map_err(log_anomaly)?;
-        let working = private.as_ref().unwrap_or(log);
         // §2.10-H.19 G10: a parked issuer's restore takes `HOLD(lineage)` as an awake one's does.
         let party = self.database.take_restore_hold_party().await?;
-        let restored = Box::pin(self.restore_private(working, log, to, expected, scope, custody_edep)).await;
+        let restored = Box::pin(self.restore_private(log, to, expected, scope, custody_edep)).await;
         party.release().await;
         restored
     }
 
     async fn restore_private(
-        &mut self, log: &DatabaseLog, ordinary_log: &DatabaseLog, to: TerminalCut, expected: HeadVersion, scope: RestoreScopeChange,
+        &mut self, log: &DatabaseLog, to: TerminalCut, expected: HeadVersion, scope: RestoreScopeChange,
         custody_edep: Option<u64>,
     ) -> Result<(Versioned<Head>, Option<RecordedRestore>)> {
         if self.database.seat.phase.writer().is_some() {
@@ -273,6 +269,9 @@ impl Forks<'_> {
             if head.version != expected { return Err(head_moved()); }
             (head.clone(), head, None)
         };
+        let ordinary_log = log;
+        let bound = claim.as_ref().map(|held| log.for_restore(held)).transpose().map_err(log_anomaly)?;
+        let log = bound.as_ref().unwrap_or(ordinary_log);
         rtdb_log::head_annex::HeadAnnex::decode(&base.annex).ok_or_else(|| log_anomaly(Refusal::Corrupted))?;
         if working.version > base.version && matches!(working.value, Head::Cold(..)) {
             if let Some(recorded) = &saved_head {

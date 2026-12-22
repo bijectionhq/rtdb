@@ -12,6 +12,7 @@ const HEADER_SIZE: usize = 16;
 // Metadata preceding the base and working byte strings.
 const FIXED: usize = 21 + HEADER_SIZE + 32 + 8 + 4;
 
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub(super) struct PendingRestore<'a> {
     pub(super) retry: [u8; 32],
     pub(super) predecessor_epoch: u64,
@@ -194,36 +195,84 @@ pub(super) fn decode(bytes: &[u8]) -> Option<PendingRestore<'_>> {
         out is Some <==> !wrapped(bytes@) || fits(bytes@),
         out matches Some((_, None)) <==> !wrapped(bytes@),
         out matches Some((selected, None)) ==> selected@ == bytes@,
-        out matches Some((selected, Some((retry, epoch)))) ==> fits(bytes@)
-            && bytes@.subrange(37, 69) == retry@
-            && big_endian::value(bytes@.skip(69)) == epoch
-            && selected@ == if base {
-                bytes@.skip(81).take(length(bytes@.skip(77)) as int)
-            } else {
-                bytes@.skip(81).skip(length(bytes@.skip(77)) as int)
-            },
+        out matches Some((selected, Some(pending))) ==> fits(bytes@)
+            && bytes@.subrange(37, 69) == pending.retry@
+            && big_endian::value(bytes@.skip(69)) == pending.predecessor_epoch
+            && pending.base@ == bytes@.skip(81).take(length(bytes@.skip(77)) as int)
+            && pending.working@ == bytes@.skip(81).skip(length(bytes@.skip(77)) as int)
+            && selected@ == if base { pending.base@ } else { pending.working@ },
 ))]
-pub(super) fn select(bytes: &[u8], base: bool) -> Option<(&[u8], Option<([u8; 32], u64)>)> {
+pub(super) fn select(bytes: &[u8], base: bool) -> Option<(&[u8], Option<PendingRestore<'_>>)> {
     if !marked(bytes) { return Some((bytes, None)); }
     let pending = decode(bytes)?;
     let selected = if base { pending.base } else { pending.working };
-    Some((selected, Some((pending.retry, pending.predecessor_epoch))))
+    Some((selected, Some(pending)))
 }
 
+pub(super) const TURN: usize = 32 + 8 + HEADER_SIZE;
+
+#[cfg(verus_keep_ghost)]
+verus! {
+pub(super) open spec fn ticket(retry: Seq<u8>, epoch: u64, base: Seq<u8>) -> Seq<u8>
+    recommends base.len() >= 37,
+{
+    retry + big_endian::bytes(epoch) + base.subrange(21, 37)
+}
+
+pub(super) open spec fn matches_turn(held: PendingRestore<'_>, input: Seq<u8>) -> bool {
+    held.base@.len() >= 37
+        && input == ticket(held.retry@, held.predecessor_epoch, held.base@)
+}
+}
+
+/// The base revision identifies this reservation across recovery and
+/// private rolls. The outer revision changes on each working edit.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (same_database && retry@ == requested@ && epoch == expected),
+    ensures
+        out is Some <==> pending.base@.len() >= 37,
+        out matches Some(input) ==> matches_turn(*pending, input@),
 ))]
-pub(super) fn owns(
-    retry: [u8; 32], epoch: u64, requested: [u8; 32], expected: u64, same_database: bool,
-) -> bool {
-    let yes = same_database && epoch == expected && retry == requested;
+pub(super) fn issue(pending: &PendingRestore<'_>) -> Option<[u8; TURN]> {
+    let start = RESTORE_TAG.len();
+    let end = start + HEADER_SIZE;
+    if pending.base.len() < end { return None; }
+    let mut input = [0u8; TURN];
+    input[..32].copy_from_slice(&pending.retry);
+    input[32..40].copy_from_slice(&big_endian::encode(pending.predecessor_epoch));
+    input[40..].copy_from_slice(&pending.base[start..end]);
     #[cfg(verus_keep_ghost)]
     proof! {
-        if yes {
-            assert(retry@ =~= requested@);
-        }
+        assert(input@ =~= ticket(pending.retry@, pending.predecessor_epoch, pending.base@));
     }
-    yes
+    Some(input)
+}
+
+/// Public reads have no turn. A private seal or read must hold the
+/// exact captured turn. Cancellation closes access in both directions.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match (held, requested) {
+        (None, None) => true,
+        (Some(pending), Some(input)) => same_database && matches_turn(*pending, input@),
+        _ => false,
+    },
+))]
+pub(super) fn owns(
+    held: Option<&PendingRestore<'_>>, requested: Option<&[u8]>, same_database: bool,
+) -> bool {
+    match (held, requested) {
+        (None, None) => true,
+        (Some(pending), Some(input)) if same_database => {
+            let Some(turn) = issue(pending) else { return false; };
+            let equal = input == &turn[..];
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                if equal { assert(input@ =~= turn@); }
+                if input@ == turn@ { assert(equal); }
+            }
+            equal
+        }
+        _ => false,
+    }
 }
 
 /// The parked base bounds the recorded predecessor epoch. Admission

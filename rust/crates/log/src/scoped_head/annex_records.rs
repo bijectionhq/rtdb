@@ -339,8 +339,7 @@ mod tests {
         let mut image = logkeeper_contract::ColdImage::empty(root);
         image.cut = logkeeper_contract::Cut { through, chain, last_masking: Lsn(2) };
         assert_eq!(registers.open_park_cut(&db, expected, &image, &annex, None).await, Ok(cut));
-        let restore = RestoreTurn { db: db.clone(), retry: [2; 32], predecessor_epoch: 7, parking: true };
-        let private = restore.register_input();
+        let private = Bytes::from_static(&[2; restore::TURN]);
         assert_eq!(registers.open_park_cut(&db, expected, &image, &annex, Some(&private)).await, Err(RegisterError::Ambiguous));
         let staged = RecordedCut::parked(Some(11), [8; 32]);
         registers.prepare_park_cut(&envelope.with_register_input(private.clone()), staged).await.unwrap();

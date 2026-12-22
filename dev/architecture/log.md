@@ -226,7 +226,13 @@ Its 21-byte prefix precedes a 16-byte revision, 32-byte retry identity, eight-by
 All three integers use big-endian order.
 The working head occupies the remaining bytes.
 A marked object with a truncated header or an impossible length cannot be opened as a public value.
-The owner check compares the database, retry identity and epoch even when the two heads have identical bytes.
+Every private log handle opens from a captured claim in this database's own register.
+The seal input carries the 32-byte retry identity, eight-byte predecessor epoch and 16-byte revision of the stored parked base.
+This 56-byte input is unchanged across working edits because they retain that base.
+Changing the outer revision after cancellation changes the revision in the next parked base, even at the same logical version.
+The owner check compares the full input and database before a private read or seal.
+A delayed private request cannot fall back to a public head or use a subsequent claim.
+A selected public Resume stays public. Its control already fences restore admission, and its installation and replay use the ordinary handle.
 The [claim](../../rust/crates/log/src/scoped_head.rs) retains the exact wrapper and provider tag from recovery or successful installation.
 An unstarted release uses those same bytes and tag without reading the current register again.
 It requires the working bytes to equal the entire parked base.

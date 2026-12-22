@@ -386,7 +386,10 @@
 -- Public control edits require the entire matched object to be public and every observed field to equal its decoding.
 -- The administrative reader selects the restore base for evidence. Neither the base nor the working view confers public write authority.
 -- The private wrapper stores the original and working heads in that order. Its 81-byte header includes a four-byte big-endian base length.
--- A reader of the working head must match the database, 32-byte retry identity and predecessor epoch. A malformed wrapper is never public.
+-- A reader of the working head must match its database and the exact 56-byte input issued from its captured claim.
+-- That input contains the retry identity, predecessor epoch and physical revision of the stored parked base. Private rolls retain it.
+-- Cancellation invalidates this input even if a later claim repeats the retry identity and epoch. A malformed wrapper is never public.
+-- A private read or seal cannot use a public head, including a public Resume. Private seals always update the existing wrapper.
 -- Declining validation before the first private seal releases only the captured claim under its original tag.
 -- Recovery can capture a claim again for the exact retry and predecessor epoch. Release uses that snapshot without a second read.
 -- A different working head requires a fence even when its encoding has the same length as the base.
