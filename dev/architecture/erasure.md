@@ -515,9 +515,12 @@ So `Collector::settle_issuer` judges the log before it closes the mark, whatever
 - The mark closes if nobody else reads, or if no masking record stands above the newest stored root.
 - Otherwise `DatabaseOpener::finish_ended_erasure` replays the log to its End and publishes the erase as a recovery would. Then the mark closes over it.
 - If that fails, `account_uncovered` reads everything above the root. The mark closes if it opens whole and owes nothing.
-- An outage keeps the mark open, and the next pass tries again.
-- The erase is lost to the relatives only if part of that range is lost for good, the mark itself is lost, or the refusal is final.
+- While the whole range opens, any refusal of the publication keeps the mark open, and the next pass tries again.
+  A refusal that its caller must not repeat (`Retry::Never`) is no proof either: an object that is missing while a relative trims, a denied permission and a shutdown carry that kind, and all of them pass.
+  A refusal that never passes keeps the database for ever, and `rtdb_erasure_disposal_waits_total` says why.
+- The erase is lost to the relatives only if a part of that range or the mark itself is proven lost.
   Then every living relative carries the record `lineage/<relative>/owed-erases/<dropped>`, the incident `lineage/<dropped>/owed-erase` follows, and only then the mark closes.
+  The family is read again before and after the flags are stored, so that a fork taken during a long attempt gets one too. A fork of a relative taken after the last read gets none of its own, and its parent carries the flag.
   `rtdb_erasure_owed_erase_total` counts it, and an operator repeats the erase on the flagged relatives.
 - If the members of the family are unknown, nobody can be flagged, and such a database is kept.
   A fork whose edge or link stands before its birth is registered counts as unknown: the erase is published for it, and an uncertified range waits for it.

@@ -98,7 +98,7 @@
     "proof::production::unread_step": "rust/crates/reclaim/src/kernel_step.rs",
     "proof::production::owed_step": "rust/crates/reclaim/src/kernel_step.rs",
     "proof::laws::a_mark_closes_over_an_owed_erase_only_on_record": "verification/verus/reclaim_kernel_step/laws.rs",
-    "proof::laws::an_outage_keeps_the_mark_open": "verification/verus/reclaim_kernel_step/laws.rs",
+    "proof::laws::a_refusal_keeps_the_mark_open": "verification/verus/reclaim_kernel_step/laws.rs",
     "proof::laws::an_unknown_family_is_never_taken_as_flagged": "verification/verus/reclaim_kernel_step/laws.rs",
     "proof::link_projection::owed_projects_to_the_link": "verification/verus/reclaim_kernel_step/link_projection.rs",
     "proof::laws::a_possible_legal_hold_keeps_an_unread_range": "verification/verus/reclaim_kernel_step/laws.rs",
@@ -1196,7 +1196,7 @@
         }
       ]
     },
-    "owed_erase_dropped_on_an_outage": {
+    "owed_erase_dropped_on_a_refusal": {
       "defect": "The mark closes over an erase that the next pass could publish.",
       "mutate": [
         {

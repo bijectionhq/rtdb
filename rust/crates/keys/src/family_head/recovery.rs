@@ -33,6 +33,10 @@ impl KeySource for RecoveryBucketKey {
 const CHAIN: &[u8] = b"rtdb.recovery-issuer-chain/v1\0";
 
 /// The owner releases this gate after the qualification recorded in VERIFY-DEBT.
+///
+/// One defect must be fixed first. A replacement roots its fork family in its own storage domain (`inherit_birth`), so the
+/// family register of the source's domain does not list it. A dropped sibling there is then judged to have no living relative,
+/// and an erase that it can never publish leaves neither a flag on the replacement nor an incident (TRACE.md).
 pub struct RecoveryActivation(());
 
 impl RecoveryActivation {

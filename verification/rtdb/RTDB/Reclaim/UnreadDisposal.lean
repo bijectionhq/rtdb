@@ -241,25 +241,30 @@ namespace Owed
 
 open Kernel (Owed OwedStep owedStep)
 
-/-- What is true when a pass judges an ended log. `owes` says that its newest erase was never published. -/
+/-- What is true when a pass judges an ended log. `owes` says that its newest erase was never published. `publishable` says
+that this or a later pass can still publish it. -/
 structure World where
   owes : Prop
+  publishable : Prop
   living : Prop
   flagged : Prop
 
 /-- What the reads behind `OwedFacts` establish. `masked`: a writer publishes every erase below a root before the root.
 `published`: the replay to the End finds the newest erase, the only one that can be owed. `openedClear`: the frames above the
-root were read. `recorded`: `OwedErase::record` stores the incident after the flags. -/
+root were read. `impossible`: a part of the range or the mark is proven lost, and neither comes back. `recorded`: `OwedErase::record` stores
+the incident after the flags. -/
 structure Sound (o : Owed) (w : World) : Prop where
   readers : o.readers = .nobody → ¬ w.living
   masked : o.masked = false → ¬ w.owes
   published : o.published = true → ¬ w.owes
   openedClear : o.openedClear = true → ¬ w.owes
+  impossible : o.impossible = true → ¬ w.publishable
   recorded : o.recorded = true → w.flagged
 
-/-- The mark closes over an owed erase only if nobody else reads, or every living relative carries its flag. -/
+/-- The mark closes over an owed erase only if nobody else reads, or if no later pass could publish it and every living
+relative carries its flag. -/
 theorem a_closed_mark_hides_no_owed_erase {o : Owed} {w : World} (sound : Sound o w) (close : owedStep o = .close)
-    (owes : w.owes) (living : w.living) : w.flagged := by
+    (owes : w.owes) (living : w.living) : ¬ w.publishable ∧ w.flagged := by
   unfold owedStep at close
   split at close
   · rename_i clear
@@ -270,13 +275,17 @@ theorem a_closed_mark_hides_no_owed_erase {o : Owed} {w : World} (sound : Sound 
     · exact absurd owes (sound.openedClear opened)
   · split at close
     · cases close
-    · split at close
+    · rename_i proven
+      split at close
       · rename_i recorded
-        exact sound.recorded recorded
+        refine ⟨sound.impossible ?_, sound.recorded recorded⟩
+        cases lost : o.impossible with
+        | true => rfl
+        | false => exact absurd (Or.inl lost) proven
       · cases close
 
-/-- An outage is no refusal for good: with a relative that may miss the erase, the mark stays open. -/
-theorem an_outage_keeps_the_mark_open {o : Owed} (outage : o.impossible = false) (reads : o.readers ≠ .nobody)
+/-- Nothing is proven lost: with a relative that may miss the erase, the mark stays open. -/
+theorem a_refusal_keeps_the_mark_open {o : Owed} (whole : o.impossible = false) (reads : o.readers ≠ .nobody)
     (masked : o.masked = true) (unpublished : o.published = false) (unclear : o.openedClear = false) : owedStep o = .wait := by
   have open_ : ¬ (o.readers = .nobody ∨ o.masked = false ∨ o.published = true ∨ o.openedClear = true) := by
     rw [masked, unpublished, unclear]
@@ -287,10 +296,33 @@ theorem an_outage_keeps_the_mark_open {o : Owed} (outage : o.impossible = false)
     · cases other
     · cases other
   unfold owedStep
-  rw [if_neg open_, if_pos (Or.inl outage)]
+  rw [if_neg open_, if_pos (Or.inl whole)]
 
 /-- The held last segment opens whole and holds an erase that was never published, and a fork lives. -/
 def heldTail : Owed := ⟨.living, true, false, false, false, false⟩
+
+/-- What one attempt to publish says, and what the reads of the log prove. `neverRetried`: the refusal's kind tells its caller
+not to repeat the call by itself (`Retry::Never`). -/
+structure Attempt where
+  refused : Bool
+  neverRetried : Bool
+  markLost : Bool
+  rangeLost : Bool
+
+/-- `admit_close`: the refusal is not used. -/
+def Attempt.impossible (a : Attempt) : Bool := a.markLost || a.rangeLost
+
+/-- **Control.** The first rule took a refusal that is never retried as final. An object that is missing while a relative
+trims, a denied permission and a shutdown carry that kind too, and the next pass could have published. Over a whole log the
+old rule records the incident and then closes, and `Sound.impossible` is false. The rule now waits. -/
+theorem a_refusal_that_is_never_retried_is_no_proof :
+    let trimming : Attempt := ⟨true, true, false, false⟩
+    let old := fun a : Attempt => a.neverRetried || a.impossible
+    owedStep { heldTail with impossible := old trimming } = .record ∧
+      owedStep { heldTail with impossible := old trimming, recorded := true } = .close ∧
+      owedStep { heldTail with impossible := trimming.impossible, recorded := true } = .wait ∧
+      ¬ Sound { heldTail with impossible := old trimming, recorded := true } ⟨True, True, True, True⟩ := by
+  refine ⟨by decide, by decide, by decide, fun sound => sound.impossible (by decide) trivial⟩
 
 /-- What a disposal without the judgement does here: the range is certified, so the first destructive step follows at once.
 The judgement keeps the mark open for the publication, and closes it over an impossible one only with the flags. -/

@@ -395,8 +395,8 @@ pub fn unknown_coverage_never_retires_or_goes(facts: DisposalFacts<i64, u64>)
     assert(!(step is Gone) && !(step is Retire));
 }
 
-// The masking mark of an ended database closes over an erase that its log owes only with the flags stored, and never on an
-// outage. `RTDB.Reclaim.UnreadDisposal.Owed` gives the history.
+// The masking mark of an ended database closes over an erase that its log owes only with the flags stored, and never
+// because the publication was refused. `RTDB.Reclaim.UnreadDisposal.Owed` gives the history.
 
 pub fn a_mark_closes_over_an_owed_erase_only_on_record(facts: OwedFacts)
     requires
@@ -409,7 +409,7 @@ pub fn a_mark_closes_over_an_owed_erase_only_on_record(facts: OwedFacts)
     assert(step is Close ==> facts.impossible && facts.recorded);
 }
 
-pub fn an_outage_keeps_the_mark_open(facts: OwedFacts)
+pub fn a_refusal_keeps_the_mark_open(facts: OwedFacts)
     requires
         !(facts.readers is Nobody),
         facts.masked,

@@ -320,7 +320,7 @@ mod tests {
             readers: FamilyReaders::Living, masked: true, published: false, opened_clear: false, impossible: false, recorded: false,
         };
         let closes = |facts| matches!(owed_verdict(DB, &facts), OwedVerdict::Close(admission) if admission.database() == DB);
-        assert_eq!(owed_verdict(DB, &owed), OwedVerdict::Wait, "an outage never closes the mark");
+        assert_eq!(owed_verdict(DB, &owed), OwedVerdict::Wait, "no refusal closes the mark over a whole log");
         assert_eq!(owed_verdict(DB, &OwedFacts { recorded: true, ..owed }), OwedVerdict::Wait, "nor does an older record");
         assert_eq!(owed_verdict(DB, &OwedFacts { impossible: true, ..owed }), OwedVerdict::Record);
         assert!(closes(OwedFacts { impossible: true, recorded: true, ..owed }));

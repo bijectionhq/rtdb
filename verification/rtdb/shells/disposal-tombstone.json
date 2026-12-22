@@ -281,7 +281,7 @@
         "rust/crates/erasure/src/passes/owed_erase.rs"
       ],
       "require": {
-        "an erase that an ended log owes is published, or flagged on every living relative, before its mark closes": "order\\.owed\\.publish\\(log, ended\\)\\.await\\.err\\(\\)[\\s\\S]*?facts\\.published = refused\\.is_none\\(\\);[\\s\\S]*?facts\\.opened_clear = lost\\.is_empty\\(\\) && !history\\.owes_erase\\(\\);\\s*facts\\.impossible = permanent \\|\\| !lost\\.is_empty\\(\\);[\\s\\S]*?if owed_verdict\\(database, &facts\\) == OwedVerdict::Record \\{[\\s\\S]*?incident\\.record\\(store\\)\\.await\\?;[\\s\\S]*?facts\\.recorded = recorded\\(\\)\\.await\\?;\\s*\\}\\s*match owed_verdict\\(database, &facts\\) \\{\\s*OwedVerdict::Close\\(admission\\) => Ok\\(admission\\),"
+        "an erase that an ended log owes is published, or flagged on every living relative, before its mark closes": "order\\.owed\\.publish\\(log, ended\\)\\.await\\.err\\(\\)[\\s\\S]*?facts\\.published = refused\\.is_none\\(\\);[\\s\\S]*?facts\\.opened_clear = lost\\.is_empty\\(\\) && !history\\.owes_erase\\(\\);\\s*facts\\.impossible = lost_mark \\|\\| !lost\\.is_empty\\(\\);[\\s\\S]*?if owed_verdict\\(database, &facts\\) == OwedVerdict::Record \\{[\\s\\S]*?incident\\.record\\(store\\)\\.await\\?;[\\s\\S]*?family = self\\.family\\(reclamation, database\\)\\.await\\?;\\s*facts\\.readers = family\\.readers\\(\\);\\s*facts\\.recorded = family\\.flagged\\(store, database, end\\)\\.await\\?;\\s*\\}\\s*match owed_verdict\\(database, &facts\\) \\{\\s*OwedVerdict::Close\\(admission\\) => Ok\\(admission\\),"
       }
     },
     {

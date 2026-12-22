@@ -1154,7 +1154,8 @@ pub struct OwedFacts {
     pub published: bool,
     /// Every position above the newest root opened, and none holds an unpublished erase.
     pub opened_clear: bool,
-    /// The erase can never be published: part of the range is lost for good, the mark is lost, or the refusal is final.
+    /// The erase can never be published: a part of the range or the mark itself is proven lost. A refusal, of any kind, is no
+    /// such proof.
     pub impossible: bool,
     /// Every living reader carries the flag of that erase, and the incident is stored.
     pub recorded: bool,
