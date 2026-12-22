@@ -74,6 +74,26 @@ theorem link_digest_match (held : Option (Vector UInt8 32)) (observed : Vector U
       CheckpointReadback.digestMatch (held.map Vector.toList) observed.toList := by
   cases held <;> simp [digest_match, CheckpointReadback.digestMatch]
 
+/-- The emitted scan with its images' roots taken as the model's descriptors. -/
+def modelScan {D K : Type} : Scan (Cover.Edges D K) → Cover.Opening.Scan D K
+  | .Empty => .empty
+  | .Gap basis => .gap basis
+  | .Exact image => .exact image.anchor image.before_publish image.root
+  | .Later image basis => .later image.anchor image.before_publish image.root basis
+
+def modelRefusal : Refused → CheckpointReadback.Refusal
+  | .NoBasis => .noBasis
+  | .Unavailable => .unavailable
+
+def modelOpened {D K : Type} (o : Opened (Cover.Edges D K)) :
+    Option (Nat × Bool × Cover.Edges D K) × Option (Cover.Edges D K) × Bool :=
+  (o.image.map fun image => (image.anchor, image.before_publish, image.root), o.basis, o.interrupted)
+
+theorem link_opening {D K : Type} [Nonempty (Cover.Edges D K)] (s : Scan (Cover.Edges D K)) (x : Tail.Extent) :
+    ((opening s x).mapError modelRefusal).map modelOpened = CheckpointReadback.opening (modelScan s) x := by
+  cases s <;> cases x <;>
+    simp [opening, CheckpointReadback.opening, modelScan, modelOpened, modelRefusal, Except.map, Except.mapError]
+
 #print axioms link_placement
 #print axioms link_extent
 #print axioms link_resumable
@@ -81,6 +101,8 @@ theorem link_digest_match (held : Option (Vector UInt8 32)) (observed : Vector U
 #print axioms link_same_image
 #print axioms link_covered_head
 #print axioms link_digest_match
+#print axioms link_opening
+#print axioms CheckpointReadback.opening_image
 #print axioms CheckpointReadback.selected_replay
 
 end RTDB.Link.checkpoint_readback

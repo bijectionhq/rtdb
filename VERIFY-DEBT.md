@@ -1667,3 +1667,8 @@ Written, not run (no cargo, no terraform under the owner rule):
   `segment_boundary` now also checks `persisted/basis_head.rs` (besides `own_cut`, which was not re-run) and
   `laws::succession` proves the boundary cut is always the successor's first record. The `hosted-history-basis` rule
   was rebound and its two mutants are rejected; the full shell gate was not run.
+
+- verify(link): link the checkpoint opening to the Lean replay premise.
+  No production change. `checkpoint_readback` link run: equivalences and axiom audit pass and all 15 controls are
+  rejected at their theorem (3 new for `link_opening`); the link selftest passes. Only the modules the link imports were
+  built; the full RTDB Lean default target was not rebuilt after `CheckpointReadback.opening` and `opening_image` landed.

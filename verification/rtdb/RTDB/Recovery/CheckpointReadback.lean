@@ -45,6 +45,44 @@ def coveredHead (applied frontier : Nat) (recorded published : Int) : Bool :=
 def digestMatch [DecidableEq H] (held : Option H) (observed : H) : Option Bool :=
   held.map fun previous => decide (previous = observed)
 
+/-- Why `checkpoint::opening` refuses a prepared scan: a gap answer has no basis
+to admit an image, and a gap extent lacks frames the target still owes. -/
+inductive Refusal where
+  | noBasis
+  | unavailable
+  deriving DecidableEq
+
+/-- `checkpoint::opening`, the decision `Committed::open` takes on a prepared
+scan and its extent: a gap answer refuses before a gap extent. Otherwise it
+installs the selected image with its anchor and future flag, the admission
+basis a later image carries (an exact image admits itself), and whether replay
+stops at an unsupported frame still owed. -/
+def opening {D K : Type} (s : Opening.Scan D K) (x : Tail.Extent) :
+    Except Refusal (Option (Nat × Bool × Edges D K) × Option (Edges D K) × Bool) :=
+  match s, x with
+  | .gap _, _ => .error .noBasis
+  | _, .gap => .error .unavailable
+  | s, x =>
+    .ok ((match s with
+        | .exact anchor future image => some (anchor, future, image)
+        | .later anchor future image _ => some (anchor, future, image)
+        | _ => none),
+      (match s with
+        | .later _ _ _ basis => basis
+        | _ => none),
+      decide (x = .interrupted))
+
+/-- The opening installs an image exactly when the scan answers that image and
+the extent is not a gap: the `found` premise of `selected_replay`, with the
+extent it then proves complete. The installed basis is the answer's basis
+except for an exact image, which the answer admits by itself. -/
+theorem opening_image {D K : Type} (s : Opening.Scan D K) (x : Tail.Extent)
+    (anchor : Nat) (future : Bool) (image : Edges D K) :
+    (∃ basis interrupted, opening s x = .ok (some (anchor, future, image), basis, interrupted)) ↔
+      (∃ basis, s.answer = .image anchor future image basis) ∧ x ≠ .gap := by
+  cases s <;> cases x <;>
+    simp [opening, Opening.Scan.answer, and_comm, and_left_comm, and_assoc, eq_comm]
+
 /-- The `RootPublish` fields the native open compares. -/
 structure Published (D : Type) where
   through : Nat

@@ -271,7 +271,11 @@
     "rust/crates/tx/src/replay/checkpoint.rs": {
       "placement": "RTDB.Recovery.Cover.Opening.place",
       "extent": "RTDB.Recovery.Tail.extent",
-      "resumable": "RTDB.Recovery.Tail.resumable"
+      "resumable": "RTDB.Recovery.Tail.resumable",
+      "opening": "RTDB.Recovery.CheckpointReadback.opening"
+    },
+    "types": {
+      "rust/crates/tx/src/replay/checkpoint.rs": ["Image", "Scan", "Refused", "Opened"]
     },
     "rust/crates/fold-persisted/src/catalog/readback.rs": {
       "names_publication": "RTDB.Recovery.CheckpointReadback.namesPublication",

@@ -7,6 +7,7 @@ Use `--emit` to print the generated Lean module.
 
 Add each Rust source definition and Lean reference to `specs.json` under its area.
 Use a null reference for helpers called by a linked definition.
+An area's `types` entry names, per file, the Rust structs and enums the emitter declares from source.
 Put the proofs in `areas/<area>/Equivalences.lean` under `RTDB.Link.<area>`, with names `link_<rust_definition>`.
 Import `RTDB.Link.Generated` and the Lean reference modules.
 Update the [inventory](inventory.md) with the projections and contracts the link relies on.

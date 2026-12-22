@@ -98,14 +98,18 @@ def generate(specs, replacements=None, *, selftest=False):
     runner = load_portable_runner()
     generators = None if selftest else runner.load_generators(LINK / "mappings.py")
     project = runner.Project(ROOT, LINK, PACKAGE, "RTDB.Link", "Std", generators)
-    areas = [SimpleNamespace(name=name, specs=files, types={})
+    # An area's "types" names the Rust carriers the emitter declares from source, by file.
+    areas = [SimpleNamespace(name=name, specs={path: names for path, names in files.items() if path != "types"},
+                             types=files.get("types", {}))
              for name, files in specs.items()]
     return runner.generate(project, areas, replacements)
 
 
 def audit_module(area, files, module):
     output = [AUDIT.format(module=module)]
-    for names in files.values():
+    for path, names in files.items():
+        if path == "types":
+            continue
         for name, reference in names.items():
             if reference is not None:
                 namespace = f"RTDB.Link.{area}"

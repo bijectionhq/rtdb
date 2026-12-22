@@ -82,5 +82,26 @@
     "find": "Some(previous) => Some(previous@ == observed@),",
     "replace": "Some(previous) => Some(true),",
     "theorem": "link_digest_match"
+  },
+  {
+    "name": "gap_scan_refuses_as_unavailable",
+    "file": "rust/crates/tx/src/replay/checkpoint.rs",
+    "find": "        Scan::Gap(_) => Err(Refused::NoBasis),\n        _ => match extent {",
+    "replace": "        Scan::Gap(_) => Err(Refused::Unavailable),\n        _ => match extent {",
+    "theorem": "link_opening"
+  },
+  {
+    "name": "later_image_drops_its_basis",
+    "file": "rust/crates/tx/src/replay/checkpoint.rs",
+    "find": "                    Scan::Later(_, basis) => basis,\n                    _ => None,",
+    "replace": "                    _ => None,",
+    "theorem": "link_opening"
+  },
+  {
+    "name": "interrupted_extent_replays_past_the_owed_frame",
+    "file": "rust/crates/tx/src/replay/checkpoint.rs",
+    "find": "interrupted: extent is Interrupted,",
+    "replace": "interrupted: false,",
+    "theorem": "link_opening"
   }
 ]
