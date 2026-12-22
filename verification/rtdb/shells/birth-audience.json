@@ -49,6 +49,24 @@
       "require": {
         "Attach binds only the audience and ceilings the birth signed": "let\\s+bound\\s+=\\s+rtdb_history::lineage::Audience::Restricted\\s+\\{\\s+identities:\\s+audience,\\s+ceilings:\\s+\\&ceilings\\s+\\}\\.digest\\(\\);\\s+if\\s+!child_birth\\.prepared_audience\\.is_some_and\\(\\|signed\\|\\s+signed\\.admits\\(bound\\)\\)\\s+\\{"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/domain/src/tenant.rs"
+      ],
+      "require": {
+        "a selector is judged by the Cell it names": "Some\\(cell\\)\\s+if\\s+cell\\s+==\\s+from\\s+=>\\s+Names::Lost,\\s+Some\\(cell\\)\\s+if\\s+cell\\s+==\\s+to\\s+=>\\s+Names::Replacement,\\s+_\\s+=>\\s+Names::Other,",
+        "a local account is judged as one": "Self::Local\\s+\\{\\s+realm,\\s+\\.\\.\\s+\\}\\s+=>\\s+\\(SelectorKind::Account,\\s+Some\\(realm\\)\\),",
+        "a selector the decision drops has no renaming": "Renaming::Drops\\s+=>\\s+None,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/keys/src/family_head/recovery/image.rs"
+      ],
+      "require": {
+        "an audience that admitted no one is closed at the replacement": "match\\s+identities\\.rebased\\(\\&self\\.realm,\\s+to\\)\\s+\\{\\s+None\\s+=>\\s+ImageAccess::Closed,"
+      }
     }
   ]
 }

@@ -87,7 +87,7 @@ Every signed birth also carries a statement: 32 bytes, not all zero, that the cr
 `CreateRequest`, `CreateInstallationRequest`, operator `create` and each genesis declaration must supply it, and a replay with another statement conflicts.
 The class and the statement are recorded in the same `NamedRecord`.
 Every signed birth carries a second value, the SHA-256 digest of the database's audience and explicit ceilings, which `Birth::audience` returns and `rtdb_history::lineage::Audience::digest` defines byte by byte.
-RTDB computes it from the access it stores, and a regional replacement computes it over the keys renamed to its Cell.
+RTDB computes it from the access it stores, and a regional replacement computes it over the keys renamed to its Cell, without any selector that named that Cell before.
 A fork's birth is signed at `PrepareFork`, before Attach binds its audience, so its caller states the digest there; an absent one means the parent's audience.
 A fork for its parent's audience is born with its parent's statement, and one for another audience must send its statement.
 `PrepareFork` refuses other combinations `rtdb.multi/fork-statement` before the fork exists, and `NamedRecord.prepared_audience` keeps the digest it signed.

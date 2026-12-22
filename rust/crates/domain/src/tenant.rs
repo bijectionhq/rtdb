@@ -7,6 +7,10 @@ use uuid::Uuid;
 
 use super::names::CellName;
 
+mod renaming;
+
+use renaming::{Kind as SelectorKind, Names, Renaming, rename};
+
 use rtdb_value::{
     error::{Anomaly, Code, IncorrectKind, Kind, Result},
     ordered_hex::hex_bytes,
@@ -86,15 +90,29 @@ impl TenantSelector {
         }
     }
 
-    /// The same stable identity named by the Cell `to` that rebuilt Cell `from`'s history.
+    /// The same stable identity named by the Cell `to` that rebuilt Cell `from`'s history ([`renaming::rename`]).
     /// A capability key is one stable assigned key whichever Cell names it, so it moves with the history.
     /// A local account belongs to its Cell's own accounts, which a rebuilt Cell never inherits, so it keeps its realm
-    /// and admits no one there; an OIDC subject names no Cell.
-    pub fn rebased(&self, from: &CellName, to: &CellName) -> Self {
-        match self {
-            Self::CapabilityKey { cell, key_digest } if cell == from =>
-                Self::CapabilityKey { cell: to.clone(), key_digest: *key_digest },
-            other => other.clone(),
+    /// and admits no one there; an OIDC subject names no Cell. A selector that already names `to` admitted no one at
+    /// `from` and has no renaming.
+    fn rebased(&self, from: &CellName, to: &CellName) -> Option<Self> {
+        let (kind, named) = match self {
+            Self::Local { realm, .. } => (SelectorKind::Account, Some(realm)),
+            Self::Oidc { .. } => (SelectorKind::Issued, None),
+            Self::CapabilityKey { cell, .. } => (SelectorKind::Key, Some(cell)),
+        };
+        let names = match named {
+            Some(cell) if cell == from => Names::Lost,
+            Some(cell) if cell == to => Names::Replacement,
+            _ => Names::Other,
+        };
+        match rename(kind, names) {
+            Renaming::Drops => None,
+            Renaming::Stays => Some(self.clone()),
+            Renaming::Moves => Some(match self {
+                Self::CapabilityKey { key_digest, .. } => Self::CapabilityKey { cell: to.clone(), key_digest: *key_digest },
+                Self::Local { .. } | Self::Oidc { .. } => self.clone(),
+            }),
         }
     }
 
@@ -162,9 +180,11 @@ impl TenantSelectors {
         audience.0.is_subset(&self.0)
     }
 
-    /// The audience as the Cell `to` that rebuilt Cell `from`'s history names it ([`TenantSelector::rebased`]).
-    pub fn rebased(&self, from: &CellName, to: &CellName) -> Self {
-        Self(self.0.iter().map(|selector| selector.rebased(from, to)).collect())
+    /// The audience as the Cell `to` that rebuilt Cell `from`'s history names it. It admits at `to` exactly the assigned
+    /// keys and OIDC subjects this audience admits at `from`. `None` is an audience that admitted no one at `from`.
+    pub fn rebased(&self, from: &CellName, to: &CellName) -> Option<Self> {
+        let moved: BTreeSet<_> = self.0.iter().filter_map(|selector| selector.rebased(from, to)).collect();
+        (!moved.is_empty()).then_some(Self(moved))
     }
 
     pub fn selectors(&self) -> impl ExactSizeIterator<Item = &TenantSelector> {
@@ -279,11 +299,11 @@ impl ExplicitCeilings {
     pub fn entries(&self) -> &[ExplicitCeiling] { &self.0 }
 
     /// The same extensions as the Cell `to` that rebuilt Cell `from`'s history names them: each stable assigned key
-    /// keeps exactly its rights ([`TenantSelector::rebased`]).
+    /// keeps exactly its rights, and an extension of a selector the audience drops goes with it.
     pub fn rebased(&self, from: &CellName, to: &CellName) -> Result<Self> {
-        Self::try_from(self.0.iter().map(|entry| ExplicitCeiling {
-            identity: entry.identity.rebased(from, to), rights: entry.rights,
-        }).collect::<Vec<_>>())
+        Self::try_from(self.0.iter().filter_map(|entry| Some(ExplicitCeiling {
+            identity: entry.identity.rebased(from, to)?, rights: entry.rights,
+        })).collect::<Vec<_>>())
     }
 
     /// The rights this birth extends to the stable assigned key `key_digest` of `realm`.
@@ -340,7 +360,7 @@ mod tests {
             vec![ExplicitCeiling { identity: conductor, rights: ExtendedRights { erase: true, export: false } }], &audience,
         ).unwrap();
 
-        let moved_audience = audience.rebased(&source, &replacement);
+        let moved_audience = audience.rebased(&source, &replacement).unwrap();
         let moved = ceilings.rebased(&source, &replacement).unwrap();
 
         moved.require_within(&moved_audience).unwrap();
@@ -352,6 +372,34 @@ mod tests {
         assert!(!moved_audience.admits(&replacement, TenantMember::Local { subject: "operator", incarnation }),
             "a rebuilt cell admits no account of the same name, even at the same incarnation");
         assert!(moved_audience.selectors().any(|selector| selector == &local));
+    }
+
+    #[test]
+    fn a_rebuilt_cell_admits_no_selector_that_the_lost_cell_refused() {
+        let (source, replacement) = (cell("source"), cell("replacement"));
+        let key = |cell: &CellName, byte| TenantSelector::CapabilityKey { cell: cell.clone(), key_digest: [byte; 32] };
+        let stranger = TenantMember::CapabilityKey { cell: &replacement, key_digest: [8; 32] };
+        let incarnation = AccountIncarnation::from_bytes([1; 16]);
+        let account = TenantSelector::Local { realm: replacement.clone(), subject: "operator".to_owned(), incarnation };
+        let audience = TenantSelectors::try_from(BTreeSet::from([
+            key(&source, 7), key(&replacement, 7), key(&replacement, 8), account.clone(),
+        ])).unwrap();
+        let ceilings = ExplicitCeilings::declared(
+            vec![ExplicitCeiling { identity: key(&replacement, 7), rights: ExtendedRights { erase: true, export: true } }], &audience,
+        ).unwrap();
+        assert!(!audience.admits(&source, stranger));
+        assert_eq!(ceilings.rights_of(&source, [7; 32]), ExtendedRights::NONE);
+
+        let moved = audience.rebased(&source, &replacement).unwrap();
+        let rights = ceilings.rebased(&source, &replacement).unwrap();
+
+        assert_eq!(BTreeSet::from(moved.clone()), BTreeSet::from([key(&replacement, 7)]));
+        assert!(!moved.admits(&replacement, stranger));
+        assert!(!moved.admits(&replacement, TenantMember::Local { subject: "operator", incarnation }));
+        assert!(rights.is_empty(), "the moved key takes no right the lost Cell did not give it");
+        let refused = TenantSelectors::try_from(BTreeSet::from([account])).unwrap();
+        assert!(refused.rebased(&source, &replacement).is_none(), "an audience that admitted no one stays closed");
+        assert_eq!(audience.rebased(&source, &source), Some(audience));
     }
 
     /// N-L2: an audience names the person, not the name.

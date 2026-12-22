@@ -91,14 +91,18 @@ pub struct ImageBirth {
 
 impl ImageBirth {
     /// The same facts as the replacement Cell `to` names them: every stable assigned key keeps its audience membership
-    /// and its exact ceiling ([`TenantSelector::rebased`]).
+    /// and its exact ceiling ([`TenantSelectors::rebased`]). An audience that admitted no one is closed there.
     pub fn rebased(&self, to: &CellName) -> Result<Self> {
         let access = match &self.access {
             ImageAccess::Restricted { identities, ceilings } => {
-                let identities = identities.rebased(&self.realm, to);
-                let ceilings = ceilings.rebased(&self.realm, to)?;
-                ceilings.require_within(&identities)?;
-                ImageAccess::Restricted { identities, ceilings }
+                match identities.rebased(&self.realm, to) {
+                    None => ImageAccess::Closed,
+                    Some(identities) => {
+                        let ceilings = ceilings.rebased(&self.realm, to)?;
+                        ceilings.require_within(&identities)?;
+                        ImageAccess::Restricted { identities, ceilings }
+                    }
+                }
             }
             other => other.clone(),
         };

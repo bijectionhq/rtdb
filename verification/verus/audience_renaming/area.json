@@ -1,0 +1,69 @@
+{
+  "summary": "Which members of a lost Cell's audience its regional replacement admits. It admits exactly the assigned keys and OIDC subjects the lost Cell admitted, and no local account of the lost Cell. A selector that names the replacement Cell is dropped.",
+  "caller_sources": [
+    "rust/crates/domain/src/tenant.rs",
+    "rust/crates/keys/src/family_head/recovery/image.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "production"
+  ],
+  "required_functions": {
+    "proof::production::rename": "rust/crates/domain/src/tenant/renaming.rs",
+    "proof::production::the_same_members_are_admitted": "rust/crates/domain/src/tenant/renaming.rs"
+  },
+  "controls": {
+    "a_selector_of_the_replacement_stays": {
+      "defect": "A key that names the replacement Cell, which the lost Cell refused, is admitted there.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/tenant/renaming.rs",
+          "find": "(Kind::Key | Kind::Account, Names::Replacement) => Renaming::Drops",
+          "replace": "(Kind::Key | Kind::Account, Names::Replacement) => Renaming::Stays"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/tenant/renaming.rs",
+          "function": "rename",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_local_account_moves": {
+      "defect": "A local account of the lost Cell is admitted at the replacement under the same name.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/tenant/renaming.rs",
+          "find": "(Kind::Key, Names::Lost) => Renaming::Moves,\n        (Kind::Key, Names::Other) | (Kind::Account, Names::Lost | Names::Other)",
+          "replace": "(Kind::Key | Kind::Account, Names::Lost) => Renaming::Moves,\n        (Kind::Key, Names::Other) | (Kind::Account, Names::Other)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/tenant/renaming.rs",
+          "function": "rename",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_key_of_the_lost_cell_stays": {
+      "defect": "An assigned key keeps the lost Cell's name, so the replacement refuses its holder.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/tenant/renaming.rs",
+          "find": "(Kind::Key, Names::Lost) => Renaming::Moves,\n        (Kind::Key, Names::Other)",
+          "replace": "(Kind::Key, Names::Lost | Names::Other)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/tenant/renaming.rs",
+          "function": "rename",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

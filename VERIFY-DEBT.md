@@ -3501,3 +3501,6 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(maintenance), proof(read): an indexed table's aged runs go to the cold archive with their sections, and the bounds of a maintenance publication are one contracted step. Nothing was compiled, elaborated, proved or run.
   Owes the build and tests of `rtdb-fold-persisted` and `rtdb-maintenance` (changed: `an_aged_historical_run_is_offloaded_with_the_index_sections_it_carries`), Lean `RTDB.Read.MaintenanceStep`, Verus area `compaction_step` with 2 new controls, and its link `link_bounds_hold`.
   No test archives a run of an indexed table through a whole job and then reads the index.
+- fix(recovery): a regional replacement drops a selector that already named its Cell, which the lost Cell had refused.
+  Nothing was compiled, tested, proved or generated.
+  Owes `cargo test --locked -p rtdb-domain -p rtdb-keys -p rtdb-fold-persisted -p rtdb-writer -p rtdb-cell` (new: `a_rebuilt_cell_admits_no_selector_that_the_lost_cell_refused`), Verus area `audience_renaming` with its three controls, Lean `RTDB.Cell.FixedAudience` (new: `moved_iff`, `replacement_admits`, `replacement_rights`) and the shell test `test_birth_audience_mutants`.

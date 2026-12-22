@@ -689,6 +689,14 @@ class TrustShellTests(ShellCase):
              "self.statement.over(TenantAccess::stored(self.access.as_ref()))", "self.statement.over(TenantAccess::stored(None))"),
             ("Attach binds only the audience and ceilings the birth signed",
              "signed.admits(bound)", "bound.admits(bound)"),
+            ("a selector is judged by the Cell it names",
+             "Some(cell) if cell == to => Names::Replacement,", "Some(cell) if cell == to => Names::Other,"),
+            ("a local account is judged as one",
+             "(SelectorKind::Account, Some(realm))", "(SelectorKind::Key, Some(realm))"),
+            ("a selector the decision drops has no renaming",
+             "Renaming::Drops => None,", "Renaming::Drops => Some(self.clone()),"),
+            ("an audience that admitted no one is closed at the replacement",
+             "None => ImageAccess::Closed,", "None => ImageAccess::Open,"),
         ):
             self.check_rejected_replacements("birth-audience", law, original, (mutant,))
 

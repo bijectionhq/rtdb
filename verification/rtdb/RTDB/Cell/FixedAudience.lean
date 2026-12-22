@@ -23,6 +23,8 @@ Production correspondence:
 - `Step.serve`: every operation that writes neither: a pool move, a wake, a checkpoint, a restore, a suspension, a
   recovery of the same id and the genesis replay.
 - `Step.replacement`: a regional recovery. Its keys are renamed to the new Cell, and it is refused under its source's id.
+- `Selector.moved`: `TenantSelector::rebased` in `domain/src/tenant.rs`, whose decision is `tenant/renaming.rs::rename`
+  (Verus area `audience_renaming`).
 - `submit`: `Admission::admit_database`, whose `check_attachment` runs before the write reaches the writer, and
   `receipt_namespace::of`.
 
@@ -77,11 +79,14 @@ def World.dispose (w : World) (db : Nat) : World :=
 def states (sameAudience sent sameStatement : Bool) : Bool :=
   if sameAudience then !sent || sameStatement else sent
 
-def rename (rebase : Member → Member) : Access → Access
+/-- A member with no renaming is dropped with its ceilings, and an audience left empty admits no one. -/
+def rename (rebase : Member → Option Member) : Access → Access
   | .hidden => .hidden
   | .unrestricted => .unrestricted
   | .restricted audience ceilings =>
-    .restricted (audience.map rebase) (ceilings.map fun ceiling => (rebase ceiling.1, ceiling.2))
+    if (audience.filterMap rebase).isEmpty then .hidden
+    else .restricted (audience.filterMap rebase)
+      (ceilings.filterMap fun ceiling => (rebase ceiling.1).map fun member => (member, ceiling.2))
 
 /-- One operation, for the function `digest` that every birth signs with. -/
 inductive Step (digest : Access → Nat) : World → World → Prop
@@ -101,7 +106,7 @@ inductive Step (digest : Access → Nat) : World → World → Prop
       (known : w.record parent = some source) (fresh : w.vacant child) :
       Step digest w (w.put child ⟨source.access, source.statement, digest source.access⟩)
   /-- `certified` is the source's birth as its own Cell certified it. -/
-  | replacement (w : World) (source child : Nat) (certified : Born) (rebase : Member → Member)
+  | replacement (w : World) (source child : Nat) (certified : Born) (rebase : Member → Option Member)
       (other : child ≠ source) (fresh : w.vacant child) :
       Step digest w (w.put child
         ⟨rename rebase certified.access, certified.statement, digest (rename rebase certified.access)⟩)
@@ -277,6 +282,79 @@ theorem prepared_statement {sent : Option Nat} {source : Nat} {sameAudience : Bo
     (sameAudience = true → sent.getD source = source) ∧ (sameAudience = false → sent.isSome = true) := by
   cases sameAudience <;> cases sent <;> simp_all [states]
 
+/-! ## A regional replacement's renaming -/
+
+/-- `TenantSelector`. A selector of a Cell admits only there. -/
+inductive Selector where
+  | key (cell digest : Nat)
+  | account (cell name : Nat)
+  | subject (issuer name : Nat)
+  deriving DecidableEq, Repr
+
+/-- Who asks, before a Cell names them. -/
+inductive Person where
+  | key (digest : Nat)
+  | account (name : Nat)
+  | subject (issuer name : Nat)
+  deriving DecidableEq, Repr
+
+/-- `TenantSelector::from_member`: the one selector that admits the person at a Cell. -/
+def Person.named (cell : Nat) : Person → Selector
+  | .key digest => .key cell digest
+  | .account name => .account cell name
+  | .subject issuer name => .subject issuer name
+
+def Person.isAccount : Person → Bool
+  | .account _ => true
+  | _ => false
+
+def Selector.moved (lost next : Nat) : Selector → Option Selector
+  | .key cell digest =>
+    if cell = lost then some (.key next digest) else if cell = next then none else some (.key cell digest)
+  | .account cell name =>
+    if cell = lost then some (.account cell name) else if cell = next then none else some (.account cell name)
+  | .subject issuer name => some (.subject issuer name)
+
+theorem moved_iff {lost next : Nat} (other : lost ≠ next) (selector : Selector) (person : Person) :
+    selector.moved lost next = some (person.named next) ↔ selector = person.named lost ∧ person.isAccount = false := by
+  cases selector <;> cases person <;> simp only [Selector.moved, Person.named, Person.isAccount] <;>
+    (repeat' split) <;> simp_all
+
+/-- **A replacement keeps the audience.** It admits a person exactly when the lost Cell did, except a local account of
+the lost Cell, which it never admits. -/
+theorem replacement_admits {lost next : Nat} (other : lost ≠ next) (audience : List Selector) (person : Person) :
+    person.named next ∈ audience.filterMap (Selector.moved lost next) ↔
+      person.named lost ∈ audience ∧ person.isAccount = false := by
+  rw [List.mem_filterMap]
+  constructor
+  · intro ⟨selector, held, renamed⟩
+    have ⟨same, moves⟩ := (moved_iff other selector person).1 renamed
+    exact ⟨same ▸ held, moves⟩
+  · intro ⟨held, moves⟩
+    exact ⟨person.named lost, held, (moved_iff other _ person).2 ⟨rfl, moves⟩⟩
+
+/-- A person has at the replacement exactly the explicit rights that the lost Cell's birth extended to them. -/
+theorem replacement_rights {lost next : Nat} (other : lost ≠ next) (ceilings : List (Selector × Nat)) (person : Person)
+    (rights : Nat) :
+    (person.named next, rights) ∈ ceilings.filterMap
+        (fun ceiling => (ceiling.1.moved lost next).map fun selector => (selector, ceiling.2)) ↔
+      (person.named lost, rights) ∈ ceilings ∧ person.isAccount = false := by
+  rw [List.mem_filterMap]
+  constructor
+  · intro ⟨⟨selector, given⟩, held, renamed⟩
+    rw [Option.map_eq_some_iff] at renamed
+    obtain ⟨moved, moves, pair⟩ := renamed
+    injection pair with same right
+    subst same right
+    have ⟨source, stays⟩ := (moved_iff other selector person).1 moves
+    subst source
+    exact ⟨held, stays⟩
+  · intro ⟨held, stays⟩
+    refine ⟨(person.named lost, rights), held, ?_⟩
+    show ((person.named lost).moved lost next).map _ = _
+    rw [(moved_iff other _ person).2 ⟨rfl, stays⟩]
+    rfl
+
 /-! ## Admission -/
 
 /-- What a verified credential says about its bearer. `owner` and `member` both come from the verified chain: its first
@@ -335,6 +413,12 @@ example : states true true false = false := by decide
 
 /-- Two audiences may carry one statement: the statement does not determine the audience. -/
 example : states false true true = true := by decide
+
+/-- If a selector that named the replacement Cell were kept, the replacement would admit a key that the lost Cell
+refused. -/
+example : (Person.key 8).named 1 ∉ [Selector.key 1 7, .key 2 8]
+    ∧ (Person.key 8).named 2 ∈ [Selector.key 1 7, .key 2 8]
+    ∧ (Person.key 8).named 2 ∉ [Selector.key 1 7, .key 2 8].filterMap (Selector.moved 1 2) := by decide
 
 private def alice : Member := ⟨1, 1⟩
 private def bob : Member := ⟨1, 2⟩
