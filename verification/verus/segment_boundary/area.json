@@ -1,5 +1,5 @@
 {
-  "summary": "A supplied checkpoint version and time have an exact signed key iff the version fits. A staged tail reopens at its own key. A writer can probe for an expired empty segment only at the physical predecessor that replay accepts. A failed current lookup marks prior use unknown and cannot report absence. The writer rechecks segment kind, head and promised predecessor before emitting any boundary. Replay checks placement before opening a root, retains an empty boundary and recovers the matching local transaction key. Own cut creation and pending replay agree on the committed nonempty batch ending at the sampled tip and preserve the reader’s matching transaction clock. Writer succession: a successor recovering at a fresh head serves exactly when the head keeps the acknowledged end and any settled installation and the replayed prefix is under no newer authority with its floor at most one above the acknowledged end. The uninterrupted writer that acknowledged through the same head then serves under the same prefix and resumes on the same cursor. When the seat's fresh segment continues at the next position, the owed boundary cut is placed at the head and is the successor's first record exactly when no durable decision lies beyond the head.",
+  "summary": "A supplied checkpoint version and time have an exact signed key iff the version fits. A staged tail reopens at its own key. A writer can probe for an expired empty segment only at the physical predecessor that replay accepts. A failed current lookup marks prior use unknown and cannot report absence. The writer rechecks segment kind, head and promised predecessor before emitting any boundary. Replay checks placement before opening a root, retains an empty boundary and recovers the matching local transaction key. Own cut creation and pending replay agree on the committed nonempty batch ending at the sampled tip and preserve the reader’s matching transaction clock. Writer succession: a successor recovering at a fresh head serves exactly when the head keeps the acknowledged end and any settled installation and the replayed prefix is under no newer authority with its floor at most one above the acknowledged end. The uninterrupted writer that acknowledged through the same head then serves under the same prefix and resumes on the same cursor. A head captured at the fresh head's version holds neither an applied position nor a row cut beyond it, so no durable decision lies beyond the head, the successor's cursor resumes at the next position, and when the seat's fresh segment continues there the owed boundary cut is placed at the head and is the successor's first record.",
   "flags": [
     "--no-external-by-default"
   ],
@@ -26,7 +26,8 @@
     "rust/crates/log/src/seat.rs",
     "rust/crates/log/src/segment_log/scan.rs",
     "rust/crates/log/src/segment_log.rs",
-    "rust/crates/writer/src/pipeline/writer/recovery.rs"
+    "rust/crates/writer/src/pipeline/writer/recovery.rs",
+    "rust/crates/fold-persisted/src/head.rs"
   ],
   "required_functions": {
     "proof::coord::Version::tx_id": "rust/crates/value/src/position/key.rs",
@@ -109,7 +110,11 @@
     "proof::cursor::lost": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
     "proof::cursor::serves": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
     "proof::cursor::after": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-    "proof::laws::succession": "verification/verus/segment_boundary/laws.rs"
+    "proof::laws::succession": "verification/verus/segment_boundary/laws.rs",
+    "proof::basis_head::BasisHead::version": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+    "proof::basis_head::BasisHead::advance": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+    "proof::basis_head::BasisHead::capture": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+    "proof::basis_head::BasisHead::lookup": "rust/crates/fold-persisted/src/persisted/basis_head.rs"
   },
   "controls": {
     "reject_last_id": {
@@ -1714,6 +1719,57 @@
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
           "function": "after",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "succession_capture_accepts_older": {
+      "defect": "A capture labels an already newer head, so a decision beyond the fresh head survives capture.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "find": "if at.0 < self.version().0 { return None; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "function": "capture",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "succession_advance_keeps_older": {
+      "defect": "Advancing to a newer row cut keeps the older applied position, so capture no longer sees the row cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "find": "if next.0 > self.version().0 { Self::Applied(next) } else { self }",
+          "replace": "self"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "function": "advance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "succession_capture_without_row": {
+      "defect": "The capture ignores the row cut, so a durable decision beyond the head is not excluded and the boundary cut need not be the successor's first record.",
+      "mutate": [
+        {
+          "file": "verification/verus/segment_boundary/laws.rs",
+          "find": "basis.advance(Version(row)).capture(Version(current), recorded)",
+          "replace": "basis.capture(Version(current), recorded)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/segment_boundary/laws.rs",
+          "function": "succession",
+          "category": "assertion failed"
         }
       ]
     }

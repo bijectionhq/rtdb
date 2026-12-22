@@ -1660,3 +1660,10 @@ Written, not run (no cargo, no terraform under the owner rule):
   `multi-replay` and `owner-seal-archive` were rebound. The touched shell test methods pass and a run of every shell
   manifest shows no new failure against the parent, but the full shell gate (with 505 failures already present on the
   parent) was not run.
+
+- refactor(fold): refuse a captured head whose row cut is beyond the capture.
+  `HeadState::captured_at` now advances the basis to the row cut before the checked capture; unbuilt, and the
+  `rtdb-fold-persisted` head tests, the writer recovery tests and `basis_head::tests` remain unrun. Verus
+  `segment_boundary` now also checks `persisted/basis_head.rs` (besides `own_cut`, which was not re-run) and
+  `laws::succession` proves the boundary cut is always the successor's first record. The `hosted-history-basis` rule
+  was rebound and its two mutants are rejected; the full shell gate was not run.

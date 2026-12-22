@@ -199,9 +199,12 @@ impl HeadState {
     }
 
     /// Capture the journal's answer at its own position, rejecting an
-    /// already newer head. Full evidence stays with the journal.
+    /// already newer head: newer applied position or newer row cut. A
+    /// captured head therefore holds no decision beyond `at`, which is what
+    /// lets a successor resume directly after its fresh head.
+    /// Full evidence stays with the journal.
     pub fn captured_at(mut self, at: Version, cut: Option<rtdb_log::scoped_head::RecordedCut>) -> Option<Self> {
-        self.basis = self.basis.capture(at, cut)?;
+        self.basis = self.basis.advance(self.cut().basis.version()).capture(at, cut)?;
         Some(self)
     }
 

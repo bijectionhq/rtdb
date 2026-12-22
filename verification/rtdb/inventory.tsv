@@ -2133,6 +2133,7 @@ verification/rtdb/dependencies/own_cut/basis.rs	own_cut	verus	keep	r-w2-fold	Obs
 rust/crates/value/src/big_endian.rs	own_cut	verus	keep	r-w2-fold	Fixed signed time and pending fields in a recorded cut	design	active
 rust/crates/log/src/scoped_head/cut.rs	own_cut	verus	keep	r-w2-fold	Native journal record carrying the timestamp observation and evidence retained only by the journal	design	active
 rust/crates/fold-persisted/src/persisted/basis_head.rs	own_cut	verus	keep	r-w2-fold	Read basis capture, advance, exact recorded and inherited time priority	design	active
+rust/crates/fold-persisted/src/persisted/basis_head.rs	segment_boundary	verus	keep	r-w2-fold	RTDB.Writer succession: capture after advancing to the row cut refuses a head with a decision beyond the fresh head	design	active
 rust/crates/fold-persisted/src/head.rs	own_cut	verus	keep	r-w2-fold	Caller preserves the observed basis across physical replacement and clears stale observations after a later applied version	design	active
 rust/crates/fold-persisted/src/persisted/mod.rs	own_cut	verus	keep	r-w2-fold	Caller exports the observed read basis consumed by the installed head	design	active
 rust/crates/fold-persisted/src/persisted/open_basis.rs	own_cut	verus	keep	r-w2-fold	Caller consults the retained history only when both the captured and inherited observations miss	design	active
@@ -2814,6 +2815,7 @@ rust/crates/value/src/error/diagnostics.rs	segment_boundary	verus	keep	r-w2-fold
 rust/crates/tx/src/transact/receipts/status.rs	segment_boundary	verus	keep	r-w2-fold	Only a selected-history miss with no prior uncertainty becomes an empty receipt lookup (selected_status, failed_lookup)	design	active
 rust/crates/value/src/error.rs	segment_boundary	verus	keep	r-w2-fold	Caller marks and reads uncertainty on the original anomaly	design	active
 rust/crates/tx/src/transact/receipts.rs	segment_boundary	verus	keep	r-w2-fold	Caller tests exact missing-receipt code and prior uncertainty together	design	active
+rust/crates/fold-persisted/src/head.rs	segment_boundary	verus	keep	r-w2-fold	Caller input for segment_boundary: captured_at advances to the row cut before the verified capture	design	active
 rust/crates/writer/src/pipeline/writer.rs	segment_boundary	verus	keep	r-w2-fold	Caller refreshes before querying a current or anchored receipt	design	active
 rust/crates/writer/src/runtime.rs	segment_boundary	verus	keep	r-w2-fold	Current and anchored status responses project through the same receipt rule	design	active
 rust/crates/session/src/connection/write_retry.rs	segment_boundary	verus	keep	r-w2-fold	Caller preserves status uncertainty during lookup and converts the exact receipt version and time to the session key	design	active

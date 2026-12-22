@@ -848,16 +848,20 @@ pub fn opening(flushed: Option<TransactionKey>, end: Lsn, root: Version, frame: 
 // settlement installed i, serves exactly when h loses neither end and the replayed prefix is its own and retains
 // every position above a. It then loses no acknowledged or installed position, replays only retained positions, and
 // resumes on the cursor of h alone. The uninterrupted writer, which acknowledged through h itself, serves under the
-// same prefix whenever the successor does, so both begin at the same state on the same cut. When the seat's fresh
-// segment continues at h + 1, the boundary cut it owes is placed at h and is the successor's first record exactly
-// when no durable decision lies beyond the head.
+// same prefix whenever the successor does, so both begin at the same state on the same cut. The successor's fresh
+// pipeline decides through the row cut of the head it captured at h's version. That capture succeeds only when neither
+// the applied position nor the row cut is newer than h, so no durable decision lies beyond the head: the cursor
+// resumes at h + 1, and when the seat's fresh segment continues there, the boundary cut it owes is placed at h and is
+// the successor's first record.
 pub fn succession(
     acknowledged: u64, installed: Option<u64>, head: u64, writer_epoch: u64, prefix_epoch: u64, floor: u64,
-    current: u64, through: u64, base: Lsn, live: crate::live::Boundary,
+    current: u64, basis: crate::basis_head::BasisHead, row: u64, recorded: Option<crate::scoped_head::RecordedCut>,
+    base: Lsn, live: crate::live::Boundary,
 ) {
     let lost = crate::cursor::lost(acknowledged, installed, head);
     let serves = crate::cursor::serves(writer_epoch, prefix_epoch, acknowledged, floor);
-    let resumed = crate::cursor::after(head, current, through);
+    let captured = basis.advance(Version(row)).capture(Version(current), recorded);
+    let resumed = crate::cursor::after(head, current, row);
     let kept = crate::cursor::lost(head, None, head);
     assert(kept is None);
     if matches!(lost, None) && serves {
@@ -871,14 +875,18 @@ pub fn succession(
         // Refused for a newer authority, or for a trimmed position just above the acknowledged end.
         assert(prefix_epoch > writer_epoch || acknowledged + 1 < floor);
     }
+    if captured.is_some() {
+        assert(row <= current);
+        assert(head < u64::MAX ==> (resumed matches Some((decided, next)) && decided == current && next == head + 1));
+    }
     if head < u64::MAX && base.0 == head + 1 {
         let start = crate::cut::segment_start(base, true);
         let opening = start.opening(Lsn(head));
         assert(opening == Some(SegmentOpening::Boundary(Lsn(head))));
         let cut = start.boundary(Lsn(head), Lsn(head), live);
         assert(cut matches Ok(FlushCut::Boundary { end, .. }) && end == Lsn(head));
-        if let Some((decided, next)) = resumed {
-            assert((next == base.0) == (through <= current));
+        if captured.is_some() {
+            assert(resumed matches Some((_, next)) && next == base.0);
         }
     }
 }

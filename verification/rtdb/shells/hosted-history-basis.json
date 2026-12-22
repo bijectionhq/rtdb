@@ -37,7 +37,7 @@
       ],
       "require": {
         "a replacement uses the later of its row position and the preserved read basis": "fn preserving\\(mut self, previous: BasisHead\\) -> Self \\{\\s*self\\.basis = previous\\.advance\\(self\\.applied_version\\(\\)\\);\\s*self\\s*\\}",
-        "a captured read retains only the checked basis": "pub fn captured_at\\(mut self, at: Version, cut: Option<rtdb_log::scoped_head::RecordedCut>\\) -> Option<Self> \\{\\s*self\\.basis = self\\.basis\\.capture\\(at, cut\\)\\?;\\s*Some\\(self\\)\\s*\\}\\s*pub fn basis_head\\(&self\\) -> BasisHead \\{ self\\.basis \\}"
+        "a captured read retains only the checked basis": "pub fn captured_at\\(mut self, at: Version, cut: Option<rtdb_log::scoped_head::RecordedCut>\\) -> Option<Self> \\{\\s*self\\.basis = self\\.basis\\.advance\\(self\\.cut\\(\\)\\.basis\\.version\\(\\)\\)\\.capture\\(at, cut\\)\\?;\\s*Some\\(self\\)\\s*\\}\\s*pub fn basis_head\\(&self\\) -> BasisHead \\{ self\\.basis \\}"
       }
     },
     {
