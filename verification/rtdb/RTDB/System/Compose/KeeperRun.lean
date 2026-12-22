@@ -270,4 +270,133 @@ theorem realizes (home : DatabaseId) (issuer : Nat → SessionId) :
 
 end Execution
 
+/-! ## The served history has no holes
+
+Bijection's spine (`SpineServed.served_writer`, D.runs for the frame codec `Codec.slots`) needs `framed`: every slot
+of the history a deployment run serves is a written frame, never a hole. `served_framed` gives it for every run of the
+Logkeeper-backed deployment, every database and every time. Its one premise is the keeper's: a framed keeper step
+(`Framed`: a record written to the head's segment carries a frame) from a reachable state keeps the installed journal
+hole-free (`StepKeepsHoleFree`). Everything between that and the deployment is proved here: a born database's journal
+is empty (`holeFree_init`), every backend move's keeper step is framed (`Moves.framed`: quiet steps write nothing to the
+head's segment, a served append writes the request's frame, a served head inquiry writes nothing, a served claim
+installs a segment and writes nothing), and naming slots at their positions (`addressAt`) keeps frames frames. -/
+
+section HoleFree
+
+variable {home : DatabaseId}
+  {others : Sys Nat W (Database.Slot V) X → SessionId → Database.Observation → Prop}
+
+/-- Every committed position of keeper state `a` holds a written frame. -/
+def HoleFree (a : Sys Nat W (Database.Slot V) X) : Prop :=
+  ∀ slot ∈ (RTDB.Log.Logkeeper.journal a).history, slot.isSome = true
+
+/-- The keeper's obligation: a framed keeper step from a reachable state keeps the installed journal hole-free. -/
+def StepKeepsHoleFree (H : ChainHash D (Database.Slot V)) (d0 : D) (W X : Type) : Prop :=
+  ∀ a b : Sys Nat W (Database.Slot V) X, Reachable H d0 a → Step H d0 a b → Framed a b →
+    HoleFree a → HoleFree b
+
+/-- A database born cold has an empty journal, so no hole. -/
+theorem holeFree_init (root : Nat → Database.Slot V) (log0 : Nat → Nat → Database.Slot V) :
+    HoleFree (Sys.init (K := Nat) (W := W) (X := X) root log0) := by
+  intro slot mem
+  rw [RTDB.Log.Logkeeper.journal_init_empty] at mem
+  cases mem
+
+/-- A quiet step writes nothing to the head's segment. -/
+theorem framed_of_quiet {s t : Sys Nat W (Database.Slot V) X} (quiet : Quiet s t) : Framed s t := by
+  intro S hot declared longer
+  have same := quiet.1 S ⟨hot, declared⟩
+  exfalso
+  omega
+
+/-- A served append writes its frame. -/
+theorem framed_written {s : Sys Nat W (Database.Slot V) X} {S : Nat} {frame : Core.Framed V} :
+    Framed s (written s S (some frame)) := by
+  intro T _ _ longer
+  show (if T = S ∧ s.wlen T + 1 = s.wlen S + 1 then (some frame : Database.Slot V)
+    else s.log T (s.wlen T + 1)) ≠ none
+  split
+  · exact Option.some_ne_none _
+  · next other =>
+    exfalso
+    have grown : upd s.wlen S (s.wlen S + 1) T = s.wlen T + 1 := longer
+    rw [upd_apply] at grown
+    split at grown
+    · next same => exact other ⟨same, by rw [same]⟩
+    · omega
+
+/-- A served head inquiry writes nothing. -/
+theorem framed_invoked {s : Sys Nat W (Database.Slot V) X} {round : Nat} : Framed s (invoked s round) := by
+  intro T _ _ longer
+  exfalso
+  have same : s.wlen T = s.wlen T + 1 := longer
+  omega
+
+/-- A served claim installs a fresh segment and writes nothing to the head's segment: only a genesis (of a segment not
+yet declared) and a write change a write length, and a write installs nothing. -/
+theorem framed_claim {s t : Sys Nat W (Database.Slot V) X} {S : Nat} (step : Step H d0 s t)
+    (fresh : s.installed S = none) (installed : t.installed S ≠ none) : Framed s t := by
+  cases step with
+  | genesis T g _ absent _ =>
+    intro U _ declared longer
+    exfalso
+    have grown : upd s.wlen T (g.base - 1) U = s.wlen U + 1 := longer
+    rw [upd_apply] at grown
+    split at grown
+    · next same =>
+      subst same
+      exact declared absent
+    · omega
+  | write T r g installedAt gen _ fits => exact absurd fresh installed
+  | _ =>
+    intro U _ _ longer
+    exfalso
+    have same : s.wlen U = s.wlen U + 1 := longer
+    omega
+
+/-- Every move of the backend leaves the keepers alone or takes one framed keeper step. -/
+theorem Moves.framed {s t : Service W V X} {a : Act} (move : Moves H d0 home s a t) :
+    t.keeper = s.keeper ∨ (Step H d0 s.keeper t.keeper ∧ Framed s.keeper t.keeper) := by
+  cases move with
+  | idle => exact .inl rfl
+  | keep _ step quiet => exact .inr ⟨step, framed_of_quiet quiet⟩
+  | serve _ _ served _ =>
+    refine .inr ⟨served.step, ?_⟩
+    cases served with
+    | claim _ _ _ _ _ _ _ _ step fresh _ installed _ => exact framed_claim step fresh installed
+    | append => exact framed_written
+    | head => exact framed_invoked
+  | reclaim _ _ _ => exact .inl rfl
+
+/-- **The served history has no holes.** In every run of the Logkeeper-backed deployment, every slot of every
+database's served history at every time is a written frame (Bijection `SpineServed`'s `framed`). -/
+theorem served_framed (keeps : StepKeepsHoleFree H d0 W X)
+    (run : Run (machine (backend H d0 home others))) (time : Nat) (db : DatabaseId) :
+    ∀ slot ∈ ((run.state time).database db).journal.view.history, slot.isSome = true := by
+  have keeper : HoleFree (run.state time).log.keeper := by
+    induction time with
+    | zero =>
+      obtain ⟨root, log0, start, _⟩ := run.initial.1
+      rw [start]
+      exact holeFree_init root log0
+    | succ time ih =>
+      rcases Moves.framed (Next.log_project (run.next time)) with same | ⟨step, framed⟩
+      · rw [same]
+        exact ih
+      · exact keeps _ _ (reachable run time) step framed ih
+  intro slot mem
+  by_cases same : db = home
+  · rw [database_journal_home run time same] at mem
+    have mapped : slot ∈ (RTDB.Log.Logkeeper.journal (run.state time).log.keeper).history.mapIdx
+        (fun i slot => addressAt (i + 1) slot) := mem
+    obtain ⟨i, inside, found⟩ := List.mem_iff_getElem.mp mapped
+    rw [List.getElem_mapIdx] at found
+    rw [← found]
+    simp only [addressAt, Option.isSome_map]
+    exact keeper _ (List.getElem_mem ..)
+  · rw [database_journal_other run time same] at mem
+    simp [emptyJournal] at mem
+
+end HoleFree
+
 end RTDB.System.Compose.KeeperRun
