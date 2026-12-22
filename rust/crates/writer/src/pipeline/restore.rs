@@ -4,6 +4,8 @@
 //! history after the restore's time reads as never written from the `Restored` record on.
 //! A restore cannot be undone. The control plane keeps the undone head by forking it before the restore.
 
+use std::sync::Arc;
+
 use rtdb_fold_persisted::durable_roots::{ColdImage, ColdRoot};
 use rtdb_fold_persisted::durable_roots::retained::RegisteredRetainedRoot;
 use rtdb_log::{checked_head, log_anomaly, restorable_floor::RestorableFloor, write_anomaly};
@@ -64,9 +66,16 @@ impl RestoreAttempt<'_> {
 }
 
 impl super::WriterCore {
-    /// Publishes the newest restore of this log when the writer that appended it stopped, or failed, before the head
-    /// held its evidence. The next restore names this one, so without it the head admits no later restore either.
+    /// Finishes what the newest restore and the last floor raise of this log owe outside it, when the writer that appended
+    /// them stopped, or failed, first. Every part may run again.
     pub(super) async fn settle_last_restore(&self, writer_epoch: AppendAuthority) -> Result<()> {
+        self.publish_owed_restore(writer_epoch).await?;
+        self.end_unreadable_answers().await
+    }
+
+    /// Publishes the newest restore the head does not name. The next restore names this one, so without it the head admits
+    /// no later restore either.
+    async fn publish_owed_restore(&self, writer_epoch: AppendAuthority) -> Result<()> {
         let Some(seat) = self.db_log.seat() else { return Ok(()) };
         if seat.log.scoped_heads.is_none() { return Ok(()); }
         let observed = seat.log.observe_head().await.map_err(log_anomaly)?;
@@ -100,6 +109,34 @@ impl super::WriterCore {
             RestoreDebt::Settled => Ok(()),
             RestoreDebt::Newest | RestoreDebt::Diverged => Err(invalid_restore()),
         }
+    }
+
+    /// Ends the answers held for a reader at a cut the log has since undone, or raised its floor past.
+    pub(super) async fn end_unreadable_answers(&self) -> Result<()> {
+        let meta = Arc::clone(&self.state().transactions.head().meta);
+        let restored = meta.restores().last().map_or(0, |restore| restore.at);
+        let raised = match (meta.raised_floor(), self.db_log.seat()) {
+            (Some(raised), Some(seat)) => raised.position.min(super::flush::history_floor_in_force(&seat.log).await?),
+            _ => 0,
+        };
+        let floor = restored.max(raised);
+        if floor == 0 { return Ok(()); }
+        rtdb_reclaim_ledger::collection::CollectionRecords::new(&self.store)
+            .raise_held_answer_floor(self.options.database, floor).await
+    }
+
+    /// Finishes a restore whose record this writer just made durable, through the steps a starting or recovering writer
+    /// takes for an interrupted one.
+    async fn finish_restore(
+        &mut self, writer_epoch: AppendAuthority, at: Lsn, opening: Option<RestoredRecordOpening>,
+    ) -> Result<()> {
+        self.publish_last_restore(writer_epoch, at, opening).await?;
+        self.end_unreadable_answers().await?;
+        self.flush_read().register_roots(writer_epoch, None).await?;
+        if let Some(seat) = self.db_log.seat() {
+            self.arm_recovered_reaction_conversions(&seat.log).await?;
+        }
+        self.open_automatic_expiry().await
     }
 
     /// Records the restore at `at` in the retained index, then in the head. An interrupted attempt keeps its bytes.
@@ -248,23 +285,21 @@ impl Forks<'_> {
                 sections.push(rtdb_value::schema::Framed::encode(&edit)?);
             }
             let sections = rtdb_history::Entry::new(sections)?;
-            let restore_opening = self.database.writes().append_restore(writer_epoch, sections).await?;
+            let rewind = self.restored_deadlines(Version(restore.position), restore.cap, at_version, time).await?;
+            let restore_opening = self.database.writes().append_restore(writer_epoch, sections, rewind).await?;
             if let Err(error) = self.database.claim_committed_census(at_version, &stored_census).await {
                 tracing::warn!(database = %self.database.options.database, code = %error.code.name,
                     "Could not claim a restore census at its version");
             }
-            // The record is durable. A writer that cannot finish its evidence decides nothing more until recovery does.
-            if let Err(error) = self.database.publish_last_restore(writer_epoch, at_lsn, restore_opening).await {
+            // The record is durable. A writer that cannot finish it decides nothing more until recovery does.
+            if let Err(error) = self.database.finish_restore(writer_epoch, at_lsn, restore_opening).await {
                 self.database.writes().recover_unsettled();
                 return Err(error.with_prior_use_unknown());
             }
-            let seat = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
-            let seat_log = seat.log.clone();
-            let seat_segment = seat.segment();
-            self.reconcile_awake_row_deadlines(&seat_log, writer_epoch, &seat_segment, restore.position, restore.cap, restore.at, time).await?;
-            rtdb_reclaim_ledger::collection::CollectionRecords::new(&self.database.store)
-                .raise_held_answer_floor(self.database.options.database, restore.at).await?;
-            self.database.flush_read().register_roots(writer_epoch, None).await?;
+            if let Err(error) = self.report_restored_deadlines().await {
+                tracing::warn!(database = %self.database.options.database, code = %error.code.name,
+                    "The pool still holds timers of undone row deadlines; each finds its slot gone when it fires");
+            }
             // Jobs planned at the root before the restore read its files uncapped, so the next root must name the caps.
             if let Err(error) = self.database.flush_writer().publish_catalog(writer_epoch).await {
                 tracing::warn!(code = %error.code.name, "The publish after a restore did not finish; the next flush publishes the caps");
@@ -857,94 +892,53 @@ impl Forks<'_> {
         let RowDeadlineHead::Open(pre_roots) = log.read_row_deadline_head(base).await.map_err(log_anomaly)? else {
             return Ok(None);
         };
-        let head = self.database.state().transactions.head();
-        let restored_cut = rtdb_value::coord::TimedCut {
-            basis: rtdb_value::coord::Cut::new(self.database.options.database.into_bytes(), position),
-            system_time: cap,
+        let witnessed_upper = rtdb_log::KeeperTime::new(log).witness().await?.upper();
+        let Some(rewind) = self.restored_deadlines(Version(position), cap, Version(restore_at), witnessed_upper).await? else {
+            return Ok(None);
         };
-        let folded = rtdb_fold_persisted::persisted::folded_row_deadlines(
-            head, &self.database.buffers, &self.database.options.memory, restored_cut,
-        ).await?;
+        let (head, restored_cut) = (self.database.state().transactions.head(), rewind.cut);
         let pool = Pool::new(log.db.pool.name.as_str());
         let index = RowDeadlineIndex::new(objects, &self.database.options.memory, &pool, Db(log.database()));
-        if pre_roots == RowDeadlineRoots::default() && folded.is_empty() && !super::expiry::has_expiry_indexes(head, restored_cut) {
+        if pre_roots == RowDeadlineRoots::default() && rewind.folded.is_empty() && !super::expiry::has_expiry_indexes(head, restored_cut) {
             return Ok(None);
         }
-        let witnessed_upper = rtdb_log::KeeperTime::new(log).witness().await?.upper();
-        let (next, _) = index.stage_rewind(pre_roots, folded, restored_cut, restore_at, witnessed_upper).await?;
+        let (next, _) = index.stage_rewind(pre_roots, rewind).await?;
         let next = self.database.seed_automatic_expiry(head, &index, next, restored_cut, restore_at).await?;
         Ok(Some(next))
     }
 
-    #[allow(clippy::too_many_arguments)]
-    async fn reconcile_awake_row_deadlines(
-        &mut self,
-        log: &DatabaseLog,
-        writer_epoch: AppendAuthority,
-        seat_segment: &logkeeper_contract::SegmentRef,
-        position: u64,
-        cap: Timestamp,
-        restore_at: u64,
-        witnessed_upper: Timestamp,
-    ) -> Result<()> {
-        use rtdb_row_deadlines::{RowDeadlineIndex, armed_timers, pending_timers};
-        use rtdb_log::deadline::{RowDeadlineHead, RowDeadlineRoots};
-        use rtdb_store::register::Pool;
-
-        let Some(objects) = self.database.options.row_deadline_store.as_ref() else { return Ok(()); };
-        let head = self.database.state().transactions.head();
-        let restored_cut = rtdb_value::coord::TimedCut {
-            basis: rtdb_value::coord::Cut::new(self.database.options.database.into_bytes(), position),
+    /// What a restore to `position` recorded at `marker` returns the row deadlines to; `None` without a deadline store.
+    async fn restored_deadlines(
+        &self, position: Version, cap: Timestamp, marker: Version, witnessed_upper: Timestamp,
+    ) -> Result<Option<rtdb_row_deadlines::RestoredDeadlines>> {
+        if self.database.options.row_deadline_store.is_none() { return Ok(None); }
+        let cut = rtdb_value::coord::TimedCut {
+            basis: rtdb_value::coord::Cut::new(self.database.options.database.into_bytes(), position.0),
             system_time: cap,
         };
         let folded = rtdb_fold_persisted::persisted::folded_row_deadlines(
-            head, &self.database.buffers, &self.database.options.memory, restored_cut,
+            self.database.state().transactions.head(), &self.database.buffers, &self.database.options.memory, cut,
         ).await?;
+        Ok(Some(rtdb_row_deadlines::RestoredDeadlines { folded, cut, marker, witnessed_upper }))
+    }
+
+    /// Brings the pool's timers in step with the slots a restore settled. The timers the restore arms were armed before its
+    /// record, so this only withdraws those it undid.
+    async fn report_restored_deadlines(&self) -> Result<()> {
+        use rtdb_row_deadlines::{RowDeadlineIndex, armed_timers, pending_timers};
+        use rtdb_log::deadline::RowDeadlineHead;
+        use rtdb_store::register::Pool;
+
+        let options = &self.database.options;
+        let (Some(objects), Some(reporter)) = (&options.row_deadline_store, &options.due_reporter) else { return Ok(()) };
+        let log = &self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?.log;
+        let observed = log.head().await.map_err(log_anomaly)?;
+        let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed).await.map_err(log_anomaly)? else { return Ok(()) };
         let pool = Pool::new(log.db.pool.name.as_str());
-        let index = RowDeadlineIndex::new(objects, &self.database.options.memory, &pool, Db(log.database()));
-        let mut observed = log.observe_head().await.map_err(log_anomaly)?;
-        let mut settled = None;
-        for _ in 0..8 {
-            if !observed.matches_segment_tenure(seat_segment, writer_epoch.epoch.0, log.scoped_heads.is_some()) {
-                return Err(rtdb_log::no_writer());
-            }
-            let pre_roots = match log.read_row_deadline_head(&observed.head).await.map_err(log_anomaly)? {
-                RowDeadlineHead::Open(roots) => roots,
-                _ => return Ok(()),
-            };
-            if pre_roots == RowDeadlineRoots::default() && folded.is_empty() && !super::expiry::has_expiry_indexes(head, restored_cut) {
-                self.database.observe_automatic_expiry(None);
-                return Ok(());
-            }
-            let (next, reconciled) = index.stage_rewind(
-                pre_roots, folded.clone(), restored_cut, restore_at, witnessed_upper,
-            ).await?;
-            let next = self.database.seed_automatic_expiry(head, &index, next, restored_cut, restore_at).await?;
-            if next == pre_roots {
-                settled = Some((next, reconciled));
-                break;
-            }
-            match log.compare_row_deadline_roots(observed.head, next).await {
-                Ok(_) => {
-                    settled = Some((next, reconciled));
-                    break;
-                }
-                Err(logkeeper_contract::WriteError::Definite(Refusal::HeadMoved { .. })) => {
-                    observed = log.observe_head().await.map_err(log_anomaly)?;
-                }
-                Err(error) => return Err(write_anomaly(error)),
-            }
-        }
-        let (roots, reconciled) = settled.ok_or_else(|| log_anomaly(Refusal::Busy))?;
-        let next = index.next_automatic_expiry(roots).await?;
-        self.database.observe_automatic_expiry(next);
-        if let Some(reporter) = &self.database.options.due_reporter {
-            let armed: Vec<crate::due::RowDeadlineDue> = armed_timers(&reconciled).iter().map(crate::due::RowDeadlineDue::from).collect();
-            let fired: Vec<crate::due::RowDeadlineDue> = pending_timers(&reconciled).iter().map(crate::due::RowDeadlineDue::from).collect();
-            reporter.reconcile_row_deadlines(self.database.options.database, &armed, &fired).await?;
-        }
-        self.database.arm_recovered_reaction_conversions(log).await?;
-        Ok(())
+        let slots = RowDeadlineIndex::new(objects, &options.memory, &pool, Db(log.database())).all_slots(roots).await?;
+        let armed: Vec<crate::due::RowDeadlineDue> = armed_timers(&slots).iter().map(crate::due::RowDeadlineDue::from).collect();
+        let fired: Vec<crate::due::RowDeadlineDue> = pending_timers(&slots).iter().map(crate::due::RowDeadlineDue::from).collect();
+        reporter.reconcile_row_deadlines(options.database, &armed, &fired).await
     }
 
     async fn open_restore_base(&mut self, log: &DatabaseLog, head: &Versioned<Head>) -> Result<Option<rtdb_fold_persisted::durable_roots::RootRef>> {

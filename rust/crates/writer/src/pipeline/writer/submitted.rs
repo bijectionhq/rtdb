@@ -19,6 +19,8 @@ pub(crate) struct Append {
     pub(in crate::pipeline) entry: Entry<Record>,
     /// Rows removed by this control decision's head transition.
     pub(super) head_removals: rtdb_row_deadlines::RowRemovals,
+    /// What the restore this record decides returns the row deadlines to, reserved with the record.
+    pub(super) rewind: Option<Arc<rtdb_row_deadlines::RestoredDeadlines>>,
     pub(super) automatic_expiries: BTreeMap<rtdb_row_deadlines::ExpiryDeadline, bool>,
     pub(super) reaction_edits: bool,
     pub(super) reaction_receipts: Option<Arc<rtdb_fold_persisted::history::IndexHead>>,

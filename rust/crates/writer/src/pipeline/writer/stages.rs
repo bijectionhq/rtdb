@@ -102,6 +102,7 @@ mod tests {
                 coordinates: FrameCoordinates::aligned(i64::try_from(at).unwrap()),
             },
             head_removals: Default::default(),
+            rewind: None,
             automatic_expiries: BTreeMap::new(),
             reaction_edits: false,
             reaction_receipts: None,

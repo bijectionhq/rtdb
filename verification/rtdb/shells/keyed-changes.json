@@ -333,7 +333,7 @@
         "rust/crates/row-deadlines/src/reaction_cuts.rs"
       ],
       "require": {
-        "persisted rewind keeps superseded slots at their checkpoint addresses (R74)": "(?s)pub async fn stage_reaction_rewind.*?self\\.reaction_enrollments\\(historical\\).*?self\\.reaction_slots\\(historical, &entry\\).*?ReactionAddress::reopened_lane\\(&row, entry\\.layout\\(\\), marker\\)\\.unwrap_or_else\\(\\|\\| row\\.clone\\(\\)\\).*?changes\\.insert\\(reopened, state\\);"
+        "persisted rewind keeps superseded slots at their checkpoint addresses (R74)": "(?s)pub\\(super\\) async fn reaction_rewind.*?self\\.reaction_enrollments\\(historical\\).*?self\\.reaction_slots\\(historical, &entry\\).*?ReactionAddress::reopened_lane\\(&row, entry\\.layout\\(\\), marker\\)\\.unwrap_or_else\\(\\|\\| row\\.clone\\(\\)\\).*?changes\\.insert\\(reopened, state\\);"
       }
     },
     {

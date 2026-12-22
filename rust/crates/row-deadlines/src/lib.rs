@@ -215,6 +215,28 @@ pub fn pending_timers(slots: &BTreeMap<RowAddress, Slots>) -> Vec<RowDeadlineTim
     timers
 }
 
+/// What an in-place restore returns the row deadlines to. The writer reads it before the restore's record, so that the
+/// record and the rewound roots settle as one append and no crash between them leaves an undone deadline armed.
+#[derive(Clone)]
+pub struct RestoredDeadlines {
+    /// The slots live at `cut`.
+    pub folded: Armings,
+    pub cut: rtdb_value::coord::TimedCut,
+    /// The version of the restore's record.
+    pub marker: Version,
+    /// The latest instant a deadline undone by the restore can have fired at.
+    pub witnessed_upper: Timestamp,
+}
+
+#[cfg(test)]
+impl RestoredDeadlines {
+    /// A restore of reactions alone.
+    fn reactions(at: Version, cap: Timestamp, marker: Version) -> Self {
+        let cut = rtdb_value::coord::TimedCut { basis: rtdb_value::coord::Cut::new([1; 16], at.0), system_time: cap };
+        Self { folded: Armings::new(), cut, marker, witnessed_upper: cap }
+    }
+}
+
 /// The slot-index key range of every row of `table`.
 fn table_rows(table: &TableRef) -> Range<Vec<u8>> {
     let (start, end) = folded_table_range(table);
@@ -525,11 +547,10 @@ impl<'a> RowDeadlineIndex<'a> {
 
     /// Rewinds the slots under their history cap. The arming events ended by an inherited mask stay ended.
     pub async fn stage_rewind(
-        &self, roots: RowDeadlineRoots, mut folded: Armings,
-        cut: rtdb_value::coord::TimedCut, marker: u64, witnessed_upper: Timestamp,
+        &self, roots: RowDeadlineRoots, restored: RestoredDeadlines,
     ) -> Result<(RowDeadlineRoots, BTreeMap<RowAddress, Slots>)> {
+        let RestoredDeadlines { mut folded, cut, marker, witnessed_upper } = restored;
         self.drop_masked_armings(roots, &mut folded).await?;
-        let marker = Version(marker);
         let base = self.pages.root(roots.slots).await?;
         let mut edits = DeadlineEdits::default();
         let mut before = self.all_slots(roots).await?;
@@ -1211,10 +1232,14 @@ mod tests {
             basis: rtdb_value::coord::Cut::new(db.0.into_bytes(), 5), system_time: Timestamp(30),
         };
         let folded = BTreeMap::from([(row.clone(), BTreeMap::from([("owner".into(), original), ("later".into(), later)]))]);
-        let (rewound, restored) = destination.stage_rewind(masked, folded.clone(), cut, 8, Timestamp(45)).await.unwrap();
+        let (rewound, restored) = destination.stage_rewind(masked, RestoredDeadlines {
+            folded: folded.clone(), cut, marker: Version(8), witnessed_upper: Timestamp(45),
+        }).await.unwrap();
         assert_eq!(restored[&row].get("owner"), None);
         assert_eq!(restored[&row].get("later"), Some(Slot::Armed(later)));
-        let (_, restored_again) = destination.stage_rewind(rewound, folded, cut, 9, Timestamp(50)).await.unwrap();
+        let (_, restored_again) = destination.stage_rewind(rewound, RestoredDeadlines {
+            folded, cut, marker: Version(9), witnessed_upper: Timestamp(50),
+        }).await.unwrap();
         assert_eq!(restored_again, restored);
     }
 

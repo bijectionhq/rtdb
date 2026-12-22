@@ -268,6 +268,12 @@ A writer compares its log only with a head it still owns, since a successor may 
 Two writers can hold different valid bytes for one restore because a batch may be signed again at a later commit.
 The index keeps the first bytes and both writers publish those.
 
+The restore's record and its row-deadline rewind settle as one append, so no crash leaves a deadline of the undone history armed.
+Everything after the record runs again when a writer starts or recovers: the evidence, the end of answers held at undone cuts, the reaction conversions the restore brought back and the expiry coverage.
+The same step ends the answers below a floor raise that is already in force.
+A failure in any of these leaves the writer recovering, and the restore answers that its outcome is unknown.
+A scoped head names every birth before the segment holding it can be dropped, including a created database's.
+
 The [reclamation proof](../../verification/verus/restore_spans/reclaim.rs) runs any schedule of restores, checkpoints, reclaims, recoveries and writer replacements.
 Any restore may lose its writer between its record and its evidence, and records below a checkpoint may already be gone.
 The final head reports the same undone versions as an uninterrupted run.

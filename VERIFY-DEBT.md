@@ -1733,8 +1733,8 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(writer): keep an unpublished restore's record until the head holds its evidence.
   `receipt_seals::keep_restore_opening`, `WriterCore::last_restore_debt`, `require_settled_restore` and their calls in
   `drop_prepared_segments` and `park_cold_with` are unbuilt, as is `settle_last_restore` before them;
-  `cargo test --locked -p rtdb-writer -p rtdb-reclaim-ledger -p rtdb-log` remains unrun, and no test yet covers two writers
-  keeping different seals of one restore. Verus `restore_spans` verified 203 functions and rejected its 97 controls before
+  `cargo test --locked -p rtdb-writer -p rtdb-reclaim-ledger -p rtdb-log` remains unrun, and the tests added since for an unpublished
+  restore, rival seals and a replaced writer are unrun. Verus `restore_spans` verified 203 functions and rejected its 97 controls before
   the rebase onto the `Kept` and `Serving` recovery tokens; `reclaim::resume` now goes through them and that version, with
   its `resume_unsettled` control, has not been checked. The `receipt_lifetime` controls were not run. The
   `restore-chain` laws match the source and reject their new mutants under a direct `re.search`; the shell gate was not run.
@@ -1781,3 +1781,13 @@ Written, not run (no cargo, no terraform under the owner rule):
   `cargo test --locked -p rtdb-adapter-api --lib remaining_answer_payloads`, and the held count cases of `rtdb-typed-memory`, `rtdb-adapter-server` and `rtdb-conformance`;
   Verus `contributor_page` (baseline, `same_charge`, `prefix_charge`, `one_byte_short` and the controls `frame_*` and `whole_accepts_prefix`);
   shell `test_held_count_contributor_admission_and_page_boundaries`, whose row cap and byte cap mutants named code that no longer existed and now target the live calls.
+
+- fix(writer): settle a restore's row deadlines with its record and finish the rest on start and recovery.
+  `RestoredDeadlines`, `Append::rewind`, `finish_restore`, `end_unreadable_answers`, `restored_deadlines`,
+  `report_restored_deadlines`, `owes_birth_copy` and `ensure_durable_birth` are unbuilt, as are the new tests in
+  `pipeline/tests/seated.rs` and `pipeline/tests/adapter.rs` and the ported `rtdb-row-deadlines` tests;
+  `cargo test --locked -p rtdb-writer -p rtdb-row-deadlines -p rtdb-log -p rtdb-reclaim-ledger -p rtdb-adapter-server`
+  remains unrun. Verus `retained_watch_ack` has a new opaque `RestoredDeadlines` stub and was not checked. The changed
+  laws in `shells/{inherited-restore,keyed-changes,reaction-debt,restore-chain,row-deadline-head,staged-publication}.json`
+  and their mutants were not run. No test covers a created birth whose first writer stops before publishing it, nor a
+  crash between a floor raise and the end of its held answers.

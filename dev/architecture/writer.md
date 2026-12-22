@@ -410,7 +410,7 @@ Log encodes and checks each `ResolvedGroup` via `Authority::prepare`, claims and
 Apply consumes `LoggedGroup` in `Writes::publish_staged_burst`, installs the committed prefix, and returns `(waiters, AppliedGroup { receipts, positions, full_evidence })` so the burst loop enqueues deferred full-pack archiving on `EvidenceArchiver` and answers callers in exact submission order.
 The inclusive range from the first accepted LSN to the confirmed tail replaces a second per-write position vector.
 Contiguity and equal waiter count come from confirmation, including a singleton at the maximum LSN.
-Rolled-segment evidence (`keep_rolled_evidence`) remains synchronous inside Apply rather than offloading to `EvidenceArchiver`, because `keep_segment_evidence` seals closed predecessor packs and persists fork-birth evidence (`ensure_durable_fork_birth`) that must be durable before replying or permitting predecessor segment retirement.
+Rolled-segment evidence (`keep_rolled_evidence`) remains synchronous inside Apply rather than offloading to `EvidenceArchiver`, because `keep_segment_evidence` seals closed predecessor packs and persists birth evidence (`ensure_durable_birth`) that must be durable before replying or permitting predecessor segment retirement.
 Each claimed submit starts one child task to drive the batch while the writer works on other decisions or publications.
 The FIFO owns the task handle, the prepared writes and their admissions until ordered observation.
 Dropping the handle aborts the task, and a failed join yields an unknown outcome.

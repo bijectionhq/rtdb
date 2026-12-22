@@ -234,18 +234,29 @@ impl WriteView<'_> {
         }
     }
 
-    async fn ensure_durable_fork_birth(
+    /// Whether `segment` holds the birth the head must name before these records go. A scoped head names every birth. An
+    /// unscoped log archives only a forked one.
+    async fn owes_birth_copy(&self, log: &DatabaseLog, segment: &SegmentRef) -> Result<bool> {
+        if log.scoped_heads.is_some() && matches!(segment.genesis.predecessor, logkeeper_contract::Predecessor::Empty) {
+            return Ok(true);
+        }
+        self.is_forked_genesis_segment(segment).await
+    }
+
+    /// Copies the birth out of its segment. The writer that appended it can stop before the head names it, and a later
+    /// writer opens from a checkpoint above it.
+    async fn ensure_durable_birth(
         &self, epoch: super::AppendAuthority, log: &DatabaseLog, segment: &SegmentRef, through: Lsn,
     ) -> Result<()> {
-        if through < segment.genesis.base || !self.is_forked_genesis_segment(segment).await? {
+        if through < segment.genesis.base || !self.owes_birth_copy(log, segment).await? {
             return Ok(());
         }
         if let Some(registers) = &log.scoped_heads {
-            if registers.fork_birth(&log.db).await.map_err(log_error)?.is_some() {
+            if registers.birth(&log.db).await.map_err(log_error)?.is_some() {
                 return Ok(());
             }
             let birth = rtdb_log::sealed_frame::SealedBirth::from_batch(log.frame_batch(segment, segment.genesis.base).await?)?;
-            registers.publish_fork_birth(&birth).await.map_err(log_error)?;
+            registers.publish_birth(&birth).await.map_err(log_error)?;
             return Ok(());
         }
         let options = &self.database.options;
@@ -278,12 +289,12 @@ impl WriteView<'_> {
         archive.publish(pack).await
     }
 
-    async fn require_durable_fork_birth(&self, log: &DatabaseLog, segment: &SegmentRef) -> Result<()> {
-        if !self.is_forked_genesis_segment(segment).await? {
+    async fn require_durable_birth(&self, log: &DatabaseLog, segment: &SegmentRef) -> Result<()> {
+        if !self.owes_birth_copy(log, segment).await? {
             return Ok(());
         }
         let durable = match &log.scoped_heads {
-            Some(registers) => registers.fork_birth(&log.db).await.map_err(log_error)?.is_some(),
+            Some(registers) => registers.birth(&log.db).await.map_err(log_error)?.is_some(),
             None => {
                 let options = &self.database.options;
                 Archive::new(self.database.store.as_ref(), &options.domain, options.database, log.verifier.replication()).birth().await?.is_some()
@@ -341,7 +352,7 @@ impl WriteView<'_> {
         &self, epoch: super::AppendAuthority, log: &DatabaseLog, head: &Versioned<Head>, segment: &SegmentRef, through: Lsn,
     ) -> Result<()> {
         self.keep_evidence(epoch, log, head, segment, through, true).await?;
-        self.ensure_durable_fork_birth(epoch, log, segment, through).await
+        self.ensure_durable_birth(epoch, log, segment, through).await
     }
 
     async fn keep_evidence(
@@ -411,7 +422,7 @@ impl WriteView<'_> {
         use rtdb_fold_persisted::durable_roots::{ColdRoot, object_at};
 
         if segment.genesis.base > through { return Ok(()); }
-        self.require_durable_fork_birth(log, segment).await?;
+        self.require_durable_birth(log, segment).await?;
         let database = self.database.options.database;
         let image = object_at(self.database.store.as_ref(), database, coverage.through, rtdb_fold_persisted::durable_roots::RootNamed::Checkpoint(&coverage.reference())).await?;
         if log.database() != database || logkeeper_contract::root_digest(&image.root) != coverage.root {

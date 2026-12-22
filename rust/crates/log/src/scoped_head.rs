@@ -898,14 +898,6 @@ impl ScopedHeadRegisters {
         Err(Refusal::Busy)
     }
 
-
-    pub async fn publish_fork_birth(&self, birth: &crate::sealed_frame::SealedBirth) -> ReadResult<()> {
-        if !birth.is_forked() {
-            return Err(Refusal::Corrupted);
-        }
-        self.publish_birth(birth).await
-    }
-
     pub async fn read(&self, db: &DbRef, restore: Option<&RestoreTurn>) -> ReadResult<HeadObservation> {
         self.read_view(db, HeadView::Current(restore)).await
     }

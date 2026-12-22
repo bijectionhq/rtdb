@@ -1112,6 +1112,7 @@ impl FlushWriter<'_> {
         let raised = self.database.floor_raise_pending().await?;
         if raised {
             self.database.flush_read().advance_history_floor(writer_epoch).await?;
+            self.database.end_unreadable_answers().await?;
         }
         self.database.retire_staging_releases(writer_epoch).await?;
         if raised { self.publish_raised_floor(writer_epoch).await.map(Some) } else { Ok(None) }

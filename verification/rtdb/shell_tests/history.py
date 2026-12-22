@@ -1933,7 +1933,7 @@ class HistoryShellTests(ShellCase):
              ".chain_update(birth).chain_update(armed.event_id.as_bytes())", ".chain_update(armed.event_id.as_bytes())"),
             ("fired-row-dues", "an inherited reaction wake starts armed with a child-specific event",
              "let slot = Slot::Armed(Armed { event_id, ..armed });", "let slot = slot;"),
-            ("reaction-debt", "fork and rewind route the resulting slots through the same debt-maintaining fold",
+            ("reaction-debt", "a fork routes the resulting slots through the debt-maintaining fold",
              "let child = self.stage_rows(child, slots).await?;", ""),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))

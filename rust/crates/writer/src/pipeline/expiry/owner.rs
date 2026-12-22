@@ -86,10 +86,6 @@ impl WriterCore {
         Ok(())
     }
 
-    pub(in crate::pipeline) fn observe_automatic_expiry(&mut self, next: Option<i64>) {
-        self.row_expiry.observed(next);
-    }
-
     /// Projects the folded expiry entries at a birth, first admission, or restore.
     /// The seat publishes the coverage marker with the complete root.
     pub(in crate::pipeline) async fn seed_automatic_expiry(

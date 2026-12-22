@@ -6275,3 +6275,171 @@ async fn parked_recovery_preserves_oldest_first_order_behind_older_unretired_pre
     assert!(pending.iter().any(|(id, rec)| *id == uuid::Uuid::from_u128(s2.id.0) && rec.state == SegmentRetirementState::Pending));
     drop(woken);
 }
+
+/// A database under scoped heads with one write a restore keeps and one it undoes.
+async fn restorable(cell: &Cell) -> (DatabaseLog, WriterCore, Timestamp) {
+    let log = cell.logs.scoped_log(1, DATABASE);
+    let empty = ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).unwrap();
+    rtdb_fold_persisted::durable_roots::put_birth_root(cell.store.as_ref(), DATABASE, &empty, None).await.unwrap();
+    let cold = log.create(empty.root).await.unwrap();
+    let mut writer = wake(cell, &log, cold).await;
+    cell.at(100);
+    let kept = writer.apply_transaction(&put(1, 1, "kept")).await.unwrap();
+    cell.at(200);
+    writer.apply_transaction(&put(2, 2, "undone")).await.unwrap();
+    cell.at(300);
+    (log, writer, kept.system_time)
+}
+
+/// The newest restore the head names.
+async fn named_restore(log: &DatabaseLog) -> Option<u64> {
+    log.observe_head().await.unwrap().last_restore(&log.db).unwrap().map(|restore| restore.marker_version().0)
+}
+
+fn folded_restore(writer: &WriterCore) -> Option<u64> {
+    writer.head().meta.last_restore_marker().map(|marker| marker.0)
+}
+
+#[tokio::test]
+async fn a_replacement_publishes_the_restore_its_predecessor_only_recorded() {
+    for lost in ["/restore-openings/", "/restore-versions/"] {
+        let cell = Cell::new();
+        let (log, mut writer, kept) = restorable(&cell).await;
+        cell.faults.fail_next_write(lost);
+        writer.forks().restore_to(kept).await.unwrap_err();
+        assert_eq!(cell.faults.failures(), 1, "{lost}");
+        let recorded = folded_restore(&writer).expect("the restore's record is durable");
+        assert_eq!(named_restore(&log).await, None, "the head was not reached after {lost}");
+        assert!(writer.require_settled_restore(&log.observe_head().await.unwrap()).is_err(), "its record cannot be let go");
+        drop(writer);
+
+        let mut successor = n1_idle_floor_failover(&cell, &log).await;
+        assert_eq!(folded_restore(&successor), Some(recorded));
+        assert_eq!(named_restore(&log).await, Some(recorded), "{lost}");
+        assert_eq!(super::visible_docs(&successor).await, 1, "the undone write stays undone");
+
+        // The next restore names this one, so the head must hold it.
+        cell.at(400);
+        let again = successor.apply_transaction(&put(3, 3, "kept again")).await.unwrap();
+        cell.at(500);
+        successor.apply_transaction(&put(4, 4, "undone again")).await.unwrap();
+        cell.at(600);
+        successor.forks().restore_to(again.system_time).await.unwrap();
+        assert_eq!(named_restore(&log).await, folded_restore(&successor));
+        assert_ne!(named_restore(&log).await, Some(recorded));
+        assert_eq!(super::visible_docs(&successor).await, 2);
+    }
+}
+
+#[tokio::test]
+async fn a_writer_finishes_its_own_unpublished_restore_before_its_next_write() {
+    let cell = Cell::new();
+    let (log, mut writer, kept) = restorable(&cell).await;
+    cell.faults.fail_next_write("/restore-openings/");
+    writer.forks().restore_to(kept).await.unwrap_err();
+    let recorded = folded_restore(&writer).expect("the restore's record is durable");
+    assert_eq!(named_restore(&log).await, None);
+
+    let handle = crate::WriterHandle::new(writer);
+    cell.at(400);
+    let next = handle.transact(put(3, 3, "after")).await.unwrap();
+    assert!(next.basis.position() > recorded);
+    assert_eq!(named_restore(&log).await, Some(recorded));
+}
+
+#[tokio::test]
+async fn a_replaced_writer_refuses_to_judge_its_restores_by_a_successors_head() {
+    let cell = Cell::new();
+    let (log, writer, kept) = restorable(&cell).await;
+    let authority = writer.authority().unwrap();
+    let mut successor = n1_idle_floor_failover(&cell, &log).await;
+    let no_writer = rtdb_log::no_writer().code;
+    let moved = log.observe_head().await.unwrap();
+    assert_eq!(writer.require_settled_restore(&moved).unwrap_err().code, no_writer);
+    assert_eq!(writer.settle_last_restore(authority).await.unwrap_err().code, no_writer);
+
+    // The head now names a restore the replaced writer never folded. That is a lost seat, not a corrupt head.
+    successor.forks().restore_to(kept).await.unwrap();
+    let restored = log.observe_head().await.unwrap();
+    assert!(named_restore(&log).await.is_some());
+    assert_eq!(writer.require_settled_restore(&restored).unwrap_err().code, no_writer);
+    assert_eq!(writer.settle_last_restore(authority).await.unwrap_err().code, no_writer);
+    assert_eq!(log.observe_head().await.unwrap().head, restored.head, "it writes nothing to the head it lost");
+}
+
+/// The evidence of one restore record under two seals of its batch, the second signed at a later commit.
+fn rival_restore_evidence() -> [rtdb_log::sealed_frame::SealedRestore; 2] {
+    use logkeeper_contract::{DbId, FeedKey, KeeperId, LOG_FORMAT, Member, SegmentGenesis, Signer, Zone, chain_base, plain_root};
+    use rtdb_history::frame_header::{
+        ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening, HeaderCommitment,
+        RestoredControlFields, RestoredRecordOpening, hiding_digest, record_leaf, restore_open_salt,
+    };
+    use rtdb_log::{sealed_frame::{SealedFrames, SealedRestore}, writer_seal::WriterSeal};
+
+    let signer = Signer::generate().unwrap();
+    let at = Lsn(1);
+    let db = DbRef { cell: CellId::new("cell").unwrap(), pool: logkeeper_testkit::test_pool("pool"), db: DbId(7) };
+    let genesis = logkeeper_testkit::bind_writer(SegmentGenesis {
+        writer_binding: logkeeper_testkit::unbound_writer(),
+        format: LOG_FORMAT, feed_key: FeedKey::for_database(db.db), db, writer: [1; 32],
+        writer_node: NodeId(1), segment_key: signer.public_key(), base: at, predecessor: Predecessor::Empty,
+        members: (1..=3).map(|id| Member {
+            keeper: KeeperId(id), zone: Zone::new(format!("euw1-az{id}")).unwrap(),
+            store: logkeeper_contract::StoreIncarnation::volatile(KeeperId(id)),
+        }).collect(),
+        masking_base: Lsn(0), nonce: 1, last_allowed: Lsn(logkeeper_contract::MAX_SEGMENT_RECORDS),
+    });
+    let record_salt = [0xaa; 32];
+    let opening = RestoredRecordOpening {
+        fields: RestoredControlFields {
+            marker_position: at, marker_version: Version(1), cap_position: Version(0), cap_time_micros: Some(400),
+            previous_marker: None, restore_time_micros: Some(900),
+        },
+        salt: restore_open_salt(&record_salt),
+    };
+    let frame = FrameOpening {
+        header: FrameHeader::Continuing(ContinuingHeader {
+            segment: genesis.id(), idle_rounds: Vec::new(), time: ContinuingTime::Untimed,
+            coordinates: FrameCoordinates::default(), digest: hiding_digest(&record_salt, b"restored-record"),
+            commitment: Some(HeaderCommitment::Restore(opening.digest().unwrap())),
+        }),
+        record_leaf: record_leaf(&record_salt, b"restored-record"),
+    };
+    let root = plain_root(at, [frame.commitment().unwrap()].into_iter()).unwrap();
+    [at, Lsn(2)].map(|commit| {
+        let seal = BatchSeal::sign_batch(&signer, genesis.id(), at, Lsn(0), chain_base(genesis.id()), [9; 32], root, commit);
+        let sealed = WriterSeal { genesis: genesis.clone(), seal: Some(seal) };
+        let frame = SealedFrames::open(sealed.clone(), vec![frame.clone()], logkeeper_contract::Replication::Standard)
+            .unwrap().take(at).unwrap().frame;
+        SealedRestore { sealed, frame, opening }
+    })
+}
+
+#[tokio::test]
+async fn two_writers_with_different_seals_of_one_restore_publish_the_evidence_kept_first() {
+    use rtdb_history::frame_facts::AlignedFacts;
+    use rtdb_reclaim_ledger::receipt_seals::{keep_restore_opening, restore_marker};
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let writer = wake(&cell, &handle, cold).await;
+    let replication = logkeeper_contract::Replication::Standard;
+    let [first, rival] = rival_restore_evidence();
+    let db = first.sealed.genesis.db.clone();
+    let database = rtdb_log::log_address::database(&db);
+    assert_ne!(first.encode(&AlignedFacts).unwrap(), rival.encode(&AlignedFacts).unwrap());
+
+    // The first writer stops after its evidence is kept and before the restore's version resolves to it.
+    let publication = writer.flush_read().publications().unwrap().publication();
+    cell.faults.fail_next_write("/restore-versions/");
+    keep_restore_opening(publication.store.as_ref(), "test", database, first.clone(), &AlignedFacts, replication).await.unwrap_err();
+    publication.keys.publish().await.unwrap();
+    assert_eq!(cell.faults.failures(), 1);
+
+    let publication = writer.flush_read().publications().unwrap().publication();
+    let kept = keep_restore_opening(publication.store.as_ref(), "test", database, rival, &AlignedFacts, replication).await.unwrap();
+    publication.keys.publish().await.unwrap();
+    assert_eq!(kept, first, "the later writer publishes what the index already holds");
+    assert_eq!(restore_marker(cell.store.as_ref(), "test", &db, Version(1), &AlignedFacts).await.unwrap(), Some(first));
+}

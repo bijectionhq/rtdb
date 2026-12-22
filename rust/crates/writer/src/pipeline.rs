@@ -667,6 +667,10 @@ impl WriterCore {
             if let Some(seat) = self.db_log.seat() {
                 writer::row_deadlines::settle(&seat.log).await?;
                 self.upgrade_reaction_debt(&seat.log, writer_epoch).await?;
+                // An append arms the conversions it decides before its record; those a restore brings back follow its record.
+                if self.state().transactions.head().meta.restores().last().is_some() {
+                    self.arm_recovered_reaction_conversions(&seat.log).await?;
+                }
             }
             // No root of this writer may cover, and so let go, a restore the head does not name yet.
             self.settle_last_restore(writer_epoch).await?;

@@ -3289,10 +3289,12 @@ impl Writes<'_> {
 
     pub(super) async fn append_restore(
         &mut self, writer_epoch: AppendAuthority, sections: rtdb_history::Entry,
+        rewind: Option<rtdb_row_deadlines::RestoredDeadlines>,
     ) -> Result<Option<rtdb_history::frame_header::RestoredRecordOpening>> {
         Box::pin(async move {
             let mut write = self.reserve_control(writer_epoch, Record::Beacon)?;
             write.entry.sections = sections;
+            write.rewind = rewind.map(Arc::new);
             self.database.write_view().require_append_admitted(&write.entry)?;
             let mut authority = self.database.write_view().append_authority(writer_epoch.epoch)?;
             let Appended { accepted, restore_opening } = match authority.append(vec![write]).await {
@@ -3328,6 +3330,7 @@ impl Writes<'_> {
             staged_tx: None,
             _admission: None,
             head_removals: Default::default(),
+            rewind: None,
             automatic_expiries: BTreeMap::new(),
             reaction_edits: false,
             reaction_receipts: None,
@@ -3497,6 +3500,7 @@ fn stage_ordered(
         staged_tx: Some(staged_tx),
         _admission: None,
         head_removals: Default::default(),
+        rewind: None,
         automatic_expiries,
         reaction_edits: false,
         reaction_receipts: None,

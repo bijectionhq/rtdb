@@ -1536,7 +1536,7 @@ async fn heads_reports_the_fork_cut_until_the_first_own_raise() {
     }).unwrap();
     writer.send(at, vec![evidence_record_with_birth(writer.segment().id, b"birth", Some(Birth::Forked(fork)))]).unwrap().await.unwrap();
     let birth = SealedBirth::from_batch(child_log.frame_batch(writer.segment(), at).await.unwrap()).unwrap();
-    child_log.scoped_heads.as_ref().unwrap().publish_fork_birth(&birth).await.unwrap();
+    child_log.scoped_heads.as_ref().unwrap().publish_birth(&birth).await.unwrap();
     let awake = fixture.read(principal.clone(), &[query(child)]).await.pop().unwrap();
     assert!(matches!(awake.head, Some(Kind::Awake(_))));
     let floor = awake.restorable_floor.unwrap();
@@ -1660,7 +1660,7 @@ fn heads_reports_the_declared_loss_successors_surviving_basis() {
     let at = Lsn(succ_hot.value.recorded().0 + 1);
     succ_writer.send(at, vec![evidence_record_with_birth(succ_writer.segment().id, b"loss-birth", Some(Birth::Forked(loss_birth)))]).unwrap().await.unwrap();
     let birth = SealedBirth::from_batch(successor_log.frame_batch(succ_writer.segment(), at).await.unwrap()).unwrap();
-    successor_log.scoped_heads.as_ref().unwrap().publish_fork_birth(&birth).await.unwrap();
+    successor_log.scoped_heads.as_ref().unwrap().publish_birth(&birth).await.unwrap();
 
     let answered = fixture.read(reader(&["orders"]).await, &[query(successor)]).await.pop().unwrap();
     assert!(matches!(answered.head, Some(Kind::Awake(_))), "{:?}", answered.head);

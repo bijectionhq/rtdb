@@ -6,14 +6,13 @@ use rtdb_log::deadline::RowDeadlineRoots;
 use rtdb_store::value_envelope::{decode_value, encode_value};
 use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
 
-use super::{DeadlineEdits, DeadlineTransition, KeyNamespace, RootRef, RowDeadlineIndex, TreeEdits, invalid, prefix_keys, strictly_after};
+use super::{KeyNamespace, RootRef, RowDeadlineIndex, TreeEdits, invalid, prefix_keys, strictly_after};
 
 const FORMAT: u32 = 8;
 
 pub(super) struct ReactionRewind {
     pub(super) historical: RowDeadlineRoots,
     pub(super) rows: BTreeMap<RowAddress, Slots>,
-    rearmed: BTreeMap<RowAddress, Slots>,
 }
 
 impl RowDeadlineIndex<'_> {
@@ -117,18 +116,6 @@ impl RowDeadlineIndex<'_> {
         Ok(self.reaction_cut(roots, Version(u64::MAX)).await?.is_some_and(|(latest, _)| latest < marker))
     }
 
-    pub async fn stage_reaction_rewind(
-        &self, roots: RowDeadlineRoots, at: Version, cap: Timestamp, marker: Version,
-    ) -> Result<(RowDeadlineRoots, BTreeMap<RowAddress, Slots>)> {
-        let Some(plan) = self.reaction_rewind(roots, at, cap, marker).await? else { return Ok((roots, BTreeMap::new())); };
-        let base = self.pages.root(roots.slots).await?;
-        let mut edits = DeadlineEdits::default();
-        self.edit_reaction_rewind(roots, plan.historical, marker, &mut edits.slots).await?;
-        self.edit_rows(base.as_ref(), plan.rows, DeadlineTransition::Transaction, true, &mut edits).await?;
-        let next = self.commit_deadline_edits(roots, base.as_ref(), edits.slots, edits.fired, Some(marker)).await?;
-        Ok((next, plan.rearmed))
-    }
-
     pub(super) async fn reaction_rewind(
         &self, roots: RowDeadlineRoots, at: Version, cap: Timestamp, marker: Version,
     ) -> Result<Option<ReactionRewind>> {
@@ -138,19 +125,15 @@ impl RowDeadlineIndex<'_> {
         for entry in self.reaction_enrollments(roots).await? {
             changes.extend(self.reaction_slots(roots, &entry).await?.into_keys().map(|row| (row, Slots::default())));
         }
-        let mut rearmed = BTreeMap::new();
         for entry in self.reaction_enrollments(historical).await? {
             for (row, archived) in self.reaction_slots(historical, &entry).await? {
                 let current = self.slots(roots, &row).await?;
                 let state = archived.rewind_reaction(Some(&current), cap, marker.0, at.0);
                 let reopened = ReactionAddress::reopened_lane(&row, entry.layout(), marker).unwrap_or_else(|| row.clone());
-                if current != state || reopened != row {
-                    rearmed.insert(reopened.clone(), state.clone());
-                }
                 changes.insert(reopened, state);
             }
         }
-        Ok(Some(ReactionRewind { historical, rows: changes, rearmed }))
+        Ok(Some(ReactionRewind { historical, rows: changes }))
     }
 
     pub(super) async fn edit_reaction_rewind(
@@ -207,6 +190,7 @@ fn cut_version(key: &[u8]) -> Result<Version> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::RestoredDeadlines;
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_history::row_deadline::{Slot, restored_deadline_event_id};
     use rtdb_store::register::{Db, Pool, RegisterStore};
@@ -268,7 +252,7 @@ mod tests {
         let index = RowDeadlineIndex::new(&objects, &memory, &Pool::new("source"), Db(Uuid::from_u128(1)));
         let legacy = index.record_reaction_cut(RowDeadlineRoots::default(), Version(2)).await.unwrap();
         let marker = Version(3);
-        let (rewound, _) = index.stage_reaction_rewind(legacy, Version(1), Timestamp(10), marker).await.unwrap();
+        let (rewound, _) = index.stage_rewind(legacy, RestoredDeadlines::reactions(Version(1), Timestamp(10), marker)).await.unwrap();
         let trimmed = index.trim_reaction_cuts_below(rewound, marker).await.unwrap();
         assert_eq!(index.reaction_cut_roots(trimmed).await.unwrap(), BTreeSet::from([trimmed.slots.unwrap()]));
         assert_eq!(index.reaction_cut(trimmed, marker).await.unwrap(), Some((marker, trimmed)));
@@ -405,7 +389,7 @@ mod tests {
 
         target.copy_from(&source, roots).await.unwrap();
         assert_eq!(target.reaction_debt(roots, &place).await.unwrap(), ReactionDebt::default());
-        let (roots, _) = target.stage_reaction_rewind(roots, Version(3), Timestamp(10), Version(6)).await.unwrap();
+        let (roots, _) = target.stage_rewind(roots, RestoredDeadlines::reactions(Version(3), Timestamp(10), Version(6))).await.unwrap();
         assert_eq!(target.reaction_enrollment(roots, id).await.unwrap().unwrap().enrolled_at, Version(2));
         let actual = target.slots(roots, &row).await.unwrap().get(REACTION_PURPOSE).unwrap();
         let Slot::Armed(armed) = actual else { panic!("expected a rearmed reaction"); };
@@ -418,7 +402,7 @@ mod tests {
         assert_eq!((debt.armed(), debt.fired(), debt.earliest_armed_at_micros()), (0, 1, None));
         let mut slots = target.slots(fired, &row).await.unwrap();
         assert!(slots.consume_reaction(rekey, 3, || unreachable!()).unwrap().is_none());
-        assert_eq!(target.stage_reaction_rewind(fired, Version(3), Timestamp(10), Version(6)).await.unwrap().0, fired);
+        assert_eq!(target.stage_rewind(fired, RestoredDeadlines::reactions(Version(3), Timestamp(10), Version(6))).await.unwrap().0, fired);
     }
 
     #[tokio::test]

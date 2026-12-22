@@ -470,10 +470,10 @@ class TransactionShellTests(ShellCase):
              "rows.insert(wake.row, slots);", ("",)),
             ("conversion retires the superseded slot and stages its successor rows in one fold",
              "BTreeMap::from([(old_address.row().clone(), Slots::default())])", ("BTreeMap::new()",)),
-            ("fork and rewind route the resulting slots through the same debt-maintaining fold",
+            ("a fork routes the resulting slots through the debt-maintaining fold",
              "self.stage_rows(child, slots).await", ("Ok(child)",)),
-            ("fork and rewind route the resulting slots through the same debt-maintaining fold",
-             "self.edit_rows(base.as_ref(), plan.rows, DeadlineTransition::Transaction, true, &mut edits).await?;", ("",)),
+            ("a restore routes the rewound slots through the debt-maintaining fold",
+             "self.edit_rows(base.as_ref(), changes, DeadlineTransition::Transaction, checkpoint.is_some(), &mut edits).await?;", ("",)),
             (bounded, "let counts = self.debt_counts(&root, place).await?;",
              ("let _ = self.all_slots(roots).await?;\n        let counts = self.debt_counts(&root, place).await?;",)),
             (bounded, "let earliest = if counts.has_armed() { self.first_armed_due(&root, place).await? } else { None };",
@@ -4022,7 +4022,7 @@ class TransactionShellTests(ShellCase):
     def test_a_reaction_restore_and_its_checkpoint_use_the_deciding_slot_root(self):
         law = "the reaction checkpoint is reserved with its decided frame and the restore reuses the slot tree (R73)"
         for original, mutants in (
-            ("index.stage_reaction_rewind(roots, rewind.position, rewind.cap, rewind.at).await?",
+            ("index.stage_rewind(roots, rewind.clone()).await?",
              ("(roots, BTreeMap::new())",)),
             ("index.record_reaction_cut(next, reactions.version()).await?", ("next",)),
         ):

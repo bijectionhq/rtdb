@@ -11,8 +11,8 @@ One database whose head says forked or SucceedsLoss keeps its signed birth in it
 copy exists: the scoped head's birth slot when its heads are scoped, the seal Archive's birth pack otherwise.
 
 Production correspondence (`shells/inherited-restore.json`, `shells/terminal-successor.json`):
-- `rust/crates/writer/src/pipeline/cut_evidence.rs`: `keep_segment_evidence` runs `ensure_durable_fork_birth`
-  (`keepBirth`), and `puncture_segment_records` runs `require_durable_fork_birth` before any prefix disposal
+- `rust/crates/writer/src/pipeline/cut_evidence.rs`: `keep_segment_evidence` runs `ensure_durable_birth`
+  (`keepBirth`), and `puncture_segment_records` runs `require_durable_birth` before any prefix disposal
   (`Step.dispose`), covering `drop_covered_segments`, `drop_parked_segment` and the cold restore's undropped
   segments.
 - `rust/crates/log/src/scoped_head.rs`: the matching-tag CAS keeps the scoped envelope's birth slot in the single head register (`Step.move`).
@@ -39,14 +39,14 @@ structure Evidence where
   archive : Bool
   deriving DecidableEq
 
-/-- The durable copy `require_durable_fork_birth` reads. -/
+/-- The durable copy `require_durable_birth` reads. -/
 def durable (e : Evidence) : Bool := if e.«scoped» then e.slot else e.archive
 
 /-- The birth is readable from the log or from its durable copy. -/
 def retained (e : Evidence) : Bool := !e.forked || e.genesis || durable e
 
 structure Guards where
-  /-- `puncture_segment_records` calls `require_durable_fork_birth`. -/
+  /-- `puncture_segment_records` calls `require_durable_birth`. -/
   require : Bool
   /-- The rehome CAS preserves the scoped birth slot. -/
   carry : Bool
@@ -55,7 +55,7 @@ structure Guards where
 
 def Guards.code : Guards := ⟨true, true, true⟩
 
-/-- `ensure_durable_fork_birth`: a forked genesis still on the log is copied to its durable place. -/
+/-- `ensure_durable_birth`: a forked genesis still on the log is copied to its durable place. -/
 def keepBirth (e : Evidence) : Evidence :=
   if e.forked && e.genesis then
     (if e.«scoped» then { e with slot := true } else { e with archive := true })
@@ -154,7 +154,7 @@ namespace Controls
 
 private def forkedGenesis : Evidence := ⟨true, true, true, false, false⟩
 
-/-- Disposal without `require_durable_fork_birth` (`a_disposed_forked_database_still_finds_its_birth`). -/
+/-- Disposal without `require_durable_birth` (`a_disposed_forked_database_still_finds_its_birth`). -/
 def disposeUnchecked : Guards := { Guards.code with require := false }
 
 theorem disposing_without_the_durable_check_loses_the_birth :

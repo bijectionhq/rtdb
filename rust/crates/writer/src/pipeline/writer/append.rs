@@ -940,8 +940,8 @@ impl Writes<'_> {
         let segment_base = self.database.db_log.seat().ok_or_else(no_writer)?.segment().genesis.predecessor_end().0;
         let due = authorized.due(before, segment_base);
         // Rolled-segment evidence stays synchronous (spec/writer.allium): `keep_rolled_evidence`
-        // closes fenced predecessor packs (`closed = true`) and persists fork-birth evidence
-        // (`ensure_durable_fork_birth`) before replying or allowing predecessor segment retirement.
+        // closes fenced predecessor packs (`closed = true`) and persists birth evidence
+        // (`ensure_durable_birth`) before replying or allowing predecessor segment retirement.
         let rolled_kept = if due.rolled() {
             Some(Box::pin(self.database.write_view().keep_rolled_evidence(writer_epoch)).await?)
         } else {

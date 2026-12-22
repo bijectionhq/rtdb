@@ -4107,6 +4107,73 @@ use rtdb_row_deadlines::{RowDeadlineIndex};
     assert_eq!(replayed.adapter, swept.adapter);
 }
 
+/// The record of a restore and its rewound row deadlines settle together, so a writer lost right after the record leaves
+/// no deadline of the undone history armed.
+#[tokio::test]
+async fn a_writer_lost_after_a_restores_record_leaves_the_row_deadlines_rewound() {
+    use crate::due::{DueReporter, DueSet, ReportPosition, RowDeadlineDue};
+    use rtdb_history::row_deadline::{Armed, Edit, RowAddress, Slot};
+    use rtdb_log::deadline::RowDeadlineHead;
+    use rtdb_row_deadlines::RowDeadlineIndex;
+    use rtdb_store::register::{Db, Pool};
+
+    struct Timers;
+    impl DueReporter for Timers {
+        fn report<'a>(&'a self, _: Uuid, _: ReportPosition, _: &'a DueSet) -> futures::future::BoxFuture<'a, Result<()>> {
+            Box::pin(async { Ok(()) })
+        }
+
+        fn arm_row_deadline<'a>(&'a self, _: Uuid, _: &'a RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> {
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    let objects = writer.options.row_deadline_store.clone().unwrap();
+    writer.options.due_reporter = Some(Arc::new(Timers));
+    let row_key = deadline_key(b"seat");
+    let row = RowAddress { table: row_key.table.clone(), row_key: row_key.bytes.to_vec() };
+    let edit_op = |role: &str, edit: Edit<i64>| adapter::Mutation::RowDeadline(adapter::RowDeadlineEdit {
+        address: adapter::RowDeadlineAddress { key: row_key.clone(), role: role.into() },
+        edit,
+    });
+
+    cell.time.store(10_000, Ordering::SeqCst);
+    cell.logs.set_time(10_000);
+    let request = submission(&cell, &writer, 1, vec![], vec![
+        put_value(b"seat", b"standing"), edit_op("cancelled", Edit::Set { at_micros: 900_000 }),
+    ]);
+    let kept = submit(&mut writer, epoch, request).await;
+    let Some(Evidence::Applied { row_deadlines, .. }) = &kept.adapter else { panic!("expected applied receipt"); };
+    let event_id = row_deadlines[0].armed.unwrap().event_id;
+    cell.time.store(50_000, Ordering::SeqCst);
+    cell.logs.set_time(50_000);
+    let request = submission(&cell, &writer, 2, vec![], vec![
+        edit_op("undone", Edit::Set { at_micros: 700_000 }), edit_op("cancelled", Edit::Cancel { event_id }),
+    ]);
+    submit(&mut writer, epoch, request).await;
+
+    cell.time.store(60_000, Ordering::SeqCst);
+    cell.logs.set_time(60_000);
+    cell.faults.fail_next_write("/restore-openings/");
+    writer.forks().restore_to(kept.system_time).await.unwrap_err();
+    assert_eq!(cell.faults.failures(), 1);
+    drop(writer);
+
+    let writer = cell.writer(DATABASE, 1).await;
+    assert_eq!(writer.head().meta.restores().last().unwrap().position, kept.basis.position());
+    let log = cell.logs.observer(DATABASE);
+    let pool = Pool::new(log.db.pool.name.as_str());
+    let memory = Arc::clone(&writer.options.memory);
+    let RowDeadlineHead::Open(roots) = RowDeadlineHead::from_head(&log.head().await.unwrap()).unwrap()
+        else { panic!("expected open head after restore"); };
+    let slots = RowDeadlineIndex::new(&objects, &memory, &pool, Db(DATABASE)).slots(roots, &row).await.unwrap();
+    assert_eq!(slots.get("undone"), None);
+    assert_eq!(slots.get("cancelled"), Some(Slot::Armed(Armed { at_micros: 900_000, event_id })));
+}
+
 #[tokio::test]
 async fn in_place_restore_rewinds_row_deadlines_and_rekeys_fired_above_cap() {
 use rtdb_row_deadlines::{RowDeadlineIndex};

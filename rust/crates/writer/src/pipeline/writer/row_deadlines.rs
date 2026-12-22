@@ -4,7 +4,7 @@ use rtdb_value::coord::HOME_OWNER;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use logkeeper_contract::{Head, Lsn, Record as KeeperRecord, Refusal, SegmentId, VerifiedAppendError, Versioned, WriteError};
-use rtdb_row_deadlines::{DeadlineTransition, ExpiryDeadline, RowDeadlineIndex, RowRemovals, enrollments::ReactionEnrollment};
+use rtdb_row_deadlines::{DeadlineTransition, ExpiryDeadline, RestoredDeadlines, RowDeadlineIndex, RowRemovals, enrollments::ReactionEnrollment};
 use rtdb_history::row_deadline::{REACTION_PURPOSE, RowAddress};
 use rtdb_budget::memory::MemoryBudget;
 use {
@@ -38,7 +38,7 @@ pub struct DeadlineEdits {
     automatic: AutomaticExpiryEdits,
     reactions: Option<ReactionDecision>,
     keyed: Option<KeyedObservations>,
-    rewind: Option<ReactionRewind>,
+    rewind: Option<Arc<RestoredDeadlines>>,
     lanes: Vec<OwnerLaneEdit>,
     /// The firing gate's keyed retirements recorded in a frameless refused entry, folded as recorded.
     retirements: Vec<rtdb_fold_persisted::history::KeyedRetirement>,
@@ -77,13 +77,9 @@ impl DeadlineEdits {
             staged
         } else {
             let Some(EntryBatch::Application(tx)) = EntryBatch::read(&write.entry.sections, facts)? else {
-                let rewind = if has_index {
-                    write.entry.sections.decode_section::<rtdb_history::lineage::Restored>()?.map(|restore| ReactionRewind {
-                        at: write.version, position: restore.position, cap: Timestamp(restore.cap),
-                    })
-                } else {
-                    None
-                };
+                let restores = write.entry.sections.section(<rtdb_history::lineage::Restored as rtdb_value::schema::Schema>::NAME).is_some();
+                let rewind = write.rewind.clone();
+                if has_index && restores != rewind.is_some() { return Err(invalid_frame()); }
                 return Ok((rewind.is_some() || !write.head_removals.is_empty()).then(|| Self {
                     removals: write.head_removals.clone(), transition: DeadlineTransition::LineageMask, rewind,
                     ..Self::transaction(RowRemovals::default(), Vec::new())
@@ -215,12 +211,6 @@ pub fn pending_firing(slots: &Slots) -> Option<Uuid> {
         Some(Slot::FiredPending(fired)) => Some(fired.armed.event_id),
         _ => None,
     }
-}
-
-struct ReactionRewind {
-    at: Version,
-    position: Version,
-    cap: Timestamp,
 }
 
 /// One owner's edits of its automatic-expiry index (SHARD-v2 R48, R69): the tables whose deadlines all end, then the deadlines
@@ -806,10 +796,14 @@ impl DeadlineEdits {
     ) -> Result<RowDeadlineRoots> {
         let predecessor = roots;
         let mut roots = roots;
-        if let Some(rewind) = &self.rewind {
-            let (next, rearmed) = index.stage_reaction_rewind(roots, rewind.position, rewind.cap, rewind.at).await?;
-            for arm in rtdb_row_deadlines::armed_timers(&rearmed) {
+        if let Some(rewind) = self.rewind.as_deref().filter(|rewind| roots != RowDeadlineRoots::default() || !rewind.folded.is_empty()) {
+            let held = index.all_slots(roots).await?;
+            let (next, restored) = index.stage_rewind(roots, rewind.clone()).await?;
+            for arm in rtdb_row_deadlines::armed_timers(&restored) {
                 let row = RowAddress { table: arm.table.clone(), row_key: arm.row_key.clone() };
+                let armed = Slot::Armed(Armed { at_micros: arm.at_micros, event_id: arm.event_id });
+                // A slot the restore leaves as it was keeps the timer its own append armed.
+                if held.get(&row).and_then(|slots| slots.get(&arm.role)) == Some(armed) { continue; }
                 timers.insert((row, arm.role.clone()), RowDeadlineDue::from(&arm));
             }
             roots = next;

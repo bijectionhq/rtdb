@@ -336,6 +336,7 @@ mod tests {
     use std::sync::Arc;
 
     use super::*;
+    use crate::RestoredDeadlines;
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_store::register::{Db, Pool, RegisterStore};
     use rtdb_typed::{changes::lanes::LaneCount, model::TableName, submit::reaction::ReactionInterest};
@@ -423,7 +424,8 @@ mod tests {
         ]))]);
         let cut = TimedCut { basis: Cut::new(Uuid::from_u128(1).into_bytes(), 3), system_time: Timestamp(10) };
         let marker = Version(9);
-        let (rewound, restored) = index.stage_rewind(roots, folded.clone(), cut, marker.0, Timestamp(45)).await.unwrap();
+        let rewind = RestoredDeadlines { folded, cut, marker, witnessed_upper: Timestamp(45) };
+        let (rewound, restored) = index.stage_rewind(roots, rewind.clone()).await.unwrap();
 
         assert_eq!(root_count().await, before + 2);
         assert_eq!(index.all_slots(rewound).await.unwrap(), restored);
@@ -456,7 +458,7 @@ mod tests {
         assert_eq!(checkpoint.slots, rewound.slots);
         assert_eq!(index.reaction_cut(rewound, Version(3)).await.unwrap(),
             index.reaction_cut(historical, Version(3)).await.unwrap());
-        assert_eq!(index.stage_rewind(rewound, folded, cut, marker.0, Timestamp(45)).await.unwrap(), (rewound, restored));
+        assert_eq!(index.stage_rewind(rewound, rewind).await.unwrap(), (rewound, restored));
         assert_eq!(root_count().await, before + 2);
 
         let trimmed = index.trim_reaction_cuts_below(rewound, marker).await.unwrap();
@@ -560,7 +562,7 @@ mod tests {
             assert_eq!(after.generation, Version(cut.0 + 1));
 
             let marker = Version(9);
-            let restored = index.stage_reaction_rewind(parent, cut, Timestamp(90), marker).await.unwrap().0;
+            let restored = index.stage_rewind(parent, RestoredDeadlines::reactions(cut, Timestamp(90), marker)).await.unwrap().0;
             assert_eq!(index.reaction_layout(restored, f.interest.id, OWNER).await.unwrap(), Layout { generation: marker, count });
             let stale = index.open_reaction_lane(restored, &f.address, OWNER, marker, guard).await.unwrap_err();
             assert!(stale.is(&Kind::Conflict(ConflictKind::LayoutGenerationStale)));

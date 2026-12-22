@@ -136,6 +136,7 @@ use timestamp::Timestamp;
 use std::collections::BTreeMap;
 type Admission = Payload<15>;
 type RowRemovals = Payload<18>;
+type RestoredDeadlines = Payload<29>;
 type ExpiryDeadline = Payload<19>;
 mod log_entry { pub type GenesisAppend = crate::Payload<20>; }
 mod history { pub type IndexHead = crate::Payload<21>; }
