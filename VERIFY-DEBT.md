@@ -1798,3 +1798,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   `cargo test --locked -p rtdb-tx --lib replay::`, `cargo test --locked -p rtdb-tx --test boundary_republish`, and a build of every crate that names `RootPublish`;
   shell pin "the root publication records the aggregate and compaction rechecks the local horizon".
   The tests decode foreign bases. None opens a whole foreign log, and none can show that a fold change advances the constant.
+
+- test(deploy): a node reads its cell's keeper build admission and never writes it.
+  Not run: `cargo test --locked -p rtdb-deploy --lib iam`.

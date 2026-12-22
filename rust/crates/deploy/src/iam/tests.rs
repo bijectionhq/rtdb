@@ -710,6 +710,13 @@ fn effective_register_bucket_policy_preserves_conditional_heads_and_annexes() {
     let hint = |cell| format!("{REGISTERS}/{}", logkeeper::locator::hint_members_key(cell, &zone, logkeeper_proto::HintBucket::ROOT));
     assert!(s3_allowed(&node, "s3:GetObject", &hint("c1"), &tls));
     assert!(!s3_allowed(&node, "s3:GetObject", &hint("c12"), &tls));
+    // A node reads which keeper builds its cell admits for every segment it places, and never states it.
+    let admission = |cell| format!("{REGISTERS}/{}_admission", logkeeper::locator::hint_prefix(cell));
+    assert!(s3_allowed(&node, "s3:GetObject", &admission("c1"), &tls));
+    assert!(!s3_allowed(&node, "s3:GetObject", &admission("c12"), &tls));
+    for context in [&set, &absent] {
+        assert!(!s3_allowed(&node, "s3:PutObject", &admission("c1"), context));
+    }
 }
 
 #[test]
