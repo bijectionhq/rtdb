@@ -2945,6 +2945,53 @@ Logkeeper's `replaced_writer` and Bijection's flagship take the head CAS and the
 | A record writes one row for each row effect, at the address of its id | `rust/crates/tx/src/transact/db_writer.rs` (`stage_over`), `rust/crates/tx/src/transact/row_step.rs` | `RowStep::after` passes only an effect that staged exactly its own row, and Verus `stages_each_row` in `decided_once` carries the count through the loop. `Effect::stages_row` is a match over every kind of effect. The buffer takes the address of a put, a delete and an erase from `row_iid` of the id (`shells/anchored-receipts.json`). Lean `RTDB.Read.JournalFacts` carries the rest: `a_slot_holds_the_rows_of_its_commit` and `a_read_shows_the_last_write`. An effect that names a row by its address (`DeletePlaced`, `EraseIid`) and the row of a typed put are at the address that the record states or the placer derives. |
 | The pending queue holds one entry for each decision above the head | `rust/crates/writer/src/speculation/order.rs` (`stage`, `retire`), `rust/crates/writer/src/speculation.rs` | Verus `retained_watch_ack` proves each queue step, and `decides_at_its_own_head` in `decided_once` uses the queue. Only `StagedBatch::from_decision` makes the record of a decision. The writer calls it in `unpublished` alone, and the record leaves that candidate only through `stage_decided`, after the queue took the entry (`shells/group-commit.json`). |
 
+### State that only RTDB writes
+
+The proofs assume that nobody but RTDB writes the state below.
+A client's request reaches the log in one of three ways, and each has one place that refuses these names.
+An untyped write is a SQL statement, a COPY, a bulk ingest or a native `Transact`. The resolver refuses it (`check_table`, `lower::session_ops`), and `Candidate::execute` refuses it again when it is decided.
+A typed write is a `Submit` or a publication. The judge refuses it, and `TableName::new` refuses its spelling first.
+A control request changes a register and names no table.
+The database's own requests, `Request::Resolve`, `Request::Router` and `Request::RouterCalibration`, have no decoder on any wire.
+All of this was read, and the tests that go with it were not run.
+
+| State | Untyped write | Typed write |
+| --- | --- | --- |
+| `rtdb.receipts`, `rtdb.batches`, `rtdb.row_deadlines` | `is_reserved_write_schema` | `TableName::new` admits only `app` and `sys` |
+| `store.group_counts` | the same | the same |
+| `xt.erased_units`, `xt.count_constraints`, the two router tables, and the views `xt` serves | the same | the same. A unit's marker comes only from an erase by unit. |
+| `information_schema`, `pg_catalog`, the retired owned schemas | the same | the same |
+| `sys._tables` | `refuses_untyped_write` | `declared_identifier` refuses a name that starts with `_` |
+| Index tables of a typed table (`app.docs$units` and the others) | the same | `declared_identifier` refuses `$` |
+| `sys.bounds` and the four other bound tables | the same | `writes_bounds` refuses every operation that names one, a condition's add included |
+| `sys.unit_bindings`, `sys.unit_lineage_attachments` | the same | `is_system_table` at each operation. A definition must be the built-in one. |
+| Rows of `app` and `sys` tables, with their index entries | the same | The judge writes both. This is what the typed interface is for. |
+| `sys.held` | the same | **Open to a typed writer, by the specification.** A put must carry the hold's unit and an image, and a delete is admitted. No proof may say that only an erase writes this table. |
+| `_iid`, system times and event columns of any table | `validate_column`, and the resolver's list of the columns that a statement may set | `declared_identifier` |
+| Bound units (`BoundUnit`) in `_units` | `Candidate::execute` | The put, the removal and the counter creation each refuse one. An erase may name one. |
+| Entries of a receipt (`rtdb.receipt-dependency.v1`) in `_units` | `Candidate::execute` | The judge, for every operation. Until this round neither refused them. |
+
+An entry of a receipt was reachable.
+A closed unit stays closed, and `closes_dependency` asks that first, whatever the entry means.
+So one erase of the unit `rtdb.receipt-dependency.v1`, a zero byte and the kind 3 redacted the receipt of every decision that had read a total, earlier or later and whoever made it.
+A retry then learned only that its key was used. No key was decided twice.
+The kinds 0 and 2 did the same for other groups of receipts. The erase needed the right to erase, and no row had to carry the unit.
+Shell `erased-units`, with `no_mutation_names_an_entry_of_a_receipt_as_a_unit` and `an_untyped_put_cannot_name_an_entry_of_a_receipt`.
+
+| Register in the head | Who can change it |
+| --- | --- |
+| Table definitions | An untyped declaration outside the schemas above, or a typed definition. |
+| Tenure fences, owner counters, global generations, row deadlines, reactions | A typed operation of that kind, judged against the register. Fence lineages also change by `SwapFenceLineage` and by the operator. |
+| Feed and cursor pins | `PinFeed`, `ReleaseFeedPin` and a feed cursor. The name of a feed pin holds the caller's principal, so a caller reaches only its own. |
+| Named history pins (`pin_time`) | The embedding host. No wire request names one. |
+| History floor | `RaiseFloor`, with a proved account that controls the database. Holds, pins and forks clamp it. |
+| History window, census register | The cell's administration. |
+| Scoped holds | Nobody. No production code makes a `ScopedHoldCommand`. |
+| Publication staging root | The stage, publish and abandon steps of a publication. |
+| Erase ledger entries, lineage masks, erase deadlines | The decision of an erase, a member's own resolution, and the ledgers of the lineage. |
+| Reaction retirements | The writer, in the refused entry of a firing. |
+| Schema admissions, retry floor, keeper witness, lineage, root history | The writer, a restore or a fork. |
+
 ### System time along one log
 
 System time does not go back along a log, across a writer replacement and a recovery too (Lean `RTDB.Read.JournalFacts.Grown.holds`).

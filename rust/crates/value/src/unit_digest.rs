@@ -60,6 +60,13 @@ impl GenerationUnit {
     }
 }
 
+/// The prefix of the entries that a receipt row keeps beside raw units (`rtdb_fold_core::erasure::dependency`).
+pub const RECEIPT_DEPENDENCY: &[u8] = b"rtdb.receipt-dependency.v1\0";
+
+/// Whether `unit` spells an entry that only a receipt row carries. No request names one: a closed unit stays closed, so
+/// an erase of such an entry would redact the receipts of other callers, later ones included.
+pub fn names_receipt_dependency(unit: &[u8]) -> bool { unit.starts_with(RECEIPT_DEPENDENCY) }
+
 mod stored;
 pub use stored::UnitDigest;
 

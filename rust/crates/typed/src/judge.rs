@@ -11,6 +11,7 @@ use rtdb_index::{lifecycle::{Preparation, SectionCoverage, StageLease, stage_liv
 use crate::submit::{ExpiredEvent, ScopedHolder, ScopedHolderRead, ScopedUnique, SubmitWork, UniqueCondition, UniqueRead};
 use crate::{erase::{HELD_IMAGE, HOLD_ID, held_image, hold_unit, valid_held_attachments}, filter::{Predicate, ValidSelect}, model::{expiry_live_at, legal_hold_definition, ColumnType, Defined, Row, StagedIndex, TableDef, TableName, ValidTime, Value}};
 use rtdb_value::place::{row_key, with_row_key};
+use rtdb_value::unit_digest::names_receipt_dependency;
 use sha2::{Digest as _, Sha256};
 
 mod bounded_add;
@@ -417,7 +418,8 @@ fn checked_add(def: &TableDef, add: &BoundedAdd, mutation: usize) -> Result<(), 
     if add.min > add.max { return Err(Refusal::CounterBound { mutation }); }
     if add.expires.is_some() && !def.expires { return Err(Refusal::InvalidMutation { mutation }); }
     if crate::erase::binding::is_system_table(&def.table)
-        || add.units_on_create.iter().any(|unit| crate::erase::binding::BoundUnit::from_bytes(unit).is_some())
+        || add.units_on_create.iter().any(|unit| names_receipt_dependency(unit)
+            || crate::erase::binding::BoundUnit::from_bytes(unit).is_some())
     {
         return Err(Refusal::InvalidMutation { mutation });
     }
@@ -1382,6 +1384,9 @@ fn materialize<'v, V: Predecessor>(
         let ordinal = u32::try_from(mutation).map_err(|_| Refusal::InvalidMutation { mutation })?;
         // The bound rows are the commit judge's alone (SHARD-v2 R59): no operation defines, drops or writes their tables.
         if writes_bounds(op) {
+            return Err(Refusal::InvalidMutation { mutation });
+        }
+        if crate::submit::supplied_units(op).into_iter().flatten().any(|unit| names_receipt_dependency(unit)) {
             return Err(Refusal::InvalidMutation { mutation });
         }
         let mut emitted = Vec::new();

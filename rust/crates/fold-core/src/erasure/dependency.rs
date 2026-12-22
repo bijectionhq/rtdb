@@ -6,13 +6,13 @@
 //!
 //! A closed unit stays closed, so it redacts a receipt whatever their order. Any other entry is closed only for receipts
 //! ordered before the erase ([`super::LineageErasures::closes_dependency`]): a receipt decided after it read masked rows.
+//! So no request may name a reserved entry as a unit ([`rtdb_value::unit_digest::names_receipt_dependency`]).
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::LazyLock};
 
-use rtdb_value::{id::{Iid, TableRef}, unit_digest::UnitDigest};
+use rtdb_value::{id::{Iid, TableRef}, unit_digest::{RECEIPT_DEPENDENCY as DOMAIN, UnitDigest}};
 use sha2::{Digest, Sha256};
 
-const DOMAIN: &[u8] = b"rtdb.receipt-dependency.v1\0";
 const ANY: u8 = 0;
 const SUBJECT: u8 = 1;
 const AGGREGATE: u8 = 2;

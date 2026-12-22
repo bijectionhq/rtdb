@@ -314,7 +314,8 @@ impl<'a> Candidate<'a> {
             if let RowEffect::Put { rows, .. } = effect
                 && rows.iter().any(|row| match row.cells.get(rtdb_typed::model::UNITS) {
                     Some(Cell::Value(units)) => erased_units::row_units(Some(units))
-                        .iter().any(|unit| rtdb_typed::erase::binding::BoundUnit::from_bytes(unit).is_some()),
+                        .iter().any(|unit| rtdb_value::unit_digest::names_receipt_dependency(unit)
+                            || rtdb_typed::erase::binding::BoundUnit::from_bytes(unit).is_some()),
                     _ => false,
                 })
             {
@@ -1304,6 +1305,22 @@ mod registration_tests {
                 assert!(reads.misses().is_empty());
             }
         }
+    }
+
+    #[test]
+    fn an_untyped_put_cannot_name_an_entry_of_a_receipt() {
+        let head = head();
+        let set = rtdb_fold_persisted::persisted::ReadSet::empty(head.cut());
+        let reads = Reads::new(&set, &head, &rtdb_format::log_record::AlignedRecordFacts);
+        let view = View { head: &head, cut: head.cut(), reads: &reads };
+        let units = Value::list(vec![Value::Binary(rtdb_fold_core::erasure::dependency::withheld())]);
+        let effects = Effects::rows(vec![RowEffect::Put { table: TableRef::new("public", "docs"), rows: vec![Row {
+            id: EntityId::Binary(vec![1]), valid: None,
+            cells: StructFields::from([(rtdb_typed::model::UNITS.to_owned(), Cell::Value(units))]),
+        }], if_absent: false }]);
+        let mut candidate = Candidate::new(&view, head.cut(), None).unwrap();
+        assert_eq!(candidate.execute(&effects, &DecisionVisibility::unrestricted()).unwrap_err().code, write_scope_error().code);
+        assert!(candidate.effects.is_empty());
     }
 
     #[test]

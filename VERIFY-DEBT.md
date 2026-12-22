@@ -3214,3 +3214,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes Verus `live_install` (new module `relation`, four new controls), `live_row_address` and `live_iid_contents` (both reduced to the search), and the tests of `rtdb-fold-persisted`, among them `every_row_keeps_its_address_while_small_batches_join`.
 - fix(reclaim-ledger): collection of archive packs stops at a gap in the index (`whole_prefix`). Nothing was compiled, proved or run.
   Owes the tests of `rtdb-reclaim-ledger` (new: `collection_passes_no_gap_between_packs`, `collection_stops_at_a_gap_until_its_pack_arrives`), Verus `segment_collection` with controls `collection_passes_a_gap` and `collection_guesses_the_start`, `lake build RTDB.System.DroppedRecord` (comments only), the shell gate `restorable-floor`, and the archive tests of `rtdb-writer` and `rtdb-host`.
+- fix(typed,tx)!: no request names an entry of a receipt as an erasure unit. Nothing was compiled, proved or run.
+  Owes the tests of `rtdb-value`, `rtdb-fold-core`, `rtdb-typed` and `rtdb-tx`, and the shell gate `erased-units` with its mutants.
+  No hosted test sends such a unit yet.

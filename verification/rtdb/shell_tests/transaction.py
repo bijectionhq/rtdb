@@ -1588,6 +1588,21 @@ class TransactionShellTests(ShellCase):
         ):
             self.check_rejected_replacements("erased-units", law, original, (mutant,))
 
+    def test_no_request_names_an_entry_of_a_receipt(self):
+        for law, original, mutant in (
+            ("the entries that only a receipt carries have one prefix, and a unit that starts with it is one of them",
+             "unit.starts_with(RECEIPT_DEPENDENCY)", "unit == RECEIPT_DEPENDENCY"),
+            ("every reserved entry of a receipt starts with that prefix",
+             "{ [DOMAIN, &[kind]].concat() }", "{ vec![kind] }"),
+            ("no typed operation names an entry of a receipt as a unit",
+             "if crate::submit::supplied_units(op).into_iter().flatten().any(|unit| names_receipt_dependency(unit)) {", "if false {"),
+            ("no counter of a condition is created under an entry of a receipt",
+             "add.units_on_create.iter().any(|unit| names_receipt_dependency(unit)", "add.units_on_create.iter().any(|unit| false"),
+            ("no untyped put carries an entry of a receipt as a unit",
+             ".iter().any(|unit| rtdb_value::unit_digest::names_receipt_dependency(unit)", ".iter().any(|unit| false"),
+        ):
+            self.check_rejected_replacements("erased-units", law, original, (mutant,))
+
     def test_r97_unit_anchor_and_admission(self):
         self.check_rejected_replacements(
             "erased-units",

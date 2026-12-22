@@ -1359,6 +1359,16 @@ fn erase_of(unit: &[u8]) -> Mutation {
 }
 
 #[test]
+fn no_mutation_names_an_entry_of_a_receipt_as_a_unit() {
+    let entry = rtdb_fold_core::erasure::dependency::withheld();
+    let removal = Mutation::Delete { table: table(), place: b"home".to_vec(), id: b"a".to_vec(), units: [entry.clone()].into() };
+    for op in [erase_of(&entry), put_in(b"a", &[&entry]), removal] {
+        assert_eq!(decide_with(&defined(), &submit(vec![put(b"b", "ada"), op])).unwrap_err(),
+            Refusal::InvalidMutation { mutation: 1 });
+    }
+}
+
+#[test]
 fn a_put_carrying_a_unit_an_earlier_erase_closed_is_refused_naming_its_mutation_and_unit() {
     let view = View { erased: [b"unit/subject".to_vec()].into(), ..defined() };
     assert_eq!(

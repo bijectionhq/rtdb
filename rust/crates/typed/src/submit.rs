@@ -1001,19 +1001,23 @@ pub fn new_units<'a>(
     units
 }
 
-/// Check the unit identifiers of both mutation arms and the condition before ordering.
-pub fn validate_unit_ids<'a>(
-    ops: impl IntoIterator<Item = &'a Mutation>, condition_adds: &'a [BoundedAdd],
-) -> rtdb_value::error::Result<()> {
-    let sets = ops.into_iter().filter_map(|op| match op {
-        Mutation::Put { row, .. } => Some(&row.units),
-        Mutation::PutBound { row, .. } => Some(&row.units),
+/// The units that `op` names for the rows it writes or removes, or that it closes.
+pub(crate) fn supplied_units(op: &Mutation) -> Option<&BTreeSet<Vec<u8>>> {
+    match op {
+        Mutation::Put { row, .. } | Mutation::PutBound { row, .. } => Some(&row.units),
         Mutation::Delete { units, .. } | Mutation::Retract { units, .. } => Some(units),
         Mutation::InstantSeries(edit) => edit.units(),
         Mutation::Add(add) => Some(&add.units_on_create),
         Mutation::Erase(erase) => Some(&erase.units),
         _ => None,
-    });
+    }
+}
+
+/// Check the unit identifiers of both mutation arms and the condition before ordering.
+pub fn validate_unit_ids<'a>(
+    ops: impl IntoIterator<Item = &'a Mutation>, condition_adds: &'a [BoundedAdd],
+) -> rtdb_value::error::Result<()> {
+    let sets = ops.into_iter().filter_map(supplied_units);
     for unit in sets.chain(condition_adds.iter().map(|add| &add.units_on_create)).flatten() {
         rtdb_value::unit_digest::unit_anchor_cell(unit)?;
     }

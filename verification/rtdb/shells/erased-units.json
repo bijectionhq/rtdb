@@ -142,7 +142,7 @@
         "rust/crates/typed/src/submit.rs"
       ],
       "require": {
-        "R97 admission checks attachments and erase selectors in both arms and counter creations in the condition": "(?s)pub fn validate_unit_ids<'a>.*?Mutation::Put \\{ row, \\.\\. \\} => Some\\(&row\\.units\\),.*?Mutation::Add\\(add\\) => Some\\(&add\\.units_on_create\\),.*?Mutation::Erase\\(erase\\) => Some\\(&erase\\.units\\),.*?for unit in sets\\.chain\\(condition_adds\\.iter\\(\\)\\.map\\(\\|add\\| &add\\.units_on_create\\)\\)\\.flatten\\(\\) \\{\\s*rtdb_value::unit_digest::unit_anchor_cell\\(unit\\)\\?;.*?validate_unit_ids\\(self\\.all_ops\\(\\), self\\.selected_adds\\(Branch::Primary\\)\\)"
+        "R97 admission checks attachments and erase selectors in both arms and counter creations in the condition": "(?s)fn supplied_units\\(op: &Mutation\\).*?Mutation::Put \\{ row, \\.\\. \\} \\| Mutation::PutBound \\{ row, \\.\\. \\} => Some\\(&row\\.units\\),.*?Mutation::Add\\(add\\) => Some\\(&add\\.units_on_create\\),.*?Mutation::Erase\\(erase\\) => Some\\(&erase\\.units\\),.*?pub fn validate_unit_ids<'a>.*?filter_map\\(supplied_units\\);\\s*for unit in sets\\.chain\\(condition_adds\\.iter\\(\\)\\.map\\(\\|add\\| &add\\.units_on_create\\)\\)\\.flatten\\(\\) \\{\\s*rtdb_value::unit_digest::unit_anchor_cell\\(unit\\)\\?;.*?validate_unit_ids\\(self\\.all_ops\\(\\), self\\.selected_adds\\(Branch::Primary\\)\\)"
       }
     },
     {
@@ -349,6 +349,39 @@
       ],
       "require": {
         "opening the minting cell reads only the captured catalog": "(?s)pub\\(crate\\) async fn place_row\\(.*?self\\.bound_scope\\(\\)\\.await\\?;\\s*let head = self\\.attachment\\(\\)\\.current_head\\(\\)\\.await\\.map_err\\(\\|error\\| refusal_of\\(&error\\)\\)\\?;\\s*let cell = head\\.place_row\\(table, key\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/value/src/unit_digest.rs"
+      ],
+      "require": {
+        "the entries that only a receipt carries have one prefix, and a unit that starts with it is one of them": "pub const RECEIPT_DEPENDENCY: &\\[u8\\] = b\"rtdb\\.receipt-dependency\\.v1\\\\0\";[\\s\\S]*?pub fn names_receipt_dependency\\(unit: &\\[u8\\]\\) -> bool \\{ unit\\.starts_with\\(RECEIPT_DEPENDENCY\\) \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-core/src/erasure/dependency.rs"
+      ],
+      "require": {
+        "every reserved entry of a receipt starts with that prefix": "RECEIPT_DEPENDENCY as DOMAIN[\\s\\S]*?fn reserved\\(kind: u8\\) -> Vec<u8> \\{ \\[DOMAIN, &\\[kind\\]\\]\\.concat\\(\\) \\}[\\s\\S]*?\\[DOMAIN, &\\[kind\\], digest\\.finalize\\(\\)\\.as_slice\\(\\)\\]\\.concat\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/judge.rs"
+      ],
+      "require": {
+        "no typed operation names an entry of a receipt as a unit": "if writes_bounds\\(op\\) \\{\\s*return Err\\(Refusal::InvalidMutation \\{ mutation \\}\\);\\s*\\}\\s*if crate::submit::supplied_units\\(op\\)\\.into_iter\\(\\)\\.flatten\\(\\)\\.any\\(\\|unit\\| names_receipt_dependency\\(unit\\)\\) \\{\\s*return Err\\(Refusal::InvalidMutation \\{ mutation \\}\\);\\s*\\}",
+        "no counter of a condition is created under an entry of a receipt": "\\|\\| add\\.units_on_create\\.iter\\(\\)\\.any\\(\\|unit\\| names_receipt_dependency\\(unit\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/candidate.rs"
+      ],
+      "require": {
+        "no untyped put carries an entry of a receipt as a unit": "\\.iter\\(\\)\\.any\\(\\|unit\\| rtdb_value::unit_digest::names_receipt_dependency\\(unit\\)[\\s\\S]{0,200}?\\{\\s*return Err\\(write_scope_error\\(\\)\\);"
       }
     }
   ]
