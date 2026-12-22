@@ -1961,9 +1961,10 @@ verification/rtdb/dependencies/packet_cover/cuts_laws.rs	-	verus	keep	r-w1-log-l
 verification/rtdb/dependencies/packet_cover/cuts_laws.rs	packet_cover	verus	keep	r-w1-log-link	Prove partial table decoding, unique sparse selection and independent interior boundaries	design	active
 rust/crates/log/src/seal_pack/header.rs	packet_cover	verus	keep	r-w1-log-link	Bind both archive endpoints and the exact unit length to one canonical header	design	active
 rust/crates/unit-store/src/unit_store.rs	packet_cover	verus	keep	r-w1-log-link	Supply the archive length from the same unit header as each range read	design	active
-rust/crates/writer/src/recovery.rs	packet_cover	verus	keep	r-w1-log-link	Bind a covering image to the carried fence and exact predecessor packet during recovery	design	active
-rust/crates/history/src/writer_evidence.rs	packet_cover	verus	keep	r-w1-log-link	RTDB.Log.PacketCover bounded signed seal admission and exact path residual	design	active
-rust/crates/history/src/writer_evidence/path.rs	packet_cover	verus	keep	r-w1-log-link	RTDB.Log.PacketCover bounded signed seal admission and exact path residual	design	active
+rust/crates/writer/src/recovery.rs	packet_cover	verus	keep	r-w1-log-link	Bind a replay image to its segment, carried fence and exact predecessor packet	design	active
+rust/crates/writer/src/pipeline/seat.rs	packet_cover	verus	keep	r-w1-log-link	Preserve the hot head's declared segment and writer until the authenticated replay walk establishes the recorded cut	design	active
+rust/crates/history/src/writer_evidence.rs	packet_cover	verus	keep	r-w1-log-link	RTDB.Log.PacketCover bounded signed seal admission and exact path and replay residuals	design	active
+rust/crates/history/src/writer_evidence/path.rs	packet_cover	verus	keep	r-w1-log-link	RTDB.Log.PacketCover bounded signed seal admission and exact path and replay residuals	design	active
 rust/crates/log/src/database_scope.rs	packet_cover	verus	keep	r-w1-log-link	RTDB.Log.PacketCover bounded signed seal admission and exact path residual	design	active
 rust/crates/log/src/segment_continuity.rs	packet_cover	verus	keep	r-w1-log-link	RTDB.Log.PacketCover bounded signed seal admission and exact path residual	design	active
 rust/crates/log/src/sealed_frame.rs	packet_cover	verus	keep	r-w1-log-link	RTDB.Log.PacketCover exact kept seal framing and storage cost	design	active

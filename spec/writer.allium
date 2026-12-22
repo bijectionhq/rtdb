@@ -1105,6 +1105,10 @@ rule FlushOnBytesOrAge {
     -- Each new drop also requires a protected predecessor and respects the current suspension limit.
     -- Below a covering root, writer recovery collects contiguous live predecessors into the tail and durably records missing, inaccessible, undescribed or out-of-order unretired predecessors as outstanding SegmentRetirement work without blocking covered-root recovery.
     -- Read-only opens walk only down to the covering root without running the below-root retirement sweep or mutating collection records.
+    -- Check the hot head's declared segment and writer, database, header and writer binding before deriving the recorded cut.
+    -- A listed image strictly inside the replay segment must carry that segment's own checkpoint at its exact position and within its cutoff.
+    -- If another segment's checkpoint overtakes an unbounded listing after the head read, refuse with root-overtaken to allow a fresh read. A contradictory bounded placement is root-mismatch.
+    -- Check every predecessor's returned id against its genesis before retaining it. A wake's sealed checkpoint remains mandatory when a later image covers it.
     -- At a covered segment boundary, check the successor's database and writer binding, the carried quorum fence and the checkpoint's physical cut.
     -- A nonempty predecessor requires an owned checkpoint of that segment and chain. Bind the carried base and members to its header and check the final packet under its key, cutoff and feed.
     -- A committed checkpoint also requires the identical batch apart from commit and signature. A sealed checkpoint needs the fenced end even when the packet's commit lags.

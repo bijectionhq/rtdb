@@ -251,13 +251,26 @@ async fn a_writer_appends_nothing_until_the_head_names_its_segment() {
         "the head names another segment of this node, so the first capability's tenure is over");
 
     let won = Won::failover(handle.clone(), writer, cell.store.as_ref(), won).await.unwrap();
-    assert_eq!(won.tail, vec![segment], "the refused writer's segment is the tail above the birth root");
+    assert_eq!(won.tail, vec![segment.clone()], "the refused writer's segment is the tail above the birth root");
     let own = won.segment().clone();
     let mut database = writer_database(&cell).await;
     database.seat_lifecycle().open_writer(won).await.unwrap();
     let receipt = database.apply_transaction(&put(1, 1, "awake")).await.unwrap();
     let query = handle.segments.query(&own).await.unwrap();
     assert!(query.commit.0 >= receipt.basis.position(), "the write is in the writer's own segment");
+
+    // Both headers were installed and both start at the same physical
+    // position. The second writer's valid checkpoint cannot skip rows for
+    // a reader whose observed head still names the first segment.
+    assert_eq!(segment.genesis.base, own.genesis.base);
+    database.flush_writer().flush().await.unwrap().expect("a root in the second segment");
+    let store = cell.store.as_ref();
+    let (image, _) = crate::recovery::walk_for_read(&handle, store, &own).await.unwrap();
+    assert_eq!(image.basis.checkpoint().unwrap().genesis().id(), own.id);
+    let stale = crate::recovery::walk_for_read(&handle, store, &segment).await.unwrap_err();
+    assert_eq!(stale.code, crate::errors::ROOT_OVERTAKEN);
+    let bounded = crate::recovery::walk_through_for_read(&handle, store, &segment, Some(image.through)).await.unwrap_err();
+    assert_eq!(bounded.code, rtdb_fold_persisted::errors::ROOT_MISMATCH);
 }
 
 /// The segment the database's `Hot` head names.

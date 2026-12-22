@@ -938,7 +938,7 @@ class ProtocolsShellTests(ShellCase):
             ("recovery with a covering image authenticates the successor and its predecessor",
              "|| !genesis.verify_writer_binding(verifier)", ""),
             ("recovery with a covering image authenticates the successor and its predecessor",
-             "|| !fenced.covers_image(*base, root.map(|(cut, _)| cut))", ""),
+             "!fenced.covers_image(*base, root.map(|(cut, _)| cut))", "false"),
             ("recovery with a covering image authenticates the successor and its predecessor",
              "logkeeper_contract::Admit::Fenced, verifier", "logkeeper_contract::Admit::Lost, verifier"),
             ("recovery with a covering image authenticates the successor and its predecessor",
@@ -1001,15 +1001,31 @@ class ProtocolsShellTests(ShellCase):
             self.check_rejected_replacements("seal-evidence", law, original, replacements)
 
     def test_continuity_callers_use_their_own_held_evidence_before_advancing(self):
-        tail = "above.genesis.continuation_of(&older.genesis, None, Some(verifier)).is_ok()"
-        recovery = "segment.genesis.continuation_of(&older.genesis, None, Some(verifier))"
+        recovery = "segment.genesis.continuation_of(&older.genesis, None, Some(log.verifier.as_ref()))"
         history = "genesis.continuation_of(&prior.genesis, Some(before), Some(log.verifier.as_ref())).is_ok()"
         quarantine = "next.genesis.continuation_of(&segment.genesis, Some(&held), Some(self.own.verifier.as_ref())).is_ok()"
         for law, original, replacement in (
-            ("recovery checks a certified direct predecessor before walking the tail above a root", tail, "true"),
             ("recovery checks a certified direct predecessor before walking the tail above a root",
-             "Err(Refusal::Punctured | Refusal::NotFound)", "Err(_)"),
+             "!tail_stopped && matches!(key, SegmentKeyState::Live)", "!tail_stopped"),
+            ("recovery checks a certified direct predecessor before walking the tail above a root",
+             "check_predecessor(log, &above, &older)?;\n                        has_unretired = true;", "has_unretired = true;"),
+            ("recovery checks a certified direct predecessor before walking the tail above a root",
+             "has_unretired = true;\n                        check_predecessor(log, &above, &older)?;", "has_unretired = true;"),
             ("recovery requires the shared check before following a predecessor without a root", recovery, "Ok(())"),
+            ("recovery requires the shared check before following a predecessor without a root", "!older.consistent()", "false"),
+            ("recovery requires the shared check before following a predecessor without a root",
+             "check_predecessor(log, &segment, &older)?;", ""),
+            ("replay checks the declared segment and placement before using a covering root", "check_anchor(log, &current.genesis)?;", ""),
+            ("replay checks the declared segment and placement before using a covering root", "if !current.consistent() {", "if false {"),
+            ("replay checks the declared segment and placement before using a covering root", "Some(current.genesis.predecessor_end())", "None"),
+            ("replay checks the declared segment and placement before using a covering root", "|| cp.verify_evidence(verifier).is_err()", ""),
+            ("replay checks the declared segment and placement before using a covering root", "check_replay_base(log, image)?;", ""),
+            ("replay checks the declared segment and placement before using a covering root", "(cp.genesis().id(), cp.through)", "(segment.id, image.through)"),
+            ("replay checks the declared segment and placement before using a covering root", "segment.genesis.last_allowed, image.through, owner", "image.through, image.through, owner"),
+            ("replay checks the declared segment and placement before using a covering root", "check_fenced_image(log, &segment.genesis, image)?;", ""),
+            ("the reader preserves the declared writer and segment before deriving the recorded cut", "if writer != genesis.writer { return Err(rtdb_log::no_writer()); }", ""),
+            ("the reader preserves the declared writer and segment before deriving the recorded cut", "let segment = logkeeper_contract::SegmentRef { id, genesis };",
+             "let segment = logkeeper_contract::SegmentRef::new(genesis);"),
             ("history links the next batch from the certified predecessor and held seal", history, history.replace("Some(before)", "None")),
             ("quarantine requires a direct roll continuing the exact held batch", quarantine, quarantine.replace("Some(&held)", "None")),
             ("quarantine checks both a fresh roll and an installed successor before acceptance",

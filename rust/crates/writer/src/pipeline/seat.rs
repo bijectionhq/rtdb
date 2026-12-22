@@ -701,7 +701,6 @@ impl SeatLifecycle<'_> {
         read_head: ReadHead,
     ) -> Result<()> {
         let database = &mut *self.database;
-        let recorded = head.value.recorded();
         let recorded_cut = if matches!(head.value, Head::Cold(_)) && let Some(registers) = &log.scoped_heads {
             let observed = registers.observe_restore_basis(&log.db).await.map_err(log_anomaly)?;
             if observed.head != head {
@@ -711,21 +710,23 @@ impl SeatLifecycle<'_> {
         } else {
             None
         };
-        let root = match head.value {
-            cold @ Head::Cold(..) => ColdImage::of_cold_head(&cold).ok_or_else(rtdb_log::no_writer)?,
-            hot @ Head::Hot { .. } => {
-                let segment = hot.segment().ok_or_else(rtdb_log::no_writer)?;
+        let (root, recorded) = match head.value {
+            cold @ Head::Cold(..) => (ColdImage::of_cold_head(&cold).ok_or_else(rtdb_log::no_writer)?, cold.recorded()),
+            Head::Hot { segment: id, writer, genesis } => {
+                if writer != genesis.writer { return Err(rtdb_log::no_writer()); }
+                let segment = logkeeper_contract::SegmentRef { id, genesis };
                 let (root, tail) = match read_head {
                     ReadHead::Recorded => walk_recorded(&log, store, &segment).await?,
                     ReadHead::Latest => walk_for_read(&log, store, &segment).await?,
                 };
+                let recorded = segment.genesis.predecessor_end();
                 let monotonic = Arc::clone(&database.options.monotonic);
                 let seat = SeatedLog {
                     log: log.clone(), writer: Arc::new(Seat::reading(segment, tail, move || monotonic.now().into_std())), epoch: WriterEpoch(head.version.0),
                     witnessed: Arc::clone(&database.seat.witnessed),
                 };
                 database.db_log = database.db_log.seated(seat);
-                root
+                (root, recorded)
             }
             Head::End { cause: logkeeper_contract::EndCause::Split { .. }, .. } => return Err(Anomaly::ended()),
             Head::End { .. } => return Err(Anomaly::gone("The database has ended")),

@@ -91,6 +91,41 @@ pub open spec fn same_batch(a: VerifiedSeal, b: VerifiedSeal) -> bool {
     &&& a.value().plain_root == b.value().plain_root
 }
 
+// The boundary can be supplied by a birth or the previous owner. Only
+// this segment can supply an image skipping any of its own positions.
+pub open spec fn spans_image(
+    segment: SegmentId, base: Lsn, limit: Lsn, through: Lsn, owner: Option<(SegmentId, Lsn)>,
+) -> bool {
+    &&& 0 < base.0 <= through.0 + 1
+    &&& through.0 <= limit.0
+    &&& through.0 < base.0 || owner == Some((segment, through))
+}
+
+// For the placement decision alone, an empty interval has no observable
+// owner. Otherwise its last admissible checkpoint distinguishes both
+// the owner and the upper bound. An unowned image separates the bases.
+pub proof fn span_residual(a: SegmentId, start: Lsn, end: Lsn, b: SegmentId, other: Lsn, stop: Lsn)
+    requires 0 < start.0 <= end.0 + 1, 0 < other.0 <= stop.0 + 1,
+    ensures
+        (forall|at: Lsn, owner: Option<(SegmentId, Lsn)>|
+            #[trigger] spans_image(a, start, end, at, owner) == spans_image(b, other, stop, at, owner))
+        == (start == other && end == stop && (start.0 <= end.0 ==> a == b)),
+{
+    if forall|at: Lsn, owner: Option<(SegmentId, Lsn)>|
+        #[trigger] spans_image(a, start, end, at, owner) == spans_image(b, other, stop, at, owner) {
+        let boundary = Lsn((start.0 - 1) as u64);
+        assert(spans_image(a, start, end, boundary, None));
+        assert(spans_image(b, other, stop, boundary, None));
+        assert(spans_image(a, start, end, end, Some((a, end))));
+        assert(spans_image(b, other, stop, end, Some((a, end))));
+        assert(spans_image(b, other, stop, stop, Some((b, stop))));
+        assert(spans_image(a, start, end, stop, Some((b, stop))));
+    } else if start == other && end == stop && (start.0 <= end.0 ==> a == b) {
+        assert forall|at: Lsn, owner: Option<(SegmentId, Lsn)>|
+            #[trigger] spans_image(a, start, end, at, owner) == spans_image(b, other, stop, at, owner) by {}
+    }
+}
+
 // A roll without a packet preserves a position and starts a fresh
 // chain. A nonempty predecessor owns its end, including the chain.
 pub open spec fn covers_image(end: BatchEnd, base: Lsn, root: Option<BatchEnd>) -> bool {
@@ -365,6 +400,21 @@ impl VerifiedSeal {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
+/// May this image cover the replay start? At the boundary, the caller
+/// checks the predecessor's separate evidence. Above it, the image must
+/// carry this segment's checkpoint at the exact position it skips to.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == spans_image(segment, base, limit, through, owner),
+))]
+pub fn admits_replay(
+    segment: SegmentId, base: Lsn, limit: Lsn, through: Lsn, owner: Option<(SegmentId, Lsn)>,
+) -> bool {
+    if base.0 == 0 || through.0 > limit.0 { return false; }
+    if through.0 == base.0 - 1 { return true; }
+    let Some((id, last)) = owner else { return false; };
+    through.0 >= base.0 && id.0 == segment.0 && last.0 == through.0
+}
+
 impl BatchEnd {
     /// Decide whether a checked checkpoint can replace this fenced end.
     /// The caller checks the carried fence and any final packet.

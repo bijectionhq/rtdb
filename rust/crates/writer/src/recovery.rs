@@ -10,7 +10,7 @@ use rtdb_log::{
     segment_continuity::SegmentContinuation,
 };
 use rtdb_reclaim_ledger::collection::{CollectionRecords, SegmentExtent};
-use rtdb_history::writer_evidence::{BatchEnd, VerifiedSeal};
+use rtdb_history::writer_evidence::{BatchEnd, VerifiedSeal, admits_replay};
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
@@ -60,6 +60,7 @@ impl Won {
 enum WalkMode {
     WriterRecovery,
     ReadOnly,
+    Recorded,
 }
 
 /// The root a writer of `current` opens from and the fenced segments above it, oldest first ([`Won::failover`]).
@@ -75,7 +76,7 @@ pub async fn walk_for_read(log: &DatabaseLog, store: &UnitStore, current: &Segme
 
 /// Opens the recorded prefix of an awake head for a read-only reader, which ends at its genesis's predecessor.
 pub async fn walk_recorded(log: &DatabaseLog, store: &UnitStore, current: &SegmentRef) -> Result<(ColdImage, Vec<SegmentRef>)> {
-    walk_through_mode(log, store, current, Some(current.genesis.predecessor_end()), WalkMode::ReadOnly).await
+    walk_through_mode(log, store, current, None, WalkMode::Recorded).await
 }
 
 /// Opens the newest certified replay base at or below a checked settled suffix for a read-only reader.
@@ -113,12 +114,45 @@ pub(crate) fn check_replay_base(log: &DatabaseLog, image: &ColdImage) -> Result<
     }
 }
 
+/// Establish the anchor without relying on any older genesis still being
+/// readable. In particular this must precede every subtraction from base.
+fn check_anchor(log: &DatabaseLog, genesis: &logkeeper_contract::SegmentGenesis) -> Result<()> {
+    let verifier = log.verifier.as_ref();
+    if !genesis.db.same_database(&log.db) || !genesis.well_formed_with_replication(verifier.replication())
+        || !genesis.verify_writer_binding(verifier)
+    {
+        return Err(Anomaly::from_code(crate::errors::PREDECESSOR_UNSIGNED, "The replay anchor failed verification"));
+    }
+    Ok(())
+}
+
+/// Validate both the returned reference and the link carried by the
+/// successor before a read, tail insertion or retirement can use its id.
+fn check_predecessor(log: &DatabaseLog, segment: &SegmentRef, older: &SegmentRef) -> Result<()> {
+    if !older.consistent() {
+        return Err(Anomaly::from_code(crate::errors::PREDECESSOR_UNSIGNED, "The predecessor disagrees with its genesis"));
+    }
+    segment.genesis.continuation_of(&older.genesis, None, Some(log.verifier.as_ref())).map_err(|reason| {
+        Anomaly::from_code(crate::errors::PREDECESSOR_UNSIGNED, "The segment's recorded predecessor evidence failed verification")
+            .with_context("reason", format!("{reason:?}").into())
+    })?;
+    Ok(())
+}
+
+/// Check a boundary supplied independently of the replay walk.
+pub(crate) fn check_boundary_image(
+    log: &DatabaseLog, genesis: &logkeeper_contract::SegmentGenesis, image: &ColdImage,
+) -> Result<()> {
+    check_anchor(log, genesis)?;
+    check_fenced_image(log, genesis, image)
+}
+
 /// At an exact segment boundary, authenticate the carried fence even if
 /// the root covers the tail. A nonempty predecessor owns its end record.
 /// An empty roll preserves the previous position, with a new base chain
 /// belonging only to the empty segment. A retained earlier checkpoint or
 /// birth image keeps its own chain in that case.
-pub(crate) fn check_boundary_image(
+fn check_fenced_image(
     log: &DatabaseLog, genesis: &logkeeper_contract::SegmentGenesis, image: &ColdImage,
 ) -> Result<()> {
     let Predecessor::Segment { id, base, end, chain, members, fence, seal, .. } = &genesis.predecessor else {
@@ -132,9 +166,7 @@ pub(crate) fn check_boundary_image(
     let root = image.basis.checkpoint().map(|cp| {
         (BatchEnd { segment: cp.genesis().id(), last: cp.through, chain: cp.chain }, cp)
     });
-    if !genesis.db.same_database(&log.db) || !genesis.well_formed_with_replication(verifier.replication())
-        || !genesis.verify_writer_binding(verifier)
-        || !fenced.covers_image(*base, root.map(|(cut, _)| cut))
+    if !fenced.covers_image(*base, root.map(|(cut, _)| cut))
         || fence.admits_for(*id, Lsn(base.0 - 1), members, *end, chain, logkeeper_contract::Admit::Fenced, verifier).is_err()
     {
         return Err(invalid());
@@ -158,6 +190,11 @@ async fn walk_through_mode(
 ) -> Result<(ColdImage, Vec<SegmentRef>)> {
     let reads = log.segments.as_ref();
     let verifier = log.verifier.as_ref();
+    check_anchor(log, &current.genesis)?;
+    if !current.consistent() {
+        return Err(Anomaly::from_code(crate::errors::PREDECESSOR_UNSIGNED, "The replay segment disagrees with its genesis"));
+    }
+    let through = if mode == WalkMode::Recorded { Some(current.genesis.predecessor_end()) } else { through };
     let newest = newest_object_through(store, log.database(), through).await?;
     let mut tail = Vec::new();
     let mut segment = current.clone();
@@ -166,25 +203,31 @@ async fn walk_through_mode(
         match (&segment.genesis.predecessor, covering) {
             (predecessor, Some(image)) => {
                 let exact;
-                let image = if let Predecessor::Checkpoint(cp) = predecessor
-                    && cp.through == image.through
-                {
+                let image = if let Predecessor::Checkpoint(cp) = predecessor {
                     if !matches!(cp.evidence, logkeeper_contract::CheckpointEvidence::Sealed { .. })
-                        || cp.verify_evidence(verifier).is_err() || cp.last_masking != segment.genesis.masking_base
+                        || cp.verify_evidence(verifier).is_err()
                     {
                         return Err(Anomaly::from_code(crate::errors::PREDECESSOR_UNSIGNED, "The wake checkpoint failed verification"));
                     }
-                    if names(predecessor, image) == Some(true) {
-                        image
-                    } else {
+                    if names(predecessor, image) == Some(false) {
                         exact = object_at(store, log.database(), cp.through, RootNamed::Checkpoint(&cp.reference())).await?;
                         &exact
+                    } else {
+                        image
                     }
                 } else {
                     image
                 };
                 check_replay_base(log, image)?;
-                check_boundary_image(log, &segment.genesis, image)?;
+                let owner = image.basis.checkpoint().map(|cp| (cp.genesis().id(), cp.through));
+                if !admits_replay(segment.id, segment.genesis.base, segment.genesis.last_allowed, image.through, owner) {
+                    // A successor can publish between the head read and an unbounded listing.
+                    if through.is_none() && owner.is_some_and(|(id, at)| id != segment.id && at == image.through) {
+                        return Err(Anomaly::from_code(crate::errors::ROOT_OVERTAKEN, "Another segment published beyond the observed replay head"));
+                    }
+                    return Err(Anomaly::from_code(rtdb_fold_persisted::errors::ROOT_MISMATCH, "The replay image skips positions outside its segment"));
+                }
+                check_fenced_image(log, &segment.genesis, image)?;
                 if names(predecessor, image) == Some(false) {
                     return Err(Anomaly::from_code(rtdb_fold_persisted::errors::ROOT_MISMATCH, "The root object is not the root the genesis continues"));
                 }
@@ -204,10 +247,7 @@ async fn walk_through_mode(
                     }
                     Err(error) => return Err(log_anomaly(error)),
                 };
-                segment.genesis.continuation_of(&older.genesis, None, Some(verifier)).map_err(|reason| {
-                    Anomaly::from_code(crate::errors::PREDECESSOR_UNSIGNED, "The segment's recorded predecessor evidence failed verification")
-                        .with_context("reason", format!("{reason:?}").into())
-                })?;
+                check_predecessor(log, &segment, &older)?;
                 tail.push(older.clone());
                 segment = older;
             }
@@ -236,7 +276,6 @@ pub(crate) async fn walk_covered_predecessors(
     anchor: &SegmentRef,
     mut tail: Option<&mut Vec<SegmentRef>>,
 ) -> Result<bool> {
-    let verifier = log.verifier.as_ref();
     let records = CollectionRecords::new(store);
     let database = log.database();
     let mut above = anchor.clone();
@@ -251,10 +290,7 @@ pub(crate) async fn walk_covered_predecessors(
                 };
                 match probe {
                     SegmentRetirementProbe::Tombstoned { opened: Some(older) } => {
-                        above.genesis.continuation_of(&older.genesis, None, Some(verifier)).map_err(|reason| {
-                            Anomaly::from_code(crate::errors::PREDECESSOR_UNSIGNED, "The segment's recorded predecessor evidence failed verification")
-                                .with_context("reason", format!("{reason:?}").into())
-                        })?;
+                        check_predecessor(log, &above, &older)?;
                         let extent = SegmentExtent::fenced(&older.genesis, pred_end);
                         records.record_outstanding_segment_drop(database, Uuid::from_u128(older.id.0), extent).await?;
                         let _ = records.settle_observed_tombstone(log, older.id, extent).await;
@@ -275,10 +311,7 @@ pub(crate) async fn walk_covered_predecessors(
                         break;
                     }
                     SegmentRetirementProbe::Undropped { segment: older, key } => {
-                        above.genesis.continuation_of(&older.genesis, None, Some(verifier)).map_err(|reason| {
-                            Anomaly::from_code(crate::errors::PREDECESSOR_UNSIGNED, "The segment's recorded predecessor evidence failed verification")
-                                .with_context("reason", format!("{reason:?}").into())
-                        })?;
+                        check_predecessor(log, &above, &older)?;
                         has_unretired = true;
                         if !tail_stopped && matches!(key, SegmentKeyState::Live)
                             && let Some(tail_vec) = tail.as_deref_mut()
@@ -310,6 +343,7 @@ pub(crate) async fn walk_covered_predecessors(
                 };
                 match probe {
                     SegmentRetirementProbe::Tombstoned { opened: Some(older) } => {
+                        check_predecessor(log, &above, &older)?;
                         let extent = SegmentExtent::fenced(&older.genesis, parked_end);
                         records.record_outstanding_segment_drop(database, Uuid::from_u128(older.id.0), extent).await?;
                         let _ = records.settle_observed_tombstone(log, older.id, extent).await;
@@ -330,6 +364,7 @@ pub(crate) async fn walk_covered_predecessors(
                     }
                     SegmentRetirementProbe::Undropped { segment: older, .. } => {
                         has_unretired = true;
+                        check_predecessor(log, &above, &older)?;
                         let extent = SegmentExtent::fenced(&older.genesis, parked_end);
                         records.record_outstanding_segment_drop(database, Uuid::from_u128(older.id.0), extent).await?;
                         above = older;
@@ -449,6 +484,13 @@ mod tests {
         let (root, tail) = walk(&log, store.as_ref(), &successor).await.unwrap();
         assert_eq!(root, birth);
         assert_eq!(tail, vec![prior.clone()]);
+
+        let mut malformed = successor.clone();
+        malformed.genesis.base = Lsn(0);
+        assert_eq!(walk_recorded(&log, store.as_ref(), &malformed).await.unwrap_err().code, crate::errors::PREDECESSOR_UNSIGNED);
+        let mut swapped = successor.clone();
+        swapped.id = prior.id;
+        assert_eq!(walk_for_read(&log, store.as_ref(), &swapped).await.unwrap_err().code, crate::errors::PREDECESSOR_UNSIGNED);
 
         let mut genesis = successor.genesis;
         let Predecessor::Segment { fence, end, chain, .. } = &mut genesis.predecessor else { unreachable!() };

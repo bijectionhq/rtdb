@@ -30,7 +30,7 @@ pub(crate) fn authenticate_frame(
 }
 
 mod path;
-pub use path::{BatchEnd, SealVerificationError, VerifiedSeal};
+pub use path::{BatchEnd, SealVerificationError, VerifiedSeal, admits_replay};
 
 impl BatchEnd {
     /// The point before `genesis`'s first batch, which that batch's seal names as its `previous`.
