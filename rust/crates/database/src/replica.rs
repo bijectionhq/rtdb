@@ -36,6 +36,7 @@ use std::time::Duration;
 
 use logkeeper_contract::{Lsn, SegmentId};
 use logkeeper_contract::effects::{Monotonic, Tick};
+use rtdb_effects::plaintext_hold::{LastSeen, PlaintextPlace, fits};
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_log::{
     sealed_frame::SealedFrame,
@@ -354,12 +355,12 @@ const REPLICA_CAPACITY: usize = 32;
 const LOG_POLL: Duration = Duration::from_secs(5);
 /// How long the replica pauses after a transient catch-up failure before it reads the log again.
 const RETRY_AFTER: Duration = Duration::from_millis(100);
-/// A replica that could not read its log for this long follows no further. It cannot learn of an erasure any more, so
-/// its holder drops what it decoded and follows the database afresh.
+/// A replica that could not read the end of its log for this long, or was fenced this long ago, drops what it decoded
+/// and ends. It cannot learn of an erasure any more. Its holder follows the database afresh.
 const UNREAD_FOR: Duration = Duration::from_secs(600);
-const _: () = assert!(rtdb_effects::plaintext_hold::fits(
-    UNREAD_FOR.saturating_add(LOG_POLL), rtdb_effects::plaintext_hold::PlaintextPlace::Follower,
-));
+/// How long pushed positions may stand for the end of the log before the replica reads the end itself.
+const HEAD_READ_EVERY: Duration = Duration::from_secs(60);
+const _: () = assert!(fits(UNREAD_FOR, PlaintextPlace::Follower));
 /// A claim a pool node keeps is asked again once this much of its lease has passed.
 const CLAIM_RENEW_AFTER: Duration = Duration::from_secs(10);
 // Every turn publishes, and a turn waits on the log for at most `LOG_POLL`: one more turn renews in time.
@@ -376,7 +377,8 @@ pub struct AppliedHead {
     /// How long this head may be read on the claim kept for its position.
     standing: ServedStanding,
     /// The replica follows no further: a successor writer fenced its segment, its database was parked when it opened, or
-    /// its log could not be read for [`UNREAD_FOR`]. Its head stays readable while its claim stands; a newer cut needs the database followed afresh.
+    /// its log could not be read for [`UNREAD_FOR`]. Its head stays readable while its claim stands, and no longer than
+    /// [`UNREAD_FOR`] after the last read of the log's end; a newer cut needs the database followed afresh.
     pub ended: bool,
 }
 
@@ -469,6 +471,20 @@ struct Replica {
     push: Option<PushSubscription>,
     ended: bool,
     claimed: Claimed,
+    /// The last read of the log's end.
+    last_seen: LastSeen,
+    /// The read that the published head shows. A claim that is refused keeps the head before it, which gets no younger
+    /// while the follower reads on.
+    shown: LastSeen,
+}
+
+enum Turn {
+    Again,
+    /// Every handle is gone.
+    Closed,
+    Promoted(oneshot::Sender<Follower>),
+    /// The published head shows no read of the log's end since [`UNREAD_FOR`].
+    Unread,
 }
 
 /// The claim last kept for the replica: the position it covers, how long it stands and when to ask again.
@@ -529,6 +545,7 @@ impl Replica {
                 }
             }
         }
+        self.shown = self.last_seen;
         let applied = snapshot.position;
         self.positions.send_if_modified(|position| {
             let moved = *position != applied;
@@ -544,104 +561,132 @@ impl Replica {
     /// commands.
     async fn run(mut self) {
         let mut retry_at: Option<Tick> = None;
-        let mut last_read = self.monotonic.now();
+        let clock = Arc::clone(&self.monotonic);
         loop {
-            let monotonic = Arc::clone(&self.monotonic);
-            let following = self.follower.regressed().is_none() && !self.ended;
-            let log = self.follower.db_log().clone();
-            let applied = self.follower.position();
-            let next_record = async move {
-                if let Some(at) = retry_at {
-                    monotonic.sleep_until(at).await;
-                }
-                let until = monotonic.now().saturating_add(LOG_POLL);
-                log.wait_after(applied, until).await
-            };
-            // Only a verified push can request a specific LSN. Other wakeups ask for the log head.
-            let request = tokio::select! {
+            // Before the turn, so neither a queue of commands nor a read that hangs keeps the rows past their time.
+            let turn = tokio::select! {
                 biased;
-                command = self.commands.recv() => match command {
-                    None => return,
-                    Some(ReplicaCommand::Promote(reply)) => {
-                        let _ = reply.send(self.follower);
-                        return;
-                    }
-                    Some(ReplicaCommand::Progress(reply)) => {
-                        let result = self.progress().await;
-                        self.publish().await;
-                        let _ = reply.send(result);
-                        continue;
-                    }
-                    Some(ReplicaCommand::CutEvidence { position, wait_acknowledged, reply }) => {
-                        let result = self.services.archive.follower_cut_evidence(&self.follower, position, wait_acknowledged).await;
-                        let _ = reply.send(result);
-                        continue;
-                    }
-                    Some(ReplicaCommand::AttachPush(subscription)) => {
-                        self.push = Some(subscription);
-                        continue;
-                    }
-                },
-                changed = self.certified.changed(), if following && retry_at.is_none() => {
-                    if changed.is_err() { return; }
-                    let position = *self.certified.borrow_and_update();
-                    // A read index is a basis, not a segment LSN.
-                    if self.applied.borrow().admits(position) { continue; }
-                    Ok(None)
-                }
-                push_event = recv_push(&mut self.push), if following && self.push.is_some() => {
-                    retry_at = None;
-                    match push_event {
-                        PushRecv::Batch(batch) => {
-                            let log = self.follower.db_log();
-                            let segment = log.seat().map(|seat| seat.segment().id);
-                            match batch.verify_for(DatabaseId::from(log.database), segment, applied) {
-                                PushVerdict::TargetFetch { lsn } => Ok(Some(lsn)),
-                                PushVerdict::SegmentChanged { .. } => Ok(None),
-                                PushVerdict::AlreadyApplied => continue,
-                                PushVerdict::Rejected(reason) => {
-                                    tracing::debug!(?reason, "Ignored unverified or mismatched replica push notification");
-                                    continue;
-                                }
-                            }
-                        }
-                        PushRecv::Lagged { skipped } => {
-                            tracing::debug!(skipped, "Replica push stream lagged; falling back to Logkeeper catch-up");
-                            Ok(None)
-                        }
-                        PushRecv::Closed => {
-                            self.push = None;
-                            continue;
-                        }
-                    }
-                }
-                waited = next_record, if following => waited.map(|()| None),
+                () = clock.sleep_until(self.shown.ends()) => Turn::Unread,
+                turn = self.turn(&mut retry_at) => turn,
             };
-            let result = match request {
-                Ok(target) => self.catch_up(target).await,
-                Err(error) => Err(error),
-            };
-            // Only a following turn reaches here, so a fence ends this segment exactly once.
-            retry_at = None;
-            let now = self.monotonic.now();
-            match result {
-                Ok(()) => last_read = now,
-                Err(error) if error.is(&Kind::Conflict(ConflictKind::Fenced)) => {
-                    self.ended = true;
-                    self.settle_served().await;
+            match turn {
+                Turn::Again => {}
+                Turn::Closed => return,
+                Turn::Promoted(reply) => {
+                    let _ = reply.send(self.follower);
+                    return;
                 }
-                Err(_) if self.follower.regressed().is_some() => {}
-                Err(error) if now >= last_read.saturating_add(UNREAD_FOR) => {
-                    tracing::warn!(code = %error.code.name, "The replica could not read its log for ten minutes; it follows no further");
-                    self.ended = true;
-                }
-                Err(error) => {
-                    tracing::debug!(code = %error.code.name, "The replica could not read its log; it reads again shortly");
-                    retry_at = Some(now.saturating_add(RETRY_AFTER));
+                Turn::Unread => {
+                    self.let_go();
+                    return;
                 }
             }
-            self.publish().await;
         }
+    }
+
+    /// Ends the task with the rows it owns. A reader that asks again finds an ended replica without a head, and its
+    /// holder follows the database afresh.
+    fn let_go(self) {
+        if !self.ended {
+            tracing::warn!("The replica could not read its log, or keep a claim on what it read, for ten minutes; it drops its rows and follows no further");
+        }
+        self.applied.send_modify(|applied| {
+            applied.ended = true;
+            applied.head = None;
+            applied.opening = None;
+        });
+    }
+
+    async fn turn(&mut self, retry_at: &mut Option<Tick>) -> Turn {
+        let monotonic = Arc::clone(&self.monotonic);
+        let following = self.follower.regressed().is_none() && !self.ended;
+        let log = self.follower.db_log().clone();
+        let applied = self.follower.position();
+        let paused = *retry_at;
+        let next_record = async move {
+            if let Some(at) = paused {
+                monotonic.sleep_until(at).await;
+            }
+            let until = monotonic.now().saturating_add(LOG_POLL);
+            log.wait_after(applied, until).await
+        };
+        // Only a verified push can request a specific LSN. Other wakeups ask for the log head.
+        let request = tokio::select! {
+            biased;
+            command = self.commands.recv() => match command {
+                None => return Turn::Closed,
+                Some(ReplicaCommand::Promote(reply)) => return Turn::Promoted(reply),
+                Some(ReplicaCommand::Progress(reply)) => {
+                    let result = self.progress().await;
+                    self.publish().await;
+                    let _ = reply.send(result);
+                    return Turn::Again;
+                }
+                Some(ReplicaCommand::CutEvidence { position, wait_acknowledged, reply }) => {
+                    let result = self.services.archive.follower_cut_evidence(&self.follower, position, wait_acknowledged).await;
+                    let _ = reply.send(result);
+                    return Turn::Again;
+                }
+                Some(ReplicaCommand::AttachPush(subscription)) => {
+                    self.push = Some(subscription);
+                    return Turn::Again;
+                }
+            },
+            changed = self.certified.changed(), if following && retry_at.is_none() => {
+                if changed.is_err() { return Turn::Closed; }
+                let position = *self.certified.borrow_and_update();
+                // A read index is a basis, not a segment LSN.
+                if self.applied.borrow().admits(position) { return Turn::Again; }
+                Ok(None)
+            }
+            push_event = recv_push(&mut self.push), if following && self.push.is_some() => {
+                *retry_at = None;
+                match push_event {
+                    PushRecv::Batch(batch) => {
+                        let log = self.follower.db_log();
+                        let segment = log.seat().map(|seat| seat.segment().id);
+                        match batch.verify_for(DatabaseId::from(log.database), segment, applied) {
+                            PushVerdict::TargetFetch { lsn } => Ok(Some(lsn)),
+                            PushVerdict::SegmentChanged { .. } => Ok(None),
+                            PushVerdict::AlreadyApplied => return Turn::Again,
+                            PushVerdict::Rejected(reason) => {
+                                tracing::debug!(?reason, "Ignored unverified or mismatched replica push notification");
+                                return Turn::Again;
+                            }
+                        }
+                    }
+                    PushRecv::Lagged { skipped } => {
+                        tracing::debug!(skipped, "Replica push stream lagged; falling back to Logkeeper catch-up");
+                        Ok(None)
+                    }
+                    PushRecv::Closed => {
+                        self.push = None;
+                        return Turn::Again;
+                    }
+                }
+            }
+            waited = next_record, if following => waited.map(|()| None),
+        };
+        let result = match request {
+            Ok(target) => self.catch_up(target).await,
+            Err(error) => Err(error),
+        };
+        // Only a following turn reaches here, so a fence ends this segment exactly once.
+        *retry_at = None;
+        match result {
+            Ok(()) => {}
+            Err(error) if error.is(&Kind::Conflict(ConflictKind::Fenced)) => {
+                self.ended = true;
+                self.settle_served().await;
+            }
+            Err(_) if self.follower.regressed().is_some() => {}
+            Err(error) => {
+                tracing::debug!(code = %error.code.name, "The replica could not read its log; it reads again shortly");
+                *retry_at = Some(self.monotonic.now().saturating_add(RETRY_AFTER));
+            }
+        }
+        self.publish().await;
+        Turn::Again
     }
 
     /// The followed segment was fenced: reads the head once, so that an end it records settles what this replica served
@@ -660,7 +705,9 @@ impl Replica {
 
     async fn catch_up(&mut self, target: Option<Lsn>) -> Result<()> {
         self.observed = self.follower.db_log().observe();
-        if let Some(lsn) = target {
+        let started = self.monotonic.now();
+        // A fetch up to a pushed position says nothing of what the log holds past it, such as a later erase.
+        if let Some(lsn) = target.filter(|_| self.last_seen.within(HEAD_READ_EVERY, started)) {
             if rtdb_effects::buggify!("database::delay_target_fetch") {
                 rtdb_effects::yield_now().await;
             }
@@ -670,16 +717,21 @@ impl Replica {
                 return Err(error);
             }
         }
-        self.follower.catch_up_head().await.map(drop)
+        self.follower.catch_up_head().await.map(drop)?;
+        self.last_seen.saw(started);
+        Ok(())
     }
 
     /// Catches up to the log head now and answers the writer head's basis and stream version. A fenced log still
     /// answers the prefix the follower holds: a successor's records are not this follower's to wait for.
     async fn progress(&mut self) -> Result<(Basis, u64)> {
         self.observed = self.follower.db_log().observe();
+        let started = self.monotonic.now();
         match self.follower.catch_up_head().await.map(drop) {
+            Ok(()) => self.last_seen.saw(started),
+            // A successor's erases are not in this segment, so its prefix keeps the age it had.
             Err(error) if error.is(&Kind::Conflict(ConflictKind::Fenced)) && self.follower.committed().is_some() => {}
-            other => other?,
+            Err(error) => return Err(error),
         }
         let committed = self.follower.committed().ok_or_else(replica_closed)?;
         let cut = committed.transactions.head().cut();
@@ -726,6 +778,7 @@ impl ReplicaHandle {
     async fn spawn_inner(seed: FollowerSeed, monotonic: Arc<dyn Monotonic>, push: Option<PushSubscription>) -> Result<Self> {
         let FollowerSeed { follower, observed, services } = seed;
         let ended = follower.db_log().seat().is_none();
+        let last_seen = LastSeen::new(monotonic.now(), UNREAD_FOR, PlaintextPlace::Follower);
         let claimed = Claimed::keep(&observed, follower.position(), monotonic.as_ref()).await?;
         let initial = AppliedHead::of(&follower, &services, ended, claimed.standing);
         let db_log = follower.db_log().clone();
@@ -745,6 +798,8 @@ impl ReplicaHandle {
             push,
             ended,
             claimed,
+            last_seen,
+            shown: last_seen,
         };
         let task = tokio::spawn(replica.run());
         Ok(Self {

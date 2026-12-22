@@ -14,6 +14,9 @@
 #[cfg(not(verus_keep_ghost))]
 use std::time::Duration;
 
+#[cfg(not(verus_keep_ghost))]
+use logkeeper_contract::effects::Tick;
+
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -50,6 +53,11 @@ pub open spec fn hold_seconds(place: PlaintextPlace) -> nat {
     }
 }
 
+/// Whether an owner may keep its rows at this age of the last read that could have shown it an erase.
+pub open spec fn still_held_spec(age_us: nat, hold_us: nat) -> bool {
+    age_us < hold_us
+}
+
 } // verus!
 
 /// The longest that `place` keeps a copy, in seconds.
@@ -67,6 +75,56 @@ pub const fn longest_hold_seconds(place: PlaintextPlace) -> u64 {
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == still_held_spec(age_us as nat, hold_us as nat),
+))]
+const fn still_held(age_us: u64, hold_us: u64) -> bool {
+    age_us < hold_us
+}
+
+/// When the owner of rows last read what an erase would have changed, and how long it may keep them without such a read.
+///
+/// The instant is the start of the read: an erase that ends later can be missing from its answer. Lean
+/// `PlaintextPlaces.dated_copy_is_gone` bounds the rows of an owner that drops them once this holds no more.
+#[cfg(not(verus_keep_ghost))]
+#[derive(Clone, Copy, Debug)]
+pub struct LastSeen {
+    at: Tick,
+    hold: Duration,
+}
+
+#[cfg(not(verus_keep_ghost))]
+impl LastSeen {
+    pub fn new(at: Tick, hold: Duration, place: PlaintextPlace) -> Self {
+        assert!(fits(hold, place), "a place keeps its rows no longer than its row of the table");
+        Self { at, hold }
+    }
+
+    /// A read that began at `started` showed the owner every erase before it. An earlier read moves nothing.
+    pub fn saw(&mut self, started: Tick) {
+        self.at = self.at.max(started);
+    }
+
+    /// Whether the last such read began less than `period` before `now`.
+    pub fn within(&self, period: Duration, now: Tick) -> bool {
+        still_held(micros(now.saturating_duration_since(self.at)), micros(period))
+    }
+
+    pub fn holds(&self, now: Tick) -> bool {
+        self.within(self.hold, now)
+    }
+
+    /// The first instant at which [`Self::holds`] says no.
+    pub fn ends(&self) -> Tick {
+        self.at.saturating_add(self.hold)
+    }
+}
+
+#[cfg(not(verus_keep_ghost))]
+fn micros(span: Duration) -> u64 {
+    u64::try_from(span.as_micros()).unwrap_or(u64::MAX)
+}
+
 /// After the in-flight deadline of an erase and this long, no process has the value or a key that opens it.
 #[cfg(not(verus_keep_ghost))]
 pub const LONGEST_PLAINTEXT_HOLD: Duration = Duration::from_secs(longest_hold_seconds(PlaintextPlace::WriterRows));
@@ -80,6 +138,18 @@ pub const fn fits(period: Duration, place: PlaintextPlace) -> bool {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rows_are_held_from_the_start_of_the_last_read_that_could_show_an_erase() {
+        let start = crate::system::monotonic().now();
+        let after = |seconds| start.saturating_add(Duration::from_secs(seconds));
+        let mut seen = LastSeen::new(start, Duration::from_secs(600), PlaintextPlace::Follower);
+        assert!(seen.holds(after(599)) && !seen.holds(after(600)));
+        seen.saw(after(300));
+        seen.saw(after(200));
+        assert_eq!(seen.ends(), after(900));
+        assert!(seen.holds(after(899)) && !seen.holds(after(900)));
+    }
 
     #[test]
     fn a_period_fits_up_to_its_place_and_no_further() {

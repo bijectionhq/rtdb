@@ -13,7 +13,7 @@ the `plaintextDrained` premise of `RTDB.Erase.Physical` for the places whose rul
 | `coreDump` | never | `process_runtime::harden_process_memory` in the `rtdb` program; an embedded engine lives in the user's process |
 | `deadFile` | never | a scratch, spool or spill file is sealed under a key that only its process had (`rtdb-scratch`), and the next start sweeps it |
 | `leaseCache` | within | the unit cache and the decoded section caches drop an entry when the lease of its keyring ends (`L_KEY`) |
-| `follower` | within | one that follows masks each head it publishes and drops the rows with the root that settles the Log line; one that ended, or read nothing for `UNREAD_FOR`, leaves memory (`cell::followers`) |
+| `follower` | within | one that follows masks each head it publishes and drops the rows with the root that settles the Log line; one that ended, or read nothing for `UNREAD_FOR`, owns its rows and drops them with its task (`Replica::let_go`) |
 | `segmentKey` | within | `RTDB.Erase.SegmentKeyCopies`; Logkeeper holds one bound for its cache, its page reads and a writer that is cut off |
 | `writerLive` | within | the root that settles the Log line empties it on a live seat; a writer whose head no read finds here for `SEAT_UNREAD_FOR` is ended and its rows dropped (`cell` `release_unread`, `WriterHandle::end`) |
 | `query` | within | a held read is judged every 10 s and fails 30 s after its last judgement (`HeldJudgement`); an answer nobody pulls loses its body, then its connection (`grpc/src/egress.rs`) |
@@ -69,7 +69,8 @@ stop reaching it.
 - `leaseCache`: `L_KEY + KEY_WATCH` (35 s) and the clock-rate margin.
 - `query`: 30 s for an answer that nobody pulls and 15 s for its connection to go, on a clock that runs half as fast.
 - `catalogCache`: `PAGE_AGE` (600 s), and 60 s for the clock rate and one turn of the timer.
-- `follower`: `UNREAD_FOR` (600 s), one wait on the log (`LOG_POLL`, 5 s) and the clock rate.
+- `follower`: `UNREAD_FOR` (600 s) from the start of the read that the published head shows, one poll of the task and the
+  clock rate. `dated_copy_is_gone` is that count.
 - `writerLive`: `SEAT_UNREAD_FOR` (600 s), the 5 s between two looks and one act that has the turn (`ACT_TIMEOUT`, 120 s).
 - `segmentKey`: `KEY_COPY_HOLD` (35 s) and the clock-rate margin. -/
 def seconds : Place → Nat
@@ -218,6 +219,26 @@ theorem never_holds {start : Nat} {s : State} (run : Reach rule hold window (.bo
   rcases run.kept c mem with owed | ⟨bound, _⟩
   · simp [no] at owed
   · simp [no] at bound
+
+/-- `rtdb_effects::plaintext_hold::still_held`: whether an owner keeps its rows at this age of the last read that could
+have shown it an erase (link area `plaintext_hold`). -/
+def stillHeld (age hold : Nat) : Bool := decide (age < hold)
+
+/-- **An owner that dates its rows by the start of its reads** holds no erased row longer than `hold + late` after the
+erase. `missed`: a read that began after the erase shows it, and the owner then drops the row. `looked`: the owner still
+held the row at `looked` by `stillHeld`, and it looks again and drops at most `late` afterwards. -/
+theorem dated_copy_is_gone {erased seen looked dropped hold late : Nat} (missed : seen ≤ erased) (after : seen ≤ looked)
+    (held : stillHeld (looked - seen) hold = true) (next : dropped ≤ looked + late) :
+    dropped < erased + hold + late := by
+  have young := of_decide_eq_true held
+  omega
+
+/-- **Control.** A fetch up to a pushed position, or a read of a fenced segment, does not show an erase after it. An owner
+that dates its rows by such a read (`seen` after `erased`) keeps the row for as long as the reads go on. -/
+theorem a_read_that_misses_the_erase_dates_nothing :
+    ∃ erased seen looked dropped, seen ≤ looked ∧ stillHeld (looked - seen) 600 = true ∧ dropped ≤ looked + 1 ∧
+      ¬ dropped < erased + 600 + 1 :=
+  ⟨0, 86400, 86401, 86401, by decide⟩
 
 /-- **Control.** An owed place can hold the item at any time after the erase, so `noneOwed` cannot be dropped. A followed
 replica that had ended was such a place until the follower cache dropped it at its end. -/

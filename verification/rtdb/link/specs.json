@@ -803,7 +803,8 @@
   },
   "plaintext_hold": {
     "rust/crates/effects/src/plaintext_hold.rs": {
-      "hold_seconds": "RTDB.Erase.PlaintextPlaces.seconds"
+      "hold_seconds": "RTDB.Erase.PlaintextPlaces.seconds",
+      "still_held_spec": "RTDB.Erase.PlaintextPlaces.stillHeld"
     },
     "types": {
       "rust/crates/effects/src/plaintext_hold.rs": [

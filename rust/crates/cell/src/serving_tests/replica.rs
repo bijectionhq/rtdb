@@ -10,7 +10,7 @@ use uuid::Uuid;
 use std::sync::Arc;
 
 use rtdb_database::replica::ReplicaHandle;
-use logkeeper_contract::effects::Tick;
+use logkeeper_contract::effects::{Monotonic, Tick};
 use crate::test_support::hosted_cell::HostedCell;
 
 const DATABASE: Uuid = Uuid::from_u128(7);
@@ -57,6 +57,48 @@ async fn follow(cell: &HostedCell) -> (WriterHandle, Arc<()>, ReplicaHandle) {
 
 fn within(duration: Duration) -> Tick {
     monotonic().now().saturating_add(duration)
+}
+
+/// The process's clock, which a test sets ahead.
+struct Ahead(Arc<dyn Monotonic>, std::sync::atomic::AtomicU64);
+
+impl Monotonic for Ahead {
+    fn now(&self) -> Tick {
+        self.0.now().saturating_add(Duration::from_secs(self.1.load(std::sync::atomic::Ordering::SeqCst)))
+    }
+    fn sleep_until(&self, until: Tick) -> logkeeper_contract::effects::Pause<'_> {
+        Box::pin(async move { while self.now() < until { self.0.sleep(Duration::from_millis(5)).await; } })
+    }
+    fn yield_now(&self) -> logkeeper_contract::effects::Pause<'_> { self.0.yield_now() }
+    fn cooperate(&self) -> logkeeper_contract::effects::Pause<'_> { self.0.cooperate() }
+    fn through_suspend(&self) -> Option<Duration> { self.0.through_suspend() }
+}
+
+#[tokio::test]
+async fn a_replica_that_reads_no_log_drops_its_rows_in_ten_minutes_however_often_it_is_asked() {
+    let cell = cell().await;
+    let writer = cell.writer(DATABASE, 1).await;
+    writer.transact(put(1, 1, 0)).await.unwrap();
+    let clock = Arc::new(Ahead(monotonic(), Default::default()));
+    let reader = cell.reader(DATABASE).await;
+    let owner = Arc::new(());
+    let seed = reader.assign_follower(&owner).await.unwrap();
+    let replica = ReplicaHandle::spawn(seed, Arc::clone(&clock) as Arc<dyn Monotonic>).await.unwrap();
+
+    let _successor = cell.writer(DATABASE, 2).await;
+    tokio::time::timeout(Duration::from_secs(30), async {
+        while !replica.applied().ended { tokio::time::sleep(Duration::from_millis(5)).await; }
+    }).await.expect("the fenced replica ends");
+    replica.progress().await.expect("it still answers the prefix it holds");
+
+    clock.1.store(601, std::sync::atomic::Ordering::SeqCst);
+    let closed = tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            if let Err(error) = replica.progress().await { return error; }
+        }
+    }).await.expect("commands do not keep the rows");
+    assert_eq!(closed.code.name, "rtdb/replica-closed");
+    assert!(replica.applied().ended && replica.head().is_err());
 }
 
 #[tokio::test]

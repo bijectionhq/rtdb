@@ -11,17 +11,35 @@
   ],
   "required_functions": {
     "proof::plaintext_hold::longest_hold_seconds": "rust/crates/effects/src/plaintext_hold.rs",
+    "proof::plaintext_hold::still_held": "rust/crates/effects/src/plaintext_hold.rs",
     "proof::laws::a_copy_is_gone_after_the_window_and_its_hold": "verification/verus/plaintext_hold/laws.rs",
     "proof::laws::no_place_holds_past_the_published_number": "verification/verus/plaintext_hold/laws.rs"
   },
   "controls": {
+    "an_owner_keeps_its_rows_at_the_end": {
+      "defect": "An owner still keeps its rows when their hold is over.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/plaintext_hold.rs",
+          "find": "const fn still_held(age_us: u64, hold_us: u64) -> bool {\n    age_us < hold_us",
+          "replace": "const fn still_held(age_us: u64, hold_us: u64) -> bool {\n    age_us <= hold_us"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/plaintext_hold.rs",
+          "function": "still_held",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_writer_keeps_its_rows_for_a_day": {
       "defect": "The shipped table gives a writer a day.",
       "mutate": [
         {
           "file": "rust/crates/effects/src/plaintext_hold.rs",
-          "find": "        PlaintextPlace::WriterRows => 900,\n    }\n}\n\n/// After",
-          "replace": "        PlaintextPlace::WriterRows => 86400,\n    }\n}\n\n/// After"
+          "find": "        PlaintextPlace::WriterRows => 900,\n    }\n}\n\n#[cfg_attr",
+          "replace": "        PlaintextPlace::WriterRows => 86400,\n    }\n}\n\n#[cfg_attr"
         }
       ],
       "expect": [

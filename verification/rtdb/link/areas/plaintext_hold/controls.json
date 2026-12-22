@@ -2,8 +2,8 @@
   {
     "name": "writer_rows_held_longer",
     "file": "rust/crates/effects/src/plaintext_hold.rs",
-    "find": "        PlaintextPlace::WriterRows => 900,\n    }\n}\n\n} // verus!",
-    "replace": "        PlaintextPlace::WriterRows => 86400,\n    }\n}\n\n} // verus!",
+    "find": "        PlaintextPlace::WriterRows => 900,\n    }\n}\n\n/// Whether an owner",
+    "replace": "        PlaintextPlace::WriterRows => 86400,\n    }\n}\n\n/// Whether an owner",
     "theorem": "link_hold_seconds"
   },
   {
@@ -12,5 +12,12 @@
     "find": "        PlaintextPlace::SegmentKey => 36,",
     "replace": "        PlaintextPlace::SegmentKey => 86550,",
     "theorem": "link_hold_seconds"
+  },
+  {
+    "name": "rows_kept_at_the_end_of_their_hold",
+    "file": "rust/crates/effects/src/plaintext_hold.rs",
+    "find": "pub open spec fn still_held_spec(age_us: nat, hold_us: nat) -> bool {\n    age_us < hold_us",
+    "replace": "pub open spec fn still_held_spec(age_us: nat, hold_us: nat) -> bool {\n    age_us <= hold_us",
+    "theorem": "link_still_held"
   }
 ]
