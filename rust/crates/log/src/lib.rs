@@ -10,6 +10,7 @@ pub mod append_capacity;
 mod authority;
 mod clock_envelope;
 pub use authority::AppendAuthority;
+pub mod ends;
 pub mod errors;
 mod fresh;
 pub mod database_scope;

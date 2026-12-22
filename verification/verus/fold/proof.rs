@@ -1,5 +1,8 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_tx;
+extern crate self as rtdb_log;
+
 mod ack;
 #[path = "../../../rust/crates/fold-core/src/intake.rs"]
 mod intake;
@@ -25,9 +28,17 @@ mod checkpoint;
 #[path = "../../../rust/crates/tx/src/replay/frame_index.rs"]
 mod frame_index;
 
+#[path = "../../../rust/crates/tx/src/replay/visit.rs"]
+mod visit;
+pub mod replay {
+    pub use crate::visit::Replayed;
+}
+
 #[path = "../../../rust/crates/writer/src/pipeline/flush/resident.rs"]
 mod resident;
 
+#[path = "../../../rust/crates/log/src/ends.rs"]
+pub mod ends;
 #[path = "../../../rust/crates/writer/src/pipeline/writer/recovery/cursor.rs"]
 mod cursor;
 

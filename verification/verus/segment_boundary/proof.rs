@@ -15,9 +15,14 @@ mod replay_order;
 mod selection;
 #[path = "../../../rust/crates/tx/src/replay/cut.rs"]
 mod cut;
+#[path = "../../../rust/crates/tx/src/replay/visit.rs"]
+mod visit;
 pub mod replay {
     pub use crate::cut::{SegmentOpening, SegmentStart};
+    pub use crate::visit::Replayed;
 }
+#[path = "../../../rust/crates/log/src/ends.rs"]
+pub mod ends;
 #[path = "../../../rust/crates/writer/src/pipeline/writer/recovery/cursor.rs"]
 mod cursor;
 #[path = "../../../rust/crates/writer/src/pipeline/writer/inquiry.rs"]

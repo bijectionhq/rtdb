@@ -874,7 +874,7 @@ impl Writes<'_> {
         let allow_promotion = true;
         let promoted = if allow_promotion && witnessed_only
             && let Some(live) = &occupant
-            && live.mode == crate::pipeline::seat::WriterMode::Serving
+            && live.serves()
             && live.writer.writer_epoch.epoch == writer_epoch.epoch && live.writer.acknowledged == state.head
         {
             live.writer.pipeline.apply_staged_group(

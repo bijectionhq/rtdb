@@ -5525,10 +5525,32 @@ async fn takeover_replays_coverage_after_the_reply_and_projection_are_lost() {
     drop(writer);
     let (second, _) = fail_over(&cell, &log, [2; 32]).await;
     assert!(second.state().cut.is_some());
+    assert_eq!(second.state().replayed().unwrap().covered(), Some(through), "the replay itself holds the covered root");
     assert!(second.state().root_history.covers((through, root)));
     assert!(second.state().root_history.covers((first.through.0, first.root)));
     assert_eq!(registered_at(&cell, Lsn(through)).await.0, [root]);
     assert_eq!(super::visible_docs(&second).await, 3);
+}
+
+/// A writer serves only over a replay that ends exactly at the head its own round answered.
+#[tokio::test]
+async fn a_token_forms_only_at_the_claimed_head_and_the_claimed_epoch() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.apply_transaction(&put(1, 1, "claimed")).await.unwrap();
+    let epoch = writer.authority().unwrap().epoch;
+    let claim = super::super::writer::claim_head(&writer.db_log, epoch).await.unwrap().unwrap();
+    assert_eq!(claim.head(), writer.state().head.0);
+    let served = claim.opens().serving(writer.state().replayed().unwrap()).unwrap();
+    assert_eq!((served.epoch(), served.head()), (epoch.0, writer.state().head.0));
+
+    let stale = super::super::writer::claim_head(&writer.db_log, epoch).await.unwrap().unwrap();
+    writer.apply_transaction(&put(2, 2, "after the claim")).await.unwrap();
+    assert!(stale.opens().serving(writer.state().replayed().unwrap()).is_none(), "the replay ends past the claimed head");
+    let other = WriterEpoch(epoch.0 + 1);
+    assert!(super::super::writer::claim_head(&writer.db_log, other).await.unwrap().is_none(), "another writer's round");
 }
 
 #[tokio::test]

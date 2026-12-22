@@ -57,7 +57,7 @@
         "rust/crates/writer/src/pipeline/writer/recovery.rs"
       ],
       "require": {
-        "a recovering writer settles the last restore before it serves": "async\\s+fn\\s+recover_prefix\\([\\s\\S]*?self\\.database\\.catch_up\\(Lsn\\(kept\\.head\\(\\)\\)\\)\\.await\\?;[\\s\\S]*?self\\.database\\.settle_last_restore\\(writer_epoch\\)\\.await\\?;[\\s\\S]*?self\\.database\\.flush_read\\(\\)\\.register_roots\\(writer_epoch,\\s+None\\)\\.await\\?;[\\s\\S]*?self\\.database\\.seat\\.phase\\.set_mode\\(WriterMode::Serving\\);"
+        "a recovering writer settles the last restore before it serves": "async\\s+fn\\s+recover_prefix\\([\\s\\S]*?self\\.database\\.catch_up\\(Lsn\\(kept\\.head\\(\\)\\)\\)\\.await\\?;[\\s\\S]*?self\\.database\\.settle_last_restore\\(writer_epoch\\)\\.await\\?;[\\s\\S]*?self\\.database\\.flush_read\\(\\)\\.register_roots\\(writer_epoch,\\s+None\\)\\.await\\?;[\\s\\S]*?self\\.database\\.seat\\.phase\\.serve\\(serving\\)"
       }
     },
     {

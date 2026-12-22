@@ -3,13 +3,13 @@
     {
       "paths": ["rust/crates/tx/src/replay.rs"],
       "require": {
-        "certified prefix and committed suffix share the coverage fold": "(?s)state\\.root_history = root\\.history\\.resume\\(root\\.root_publish\\.through\\.0\\)\\?;.*?publication = Some\\(\\(root_publish\\.through\\.0, root_publish\\.root\\)\\);.*?self\\.root_history\\.publish\\(lsn\\.0, root\\)\\?;.*?self\\.root_history\\.cover\\(lsn\\.0, record\\.publication, \\(record\\.through, record\\.root\\)\\)\\?;"
+        "certified prefix and committed suffix share the coverage fold": "(?s)state\\.inherit_roots\\(root\\.history\\.resume\\(root\\.root_publish\\.through\\.0\\)\\?\\);.*?publication = Some\\(\\(root_publish\\.through\\.0, root_publish\\.root\\)\\);.*?self\\.root_history\\.publish\\(lsn\\.0, root\\)\\?;.*?self\\.root_history\\.cover\\(lsn\\.0, record\\.publication, \\(record\\.through, record\\.root\\)\\)\\?;"
       }
     },
     {
       "paths": ["rust/crates/writer/src/pipeline/writer/recovery.rs"],
       "require": {
-        "same-seat recovery projects coverage before serving": "(?s)self\\.database\\.catch_up\\(Lsn\\(kept\\.head\\(\\)\\)\\)\\.await\\?;.*?self\\.database\\.resume_root_observations\\(\\)\\.await\\?;\\s+self\\.database\\.flush_read\\(\\)\\.register_roots\\(writer_epoch, None\\)\\.await\\?;.*?self\\.database\\.seat\\.phase\\.set_mode\\(WriterMode::Serving\\)"
+        "same-seat recovery projects coverage before serving": "(?s)self\\.database\\.catch_up\\(Lsn\\(kept\\.head\\(\\)\\)\\)\\.await\\?;.*?self\\.database\\.resume_root_observations\\(\\)\\.await\\?;\\s+self\\.database\\.flush_read\\(\\)\\.register_roots\\(writer_epoch, None\\)\\.await\\?;.*?self\\.database\\.seat\\.phase\\.serve\\(serving\\)"
       }
     },
     {
@@ -241,7 +241,7 @@
     {
       "paths": ["rust/crates/writer/src/pipeline/flush.rs"],
       "require": {
-        "writer checkpoint and register share the requested floors and segment predecessors": "(?s)fn\\s+root_checkpoint\\(&self,\\s+through:\\s+Lsn\\).*?self\\.opened_roots\\(\\)\\.checkpoint\\(through\\.0\\).*?fn\\s+opened_roots\\(&self\\)\\s+->\\s+WriterRoots<'_>\\s+\\{\\s+let\\s+state\\s+=\\s+self\\.database\\.state\\(\\);.*?WriterRoots::opened\\(&state\\.root_history,\\s+newest,\\s+state\\.head\\.0,\\s+state\\.log_floor\\.0,\\s+stand\\.as_deref\\(\\)\\).*?fn\\s+register_roots\\(.*?let\\s+opened\\s+=\\s+self\\.opened_roots\\(\\);.*?opened\\.staging\\(registered\\(publish\\)\\)\\?.*?register_writer_roots\\(\\s+self\\.database\\.options\\.database,\\s+writer_epoch,\\s+&roots,"
+        "writer checkpoint and register share the requested floors and segment predecessors": "(?s)fn\\s+root_checkpoint\\(&self,\\s+through:\\s+Lsn\\).*?self\\.opened_roots\\(\\)\\?\\.checkpoint\\(through\\.0\\).*?fn\\s+opened_roots\\(&self\\)\\s+->\\s+Result<WriterRoots<'_>>\\s+\\{\\s+let\\s+state\\s+=\\s+self\\.database\\.state\\(\\);\\s+let\\s+replayed\\s+=\\s+state\\.replayed\\(\\)\\.ok_or_else\\(.*?WriterRoots::opened\\(&state\\.root_history,\\s+newest,\\s+replayed\\.head\\(\\),\\s+state\\.log_floor\\.0,\\s+stand\\.as_deref\\(\\)\\).*?fn\\s+register_roots\\(.*?let\\s+opened\\s+=\\s+self\\.opened_roots\\(\\)\\?;.*?opened\\.staging\\(registered\\(publish\\)\\)\\?.*?register_writer_roots\\(\\s+self\\.database\\.options\\.database,\\s+writer_epoch,\\s+&roots,"
       }
     },
     {

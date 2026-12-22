@@ -138,6 +138,12 @@ mod search;
 #[path = "../../../../rust/crates/reclaim-ledger/src/root_history/coverage.rs"]
 mod coverage;
 
+#[path = "../../../../rust/crates/log/src/segment_log/replay_order.rs"]
+mod replay_order;
+
+#[path = "../../../../rust/crates/tx/src/replay/visit.rs"]
+mod visit;
+
 #[path = "../../../../rust/crates/reclaim-ledger/src/root_history/projection.rs"]
 mod projection;
 
@@ -737,6 +743,93 @@ fn carried_takeover(
         Err(edit::Refused::Regressed) => { assert(false); None }
         Err(edit::Refused::Released) => { assert(false); None }
     }
+}
+
+/// The replay recorded the log's coverage records. `controls` gives, for a
+/// position, the root cut that the log's record there covers. Both parts are
+/// supplied. The opened image's history reaches the records at or before the
+/// start, and each step recorded what the record at its position covers.
+spec fn recorded_from(visited: visit::Visited, controls: Map<u64, u64>) -> bool {
+    &&& forall|at: u64| controls.contains_key(at) && at <= visited.origin() ==>
+        visited.recorded().contains_key(visited.origin())
+            && #[trigger] controls[at] <= visited.recorded()[visited.origin()]
+    &&& forall|at: u64| controls.contains_key(at) && visited.origin() < at <= visited.end() ==>
+        visited.recorded().contains_key(at) && visited.recorded()[at] == #[trigger] controls[at]
+}
+
+/// Every entry an earlier writer registered from the log has a coverage
+/// record, at or before `end`, of a root at or beyond it. The edit that
+/// wrote the entry took it from an applied record (`RootEdit::brings`), and
+/// recovery keeps every applied record.
+spec fn logged_before(prior: Seq<register::RegisteredEntry>, controls: Map<u64, u64>, end: u64) -> bool {
+    forall|i: int| 0 <= i < prior.len() ==> winners::eligible(#[trigger] prior[i], false)
+        || exists|at: u64| at <= end && controls.contains_key(at) && prior[i].root.0 <= #[trigger] controls[at]
+}
+
+/// The newest covered cut of a history.
+spec fn crest(s: Seq<CoveredRoot>) -> Option<u64> {
+    if s.len() > 0 { Some(s.last().root.0) } else { None }
+}
+
+/// A takeover's edit is never refused after a finished replay. The replay
+/// itself supplies `winners::carried`: its newest covered cut reaches every
+/// coverage record it visited, so it reaches every logged entry.
+fn replayed_takeover(
+    visited: visit::Visited, applied: u64, floor: u64,
+    register: register::RootRegister, epoch: u64, history: &coverage::RootHistory,
+    newest: Option<RegisteredRoot>, staging: Option<RegisteredRoot>,
+    required: &std::collections::BTreeSet<u64>, withheld: Option<RegisteredRoot>, controls: Ghost<Map<u64, u64>>,
+) -> (out: Option<edit::Edited>)
+    requires
+        register.consistent(), register.epoch <= epoch, coverage::ordered(history.covered@),
+        vstd::std_specs::btree::btree_set_inv(required),
+        recorded_from(visited, controls@), logged_before(register.covered@, controls@, applied),
+        withheld matches Some(root) ==> register.supplied(root),
+    ensures
+        out.is_some() == (applied == visited.end() && visited.cut() <= visited.end()
+            && visit::reaches(crest(history.covered@), visited.winner())),
+        out matches Some(edited) ==> edited.held().consistent(),
+{
+    let covered = match coverage::newest(history.covered.as_slice(), u64::MAX) {
+        Some(root) => Some(root.0),
+        None => None,
+    };
+    proof {
+        let s = history.covered@;
+        if s.len() > 0 {
+            let last = s.len() - 1;
+            assert(s[last].root.0 <= u64::MAX);
+            assert(covered.is_some());
+            let i = choose|i: int| 0 <= i < s.len() && s[i].root.0 == covered.unwrap();
+            assert(s[last].root.0 <= covered.unwrap());
+            if i < last { assert(s[i].root.0 < s[last].root.0); }
+        }
+        assert(covered == crest(s));
+    }
+    let replayed = visited.replayed(applied, floor, covered)?;
+    let top = replayed.covered();
+    proof {
+        let prior = register.covered@;
+        let all = register.epoch == epoch;
+        assert forall|i: int| 0 <= i < prior.len() implies winners::eligible(#[trigger] prior[i], all)
+            || exists|j: int| 0 <= j < history.covered@.len()
+                && prior[i].root.0 <= (#[trigger] history.covered@[j]).root.0 by {
+            if !winners::eligible(prior[i], all) {
+                assert(!winners::eligible(prior[i], false));
+                let at = choose|at: u64| at <= applied && controls@.contains_key(at)
+                    && prior[i].root.0 <= #[trigger] controls@[at];
+                let seen = if at <= visited.origin() { visited.origin() } else { at };
+                assert(replayed.recorded().contains_key(seen));
+                assert(controls@[at] <= replayed.recorded()[seen]);
+                assert(visit::reaches(top, Some(replayed.recorded()[seen])));
+                let j = history.covered@.len() - 1;
+                assert(history.covered@[j].root.0 == top.unwrap());
+                assert(prior[i].root.0 <= history.covered@[j].root.0);
+            }
+        }
+        assert(winners::carried(prior, all, history.covered@));
+    }
+    carried_takeover(register, epoch, history, newest, staging, required, withheld)
 }
 
 /// A sealed head that the register admitted registers its root. The check

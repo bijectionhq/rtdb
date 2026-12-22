@@ -16,6 +16,7 @@ use rtdb_value::timestamp::Timestamp;
 use uuid::Uuid;
 
 use super::{WriterCore, AppendAuthority};
+use super::writer::{Serving, claim_head};
 use super::admission::AdmissionState;
 
 use rtdb_tx::replay::{Committed, SegmentOpening, SegmentStart};
@@ -175,10 +176,10 @@ pub(super) enum RecoveryCause {
 }
 
 /// Whether a writer's decisions are admitted from the speculative head it holds.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum WriterMode {
-    /// The writer decides and appends.
-    Serving,
+    /// The writer decides and appends, under the token its last open or recovery formed. A local reset and a refused park
+    /// leave the mode, and with it the token, as it was.
+    Serving(Serving),
     /// A failed write left the writer's speculative head behind its log: it decides nothing until
     /// [`super::Writes::recover_writer`] rebuilds it from the fenced durable prefix.
     Recovering(RecoveryCause),
@@ -201,6 +202,10 @@ pub(super) struct Occupant {
 }
 
 impl Occupant {
+    pub(super) fn serves(&self) -> bool {
+        matches!(self.mode, WriterMode::Serving(_))
+    }
+
     /// Withdraws the writer's speculative pipeline.
     pub(super) fn withdraw(mut self) {
         self.writer.pipeline.withdraw();
@@ -315,12 +320,12 @@ impl SeatPhase {
 
     /// The writer, while it is serving.
     pub(super) fn serving(&self) -> Option<&super::Speculation> {
-        self.occupant().filter(|occupant| occupant.mode == WriterMode::Serving).map(|occupant| &occupant.writer)
+        self.occupant().filter(|occupant| occupant.serves()).map(|occupant| &occupant.writer)
     }
 
     pub(super) fn serving_mut(&mut self) -> Option<&mut super::Speculation> {
         match self {
-            Self::Writing { occupant, .. } if occupant.mode == WriterMode::Serving => Some(&mut occupant.writer),
+            Self::Writing { occupant, .. } if occupant.serves() => Some(&mut occupant.writer),
             _ => None,
         }
     }
@@ -333,8 +338,8 @@ impl SeatPhase {
     /// Why a recovering writer entered recovery, or `None` when not recovering.
     pub(super) fn recovery_cause(&self) -> Option<RecoveryCause> {
         match self.occupant()?.mode {
-            WriterMode::Serving => None,
-            WriterMode::Recovering(cause) => Some(cause),
+            WriterMode::Serving(_) => None,
+            WriterMode::Recovering(ref cause) => Some(*cause),
         }
     }
 
@@ -434,17 +439,17 @@ impl SeatPhase {
         Ok(())
     }
 
-    /// Starts `writer` serving on the vacant seat this database opened, over its ready prefix, when its epoch lies above
-    /// every epoch the seat served ([`SeatEpochs::occupy`]). An epoch serves here at most once, so a withdrawn writer's
-    /// epoch is never served again.
-    pub(super) fn occupy(&mut self, writer: super::Speculation, epochs: &mut SeatEpochs) -> Result<()> {
+    /// Starts `writer` serving on the vacant seat this database opened, over the ready prefix `serving` replayed, when its
+    /// epoch lies above every epoch the seat served ([`SeatEpochs::occupy`]). An epoch serves here at most once, so a
+    /// withdrawn writer's epoch is never served again. A refused token spends no epoch.
+    pub(super) fn occupy(&mut self, writer: super::Speculation, serving: Serving, epochs: &mut SeatEpochs) -> Result<()> {
         match self.take() {
-            Self::Vacant { prefix: Health::Ready(prefix), opened } => {
+            Self::Vacant { prefix: Health::Ready(prefix), opened } if admits_token(&writer, &prefix, &serving) => {
                 if !epochs.occupy(writer.writer_epoch.epoch.0) {
                     *self = Self::Vacant { prefix: Health::Ready(prefix), opened };
                     return Err(rtdb_log::no_writer());
                 }
-                *self = Self::Writing { prefix, occupant: Occupant { writer, opened, mode: WriterMode::Serving, admits: Admits::Batches } };
+                *self = Self::Writing { prefix, occupant: Occupant { writer, opened, mode: WriterMode::Serving(serving), admits: Admits::Batches } };
                 Ok(())
             }
             other => {
@@ -454,10 +459,21 @@ impl SeatPhase {
         }
     }
 
-    /// Sets whether the writer on this seat serves or recovers.
-    pub(super) fn set_mode(&mut self, mode: WriterMode) {
+    /// Serves again with the recovering writer on this seat, over the prefix `serving` replayed.
+    pub(super) fn serve(&mut self, serving: Serving) -> Result<()> {
+        match self {
+            Self::Writing { prefix, occupant } if admits_token(&occupant.writer, prefix, &serving) => {
+                occupant.mode = WriterMode::Serving(serving);
+                Ok(())
+            }
+            _ => Err(rtdb_log::no_writer()),
+        }
+    }
+
+    /// Stops the writer on this seat deciding until a recovery forms it a new token.
+    pub(super) fn recover(&mut self, cause: RecoveryCause) {
         if let Self::Writing { occupant, .. } = self {
-            occupant.mode = mode;
+            occupant.mode = WriterMode::Recovering(cause);
         }
     }
 
@@ -503,6 +519,23 @@ impl SeatPhase {
             _ => {}
         }
     }
+}
+
+/// The refusal of a claim whose fresh round found another writer's head, or a head below the predecessor's sealed end.
+fn fenced_claim() -> Anomaly {
+    rtdb_log::segment_log::segment_log_error(rtdb_log::SegmentLogError::Fenced)
+}
+
+/// Whether `serving` was formed for `writer` over `prefix`: at the writer's epoch, ending where the prefix and the writer's
+/// acknowledged end stand.
+fn admits_token(writer: &super::Speculation, prefix: &Committed, serving: &Serving) -> bool {
+    let admitted = serving.epoch() == writer.writer_epoch.epoch.0
+        && serving.captures(prefix.head.0) && serving.captures(writer.acknowledged.0);
+    let replayed = serving.replayed();
+    tracing::debug!(admitted, segment = serving.segment(), epoch = serving.epoch(), settled = ?serving.settled(), fenced = serving.fenced(), acknowledged = serving.acknowledged(),
+        image = replayed.image(), start = replayed.start(), head = serving.head(), covered = ?replayed.covered(),
+        "Judged a writer's serving token");
+    admitted
 }
 
 pub struct SeatLifecycle<'a> {
@@ -917,7 +950,7 @@ impl SeatLifecycle<'_> {
         let mut parked_checked: Option<Option<rtdb_log::SegmentRetirementProbe>> = None;
         let needs_cold_put = matches!(cold, ColdRoot::Root(_)) && matches!(root.basis, RootBasis::Checkpoint(_));
         let observed = self.database.db_log.observe();
-        let (state, through, ledgers_preloaded) = if clean_cold {
+        let (state, claim, ledgers_preloaded) = if clean_cold {
             let db_id = self.database.options.database;
             let cell = rtdb_store::register::Cell::new(log.db.cell.as_str());
             let db_reg = rtdb_store::register::Db(db_id);
@@ -939,9 +972,7 @@ impl SeatLifecycle<'_> {
             let state_fut = Committed::from_cold(
                 db_id, &self.database.catalogs, self.database.options.adapter_receipt_retention, &cold,
             );
-            let head_fut = async {
-                self.database.db_log.head().await.map_err(rtdb_log::segment_log::segment_log_error)
-            };
+            let claim_fut = claim_head(&self.database.db_log, writer_epoch.epoch);
             let reservation_fut = async {
                 match reservation_reader {
                     Some(reader) => reader.read(&cell, db_reg).await.map(Some),
@@ -975,17 +1006,17 @@ impl SeatLifecycle<'_> {
             };
 
             // Every load runs to its end; the first failure in this order is the one reported.
-            let ((state, through, limits), (ledgers_preloaded, parked, cold_put)) = logkeeper_contract::effects::join2(
-                logkeeper_contract::effects::join3(state_fut, head_fut, reservation_fut),
+            let ((state, claim, limits), (ledgers_preloaded, parked, cold_put)) = logkeeper_contract::effects::join2(
+                logkeeper_contract::effects::join3(state_fut, claim_fut, reservation_fut),
                 logkeeper_contract::effects::join3(ledger_fut, parked_fut, cold_put_fut),
             ).await;
-            let (state, through, limits) = (state?, through?, limits?);
+            let (state, claim, limits) = (state?, claim?.ok_or_else(fenced_claim)?, limits?);
             let (ledgers_preloaded, parked, ()) = (ledgers_preloaded?, parked?, cold_put?);
             if let Some(limits) = limits {
                 self.database.options.reservation_policy = crate::ReservationPolicy::Fixed(limits);
             }
             parked_checked = Some(parked);
-            (state, through, ledgers_preloaded)
+            (state, claim, ledgers_preloaded)
         } else {
             if let crate::ReservationPolicy::Controlled(reader) = &self.database.options.reservation_policy {
                 let cell = rtdb_store::register::Cell::new(log.db.cell.as_str());
@@ -993,7 +1024,8 @@ impl SeatLifecycle<'_> {
                 let limits = reader.read(&cell, database).await?;
                 self.database.options.reservation_policy = crate::ReservationPolicy::Fixed(limits);
             }
-            let through = self.database.db_log.head().await.map_err(rtdb_log::segment_log::segment_log_error)?;
+            let claim = claim_head(&self.database.db_log, writer_epoch.epoch).await?.ok_or_else(fenced_claim)?;
+            let through = Lsn(claim.head());
             let prewarmed = match take_reusable_prewarmed(
                 &mut self.database.seat.phase,
                 prewarmed_root.as_ref().filter(|opening| opening.last_masking == root.last_masking).map(|opening| &opening.root),
@@ -1014,8 +1046,9 @@ impl SeatLifecycle<'_> {
                 }
                 None => Committed::from_cold(self.database.options.database, &self.database.catalogs, self.database.options.adapter_receipt_retention, &cold).await?,
             };
-            (state, through, false)
+            (state, claim, false)
         };
+        let through = Lsn(claim.head());
         let masks_current = ledgers_preloaded && through == opened && state.transactions.head().meta.ancestors().is_empty();
         let state = state.with_frame_facts(self.database.db_log.facts());
         self.database.install_committed(state, observed).await?;
@@ -1132,7 +1165,11 @@ impl SeatLifecycle<'_> {
                 }
             }
         }
-        self.database.start_writer(writer_epoch, first, birth_at).await?;
+        // The replay ran through the claimed head and nothing was appended since. Any other end refuses the open.
+        let serving = self.database.state().replayed()
+            .and_then(|replayed| claim.opens().serving(replayed))
+            .ok_or_else(rtdb_log::no_writer)?;
+        self.database.start_writer(writer_epoch, serving, first, birth_at).await?;
         self.database.start_fence_open();
         let state = self.database.state();
         let version = state.stream.version(state.head)?;
@@ -1216,7 +1253,7 @@ impl SeatLifecycle<'_> {
                 Ok(false) | Err(_) => return Ok(Roll::Fenced),
             }
             let published = rtdb_fold_persisted::durable_roots::publication::PublishedCheckpoint::newest_in(self.database.store.as_ref(), self.database.options.database, segment.id).await?;
-            match seat.writer.roll(segment.id, published.map(|published| published.into_checkpoint())).await {
+            match seat.writer.roll_onward(segment.id, published.map(|published| published.into_checkpoint())).await {
                 Err(WriteError::Unknown(_)) if seat.stand().unknown_seen() => {
                     seat.writer.recover_append(&seat.log, segment.id, seat.epoch.0).await
                 }
@@ -1227,9 +1264,10 @@ impl SeatLifecycle<'_> {
             Ok(Some(rtdb_log::seat::Recovered::Resumed { through })) => {
                 // No segment opened, so no boundary cut or rolled evidence is owed: only the recovering prefix settles.
                 self.database.writes().recover_writer().await?;
-                Ok(Roll::Resumed(through))
+                Ok(Roll::Resumed(Lsn(through.end())))
             }
             Ok(Some(rtdb_log::seat::Recovered::Rolled { end })) => {
+                let end = Lsn(end.end());
                 let opened = async {
                     self.database.write_view().keep_segment_evidence(writer_epoch, &seat.log, &segment, end).await?;
                     // An interrupted append may have left this epoch recovering. Settle the durable prefix
@@ -1413,7 +1451,7 @@ async fn a_recovering_writer_occupies_its_seat_and_every_withdrawal_vacates_it()
     let epoch = database.authority().unwrap().epoch;
     assert_eq!(database.seat_status().occupancy(), SeatOccupancy::Occupied(epoch));
 
-    database.seat.phase.set_mode(WriterMode::Recovering(RecoveryCause::Other));
+    database.seat.phase.recover(RecoveryCause::Other);
     assert_eq!(database.role(), super::Role::Follower);
     assert_eq!(database.seat_status().occupancy(), SeatOccupancy::Occupied(epoch));
     assert!(database.seat_status().occupancy().holds(epoch.0));

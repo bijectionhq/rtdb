@@ -2000,7 +2000,7 @@ Written, not run (no cargo, no terraform under the owner rule):
   the Verus area `segment_collection` (`RootRegister::{edited,admit_park,select,newest_cut,keeps_newest,selects_seal}`, `basis::*`, `boundary::{newest_decides,extended,kept_by_cuts}`, `winners::sourced` and the harnesses `trim_then_edit`, `carried_takeover`, `admitted_park`) with its controls `newest_*`, `edit_*`, `admission_moves`, `select_*`, `basis_ignores_opened`, `covers_*` and `limit_past_end`,
   the link area `register_edit` with its two controls, the Lean module `RTDB.System.Multi.RegisteredDrop` (`shelvedStable`, `shelved`, `reachingStable`, `Trim.licence`, `ownEntryEnds`, `unstoredLoses`),
   the shell gates `registered-retained-roots`, `restorable-floor`, `frame-commitment`, `edep-restore-head-stamp`, `frame-extension`, `hold-private-rewind`, `inherited-restore`, `seal-evidence`, `seat-roll` and `terminal-successor`, and `check_inventory.py`.
-  Open: a takeover whose replay lacks a logged entry (`winners::carried`) is refused. That a replay never lacks one is not yet proved from the replay token.
+  A takeover whose replay lacks a logged entry (`winners::carried`) is refused. `replayed_takeover` in the entry below derives the fact from the replay token.
   That a logged entry's object was stored before its publication rests on `Stored` and `Publishable` at the append, and no proof joins them to `RootEdit::brings`.
   `ParkedObject` and the two joins in `CollectionRecords::{park_checkpoint,trim_basis}` are plain Rust, outside Verus.
 
@@ -2350,3 +2350,11 @@ Written, not run (no cargo, no terraform under the owner rule):
   Nothing was compiled, proved or run.
 - feat(receipts): a keyed request whose original birth ended in a declared loss is answered from the successor, or refused `RetryHistoryLost`.
   Owes `cargo test --locked -p rtdb-value -p rtdb-wire -p rtdb-log -p rtdb-session -p rtdb-host -p rtdb-adapter-api -p rtdb-adapter-server -p rtdb-pgwire -p rtdb-writer` (new: `a_successor_answers_only_the_receipts_that_survived_the_declared_loss`, `a_loss_chain_follows_each_loss_to_a_new_successor_only`), the Verus area `receipt_visibility` with its new control `successor_origin`, the shell test `test_original_receipt_birth_mutants`, and the regeneration of `tools/crate-graph/persisted-names.json` for `retry_history_lost = 162` and `ERROR_KIND_CONFLICT_RETRY_HISTORY_LOST = 193`.
+- feat(writer): one token to serve on every path, formed from a fresh claim and a finished replay.
+  Nothing was compiled, tested, proved, elaborated or run through a gate. Rule texts, mutants and control texts were matched against the source by a script only.
+  Owes `cargo test --locked -p rtdb-log -p rtdb-tx -p rtdb-writer -p rtdb-cell`, first `a_token_forms_only_at_the_claimed_head_and_the_claimed_epoch`, `takeover_replays_coverage_after_the_reply_and_projection_are_lost` and the three tests in `tx/src/replay/visit.rs`,
+  the Verus areas `fold`, `segment_boundary`, `restore_spans`, `system_time` and `segment_collection` (`replayed_takeover` and its control `replay_answers_without_its_coverage`), with the new `visit_*` controls in `fold` and `succession_*` controls in `segment_boundary`,
+  the link area `writer_recovery`, the Lean module `RTDB.System.Multi.SuccessionTokens` (`claimed_some`, `Replay.state`, `serving_state`),
+  the shell gates `boundary-basis`, `funded-clock-range`, `multi-replay`, `registered-retained-roots`, `restore-chain`, `retained-trust-predecessor`, `seat-roll` and `shard-records` with their mutants, `check_inventory.py`, and a regenerated `verification/rtdb/census.tsv`.
+  Open: the asynchronous replay loops are outside Verus. That each visited position folded the log's own record is `Committed::fold_entry`, by reading.
+  Open: no test shows that a refused token spends no epoch. `SeatPhase::occupy` checks the token first.

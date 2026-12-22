@@ -2146,7 +2146,7 @@ async fn dropping_a_queued_caller_does_not_withdraw_its_decision() {
 
 #[tokio::test]
 async fn recovering_seat_cannot_answer_a_miss_from_the_previous_prefix() {
-    use crate::{pipeline::{seat::{RecoveryCause, WriterMode}, tests::put}, test_support::{Cell, DATABASE}};
+    use crate::{pipeline::{seat::RecoveryCause, tests::put}, test_support::{Cell, DATABASE}};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -2154,7 +2154,7 @@ async fn recovering_seat_cannot_answer_a_miss_from_the_previous_prefix() {
     let key = put(1, 1, "pending").key;
     let miss = database.writes().tx_status(&key).await.unwrap_err();
     assert_eq!(miss.code, rtdb_tx::errors::UNKNOWN_TRANSACTION);
-    database.seat.phase.set_mode(WriterMode::Recovering(RecoveryCause::Other));
+    database.seat.phase.recover(RecoveryCause::Other);
     let unavailable = database.writes().tx_status(&key).await.unwrap_err();
     assert_ne!(unavailable.code, miss.code);
     assert!(unavailable.prior_use_unknown());

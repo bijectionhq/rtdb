@@ -2753,7 +2753,7 @@ mod tests {
         let mut writer = cell.writer(DATABASE, 1).await;
         let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
         let interrupted = writer.seat.phase.writer().unwrap().pipeline.generation();
-        writer.seat.phase.set_mode(crate::pipeline::seat::WriterMode::Recovering(crate::pipeline::seat::RecoveryCause::Other));
+        writer.seat.phase.recover(crate::pipeline::seat::RecoveryCause::Other);
         assert!(writer.authority().is_err());
         let (queued, reply) = work(put(1, 1, "decided before recovery"), epoch, interrupted);
         let mut staged = VecDeque::new();

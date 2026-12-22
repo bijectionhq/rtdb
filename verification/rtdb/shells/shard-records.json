@@ -14,7 +14,7 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "replay refuses a shard record one stream never appends before its witness folds": "(?s)impl CheckedEntry \\{.*?require_base_entry\\(entry\\)\\?;.*?fn fold_witnesses\\(&mut self, entry: &Entry<Record>\\) -> Result<\\(\\)> \\{\\s*for folded in &entry\\.witnessed.*?let checked = self\\.check_entry\\(.*?CheckedEntry::open\\(entry, predecessor,.*?candidate\\.prefix\\.fold_entry\\(.*?self\\.fold_witnesses\\(&entry\\)\\?;.*?fn require_base_entry\\(entry: &Entry<Record>\\).*?matches!\\(entry\\.record, Record::Extension\\(_\\)\\).*?rtdb_format::log_record::extension_unsupported\\(\\)"
+        "replay refuses a shard record one stream never appends before its witness folds": "(?s)impl CheckedEntry \\{.*?require_base_entry\\(entry\\)\\?;.*?fn fold_witnesses\\(&mut self, entry: &Entry<Record>\\) -> Result<\\(\\)> \\{\\s*for folded in &entry\\.witnessed.*?let checked = self\\.check_entry\\(.*?CheckedEntry::open\\(visited, entry, predecessor,.*?candidate\\.prefix\\.fold_entry\\(.*?self\\.fold_witnesses\\(&entry\\)\\?;.*?fn require_base_entry\\(entry: &Entry<Record>\\).*?matches!\\(entry\\.record, Record::Extension\\(_\\)\\).*?rtdb_format::log_record::extension_unsupported\\(\\)"
       }
     }
   ]

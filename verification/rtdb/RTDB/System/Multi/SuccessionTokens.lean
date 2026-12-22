@@ -9,13 +9,20 @@ The definitions here restate their Verus contracts. Link area `writer_recovery` 
 `admits` and `serves` are the conditions under which these tokens form. The contracts of `kept`, `Kept::serving` and
 `Serving::captures` themselves hold tokens, which the emitter does not translate, so their match is by reading.
 
+- `Claim` (`claimed_some`): one fresh round answered this writer's epoch, with a head at or past the end the segment before
+  it was sealed at.
 - `Kept` (`kept_ok`, `kept_lost`): the fresh head loses neither the acknowledged end nor a settled installation.
 - `Serving` (`serving_some`): the replay reached exactly that head, under no newer epoch, and its floor is not above
   the first unacknowledged position.
 - `recovered_iff`: both together are `SeatRecovery.Recovery.admits` with the replay at the head, and nothing more.
 
-A token holds two numbers. It does not say who read them. These are premises where they are used: the fresh head is
-the end of the log (`whole`), and the replay to it folded every record.
+- `Replay.state`, `serving_state`: a replay that opens an image and then takes only the next position, under no older
+  epoch, stands at the fold of the whole log. `gap_refused` and `below_refused` are what it refuses. A record that does not
+  open is `none` in the log, so it forms no step. That the image is the fold of the log through its cut, and that each step
+  folds the log's own record (`Committed::fold_entry`), are premises: they are the shape of `Replay`.
+
+In production the claim and the settlement are the log's own answers (`log/src/ends.rs`), which no caller can form. The
+model keeps their numbers. That the fresh head is the end of the log (`whole`) stays a premise where it is used.
 
 The second half is the evidence `CurrentReceipts` (`writer/src/pipeline/receipt_evidence.rs`), which every stored
 receipt needs to answer. `Evidence` has its three grounds, and `evidence_answer` says what each gives. A `Seat` is one
@@ -40,10 +47,10 @@ which is a `Logkeeper.Fold` read at a cut, and the check reads the register afte
 
 `Step` assumes the keeper's fencing: only the epoch in the register extends the log, and a claim raises that epoch.
 
-`fresh_iff` gives the decision owed by a writer that starts at its own head. The first seat
-(`Writes::install_writer`) and the local reset (`Writes::begin_write_recovery`) set `WriterMode::Serving` without
-forming a token. Both check the epoch. Neither checks the floor, and `own_head_serves` says neither has to: the floor of
-a prefix never lies above the position after its head (`floor_bound`).
+`fresh_iff` gives the decision owed by a writer that starts at its own head. A writer that opens a seat
+(`SeatLifecycle::open_writer`) forms the token through `Claim::opens`, which keeps the claimed head itself, and
+`own_head_serves` says its floor check never refuses: the floor of a prefix never lies above the position after its head
+(`floor_bound`). The local reset (`Writes::begin_write_recovery`) appended nothing, so it stays on the token it had.
 -/
 
 set_option autoImplicit false
@@ -51,6 +58,141 @@ set_option autoImplicit false
 namespace RTDB.System.Multi.SuccessionTokens
 
 open Logkeeper.Fold (Fold)
+
+/-! ## The claim and the replay -/
+
+/-- `cursor::Claim`. Only `claimed` forms it. -/
+structure Claim where
+  private mk ::
+  epoch : Nat
+  fenced : Nat
+  head : Nat
+
+/-- `cursor::claimed`: `held` is the epoch and the head that a fresh round answered on the seat's own segment. -/
+def claimed (epoch : Nat) (held : Option (Nat × Nat)) (fenced : Nat) : Option Claim :=
+  match held with
+  | some (tenure, head) => if tenure = epoch ∧ fenced ≤ head then some ⟨epoch, fenced, head⟩ else none
+  | none => none
+
+/-- The contract of `claimed`. -/
+theorem claimed_some {epoch fenced : Nat} {held : Option (Nat × Nat)} {c : Claim} :
+    claimed epoch held fenced = some c ↔
+      held = some (epoch, c.head) ∧ fenced ≤ c.head ∧ c.epoch = epoch ∧ c.fenced = fenced := by
+  cases held with
+  | none =>
+    constructor
+    · intro same
+      cases same
+    · rintro ⟨same, _⟩
+      cases same
+  | some answer =>
+    rcases answer with ⟨tenure, head⟩
+    change (if tenure = epoch ∧ fenced ≤ head then some (⟨epoch, fenced, head⟩ : Claim) else none) = some c ↔ _
+    by_cases ok : tenure = epoch ∧ fenced ≤ head
+    · rw [ite_eq_left ok]
+      constructor
+      · intro same
+        cases same
+        exact ⟨congrArg (fun t => some (t, head)) ok.1, ok.2, rfl, rfl⟩
+      · rintro ⟨same, _, first, second⟩
+        rcases c with ⟨ce, cf, ch⟩
+        change ce = epoch at first
+        change cf = fenced at second
+        have pair := Option.some.inj same
+        have top : head = ch := congrArg Prod.snd pair
+        rw [first, second, top]
+    · rw [ite_eq_right ok]
+      constructor
+      · intro same
+        cases same
+      · rintro ⟨same, le, _, _⟩
+        have pair := Option.some.inj same
+        have low : tenure = epoch := congrArg Prod.fst pair
+        have top : head = c.head := congrArg Prod.snd pair
+        exact (ok ⟨low, by omega⟩).elim
+
+/-- `replay/visit.rs` `Visited`, without its covered root: where a replay started, the cut of the image it opened, the
+last position it took and that record's epoch. -/
+structure Visited where
+  start : Nat
+  image : Nat
+  head : Nat
+  epoch : Nat
+
+/-- `Visited::opened`. -/
+def Visited.opened (start image : Nat) : Option Visited :=
+  if start ≤ image then some ⟨start, image, start, 0⟩ else none
+
+/-- `Visited::next`. -/
+def Visited.next (v : Visited) (position epoch : Nat) : Option Visited :=
+  if position = v.head + 1 ∧ v.epoch ≤ epoch then some ⟨v.start, v.image, position, epoch⟩ else none
+
+theorem Visited.opened_some {start image : Nat} {v : Visited} (formed : Visited.opened start image = some v) :
+    start ≤ image ∧ v = ⟨start, image, start, 0⟩ := by
+  unfold Visited.opened at formed
+  by_cases ok : start ≤ image
+  · rw [ite_eq_left ok] at formed
+    exact ⟨ok, (Option.some.inj formed).symm⟩
+  · rw [ite_eq_right ok] at formed
+    cases formed
+
+theorem Visited.next_some {v w : Visited} {position epoch : Nat} (formed : v.next position epoch = some w) :
+    (position = v.head + 1 ∧ v.epoch ≤ epoch) ∧ w = ⟨v.start, v.image, position, epoch⟩ := by
+  unfold Visited.next at formed
+  by_cases ok : position = v.head + 1 ∧ v.epoch ≤ epoch
+  · rw [ite_eq_left ok] at formed
+    exact ⟨ok, (Option.some.inj formed).symm⟩
+  · rw [ite_eq_right ok] at formed
+    cases formed
+
+/-- A position other than the next one is refused, never passed over. -/
+theorem gap_refused {v : Visited} {position epoch : Nat} (gap : position ≠ v.head + 1) :
+    v.next position epoch = none := by
+  unfold Visited.next
+  exact ite_eq_right (fun ok => gap ok.1)
+
+/-- An image that ends before the replay starts is refused: the positions between are in neither. -/
+theorem below_refused {start image : Nat} (below : image < start) : Visited.opened start image = none := by
+  unfold Visited.opened
+  exact ite_eq_right (fun ok => Nat.not_le_of_lt below ok)
+
+/-- A run of `Committed` over `log`, whose record at position `p` is `log[p - 1]`. It opens the image that folds the log
+through its cut. Each step takes the log's record at a position `Visited.next` admits, and changes nothing at a position the
+image holds. -/
+inductive Replay {S R : Type} (log : List R) (step : S → R → S) (init : S) (start image : Nat) : Visited → S → Prop
+  | opened {v : Visited} (formed : Visited.opened start image = some v) :
+      Replay log step init start image v ((log.take image).foldl step init)
+  | next {v w : Visited} {s : S} {position epoch : Nat} {record : R}
+      (before : Replay log step init start image v s) (found : log[position - 1]? = some record)
+      (formed : v.next position epoch = some w) :
+      Replay log step init start image w (if position ≤ image then s else step s record)
+
+/-- A replay stands at the fold of the log through the later of its image's cut and its head. -/
+theorem Replay.state {S R : Type} {log : List R} {step : S → R → S} {init : S} {start image : Nat} {v : Visited} {s : S}
+    (run : Replay log step init start image v s) : s = (log.take (max image v.head)).foldl step init := by
+  induction run with
+  | opened formed =>
+    have facts := Visited.opened_some formed
+    rw [facts.2]
+    change _ = (log.take (max image start)).foldl step init
+    rw [Nat.max_eq_left facts.1]
+  | @next v w s position epoch record before found formed held =>
+    have facts := Visited.next_some formed
+    have place : position = v.head + 1 := facts.1.1
+    rw [facts.2]
+    change _ = (log.take (max image position)).foldl step init
+    by_cases low : position ≤ image
+    · have under : v.head ≤ image := by omega
+      rw [ite_eq_left low, held, Nat.max_eq_left low, Nat.max_eq_left under]
+    · have over : image ≤ v.head := by omega
+      have above : image ≤ position := by omega
+      have current : log[v.head]? = some record := by
+        have same : position - 1 = v.head := by omega
+        rw [← same]
+        exact found
+      rw [ite_eq_right low, held, Nat.max_eq_right over, Nat.max_eq_right above, place, List.take_add_one, current,
+        Option.toList_some, Logkeeper.Fold.machine_checkpoint]
+      rfl
 
 /-! ## The tokens -/
 
@@ -168,6 +310,16 @@ theorem serving_some {k : Kept} {writerEpoch prefixEpoch prefixHead floor : Nat}
       cases same
     · rintro ⟨⟨reached, bounds⟩, _, _⟩
       exact (ok ⟨reached, (SeatRecovery.prefix_iff _).2 bounds⟩).elim
+
+/-- The state a serving token admits is the fold of the log through its head. `reached` is the guard of
+`Visited::replayed`: the replay is at or past the image it opened. -/
+theorem serving_state {S R : Type} {log : List R} {step : S → R → S} {init : S} {start image : Nat} {v : Visited}
+    {m : S} (run : Replay log step init start image v m) (reached : image ≤ v.head) {k : Kept} {writerEpoch floor : Nat}
+    {s : Serving} (formed : k.serving writerEpoch v.epoch v.head floor = some s) :
+    m = (log.take s.head).foldl step init := by
+  have facts := serving_some.1 formed
+  have top : s.head = v.head := by rw [facts.2.2, facts.1.1]
+  rw [run.state, top, Nat.max_eq_right reached]
 
 /-- When a kept head serves. -/
 theorem serving_forms {k : Kept} {writerEpoch prefixEpoch prefixHead floor : Nat} :

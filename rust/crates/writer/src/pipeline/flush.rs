@@ -1372,7 +1372,7 @@ impl FlushWriter<'_> {
             return Err(Anomaly::from_code(crate::errors::ROOT_COVERS_UNFLUSHED, "A root would cover rows that no file it names holds"));
         };
         let basis = RootBasis {
-            history: self.database.flush_read().root_checkpoint(state.stream.own_lsn(through)?),
+            history: self.database.flush_read().root_checkpoint(state.stream.own_lsn(through)?)?,
             covered, through: state.stream.own_lsn(through)?, meta, catalog: Arc::clone(head.catalog()),
             previous: RootBasis::predecessor(state),
             existing: state.publication_at(state.stream.own_lsn(through)?).cloned(),
@@ -2291,7 +2291,7 @@ impl FlushWriter<'_> {
         let retirement = image.retirement(&since, previous, root_publish.through.0, &self.database.store).await?;
         let prepared = retirement.prepare(self.database.options.database)?;
         self.database.flush_read().register_pending(writer_epoch, &root_publish, prepared).await?;
-        Ok(RootRef { history: self.database.flush_read().root_checkpoint(end), root_publish, through: end, last_masking, depth: meta.fork_depth(), owed })
+        Ok(RootRef { history: self.database.flush_read().root_checkpoint(end)?, root_publish, through: end, last_masking, depth: meta.fork_depth(), owed })
     }
 }
 
@@ -2617,7 +2617,7 @@ impl FlushRead<'_> {
         let boundary = self.database.state().cut.as_ref()
             .filter(|cut| cut.through() == root_publish.frontier.0)
             .and_then(|cut| boundary_end(cut.tip));
-        let root = RootRef { history: self.root_checkpoint(through), root_publish, through, last_masking, depth, owed: Vec::new() };
+        let root = RootRef { history: self.root_checkpoint(through)?, root_publish, through, last_masking, depth, owed: Vec::new() };
         let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
         let checkpoint = certify_root(seat, boundary, &root).await?;
         self.store_certified(writer_epoch, &root, checkpoint, upload_expires).await
@@ -2688,21 +2688,28 @@ impl FlushRead<'_> {
         }
     }
 
-    pub(super) fn root_checkpoint(&self, through: Lsn) -> rtdb_reclaim_ledger::root_history::RootCheckpoint {
-        self.opened_roots().checkpoint(through.0)
+    pub(super) fn root_checkpoint(&self, through: Lsn) -> Result<rtdb_reclaim_ledger::root_history::RootCheckpoint> {
+        Ok(self.opened_roots()?.checkpoint(through.0))
     }
 
     /// The applied prefix and the current stand, read together for one register edit or one root's checkpoint.
-    fn opened_roots(&self) -> WriterRoots<'_> {
+    ///
+    /// The history comes from a finished replay ([`rtdb_tx::replay::Replayed`]), so it covers a root at or beyond every
+    /// coverage record of the log through the head. A root that an earlier writer registered from the log has such a
+    /// record, so a takeover's edit is not refused for want of it (Verus `segment_collection` `replayed_takeover`).
+    fn opened_roots(&self) -> Result<WriterRoots<'_>> {
         let state = self.database.state();
+        let replayed = state.replayed().ok_or_else(|| Anomaly::from_code(
+            crate::errors::ROOT_UNSETTLED, "The applied prefix is not a finished replay of the log",
+        ))?;
         let newest = state.newest_root().map(|root| registered(&root.root_publish));
         let stand = self.database.db_log.seat().map(|seat| seat.stand());
-        WriterRoots::opened(&state.root_history, newest, state.head.0, state.log_floor.0, stand.as_deref())
+        Ok(WriterRoots::opened(&state.root_history, newest, replayed.head(), state.log_floor.0, stand.as_deref()))
     }
 
     /// Project the applied log together with exact retained segment bases.
     pub(super) async fn register_roots(&self, writer_epoch: AppendAuthority, extra: Option<&RootPublish>) -> Result<()> {
-        let opened = self.opened_roots();
+        let opened = self.opened_roots()?;
         let roots = match extra {
             Some(publish) => opened.staging(registered(publish))?,
             None => opened,

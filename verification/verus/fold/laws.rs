@@ -1,5 +1,7 @@
 use crate::{ack::{acknowledges, acknowledges_version, may_acknowledge}, ready::{Readiness, aligned_version, expected_readiness, expected_readiness_at_log_head, readiness}};
 use crate::charges::{Charges, sum};
+use crate::replay::Replayed;
+use crate::visit::span;
 use vstd::prelude::*;
 
 verus! {
@@ -16,6 +18,55 @@ proof fn split_charges(xs: Seq<u64>, ys: Seq<u64>)
         assert((xs + ys).drop_last() =~= xs + ys.drop_last());
         assert((xs + ys).last() == ys.last());
     }
+}
+
+// What applying the record at a visited position does to the state. A position the image holds changes nothing. That
+// `Committed::fold_entry` is this step, with the log's own record at the position, is the boundary this law stands on.
+pub open spec fn visit_step<S, R>(log: Seq<R>, image: u64, step: spec_fn(S, R) -> S) -> spec_fn(S, u64) -> S {
+    |state: S, position: u64| if position <= image { state } else { step(state, log[position - 1]) }
+}
+
+proof fn visited_state<S, R>(
+    log: Seq<R>, init: S, step: spec_fn(S, R) -> S, start: u64, image: u64, head: u64,
+)
+    requires start <= head <= log.len(), start <= image <= log.len(),
+    ensures
+        span(start, head).fold_left(log.take(image as int).fold_left(init, step), visit_step(log, image, step))
+            == log.take(if head <= image { image as int } else { head as int }).fold_left(init, step),
+    decreases head - start,
+{
+    let opened = log.take(image as int).fold_left(init, step);
+    let each = visit_step(log, image, step);
+    if start == head {
+        assert(span(start, head).len() == 0);
+    } else {
+        let before = (head - 1) as u64;
+        visited_state(log, init, step, start, image, before);
+        assert(span(start, head).drop_last() =~= span(start, before));
+        assert(span(start, head).last() == head);
+        assert(span(start, head).fold_left(opened, each) == each(span(start, before).fold_left(opened, each), head));
+        if head > image {
+            assert(log.take(head as int).drop_last() =~= log.take(before as int));
+            assert(log.take(head as int).last() == log[head - 1]);
+        }
+    }
+}
+
+// A finished replay's state is the fold of the whole log through its head, whatever image it opened. No position is
+// missing from it: the image holds each one at or below its cut and the replay visited each one above.
+pub fn visited_fold<S, R>(
+    replayed: &Replayed, Ghost(log): Ghost<Seq<R>>, Ghost(init): Ghost<S>, Ghost(step): Ghost<spec_fn(S, R) -> S>,
+) -> (head: u64)
+    requires replayed.end() <= log.len(),
+    ensures
+        head == replayed.end(),
+        replayed.applied().fold_left(
+            log.take(replayed.cut() as int).fold_left(init, step), visit_step(log, replayed.cut(), step),
+        ) == log.take(head as int).fold_left(init, step),
+{
+    let head = replayed.head();
+    proof { visited_state(log, init, step, replayed.origin(), replayed.cut(), head); }
+    head
 }
 
 // Replay can stop at any point in a group. No suffix of charges is

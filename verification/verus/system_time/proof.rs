@@ -16,6 +16,7 @@ mod erasures;
 #[path = "../../../rust/crates/erase-ledger/src/operations.rs"]
 mod operations;
 extern crate self as rtdb_tx;
+extern crate self as rtdb_log;
 use production as system_time;
 
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
@@ -61,6 +62,17 @@ mod prepared_order;
 #[path = "../../../rust/crates/history/src/frame_header/version_line.rs"]
 mod version_line;
 
+#[path = "../../../rust/crates/log/src/segment_log/replay_order.rs"]
+mod replay_order;
+
+#[path = "../../../rust/crates/tx/src/replay/visit.rs"]
+mod visit;
+pub mod replay {
+    pub use crate::visit::Replayed;
+}
+
+#[path = "../../../rust/crates/log/src/ends.rs"]
+pub mod ends;
 #[path = "../../../rust/crates/writer/src/pipeline/writer/recovery/cursor.rs"]
 mod cursor;
 

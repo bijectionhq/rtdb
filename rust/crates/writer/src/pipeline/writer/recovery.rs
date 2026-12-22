@@ -2,10 +2,11 @@
 
 mod cursor;
 mod failure;
+pub(in crate::pipeline) use cursor::Serving;
 
 use super::*;
 use super::super::quarantine::WriterEquivocation;
-use super::super::seat::{RecoveryCause, WriterMode};
+use super::super::seat::RecoveryCause;
 use failure::AttemptFailureKind;
 
 /// A durable decision can reserve a slot beyond the last log frame.
@@ -16,6 +17,18 @@ pub(super) fn resume_position(stream: FrameCoordinates, head: Lsn, through: Vers
         .ok_or_else(rtdb_log::segment_log::log_exhausted)?;
     stream.version(Lsn(next))?;
     Ok((Version(decided), Lsn(next)))
+}
+
+/// The claim of the writer at `epoch` on the seat `log` holds, from one fresh Logkeeper round, or `None` when the round
+/// found another writer's head or a head below the end its predecessor was sealed at. The segment's genesis names that end:
+/// it starts right after what Logkeeper's fence returned. The seat's segment is read before the round, so a roll in between
+/// only leaves an earlier end to check against.
+pub(in crate::pipeline) async fn claim_head(
+    log: &rtdb_log::segment_log::SegmentLog, epoch: rtdb_value::coord::WriterEpoch,
+) -> Result<Option<cursor::Claim>> {
+    let fenced = log.seat().ok_or_else(no_writer)?.stand().segment.genesis.base.0.saturating_sub(1);
+    let held = log.fresh_head().await.and_then(|head| head.held()).map_err(super::super::segment_log_error)?;
+    Ok(cursor::claimed(epoch.0, held, fenced))
 }
 
 impl AttemptFailureKind {
@@ -105,15 +118,10 @@ impl FailureDisposition {
         }
     }
 
-    /// A local reset serves again without a recovery token. `serving_at_prefix` compared the acknowledged end with the
-    /// prefix's head and the two epochs, and a prefix's floor never lies above `head + 1`, so the decision a token
-    /// records already holds (Lean `RTDB.System.Multi.SuccessionTokens.own_head_serves`).
-    fn mode_after_resume(self, failure: AttemptFailureKind, resumed: bool) -> WriterMode {
-        if resumed {
-            WriterMode::Serving
-        } else {
-            WriterMode::Recovering(failure.recovery_cause())
-        }
+    /// Why the writer recovers after its local reset was tried, or `None` when it resumed. Only a writer serving at its
+    /// prefix resets, so one that resumed goes on under the token it already serves with, and a reset forms none.
+    fn cause_after_resume(self, failure: AttemptFailureKind, resumed: bool) -> Option<RecoveryCause> {
+        (!resumed).then(|| failure.recovery_cause())
     }
 }
 
@@ -351,7 +359,9 @@ impl Writes<'_> {
                 writer.next = next_lsn;
                 Some(writer.acknowledged)
             });
-            self.database.seat.phase.set_mode(disposition.mode_after_resume(failure_kind, resumed.is_some()));
+            if let Some(cause) = disposition.cause_after_resume(failure_kind, resumed.is_some()) {
+                self.database.seat.phase.recover(cause);
+            }
             if let Some(acknowledged) = resumed && let Some(seat) = self.database.db_log.seat() {
                 seat.witnessed.discard_carried_above(acknowledged);
             }
@@ -362,7 +372,7 @@ impl Writes<'_> {
     /// A durable record's evidence is unfinished. The writer decides and flushes nothing until recovery finishes it.
     pub(in crate::pipeline) fn recover_unsettled(&mut self) {
         if let Some(writer) = self.database.seat.phase.writer_mut() { writer.pipeline.withdraw(); }
-        self.database.seat.phase.set_mode(WriterMode::Recovering(RecoveryCause::Other));
+        self.database.seat.phase.recover(RecoveryCause::Other);
     }
 
     /// Recovers a writer that a failed write left recovering. The failed write keeps its own error. A recovery that
@@ -411,6 +421,7 @@ impl Writes<'_> {
         let mut machine = SeatRecoveryMachine::new(cause, stand_flags);
         let mut step = machine.start();
         let mut installed = None;
+        let mut claimed = None;
         let mut pending_roll_error: Option<logkeeper_contract::WriteError> = None;
         let head = loop {
             match step {
@@ -419,7 +430,7 @@ impl Writes<'_> {
                     let from = from.expect("RecoverAppend requires a segment id");
                     match seat.writer.recover_append(&seat.log, from, writer_epoch.epoch.0).await {
                         Ok(Some(rtdb_log::seat::Recovered::Rolled { end })) => {
-                            if seat.stand().rolled_end(from) != Some(end) {
+                            if seat.stand().rolled_end(from) != Some(Lsn(end.end())) {
                                 return Err(no_writer());
                             }
                             installed = Some(end);
@@ -479,10 +490,8 @@ impl Writes<'_> {
                 }
                 SeatRecoveryStep::ReadFreshHead => {
                     // A recovering writer reads the head under its own writer epoch: a fenced or ended log refuses it.
-                    let head = self.database.db_log.fresh_head().await
-                        .and_then(|head| head.held_at(writer_epoch.epoch))
-                        .map_err(super::super::segment_log_error)?;
-                    step = machine.advance(StepOutcome::FreshHead(head));
+                    claimed = claim_head(&self.database.db_log, writer_epoch.epoch).await?;
+                    step = machine.advance(StepOutcome::FreshHead(claimed.as_ref().map(|claim| Lsn(claim.head()))));
                 }
                 SeatRecoveryStep::Proceed(head) => break head,
                 SeatRecoveryStep::Withdraw => {
@@ -498,7 +507,8 @@ impl Writes<'_> {
                 }
             }
         };
-        let kept = match cursor::kept(acknowledged.0, installed.map(|end| end.0), head.0) {
+        let claim = claimed.ok_or_else(no_writer)?;
+        let kept = match cursor::kept(claim, acknowledged.0, installed) {
             Ok(kept) => kept,
             Err(protected) => {
                 self.withdraw_writer();
@@ -519,7 +529,7 @@ impl Writes<'_> {
         self.database.write_view().keep_rolled_evidence(writer_epoch).await?;
         self.database.write_view().keep_full_evidence_packs(writer_epoch, head).await?;
         let state = self.database.seat.phase.prefix().ok_or_else(no_writer)?;
-        let Some(serving) = kept.serving(writer_epoch.epoch.0, state.epoch.0, state.head.0, state.floor.0) else {
+        let Some(serving) = state.replayed().and_then(|replayed| kept.serving(replayed)) else {
             self.withdraw_writer();
             return Err(no_writer());
         };
@@ -546,8 +556,7 @@ impl Writes<'_> {
         writer.acknowledged = Lsn(serving.head());
         writer.sequencer.resume(decided);
         writer.next = next_lsn;
-        self.database.seat.phase.set_mode(WriterMode::Serving);
-        Ok(())
+        self.database.seat.phase.serve(serving)
         }).await
     }
 }
@@ -784,11 +793,8 @@ mod tests {
                     assert_eq!(d.wrap_interrupted, expected_wrap);
 
                     // Mode after resume fallback.
-                    assert_eq!(d.mode_after_resume(failure, true), WriterMode::Serving);
-                    assert_eq!(
-                        d.mode_after_resume(failure, false),
-                        WriterMode::Recovering(failure.recovery_cause())
-                    );
+                    assert_eq!(d.cause_after_resume(failure, true), None);
+                    assert_eq!(d.cause_after_resume(failure, false), Some(failure.recovery_cause()));
                 }
             }
         }

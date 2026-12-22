@@ -1483,6 +1483,7 @@ mod append;
 mod submitted;
 #[cfg(test)]
 mod future_size_tests;
+pub(super) use recovery::{Serving, claim_head};
 pub(super) use append::{AppendFailed, Appended, Authority, Prepared, Sending, Sent};
 pub(crate) use submitted::Append;
 
@@ -3086,13 +3087,13 @@ impl WriteView<'_> {
 }
 
 impl Writes<'_> {
-    /// Seats a writer that acknowledged exactly the prefix it opened. No recovery token is owed: nothing can be lost
-    /// below its own head, the opener refuses a prefix of a newer epoch, and the floor of a prefix never lies above
-    /// `head + 1` ([`rtdb_tx::replay::Committed`]). Lean `RTDB.System.Multi.SuccessionTokens.own_head_serves`.
-    pub fn install_writer(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
+    /// Seats a writer that acknowledges exactly the head `serving` claimed and replayed. The first writer of a seat takes
+    /// it from the same token as one that recovers. Lean `RTDB.System.Multi.SuccessionTokens.own_head_serves`.
+    pub(in crate::pipeline) fn install_writer(&mut self, writer_epoch: AppendAuthority, serving: Serving) -> Result<()> {
         let state = self.database.state();
+        let head = Lsn(serving.head());
         let pipeline = self.database.write_view().new_pipeline()?;
-        let (decided, next) = recovery::resume_position(state.stream, state.head, Version(pipeline.decided_through()))?;
+        let (decided, next) = recovery::resume_position(state.stream, head, Version(pipeline.decided_through()))?;
         let sequencer = sequencer::home(decided);
         let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
         let writer = Speculation {
@@ -3100,13 +3101,13 @@ impl Writes<'_> {
             pipeline,
             keeper_time: rtdb_log::KeeperTime::seated(&seat),
             idle_since: self.database.options.monotonic.now(),
-            hold_gate: self.database.family_hold_gate(self.database.options.database, writer_epoch.epoch.0, state.head),
+            hold_gate: self.database.family_hold_gate(self.database.options.database, writer_epoch.epoch.0, head),
             next,
             sequencer,
-            acknowledged: state.head,
+            acknowledged: head,
         };
         let seat = &mut self.database.seat;
-        seat.phase.occupy(writer, &mut seat.epochs)
+        seat.phase.occupy(writer, serving, &mut seat.epochs)
     }
 
     pub async fn tx_status(&mut self, key: &rtdb_value::retry_identity::RetryIdentity) -> Result<Receipt> {
@@ -3828,8 +3829,12 @@ mod run_state_tests {
         assert_eq!(writer.settled_prefix().err().unwrap().code, crate::errors::FLUSH_UNSETTLED);
         assert!(writer.settled_flush(epoch).is_err());
         writer.seat.phase.writer_mut().unwrap().acknowledged = head;
+        // The token leaves the seat while the writer recovers, and only the same token comes back.
+        let serving = std::mem::replace(
+            &mut writer.seat.phase.occupant_mut().unwrap().mode, WriterMode::Recovering(RecoveryCause::Other),
+        );
         for cause in [RecoveryCause::Expired, RecoveryCause::Other] {
-            writer.seat.phase.occupant_mut().unwrap().mode = WriterMode::Recovering(cause);
+            writer.seat.phase.recover(cause);
             assert!(writer.seat.phase.prefix().is_some());
             assert!(writer.settled_prefix().is_err());
             assert!(start_cut(&mut writer).await.is_none());
@@ -3845,7 +3850,7 @@ mod run_state_tests {
             assert!(checkpoint.admit_maintenance(&writer).is_none());
             assert!(reply.await.unwrap().is_err());
         }
-        writer.seat.phase.occupant_mut().unwrap().mode = WriterMode::Serving;
+        writer.seat.phase.occupant_mut().unwrap().mode = serving;
         assert!(writer.settled_flush(epoch).is_ok());
         writer.seat.phase.fail(|_| Health::Unavailable(None));
         assert!(!writer.settled_prefix().is_ok_and(|prefix| prefix.bytes_due()));

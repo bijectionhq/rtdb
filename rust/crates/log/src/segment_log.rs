@@ -441,7 +441,7 @@ impl SeatedLog {
 #[derive(Clone, Copy, Debug)]
 pub enum FreshHead {
     /// The round answered on the seat's own segment: `head` is its committed target.
-    Held { head: Lsn, last_masking: Lsn, epoch: WriterEpoch },
+    Held { end: crate::ends::FreshEnd, last_masking: Lsn },
     /// The head names another segment, or is parked or ended: a successor fenced the seat's segment.
     Fenced,
     /// The round answered on the seat's own segment with records above its commit: the tail is still moving, so the
@@ -458,11 +458,12 @@ impl FreshHead {
         }
     }
 
-    /// The head, while this database writes the head's segment at `epoch`; `Unavailable` while the tail is moving.
-    pub fn held_at(self, epoch: WriterEpoch) -> SegmentLogResult<Option<Lsn>> {
+    /// The head this round answered, with the segment and the epoch this database writes it at, or `None` once a
+    /// successor fenced it; `Unavailable` while the tail is moving. The caller judges the epoch.
+    pub fn held(self) -> SegmentLogResult<Option<crate::ends::FreshEnd>> {
         match self {
-            Self::Held { head, epoch: held, .. } if held == epoch => Ok(Some(head)),
-            Self::Held { .. } | Self::Fenced => Ok(None),
+            Self::Held { end, .. } => Ok(Some(end)),
+            Self::Fenced => Ok(None),
             Self::Uncommitted => Err(SegmentLogError::Unavailable),
         }
     }
@@ -801,7 +802,7 @@ impl SegmentLog {
     /// The head by the one reader rule, or `Fenced` once a successor holds the log.
     pub async fn head(&self) -> SegmentLogResult<Lsn> {
         match self.fresh_head().await? {
-            FreshHead::Held { head, .. } => Ok(head),
+            FreshHead::Held { end, .. } => Ok(Lsn(end.head())),
             FreshHead::Fenced => Err(SegmentLogError::Fenced),
             FreshHead::Uncommitted => Err(SegmentLogError::Unavailable),
         }
@@ -824,7 +825,10 @@ impl SegmentLog {
                 if !query.committed() {
                     return Ok(FreshHead::Uncommitted);
                 }
-                Ok(FreshHead::Held { head: query.target, last_masking: query.last_masking.min(query.target), epoch: seat.epoch })
+                Ok(FreshHead::Held {
+                    end: crate::ends::FreshEnd::answered(own.segment.id.0, seat.epoch.0, query.target.0),
+                    last_masking: query.last_masking.min(query.target),
+                })
             }
             Ok(Fresh::Hot { .. } | Fresh::Settled(_)) | Err(Refusal::Fenced) => {
                 before.mark_fenced();
@@ -3602,7 +3606,7 @@ mod tests {
 
         // 2. Dropping a SegmentPending before completion marks the stand unknown immediately.
         let next_base = match seat.recover_append(&seg_log.seat().unwrap().log, seat.segment().id, head.version.0).await {
-            Ok(Some(crate::seat::Recovered::Resumed { through })) => Lsn(through.0 + 1),
+            Ok(Some(crate::seat::Recovered::Resumed { through })) => Lsn(through.end() + 1),
             recovered => panic!("a held append resumes its segment live, not {recovered:?}"),
         };
         assert!(!seat.stand().unknown_seen());

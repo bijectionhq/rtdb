@@ -4,6 +4,9 @@
 
 use crate::chain::legal;
 use crate::cursor;
+use crate::ends::{FreshEnd, SettledEnd};
+use crate::replay::Replayed;
+use crate::visit::Visited;
 use crate::restore_debt::{RestoreDebt, restore_debt};
 use crate::settle::{Held, Row, behind, newest, publish, query, recorded, shows, upto};
 use vstd::prelude::*;
@@ -349,6 +352,35 @@ proof fn applied(rows: Seq<Row>, end: u64)
     }
 }
 
+/// Visit every position above the checkpoint through the log's end, as the production replay does.
+fn visit(world: &World) -> (out: Replayed)
+    requires world.sound(),
+    ensures
+        out.end() == world.end, out.cut() == world.covered, out.authority() <= world.epoch,
+        out.retained() == world.floor + 1,
+{
+    proof { reveal(World::sound); }
+    let opened = Visited::opened(world.covered, world.covered);
+    assert(opened is Some);
+    let mut visited = opened.unwrap();
+    let mut at = world.covered;
+    while at < world.end
+        invariant
+            world.covered <= at <= world.end, world.end < u64::MAX, world.prefix_epoch <= world.epoch,
+            visited.end() == at, visited.cut() == world.covered, visited.winner() is None,
+            visited.authority() <= world.prefix_epoch,
+        decreases world.end - at,
+    {
+        let next = visited.next(at + 1, world.prefix_epoch);
+        assert(next is Some);
+        visited = next.unwrap();
+        at += 1;
+    }
+    let out = visited.replayed(world.end, world.floor + 1, None);
+    assert(out is Some);
+    out.unwrap()
+}
+
 /// The production guards never withdraw this writer, and it appends next above every durable restore.
 fn resume(world: World, installed: bool) -> (out: World)
     requires world.sound(),
@@ -356,12 +388,15 @@ fn resume(world: World, installed: bool) -> (out: World)
 {
     hide(shows);
     proof { reveal(World::sound); }
-    let kept = cursor::kept(world.acknowledged, if installed { Some(world.end) } else { None }, world.end);
+    let claim = cursor::claimed(world.epoch, Some(FreshEnd::answered(0, world.epoch, world.end)), world.covered);
+    assert(claim is Some);
+    let Some(claim) = claim else { return world; };
+    let kept = cursor::kept(claim, world.acknowledged, if installed { Some(SettledEnd::settled(0, world.end)) } else { None });
     assert(kept is Ok);
     let Ok(kept) = kept else { return world; };
     let folded = recover(&world);
     let settled = settle(world, &folded);
-    let serving = kept.serving(settled.epoch, settled.prefix_epoch, settled.end, settled.floor + 1);
+    let serving = kept.serving(visit(&settled));
     assert(serving is Some);
     let Some(serving) = serving else { return settled; };
     let next = cursor::after(serving.head(), serving.head(), serving.head());

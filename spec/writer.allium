@@ -899,7 +899,11 @@ rule GroupCommitQueuedWrites {
     -- Otherwise a write behind a definite failure is withdrawn, a write behind an unknown one is unknown, never refused, and the writer recovers once and appends again after it: on its own segment when a quorum holds every batch it sent, else resealing at the end the log settled every batch at (spec/log.allium UnknownAppendSettlesLive, UnknownAppendResealsInPlace).
     -- A send acknowledges only the stored frame that names its own segment, first and last position under a current authority; any other answered outcome except a definite refusal ends the stand's authority, and a stand without authority claims nothing until recovery.
     -- Recovery replays only to a head at or above both the acknowledged and the installed end, and serves only a replayed prefix written at or below its own writer epoch whose floor does not exceed the first unacknowledged position; otherwise it withdraws (RTDB.System.Multi.SeatRecovery.admits_iff, head_only_admits_gap, head_only_admits_wrong_origin, SuccessionTokens.recovered_iff).
-    -- A first seat and a local reset start at their own acknowledged head and check only the epoch: a prefix's floor never exceeds the position after its head (RTDB.System.Multi.SuccessionTokens.floor_bound, own_head_serves).
+    -- A writer that opens a seat forms the same token: a fresh round answers at its epoch with a head at or past its predecessor's sealed end, and a finished replay ends exactly there (writer/recovery/cursor.rs claimed, Claim::opens, Kept::serving).
+    -- A replay is finished only once it opened an image and took every later position in order under no older epoch (tx/src/replay/visit.rs Visited, Replayed).
+    -- The claim keeps Logkeeper's own answer. It never proves that no later writer exists, so each append, receipt and register edit checks authority again.
+    -- A local reset appended nothing and keeps the token it had.
+    -- An edit of the root register takes its history from a finished replay, whose newest covered cut reaches every coverage record of the log, so a takeover is not refused for a root the log covers.
     -- After replay the next decision sees the settled prefix's receipts and controls, including control frames beyond the last transaction.
     -- The next grant follows both the settled head's version and every durable decision.
     -- Initial seating and resumption both map the physical head on the selected Home line before taking this maximum.

@@ -4,6 +4,8 @@ use crate::cut::{classify, opens, BoundaryError, CutReplay, FrameSegment, Mispla
 use crate::diagnostics::Diagnostics;
 use crate::position::{TransactionKey, TxId};
 use crate::refresh::{AfterFailure, Refresh};
+use crate::ends::{FreshEnd, SettledEnd};
+use crate::replay::Replayed;
 use crate::replay_order::{Pass, following, page_limit, page_start, retained_retry};
 use crate::sections::FlushCut;
 use crate::standing::{Standing, Attempt};
@@ -854,10 +856,13 @@ pub fn opening(flushed: Option<TransactionKey>, end: Lsn, root: Version, frame: 
 // lies beyond the head: the cursor resumes at h + 1, and when the seat's fresh segment continues there, the boundary
 // cut it owes is placed at h and is the successor's first record.
 pub fn succession(
-    acknowledged: u64, installed: Option<u64>, head: u64, writer_epoch: u64, prefix_epoch: u64, floor: u64,
+    acknowledged: u64, installed: Option<SettledEnd>, segment: u128, head: u64, writer_epoch: u64, fenced: u64,
+    replayed: Replayed, own_replayed: Replayed,
     current: u64, applied: crate::basis_head::AppliedBasis, recorded: Option<crate::scoped_head::RecordedCut>,
     base: Lsn, live: crate::live::Boundary,
-) {
+)
+    requires own_replayed == replayed,
+{
     let row = applied.row_cut().0;
     let captured = applied.capture(Version(current), recorded);
     let resumed = crate::cursor::after(head, current, row);
@@ -875,32 +880,47 @@ pub fn succession(
             assert(resumed matches Some((_, next)) && next == base.0);
         }
     }
-    // The uninterrupted writer acknowledged through the head itself, so it always keeps the head.
-    let own = crate::cursor::kept(head, None, head);
-    assert(own is Ok);
+    // Both claims name the same fresh round. A head below the end the predecessor was sealed at forms none.
+    let round = FreshEnd::answered(segment, writer_epoch, head);
+    let (claim, own) = match (
+        crate::cursor::claimed(writer_epoch, Some(round), fenced),
+        crate::cursor::claimed(writer_epoch, Some(round), fenced),
+    ) {
+        (Some(claim), Some(own)) => (claim, own),
+        _ => {
+            assert(head < fenced);
+            return;
+        }
+    };
+    // The writer that opens a seat answers for the claimed head itself, so it always keeps it.
+    let own = own.opens();
     // The recovering writer replays through the kept head and installs its acknowledged end from the serving token
     // alone: every position the predecessor acknowledged or settled lies at or below the successor's acknowledged end,
     // which is exactly the fresh head, so a retry of any of them reads the successor's replayed state.
-    match crate::cursor::kept(acknowledged, installed, head) {
+    match crate::cursor::kept(claim, acknowledged, installed) {
         Ok(kept) => {
             assert(acknowledged <= head);
-            assert(installed matches Some(end) ==> end <= head);
+            assert(installed matches Some(end) ==> end.at() <= head);
             let replay = kept.head();
             assert(replay == head);
-            match kept.serving(writer_epoch, prefix_epoch, head, floor) {
+            match kept.serving(replayed) {
                 Some(serving) => {
                     let successor = serving.head();
+                    // The state it serves is its image and every later position through that head.
+                    let end = serving.replayed().head();
+                    assert(end == successor && replayed.applied() == crate::visit::span(replayed.origin(), successor));
+                    assert(replayed.origin() <= replayed.cut() <= successor);
                     assert(successor == head && acknowledged <= successor);
-                    assert(installed matches Some(end) ==> end <= successor);
-                    assert(prefix_epoch <= writer_epoch && floor <= acknowledged + 1);
+                    assert(installed matches Some(end) ==> end.at() <= successor);
+                    assert(replayed.authority() <= writer_epoch && replayed.retained() <= acknowledged + 1);
                     // The uninterrupted writer serves under the same prefix and resumes on the same cursor.
-                    if let Ok(own) = own {
-                        let uninterrupted = own.serving(writer_epoch, prefix_epoch, head, floor);
-                        assert(uninterrupted is Some);
-                    }
+                    let uninterrupted = own.serving(own_replayed);
+                    assert(uninterrupted is Some);
                 }
-                // Refused for a newer authority, or for a trimmed position just above the acknowledged end.
-                None => assert(prefix_epoch > writer_epoch || acknowledged + 1 < floor),
+                // Refused for a replay that ended elsewhere, a newer authority, or a trimmed position just above the
+                // acknowledged end.
+                None => assert(replayed.end() != head || replayed.authority() > writer_epoch
+                    || acknowledged + 1 < replayed.retained()),
             }
         }
         Err(protected) => assert(head < protected),
@@ -948,16 +968,17 @@ pub fn durable_after_succession(serving: &crate::cursor::Serving, prefix_head: u
 // transaction. This is the readiness premise of Lean `Placement.original_turn` (`Turn.ready`: the read is at the
 // predecessor cut and no recorded transaction lies above it), whose answer is then the original receipt identity.
 pub fn retry_after_succession(
-    acknowledged: u64, installed: Option<u64>, head: u64, writer_epoch: u64, prefix_epoch: u64, prefix_head: u64,
-    floor: u64, original: u64, captured: u64, installs: &Vec<u64>,
+    claim: crate::cursor::Claim, acknowledged: u64, installed: Option<SettledEnd>, replayed: Replayed,
+    original: u64, captured: u64, installs: &Vec<u64>,
 ) {
-    match crate::cursor::kept(acknowledged, installed, head) {
-        Ok(kept) => match kept.serving(writer_epoch, prefix_epoch, prefix_head, floor) {
+    let head = claim.head();
+    match crate::cursor::kept(claim, acknowledged, installed) {
+        Ok(kept) => match kept.serving(replayed) {
             Some(serving) => {
                 let successor = serving.head();
-                assert(prefix_head == successor && successor == head);
+                assert(replayed.end() == successor && successor == head);
                 let settled = match installed {
-                    Some(end) => original <= end,
+                    Some(end) => original <= end.end(),
                     None => false,
                 };
                 if original <= acknowledged || settled {
@@ -970,7 +991,8 @@ pub fn retry_after_succession(
                     }
                 }
             }
-            None => assert(prefix_head != head || prefix_epoch > writer_epoch || acknowledged + 1 < floor),
+            None => assert(replayed.end() != head || replayed.authority() > claim.authority()
+                || acknowledged + 1 < replayed.retained()),
         },
         Err(protected) => assert(head < protected),
     }

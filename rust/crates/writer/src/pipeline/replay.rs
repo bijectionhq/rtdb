@@ -13,7 +13,7 @@ use rtdb_unit_store::{IoClass, ReadContext};
 use rtdb_tx::replay::{Committed, ReplayError, SegmentStart};
 use rtdb_value::error::{Anomaly, ConflictKind, FaultKind, InterruptedKind, Kind, Result};
 
-use super::{WriterCore, writer::{AcknowledgedEnd, Answer, Unsent}, receipt_evidence::{CurrentReceipts, Prefix, Recorded}, refresh::{AfterFailure, Refresh}, seat::{Health, WriterMode}};
+use super::{WriterCore, writer::{AcknowledgedEnd, Answer, Unsent}, receipt_evidence::{CurrentReceipts, Prefix, Recorded}, refresh::{AfterFailure, Refresh}, seat::Health};
 
 impl<T> Recorded<T> {
     /// The receipt with `current`, else a refusal that says nothing of what the key decided.
@@ -235,7 +235,7 @@ impl WriterCore {
         }
         // A cancelled replay drops the prefix and its writer together.
         let (previous, occupant) = self.seat.phase.take_prefix();
-        let class = if occupant.as_ref().is_some_and(|occupant| occupant.mode == WriterMode::Serving) {
+        let class = if occupant.as_ref().is_some_and(|occupant| occupant.serves()) {
             IoClass::Foreground
         } else {
             IoClass::Replay

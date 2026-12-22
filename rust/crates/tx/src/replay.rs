@@ -12,6 +12,8 @@
 //! - Opening a trimmed log from its newest root serves exactly the reads `Logkeeper.Fold.Fold.clean_reads` serves.
 //!   Delivery order is `segment_log::replay_order`, whose decisions are `Logkeeper.Fold.Fold.{admits, afterPage,
 //!   afterTrim}`.
+//! - Every way to a [`Committed`] steps one [`visit::Visited`], so its head was reached by applying each position after
+//!   the opening once. [`Committed::replayed`] gives that as evidence, and a writer serves only with it.
 
 use std::sync::Arc;
 
@@ -50,8 +52,10 @@ mod cut;
 mod evidence;
 mod frame_index;
 mod staged;
+mod visit;
 pub use staged::StagedFrame;
 pub(crate) use staged::BoundRows;
+pub use visit::Replayed;
 pub use cut::{BoundaryError, OwnTip, SegmentOpening, SegmentStart};
 use cut::{CutReplay, FrameSegment, Misplaced, OwnError};
 
@@ -144,6 +148,8 @@ pub struct Committed {
     /// The register's time evidence when this state was opened at a cold head.
     recorded_cut: Option<rtdb_log::scoped_head::RecordedCut>,
     pub epoch: WriterEpoch,
+    /// The positions applied since the image opened. `head` and `epoch` move only with it ([`Committed::reach`]).
+    visited: visit::Visited,
     /// The parent root this database id was forked from, when its first record is `Forked`.
     pub forked: Option<(Uuid, ForkPin)>,
     pending_fork: Option<(ForkedBirth, ForkCatalog)>,
@@ -301,6 +307,8 @@ impl StagedBatch {
 }
 
 struct CheckedEntry {
+    /// Where the prefix stands once this entry is applied. Only an entry at the next position under no older epoch has one.
+    visited: visit::Visited,
     admission: Option<SchemaAdmitted>,
     batch: Option<EntryBatch>,
     segment: FrameSegment,
@@ -328,7 +336,7 @@ impl FrameSegment {
 
 impl CheckedEntry {
     fn open(
-        entry: &Entry<Record>, predecessor: Option<&AdmittedSchemas>, inventory: &SchemaInventory,
+        visited: visit::Visited, entry: &Entry<Record>, predecessor: Option<&AdmittedSchemas>, inventory: &SchemaInventory,
         facts: &dyn rtdb_format::log_record::RecordFacts, cell: Option<&str>,
     ) -> Result<Self> {
         use rtdb_fold_persisted::{history::{FencesEnrolled, PrincipalRevocationCheckpoint, StagingRootEdit}, sections::TxBatch};
@@ -365,7 +373,7 @@ impl CheckedEntry {
                 return Err(invalid("A trust-only batch names another cell"));
             }
         }
-        Ok(Self { admission, batch, segment: FrameSegment::Unknown })
+        Ok(Self { visited, admission, batch, segment: FrameSegment::Unknown })
     }
 
     fn next_admissions(
@@ -818,6 +826,9 @@ impl Committed {
         let delta_base = root.as_ref().map(|_| Arc::clone(head.catalog()));
         // Both cold and retained replay start on the selected line, even with no suffix.
         let predecessor = Lsn(floor.0.checked_sub(1).ok_or_else(|| invalid("Replay starts after a physical cut"))?);
+        let image = root.as_ref().map_or(predecessor.0, |root| root.root_publish.through.0);
+        let visited = visit::Visited::opened(predecessor.0, image)
+            .ok_or_else(|| invalid("The opened root ends before the retained log starts"))?;
         let fixed = if let Some(root) = &root {
             Some(FrameCoordinates::aligned_at(Lsn(root.root_publish.through.0), root.root_publish.frontier)?)
         } else if head.meta.birth_root_lsn() == Some(rtdb_value::coord::Lsn(predecessor.0)) {
@@ -848,6 +859,7 @@ impl Committed {
             recorded_cut: None,
             imported_digest: None,
             epoch: WriterEpoch(0),
+            visited,
             forked: None,
             pending_fork: None,
             records: Vec::new(),
@@ -890,7 +902,7 @@ impl Committed {
             }
             ColdRoot::Root(root) => {
                 let mut state = Self::from_root_object(database, catalogs, receipt_retention, root.root_publish.clone()).await?;
-                state.root_history = root.history.resume(root.root_publish.through.0)?;
+                state.inherit_roots(root.history.resume(root.root_publish.through.0)?);
                 state.require_depth(cold)?;
                 Ok(state)
             }
@@ -898,7 +910,7 @@ impl Committed {
                 let head = rtdb_fold_persisted::catalog::roots::open_imported_birth(database, imported, catalogs).await?;
                 let mut state = Self::over_published(head, catalogs, receipt_retention, imported_root(imported)).await?;
                 state.imported_digest = Some(logkeeper_contract::root_digest(&cold.encode()?));
-                state.root_history = rtdb_reclaim_ledger::root_history::RootHistory::imported_birth(imported.root_publish.root);
+                state.inherit_roots(rtdb_reclaim_ledger::root_history::RootHistory::imported_birth(imported.root_publish.root));
                 state.require_depth(cold)?;
                 Ok(state)
             }
@@ -1196,7 +1208,7 @@ impl Committed {
         state.opened_before_publish = before_publish;
         if let Some(cold) = &imported && let Some(birth) = cold.imported() {
             state.imported_digest = Some(logkeeper_contract::root_digest(&cold.encode().map_err(|error| ReplayError::failed(error, None))?));
-            state.root_history = rtdb_reclaim_ledger::root_history::RootHistory::imported_birth(birth.root_publish.root);
+            state.inherit_roots(rtdb_reclaim_ledger::root_history::RootHistory::imported_birth(birth.root_publish.root));
         }
         // The only remaining birth at the beginning of the log is an ordinary zero-offset genesis.
         if floor == Lsn(1) && state.root.is_none() && forked.is_none() {
@@ -1409,12 +1421,31 @@ impl Committed {
             .ok_or_else(|| invalid("The applied head is newer than the committed prefix"))
     }
 
-    /// Moves the applied position past the record at `lsn`.
-    fn advance(&mut self, lsn: Lsn, epoch: WriterEpoch, record: Record, sections: rtdb_history::Entry) {
-        self.epoch = epoch;
-        self.head = lsn;
+    /// The evidence that this state is the image it opened and then every later position through `head`, or `None` when
+    /// the state is not where its visit ended, stops before the image's cut, or lost a covered root.
+    pub fn replayed(&self) -> Option<Replayed> {
+        let covered = self.root_history.newest_covered(None).map(|(through, _)| through);
+        self.visited.replayed(self.head.0, self.floor.0, covered)
+    }
+
+    /// Starts from the opened image's own root history, before any record is applied.
+    fn inherit_roots(&mut self, history: rtdb_reclaim_ledger::root_history::RootHistory) {
+        if let Some((through, _)) = history.newest_covered(None) {
+            self.visited = self.visited.covering(through);
+        }
+        self.root_history = history;
+    }
+
+    /// Moves the applied position to where `visited` stands. Nothing else moves `head` or `epoch`.
+    fn reach(&mut self, visited: visit::Visited) {
+        self.visited = visited;
+        self.head = Lsn(visited.head());
+        self.epoch = WriterEpoch(visited.epoch());
         self.recorded_cut = None;
         self.tail = None;
+    }
+
+    fn retain(&mut self, record: Record, sections: rtdb_history::Entry) {
         self.records.push(record);
         self.entry_sections.push(sections);
     }
@@ -1647,7 +1678,7 @@ impl Committed {
     pub fn apply_staged_group(&mut self, log: &SegmentLog, frames: &mut [StagedFrame<'_>]) -> Result<Option<Vec<Receipt>>> {
         let Some(last) = frames.last() else { return Ok(None); };
         if self.prepared_census.is_some() || !self.stream_fixed { return Ok(None); }
-        let (mut head, mut epoch) = (self.head, self.epoch);
+        let mut visited = self.visited;
         let mut predecessor = self.transactions.head().snapshot().tx_basis();
         let mut staging = self.transactions.head().meta.staging_root();
         for frame in frames.iter() {
@@ -1661,8 +1692,8 @@ impl Committed {
                 }
                 staging = &edit.next;
             }
-            if !next(head).is_ok_and(|next| replay_order::admits_entry(next.0, frame.at.0, epoch.0, entry.epoch.0))
-                || (self.root.is_none() && frame.at == self.log_floor)
+            let Some(step) = visited.next(frame.at.0, entry.epoch.0) else { return Ok(None); };
+            if (self.root.is_none() && frame.at == self.log_floor)
                 || entry.fork.is_some() || entry.record != Record::Beacon
                 || require_base_entry(entry).is_err() || entry.coordinates != self.stream
                 || self.stream.check_aligned(frame.at, version).is_err() || self.rooted(version)
@@ -1673,7 +1704,7 @@ impl Committed {
                 return Ok(None);
             }
             predecessor = Some(frame.write.tx_key());
-            (head, epoch) = (frame.at, entry.epoch);
+            visited = step;
         }
         let Some(rows) = staged::bound(frames, |frame| frame.batch.matches(&frame.entry.sections)) else { return Ok(None); };
 
@@ -1697,8 +1728,9 @@ impl Committed {
         candidate.previous = None;
         for frame in frames {
             let sections = std::mem::take(&mut frame.entry.sections);
-            candidate.prefix.advance(frame.at, frame.entry.epoch, Record::Beacon, sections);
+            candidate.prefix.retain(Record::Beacon, sections);
         }
+        candidate.prefix.reach(visited);
         Ok(Some(receipts))
     }
 
@@ -1721,10 +1753,9 @@ impl Committed {
     fn check_entry(
         &self, lsn: Lsn, entry: &Entry<Record>, predecessor: Option<&AdmittedSchemas>, cell: Option<&str>,
     ) -> Result<CheckedEntry> {
-        if !replay_order::admits_entry(next(self.head)?.0, lsn.0, self.epoch.0, entry.epoch.0) {
-            return Err(invalid("The log records are out of order"));
-        }
-        CheckedEntry::open(entry, predecessor, &self.readable_schemas, self.transactions.record_facts(), cell)
+        let visited = self.visited.next(lsn.0, entry.epoch.0)
+            .ok_or_else(|| invalid("The log records are out of order"))?;
+        CheckedEntry::open(visited, entry, predecessor, &self.readable_schemas, self.transactions.record_facts(), cell)
     }
 
     async fn apply_checked(
@@ -1742,7 +1773,7 @@ impl Committed {
     }
 
     async fn fold_entry(
-        &mut self, lsn: Lsn, entry: Entry<Record>, CheckedEntry { mut admission, mut batch, segment }: CheckedEntry,
+        &mut self, lsn: Lsn, entry: Entry<Record>, CheckedEntry { mut visited, mut admission, mut batch, segment }: CheckedEntry,
         resolve_version: impl FnOnce(&mut Self, Lsn, &Entry<Record>) -> Result<Version> + Send,
     ) -> Result<Option<Receipt>> {
         if self.prepared_census.as_ref().is_some_and(|prepared| prepared.predecessor != self.head || prepared.sections != entry.sections) {
@@ -2069,6 +2100,7 @@ impl Committed {
                 self.root_history.publish(lsn.0, root)?;
             } else if let Some(record) = coverage {
                 self.root_history.cover(lsn.0, record.publication, (record.through, record.root))?;
+                visited = visited.covering(record.through);
             }
         }
         // A cut includes its later file publications but freezes the other registers at its tip.
@@ -2085,7 +2117,8 @@ impl Committed {
         {
             self.since_root.metadata = Some(frame_version);
         }
-        self.advance(lsn, entry.epoch, entry.record, entry.sections);
+        self.retain(entry.record, entry.sections);
+        self.reach(visited);
         Ok(receipt)
     }
 }
@@ -2268,9 +2301,9 @@ mod schema_admission_tests {
             sections: rtdb_history::Entry::single(&record)?, fork: None, witnessed: Vec::new(),
         };
         let facts = &rtdb_format::log_record::AlignedRecordFacts;
-        assert!(CheckedEntry::open(&entry, Some(&schemas), &inventory, facts, None).is_err());
+        assert!(CheckedEntry::open(visit::Visited::opened(0, 0).unwrap(), &entry, Some(&schemas), &inventory, facts, None).is_err());
         entry.epoch = WriterEpoch(1);
-        CheckedEntry::open(&entry, Some(&schemas), &inventory, facts, None)?;
+        CheckedEntry::open(visit::Visited::opened(0, 0).unwrap(), &entry, Some(&schemas), &inventory, facts, None)?;
         Ok(())
     }
 

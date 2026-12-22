@@ -1060,21 +1060,15 @@ class WriterShellTests(ShellCase):
             ("the resume position covers the log head and every decided version",
              "Ok((Version(decided), Lsn(next)))", "Ok((Version(next), Lsn(decided)))"),
             ("recovery keeps the fresh head against the acknowledged end and the recovered installation (Verus cursor::kept)",
-             "cursor::kept(acknowledged.0, installed.map(|end| end.0), head.0)", "cursor::kept(acknowledged.0, None, head.0)"),
+             "cursor::kept(claim, acknowledged.0, installed)", "cursor::kept(claim, acknowledged.0, None)"),
             ("recovery keeps the fresh head against the acknowledged end and the recovered installation (Verus cursor::kept)",
-             "cursor::kept(acknowledged.0, installed.map(|end| end.0), head.0)", "cursor::kept(head.0, installed.map(|end| end.0), head.0)"),
+             "cursor::kept(claim, acknowledged.0, installed)", "cursor::kept(claim, head.0, installed)"),
             ("recovery withdraws before serving a replayed prefix the writer may not serve (Verus Kept::serving)",
-             "kept.serving(writer_epoch.epoch.0, state.epoch.0, state.head.0, state.floor.0)",
-             "kept.serving(state.epoch.0, state.epoch.0, state.head.0, state.floor.0)"),
-            ("recovery withdraws before serving a replayed prefix the writer may not serve (Verus Kept::serving)",
-             "kept.serving(writer_epoch.epoch.0, state.epoch.0, state.head.0, state.floor.0)",
-             "kept.serving(writer_epoch.epoch.0, state.epoch.0, state.head.0, 0)"),
-            ("recovery withdraws before serving a replayed prefix the writer may not serve (Verus Kept::serving)",
-             "kept.serving(writer_epoch.epoch.0, state.epoch.0, state.head.0, state.floor.0)",
-             "kept.serving(writer_epoch.epoch.0, state.epoch.0, head.0, state.floor.0)"),
+             "let Some(serving) = state.replayed().and_then(|replayed| kept.serving(replayed)) else {\n            self.withdraw_writer();\n",
+             "let Some(serving) = state.replayed().and_then(|replayed| kept.serving(replayed)) else {\n"),
             ("a replay resumes the sequencer above the decided versions and the next log position above both",
-             "writer.next = next_lsn;\n        self.database.seat.phase.set_mode(WriterMode::Serving);",
-             "writer.next = next_lsn;"),
+             "writer.next = next_lsn;\n        self.database.seat.phase.serve(serving)",
+             "writer.next = next_lsn;\n        Ok(())"),
             ("a replay resumes the sequencer above the decided versions and the next log position above both",
              "resume_position(stream, Lsn(serving.head()), Version(pipeline.decided_through()))?", "resume_position(stream, Lsn(serving.head()), Version(0))?"),
             ("resuming sets the last version",
@@ -1814,8 +1808,8 @@ class WriterShellTests(ShellCase):
         shell = "multi-replay"
         for law, original, replacement in (
             ("today's writer resumes its sequencer at the greater of the mapped head and the decided frontier",
-             "recovery::resume_position(state.stream, state.head, Version(pipeline.decided_through()))?",
-             "recovery::resume_position(state.stream, state.head, Version(0))?"),
+             "recovery::resume_position(state.stream, head, Version(pipeline.decided_through()))?",
+             "recovery::resume_position(state.stream, head, Version(0))?"),
             ("a grant starts at the mapped next position",
              "let first = stream.version(self.next)?;\n        self.sequencer.grant(",
              "let first = self.sequencer.last();\n        self.sequencer.grant("),
@@ -2602,7 +2596,7 @@ class WriterShellTests(ShellCase):
         refresh = "self.database.erasure_work().refresh_ledgers().await?;"
         self.check_rejected_replacements(
             "multi-replay", "writer activation follows replay and an epoch check", catch_up,
-            ("", "self.database.start_writer(writer_epoch, first, birth_at).await?;\n        " + catch_up),
+            ("", "self.database.start_writer(writer_epoch, serving, first, birth_at).await?;\n        " + catch_up),
         )
         self.check_rejected_replacements(
             "multi-replay", "writer activation follows replay and an epoch check", refresh,
@@ -2611,6 +2605,10 @@ class WriterShellTests(ShellCase):
         self.check_rejected_replacements(
             "multi-replay", "writer activation follows replay and an epoch check",
             "if self.database.state().epoch > writer_epoch.epoch {", ("if false {",),
+        )
+        self.check_rejected_replacements(
+            "multi-replay", "writer activation follows replay and an epoch check",
+            ".and_then(|replayed| claim.opens().serving(replayed))", (".and_then(|_| claim.reset())",),
         )
 
     def test_suspension_checks_the_wake_read_and_both_write_guards(self):

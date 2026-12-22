@@ -659,8 +659,8 @@ impl WriterCore {
     /// its first record, then raises the format floor and finishes a pending erasure.
     /// Registering under the new writer epoch ends every earlier one, so it collects what an earlier writer epoch uploaded and left
     /// unpublished (IDEAL §5), when one has left a tag.
-    async fn start_writer(&mut self, writer_epoch: AppendAuthority, first: Option<seat::FirstRecord>, birth_at: Option<Lsn>) -> Result<()> {
-        self.writes().install_writer(writer_epoch)?;
+    async fn start_writer(&mut self, writer_epoch: AppendAuthority, serving: writer::Serving, first: Option<seat::FirstRecord>, birth_at: Option<Lsn>) -> Result<()> {
+        self.writes().install_writer(writer_epoch, serving)?;
         let started = async {
             // Nothing precedes the first record on the segment.
             let cut_boundary = match first {
