@@ -24,6 +24,7 @@ pub mod epochs;
 pub mod schema;
 pub mod diagnostics;
 pub mod domain;
+pub mod domain_hash;
 pub mod error;
 pub mod errors;
 pub mod exact_sum;

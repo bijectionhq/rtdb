@@ -10,6 +10,16 @@
       "receipt_layout": "RTDB.Transaction.ReplyHashes.receiptBytes",
       "lead": "RTDB.Transaction.ReplyHashes.lead"
     },
+    "rust/crates/value/src/domain_hash.rs": {
+      "message_layout": "RTDB.Transaction.ReplyHashes.messageBytes"
+    },
+    "rust/crates/trust/src/receipt_namespace/owner.rs": {
+      "account_layout": "RTDB.Transaction.ReplyHashes.account",
+      "oidc_layout": "RTDB.Transaction.ReplyHashes.oidc",
+      "member_layout": "RTDB.Transaction.ReplyHashes.member",
+      "pool_layout": "RTDB.Transaction.ReplyHashes.credential",
+      "operator_layout": "RTDB.Transaction.ReplyHashes.credential"
+    },
     "rust/crates/typed/src/submit/decision/layout.rs": {
       "kind_layout": "RTDB.Transaction.DecisionEncoding.Leaf.tag",
       "joined_layout": "RTDB.Transaction.DecisionEncoding.body",

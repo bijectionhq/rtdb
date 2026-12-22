@@ -1,5 +1,5 @@
 {
-  "summary": "The bytes hashed for a reply besides its decision. The receipt key hashes its domain, the principal, a zero and the whole retry key, and keeps the first bytes of that key, which say its class and horizon. The hash is any function of the bytes. Lean RTDB.Transaction.ReplyHashes has the same byte strings, and the link area decision_encoding equates them.",
+  "summary": "The bytes hashed for a reply besides its decision. The receipt key hashes its domain, the principal, a zero and the whole retry key, and keeps the first bytes of that key, which say its class and horizon. A receipt namespace hashes its owner under the domain of its kind, with every name after its length, and a request digest hashes its domain and the encoded request. The hash is any function of the bytes. Lean RTDB.Transaction.ReplyHashes has the same byte strings, and the link area decision_encoding equates them.",
   "flags": [
     "--edition",
     "2024",
@@ -10,7 +10,9 @@
   "caller_sources": [
     "rust/crates/value/src/hashing.rs",
     "rust/crates/value/src/retry_identity.rs",
-    "rust/crates/typed/src/submit.rs"
+    "rust/crates/typed/src/submit.rs",
+    "rust/crates/trust/src/receipt_namespace.rs",
+    "rust/crates/adapter-api/src/evidence/request.rs"
   ],
   "required_functions": {
     "proof::receipt::derived": "rust/crates/value/src/retry_identity/receipt.rs",
@@ -20,7 +22,11 @@
     "proof::receipt_binds": "verification/verus/reply_inputs/proof.rs",
     "proof::hashing::Hashing::new": "verification/verus/reply_inputs/hashing.rs",
     "proof::hashing::Hashing::part": "verification/verus/reply_inputs/hashing.rs",
-    "proof::hashing::Hashing::finish": "verification/verus/reply_inputs/hashing.rs"
+    "proof::hashing::Hashing::finish": "verification/verus/reply_inputs/hashing.rs",
+    "proof::owner::digest": "rust/crates/trust/src/receipt_namespace/owner.rs",
+    "proof::domain_hash::of": "rust/crates/value/src/domain_hash.rs",
+    "proof::framing::apart": "rust/crates/value/src/framing.rs",
+    "proof::framing::parted_never_meets": "rust/crates/value/src/framing.rs"
   },
   "controls": {
     "principal_unhashed": {
@@ -53,6 +59,74 @@
         {
           "file": "rust/crates/value/src/retry_identity/receipt.rs",
           "function": "derived",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "owner_unnamed": {
+      "defect": "The namespace of an OIDC subject leaves out its issuer.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/receipt_namespace/owner.rs",
+          "find": "            input.bytes(*issuer);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/receipt_namespace/owner.rs",
+          "function": "digest",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "credential_as_actor": {
+      "defect": "An operator's credential is hashed under the domain of the actors.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/receipt_namespace/owner.rs",
+          "find": "let mut input = Framing::new(credential);\n            input.tag(1);",
+          "replace": "let mut input = Framing::new(actor);\n            input.tag(1);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/receipt_namespace/owner.rs",
+          "function": "digest",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "message_unhashed": {
+      "defect": "A request digest hashes only its domain.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/domain_hash.rs",
+          "find": "    input.part(message);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/domain_hash.rs",
+          "function": "of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "prefix_apart": {
+      "defect": "A domain that starts the other one counts as apart from it.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/framing.rs",
+          "find": "        i += 1;\n    }\n    false",
+          "replace": "        i += 1;\n    }\n    left.len() != right.len()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/framing.rs",
+          "function": "apart",
           "category": "postcondition not satisfied"
         }
       ]

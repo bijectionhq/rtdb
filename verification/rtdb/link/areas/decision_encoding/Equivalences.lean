@@ -247,6 +247,40 @@ theorem link_lead (key : List Byte) : lead (lift key) = lift (RTDB.Transaction.R
       simp only [lead, first, byte_value, size]
       exact (ite_eq_right (by omega)).trans (by simp [lift, byte])
 
+theorem link_message_layout (domain message : List Byte) :
+    message_layout (lift domain) (lift message) =
+      lift (RTDB.Transaction.ReplyHashes.messageBytes domain message) := by
+  rw [message_layout, RTDB.Transaction.ReplyHashes.messageBytes, lift_append]
+
+theorem link_account_layout (name : List Byte) (incarnation : Option (List Byte)) :
+    account_layout (lift name) (incarnation.map lift) =
+      lift (3 :: RTDB.Transaction.ReplyHashes.account.enc (name, choice incarnation)) := by
+  have tail : option_layout (incarnation.map lift) = lift ((fixed 16).opt.enc (choice incarnation)) :=
+    link_option_layout (fixed 16) incarnation
+  rw [account_layout, link_framed_layout, tail, ← lift_append]
+  exact link_tagged_layout 3 _
+
+theorem link_oidc_layout (issuer subject : List Byte) :
+    oidc_layout (lift issuer) (lift subject) =
+      lift (1 :: RTDB.Transaction.ReplyHashes.oidc.enc (issuer, subject)) := by
+  rw [oidc_layout, link_framed_layout, link_framed_layout, ← lift_append]
+  exact link_tagged_layout 1 _
+
+theorem link_member_layout (cell key : List Byte) :
+    member_layout (lift cell) (lift key) = lift (2 :: RTDB.Transaction.ReplyHashes.member.enc (cell, key)) := by
+  rw [member_layout, link_framed_layout, ← lift_append]
+  exact link_tagged_layout 2 _
+
+theorem link_pool_layout (pool key : List Byte) :
+    pool_layout (lift pool) (lift key) = lift (RTDB.Transaction.ReplyHashes.credential.enc (.inl pool, key)) := by
+  rw [pool_layout, link_framed_layout, ← lift_append]
+  exact link_tagged_layout 0 _
+
+theorem link_operator_layout (root key : List Byte) :
+    operator_layout (lift root) (lift key) = lift (RTDB.Transaction.ReplyHashes.credential.enc (.inr root, key)) := by
+  rw [operator_layout, link_framed_layout, ← lift_append]
+  exact link_tagged_layout 1 _
+
 #print axioms link_applied_layout
 #print axioms link_statement_layout
 #print axioms list_value
@@ -254,5 +288,11 @@ theorem link_lead (key : List Byte) : lead (lift key) = lift (RTDB.Transaction.R
 #print axioms production_binds
 #print axioms link_receipt_layout
 #print axioms link_lead
+#print axioms link_message_layout
+#print axioms link_account_layout
+#print axioms link_oidc_layout
+#print axioms link_member_layout
+#print axioms link_pool_layout
+#print axioms link_operator_layout
 
 end RTDB.Link.decision_encoding

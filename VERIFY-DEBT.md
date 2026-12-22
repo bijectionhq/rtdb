@@ -2983,3 +2983,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes `lake build RTDB.System.WriterReplacement`. That each observation shows the register's own state (`Reads`) stays a premise.
 - fix(host): a follower, analytical reader, worker or control process that lost its member record ends; `MembershipAgent::run` returns the loss as an error. Nothing was compiled, proved or run.
   Owes the build and tests of `rtdb-cell-membership`, `rtdb-cell` and `rtdb-host` (new: `a_process_whose_member_record_is_anothers_stops_serving`) and the shell gate `membership` with its mutants.
+- verify(trust, adapter-api): a receipt namespace hashes its owner's exact layout and a request digest its domain and message, and `framing::apart` compares the domains of one hash at compile time. Nothing was compiled, elaborated, proved or run.
+  Owes `lake build RTDB.Transaction.ReplyHashes`, Verus `reply_inputs` (+4 controls) and `decision_encoding`, link `--area decision_encoding` (+2 controls), `cargo test -p rtdb-trust -p rtdb-adapter-api` (`owners_of_distinct_actors_never_share_a_namespace`, the two request digest tests), census regeneration.

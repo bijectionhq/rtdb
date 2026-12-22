@@ -10,12 +10,12 @@
 
 use prost::Message;
 use rtdb_value::hash::Digest;
-use sha2::{Digest as _, Sha256};
 
 use crate::data::v1 as proto;
 
 const SUBMIT: &[u8] = b"rtdb/request/submit/v1\0";
 const PUBLISH: &[u8] = b"rtdb/request/publish/v1\0";
+const _: () = assert!(rtdb_value::framing::apart(SUBMIT, PUBLISH));
 
 /// The digest of a Submit request, without its attempt fields.
 pub fn submit_digest(request: &proto::SubmitRequest) -> Digest {
@@ -67,7 +67,7 @@ pub fn publish_digest(request: &proto::PublishRequest) -> Digest {
 }
 
 fn of(domain: &[u8], request: &impl Message) -> Digest {
-    Sha256::new_with_prefix(domain).chain_update(request.encode_to_vec()).finalize().into()
+    rtdb_value::domain_hash::of(domain, &request.encode_to_vec())
 }
 
 #[cfg(test)]

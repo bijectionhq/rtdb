@@ -9,16 +9,19 @@
 
 use rtdb_crypto::KeyDigest;
 use rtdb_domain::names::CellName;
-use sha2::{Digest, Sha256};
 
 use crate::capability::RootRef;
 
 mod f2;
+mod owner;
+
+use owner::Parts;
 
 pub use f2::{Account, ConfiguredSource, ExactBirth, candidate_for_capability, candidate_for_configured};
 
 const DOMAIN_ACTOR: &[u8] = b"rtdb.auth/receipt-namespace/actor/v2\0";
 const DOMAIN_CREDENTIAL: &[u8] = b"rtdb.auth/receipt-namespace/credential/v2\0";
+const _: () = assert!(rtdb_value::framing::apart(DOMAIN_ACTOR, DOMAIN_CREDENTIAL));
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub struct ReceiptNamespace([u8; 32]);
@@ -50,54 +53,16 @@ pub enum Owner<'a> {
 /// The namespace `owner`'s keyed writes are decided under. Rights, label coverage, reader projection, grant
 /// identity, expiry and the database never enter it.
 pub fn of(owner: Owner<'_>) -> ReceiptNamespace {
-    let mut hash = Sha256::new();
-    match owner {
-        // Tag 0 (a local name without its incarnation) is retired: no owner encodes it.
-        Owner::LocalAccount { name, incarnation } => {
-            hash.update(DOMAIN_ACTOR);
-            hash.update([3u8]);
-            text(&mut hash, name);
-            match incarnation {
-                Some(incarnation) => {
-                    hash.update([1u8]);
-                    hash.update(incarnation);
-                }
-                None => hash.update([0u8]),
-            }
-        }
-        Owner::Oidc { issuer, subject } => {
-            hash.update(DOMAIN_ACTOR);
-            hash.update([1u8]);
-            text(&mut hash, issuer);
-            text(&mut hash, subject);
-        }
-        Owner::CapabilityKey { cell, key_digest } => {
-            hash.update(DOMAIN_ACTOR);
-            hash.update([2u8]);
-            text(&mut hash, cell.as_str());
-            hash.update(key_digest);
-        }
-        Owner::Credential { root, subject_key } => {
-            hash.update(DOMAIN_CREDENTIAL);
-            match root {
-                RootRef::PoolSigner { pool } => {
-                    hash.update([0u8]);
-                    text(&mut hash, pool.as_str());
-                }
-                RootRef::Operator(id) => {
-                    hash.update([1u8]);
-                    text(&mut hash, id.as_str());
-                }
-            }
-            hash.update(subject_key);
-        }
-    }
-    ReceiptNamespace(hash.finalize().into())
-}
-
-fn text(hash: &mut Sha256, value: &str) {
-    hash.update((value.len() as u64).to_be_bytes());
-    hash.update(value.as_bytes());
+    let parts = match &owner {
+        Owner::LocalAccount { name, incarnation } => Parts::Account { name: name.as_bytes(), incarnation: *incarnation },
+        Owner::Oidc { issuer, subject } => Parts::Oidc { issuer: issuer.as_bytes(), subject: subject.as_bytes() },
+        Owner::CapabilityKey { cell, key_digest } => Parts::Member { cell: cell.as_str().as_bytes(), key: key_digest },
+        Owner::Credential { root: RootRef::PoolSigner { pool }, subject_key } =>
+            Parts::Pool { pool: pool.as_str().as_bytes(), key: subject_key },
+        Owner::Credential { root: RootRef::Operator(id), subject_key } =>
+            Parts::Operator { root: id.as_str().as_bytes(), key: subject_key },
+    };
+    ReceiptNamespace(owner::digest(DOMAIN_ACTOR, DOMAIN_CREDENTIAL, parts))
 }
 
 #[cfg(test)]

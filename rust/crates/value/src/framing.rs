@@ -65,6 +65,20 @@ pub proof fn count_word(n: u64)
     assert(count_layout(n as nat) =~= word(n));
 }
 
+/// The two strings differ before either ends.
+pub open spec fn parted(left: Seq<u8>, right: Seq<u8>) -> bool {
+    exists|i: int| 0 <= i < left.len() && i < right.len() && #[trigger] left[i] != right[i]
+}
+
+/// Nothing that starts with one of two parted domains starts with the other.
+pub proof fn parted_never_meets(left: Seq<u8>, right: Seq<u8>, x: Seq<u8>, y: Seq<u8>)
+    requires parted(left, right),
+    ensures left + x != right + y,
+{
+    let i = choose|i: int| 0 <= i < left.len() && i < right.len() && #[trigger] left[i] != right[i];
+    assert((left + x)[i] == left[i] && (right + y)[i] == right[i]);
+}
+
 /// Four bytes are of one number.
 pub proof fn half_binds(a: u32, b: u32)
     requires half(a) == half(b),
@@ -97,6 +111,26 @@ pub proof fn framed_ends(a: Seq<u8>, b: Seq<u8>, x: Seq<u8>, y: Seq<u8>)
     assert(left.skip(8 + a.len()) =~= x);
     assert(right.skip(8 + b.len()) =~= y);
 }
+}
+
+/// Whether no input under one domain is an input under the other. Two domains of one hash are compared where they are
+/// declared, so a pair that fails does not compile.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out ==> parted(left@, right@)))]
+pub const fn apart(left: &[u8], right: &[u8]) -> bool {
+    let mut i = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant i <= left@.len(), i <= right@.len(),
+        decreases left@.len() - i,
+    ))]
+    while i < left.len() && i < right.len() {
+        if left[i] != right[i] {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(left@[i as int] != right@[i as int]); }
+            return true;
+        }
+        i += 1;
+    }
+    false
 }
 
 impl Framing {

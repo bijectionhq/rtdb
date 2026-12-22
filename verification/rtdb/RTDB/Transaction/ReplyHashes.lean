@@ -13,6 +13,8 @@ area `decision_encoding` equates its layouts with the definitions here.
 | Lean | Rust |
 | --- | --- |
 | `receiptBytes`, `lead` | `RetryIdentity::receipt` in `value/src/retry_identity/receipt.rs`, called by `rtdb_typed::submit::receipt_key` |
+| `account`, `oidc`, `member`, `credential` | `receipt_namespace::owner::digest` in `trust/src/receipt_namespace/owner.rs` |
+| `messageBytes` | `domain_hash::of` in `value/src/domain_hash.rs`, called by `submit_digest` and `publish_digest` |
 -/
 
 namespace RTDB.Transaction.ReplyHashes
@@ -35,5 +37,25 @@ def lead : List Byte → List Byte
 theorem receipt_bytes_bind {domain p q k l : List Byte} (hp : p.length = 32) (hq : q.length = 32)
     (h : receiptBytes domain p k = receiptBytes domain q l) : p = q ∧ k = l :=
   receipt_input_binds hp hq (List.append_cancel_left h)
+
+/-! ## The receipt namespace
+
+An actor's fields follow its tag under the actors' domain, a credential's follow the credentials' domain. -/
+
+/-- A local account, under tag 3: its name, and its incarnation where the configuration lists it. -/
+abbrev account := framed.pair (fixed 16).opt
+
+/-- An OIDC subject, under tag 1: its issuer and its name there. -/
+abbrev oidc := framed.pair framed
+
+/-- A member key, under tag 2: its cell and the digest of the key. -/
+abbrev member := framed.pair (fixed 32)
+
+/-- A credential that names no actor: the pool or the operator that issued it, and its subject key. -/
+abbrev credential := (Code.either 0 1 (by decide) framed framed).pair (fixed 32)
+
+/-! ## A message under a domain -/
+
+def messageBytes (domain message : List Byte) : List Byte := domain ++ message
 
 end RTDB.Transaction.ReplyHashes

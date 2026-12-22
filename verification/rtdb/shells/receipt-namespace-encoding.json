@@ -5,7 +5,23 @@
         "rust/crates/trust/src/receipt_namespace.rs"
       ],
       "require": {
-        "OIDC receipt namespaces frame the issuer and exact subject independently": "Owner::Oidc\\s+\\{\\s+issuer,\\s+subject\\s+\\}\\s+=>\\s+\\{\\s+hash\\.update\\(DOMAIN_ACTOR\\);\\s+hash\\.update\\(\\[1u8\\]\\);\\s+text\\(&mut\\s+hash,\\s+issuer\\);\\s+text\\(&mut\\s+hash,\\s+subject\\);\\s+\\}[\\s\\S]*?fn\\s+text\\(hash:\\s+&mut\\s+Sha256,\\s+value:\\s+&str\\)\\s+\\{\\s+hash\\.update\\(\\(value\\.len\\(\\)\\s+as\\s+u64\\)\\.to_be_bytes\\(\\)\\);\\s+hash\\.update\\(value\\.as_bytes\\(\\)\\);\\s+\\}"
+        "every owner gives its names and its key to the encoder of its kind": "Owner::LocalAccount\\s+\\{\\s+name,\\s+incarnation\\s+\\}\\s+=>\\s+Parts::Account\\s+\\{\\s+name:\\s+name\\.as_bytes\\(\\),\\s+incarnation:\\s+\\*incarnation\\s+\\},\\s+Owner::Oidc\\s+\\{\\s+issuer,\\s+subject\\s+\\}\\s+=>\\s+Parts::Oidc\\s+\\{\\s+issuer:\\s+issuer\\.as_bytes\\(\\),\\s+subject:\\s+subject\\.as_bytes\\(\\)\\s+\\},\\s+Owner::CapabilityKey\\s+\\{\\s+cell,\\s+key_digest\\s+\\}\\s+=>\\s+Parts::Member\\s+\\{\\s+cell:\\s+cell\\.as_str\\(\\)\\.as_bytes\\(\\),\\s+key:\\s+key_digest\\s+\\},\\s+Owner::Credential\\s+\\{\\s+root:\\s+RootRef::PoolSigner\\s+\\{\\s+pool\\s+\\},\\s+subject_key\\s+\\}\\s+=>\\s+Parts::Pool\\s+\\{\\s+pool:\\s+pool\\.as_str\\(\\)\\.as_bytes\\(\\),\\s+key:\\s+subject_key\\s+\\},\\s+Owner::Credential\\s+\\{\\s+root:\\s+RootRef::Operator\\(id\\),\\s+subject_key\\s+\\}\\s+=>\\s+Parts::Operator\\s+\\{\\s+root:\\s+id\\.as_str\\(\\)\\.as_bytes\\(\\),\\s+key:\\s+subject_key\\s+\\},"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/submit.rs"
+      ],
+      "require": {
+        "a receipt key comes from the retry key's own derivation": "retry_key\\.receipt\\(b\"rtdb\\.adapter\\.v1\\.submit\\\\0\",\\s+principal\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-api/src/evidence/request.rs"
+      ],
+      "require": {
+        "a request digest hashes the whole encoded request under its domain": "rtdb_value::domain_hash::of\\(domain,\\s+\\&request\\.encode_to_vec\\(\\)\\)"
       }
     }
   ]

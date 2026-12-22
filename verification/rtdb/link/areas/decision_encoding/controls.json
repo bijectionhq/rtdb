@@ -47,5 +47,19 @@
     "find": "{ key.take(8) }",
     "replace": "{ seq![0u8] }",
     "theorem": "link_lead"
+  },
+  {
+    "name": "issuer_unframed",
+    "file": "rust/crates/trust/src/receipt_namespace/owner.rs",
+    "find": "framed_layout(issuer) + framed_layout(subject)",
+    "replace": "issuer + framed_layout(subject)",
+    "theorem": "link_oidc_layout"
+  },
+  {
+    "name": "operator_tagged_as_pool",
+    "file": "rust/crates/trust/src/receipt_namespace/owner.rs",
+    "find": "tagged_layout(1u8, framed_layout(root) + key)",
+    "replace": "tagged_layout(0u8, framed_layout(root) + key)",
+    "theorem": "link_operator_layout"
   }
 ]

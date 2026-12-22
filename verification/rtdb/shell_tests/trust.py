@@ -658,10 +658,12 @@ class TrustShellTests(ShellCase):
 
     def test_receipt_namespace_encoding_mutants(self):
         for law, original, mutant in (
-            ("OIDC receipt namespaces frame the issuer and exact subject independently",
-             ("text(&mut hash, issuer);\n"
-              "            text(&mut hash, subject);"), ("text(&mut hash, subject);\n"
-                                                 "            text(&mut hash, subject);")),
+            ("every owner gives its names and its key to the encoder of its kind",
+             "issuer: issuer.as_bytes(), subject", "issuer: subject.as_bytes(), subject"),
+            ("a receipt key comes from the retry key's own derivation",
+             'submit\\0", principal)', 'submit\\0", &[0; 32])'),
+            ("a request digest hashes the whole encoded request under its domain",
+             "domain_hash::of(domain, ", "domain_hash::of(SUBMIT, "),
         ):
             self.check_rejected_replacements("receipt-namespace-encoding", law, original, (mutant,))
 

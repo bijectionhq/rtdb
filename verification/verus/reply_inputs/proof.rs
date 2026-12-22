@@ -11,11 +11,20 @@ mod timestamp;
 mod hash { pub type Digest = [u8; 32]; }
 mod hashing;
 
+#[path = "../../../rust/crates/value/src/framing.rs"]
+mod framing;
+
+#[path = "../../../rust/crates/value/src/domain_hash.rs"]
+mod domain_hash;
+
 #[path = "../../../rust/crates/value/src/retry_identity/ledger.rs"]
 mod ledger;
 
 #[path = "../../../rust/crates/value/src/retry_identity/receipt.rs"]
 mod receipt;
+
+#[path = "../../../rust/crates/trust/src/receipt_namespace/owner.rs"]
+mod owner;
 
 use vstd::prelude::*;
 
