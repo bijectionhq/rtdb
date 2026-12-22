@@ -1178,6 +1178,7 @@ impl FlushWriter<'_> {
 
     /// The upload of the open cut's frozen rows, masked under the mark the caller's last resolution left.
     /// The masks are read before any await, so a mark the caller took after that resolution is the upload's own.
+    /// A cut that found no unflushed row still writes the batch times an earlier group left in no file.
     async fn resolved_upload(&mut self) -> Result<CutUpload> {
         let erased = self.database.erasure_reader.current();
         let mark = self.database.erasure_reader.mark();
@@ -1186,7 +1187,7 @@ impl FlushWriter<'_> {
         let state = self.database.state();
         let cut = state.cut.as_ref().ok_or_else(|| Anomaly::from_code(crate::errors::FLUSH, "The flush cut did not fold"))?;
         let head = state.transactions.head();
-        let frozen = cut.hi.map(|hi| head.live().freeze(hi)).transpose()?;
+        let frozen = cut.hi.or_else(|| head.live().owed_times()).map(|hi| head.live().freeze(hi)).transpose()?;
         let upload = CutUpload::new(
             state.stream,
             Version(cut.through()),

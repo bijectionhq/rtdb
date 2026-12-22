@@ -118,7 +118,7 @@ pub enum TimeLookup {
 }
 
 /// The system time of the last batch at or below `pos` (TM-1).
-/// `live` holds the times of the batches above `flushed`, as `LiveIndex::batch_times` does.
+/// `live` holds the times of the batches above `flushed`.
 pub fn lookup(live: &BTreeMap<u64, Timestamp>, flushed: u64, pos: u64) -> TimeLookup {
     if pos > flushed
         && let Some((&position, &time)) = live.range(flushed + 1..=pos).next_back()

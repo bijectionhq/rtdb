@@ -32,9 +32,11 @@ a root are elsewhere.
 
 Limits. Rows are given with their table; reading the table from a frame is `NativeControl`'s and
 `SettlementFiles`'s. The table is assumed registered: production refuses an unregistered oid. The
-absorption does not ask whether the batch-time table is published; the writer appends that row first in
-its group. Statistics and declarations folded beside the catalogs are not modelled. A table's tail lower
-bound is checked by `Repr.Catalog.decide`, not restated here.
+times leave here with the rows. Production drops a time only where the batch-time table is flushed
+through it, which holds in the writer's groups, since that row comes first. The other case, where the
+times stay and the root is refused, is not modelled. Statistics and declarations folded beside the
+catalogs are not modelled. A table's tail lower bound is checked by `Repr.Catalog.decide`, not restated
+here.
 -/
 
 namespace RTDB.System.Compose.GroupCut

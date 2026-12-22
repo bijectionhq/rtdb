@@ -1979,6 +1979,12 @@ Written, not run (no cargo, no terraform under the owner rule):
   and the `restore-chain`, `scoped-delivery`, `seal-evidence`, `seat-roll` and `terminal-successor` shell gates, which read `writer/src/pipeline/park.rs`.
   Open: a completed restore also registers after its seal and has no earlier check.
 
+- fix(fold-persisted): keep a batch time live until the batch-time table holds it.
+  Nothing was compiled or tested.
+  Owes `cargo test --locked -p rtdb-fold-persisted -p rtdb-tx -p rtdb-writer -p rtdb-database -p rtdb-query`. Fixtures that publish a table without its batch times now keep those times live.
+  Owes the `native-decisions` and `shard-flush-erasure` shell gates and `lake build RTDB` for the comment in `GroupCut`.
+  Open: no writer test replays a group without its batch-time row, and `GroupCut` does not model it.
+
 - verify(lean): make the root register an instance of `Logkeeper.Seat`.
   Unbuilt.
   Owes: Lean `RTDB.System.Multi.RegisterWinner` (`register`, `fence`, `refused_unchanged`, `successor_fences`, `winner_source`) and `check_inventory.py`.

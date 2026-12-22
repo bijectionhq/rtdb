@@ -891,7 +891,6 @@ impl HeadState {
     }
 }
 
-/// The live index without the rows at or below `hi`, once every table holding such rows has published them.
 #[async_trait::async_trait]
 impl crate::snapshot::ReadBasis for HeadState {
     fn snapshot(&self) -> &Snapshot { HeadState::snapshot(self) }
@@ -961,18 +960,25 @@ impl rtdb_fold_core::erasure::EraseBasis for HeadState {
     fn erase_masks(&self) -> Arc<rtdb_fold_core::erasure::LineageErasures> { crate::read::masks(self) }
 }
 
+/// The live index without what the published files hold through `hi`, `None` where nothing leaves it.
+/// The rows leave together, once every table with a live row at or below `hi` is flushed through it.
+/// A batch time leaves with them only where the batch-time table is flushed through its position. A flush cut publishes
+/// that table first, so a complete group drops both at once. After a group without it the times stay live: they are in
+/// no file, the head is still a lawful one to open, and `checkpoint` refuses a root over them until a cut writes them.
 fn absorbed(live: &LiveIndex, catalog: &BoundedCatalog, hi: Version) -> Result<Option<LiveIndex>> {
     let tx_id = i64::try_from(hi.0).map(TxId)
         .map_err(|_| Anomaly::from_code(crate::errors::HEAD_STEP, "A publication tail exceeds the transaction id range"))?;
-    if live.flushed().is_some_and(|flushed| flushed.tx_id >= tx_id)
-        || !live.tables_through(tx_id).iter().all(|table| catalog.flushed(table).is_some_and(|flushed| flushed >= hi))
-    {
+    if !live.tables_through(tx_id).iter().all(|table| catalog.flushed(table).is_some_and(|flushed| flushed >= hi)) {
         return Ok(None);
+    }
+    let timed = catalog.flushed(&rtdb_fold_core::temporal::time_map::batches_table()).unwrap_or_default().min(hi);
+    if live.flushed().is_some_and(|flushed| flushed.tx_id >= tx_id) {
+        return Ok(live.without_batch_times(timed));
     }
     let system_time = live.batch_times().get(&hi.0).copied()
         .or_else(|| live.latest_completed_tx().map(|key| key.system_time))
         .unwrap_or(Timestamp(0));
-    live.absorb(TransactionKey { tx_id, system_time }).map(Some)
+    live.absorb_timed(TransactionKey { tx_id, system_time }, timed).map(Some)
 }
 
 /// Synchronizes `meta`'s compact per-table cold archive summaries onto `snapshot`'s `TrieCatalog`.
@@ -1138,6 +1144,51 @@ mod tests {
         assert_eq!(both.snapshot().trie_entries(&other()).len(), 1);
         assert_eq!(both.live().row_count(), 0);
         assert_eq!(both.live().flushed().map(|key| key.tx_id), Some(TxId(2)));
+    }
+
+    /// `flush_cut` publishes the batch-time table first. A log whose group lacks that row must not lose the times: no
+    /// file holds them. They stay readable, they keep a root refused, and the next cut writes them.
+    #[test]
+    fn a_group_without_its_batch_times_absorbs_the_rows_and_keeps_the_times() {
+        use rtdb_fold_core::temporal::time_map::{TimeLookup, batches_table};
+
+        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+        let hi = TransactionKey { tx_id: TxId(2), system_time: Timestamp(2) };
+        let (first, both) = flushed_head(&store);
+        assert_eq!(first.live().owed_times(), None, "nothing is absorbed yet");
+        assert_eq!((both.live().row_count(), both.live().flushed()), (0, Some(hi)));
+        assert_eq!(both.live().batch_times().keys().copied().collect::<Vec<_>>(), [1, 2]);
+        assert_eq!(both.live().lookup_batch_time(2, 1), TimeLookup::Live { position: 1, time: Timestamp(1) });
+        assert_eq!(both.live().indexed_batch(2), Some(Some((2, Timestamp(2)))));
+
+        assert_eq!(both.live().owed_times(), Some(hi));
+        let owed = both.live().freeze(hi).unwrap();
+        assert!(owed.is_empty());
+        assert_eq!(owed.batches().keys().copied().collect::<Vec<_>>(), [1, 2]);
+
+        let written = both.step(Version(5), &flush(batches_table(), 2, 12)).unwrap();
+        assert!(written.live().batch_times().is_empty());
+        assert!(written.live().batches().is_empty());
+        assert_eq!((written.live().flushed(), written.live().owed_times()), (Some(hi), None));
+    }
+
+    #[test]
+    fn a_group_that_opens_with_its_batch_times_drops_them_with_the_rows() {
+        use rtdb_fold_core::temporal::time_map::batches_table;
+
+        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+        let memory = MemoryBudget::new(1 << 24);
+        let live = put(&put(&LiveIndex::new(None, TrieConfig::default()), &docs(), 1, &memory), &other(), 2, &memory).seal();
+        let empty = empty(&store);
+        let registered = empty.catalog().with_allocations_of(&registry()).unwrap();
+        let head = HeadState::from_parts(registered, Arc::clone(&empty.meta), live, rtdb_keys::memory::lineage_keys()).unwrap();
+        let timed = head.step(Version(3), &flush(batches_table(), 2, 12)).unwrap();
+        let partial = timed.step(Version(4), &flush(docs(), 2, 10)).unwrap();
+        for head in [&timed, &partial] {
+            assert_eq!((head.live().row_count(), head.live().batch_times().len()), (2, 2), "the group is not complete");
+        }
+        let whole = partial.step(Version(5), &flush(other(), 2, 11)).unwrap();
+        assert_eq!((whole.live().row_count(), whole.live().batch_times().len()), (0, 0));
     }
 
     #[test]

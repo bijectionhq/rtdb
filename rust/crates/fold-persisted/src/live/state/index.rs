@@ -516,8 +516,13 @@ impl LiveIndex {
         })
     }
 
-    /// Drops exactly the rows at or below `hi` (FL-1, FL-2); rows above stay.
+    /// Drops exactly the rows at or below `hi` (FL-1, FL-2) with their batch times; rows above stay.
     pub fn absorb(&self, hi: TransactionKey) -> Result<LiveIndex> {
+        self.absorb_timed(hi, hi.version().unwrap_or_default())
+    }
+
+    /// [`Self::absorb`] where files hold the batch times through `timed` only: a time above `timed` stays live.
+    pub(crate) fn absorb_timed(&self, hi: TransactionKey, timed: Version) -> Result<LiveIndex> {
         let Some(clock) = self.clock.absorb(hi) else { return Ok(self.clone()) };
         if self.segments().filter_map(|segment| segment.span).any(|(first, last)| first.tx_id <= hi.tx_id && last.tx_id > hi.tx_id) {
             return Err(invalid("An absorbed cut must end a live segment"));
@@ -526,19 +531,38 @@ impl LiveIndex {
         next.sealed = self.sealed.iter().filter(|segment| segment.span.is_some_and(|(first, _)| first.tx_id > hi.tx_id)).cloned().collect();
         if self.active.span.is_some_and(|(_, last)| last.tx_id <= hi.tx_id) { next.active = LiveSegment::default(); }
         let boundary = position(hi)?;
-        // `imbl::OrdMap::split(&boundary)` returns `(keys < boundary, keys > boundary)`.
-        next.batches = self.batches.clone().split(&boundary).1;
-        next.batch_times = self.batch_times.clone().split(&boundary).1;
         Arc::make_mut(&mut next.last_writes).retain(|_, written| written.tx_id > hi.tx_id);
+        next.drop_batch_times(timed.0.min(boundary));
+        next.clock = clock;
+        Ok(next)
+    }
+
+    /// This index without the batch times at or below `timed`, `None` where it holds none.
+    pub(crate) fn without_batch_times(&self, timed: Version) -> Option<LiveIndex> {
+        self.batch_times.range(..=timed.0).next()?;
+        let mut next = self.clone();
+        next.drop_batch_times(timed.0);
+        Some(next)
+    }
+
+    /// The absorbed cut while a batch time at or below it is in no file, which the next cut freezes even with no row.
+    pub fn owed_times(&self) -> Option<TransactionKey> {
+        self.flushed().filter(|flushed| {
+            flushed.version().is_some_and(|flushed| self.batch_times.range(..=flushed.0).next().is_some())
+        })
+    }
+
+    fn drop_batch_times(&mut self, boundary: u64) {
         let mut history = self.history.lock().clone();
         let mut end = boundary;
         for (&at, &time) in self.batch_times.range(..=boundary).rev().take(BatchHistory::LIMIT) {
             history.remember(end, Some((at, time)));
             end = at.saturating_sub(1);
         }
-        next.history = Arc::new(parking_lot::Mutex::new(history));
-        next.clock = clock;
-        Ok(next)
+        self.history = Arc::new(parking_lot::Mutex::new(history));
+        // `imbl::OrdMap::split(&boundary)` returns `(keys < boundary, keys > boundary)`.
+        self.batches = self.batches.clone().split(&boundary).1;
+        self.batch_times = self.batch_times.clone().split(&boundary).1;
     }
 
     /// Every live event of `iid` in `table`, newest first.
@@ -553,7 +577,7 @@ impl LiveIndex {
     /// Highest position written per table since the last absorb: the catalog's `lastWrite`.
     pub fn last_writes(&self) -> &BTreeMap<TableRef, TransactionKey> { &self.last_writes }
 
-    /// Every live batch above the last absorb: the unflushed part of `rtdb$batches`.
+    /// Every batch in no file: those above the last absorb, and any that cut left owed ([`Self::owed_times`]).
     pub fn batches(&self) -> &imbl::OrdMap<u64, LiveBatch> { &self.batches }
 
     pub(crate) fn crossing_hint(&self) -> Version {
@@ -567,9 +591,8 @@ impl LiveIndex {
     pub(crate) fn lookup_batch_time(&self, flushed: u64, pos: u64) -> rtdb_fold_core::temporal::time_map::TimeLookup {
         use rtdb_fold_core::temporal::time_map::{TimeLookup, batch_iid};
 
-        if pos > flushed
-            && let Some((&position, &time)) = self.batch_times.range(flushed + 1..=pos).next_back()
-        {
+        // A live time is above every time a file holds, so the last one at or below `pos` is the predecessor.
+        if let Some((&position, &time)) = self.batch_times.range(..=pos).next_back() {
             return TimeLookup::Live { position, time };
         }
         TimeLookup::Predecessor { iid_hi: batch_iid(pos.min(flushed)) }
