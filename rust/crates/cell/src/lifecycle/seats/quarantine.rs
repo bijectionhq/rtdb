@@ -64,7 +64,8 @@ impl Seats {
         Ok(installed.version.0)
     }
 
-    /// The quarantined segment and its held batch `seal`, which must be the one `evidence` records for `db`.
+    /// The quarantined segment and its held batch `seal`, which must be the one `evidence` records for `db` and
+    /// must end at or after everything the withdrawn writer may have acknowledged (`reaches_acknowledged`).
     fn quarantined(&self, db: Db, evidence: &QuarantineEvidenceRecord, seal: &[u8]) -> Result<(SegmentRef, BatchSeal)> {
         if evidence.database != db {
             return Err(corrupt());
@@ -77,8 +78,21 @@ impl Seats {
         if segment.db() != &self.log(db).db {
             return Err(corrupt());
         }
+        let sent = BatchSeal::decode(&evidence.sent).ok_or_else(corrupt)?;
+        if !reaches_acknowledged(held.last, sent.previous_last) {
+            return Err(outside_bound(db, held.last));
+        }
         Ok((segment, held))
     }
+}
+
+/// Whether a held seal ending at `held_last` keeps every append the withdrawn writer may have acknowledged.
+/// The writer acknowledges only positions it wrote before the batch it sent, `sent_previous_last` and earlier,
+/// and withdraws on the equivocation before acknowledging anything else. `recover_hot_at` cuts the segment at the
+/// held seal, so a seal ending earlier would cut acknowledged appends away (Logkeeper `SuccessorCut.RtdbContract`
+/// `heldBound`; RTDB `System.SuccessorCut.heldBound`).
+fn reaches_acknowledged(held_last: Lsn, sent_previous_last: Lsn) -> bool {
+    sent_previous_last <= held_last
 }
 
 fn corrupt() -> Anomaly {
