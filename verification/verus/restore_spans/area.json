@@ -444,8 +444,8 @@
       "mutate": [
         {
           "file": "rust/crates/log/src/scoped_head/marks.rs",
-          "find": "|mark: &RestoreMark| -> UndoneSpan { mark.span() }",
-          "replace": "|mark: &RestoreMark| -> UndoneSpan { last.span() }"
+          "find": "|mark: &RestoreMark| -> UndoneSpan { mark.span() }\n    };\n    let found = UndoneSpan::newest(",
+          "replace": "|mark: &RestoreMark| -> UndoneSpan { last.span() }\n    };\n    let found = UndoneSpan::newest("
         }
       ],
       "expect": [

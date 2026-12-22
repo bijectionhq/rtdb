@@ -2863,3 +2863,59 @@ rust/crates/writer/src/pipeline/cut_evidence.rs	reclaim_kernel	verus	keep	r-w3-r
 rust/crates/writer/src/pipeline/flush.rs	reclaim_kernel	verus	keep	r-w3-reclaim	RTDB.Reclaim.Kernel writer flush input	design	active
 rust/crates/writer/src/pipeline/park.rs	reclaim_kernel	verus	keep	r-w3-reclaim	RTDB.Reclaim.Kernel writer park input	design	active
 rust/crates/writer/src/pipeline/seat.rs	fold	verus	keep	r-w2-fold	RTDB.Log.FrameCommitment writer seat input	design	active
+rust/crates/fold-persisted/src/index.rs	system_time	verus	keep	r-w6-tenure	Caller input for system_time Verus contract	design	active
+rust/crates/fold-persisted/src/meta/fold_meta.rs	system_time	verus	keep	r-w6-tenure	Caller input for system_time Verus contract	design	active
+rust/crates/history/src/certificate.rs	codec	verus	keep	r-w2-fold	Caller input for codec Verus contract	design	active
+rust/crates/history/src/frame_facts.rs	codec	verus	keep	r-w2-fold	Caller input for codec Verus contract	design	active
+rust/crates/history/src/frame_header.rs	retained_watch_ack	verus	keep	r-w2-fold	Caller input for retained_watch_ack Verus contract	design	active
+rust/crates/history/src/frame_header.rs	system_time	verus	keep	r-w6-tenure	Caller input for system_time Verus contract	design	active
+rust/crates/history/src/writer_evidence.rs	codec	verus	keep	r-w2-fold	Caller input for codec Verus contract	design	active
+rust/crates/log/src/segment_log.rs	fold	verus	keep	r-w2-fold	Caller input for fold Verus contract	design	active
+rust/crates/log/src/segment_log/charge.rs	retained_watch_ack	verus	keep	r-w2-fold	Verified function input for retained_watch_ack	design	active
+rust/crates/log/src/segment_log/record_frame.rs	retained_watch_ack	verus	keep	r-w2-fold	Verified input for retained_watch_ack	design	active
+rust/crates/tx/proto/outcome.proto	system_time	verus	keep	r-w6-tenure	Caller input for system_time Verus contract	design	active
+rust/crates/tx/src/adapter.rs	system_time	verus	keep	r-w6-tenure	Caller input for system_time Verus contract	design	active
+rust/crates/tx/src/adapter/frame.rs	system_time	verus	keep	r-w6-tenure	Caller input for system_time Verus contract	design	active
+rust/crates/tx/src/family/request.rs	retained_watch_ack	verus	keep	r-w2-fold	Caller input for retained_watch_ack Verus contract	design	active
+rust/crates/tx/src/model.rs	system_time	verus	keep	r-w6-tenure	Caller input for system_time Verus contract	design	active
+rust/crates/tx/src/model/receipt.rs	system_time	verus	keep	r-w6-tenure	Caller input for system_time Verus contract	design	active
+rust/crates/tx/src/transact/adapter_resolve/judgment.rs	retained_watch_ack	verus	keep	r-w2-fold	Caller input for retained_watch_ack Verus contract	design	active
+rust/crates/tx/src/transact/adapter_resolve/judgment.rs	system_time	verus	keep	r-w6-tenure	Caller input for system_time Verus contract	design	active
+rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	system_time	verus	keep	r-w6-tenure	Caller input for system_time Verus contract	design	active
+rust/crates/tx/src/transact/adapter_resolve/receipt_admission.rs	retained_watch_ack	verus	keep	r-w2-fold	Caller input for retained_watch_ack Verus contract	design	active
+rust/crates/tx/src/transact/adapter_resolve/replay.rs	system_time	verus	keep	r-w6-tenure	Caller input for system_time Verus contract	design	active
+rust/crates/tx/src/transact/adapter_resolve/witness.rs	system_time	verus	keep	r-w6-tenure	Caller input for system_time Verus contract	design	active
+rust/crates/tx/src/transact/db_writer.rs	retained_watch_ack	verus	keep	r-w2-fold	Caller input for retained_watch_ack Verus contract	design	active
+rust/crates/tx/src/transact/decide.rs	retained_watch_ack	verus	keep	r-w2-fold	Caller input for retained_watch_ack Verus contract	design	active
+rust/crates/tx/src/transact/decide.rs	system_time	verus	keep	r-w6-tenure	Caller input for system_time Verus contract	design	active
+rust/crates/tx/src/transact/decide/resolve.rs	retained_watch_ack	verus	keep	r-w2-fold	Caller input for retained_watch_ack Verus contract	design	active
+rust/crates/tx/src/transact/decide/router.rs	retained_watch_ack	verus	keep	r-w2-fold	Caller input for retained_watch_ack Verus contract	design	active
+rust/crates/tx/src/transact/outcome.rs	retained_watch_ack	verus	keep	r-w2-fold	Caller input for retained_watch_ack Verus contract	design	active
+rust/crates/tx/src/transact/receipts.rs	retained_watch_ack	verus	keep	r-w2-fold	Caller input for retained_watch_ack Verus contract	design	active
+rust/crates/tx/src/transact/state.rs	retained_watch_ack	verus	keep	r-w2-fold	Caller input for retained_watch_ack Verus contract	design	active
+rust/crates/tx/src/transact/state.rs	system_time	verus	keep	r-w6-tenure	Caller input for system_time Verus contract	design	active
+rust/crates/typed/src/submit.rs	retained_watch_ack	verus	keep	r-w2-fold	Caller input for retained_watch_ack Verus contract	design	active
+rust/crates/value/src/big_endian.rs	retained_watch_ack	verus	keep	r-w2-fold	Verified input for retained_watch_ack	design	active
+rust/crates/value/src/coord.rs	system_time	verus	keep	r-w6-tenure	Caller input for system_time Verus contract	design	active
+rust/crates/value/src/coord/cut.rs	retained_watch_ack	verus	keep	r-w2-fold	Verified function input for retained_watch_ack	design	active
+rust/crates/value/src/coord/line.rs	retained_watch_ack	verus	keep	r-w2-fold	Verified input for retained_watch_ack	design	active
+rust/crates/value/src/retry_identity.rs	retained_watch_ack	verus	keep	r-w2-fold	Caller input for retained_watch_ack Verus contract	design	active
+rust/crates/value/src/retry_identity/ledger.rs	retained_watch_ack	verus	keep	r-w2-fold	Verified function input for retained_watch_ack	design	active
+rust/crates/value/src/timestamp.rs	retained_watch_ack	verus	keep	r-w2-fold	Verified input for retained_watch_ack	design	active
+rust/crates/writer/src/pipeline.rs	system_time	verus	keep	r-w6-tenure	Caller input for system_time Verus contract	design	active
+rust/crates/writer/src/pipeline/replay.rs	fold	verus	keep	r-w2-fold	Caller input for fold Verus contract	design	active
+rust/crates/writer/src/pipeline/restore.rs	system_time	verus	keep	r-w6-tenure	Caller input for system_time Verus contract	design	active
+rust/crates/writer/src/pipeline/writer.rs	fold	verus	keep	r-w2-fold	Caller input for fold Verus contract	design	active
+rust/crates/writer/src/pipeline/writer.rs	retained_watch_ack	verus	keep	r-w2-fold	Caller input for retained_watch_ack Verus contract	design	active
+rust/crates/writer/src/pipeline/writer.rs	system_time	verus	keep	r-w6-tenure	Caller input for system_time Verus contract	design	active
+rust/crates/writer/src/pipeline/writer/append.rs	retained_watch_ack	verus	keep	r-w2-fold	Caller input for retained_watch_ack Verus contract	design	active
+rust/crates/writer/src/pipeline/writer/decisions.rs	retained_watch_ack	verus	keep	r-w2-fold	Caller input for retained_watch_ack Verus contract	design	active
+rust/crates/writer/src/pipeline/writer/decisions.rs	system_time	verus	keep	r-w6-tenure	Caller input for system_time Verus contract	design	active
+rust/crates/writer/src/pipeline/writer/recovery.rs	fold	verus	keep	r-w2-fold	Caller input for fold Verus contract	design	active
+rust/crates/writer/src/pipeline/writer/recovery.rs	system_time	verus	keep	r-w6-tenure	Caller input for system_time Verus contract	design	active
+rust/crates/writer/src/pipeline/writer/row_deadlines.rs	retained_watch_ack	verus	keep	r-w2-fold	Caller input for retained_watch_ack Verus contract	design	active
+rust/crates/writer/src/pipeline/writer/stages.rs	retained_watch_ack	verus	keep	r-w2-fold	Caller input for retained_watch_ack Verus contract	design	active
+rust/crates/writer/src/pipeline/writer/submission.rs	retained_watch_ack	verus	keep	r-w2-fold	Caller input for retained_watch_ack Verus contract	design	active
+rust/crates/writer/src/speculation.rs	system_time	verus	keep	r-w6-tenure	Caller input for system_time Verus contract	design	active
+verification/verus/physical_admission/area.json	-	verus	keep	r-w3-reclaim	Exact admission and reply capacity, terminal refusal, byte recovery, tag rejection, debt and transfer custody	design	active
+verification/verus/physical_admission/area.json	physical_admission	verus	keep	r-w3-reclaim	Exact admission and reply capacity, terminal refusal, byte recovery, tag rejection, debt and transfer custody	design	active

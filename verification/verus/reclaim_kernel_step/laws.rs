@@ -176,7 +176,7 @@ pub(crate) proof fn supersession_needs_the_selected_basis<K>(
 pub(crate) proof fn duplicate_fallback_is_not_exact() {
     let old = RootPoint { birth_or_empty: false, version: Some(1), time: Some(1) };
     let head = RootPoint { birth_or_empty: false, version: Some(2), time: Some(2) };
-    let free = RootHolds { registered: false, fork: false, birth: false, pinned: false, claimed: false };
+    let free = RootHolds { registered: false, fork: false, birth: false, claimed: false };
     let unmarked = Replacement { basis: false, materialized_birth: false };
     let listing = RootListing {
         publications: seq![false, false, true],
@@ -249,7 +249,7 @@ pub(crate) fn restore_selects_the_latest_usable_checkpoint(
         let selected = root_deletion_key((ranked_key, decision));
         if let Some(selected_key) = selected {
             assert(selected_key == key);
-            assert(!held.registered && !held.fork && !held.birth && !held.pinned && !held.claimed);
+            assert(!held.registered && !held.fork && !held.birth && !held.claimed);
             assert(policy.published matches Some(w) && target < w.newest);
             proof {
                 let w = policy.published.unwrap();
