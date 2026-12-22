@@ -175,20 +175,21 @@ impl Mover {
                 if doubt.moves.len() >= MOVES_TOLD { self.moved_often(db_id, doubt.moves.len()); }
                 match self.hand_over_proved(proof, budget).await {
                     Ok(()) => tracing::warn!(%db_id, %successor, "This node could not read a segment key and handed the database to a node that can"),
-                    Err(error) => self.alarm(db_id, format!("The move to {successor}, which can use the keys, failed: {error}")),
+                    Err(error) => self.alarm(db_id, format!("The move to {successor}, which can use the keys, failed: {}", error.code.name)),
                 }
             }
             (KeyAct::Keep, _) => {
                 self.residency.key_was_read(db_id, seat);
                 doubt.unread = None;
             }
-            (_, Err(error)) => self.alarm(db_id, format!("No successor proved that it can use the keys: {error}")),
+            (_, Err(error)) => self.alarm(db_id, format!("No successor proved that it can use the keys: {}", error.code.name)),
             (_, Ok(proof)) => self.alarm(db_id, format!("The proof of {} came too late for a move", proof.successor.node())),
         }
         doubt
     }
 
     /// The writer stays where it is, and an operator is told: once for each question, so the count rises while it lasts.
+    /// `detail` is logged, so it names an error by its code only: the text can come from another node or from the writer.
     fn alarm(&self, db_id: DatabaseId, detail: String) {
         tracing::error!(%db_id, detail, "This node writes the database and cannot read its segment key");
         self.residency.incidents().record(
