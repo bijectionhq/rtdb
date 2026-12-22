@@ -25,6 +25,10 @@ lean_lib RTDB.Serve where
 lean_lib RTDB.Liveness where
   globs := #[.one `RTDB.Liveness.Default]
 
+-- `RTDB` imports the checker. The tactic and the codec laws stay out of the default build until they have been run.
+lean_lib RTDB.Bits where
+  globs := #[.submodules `RTDB.Bits]
+
 lean_lib RTDB.Core where
   globs := #[
     .one `RTDB.Core.History,
