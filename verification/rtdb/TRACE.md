@@ -2565,7 +2565,7 @@ Its right pages hold at most `per` rows and say when there are more.
 A cursor is bound to the cut, the request and the reader, and at a position inside a left page to that left row.
 `RTDB.Read.JoinPages` states the pages on these readings: joined, they are the pairs of the whole join, each once.
 
-Two hits at one distance are ordered by their id, their place, their version and their valid start (`RankOrder::compare_position`).
+Two hits at one distance are ordered by the rest of their position: the leaf cell, then the id, the place, the version, the ordinal and the valid start (`RankOrder::compare_position`).
 A cursor names that whole position, so a page can end between them (`a_position_divides`), and a cursor by distance alone would lose one (`a_distance_alone_loses_a_tie`).
 At the limit of a nearest list the same order decides, so every read lists the same facts, and no fact left out is nearer.
 A page refuses two hits with one position, which keeps the order strict.
@@ -2623,7 +2623,13 @@ A customer's feed of row changes does not use the owners.
 Its pages come from the database's own signed log, and the version through which a page is complete is that of the log (`feed_delivery`, and section "A whole answer").
 A lying owner can delay the wake-up of a reader that waits on the pool feed, not remove a change from the row feed.
 
-Logkeeper states the contract of a page in its area `owner_checkpoints`, also for a cursor of another owner. RTDB's pin does not have it yet.
+Logkeeper's Verus area `owner_checkpoints` states part of this, at the revision that `Cargo.toml` pins (`72415d0530`):
+
+- `journal.rs` steps one source through the decisions of `ingest`, `watermark` and `begin_backfill`. Its numbers have no gap since its registration, and no advance taken after a page was accepted before the page's `complete_through`.
+- `page_rules::journal_page` is the contract of a page of the owner's own journal. It does not cover this reader. `KeeperAdvanceSource::read` always sends the vector of what it was delivered, and `OwnerStream::read_page` answers a vector through `translate_vector`.
+- The contract of that translated page is `page_rules::translated_page`, from Logkeeper `c7ec742503`. The pin does not contain it, so the page this reader gets is matched by reading until the pin moves there.
+
+Both are Logkeeper's, and its own runs prove them. No RTDB area mounts them.
 What `KeeperAdvanceSource::read` needs of a page read after `cursor` over `interval`, with a limit above zero:
 
 - the entries are the owner's journal entries in `interval` after `cursor`, in order and without a gap, up to `next`;
