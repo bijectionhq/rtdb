@@ -6,6 +6,7 @@ import RTDB.Recovery.Cover
 import RTDB.Recovery.Readiness
 import RTDB.Recovery.Tail
 import RTDB.System.Multi.PublicationStep
+import RTDB.System.Multi.NativeOpening
 import Logkeeper.Fold
 
 namespace RTDB.Link.fold
@@ -120,6 +121,11 @@ theorem link_publication_positioned (applied through frontier : Nat) (cut : Opti
     publication_positioned applied through frontier cut ↔
       RTDB.System.Multi.PublicationStep.positioned applied through frontier cut = true := by
   cases cut <;> simp [publication_positioned, RTDB.System.Multi.PublicationStep.positioned] <;> omega
+
+theorem link_publication_on_stream (through applied frontier : Nat) (version : Option Nat) :
+    publication_on_stream through applied frontier version ↔
+      RTDB.System.Multi.NativeOpening.onStream through applied frontier version = true := by
+  cases version <;> simp [publication_on_stream, RTDB.System.Multi.NativeOpening.onStream]
 
 theorem link_admits_checkpoint (predecessor through : Nat) :
     admits_checkpoint predecessor through ↔

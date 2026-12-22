@@ -204,5 +204,12 @@
     "find": "        Some(at) => at == frontier,\n    }\n}\n\n/// The held pair",
     "replace": "        Some(at) => true,\n    }\n}\n\n/// The held pair",
     "theorem": "link_publication_positioned"
+  },
+  {
+    "name": "publication_on_stream_ignores_the_frontier",
+    "file": "rust/crates/tx/src/replay/roots.rs",
+    "find": "    through < applied && version == Some(frontier)\n}\n\n/// The held pair",
+    "replace": "    through < applied && version.is_some()\n}\n\n/// The held pair",
+    "theorem": "link_publication_on_stream"
   }
 ]

@@ -523,6 +523,50 @@ def Protected.ofWriter {store : Store A D} {s : Image A} {ref : RootRef Nat D} {
   Protected.ofColdImage cp verified through frontier mapped mask admits written.emitted
     (reads.validHeader headerTrip _) (reads.validPages pagesTrip _) registered
 
+/-- `tx/src/replay/roots.rs` `on_stream` (link area `fold`, `link_publication_on_stream`): replay
+takes a `RootPublish` met at `applied` only when its `through` lies before `applied` and the
+replay stream's version of `through` is the publication's `frontier`. -/
+def onStream (through applied frontier : Nat) (version : Option Nat) : Bool :=
+  decide (through < applied) && version == some frontier
+
+/-- `Protected.mapped` from replay: a root whose publication passed the stream check names the
+stream's version of its cut as its frontier. -/
+theorem mapped_of_onStream {basis : StreamBasis} {through applied frontier : Nat}
+    (streamed : onStream through applied frontier (basis.version through) = true) :
+    basis.version through = some frontier := by
+  simp only [onStream, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at streamed
+  exact streamed.2
+
+/-- `Protected.mapped` at an opening: replay aligns its stream at the opened root's cut and
+frontier (`FrameCoordinates::aligned_at(through, frontier)`), so that root's frontier is mapped. -/
+theorem mapped_of_aligned {basis : StreamBasis} {through frontier : Nat}
+    (aligned : StreamBasis.alignedAt through frontier = some basis) :
+    basis.version through = some frontier :=
+  (StreamBasis.aligned_iff basis through frontier).mp aligned
+
+/-- Fault control: a publication naming a frontier other than the stream's version of its cut
+fails the stream check, so `mapped_of_onStream` is not vacuous. -/
+theorem onStream_other_frontier {basis : StreamBasis} {through applied frontier : Nat}
+    (other : basis.version through ≠ some frontier) :
+    onStream through applied frontier (basis.version through) = false := by
+  simp [onStream, other]
+
+/-- `Protected.ofWriter` with `mapped` from replay's stream check on the root's publication
+(`on_stream`), so every field but the run's checkpoint and the register protection comes from a
+production decision. -/
+def Protected.ofReplay {store : Store A D} {s : Image A} {ref : RootRef Nat D} {c : Codecs A D}
+    (cp : _root_.Logkeeper.Ideal.Checkpoint D B) (verified : cp.Verified H d0 (states i))
+    (through : cp.through = n) (frontier applied : Nat)
+    (streamed : onStream n applied frontier (src.basis.version n) = true)
+    (mask : Nat) (admits : ColdImageAdmits cp mask ref.lastMasking n)
+    (written : ColdImageReference store src cp s frontier mask ref)
+    (reads : c.Reads store) (headerTrip : CanonicalPages.RoundTrips c.header)
+    (pagesTrip : CanonicalPages.RoundTrips c.pages)
+    (registered : (store.register src.db n).protects (store.digest (writePages s))) :
+    Protected line src store i n s ref :=
+  Protected.ofWriter cp verified through frontier (mapped_of_onStream streamed) mask admits written
+    reads headerTrip pagesTrip registered
+
 end Recovery
 
 end RTDB.System.Multi.NativeOpening

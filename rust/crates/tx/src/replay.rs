@@ -2038,7 +2038,8 @@ impl Committed {
                 }
                 <rtdb_fold_persisted::sections::RootPublish as rtdb_value::schema::Schema>::NAME => {
                     let root_publish = section.decode::<rtdb_fold_persisted::sections::RootPublish>()?.0;
-                    if root_publish.through.0 >= lsn.0 || root_publish.frontier != self.version_at(Lsn(root_publish.through.0))? {
+                    let version = self.version_at(Lsn(root_publish.through.0)).ok().map(|version| version.0);
+                    if !roots::on_stream(root_publish.through.0, lsn.0, root_publish.frontier.0, version) {
                         return Err(invalid("The publication does not name a preceding cut on this stream"));
                     }
                     publication = Some((root_publish.through.0, root_publish.root));

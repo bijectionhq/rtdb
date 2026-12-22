@@ -46,6 +46,12 @@ pub open spec fn publication_positioned(applied: u64, through: u64, frontier: u6
     }
 }
 
+/// Whether a publication of `through` met at `applied` names a preceding cut on this stream: `through` lies before
+/// `applied`, and the stream maps it to the publication's `frontier` (`version`, the replay stream's version of `through`).
+pub open spec fn publication_on_stream(through: u64, applied: u64, frontier: u64, version: Option<u64>) -> bool {
+    through < applied && version == Some(frontier)
+}
+
 /// The held pair names two roots at most once each.
 pub open spec fn distinct<R>(held: Option<(Option<R>, R)>, name: spec_fn(R) -> (u64, Seq<u8>)) -> bool {
     match held {
@@ -93,6 +99,15 @@ pub(crate) fn positioned(applied: u64, through: u64, frontier: u64, cut: Option<
         None => through < applied && through + 1 == applied,
         Some(at) => at == frontier,
     }
+}
+
+/// Whether a publication names a preceding cut on this stream ([`publication_on_stream`]). Every replayed `RootPublish`
+/// passes it, so the frontier a root names is the stream's version of its cut (Lean `NativeOpening.mapped_of_onStream`).
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == publication_on_stream(through, applied, frontier, version),
+))]
+pub(crate) fn on_stream(through: u64, applied: u64, frontier: u64, version: Option<u64>) -> bool {
+    through < applied && version == Some(frontier)
 }
 
 /// Whether the older root survives a trim to `floor`: only one applied at or above the floor does.
