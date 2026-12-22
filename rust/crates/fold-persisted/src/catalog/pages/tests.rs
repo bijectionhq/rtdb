@@ -846,6 +846,32 @@ fn checkpoint_pages_follow_table_addition_rewrite_and_removal_without_reopening_
 }
 
 #[tokio::test]
+async fn a_publication_that_changes_no_leaf_keeps_the_table_page_and_retires_nothing() {
+    let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+    let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), rtdb_keys::memory::object_name_key(),
+        PageCache::new(MemoryBudget::new(1 << 20)));
+    let first = empty.step(Version(2), &flush(0, 1, 100)).unwrap();
+    written(&first, &empty, &store).await;
+    let publication = Publication { table_oid: oid(&table()), base: Lsn(3), inputs: vec![], tail: Some((Version(1), Version(3))),
+        outputs: vec![], drop_markers_below: None, absorbs_erase: None, horizon: None };
+    let event = CatalogEvent::Publish(PublishRecord::new(&publication, vec![]).unwrap());
+    let next = first.step(Version(4), &event).unwrap();
+    assert_eq!(next.flushed(&table()), Some(Version(3)));
+    assert_eq!(next.next_page(), first.next_page());
+    assert_eq!(next.write_delta(&first, Lsn(4)).unwrap().pages.len(), 1, "only the top page");
+    let root = written(&next, &first, &store).await;
+    let changes = first.changes_to(&next).await.unwrap();
+    assert!(changes.added_pages.is_empty() && changes.retired_pages.is_empty());
+    assert!(changes.added_objects.is_empty() && changes.retired_objects.is_empty());
+    let reopened = installed(root, &store).await;
+    assert_eq!(reopened.flushed(&table()), Some(Version(3)));
+    assert_eq!(reopened.tries(&table()).await.unwrap().files().len(), 1);
+
+    let changed = next.step(Version(6), &flush(3, 5, 101)).unwrap();
+    assert_eq!(changed.write_delta(&next, Lsn(6)).unwrap().pages.len(), 3, "the leaf, its table page and the top page");
+}
+
+#[tokio::test]
 async fn an_installed_root_restores_the_catalog_and_a_delta_rewrites_only_changed_pages() {
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let cache = PageCache::new(MemoryBudget::new(1 << 20));

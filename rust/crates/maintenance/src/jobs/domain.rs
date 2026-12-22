@@ -1642,6 +1642,7 @@ mod tests {
         assert_eq!(stepped.cold_archive(&archive_table).unwrap().manifests, vec![successor.successor_summary.clone()]);
         assert!(stepped.holds_cold_successor(successor) && !reopened.holds_cold_successor(successor));
         assert!(stepped.catalog().tries(&archive_table).await?.files().is_empty(), "no run returns to the hot catalog");
+        assert_eq!(stepped.catalog().next_page(), reopened.catalog().next_page(), "a successor names no catalog page");
         assert_eq!(rtdb_fold_persisted::index::cold_unsectioned(stepped.snapshot(), &reached), 0);
         assert_eq!(rtdb_fold_persisted::index::cold_sectioned(stepped.snapshot(), &reached), 1);
         assert!(DomainJobs::owed_cold_sections(&stepped, &reached, 0).next().is_none());

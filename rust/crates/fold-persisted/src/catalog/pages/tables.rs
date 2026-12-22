@@ -293,7 +293,8 @@ impl TopTables {
         if let Some(slot) = self.slots.get_mut(table) { slot.scalars = edit(slot.scalars); }
     }
 
-    /// Installs a table's new fold state, naming a fresh page for every leaf that changed and for the table page.
+    /// Installs a table's new fold state, naming a fresh page for every leaf that changed and, when any child reference
+    /// changed, for the table page. A publication that changes no leaf, as a cold manifest's successor, keeps the page.
     pub(super) fn put_table(
         &mut self, table: &TableRef, cat: TableCat, root: &mut RootImage, store: &PageStore, cache: &PageCache,
     ) -> PageAllocation<()> {
@@ -324,7 +325,12 @@ impl TopTables {
                 None => root.name_page(&mask)?,
             });
         }
-        let page = root.name_bytes(&encode_table(&TablePage::of(&leaves)))?;
+        let kept = previous.as_ref().filter(|body| body.leaves == leaves && body.masks == masks)
+            .and_then(|_| self.slots.get(table)).map(|slot| slot.page);
+        let page = match kept {
+            Some(page) => page,
+            None => root.name_bytes(&encode_table(&TablePage::of(&leaves)))?,
+        };
         // On first publication only the final table page is addressable.
         let pruned_through = self.slots.get(table).and_then(|slot| slot.scalars.pruned_through);
         let scalars = Scalars {

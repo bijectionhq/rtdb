@@ -151,6 +151,8 @@
 -- Staging reach follows the staging directory of each authenticated root it visits.
 -- The staging walk decodes its own register while other checkpoint sections remain opaque.
 -- A table whose stored page and mask references are unchanged contributes no table pages to a checkpoint delta.
+-- A publication that leaves every leaf and mask reference of its table unchanged keeps the table page and issues no page name for it.
+-- A cold manifest's successor is such a publication, since only the head's archive changes.
 -- A residency change has no persisted effect and a scalar change alone remains on the top page.
 -- Retirement compares the current top page and its reachable pages, files and staging objects with the previous image.
 -- Unchanged staging roots contribute no difference and require no traversal of their directory.
