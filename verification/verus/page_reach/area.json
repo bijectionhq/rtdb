@@ -184,7 +184,11 @@
     "proof::fixed::push_digit": "rust/crates/value/src/ordered_hex/fixed.rs",
     "proof::address::sequence": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
     "proof::mounted::scope": "verification/verus/page_reach/mounted.rs",
-    "proof::mounted::leaf": "verification/verus/page_reach/mounted.rs"
+    "proof::mounted::leaf": "verification/verus/page_reach/mounted.rs",
+    "proof::mounted::suffix": "verification/verus/page_reach/mounted.rs",
+    "proof::mounted::named": "verification/verus/page_reach/mounted.rs",
+    "proof::mounted::reproject": "verification/verus/page_reach/mounted.rs",
+    "proof::mounted::opaque_record": "verification/verus/page_reach/mounted.rs"
   },
   "controls": {
     "stale_buffer": {

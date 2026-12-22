@@ -1688,10 +1688,12 @@ A coupled control changes both the codec and its specification to uppercase and 
 The [object path operations](../../rust/crates/blob/src/key/path.rs) validate canonical relative byte strings and their single components.
 `combine` derives canonicality of joined keys, and `after_separator` proves that stripping starts at a UTF-8 boundary.
 An exposed private first component still refuses.
-The [mounted address proof](../verus/page_reach/mounted.rs) derives path validity of every catalog child and its directory from the physical hexadecimal spelling.
-`leaf` and `scope` feed the generated strings into production validation, without caller-supplied names or decoding assumptions.
+The [mounted address proof](../verus/page_reach/mounted.rs) derives path validity of every catalog child, top, census snapshot and directory from their physical spellings.
+`leaf`, `named` and `scope` feed the generated strings into production validation for arbitrary name suffix bytes.
 `under` and `disjoint` give the checked left inverse and injectivity at each directory.
-`mounted` runs the two qualifications for the admission directory and the provider mount, qualifies the listing prefix, strips both components, checks logical containment and feeds the actual bytes to `observe` before issuing a fresh number.
+`reproject` qualifies any catalog descendant under the admission directory and the provider mount, qualifies the listing prefix, strips both components and checks logical containment.
+`mounted` feeds the recovered child bytes to `observe` before issuing a fresh number.
+`opaque_record` proves that tops and census snapshots add one retry allowance up to saturation and leave the child cursor unchanged.
 The production [permanent directories](../../rust/crates/unit-store/src/retirement/permanent.rs) supply the admission root on both sides.
 [Register separation](../verus/page_reach/register.rs) checks that neither a database witness fence nor a unit admission can be mistaken for the other, even with arbitrary relative names.
 Both are durable collection registers inside the raw mutation guard.
@@ -1701,7 +1703,7 @@ Both are durable collection registers inside the raw mutation guard.
 The same strict path predicate checks the guard, listing scope and prefix removal.
 `permanent::project` admits precisely the in-scope logical names requiring closure, preserving every unknown logical name for the caller's separate family error.
 The projection excludes a reserved private prefix even if stripping the register directory exposes it.
-The write and listing mounts must agree, and the mount length plus 118 bytes must fit the addressable string budget.
+The write and listing mounts must agree, and the mount length plus 118 bytes for a child, 173 for a census snapshot or 183 for a top must fit the addressable string budget.
 `flat` also covers an optional provider base outside those prefixes.
 With one, its length and one extra separator must fit as well.
 The production `listing` and `listed` methods round-trip the qualified row inside the requested directory before stripping begins.
@@ -1713,7 +1715,7 @@ It accepts the catalog and collection families exactly on their respective first
 For canonical paths the former use sealed durable units that ship to recovery and require closure.
 The latter use durable registers without those gates.
 Only a lease has ephemeral custody, and the closure gate covers the units and root positions.
-`mounted` runs the selector on the written page, the register, the listing scope and the name recovered from that register.
+`reproject` runs the selector on the written page, the register, the listing scope and the name recovered from that register.
 The physical mapping of family spaces, applying the guard on every raw write, the opaque name function, the pre-send register write, the destination choice and the asynchronous listing remain caller obligations.
 Racing attempts can still conflict at the immutable store.
 One page and the set of observed continuation tokens are retained independently of the allocation counter.

@@ -1,4 +1,4 @@
-//! Catalog sequence reservations through the storage root and the
+//! Catalog reservations through the storage root and the
 //! permanent admission directory. The caller supplies the same mount
 //! on publication and listing. The encoder supplies the exact text.
 
@@ -141,33 +141,96 @@ fn sibling(dir: ObjectKey, raw: &str)
     assert(result == Ok(None));
 }
 
-// Every earlier child observed at the physical register prefix is
-// reflected in the projected destination cursor. Neither a body nor
-// a surviving unit object is needed for this reservation.
-fn mounted(
-    provider: Option<&ObjectKey>, mount: &ObjectKey, space: &[u8; 32], seq: u64,
-    base: u64,
-)
+proof fn suffix(label: Seq<u8>, opaque: Seq<u8>)
     requires
-        0x8000_0000_0000_0000u64 <= seq < 0xc000_0000_0000_0000u64,
-        mount.raw().len() + 118 <= isize::MAX,
-        provider matches Some(root) ==> root.raw().len() + mount.raw().len() + 119 <= isize::MAX,
-        base <= 0x4000_0000_0000_0000u64,
+        label.len() > 0, label[0] != 107, opaque.len() == 32,
+        forall|i: int| 0 <= i < label.len() ==> 48 <= #[trigger] label[i] <= 57 || 97 <= label[i] <= 122,
+    ensures path::name(label.push(45u8) + fixed::hex(opaque)),
 {
-    let dir = scope(space);
-    let page = leaf(space, seq);
-    let given = page.as_str().as_bytes();
+    fixed::width(opaque);
+    let bytes = label.push(45u8) + fixed::hex(opaque);
+    assert forall|i: int| 0 <= i < bytes.len() implies #[trigger] path::acceptable(bytes, i, true) by {
+        if i < label.len() {
+            assert(bytes[i] == label[i]);
+        } else if i > label.len() {
+            let j = i - label.len() - 1;
+            assert(bytes[i] == fixed::hex(opaque)[j]);
+            assert(fixed::valid(fixed::hex(opaque)[j]));
+        }
+    }
+    assert(fixed::valid(fixed::hex(opaque)[63]));
+    assert(bytes.last() == fixed::hex(opaque)[63]);
+    assert(bytes.take(4)[0] == label[0]);
+}
 
+fn named(space: &[u8; 32], opaque: &[u8; 32], top: Option<u64>) -> (out: ObjectKey)
+    ensures
+        path::child(address::directory(space@), out.raw()),
+        out.raw().len() == if top.is_some() { 154nat } else { 144nat },
+        out.raw() == match top {
+            Some(seq) => address::base(space@, seq).push(45u8) + fixed::hex(opaque@),
+            None => address::directory(space@) + seq![47u8, 99, 101, 110, 115, 117, 115, 45] + fixed::hex(opaque@),
+        },
+{
+    proof { spelling(space@, 0); fixed::width(space@); }
+    let text = if let Some(seq) = top {
+        let text = address::key(space, seq, Some(opaque), String::new());
+        proof {
+            let label = fixed::digits(seq, 16);
+            fixed::spelling(seq, 16);
+            assert(fixed::valid(label[0]));
+            suffix(label, opaque@);
+            let name = label.push(45u8) + fixed::hex(opaque@);
+            path::combine(address::directory(space@), name);
+            assert(utf8::encode_utf8(text@) =~= address::directory(space@).push(47u8) + name);
+        }
+        text
+    } else {
+        let text = address::snapshot(space, opaque, String::new());
+        proof {
+            let label = seq![99u8, 101, 110, 115, 117, 115];
+            assert forall|i: int| 0 <= i < label.len() implies 97 <= #[trigger] label[i] <= 122 by {
+                if i == 0 {} else if i == 1 {} else if i == 2 {} else if i == 3 {}
+                else if i == 4 {} else { assert(i == 5); }
+            }
+            suffix(label, opaque@);
+            let name = label.push(45u8) + fixed::hex(opaque@);
+            path::combine(address::directory(space@), name);
+            assert(utf8::encode_utf8(text@) =~= address::directory(space@).push(47u8) + name);
+        }
+        text
+    };
+    proof {
+        assert(utf8::encode_utf8(text@).take(72) =~= address::directory(space@));
+        assert(utf8::encode_utf8(text@)[72] == 47);
+    }
+    ObjectKey::validated(text).ok().unwrap()
+}
+
+// Round-trip any catalog descendant through the permanent physical register.
+// The fit bound accounts for both separators and the 27-byte admission root.
+fn reproject(
+    provider: Option<&ObjectKey>, mount: &ObjectKey, dir: &ObjectKey, page: &ObjectKey,
+) -> (out: ObjectKey)
+    requires
+        dir.raw().len() == 72, dir.raw().take(8) == routing::catalog().push(47u8),
+        path::child(dir.raw(), page.raw()),
+        mount.raw().len() + 29 + page.raw().len() <= isize::MAX,
+        provider matches Some(root) ==> root.raw().len() + mount.raw().len() + 30 + page.raw().len() <= isize::MAX,
+    ensures out.raw() == page.raw(),
+{
+    let given = page.as_str().as_bytes();
+    proof { assert(given@.take(8) =~= dir.raw().take(8)); }
     assert(given@.take(8) =~= routing::catalog().push(47u8));
     assert(routing::below(routing::catalog(), page.raw()));
-    register::catalog(&page);
+    register::catalog(page);
     let root = register::admission();
-    let record = register::entry(&root, &page);
+    let record = register::entry(&root, page);
     let physical = under(mount, &record).unwrap();
-    let query = register::entry(&root, &dir);
+    let query = register::entry(&root, dir);
     let scope = under(mount, &query).unwrap();
     proof {
-        assert(physical.raw() =~= scope.raw().push(47u8) + fixed::digits(seq, 16));
+        assert(physical.raw() =~= scope.raw().push(47u8) + page.raw().skip(73));
         assert(physical.raw().take(scope.raw().len() as int) =~= scope.raw());
         assert(physical.raw()[scope.raw().len() as int] == 47);
     }
@@ -192,8 +255,59 @@ fn mounted(
     }
     assert(given@.take(72) =~= dir.raw());
     assert(given@[72] == 47);
-    let listed = permanent::project(&row, &root, &dir).ok().unwrap().unwrap();
+    let listed = permanent::project(&row, &root, dir).ok().unwrap().unwrap();
     assert(listed.raw() =~= given@);
+    listed
+}
+
+// A top or census record pays one row of retry allowance but never raises
+// the child cursor, even when its digest or sequence spells another number.
+fn opaque_record(
+    provider: Option<&ObjectKey>, mount: &ObjectKey, space: &[u8; 32],
+    opaque: &[u8; 32], top: Option<u64>, base: u64, credits: u64,
+)
+    requires
+        mount.raw().len() + (if top.is_some() { 183nat } else { 173nat }) <= isize::MAX,
+        provider matches Some(root) ==> root.raw().len() + mount.raw().len()
+            + (if top.is_some() { 184nat } else { 174nat }) <= isize::MAX,
+{
+    let dir = scope(space);
+    let name = named(space, opaque, top);
+    assert(dir.raw().take(8) =~= routing::catalog().push(47u8));
+    let listed = reproject(provider, mount, &dir, &name);
+    let key = listed.as_str().as_bytes();
+    let state = address::reservation(dir.as_str().as_bytes(), key, (base, credits));
+    proof {
+        assert forall|seq: u64| 0x8000_0000_0000_0000u64 <= seq < 0xc000_0000_0000_0000u64 &&
+            key@ == dir.raw().push(47u8) + (#[trigger] fixed::digits(seq, 16)) implies
+            (seq as int) < 0x8000_0000_0000_0000u64 + base as int by {
+            fixed::spelling(seq, 16);
+        }
+        assert(address::covered(dir.raw(), key@, base));
+    }
+    assert(state.0 == base);
+    assert(state.1 as int == if credits == u64::MAX { credits as int } else { credits as int + 1 });
+}
+
+// Every earlier child observed at the physical register prefix is
+// reflected in the projected destination cursor. Neither a body nor
+// a surviving unit object is needed for this reservation.
+fn mounted(
+    provider: Option<&ObjectKey>, mount: &ObjectKey, space: &[u8; 32], seq: u64,
+    base: u64,
+)
+    requires
+        0x8000_0000_0000_0000u64 <= seq < 0xc000_0000_0000_0000u64,
+        mount.raw().len() + 118 <= isize::MAX,
+        provider matches Some(root) ==> root.raw().len() + mount.raw().len() + 119 <= isize::MAX,
+        base <= 0x4000_0000_0000_0000u64,
+{
+    let dir = scope(space);
+    let page = leaf(space, seq);
+    assert(page.raw().take(72) =~= dir.raw());
+    assert(page.raw()[72] == 47);
+    assert(dir.raw().take(8) =~= routing::catalog().push(47u8));
+    let listed = reproject(provider, mount, &dir, &page);
     let mut next = address::observe(dir.as_str().as_bytes(), listed.as_str().as_bytes(), base);
     assert(0x8000_0000_0000_0000u64 + next as int > seq);
     if let Some(fresh) = readback::issue(&mut next) {
