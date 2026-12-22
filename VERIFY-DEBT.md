@@ -2219,3 +2219,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes Verus `ordered_selection` (baseline + mirror_keeps_the_direction, mirror_drops_equality), `cargo test --locked -p rtdb-sql-indexes`. Nothing was compiled or run.
 - fix(cell): read a feed page after every wait, including one that elapsed. Nothing was compiled or run.
   Owes `cargo test --locked -p rtdb-adapter-server a_subscription_reads_the_feed_after_every_wait_including_one_that_elapsed` and the `pool-feed` shell gate.
+- fix(sql-ident): parse a qualified name as the inverse of quote_ident, and delete the unused lexicon predicates.
+  Owes `cargo test --locked -p rtdb-sql-ident` (`a_quoted_qualified_name_parses_back_to_its_parts`) and `-p rtdb-lang`. Nothing was compiled or run.
+  The round trip is tested on cases, not proved.

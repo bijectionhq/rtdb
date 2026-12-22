@@ -23,12 +23,6 @@ pub struct Keyword {
     pub class: KeywordClass,
 }
 
-impl Keyword {
-    pub const fn is_reserved(self) -> bool {
-        matches!(self.class, KeywordClass::Reserved)
-    }
-}
-
 /// The single immutable RTDB SQL lexicon.
 pub struct Lexicon;
 
@@ -181,27 +175,6 @@ impl Lexicon {
         Self::lookup(word).is_some()
     }
 
-    /// Returns `true` if `word` is a reserved SQL keyword.
-    pub fn is_reserved(word: &str) -> bool {
-        Self::lookup(word).is_some_and(Keyword::is_reserved)
-    }
-
-    /// Iterates every canonical keyword in the lexicon.
-    pub fn all() -> &'static [Keyword] {
-        ALL_KEYWORDS
-    }
-
-    /// Returns `true` if `ident` can appear as an unquoted identifier in SQL source (case-insensitive,
-    /// not a reserved keyword).
-    pub fn is_valid_unquoted_ident(ident: &str) -> bool {
-        let mut bytes = ident.bytes();
-        let valid_chars = bytes
-            .next()
-            .is_some_and(|b| b.is_ascii_alphabetic() || b == b'_')
-            && bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'$');
-        valid_chars && !Self::is_reserved(ident)
-    }
-
     /// Returns `true` if `ident` can be written unquoted in rendered SQL without case-folding change (`quote_ident`).
     pub fn is_unquoted_identifier(ident: &str) -> bool {
         let mut bytes = ident.bytes();
@@ -228,6 +201,50 @@ pub fn fold_unquoted_ident(raw: &str) -> String {
     raw.to_ascii_lowercase()
 }
 
+/// Splits a qualified name into the identifiers it names, the inverse of joining [`quote_ident`] parts with `.`.
+///
+/// A quoted part keeps its text, reading `""` as `"`, and may hold `.` and spaces.
+/// An unquoted part is folded with [`fold_unquoted_ident`].
+/// Spaces around a part are ignored.
+/// Refuses an empty unquoted part, an unterminated quote and text after a closing quote other than `.`.
+pub fn parse_qualified(text: &str) -> Option<Vec<String>> {
+    let mut names = Vec::new();
+    let mut rest = text;
+    loop {
+        rest = rest.trim_start();
+        if let Some(quoted) = rest.strip_prefix('"') {
+            let mut name = String::new();
+            let mut chars = quoted.char_indices();
+            loop {
+                let (at, ch) = chars.next()?;
+                if ch != '"' {
+                    name.push(ch);
+                } else if quoted[at + 1..].starts_with('"') {
+                    name.push('"');
+                    chars.next();
+                } else {
+                    rest = &quoted[at + 1..];
+                    break;
+                }
+            }
+            names.push(name);
+        } else {
+            let end = rest.find('.').unwrap_or(rest.len());
+            let word = rest[..end].trim_end();
+            if word.is_empty() || word.contains('"') {
+                return None;
+            }
+            names.push(fold_unquoted_ident(word));
+            rest = &rest[end..];
+        }
+        rest = rest.trim_start();
+        match rest.strip_prefix('.') {
+            Some(next) => rest = next,
+            None => return rest.is_empty().then_some(names),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -247,12 +264,32 @@ mod tests {
 
     #[test]
     fn lookup_matches_the_entire_table_case_insensitively() {
-        for &keyword in Lexicon::all() {
+        for &keyword in ALL_KEYWORDS {
             assert_eq!(Lexicon::lookup(keyword.canonical), Some(keyword));
             assert_eq!(Lexicon::lookup(&keyword.canonical.to_ascii_lowercase()), Some(keyword));
         }
         assert_eq!(Lexicon::lookup("CuRrEnT_tImEsTaMp"), Lexicon::lookup("CURRENT_TIMESTAMP"));
         assert_eq!(Lexicon::lookup("sélect"), None);
+    }
+
+    #[test]
+    fn a_quoted_qualified_name_parses_back_to_its_parts() {
+        let cases: [&[&str]; 6] = [
+            &["normal"],
+            &["public", "Scores"],
+            &["a.b", "c"],
+            &["", "select", "with \"quote\""],
+            &[" padded ", "x"],
+            &["\"", "..", "\u{e9}t\u{e9}"],
+        ];
+        for names in cases {
+            let rendered = names.iter().map(|name| quote_ident(name)).collect::<Vec<_>>().join(".");
+            assert_eq!(parse_qualified(&rendered), Some(names.iter().map(|name| name.to_string()).collect()), "{rendered}");
+        }
+        assert_eq!(parse_qualified(" Public . \"T\" "), Some(vec!["public".into(), "T".into()]));
+        for refused in ["", "a..b", "a.", "\"open", "\"a\"b", "a\"b"] {
+            assert_eq!(parse_qualified(refused), None, "{refused}");
+        }
     }
 
     #[test]

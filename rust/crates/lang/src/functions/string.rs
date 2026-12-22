@@ -1,6 +1,7 @@
 //! String, identifier-quoting, and regex scalar callables (Pass I §3.2, §3.1).
 //!
 //! `quote_ident` delegates directly to `rtdb_sql_ident::quote_ident`, sharing the single lexicon.
+//! `parse_ident` reads that output back with `rtdb_sql_ident::parse_qualified`.
 //! `lower` and `upper` carry both text overloads and period-bound overloads in one `FunctionDef`
 //! so the catalog has one canonical name per callable.
 
@@ -509,18 +510,9 @@ fn eval_parse_ident(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     let Some(first) = args.first() else { return Err(str_err("PARSE_IDENT expects 1 or 2 arguments")); };
     if is_null(first) { return Ok(Value::Null); }
     let Value::Utf8(s) = first else { return Err(str_err("PARSE_IDENT requires text input")); };
-    let parts: Vec<Value> = s
-        .split('.')
-        .map(|part| {
-            let trimmed = part.trim();
-            if trimmed.starts_with('"') && trimmed.ends_with('"') && trimmed.len() >= 2 {
-                Value::Utf8(trimmed[1..trimmed.len() - 1].replace("\"\"", "\""))
-            } else {
-                Value::Utf8(trimmed.to_ascii_lowercase())
-            }
-        })
-        .collect();
-    Ok(Value::list(parts))
+    let names = rtdb_sql_ident::parse_qualified(s)
+        .ok_or_else(|| str_err("PARSE_IDENT requires a qualified name of quoted or unquoted identifiers"))?;
+    Ok(Value::list(names.into_iter().map(Value::Utf8).collect()))
 }
 
 fn eval_format(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
