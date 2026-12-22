@@ -120,12 +120,13 @@ impl LiveRows<'_> {
 }
 
 impl Collector {
-    /// Whether a census declaration of a root `member` keeps names the key or the place of an erased row, and no live row
-    /// has it. Each such entry raises an incident that gives its name and not the key or the place. `entries` are the
-    /// ledger entries that name the erased rows, and `places` the places of those rows.
+    /// The entries of the census declarations of `member`'s kept roots that name the key or the place of an erased row,
+    /// where no live row has it. Each raises an incident that gives its name and not the key or the place, and the answer
+    /// carries the names into the late alert. A kept root that shows no image is what holds the erase then. `entries` are
+    /// the ledger entries that name the erased rows, and `places` the places of those rows.
     pub(super) async fn census_names_erased(
         &self, member: Uuid, issuer: Uuid, position: u64, reflected_at: u64, entries: Option<&[(Uuid, u64)]>, places: &ErasedPlaces,
-    ) -> Result<bool> {
+    ) -> Result<Option<images::ImagesHeld>> {
         let store = self.storage.store().as_ref();
         let domain = self.storage.domain_name();
         let mut erases = entries.map(|entries| Vec::with_capacity(entries.len()));
@@ -138,13 +139,13 @@ impl Collector {
         let cut = current_roots_unbounded(store, member, false).await?.cut;
         let mut images = Vec::with_capacity(cut.live.len());
         for &(owner, at, digest) in &cut.live {
-            let Some(image) = self.root_image(owner, at, digest, &cache).await? else { return Ok(true) };
+            let Some(image) = self.root_image(owner, at, digest, &cache).await? else { return Ok(Some(images::ImagesHeld::Root)) };
             images.push(image);
         }
         let declarations = || images.iter().flat_map(|image| image.census_declarations());
         let counters = erased_counters(declarations(), &keys, erases.as_deref());
         let groups = erased_groups(declarations(), places);
-        if counters.is_empty() && groups.is_empty() { return Ok(false); }
+        if counters.is_empty() && groups.is_empty() { return Ok(None); }
 
         // A birth without a root of its own shows no newer row, so nothing it names is live.
         let mut named = BTreeSet::new();
@@ -175,7 +176,7 @@ impl Collector {
             let incident = ErasureIncident::CensusKeyErased { issuer, position, database: member, entry: entry.clone() };
             incident.raise(self.storage.incidents());
         }
-        Ok(!named.is_empty())
+        Ok((!named.is_empty()).then_some(images::ImagesHeld::CensusKey { entries: named }))
     }
 }
 

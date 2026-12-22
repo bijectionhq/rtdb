@@ -20,7 +20,7 @@ use super::{frames::Standing, holders::RootHolder, retained::{Retained, Root}, *
 use crate::progress::{EraseProgress, EraseProgressRecords};
 
 /// What holds a member's state from before an erase.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ImagesHeld {
     /// No audit of the erase has passed yet, so nothing proves what its patches left out.
     Unaudited,
@@ -43,9 +43,9 @@ pub enum ImagesHeld {
     /// A reaction wake from the erase or before it names the place of a row the erase ended, and is not consumed. Its
     /// handler consumes it, or an operator withdraws `enrollment`.
     Wake { enrollment: Uuid },
-    /// A census declaration a kept root carries names the key or the place of an erased row, and no live row has it. Only an
-    /// operator changes a declaration.
-    CensusKey,
+    /// Census declarations that kept roots carry name the key or the place of an erased row, and no live row has it. Only an
+    /// operator changes a declaration: `entries` are the counters and groups to drop.
+    CensusKey { entries: BTreeSet<census_names::CensusEntry> },
     /// A kept root holds a dedicated turn issued before the erase, whose footprint can name an erased key. With `current` it
     /// is the newest root, which the member replaces by publishing one past the turn's lapse.
     Turns { current: bool },
@@ -119,8 +119,9 @@ impl Collector {
     /// The issuer's entry names rows of the issuer's history. An erase by unit also ends the rows that carry its units in
     /// another member's history. A resolution names only the rows that no other entry of its member's chain hides, so the
     /// rows a member inherited from a fork between it and the issuer are named by that fork's resolution alone. A member
-    /// that shares the erase with its issuer owes no resolution.
-    async fn naming_entries(
+    /// that shares the erase with its issuer owes no resolution. A row that another erase had ended before is named by the
+    /// entry of that erase and by none of these (`RTDB.Erase.NamingEntries`).
+    pub(in crate::passes) async fn naming_entries(
         &self, member: Uuid, issuer: Uuid, position: u64, entry: &erase_ledger::Entry,
     ) -> Result<Option<Vec<(Uuid, u64)>>> {
         let mut entries = vec![(issuer, position)];
@@ -216,9 +217,9 @@ impl Collector {
                     }
                 }
                 if let Some((_, places, entries)) = &kept
-                    && self.census_names_erased(member, issuer, position, reflected_at, entries.as_deref(), places).await?
+                    && let Some(held) = self.census_names_erased(member, issuer, position, reflected_at, entries.as_deref(), places).await?
                 {
-                    return Ok(Standing::owed(ImagesHeld::CensusKey, entry.erase_by, now));
+                    return Ok(Standing::owed(held, entry.erase_by, now));
                 }
                 if kept.is_some() && let Some(held) = self.turns_before(member, reflected_at).await? {
                     return Ok(Standing::owed(held, entry.erase_by, now));
@@ -430,7 +431,7 @@ impl Collector {
     pub async fn raise_images_held(
         &self, issuer: Uuid, position: u64, database: Uuid, erase_by: Timestamp, held: ImagesHeld, code: Option<String>,
     ) -> Anomaly {
-        let holders = match held {
+        let holders = match &held {
             ImagesHeld::Root | ImagesHeld::Turns { current: false } => match self.root_holders(database, issuer, position).await {
                 Ok(holders) => holders,
                 // The alert goes out either way.

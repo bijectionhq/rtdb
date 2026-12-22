@@ -2599,8 +2599,10 @@ async fn a_census_group_that_spells_an_erased_place_holds_the_erase_until_a_live
         Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&log).await.unwrap();
     };
     collect().await;
-    let standing = collector().review_images(&log, DATABASE, position).await.unwrap();
-    assert!(matches!(standing, ImageStanding::Owed { held: ImagesHeld::CensusKey, .. }), "{standing:?}");
+    let ImageStanding::Owed { held, .. } = collector().review_images(&log, DATABASE, position).await.unwrap() else {
+        panic!("the group spells the place of the erased row");
+    };
+    assert_eq!(held, ImagesHeld::CensusKey { entries: [rtdb_erasure::CensusEntry::Group("vip".into())].into() });
 
     let again = submission(&cell, &writer, 3, vec![], vec![put_in_family(b"ada", b"again", &[])]);
     submit(&mut writer, epoch, again).await;
@@ -2640,8 +2642,12 @@ async fn a_counter_on_a_row_that_an_erase_by_unit_emptied_holds_the_erase_until_
         Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&log).await.unwrap();
     };
     collect().await;
-    let standing = collector().review_images(&log, DATABASE, position).await.unwrap();
-    assert!(matches!(standing, ImageStanding::Owed { held: ImagesHeld::CensusKey, .. }), "{standing:?}");
+    let ImageStanding::Owed { held, erase_by, .. } = collector().review_images(&log, DATABASE, position).await.unwrap() else {
+        panic!("a counter names the key of a row that has no version left");
+    };
+    assert_eq!(held, ImagesHeld::CensusKey { entries: [rtdb_erasure::CensusEntry::Counter("emptied".into())].into() });
+    let alert = collector().raise_images_held(DATABASE, position, DATABASE, erase_by, held, None).await.to_string();
+    assert!(alert.contains("emptied") && !alert.contains("reduced"), "the late alert names the counter to drop: {alert}");
 
     let again = submission(&cell, &writer, 4, vec![], vec![put_value(b"gone", b"again")]);
     submit(&mut writer, epoch, again).await;
@@ -5594,6 +5600,51 @@ async fn newest_erase(writer: &WriterCore, database: Uuid) -> u64 {
 /// The position of `member`'s entry resolving the erase `issuer` issued at `position`, where it holds one.
 async fn resolution_of(writer: &WriterCore, member: Uuid, issuer: Uuid, position: u64) -> Option<u64> {
     rtdb_erase_ledger::erase_ledger::resolution(writer.store.as_ref(), &writer.options.domain, member, issuer, position).await.unwrap()
+}
+
+/// A fork below a fork holds a row of the fork above it and one of its own when the root erases their unit. The fork that
+/// resolves the erase first names the inherited row. So the row can be missing from the lower fork's own entry, and the
+/// entries of the whole chain always name both.
+#[tokio::test(start_paused = true)]
+async fn a_row_inherited_from_the_fork_between_is_named_by_whichever_of_the_two_resolves_first() {
+    use rtdb_erase_ledger::erase_ledger;
+    use rtdb_fold_persisted::persisted::history::ForkFrom;
+
+    for middle_first in [true, false] {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let (mut root, root_epoch) = writer_with_history(&cell).await;
+        let (mut middle, middle_epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
+        let inherited = submission(&cell, &middle, 1, vec![], vec![put_in_family(b"ada", b"erase", &[UNIT])]);
+        submit(&mut middle, middle_epoch, inherited).await;
+        let (mut leaf, leaf_epoch) = forked_writer(&cell, &mut middle, OTHER, ForkFrom::Head).await;
+        let own = submission(&cell, &leaf, 1, vec![], vec![put_in_family(b"bob", b"erase", &[UNIT])]);
+        submit(&mut leaf, leaf_epoch, own).await;
+        end_idle_hold(&middle).await;
+        end_idle_hold(&leaf).await;
+        let erase = submission(&cell, &root, 1, vec![], vec![erase_unit(UNIT)]);
+        assert!(matches!(submit(&mut root, root_epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+        let position = newest_erase(&root, DATABASE).await;
+
+        if middle_first {
+            middle.erasure_work().hold_family_closure().await.unwrap();
+            leaf.erasure_work().hold_family_closure().await.unwrap();
+        } else {
+            leaf.erasure_work().hold_family_closure().await.unwrap();
+            middle.erasure_work().hold_family_closure().await.unwrap();
+        }
+        let named = async |database, at| {
+            erase_ledger::places(cell.store.as_ref(), &root.options.domain, database, at).await.unwrap()
+        };
+        let issued = named(DATABASE, position).await;
+        let above = named(CHILD, resolution_of(&middle, CHILD, DATABASE, position).await.unwrap()).await;
+        let below = named(OTHER, resolution_of(&leaf, OTHER, DATABASE, position).await.unwrap()).await;
+        assert!(issued.is_empty(), "the issuer never held either row");
+        assert_eq!(above.len(), 1);
+        assert_eq!(below.len(), if middle_first { 1 } else { 2 });
+        assert_eq!(above.is_disjoint(&below), middle_first);
+        assert_eq!(above.union(&below).count(), 2, "together they name both rows");
+    }
 }
 
 #[tokio::test]

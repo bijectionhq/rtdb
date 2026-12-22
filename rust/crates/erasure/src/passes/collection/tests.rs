@@ -2245,6 +2245,35 @@ mod erase_retirement {
         assert!(retirement::frontier(&cell.store, DOMAIN, DATABASE).await.unwrap().is_none());
     }
 
+    /// The review of a fork below a fork reads the entry of the issuer, its own resolution and that of the fork between.
+    #[tokio::test]
+    async fn the_entries_that_name_a_members_rows_include_the_resolution_of_the_fork_between() {
+        let (cell, ledger, writer) = retirement_fixture();
+        let store = cell.store.as_ref();
+        let leaf = Uuid::from_u128(110);
+        lineage::record_child(store, DATABASE, CHILD, lineage::Birth::fork(1, None, None), None).await.unwrap();
+        lineage::record_child(store, CHILD, leaf, lineage::Birth::fork(2, None, None), None).await.unwrap();
+        publish_erase(&ledger, &writer, 8, &[[1; 32]], Default::default()).await;
+        let entry = erase_ledger::entry(store, DOMAIN, DATABASE, 8).await.unwrap();
+        let naming = async |member| crate::Collector::over(&cell.erasure, cell.keeper_time(DATABASE))
+            .naming_entries(member, DATABASE, 8, &entry).await.unwrap();
+        let resolve = async |member: Uuid, position| {
+            EraseLedger::new(Arc::clone(&cell.store), store.clone(), DOMAIN.into(), member, None).write(&writer, OwedEntry {
+                erase_ordinals: Default::default(), position, t_e: ERASED, erase_by: ERASE_BY, erased: &[], versions: &[],
+                places: &BTreeSet::new(), units: &[], after: None, resolves: &[(DATABASE.into_bytes(), 8)], scope: vec![member],
+                inflight: EraseInflight::recorded(EraseInflight::MIN).unwrap(),
+            }).await.unwrap();
+        };
+
+        assert_eq!(naming(DATABASE).await, Some(vec![(DATABASE, 8)]));
+        assert_eq!(naming(leaf).await, None, "a member that has not resolved the erase takes every row as ended");
+        resolve(leaf, 5).await;
+        assert_eq!(naming(leaf).await, Some(vec![(DATABASE, 8), (leaf, 5)]));
+        resolve(CHILD, 3).await;
+        assert_eq!(naming(leaf).await, Some(vec![(DATABASE, 8), (leaf, 5), (CHILD, 3)]));
+        assert_eq!(naming(CHILD).await, Some(vec![(DATABASE, 8), (CHILD, 3)]), "nothing below a member names its rows");
+    }
+
     /// A birth attempt outlived its fork edge. Its parent is dropped and swept, and then it asks for the link. The parent's
     /// masking mark still names the erase, so a fork without the entry could not be read, and one that missed an older
     /// entry would show the erased row.

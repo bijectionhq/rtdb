@@ -1357,6 +1357,14 @@ class ControlPlaneShellTests(ShellCase):
             "erased.entry(iid).or_insert(Ended::Versions);", ("",),
         )
         self.check_rejected_replacements(
+            "deadline-copies", "a member retires its images only once no kept census declaration names an erased row",
+            "&& let Some(held) = self.census_names_erased(", ("&& let Some(held) = self.no_census(",),
+        )
+        self.check_rejected_replacements(
+            "deadline-copies", "a review held by a census declaration says which entries to drop",
+            "CensusKey { entries: named }", ("CensusKey { entries: BTreeSet::new() }",),
+        )
+        self.check_rejected_replacements(
             "deadline-copies", "a counter is judged by every entry that names a row the erase ended",
             "erases.get_or_insert_default().push(subjects);", ("",),
         )
