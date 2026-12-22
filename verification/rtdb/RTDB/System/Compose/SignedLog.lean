@@ -11,10 +11,7 @@ It gives the premise `Faithful` of Bijection's `ReplyEvidence` over the `LogRun`
 `named p v` the last two clauses of that premise: the reply's frame computes the leaf in the batch tree at `p`, and every
 digest its header names is the commitment of the decision that `records v` reads.
 
-`Signer.own` rests on two facts of production. The header names exactly the commitment of the decision its body records:
-`rtdb_history::frame_header::commitment::{of_decision, names_decision}` have contracts for it, in the
-`header_commitment` area. The writer passes the commitment and the body of one staged transaction to the encoder, which
-is source reading. That a segment's key signs only records written to that segment is Logkeeper's client. -/
+`Batches` derives `Signer.own` from what production's contracts say of one signature. -/
 
 set_option autoImplicit false
 
@@ -75,5 +72,79 @@ theorem Signer.stands {r : Execution H d0 W X} {B : Type} (signer : Signer r B) 
   have now := (recorded p above within).later r (n - at_)
   rw [Nat.add_sub_cancel' before] at now
   exact ⟨now.written, now.installed, now.slot⟩
+
+/-! ## The writer's contracts give `Signer.own`
+
+`Batches` states what production's contracts say of one signature, with one field for each owner:
+
+* `written` is Logkeeper's. The client seals a batch with the key of the segment it installed, after the keepers of
+  that segment hold the records. `Logkeeper.SignedCommit.Keyring.Run.one_segment` says that the key is of one segment.
+* `made` is about one record. `opens` is the batch tree over the frame, which is Logkeeper's too. `Made.decision` is
+  what Verus `names_what_its_body_reads` ensures: the body reads back to a decision, and the header names the statement
+  of that decision. `Made.control` is every other record, whose header names no decision (`of_decision` of nothing).
+
+Bijection's `OwnLog` is `Batches.recorded` at its own execution. There `opens b p header` is the first two clauses of
+its `Named`, and `means` needs only that a statement is the commitment of the decision that `records` reads. -/
+
+/-- How the header of one record was made. `read` opens a slot to its decision (`EntryBatch::read`), and `statement` is
+the commitment that decision states (`ResolvedTransact::decision_commitment`). -/
+inductive Made {Hd T O : Type} (decisionOf : Hd → Option O) (read : Database.Slot V → Option T)
+    (statement : T → Option O) (header : Hd) (slot : Database.Slot V) : Prop where
+  | decision (back : T) (reads : read slot = some back) (names : decisionOf header = statement back)
+  | control (silent : decisionOf header = none)
+
+theorem Made.names {Hd T O : Type} {decisionOf : Hd → Option O} {read : Database.Slot V → Option T}
+    {statement : T → Option O} {header : Hd} {slot : Database.Slot V}
+    (made : Made decisionOf read statement header slot) (o : O) (named : decisionOf header = some o) :
+    ∃ back, read slot = some back ∧ statement back = some o := by
+  cases made with
+  | decision back reads names => exact ⟨back, reads, names.symm.trans named⟩
+  | control silent =>
+    rw [silent] at named
+    cases named
+
+/-- The batches a run's writers signed. -/
+structure Batches (r : Execution H d0 W X) {B Hd T O : Type} (signed : B → Nat → Prop) (segment first last : B → Nat)
+    (opens : B → Nat → Hd → Prop) (decisionOf : Hd → Option O) (read : Database.Slot V → Option T)
+    (statement : T → Option O) : Prop where
+  own : ∀ b n, signed b n → ∃ at_, at_ ≤ n ∧
+    (∃ g, (r.keeper at_).gen (segment b) = some g) ∧ (∃ t, (r.keeper at_).installed (segment b) = some t) ∧
+    last b ≤ (r.keeper at_).wlen (segment b) ∧
+    ∀ p, first b + 1 ≤ p → p ≤ last b → ∃ header, opens b p header ∧
+      Made decisionOf read statement header ((r.keeper at_).log (segment b) p)
+
+/-- `Signer.own` for any relation `named` that follows from the opened header and what it names. -/
+theorem Batches.recorded {r : Execution H d0 W X} {B Hd T O : Type} {signed : B → Nat → Prop}
+    {segment first last : B → Nat} {opens : B → Nat → Hd → Prop} {decisionOf : Hd → Option O}
+    {read : Database.Slot V → Option T} {statement : T → Option O}
+    (batches : Batches r signed segment first last opens decisionOf read statement)
+    {named : B → Nat → Database.Slot V → Prop}
+    (means : ∀ b p slot header, opens b p header →
+      (∀ o, decisionOf header = some o → ∃ back, read slot = some back ∧ statement back = some o) → named b p slot)
+    (b : B) (n : Nat) (made : signed b n) : ∃ at_, at_ ≤ n ∧ ∀ p, first b + 1 ≤ p → p ≤ last b →
+      Recorded (r.keeper at_) (segment b) p (named b p) := by
+  obtain ⟨at_, before, declared, installed, written, records⟩ := batches.own b n made
+  refine ⟨at_, before, fun p above within => ?_⟩
+  obtain ⟨header, opened, one⟩ := records p above within
+  exact ⟨declared, installed, Nat.le_trans within written, means b p _ header opened one.names⟩
+
+def Batches.signer {r : Execution H d0 W X} {B Hd T O : Type} {signed : B → Nat → Prop}
+    {segment first last : B → Nat} {opens : B → Nat → Hd → Prop} {decisionOf : Hd → Option O}
+    {read : Database.Slot V → Option T} {statement : T → Option O}
+    (batches : Batches r signed segment first last opens decisionOf read statement) : Signer r B where
+  signed := signed
+  segment := segment
+  first := first
+  last := last
+  named b p slot := ∃ header, opens b p header ∧
+    ∀ o, decisionOf header = some o → ∃ back, read slot = some back ∧ statement back = some o
+  own := batches.recorded fun _ _ _ header opened names => ⟨header, opened, names⟩
+
+/-- Control: a header that names a commitment its record does not state is made by neither case. -/
+theorem foreign_header_is_not_made {T : Type} (read : Database.Slot V → Option T) (back : T) (slot : Database.Slot V)
+    (reads : read slot = some back) : ¬ Made (some : Nat → Option Nat) read (fun _ => some 0) 1 slot := by
+  intro made
+  obtain ⟨_, _, stated⟩ := made.names 1 rfl
+  cases stated
 
 end RTDB.System.Compose.SignedLog

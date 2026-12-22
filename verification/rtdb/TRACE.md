@@ -2799,6 +2799,7 @@ Logkeeper's `replaced_writer` and Bijection's flagship take the head CAS and the
 
 Bijection's lost-reply theorem assumes `Faithful`: every signed header names the decision recorded at its position, in the signer's own log.
 `RTDB.System.Compose.SignedLog.Signer.stands` gives it at every later time from the moment of the signature.
+`SignedLog.Batches` lists what one signature owes, and `Batches.recorded` has the form of Bijection's `OwnLog`. Its clause on one record is the postcondition of Verus `names_what_its_body_reads`, and its other clauses are Logkeeper's client and batch tree.
 [header_commitment](../verus/header_commitment/area.json) proves over production Rust that a header names exactly the commitment of the decision it was built for, and that an opening accepts no other body.
 `RecordedDecision` holds a decision with the body encoded from it, and `encode_decided` takes the header's statement and the body from that one value. The statement is `commitment` at the record's own binding, key and outcome.
 
