@@ -546,6 +546,8 @@ entity HistoryFold {
     owner_edep: Map<Version, Integer>
     -- The undone intervals of the restores the inherited history passed through before this database's birth, one per restore.
     inherited_undone: Set<UndoneSpan>
+    -- The newest restore of an ancestor whose cap the birth cut reaches, else the one the parent inherited. A filtered fork keeps it although it keeps no interval, because a row that it lacks may be one that the restore undid.
+    inherited_restore: UndoneSpan?
 
     invariant FoldMatchesImagePlusSuffix {
         -- At any admissible packet cut the image represents the fold through that cut.

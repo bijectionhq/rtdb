@@ -213,6 +213,17 @@ message PendingRowDuesPage {
   // The position of the page's last due; absent when the page lists none. Resume a later pass of the same selection with it
   // in PendingRowDuesRequest.watermark.
   optional bytes watermark = 8;
+  // The newest restore of an ancestor whose history this database continues, by the time it was born. A fork, a range split
+  // and a declared-loss successor all carry it. Absent with last_restore absent: no row that this database lacks was undone
+  // by a restore. Both are also absent for a restricted reader, who learns nothing from that.
+  InheritedRestore inherited_restore = 9;
+}
+
+message InheritedRestore {
+  // The last commit position of the ancestor that the restore kept. The fork was cut at or after it.
+  optional uint64 cap = 1;
+  // The position of the restore's record in the ancestor's history, not in this database.
+  optional uint64 at = 2;
 }
 
 message PendingRowDuesWatermark {

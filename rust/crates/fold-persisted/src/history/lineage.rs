@@ -45,6 +45,10 @@ pub(crate) struct Lineage {
     /// ([`Self::receipt_undone`]); every other inherited row the restores undid is hidden by its file's cap or was
     /// dropped when its file was rewritten. One for each restore done, however many receipts it undid.
     pub(crate) inherited_undone: Vec<UndoneSpan>,
+    /// The newest restore of a database whose history this one continues, by the time of the birth, in that database's
+    /// positions. A filtered fork keeps it although it keeps no [`Self::inherited_undone`]: a row that it lacks can be one
+    /// that the restore undid, so its absence does not say that the row was never written.
+    pub(crate) inherited_restore: Option<UndoneSpan>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,7 +62,7 @@ impl Lineage {
         Self {
             id: LineageId(database_id), edge: None, depth: 0, succeeds_loss: None, ancestors: Vec::new(), caps: Vec::new(), restore_cap_count: 0,
             fork_pins: ForkPins::default(), restores: Vec::new(), evicted_restore: Vec::new(), kept_names: Map::new(),
-            inherited_undone: Vec::new(),
+            inherited_undone: Vec::new(), inherited_restore: None,
         }
     }
 
@@ -68,6 +72,12 @@ impl Lineage {
     /// kept as well: it names the cap its own restore left.
     pub(crate) fn heritable_undone(&self) -> Vec<UndoneSpan> {
         self.restore_links().map(RestoreLink::span).chain(self.inherited_undone.iter().copied()).collect()
+    }
+
+    /// The restore that a database born from this history at `cut` reports as inherited: the newest of this database whose cap
+    /// the cut reaches, else the one that this database inherited itself.
+    pub(crate) fn heritable_restore(&self, cut: u64) -> Option<UndoneSpan> {
+        self.restore_links().map(RestoreLink::span).find(|span| span.reaches(cut)).or(self.inherited_restore)
     }
 
     /// Whether a restore undid the `rtdb$receipts` row recorded at `position`. The row itself is the evidence that its key

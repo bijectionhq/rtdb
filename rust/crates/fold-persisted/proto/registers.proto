@@ -100,6 +100,8 @@ message LineageSnapshot {
   repeated UndoneSpanEntry inherited_undone = 13;
   // Restore caps precede birth caps. Only birth caps restrict inherited receipts.
   optional uint64 restore_cap_count = 14;
+  // The newest restore of a database whose history this one continues, by the time of its birth. A filtered fork has it too.
+  optional UndoneSpanEntry inherited_restore = 15;
 }
 
 message PublicationAddressEntry {

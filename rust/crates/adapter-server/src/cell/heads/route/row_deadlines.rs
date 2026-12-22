@@ -169,6 +169,7 @@ impl BoundHeads {
         }
         let page = PendingRowDuesResponse::Page(proto::PendingRowDuesPage {
             through, sealed, terminal: page.terminal, dues, remainder: Some(remainder), last_restore, watermark,
+            inherited_restore: page.inherited_restore.map(|span| proto::InheritedRestore { cap: Some(span.cap), at: Some(span.marker) }),
         });
         let page = capture.clear(page).await.map_err(capture_error)?;
         if self.sealed_read_scope(database).await? != (pool, reader_scope) { return Err(Reason::Unavailable(Empty {})); }

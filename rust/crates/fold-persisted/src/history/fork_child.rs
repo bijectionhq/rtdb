@@ -99,6 +99,7 @@ impl DbHead {
             id: lineage.id,
             succeeds_loss: Some(predecessor),
             inherited_undone: lineage.heritable_undone(),
+            inherited_restore: lineage.heritable_restore(u64::MAX),
             restore_cap_count: lineage.restore_cap_count,
             caps: std::mem::take(&mut lineage.caps),
             ..Lineage::genesis(database)
@@ -197,6 +198,7 @@ impl DbHead {
                 fork_pins: _, // (2)
                 kept_names: _, // (2)
                 inherited_undone: _, // (3): with the parent's own, they judge the receipt rows the child inherits
+                inherited_restore: _, // (3): the parent's own newest one that the cut reaches comes first
             },
             definitions: Definitions {
                 tables: definitions, // (1)
@@ -309,7 +311,8 @@ impl DbHead {
             witness: *witness,
             lineage: Lineage {
                 id: *lineage, depth: fork_depth, caps: fork_caps, restore_cap_count: *restore_cap_count,
-                inherited_undone: index.lineage.heritable_undone(), ..fresh.lineage.clone()
+                inherited_undone: index.lineage.heritable_undone(),
+                inherited_restore: index.lineage.heritable_restore(selected.basis.position()), ..fresh.lineage.clone()
             },
             definitions: Definitions { tables: definitions, changed: None },
             admitted: admitted.clone(),
@@ -502,6 +505,17 @@ mod tests {
             position: 14, time: Timestamp(1_400), aggregate: restored.census_fold().aggregate().clone(),
         });
         assert_eq!(undone(&filtered), Vec::<u64>::new());
+        let newest = Some(rtdb_history::basis::UndoneSpan { cap: 3, marker: 13 });
+        assert_eq!(restored.inherited_restore(), None, "its own restores are not inherited");
+        let filtered = DbHead::restore(&filtered.snapshots()?, &crate::catalog::roots::base_inventory())?;
+        assert_eq!(filtered.inherited_restore(), newest, "a filtered child lacks what the restore undid as well");
+        let grandchild = DbHead::fork_child(&filtered, CHILD, [4; 16], 14, None, lineage(14), HeadLimits::default())?;
+        assert_eq!((imported.inherited_restore(), grandchild.inherited_restore()), (newest, newest));
+        for (position, inherited) in [(3, newest), (2, None)] {
+            let cut = timed(position, 100 * position as i64);
+            let child = DbHead::fork_child_at_root(&restored, PARENT, CHILD, Lsn(14), root, Some(cut), None, lineage(14), HeadLimits::default())?;
+            assert_eq!(child.inherited_restore(), inherited, "a cut at {position}");
+        }
         Ok(())
     }
 

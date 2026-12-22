@@ -106,6 +106,7 @@
     "proof::first_surviving": "verification/verus/restore_spans/proof.rs",
     "proof::nested_intervals": "verification/verus/restore_spans/proof.rs",
     "proof::interval::UndoneSpan::contains": "rust/crates/history/src/basis/interval.rs",
+    "proof::interval::UndoneSpan::reaches": "rust/crates/history/src/basis/interval.rs",
     "proof::interval::UndoneSpan::advance": "rust/crates/history/src/basis/interval.rs",
     "proof::interval::UndoneSpan::retained_prefix": "rust/crates/history/src/basis/interval.rs",
     "proof::interval::UndoneSpan::newest": "rust/crates/history/src/basis/interval.rs",
@@ -233,6 +234,23 @@
     "proof::marks::covered_stays": "rust/crates/log/src/scoped_head/marks.rs"
   },
   "controls": {
+    "a_cut_at_the_cap_hides_the_restore": {
+      "defect": "A fork cut exactly at the position to which its parent was restored reports no restore, so a row that the restore undid passes for one that was never written.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/basis/interval.rs",
+          "find": "        self.cap <= cut\n",
+          "replace": "        self.cap < cut\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/basis/interval.rs",
+          "function": "reaches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "reverse_slot": {
       "defect": "Allow an older restore at the same physical position.",
       "mutate": [

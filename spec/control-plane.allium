@@ -3085,6 +3085,7 @@ rule PendingRowDuesReadOnlyTheSelectedRows {
     -- R83: the size bounds admit every continuation and watermark the encoder issues, including the longest escaped fired key.
     -- R82: each due names the owner whose index supplied the slot and the logical database's fork-family lineage.
     -- The same coordinates accompany pool fired-deadline discovery, with home named explicitly as owner zero.
+    -- A page for an unrestricted reader tells the newest restore of the database and, apart from it, the newest that it inherited. Without either, a row that is absent was never undone.
     when: PendingRowDuesRead(db, page)
 
     ensures:

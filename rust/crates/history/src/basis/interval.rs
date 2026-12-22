@@ -110,6 +110,17 @@ impl UndoneSpan {
         self.cap < position && position < self.marker
     }
 
+    /// Whether a history cut at `cut` can lack something that this restore undid. A cut below the cap was taken from a line
+    /// that the restore left as it was.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out == (self.cap <= cut),
+            !out ==> forall|p: u64| p <= cut ==> !covers(self, p),
+    ))]
+    pub fn reaches(self, cut: u64) -> bool {
+        self.cap <= cut
+    }
+
     /// The least position at or beyond this bound that survives the restore.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures

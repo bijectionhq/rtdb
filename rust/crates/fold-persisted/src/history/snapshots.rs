@@ -197,6 +197,7 @@ impl Schema for Lineage {
                 cap: Some(span.cap),
                 marker: Some(span.marker),
             }).collect(),
+            inherited_restore: self.inherited_restore.map(|span| proto::UndoneSpanEntry { cap: Some(span.cap), marker: Some(span.marker) }),
         }.encode_to_vec();
         let mut cap_valid_times = Vec::new();
         for (index, cap) in self.caps.iter().enumerate() {
@@ -244,7 +245,7 @@ impl Schema for Lineage {
                 return Err(invalid("A lineage snapshot names a kept fork twice"));
             }
         }
-        let inherited_undone = snapshot.inherited_undone.into_iter().map(|span| {
+        let undone_span = |span: proto::UndoneSpanEntry| {
             let span = rtdb_history::basis::UndoneSpan {
                 cap: required(span.cap, "an inherited restore's cap")?,
                 marker: required(span.marker, "an inherited restore's marker")?,
@@ -253,7 +254,9 @@ impl Schema for Lineage {
                 return Err(invalid("An inherited restore's cap must precede its marker"));
             }
             Ok(span)
-        }).collect::<Result<Vec<_>>>()?;
+        };
+        let inherited_undone = snapshot.inherited_undone.into_iter().map(undone_span).collect::<Result<Vec<_>>>()?;
+        let inherited_restore = snapshot.inherited_restore.map(undone_span).transpose()?;
         let lineage = Self {
             id: LineageId(id16(snapshot.id, "the lineage id")?),
             edge: snapshot.edge.map(|edge| Ok::<_, Anomaly>(ForkEdge {
@@ -282,6 +285,7 @@ impl Schema for Lineage {
             })).collect::<Result<_>>()?,
             kept_names,
             inherited_undone,
+            inherited_restore,
         };
         lineage.validate_restore_chain()?;
         Ok(lineage)
@@ -1256,8 +1260,9 @@ mod tests {
             kept: Some(KeptFork { child: [2; 16], name: "kept".into() }), scope_change: None, previous_marker: None,
         })?;
         lineage.inherited_undone.push(rtdb_history::basis::UndoneSpan { cap: 0, marker: 2 });
+        lineage.inherited_restore = lineage.inherited_undone.last().copied();
         let decoded = Lineage::try_decode(&lineage.encode()?)?;
-        assert_eq!(decoded.inherited_undone, lineage.inherited_undone);
+        assert_eq!((&decoded.inherited_undone, decoded.inherited_restore), (&lineage.inherited_undone, lineage.inherited_restore));
         assert!(decoded.receipt_undone(1) && decoded.receipt_undone(5), "a reopened checkpoint judges inherited and own restores");
         assert!(!decoded.receipt_undone(2) && !decoded.receipt_undone(3));
         assert_eq!(decoded.id.0, lineage.id.0);

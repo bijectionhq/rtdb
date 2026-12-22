@@ -797,6 +797,9 @@ If the holder changes during a fire, the invitation retries at the newly resolve
 A fired-index read with unresolved or changing ownership keeps the entry unlisted.
 Pending and selected-row reads consult the custody database's fired root.
 For unrestricted readers, `Data.PendingRowDues` checks the winning HOME row for liveness under the captured erasure mask without looking up its visibility declaration.
+The page tells an unrestricted reader the newest restore of the database (`last_restore`) and the newest one of an ancestor (`inherited_restore`), which a fork, a range split, a loss successor and a regional replacement carry from their birth.
+Only when both are absent does a missing row say that no restore undid it.
+The inherited one counts from a birth cut at or after its cap, because a cut below the cap was taken from a line that the restore left as it was.
 For an unrestricted due held by a shard, the selected custodian's pending slot supplies the due without an owner row image.
 The receiving owner must carry both rows and the slot, including its fired generation, while the family erase resolution reaches only the protected payload row.
 This composes `SubmitRequest.guards = 4`, `.mutations = 5` and `.rows = 10`, `Mutation.put = 3`, `.delete = 4`, `.row_deadline = 8`, `RowDeadlineEdit.set_at_micros = 5`, and the current `Cell.FiredDeadlines` and `Data.PendingRowDues` replies.

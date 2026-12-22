@@ -2,6 +2,14 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/fold-persisted/src/history/fork_child.rs"
+      ],
+      "require": {
+        "a fork reports the restores of its parent by its own cut": "inherited_restore: index\\.lineage\\.heritable_restore\\(selected\\.basis\\.position\\(\\)\\), \\.\\.fresh"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/writer/src/pipeline/restore.rs"
       ],
       "require": {
@@ -156,6 +164,7 @@
     {
       "paths": ["rust/crates/fold-persisted/src/history/lineage.rs"],
       "require": {
+        "a birth inherits the newest restore that its cut reaches, else the one its parent inherited": "self\\.restore_links\\(\\)\\.map\\(RestoreLink::span\\)\\.find\\(\\|span\\| span\\.reaches\\(cut\\)\\)\\.or\\(self\\.inherited_restore\\)",
         "inherited masks add only to receipt occupancy": "(?s)fn heritable_undone\\(&self\\) -> Vec<UndoneSpan> \\{\\s*self\\.restore_links\\(\\)\\.map\\(RestoreLink::span\\)\\.chain\\(self\\.inherited_undone\\.iter\\(\\)\\.copied\\(\\)\\)\\.collect\\(\\).*?fn receipt_undone\\(&self, position: u64\\) -> bool \\{\\s*self\\.undone_restore\\(position\\)\\.is_some\\(\\)\\s*\\|\\| UndoneSpan::newest\\(&self\\.inherited_undone, position, \\|span\\| \\*span\\)\\.is_some\\(\\)"
       }
     },

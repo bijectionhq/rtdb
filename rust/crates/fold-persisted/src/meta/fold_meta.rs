@@ -785,6 +785,10 @@ impl DbHead {
 
     pub fn restores(&self) -> &[Restore] { self.index.lineage.restores() }
 
+    /// The newest restore of a database whose history this one continues, by the time of its birth and in the positions of
+    /// that database. `None` says that no ancestor was restored before the cut that this history was taken at.
+    pub fn inherited_restore(&self) -> Option<rtdb_history::basis::UndoneSpan> { self.index.lineage.inherited_restore }
+
     /// The first surviving version at or above a position bound from a retention hold.
     pub fn first_surviving_version(&self, version: Version) -> Version {
         rtdb_history::basis::History::first_surviving_version(version, self.lineage().restore_links().rev())

@@ -90,6 +90,8 @@ pub struct PendingRowDues {
     pub terminal: bool,
     pub seal: Option<WriterSeal>,
     pub last_restore: Option<RestoreMark>,
+    /// The newest restore of an ancestor before this database was born, in the ancestor's positions.
+    pub inherited_restore: Option<rtdb_history::basis::UndoneSpan>,
     pub rows: Vec<FiredRowDue>,
     pub resume: Option<PendingRowPosition>,
     /// The last listed due's position, when the page lists any (SHARD-v2 R78).
@@ -588,7 +590,8 @@ impl PendingDuesRead<'_> {
         let sealed_position = if raw_progress { cut } else { 0 };
         Ok(PendingRowDues {
             writer_epoch, lineage, cut: sealed_position, time_micros: (sealed_position > 0).then_some(head.cut().system_time.0),
-            terminal, seal, last_restore: last_restore.filter(|_| raw_progress), rows, resume, watermark,
+            terminal, seal, last_restore: last_restore.filter(|_| raw_progress),
+            inherited_restore: head.state().meta.inherited_restore().filter(|_| raw_progress), rows, resume, watermark,
         })
     }
 }
