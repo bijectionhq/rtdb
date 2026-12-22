@@ -1951,7 +1951,7 @@ Written, not run (no cargo, no terraform under the owner rule):
 
 - fix(writer): an Exact retry whose cut an explicit floor raise passed is refused `CutRetired` at once, never by what the archive still holds.
   Owes `cargo test --locked -p rtdb-fold-persisted -p rtdb-writer -p rtdb-adapter-server`, including
-  `an_exact_retry_below_a_raised_floor_is_refused_alike_before_and_after_its_frame_is_dropped` and
+  `an_exact_retry_below_a_raised_floor_keeps_its_evidence_until_its_horizon` and
   `a_write_whose_receipt_outlived_its_cut_names_that_cut`, and regeneration of the committed descriptor of `rust/proto/data` (comments only).
 - refactor(cell): refuse a quarantine held seal that ends before the withdrawn writer's sent batch, and state RTDB's side of Logkeeper's successor-cut contract.
   `Seats::quarantined` now decodes `evidence.sent` and refuses (QUARANTINE_OUTSIDE_BOUND) unless `reaches_acknowledged(held.last, sent.previous_last)`; unbuilt. Owes `cargo test --locked -p rtdb-cell` (a quarantine fixture with a valid sent seal), Lean `RTDB.System.SuccessorCut` against Logkeeper 2edb7c2, and a Verus carving of `reaches_acknowledged` with a link to `reachesAcknowledged`.
@@ -2248,3 +2248,8 @@ Written, not run (no cargo, no terraform under the owner rule):
 - verify(keys): refuse to store or read a keyring whose cover derives a page it punctured.
   Nothing was compiled, proved or run. Owes Verus `puncture_cover` with its two controls, `lake build RTDB.Erase.PunctureCover` and `cargo test --locked -p rtdb-keys keyrings`,
   first `a_cover_excludes_every_puncture_it_took_and_no_other_cover_does`. `Subtree::span` is linked to the Lean `Subtree.width` by reading only.
+
+- fix(retry): a retry keeps its evidence below a raised floor. `lapse::answering` decides when an archive pack may go; `Archive::evidence_bound` applies it and the writer archives below the floor.
+  Nothing was compiled or proved. Owes `python3 verification/rtdb/run_area.py receipt_lifetime` with the controls `evidence_silence`, `evidence_origin` and `evidence_overflow`,
+  `lake build RTDB.Serve.RestorableFloor`, the changed shell rules with their mutants, `an_exact_retry_below_a_raised_floor_keeps_its_evidence_until_its_horizon`,
+  `archived_birth_evidence_is_collected_strictly_below_the_committed_floor_or_on_disposal` and `floor_raise` in `rtdb-writer`, and the unit tests of `rtdb-reclaim-ledger` and `rtdb-erasure`.

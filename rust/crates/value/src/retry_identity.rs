@@ -16,6 +16,11 @@ use crate::{
 
 pub const INVALID_RETRY_IDENTITY: Code = Code::new("rtdb/invalid-retry-identity", Kind::Incorrect(IncorrectKind::Invalid));
 
+/// How long a receipt whose key names no horizon of its own answers a retry, measured from its decision. No configuration
+/// lengthens it, so collection may count on it as the last instant a retry can ask for a decision's evidence.
+/// A bounded key's horizon is admitted at most an hour ahead of its decision, which is shorter.
+pub const RECEIPT_RETENTION: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
+
 mod ledger;
 mod slot;
 pub use slot::same_slot;

@@ -93,7 +93,7 @@ impl Reclamation<'_> {
         if retirements_pending != 0
             || meta.fork_edge().is_some()
             || self.fork_uploads_in_flight(db).await?
-            || !archive.retired(archive_bound).await?.is_empty()
+            || !archive.retired(archive.evidence_bound(archive_bound, self.witnessed_lower(db).await).await?.before).await?.is_empty()
             || !root_serves_pruned_floor(newest, &catalog, required, raised.time).await?
         {
             return Ok(true);

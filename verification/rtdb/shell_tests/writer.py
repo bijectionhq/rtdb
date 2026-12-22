@@ -2154,7 +2154,7 @@ class WriterShellTests(ShellCase):
     def test_the_home_writer_feeds_its_seal_archive_before_replying(self):
         for law, original, mutants in (
             ("the Home writer keeps eligible packs through the archive feed",
-             "self.archive_feed(epoch).keep_packs(log, head, segment, through, closed, self.birth_segment(segment)).await",
+             "self.archive_feed(epoch).keep_packs(log, segment, through, closed, self.birth_segment(segment)).await",
              ("Ok(())",)),
             ("home's writer decides due packs by the shared rule (R79 §3.2)",
              "let due = authorized.due(before, segment_base);",

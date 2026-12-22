@@ -1230,8 +1230,7 @@ impl SeatLifecycle<'_> {
             }
             Ok(Some(rtdb_log::seat::Recovered::Rolled { end })) => {
                 let opened = async {
-                    let head = seat.installed_head().ok_or_else(rtdb_log::no_writer)?;
-                    self.database.write_view().keep_segment_evidence(writer_epoch, &seat.log, &head, &segment, end).await?;
+                    self.database.write_view().keep_segment_evidence(writer_epoch, &seat.log, &segment, end).await?;
                     // An interrupted append may have left this epoch recovering. Settle the durable prefix
                     // after the roll before reporting a serving writer that can cover the old segment.
                     self.database.writes().recover_writer().await?;

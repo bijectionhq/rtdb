@@ -206,8 +206,10 @@ impl WriteView<'_> {
     /// A submit is one frame of a group's batch: the batch's seal holds its position, `previous_last < position <= last`,
     /// and the frame's inclusion proof opens it under that seal. It is the Exact evidence a read at the submit's cut
     /// returns ([`Self::original_home_frame`]), so a reply and a later read carry the same seal and frame.
-    /// A receipt can outlive its cut when a history floor is raised explicitly. Its evidence ends with the cut, so the
-    /// retry is refused `rtdb.adapter/cut-retired` from the fold that raised the floor on, as a read at that cut is.
+    /// A receipt can outlive its cut when a history floor is raised explicitly. The raise ends reads at the cut and not
+    /// this retry: the archive keeps the frame until every receipt decided in its pack has passed its horizon
+    /// (`Archive::evidence_bound`). `rtdb.adapter/cut-retired` therefore answers only a call that outlived the horizon of
+    /// a receipt it had already read.
     pub async fn adapter_exact_seal(&self, receipt: &Receipt) -> Result<Option<SealedFrame>> {
         if !opens_frame(receipt) { return Ok(None); }
         let lookup = if receipt.replayed { HomeFrameLookup::Retained } else { HomeFrameLookup::Acknowledged };
@@ -221,16 +223,17 @@ impl WriteView<'_> {
         if !receipt.adapter.as_ref().is_none_or(|answer| answer.matches_recorded_head(head)) {
             return Err(super::missing_receipt());
         }
-        // The archive drops what the floor passes at its own pace, so the floor decides and never what is still held.
-        rtdb_fold_persisted::read::require_retained_cut(
-            self.database.state().transactions.head(),
-            rtdb_value::coord::TimedCut { basis: receipt.basis, system_time: receipt.system_time },
-        ).map_err(Anomaly::with_prior_use_unknown)?;
-        let seal = self.original_home_frame(receipt.basis, at, lookup, head.time).await
-            .map_err(Anomaly::with_prior_use_unknown)?;
-        let seal = match seal {
-            Some(frame) => Some(self.commit_shown(frame).await.map_err(Anomaly::with_prior_use_unknown)?),
-            None => None,
+        let found = self.original_home_frame(receipt.basis, at, lookup, head.time).await;
+        let seal = match found {
+            Ok(Some(frame)) => Some(self.commit_shown(frame).await.map_err(Anomaly::with_prior_use_unknown)?),
+            missing => {
+                // Below the floor a missing frame is a collected one, whichever way the lookup noticed.
+                rtdb_fold_persisted::read::require_retained_cut(
+                    self.database.state().transactions.head(),
+                    rtdb_value::coord::TimedCut { basis: receipt.basis, system_time: receipt.system_time },
+                ).map_err(Anomaly::with_prior_use_unknown)?;
+                missing.map_err(Anomaly::with_prior_use_unknown)?
+            }
         };
         if !receipt.replayed && !seal.as_ref().is_some_and(SealedFrame::shows_commit) {
             return Err(Anomaly::from_code(crate::errors::SUBMIT_UNSEALED, "No signature here shows this adapter submit's batch committed")

@@ -548,7 +548,7 @@ class LogShellTests(ShellCase):
              "if matches!(head.value, Head::Hot { .. } | Head::Cold(_)) {",
              "if true {"),
             ("a fresh lost head waits on the release marker",
-             ")) => Ok(Collected { deleted: 0, pending: 1 }),\n                Err(error) => Err(error.into_anomaly(log.database())),",
+             ")) => Ok(Collected { deleted: 0, pending: 1, revisit: None }),\n                Err(error) => Err(error.into_anomaly(log.database())),",
              ")) => self.collect_after_head(log.database(), false, Some(head), Some(log)).await,\n"
              "                Err(error) => Err(error.into_anomaly(log.database())),"),
             ("the collector locates the declared predecessor and obtains its checked log witness",
@@ -698,16 +698,18 @@ class LogShellTests(ShellCase):
         ):
             self.check_rejected_replacements("restorable-floor", law, original, (mutant,))
 
-    def test_archive_creation_and_recovery_use_the_physical_floor(self):
+    def test_archive_creation_and_recovery_skip_nothing_below_the_floor(self):
         for law, original, mutant in (
-            ("the committed floor is the only floor that can skip a pack",
-             "let floor = RestorableFloor::recorded_lsn(head).map_err(log_error)?;",
-             "let floor = Some(Lsn(RestorableFloor::from_head(head).map_err(log_error)?.position));"),
-            ("the committed floor is the only floor that can skip a pack",
-             "Ok(floor.is_some_and(|floor| end < floor))", "Ok(floor.is_some_and(|floor| end <= floor))"),
-            ("archive recovery skips a pack only below the observed annex or if already present",
-             "|| below_archive_floor(&head, end)? { continue; }",
-             "|| end.0 < RestorableFloor::from_head(&head).map_err(log_error)?.position { continue; }"),
+            ("no floor skips a pack that the archive does not hold",
+             "if through < segment.genesis.base { return Ok(()); }",
+             "if through < segment.genesis.base || through < log.head().await.map_err(log_error)?.value.recorded() { return Ok(()); }"),
+            ("archive recovery skips a pack only if it is already present",
+             "if segment.genesis.base > through { continue; }",
+             "if segment.genesis.base > through || end < stand.segment.genesis.base { continue; }"),
+            ("a pack below the floor stays until every retry in it has expired",
+             "lapse::answering(time, RECEIPT_RETENTION, lower)", "lapse::answering(time, std::time::Duration::ZERO, lower)"),
+            ("a pack below the floor stays until every retry in it has expired",
+             "before: floor.min(Lsn(passed.0.saturating_add(1)))", "before: floor"),
         ):
             self.check_rejected_replacements("restorable-floor", law, original, (mutant,))
 

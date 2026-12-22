@@ -620,7 +620,7 @@ async fn collection_of_a_checked_loss_waits_for_the_named_successor_to_root() {
     collection.write_retirement(CHILD, &retirement).await.unwrap();
 
     let reclamation = Reclamation::over(&cell.erasure, cell.keeper_time(CHILD));
-    assert_eq!(reclamation.collect_db(&log).await.unwrap(), Collected { deleted: 0, pending: 1 });
+    assert_eq!(reclamation.collect_db(&log).await.unwrap(), Collected { deleted: 0, pending: 1, revisit: None });
     assert!(!collection.has_final_retirement(CHILD).await.unwrap());
     assert!(!collection.is_disposed(CHILD).await.unwrap());
     assert_eq!(collection.retirements(CHILD).await.unwrap().len(), 1);
@@ -643,14 +643,14 @@ async fn pending_publication_cannot_discharge_a_retired_log_tail_after_restart()
     for epoch in [1, 2] {
         let pass = Reclamation::over(&cell.erasure, cell.keeper_time(CHILD));
         assert!(super::read_cut(&store, CHILD).await.unwrap().published.last().map(|root| root.0).is_none_or(|through| through < 7));
-        assert_eq!(pass.collect_after_head(CHILD, false, None, None).await.unwrap(), Collected { deleted: 0, pending: 1 });
+        assert_eq!(pass.collect_after_head(CHILD, false, None, None).await.unwrap(), Collected { deleted: 0, pending: 1, revisit: None });
         assert!(cell.raw.holds(&key).await);
         records.write_root_register(CHILD, epoch, [], None).await.unwrap();
     }
     let retry = Reclamation::over(&cell.erasure, cell.keeper_time(CHILD));
     assert_eq!(retry.audit(CHILD).await.unwrap().retained_candidate_bytes, Some(size));
     records.release_claim_key(claim.claim_key()).await.unwrap();
-    assert_eq!(retry.collect_after_head(CHILD, false, None, None).await.unwrap(), Collected { deleted: 1, pending: 0 });
+    assert_eq!(retry.collect_after_head(CHILD, false, None, None).await.unwrap(), Collected { deleted: 1, pending: 0, revisit: None });
     assert_eq!(retry.audit(CHILD).await.unwrap().retained_candidate_bytes, Some(0));
     assert!(!cell.raw.holds(&key).await);
 }
@@ -993,10 +993,10 @@ async fn ordinary_retirement_waits_for_expired_fork_writers_to_drain() {
     let _writing = stages.start(prepared).await.unwrap();
     let pass = Reclamation::over(&cell.erasure, cell.keeper_time(CHILD));
     stages.close_expired(attempt, 51).await.unwrap();
-    assert_eq!(pass.collect_after_head(CHILD, false, None, None).await.unwrap(), Collected { deleted: 0, pending: 1 });
+    assert_eq!(pass.collect_after_head(CHILD, false, None, None).await.unwrap(), Collected { deleted: 0, pending: 1, revisit: None });
     assert!(cell.raw.holds(&key).await);
     stages.drain(attempt, store.as_ref()).await.unwrap();
-    assert_eq!(pass.collect_after_head(CHILD, false, None, None).await.unwrap(), Collected { deleted: 1, pending: 0 });
+    assert_eq!(pass.collect_after_head(CHILD, false, None, None).await.unwrap(), Collected { deleted: 1, pending: 0, revisit: None });
 }
 
 #[tokio::test]
@@ -1014,7 +1014,7 @@ async fn an_unreadable_owner_at_the_same_position_blocks_an_aborted_retirement()
     assert_eq!(records.retirements(CHILD).await.unwrap().len(), 1);
     records.write_root_register(CHILD, 2, [], None).await.unwrap();
     let retry = Reclamation::over(&cell.erasure, cell.keeper_time(CHILD));
-    assert_eq!(retry.collect_after_head(CHILD, false, None, None).await.unwrap(), Collected { deleted: 1, pending: 0 });
+    assert_eq!(retry.collect_after_head(CHILD, false, None, None).await.unwrap(), Collected { deleted: 1, pending: 0, revisit: None });
 }
 
 #[tokio::test]
@@ -1037,7 +1037,7 @@ async fn a_collection_pass_deletes_unreached_retired_objects_over_fresh_evidence
     collection.write_retirement(CHILD, &record).await.unwrap();
 
     let collected = Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE)).collect_db(&cell.observer(CHILD)).await.unwrap();
-    assert_eq!(collected, Collected { deleted: 1, pending: 0 });
+    assert_eq!(collected, Collected { deleted: 1, pending: 0, revisit: None });
     assert!(!cell.raw.holds(&object).await);
 }
 
@@ -1302,7 +1302,7 @@ async fn a_record_that_retires_an_object_it_also_adds_keeps_it_and_settles() {
     collection.write_retirement(CHILD, &record).await.unwrap();
 
     let collected = Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE)).collect_db(&cell.observer(CHILD)).await.unwrap();
-    assert_eq!(collected, Collected { deleted: 1, pending: 0 }, "the dropped object goes and the record settles");
+    assert_eq!(collected, Collected { deleted: 1, pending: 0, revisit: None }, "the dropped object goes and the record settles");
     assert!(cell.raw.holds(&readmitted).await, "the object the record also adds is kept");
     assert!(!cell.raw.holds(&dropped).await);
     assert!(collection.retirements(CHILD).await.unwrap().is_empty());

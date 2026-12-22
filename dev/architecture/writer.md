@@ -425,8 +425,10 @@ All of these are a certified writer's signed statements, not keeper signatures.
 The writer can sign one batch again as its commit advances, so two of those seals can differ in their commit bound and signature, and in nothing else.
 Every field of a retry's reply apart from its seal and frame is a function of the receipt row and the caller's label projection, so it is identical before and after the record is trimmed, the writer replaced or the state recovered from a checkpoint.
 The ordinary history floor trails receipt retention, so only `RaiseFloor` can pass the cut of a retained receipt.
-Its Exact evidence then ends: `WriteView::adapter_exact_seal` refuses `rtdb.adapter/cut-retired` from the fold of the raise on (`rtdb_fold_persisted::read::require_retained_cut`), before it looks for the frame, so the answer never depends on what the segments or the archive still hold.
-Submit and Publish report it as `CutRetired` at the decision's cut with `MAY_HAVE_APPLIED`; a Covering retry and `TxStatus` still answer from the receipt.
+The raise ends reads at that cut and not its retries: every frame reaches the seal archive before its segment's records go, below the floor as above it, and collection keeps a pack until 24 hours (`RECEIPT_RETENTION`) after its last frame (`Archive::evidence_bound`).
+A pack holds signed headers and salted commitments, so it keeps no plaintext, key or guessable digest of what a purge erased.
+A retry within its horizon therefore returns its original evidence, a retry of an erased or undone answer is refused `RetryUnverifiable` at its position, and a later retry is refused `KeyExpired`.
+`WriteView::adapter_exact_seal` answers `rtdb.adapter/cut-retired` only to a call that outlived the horizon of a receipt it had already read; Submit and Publish report it as `CutRetired` at the decision's cut with `MAY_HAVE_APPLIED`.
 A write whose order fails at its decision is refused before deciding and takes no position.
 A burst keeps several batches in flight (Logkeeper API-v1 §5.4) across three explicit in-process stage handoffs (`pipeline/writer/stages.rs`): `Resolve -> Log -> Apply`.
 Resolve validates prefetched reads against the speculative `ConflictWindow` seam (the bounded retained suffix of decided footprints and staged writes) and drains one non-empty, contiguous, single-epoch `ResolvedGroup` (`waiters`, `writes`, `through`) within burst capacity for Log.

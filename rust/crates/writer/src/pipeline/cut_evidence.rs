@@ -1,8 +1,8 @@
 use rtdb_unit_store::unit_store::UnitStore;
-use logkeeper_contract::{BatchSeal, Head, Lsn, Refusal, SegmentRef, Versioned};
+use logkeeper_contract::{BatchSeal, Lsn, Refusal, SegmentRef};
 use rtdb_reclaim_ledger::{collection::{TrimBasis, TrimEvidence, TrimRefusal}, seal_archive::Archive, seal_archive::SegmentRange};
 use rtdb_log::seal_pack::{self, malformed as invalid_evidence};
-use rtdb_log::{DatabaseLog, log_error, restorable_floor::RestorableFloor, segment_log::{commitment::StoredFrame, next}};
+use rtdb_log::{DatabaseLog, log_error, segment_log::{commitment::StoredFrame, next}};
 use rtdb_log::{sealed_frame::SealedFrame, writer_seal::WriterSeal};
 use rtdb_tx::log_entry::RecordLog;
 use rtdb_fold_persisted::history::evidence::{archived_frame, segment_frame};
@@ -31,11 +31,6 @@ pub(super) enum HomeFrameLookup<'a> {
     Retained,
     Parked(&'a DatabaseLog),
     Acknowledged,
-}
-
-fn below_archive_floor(head: &Versioned<Head>, end: Lsn) -> Result<bool> {
-    let floor = RestorableFloor::recorded_lsn(head).map_err(log_error)?;
-    Ok(floor.is_some_and(|floor| end < floor))
 }
 
 impl WriteView<'_> {
@@ -392,10 +387,9 @@ impl WriteView<'_> {
         let seat = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
         let stand = seat.stand();
         if stand.tail.is_empty() { return Ok(RolledEvidence::kept(epoch.epoch.0)); }
-        let head = seat.log.head().await.map_err(log_error)?;
         for (segment, next_segment) in stand.tail.iter().zip(stand.tail.iter().skip(1).chain(std::iter::once(&stand.segment))) {
             let end = next_segment.genesis.predecessor_end();
-            self.keep_segment_evidence(epoch, &seat.log, &head, segment, end).await?;
+            self.keep_segment_evidence(epoch, &seat.log, segment, end).await?;
         }
         Ok(RolledEvidence::kept(epoch.epoch.0))
     }
@@ -407,8 +401,7 @@ impl WriteView<'_> {
         let segment = seat.segment();
         let kept = FullEvidence::kept(epoch.epoch.0, through.0);
         if through.0.saturating_sub(segment.genesis.predecessor_end().0) < PACK_RECORDS { return Ok(kept); }
-        let head = seat.log.head().await.map_err(log_error)?;
-        self.keep_evidence(epoch, &seat.log, &head, &segment, through, false).await?;
+        self.keep_evidence(epoch, &seat.log, &segment, through, false).await?;
         Ok(kept)
     }
 
@@ -431,17 +424,16 @@ impl WriteView<'_> {
     }
 
     pub(super) async fn keep_segment_evidence(
-        &self, epoch: super::AppendAuthority, log: &DatabaseLog, head: &Versioned<Head>, segment: &SegmentRef, through: Lsn,
+        &self, epoch: super::AppendAuthority, log: &DatabaseLog, segment: &SegmentRef, through: Lsn,
     ) -> Result<()> {
-        self.keep_evidence(epoch, log, head, segment, through, true).await?;
+        self.keep_evidence(epoch, log, segment, through, true).await?;
         self.ensure_durable_birth(epoch, log, segment, through).await
     }
 
     async fn keep_evidence(
-        &self, epoch: super::AppendAuthority, log: &DatabaseLog, head: &Versioned<Head>,
-        segment: &SegmentRef, through: Lsn, closed: bool,
+        &self, epoch: super::AppendAuthority, log: &DatabaseLog, segment: &SegmentRef, through: Lsn, closed: bool,
     ) -> Result<()> {
-        self.archive_feed(epoch).keep_packs(log, head, segment, through, closed, self.birth_segment(segment)).await
+        self.archive_feed(epoch).keep_packs(log, segment, through, closed, self.birth_segment(segment)).await
     }
 
     /// Home's archive feed: its packs sealed under the publications `publications_under(epoch)` gives its flushes.
@@ -665,8 +657,7 @@ impl FullEvidenceWork {
     pub(super) fn through(&self) -> Lsn { self.through }
 
     pub(super) async fn run(self) -> Result<()> {
-        let head = self.seat.log.head().await.map_err(log_error)?;
-        self.feed.keep_packs(&self.seat.log, &head, &self.segment, self.through, false, self.birth).await
+        self.feed.keep_packs(&self.seat.log, &self.segment, self.through, false, self.birth).await
     }
 }
 
@@ -681,12 +672,12 @@ struct ArchiveFeed {
 
 impl ArchiveFeed {
     /// Keeps the packs of `segment` through `through` that the archive does not hold: every one where the segment is `closed`
-    /// (a roll fenced it), else only full ones. `birth` says the segment's first record is the database's birth frame.
+    /// (a roll fenced it), else only full ones. A raised floor skips none: the packs below it are the evidence of retries
+    /// whose receipts have not expired ([`Archive::evidence_bound`]). `birth` says the segment's first record is the database's birth frame.
     async fn keep_packs(
-        &self, log: &DatabaseLog, head: &Versioned<Head>, segment: &SegmentRef, through: Lsn, closed: bool, birth: bool,
+        &self, log: &DatabaseLog, segment: &SegmentRef, through: Lsn, closed: bool, birth: bool,
     ) -> Result<()> {
         if through < segment.genesis.base { return Ok(()); }
-        if below_archive_floor(head, through)? { return Ok(()); }
         let archive = Archive::new(self.source.store.as_ref(), &self.source.domain, self.database, log.verifier.replication());
         let Some(mut first) = archive.first_unarchived(archive_range(segment, through)).await? else { return Ok(()); };
         while first <= through {
@@ -750,11 +741,10 @@ impl super::WriterCore {
     pub(super) async fn recover_archive_prefix(&mut self, opened: Lsn) -> Result<()> {
         let seat = self.db_log.seat().cloned().ok_or_else(rtdb_log::no_writer)?;
         let stand = seat.stand();
-        let head = seat.log.head().await.map_err(log_error)?;
         for (segment, next_segment) in stand.tail.iter().zip(stand.tail.iter().skip(1).chain(std::iter::once(&stand.segment))) {
             let end = next_segment.genesis.predecessor_end();
             let through = opened.min(end);
-            if segment.genesis.base > through || below_archive_floor(&head, end)? { continue; }
+            if segment.genesis.base > through { continue; }
             let archive = Archive::new(self.store.as_ref(), &self.options.domain, self.options.database, seat.log.verifier.replication());
             let Some(first) = archive.first_unarchived(archive_range(segment, through)).await? else { continue; };
             // Authenticate the entire signed packet even when the opening

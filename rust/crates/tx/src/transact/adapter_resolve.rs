@@ -38,13 +38,14 @@ use rtdb_index_witness::{footprint::{Effect as Matched, Use}, witness::WitnessEv
 use rtdb_typed::recorded_answer::RecordedAnswer;
 
 
-/// How long an adapter receipt answers a retry by default, as the lifecycle's retry keys do.
-pub const ADAPTER_RECEIPT_RETENTION: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
+/// How long an adapter receipt answers a retry by default, as the lifecycle's retry keys do, and at most.
+pub use rtdb_value::retry_identity::RECEIPT_RETENTION as ADAPTER_RECEIPT_RETENTION;
 
 /// The retention of an adapter receipt configured to `configured` in a database keeping `history_window`: bounded by the
-/// window, past which the guards a retry was judged under are no longer readable.
+/// window, past which the guards a retry was judged under are no longer readable, and by [`ADAPTER_RECEIPT_RETENTION`],
+/// past which the archive no longer keeps the frame an Exact retry returns.
 pub fn adapter_receipt_retention(configured: std::time::Duration, history_window: std::time::Duration) -> std::time::Duration {
-    configured.min(history_window)
+    configured.min(ADAPTER_RECEIPT_RETENTION).min(history_window)
 }
 
 pub(super) use rtdb_value::lapse::expired_deadline;

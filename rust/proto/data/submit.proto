@@ -519,14 +519,15 @@ message Applied {
   // The seal of the kind requested. An applied submit is one frame of the
   // batch holding cut.position, which other submits may share.
   // An Exact retry under the same key returns a seal of the same batch and the
-  // original frame digest while the receipt is retained and the history floor
-  // is at or below the cut, including after the segment is dropped. The
+  // original frame digest while the receipt is retained, including after the
+  // segment is dropped and after RaiseFloor passes the cut. The
   // writer can sign one batch again as its commit advances, so only the seal's
   // commit bound and signature can differ from the first reply's.
-  // RaiseFloor ends the evidence of every cut it passes. From that raise on the
-  // retry is refused CutRetired at this cut with MAY_HAVE_APPLIED, whether or
-  // not the frame is still stored. TxStatus and a Covering retry still answer
-  // from the receipt.
+  // The receipt is retained for the shorter of 24 hours and the history window
+  // after the decision, or until the horizon a bounded key names. A later retry
+  // is refused KeyExpired. If an erasure or a restore removed the answer first,
+  // the retry is refused RetryUnverifiable at its position. Both leave the
+  // effect MAY_HAVE_APPLIED, and neither says that nothing was applied.
   // A read at cut.position returns the rows there with the same frame
   // digest and Exact seal for as long as that cut is retained.
   // A covering reply may omit its seal when the writer cannot seal its tip.

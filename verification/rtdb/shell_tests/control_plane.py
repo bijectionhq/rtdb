@@ -2802,7 +2802,7 @@ class ControlPlaneShellTests(ShellCase):
             ("idle collection counts the remaining segment names after recovery",
              "collected.pending += records.retired_key_leases(db).await?.pending_segments.len();", ""),
             ("a keeper wake cannot settle outstanding collection",
-             "if collected.pending == 0 { FireOutcome::Done }", "if true { FireOutcome::Done }"),
+             "_ if collected.pending != 0 => FireOutcome::NotYet,", ""),
             ("a tenure asks whether it still ranks first before every fire of a batch, and ends when it does not",
              "                        if !self.ownership.owns(&rank_key, rtdb_cell_records::timing::wall_millis(self.wall.as_ref())) {\n                            ranks_first = false;\n                            break;\n                        }\n", ""),
             ("a tenure asks whether it still ranks first before every fire of a batch, and ends when it does not",

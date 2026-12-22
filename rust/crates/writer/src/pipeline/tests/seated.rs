@@ -2219,8 +2219,12 @@ async fn archived_birth_evidence_is_collected_strictly_below_the_committed_floor
     assert!(later > through);
     let floor = RestorableFloor { position: later, time_micros: None };
     child.raise_restorable_floor(child.observe_head().await.unwrap(), floor, logkeeper_contract::Lsn(floor.position)).await.unwrap();
-    assert_eq!(archive.birth().await.unwrap(), Some((frame, original)));
-    reclaim.collect_db(&child).await.unwrap();
+    assert!(reclaim.collect_db(&child).await.unwrap().revisit.is_some());
+    assert_eq!(archive.birth().await.unwrap(), Some((frame, original)), "its commits still answer retries");
+    let retention = rtdb_value::retry_identity::RECEIPT_RETENTION.as_micros() as i64;
+    cell.at(2 * retention);
+    log.set_time(2 * retention);
+    assert_eq!(reclaim.collect_db(&child).await.unwrap().revisit, None);
     assert_eq!(archive.birth().await.unwrap(), None);
     assert!(archive.cut(Lsn(later)).await.unwrap().is_some());
 
@@ -6984,9 +6988,10 @@ async fn an_exact_retry_returns_the_whole_reply_after_its_segment_is_dropped_and
     require_same(exact(&mut successor, &request).await);
 }
 
-/// A raise ends the evidence of the cuts it passes at once and for good, and of no other cut.
+/// A raise ends reads of the cuts it passes. A retry of a submit decided there keeps its whole answer until its horizon,
+/// wherever its frame lies, and collection drops the frame only after it.
 #[tokio::test]
-async fn an_exact_retry_below_a_raised_floor_is_refused_alike_before_and_after_its_frame_is_dropped() {
+async fn an_exact_retry_below_a_raised_floor_keeps_its_evidence_until_its_horizon() {
     use rtdb_typed::submit as adapter;
 
     let cell = Cell::new();
@@ -7002,18 +7007,16 @@ async fn an_exact_retry_below_a_raised_floor_is_refused_alike_before_and_after_i
     let below = request(5, vec![adapter::Mutation::Define(adapter_definition()), adapter_put(b"subject", b"first", &[])]);
     let at = request(6, vec![adapter_put(b"subject", b"second", &[])]);
     let (passed, sealed) = submitted_exactly(&mut writer, &below).await;
-    sealed.unwrap().expect("the first reply carries its frame");
+    let first = sealed.unwrap().expect("the first reply carries its frame");
     let (kept, sealed) = submitted_exactly(&mut writer, &at).await;
     let original = sealed.unwrap().expect("the first reply carries its frame");
     let raised = writer.raise_floor(kept.basis.position()).await.unwrap();
     assert_eq!((raised.raised_to, raised.clamp), (kept.basis.position(), None));
 
     let recorded_on = segment(&handle).await;
-    let (_, live) = submitted_exactly(&mut writer, &below).await;
-    let refused = live.unwrap_err();
-    assert_eq!(refused.code, rtdb_fold_persisted::errors::CUT_RETIRED);
-    assert_eq!(refused.context.get("position").and_then(|at| at.as_u64()), Some(passed.basis.position()));
-    assert!(refused.prior_use_unknown(), "the key's decision stands");
+    let (receipt, live) = submitted_exactly(&mut writer, &below).await;
+    assert_eq!(receipt, Receipt { replayed: true, ..passed.clone() });
+    assert_eq!(live.unwrap().expect("the raise ends no retry").frame, first.frame);
 
     let parked = writer.seat_lifecycle().park_cold().await.unwrap();
     let cold = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
@@ -7023,18 +7026,30 @@ async fn an_exact_retry_below_a_raised_floor_is_refused_alike_before_and_after_i
     for replaced in [false, true] {
         if replaced {
             drop(serving.take());
+            Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&handle).await.unwrap();
             serving = Some(n1_idle_floor_failover(&cell, &handle).await);
         }
         let writer = serving.as_mut().unwrap();
-        let (receipt, answer) = submitted_exactly(writer, &below).await;
-        assert_eq!(receipt, Receipt { replayed: true, ..passed.clone() }, "replaced: {replaced}");
-        assert_eq!(answer.unwrap_err(), refused, "replaced: {replaced}");
-        let (receipt, answer) = submitted_exactly(writer, &at).await;
-        assert_eq!(receipt, Receipt { replayed: true, ..kept.clone() }, "replaced: {replaced}");
-        let sealed = answer.unwrap().expect("the floor keeps its own cut");
-        assert_eq!(sealed.frame, original.frame);
-        assert_same_batch_seal(&sealed.witness, &original.witness);
+        for (request, answered, original) in [(&below, &passed, &first), (&at, &kept, &original)] {
+            let (receipt, answer) = submitted_exactly(writer, request).await;
+            assert_eq!(receipt, Receipt { replayed: true, ..answered.clone() }, "replaced: {replaced}");
+            let sealed = answer.unwrap().expect("a retry within its horizon opens its frame");
+            assert_eq!(sealed.frame, original.frame);
+            assert_same_batch_seal(&sealed.witness, &original.witness);
+        }
     }
+
+    drop(serving);
+    let later = passed.system_time.0 + 2 * rtdb_value::retry_identity::RECEIPT_RETENTION.as_micros() as i64;
+    cell.at(later);
+    log.set_time(later);
+    let collected = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&handle).await.unwrap();
+    assert_eq!(collected.revisit, None, "no retry holds a pack any longer");
+    let mut last = n1_idle_floor_failover(&cell, &handle).await;
+    let epoch = last.writes().adapter_writer().await.unwrap().epoch;
+    let expired = last.writes()
+        .adapter_submit(epoch, [4; 32], below, rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap();
+    assert!(matches!(expired.adapter, Some(adapter::Evidence::Unrecorded(adapter::Refusal::KeyExpired))), "{:?}", expired.adapter);
 }
 
 /// A scoped log over injected log faults, with the database's birth head.

@@ -8,7 +8,7 @@ use logkeeper_contract::Replication;
 use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag};
 use rtdb_store::ObjectRead;
 use {
-    rtdb_value::{coord::Version, error::Result},
+    rtdb_value::{coord::Version, error::Result, lapse, retry_identity::RECEIPT_RETENTION, timestamp::Timestamp},
     rtdb_log::{seal_pack, sealed_frame::{FrameProof, Lsn, SealedFrame, SealedFrames, find_home_frame}, writer_seal::WriterSeal},
     rtdb_keys::names::UnitSeal,
     rtdb_blob::key::ObjectKey,
@@ -52,6 +52,15 @@ impl SegmentRange {
 struct Entry {
     range: SegmentRange,
     birth: bool,
+}
+
+/// The packs a collection pass may retire, from [`Archive::evidence_bound`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EvidenceBound {
+    /// Every pack that ends below this position may go.
+    pub before: Lsn,
+    /// When the next pack below the floor may go, if one still answers retries and has such an instant.
+    pub until: Option<Timestamp>,
 }
 
 pub struct Pack {
@@ -227,6 +236,45 @@ impl<'a> Archive<'a> {
             manifest.packs.insert(at, pack);
             if self.replace_manifest(&manifest, tag).await? { return Ok(()); }
         }
+    }
+
+    /// How far below a raised `floor` the archive may let packs go at `lower`, a keeper-witnessed lower bound on now.
+    ///
+    /// A floor raise ends the reads of the cuts it passes. It does not end the retries of the submits decided there: each
+    /// answers from its receipt until its horizon, and its evidence is a frame of a pack. A pack therefore stays until
+    /// [`RECEIPT_RETENTION`] after its last frame, past every horizon in it. Without a witness it stays.
+    /// A pack holds salted commitments and no plaintext, so what a purge erases is not in it.
+    pub async fn evidence_bound(&self, floor: Lsn, lower: Option<Timestamp>) -> Result<EvidenceBound> {
+        let (manifest, _) = self.manifest().await?;
+        let mut passed = manifest.retired_through;
+        for pack in &manifest.packs[..manifest.seek(floor)] {
+            if let Some(time) = self.last_time(pack.range).await? {
+                if let lapse::Answering::Until(until) = lapse::answering(time, RECEIPT_RETENTION, lower) {
+                    return Ok(EvidenceBound { before: pack.range.first, until });
+                }
+            }
+            passed = pack.range.last;
+        }
+        // An upload that no manifest entry names yet lies past the last indexed pack. It may hold a live retry's evidence.
+        Ok(EvidenceBound { before: floor.min(Lsn(passed.0.saturating_add(1))), until: None })
+    }
+
+    /// The commit time of the last timed frame in the pack of `range`. A decision is always timed, and times never fall
+    /// along the log, so none in the pack is later. `None` when it holds no timed frame or is already deleted.
+    async fn last_time(&self, range: SegmentRange) -> Result<Option<Timestamp>> {
+        let key = self.key(range)?;
+        let mut at = range.last;
+        while at >= range.first {
+            let Some(mut page) = self.page(range, &key, at, 1, SealedFrames::open).await? else { return Ok(None); };
+            let batch = page.pop().ok_or_else(seal_pack::malformed)?;
+            for frame in batch.frames().iter().rev() {
+                if let Ok(Some(time)) = frame.opening.header.system_time() { return Ok(Some(time)); }
+            }
+            let before = batch.witness().seal.as_ref().ok_or_else(seal_pack::malformed)?.previous_last;
+            if before >= at { return Err(seal_pack::malformed()); }
+            at = before;
+        }
+        Ok(None)
     }
 
     pub async fn retired(&self, floor: Lsn) -> Result<Vec<ObjectKey>> {
@@ -420,6 +468,22 @@ mod tests {
         assert!(archive.contains(third.range).await.unwrap());
         assert_eq!(archive.packs_through(Lsn(8)).await.unwrap(), vec![second.range]);
         assert_eq!(archive.packs_through(Lsn(13)).await.unwrap(), vec![second.range, third.range]);
+    }
+
+    #[tokio::test]
+    async fn an_upload_below_the_floor_that_no_manifest_names_is_kept() {
+        let store = rtdb_unit_store::memory::units();
+        let archive = Archive::new(&store, "domain", Uuid::nil(), Replication::Standard);
+        assert_eq!(archive.evidence_bound(Lsn(0), None).await.unwrap(), EvidenceBound { before: Lsn(0), until: None });
+        // The indexed pack's object is gone already, so it holds nothing back. The upload after it may be in flight.
+        let indexed = Entry { range: SegmentRange { first: Lsn(1), last: Lsn(4), segment: 1 }, birth: false };
+        archive.index(indexed).await.unwrap();
+        let bound = archive.evidence_bound(Lsn(20), None).await.unwrap();
+        assert_eq!(bound, EvidenceBound { before: Lsn(5), until: None });
+        assert_eq!(archive.retired(bound.before).await.unwrap(), vec![archive.key(indexed.range).unwrap()]);
+        let upload = archive.key(SegmentRange { first: Lsn(5), last: Lsn(9), segment: 1 }).unwrap();
+        assert!(!archive.expired_upload(&upload, bound.before));
+        assert_eq!(archive.evidence_bound(Lsn(3), None).await.unwrap().before, Lsn(1));
     }
 
     #[test]

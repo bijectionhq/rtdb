@@ -112,6 +112,36 @@ theorem a_pack_covering_the_floor_is_retained (head : Head) (pack : Pack)
     retirePack head.database (.read head) pack = false := by
   simp [retirePack, confirmedFloor, Nat.not_lt.mpr coversFloor]
 
+/-- Collection lets a pack below the floor go only once its last decision's retries have expired at the keepers' witnessed
+lower bound (`Archive::evidence_bound`). No witness keeps it, and a pack with no timed frame holds no decision. -/
+def letPackGo (database : Nat) (observation : FloorObservation) (retention : Int) (lower lastDecision : Option Int)
+    (pack : Pack) : Bool :=
+  retirePack database observation pack &&
+    match lastDecision, lower with
+    | none, _ => true
+    | some _, none => false
+    | some time, some now => decide (time + retention ≤ now)
+
+/-- Every receipt decided in a pack that is gone has passed its horizon at the witness that let the pack go. -/
+theorem a_pack_let_go_answers_no_live_retry (database : Nat) (observation : FloorObservation)
+    (retention time decided horizon : Int) (lower : Option Int) (pack : Pack)
+    (inPack : decided ≤ time) (promised : horizon ≤ decided + retention)
+    (gone : letPackGo database observation retention lower (some time) pack = true) :
+    ∃ now, lower = some now ∧ horizon ≤ now := by
+  cases lower with
+  | none => simp [letPackGo] at gone
+  | some now =>
+      have past : retirePack database observation pack = true ∧ time + retention ≤ now := by
+        simpa [letPackGo] using gone
+      exact ⟨now, rfl, by omega⟩
+
+/-- The floor alone does not decide: it retires a pack whose decision still answers a retry. -/
+theorem the_floor_alone_would_drop_a_live_retry (head : Head) (pack : Pack) (own : head.database = pack.database)
+    (below : pack.last < head.floor.position) :
+    retirePack head.database (.returned head) pack = true ∧
+      letPackGo head.database (.returned head) 24 (some 10) (some 0) pack = false := by
+  simp [letPackGo, retirePack, confirmedFloor, own, below]
+
 def collectablePack (database : Nat) (observation : FloorObservation) (disposed : Bool) (pack : Pack) : Bool :=
   if disposed then decide (pack.database = database) else retirePack database observation pack
 

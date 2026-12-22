@@ -943,7 +943,14 @@ impl DueExecutor for NodeDueExecutor {
             },
             DuePurpose::Collect { .. } => {
                 let collected = self.work.collect(db).await?;
-                Ok(if collected.pending == 0 { FireOutcome::Done } else { FireOutcome::NotYet })
+                let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+                Ok(match collected.revisit.map(|at| rtdb_cell_due::due_queue::pacing_millis(at.0)) {
+                    _ if collected.pending != 0 => FireOutcome::NotYet,
+                    None => FireOutcome::Done,
+                    // The keepers' lower bound can trail this node's clock past the instant.
+                    Some(at) if at <= now => FireOutcome::NotYet,
+                    Some(at) => FireOutcome::Later { at },
+                })
             }
             DuePurpose::PinExpiry { at_micros } => match self.classify_head(db).await? {
                 HeadFireState::EndDropped | HeadFireState::EndMoved | HeadFireState::OtherEnd => {

@@ -112,7 +112,7 @@
       ],
       "require": {
         "parked collection waits for the raise and passes its returned head": "let\\s+raised\\s+=\\s+log\\.raise_restorable_floor\\(observed,\\s+candidate,\\s+at\\)\\.await\\.map_err\\(rtdb_log::write_error\\)\\?;\\s+return\\s+self\\.collect_confirmed\\(log,\\s+\\&raised\\)\\.await;\\s+\\}\\s+\\}\\s+self\\.collect_confirmed\\(log,\\s+\\&observed\\.head\\)\\.await",
-        "archive retirement uses only the confirmed annex": "let archive_floor = archive_floor_bound\\(&archive, head, self\\.storage\\.frame_facts\\(\\)\\)\\.await\\?\\.unwrap_or\\(Lsn\\(0\\)\\);\\s+let mut expired: BTreeSet<_> = archive\\.retired\\(archive_floor\\)\\.await\\?\\.into_iter\\(\\)\\.collect\\(\\);\\s+expired\\.extend\\(tags\\.keys\\(\\)\\.filter\\(\\|key\\| archive\\.expired_upload\\(key, archive_floor\\)\\)\\.cloned\\(\\)\\);",
+        "archive retirement uses only the confirmed annex": "let archive_floor = archive_floor_bound\\(&archive, head, self\\.storage\\.frame_facts\\(\\)\\)\\.await\\?\\.unwrap_or\\(Lsn\\(0\\)\\);\\s+let kept = archive\\.evidence_bound\\(archive_floor, witnessed_lower\\)\\.await\\?;\\s+let mut expired: BTreeSet<_> = archive\\.retired\\(kept\\.before\\)\\.await\\?\\.into_iter\\(\\)\\.collect\\(\\);\\s+expired\\.extend\\(tags\\.keys\\(\\)\\.filter\\(\\|key\\| archive\\.expired_upload\\(key, kept\\.before\\)\\)\\.cloned\\(\\)\\);",
         "root retirement receives the confirmed head": "async\\s+fn\\s+collect_retired\\(&self,\\s+db:\\s+Uuid,\\s+head:\\s+Option<&Versioned<Head>>,[\\s\\S]*?if\\s+let\\s+Some\\(head\\)\\s+=\\s+head\\s+\\{[\\s\\S]*?root_objects::retire_root_objects\\([\\s\\S]*?self\\.witnessed_lower\\(db\\)\\.await,\\s+head,\\s+self\\.storage\\.frame_facts\\(\\),",
         "the collection seam forwards the same log and head": "pub\\s+async\\s+fn\\s+collect\\(\\s+\\&self,\\s+storage:\\s+\\&ErasureStorage,\\s+log:\\s+\\&DatabaseLog,\\s+head:\\s+\\&Versioned<Head>,\\s+\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s+Reclamation::over\\(storage,\\s+KeeperTime::new\\(log\\)\\)\\.with_retirement_opt\\(self\\.retirement\\.as_ref\\(\\)\\)\\.collect_confirmed\\(log,\\s+head\\)\\.await\\.map\\(drop\\)\\s+\\}"
       }
@@ -139,6 +139,7 @@
         "rust/crates/reclaim-ledger/src/seal_archive.rs"
       ],
       "require": {
+        "a pack below the floor stays until every retry in it has expired": "pub async fn evidence_bound\\([^\\n]*\\{\\s*let \\(manifest, _\\) = self\\.manifest\\(\\)\\.await\\?;\\s*let mut passed = manifest\\.retired_through;\\s*for pack in &manifest\\.packs\\[\\.\\.manifest\\.seek\\(floor\\)\\] \\{\\s*if let Some\\(time\\) = self\\.last_time\\(pack\\.range\\)\\.await\\? \\{\\s*if let lapse::Answering::Until\\(until\\) = lapse::answering\\(time, RECEIPT_RETENTION, lower\\) \\{\\s*return Ok\\(EvidenceBound \\{ before: pack\\.range\\.first, until \\}\\);\\s*\\}\\s*\\}\\s*passed = pack\\.range\\.last;\\s*\\}[^;]*?before: floor\\.min\\(Lsn\\(passed\\.0\\.saturating_add\\(1\\)\\)\\), until: None",
         "every pack at the inclusive floor stays": "(?=[\\s\\S]*partition_point\\(\\|pack\\| pack\\.range\\.last < position\\))(?=[\\s\\S]*pub async fn retired\\([^\\n]*\\{\\s*if floor == Lsn\\(0\\) \\{ return Ok\\(Vec::new\\(\\)\\); \\}\\s*let \\(manifest, _\\) = self\\.manifest\\(\\)\\.await\\?;\\s*manifest\\.packs\\[\\.\\.manifest\\.seek\\(floor\\)\\]\\.iter\\(\\)\\.map\\(\\|pack\\| self\\.key\\(pack\\.range\\)\\)\\.collect\\(\\))"
       }
     },
@@ -147,8 +148,8 @@
         "rust/crates/writer/src/pipeline/cut_evidence.rs"
       ],
       "require": {
-        "the committed floor is the only floor that can skip a pack": "fn below_archive_floor\\(head: &Versioned<Head>, end: Lsn\\) -> Result<bool> \\{\\s+let floor = RestorableFloor::recorded_lsn\\(head\\)\\.map_err\\(log_error\\)\\?;\\s+Ok\\(floor\\.is_some_and\\(\\|floor\\| end < floor\\)\\)[\\s\\S]*?if below_archive_floor\\(head, through\\)\\? \\{\\s+return\\s+Ok\\(\\(\\)\\);\\s+\\}[\\s\\S]*?let Some\\(mut first\\) = archive\\.first_unarchived\\(archive_range\\(segment, through\\)\\)\\.await\\? else \\{ return Ok\\(\\(\\)\\); \\};",
-        "archive recovery skips a pack only below the observed annex or if already present": "let\\s+head\\s+=\\s+seat\\.log\\.head\\(\\)\\.await\\.map_err\\(log_error\\)\\?;\\s+(?:(?!\\n    \\})[\\s\\S])*?if segment\\.genesis\\.base > through \\|\\| below_archive_floor\\(&head, end\\)\\? \\{ continue; \\}[\\s\\S]*?let Some\\(first\\) = archive\\.first_unarchived\\(archive_range\\(segment, through\\)\\)\\.await\\? else \\{ continue; \\};"
+        "no floor skips a pack that the archive does not hold": "if through < segment\\.genesis\\.base \\{ return Ok\\(\\(\\)\\); \\}\\s+let archive = Archive::new\\([^\\n]*\\);\\s+let Some\\(mut first\\) = archive\\.first_unarchived\\(archive_range\\(segment, through\\)\\)\\.await\\? else \\{ return Ok\\(\\(\\)\\); \\};",
+        "archive recovery skips a pack only if it is already present": "async fn recover_archive_prefix\\((?:(?!\\n    \\})[\\s\\S])*?if segment\\.genesis\\.base > through \\{ continue; \\}\\s+let archive = Archive::new\\([^\\n]*\\);\\s+let Some\\(first\\) = archive\\.first_unarchived\\(archive_range\\(segment, through\\)\\)\\.await\\? else \\{ continue; \\};"
       }
     },
     {
@@ -156,7 +157,7 @@
         "rust/crates/writer/src/pipeline/adapter_submit.rs"
       ],
       "require": {
-        "a retry reads the original receipt position": "pub\\s+async\\s+fn\\s+adapter_exact_seal\\([^\\n]*\\n\\s+if\\s+!opens_frame\\(receipt\\)\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\}\\s+let\\s+lookup\\s*=\\s*if\\s+receipt\\.replayed\\s*\\{\\s*HomeFrameLookup::Retained\\s*\\}\\s*else\\s*\\{\\s*HomeFrameLookup::Acknowledged\\s*\\};\\s*let at = self\\.cut_lsn\\(receipt\\.basis\\.version\\(\\)\\)\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;[\\s\\S]*?answer\\.matches_recorded_head\\(head\\)[\\s\\S]*?let seal = self\\.original_home_frame\\(receipt\\.basis, at, lookup, head\\.time\\)\\.await\\s*\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;"
+        "a retry reads the original receipt position": "pub\\s+async\\s+fn\\s+adapter_exact_seal\\([^\\n]*\\n\\s+if\\s+!opens_frame\\(receipt\\)\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\}\\s+let\\s+lookup\\s*=\\s*if\\s+receipt\\.replayed\\s*\\{\\s*HomeFrameLookup::Retained\\s*\\}\\s*else\\s*\\{\\s*HomeFrameLookup::Acknowledged\\s*\\};\\s*let at = self\\.cut_lsn\\(receipt\\.basis\\.version\\(\\)\\)\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;[\\s\\S]*?answer\\.matches_recorded_head\\(head\\)[\\s\\S]*?let found = self\\.original_home_frame\\(receipt\\.basis, at, lookup, head\\.time\\)\\.await;"
       }
     },
     {

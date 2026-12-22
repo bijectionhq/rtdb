@@ -23,6 +23,11 @@ pub open spec fn covering_wait(duration: (u64, u32), rate: u32) -> int {
     logkeeper_law::inflated((nanoseconds(duration) + 999) / 1_000, rate as int) + 1_000
 }
 
+/// A claim that starts at `start` ends by `horizon`, at most `duration` later.
+pub open spec fn within(start: Timestamp, duration: (u64, u32), horizon: Timestamp) -> bool {
+    horizon.0 <= fence(start, duration)
+}
+
 pub open spec fn due(ceiling: Timestamp, duration: (u64, u32), witnessed: Option<Timestamp>) -> Option<Timestamp> {
     let end = fence(ceiling, duration);
     match witnessed {
@@ -77,6 +82,32 @@ pub(super) fn with_rate_margin(
     let wait = logkeeper_law::checked_key_lease_wait_us(length, rate)?;
     let lease = Lease::<()>::grant(Some(ceiling.0), wait)?;
     Some(Timestamp(lease.fence))
+}
+
+/// Whether kept evidence can still be asked for.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum Answering {
+    /// Every claim on it has lapsed.
+    Ended,
+    /// A claim on it can be live. It ends at the instant, or at none the timestamp range holds.
+    Until(Option<Timestamp>),
+}
+
+/// Evidence for claims that each start at or before `last` and last at most `duration` ends only when all of them have
+/// lapsed at the same witness. Neither silence nor an unrepresentable deadline ends it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Ended ==> forall|start: Timestamp, horizon: Timestamp|
+            start.0 <= last.0 && #[trigger] within(start, duration, horizon) ==>
+                (witnessed matches Some(lo) && horizon.0 <= lo.0),
+        (out is Ended) == (due(last, duration, witnessed) is Some),
+        out matches Answering::Until(Some(at)) ==> at.0 == fence(last, duration),
+        out matches Answering::Until(None) ==> fence(last, duration) > i64::MAX,
+))]
+pub(super) fn answering(last: Timestamp, duration: (u64, u32), witnessed: Option<Timestamp>) -> Answering {
+    let Some(until) = arm(last, duration) else { return Answering::Until(None) };
+    if lapsed(until, witnessed) { Answering::Ended } else { Answering::Until(Some(until)) }
 }
 
 /// The end half of Logkeeper's lease. Silence never ends a claim.

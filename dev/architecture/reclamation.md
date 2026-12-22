@@ -213,7 +213,8 @@ A raised history floor moves the annex's restorable floor, the catalog's read fl
 Compaction prunes the complete catalogs and covered log segments drop.
 Once a pruned root is the checked recovery basis and the floor's original seal is archived, collection can release the prior recovery and restore bases.
 The floor anchor opens a catalog at or below the logical floor, using the catalog's published version frontier.
-Seal archive collection retires packs strictly below the floor's physical boundary carried by its head annex.
+Seal archive collection retires packs strictly below the floor's physical boundary carried by its head annex, each once the keepers' witnessed lower bound is 24 hours past its last frame, because a retry answers from it until then (`Archive::evidence_bound`).
+The floor's certification does not wait for those packs: the pass reports when the next one may go (`Collected::revisit`), and the collection due fires again then.
 The history receipt joins a settled physical log prefix with the floor's version and any separately certified owner versions.
 Registered roots, claims, open fork edges and birth references continue to protect their roots.
 Every root-register edit goes through one passive command, `CollectionRecords::edit_roots`, which reads the register once, computes the edit and schedules fresh bytes carrying a fresh `WriteId` under the observed tag and write identity.

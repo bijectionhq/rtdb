@@ -23,7 +23,7 @@
 use std::time::Duration;
 
 mod deadline;
-pub use deadline::{before, lapsed};
+pub use deadline::{Answering, before, lapsed};
 
 /// The lease composition and its settlement line, for every RTDB lease whose fence is not a timestamp (a read witness's
 /// cut: `rtdb_reclaim_ledger::held_answers`).
@@ -142,6 +142,12 @@ pub fn lapsed_deadline(deadline: IrreversibleDeadline, witnessed_lo: Option<Witn
 /// It is the lease's first arming (`logkeeper_law::Lease::grant`, law `grant_fence_sound`); `None` is a lease never granted.
 pub fn arm(ceiling: Timestamp, duration: Duration) -> Option<Timestamp> {
     deadline::arm(ceiling, parts(duration))
+}
+
+/// Whether evidence whose last claim starts at `last` can still be asked for, when every claim on it lasts at most
+/// `retention`. It ends only once each of them has lapsed at `witnessed`.
+pub fn answering(last: Timestamp, retention: Duration, witnessed: Option<Timestamp>) -> Answering {
+    deadline::answering(last, parts(retention), witnessed)
 }
 
 pub use logkeeper_law::Stamp;

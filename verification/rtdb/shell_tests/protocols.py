@@ -560,7 +560,7 @@ class ProtocolsShellTests(ShellCase):
 
     def test_cold_park_keeps_exact_evidence_before_fencing_and_refuses_a_moved_end(self):
         law = "parking keeps the exact fenced segment before exposing the park"
-        keep = ("self.database.write_view().keep_segment_evidence(writer_epoch, &seat.log, &head, "
+        keep = ("self.database.write_view().keep_segment_evidence(writer_epoch, &seat.log, "
                 "&seat.segment(), end).await?;")
         fence = ("let (fenced, recovered) = fenced_end(seat.log.verifier.as_ref(), &seat.segment(),\n"
                  "                seat.log.maintenance.fence(&seat.segment()).await.map_err(write_anomaly)?)?;")
@@ -818,8 +818,7 @@ class ProtocolsShellTests(ShellCase):
             ("only an applied batch or a signed refusal opens its frame, and never one with an extension",
              "receipt.decision.is_some() || matches!", "matches!"),
             ("exact submit retries use the original receipt position",
-             ("let seal = self.original_home_frame(receipt.basis, at, lookup, head.time).await\n"
-              "            .map_err(Anomaly::with_prior_use_unknown)?;"), "let seal = None;"),
+             "let found = self.original_home_frame(receipt.basis, at, lookup, head.time).await;", "let found = Ok(None);"),
             ("exact submit retries use the original receipt position",
              "let lookup = if receipt.replayed { HomeFrameLookup::Retained } else { HomeFrameLookup::Acknowledged };",
              "let lookup = HomeFrameLookup::Retained;"),

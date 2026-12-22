@@ -52,7 +52,9 @@
     "rust/crates/format/src/log_record.rs",
     "rust/crates/tx/src/transact.rs",
     "rust/crates/tx/src/transact/decide.rs",
-    "rust/crates/tx/src/model/receipt.rs"
+    "rust/crates/tx/src/model/receipt.rs",
+    "rust/crates/reclaim-ledger/src/seal_archive.rs",
+    "rust/crates/value/src/retry_identity.rs"
   ],
   "required_functions": {
     "proof::tight_deadline": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
@@ -316,7 +318,8 @@
     "proof::answer::marker_cost": "rust/crates/tx/src/transact/answer.rs",
     "proof::transaction::request_only": "rust/crates/tx/src/transaction_api/settlement.rs",
     "proof::read_rounds": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
-    "proof::replay_equality": "verification/rtdb/dependencies/receipt_lifetime/proof.rs"
+    "proof::replay_equality": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
+    "proof::deadline::answering": "rust/crates/value/src/lapse/deadline.rs"
   },
   "controls": {
     "opening_slot": {
@@ -3324,6 +3327,57 @@
         {
           "file": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
           "function": "replay_equality",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "evidence_silence": {
+      "defect": "Without a witness the archive lets a live retry's evidence go.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/lapse/deadline.rs",
+          "find": "if lapsed(until, witnessed) { Answering::Ended }",
+          "replace": "if witnessed.is_none() || lapsed(until, witnessed) { Answering::Ended }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/lapse/deadline.rs",
+          "function": "answering",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "evidence_origin": {
+      "defect": "The archive lets evidence go once its last decision is past, before that decision's receipt lapses.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/lapse/deadline.rs",
+          "find": "if lapsed(until, witnessed) { Answering::Ended }",
+          "replace": "if lapsed(last, witnessed) { Answering::Ended }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/lapse/deadline.rs",
+          "function": "answering",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "evidence_overflow": {
+      "defect": "Evidence whose deadline the timestamp range cannot hold ends at once.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/lapse/deadline.rs",
+          "find": "return Answering::Until(None)",
+          "replace": "return Answering::Ended"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/lapse/deadline.rs",
+          "function": "answering",
           "category": "postcondition not satisfied"
         }
       ]

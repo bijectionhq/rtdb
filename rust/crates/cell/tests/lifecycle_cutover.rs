@@ -1090,7 +1090,7 @@ impl rtdb_cell::node_dues::PoolDueWork for RecordingPoolWork {
     }
     async fn collect(&self, db: Db) -> Result<rtdb_erasure::Collected> {
         self.ops.lock().push(format!("collect:{db}"));
-        Ok(rtdb_erasure::Collected { deleted: 0, pending: *self.collection_pending.lock() })
+        Ok(rtdb_erasure::Collected { deleted: 0, pending: *self.collection_pending.lock(), revisit: None })
     }
     async fn dispose(&self, ended: rtdb_log::ended::LogEnded) -> Result<Option<rtdb_store::register::Millis>> {
         self.ops.lock().push(format!("dispose:{}", ended.db()));

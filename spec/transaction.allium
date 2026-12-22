@@ -2018,8 +2018,9 @@ invariant ABoundHeldInRowsConservesAndRefusesExactly {
 -- Replay refuses a record whose recorded outcome does not recompute its header's commitment.
 -- Apart from its seal and frame, the reply of an exact retry is a function of the receipt row and the caller's projection: it is equal before and after the record is trimmed, the writer is replaced or the state is recovered from a checkpoint.
 -- An Exact retry opens the same frame in the same batch, and only the seal's commit bound and signature can come from a later signing.
--- A history floor raised above the receipt's cut ends that evidence: from the fold of the raise on, every writer refuses the Exact retry CutRetired at that cut with an unsettled effect, whether or not a segment or the archive still holds the frame.
--- The receipt itself is still retained, so a TxStatus and a retry that asks for no Exact seal answer as before.
+-- A history floor raised above the receipt's cut ends reads at that cut and not the retry: until the receipt's horizon an Exact retry still opens the same frame.
+-- A retry whose answer an erasure or a restore removed is refused RetryUnverifiable at the decision's position with an unsettled effect: it neither says that nothing was applied nor admits the request again.
+-- A retry past the horizon is refused KeyExpired with an unsettled effect.
 -- Replayed status and request-local reservation guards do not identify the durable decision.
 -- A replay, a reservation guard, a validation or an unrecorded refusal identifies a request-only reply.
 -- Neither durable writer accepts that reply, and no staged or reopened transaction may apply it.

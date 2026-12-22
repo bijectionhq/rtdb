@@ -183,6 +183,9 @@ pub struct Collected {
     pub deleted: usize,
     /// Retirement records, orphaned uploads and disposing children needing another visit.
     pub pending: usize,
+    /// When the next evidence pack below the floor stops answering retries, if one still does. It is not pending work: the
+    /// pack holds no rows and keeps no certification waiting.
+    pub revisit: Option<Timestamp>,
 }
 
 /// What a database's collection audit read. It never deletes or starts a pass.
@@ -1341,7 +1344,7 @@ impl Reclamation<'_> {
             let records = CollectionRecords::new(self.storage.store().as_ref());
             // A released loss owns its pending drops and sends them again below.
             if pending_keys != 0 && records.released_loss(lost).await?.is_none() {
-                return Ok(Collected { deleted: 0, pending: pending_keys });
+                return Ok(Collected { deleted: 0, pending: pending_keys, revisit: None });
             }
             return match self.release_lost(lost).await {
                 Ok(mut collected) => {
@@ -1350,7 +1353,7 @@ impl Reclamation<'_> {
                 }
                 Err(LossReleaseRefusal::Await(
                     rtdb_reclaim::AwaitReason::SuccessorUnrooted { .. } | rtdb_reclaim::AwaitReason::UncertifiedCoverage,
-                )) => Ok(Collected { deleted: 0, pending: 1 }),
+                )) => Ok(Collected { deleted: 0, pending: 1, revisit: None }),
                 Err(error) => Err(error.into_anomaly(log.database())),
             };
         }
@@ -1444,7 +1447,7 @@ impl Reclamation<'_> {
                 return Ok(self.dispose_pass(db, log).await?.0);
             }
             if matches!(verdict, DisposalVerdict::Await(rtdb_reclaim::AwaitReason::ForkStagingActive)) {
-                return Ok(Collected { deleted: 0, pending: 1 });
+                return Ok(Collected { deleted: 0, pending: 1, revisit: None });
             }
             self.delete_root_register_with_leases(db).await?;
         } else if lost {
@@ -1488,7 +1491,7 @@ impl Reclamation<'_> {
         // A fork can still be writing the very objects a failed attempt retired.
         // Leave both the records and their claims intact until staging drains.
         if self.fork_uploads_in_flight(db).await? {
-            return Ok(Collected { deleted: 0, pending: 1 });
+            return Ok(Collected { deleted: 0, pending: 1, revisit: None });
         }
         let records = collection.retirements(db).await?;
         let mut family = Reachability::of(self, db).await?;
@@ -1505,7 +1508,9 @@ impl Reclamation<'_> {
                 collected.deleted += self.retire_unheld_lost_payloads(&mut family, db).await?;
             }
         }
-        collected.deleted += self.collect_orphans(&mut family, db, head, replication).await?;
+        let orphans = self.collect_orphans(&mut family, db, head, replication).await?;
+        collected.deleted += orphans.deleted;
+        collected.revisit = orphans.revisit;
         collected.deleted += self.sweep_retired_catalog_pages(&mut family, db, ended).await?;
         if let Some(head) = head {
             let cache = crate::storage::page_cache(self.storage.options().cache_bytes, &self.storage.options().memory);
@@ -1666,6 +1671,7 @@ impl Reclamation<'_> {
         Ok(Collected {
             deleted,
             pending: usize::from(left),
+            revisit: None,
         })
     }
 
@@ -2007,7 +2013,7 @@ impl Reclamation<'_> {
     /// Recheck candidate claims after sampling their physical admission revision.
     async fn collect_orphans(
         &self, family: &mut Reachability<'_>, db: Uuid, head: Option<&Versioned<Head>>, replication: logkeeper_contract::Replication,
-    ) -> Result<usize> {
+    ) -> Result<Collected> {
         let store = self.storage.store().as_ref();
         let collection = CollectionRecords::new(store);
         // Sample the keeper lower bound strictly BEFORE listing upload claims: any upload lease whose
@@ -2024,8 +2030,9 @@ impl Reclamation<'_> {
         let ended = family.disposed || collection.has_final_retirement(db).await?;
         let archive = rtdb_reclaim_ledger::seal_archive::Archive::new(store, self.storage.domain_name(), db, replication);
         let archive_floor = archive_floor_bound(&archive, head, self.storage.frame_facts()).await?.unwrap_or(Lsn(0));
-        let mut expired: BTreeSet<_> = archive.retired(archive_floor).await?.into_iter().collect();
-        expired.extend(tags.keys().filter(|key| archive.expired_upload(key, archive_floor)).cloned());
+        let kept = archive.evidence_bound(archive_floor, witnessed_lower).await?;
+        let mut expired: BTreeSet<_> = archive.retired(kept.before).await?.into_iter().collect();
+        expired.extend(tags.keys().filter(|key| archive.expired_upload(key, kept.before)).cloned());
         let mut active_erases = BTreeSet::new();
         let erase_issuers: BTreeSet<Uuid> = tags.values().flatten()
             .filter_map(|claim| match claim.claimant {
@@ -2074,7 +2081,7 @@ impl Reclamation<'_> {
         }
         ended_claims.retain(|_, claims| claims.iter().all(|claim| swap_claim_closed(claim, &closed)));
         if ended_claims.is_empty() {
-            return Ok(0);
+            return Ok(Collected { revisit: kept.until, ..Collected::default() });
         }
         let candidates: Vec<(&ObjectKey, &[Claim])> = ended_claims.into_iter()
             .filter(|(key, _)| expired.contains(*key) || family.disposed || !rtdb_reclaim_ledger::receipt_seals::owns(self.storage.domain_name(), db, key))
@@ -2192,7 +2199,7 @@ impl Reclamation<'_> {
         if let Some(error) = first_error {
             return Err(error);
         }
-        Ok(count)
+        Ok(Collected { deleted: count, revisit: kept.until, ..Collected::default() })
     }
 
     /// Reclaims late-completed ciphertext catalog pages under `catalog/<db_hex>` whose upload keyring was already
@@ -2417,7 +2424,7 @@ impl Reclamation<'_> {
             collected.pending += final_collected.pending;
         }
         let replication = log.map_or(logkeeper_contract::Replication::Standard, |log| log.verifier.replication());
-        collected.deleted += self.collect_orphans(&mut family, db_id, None, replication).await?;
+        collected.deleted += self.collect_orphans(&mut family, db_id, None, replication).await?.deleted;
         if collected.pending > 0
             && !self.certified_leaf_birth_release(&mut family, db_id, &mut collected).await?
         {

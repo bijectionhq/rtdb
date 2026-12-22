@@ -517,7 +517,7 @@ class ReclamationShellTests(ShellCase):
             ("a birth can only occupy the first singleton of its segment",
              " || (birth && last != base)", ""),
             ("the rolled segment archives evidence before its per-record punctures",
-             "writes.keep_segment_evidence(writer_epoch, log, head, &segment, end).await?;", ""),
+             "writes.keep_segment_evidence(writer_epoch, log, &segment, end).await?;", ""),
             ("the rolled segment archives evidence before its per-record punctures",
              "writes.puncture_segment_records(log, &segment, end, basis).await",
              ""),

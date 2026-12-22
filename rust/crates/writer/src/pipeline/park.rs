@@ -159,16 +159,13 @@ impl SeatLifecycle<'_> {
                 })?;
             }
             // Until the park seal records the closed segment, Logkeeper serves its committed frames only before the fence.
-            let head = if certify.is_some() {
+            if certify.is_some() {
                 let latest = seat.log.observe_head().await.map_err(rtdb_log::log_error)?;
                 if seat.epoch != writer_epoch.epoch || !seat.matches_observed(&latest) {
                     return Err(no_writer());
                 }
-                latest.head
-            } else {
-                observed.head
-            };
-            self.database.write_view().keep_segment_evidence(writer_epoch, &seat.log, &head, &seat.segment(), end).await?;
+            }
+            self.database.write_view().keep_segment_evidence(writer_epoch, &seat.log, &seat.segment(), end).await?;
             seat.stand().mark_fenced();
             let (fenced, recovered) = fenced_end(seat.log.verifier.as_ref(), &seat.segment(),
                 seat.log.maintenance.fence(&seat.segment()).await.map_err(write_anomaly)?)?;

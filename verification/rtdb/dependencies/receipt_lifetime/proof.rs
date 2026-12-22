@@ -206,6 +206,27 @@ fn tight_deadline(time: Timestamp, duration: (u64, u32), candidate: Timestamp) {
     }
 }
 
+/// While a retained receipt answers a retry at some witness, collection at that witness keeps the pack its decision's
+/// frame is in: the frame's time is at most the pack's last, and no receipt outlives `longest`.
+fn evidence_outlives_receipt(
+    decided: Timestamp, retention: (u64, u32), last: Timestamp, longest: (u64, u32), witnessed: Option<Timestamp>,
+)
+    requires
+        decided.0 <= last.0,
+        deadline::nanoseconds(retention) <= deadline::nanoseconds(longest),
+{
+    let receipt = deadline::expired_deadline(decided, retention, witnessed);
+    let evidence = deadline::answering(last, longest, witnessed);
+    proof {
+        if evidence is Ended {
+            let horizon = Timestamp(deadline::fence(decided, retention) as i64);
+            assert(deadline::fence(decided, retention) <= deadline::fence(last, longest));
+            assert(deadline::within(decided, longest, horizon));
+        }
+    }
+    assert(receipt is None ==> !(evidence is Ended));
+}
+
 spec fn answers(time: Timestamp, duration: (u64, u32), floor: Option<Timestamp>) -> bool {
     deadline::due(time, duration, floor) is Some
 }
