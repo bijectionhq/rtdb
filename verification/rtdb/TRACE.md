@@ -2553,7 +2553,7 @@ Bijection's lost-reply theorem assumes `Faithful`: every signed header names the
 
 | Trusted | Where | What would discharge it |
 | --- | --- | --- |
-| The commitment given to the encoder is that of the decision in the encoded body | `rust/crates/writer/src/pipeline/writer/append.rs` (`encode_one_captured`), `rust/crates/tx/src/log_entry.rs` (`tx_continuing_hints`, `sections_facts`) | RTDB: `staged_tx` and the entry come from one staged decision. A body that disagrees is refused by every opening, but its signed header alone would mislead a reply's reader. Make the staged decision hand out both as one value. |
+| The commitment given to the encoder is that of the decision in the encoded body | `rust/crates/writer/src/pipeline/writer/append.rs` (`encode_one_captured`), `rust/crates/tx/src/log_entry.rs` (`tx_continuing_hints`, `sections_facts`) | RTDB: `staged_tx` and the entry come from one staged decision. Releasing an erased staged part rewrites both, and `SpeculativeHead::settle_erased_staging` returns both. A body that disagrees is refused by every opening, but its signed header alone would mislead a reply's reader. Make the staged decision hand out both as one value. |
 | `decision_commitment` commits the request, principal, key and outcome of the record | `rust/crates/tx/src/transact/entry.rs`, `rust/crates/typed/src/submit/decision.rs` | RTDB: a contract from the decoded receipt to the hashed fields. |
 | A segment's key signs a record only after it was written to that segment | Logkeeper client | Logkeeper: a contract on the seat's seal. |
 

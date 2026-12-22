@@ -2515,6 +2515,38 @@ async fn publish_judges_generations_at_decision_and_replays_without_a_lease() {
     assert_eq!(applied.adapter, replay.adapter);
 }
 
+/// Erasing the unit of a part still staged releases the part in the same record, which changes the erase's evidence after
+/// its decision was staged. The frame header commits the decision the body records, so the record opens again.
+#[tokio::test]
+async fn an_erase_that_releases_a_staged_part_signs_the_evidence_it_records() {
+    use crate::publication::PublicationAdmission;
+    use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, _epoch) = writer_with_history(&cell).await;
+    let binding = writer.writes().adapter_writer().await.unwrap();
+    let admission = PublicationAdmission { writer: binding, grant: None, request: None };
+    let id = PublicationId { database: binding.db_log, principal: PRINCIPAL, key: rtdb_value::retry_identity::RetryIdentity::perpetual([81; 16]).unwrap() };
+    let key = PartKey { cell: PartCell::HOME, name: b"part".to_vec() };
+    let part = Part::new(vec![], vec![put_unit(b"id", b"sealed", UNIT)], None).unwrap();
+    writer.stage_publication_part(admission, &id, key, None, part, 8192).await.unwrap();
+    assert!(writer.head().meta.staging_root().charged_bytes() > 0);
+
+    let erase = GuardedWrite::adapter(PRINCIPAL, submission(&cell, &writer, 2, vec![], vec![erase_unit(UNIT)]))
+        .with_decision(Some(rtdb_typed::submit::decision::Binding { salt: [7; 32], request: [9; 32] }));
+    let erased = writer.apply_transaction(&erase).await.unwrap();
+    assert!(matches!(&erased.adapter, Some(Evidence::Applied { .. })), "{erased:?}");
+    assert_eq!(writer.head().meta.staging_root().charged_bytes(), 0);
+
+    let reopened = cell.reader(DATABASE).await;
+    assert_eq!(reopened.head().cut(), writer.head().cut());
+    assert_eq!(reopened.head().meta.staging_root().charged_bytes(), 0);
+    let replayed = writer.apply_transaction(&erase).await.unwrap();
+    assert!(replayed.replayed);
+    assert_eq!(replayed.adapter, erased.adapter);
+}
+
 #[tokio::test]
 async fn publish_replays_a_retained_ticketed_decision_after_restore_and_grant_expiry() {
     use std::num::NonZeroU64;

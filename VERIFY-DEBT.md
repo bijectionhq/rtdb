@@ -2395,3 +2395,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   `cargo test --locked -p rtdb-fold-persisted settlement -p rtdb-maintenance -p rtdb-writer pipeline`, and the `owned-mask` shell gate with its mutants. Nothing was compiled, proved or run.
 - fix(fork): a capped fork's genesis names the persisted census of its cut, and every later record folds over it.
   Owes `cargo test --locked -p rtdb-fold-persisted -p rtdb-tx -p rtdb-writer` and the `frame-commitment` shell gate. Nothing was compiled or run.
+- fix(writer): an erase that releases a staged part signs the evidence its record holds, not the evidence it was first decided with.
+  Nothing was compiled, proved or run. Owes `cargo test --locked -p rtdb-writer an_erase_that_releases_a_staged_part_signs_the_evidence_it_records`
+  and the shell gate `staged-publication` with its mutants in `shell_tests/transaction.py`.

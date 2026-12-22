@@ -117,7 +117,9 @@ impl WriterCore {
         };
         pages.finish().await?;
         let writer = self.seat.phase.writer_mut().ok_or_else(no_writer)?;
-        write.entry.sections = writer.pipeline.settle_erased_staging(write.version.0, &write.entry.sections, edit)?;
+        let (sections, settled) = writer.pipeline.settle_erased_staging(write.version.0, &write.entry.sections, edit)?;
+        write.entry.sections = sections;
+        write.staged_tx = Some(settled);
         Ok(())
     }
 

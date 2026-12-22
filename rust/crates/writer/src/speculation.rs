@@ -791,10 +791,11 @@ impl SpeculativeHead {
         self.in_flight.entries().back().filter(|pending| pending.position() == position).map(|pending| pending.batch.transaction())
     }
 
-    /// Updates the pending record and its speculative metadata before either is exposed to append.
+    /// Updates the pending record and its speculative metadata before either is exposed to append. Returns the body to
+    /// append with the decision it records: settling can change the decision's evidence, and the frame header commits it.
     pub(crate) fn settle_erased_staging(
         &mut self, position: u64, entry: &rtdb_history::Entry, edit: rtdb_fold_persisted::history::StagingRootEdit,
-    ) -> Result<rtdb_history::Entry> {
+    ) -> Result<(rtdb_history::Entry, Arc<ResolvedTransact>)> {
         let n = self.in_flight();
         if n == 0 || self.in_flight.entries()[n - 1].position() != position {
             return Err(order_error("The staging release has no pending transaction"));
@@ -805,9 +806,10 @@ impl SpeculativeHead {
         let delta = rtdb_value::schema::Framed::encode(&delta)?;
         let meta = Arc::new(pending_meta.fold_control(&delta, position)?);
         let entry = batch.settle_erased_staging(entry, edit)?;
+        let tx = batch.transaction_arc();
         *pending_meta = meta;
         self.invalidate_speculative_cache();
-        Ok(entry)
+        Ok((entry, tx))
     }
 
     /// Bind exactly the pending prefix, leaving its keys in flight through installation and evidence publication.
