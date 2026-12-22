@@ -429,6 +429,10 @@ impl Authority {
                 || sections.section(<rtdb_fold_persisted::history::lineage_mask::LineageMask as rtdb_value::schema::Schema>::NAME).is_some()
             {
                 LogAppend::Settlement
+            } else if sections.section(<rtdb_fold_persisted::sections::HistoryWindow as rtdb_value::schema::Schema>::NAME).is_some()
+                || sections.section(<rtdb_fold_persisted::sections::CensusRegisterEdit as rtdb_value::schema::Schema>::NAME).is_some()
+            {
+                LogAppend::Deferrable
             } else {
                 LogAppend::Control
             }

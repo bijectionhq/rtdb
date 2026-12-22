@@ -1,0 +1,111 @@
+//! The writer loop releases retained log while clients write (`super::super::log_pressure`): no test here moves the clock, so
+//! no roll is due by age.
+
+use std::time::Duration;
+
+use rtdb_catalog::Limits;
+use rtdb_log::CellLimits;
+
+use super::*;
+
+const QUOTA: u64 = 1 << 20;
+const PAYLOAD: usize = 12 << 10;
+
+/// Text that the frame codec cannot shorten to nothing.
+pub(super) fn payload(seed: u64, bytes: usize) -> String {
+    let mut state = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1;
+    (0..bytes).map(|_| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        char::from(b'0' + (state % 75) as u8)
+    }).collect()
+}
+
+/// Sends one write until it is accepted. A refusal for log space is definite, so the same key is sent again.
+pub(super) async fn accepted(pipeline: &crate::WriterHandle, row: u8, bytes: usize) {
+    loop {
+        match pipeline.transact(put(row, i64::from(row), &payload(u64::from(row), bytes))).await {
+            Ok(_) => return,
+            Err(error) if error.code == crate::errors::LOG_FLUSH_PRESSURE => tokio::time::sleep(Duration::from_millis(5)).await,
+            Err(error) => panic!("write {row} was refused: {error:?}"),
+        }
+    }
+}
+
+async fn active(cell: &Cell) -> logkeeper_contract::SegmentId {
+    cell.logs.observer(DATABASE).head().await.unwrap().value.segment().expect("the database is awake").id
+}
+
+fn small(unpublished_bytes: u64) -> Cell {
+    let mut cell = Cell::with_limits(Limits { unpublished_bytes, l0_files_per_table: 64 });
+    cell.logs = cell.logs.clone().with_limits(CellLimits::from_quiet_ms(100, QUOTA, 1 << 20));
+    cell
+}
+
+/// More than twice the quota within one segment lifetime: every write is accepted, the stock stays under the quota, and
+/// the next writer reads every acknowledged row, so no roll by bytes lost one.
+#[tokio::test]
+async fn sustained_writes_past_the_quota_are_accepted_within_one_segment_lifetime() {
+    const ROWS: u8 = 200;
+    let cell = small(256 << 10);
+    cell.create(DATABASE).await;
+    let writer = cell.writer(DATABASE, 1).await;
+    let first = active(&cell).await;
+    let pipeline = crate::WriterHandle::new(writer);
+    tokio::time::timeout(Duration::from_secs(120), async {
+        for row in 1..=ROWS {
+            accepted(&pipeline, row, PAYLOAD).await;
+            assert!(pipeline.status().retained_log_bytes <= QUOTA);
+        }
+    }).await.expect("a client append is not refused forever");
+    assert_ne!(active(&cell).await, first, "the log rolled by its bytes");
+    pipeline.shutdown().await.unwrap();
+    let next = cell.writer(DATABASE, 2).await;
+    assert_eq!(visible_docs(&next).await, u64::from(ROWS));
+}
+
+/// Pressure while a cut uploads: the roll waits for that cut's root rather than discard its upload. Relief then rolls and
+/// drops with no client write to prompt it.
+#[tokio::test]
+async fn pressure_during_an_unpublished_cut_publishes_it_before_the_roll() {
+    const ROWS: u8 = 12;
+    let cell = small(QUOTA);
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    for row in 1..=ROWS {
+        writer.apply_transaction(&put(row, i64::from(row), &payload(u64::from(row), PAYLOAD))).await.unwrap();
+    }
+    let noted = writer.retained_log_bytes().unwrap();
+    assert!((QUOTA / 16..QUOTA / 4).contains(&noted), "enough to roll under pressure and too little to roll without it");
+    assert!(writer.note_log_pressure());
+    assert!(!writer.note_log_pressure(), "the state is one, whatever refused");
+    let gate = Arc::new(tokio::sync::Semaphore::new(0));
+    writer.flush_cut.upload_gate = Some(Arc::clone(&gate));
+    let first = active(&cell).await;
+    let pipeline = crate::WriterHandle::new(writer);
+    tokio::time::sleep(Duration::from_millis(1_500)).await;
+    assert_eq!(active(&cell).await, first, "the cut in flight holds back the roll");
+    gate.add_permits(tokio::sync::Semaphore::MAX_PERMITS / 2);
+    tokio::time::timeout(Duration::from_secs(60), async {
+        while active(&cell).await == first || pipeline.status().retained_log_bytes >= noted {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }).await.expect("the published cut lets the segment roll and drop");
+    pipeline.shutdown().await.unwrap();
+    assert_eq!(visible_docs(&cell.writer(DATABASE, 2).await).await, u64::from(ROWS));
+}
+
+/// One append above a quarter of the quota is accepted, and the segment that holds it rolls.
+#[tokio::test]
+async fn an_append_larger_than_the_roll_threshold_is_accepted_and_released() {
+    let cell = small(QUOTA);
+    cell.create(DATABASE).await;
+    let writer = cell.writer(DATABASE, 1).await;
+    let pipeline = crate::WriterHandle::new(writer);
+    tokio::time::timeout(Duration::from_secs(120), async {
+        for row in 1..=6 { accepted(&pipeline, row, 400 << 10).await; }
+    }).await.expect("each append finds room once the segment before it is released");
+    pipeline.shutdown().await.unwrap();
+    assert_eq!(visible_docs(&cell.writer(DATABASE, 2).await).await, 6);
+}

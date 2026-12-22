@@ -27,6 +27,7 @@ use rtdb_tx::replay::Committed;
 mod admission;
 pub mod fences;
 mod flow;
+mod log_pressure;
 pub mod flush;
 pub mod floor_raise;
 mod grant;
@@ -172,6 +173,9 @@ struct LogBudget {
     byte_limit: Option<u64>,
     /// The charges of every record the acknowledged prefix holds above the log floor, plus the groups prepared since.
     retained_bytes: u64,
+    /// Too few keepers have space for a quorum. They refuse every append once little is left, and the writer still needs
+    /// what is left to publish and roll.
+    crowded: bool,
 }
 
 /// The class an append is admitted under, from the lowest ceiling to the highest.
@@ -180,6 +184,8 @@ struct LogBudget {
 enum LogAppend {
     /// A client's command.
     Client,
+    /// A setting that can be changed later: no publication, revocation or erasure waits for it.
+    Deferrable,
     /// Work the writer owes that settles nothing.
     Control,
     /// Releases of fork, pin and lineage holds.
@@ -192,7 +198,7 @@ impl LogAppend {
     fn limit(self, total: u64, reserve: u64) -> u64 {
         match self {
             Self::Client => total - total / 4,
-            Self::Control => total - 3 * reserve,
+            Self::Deferrable | Self::Control => total - 3 * reserve,
             Self::Settlement => total - 2 * reserve,
             Self::Flush => total - reserve,
         }
@@ -205,6 +211,7 @@ impl LogBudget {
     fn admit(self, mut charges: impl Iterator<Item = u64>, append: LogAppend) -> Result<Self> {
         let pressure = || Anomaly::from_code(crate::errors::LOG_FLUSH_PRESSURE,
             "The retained log needs a flush cut before accepting another append");
+        if self.crowded && matches!(append, LogAppend::Client | LogAppend::Deferrable) { return Err(pressure()); }
         let bytes = charges.try_fold(0u64, u64::checked_add).ok_or_else(pressure)?;
         if let Some(total) = self.byte_limit {
             let limit = append.limit(total, (total / 16).min(4_096));
@@ -219,7 +226,7 @@ impl LogBudget {
 
 #[test]
 fn log_headroom_charges_exactly_the_sealed_members_under_the_class_ceiling() {
-    let budget = LogBudget { byte_limit: Some(100), retained_bytes: 40 };
+    let budget = LogBudget { byte_limit: Some(100), retained_bytes: 40, crowded: false };
     let next = budget.admit([10, 20].into_iter(), LogAppend::Client).unwrap();
     assert_eq!(next.retained_bytes, 70);
     assert_eq!(budget.admit([10, 25].into_iter(), LogAppend::Client).unwrap().retained_bytes, 75);
@@ -230,13 +237,24 @@ fn log_headroom_charges_exactly_the_sealed_members_under_the_class_ceiling() {
     assert!(budget.admit([u64::MAX, 1].into_iter(), LogAppend::Client).is_err());
     let unlimited = LogBudget { byte_limit: None, ..budget };
     assert_eq!(unlimited.admit([1].into_iter(), LogAppend::Client).unwrap().retained_bytes, 41);
-    let full = LogBudget { byte_limit: None, retained_bytes: u64::MAX };
+    let full = LogBudget { byte_limit: None, retained_bytes: u64::MAX, crowded: false };
     assert!(full.admit([1].into_iter(), LogAppend::Flush).is_err());
-    let largest = LogBudget { byte_limit: Some(u64::MAX), retained_bytes: 0 };
+    let largest = LogBudget { byte_limit: Some(u64::MAX), retained_bytes: 0, crowded: false };
     let ceiling = LogAppend::Client.limit(u64::MAX, 4_096);
     assert_eq!(largest.admit([ceiling].into_iter(), LogAppend::Client).unwrap().retained_bytes, ceiling);
     assert!(largest.admit([ceiling, 1].into_iter(), LogAppend::Client).is_err());
     assert!(largest.admit([u64::MAX, u64::MAX].into_iter(), LogAppend::Flush).is_err());
+}
+
+#[test]
+fn crowded_keepers_refuse_only_what_can_wait() {
+    let crowded = LogBudget { byte_limit: Some(1 << 20), retained_bytes: 0, crowded: true };
+    for refused in [LogAppend::Client, LogAppend::Deferrable] {
+        assert_eq!(crowded.admit([1].into_iter(), refused).err().unwrap().code, crate::errors::LOG_FLUSH_PRESSURE);
+    }
+    for owed in [LogAppend::Control, LogAppend::Settlement, LogAppend::Flush] {
+        assert_eq!(crowded.admit([1].into_iter(), owed).unwrap().retained_bytes, 1);
+    }
 }
 
 struct Speculation {
@@ -251,7 +269,6 @@ struct Speculation {
     /// Grants one version and time per transaction.
     sequencer: Sequencer,
     acknowledged: Lsn,
-    flush_pressure: bool,
 }
 
 impl Grant {

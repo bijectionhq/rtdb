@@ -2088,3 +2088,11 @@ Written, not run (no cargo, no terraform under the owner rule):
   and the `logkeeper-frame-commitment` and `logkeeper-seat-roll` dependency gates with their mutants.
   Nothing was compiled or run. Rule texts were matched against both sources by a script only.
   A restore now drops its parked segment before it claims its private view. No test yet stops a restore between that drop and the claim.
+
+- fix(writer): roll the log by its bytes and relieve pressure in one path. Unbuilt.
+  Owes `cargo test --locked -p rtdb-log -p rtdb-writer -p rtdb-cell -p rtdb-host`, including `pipeline::log_pressure`, `pipeline::tests::log_pressure`,
+  `a_held_segment_stops_the_rolls_and_refuses_clients_until_it_is_released` and `crowded_keepers_refuse_only_what_can_wait`, and the
+  `boundary-basis` shell gate.
+  No test crowds real keepers: `KeeperCell` has no hook for it, so the crowded path is covered by the decision's table only.
+  The writer loop now publishes a boundary cut left pending over a sealed segment at once, where it used to wait for the next write. Tests that
+  expect it to stay pending under a running loop need their gate.

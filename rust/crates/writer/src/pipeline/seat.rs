@@ -94,6 +94,8 @@ pub(super) struct WriterState {
     /// Under a decided suspension, the head through which this writer read its rolled segments: none ending above it
     /// drops ([`WriterCore::drop_limit`](super::WriterCore)).
     pub(super) segments_read: u64,
+    /// Whether the log needs space, whichever writer this seat installs next ([`super::log_pressure`]).
+    pub(super) log_pressure: super::log_pressure::LogPressure,
     pub(super) fence_open: super::fences::FenceOpen,
     pub(super) fence_drains: std::collections::BTreeMap<rtdb_typed::fence::FenceNamespace, super::fences::FenceDrain>,
 }
@@ -112,6 +114,7 @@ impl WriterState {
             grant: super::SeatGrant::default(),
             equivocation: None,
             segments_read: 0,
+            log_pressure: Default::default(),
             fence_open: Default::default(),
             fence_drains: Default::default(),
         }
@@ -120,6 +123,7 @@ impl WriterState {
     /// Leaves the seat this database opened, withdrawing any writer on it and the fence enrollment its open ordered.
     pub(super) fn unseat(&mut self) {
         self.fence_open = Default::default();
+        self.log_pressure = Default::default();
         self.phase.unseat();
     }
 }
@@ -1167,9 +1171,15 @@ impl SeatLifecycle<'_> {
     /// boundary cut would supersede it and discard its upload; a forced roll never waits.
     /// Once rolled, the writer's first record on the fresh segment is its boundary cut, which the roll reserves ahead of
     /// any batch already queued.
-    pub async fn roll(&mut self) -> Result<Roll> {
+    pub async fn roll(&mut self) -> Result<Roll> { self.roll_for(RollCause::Segment).await }
+
+    /// The roll that lets the keepers release this segment's bytes ([`super::log_pressure`]). It waits for an unpublished
+    /// cut as an age roll does, and leaves the boundary cut's upload to the writer loop, which serves writes meanwhile.
+    pub(super) async fn roll_for_space(&mut self) -> Result<Roll> { self.roll_for(RollCause::Space).await }
+
+    async fn roll_for(&mut self, cause: RollCause) -> Result<Roll> {
         let status = self.database.seat_status();
-        if !status.needs_reseal() {
+        if cause == RollCause::Segment && !status.needs_reseal() {
             return Ok(Roll::NotDue);
         }
         let cut_pending = self.database.seat.phase.prefix().is_some_and(|state| state.cut.is_some());
@@ -1211,7 +1221,7 @@ impl SeatLifecycle<'_> {
                     // An interrupted append may have left this epoch recovering. Settle the durable prefix
                     // after the roll before reporting a serving writer that can cover the old segment.
                     self.database.writes().recover_writer().await?;
-                    self.database.flush_writer().cut_owed_boundary().await
+                    self.database.flush_writer().cut_owed_boundary(cause == RollCause::Segment).await
                 }.await;
                 if let Err(error) = opened {
                     // The fresh continuing segment is already installed on the seat; withdraw so no
@@ -1329,7 +1339,16 @@ fn take_reusable_prewarmed(
     }
 }
 
-/// Whether a due roll waits: only one the segment's age alone calls for, while a cut is unpublished, since the fresh
+/// Why a writer rolls its segment in place.
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum RollCause {
+    /// The segment is at its lifetime or record count, or lost a member ([`SeatStatus::needs_reseal`]).
+    Segment,
+    /// The log must release bytes.
+    Space,
+}
+
+/// Whether a due roll waits: only one the segment's age or the log's bytes call for, while a cut is unpublished, since the fresh
 /// segment's boundary cut would supersede that cut and discard its upload. A liveness rule; safety never rests on it.
 pub(super) fn roll_waits(cut_pending: bool, forced: bool) -> bool {
     cut_pending && !forced

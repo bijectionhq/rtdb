@@ -396,7 +396,7 @@ impl Writes<'_> {
             return Ok(());
         }
         self.recover_prefix().await?;
-        Box::pin(self.database.flush_writer().cut_owed_boundary()).await
+        Box::pin(self.database.flush_writer().cut_owed_boundary(true)).await
     }
 
     async fn recover_prefix(&mut self) -> Result<()> {

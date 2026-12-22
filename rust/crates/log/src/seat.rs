@@ -1073,6 +1073,12 @@ impl Seat {
         })
     }
 
+    /// Whether too few members of this segment last answered that they have space for a quorum of new segments. It is
+    /// advice from the latest append answers, so it is false on a fresh segment and stays as it was between appends.
+    pub fn crowded(&self) -> bool {
+        self.held.try_read().is_ok_and(|held| held.as_ref().is_some_and(|writer| writer.crowded()))
+    }
+
     /// When [`Self::needs_reseal`] turns true by the segment's age alone: one [`roll_lead`] before its lifetime. It is on
     /// the scheduling clock, which stops during a host suspend, so it only decides when a roll starts early. The
     /// lifetime itself ends on Logkeeper's writer, whose `needs_reseal` and appends count the suspend.

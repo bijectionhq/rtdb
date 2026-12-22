@@ -1560,6 +1560,55 @@ async fn collector_resume_cannot_delete_a_key_while_writer_drop_is_refused_as_ne
     assert_eq!(log.segments.read(&segment, segment.genesis.base, 1).await.unwrap().records.len(), 1);
 }
 
+/// A keeper that will not release the sealed segments: the writer goes on ending segments by their own bytes, stops there,
+/// and client writes are refused until the hold ends. Relief then finishes without another write or a clock tick.
+#[tokio::test]
+async fn a_held_segment_stops_the_rolls_and_refuses_clients_until_it_is_released() {
+    use super::log_pressure::{accepted, payload};
+    struct Held { maintenance: Arc<dyn logkeeper_contract::Maintenance>, held: std::sync::atomic::AtomicBool }
+    impl logkeeper_contract::Maintenance for Held {
+        fn fence<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, logkeeper_contract::WriteResult<logkeeper_contract::FenceCertificate>> {
+            self.maintenance.fence(segment)
+        }
+        fn trim<'a>(&'a self, segment: &'a SegmentRef, coverage: &'a Checkpoint) -> BoxFuture<'a, logkeeper_contract::WriteResult<()>> {
+            self.maintenance.trim(segment, coverage)
+        }
+        fn drop_segment<'a>(&'a self, segment: &'a SegmentRef, coverage: &'a Checkpoint) -> BoxFuture<'a, logkeeper_contract::WriteResult<()>> {
+            if self.held.load(std::sync::atomic::Ordering::SeqCst) {
+                return Box::pin(async move { Err(WriteError::Definite(Refusal::Needed { through: coverage.through })) });
+            }
+            self.maintenance.drop_segment(segment, coverage)
+        }
+    }
+
+    let cell = Cell::with_limits(rtdb_catalog::Limits { unpublished_bytes: 256 << 10, l0_files_per_table: 64 });
+    let world = Mem::new();
+    let (mut handle, cold) = born(&cell, &world).await;
+    handle.limits = rtdb_log::CellLimits::from_quiet_ms(100, 1 << 20, 1 << 20);
+    let hold = Arc::new(Held { maintenance: handle.maintenance.clone(), held: true.into() });
+    handle.maintenance = hold.clone();
+    let writer = wake(&cell, &handle, cold).await;
+    let pipeline = crate::WriterHandle::new(writer);
+    let mut segments = BTreeSet::from([segment(&handle).await.id]);
+    let mut row = 0;
+    let refused = loop {
+        row += 1;
+        assert!(row < 250, "the client ceiling was never reached");
+        let sent = pipeline.transact(put(row, i64::from(row), &payload(u64::from(row), 12 << 10))).await;
+        segments.insert(segment(&handle).await.id);
+        if let Err(error) = sent { break error; }
+    };
+    assert_eq!(refused.code, crate::errors::LOG_FLUSH_PRESSURE);
+    assert!(segments.len() <= 5, "a segment ends once per quarter of the quota, not once per refusal: {}", segments.len());
+    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    let settled = segment(&handle).await.id;
+    tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+    assert_eq!(segment(&handle).await.id, settled, "no roll repeats while nothing can be released");
+    hold.held.store(false, std::sync::atomic::Ordering::SeqCst);
+    tokio::time::timeout(std::time::Duration::from_secs(90), accepted(&pipeline, row, 12 << 10)).await
+        .expect("the writer retries the drop by itself");
+}
+
 struct NeededDrop {
     maintenance: Arc<dyn logkeeper_contract::Maintenance>,
     entered: tokio::sync::Notify,

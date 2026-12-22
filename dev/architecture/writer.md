@@ -172,6 +172,19 @@ The writer preserves table order and starts the next due prefix after publicatio
 The flow trace reports group growth, phase duration, net byte changes and estimated ingestion.
 These observations do not enter the replicated log.
 
+### Releasing retained log
+
+`pipeline/log_pressure.rs` decides how a writer releases log bytes.
+The keepers release a log by whole sealed segments, and client appends stop at three quarters of the quota, so a segment ends when it alone holds a quarter (`rtdb_log::roll_bytes`).
+A quota refusal, an append every keeper refused and `Seat::crowded` set one state, `LogPressure`.
+`LogLoad::relief` picks one step from the applied prefix: `Publish`, `Cut`, `Roll`, `Drop` or `Probe`.
+`Writer::run` runs that step ahead of `input.recv` and asks again.
+`ReliefSchedule` repeats a step at once only if the segment, the log floor or the newest root moved, and backs off to 32 s otherwise.
+The covered drop normally runs as the last phase of the boundary cut's own checkpoint; `Drop` is the retry when that phase could not finish.
+A due roll holds back the next policy cut, since back-to-back cuts would leave no instant without one.
+A history pin, a fork, a suspension, a checkpoint that does not finish or keepers that do not answer can still hold a sealed segment.
+Clients may then be refused `rtdb/log-flush-pressure` until the hold ends.
+
 ## Policy flush preparation
 
 `FlushRead::settled_authority` reads the actor's current serving epoch, applied fold, acknowledged end, speculative queue and physical reservation cursor.

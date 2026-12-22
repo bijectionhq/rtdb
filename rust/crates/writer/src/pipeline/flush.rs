@@ -1117,7 +1117,7 @@ impl FlushWriter<'_> {
     /// Once its log rolled (IDEAL §0.1, every `D_SEG`), the writer drops the rolled segments whose boundary roots are
     /// registered, and collects. The boundary cut of each segment's claim produces the root a drop needs; nothing here
     /// cuts, publishes or rolls. A parked database holds no segment open and needs none.
-    async fn cover_rolled(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
+    pub(super) async fn cover_rolled(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
         let Some(stand) = self.database.db_log.seat().map(|seat| seat.stand()) else { return Ok(()) };
         if stand.tail.is_empty() {
             // A parked predecessor can still supply the covering checkpoint.
@@ -1572,9 +1572,9 @@ impl FlushWriter<'_> {
 
     /// Appends the boundary cut the seat's segment owes, when it continues a sealed segment and holds nothing yet, and
     /// publishes its root at once when it froze nothing: a roll in place, or an append's recovery that sealed the writer
-    /// onward, opens the fresh segment so. A cut that does not land withdraws the writer, since nothing else may open
-    /// the segment.
-    pub(super) async fn cut_owed_boundary(&mut self) -> Result<()> {
+    /// onward, opens the fresh segment so. With `uploading` it also uploads what the cut froze; otherwise the writer loop
+    /// does that next. A cut that does not land withdraws the writer, since nothing else may open the segment.
+    pub(super) async fn cut_owed_boundary(&mut self, uploading: bool) -> Result<()> {
         let SegmentOpening::Boundary(end) = self.database.segment_opening()? else { return Ok(()) };
         let cut = match self.database.authority() {
             Ok(writer_epoch) => self.cut_boundary(writer_epoch, Lsn(end.0)).await.map(|()| writer_epoch),
@@ -1582,7 +1582,7 @@ impl FlushWriter<'_> {
         };
         match cut {
             Ok(writer_epoch) => {
-                self.complete_boundary(writer_epoch, true).await;
+                self.complete_boundary(writer_epoch, uploading).await;
                 Ok(())
             }
             Err(error) => {

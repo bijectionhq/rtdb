@@ -104,6 +104,7 @@
 -- A claim that owes a birth's still unwritten genesis append (opened from an Empty, Fork or Imported birth root) appends it first instead, and its birth root is the basis at E.
 -- The boundary cut is appended after the writer is installed and before fence enrollment or any admitted write.
 -- A self-roll appends it as the first record on its fresh segment, ahead of any queued batch.
+-- A roll for space leaves its upload to the writer loop, which starts it next and serves writes meanwhile; the writer loop also starts any boundary cut left pending over a sealed segment.
 -- At the append site the current seat must still continue a sealed segment and its base must immediately follow the promised end.
 -- The live prefix must equal that end.
 -- A flush cut encodes its optional transaction before exactly one tip in canonical protobuf field order.
@@ -225,7 +226,7 @@
 -- The parked segment is outside the rolled tail and incurs no boundary cut.
 -- A punctured key needs no further drop, while a failed sealed read or drop refuses the open and an unconfirmed retirement reports park-tail-retained.
 -- A park only publishes the roots its flush loop owes, then drops the rolled tail under them, and refuses park-tail-retained while a drop answered Needed or Pending leaves a segment.
--- A self-roll due by the segment's age alone waits while any cut is unpublished; a forced roll (quarantine, a lost or fencing member, the hard lifetime or record count) never waits.
+-- A self-roll due by the segment's age alone, or by its bytes or log pressure (writer.allium), waits while any cut is unpublished; a forced roll (quarantine, a lost or fencing member, the hard lifetime or record count) never waits.
 -- Replay publishes its candidate only after residency and the final fold succeed.
 -- A persisted name retired through schema evolution requires a replacement identity and refusal of the previous identity.
 -- The dedicated turn edit has its own base section in rtdb.fold.DedicatedTurnEdit.

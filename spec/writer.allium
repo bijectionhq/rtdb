@@ -705,6 +705,16 @@ rule GroupCommitQueuedWrites {
     -- The log limits of a quota T, with r = min(T/16, 4096) bytes, rise by class: Client T - T/4, Control T - 3r, Settlement T - 2r and Flush T - r.
     -- Client is the class of every application batch, history pin placement or renewal and turn reservation or redemption, so no client command can take the headroom above T - T/4.
     -- Ending a turn, releasing a hold or pin and every publication or cut that lets the keepers trim keep their classes above the client limit; a lapse recorded with a redemption travels in the redemption's client group.
+    -- When too few keepers have space for a quorum, client commands and settings that can be changed later (the history window, the census register) are refused log flush pressure at any stock, while owed work, releases and publications still go.
+    -- A segment comes due to roll when it alone holds T/4 bytes, at least one, and some record in it is not a publication, a cut or a bare Beacon; it waits for an unpublished cut as an age roll does.
+    -- A quota refusal, an append every keeper refused and crowded keepers are one pressure state, kept across the writers a seat installs, with one relief path: publish the pending cut, cut and publish the rows live when pressure was noted, roll, publish the boundary root, drop the sealed segments.
+    -- A forced roll does not supersede an unpublished cut, since that cut's root may be what the drop needs. A fence, an unknown append, a refused append or a lifetime still forces a roll at once.
+    -- Under pressure the segment rolls early only when it holds work and, unless keepers are crowded, at least T/16 bytes.
+    -- The writer loop runs the next step before it takes more writes, at once when the log floor, the segment or the newest root moved since that step last ran, and otherwise after 1 s doubling to 32 s.
+    -- Pressure ends when keepers are not crowded and the stock fell below the stock at which it was noted, or nothing is left to release.
+    -- Crowded keepers report space only in an append's answer, so a writer with nothing left to release appends a Beacon on that backoff to ask.
+    -- What still holds the log: a history pin or fork that keeps a sealed segment needed, a suspension's unread segments, a checkpoint that does not finish, and keepers that do not answer a drop. While one of them lasts, segments still end once per T/4 bytes, no early roll repeats, and client commands may be refused.
+    -- An append above T/4 is admitted while it fits the Client limit, and an append above the Client limit less the least stock a database retains is always refused.
     -- A group over its limit is refused log flush pressure before it takes a position, leaving the cursor and the charge unchanged and noting flush pressure.
     -- That refusal is definite and unsent: a writer serving at its prefix with no fence or unknown outcome seen resets locally and keeps serving instead of entering recovery.
     -- A cursor pin's acknowledgement advance is a history pin renewal, so under flush pressure a feed reader's acknowledgement can be refused, and a pin not renewed before its expiry lapses (cut retired).

@@ -76,6 +76,7 @@ use super::adapter_submit::not_seat;
 use super::replay::Recorded;
 use rtdb_tx::adapter::{AdapterSubmitOptions, SubmitScope};
 
+use super::log_pressure::{Relief, ReliefSchedule};
 use super::flush::{CheckpointOwner, CutWork, DROP_ATTEMPTS, PreparedCut, PreparedPublication, PreparedRoot, PreparedTables, PublicationBasis, SegmentEvidence, UploadedCut};
 use super::{
     Entry, LogAppend, LogBudget, AppendAuthority, WriterCore, Parked, Role,
@@ -1872,6 +1873,7 @@ impl Writer {
         let mut recovery_ship: Option<futures::future::BoxFuture<'static, (SegmentId, Result<()>)>> = None;
         let mut recovery_schedule = RecoveryShipSchedule::default();
         let mut writer_recovery_schedule = WriterRecoverySchedule::default();
+        let mut relief_schedule = ReliefSchedule::default();
         // An idle hold lease that failed to end is retried a lease later, while the writer goes on serving.
         let mut hold_retry: Option<Tick> = None;
         #[cfg(test)]
@@ -1900,6 +1902,9 @@ impl Writer {
                     .and_then(|delay| now.checked_add(delay))
                     .map(|deadline| retry_cut.map_or(deadline, |retry| deadline.max(retry)))
             } else { None };
+            // An upload in flight is itself a step. Its completion comes back here.
+            let relief = if cuts.is_active() { None } else { database.log_relief(false) };
+            let relief_due = relief.map(|mark| relief_schedule.due(mark, monotonic.now()));
             let submission = {
                 let CutLifecycle { upload, waiting } = &mut cuts;
                 if let Some(control) = pending.take() {
@@ -1928,6 +1933,15 @@ impl Writer {
                         status.publish(&database);
                         continue;
                     }
+                    // Ahead of fresh writes: under pressure they would only be refused, and a due segment must end while
+                    // there is still room for the cut and root that release it.
+                    () = async { monotonic.sleep_until(relief_due.expect("armed log relief")).await }, if relief_due.is_some() => {
+                        let mark = relief.expect("armed log relief");
+                        *upload = relieve_log(&mut database, mark.step).await;
+                        relief_schedule.ran(mark, monotonic.now());
+                        status.publish(&database);
+                        continue;
+                    }
                     submission = input.recv(), if !upload.as_ref().is_some_and(|task| pressure || task.blocks_intake()) => match submission {
                         Some(submission) => submission,
                         None => return,
@@ -1938,7 +1952,9 @@ impl Writer {
                         continue;
                     }
                     uploaded = async { upload.as_mut().expect("guarded by the branch condition").ready().await }, if upload.is_some() => {
-                        *upload = Box::pin(finish_cut(&mut database, &status, uploaded, waiting, Continuation::IfDue)).await;
+                        // A successor cut would start before this one's drop and hold back a due roll without end.
+                        let next = if database.log_roll_next(&relief_schedule, monotonic.now()) { Continuation::Drain } else { Continuation::IfDue };
+                        *upload = Box::pin(finish_cut(&mut database, &status, uploaded, waiting, next)).await;
                         if upload.is_none() {
                             // A finite, frozen schedule: no later publication or policy cut can overtake these replies.
                             let mut interleaved = false;
@@ -1964,7 +1980,9 @@ impl Writer {
                                     Box::pin(turn.commit(&mut database, &status)).await;
                                 }
                             }
-                            if pending.is_none() && database.settled_prefix().is_ok_and(|prefix| interleaved || prefix.bytes_due()) {
+                            if pending.is_none() && !database.log_roll_next(&relief_schedule, monotonic.now())
+                                && database.settled_prefix().is_ok_and(|prefix| interleaved || prefix.bytes_due())
+                            {
                                 *upload = start_cut(&mut database).await;
                                 status.publish(&database);
                             }
@@ -2069,7 +2087,7 @@ impl Writer {
                 Submission::Write(work) if work.batchable() => {
                     Box::pin(burst(&mut database, &status, &mut input, &mut barrier, &mut controls, &mut pending,
                         &mut revocations, work, submission::Turn::Foreground(cuts.task()))).await;
-                    if !cuts.is_active() {
+                    if !cuts.is_active() && !database.log_roll_next(&relief_schedule, monotonic.now()) {
                         cuts.set_task(start_cut(&mut database).await);
                         status.publish(&database);
                     }
@@ -2089,7 +2107,7 @@ impl Writer {
                         resolved.receipt
                     });
                     Box::pin(origin.reply(&database, result)).await;
-                    if !cuts.is_active() {
+                    if !cuts.is_active() && !database.log_roll_next(&relief_schedule, monotonic.now()) {
                         cuts.set_task(start_cut(&mut database).await);
                         status.publish(&database);
                     }
@@ -2291,8 +2309,38 @@ impl CutTask {
 
 /// Captures a flush cut between append groups, then uploads its files while the actor accepts more work.
 async fn start_cut(database: &mut WriterCore) -> Option<CutTask> {
+    start_cut_for(database, super::flush::Trigger::Policy).await
+}
+
+/// Runs one step of the log's relief path at a settled prefix, and returns the upload it began.
+async fn relieve_log(database: &mut WriterCore, step: Relief) -> Option<CutTask> {
     let epoch = database.settled_prefix().ok()?.authority;
-    match Box::pin(database.flush_writer().begin_cut(epoch, super::flush::Trigger::Policy)).await {
+    let done = match step {
+        // A floor raise the boundary root would absorb unseen finishes first, and may publish that root itself.
+        Relief::Publish => match Box::pin(database.flush_writer().finish_raised_floor(epoch)).await {
+            Ok(None) => return Box::pin(start_cut(database)).await,
+            published => published.map(drop),
+        },
+        // The policy's thresholds do not apply: the roll that follows needs these rows in a root.
+        Relief::Cut => return Box::pin(start_cut_for(database, super::flush::Trigger::Park)).await,
+        Relief::Roll => Box::pin(database.seat_lifecycle().roll_for_space()).await.map(|rolled| {
+            // The seat holds no capability to append with. Vacating it wakes residency, which opens the next writer. A
+            // fenced segment keeps its writer: residency reseals with it.
+            if rolled == super::Roll::Lost { database.writes().withdraw_writer(); }
+        }),
+        Relief::Drop => Box::pin(database.flush_writer().cover_rolled(epoch)).await,
+        Relief::Probe => Box::pin(database.writes().append_control(epoch, Record::Beacon)).await,
+    };
+    if let Err(error) = done {
+        tracing::warn!(code = %error.code.name, ?step, "The log could not release space; the writer retries");
+        Box::pin(database.writes().recover_after_failure()).await;
+    }
+    None
+}
+
+async fn start_cut_for(database: &mut WriterCore, trigger: super::flush::Trigger) -> Option<CutTask> {
+    let epoch = database.settled_prefix().ok()?.authority;
+    match Box::pin(database.flush_writer().begin_cut(epoch, trigger)).await {
         Ok(cut) => cut.map(|cut| {
             let now = database.monotonic().now();
             let used = database.write_state.unpublished.unpublished();
@@ -3005,7 +3053,6 @@ impl Writes<'_> {
             next,
             sequencer,
             acknowledged: state.head,
-            flush_pressure: false,
         };
         self.database.seat.phase.occupy(writer)
     }
@@ -3056,9 +3103,7 @@ impl Writes<'_> {
     }
 
     pub(super) fn note_flush_pressure(&mut self) {
-        if let Some(writer) = self.database.seat.phase.writer_mut()
-            && !std::mem::replace(&mut writer.flush_pressure, true)
-        {
+        if self.database.note_log_pressure() {
             self.database.applied.send_modify(|_| {});
             let notify = self.database.on_progress.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
             if let Some(notify) = notify { notify(); }
@@ -3480,6 +3525,7 @@ impl WriteView<'_> {
         LogBudget {
             byte_limit: self.database.db_log.quota_bytes(),
             retained_bytes: state.retained_bytes(),
+            crowded: self.database.log_crowded(),
         }
     }
 
