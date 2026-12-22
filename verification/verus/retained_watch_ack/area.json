@@ -1,5 +1,5 @@
 {
-  "summary": "The pending deque stays strictly ordered across arbitrary staging, withheld applications, retirement and withdrawal. One indexed boundary lookup selects exactly the eligible prefix. Its timed cut determines the conflict position, signed live-index key and physical receipt origin. Each confirmed frame binds the complete request and retry slot to its waiter. Replays, reservation guards and transient adapter answers are excluded from staging and original-frame release. Directly check the native Receipt, typed Evidence variants and original-at-cut test. Payloads copied through without inspection have separate opaque carriers. A lookup consumes its original receipt and sets the replay flag while preserving every other field. Distinct originals stay distinct, repeated replay is idempotent and no replay is eligible at any new cut. A deterministic retirement projection commutes with replay and preserves request locality. Serial and sparse dispatch inspect the typed receipt directly. They agree after any earlier requests on a valid batch. Malformed batches and exhausted cursors withhold every reply. A sparse cursor consists of the pending receipt sequence and the gap before its first member. This state is the exact quotient for all finite key probes. A fixed one-row family needs one code per possible gap, with a 64-bit worst case on the standalone selector's signed input range. The applied writer checks every pending predecessor and owner against the returned receipts, with exact first-failure attribution. The same replacement supplies the observed endpoint and becomes the entire durable state on success. Any failure leaves both the durable state and the pending queue intact. Typed projections of the heads, staged write and batch, and equality of nested receipt values are parameters. Retry slots are ordered by namespace presence, then namespace bytes, then the complete ledger word. The native PartialEq, PartialOrd and Ord implementations induce exactly slot equality and satisfy the ordered collection laws.",
+  "summary": "The pending deque stays strictly ordered across arbitrary staging, withheld applications, retirement and withdrawal. The queue owns a retry index equal to precisely its distinct pending namespace and ledger-word pairs. Duplicate refusal precedes non-advancing order. Batch and metadata edits preserve the complete slot sequence, cuts and writes. One indexed boundary lookup selects exactly the eligible prefix. Its timed cut determines the conflict position, signed live-index key and physical receipt origin. Each confirmed frame binds the complete request and retry slot to its waiter. Replays, reservation guards and transient adapter answers are excluded from staging and original-frame release. Directly check the native Receipt, typed Evidence variants and original-at-cut test. Payloads copied through without inspection have separate opaque carriers. A lookup consumes its original receipt and sets the replay flag while preserving every other field. Distinct originals stay distinct, repeated replay is idempotent and no replay is eligible at any new cut. A deterministic retirement projection commutes with replay and preserves request locality. Serial and sparse dispatch inspect the typed receipt directly. They agree after any earlier requests on a valid batch. Malformed batches and exhausted cursors withhold every reply. A sparse cursor consists of the pending receipt sequence and the gap before its first member. This state is the exact quotient for all finite key probes. A fixed one-row family needs one code per possible gap, with a 64-bit worst case on the standalone selector's signed input range. The applied writer checks every pending predecessor and owner against the returned receipts, with exact first-failure attribution. The same replacement supplies the observed endpoint and becomes the entire durable state on success. Any failure leaves both the durable state and the pending queue intact. Typed projections of the heads, staged write and batch, and equality of nested receipt values are parameters. Retry slots are ordered by namespace presence, then namespace bytes, then the complete ledger word. The native PartialEq, PartialOrd and Ord implementations induce exactly slot equality and satisfy the ordered collection laws.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/writer/append.rs",
     "rust/crates/writer/src/pipeline/writer/row_deadlines.rs",
@@ -92,7 +92,6 @@
     "proof::order::Pending::owns_original": "rust/crates/writer/src/speculation/applied.rs",
     "proof::applied::commit": "rust/crates/writer/src/speculation/applied.rs",
     "proof::apply::installed": "verification/verus/retained_watch_ack/apply.rs",
-    "proof::order::retire_first": "rust/crates/writer/src/speculation/order.rs",
     "proof::order::retire": "rust/crates/writer/src/speculation/order.rs",
     "proof::order::subrange_order": "rust/crates/writer/src/speculation/order.rs",
     "proof::order::withdraw_from": "rust/crates/writer/src/speculation/order.rs",
@@ -128,7 +127,13 @@
     "proof::identity::TxKey::cmp": "rust/crates/tx/src/model/slot_order.rs",
     "proof::identity::TxKey::ordered_slots": "rust/crates/tx/src/model/slot_order.rs",
     "proof::identity::TxKey::clone": "rust/crates/tx/src/model/identity.rs",
-    "proof::ledger::RetryIdentity::clone": "rust/crates/value/src/retry_identity/ledger.rs"
+    "proof::ledger::RetryIdentity::clone": "rust/crates/value/src/retry_identity/ledger.rs",
+    "proof::order::Queue::new": "rust/crates/writer/src/speculation/order.rs",
+    "proof::order::Queue::entries": "rust/crates/writer/src/speculation/order.rs",
+    "proof::order::Queue::is_deciding": "rust/crates/writer/src/speculation/order.rs",
+    "proof::order::Queue::edit": "rust/crates/writer/src/speculation/order.rs",
+    "proof::order::remove_name": "rust/crates/writer/src/speculation/order.rs",
+    "proof::order::pop": "rust/crates/writer/src/speculation/order.rs"
   },
   "controls": {
     "accept_a_different_group_head": {
@@ -1494,8 +1499,8 @@
     "stage_allow_duplicate": {
       "mutate": [{
         "file": "rust/crates/writer/src/speculation/order.rs",
-        "find": "q[n - 1].position() >= decision.position()",
-        "replace": "q[n - 1].position() > decision.position()"
+        "find": "q.entries[n - 1].position() >= decision.position()",
+        "replace": "q.entries[n - 1].position() > decision.position()"
       }],
       "expect": [{
         "file": "rust/crates/writer/src/speculation/order.rs",
@@ -1510,8 +1515,8 @@
     "stage_forbid_first": {
       "mutate": [{
         "file": "rust/crates/writer/src/speculation/order.rs",
-        "find": "if n != 0 && q[n - 1].position()",
-        "replace": "if n == 0 || q[n - 1].position()"
+        "find": "if n != 0 && q.entries[n - 1].position()",
+        "replace": "if n == 0 || q.entries[n - 1].position()"
       }],
       "expect": [{
         "file": "rust/crates/writer/src/speculation/order.rs",
@@ -1522,8 +1527,8 @@
     "stage_return_wrong_tail": {
       "mutate": [{
         "file": "rust/crates/writer/src/speculation/order.rs",
-        "find": "Some(&q[n])",
-        "replace": "Some(&q[0])"
+        "find": "Ok(&q.entries[n])",
+        "replace": "Ok(&q.entries[0])"
       }],
       "expect": [{
         "file": "rust/crates/writer/src/speculation/order.rs",
@@ -1534,8 +1539,8 @@
     "prefix_forbid_exact_tail": {
       "mutate": [{
         "file": "rust/crates/writer/src/speculation/order.rs",
-        "find": "if count == 0 || count > q.len()",
-        "replace": "if count == 0 || count >= q.len()"
+        "find": "if count == 0 || count > q.entries.len()",
+        "replace": "if count == 0 || count >= q.entries.len()"
       }],
       "expect": [{
         "file": "rust/crates/writer/src/speculation/order.rs",
@@ -1562,8 +1567,8 @@
     "prefix_choose_start": {
       "mutate": [{
         "file": "rust/crates/writer/src/speculation/order.rs",
-        "find": "let cut = q[count - 1].cut();",
-        "replace": "let cut = q[0].cut();"
+        "find": "let cut = q.entries[count - 1].cut();",
+        "replace": "let cut = q.entries[0].cut();"
       }],
       "expect": [{
         "file": "rust/crates/writer/src/speculation/order.rs",
@@ -1578,12 +1583,16 @@
     "retire_from_tail": {
       "mutate": [{
         "file": "rust/crates/writer/src/speculation/order.rs",
-        "find": "let first = q.pop_front();",
-        "replace": "let first = q.pop_back();"
+        "find": "End::First => q.entries.pop_front()?,",
+        "replace": "End::First => q.entries.pop_back()?,"
       }],
       "expect": [{
         "file": "rust/crates/writer/src/speculation/order.rs",
-        "function": "retire_first",
+        "function": "pop",
+        "category": "assertion failed"
+      }, {
+        "file": "rust/crates/writer/src/speculation/order.rs",
+        "function": "pop",
         "category": "postcondition not satisfied"
       }]
     },
@@ -1602,8 +1611,8 @@
     "withdraw_above_only": {
       "mutate": [{
         "file": "rust/crates/writer/src/speculation/order.rs",
-        "find": "q[q.len() - 1].position() >= position",
-        "replace": "q[q.len() - 1].position() > position"
+        "find": "q.entries[q.entries.len() - 1].position() >= position",
+        "replace": "q.entries[q.entries.len() - 1].position() > position"
       }],
       "expect": [{
         "file": "rust/crates/writer/src/speculation/order.rs",
@@ -2382,8 +2391,8 @@
     "applied_read_first": {
       "mutate": [{
         "file": "rust/crates/writer/src/speculation/applied.rs",
-        "find": "let entry = &q[i];",
-        "replace": "let entry = &q[0];"
+        "find": "let entry = &q.entries()[i];",
+        "replace": "let entry = &q.entries()[0];"
       }],
       "expect": [{
         "file": "rust/crates/writer/src/speculation/applied.rs",
@@ -2664,6 +2673,157 @@
         "file": "rust/crates/value/src/retry_identity/ledger.rs",
         "function": "clone",
         "category": "postcondition not satisfied"
+      }]
+    },
+    "decision_duplicate_order": {
+      "defect": "Change a duplicate decision at a stale version into a regression.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/speculation/order.rs",
+        "find": "return Err(Refused::Occupied);",
+        "replace": "return Err(Refused::Regressed);"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/speculation/order.rs",
+        "function": "stage",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "decision_skip_slot": {
+      "defect": "Append a new write using a pending slot.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/speculation/order.rs",
+        "find": "if q.is_deciding(&decision.key)",
+        "replace": "if false && q.is_deciding(&decision.key)"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/speculation/order.rs",
+        "function": "stage",
+        "category": "assertion failed"
+      }, {
+        "file": "rust/crates/writer/src/speculation/order.rs",
+        "function": "stage",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "decision_reset_index": {
+      "defect": "Discard other pending slots on staging.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/speculation/order.rs",
+        "find": "Ok(&q.entries[n])",
+        "replace": "q.slots = BTreeSet::new();\n    Ok(&q.entries[n])"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/speculation/order.rs",
+        "function": "stage",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "decision_unscoped": {
+      "defect": "Drop a receipt namespace when reserving its decision.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/speculation/order.rs",
+        "find": "let slot = decision.key.clone();",
+        "replace": "let slot = TxKey { namespace: None, key: decision.key.key.clone() };"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/speculation/order.rs",
+        "function": "stage",
+        "category": "assertion failed"
+      }]
+    },
+    "decision_reversed": {
+      "defect": "Report an absent key as pending and an occupied key as free.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/speculation/order.rs",
+        "find": "\n        present\n",
+        "replace": "\n        !present\n"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/speculation/order.rs",
+        "function": "is_deciding",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "decision_wrong_edit": {
+      "defect": "Change the first pending record instead of the selected record.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/speculation/order.rs",
+        "find": "let p = &mut self.entries[i];",
+        "replace": "let p = &mut self.entries[0];"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/speculation/order.rs",
+        "function": "edit",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "decision_skip_release": {
+      "defect": "Keep a discharged key in the pending index.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/speculation/order.rs",
+        "find": "let _found = q.slots.remove(&entry.key);",
+        "replace": "let _found = q.slots.contains(&entry.key);"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/speculation/order.rs",
+        "function": "pop",
+        "category": "precondition not satisfied"
+      }]
+    },
+    "decision_erase_suffix": {
+      "defect": "Clear every retry slot when discharging one.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/speculation/order.rs",
+        "find": "    Some(entry)\n",
+        "replace": "    q.slots = BTreeSet::new();\n    Some(entry)\n"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/speculation/order.rs",
+        "function": "pop",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "decision_withdraw_front": {
+      "defect": "Withdraw the earliest key before later ones.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/speculation/order.rs",
+        "find": "End::Last => q.entries.pop_back()?,",
+        "replace": "End::Last => q.entries.pop_front()?,"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/speculation/order.rs",
+        "function": "pop",
+        "category": "assertion failed"
+      }, {
+        "file": "rust/crates/writer/src/speculation/order.rs",
+        "function": "pop",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "decision_slot_probe": {
+      "defect": "Match retry bytes without the namespace in a pending probe.",
+      "mutate": [{
+        "file": "verification/verus/retained_watch_ack/proof.rs",
+        "find": "k.namespace == key.namespace && k.key.wire() == key.key.wire()",
+        "replace": "k.key.wire() == key.key.wire()"
+      }],
+      "expect": [{
+        "file": "verification/verus/retained_watch_ack/proof.rs",
+        "function": "pending_history",
+        "category": "assertion failed"
+      }]
+    },
+    "decision_prefix_probe": {
+      "defect": "Report the wrong batch after an edit.",
+      "mutate": [{
+        "file": "verification/verus/retained_watch_ack/proof.rs",
+        "find": "(before[i as int].parts().0, batch, before[i as int].parts().2, meta)",
+        "replace": "before[i as int].parts()"
+      }],
+      "expect": [{
+        "file": "verification/verus/retained_watch_ack/proof.rs",
+        "function": "pending_history",
+        "category": "assertion failed"
       }]
     }
   }

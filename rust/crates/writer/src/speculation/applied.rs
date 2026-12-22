@@ -8,7 +8,7 @@ use rtdb_value::{
     coord::{TimedCut, Version},
     position::{TransactionKey, same_tx_basis},
 };
-use std::collections::VecDeque;
+
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -109,6 +109,7 @@ verus! {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires obs@.describes(old(q)@, inspect, same, view),
     ensures
+        old(q).indexed() ==> final(q).indexed(),
         ({
             let (applied, folded, after) = (obs@.head)(next);
             let before = (obs@.head)(*old(durable)).2;
@@ -127,7 +128,7 @@ verus! {
         },
 ))]
 pub(super) fn commit<B, W, M, F, E, D, H>(
-    q: &mut VecDeque<Pending<B, W, M>>, receipts: &[Receipt], through: Version,
+    q: &mut order::Queue<B, W, M>, receipts: &[Receipt], through: Version,
     durable: &mut D, next: D, view: H, inspect: F, same: E,
     #[cfg(verus_keep_ghost)] obs: Ghost<Observation<D>>,
 ) -> Result<Vec<Pending<B, W, M>>, Failure>
@@ -162,7 +163,7 @@ where
         decreases receipts.len() - i,
     ))]
     while i < receipts.len() {
-        let entry = &q[i];
+        let entry = &q.entries()[i];
         let receipt = &receipts[i];
         let (parent, key, decided, namespace) = inspect(entry);
         #[cfg(verus_keep_ghost)]

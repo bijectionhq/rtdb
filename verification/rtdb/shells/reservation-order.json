@@ -63,7 +63,7 @@
         "rust/crates/writer/src/speculation.rs"
       ],
       "require": {
-        "withdrawing a published tail ends its speculative generation": "pub fn end_generation_and_withdraw_from\\(&mut self, position: u64\\) -> Vec<TxKey> \\{\\s*self\\.next_generation\\(\\);\\s*let dropped = order::withdraw_from\\(&mut self\\.in_flight, position\\);"
+        "withdrawing a published tail ends its speculative generation": "pub fn end_generation_and_withdraw_from\\(&mut self, position: u64\\) -> Vec<TxKey> \\{\\s*self\\.next_generation\\(\\);\\s*order::withdraw_from\\(&mut self\\.in_flight, position\\)\\s*\\}"
       }
     },
     {

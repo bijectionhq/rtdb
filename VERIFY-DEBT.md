@@ -1557,3 +1557,11 @@ Written, not run (no cargo, no terraform under the owner rule):
   Unexecuted shell checks include `python3.14 -B verification/rtdb/shell_gate.py registered-retained-roots` and `python3.14 -B verification/rtdb/shell_gate.py --selftest`.
   The production Verus controls for `RootCheckpoint::open`, `RootHistory::resume_seal` and `RootRegister::resume_seals` replace source patterns inside these functions.
   The theorem observes arbitrary independent decoded inputs. Fetching, decoding, authenticating and selecting the two inputs remain separate obligations.
+- refactor(writer): make the pending queue own its exact retry index.
+  The native scenarios a_deciding_slot_outlives_generation_changes_until_adoption,
+  the_prefix_endpoint_is_exact_across_gaps_and_mixed_retirements and
+  failed_adoption_keeps_the_suffix_and_retry_identity_until_withdrawal remain unexecuted.
+  Caller controls for funded-clock-range, group-commit, multi-replay, reservation-order,
+  scoped-erase, window-pending, witnessed-assignment and xact-grouped remain unexecuted.
+  The slot and order proofs use Verus standard collection contracts.
+  The outer actor's operation selection, edits and receipt dispatch remain separate.

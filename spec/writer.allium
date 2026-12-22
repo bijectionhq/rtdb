@@ -1537,6 +1537,10 @@ entity CensusFencedAppend {
 -- A validation or unrecorded refusal is request-local even without a guard and even at the expected cut.
 -- Staging, publication and retained reads use the same pair of namespace and complete retry ledger word.
 -- Pending versions increase strictly, including across holes left by non-transaction frames.
+-- Each pending slot occurs exactly once and stays occupied across speculative generation changes.
+-- The queue refuses an occupied slot before comparing versions and preserves the whole queue on refusal.
+-- Changing a staged batch or its metadata preserves every slot, cut and write.
+-- Retirement and withdrawal free exactly the slots in the removed prefix or suffix.
 -- A group covers the entire pending prefix through its last version exactly when its positive count
 -- names a pending transaction at that version.
 -- Release returns that prefix in order and leaves every later pending decision in place.

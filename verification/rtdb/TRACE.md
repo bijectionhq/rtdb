@@ -885,6 +885,14 @@ The [retry order](../../rust/crates/tx/src/model/slot_order.rs) uses the same sl
 `TxKey::ordered_slots` establishes the Verus ordered-collection laws and exact equality on the pair of optional namespace and full ledger word.
 An absent namespace compares as an empty word, strictly before every 32-byte namespace including all zeroes.
 Both production `Clone` implementations preserve the complete ledger word and lifetime class, and the slot copy preserves its namespace.
+The [pending queue](../../rust/crates/writer/src/speculation/order.rs) keeps its slot tree and deque private.
+`Queue::indexed` requires the tree to represent exactly the distinct pairs in the deque.
+`Queue::new` establishes this invariant and `stage`, `edit`, `pop`, `retire`, `withdraw_from` and [applied installation](../../rust/crates/writer/src/speculation/applied.rs) preserve it.
+`pending_history` checks arbitrary finite sequences of decisions, probes, batch and metadata edits, withheld or released prefixes, single adoptions and withdrawals.
+Repeated keys at a regressed version receive the occupied-slot verdict first.
+A probe succeeds exactly when the queue contains a matching namespace and complete ledger word.
+The proof uses the standard Verus collection specifications.
+Supplying the right edit and calling the right queue operation from the writer actor remain caller obligations.
 In [the writer proof](../verus/retained_watch_ack/proof.rs), `retained_probe` proves that after a successful binding every candidate slot matches the stored transaction exactly when it matches the caller.
 The caller's own slot distinguishes every difference in namespace or full retry word.
 The staged word, basis and request-only status come directly from the [native receipt](../../rust/crates/tx/src/model/receipt.rs).

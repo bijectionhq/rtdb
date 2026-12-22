@@ -242,7 +242,11 @@ class WriterShellTests(ShellCase):
              "RetryWindow::TooLong(_) => Ok(()),"),
             (stage, "!Arc::ptr_eq(&predecessor, self.predecessor_meta())", "false"),
             (stage, "generation != self.generation() || !Arc::ptr_eq", "!Arc::ptr_eq"),
-            (stage, "order::stage(&mut self.in_flight, pending)", "Some(&pending)"),
+            (stage, "order::stage(&mut self.in_flight, pending)", "Ok(&pending)"),
+            (stage, "order::Refused::Occupied => pending_error(),", "order::Refused::Occupied => invalid_record(),"),
+            ("pending identity includes the receipt namespace and key",
+             "self.is_deciding(&TxKey { namespace, key: key.clone() })",
+             "self.is_deciding(&TxKey { namespace: None, key: key.clone() })"),
             (stage, "pending.write.predecessor() != self.tx_basis()", "false"),
             ("pending position and staged ownership come from the same timed cut",
              "tx.receipt(), tx.receipt_namespace())", "tx.receipt(), None)"),
@@ -1068,7 +1072,7 @@ class WriterShellTests(ShellCase):
              "self.sequencer.grant(first, self.pipeline.grant_predecessor_time(), floor, window)",
              "self.sequencer.grant(first, None, floor, window)"),
             ("the grant's predecessor is the durable head's cut while nothing is staged, else the staged metadata's head",
-             "self.in_flight.back().map_or_else(|| self.durable.head().cut(), |last| last.meta.head())",
+             "self.in_flight.entries().back().map_or_else(|| self.durable.head().cut(), |last| last.meta.head())",
              "self.durable.head().cut()"),
             ("an appended decision takes its grant at the next log position and moves past its last",
              "self.sequencer.took(grant.version);",
@@ -1452,6 +1456,8 @@ class WriterShellTests(ShellCase):
             ("staging a decided candidate records its footprint and write in the conflict window",
              "footprint.as_ref().map(ReadFootprint::position)", "None"),
             ("the installed candidate follows every decided position and fits the available staging room",
+             "self.is_deciding(&identity) || !self.conflicts.admit_conflict_window", "!self.conflicts.admit_conflict_window"),
+            ("the installed candidate follows every decided position and fits the available staging room",
              "self.require_after_decided(context.frame.position.0)?;\n        let frame = context.frame;", "let frame = context.frame;"),
             ("the installed candidate follows every decided position and fits the available staging room",
              "self.require_after_decided(context.frame.position.0)?;\n        let Some((prepared, write, footprint))", "let Some((prepared, write, footprint))"),
@@ -1803,8 +1809,11 @@ class WriterShellTests(ShellCase):
         for law, original, replacement in (
             ("a partial withdraw drops the decisions at a position and above and keeps those below",
              "order::withdraw_from(&mut self.in_flight, position)", "order::withdraw_from(&mut self.in_flight, 0)"),
-            ("a partial withdraw drops the decisions at a position and above and keeps those below",
-             "self.conflicts.retire_deciding(key);", ""),
+            ("a single decision is discharged only after successful adoption",
+             "let _ = order::pop(&mut self.in_flight, order::End::First);", ""),
+            ("a single decision is discharged only after successful adoption",
+             "let _ = order::pop(&mut self.in_flight, order::End::First);",
+             "let _ = order::pop(&mut self.in_flight, order::End::Last);"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -2513,9 +2522,8 @@ class WriterShellTests(ShellCase):
             (prefix, "state.head().applied_version(), state.cut(),", "through, state.cut(),"),
             (prefix, "state.cut(), state.head().snapshot().tx_basis()", "state.cut(), None"),
             (prefix, "InFlight::opening, |decided, receipt| decided == receipt,", "InFlight::opening, |_, _| true,"),
-            (prefix, "for entry in &drained {\n            self.conflicts.retire_deciding(&entry.key);",
-             "for entry in &drained {"),
-            (prefix, "entry.meta = Arc::new(entry.meta.witnessed(lo));", ""),
+            (prefix, "if drained.len() >= 16 {", "if false {"),
+            (prefix, "*meta = Arc::new(meta.witnessed(lo));", ""),
         ):
             self.check_rejected_replacements("multi-replay", law, original, (mutant,))
 
@@ -3162,7 +3170,7 @@ class WriterShellTests(ShellCase):
             ("a deferred hosted submission orders again after progress or the blocking lapse",
              "result = applied.local_changed() => if result.is_err() { return Err(expired) },", ""),
             ("withdrawing a published tail ends its speculative generation",
-             "self.next_generation();\n        let dropped = order::withdraw_from(&mut self.in_flight, position);", "let dropped = order::withdraw_from(&mut self.in_flight, position);"),
+             "self.next_generation();\n        order::withdraw_from(&mut self.in_flight, position)", "order::withdraw_from(&mut self.in_flight, position)"),
             ("a ticket of an earlier single-log incarnation returns the restore refusal",
              "&& ticket.sequence() <= mark.at", "&& false"),
             ("a ticket of an earlier single-log incarnation returns the restore refusal",

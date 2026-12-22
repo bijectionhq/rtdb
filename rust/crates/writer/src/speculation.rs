@@ -7,7 +7,7 @@
 //! If the writer discards the suffix, it reports withdrawal for decisions definitely absent from the log and an unknown outcome for appends that may have landed.
 
 use rtdb_unit_store::unit_store::UnitStore;
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::BTreeSet;
 use std::sync::{Arc, Weak};
 
 use rtdb_fold_core::erasure::LineageErasures;
@@ -289,9 +289,9 @@ impl UnpublishedDecision {
 /// The writer actor's transient speculative head over the durable [`TransactState`].
 pub struct SpeculativeHead {
     durable: TransactState,
-    /// The ordered suffix owns the writes and the metadata and cut at each position.
-    in_flight: VecDeque<InFlight>,
-    /// Pure sans-IO sliding conflict window, deciding key set, and speculative generation.
+    /// The pending queue owns the retry slots, writes, metadata and cuts.
+    in_flight: order::Queue<StagedBatch, Arc<StagedWrite>, Arc<DbHead>>,
+    /// The sliding conflict window spans both sides of the acknowledgement boundary.
     conflicts: ConflictWindow,
     max_in_flight: usize,
     /// The erases of the database's lineage chain, which every head a decision reads applies.
@@ -309,7 +309,7 @@ impl SpeculativeHead {
         let incarnation = rtdb_effects::entropy::uuid_from(entropy).map_err(rtdb_effects::entropy_failed)?;
         Ok(Self {
             durable,
-            in_flight: VecDeque::new(),
+            in_flight: order::Queue::new(),
             conflicts: ConflictWindow::new(incarnation),
             max_in_flight: max_in_flight.max(1),
             erasures: LineageErasures::none(),
@@ -408,7 +408,7 @@ impl SpeculativeHead {
     }
 
     fn predecessor_meta(&self) -> &Arc<DbHead> {
-        self.in_flight.back().map_or(&self.durable.head().meta, |last| &last.meta)
+        self.in_flight.entries().back().map_or(&self.durable.head().meta, |last| &last.meta)
     }
 
     /// Folds what a control frame carries ([`rtdb_tx::transact::TransactState::fold_control`]) into the durable head
@@ -420,20 +420,21 @@ impl SpeculativeHead {
     }
 
     fn update_staged_meta(&mut self, update: impl Fn(&Arc<DbHead>) -> Result<Arc<DbHead>>) -> Result<()> {
-        for in_flight in &mut self.in_flight {
-            in_flight.meta = update(&in_flight.meta)?;
+        for i in 0..self.in_flight() {
+            let (_, meta) = self.in_flight.edit(i);
+            *meta = update(meta)?;
         }
         Ok(())
     }
 
     /// The highest position decided.
     pub(crate) fn decided_through(&self) -> u64 {
-        self.in_flight.back().map_or_else(|| self.durable.cut().basis.position(), |last| last.position())
+        self.in_flight.entries().back().map_or_else(|| self.durable.cut().basis.position(), |last| last.position())
     }
 
     /// The cut the next decision reads its predecessor from.
     pub(crate) fn predecessor(&self) -> Cut {
-        self.in_flight.back().map_or_else(|| self.durable.head().cut(), |last| last.meta.head())
+        self.in_flight.entries().back().map_or_else(|| self.durable.head().cut(), |last| last.meta.head())
     }
 
     pub(crate) fn grant_predecessor_time(&self) -> Option<Timestamp> {
@@ -447,7 +448,7 @@ impl SpeculativeHead {
         Ok(())
     }
 
-    pub(crate) fn in_flight(&self) -> usize { self.in_flight.len() }
+    pub(crate) fn in_flight(&self) -> usize { self.in_flight.entries().len() }
 
     pub(crate) fn max_in_flight(&self) -> usize { self.max_in_flight }
 
@@ -473,8 +474,8 @@ impl SpeculativeHead {
     }
 
     fn speculative(&self) -> Result<HeadState> {
-        let Some(last) = self.in_flight.back() else { return self.durable_read() };
-        let len = self.in_flight.len();
+        let Some(last) = self.in_flight.entries().back() else { return self.durable_read() };
+        let len = self.in_flight();
         let mut prefixes = self.speculative_cache.lock().unwrap_or_else(|e| e.into_inner());
         // A prefix ending at p can be extended until the least significant set bit of p carries.
         // This also handles a burst that skips intermediate lengths.
@@ -487,7 +488,7 @@ impl SpeculativeHead {
             Some((p, head)) => (*p, head.clone()),
             None => (0, self.root()),
         };
-        let staged = self.in_flight.range(start..).map(|decision| Arc::clone(&decision.write)).collect::<Vec<_>>();
+        let staged = self.in_flight.entries().range(start..).map(|decision| Arc::clone(&decision.write)).collect::<Vec<_>>();
         let suffix = rtdb_fold_persisted::read::Suffix { writes: &staged, meta: &last.meta };
         let head = rtdb_fold_persisted::read::read(&root, Some(suffix), root.cut())?.into_head()
             .with_applied_version(root.applied_version());
@@ -496,7 +497,7 @@ impl SpeculativeHead {
     }
 
     pub(crate) fn is_deciding(&self, key: &TxKey) -> bool {
-        self.conflicts.is_deciding(key)
+        self.in_flight.is_deciding(key)
     }
 
     /// `TxStatus`: a key still in flight reports `rtdb/transaction-pending`.
@@ -524,7 +525,7 @@ impl SpeculativeHead {
 
     /// The transaction key of the newest staged write, or the durable head's while nothing is staged.
     pub(crate) fn tx_basis(&self) -> Option<rtdb_value::position::TransactionKey> {
-        self.in_flight.back().map(|last| last.write.tx_key())
+        self.in_flight.entries().back().map(|last| last.write.tx_key())
             .or_else(|| self.durable.head().snapshot().tx_basis())
     }
 
@@ -641,7 +642,7 @@ impl SpeculativeHead {
             anchor: request.anchor,
             candidate_tables: append.write().tables(),
         };
-        if !self.conflicts.admit_conflict_window(&premise, reads)? {
+        if self.is_deciding(&identity) || !self.conflicts.admit_conflict_window(&premise, reads)? {
             return Ok(None);
         }
         self.require_append_room()?;
@@ -665,7 +666,7 @@ impl SpeculativeHead {
         staging_room: u64,
     ) -> Result<SpeculationDecision> {
         if let Some(resident) = resident
-            && (!matches!(request, Request::Router(_) | Request::RouterCalibration(_)) || self.in_flight.back().map_or_else(|| self.durable.cut(), InFlight::cut) != resident.cut())
+            && (!matches!(request, Request::Router(_) | Request::RouterCalibration(_)) || self.in_flight.entries().back().map_or_else(|| self.durable.cut(), InFlight::cut) != resident.cut())
         {
             return Err(order_error("A router decision requires its resident speculative head"));
         }
@@ -751,7 +752,7 @@ impl SpeculativeHead {
     }
 
     fn require_append_room(&self) -> Result<()> {
-        if self.in_flight.len() >= self.max_in_flight {
+        if self.in_flight() >= self.max_in_flight {
             return Err(Anomaly::from_code(
                 crate::errors::PIPELINE_FULL,
                 "The writer has the maximum number of unacknowledged transactions",
@@ -772,33 +773,34 @@ impl SpeculativeHead {
         {
             return Err(order_error("The decision no longer matches its ordered predecessor or receipt"));
         }
-        if self.is_deciding(&pending.key) {
-            return Err(pending_error());
-        }
-        let pending = order::stage(&mut self.in_flight, pending)
-            .ok_or_else(|| order_error("A staged decision must follow every pending position"))?;
+        let pending = order::stage(&mut self.in_flight, pending).map_err(|why| match why {
+            order::Refused::Occupied => pending_error(),
+            order::Refused::Regressed => order_error("A staged decision must follow every pending position"),
+        })?;
         let tx = pending.batch.transaction_arc();
         self.conflicts.record_written(footprint, Arc::clone(&pending.write));
-        self.conflicts.mark_deciding(pending.key.clone());
         Ok((entry, deferred, tx))
     }
 
     pub(crate) fn staged_erasure(&self, position: u64) -> Option<&ResolvedTransact> {
-        self.in_flight.back().filter(|pending| pending.position() == position).map(|pending| pending.batch.transaction())
+        self.in_flight.entries().back().filter(|pending| pending.position() == position).map(|pending| pending.batch.transaction())
     }
 
     /// Updates the pending record and its speculative metadata before either is exposed to append.
     pub(crate) fn settle_erased_staging(
         &mut self, position: u64, entry: &rtdb_history::Entry, edit: rtdb_fold_persisted::history::StagingRootEdit,
     ) -> Result<rtdb_history::Entry> {
-        let pending = self.in_flight.back_mut().filter(|pending| pending.position() == position)
-            .ok_or_else(|| order_error("The staging release has no pending transaction"))?;
-        let installed = pending.meta.staging_root();
+        let n = self.in_flight();
+        if n == 0 || self.in_flight.entries()[n - 1].position() != position {
+            return Err(order_error("The staging release has no pending transaction"));
+        }
+        let (batch, pending_meta) = self.in_flight.edit(n - 1);
+        let installed = pending_meta.staging_root();
         let delta = rtdb_fold_persisted::history::StagingRootEdit::new(installed.clone(), edit.next.clone());
         let delta = rtdb_value::schema::Framed::encode(&delta)?;
-        let meta = Arc::new(pending.meta.fold_control(&delta, position)?);
-        let entry = pending.batch.settle_erased_staging(entry, edit)?;
-        pending.meta = meta;
+        let meta = Arc::new(pending_meta.fold_control(&delta, position)?);
+        let entry = batch.settle_erased_staging(entry, edit)?;
+        *pending_meta = meta;
         self.invalidate_speculative_cache();
         Ok(entry)
     }
@@ -816,7 +818,7 @@ impl SpeculativeHead {
             return Ok(None);
         }
         let mut frames = Vec::with_capacity(count);
-        for (pending, (at, version, entry, charge)) in self.in_flight.iter().zip(writes) {
+        for (pending, (at, version, entry, charge)) in self.in_flight.entries().iter().zip(writes) {
             if pending.position() != version.0 || !pending.owns_original(InFlight::opening) {
                 return Ok(None);
             }
@@ -843,17 +845,15 @@ impl SpeculativeHead {
             applied::Failure::Predecessor => Anomaly::from_code(rtdb_fold_persisted::errors::OVERLAY_ORDER,
                 "A committed write does not follow the snapshot basis"),
         })?;
-        for entry in &drained {
-            self.conflicts.retire_deciding(&entry.key);
-        }
         if drained.len() >= 16 {
             logkeeper_contract::effects::release(runtime, drained);
         }
         // The applied fold already includes every keeper witness. Only later decisions still need its bound.
         if let Some(lo) = self.durable.head().meta.witnessed_lo() {
-            for entry in &mut self.in_flight {
-                if entry.meta.witnessed_lo() < Some(lo) {
-                    entry.meta = Arc::new(entry.meta.witnessed(lo));
+            for i in 0..self.in_flight() {
+                let (_, meta) = self.in_flight.edit(i);
+                if meta.witnessed_lo() < Some(lo) {
+                    *meta = Arc::new(meta.witnessed(lo));
                 }
             }
         }
@@ -864,16 +864,15 @@ impl SpeculativeHead {
     /// Folds every acknowledged decision through `through` into the durable state and returns
     /// their receipts in position order.
     pub fn acknowledge(&mut self, through: u64) -> Result<Vec<Receipt>> {
-        if self.in_flight.front().is_some_and(|entry| entry.position() <= through) {
+        if self.in_flight.entries().front().is_some_and(|entry| entry.position() <= through) {
             self.invalidate_speculative_cache();
         }
         let mut released = Vec::new();
-        while let Some(entry) = self.in_flight.front().filter(|entry| entry.position() <= through) {
+        while let Some(entry) = self.in_flight.entries().front().filter(|entry| entry.position() <= through) {
             let receipt = self.durable.adopt_staged(
                 entry.batch.transaction(), Arc::clone(&entry.write), Arc::clone(&entry.meta), entry.cut(),
             )?;
-            self.conflicts.retire_deciding(&entry.key);
-            let _ = order::retire_first(&mut self.in_flight);
+            let _ = order::pop(&mut self.in_flight, order::End::First);
             released.push(receipt);
         }
         Ok(released)
@@ -887,11 +886,7 @@ impl SpeculativeHead {
     /// Ends the current generation, then removes unacknowledged decisions at or above `position`.
     pub fn end_generation_and_withdraw_from(&mut self, position: u64) -> Vec<TxKey> {
         self.next_generation();
-        let dropped = order::withdraw_from(&mut self.in_flight, position);
-        for key in dropped.iter().rev() {
-            self.conflicts.retire_deciding(key);
-        }
-        dropped
+        order::withdraw_from(&mut self.in_flight, position)
     }
 }
 
@@ -1403,7 +1398,7 @@ mod tests {
         }
         let mut applied = head.durable().clone();
         let mut receipts = Vec::new();
-        for entry in head.in_flight.iter().take(2) {
+        for entry in head.in_flight.entries().iter().take(2) {
             receipts.push(applied.adopt_staged(entry.batch.transaction(), Arc::clone(&entry.write), Arc::clone(&entry.meta), entry.cut())?);
         }
         applied.fold_control(|meta| Ok(meta.witnessed(Timestamp(2000))))?;
@@ -1440,7 +1435,7 @@ mod tests {
         later.rebase(folded.clone().with_applied_version(Version(3)))?;
         assert!(head.acknowledge_applied(Version(2), later, receipts.clone(), &*rtdb_effects::system::monotonic()).is_err());
         assert_eq!(head.in_flight(), 3);
-        assert!(head.in_flight.iter().all(|entry| head.is_deciding(&entry.key)));
+        assert!(head.in_flight.entries().iter().all(|entry| head.is_deciding(&entry.key)));
         assert_eq!(head.durable().cut(), before.durable.cut());
 
         let bound = head.durable().legal_erasure_bound();
@@ -1450,12 +1445,33 @@ mod tests {
         assert_eq!(head.durable().legal_erasure_bound(), bound);
         assert!(Arc::ptr_eq(&head.durable().head().meta, &folded.meta));
         assert_eq!(head.in_flight(), 1);
-        assert_eq!(head.conflicts.deciding_len(), 1);
-        assert!(head.is_deciding(&head.in_flight[0].key));
+        for receipt in &receipts {
+            assert!(!head.is_deciding(&TxKey { namespace: None, key: receipt.key.clone() }));
+        }
+        assert!(head.is_deciding(&head.in_flight.entries()[0].key));
         assert_eq!(head.meta().witnessed_lo(), Some(Timestamp(2000)));
         assert_eq!(head.predecessor().basis.position(), 3);
         assert!(before.is_live());
         assert_eq!(head.staged_since(before.mark).unwrap().0.len(), 3);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_deciding_slot_outlives_generation_changes_until_adoption() -> Result<()> {
+        let store = rtdb_unit_store::memory::writer();
+        let mut head = speculative(&store);
+        let request = delete(&[5; 16]);
+        let key = TxKey { namespace: None, key: request.key.clone() };
+        let named = TxKey { namespace: Some([0; 32]), key: request.key.clone() };
+        assert!(!head.is_deciding(&key));
+        decide_at(&mut head, &store, Frame::at(Version(1)), &request).await?;
+        assert!(head.is_deciding(&key));
+        assert!(!head.is_deciding(&named));
+        head.next_generation();
+        assert!(head.is_deciding(&key));
+        assert!(!head.is_deciding(&named));
+        assert_eq!(head.acknowledge(1)?.len(), 1);
+        assert!(!head.is_deciding(&key));
         Ok(())
     }
 
@@ -1465,9 +1481,10 @@ mod tests {
         let mut head = speculative(&store);
         decide_at(&mut head, &store, Frame::at(Version(5)), &delete(&[1; 16])).await.unwrap();
         let original = head.durable().cut();
-        let pending = head.in_flight.pop_front().unwrap();
+        let pending = order::pop(&mut head.in_flight, order::End::First).unwrap();
         let key = pending.key.clone();
-        head.in_flight.push_front(InFlight::new(original, pending.key, pending.batch, pending.write, pending.meta));
+        let stale = InFlight::new(original, pending.key, pending.batch, pending.write, pending.meta);
+        assert!(order::stage(&mut head.in_flight, stale).is_ok());
         assert!(head.acknowledge(5).is_err());
         assert_eq!(head.in_flight(), 1);
         assert!(head.is_deciding(&key));
@@ -1615,7 +1632,7 @@ mod tests {
             let current = head.speculative()?;
             assert_eq!(current.cut().basis.position(), base + n);
             assert_eq!(current.snapshot().max_layers(), n.count_ones() as usize);
-            assert_eq!(current.snapshot().tx_basis(), Some(head.in_flight.back().unwrap().write.tx_key()));
+            assert_eq!(current.snapshot().tx_basis(), Some(head.in_flight.entries().back().unwrap().write.tx_key()));
         }
         assert_eq!(head.acknowledge(base + 17)?.len(), 17);
         assert_eq!(head.speculative()?.cut().basis.position(), base + 32);

@@ -334,7 +334,8 @@ rust/crates/tx/src/model/receipt.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB
 rust/crates/typed/src/submit/evidence.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome typed original receipt and request-only evidence at the staged cut	design	active
 rust/crates/tx/src/transaction_api/settlement.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome request-local responses cannot bind an original frame	design	active
 rust/crates/writer/src/speculation/applied.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome full pending ownership, first predecessor error and exact durable replacement and ordered retirement (commit, installed)	design	active
-rust/crates/writer/src/speculation/order.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome staged placement and ownership, exact prefix lookup, ordered retirement and withdrawal over arbitrary histories	design	active
+rust/crates/writer/src/speculation/order.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome unique pending slots, exact index membership, staged placement, edit, prefix retirement and withdrawal over arbitrary histories	design	active
+rust/crates/writer/src/speculation.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome pending slot lookup, adoption and withdrawal at the writer boundary	design	active
 rust/crates/writer/src/pipeline/writer/stages/sparse.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome one slot per waiter, pending rows and one exact gap after arbitrary earlier requests	design	active
 rust/crates/writer/src/multi/store_hold/admission.rs	retained_store_delivery	verus	retire	eg-multi-holder	input deleted at c0402e70a5; was: client store adapter	design	retired
 rust/vendor/bijection-store-judge/src/judge.rs	store_append_application	verus	retire	r-w9-retire-docs	area store_append_application deleted at cfe4648e61; was: client store adapter	design	retired

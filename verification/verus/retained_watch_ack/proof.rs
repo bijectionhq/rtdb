@@ -292,6 +292,8 @@ fn staged_origin<F: Fn() -> Option<canonical::CanonicalRequest>>(
 /// releasing a checked prefix can leave the queue untouched at that turn.
 enum Turn<B, W, M> {
     Stage(cut::TimedCut, TxKey, B, W, M),
+    Probe(TxKey),
+    Edit(usize, B, M),
     Checked(usize, line::Version, bool),
     AdoptedOne,
     Withdraw(u64),
@@ -300,19 +302,22 @@ enum Turn<B, W, M> {
 /// Exercise the production deque operations over arbitrary finite histories.
 /// No premises on order, cardinality, gaps, or uniqueness of offered cuts.
 fn pending_history<B, W, M>(mut turns: std::collections::VecDeque<Turn<B, W, M>>) {
-    let mut q = std::collections::VecDeque::<order::Pending<B, W, M>>::new();
+    let mut q = order::Queue::<B, W, M>::new();
     while turns.len() > 0
-        invariant order::ordered(q@),
+        invariant order::ordered(q@), q.indexed(),
         decreases turns.len(),
     {
         let ghost before = q@;
         match turns.pop_front().unwrap() {
             Turn::Stage(cut, key, batch, write, meta) => {
+                let occupied = q.is_deciding(&key);
                 let next = order::Pending::new(cut, key, batch, write, meta);
-                let staged = order::stage(&mut q, next).is_some();
-                assert(staged == (forall|i: int| 0 <= i < before.len() ==>
+                let result = order::stage(&mut q, next);
+                assert((result == Err(order::Refused::Occupied)) == occupied);
+                let staged = result.is_ok();
+                assert(staged == (!occupied && forall|i: int| 0 <= i < before.len() ==>
                     (#[trigger] before[i]).cut_value().basis.version.0 < cut.basis.version.0)) by {
-                    if before.len() > 0 {
+                    if !occupied && before.len() > 0 {
                         let j = before.len() - 1;
                         if staged {
                             assert forall|i: int| 0 <= i < before.len() implies
@@ -326,6 +331,27 @@ fn pending_history<B, W, M>(mut turns: std::collections::VecDeque<Turn<B, W, M>>
                 }
                 assert(!staged ==> q@ == before);
                 assert(staged ==> q@.last().parts() == (key, batch, write, meta));
+            },
+            Turn::Probe(key) => {
+                let found = q.is_deciding(&key);
+                assert(found == (exists|i: int| 0 <= i < before.len() && {
+                    let k = (#[trigger] before[i]).parts().0;
+                    k.namespace == key.namespace && k.key.wire() == key.key.wire()
+                }));
+                assert forall|i: int, j: int| 0 <= i < j < before.len() implies
+                    (#[trigger] before[i]).parts().0.deep_view() != (#[trigger] before[j]).parts().0.deep_view() by {
+                    assert(order::names(before)[i] != order::names(before)[j]);
+                }
+            },
+            Turn::Edit(i, batch, meta) => {
+                if i < q.entries().len() {
+                    let (b, m) = q.edit(i);
+                    *b = batch;
+                    *m = meta;
+                    assert(q@[i as int].parts() ==
+                        (before[i as int].parts().0, batch, before[i as int].parts().2, meta));
+                }
+                assert(order::names(q@) == order::names(before));
             },
             Turn::Checked(n, through, release) => {
                 let end = order::prefix(&q, n, through);
@@ -347,7 +373,7 @@ fn pending_history<B, W, M>(mut turns: std::collections::VecDeque<Turn<B, W, M>>
                 }
             },
             Turn::AdoptedOne => {
-                let first = order::retire_first(&mut q);
+                let first = order::pop(&mut q, order::End::First);
                 assert(first.is_some() ==> seq![first.unwrap()] + q@ == before);
                 assert(first.is_none() ==> q@ == before);
             },

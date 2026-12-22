@@ -355,6 +355,11 @@ Each parallel group uses a shared ordered round or append bounds and validates c
 The passive unpublished candidate borrows no mutable pipeline state.
 It holds its generation and a strong reference to the immutable predecessor metadata until staging.
 The writer checks that exact predecessor, transaction basis, receipt and deciding set before recording the footprint or taking the grant.
+The pending queue owns the index of its full retry slots.
+The index represents exactly the pending namespace and ledger-word pairs, with one occurrence per slot.
+A change of speculative generation clears the sliding conflict history while pending slots stay occupied.
+Only successful adoption, a checked applied prefix or withdrawal frees a pending slot.
+Changing metadata or settling staged erasure leaves the ordered slot sequence intact.
 This covers witness advances at an unchanged cut and generation changes that reuse a position.
 A read miss keeps the remaining decisions on the serial path so the first pinned request still closes the pass.
 Reentry consumes no additional resident credit, takes priority over new intake, and repeated misses pin the request for synchronous resolution.

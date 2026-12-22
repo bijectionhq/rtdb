@@ -5,15 +5,15 @@
         "rust/crates/writer/src/speculation.rs"
       ],
       "require": {
-        "a partial withdraw drops the decisions at a position and above and keeps those below": "let dropped = order::withdraw_from\\(&mut self\\.in_flight, position\\);\\s*for key in dropped\\.iter\\(\\)\\.rev\\(\\) \\{\\s*self\\.conflicts\\.retire_deciding\\(key\\);\\s*\\}\\s*dropped"
+        "a partial withdraw drops the decisions at a position and above and keeps those below": "pub fn end_generation_and_withdraw_from\\(&mut self, position: u64\\) -> Vec<TxKey> \\{\\s*self\\.next_generation\\(\\);\\s*order::withdraw_from\\(&mut self\\.in_flight, position\\)\\s*\\}"
       }
     },
     {
       "paths": [
-        "rust/crates/writer/src/speculation/conflict_window.rs"
+        "rust/crates/writer/src/speculation.rs"
       ],
       "require": {
-        "retire_deciding removes the withdrawn key from the deciding set": "fn retire_deciding\\(&mut self, key: &TxKey\\) -> bool \\{\\s*self\\.deciding\\.remove\\(key\\)\\s*\\}"
+        "a single decision is discharged only after successful adoption": "while let Some\\(entry\\) = self\\.in_flight\\.entries\\(\\)\\.front\\(\\)\\.filter\\(\\|entry\\| entry\\.position\\(\\) <= through\\) \\{\\s*let receipt = self\\.durable\\.adopt_staged\\(\\s*entry\\.batch\\.transaction\\(\\), Arc::clone\\(&entry\\.write\\), Arc::clone\\(&entry\\.meta\\), entry\\.cut\\(\\),\\s*\\)\\?;\\s*let _ = order::pop\\(&mut self\\.in_flight, order::End::First\\);\\s*released\\.push\\(receipt\\);\\s*\\}"
       }
     }
   ]

@@ -1,10 +1,10 @@
 //! Pure, sans-IO sliding conflict window for speculative transaction resolution.
 //!
-//! Passive Object: owns only the bounded window of recent [`WrittenDecision`] footprints,
-//! the active deciding-key set, and the speculative generation liveness token.
+//! The window owns the bounded history of [`WrittenDecision`] footprints
+//! and the speculative generation liveness token. Retry slots live with pending writes.
 //! Holds no `TransactState`, no `HeadState`, and performs no async I/O.
 
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Weak};
 
 use rtdb_catalog::Admission;
@@ -54,15 +54,12 @@ pub(crate) enum WindowVerdict {
     /// Only the candidate's own receipt row was conservatively marked stale by advancing time;
     /// no intervening write touched its receipt iid, so its visibility instant may advance in memory.
     AdvanceReceipt,
-    /// Generation ended, history gap or eviction, deciding-key collision, non-home write, or read conflict.
+    /// Generation ended, history gap or eviction, non-home write, or read conflict.
     Conflict,
 }
 
-/// Storage-free, sans-IO state machine tracking the bounded sliding conflict window,
-/// uncommitted deciding keys, and speculative generation liveness.
+/// The bounded sliding conflict window and speculative generation liveness.
 pub(crate) struct ConflictWindow {
-    /// Keys decided but not yet durable.
-    deciding: BTreeSet<TxKey>,
     /// Ends with every change to the head other than a staged decision or its acknowledgement.
     generation: SpeculativeGeneration,
     live: Arc<()>,
@@ -81,7 +78,6 @@ impl ConflictWindow {
 
     fn with_bounds(incarnation: [u8; 16], max_decisions: usize, max_bytes: u64) -> Self {
         Self {
-            deciding: BTreeSet::new(),
             generation: SpeculativeGeneration {
                 incarnation,
                 generation: 0,
@@ -113,25 +109,12 @@ impl ConflictWindow {
     }
 
     /// Ends every snapshot taken so far and clears the sliding footprint window.
-    /// Does not retire in-flight `deciding` keys, which remain tracked until acknowledged or withdrawn.
     pub(crate) fn next_generation(&mut self) {
         self.generation.generation = self.generation.generation.checked_add(1).expect("speculative generation exhausted");
         self.live = Arc::new(());
         self.written.clear();
         self.written_bytes = 0;
         self.footprint_index.clear();
-    }
-
-    pub(crate) fn is_deciding(&self, key: &TxKey) -> bool {
-        self.deciding.contains(key)
-    }
-
-    pub(crate) fn mark_deciding(&mut self, key: TxKey) {
-        self.deciding.insert(key);
-    }
-
-    pub(crate) fn retire_deciding(&mut self, key: &TxKey) -> bool {
-        self.deciding.remove(key)
     }
 
     /// Appends a decided write to the sliding window and evicts oldest entries exceeding count or byte bounds.
@@ -247,9 +230,6 @@ impl ConflictWindow {
         {
             return Ok(WindowVerdict::Conflict);
         }
-        if self.is_deciding(premise.identity) {
-            return Ok(WindowVerdict::Conflict);
-        }
 
         // A receipt is conservatively stale even if no write changed its iid. Exclude
         // physical conflicts first, then let the caller advance only its visibility instant in memory.
@@ -295,11 +275,6 @@ impl ConflictWindow {
     }
 
     #[cfg(test)]
-    pub(crate) fn deciding_len(&self) -> usize {
-        self.deciding.len()
-    }
-
-    #[cfg(test)]
     pub(crate) fn written_len(&self) -> usize {
         self.written.len()
     }
@@ -313,6 +288,7 @@ impl ConflictWindow {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::BTreeSet;
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_fold_core::temporal::time_map::anchored_receipt_id;
     use rtdb_fold_persisted::{
@@ -550,62 +526,6 @@ mod tests {
         tiny_window.record_written(fp_big, w_big);
         assert_eq!(tiny_window.written_len(), 0);
         assert_eq!(tiny_window.written_bytes(), 0);
-    }
-
-    #[test]
-    fn deciding_key_lifecycle_and_conflict_rejection() {
-        let mut window = ConflictWindow::new([1; 16]);
-        let unnamespaced = tx_key(None, 5);
-        let scoped = tx_key(Some([7; 32]), 5);
-
-        assert!(!window.is_deciding(&unnamespaced));
-        assert_eq!(window.deciding_len(), 0);
-
-        window.mark_deciding(unnamespaced.clone());
-        assert!(window.is_deciding(&unnamespaced));
-        assert!(!window.is_deciding(&scoped), "namespaces isolate retry identities");
-        assert_eq!(window.deciding_len(), 1);
-
-        let cut0 = cut_at(0);
-        let empty_tables = BTreeMap::new();
-        let reads = ReadSet::empty(cut0);
-        let mark = SnapshotMark { generation: window.generation(), position: 0 };
-
-        let blocked = WindowPremise {
-            mark,
-            predecessor: cut0,
-            identity: &unnamespaced,
-            anchor: Place::Home,
-            candidate_tables: &empty_tables,
-        };
-        assert_eq!(window.judge_window(&blocked, &reads).unwrap(), WindowVerdict::Conflict);
-
-        let sibling = WindowPremise {
-            mark,
-            predecessor: cut0,
-            identity: &scoped,
-            anchor: Place::Home,
-            candidate_tables: &empty_tables,
-        };
-        assert_eq!(window.judge_window(&sibling, &reads).unwrap(), WindowVerdict::Clean);
-
-        // Generation invalidation preserves deciding keys until explicitly retired.
-        window.next_generation();
-        assert!(window.is_deciding(&unnamespaced));
-
-        assert!(window.retire_deciding(&unnamespaced));
-        assert!(!window.retire_deciding(&unnamespaced));
-        assert!(!window.is_deciding(&unnamespaced));
-        assert_eq!(window.deciding_len(), 0);
-
-        let after_retire = WindowPremise {
-            mark: SnapshotMark { generation: window.generation(), position: 0 },
-            predecessor: cut0,
-            identity: &unnamespaced,
-            anchor: Place::Home,
-            candidate_tables: &empty_tables,
-        };
-        assert_eq!(window.judge_window(&after_retire, &reads).unwrap(), WindowVerdict::Clean);
     }
 
     #[test]
