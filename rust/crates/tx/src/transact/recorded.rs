@@ -187,16 +187,18 @@ fn read_cut(input: &[u8]) -> Option<([u8; 16], u64)> {
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<'a> Origin<'a> {
     /// One key tag, two bytes for the outer cut header, 19 fixed cut bytes,
-    /// one timestamp tag and three canonical variable-width numbers.
+    /// one timestamp tag and three canonical variable-width numbers
+    /// precede the answer in either durable representation.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out.is_some() == (prefix(self.stamp()).len() <= usize::MAX),
-        out matches Some(n) ==> n == prefix(self.stamp()).len(),
+        out.is_some() == (prefix(self.stamp()).len() + answer <= usize::MAX),
+        out matches Some(n) ==> n == prefix(self.stamp()).len() + answer,
     ))]
-    pub(super) fn len(self) -> Option<usize> {
+    pub(super) fn len(self, answer: usize) -> Option<usize> {
         #[cfg(verus_keep_ghost)]
         proof! { cut_size(self.database, self.position); }
         self.key.len().checked_add(23 + varint::encoded_len(self.key.len() as u64)
-            + varint::encoded_len(self.position) + varint::encoded_len(varint::zigzag(self.time)))
+            + varint::encoded_len(self.position) + varint::encoded_len(varint::zigzag(self.time)))?
+            .checked_add(answer)
     }
 
     /// The cut is 20 to 29 bytes on every platform, so its length fits one byte.
@@ -217,6 +219,24 @@ impl<'a> Origin<'a> {
             cut_size(self.database, self.position);
             assert(out@ =~= old(out)@ + prefix(self.stamp()));
         }
+    }
+
+    /// The answer writer sees the exact owner prefix followed by the
+    /// receipt's canonical origin. Its failure aborts the whole write.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        with Ghost(answer): Ghost<Option<Seq<u8>>>
+        requires submessage::writer(write, bytes@ + prefix(self.stamp()), answer),
+        ensures
+            out.is_some() == answer.is_some(),
+            out matches Some(b) ==> b@ == bytes@ + (prefix(self.stamp()) + answer.unwrap()),
+    ))]
+    pub(super) fn write<F: FnOnce(Vec<u8>) -> Option<Vec<u8>>>(self, bytes: Vec<u8>, write: F) -> Option<Vec<u8>> {
+        let mut started = bytes;
+        self.append(&mut started);
+        let complete = write(started)?;
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(complete@ =~= bytes@ + (prefix(self.stamp()) + answer.unwrap())); }
+        Some(complete)
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -306,12 +326,8 @@ pub(super) fn split_record(input: &[u8]) -> Option<(Option<&[u8]>, Option<&[u8]>
 
 #[cfg(verus_keep_ghost)]
 verus! {
-pub(super) open spec fn writer<F: Fn(Vec<u8>) -> Option<Vec<u8>>>(write: F, value: Option<Seq<u8>>) -> bool {
-    &&& forall|v: Vec<u8>| #[trigger] call_requires(write, (v,))
-    &&& forall|v: Vec<u8>, o: Option<Vec<u8>>| #[trigger] call_ensures(write, (v,), o) ==> match value {
-        Some(bytes) => o matches Some(out) && out@ == v@ + bytes,
-        None => o.is_none(),
-    }
+pub(super) open spec fn lead(fp: [u8; 32], length: u64) -> Seq<u8> {
+    submessage::bytes(10, fp@) + seq![18u8] + varint::bytes(length)
 }
 
 pub(super) open spec fn charge(receipt: u64, tail: u64) -> int {
@@ -322,7 +338,12 @@ pub(super) open spec fn charge(receipt: u64, tail: u64) -> int {
 /// Reserve one complete transaction and check each embedded writer's declared length.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     with Ghost(receipt): Ghost<Option<Seq<u8>>>, Ghost(tail): Ghost<Option<Seq<u8>>>
-    requires writer(write_receipt, receipt), writer(write_tail, tail),
+    requires
+        charge(length as u64, remaining as u64) <= isize::MAX ==>
+            submessage::writer(write_receipt, lead(*fp, length as u64), receipt),
+        charge(length as u64, remaining as u64) <= isize::MAX &&
+            (receipt matches Some(r) && r.len() == length) ==>
+            submessage::writer(write_tail, lead(*fp, length as u64) + receipt.unwrap(), tail),
     ensures
         out.is_some() == (charge(length as u64, remaining as u64) <= isize::MAX
             && (receipt matches Some(r) && r.len() == length)
@@ -330,7 +351,7 @@ pub(super) open spec fn charge(receipt: u64, tail: u64) -> int {
         out matches Some(bytes) ==> bytes@ == record(*fp, receipt.unwrap(), tail.unwrap()) &&
             bytes@.len() == charge(length as u64, remaining as u64),
 ))]
-pub(super) fn encode_record<F: Fn(Vec<u8>) -> Option<Vec<u8>>, G: Fn(Vec<u8>) -> Option<Vec<u8>>>(
+pub(super) fn encode_record<F: FnOnce(Vec<u8>) -> Option<Vec<u8>>, G: FnOnce(Vec<u8>) -> Option<Vec<u8>>>(
     fp: &[u8; 32], length: usize, remaining: usize, write_receipt: F, write_tail: G,
 ) -> Option<Vec<u8>> {
     let width = varint::encoded_len(length as u64);
@@ -340,6 +361,8 @@ pub(super) fn encode_record<F: Fn(Vec<u8>) -> Option<Vec<u8>>, G: Fn(Vec<u8>) ->
     submessage::append(&mut bytes, 10, fp);
     bytes.push(18);
     varint::append(&mut bytes, length as u64);
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(bytes@ =~= lead(*fp, length as u64)); }
     let bytes = write_receipt(bytes)?;
     if bytes.len() != 35 + width + length { return None; }
     let bytes = write_tail(bytes)?;

@@ -3617,6 +3617,10 @@ class TransactionShellTests(ShellCase):
         for law, original, mutant in (
             ("transaction records and stored receipts frame the same extension bytes",
              "extension::attach(receipt.extension.as_deref(), encoded)", "extension::attach(None, encoded)"),
+            ("both durable writers append the answer at its canonical origin",
+             "let length = origin.len(answer.encoded_len())", "let length = origin.len(0)"),
+            ("both durable writers append the answer at its canonical origin",
+             "origin.write(bytes, |mut bytes|", "origin.write(Vec::new(), |mut bytes|"),
             ("base replay asks the installed runtime for the receipt route and counter owner",
              "route.coordinator.unwrap_or(route.anchor_owner)", "route.coordinator.unwrap_or(ShardId::HOME)"),
             ("the installed interpreter can deny the extension before the record opens",

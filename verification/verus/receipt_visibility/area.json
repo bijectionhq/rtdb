@@ -1,5 +1,5 @@
 {
-  "summary": "At the chosen system cut the first covering row ahead of an active erase wins. A covering row, an active erase or an unrepresentable upper endpoint settles all possible older suffixes. The actual stored operation and receipt projection recover the selected position, system time and present body, preserving occupancy after redaction. The event precedence key preserves signed transactions and full-width ordinals, including the commit order of unpositioned rows. The publication judge compares the selected receipt after validation and restore. Redacted and restored bodies supply only the original position, while invalid addresses or coordinates cannot become a fresh decision. A first expiry is terminal. Adapter retention uses the recording time of either a body or a redaction and never overrides a live bounded identity. A position-indexed lookup supplies the undo decision after origin validation. Verify the full retry identity and namespace and locate inherited origins through every intervening fork. Decode the exact binary row address, then require the selected anchor, both key words and both namespaces. Digest calculation and projection from the column container are inputs. Under the standard ordered-map and set laws, an unfetched slot produces its exact repair key and every outstanding read suppresses provisional results. One successful prefetch installs the requested history. The exact reuse summary of arbitrary read rounds retains only the strongest effective valid-time bound and the addressable byte total. An empty receipt slot contributes its fixed entry size and the owned key length. Decode the canonical StoredReceipt envelope before comparing its actual namespace and publication intent. Authentication of the complete row is an input. Truncation succeeds exactly at complete field boundaries after the mandatory fingerprint. Critical extensions use one checked length before the ordinary body. Prove a unique split, denial without the interpreter and exact validation at the receipt position. The aligned delivery proof refuses every extended body. Both durable forms restore a single key, issuer, position and signed time before the ordered answer. The encoded sizes are exact, a strict prefix cannot replace the origin and separate lengths bound the two transaction writers. The reader derives its key, issuer and coordinates only from those bytes. Canonical answer decoding binds each outcome, typed refusal code and details, replay bit, optional erasure time, adapter choice and ordered deadline payload to exactly one wire image. A replay returns precisely the selected receipt bytes. Physical redactions retain event coordinates. Undo and retention use the recorded coordinates, which must match the event for attached answers and frameless firing refusals. Recognizing the typed firing error and interpreting nested payloads are caller obligations. Otherwise carries one packed, nonempty, strictly increasing list of failed guard indices. The declaration and canonical decoder preserve exactly those list elements. A retained publication intent requires an adapter answer. Every publication replay carries the winning event's position and time.",
+  "summary": "At the chosen system cut the first covering row ahead of an active erase wins. A covering row, an active erase or an unrepresentable upper endpoint settles all possible older suffixes. The actual stored operation and receipt projection recover the selected position, system time and present body, preserving occupancy after redaction. The event precedence key preserves signed transactions and full-width ordinals, including the commit order of unpositioned rows. The publication judge compares the selected receipt after validation and restore. Redacted and restored bodies supply only the original position, while invalid addresses or coordinates cannot become a fresh decision. A first expiry is terminal. Adapter retention uses the recording time of either a body or a redaction and never overrides a live bounded identity. A position-indexed lookup supplies the undo decision after origin validation. Verify the full retry identity and namespace and locate inherited origins through every intervening fork. Decode the exact binary row address, then require the selected anchor, both key words and both namespaces. Digest calculation and projection from the column container are inputs. Under the standard ordered-map and set laws, an unfetched slot produces its exact repair key and every outstanding read suppresses provisional results. One successful prefetch installs the requested history. The exact reuse summary of arbitrary read rounds retains only the strongest effective valid-time bound and the addressable byte total. An empty receipt slot contributes its fixed entry size and the owned key length. Decode the canonical StoredReceipt envelope before comparing its actual namespace and publication intent. Authentication of the complete row is an input. Truncation succeeds exactly at complete field boundaries after the mandatory fingerprint. Critical extensions use one checked length before the ordinary body. Prove a unique split, denial without the interpreter and exact validation at the receipt position. The aligned delivery proof refuses every extended body. Both durable forms restore a single key, issuer, position and signed time before the ordered answer. The encoded sizes are exact, a strict prefix cannot replace the origin and separate lengths bound the two transaction writers. The reader derives its key, issuer and coordinates only from those bytes. Canonical answer decoding binds each outcome, typed refusal code and details, replay bit, optional erasure time, adapter choice and ordered deadline payload to exactly one wire image. A replay returns precisely the selected receipt bytes. Physical redactions retain event coordinates. Undo and retention use the recorded coordinates, which must match the event for attached answers and frameless firing refusals. Recognizing the typed firing error and interpreting nested payloads are caller obligations. Otherwise carries one packed, nonempty, strictly increasing list of failed guard indices. The declaration and canonical decoder preserve exactly those list elements. A retained publication intent requires an adapter answer. Every publication replay carries the winning event's position and time. The two owners derive the exact joint size bound and all-or-nothing receipt output. Each nested writer is required only on the prefix it receives, and only if the previous checks pass.",
   "flags": [
     "--edition",
     "2024",
@@ -193,7 +193,11 @@
     "proof::failed_guards::decode": "rust/crates/tx/src/transact/failed_guards.rs",
     "proof::submessage::with_rows": "rust/crates/value/src/submessage.rs",
     "proof::submessage::unpack": "rust/crates/value/src/submessage.rs",
-    "proof::body::Fields::admits": "rust/crates/tx/src/transact/receipts/body.rs"
+    "proof::body::Fields::admits": "rust/crates/tx/src/transact/receipts/body.rs",
+    "proof::storage::finish": "verification/verus/receipt_visibility/storage.rs",
+    "proof::storage::logged": "verification/verus/receipt_visibility/storage.rs",
+    "proof::storage::empty_writers": "verification/verus/receipt_visibility/storage.rs",
+    "proof::recorded::Origin::write": "rust/crates/tx/src/transact/recorded.rs"
   },
   "controls": {
     "drop_same_cut": {
@@ -1235,6 +1239,16 @@
           "file": "rust/crates/tx/src/transact/receipts/body.rs",
           "function": "encode",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/tx/src/transact/receipts/body.rs",
+          "function": "encode",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/tx/src/transact/receipts/body.rs",
+          "function": "encode",
+          "category": "Call to non-static function fails to satisfy `callee.requires(args)`"
         }
       ]
     },
@@ -1729,6 +1743,11 @@
           "file": "rust/crates/tx/src/transact/recorded.rs",
           "function": "encode_record",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/tx/src/transact/recorded.rs",
+          "function": "encode_record",
+          "category": "Call to non-static function fails to satisfy `callee.requires(args)`"
         }
       ]
     },
@@ -2210,6 +2229,89 @@
           "file": "verification/verus/receipt_visibility/delivery.rs",
           "function": "accepts",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "uncharged_answer": {
+      "defect": "Omit the answer from the declared size of both owners.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/recorded.rs",
+          "find": "            .checked_add(answer)",
+          "replace": "            .checked_add(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/recorded.rs",
+          "function": "len",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "without_origin": {
+      "defect": "Start the answer at the outer prefix without appending the origin.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/recorded.rs",
+          "find": "self.append(&mut started);",
+          "replace": "started.push(0);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/recorded.rs",
+          "function": "write",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/tx/src/transact/recorded.rs",
+          "function": "write",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/tx/src/transact/recorded.rs",
+          "function": "write",
+          "category": "Call to non-static function fails to satisfy `callee.requires(args)`"
+        }
+      ]
+    },
+    "missing_answer": {
+      "defect": "Preserve the origin while dropping the complete answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/recorded.rs",
+          "find": "let complete = write(started)?;",
+          "replace": "let complete = started;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/recorded.rs",
+          "function": "write",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/tx/src/transact/recorded.rs",
+          "function": "write",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "skip_transaction_prefix": {
+      "defect": "Supply the wrong field tag before the receipt writer runs.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/recorded.rs",
+          "find": "    bytes.push(18);",
+          "replace": "    bytes.push(26);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/recorded.rs",
+          "function": "encode_record",
+          "category": "assertion failed"
         }
       ]
     }

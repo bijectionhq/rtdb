@@ -15,6 +15,26 @@ pub(super) open spec fn fits(stamp: recorded::Stamp, answer: Seq<u8>, fields: Fi
     n <= usize::MAX && body::size(n as u64, fields) <= isize::MAX
 }
 
+/// This concrete writer needs only the space remaining at the exact
+/// origin. In particular it cannot be called on a full unrelated vector.
+fn finish(origin: recorded::Origin<'_>, prefix: Vec<u8>, answer: &[u8]) -> (out: Option<Vec<u8>>)
+    requires prefix@.len() + payload(origin.stamp(), answer@).len() <= isize::MAX,
+    ensures out matches Some(bytes) && bytes@ == prefix@ + payload(origin.stamp(), answer@),
+{
+    let write = |v: Vec<u8>| -> (out: Option<Vec<u8>>)
+        requires
+            v@ == prefix@ + recorded::prefix(origin.stamp()),
+            v@.len() + answer@.len() <= isize::MAX,
+        ensures out matches Some(bytes) && bytes@ == v@ + answer@,
+    {
+        let mut bytes = v;
+        bytes.extend_from_slice(answer);
+        assert(bytes@ =~= v@ + answer@);
+        Some(bytes)
+    };
+    #[verus_spec(with Ghost(Some(answer@)))] origin.write(prefix, write)
+}
+
 pub(super) fn kept(origin: recorded::Origin<'_>, answer: &[u8], fields: Fields) -> (out: Option<Vec<u8>>)
     ensures
         out.is_some() == fits(origin.stamp(), answer@, fields),
@@ -25,16 +45,13 @@ pub(super) fn kept(origin: recorded::Origin<'_>, answer: &[u8], fields: Fields) 
             &&& recorded::parse(p) == Some((origin.stamp(), answer@))
         },
 {
-    let n = origin.len()?.checked_add(answer.len())?;
+    let n = origin.len(answer.len())?;
     let ghost p = payload(origin.stamp(), answer@);
     let write = |v: Vec<u8>| -> (out: Option<Vec<u8>>)
+        requires v@ == body::prefix(n as u64), v@.len() + n <= isize::MAX,
         ensures out matches Some(bytes) && bytes@ == v@ + payload(origin.stamp(), answer@),
     {
-        let mut bytes = v;
-        origin.append(&mut bytes);
-        bytes.extend_from_slice(answer);
-        assert(bytes@ =~= v@ + payload(origin.stamp(), answer@));
-        Some(bytes)
+        finish(origin, v, answer)
     };
     proof {
         body::recover(p, fields);
@@ -43,31 +60,31 @@ pub(super) fn kept(origin: recorded::Origin<'_>, answer: &[u8], fields: Fields) 
     #[verus_spec(with Ghost(Some(p)))] fields.encode(n, write)
 }
 
-/// A stored row includes the adapter evidence. A log record can omit
-/// that evidence and reconstruct it from the request. The two opaque
-/// answers may therefore differ. Their origins and fingerprints cannot.
-fn two_owners(
-    origin: recorded::Origin<'_>, fields: Fields, row_answer: &[u8], log_answer: &[u8], suffix: &[u8],
-)
-    requires
-        fits(origin.stamp(), row_answer@, fields),
-        payload(origin.stamp(), log_answer@).len() <= usize::MAX,
-        recorded::charge(payload(origin.stamp(), log_answer@).len() as u64, suffix@.len() as u64) <= isize::MAX,
+fn logged(
+    origin: recorded::Origin<'_>, fields: Fields, log_answer: &[u8], suffix: &[u8],
+) -> (out: Option<Vec<u8>>)
+    ensures
+        out.is_some() == (payload(origin.stamp(), log_answer@).len() <= usize::MAX &&
+            recorded::charge(payload(origin.stamp(), log_answer@).len() as u64, suffix@.len() as u64) <= isize::MAX),
+        out matches Some(wire) ==> {
+            let p = payload(origin.stamp(), log_answer@);
+            &&& wire@ == recorded::record(fields.fingerprint, p, suffix@)
+            &&& recorded::envelope(wire@) == Some((Some(fields.fingerprint@), Some(p), suffix@))
+            &&& recorded::parse(p) == Some((origin.stamp(), log_answer@))
+        },
 {
-    let Some(row) = kept(origin, row_answer, fields) else { assert(false); return; };
     let ghost p = payload(origin.stamp(), log_answer@);
-    let Some(n) = origin.len() else { assert(false); return; };
-    let length = n + log_answer.len();
+    let length = origin.len(log_answer.len())?;
     let receipt = |v: Vec<u8>| -> (out: Option<Vec<u8>>)
+        requires v@ == recorded::lead(fields.fingerprint, length as u64), v@.len() + length <= isize::MAX,
         ensures out matches Some(bytes) && bytes@ == v@ + payload(origin.stamp(), log_answer@),
     {
-        let mut bytes = v;
-        origin.append(&mut bytes);
-        bytes.extend_from_slice(log_answer);
-        assert(bytes@ =~= v@ + payload(origin.stamp(), log_answer@));
-        Some(bytes)
+        finish(origin, v, log_answer)
     };
     let tail = |v: Vec<u8>| -> (out: Option<Vec<u8>>)
+        requires
+            v@ == recorded::lead(fields.fingerprint, length as u64) + payload(origin.stamp(), log_answer@),
+            v@.len() + suffix@.len() <= isize::MAX,
         ensures out matches Some(bytes) && bytes@ == v@ + suffix@,
     {
         let mut bytes = v;
@@ -77,11 +94,25 @@ fn two_owners(
     };
     let tx = #[verus_spec(with Ghost(Some(p)), Ghost(Some(suffix@)))]
         recorded::encode_record(&fields.fingerprint, length, suffix.len(), receipt, tail);
-    let Some(tx) = tx else { assert(false); return; };
     proof {
         recorded::recover_record(fields.fingerprint, p, suffix@);
         recorded::recover(origin.stamp(), log_answer@);
     }
+    tx
+}
+
+/// A stored row includes the adapter evidence. A log record can omit
+/// that evidence and reconstruct it from the request. The two opaque
+/// answers may therefore differ. Their origins and fingerprints cannot.
+fn two_owners(
+    origin: recorded::Origin<'_>, fields: Fields, row_answer: &[u8], log_answer: &[u8], suffix: &[u8],
+) {
+    let row = kept(origin, row_answer, fields);
+    let tx = logged(origin, fields, log_answer, suffix);
+    let ghost n = payload(origin.stamp(), log_answer@).len();
+    assert(row.is_some() && tx.is_some() <==> fits(origin.stamp(), row_answer@, fields) &&
+        n <= usize::MAX && recorded::charge(n as u64, suffix@.len() as u64) <= isize::MAX);
+    let (Some(row), Some(tx)) = (row, tx) else { return; };
     let Some((a, outer)) = body::decode(row.as_slice()) else { assert(false); return; };
     let Some((Some(fp), Some(b), rest)) = recorded::split_record(tx.as_slice()) else { assert(false); return; };
     let Some((x, left)) = recorded::Origin::split(a) else { assert(false); return; };
@@ -132,15 +163,22 @@ pub(super) fn record(payload: &[u8], declared: usize, fields: Fields) -> (out: O
 {
     let length = payload.len();
     let write = |v: Vec<u8>| -> (out: Option<Vec<u8>>)
-        ensures out matches Some(bytes) && bytes@ == v@ + payload@,
+        requires v@ == body::prefix(declared as u64),
+        ensures
+            out.is_some() == (v@.len() + payload@.len() <= isize::MAX),
+            out matches Some(bytes) ==> bytes@ == v@ + payload@,
     {
+        if v.len() as u128 + length as u128 > isize::MAX as u128 { return None; }
         let mut bytes = v;
         bytes.extend_from_slice(payload);
         assert(bytes@ =~= v@ + payload@);
         Some(bytes)
     };
     proof { body::recover(payload@, fields); }
-    #[verus_spec(with Ghost(Some(payload@)))] fields.encode(declared, write)
+    let ghost supplied = if body::prefix(declared as u64).len() + payload@.len() <= isize::MAX {
+        Some(payload@)
+    } else { None };
+    #[verus_spec(with Ghost(supplied))] fields.encode(declared, write)
 }
 
 /// Each byte in the embedded message and in each present commitment
@@ -171,14 +209,46 @@ fn round_trip(payload: &[u8], fields: Fields, requested: [u8; 32]) {
     }
 }
 
-fn failed_write(declared: usize, fields: Fields) {
-    let fail = |_v: Vec<u8>| -> (out: Option<Vec<u8>>)
+fn failed_write(origin: recorded::Origin<'_>, answer_size: usize, fields: Fields) {
+    let Some(declared) = origin.len(answer_size) else { return; };
+    let fail = |v: Vec<u8>| -> (out: Option<Vec<u8>>)
+        requires v@ == body::prefix(declared as u64), v@.len() + declared <= isize::MAX,
         ensures out is None,
     {
-        None
+        let refuse = |w: Vec<u8>| -> (out: Option<Vec<u8>>)
+            requires w@ == v@ + recorded::prefix(origin.stamp()), w@.len() + answer_size <= isize::MAX,
+            ensures out is None,
+        {
+            None
+        };
+        #[verus_spec(with Ghost(None))] origin.write(v, refuse)
     };
     let out = #[verus_spec(with Ghost(None))] fields.encode(declared, fail);
     assert(out is None);
+}
+
+/// Two writers produce no bytes. The first can also fail. An oversized
+/// declaration calls neither. Even a single missing receipt byte makes
+/// the second writer unreachable regardless of the total declaration.
+fn empty_writers(fp: [u8; 32], length: usize, remaining: usize, stop: bool) {
+    let first = |v: Vec<u8>| -> (out: Option<Vec<u8>>)
+        requires
+            recorded::charge(length as u64, remaining as u64) <= isize::MAX,
+            v@ == recorded::lead(fp, length as u64),
+        ensures out == if stop { None } else { Some(v) },
+    {
+        if stop { None } else { Some(v) }
+    };
+    let next = |v: Vec<u8>| -> (out: Option<Vec<u8>>)
+        requires !stop, length == 0, v@ == recorded::lead(fp, 0), v@.len() + remaining <= isize::MAX,
+        ensures out == Some(v),
+    {
+        Some(v)
+    };
+    let ghost receipt = if stop { None } else { Some(Seq::<u8>::empty()) };
+    let out = #[verus_spec(with Ghost(receipt), Ghost(Some(Seq::<u8>::empty())))]
+        recorded::encode_record(&fp, length, remaining, first, next);
+    assert(out.is_some() <==> !stop && length == 0 && remaining == 0);
 }
 
 spec fn core(fields: Fields) -> Fields {

@@ -154,19 +154,15 @@ impl Fields {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         with Ghost(payload): Ghost<Option<Seq<u8>>>
         requires
-            forall|v: Vec<u8>| v@ == prefix(length as u64) ==> #[trigger] call_requires(write, (v,)),
-            forall|v: Vec<u8>, o: Option<Vec<u8>>| v@ == prefix(length as u64) &&
-                #[trigger] call_ensures(write, (v,), o) ==> match payload {
-                    Some(p) => o matches Some(bytes) && bytes@ == v@ + p,
-                    None => o is None,
-                },
+            size(length as u64, self) <= isize::MAX ==>
+                submessage::writer(write, prefix(length as u64), payload),
         ensures
             out is Some <==> size(length as u64, self) <= isize::MAX &&
                 (payload matches Some(p) && p.len() == length),
             out matches Some(bytes) ==> payload matches Some(p) &&
                 bytes@ == frame(p, self) && bytes@.len() == size(length as u64, self),
     ))]
-    pub(super) fn encode<F: Fn(Vec<u8>) -> Option<Vec<u8>>>(self, length: usize, write: F) -> Option<Vec<u8>> {
+    pub(super) fn encode<F: FnOnce(Vec<u8>) -> Option<Vec<u8>>>(self, length: usize, write: F) -> Option<Vec<u8>> {
         let width = varint::encoded_len(length as u64);
         let count = 1 + self.namespace.is_some() as u128 + self.intent.is_some() as u128;
         let size = 1 + width as u128 + length as u128 + 34 * count;

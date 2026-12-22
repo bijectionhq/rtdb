@@ -209,7 +209,7 @@ fn encode_tx(tx: &ResolvedTransact, include_metadata: bool) -> Result<Vec<u8>> {
 /// The generated encoder receives only fields after the authenticated origin.
 pub(super) fn receipt_writer(
     receipt: &Receipt, include_adapter: bool,
-) -> Result<(usize, impl Fn(Vec<u8>) -> Option<Vec<u8>> + '_)> {
+) -> Result<(usize, impl FnOnce(Vec<u8>) -> Option<Vec<u8>> + '_)> {
     let origin = recorded::Origin {
         key: receipt.key.as_bytes(),
         database: receipt.basis.database_id(),
@@ -217,14 +217,13 @@ pub(super) fn receipt_writer(
         time: receipt.system_time.0,
     };
     let answer = answer_message(receipt, include_adapter)?;
-    let length = origin.len().and_then(|len| len.checked_add(answer.encoded_len())).ok_or_else(|| {
+    let length = origin.len(answer.encoded_len()).ok_or_else(|| {
         Anomaly::from_code(crate::errors::RECORD_ENCODING, "The receipt exceeds this platform's size limit")
     })?;
-    Ok((length, move |mut bytes| {
-        origin.append(&mut bytes);
+    Ok((length, move |bytes| origin.write(bytes, |mut bytes| {
         answer.encode(&mut bytes).ok()?;
         Some(bytes)
-    }))
+    })))
 }
 
 /// Independent schema encoding for byte comparisons in the regression suite.

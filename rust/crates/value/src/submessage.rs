@@ -13,6 +13,18 @@ verus! {
         seq![tag] + varint::bytes(value.len() as u64) + value
     }
 
+    /// An embedded writer only has to handle the prefix it receives.
+    pub open spec fn writer<F: FnOnce(Vec<u8>) -> Option<Vec<u8>>>(
+        write: F, prefix: Seq<u8>, value: Option<Seq<u8>>,
+    ) -> bool {
+        &&& forall|v: Vec<u8>| v@ == prefix ==> #[trigger] call_requires(write, (v,))
+        &&& forall|v: Vec<u8>, o: Option<Vec<u8>>| v@ == prefix &&
+            #[trigger] call_ensures(write, (v,), o) ==> match value {
+                Some(bytes) => o matches Some(out) && out@ == prefix + bytes,
+                None => o.is_none(),
+            }
+    }
+
     pub open spec fn parse(input: Seq<u8>, tag: u8) -> Option<(Seq<u8>, Seq<u8>)> {
         if input.len() == 0 || input[0] != tag { None }
         else {
