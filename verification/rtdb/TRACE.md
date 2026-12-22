@@ -3101,7 +3101,12 @@ on a running process (`serving_running`). The writer arm's session decision, rou
    `publish_order::publication_kind` (receipts are answered as applied only with one for every frame and every anchor
    witnessed) and its promotion of the staged speculation from the verified `publish_order::promotes` (only the
    occupant serving under the group's epoch at the applied head); `install_committed`'s progress notice is not a
-   correctness decision and stays as it is.
+   correctness decision and stays as it is. Round 22: the `multi-replay` mutants now cover each `promotes` and
+   `publication_kind` argument (the occupant's epoch, its acknowledged end, the witnessed anchors). Of the three
+   readings left, `names_root_of` is mechanical glue over the verified `roots::names` (census); two stay open:
+   `FrameCoordinates::version` forwards the frame's own `offset` to the verified `version_line::version` through
+   `Option::map` and `ok_or_else`, which the glue rule does not list, and `catalog_dirty_since_root` is an allocation
+   identity (`Arc::ptr_eq` of the installed catalog and the head's), which no value-level decision expresses.
 2. Done: `Final` is linked (`ack_move` = `ackMove`, link area `acknowledged_end`).
 3. The run to the cut: `with_checkpoint_image` leaving the head's material equal. Done, unchecked (round 22):
    `Compose.HeadImage` models `HeadState` in the parts the install touches (`with_statistics_of`, `with_catalog`,
