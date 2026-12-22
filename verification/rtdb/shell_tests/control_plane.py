@@ -1388,7 +1388,8 @@ class ControlPlaneShellTests(ShellCase):
     def test_move_recovery_requires_the_durable_loser_and_its_due(self):
         for law, original, mutant in (
             ("due recovery proceeds independently of client replay or membership changes",
-             "recovery.tick().await;", "std::future::pending::<()>().await;"),
+             "recovery.tick().await;\n            let page = match self.desk.records().recover_moves_page(",
+             "std::future::pending::<()>().await;\n            let page = match self.desk.records().recover_moves_page("),
             ("due recovery releases only an admitted Move with a matching durable loser receipt",
              "record.value.planned == Some(db) && matches!(record.value.outcome,",
              "matches!(record.value.outcome,"),
