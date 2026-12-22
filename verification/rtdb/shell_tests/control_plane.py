@@ -3501,6 +3501,10 @@ class ControlPlaneShellTests(ShellCase):
              "purge_standing(settled.is_some(), !lost.outstanding.is_empty())", ("purge_standing(settled.is_some(), false)",)),
             ("a destruction record covers the Cell and loss it names and no other",
              "if named.loss != lost.loss() || named.source_cell != lost.cell() { return Err(malformed()); }", ("",)),
+            ("a disposal names the lost regions before the sweep forgets the family",
+             "collector.name_lost_regions(ended.db()).await?;", ("",)),
+            ("the issuer's follow-up stays armed while a lost region is outstanding",
+             "match regions { Standing::Settled => None, Standing::Owed { review, late, .. } => Some((review, late)) },", ("",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

@@ -294,6 +294,8 @@ impl ByReachability {
             };
         }
         let disposed = async {
+            // Named before anything is destroyed, since the sweep forgets which family the database belongs to.
+            collector.name_lost_regions(ended.db()).await?;
             reclamation.settle_birth_attempts(ended.db()).await?;
             if let Some(predecessor) = reclamation.lost_predecessor(ended.db()).await?
                 && let Some(lost) = pool.lost_end(predecessor).await?

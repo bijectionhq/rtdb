@@ -653,6 +653,11 @@ pub enum ErasureIncident {
     /// The entry `entry` of a census declaration of `database` names the key or the place of a row the erase at `position` of
     /// `issuer` erased, and no live row has it. The erase stays pending until an operator replaces the declaration.
     CensusKeyErased { issuer: Uuid, position: u64, database: Uuid, entry: census_names::CensusEntry },
+    /// `regions`, which the family of `database` was imported from, still hold their own copies, and no operator has
+    /// stated that they are destroyed. `erase` is the erase that waits for them, with its deadline, within
+    /// [`DEADLINE_MARGIN`] of it. It is absent where `database` itself is dropped: its disposal reaches this storage domain
+    /// only, so the drop's deadline is not kept in `regions`.
+    LostRegionHeld { database: Uuid, erase: Option<(u64, Timestamp)>, regions: Vec<rtdb_lineage::lineage_secrets::ReplacedRegion> },
 }
 
 /// The family window one pass claims before its first rewrite (SHARD-v2 R53,
@@ -755,6 +760,12 @@ impl ErasureIncident {
                 tracing::error!(metric = IncidentKind::CensusKeyErased.metric(), %issuer, position, %database, ?entry,
                     "A census entry names an erased row or its place, so the erase waits. Replace the census register without it, and edit the register once more after the history window");
                 (IncidentKind::CensusKeyErased, Some(*database))
+            }
+            Self::LostRegionHeld { database, erase, regions } => {
+                tracing::error!(metric = IncidentKind::LostRegionHeld.metric(), %database, position = ?erase.map(|(at, _)| at),
+                    erase_by = ?erase.map(|(_, by)| by.0), ?regions,
+                    "A region that this family was imported from still holds copies of what is to be destroyed. Destroy everything each lost Cell stored, then record it with `rtdb destroyed-region`");
+                (IncidentKind::LostRegionHeld, Some(*database))
             }
         };
         erasure_incidents::record(incidents, kind, database, format!("{self:?}"));

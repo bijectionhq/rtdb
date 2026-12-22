@@ -12,6 +12,8 @@ use rtdb_reclaim_ledger::collection::{LostLog, SegmentRetirement, SegmentRetirem
 
 use super::{frame_bound::{BoundingRoot, Unbounded, bound}, *};
 use crate::progress::{EraseEvidence, EraseProgress, EraseProgressRecords};
+use crate::settlement::lost_regions::LostRegions;
+use rtdb_lineage::lineage_secrets::ReplacedRegion;
 
 /// How often what is still held is reviewed before the erase's deadline margin. A review wakes no database.
 const REVIEW: std::time::Duration = std::time::Duration::from_secs(60 * 60);
@@ -68,6 +70,26 @@ pub(crate) async fn lost_databases(store: &UnitStore, issuer: Uuid, members: imp
 }
 
 impl Collector {
+    /// Whether a region that the issuer's family was imported from still holds what the erase at `position` covers. A
+    /// receipt waits for that alone once this storage domain owes nothing, so somebody has to look near the deadline. The
+    /// disposal of an ended issuer names the regions itself.
+    pub async fn review_lost_regions(&self, issuer: Uuid, position: u64) -> Result<Standing<Vec<ReplacedRegion>>> {
+        let Some((entry, _)) = self.reviewed(issuer, position).await? else { return Ok(Standing::Settled) };
+        let store = self.storage.store().as_ref();
+        if CollectionRecords::new(store).disposal_admitted(issuer).await? { return Ok(Standing::Settled); }
+        let outstanding = LostRegions::read(store, issuer).await?.outstanding;
+        if outstanding.is_empty() { return Ok(Standing::Settled); }
+        Ok(Standing::owed(outstanding, entry.erase_by, self.time.witness_scope().await?))
+    }
+
+    /// Raises the incident of an erase that waits for `regions` within its deadline margin, and answers the error the
+    /// review fails with.
+    pub fn raise_lost_regions(&self, issuer: Uuid, position: u64, erase_by: Timestamp, regions: Vec<ReplacedRegion>) -> Anomaly {
+        let incident = ErasureIncident::LostRegionHeld { database: issuer, erase: Some((position, erase_by)), regions };
+        incident.raise(self.storage.incidents());
+        ErasureIncident::failure(&[incident])
+    }
+
     /// A missing entry cannot end a timer without retirement or settled issuer disposal.
     pub(super) async fn reviewed(&self, issuer: Uuid, position: u64) -> Result<Option<(erase_ledger::Entry, EraseEvidence)>> {
         let (store, domain) = (self.storage.store().as_ref(), self.storage.domain_name());

@@ -307,6 +307,8 @@ A sibling output with the same unit has its own scope, so a compartment label al
   `rtdb destroyed-region` gives Control the statement for one declared loss. Control signs it, and the designated recovery node records it once for the storage domain (`record_region_destruction`). It covers every family that the loss brought here, for good.
   This is also the only discharge of a region that returned. Its writer is retired for good, so it can accept no erase from the replacement.
   RTDB cannot check the statement, and a false one makes erase receipts false. So each receipt names the lost Cell and the digest of the signed statement (`PurgeReceipt.lost_regions`), and is never dated before the statement was recorded.
+- An erase that waits for a lost region past its deadline is a missed legal deadline, so it pages. The issuer's frame follow-up reviews the lost regions every hour, and from seven days before the deadline it raises `rtdb_erasure_lost_region_held_total` with each lost Cell and declared loss.
+  A drop raises the same incident on each pass of its disposal. The disposal does not wait for the lost region, and `Dropped.unreadable_by_micros` says nothing about it.
 - A second loss forgets nothing. The certified image carries the lost regions of its own source, and the import adds the source to them. Each needs its own statement, also one that the source had already recorded: the image does not carry statements.
 
 Not built, and each blocks the activation of regional recovery:

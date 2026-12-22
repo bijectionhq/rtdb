@@ -2526,6 +2526,15 @@ mod erase_retirement {
             let ErasureState::Pending { replica_unavailable_regions, .. } = state else { panic!("the lost region holds its copies") };
             assert_eq!(replica_unavailable_regions, [("east".to_owned(), Timestamp(17)), ("west".to_owned(), Timestamp(19))].into());
 
+            // The issuer's follow-up stays armed for the regions, and its incident names them. A drop names them as well.
+            let collector = crate::Collector::over(&cell.erasure, cell.keeper_time(DATABASE));
+            let crate::Standing::Owed { held, erase_by, .. } = collector.review_lost_regions(DATABASE, 8).await.unwrap() else {
+                panic!("two regions are outstanding")
+            };
+            assert_eq!((held.iter().map(|lost| lost.cell()).collect::<Vec<_>>(), erase_by), (vec!["east-cell", "west-cell"], ERASE_BY));
+            collector.name_lost_regions(DATABASE).await.unwrap();
+            collector.name_lost_regions(CHILD).await.unwrap();
+
             // One statement ends the wait for one region. The receipt is dated by the last one and names both.
             let destroyed = async |region: &str, loss, at| {
                 let statement = SignedDestroyedRegion {
@@ -2544,6 +2553,7 @@ mod erase_retirement {
             assert_eq!(evidence.lost_regions.iter().map(|lost| (lost.cell.as_str(), lost.recorded_at)).collect::<Vec<_>>(),
                 [("east-cell", Timestamp(900)), ("west-cell", Timestamp(901))]);
             assert!(records.purge_landed(8).await.unwrap());
+            assert_eq!(collector.review_lost_regions(DATABASE, 8).await.unwrap(), crate::Standing::Settled);
         }
     }
 

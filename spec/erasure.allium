@@ -728,6 +728,8 @@ invariant ReplacedRegionIsOutstanding {
     -- The status names each region without a statement once this storage domain owes nothing, with the time of the certified cut.
     -- The wait for one loss ends by one statement: an operator says that everything the lost Cell stored is destroyed, its recovery images in every region and its keys included. Control signs it, and it is recorded once for the loss, for every family and erase.
     -- The retired source accepts no write and so no erase. A source that returns has no other discharge than its own destruction.
+    -- The issuer's frame follow-up stays armed while a region is outstanding. Inside the deadline margin it raises rtdb_erasure_lost_region_held_total with each lost Cell.
+    -- A drop in a replacement destroys the copies of this storage domain only and does not wait. Each pass of its disposal raises the same incident before it destroys anything, so the drop's deadline is never taken as kept in the lost region.
     -- RTDB cannot check the statement. The purge receipt names every lost region with the statement's digest, and is never dated before it.
     -- Lean: RTDB.Erase.ReplacedRegion. Rust: erasure settlement/source_region.rs and settlement/lost_regions.rs, lineage_secrets.rs (inherit_birth, record_region_destruction), keys family_head/recovery/replaced.rs.
     -- The birth root of a replacement asks for no masking mark, and the certified image does not state how far the source's had come. So the newest erase of the image may never have been published to the source's descendants, and the replacement holds no notice of it.

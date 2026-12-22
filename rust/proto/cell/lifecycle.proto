@@ -208,7 +208,10 @@ message Dropped {
   // its drop act was admitted, plus the legal erasure bound of 30 days, as
   // an erase's erase_by. Every answer for the drop reads the same record. A
   // fork child's own reads of what it inherited are the child's, and its
-  // drop bounds them.
+  // drop bounds them. It speaks of the storage of this Cell. Where the
+  // family was imported after a region loss, the lost Cell keeps its own
+  // copies until an operator destroys them, and RTDB raises
+  // rtdb_erasure_lost_region_held_total until that is recorded.
   sint64 unreadable_by_micros = 2;
   // The label in the first Drop record, returned to the authenticated principal and retry key that admitted it.
   // Present even when empty.

@@ -224,6 +224,19 @@ impl Collector {
         marks.close(self.storage.store().as_ref(), ended).await
     }
 
+    /// Raises [`ErasureIncident::LostRegionHeld`](super::erasure::ErasureIncident::LostRegionHeld) for the dropped
+    /// `database` while a region its family was imported from has no recorded destruction. Its disposal here does not wait
+    /// for that, and destroys nothing there. A pass that cannot read the regions fails and is repeated.
+    pub(super) async fn name_lost_regions(&self, database: Uuid) -> Result<()> {
+        let store = self.storage.store().as_ref();
+        if !lineage_secrets::has_birth(store, database).await? { return Ok(()); }
+        let regions = crate::settlement::lost_regions::LostRegions::read(store, database).await?.outstanding;
+        if !regions.is_empty() {
+            super::erasure::ErasureIncident::LostRegionHeld { database, erase: None, regions }.raise(self.storage.incidents());
+        }
+        Ok(())
+    }
+
     /// Raises [`ErasureIncident::DropUnreadableLate`](super::erasure::ErasureIncident::DropUnreadableLate) for the
     /// dropped `database`, whose disposal its caller found unfinished, once [`within_margin`](super::erasure::within_margin)
     /// of `unreadable_by`, its drop's legal deadline; whether it did. A deadline its caller could not read

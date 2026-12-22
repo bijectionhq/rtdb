@@ -126,6 +126,13 @@ theorem a_false_statement_purges_a_held_row :
     ∃ lost : Nat → Unit → Prop, lost 1 () ∧ purges true (outstanding [1] [1]) = true :=
   ⟨fun _ _ => True, trivial, by decide⟩
 
+/-- A row that the certified image does not hold may still be in the lost region: the source can have acknowledged a commit
+above the cut that wrote it, and the replacement sees the image alone. So an erase of a row written only after the import
+is not excused from the wait. -/
+theorem a_row_absent_from_the_image_may_be_held_by_the_source {Row : Type} (image : List Row) (row : Row) :
+    ∃ source : List Row, image <+: source ∧ row ∈ source :=
+  ⟨image ++ [row], ⟨[row], rfl⟩, by simp⟩
+
 /-! The writes of an import, and a crash after any of them. -/
 
 inductive Write

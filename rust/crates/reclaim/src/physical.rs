@@ -120,6 +120,7 @@ incidents! {
     DisposalWaits, DISPOSAL_WAITS_TOTAL, "rtdb_erasure_disposal_waits_total";
     ImagesHeldLate, IMAGES_HELD_LATE_TOTAL, "rtdb_erasure_images_held_late_total";
     CensusKeyErased, CENSUS_KEY_ERASED_TOTAL, "rtdb_erasure_census_key_erased_total";
+    LostRegionHeld, LOST_REGION_HELD_TOTAL, "rtdb_erasure_lost_region_held_total";
 }
 
 pub fn classify_deadline_incident(verdict: DeadlineVerdict) -> Option<IncidentKind> {

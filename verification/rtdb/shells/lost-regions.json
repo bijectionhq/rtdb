@@ -39,6 +39,22 @@
       "require": {
         "a destruction record covers the Cell and loss it names and no other": "if named\\.loss != lost\\.loss\\(\\) \\|\\| named\\.source_cell != lost\\.cell\\(\\) \\{ return Err\\(malformed\\(\\)\\); \\}"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/collection.rs"
+      ],
+      "require": {
+        "a disposal names the lost regions before the sweep forgets the family": "collector\\.name_lost_regions\\(ended\\.db\\(\\)\\)\\.await\\?;\\s*reclamation\\.settle_birth_attempts\\(ended\\.db\\(\\)\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/node_dues.rs"
+      ],
+      "require": {
+        "the issuer's follow-up stays armed while a lost region is outstanding": "if member != issuer \\{ return Ok\\(Standing::Settled\\); \\}\\s*collector\\.review_lost_regions\\(issuer\\.0, position\\)\\.await[\\s\\S]*?match regions \\{ Standing::Settled => None, Standing::Owed \\{ review, late, \\.\\. \\} => Some\\(\\(review, late\\)\\) \\},"
+      }
     }
   ]
 }

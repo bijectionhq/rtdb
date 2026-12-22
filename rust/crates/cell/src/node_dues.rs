@@ -442,14 +442,20 @@ impl PoolDueWork for NodePoolDueWork {
         let collector = rtdb_erasure::Collector::over(&storage, KeeperTime::new(&log));
         // A review that cannot answer leaves the erase owed, so near the deadline it pages like one that finds something.
         let review = async || {
-            let (frames, images) = futures::join!(
+            let (frames, images, regions) = futures::join!(
                 collector.review_frames(&log, issuer.0, position),
                 collector.review_images(&log, issuer.0, position),
+                // The issuer's own follow-up looks for the whole family.
+                async {
+                    if member != issuer { return Ok(Standing::Settled); }
+                    collector.review_lost_regions(issuer.0, position).await
+                },
             );
-            collector.paging(issuer.0, position, frames.and_then(|frames| Ok((frames, images?)))).await
+            collector.paging(issuer.0, position, frames.and_then(|frames| Ok((frames, images?, regions?)))).await
         };
-        let (frames, images) = review().await?;
+        let (frames, images, regions) = review().await?;
         let reviews = [
+            match regions { Standing::Settled => None, Standing::Owed { review, late, .. } => Some((review, late)) },
             match frames { Standing::Settled => None, Standing::Owed { review, late, .. } => Some((review, late)) },
             match images { Standing::Settled => None, Standing::Owed { review, late, .. } => Some((review, late)) },
         ];
@@ -468,10 +474,18 @@ impl PoolDueWork for NodePoolDueWork {
         }
         // Both surfaces leave by the same work: collection takes what is superseded, and a parked member resolves the
         // erase, covers its last segment and publishes a root past it.
-        let driven = self.drive_frame_drops(member).await;
+        // Nothing here reaches a lost region.
+        let driven = if matches!((&frames, &images), (Standing::Settled, Standing::Settled)) {
+            Ok(())
+        } else {
+            self.drive_frame_drops(member).await
+        };
         let code = driven.err().map(|error| error.code.name.to_owned());
         let mut held_late = Vec::new();
-        let (frames, images) = review().await?;
+        let (frames, images, regions) = review().await?;
+        if let Standing::Owed { held, erase_by, .. } = regions {
+            held_late.push(collector.raise_lost_regions(issuer.0, position, erase_by, held));
+        }
         if let Standing::Owed { held, erase_by, .. } = frames {
             held_late.push(collector.raise_frames_held(issuer.0, position, member.0, erase_by, held, code.clone()));
         }
