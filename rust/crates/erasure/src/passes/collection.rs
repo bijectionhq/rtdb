@@ -650,6 +650,8 @@ struct Reachability<'a> {
     probes: BranchProbes<'a>,
     evidence: ReachEvidence,
     graph_entries: usize,
+    /// How often each member was read again for the object under judgment.
+    rereads: BTreeMap<Uuid, usize>,
     stream_only: bool,
     root_set: Dated<RootSet>,
     coverage: Coverage,
@@ -672,7 +674,7 @@ impl<'a> Reachability<'a> {
         let mut reach = Self {
             reclamation, disposed,
             probes: BranchProbes::new(reclamation.storage), evidence: ReachEvidence::default(), graph_entries: 0,
-            stream_only: false, coverage: family.coverage, root_set: family.clone().map(|family| family.roots.cut),
+            rereads: BTreeMap::new(), stream_only: false, coverage: family.coverage, root_set: family.clone().map(|family| family.roots.cut),
         };
         reach.project(db, family.map(|family| family.roots)).await?;
         Ok(reach)
@@ -729,6 +731,7 @@ impl<'a> Reachability<'a> {
     }
 
     fn clear_memberships(&mut self) {
+        self.rereads.clear();
         self.evidence.root_objects.clear();
         self.evidence.birth_historical_objects.clear();
     }
@@ -758,12 +761,18 @@ impl<'a> Reachability<'a> {
         Ok(())
     }
 
-    /// Reads the one piece of evidence the kernel found missing.
+    /// Reads the one piece of evidence the kernel found missing. A member that changes each time it is read is refused in the
+    /// end, and the paged walk judges the object, which has a bound of its own ([`Readings::next_round`]).
     async fn supply(&mut self, missing: MissingEvidence, key: &ObjectKey) -> Result<()> {
         let storage = self.reclamation.storage;
         let store = storage.store().as_ref();
         match missing {
             MissingEvidence::MemberRoots(member) => {
+                if self.evidence.member_roots.contains_key(&member) {
+                    let rereads = self.rereads.entry(member).or_default();
+                    if *rereads >= rtdb_reclaim::MAX_ROUNDS { return Err(reach_limit()); }
+                    *rereads += 1;
+                }
                 let disposed = CollectionRecords::new(store).is_disposed(member).await?;
                 let roots = Dated::read(current_roots(store, member, disposed)).await?;
                 self.project_member(member, disposed, roots).await?;
@@ -783,8 +792,8 @@ impl<'a> Reachability<'a> {
     /// Complete paginated sharing-lineage reachability walk used when a lineage's fan-out or depth exceeds the
     /// in-memory `ReachEvidence` projection workspace (`REACH_ENTRIES`). Streams `live_birth_catalogs_page`,
     /// deduplicates per-candidate `CatalogRoot` probes within a bounded cache, and fails closed with `reach_limit()`
-    /// if the sharing component exceeds [`MAX_CLOSURE_MEMBERS`] (zero silent truncation). It reads again what
-    /// [`rtdb_reclaim::reading_order::again`] asks for, as [`rtdb_reclaim::reach`] does.
+    /// if the sharing component exceeds [`MAX_CLOSURE_MEMBERS`] (zero silent truncation) or changes in every round. It
+    /// reads again what [`rtdb_reclaim::reading_order::again`] asks for, as [`rtdb_reclaim::reach`] does.
     async fn stream_reach(&self, start: Uuid, key: &ObjectKey, readers: ReachReaders) -> Result<Dated<Option<Uuid>>> {
         Dated::read(self.walk_closure(start, key, readers)).await
     }
@@ -798,7 +807,7 @@ impl<'a> Reachability<'a> {
 
         loop {
             let Some(member) = frontier.pop() else {
-                match readings.again() {
+                match readings.next_round().map_err(super::reach::still_changing)? {
                     Again::Settled => return Ok(None),
                     Again::List(members) | Again::Read(members) => {
                         due.extend(members.iter().copied());

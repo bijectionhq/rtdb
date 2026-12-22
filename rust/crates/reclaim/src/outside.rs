@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 use rtdb_blob::{Dated, key::ObjectKey};
 use uuid::Uuid;
 
-use crate::{reading_order::{Again, Reading, Word}, readings::Readings};
+use crate::{reading_order::{Again, Reading, Word}, readings::{Readings, StillChanging}};
 
 /// Scope of databases whose files an erase pass may puncture (Pass D §3.4 step 4).
 ///
@@ -82,6 +82,8 @@ pub enum OutsideStep {
     Relist(Visited),
     /// The family is larger than one walk may visit.
     TooMany,
+    /// The family changed in every round that one walk may take.
+    StillChanging(StillChanging),
 }
 
 /// One database that awaits its answer.
@@ -124,10 +126,11 @@ impl OutsideWalk {
             if let Some(database) = self.relist.pop() {
                 return OutsideStep::Relist(Visited { walk: self, database, answer: None });
             }
-            match self.readings.again() {
-                Again::Settled => break,
-                Again::List(owners) => self.relist = owners,
-                Again::Read(_) => unreachable!("A database without a root ends the walk"),
+            match self.readings.next_round() {
+                Ok(Again::Settled) => break,
+                Ok(Again::List(owners)) => self.relist = owners,
+                Err(changing) => return OutsideStep::StillChanging(changing),
+                Ok(Again::Read(_)) => unreachable!("A database without a root ends the walk"),
             }
         }
         // Once every object has an outside reader, none may be punctured, whoever else reads it.
@@ -152,9 +155,10 @@ impl Visit {
         }
     }
 
-    /// Takes what was found of a database that the erase does not cover.
+    /// Takes what was found of a database that the erase does not cover. One that reads nothing can have been disposed, so it
+    /// counts as ended too.
     pub fn outside(mut self, found: Dated<OutsideMember>) -> Result<Visited, BirthUnderWay> {
-        let word = if matches!(*found, OutsideMember::Ended) { Word::Ended } else { Word::Rooted };
+        let word = if matches!(*found, OutsideMember::Reads(_)) { Word::Rooted } else { Word::Ended };
         let answer = found.clone().map(|_| word);
         match found.into_value() {
             OutsideMember::Unborn => return Err(BirthUnderWay { child: self.database }),
@@ -308,6 +312,27 @@ mod tests {
             }
         };
         assert_eq!(successor.database(), SUCCESSOR);
+    }
+
+    /// Every new list names another database that has ended, which makes that list too old.
+    #[test]
+    fn a_walk_over_a_family_that_never_rests_ends_and_names_who_was_still_changing() {
+        let walk = OutsideWalk::new(BTreeSet::from([ISSUER]), BTreeSet::from([key("shared")]), usize::MAX);
+        let mut walk = visit(walk).inside(edges([])).unwrap().follow(births([Uuid::from_u128(100)]));
+        let mut born = 100;
+        let changing = loop {
+            walk = match walk.step() {
+                OutsideStep::Visit(visit) => visit.outside(dated(OutsideMember::ReadsNothing)).unwrap().follow(births([])),
+                OutsideStep::Relist(listed) => {
+                    born += 1;
+                    listed.follow(births([Uuid::from_u128(born)]))
+                }
+                OutsideStep::StillChanging(changing) => break changing,
+                other => panic!("a scope over a family that never rested: {other:?}"),
+            };
+        };
+        assert_eq!(changing, StillChanging { database: ISSUER });
+        assert_eq!(born, 100 + crate::MAX_ROUNDS as u128);
     }
 
     #[test]

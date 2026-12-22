@@ -10,7 +10,7 @@ use std::{collections::{BTreeMap, BTreeSet}, future::Future};
 use rtdb_blob::{Dated, ListContinuation, key::ObjectKey};
 use rtdb_lineage::lineage::{MAX_CLOSURE_MEMBERS, REACH_ENTRIES, reach_limit};
 pub use rtdb_reclaim::CatalogRoot;
-use rtdb_reclaim::{BirthUnderWay, OutsideMember, OutsideStep, OutsideWalk, PunctureScope, Relatives, Visited};
+use rtdb_reclaim::{BirthUnderWay, OutsideMember, OutsideStep, OutsideWalk, PunctureScope, Relatives, StillChanging, Visited};
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
@@ -42,6 +42,7 @@ pub(crate) async fn outside_scope(
         let visit = match walk.step() {
             OutsideStep::Done(scope) => return Ok(scope),
             OutsideStep::TooMany => return Err(reach_limit()),
+            OutsideStep::StillChanging(changing) => return Err(still_changing(changing)),
             OutsideStep::Relist(visited) => {
                 let relatives = Dated::read(relatives(reads, &visited)).await?;
                 walk = visited.follow(relatives);
@@ -58,6 +59,14 @@ pub(crate) async fn outside_scope(
         let relatives = Dated::read(relatives(reads, &visited)).await?;
         walk = visited.follow(relatives);
     }
+}
+
+/// The refusal of a walk whose family changed in every round. Its pass fails, so its due tells of it, and runs again.
+pub(super) fn still_changing(StillChanging { database }: StillChanging) -> Anomaly {
+    let limit = reach_limit();
+    tracing::warn!(%database, code = limit.code.name, rounds = rtdb_reclaim::MAX_ROUNDS,
+        "A walk for the readers of a file did not end, because forks of a family were born or ended in every round. This database had to be read again");
+    Anomaly::from_code(limit.code, format!("The family of {database} changed in each of {} rounds", rtdb_reclaim::MAX_ROUNDS))
 }
 
 /// The incident of an erase near its deadline carries only the code, so the database that it waits for is named here.

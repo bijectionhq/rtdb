@@ -42,7 +42,7 @@ pub use physical::{
 };
 pub use reach::{BirthReleaseCheck, MissingEvidence, ReachEvidence, ReachReaders, kept_answered_by_owner, reach};
 pub use reading_order::{Again, Reading, Word};
-pub use readings::Readings;
+pub use readings::{MAX_ROUNDS, Readings, StillChanging};
 pub use removal::{
     KeepReason, RemovalDecision, RetainedRootReplacement, RootRankingInput, Superseded, claim_collectable,
     decide_object_removal, decide_object_removal_from_reach, decide_retired_erase, decide_swap_discard, rank_root_objects,
