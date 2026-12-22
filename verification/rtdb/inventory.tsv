@@ -2984,6 +2984,8 @@ rust/crates/fold-persisted/src/catalog/readback.rs	checkpoint_readback	verus	mer
 rust/crates/writer/src/flush_cut.rs	segment_boundary	verus	keep	r-w2-fold	Caller checks the frozen transaction against the file publication version	design	active
 rust/crates/writer/src/pipeline/flush.rs	segment_boundary	verus	keep	r-w2-fold	Caller samples the committed own tip, passes the returned keeper seal, rechecks the active segment and selects the boundary fence	design	active
 rust/crates/writer/src/pipeline/refresh.rs	segment_boundary	verus	keep	r-w2-fold	Shared segment opening for expiry probe, refresh admission, exact error transfer and withdrawal (opening_at_prefix, admission, failed_refresh)	design	active
+rust/crates/writer/src/pipeline/writer/append/stamped.rs	segment_boundary	verus	keep	r-w2-fold	The position a sealed frame carries is the one it is written at, for every frame of a group (a_group_is_stamped)	design	active
+rust/crates/writer/src/pipeline/writer/append.rs	segment_boundary	verus	keep	r-w2-fold	Caller input for segment_boundary: sealed_tail admits a sealed group only through stamped::carries	design	active
 rust/crates/writer/src/pipeline/seat.rs	segment_boundary	verus	keep	r-w2-fold	Caller projects the applied prefix and current segment genesis to choose a boundary or beacon	design	active
 rust/crates/writer/src/pipeline/replay.rs	segment_boundary	verus	keep	r-w2-fold	Caller supplies occupancy and recovery before replay and the applied position, serving seat and segment for a failed refresh	design	active
 rust/crates/value/src/error/diagnostics.rs	segment_boundary	verus	keep	r-w2-fold	Prior uncertainty is set without changing the retry delay or carried Busy code (failed_lookup)	design	active

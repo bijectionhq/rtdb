@@ -27,6 +27,7 @@
     "rust/crates/log/src/segment_log/scan.rs",
     "rust/crates/log/src/segment_log.rs",
     "rust/crates/writer/src/pipeline/writer/recovery.rs",
+    "rust/crates/writer/src/pipeline/writer/append.rs",
     "rust/crates/fold-persisted/src/head.rs"
   ],
   "required_functions": {
@@ -52,6 +53,8 @@
     "proof::status::optional": "rust/crates/tx/src/transact/receipts/status.rs",
     "proof::laws::selected_status": "verification/verus/segment_boundary/laws.rs",
     "proof::laws::failed_lookup": "verification/verus/segment_boundary/laws.rs",
+    "proof::stamped::carries": "rust/crates/writer/src/pipeline/writer/append/stamped.rs",
+    "proof::laws::a_group_is_stamped": "verification/verus/segment_boundary/laws.rs",
     "proof::refresh::Refresh::start": "rust/crates/writer/src/pipeline/refresh.rs",
     "proof::refresh::Refresh::failed": "rust/crates/writer/src/pipeline/refresh.rs",
     "proof::laws::failed_refresh": "verification/verus/segment_boundary/laws.rs",
@@ -164,6 +167,23 @@
     "proof::cursor::Serving::settled": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs"
   },
   "controls": {
+    "frame_position_unchecked": {
+      "defect": "A frame that carries an earlier position is admitted, so a slot can hold a frame of another position.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/append/stamped.rs",
+          "find": "Some(position) => position == at,",
+          "replace": "Some(position) => position >= at,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/append/stamped.rs",
+          "function": "carries",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "prior_roll_after_fence": {
       "defect": "Answer a recovered end after the seat saw a fence.",
       "mutate": [

@@ -14,6 +14,26 @@ use vstd::prelude::*;
 
 verus! {
 
+/// A group that `sealed_tail` admits at `first` writes each frame at the position the frame carries, in order, and passes no
+/// position a `u64` cannot hold. With `first` one above the end of the log, these are `Stamps` and `Fits` in Bijection's
+/// `AppendedFrames` for each frame of the group.
+fn a_group_is_stamped(first: u64, at: &[u64]) -> (out: bool)
+    ensures out == forall|i: int| 0 <= i < at@.len() ==> first + i == #[trigger] at@[i],
+{
+    let mut i: usize = 0;
+    while i < at.len()
+        invariant i <= at@.len(), forall|j: int| 0 <= j < i ==> first + j == #[trigger] at@[j],
+        decreases at@.len() - i,
+    {
+        if !crate::stamped::carries(first, i as u64, at[i]) {
+            assert(first + i != at@[i as int]);
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
 // The retained tail need not contain the source. It must still supply
 // the first successor, all later links and the original oldest-first
 // order. Projecting an unowned or unrelated step to None blocks the walk.

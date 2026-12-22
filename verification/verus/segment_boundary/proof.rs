@@ -31,6 +31,8 @@ mod inquiry;
 mod durable;
 #[path = "../../../rust/crates/writer/src/pipeline/refresh.rs"]
 mod refresh;
+#[path = "../../../rust/crates/writer/src/pipeline/writer/append/stamped.rs"]
+mod stamped;
 #[path = "../../../rust/crates/value/src/error/diagnostics.rs"]
 mod diagnostics;
 #[path = "../../../rust/crates/tx/src/transact/receipts/status.rs"]

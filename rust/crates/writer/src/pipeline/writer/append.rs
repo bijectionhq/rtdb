@@ -1,5 +1,7 @@
 //! Prepares and acknowledges log appends under a single writer authority.
 
+mod stamped;
+
 use super::*;
 use super::stages::{Published, binding, publish_order};
 use crate::acknowledged::Frame;
@@ -143,7 +145,7 @@ impl Sealed {
 /// Validate the input span before separating keeper records from their local frames.
 fn sealed_tail(first: Lsn, count: usize, sealed: &[Sealed]) -> Result<[u8; 32]> {
     if sealed.len() != count || sealed.iter().enumerate().any(|(offset, frame)| {
-        first.0.checked_add(offset as u64) != Some(frame.write.at.0)
+        !stamped::carries(first.0, offset as u64, frame.write.at.0)
     }) {
         return Err(order_error("The sealed group does not cover the prepared positions in order"));
     }

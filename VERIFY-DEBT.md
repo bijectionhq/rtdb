@@ -2960,3 +2960,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   `RunEnds` keeps each end as a `usize` until the column is written, so `copy_runs` takes up to six bytes more for each run than before; the tests that bound a copy's memory are owed.
 - fix(replica): a replica shows only positions whose served claim was kept, and a pool read of the log head is held to the cut of its round. Nothing was compiled, elaborated, proved or run.
   Owes Verus `replica_publication` (3 controls), link `--area replica_publication` (2), the Lean module `RTDB.Read.ReplicaPublication`, the crates `rtdb-database` and `rtdb-cell`, and the test `a_replica_never_shows_a_position_whose_claim_was_refused_even_once_it_ended`.
+- verify(writer): `sealed_tail` checks each frame's position through the contracted `stamped::carries`. No behaviour changes. This is the statement that Bijection's `AppendedFrames.Stamps` and `Fits` ask of RTDB.
+  Owes Verus `segment_boundary` (`carries`, `a_group_is_stamped`, control `frame_position_unchecked`), `cargo test --locked -p rtdb-writer sealed_span_rejects` and the census of the area. Nothing was compiled, proved or run.
+  By reading only: `self.next` is one above the end of the log, `encode_one_captured` seals the frame under `write.at`, and a birth, a boundary and an import write one frame each without this check.
