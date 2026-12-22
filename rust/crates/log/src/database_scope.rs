@@ -878,9 +878,13 @@ pub struct RestoreFence<'a> {
     segment: &'a SegmentRef,
     end: Lsn,
     chain: Digest32,
+    certificate: FenceCertificate,
 }
 
 impl RestoreFence<'_> {
+    /// The quorum's signed replies that gave this end.
+    pub fn certificate(&self) -> &FenceCertificate { &self.certificate }
+
     pub fn recovered(&self) -> (Lsn, Digest32) { (self.end, self.chain) }
 
     pub fn is_empty(&self) -> bool {
@@ -908,9 +912,9 @@ impl RestoreFence<'_> {
     }
 }
 
-/// A pending restore whose record is in the log for good: a quorum fence of its segment holds it, or its private head is
-/// already parked over it. The restore is decided, so what is left is to expose it, and nobody is asked again whether it may
-/// happen. Only [`DatabaseLog::end_unrecorded_restore`] makes one.
+/// A pending restore that is decided: a quorum fence of its segment holds its record, its private head is already parked over
+/// that record, or the caller read its decision in the bucket. What is left is to expose it or to finish giving it up, and
+/// nobody is asked again whether it may happen. Only [`DatabaseLog::end_unrecorded_restore`] makes one.
 #[must_use = "a committed restore keeps the head from every reader until it is exposed"]
 pub struct CommittedRestore<'a> {
     pub retry: [u8; 32],
@@ -934,7 +938,8 @@ fn erase_fence_refused(error: WriteError) -> Anomaly {
 
 impl CommittedRestore<'_> {
     /// Returns the head to its parked base. Only a restore whose key already records that it was given up may end so: a
-    /// declared loss stopped between that record and the release, and the keepers answer again.
+    /// declared loss stopped between that record and the release. A writer of the restore that still runs can store no receipt
+    /// over that record, so nothing that it still appends is ever shown, and no keeper is asked.
     pub async fn finish_giving_up(self) -> Result<()> { self.claim.give_up().await.map_err(crate::log_anomaly) }
 }
 
@@ -1652,9 +1657,10 @@ impl DatabaseLog {
 
     async fn restore_end(
         &self, segment: &SegmentRef, refused: fn(WriteError) -> Anomaly,
-    ) -> Result<(Lsn, Digest32)> {
+    ) -> Result<(Lsn, Digest32, FenceCertificate)> {
         let certificate = self.maintenance.fence(segment).await.map_err(refused)?;
-        fenced_end(self.verifier.as_ref(), segment, certificate)
+        let (end, chain) = fenced_end(self.verifier.as_ref(), segment, certificate.clone())?;
+        Ok((end, chain, certificate))
     }
 
     /// Settle the pending rewind for an erasure capture (§2.10-H.19 G11).
@@ -1673,7 +1679,7 @@ impl DatabaseLog {
         let seen = match &working {
             Head::Hot { .. } => {
                 let segment = working.segment().ok_or_else(corrupt)?;
-                let (end, _) = self.restore_end(&segment, erase_fence_refused).await?;
+                let (end, ..) = self.restore_end(&segment, erase_fence_refused).await?;
                 RestoreObservation::Fenced { first: segment.genesis.base.0, end: end.0 }
             }
             Head::Cold(image) => RestoreObservation::Parked(image.cut.through.0),
@@ -1691,7 +1697,11 @@ impl DatabaseLog {
     /// this answers Busy then. A mark that names no segment yet names no writer either, so nobody can be asked: it is
     /// released by a comparison with the exact bytes read here. The restore that loses its mark cannot seal, append or
     /// expose any more, and is refused.
-    pub async fn end_unrecorded_restore(&self) -> Result<Option<CommittedRestore<'_>>> {
+    ///
+    /// `decided` is the retry whose decision the caller read under its key: a receipt, which is stored only once a fence
+    /// closed the segment over the record, or the word that the restore was given up. Either is written once and stays, so
+    /// the fence of that restore has nothing left to decide and its keepers are not asked.
+    pub async fn end_unrecorded_restore(&self, decided: Option<[u8; 32]>) -> Result<Option<CommittedRestore<'_>>> {
         use crate::scoped_head::{RestoreEnd, StandingRestore};
 
         let Some(registers) = &self.scoped_heads else { return Ok(None) };
@@ -1703,19 +1713,24 @@ impl DatabaseLog {
             claim.cancel_unstarted().await.map_err(crate::log_anomaly)?;
             return Ok(None);
         }
-        if let Some(segment) = working.value.segment() {
+        if matches!(working.value, Head::End { .. }) { return Err(crate::log_anomaly(Refusal::Corrupted)); }
+        if let Some(segment) = working.value.segment() && decided != Some(retry) {
             let private = self.for_restore(&claim).map_err(crate::log_anomaly)?;
             let owner = Some(private.restore_owner().map_err(crate::log_anomaly)?);
-            let (end, chain) = private.restore_end(&segment, restore_fence_refused).await?;
-            let fence = RestoreFence { owner, segment: &segment, end, chain };
+            let (end, chain, certificate) = private.restore_end(&segment, restore_fence_refused).await?;
+            let fence = RestoreFence { owner, segment: &segment, end, chain, certificate };
             if fence.settled()? == RestoreEnd::Empty {
                 fence.cancel_empty().await.map_err(crate::log_anomaly)?;
                 return Ok(None);
             }
-        } else if !matches!(working.value, Head::Cold(_)) {
-            return Err(crate::log_anomaly(Refusal::Corrupted));
         }
         Ok(Some(CommittedRestore { retry, predecessor_epoch, base, working, claim, _decided: Decided }))
+    }
+
+    /// The retry of the restore that hides this database's head.
+    pub async fn standing_retry(&self) -> Result<Option<[u8; 32]>> {
+        let Some(registers) = &self.scoped_heads else { return Ok(None) };
+        Ok(registers.standing_restore(&self.db).await.map_err(crate::log_anomaly)?.map(|standing| standing.retry))
     }
 
     /// Makes sure that no restore which read this parked head before now can still hide it. Busy when one hides it already.
@@ -1769,8 +1784,8 @@ impl DatabaseLog {
             return Err(crate::log_anomaly(Refusal::Corrupted));
         }
         let owner = self.scoped_heads.as_ref().map(|_| self.restore_owner()).transpose().map_err(crate::log_anomaly)?;
-        let (end, chain) = self.restore_end(segment, crate::write_anomaly).await?;
-        Ok(RestoreFence { owner, segment, end, chain })
+        let (end, chain, certificate) = self.restore_end(segment, crate::write_anomaly).await?;
+        Ok(RestoreFence { owner, segment, end, chain, certificate })
     }
 
     /// The acquired register claim fixes the private view for all
@@ -1828,7 +1843,7 @@ impl DatabaseLog {
     }
 
     pub async fn seal_parked(&self, version: HeadVersion, next: ParkedRoot, cut: RecordedCut) -> WriteResult<Versioned<Head>> {
-        self.seal_park(version, next, cut, None, None, None).await
+        self.seal_park(version, next, cut, None, None, None, None).await
     }
 
     /// Parks at an exact predecessor and publishes the prepared standing in that same keeper CAS.
@@ -1838,7 +1853,7 @@ impl DatabaseLog {
         let registers = self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
         let control = registers.prepare_control(&self.db, ControlKind::Standing, standing)
             .await.map_err(crate::scoped_head::read_error)?;
-        self.seal_park(version, next, cut, Some(control), None, None).await
+        self.seal_park(version, next, cut, Some(control), None, None, None).await
     }
 
     /// Ends the source writer and selects the Move envelope in the same keeper CAS.
@@ -1847,13 +1862,17 @@ impl DatabaseLog {
     ) -> WriteResult<Versioned<Head>> {
         let registers = self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
         let control = registers.prepare_move_control(&self.db, id, body).await?;
-        self.seal_park(version, next, cut, Some(control), None, None).await
+        self.seal_park(version, next, cut, Some(control), None, None, None).await
     }
 
     /// Parks a rewind with the row deadlines it returns. `standing` replaces the standing of the parked base, in the write
     /// that parks the rewind, so the head that shows the restored state never shows the old standing.
+    ///
+    /// `kept` is the end that the restore's receipt holds. The fence ran before that receipt was stored, so a scoped head is
+    /// parked from it and no keeper of the private segment is asked. A log without scoped heads parks through Logkeeper.
     pub async fn seal_parked_rewind(
         &self, version: HeadVersion, next: ParkedRoot, cut: RecordedCut, row_deadlines: Option<RowDeadlineRoots>, standing: Option<Bytes>,
+        kept: &crate::KeptEnd,
     ) -> WriteResult<Versioned<Head>> {
         let control = match standing {
             None => None,
@@ -1863,7 +1882,7 @@ impl DatabaseLog {
                 Some(registers.prepare_control(&self.db, ControlKind::Standing, standing).await.map_err(crate::scoped_head::read_error)?)
             }
         };
-        self.seal_park(version, next, cut, control, row_deadlines, None).await
+        self.seal_park(version, next, cut, control, row_deadlines, None, Some(kept)).await
     }
 
     /// A stamp can be the first frame in the database. Its birth
@@ -1872,12 +1891,13 @@ impl DatabaseLog {
         &self, version: HeadVersion, next: ParkedRoot, cut: RecordedCut, birth: &crate::sealed_frame::SealedBirth,
     ) -> WriteResult<Versioned<Head>> {
         self.restore_owner()?;
-        self.seal_park(version, next, cut, None, None, Some(birth)).await
+        self.seal_park(version, next, cut, None, None, Some(birth), None).await
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn seal_park(
         &self, version: HeadVersion, next: ParkedRoot, cut: RecordedCut, control: Option<ControlDigest>,
-        row_deadlines: Option<RowDeadlineRoots>, birth: Option<&crate::sealed_frame::SealedBirth>,
+        row_deadlines: Option<RowDeadlineRoots>, birth: Option<&crate::sealed_frame::SealedBirth>, kept: Option<&crate::KeptEnd>,
     ) -> WriteResult<Versioned<Head>> {
         let (through, next) = (next.through(), next.into_next());
         if control.is_some_and(|control| self.restore.is_some() && control.kind != ControlKind::Standing) {
@@ -1914,11 +1934,15 @@ impl DatabaseLog {
             } else {
                 envelope = envelope.with_annex(observed.head.annex.clone());
             }
-            match self.heads.replace(Route::Park, envelope).await {
+            let parked = match (kept, &self.scoped_heads) {
+                (Some(kept), Some(registers)) => registers.park_on_receipt(&envelope, kept, self.verifier.as_ref()).await,
+                _ => self.heads.replace(Route::Park, envelope).await.map(Sealed::into_head),
+            };
+            match parked {
                 Err(WriteError::Definite(Refusal::HeadMoved { current })) if !decides => {
                     observed = self.refresh_seal_predecessor(observed, current).await?;
                 }
-                result => return result.map(Sealed::into_head),
+                result => return result,
             }
         }
         Err(Refusal::Busy.into())
@@ -2493,6 +2517,18 @@ impl DatabaseLog {
         self.retirement_after_description(above.db(), *id, description).await.map(Some)
     }
 
+    /// The segment with `header`, ended at `through`, when all it holds is the record of the newest restore that the public head
+    /// shows. The head keeps that restore's evidence and the whole genesis in it, so this segment can be dropped when none of
+    /// its keepers answers any more.
+    pub async fn restore_segment(
+        &self, header: &logkeeper_contract::SegmentHeader, through: Lsn,
+    ) -> ReadResult<Option<SegmentRef>> {
+        if header.base != through || self.scoped_heads.is_none() { return Ok(None); }
+        let last = self.observe_head().await?.last_restore(&self.db).map_err(|_| Refusal::Corrupted)?;
+        let Some(last) = last.filter(|last| last.marker_position() == through) else { return Ok(None) };
+        Ok((last.sealed.genesis.header() == *header).then(|| SegmentRef::new(last.sealed.genesis)))
+    }
+
     /// A sealed read can race a delete after the first Live observation.
     /// A read refusal alone never settles a regional disposal obligation.
     pub async fn probe_parked_retirement(
@@ -2504,6 +2540,9 @@ impl DatabaseLog {
         }
         checkpoint.verify_evidence(self.verifier.as_ref()).map_err(|_| Refusal::InvalidBasis)?;
         let id = genesis.id();
+        if let Some(segment) = self.restore_segment(genesis, checkpoint.through).await? {
+            return self.retirement_after_description(&genesis.db, id, Ok(Some(segment))).await.map(Some);
+        }
         let description = self.segments.genesis(&genesis.db, id, &genesis.members).await.map(Some);
         let probe = self.retirement_after_description(&genesis.db, id, description).await?;
         let SegmentRetirementProbe::Undropped { segment, key } = probe else {

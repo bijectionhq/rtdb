@@ -42,7 +42,7 @@
         "rust/crates/log/src/database_scope.rs"
       ],
       "require": {
-        "H.19 G11 a pending private rewind settles by fencing its working segment, never by the restorer": "let\\s+certificate\\s+=\\s+self\\.maintenance\\.fence\\(segment\\)\\.await\\.map_err\\(refused\\)\\?;\\s+fenced_end\\(self\\.verifier\\.as_ref\\(\\),\\s+segment,\\s+certificate\\)[\\s\\S]*?Head::Hot\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+\\{\\s+let\\s+segment\\s+=\\s+working\\.segment\\(\\)\\.ok_or_else\\(corrupt\\)\\?;\\s+let\\s+\\(end,\\s+_\\)\\s+=\\s+self\\.restore_end\\(\\&segment,\\s+erase_fence_refused\\)\\.await\\?;\\s+RestoreObservation::Fenced\\s+\\{\\s+first:\\s+segment\\.genesis\\.base\\.0,\\s+end:\\s+end\\.0\\s+\\}\\s+\\}"
+        "H.19 G11 a pending private rewind settles by fencing its working segment, never by the restorer": "let\\s+certificate\\s+=\\s+self\\.maintenance\\.fence\\(segment\\)\\.await\\.map_err\\(refused\\)\\?;\\s+let\\s+\\(end,\\s+chain\\)\\s+=\\s+fenced_end\\(self\\.verifier\\.as_ref\\(\\),\\s+segment,\\s+certificate\\.clone\\(\\)\\)\\?;\\s+Ok\\(\\(end,\\s+chain,\\s+certificate\\)\\)[\\s\\S]*?Head::Hot\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+\\{\\s+let\\s+segment\\s+=\\s+working\\.segment\\(\\)\\.ok_or_else\\(corrupt\\)\\?;\\s+let\\s+\\(end,\\s+\\.\\.\\)\\s+=\\s+self\\.restore_end\\(\\&segment,\\s+erase_fence_refused\\)\\.await\\?;\\s+RestoreObservation::Fenced\\s+\\{\\s+first:\\s+segment\\.genesis\\.base\\.0,\\s+end:\\s+end\\.0\\s+\\}\\s+\\}"
       }
     },
     {

@@ -3,10 +3,15 @@
 //! A head that goes `Cold` names one position and the keeper chain there, and the keepers may then drop the records
 //! below it. So the end is compared first: a park compares the end that its fence recovered with the image that the
 //! root was cut from, and a restore compares the packet that holds its record with that record's own acknowledgement.
+//! The receipt of a restore keeps that second comparison with its evidence ([`KeptEnd`]).
 //! Only those two comparisons make a [`ComparedEnd`], and every seal that parks takes one inside a [`ParkedRoot`].
 
 use bytes::Bytes;
-use logkeeper_contract::{BatchSeal, Digest32, FenceCertificate, IdentityVerifier, Lsn, Next, ReadResult, SegmentId, SegmentRef};
+use logkeeper::seal_plan::{FenceRecovery, RecoveredTip};
+use logkeeper_contract::{
+    BatchSeal, Checkpoint, CheckpointEvidence, Cut, Digest32, FenceCertificate, IdentityVerifier, Lsn, NO_ROOT, Next, ReadResult,
+    SegmentId, SegmentRef,
+};
 use rtdb_value::error::Result;
 
 use crate::database_scope::{DatabaseLog, fenced_end};
@@ -64,6 +69,61 @@ impl DatabaseLog {
         let seal = self.segments.seal_holding(segment, at).await?;
         if seal.previous_last != previous || seal.last != at || seal.chain != chain { return Ok(None); }
         Ok(Some((ComparedEnd { through: at, chain }, seal)))
+    }
+}
+
+/// The end of a restore's private segment as the restore's receipt keeps it: the restore's packet with the writer's signature,
+/// and the fence that closed the segment over it with a quorum's. With it the restore is parked without asking those keepers
+/// again. It is a sealed checkpoint that names no root, so Logkeeper's own rule checks it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KeptEnd {
+    end: ComparedEnd,
+    seal: BatchSeal,
+    fence: Checkpoint,
+}
+
+impl KeptEnd {
+    /// `None` when `fence` is not a quorum's fence of `segment` over the one packet that follows `previous` and ends at `at`.
+    fn of(verifier: &dyn IdentityVerifier, segment: &SegmentRef, previous: Lsn, at: Lsn, fence: Checkpoint) -> Option<Self> {
+        let CheckpointEvidence::Sealed { genesis, tip: Some(seal), .. } = &fence.evidence else { return None };
+        let seal = *seal;
+        let closes = !fence.has_root() && *genesis == segment.genesis.header() && fence.through == at
+            && seal.previous_last == previous && seal.last == at && seal.chain == fence.chain
+            && fence.verify_evidence(verifier).is_ok();
+        closes.then_some(Self { end: ComparedEnd { through: at, chain: seal.chain }, seal, fence })
+    }
+
+    pub fn end(&self) -> ComparedEnd { self.end }
+
+    pub fn seal(&self) -> BatchSeal { self.seal }
+
+    pub fn bytes(&self) -> Vec<u8> { self.fence.bytes() }
+
+    /// What Logkeeper's plan of a park takes from a fence that it ran itself.
+    pub(crate) fn recovery(&self) -> Option<FenceRecovery> {
+        let CheckpointEvidence::Sealed { fence_certificate, .. } = &self.fence.evidence else { return None };
+        Some(FenceRecovery {
+            cut: Cut { through: self.end.through, chain: self.end.chain, last_masking: self.fence.last_masking },
+            tip: RecoveredTip::Latest(Some(self.seal)),
+            certificate: fence_certificate.clone(),
+        })
+    }
+}
+
+impl DatabaseLog {
+    /// The compared `end` of a restore's `segment`, with the evidence that a receipt keeps.
+    pub fn keep_end(
+        &self, segment: &SegmentRef, end: ComparedEnd, seal: BatchSeal, certificate: FenceCertificate,
+    ) -> Option<KeptEnd> {
+        let fence = Checkpoint::sealed(
+            segment, end.through, end.chain, NO_ROOT, segment.genesis.masking_base, certificate, Some(seal),
+        );
+        KeptEnd::of(self.verifier.as_ref(), segment, seal.previous_last, end.through, fence)
+    }
+
+    /// The end that a restore's receipt keeps, checked again for `segment` as if the fence had just answered.
+    pub fn kept_end(&self, segment: &SegmentRef, previous: Lsn, at: Lsn, kept: &[u8]) -> Option<KeptEnd> {
+        KeptEnd::of(self.verifier.as_ref(), segment, previous, at, Checkpoint::decode(kept)?)
     }
 }
 

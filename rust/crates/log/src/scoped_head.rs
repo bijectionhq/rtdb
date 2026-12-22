@@ -30,7 +30,8 @@ use std::{future::Future, sync::{Arc, Mutex, OnceLock, Weak}};
 use bytes::Bytes;
 use logkeeper::{Condition, FencedPrefix, Log, RegisterError, Objects, Tag};
 use logkeeper::locator::{HEAD_ROOT, head_key};
-use logkeeper::seal_plan::{Planned, Recovered, successor};
+use logkeeper::seal_plan::{FenceOutcome, Planned, Recovered, check_planned, successor};
+use sha2::{Digest as _, Sha256};
 use logkeeper_contract::{
     BatchSeal, Birth, BoxFuture, CheckpointEvidence, DbRef, Digest32, EndCause, Ending, Head, HeadRecord,
     Heads, HeadSlot, HeadVersion, Lsn, Next, NodeId, Predecessor, ReadResult, Refusal,
@@ -1262,6 +1263,54 @@ impl ScopedHeadRegisters {
         // may already have prepared over this version, so keep it.
         self.retire_seal_preparations(db, last_seal).await;
         Ok(())
+    }
+
+    /// Parks the private head of a restore on the end that its receipt keeps. The fence that a park needs ran before the
+    /// receipt was stored and its signed replies are in `kept`, so Logkeeper's own plan makes the parked head from them, and the
+    /// head passes every check of this register that a park through Logkeeper passes. No keeper is asked, and the segment gets
+    /// no writer: it was closed for good.
+    ///
+    /// The nonce follows from the replaced head and the envelope. Two finishers that prepared one park write one head, so
+    /// either may find the other's.
+    pub(crate) async fn park_on_receipt(
+        &self, envelope: &SealEnvelope, kept: &crate::KeptEnd, verifier: &dyn logkeeper_contract::IdentityVerifier,
+    ) -> WriteResult<Versioned<Head>> {
+        let turn = RestoreTurn::from_seal(envelope).map_err(read_error)?.filter(|turn| !turn.ends()).ok_or(Refusal::InvalidBasis)?;
+        if !matches!(envelope.next(), Next::Park { .. }) { return Err(Refusal::InvalidBasis.into()); }
+        let key = head_key(envelope.db());
+        let (raw, tag) = self.read_head_slot(&key, Some(&turn), Some(envelope)).await.map_err(read_error)?.ok_or(Refusal::NotFound)?;
+        let current = HeadRecord::decode(&raw).ok_or(Refusal::Corrupted)?;
+        if current.version != envelope.expected() || !matches!(current.head, Head::Hot { .. }) {
+            return Err(Refusal::HeadMoved { current: Box::new(current.into()) }.into());
+        }
+        let recovery = kept.recovery().ok_or(Refusal::InvalidFence)?;
+        let fenced = Recovered::Ran(FenceOutcome::Fenced(Box::new(recovery)));
+        let Planned::Commit(head) = successor(&current.clone().into(), envelope.next().clone(), fenced, None)? else {
+            return Err(Refusal::Corrupted.into());
+        };
+        check_planned(&current.db, &head, verifier)?;
+        let mut draw = Sha256::new_with_prefix(b"rtdb/park-on-receipt/v1\0");
+        draw.update(current.nonce.to_be_bytes());
+        draw.update(envelope.digest());
+        let draw = draw.finalize().first_chunk::<16>().map(|bytes| u128::from_be_bytes(*bytes)).ok_or(Refusal::Corrupted)?;
+        let record = HeadRecord {
+            db: current.db.clone(), feed_key: current.feed_key.clone(),
+            version: HeadVersion(current.version.0.checked_add(1).ok_or(Refusal::Corrupted)?),
+            nonce: current.prepare_nonce(draw).ok_or(Refusal::Unreachable)?,
+            head, annex: envelope.annex_over(&current.annex),
+        };
+        let bytes = Bytes::from(record.bytes());
+        match self.put_head(&key, bytes, Condition::Matches(tag), HeadWrite::Seal(envelope)).await {
+            Ok(_) => Ok(record.into()),
+            Err(RegisterError::Lost) => {
+                let found = self.read(envelope.db(), Some(&turn)).await?.head;
+                if found == Versioned::from(record) { return Ok(found); }
+                Err(Refusal::HeadMoved { current: Box::new(found) }.into())
+            }
+            // The write may have landed. The next settlement finds the parked head, or parks it again.
+            Err(RegisterError::Ambiguous | RegisterError::Failed(_)) => Err(WriteError::unknown(UnknownCause::Register)),
+            Err(error) => Err(read_error(error).into()),
+        }
     }
 
     /// Publishes an awake restore's evidence into the head register's monotone restore chain.

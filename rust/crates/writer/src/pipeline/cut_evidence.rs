@@ -599,7 +599,8 @@ impl WriteView<'_> {
     }
 
     /// Punctures `segment` through `through`, all below `basis` and all accounted for by the archive, and returns that
-    /// account. A parked segment reads under `basis` when that is its own seal.
+    /// account. A parked segment reads under `basis` when that is its own seal. The key of a restore's record stays for its
+    /// opening, so a segment that holds nothing else is not read, and its drop needs none of its keepers.
     pub(super) async fn puncture_segment_records(
         &self, log: &DatabaseLog, segment: &SegmentRef, through: Lsn, basis: &TrimBasis,
     ) -> Result<KeptRecords> {
@@ -607,6 +608,7 @@ impl WriteView<'_> {
         self.require_durable_birth(log, segment).await?;
         let kept = self.kept_records(log, segment, through).await?;
         if log.database() != self.database.options.database || !basis.covers(&log.db, through) { return Err(invalid_evidence()); }
+        if log.restore_segment(&segment.genesis.header(), through).await.map_err(log_error)?.is_some() { return Ok(kept); }
         let sealed = if basis.checkpoint().genesis().id() == segment.id {
             Some(log.named_read_basis(segment, basis.named(), self.database.options.parent_roots.as_ref()).await.map_err(log_error)?)
         } else {

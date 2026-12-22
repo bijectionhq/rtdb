@@ -261,7 +261,7 @@
         "rust/crates/writer/src/pipeline/restore.rs"
       ],
       "require": {
-        "a restore folds its record first and cuts a root only once the fence holds that record": "async fn land\\([\\s\\S]*?pending\\.resolve_verified\\([\\s\\S]*?if verified\\.end\\(\\) != at \\|\\| end != at \\|\\| verified\\.chain\\(\\) != chain \\{ return Err\\([\\s\\S]*?log\\.restored_end\\(&segment, parked\\.through, at, keeper_chain\\)\\.await[\\s\\S]*?\\.cut_root\\(epoch, at, chain, at,[\\s\\S]*?log\\.restored_end\\(&segment, through, at, keeper_chain\\)\\.await[\\s\\S]*?\\.cut_root\\(\\s*epoch, at, chain,"
+        "a restore folds its record first and cuts a root only once the fence holds that record": "async fn land\\([\\s\\S]*?pending\\.resolve_verified\\([\\s\\S]*?if verified\\.end\\(\\) != at \\|\\| end != at \\|\\| verified\\.chain\\(\\) != chain \\{ return Err\\([\\s\\S]*?log\\.restored_end\\(&segment, parked\\.through, placed\\.at, keeper_chain\\)\\.await[\\s\\S]*?self\\.expose_decided_rewind\\([\\s\\S]*?\\.cut_root\\(epoch, at, chain, at,[\\s\\S]*?log\\.restored_end\\(&segment, through, at, keeper_chain\\)\\.await[\\s\\S]*?\\.cut_root\\(\\s*epoch, at, chain,"
       }
     },
     {

@@ -529,7 +529,7 @@ async fn a_restore_whose_own_keepers_are_lost_is_given_up_only_under_evidence_of
     let lost = evidence(members[..2].to_vec());
     assert!(matches!(log.hidden_restore(&lost).await.unwrap(), HiddenRestore::Settles), "a quorum answers");
     for keeper in &members[..2] { keepers.stop(*keeper); }
-    log.end_unrecorded_restore().await.map(drop).unwrap_err();
+    log.end_unrecorded_restore(None).await.map(drop).unwrap_err();
     let refused = log.settle_private_rewind().await.unwrap_err();
     assert!(refused.context.contains_key("cause"), "the owed erase names what it waits for");
 
@@ -656,13 +656,13 @@ async fn another_node_ends_a_restore_only_when_the_fence_shows_its_segment_empty
     let epoch = first.observe_head().await.unwrap().writer_epoch;
     let restoring = first.scoped_heads.as_ref().unwrap();
     let wake = Next::Hot { checkpoint: None, last_allowed: None };
-    assert!(later.end_unrecorded_restore().await.unwrap().is_none(), "no restore is pending");
+    assert!(later.end_unrecorded_restore(None).await.unwrap().is_none(), "no restore is pending");
 
     // A mark that names no segment names no writer to ask. The restore meets the released head at its next step.
     let (_, _, claim) = restoring.begin_restore(&first.db, cold.version, [9; 32], epoch).await.unwrap();
     let private = first.for_restore(&claim).unwrap();
     assert_eq!(later.head().await, Err(Refusal::Busy));
-    assert!(later.end_unrecorded_restore().await.unwrap().is_none());
+    assert!(later.end_unrecorded_restore(None).await.unwrap().is_none());
     assert_eq!(later.head().await.unwrap(), cold);
     assert!(matches!(private.seal(cold.version, wake.clone()).await, Err(WriteError::Definite(Refusal::Busy))));
 
@@ -671,12 +671,12 @@ async fn another_node_ends_a_restore_only_when_the_fence_shows_its_segment_empty
     let private = first.for_restore(&claim).unwrap();
     let Sealed::Hot { writer, .. } = private.seal(cold.version, wake.clone()).await.unwrap()
         else { panic!("expected a private writer"); };
-    let refused = later.end_unrecorded_restore().await.err().unwrap();
+    let refused = later.end_unrecorded_restore(None).await.err().unwrap();
     assert_eq!(refused.code, crate::errors::LOG_BUSY);
     assert_eq!(later.head().await, Err(Refusal::Busy));
 
     tokio::time::advance(Q * 2).await;
-    assert!(later.end_unrecorded_restore().await.unwrap().is_none());
+    assert!(later.end_unrecorded_restore(None).await.unwrap().is_none());
     assert_eq!(later.head().await.unwrap(), cold);
     let record = || vec![Record::plain(Bytes::from_static(b"private"), [3; 32])];
     let at = writer.segment().genesis.base;
@@ -696,10 +696,71 @@ async fn another_node_ends_a_restore_only_when_the_fence_shows_its_segment_empty
     drop(writer);
     tokio::time::advance(Q * 2).await;
     for _ in 0..2 {
-        let committed = later.end_unrecorded_restore().await.unwrap().expect("the record is committed");
+        let committed = later.end_unrecorded_restore(None).await.unwrap().expect("the record is committed");
         assert_eq!((committed.retry, committed.predecessor_epoch), ([9; 32], epoch));
         assert_eq!((&committed.base, &committed.working), (&cold, &head));
         assert_eq!(later.head().await, Err(Refusal::Busy));
+    }
+}
+
+/// The receipt of a restore keeps the end of its segment with the fence that closed it. The head is parked from it when no keeper
+/// answers any more, once, and only while the restore holds the head.
+#[tokio::test(start_paused = true)]
+async fn a_restore_is_parked_from_the_end_that_its_receipt_keeps() {
+    use logkeeper_contract::{Lsn, Record};
+
+    for given_up in [false, true] {
+        let cell = CellId::new("cell").unwrap();
+        let pool = logkeeper_testkit::test_pool("pool");
+        let keepers = MemoryKeepers::new(3, 3, 1000).in_cell(cell.clone()).unwrap();
+        let tier = tier(&keepers, &cell, &pool, &cell);
+        let registers = tier.scoped_heads();
+        let log = crate::PoolLog::new(tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell, pool })
+            .with_scoped_heads(registers.clone()).database(uuid::Uuid::from_u128(85));
+        let cold = log.create(Bytes::from_static(b"root")).await.unwrap();
+        let epoch = log.observe_head().await.unwrap().writer_epoch;
+        let (_, _, claim) = registers.begin_restore(&log.db, cold.version, [9; 32], epoch).await.unwrap();
+        let private = log.for_restore(&claim).unwrap();
+        let Sealed::Hot { head, writer } = private.seal(cold.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap()
+            else { panic!("expected the private segment"); };
+        let segment = writer.segment().clone();
+        let at = segment.genesis.base;
+        writer.send(at, vec![Record::plain(Bytes::from_static(b"private"), [3; 32])]).unwrap().await.unwrap();
+        drop(writer);
+        let fence = private.fence_restore(&segment).await.unwrap();
+        let previous = Lsn(at.0 - 1);
+        let (end, seal) = private.restored_end(&segment, previous, at, fence.recovered().1).await.unwrap().unwrap();
+        let stored = private.keep_end(&segment, end, seal, fence.certificate().clone()).unwrap().bytes();
+        for member in &segment.genesis.members { keepers.stop(member.keeper); }
+
+        let kept = log.kept_end(&segment, previous, at, &stored).expect("the stored end is checked without a keeper");
+        assert_eq!((kept.end(), kept.seal()), (end, seal));
+        assert!(log.kept_end(&segment, at, at, &stored).is_none(), "it follows another position");
+        assert!(log.kept_end(&segment, previous, Lsn(at.0 + 1), &stored).is_none(), "it ends at another position");
+        assert!(log.kept_end(&segment, previous, at, &stored[..stored.len() - 1]).is_none());
+        let mut certificate = fence.certificate().clone();
+        certificate.replies.truncate(1);
+        assert!(private.keep_end(&segment, end, seal, certificate).is_none(), "one reply is no quorum");
+
+        let (_, _, standing) = registers.restore_state(&log.db, [9; 32], epoch).await.unwrap().unwrap();
+        let finisher = log.for_restore(&standing).unwrap();
+        if given_up { standing.give_up().await.unwrap(); }
+        let park = |root: &'static [u8]| crate::ParkedRoot::assumed(Bytes::from_static(root), at, end.chain(), Lsn(0));
+        let cut = crate::scoped_head::RecordedCut::parked(None, [3; 32]);
+        let parked = finisher.seal_parked_rewind(head.version, park(b"restored"), cut, None, None, &kept).await;
+        if given_up {
+            parked.unwrap_err();
+            assert_eq!(log.head().await.unwrap(), cold, "a finisher finds nothing once the restore was given up");
+            continue;
+        }
+        let parked = parked.unwrap();
+        assert_eq!(parked.version.0, head.version.0 + 1);
+        assert_eq!(parked.value.recorded(), at);
+        assert_eq!(finisher.head().await.unwrap(), parked);
+        // Another finisher cut a root of its own over the same record.
+        private.seal_parked_rewind(head.version, park(b"other"), cut, None, None, &kept).await.unwrap_err();
+        assert_eq!(finisher.head().await.unwrap(), parked);
+        assert_eq!(log.head().await, Err(Refusal::Busy), "a park shows nothing yet");
     }
 }
 
@@ -729,7 +790,7 @@ async fn a_drop_ends_the_database_over_a_committed_restore_without_its_keepers()
     writer.send(segment.genesis.base, vec![Record::plain(Bytes::from_static(b"private"), [3; 32])]).unwrap().await.unwrap();
     drop(writer);
     tokio::time::sleep(2 * Q).await;
-    let committed = log.end_unrecorded_restore().await.unwrap().expect("the record is committed");
+    let committed = log.end_unrecorded_restore(None).await.unwrap().expect("the record is committed");
     for member in &segment.genesis.members { keepers.stop(member.keeper); }
 
     let hidden = log.hidden_base().await.unwrap().expect("a restore hides the head");

@@ -109,7 +109,7 @@
         "the seal of a park names the bytes, the end and the floor of its parked root": "Next::Park \\{ root: self\\.root, through: self\\.end\\.through, chain: self\\.end\\.chain, last_masking: self\\.last_masking \\}"
       },
       "forbid": {
-        "two comparisons make a compared end": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?(?:(?<!struct )(?<!impl )\\bComparedEnd \\{(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?){3}",
+        "three places make a compared end": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?(?:(?<!struct )(?<!impl )(?<!-> )\\bComparedEnd \\{(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?){4}",
         "only a test names an end that was not compared": "(?<!#\\[cfg\\(any\\(test, feature = \"test-fixtures\"\\)\\)\\]\\n)    pub fn assumed\\("
       }
     },
@@ -175,7 +175,7 @@
         "rust/crates/writer/src/pipeline/restore.rs"
       ],
       "require": {
-        "a restore folds its record only once its packet is the one the fence closed": "let \\(hot, segment, keeper_chain\\) = landed;(?:(?!\\n    \\}\\n)[\\s\\S])*?let Some\\(\\(end, seal\\)\\) = log\\.restored_end\\(&segment, parked\\.through, at, keeper_chain\\)\\.await\\.map_err\\(log_anomaly\\)\\? else \\{\\s+return Err\\(invalid_restore\\(\\)\\);\\s+\\};\\s+self\\.database\\.seat\\.phase\\.ready_mut\\(\\)\\.ok_or_else\\(rtdb_log::no_writer\\)\\?\\.stand_on_restore\\(&segment, &seal\\)\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?\\.cut_root\\(epoch, at,",
+        "a restore folds its record only once its packet is the one the fence closed": "let \\(hot, attempt::ClosedSegment \\{ segment, chain: keeper_chain, certificate \\}\\) = landed;(?:(?!\\n    \\}\\n)[\\s\\S])*?let Some\\(\\(end, seal\\)\\) = log\\.restored_end\\(&segment, parked\\.through, placed\\.at, keeper_chain\\)\\.await\\.map_err\\(log_anomaly\\)\\? else \\{\\s+return Err\\(invalid_restore\\(\\)\\);\\s+\\};\\s+let end = log\\.keep_end\\(&segment, end, seal, certificate\\)\\.ok_or_else\\(invalid_restore\\)\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?self\\.expose_decided_rewind\\((?:(?!\\n    \\}\\n)[\\s\\S])*?\\n    \\}\\n[\\s\\S]*?async fn expose_decided_rewind\\((?:(?!\\n    \\}\\n)[\\s\\S])*?end\\.seal\\(\\)(?:(?!\\n    \\}\\n)[\\s\\S])*?\\.stand_on_restore\\(&segment, &seal\\)\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?\\.cut_root\\(epoch, at,",
         "an appended stamp folds its record only once its packet is the one the fence closed": "let Some\\(\\(end, seal\\)\\) = log\\.restored_end\\(&segment, through, at, keeper_chain\\)\\.await\\.map_err\\(log_anomaly\\)\\? else \\{\\s+return Err\\(invalid_restore\\(\\)\\);\\s+\\};\\s+if VerifiedSeal::verify\\(&segment\\.genesis, &seal\\)\\.is_err\\(\\) \\{ return Err\\(invalid_restore\\(\\)\\); \\}\\s+self\\.database\\.seat\\.phase\\.ready_mut\\(\\)\\.ok_or_else\\(rtdb_log::no_writer\\)\\?\\.stand_on_restore\\(&segment, &seal\\)\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?\\.cut_root\\(\\s+epoch, at,"
       }
     },

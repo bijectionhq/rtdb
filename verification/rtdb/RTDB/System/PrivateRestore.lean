@@ -38,7 +38,8 @@ claim is weaker than for a cancel. `given_up_restore_keeps` says that every othe
 | The record does not come back with its keepers | A reader follows the public head and its predecessors, and no public head ever named the working segment. The next segment has another id, and the archive names a pack by its segment. |
 | The keepers are lost | An operator who may declare a loss says so. `DatabaseLog::hidden_restore` requires that word: `LossCertificate::verify` wants enough named members, a fence from every other one, and silence from the named ones. The theorem does not need the premise. If the word is wrong, only the restore is undone. |
 
-A restore whose receipt is stored and whose head is not parked is not given up. It waits for its keepers.
+A restore whose receipt is stored and whose head is not parked is not given up. A rewind is finished from that receipt
+without its keepers (`ReceiptFinish`). A stamp waits for them.
 
 ## A database that is ended under a restore
 

@@ -93,12 +93,20 @@ mod attempt {
     use rtdb_log::scoped_head::{RestoreClaim, RestoreEnd};
     use rtdb_log::segment_log::SealedRecord;
 
+    /// A private segment that a fence closed over the restore's record.
+    #[derive(Clone)]
+    pub(in crate::pipeline) struct ClosedSegment {
+        pub(in crate::pipeline) segment: SegmentRef,
+        pub(in crate::pipeline) chain: [u8; 32],
+        pub(in crate::pipeline) certificate: logkeeper_contract::FenceCertificate,
+    }
+
     /// What the work before an append asks for.
     pub(in crate::pipeline) enum RestoreStep<T> {
         /// The database already reads as the restore asks.
         Unchanged,
         /// The segment of an earlier writer of this attempt holds the record.
-        Recorded { segment: SegmentRef, chain: [u8; 32], prepared: T },
+        Recorded { closed: ClosedSegment, prepared: T },
         /// Send `record` at `at` to the segment this attempt reserved, once `gate` admits a rewind.
         Append { at: Lsn, record: SealedRecord, gate: Option<Arc<HoldGate>>, prepared: T },
     }
@@ -151,8 +159,8 @@ mod attempt {
         fn unknown(error: Anomaly) -> Self { Self::Unknown(error.with_prior_use_unknown()) }
     }
 
-    /// The working head, the private segment and its chain once the record is committed.
-    pub(in crate::pipeline) type Landed = (Versioned<Head>, SegmentRef, [u8; 32]);
+    /// The working head and the private segment once the record is committed.
+    pub(in crate::pipeline) type Landed = (Versioned<Head>, ClosedSegment);
 
     /// `claim` is `None` for a log without scoped heads, which holds no pending mark to release.
     #[must_use = "a restore attempt ends only through `RestoreAttempt::finish`"]
@@ -190,7 +198,7 @@ mod attempt {
         /// (§2.10-H.19 G11 step 4), and a refusal there ends the attempt as any other does.
         pub(in crate::pipeline) async fn recover(
             &self, at: Lsn, gate: Option<&HoldGate>,
-        ) -> Result<Option<(SegmentRef, [u8; 32], logkeeper_contract::AcceptedPage)>> {
+        ) -> Result<Option<(ClosedSegment, logkeeper_contract::AcceptedPage)>> {
             let Stage::Resumed(segment) = &self.stage else { return Ok(None) };
             if segment.genesis.base != at { return Err(invalid_restore()); }
             let fence = self.log.fence_restore(segment).await?;
@@ -199,7 +207,8 @@ mod attempt {
                 return Ok(None);
             }
             let (_, chain) = fence.recovered();
-            Ok(Some((segment.clone(), chain, committed_record(self.log, segment, at).await?)))
+            let closed = ClosedSegment { segment: segment.clone(), chain, certificate: fence.certificate().clone() };
+            Ok(Some((closed, committed_record(self.log, segment, at).await?)))
         }
 
         /// Reserves the private segment whose only position is `at`. Its writer stays here.
@@ -217,8 +226,8 @@ mod attempt {
         /// nothing to do.
         pub(in crate::pipeline) async fn finish<T>(self, unsent: Unsent<T>) -> Result<Option<(Landed, T)>> {
             let refused = match unsent.0 {
-                Ok(RestoreStep::Recorded { segment, chain, prepared }) => {
-                    return Ok(Some(((self.working, segment, chain), prepared)));
+                Ok(RestoreStep::Recorded { closed, prepared }) => {
+                    return Ok(Some(((self.working, closed), prepared)));
                 }
                 Ok(RestoreStep::Append { at, record, gate, prepared }) => {
                     let landed = match self.start_append(at, record, gate.as_deref()).await {
@@ -304,9 +313,10 @@ mod attempt {
             let verified = pending.resolve_verified(&segment, &expected, self.log.verifier.as_ref()).await.map_err(NotLanded::of)?;
             self.log.check_cell_writer().await.map_err(|error| NotLanded::unknown(log_anomaly(error)))?;
             drop(ticket);
-            let (end, chain) = self.log.fence_restore(&segment).await.map_err(NotLanded::unknown)?.recovered();
+            let fence = self.log.fence_restore(&segment).await.map_err(NotLanded::unknown)?;
+            let ((end, chain), certificate) = (fence.recovered(), fence.certificate().clone());
             if verified.end() != at || end != at || verified.chain() != chain { return Err(NotLanded::unknown(invalid_restore())); }
-            Ok((head.clone(), segment, chain))
+            Ok((head.clone(), ClosedSegment { segment, chain, certificate }))
         }
     }
 
@@ -417,6 +427,20 @@ struct PreparedRewind {
     accepted: bytes::Bytes,
     restore_opening: RestoredRecordOpening,
     digest: [u8; 32],
+    custody_edep: Option<u64>,
+    erased: rtdb_fold_core::erasure::LedgerMark,
+}
+
+/// A rewind folded into this writer's head, with the receipt that says it is decided. Whoever parks and exposes it needs
+/// nothing else, so the first writer and every later one do the rest alike.
+struct DecidedRewind {
+    placed: Placed,
+    admission: ParkAdmission,
+    parked: rtdb_fold_persisted::durable_roots::RootRef,
+    recorded: RecordedRestore,
+    sealed_restore: SealedRestore,
+    segment: SegmentRef,
+    end: rtdb_log::KeptEnd,
 }
 
 struct PreparedStamp {
@@ -549,6 +573,21 @@ impl super::WriterCore {
             }
         };
         Ok(SealedRestore { sealed: selected.witness, frame: selected.frame, opening })
+    }
+}
+
+/// The standing that the restored head puts in the place of the one of `base`. An annex write moves a parked head without a
+/// seal, and the claim admits such a base. Nobody writes the base once it is hidden, so an act that landed after the order was
+/// judged is seen here.
+async fn restored_standing(
+    log: &DatabaseLog, base: &Versioned<Head>, judged: Option<JudgedStanding>,
+) -> Result<Option<bytes::Bytes>> {
+    match judged {
+        Some(JudgedStanding { found, next }) => {
+            if log.control_annex(base).await.map_err(log_anomaly)? != found { return Err(head_moved()); }
+            Ok(next)
+        }
+        None => Ok(None),
     }
 }
 
@@ -738,10 +777,16 @@ impl Forks<'_> {
     /// its exposure is finished here, and nobody is asked again whether it may happen. Whatever may refuse a restore
     /// therefore stands before its record.
     ///
+    /// A rewind whose receipt is stored is finished from the receipt and the parked base, and its private segment may have lost
+    /// every keeper. So is the release of one that was given up. Every other restore needs the fence of its segment.
+    ///
     /// Answers the rewind this call finished. The timers of the restored head stand before that head is public. Its caller
     /// withdraws those that the restore undid, as the first caller did.
     pub async fn settle_standing_restore(&mut self, log: &DatabaseLog, standing: Option<JudgedStanding>) -> Result<Option<RecordedRestore>> {
-        let Some(committed) = log.end_unrecorded_restore().await? else { return Ok(None) };
+        let Some(retry) = log.standing_retry().await? else { return Ok(None) };
+        let history = self.database.fork_history();
+        let decided = history.given_up(retry).await? || history.recorded_restore(retry).await?.is_some();
+        let Some(committed) = log.end_unrecorded_restore(decided.then_some(retry)).await? else { return Ok(None) };
         let party = self.database.take_restore_hold_party().await?;
         let finished = Box::pin(self.finish_committed_restore(log, committed, standing)).await;
         party.release().await;
@@ -782,7 +827,7 @@ impl Forks<'_> {
             return Err(match found {
                 Some(receipt) if !receipt.starts_with(GIVEN_UP_FORMAT) => Anomaly::from_code(crate::errors::RESTORE_EVIDENCE,
                     "The restore that hides the head has its receipt in the bucket, so it is decided and no declared loss gives it \
-                     up. It needs its keepers to finish"),
+                     up. A rewind is finished from that receipt without its keepers. A stamp still needs them"),
                 _ => error,
             });
         }
@@ -951,10 +996,15 @@ impl Forks<'_> {
                 .map_err(Anomaly::with_prior_use_unknown);
         }
 
+        if let Some(recorded) = saved {
+            return self.finish_from_receipt((ordinary_log, log), &base, working, recorded, to, scope, standing).await
+                .map_err(Anomaly::with_prior_use_unknown);
+        }
+
         let mut attempt = RestoreAttempt::new(log, claim.as_ref(), working);
         let unsent = self.prepare_restore(log, &mut attempt, &base, to, scope, custody_edep, standing).await;
         let Some((landed, prepared)) = attempt.finish(unsent).await? else { return Ok((base, None)) };
-        self.expose_landed_restore((ordinary_log, log), &base, landed, prepared, saved).await.map_err(Anomaly::with_prior_use_unknown)
+        self.expose_landed_restore((ordinary_log, log), &base, landed, prepared).await.map_err(Anomaly::with_prior_use_unknown)
     }
 
     /// Exposes a restore whose private head is parked already.
@@ -984,25 +1034,84 @@ impl Forks<'_> {
         Ok((working, saved))
     }
 
-    /// Parks and exposes a restore whose record is committed. `ordinary_log` is the public view of the private `log`.
+    /// Finishes a rewind from its receipt. The receipt is stored only once the fence closed the private segment over the
+    /// record, so it decides the rewind, and it holds everything of the record that the parked base does not give. No keeper of
+    /// that segment is asked. It makes no difference which writer stopped, or where.
+    ///
+    /// The erases are read again. The receipt names those that its writer applied, and a reading that does not reach each of
+    /// them is refused, so nothing that the restore left out comes back. One entered since then is applied as well.
+    #[allow(clippy::too_many_arguments)]
+    async fn finish_from_receipt(
+        &mut self, (ordinary_log, log): (&DatabaseLog, &DatabaseLog), base: &Versioned<Head>, working: Versioned<Head>,
+        recorded: RecordedRestore, to: TerminalCut, scope: RestoreScopeChange, standing: Option<JudgedStanding>,
+    ) -> Result<(Versioned<Head>, Option<RecordedRestore>)> {
+        let standing = restored_standing(log, base, standing).await?;
+        let placed = Placed::over(base, scope, standing)?;
+        let (epoch, at) = (placed.epoch, placed.at);
+        let restore = &recorded.restore;
+        let bound = restore.scope_change.as_ref().ok_or_else(invalid_restore)?;
+        if !matches_restore(&placed.scope, to, restore.position, bound) { return Err(invalid_restore()); }
+        let parked = self.open_restore_base(log, base).await?.ok_or_else(invalid_restore)?;
+        let admission = self.admit_restored_head(log, epoch, at).await?;
+        let segment = working.value.segment().ok_or_else(invalid_restore)?;
+        let end = log.kept_end(&segment, parked.through, at, &recorded.end).ok_or_else(invalid_restore)?;
+        let sealed_restore = SealedRestore::decode_with_replication(
+            &recorded.sealed_restore, log.facts(), log.verifier.replication(),
+        ).map_err(restore_proof_error)?;
+        if sealed_restore.sealed.genesis != segment.genesis || sealed_restore.sealed.seal != Some(end.seal()) {
+            return Err(invalid_restore());
+        }
+        self.database.erasure_work().refresh_ledgers_now().await?;
+        if !self.database.erasure_reader.mark().covers(&recorded.erased) {
+            return Err(Anomaly::from_code(crate::errors::RESTORE_EVIDENCE,
+                "The erase ledgers read now miss an erase that this restore applied"));
+        }
+        let state = self.database.require_prefix()?;
+        let version = state.stream.version(at)?;
+        let previous_marker = state.transactions.head().meta.last_restore_marker().map(|marker| marker.0);
+        if version.0 != restore.at || restore.through != parked.root_publish.through.0 || restore.root != parked.root_publish.root
+            || restore.previous_marker != previous_marker
+        {
+            return Err(invalid_restore());
+        }
+        let (sections, stored_census) = self.restore_sections(epoch, at, restore, &parked, recorded.custody_edep).await?;
+        let entry = Entry {
+            epoch: WriterEpoch(placed.scope.successor_epoch), witnessed: Vec::new(), fork: None, sections,
+            coordinates: self.database.require_prefix()?.stream, record: Record::Beacon,
+        };
+        // Nothing holds the record's bytes here, so the log is charged none and keeps no digest of them for a later read.
+        let state = self.database.seat.phase.ready_mut().ok_or_else(rtdb_log::no_writer)?;
+        state.apply_log(&self.database.db_log, at, entry, 0).await?;
+        state.index_frame(at, recorded.marker.frame_digest)?;
+        if self.database.require_prefix()?.transactions.head().meta.restores().last() != Some(&recorded.restore) {
+            return Err(invalid_restore());
+        }
+        if let Err(error) = self.database.claim_committed_census(version, &stored_census).await {
+            tracing::warn!(database = %self.database.options.database, code = %error.code.name,
+                "Could not claim a parked restore census at its version");
+        }
+        let decided = DecidedRewind { placed, admission, parked, recorded, sealed_restore, segment, end };
+        self.expose_decided_rewind((ordinary_log, log), base, working.version, decided).await
+    }
+
+    /// Records, parks and exposes a restore whose record is committed. `ordinary_log` is the public view of the private `log`.
     async fn expose_landed_restore(
         &mut self, (ordinary_log, log): (&DatabaseLog, &DatabaseLog), base: &Versioned<Head>, landed: attempt::Landed,
-        prepared: Prepared, saved: Option<RecordedRestore>,
+        prepared: Prepared,
     ) -> Result<(Versioned<Head>, Option<RecordedRestore>)> {
         let rewind = match prepared {
             Prepared::Stamp(stamp) => return Ok((self.expose_appended_stamp(log, base, landed, stamp).await?, None)),
             Prepared::Rewind(rewind) => rewind,
         };
-        let (hot, segment, keeper_chain) = landed;
-        let PreparedRewind { placed: Placed { scope, epoch, at, standing }, admission, parked, accepted, restore_opening, digest } = rewind;
-        let retry = scope.retry_digest;
-        let Some((end, seal)) = log.restored_end(&segment, parked.through, at, keeper_chain).await.map_err(log_anomaly)? else {
+        let (hot, attempt::ClosedSegment { segment, chain: keeper_chain, certificate }) = landed;
+        let PreparedRewind { placed, admission, parked, accepted, restore_opening, digest, custody_edep, erased } = rewind;
+        let Some((end, seal)) = log.restored_end(&segment, parked.through, placed.at, keeper_chain).await.map_err(log_anomaly)? else {
             return Err(invalid_restore());
         };
-        self.database.seat.phase.ready_mut().ok_or_else(rtdb_log::no_writer)?.stand_on_restore(&segment, &seal)?;
+        let end = log.keep_end(&segment, end, seal, certificate).ok_or_else(invalid_restore)?;
         let marker = WriterSeal { genesis: segment.genesis.clone(), seal: Some(seal) };
         let frame_opening = rtdb_log::segment_log::commitment::StoredFrame::opening(&accepted)?;
-        let sealed_batch = rtdb_log::sealed_frame::SealedFrames::open(marker.clone(), vec![frame_opening.clone()], log.verifier.replication())
+        let sealed_batch = rtdb_log::sealed_frame::SealedFrames::open(marker.clone(), vec![frame_opening], log.verifier.replication())
             .map_err(restore_proof_error)?;
         let [frame_proof] = <[rtdb_log::sealed_frame::FrameProof; 1]>::try_from(sealed_batch.into_parts().1).map_err(|_| invalid_restore())?;
         let sealed_restore = rtdb_log::sealed_frame::SealedRestore {
@@ -1010,25 +1119,32 @@ impl Forks<'_> {
             frame: frame_proof,
             opening: restore_opening,
         };
-        let sealed_restore_bytes = sealed_restore.encode(log.facts())?;
         let restore = self.database.require_prefix()?.transactions.head().meta.restores().last().cloned()
             .ok_or_else(invalid_restore)?;
         let recorded = RecordedRestore {
             restore,
             marker: restore_seal(digest, marker)?,
-            sealed_restore: sealed_restore_bytes.clone(),
+            sealed_restore: sealed_restore.encode(log.facts())?,
+            end: end.bytes(),
+            custody_edep,
+            erased,
         };
-        // The record's batch can be signed again after an earlier attempt kept its evidence. What it kept is the answer.
-        let (recorded, sealed_restore) = match saved {
-            Some(saved) if saved.witnesses_record_of(&recorded) => {
-                let kept = rtdb_log::sealed_frame::SealedRestore::decode_with_replication(
-                    &saved.sealed_restore, log.facts(), log.verifier.replication(),
-                ).map_err(restore_proof_error)?;
-                (saved, kept)
-            }
-            Some(_) => return Err(invalid_restore()),
-            None => (recorded, sealed_restore),
-        };
+        let decided = DecidedRewind { placed, admission, parked, recorded, sealed_restore, segment, end };
+        self.expose_decided_rewind((ordinary_log, log), base, hot.version, decided).await
+    }
+
+    /// Cuts the root of a folded rewind, stores its receipt and evidence, parks it and shows it. Each write is repeated by
+    /// whoever finishes the rewind: a stored one is found or written with the same bytes, and the head moves by comparison, so
+    /// one finisher shows it.
+    async fn expose_decided_rewind(
+        &mut self, (ordinary_log, log): (&DatabaseLog, &DatabaseLog), base: &Versioned<Head>, working: HeadVersion,
+        decided: DecidedRewind,
+    ) -> Result<(Versioned<Head>, Option<RecordedRestore>)> {
+        let DecidedRewind {
+            placed: Placed { scope, epoch, at, standing }, admission, parked, recorded, sealed_restore, segment, end,
+        } = decided;
+        let (retry, seal, digest) = (scope.retry_digest, end.seal(), recorded.marker.frame_digest);
+        self.database.seat.phase.ready_mut().ok_or_else(rtdb_log::no_writer)?.stand_on_restore(&segment, &seal)?;
 
         let chain = rtdb_tx::replay::published_chain(&parked.root_publish)
             .link(at.0, digest, rtdb_fold_core::digest::chain_link).ok_or_else(invalid_restore)?;
@@ -1041,7 +1157,7 @@ impl Forks<'_> {
         let archive = rtdb_reclaim_ledger::seal_archive::Archive::new(self.database.store.as_ref(), &options.domain, options.database, log.verifier.replication());
         let range = archive_range(&segment, at);
         let pack = if !archive.contains(range).await? {
-            let pack = rtdb_log::seal_pack::encode(&segment.genesis, &[seal], &[frame_opening], log.verifier.replication())?;
+            let pack = rtdb_log::seal_pack::encode(&segment.genesis, &[seal], &[sealed_restore.frame.opening.clone()], log.verifier.replication())?;
             Some(archive.keep(publication.store.as_ref(), range, pack).await?)
         } else {
             None
@@ -1061,7 +1177,7 @@ impl Forks<'_> {
             log, base, recorded.restore.position, recorded.restore.cap, recorded.restore.at,
         ).await?;
         let cut = parked_restore_cut(at, &sealed_restore.opening, recorded.marker.frame_digest)?;
-        let sealed = log.seal_parked_rewind(hot.version, root.park(end)?, cut, restored_deadlines, standing)
+        let sealed = log.seal_parked_rewind(working, root.park(end.end())?, cut, restored_deadlines, standing, &end)
             .await.map_err(write_anomaly)?;
         self.expose_restore(log, epoch, &sealed, &recorded, admission).await?;
         // Without scoped heads no pool holds this database's deadlines, so nothing waits for these roots.
@@ -1082,15 +1198,8 @@ impl Forks<'_> {
         scope: RestoreScopeChange, custody_edep: Option<u64>, standing: Option<JudgedStanding>,
     ) -> Unsent<Prepared> {
         let ended: Result<RestoreStep<Prepared>> = async {
-            // An annex write moves a parked head without a seal, and the claim admits such a base. Nobody writes the base once it
-            // is hidden, so an act that landed after the order was judged is seen here, before anything is recorded.
-            let standing = match standing {
-                Some(JudgedStanding { found, next }) => {
-                    if log.control_annex(base).await.map_err(log_anomaly)? != found { return Err(head_moved()); }
-                    next
-                }
-                None => None,
-            };
+            // Before anything is recorded.
+            let standing = restored_standing(log, base, standing).await?;
             let placed = Placed::over(base, scope, standing)?;
             let opened = self.open_restore_base(log, base).await?;
             // The register's own refusal would come once the record is committed and the head Cold, where every retry meets it.
@@ -1121,7 +1230,9 @@ impl Forks<'_> {
         let hold_gate = self.database.family_hold_gate(log.database(), scope.successor_epoch, parked.through)?;
         let recovered = attempt.recover(at, hold_gate.as_deref()).await?;
         let (masking, pending_frame, accepted, restore_opening) = match &recovered {
-            Some((segment, _, page)) => {
+            Some((attempt::ClosedSegment { segment, .. }, page)) => {
+                // The receipt will name the erases read here. They are at least those that the record's writer applied.
+                self.database.erasure_work().refresh_ledgers_now().await?;
                 let db_log = &self.database.db_log;
                 let accepted = db_log.open_frame(page, at, segment).await
                     .map_err(rtdb_log::segment_log::segment_log_error)?.ok_or_else(invalid_restore)?;
@@ -1156,7 +1267,9 @@ impl Forks<'_> {
                 let record_scope = RestoreScopeChange { cut_time_micros: time.map(|time| time.0), proof: Some(proof), ..scope.clone() };
                 let cap_time = cap.unwrap_or(Timestamp::MIN);
                 let version = self.database.require_prefix()?.stream.version(at)?;
-                // The family party held here admits no new erase, so this reading covers every erase the restore follows.
+                // This reading covers every erase that the restore follows. The hold party stops a new hold and not an erase. An
+                // ancestor can still erase: its entry stands in its own ledger, and every read and every finisher of this
+                // restore takes it from there. This database's own erase needs the head, which the mark hides.
                 self.database.erasure_work().refresh_ledgers_now().await?;
                 let erased = self.database.erasure_reader.current().latest_inherited();
                 let head = self.database.erasure().masked(self.database.require_prefix()?.transactions.head());
@@ -1174,32 +1287,10 @@ impl Forks<'_> {
                 let restore = Restore {
                     position: to.position, cap: cap_time, marker_commit: Some(time), at: version.0,
                     through: parked.root_publish.through.0, root: parked.root_publish.root,
-                    kept: None, scope_change: Some(record_scope.clone()),
+                    kept: None, scope_change: Some(record_scope),
                     previous_marker: previous_marker.map(|marker| marker.0),
                 };
-                let census = head.census_at_restore(
-                    &restore, time, &self.database.buffers, &self.database.options.memory,
-                ).await?;
-                let stored_census = self.database.persist_census_snapshot(epoch, at, &census).await?;
-                let restored_section = rtdb_history::lineage::Restored {
-                    cap: cap_time.0, position: rtdb_value::coord::Version(to.position), at: parked.root_publish.through,
-                    root: parked.root_publish.root, kept: None, scope_change: Some(record_scope),
-                    marker_commit_micros: time.0,
-                    previous_marker,
-                };
-                let census_section = rtdb_fold_persisted::sections::CensusSnapshot::base(stored_census.digest);
-                let mut sections = vec![
-                    rtdb_value::schema::Framed::encode(&restored_section)?,
-                    rtdb_value::schema::Framed::encode(&census_section)?,
-                ];
-                if let Some(edit) = self.database.prepare_restore_staging_release(epoch, at, version.0, to.position, time).await? {
-                    sections.push(rtdb_value::schema::Framed::encode(&edit)?);
-                }
-                if let Some(cover) = custody_edep {
-                    use rtdb_fold_persisted::history::custody_edep::CustodyEdep;
-                    sections.push(rtdb_value::schema::Framed::encode(&CustodyEdep(cover))?);
-                }
-                let sections = rtdb_history::Entry::new(sections)?;
+                let (sections, stored_census) = self.restore_sections(epoch, at, &restore, &parked, custody_edep).await?;
                 let mut entry = Entry {
                     epoch: WriterEpoch(scope.successor_epoch), witnessed: Vec::new(), fork: None, sections, coordinates: Default::default(),
                     record: Record::Beacon,
@@ -1228,14 +1319,47 @@ impl Forks<'_> {
         {
             return Err(invalid_restore());
         }
+        let custody_edep = entry.sections.decode_section::<rtdb_fold_persisted::history::custody_edep::CustodyEdep>()?
+            .map(|dependency| dependency.0);
         let stored = rtdb_fold_core::digest::stored_frame_digest(&accepted);
         self.fold_restore_record(at, (entry, charge), (stored, digest)).await?;
-        let prepared = Prepared::Rewind(PreparedRewind { placed, admission, parked, accepted, restore_opening, digest });
+        let erased = self.database.erasure_reader.mark();
+        let prepared = Prepared::Rewind(PreparedRewind {
+            placed, admission, parked, accepted, restore_opening, digest, custody_edep, erased,
+        });
         Ok(match (recovered, pending_frame) {
-            (Some((segment, chain, _)), _) => RestoreStep::Recorded { segment, chain, prepared },
+            (Some((closed, _)), _) => RestoreStep::Recorded { closed, prepared },
             (None, Some(frame)) => RestoreStep::Append { at, record: frame, gate: hold_gate, prepared },
             (None, None) => return Err(invalid_restore()),
         })
+    }
+
+    /// The sections of the record of `restore` over `parked`. A finisher makes them again from the receipt, so its fold makes the
+    /// change that the record made.
+    async fn restore_sections(
+        &self, epoch: AppendAuthority, at: Lsn, restore: &Restore, parked: &rtdb_fold_persisted::durable_roots::RootRef,
+        custody_edep: Option<u64>,
+    ) -> Result<(rtdb_history::Entry, super::StoredCensus)> {
+        use rtdb_fold_persisted::history::custody_edep::CustodyEdep;
+        use rtdb_value::schema::Framed;
+
+        let time = restore.marker_commit.ok_or_else(invalid_restore)?;
+        let head = self.database.erasure().masked(self.database.require_prefix()?.transactions.head());
+        let census = head.census_at_restore(restore, time, &self.database.buffers, &self.database.options.memory).await?;
+        let stored_census = self.database.persist_census_snapshot(epoch, at, &census).await?;
+        let mut sections = vec![
+            Framed::encode(&rtdb_history::lineage::Restored {
+                cap: restore.cap.0, position: Version(restore.position), at: parked.root_publish.through,
+                root: parked.root_publish.root, kept: None, scope_change: restore.scope_change.clone(),
+                marker_commit_micros: time.0, previous_marker: restore.previous_marker.map(Version),
+            })?,
+            Framed::encode(&rtdb_fold_persisted::sections::CensusSnapshot::base(stored_census.digest))?,
+        ];
+        if let Some(edit) = self.database.prepare_restore_staging_release(epoch, at, restore.at, restore.position, time).await? {
+            sections.push(Framed::encode(&edit)?);
+        }
+        if let Some(cover) = custody_edep { sections.push(Framed::encode(&CustodyEdep(cover))?); }
+        Ok((rtdb_history::Entry::new(sections)?, stored_census))
     }
 
     /// Drops the parked segment through the public head, before a claim gives the restore its private view. A claim can be
@@ -1368,7 +1492,7 @@ impl Forks<'_> {
         let sections = marker.entry(cover.clone())?;
         let gate = self.database.family_hold_gate(log.database(), scope.successor_epoch, through)?;
         let recovered = attempt.recover(at, gate.as_deref()).await?;
-        let (masking, pending_frame, accepted) = if let Some((segment, _, page)) = &recovered {
+        let (masking, pending_frame, accepted) = if let Some((attempt::ClosedSegment { segment, .. }, page)) = &recovered {
             let accepted = self.database.db_log.open_frame(page, at, segment).await
                 .map_err(rtdb_log::segment_log::segment_log_error)?.ok_or_else(invalid_restore)?;
             self.drop_parked_restore_segment(log, base).await?;
@@ -1414,7 +1538,7 @@ impl Forks<'_> {
         self.fold_restore_record(at, (entry, charge), (stored, digest)).await?;
         let prepared = Prepared::Stamp(PreparedStamp { placed, admission, parked, cold, cut, time, accepted, digest });
         Ok(match (recovered, pending_frame) {
-            (Some((segment, chain, _)), _) => RestoreStep::Recorded { segment, chain, prepared },
+            (Some((closed, _)), _) => RestoreStep::Recorded { closed, prepared },
             (None, Some(frame)) => RestoreStep::Append { at, record: frame, gate, prepared },
             (None, None) => return Err(invalid_restore()),
         })
@@ -1422,8 +1546,9 @@ impl Forks<'_> {
 
     /// Parks and exposes the head whose stamp record is committed.
     async fn expose_appended_stamp(
-        &mut self, log: &DatabaseLog, base: &Versioned<Head>, (hot, segment, keeper_chain): attempt::Landed, stamp: PreparedStamp,
+        &mut self, log: &DatabaseLog, base: &Versioned<Head>, (hot, closed): attempt::Landed, stamp: PreparedStamp,
     ) -> Result<Versioned<Head>> {
+        let attempt::ClosedSegment { segment, chain: keeper_chain, .. } = closed;
         let PreparedStamp { placed: Placed { scope, epoch, at, .. }, admission, parked, cold, cut, time, accepted, digest } = stamp;
         let Head::Cold(cold_head) = &base.value else { return Err(invalid_restore()) };
         let through = cold_head.cut.through;
@@ -1691,7 +1816,7 @@ impl Forks<'_> {
     }
 }
 
-const RESTORE_RECEIPT_FORMAT: &[u8] = b"RTDB-RESTORED\x05";
+const RESTORE_RECEIPT_FORMAT: &[u8] = b"RTDB-RESTORED\x06";
 
 const STAMPED_HEAD_FORMAT: &[u8] = b"RTDB-STAMPED-HEAD\x01";
 
@@ -1768,6 +1893,12 @@ pub struct RecordedRestore {
     pub restore: Restore,
     pub marker: RestoredCutSeal,
     pub sealed_restore: Vec<u8>,
+    /// The fence that closed the private segment over the record ([`rtdb_log::KeptEnd`]).
+    pub(super) end: Vec<u8>,
+    /// The custody dependency that the record carries.
+    pub(super) custody_edep: Option<u64>,
+    /// The erases that the writer of this receipt had read. Nobody finishes the restore on an older reading.
+    pub(super) erased: rtdb_fold_core::erasure::LedgerMark,
 }
 
 impl RecordedRestore {
@@ -1793,18 +1924,7 @@ impl RecordedRestore {
         }
     }
 
-    /// Whether both are evidence of one restore record. Their batch seals may differ only in the commit that signed them.
-    pub(super) fn witnesses_record_of(&self, other: &Self) -> bool {
-        let batch = |recorded: &Self| {
-            let witness = WriterSeal::decode(&recorded.marker.sealed)?;
-            let seal = witness.seal?;
-            Some((witness.genesis, seal.previous_last, seal.last, seal.previous, seal.chain, seal.plain_root))
-        };
-        self.restore == other.restore && self.marker.frame_digest == other.marker.frame_digest
-            && batch(self).is_some_and(|kept| batch(other) == Some(kept))
-    }
-
-    fn encode(&self) -> Result<bytes::Bytes> {
+    pub(super) fn encode(&self) -> Result<bytes::Bytes> {
         let mut bytes = RESTORE_RECEIPT_FORMAT.to_vec();
         ciborium::into_writer(self, &mut bytes).map_err(|_| invalid_restore())?;
         Ok(bytes.into())

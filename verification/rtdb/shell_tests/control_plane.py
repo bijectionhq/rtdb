@@ -4535,7 +4535,7 @@ class ControlPlaneShellTests(ShellCase):
             ("the saved proof and exact marker are checked before exposure",
              "if self.database.fork_history().recorded_restore(retry).await?.as_ref() != Some(&recorded) {", "if false {"),
             ("the saved proof and exact marker are checked before exposure",
-             "Some(saved) if saved.witnesses_record_of(&recorded) => {", "Some(saved) => {"),
+             "            erased,\n        };", "            erased: Default::default(),\n        };"),
         ):
             self.check_rejected_replacements("inherited-restore", law, original, (replacement,))
 

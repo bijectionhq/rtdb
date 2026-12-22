@@ -104,11 +104,11 @@ impl Seats {
         Ok(SealOutcome::Sealed { version: head.version.0, lsn: head.value.recorded().0, writer_epoch: after.writer_epoch })
     }
 
-    /// Ends a restore that another caller left pending on `db`'s parked head, under the caller's turn. The first look costs
-    /// one register read and settles every mark but a recorded one, whose exposure and timers are finished here.
+    /// Ends a restore that another caller left pending on `db`'s parked head, under the caller's turn. A head without a mark
+    /// costs one register read. The writer decides every mark, because a stored receipt decides one whose keepers are gone.
     pub async fn settle_standing_restore(&self, db: Db) -> Result<()> {
         let log = self.log(db);
-        if log.end_unrecorded_restore().await?.is_none() { return Ok(()); }
+        if log.standing_retry().await?.is_none() { return Ok(()); }
         // The order was admitted before its record. Its parked base alone says whether the restored head ends a suspension.
         let base = match &log.scoped_heads {
             Some(registers) => registers.observe_restore_basis(&log.db).await,

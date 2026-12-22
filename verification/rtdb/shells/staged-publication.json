@@ -502,7 +502,7 @@
         "rust/crates/writer/src/pipeline/restore.rs"
       ],
       "require": {
-        "both restore paths carry the release in the marker record": "(?s)prepare_restore_staging_release\\(writer_epoch, at_lsn, at_version\\.0, position, time\\)\\.await\\? \\{\\s*sections\\.push\\(rtdb_value::schema::Framed::encode\\(&edit\\)\\?\\);.*?append_restore\\(writer_epoch, sections, rewind\\).*?prepare_restore_staging_release\\(epoch, at, version\\.0, to\\.position, time\\)\\.await\\? \\{\\s*sections\\.push\\(rtdb_value::schema::Framed::encode\\(&edit\\)\\?\\);.*?seal_restore_entry\\(&frame_log, at, &mut entry\\)"
+        "both restore paths carry the release in the marker record": "(?s)prepare_restore_staging_release\\(writer_epoch, at_lsn, at_version\\.0, position, time\\)\\.await\\? \\{\\s*sections\\.push\\(rtdb_value::schema::Framed::encode\\(&edit\\)\\?\\);.*?append_restore\\(writer_epoch, sections, rewind\\).*?self\\.restore_sections\\(epoch, at, restore, &parked, recorded\\.custody_edep\\)\\.await\\?;.*?self\\.restore_sections\\(epoch, at, &restore, &parked, custody_edep\\)\\.await\\?;.*?seal_restore_entry\\(&frame_log, at, &mut entry\\).*?prepare_restore_staging_release\\(epoch, at, restore\\.at, restore\\.position, time\\)\\.await\\? \\{\\s*sections\\.push\\(Framed::encode\\(&edit\\)\\?\\);"
       }
     },
     {

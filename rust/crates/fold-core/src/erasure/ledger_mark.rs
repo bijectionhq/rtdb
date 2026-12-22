@@ -28,6 +28,12 @@ impl LedgerMark {
         self.entry(issuer).flatten()
     }
 
+    /// Whether this mark reaches every entry that `applied` records, ledger by ledger. A ledger that this mark does not name
+    /// reaches none.
+    pub fn covers(&self, applied: &Self) -> bool {
+        applied.0.iter().all(|(issuer, newest)| self.newest(*issuer) >= *newest)
+    }
+
     /// The older of two marks, ledger by ledger: what a root holding versions masked under either
     /// was masked under.
     pub fn earliest(&self, other: &Self) -> Self {
@@ -56,6 +62,18 @@ pub fn admit_publication(planned: &LedgerMark, current: &LedgerMark) -> Publicat
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_mark_covers_another_only_when_it_reaches_every_ledger_of_it() {
+        let (a, b) = ([1u8; 16], [2u8; 16]);
+        let applied = LedgerMark(vec![(a, Some(5)), (b, None)]);
+        assert!(applied.covers(&applied));
+        assert!(LedgerMark(vec![(a, Some(6)), (b, Some(1))]).covers(&applied));
+        assert!(!LedgerMark(vec![(a, Some(4)), (b, Some(9))]).covers(&applied));
+        assert!(!LedgerMark(vec![(a, None), (b, None)]).covers(&applied));
+        assert!(!LedgerMark(vec![(b, Some(9))]).covers(&applied), "a ledger that was not read reaches nothing");
+        assert!(LedgerMark::empty().covers(&LedgerMark(vec![(a, None)])));
+    }
 
     #[test]
     fn admit_publication_admits_only_a_job_that_applied_exactly_what_counts() {

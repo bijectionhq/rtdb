@@ -7685,10 +7685,128 @@ async fn a_later_act_ends_or_finishes_the_restore_another_caller_left() {
     }
 }
 
-/// A declared loss stopped between its word that a restore was given up and the release of the mark, and the keepers answer
-/// again. The word decides: the committed record is not exposed, the head goes back, and the key is used up.
+/// A rewind whose receipt is stored, and whose private segment then lost every keeper. `lost` is the write that stopped its
+/// first writer. It answers the head it was to replace too.
+async fn receipted_rewind_without_keepers(cell: &Cell, lost: &str) -> (DatabaseLog, Versioned<Head>, SegmentRef) {
+    use rtdb_history::lineage::restore::RestoreScopeChange;
+
+    let (log, mut writer, kept) = restorable(cell).await;
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    let base = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+    drop(writer);
+    let observed = log.observe_head().await.unwrap();
+    let scope = RestoreScopeChange {
+        database: DATABASE.into_bytes(), retry_digest: [7; 32], kept_database: None,
+        predecessor_epoch: observed.writer_epoch, successor_epoch: base.version.0 + 1,
+        pool: log.db.pool.name.as_str().into(), cell: log.db.cell.as_str().into(), cut_time_micros: None, proof: None,
+    };
+    let mut restorer = cell.storage.recorded_reader_state_at_head(log.clone(), base.clone()).await.unwrap();
+    let to = restorer.fork_history().resolve_restore_time(&log, &observed, kept).await.unwrap();
+    cell.faults.fail_next_write(lost);
+    restorer.forks().restore_cold_cut(&log, to, base.version, scope, None, None).await.unwrap_err();
+    assert_eq!(cell.faults.failures(), 1, "{lost}");
+    assert!(restorer.fork_history().recorded_restore([7; 32]).await.unwrap().is_some(), "{lost}");
+    let (_, working, _) = log.scoped_heads.as_ref().unwrap()
+        .restore_state(&log.db, [7; 32], observed.writer_epoch).await.unwrap().expect("the mark stands");
+    let segment = working.value.segment().expect("the private segment is not parked");
+    cell.logs.keepers().replace_keepers(cell.logs.keepers().interval().1);
+    assert!(log.end_unrecorded_restore(None).await.is_err(), "no quorum of its keepers fences the segment");
+    (log, base, segment)
+}
+
+/// The receipt decides a rewind, so it is finished when every keeper of its segment is gone, wherever its first writer and a
+/// later one stopped. The next writer then destroys the segment's key without asking those keepers.
+#[tokio::test]
+async fn a_rewind_is_finished_from_its_receipt_when_its_segment_lost_every_keeper() {
+    let parked_root = format!("db/{DATABASE}/roots/");
+    for lost in ["/restore-openings/", "/restore-versions/"] {
+        for again in [None, Some("/census-"), Some("/restore-openings/"), Some("/restore-versions/"), Some(parked_root.as_str())] {
+            let cell = Cell::new();
+            let (log, base, segment) = receipted_rewind_without_keepers(&cell, lost).await;
+            if let Some(again) = again {
+                let mut stopped = cell.storage.reader_state(DATABASE).await.unwrap();
+                cell.faults.fail_next_write(again);
+                stopped.forks().settle_standing_restore(&log, None).await.unwrap_err();
+                assert_eq!(cell.faults.failures(), 2, "{lost} {again:?}");
+                assert!(log.head().await.is_err(), "the mark stands until the head is shown: {lost} {again:?}");
+            }
+            let mut later = cell.storage.reader_state(DATABASE).await.unwrap();
+            let finished = later.forks().settle_standing_restore(&log, None).await.unwrap().expect("the rewind is finished");
+            assert_eq!(named_restore(&log).await, Some(finished.restore.at), "{lost} {again:?}");
+            let sealed = log.head().await.unwrap();
+            assert_eq!(sealed.value.recorded(), Lsn(base.value.recorded().0 + 1), "{lost} {again:?}");
+            assert!(!log.segment_key_state(&log.db, segment.id).await.is_tombstoned(), "a park leaves the key to the next writer");
+
+            let woken = wake(&cell, &log, sealed).await;
+            assert_eq!(super::visible_docs(&woken).await, 1, "the undone write stays undone: {lost} {again:?}");
+            assert!(log.segment_key_state(&log.db, segment.id).await.is_tombstoned(),
+                "no keeper was needed to destroy the key: {lost} {again:?}");
+        }
+    }
+}
+
+/// Two nodes finish one rewind at once. One head is shown, and the one that comes second changes nothing.
+#[tokio::test]
+async fn two_finishers_of_one_receipt_show_one_head() {
+    let cell = Cell::new();
+    let (log, base, _) = receipted_rewind_without_keepers(&cell, "/restore-openings/").await;
+    let mut first = cell.storage.reader_state(DATABASE).await.unwrap();
+    let mut second = cell.storage.reader_state(DATABASE).await.unwrap();
+    let (mut one, mut two) = (first.forks(), second.forks());
+    let (one, two) = tokio::join!(one.settle_standing_restore(&log, None), two.settle_standing_restore(&log, None));
+    assert!([&one, &two].iter().any(|finished| matches!(finished, Ok(Some(_)))), "{one:?} {two:?}");
+    let sealed = log.head().await.unwrap();
+    assert_eq!(sealed.version.0, base.version.0 + 2, "the private segment and one park");
+    let mut last = cell.storage.reader_state(DATABASE).await.unwrap();
+    assert!(last.forks().settle_standing_restore(&log, None).await.unwrap().is_none());
+    assert_eq!(log.head().await.unwrap(), sealed);
+    assert_eq!(super::visible_docs(&wake(&cell, &log, sealed).await).await, 1);
+}
+
+/// Puts `bytes` where the receipt of the rewind stands, which no writer can do.
+async fn replace_receipt(cell: &Cell, base: &Versioned<Head>, bytes: bytes::Bytes) {
+    let reader = cell.storage.reader_state(DATABASE).await.unwrap();
+    let domain = &reader.options.domain;
+    let key = cell.store.list(None).await.unwrap().into_iter()
+        .find(|entry| entry.key.as_str().contains(&format!("{DATABASE}/restores/"))).expect("the receipt is stored").key;
+    cell.store.delete(&key).await.unwrap();
+    let publication = reader.flush_read()
+        .publications_under(crate::pipeline::AppendAuthority::succeeding(base).unwrap()).unwrap().publication();
+    rtdb_reclaim_ledger::receipt_seals::record_restore(publication.store.as_ref(), domain, DATABASE, &[7; 32], bytes).await.unwrap();
+    publication.keys.publish().await.unwrap();
+}
+
+/// A finisher that has not read every erase of the receipt, or that cannot read the receipt, changes nothing.
+#[tokio::test]
+async fn a_finisher_behind_the_erases_of_the_receipt_or_without_a_readable_one_is_refused() {
+    let cell = Cell::new();
+    let (log, base, _) = receipted_rewind_without_keepers(&cell, "/restore-openings/").await;
+    let reader = cell.storage.reader_state(DATABASE).await.unwrap();
+    let mut recorded = reader.fork_history().recorded_restore([7; 32]).await.unwrap().unwrap();
+    drop(reader);
+    let good = recorded.encode().unwrap();
+
+    recorded.erased = rtdb_fold_core::erasure::LedgerMark(vec![(DATABASE.into_bytes(), Some(u64::MAX))]);
+    for refused in [recorded.encode().unwrap(), good.slice(..good.len() - 1), bytes::Bytes::from_static(b"RTDB-RESTORED\x05")] {
+        replace_receipt(&cell, &base, refused).await;
+        let mut later = cell.storage.reader_state(DATABASE).await.unwrap();
+        let error = later.forks().settle_standing_restore(&log, None).await.unwrap_err();
+        assert_eq!(error.code, crate::errors::RESTORE_EVIDENCE, "it is an error and not an absent receipt");
+        assert!(log.head().await.is_err(), "the mark stands");
+    }
+    replace_receipt(&cell, &base, good).await;
+    let mut later = cell.storage.reader_state(DATABASE).await.unwrap();
+    assert!(later.forks().settle_standing_restore(&log, None).await.unwrap().is_some());
+}
+
+/// A declared loss stopped between its word that a restore was given up and the release of the mark. The word decides, whether
+/// or not the keepers answer again: the committed record is not exposed, the head goes back, and the key is used up.
 #[tokio::test]
 async fn a_restore_that_was_given_up_is_never_finished_from_its_record() {
+    for keepers_lost in [false, true] { given_up_restore_goes_back(keepers_lost).await; }
+}
+
+async fn given_up_restore_goes_back(keepers_lost: bool) {
     use rtdb_history::lineage::restore::RestoreScopeChange;
 
     let cell = Cell::new();
@@ -7720,6 +7838,7 @@ async fn a_restore_that_was_given_up_is_never_finished_from_its_record() {
     }
     drop(restorer);
 
+    if keepers_lost { cell.logs.keepers().replace_keepers(cell.logs.keepers().interval().1); }
     let mut later = cell.storage.reader_state(DATABASE).await.unwrap();
     assert!(later.forks().settle_standing_restore(&log, None).await.unwrap().is_none());
     assert_eq!(log.head().await.unwrap(), base);
@@ -7772,9 +7891,6 @@ async fn a_restore_receipt_answers_after_a_later_restore_reached_below_its_cut()
 /// the record it already kept.
 #[tokio::test]
 async fn evidence_of_a_batch_signed_again_resolves_to_the_evidence_kept_first() {
-    use crate::pipeline::restore::RecordedRestore;
-    use rtdb_fold_persisted::history::Restore;
-    use rtdb_history::lineage::restore::RestoredCutSeal;
     use rtdb_reclaim_ledger::seal_archive::{Archive, SegmentRange};
 
     let cell = Cell::new();
@@ -7803,16 +7919,4 @@ async fn evidence_of_a_batch_signed_again_resolves_to_the_evidence_kept_first() 
     publication.keys.publish().await.unwrap();
     archive.publish(kept).await.unwrap();
     assert_eq!(archive.cut(Lsn(1)).await.unwrap().unwrap().witness, first.sealed);
-
-    let recorded = |evidence: &rtdb_log::sealed_frame::SealedRestore, position| RecordedRestore {
-        restore: Restore {
-            position, cap: Timestamp(400), marker_commit: Some(Timestamp(900)), at: 1, through: 0, root: [3; 32],
-            kept: None, scope_change: None, previous_marker: None,
-        },
-        marker: RestoredCutSeal { frame_digest: evidence.frame.opening.header.digest(), sealed: evidence.sealed.bytes().unwrap() },
-        sealed_restore: Vec::new(),
-    };
-    assert_ne!(recorded(&first, 0), recorded(&rival, 0));
-    assert!(recorded(&first, 0).witnesses_record_of(&recorded(&rival, 0)));
-    assert!(!recorded(&first, 0).witnesses_record_of(&recorded(&rival, 1)), "another restore is no retry");
 }
