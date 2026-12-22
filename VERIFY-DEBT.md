@@ -1819,7 +1819,11 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes: `cargo test --locked -p rtdb-log --lib keeper::tier::`, `cargo test --locked -p rtdb-identity --lib local::`,
   `cargo test --locked -p rtdb-host --lib logkeeper_logs::`, and the follower and stateless analytical reader cases of `rtdb-host`.
   The new test drives the decorators through the tier. None drives `LogkeeperLogs::over` with a follower's certificate, and none covers `LocalSingleKeeper`.
-  The deployed follower role (`deploy/src/iam.rs`) grants no write under `head/` or `head-annex/`, so on AWS a follower cannot open its served log; no test shows it.
+  The deployed follower role cannot open its served log on AWS, and no test shows it. Three policies block it:
+  `deploy/src/iam.rs` grants it no write under `head/` or `head-annex/`, `FollowersNeverWrite` (`aws/terraform/rtdb-cell/grants.tf`) denies the segment key the log's genesis creates, and the domain key lets it unwrap only.
+  Startup only warns (`host/src/follower.rs`), so the first read that needs a served claim fails.
+  Open decision: grant followers the served logs alone, or have a pool node record their claims so that they stay without writes.
+  A served log's id is a digest, so no IAM pattern selects it today. The first choice needs ids no database can take (`reserved_uuid` admits any nonzero UUID).
 
 - fix(writer): admit every trim through one checkpoint decision and answer unknown after a durable write.
   `TrimBasis`, `WriteView::trim_basis` and its uses in `flush.rs` and `cut_evidence.rs`, the keyed lookup error rule and the

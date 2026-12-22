@@ -4859,7 +4859,6 @@ dependencies = [
  "rtdb-reclaim-ledger",
  "rtdb-scratch",
  "rtdb-store",
- "rtdb-typed",
  "rtdb-unit-store",
  "rtdb-value",
  "serde",
