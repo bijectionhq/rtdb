@@ -294,10 +294,9 @@ impl DomainJobs {
     /// Reports the files `error` refuses of `request`'s table and plans the table around them. Any other error does
     /// nothing. Every caller that asks for a compaction to be built hands its error here.
     pub fn note_refusal(&self, request: &JobRequest, error: &Anomaly) {
-        let JobKind::Compaction { table, .. } = &request.job else { return };
         let database = Uuid::from_bytes(request.database_id);
-        let files = crate::UnaccountedFile::refused_by(error).into_iter().filter_map(|file| {
-            Some((file.name().ok()?, crate::RefusedFile { database, table: table.clone(), file }))
+        let files = request.refused(error).into_iter().filter_map(|file| {
+            Some((file.name().ok()?, crate::RefusedFile { database, table: request.job.table().clone(), file }))
         }).collect();
         for refused in self.refusals.note(database, request.root.through, files, self.monotonic.now()) { self.observer.refused(&refused); }
     }
@@ -491,7 +490,7 @@ impl DomainJobs {
         ).await?
             .iter()
             .filter(|job| includes(job))
-            .map(|job| JobRequest::compaction(*db_id.as_bytes(), root, ledger.clone(), job).around(&held)).collect()
+            .map(|job| JobRequest::compaction(*db_id.as_bytes(), root, ledger.clone(), job).around(&held, job)).collect()
     }
 
     /// Cold-manifest offload requests offered at `root` of `db_id`: one request per table holding

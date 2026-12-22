@@ -1404,13 +1404,20 @@ impl WriterHandle {
         let Some(root) = self.job_root().await? else { return Err(no_writer()); };
         let database = Uuid::from_bytes(self.database_id);
         let cancellation = CancellationToken::new();
+        let mut failure = None;
         for request in jobs.compaction_requests(database, root).await? {
-            if let Some(record) = jobs.build(&request, &cancellation).await.inspect_err(|error| jobs.note_refusal(&request, error))? {
-                self.accept_job(request.clone(), JobReply::Built(record)).await.inspect_err(|error| jobs.note_refusal(&request, error))?;
+            let done: Result<()> = async {
+                let Some(record) = jobs.build(&request, &cancellation).await? else { return Ok(()) };
+                self.accept_job(request.clone(), JobReply::Built(record)).await.map(drop)
+            }.await;
+            // The other files are rewritten all the same. The one an erase waits for can be among them.
+            if let Err(error) = done {
+                jobs.note_refusal(&request, &error);
+                failure.get_or_insert(error);
             }
         }
         self.retained_root(None).await?;
-        Ok(())
+        failure.map_or(Ok(()), Err)
     }
 
     /// A publisher of what a builder makes over files it read under `planned`.

@@ -505,13 +505,17 @@ impl TableCat {
         {
             return Decision::HorizonInputMissing(name);
         }
-        self.unaccounted(own, record, |_| Grants::every()).unwrap_or(Decision::Applied)
+        self.unaccounted(own, record, |_, _| Grants::every()).unwrap_or(Decision::Applied)
     }
 
     /// The first input whose rows `record` does not account for by what this catalog holds: the rows its own entry records,
     /// not those the builder says it read, and the reasons it can check. `others` gives the reasons this catalog cannot
-    /// judge, from the position the caps of the file are compared at. `None` when every input is accounted for.
-    pub fn unaccounted(&self, own: SpaceId, record: &PublishRecord, others: impl Fn(Version) -> Grants) -> Option<Decision> {
+    /// judge, from the position the caps of the file are compared at and whether an input of `record` records an erase, which
+    /// can cover rows of every input. `None` when every input is accounted for.
+    pub fn unaccounted(&self, own: SpaceId, record: &PublishRecord, others: impl Fn(Version, bool) -> Grants) -> Option<Decision> {
+        let erase = record.rewritten().any(|(name, _)| {
+            self.live_entry(&name).is_some_and(|file| super::publish_record::records_erase(file.descriptor()))
+        });
         record.rewritten().find_map(|(name, tally)| {
             let (Some(file), Some(life)) = (self.live_entry(&name), self.life_of(&name)) else {
                 return Some(Decision::InputNotLive(name));
@@ -524,7 +528,7 @@ impl TableCat {
                 horizon: record.publication().horizon.is_some(),
                 ..Grants::every()
             };
-            let grants = known.and(others(life.capped_at(own, file)));
+            let grants = known.and(others(life.capped_at(own, file), erase));
             (!agrees(tally, &grants, Some(recorded))).then_some(Decision::Unaccounted { name, recorded, read: tally.read })
         })
     }
@@ -904,6 +908,13 @@ mod tests {
 
     /// `p`, whose one output is a file of `level` that records `rows` rows, with `counts` for its inputs.
     fn counted(p: &Publication, level: i64, rows: i64, counts: Vec<crate::account::Tally>, retry_floor: Option<i64>) -> PublishRecord {
+        counted_of(p, level, rows, counts, retry_floor, None)
+    }
+
+    /// [`counted`], where the output records whether it may hold an erase.
+    fn counted_of(
+        p: &Publication, level: i64, rows: i64, counts: Vec<crate::account::Tally>, retry_floor: Option<i64>, erase: Option<bool>,
+    ) -> PublishRecord {
         let output = p.outputs[0];
         let through = Version(output.name.seq);
         let key = if level == 0 { rtdb_format::table_keys::TrieKey::l0(through) } else {
@@ -915,7 +926,8 @@ mod tests {
             }),
             trie_key: Some(key.unwrap().to_string()),
             summary: Some(publication::Summary {
-                metadata: Some(rtdb_format::trie::proto::TrieMetadata { row_count: Some(rows), ..Default::default() }), ..Default::default()
+                metadata: Some(rtdb_format::trie::proto::TrieMetadata { row_count: Some(rows), ..Default::default() }),
+                may_hold_erase: erase, ..Default::default()
             }),
             ..Default::default()
         };
@@ -952,8 +964,22 @@ mod tests {
             &counted(&compact(6, &[1], 2), 1, 5, vec![whole], None), MergeFence::NONE).unwrap();
         assert!(!decide(&rewritten, 2, compact(7, &[2], 3), Tally { kept: 4, overwritten: 1, ..whole }, None), "only a level-0 file has rows of one time");
         assert_eq!(catalog.unaccounted(PRODUCER, &counted(&compact(6, &[1], 2), 1, 4,
-            vec![Tally { kept: 4, capped: 1, ..whole }], None), |_| Grants { cap: false, ..Grants::every() }),
+            vec![Tally { kept: 4, capped: 1, ..whole }], None), |_, _| Grants { cap: false, ..Grants::every() }),
             Some(Decision::Unaccounted { name: name(1), recorded: 5, read: 5 }), "a cap only the head knows of");
+    }
+
+    #[test]
+    fn an_erase_that_one_input_records_covers_the_rows_of_every_input() {
+        use crate::account::Tally;
+        let behind = [Tally { read: 5, kept: 4, marked: 1, ..Tally::default() }, Tally { read: 5, kept: 5, ..Tally::default() }];
+        for (second, admitted) in [(Some(false), false), (Some(true), true), (None, true)] {
+            let catalog = TableCat::default()
+                .publish(Version(6), PRODUCER, PRODUCER, &counted_of(&flush(0, 5, 1), 0, 5, vec![], None, Some(false)), MergeFence::NONE).unwrap()
+                .publish(Version(8), PRODUCER, PRODUCER, &counted_of(&flush(5, 7, 2), 0, 5, vec![], None, second), MergeFence::NONE).unwrap();
+            let rewrite = counted(&compact(8, &[1, 2], 3), 1, 9, behind.to_vec(), None);
+            let refused = catalog.unaccounted(PRODUCER, &rewrite, |_, erase| Grants { marker: erase, ..Grants::every() });
+            assert_eq!(refused, (!admitted).then_some(Decision::Unaccounted { name: name(1), recorded: 5, read: 5 }), "{second:?}");
+        }
     }
 
     #[test]

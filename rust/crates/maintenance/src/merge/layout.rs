@@ -15,7 +15,7 @@ use rtdb_format::{
     parquet::ParquetEventWriter,
 };
 use rtdb_catalog::SegmentUnits;
-use rtdb_value::{error::{BusyKind, Kind, Result}, id::{Iid, StatsSeed, TableRef}, timestamp::Timestamp};
+use rtdb_value::{error::{BusyKind, Kind, Result}, id::{Iid, StatsSeed, TableRef}, time::EventOp, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 use crate::compact::cold_tier::ColdTarget;
 use super::{MergeOutput, MergePages, OutputSchema, row_bytes};
@@ -123,6 +123,7 @@ struct FinalWriter<'a> {
     zone_map_salt: [u8; 32],
     zone_maps: Vec<IndexedPage>,
     earliest_retry_horizon: Option<Timestamp>,
+    may_hold_erase: bool,
     schema: &'a OutputSchema,
     arrow_schema: arrow_schema::SchemaRef,
     memory: &'a Arc<MemoryBudget>,
@@ -145,6 +146,7 @@ impl FinalWriter<'_> {
         let mut zm_builder = PageZoneMapBuilder::new(&self.zone_map_salt);
         for row in 0..events.len() {
             let event = events.borrow_event(row)?;
+            self.may_hold_erase |= events.header(row)?.op == EventOp::Erase;
             if is_receipts {
                 let horizon = rtdb_fold_persisted::live::receipt_horizon(&event)?;
                 self.earliest_retry_horizon = rtdb_value::retry_identity::earlier_horizon(self.earliest_retry_horizon, horizon);
@@ -418,6 +420,7 @@ fn normalize_to_files(input: &MergeOutput, table: &TableRef, target: ColdTarget,
         zone_map_salt,
         zone_maps: Vec::new(),
         earliest_retry_horizon: None,
+        may_hold_erase: false,
         schema, arrow_schema, memory, metadata_charges: Vec::new(), cancellation,
     };
     pages(&mut output)?;
@@ -452,6 +455,8 @@ fn normalize_to_files(input: &MergeOutput, table: &TableRef, target: ColdTarget,
     let summary = rtdb_catalog::proto::publication::Summary {
         metadata: Some(details),
         earliest_retry_horizon: output.earliest_retry_horizon.map(|time| time.0),
+        // The catalog admits a row left out behind an erase only where an input records one, or an erase patched a page.
+        may_hold_erase: Some(output.may_hold_erase),
         ..Default::default()
     }
     .with_iid_prefixes(iids);

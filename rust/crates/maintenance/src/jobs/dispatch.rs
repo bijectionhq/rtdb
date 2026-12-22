@@ -166,9 +166,9 @@ impl JobDispatcher {
     async fn publish_request(
         &self, db_writer: &dyn JobWriter, request: &JobRequest, cancellation: &CancellationToken,
     ) -> Result<Option<Decision>> {
-        let reply = self.dispatch_with_cancellation(request, cancellation).await;
+        let reply = self.dispatch_with_cancellation(request, cancellation).await
+            .and_then(|reply| reply.map(|reply| reply.answering(request)).transpose());
         if cancellation.is_cancelled() { return Ok(None); }
-        if let Ok(Some(reply)) = &reply { reply.check_request(request)?; }
         match reply {
             Ok(Some(JobReply::Built(record))) => match db_writer.publish_job(&request.root, record, request.ledger.clone()).await {
                 Err(error) if error.is(&Kind::Conflict(ConflictKind::LedgerOvertaken)) => Ok(None),
@@ -211,7 +211,7 @@ impl DomainJobs {
         run_requests(requests, cancellation, move |request, token| async move {
             let reply = self.build_reply(&request, &token).await.inspect_err(|error| self.note_refusal(&request, error))?;
             if token.is_cancelled() { return Ok(None); }
-            reply.check_request(&request)?;
+            let reply = reply.answering(&request).inspect_err(|error| self.note_refusal(&request, error))?;
             let published = match reply {
                 JobReply::Built(record) => writer.publish_job(&request.root, record, request.ledger.clone()).await,
                 JobReply::ColdOffloaded(offload) => writer.publish_cold_offload(&request.root, offload, request.ledger.clone()).await,
@@ -261,6 +261,7 @@ where F: std::future::Future<Output = Result<Option<Decision>>> + Send {
 async fn dispatch_remote(
     workers: &dyn JobWorkers, candidates: Vec<NodeId>, request: &JobRequest, cancellation: &CancellationToken,
 ) -> Result<Option<JobReply>> {
+    let mut unusable = None;
     for node in ranked(&request.affinity(), candidates) {
         if cancellation.is_cancelled() { return Err(crate::closed()); }
         match workers.request(node.clone(), request, cancellation).await {
@@ -268,10 +269,15 @@ async fn dispatch_remote(
             Err(error) if error.category() == AnomalyCategory::Unavailable => {
                 tracing::warn!(%node, code = %error.code.name, "A worker did not take a job; trying the next");
             }
+            // The build of this worker is at fault, perhaps alone. The next one can be of another version.
+            Err(error) if error.code == crate::errors::UNUSABLE_REPLY => {
+                tracing::error!(%node, job = ?request.job, "{error}");
+                unusable = Some(error);
+            }
             Err(error) => return Err(error),
         }
     }
-    Ok(None)
+    unusable.map_or(Ok(None), Err)
 }
 
 /// `workers` in descending rendezvous score for `affinity`.
@@ -296,7 +302,7 @@ mod tests {
     }
     struct Script {
         seen: std::sync::Mutex<Vec<NodeId>>,
-        first_error: rtdb_value::error::Kind,
+        first_error: rtdb_value::error::Code,
     }
 
     #[async_trait::async_trait]
@@ -309,7 +315,7 @@ mod tests {
             let mut seen = self.seen.lock().unwrap();
             seen.push(worker);
             if seen.len() == 1 {
-                Err(rtdb_value::error::Anomaly::from_code(self.first_error.code(), "Scripted refusal"))
+                Err(rtdb_value::error::Anomaly::from_code(self.first_error.clone(), "Scripted refusal"))
             } else {
                 Ok(JobReply::NotOffered)
             }
@@ -400,7 +406,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_job_advances_to_the_next_worker_only_on_unavailable() {
+    async fn a_job_advances_to_the_next_worker_only_past_one_that_is_away_or_gives_no_usable_reply() {
         use crate::jobs::{JobKind, JobRoot};
         use rtdb_value::{error::{IncorrectKind, UnavailableKind}, id::TableRef, timestamp::Timestamp};
         let candidates = (1..=3).map(|id| NodeId::new(Uuid::from_u128(id)).unwrap()).collect::<Vec<_>>();
@@ -412,10 +418,16 @@ mod tests {
             job: JobKind::Compaction { table: TableRef::new("public", "docs"), output: "unplanned".into() },
         };
         let order = ranked(&request.affinity(), candidates.clone());
-        let unavailable = Script { seen: Default::default(), first_error: Kind::Unavailable(UnavailableKind::Unavailable) };
+        let unavailable = Script { seen: Default::default(), first_error: Kind::Unavailable(UnavailableKind::Unavailable).code() };
         assert!(matches!(dispatch_remote(&unavailable, candidates.clone(), &request, &CancellationToken::new()).await.unwrap(), Some(JobReply::NotOffered)));
         assert_eq!(&*unavailable.seen.lock().unwrap(), &order[..2]);
-        let invalid = Script { seen: Default::default(), first_error: Kind::Incorrect(IncorrectKind::Invalid) };
+        let unusable = Script { seen: Default::default(), first_error: crate::errors::UNUSABLE_REPLY };
+        assert!(matches!(dispatch_remote(&unusable, candidates.clone(), &request, &CancellationToken::new()).await.unwrap(), Some(JobReply::NotOffered)));
+        assert_eq!(&*unusable.seen.lock().unwrap(), &order[..2], "another build may give a record that can be used");
+        let alone = Script { seen: Default::default(), first_error: crate::errors::UNUSABLE_REPLY };
+        let refused = dispatch_remote(&alone, candidates[..1].to_vec(), &request, &CancellationToken::new()).await.unwrap_err();
+        assert_eq!(refused.code, crate::errors::UNUSABLE_REPLY, "the planner is told, so that it does not ask for the same at once");
+        let invalid = Script { seen: Default::default(), first_error: Kind::Incorrect(IncorrectKind::Invalid).code() };
         assert!(dispatch_remote(&invalid, candidates, &request, &CancellationToken::new()).await.is_err());
         assert_eq!(&*invalid.seen.lock().unwrap(), &order[..1]);
     }

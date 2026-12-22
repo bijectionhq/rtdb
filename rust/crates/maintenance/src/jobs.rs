@@ -200,6 +200,10 @@ pub struct HeldKeys {
     pub due: Vec<String>,
     /// Whether the files of the job's table are refused together only, so that each is rewritten alone.
     pub apart: bool,
+    /// The files this job takes, for the planner that asks. A reply that cannot be used names none, and is a refusal of
+    /// them all. A worker finds them by its own plan.
+    #[serde(skip)]
+    pub taken: Vec<crate::UnaccountedFile>,
 }
 
 impl JobRequest {
@@ -236,11 +240,22 @@ impl JobRequest {
         Self { database_id, root, ledger, held: HeldKeys::default(), job: JobKind::ColdErasure { table, manifest } }
     }
 
-    /// This request, planned around the refused files `held`.
-    fn around(mut self, held: &crate::job::HeldFiles) -> Result<Self> {
+    /// This request for `job`, planned around the refused files `held`.
+    fn around(mut self, held: &crate::job::HeldFiles, job: &CompactionJob) -> Result<Self> {
         let keys = |names: &std::collections::BTreeSet<_>| names.iter().map(|name| rtdb_value::object::published_object_key(*name)).collect::<Result<_>>();
-        self.held = HeldKeys { withheld: keys(&held.withheld)?, due: keys(&held.due)?, apart: held.apart.contains(self.job.table()) };
+        self.held = HeldKeys {
+            withheld: keys(&held.withheld)?, due: keys(&held.due)?, apart: held.apart.contains(self.job.table()),
+            taken: job.inputs().iter().map(crate::UnaccountedFile::of_input).collect::<Result<_>>()?,
+        };
         Ok(self)
+    }
+
+    /// The files that the failure of this compaction refuses: those `error` names, and all it takes where the reply was
+    /// unusable. None for any other job or error, which a later pass plans again.
+    fn refused(&self, error: &Anomaly) -> Vec<crate::UnaccountedFile> {
+        if !matches!(self.job, JobKind::Compaction { .. }) { return Vec::new(); }
+        let named = crate::UnaccountedFile::refused_by(error);
+        if named.is_empty() && error.code == crate::errors::UNUSABLE_REPLY { self.held.taken.clone() } else { named }
     }
 
     fn held_files(&self) -> Result<crate::job::HeldFiles> {
@@ -298,6 +313,12 @@ pub enum JobReply {
 }
 
 impl JobReply {
+    /// This reply, where it answers `request`.
+    pub(crate) fn answering(self, request: &JobRequest) -> Result<Self> {
+        self.check_request(request).map_err(unusable)?;
+        Ok(self)
+    }
+
     pub fn check_request(&self, request: &JobRequest) -> Result<()> {
         match (self, &request.job) {
             (Self::NotOffered, _) => Ok(()),
@@ -441,22 +462,21 @@ pub async fn serve_connection<S: AsyncRead + AsyncWrite + Unpin>(
 /// Sends `request` on a worker connection and reads its reply.
 pub async fn request_job<S: AsyncRead + AsyncWrite + Unpin>(stream: &mut S, request: &JobRequest) -> Result<JobReply> {
     write_frame(stream, &serde_json::to_vec(request).map_err(malformed)?).await?;
-    let bytes = read_frame(stream).await?.ok_or_else(|| lost("The worker closed the connection before replying"))?;
-    let reply = match serde_json::from_slice::<WireReply>(&bytes).map_err(malformed)? {
+    let bytes = read_frame(stream).await.map_err(|error| if error.code == crate::errors::MALFORMED { unusable(error) } else { error })?
+        .ok_or_else(|| lost("The worker closed the connection before replying"))?;
+    let reply = match serde_json::from_slice::<WireReply>(&bytes).map_err(unusable)? {
         WireReply::Built(bytes) => {
-            let record = rtdb_fold_persisted::sections::CatalogPublish::try_decode(&bytes)
-                .map_err(|_| malformed("A job reply holds a record other than a Publish"))?.0;
+            let record = rtdb_fold_persisted::sections::CatalogPublish::try_decode(&bytes).map_err(unusable)?.0;
             Ok(JobReply::Built(record))
         }
         WireReply::ColdOffloaded(bytes) => {
-            let publication = rtdb_fold_persisted::sections::CatalogPublish::try_decode(&bytes)?.0;
+            let publication = rtdb_fold_persisted::sections::CatalogPublish::try_decode(&bytes).map_err(unusable)?.0;
             Ok(JobReply::ColdOffloaded(ColdOffloadRecord { publication }))
         }
         WireReply::NotOffered => Ok(JobReply::NotOffered),
         WireReply::Failed(error) => Err(error),
     }?;
-    reply.check_request(request)?;
-    Ok(reply)
+    reply.answering(request)
 }
 
 async fn read_frame<S: AsyncRead + Unpin>(stream: &mut S) -> Result<Option<Vec<u8>>> {
@@ -483,6 +503,10 @@ async fn write_frame<S: AsyncWrite + Unpin>(stream: &mut S, bytes: &[u8]) -> Res
 
 fn malformed(message: impl std::fmt::Display) -> Anomaly {
     Anomaly::from_code(crate::errors::MALFORMED, message.to_string())
+}
+
+fn unusable(error: impl std::fmt::Display) -> Anomaly {
+    Anomaly::from_code(crate::errors::UNUSABLE_REPLY, format!("A worker's reply cannot be used: {error}"))
 }
 
 fn lost(message: impl std::fmt::Display) -> Anomaly {
@@ -609,6 +633,37 @@ use std::sync::Mutex;
         logkeeper_contract::effects::join2(served, asked).await;
         let seen = builder.1.lock().unwrap().iter().map(|request| request.job.clone()).collect::<Vec<_>>();
         assert_eq!(seen, ["a", "b", "c"].map(|output| request(output).job));
+    }
+
+    #[tokio::test]
+    async fn a_reply_that_cannot_be_used_is_a_refusal_of_every_file_of_its_rewrite() {
+        let name = |sequence| rtdb_value::object::PhysicalObjectName { database_id: uuid::Uuid::from_u128(0x4000_8000_0000_0000_0001), sequence }.history_name();
+        let file = |sequence, read| crate::UnaccountedFile::new(name(sequence), &"l00-rc-b07".parse().unwrap(), Some(5), read).unwrap();
+        let mut rewrite = request("output");
+        rewrite.held.taken = vec![file(1, None), file(2, None)];
+        let reply = |frame: Vec<u8>| {
+            let rewrite = rewrite.clone();
+            async move {
+                let (mut planner, mut worker) = tokio::io::duplex(1 << 16);
+                let served = async {
+                    let asked = read_frame(&mut worker).await.unwrap().unwrap();
+                    write_frame(&mut worker, &frame).await.unwrap();
+                    serde_json::from_slice::<JobRequest>(&asked).unwrap()
+                };
+                logkeeper_contract::effects::join2(request_job(&mut planner, &rewrite), served).await
+            }
+        };
+        for frame in [serde_json::to_vec(&WireReply::Built(vec![1, 2, 3])).unwrap(), b"another build".to_vec()] {
+            let (answer, asked) = reply(frame).await;
+            let error = answer.unwrap_err();
+            assert_eq!(error.code, crate::errors::UNUSABLE_REPLY);
+            assert_eq!(rewrite.refused(&error), rewrite.held.taken);
+            assert!(asked.held.taken.is_empty(), "the worker finds the files by its own plan");
+        }
+
+        let one = crate::UnaccountedFile::refuse("refused".into(), &[file(2, Some(4))]);
+        assert_eq!(rewrite.refused(&one), [file(2, Some(4))], "a refusal that names a file is of that file");
+        assert!(rewrite.refused(&crate::closed()).is_empty(), "a worker that went away says nothing of the files");
     }
 
     #[tokio::test]

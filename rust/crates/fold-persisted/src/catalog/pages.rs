@@ -680,11 +680,11 @@ impl BoundedCatalog {
 
     /// [`TableCat::unaccounted`] of `record`'s table, under the reasons `others` gives for it.
     pub(crate) fn unaccounted(
-        &self, record: &PublishRecord, others: impl Fn(&TableRef, Version) -> rtdb_catalog::account::Grants,
+        &self, record: &PublishRecord, others: impl Fn(&TableRef, Version, bool) -> rtdb_catalog::account::Grants,
     ) -> std::result::Result<Option<Decision>, CatalogRefusal> {
         let table = self.published_table(record)?;
         let cat = self.tables.table_cat(table, &self.store, &self.cache)?;
-        Ok(cat.unaccounted(self.root.database_id, record, |capped_at| others(table, capped_at)))
+        Ok(cat.unaccounted(self.root.database_id, record, |capped_at, erase| others(table, capped_at, erase)))
     }
 
     /// What this catalog records of the live file `name` of `record`'s table, as it was published.

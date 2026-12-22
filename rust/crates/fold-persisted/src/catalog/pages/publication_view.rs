@@ -19,21 +19,23 @@ impl PublicationView<'_> {
         if decision != Decision::Applied { return Ok(decision); }
         // The catalog alone compared the counts, on every replay too. The reasons it cannot judge are judged here, once,
         // before the record is ordered.
-        let unaccounted = self.catalog.unaccounted(record, |table, capped_at| {
-            granted(table, self.meta.inherited_file_cap(table, capped_at).is_some(), request.planned())
+        let unaccounted = self.catalog.unaccounted(record, |table, capped_at, erase| {
+            granted(table, self.meta.inherited_file_cap(table, capped_at).is_some(), erase, request.planned())
         }).map_err(|refusal| Anomaly::from_code(crate::errors::UNREGISTERED_TABLE, format!("A rewrite's table has no catalog: {:?}", refusal.0)))?;
         Ok(unaccounted.unwrap_or(decision))
     }
 }
 
-/// The reasons that the head and the planned ledgers leave open for a row of a file of `table`. An erase marker the
-/// rewrite read stays open outside `rtdb$receipts`: a page an erase patched holds one, and the catalog's own descriptor
-/// does not say so.
-fn granted(table: &TableRef, capped: bool, planned: &LedgerMark) -> Grants {
+/// The reasons that the head and the planned ledgers leave open for a row of a file of `table`, where `recorded` says
+/// whether an input records an erase.
+///
+/// An erase that a rewrite read was in one of its inputs when that input was published, or an erase patched it in. A patch
+/// belongs to an entry of a ledger of the lineage, and an entry past the planned ones refuses the record before it is
+/// ordered. So where the planned ledgers hold no entry, no page was patched, and the inputs' own records decide.
+fn granted(table: &TableRef, capped: bool, recorded: bool, planned: &LedgerMark) -> Grants {
     let receipts = is_receipts_table(table);
-    let grants = Grants {
-        cap: capped, retry_floor: receipts, mask: planned.0.iter().any(|(_, newest)| newest.is_some()), ..Grants::every()
-    };
+    let erased = planned.0.iter().any(|(_, newest)| newest.is_some());
+    let grants = Grants { cap: capped, retry_floor: receipts, mask: erased, marker: recorded || erased, ..Grants::every() };
     if receipts { grants.of_receipts() } else { grants }
 }
 
@@ -103,8 +105,9 @@ mod tests {
         let receipts = rtdb_fold_core::temporal::time_map::receipts_table();
         let (clean, erased) = (LedgerMark(vec![([1; 16], None)]), LedgerMark(vec![([1; 16], Some(3))]));
         let every = Grants::every();
-        assert_eq!(granted(&docs, true, &erased), Grants { retry_floor: false, ..every });
-        assert_eq!(granted(&docs, false, &clean), Grants { cap: false, mask: false, retry_floor: false, ..every });
-        assert_eq!(granted(&receipts, true, &erased), every.of_receipts());
+        assert_eq!(granted(&docs, true, false, &erased), Grants { retry_floor: false, ..every }, "a patched page holds an erase no file records");
+        assert_eq!(granted(&docs, false, true, &clean), Grants { cap: false, mask: false, retry_floor: false, ..every });
+        assert_eq!(granted(&docs, false, false, &clean), Grants { cap: false, mask: false, marker: false, retry_floor: false, ..every });
+        assert_eq!(granted(&receipts, true, true, &erased), every.of_receipts());
     }
 }

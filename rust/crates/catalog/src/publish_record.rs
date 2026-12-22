@@ -324,6 +324,12 @@ fn recorded(file: &publication::File) -> Option<u64> {
 /// unnoticed.
 pub(crate) fn held_rows(file: &publication::File) -> u64 { recorded(file).unwrap_or(0) }
 
+/// Whether a published file may hold an erase, by its own record. One that does not say may hold one. A page that an erase
+/// patched since can hold one too, and no published file says so.
+pub(crate) fn records_erase(file: &publication::File) -> bool {
+    file.summary.as_ref().and_then(|summary| summary.may_hold_erase).unwrap_or(true)
+}
+
 impl TryFrom<&publication::RowAccount> for Tally {
     type Error = Anomaly;
 

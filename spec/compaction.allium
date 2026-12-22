@@ -133,9 +133,15 @@ rule PlanAvailableJob {
     -- The record of a rewrite carries, for each input, the rows read, added by a split, kept and left out by each reason.
     -- A record whose counts do not close, or whose output files record another number of rows than was kept, is refused when it is decoded.
     -- The catalog decides each input again: its own entry must record the rows read, and a reason counts only where the catalog, the head or the planned ledgers know of it.
+    -- A row counts as left out behind an erase only where an input records that it may hold one, or where a planned ledger holds an entry, whose erase can have patched a page.
+    -- Each output file records whether it holds an erase, and a file that does not say may hold one.
+    -- An erase that patches a page keeps the page's rows, so a rewrite of the patched file is held to the count recorded when the file was published.
     -- A receipt is reclaimed only below the retry floor that the writer witnessed, and an erase never excuses a missing receipt.
     -- That check compares numbers, so it does not see a wrong row with the right count, nor a row left out for an open reason that does not fit it.
     -- A worker's record that publishes a tail of the log is refused, because only the writer froze those rows.
+    -- A worker's reply that does not decode or does not answer its request is refused with rtdb.jobs/unusable-reply, and the next worker is asked.
+    -- When no worker gives a usable reply to a compaction, that is a refusal of the whole rewrite, so it is not built again at every pass.
+    -- A refused rewrite of an inherited file does not stop the rewrites of the others that an erase waits for.
     -- An offload moves files and reads no row, so its record carries no count.
     -- The refusal names each input at fault with the rows it records and the rows read, or every input when only the outputs disagree.
     -- The node that plans the database raises rtdb_rewrite_unaccounted_total with the database, the table, the file and both counts.

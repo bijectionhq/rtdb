@@ -96,6 +96,11 @@ impl UnaccountedFile {
         }
     }
 
+    /// An input of a planned rewrite, as a refusal of the whole rewrite names it.
+    pub(crate) fn of_input(input: &crate::job::CompactionInput) -> Result<Self> {
+        Self::new(input.name(), &input.trie().key, input.recorded_rows(), None)
+    }
+
     /// The files `error` refuses, none for any other error.
     pub fn refused_by(error: &Anomaly) -> Vec<Self> {
         error.context.get(Self::CONTEXT).and_then(|files| Vec::deserialize(files).ok()).unwrap_or_default()

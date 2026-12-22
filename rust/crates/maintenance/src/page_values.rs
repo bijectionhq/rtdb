@@ -86,10 +86,18 @@ pub fn slot_event_page(
             columns[index] = without_evidence(batch.column(index).as_ref(), &slotted)?;
         }
     }
-    let batch = RecordBatch::try_new(schema, columns).map_err(invalid)?;
+    let batch = same_rows(batch, RecordBatch::try_new(schema, columns).map_err(invalid)?)?;
     EventBatch::new(batch.clone())?;
     let leaf = rtdb_format::columns_for_event_page(&batch, calculate_blooms, seed)?;
     Ok(Some(PageRedaction { batch, slots, leaf }))
+}
+
+/// `patched`, which takes the place of the page `original`, where it holds as many rows. A published descriptor records the
+/// rows of its file once, a patch does not change it, and every rewrite of the file is held to it. A patch that changed the
+/// number would leave the file refused by every rewrite, so the erase stops here, before anything names the patch.
+fn same_rows(original: &RecordBatch, patched: RecordBatch) -> Result<RecordBatch> {
+    if patched.num_rows() == original.num_rows() { return Ok(patched); }
+    Err(invalid(format!("A page of {} rows was patched to {}", original.num_rows(), patched.num_rows())))
 }
 
 /// The dense operation union with each slotted row moved to its slot's payload-free leg, erase or delete, and every
@@ -381,6 +389,22 @@ mod tests {
         assert!(slot(&slotted.batch).is_none());
         let original = rtdb_format::ipc::write_file_pages(batch.schema().as_ref(), [&batch]).unwrap();
         assert!(encoded(&slotted.batch).len() <= original.len());
+    }
+
+    #[test]
+    fn a_page_patched_by_either_slot_and_patched_again_keeps_its_rows() {
+        let batch = page("secret");
+        let memory = MemoryBudget::new(1 << 20);
+        let patch = |batch: &RecordBatch, erased: Iid, kind: Slot| slot_event_page(
+            batch, |iid, _, _, _| (iid == erased).then_some(kind), true, rtdb_keys::memory::stats_seed(), &memory,
+        ).unwrap().expect("the page holds the version").batch;
+        for (first, second) in [(Slot::Erased, Slot::Tombstone), (Slot::Tombstone, Slot::Erased)] {
+            let once = patch(&batch, ERASED, first);
+            assert_eq!(once.num_rows(), batch.num_rows());
+            assert_eq!(patch(&once, Iid([9; 16]), second).num_rows(), batch.num_rows());
+        }
+        let fewer = same_rows(&batch, batch.slice(0, 2)).unwrap_err();
+        assert_eq!(fewer.code, crate::errors::PAGE_PATCH);
     }
 
     #[test]
