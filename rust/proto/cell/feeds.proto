@@ -28,7 +28,9 @@ message FeedPositionReply {
 
 // PoolHeadReplay. Served by a node of pool. A writer epoch is refused Forbidden.
 // Replay the retained public transitions in (after, through] for one exact interval.
-// Through is a sampled feed_position. Omit after to establish an initial baseline.
+// After is a position the caller holds, and through is a sampled feed_position.
+// Both are required: a replay without a start is refused as an invalid request.
+// A replay answers only transitions, never which databases a pool holds.
 // A keeper range of after that has expired is repaired server-side; the page's position carries the repaired cursor.
 // A lost span refuses with PoolHeadReplayHistoryLoss naming only the lost part of the interval.
 

@@ -2160,7 +2160,11 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "pool-feed", "replay passes the admitted original start and sampled ceiling to Cell",
-            "through: &request.through_position,", ("through: request.after_position.as_ref().unwrap(),",),
+            "through: &request.through_position,", ("through: &request.after_position,",),
+        )
+        self.check_rejected_replacements(
+            "pool-feed", "a replay without a start is refused before dispatch",
+            'request.after.ok_or_else(|| invalid_request_status("missing head replay start"))?', ("request.after.unwrap_or_default()",),
         )
         self.check_rejected_replacements(
             "pool-feed", "bounded replay checks each comparable endpoint against the ceiling before any retained read",

@@ -828,7 +828,8 @@ Route snapshots and armed and fired deadline discovery size continuations from t
 An incomplete `PoolHeadReplayPage` copies the opaque `FeedPosition` bytes from its `position` into `continuation`, and a resume request sends those bytes back unchanged.
 The adapter admits the exact replay selection and decodes that continuation once before dispatch.
 Cell reads each admitted retained range only through its sampled ceiling.
-An omitted start establishes that ceiling as the initial baseline, and equal endpoints complete without a keeper read.
+The request names its start, and one without it is refused: an empty complete page says that nothing changed in the span, never that the pool holds no database.
+Equal endpoints complete without a keeper read.
 An inverted comparable span or a nested continuation used as the ceiling is refused before a keeper read.
 The retained path uses the bounded coordinate read and returns no acceptance-time watermark from the live tail.
 It completes only when each range reaches the sampled cursor, and reports a scoped gap where it cannot prove the selected historical transition or a range rollover.

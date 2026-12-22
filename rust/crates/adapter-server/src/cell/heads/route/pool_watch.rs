@@ -294,7 +294,7 @@ impl PoolWatch {
             .map_err(|error| refusal(&error))?
             .ok_or(Reason::Unavailable(Empty {}))?;
         let replay = rtdb_pool_feed::FeedReplay {
-            after: request.after_position.as_ref(),
+            after: &request.after_position,
             continuation: request.resume.as_ref(),
             through: &request.through_position,
         };
@@ -336,7 +336,7 @@ impl PoolWatch {
         let wire_changes = std::mem::take(&mut changes.by_database).into_values().map(|c| c.value).collect();
         let shard_horizons = wire_horizons(&page.horizons, &HeadSweeps::new());
         let reply = proto::PoolHeadReplayPage {
-            from: request.after,
+            from: Some(request.after),
             through: Some(request.through),
             interval: Some(selection),
             changes: wire_changes,

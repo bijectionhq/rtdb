@@ -621,8 +621,10 @@ pub struct PoolFeed {
     source: Arc<dyn KeeperAdvanceSource>,
 }
 
+/// A span of retained changes. It always names its start: without one the span would be empty and complete, and a reader
+/// that has seen nothing would take that answer for "nothing is there".
 pub struct FeedReplay<'a> {
-    pub after: Option<&'a FeedPosition>,
+    pub after: &'a FeedPosition,
     pub continuation: Option<&'a FeedPosition>,
     pub through: &'a FeedPosition,
 }
@@ -679,10 +681,10 @@ impl PoolFeed {
         if !through.pending_merges.is_empty() {
             return Err(FeedPollError::InvalidReplaySpan);
         }
-        let start = replay.continuation.or(replay.after).unwrap_or(through);
+        let start = replay.continuation.unwrap_or(replay.after);
         // Check every comparable endpoint before routing any range, including the original start
         // when a continuation is supplied. The source owns the cursor encoding and comparison.
-        for position in [Some(through), replay.after, replay.continuation].into_iter().flatten() {
+        for position in [Some(through), Some(replay.after), replay.continuation].into_iter().flatten() {
             let mut ids = BTreeSet::new();
             for cursor in position.cursors.iter().chain(&position.pending_merges) {
                 if !ids.insert(&cursor.range_id) || !intersects_selection(&cursor.range_id.interval, selection) {
@@ -1784,11 +1786,11 @@ mod tests {
         let duplicate = FeedPosition::new(vec![cursor(&left, 1), cursor(&left, 2)]);
         let source = Arc::new(MockSource::new(Vec::new(), BTreeMap::new()));
         let feed = PoolFeed::new(source.clone());
-        let replay = FeedReplay { after: None, continuation: Some(&resume), through: &through };
+        let replay = FeedReplay { after: &resume, continuation: Some(&resume), through: &through };
         let page = feed.read_replay_page(&selection, &replay, 1).await.unwrap();
         assert_eq!(page.position, through);
         assert_eq!(page.end, FeedPageEnd::CaughtUp);
-        let invalid = FeedReplay { after: Some(&duplicate), ..replay };
+        let invalid = FeedReplay { after: &duplicate, ..replay };
         assert!(matches!(feed.read_replay_page(&selection, &invalid, 1).await, Err(FeedPollError::InvalidReplaySpan)));
         assert!(source.replay_log.lock().is_empty());
         assert!(source.read_log.lock().is_empty());
@@ -2147,7 +2149,7 @@ mod tests {
         ] {
             let after = FeedPosition::new(start);
             let through = FeedPosition::new(end);
-            let replay = FeedReplay { after: Some(&after), through: &through, continuation: None };
+            let replay = FeedReplay { after: &after, through: &through, continuation: None };
             let page = feed.read_replay_page(&selection, &replay, 16).await.unwrap();
             assert_eq!(page.continuity, Continuity::Reset {
                 reason: ResetReason::Gap { range: lost, from: after.cursors[0].at.clone(), to: Vec::new() },
@@ -2506,7 +2508,7 @@ mod tests {
         let through = feed.lookup(&selection).await.unwrap();
         source.ranges.lock().get_mut(&range).unwrap().entries.push(advance(b"\x10", 3, 1, 3));
 
-        let replay = FeedReplay { after: Some(&after), continuation: None, through: &through };
+        let replay = FeedReplay { after: &after, continuation: None, through: &through };
         let first = feed.read_replay_page(&selection, &replay, 1).await.unwrap();
         assert_eq!(first.end, FeedPageEnd::More);
         assert_eq!(first.changes.iter().map(|change| change.source_seq).collect::<Vec<_>>(), vec![1]);

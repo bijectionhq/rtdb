@@ -3240,7 +3240,7 @@ rule PoolFeedLosslessRepairOrReset {
     -- The adapter checks feed authority over those intervals and returns them in the position it opens.
     -- PoolHeadReplay admits an exact pool, cell and interval across its starting and sampled horizon positions.
     -- An explicit continuation takes precedence over the starting position and is decoded before replay.
-    -- With no starting position or continuation the sampled horizon is the initial baseline.
+    -- A request without a starting position is refused, also when it carries a continuation, so an empty complete page never stands for an inventory of the pool.
     -- Equal source positions give an empty Complete, and an inverted comparable span refuses before keeper I/O.
     -- Each retained range read uses the admitted sampled ceiling, and no live read may extend that span.
     -- Complete requires proved positions at the sampled ceiling for every selected range.

@@ -314,9 +314,9 @@ pub struct DecodedPoolHeadReplay {
     pub cell: Cell,
     pub interval: FeedInterval,
     pub resume: Option<FeedPosition>,
-    pub after_position: Option<FeedPosition>,
+    pub after_position: FeedPosition,
     pub through_position: FeedPosition,
-    pub after: Option<proto::PoolWatchPosition>,
+    pub after: proto::PoolWatchPosition,
     pub through: proto::PoolWatchPosition,
 }
 
@@ -396,10 +396,9 @@ impl TryFrom<proto::PoolHeadReplayRequest> for DecodedPoolHeadReplay {
                 "replay requires positions for the exact pool head interval")?;
             Ok(cursor)
         };
-        let after_cursor = match &request.after {
-            Some(after) => decode(after)?,
-            None => None,
-        };
+        let after = request.after.ok_or_else(|| invalid_request_status("missing head replay start"))?;
+        let after_position = decode(&after)?
+            .ok_or_else(|| invalid_request_status("head replay after must be a feed position"))?;
         let through_position = decode(&through)?
             .ok_or_else(|| invalid_request_status("head replay through must be a sampled horizon"))?;
         let resume = match request.continuation {
@@ -411,9 +410,9 @@ impl TryFrom<proto::PoolHeadReplayRequest> for DecodedPoolHeadReplay {
             cell: Cell::new(through.cell.clone()),
             interval: feed_interval(&selection),
             resume,
-            after_position: after_cursor,
+            after_position,
             through_position,
-            after: request.after,
+            after,
             through,
         })
     }

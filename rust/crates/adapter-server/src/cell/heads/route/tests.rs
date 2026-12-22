@@ -828,13 +828,15 @@ async fn pool_watch_refuses_a_database_reader_before_any_log_reads() {
     };
     let answer = backend.pool_watch(selection.clone().try_into().unwrap()).await.map(|(page, _)| page.split().0);
     assert_eq!(answer, Err(Reason::Forbidden(Empty {})));
+    let sampled = proto::PoolWatchPosition {
+        cell: "cell".into(), pool: selection.pool.clone(), intervals: selection.intervals.clone(),
+        feed_position: rtdb_pool_feed::FeedPosition::default().encode().unwrap().into(), ..Default::default()
+    };
     let replay = proto::PoolHeadReplayRequest {
         pool: selection.pool.clone(),
         interval: selection.intervals.first().cloned(),
-        through: Some(proto::PoolWatchPosition {
-            cell: "cell".into(), pool: selection.pool.clone(), intervals: selection.intervals.clone(),
-            feed_position: rtdb_pool_feed::FeedPosition::default().encode().unwrap().into(), ..Default::default()
-        }),
+        after: Some(sampled.clone()),
+        through: Some(sampled),
         ..Default::default()
     };
     assert_eq!(backend.pool_head_replay(replay.try_into().unwrap()).await.map(|(page, _)| page), Err(Reason::Forbidden(Empty {})));
@@ -910,10 +912,7 @@ fn pool_feed_resumes_a_sampled_position_and_reads_on_a_range_signal() {
     let replay = proto::PoolHeadReplayRequest {
         pool: "pool".into(), interval: intervals.first().cloned(), through: Some(position.clone()), ..Default::default()
     };
-    let initial = backend.pool_head_replay(replay.clone().try_into().unwrap()).await.unwrap().0;
-    assert_eq!(initial.interval, replay.interval);
-    assert_eq!(initial.through, replay.through);
-    assert_eq!(initial.remainder, Some(proto::pool_head_replay_page::Remainder::Complete(Empty {})));
+    assert!(DecodedPoolHeadReplay::try_from(replay.clone()).is_err(), "a replay without a start answers nothing, never an empty page");
     let replay = proto::PoolHeadReplayRequest { after: Some(position.clone()), ..replay };
     let (empty, release) = backend.pool_head_replay(replay.clone().try_into().unwrap()).await.unwrap();
     let [window, _] = release.windows() else { panic!("empty replay must carry the selection window and its root freshness") };
