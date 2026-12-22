@@ -289,6 +289,8 @@ pub enum FireOutcome {
 pub enum MaintenanceWork {
     Pass,
     ExpireIndex(rtdb_typed::model::IndexStageExpiry),
+    /// Cut a new root in the place of this published one, whose object a collection could not open.
+    ReplaceDamagedRoot { through: u64, root: [u8; 32] },
 }
 
 /// Ports injected into [`DueRunner`] for head inspection, wakes, pass F probe/release, row

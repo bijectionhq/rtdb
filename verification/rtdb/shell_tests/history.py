@@ -1325,6 +1325,8 @@ class HistoryShellTests(ShellCase):
             ("a catalog publish judges the image against the newest root's frontier",
              "if !self.catalog_due(epoch)? { return Ok(None); }",
              ""),
+            ("a catalog publish judges the image against the newest root's frontier",
+             "                        && self.database.damaged_root != Some(registered(&newest.root_publish))\n", ""),
             ("compaction judges the image against the catalog's frontier",
              "catalog.image_complete(catalog.frontier())", "catalog.image_complete(Version(catalog.at().0))"),
         ):

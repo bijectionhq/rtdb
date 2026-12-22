@@ -1758,6 +1758,7 @@ impl CutSubmissionKind {
                     control.as_ref(),
                     ports::WriterControl::RaiseFloor { .. }
                         | ports::WriterControl::ReclaimKeys(_)
+                        | ports::WriterControl::ReplaceDamagedRoot { .. }
                         | ports::WriterControl::ApplyLineageMasks(_)
                 ) =>
             {

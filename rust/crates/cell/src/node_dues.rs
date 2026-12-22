@@ -565,8 +565,14 @@ impl PoolDueWork for NodePoolDueWork {
                     }
                 }
             }
-            if collection.history_writer_needed(opener, &log, &head).await? {
-                mover.prune_history_here(db, matches!(head.value, Head::Cold(..))).await?;
+            use rtdb_erasure::HistoryWriter;
+            match (collection.history_writer_needed(opener, &log, &head).await?, &head.value) {
+                (HistoryWriter::NotNeeded, _) => {}
+                // The writer cannot know which root is damaged: only this pass read the object. It can sit on another node.
+                (HistoryWriter::ReplaceRoot((through, root)), Head::Hot { .. }) => {
+                    mover.maintain(db, &MaintenanceWork::ReplaceDamagedRoot { through, root }).await?;
+                }
+                (_, held) => mover.prune_history_here(db, matches!(held, Head::Cold(..))).await?,
             }
         }
         Ok(collected)

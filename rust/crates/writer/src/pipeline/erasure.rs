@@ -252,6 +252,14 @@ impl ErasureWork<'_> {
         }).await
     }
 
+    /// The reclaim pass that puts a new root in the place of `damaged`, whose object a collection could not open. The
+    /// collection made that read, and this writer makes none. A request that comes late names a root that is no longer
+    /// the newest, and makes nothing due.
+    pub async fn replace_damaged_root(&mut self, damaged: rtdb_reclaim_ledger::collection::RegisteredRoot) -> Result<()> {
+        self.database.damaged_root = Some(damaged);
+        self.reclaim_keys().await
+    }
+
     /// Writes any owed erase ledger entry, publishes its keys, advances the masking mark, and refreshes the ledgers
     /// before acknowledging or opening writes; repeatable. A masking mark that was lost meanwhile is put back first.
     pub async fn finish_owed_erasure(&mut self) -> Result<()> {

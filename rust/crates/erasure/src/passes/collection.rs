@@ -62,6 +62,7 @@ mod root_objects;
 mod rooted;
 mod catalog_candidates;
 mod history_floor;
+pub use history_floor::HistoryWriter;
 mod erase_retirement;
 mod disposed_log;
 pub(super) mod disposal_evidence;
@@ -1317,13 +1318,13 @@ pub(super) enum Covered {
     Image(Option<durable_roots::ColdRoot>),
     /// Every stored object of that root that was found is damaged. A later root replaces it, or the wake of a parked
     /// database, whose head holds the root ([`durable_roots::publication::put_cold_if_missing`]).
-    Damaged(Anomaly),
+    Damaged(RegisteredRoot, Anomaly),
 }
 
 pub(super) async fn covered_image(store: &UnitStore, member: Uuid, cut: &RootSet) -> Result<Option<durable_roots::ColdRoot>> {
     match covered_root(store, member, cut).await? {
         Covered::Image(image) => Ok(image),
-        Covered::Damaged(error) => Err(error),
+        Covered::Damaged(_, error) => Err(error),
     }
 }
 
@@ -1338,7 +1339,7 @@ pub(super) async fn covered_root(store: &UnitStore, member: Uuid, cut: &RootSet)
         if let Some((_, root)) = inventory.selected() {
             return Ok(Covered::Image(Some(durable_roots::ColdRoot::Root(root.clone()))));
         }
-        if let Some((_, error)) = inventory.unopened(member, Some(target)) { return Ok(Covered::Damaged(error.clone())); }
+        if let Some((_, error)) = inventory.unopened(member, Some(target)) { return Ok(Covered::Damaged(target, error.clone())); }
     }
     Err(StorageError::MissingObject(durable_roots::roots_prefix_key(member)?.to_string()).into())
 }

@@ -12,26 +12,40 @@ fn certified_collection_version(
     rtdb_reclaim::history::certified_history_version(candidate.0, already_collected.0, settled.0, bound.0).map(Version)
 }
 
+/// What an owed collection needs of the database's writer.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum HistoryWriter {
+    NotNeeded,
+    /// Writer work for an explicit raise of the restore floor.
+    Prune,
+    /// A new root in the place of this one, the newest published, whose object does not open.
+    ReplaceRoot(RegisteredRoot),
+}
+
 impl ByReachability {
     /// A due wakes a cold database only when an explicit raise needs writer work, or when the object of its newest root is
-    /// damaged: the wake stores that root again from the head, and the park after it cuts the next one.
-    pub async fn history_writer_needed(&self, storage: &ErasureStorage, log: &DatabaseLog, head: &Versioned<Head>) -> Result<bool> {
-        if matches!(head.value, Head::End { .. }) { return Ok(false); }
+    /// damaged: the wake stores that root again from the head, and the park after it cuts the next one. A database that is
+    /// awake cuts a new root when its writer learns which one is damaged.
+    pub async fn history_writer_needed(&self, storage: &ErasureStorage, log: &DatabaseLog, head: &Versioned<Head>) -> Result<HistoryWriter> {
+        if matches!(head.value, Head::End { .. }) { return Ok(HistoryWriter::NotNeeded); }
         let store = storage.store().as_ref();
         let db = log.database();
-        let covered = covered_root(store, db, &read_cut(store, db).await?).await?;
-        let Covered::Image(covered) = covered else { return Ok(true) };
+        let cut = read_cut(store, db).await?;
+        let covered = match covered_root(store, db, &cut).await? {
+            Covered::Image(covered) => covered,
+            Covered::Damaged(damaged, _) => return Ok(HistoryWriter::ReplaceRoot(damaged)),
+        };
         let history = RetainedHistory::from_head(head).map_err(rtdb_log::log_error)?;
-        if history.in_force.position == history.collected_before { return Ok(false); }
-        let Some(ColdRoot::Root(root)) = covered else { return Ok(false) };
+        if history.in_force.position == history.collected_before { return Ok(HistoryWriter::NotNeeded); }
+        let Some(ColdRoot::Root(root)) = covered else { return Ok(HistoryWriter::NotNeeded) };
         let reader = Reclamation::over(storage, KeeperTime::new(log));
         let catalog = reader.collection_catalog(db, &root).await?;
-        let Some(meta) = storage.open_head(&catalog)? else { return Ok(false) };
-        let Some(raised) = meta.raised_floor() else { return Ok(false) };
+        let Some(meta) = storage.open_head(&catalog)? else { return Ok(HistoryWriter::NotNeeded) };
+        let Some(raised) = meta.raised_floor() else { return Ok(HistoryWriter::NotNeeded) };
         let at = raised.position.min(history.in_force.position);
-        if at <= history.collected_before { return Ok(false); }
+        if at <= history.collected_before { return Ok(HistoryWriter::NotNeeded); }
         if !root_serves_pruned_floor(&root, &catalog, at, raised.time).await? || meta.fork_edge().is_some() {
-            return Ok(true);
+            return Ok(HistoryWriter::Prune);
         }
         let barrier = if let Some(checkpoint) = head.value.checkpoint() {
             // A park can stop before its root object is stored, and then only the head holds the root.
@@ -41,7 +55,7 @@ impl ByReachability {
             match log.probe_parked_retirement(checkpoint, &roots).await.map_err(rtdb_log::log_error)? {
                 None => None,
                 Some(rtdb_log::SegmentRetirementProbe::Tombstoned { .. }) => Some(checkpoint),
-                Some(rtdb_log::SegmentRetirementProbe::Undropped { .. }) => return Ok(true),
+                Some(rtdb_log::SegmentRetirementProbe::Undropped { .. }) => return Ok(HistoryWriter::Prune),
                 Some(rtdb_log::SegmentRetirementProbe::Unresolved { key, keeper }) => {
                     return Err(rtdb_log::log_error(
                         rtdb_log::SegmentRetirementProbe::unresolved_refusal(&key, keeper.as_ref()),
@@ -60,12 +74,13 @@ impl ByReachability {
             if !rtdb_reclaim_ledger::collection::journal_tiles_predecessor_prefix(
                 &retirements, Uuid::from_u128(header.id().0), header.base.0, checkpoint.through.0,
             ) {
-                return Ok(true);
+                return Ok(HistoryWriter::Prune);
             }
         }
-        Ok(retirements.iter().any(|(_, row)| !matches!(row.state, rtdb_reclaim_ledger::collection::SegmentRetirementState::Settled(_)))
+        let owed = retirements.iter().any(|(_, row)| !matches!(row.state, rtdb_reclaim_ledger::collection::SegmentRetirementState::Settled(_)))
             || !records.retired_key_leases(db).await?.pending_segments.is_empty()
-            || records.key_sweep_cursor(db).await?.is_some())
+            || records.key_sweep_cursor(db).await?.is_some();
+        Ok(if owed { HistoryWriter::Prune } else { HistoryWriter::NotNeeded })
     }
 }
 

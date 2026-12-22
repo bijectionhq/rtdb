@@ -99,6 +99,7 @@ pub(super) enum WriterControl {
     HistoryFloor(Reply<Timestamp>),
     DueReport { disposition: Disposition, reply: Reply<(ReportPosition, DueSet)> },
     ReclaimKeys(Reply<()>),
+    ReplaceDamagedRoot { damaged: rtdb_reclaim_ledger::collection::RegisteredRoot, reply: Reply<()> },
     ReadSuspended { to: ReadTo, retry_from: Option<u64>, reply: Reply<Option<SegmentReading>> },
     ReleaseSegments { through: u64, reply: Reply<()> },
     SettledHead(Reply<Option<(u64, [u8; 32], Option<WriterSeal>)>>),
@@ -470,6 +471,10 @@ impl WriterControl {
             }
             Self::ReclaimKeys(reply) => {
                 let result = db.erasure_work().reclaim_keys().await;
+                finish(db, status, reply, result);
+            }
+            Self::ReplaceDamagedRoot { damaged, reply } => {
+                let result = db.erasure_work().replace_damaged_root(damaged).await;
                 finish(db, status, reply, result);
             }
             Self::ReadSuspended { to, retry_from, reply } => {
@@ -1162,6 +1167,11 @@ impl WriterHandle {
 
     pub async fn reclaim_keys(&self) -> Result<()> {
         self.call_control(WriterControl::ReclaimKeys).await
+    }
+
+    /// Asks for a new root in the place of `damaged`, whose object does not open.
+    pub async fn replace_damaged_root(&self, damaged: rtdb_reclaim_ledger::collection::RegisteredRoot) -> Result<()> {
+        self.call_control(|reply| WriterControl::ReplaceDamagedRoot { damaged, reply }).await
     }
 
     pub async fn read_suspended(&self, to: ReadTo, retry_from: Option<u64>) -> Result<Option<SegmentReading>> {

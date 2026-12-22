@@ -692,6 +692,12 @@ impl NodeServing {
                 other => Err(Anomaly::from_code(rtdb_cell_records::errors::DUE_EXECUTOR, format!("Index stage expiry answered {other:?}"))),
             };
         }
+        if let MaintenanceWork::ReplaceDamagedRoot { through, root } = work {
+            seat.writer().flush().await?;
+            seat.writer().replace_damaged_root((*through, *root)).await?;
+            self.require_in_tenure(db, &hold).await?;
+            return Ok(MaintenanceProgress::Done);
+        }
         let cancellation = seat.bind_maintenance()?;
         seat.writer().flush().await?;
         // A new witness may be unavailable even while a prior folded floor

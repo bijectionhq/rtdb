@@ -407,6 +407,8 @@ pub struct WriterCore {
     residual_sweep: Option<flush::ResidualSweep>,
     /// Where the newest root was published, once the head could not name its checkpoint. A new root is due.
     unnamed_root: Option<Lsn>,
+    /// The published root whose object a collection found damaged. While it is the newest one, a new root is due.
+    damaged_root: Option<rtdb_reclaim_ledger::collection::RegisteredRoot>,
     row_expiry: expiry::OwnerExpiry,
     bound_reclaim: bound_reclaim::BoundReclaim,
     bound_seed: bound_seed::BoundSeeding,
@@ -504,6 +506,7 @@ impl WriterCore {
             flush_cut,
             residual_sweep: None,
             unnamed_root: None,
+            damaged_root: None,
             row_expiry: expiry::OwnerExpiry::default(),
             bound_reclaim: bound_reclaim::BoundReclaim::default(),
             bound_seed: bound_seed::BoundSeeding::default(),

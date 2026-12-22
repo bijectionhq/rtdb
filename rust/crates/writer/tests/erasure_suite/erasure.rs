@@ -3927,6 +3927,61 @@ async fn an_erase_over_a_parked_database_with_every_root_object_damaged_ends_wit
     assert_eq!(visible_docs(&cell.reader(DATABASE).await).await, 1);
 }
 
+/// The same damage under a database that stays awake and takes no write. The owed collection names the damaged root, and the
+/// writer, told that name, cuts one new root in its place. A second request for the same root cuts nothing.
+#[tokio::test]
+async fn an_erase_over_an_awake_database_with_every_root_object_damaged_ends_without_a_write() {
+    use rtdb_erasure::{ByReachability, HistoryWriter, ImageStanding};
+    use rtdb_fold_persisted::durable_roots;
+    use rtdb_reclaim_ledger::collection::CollectionRecords;
+
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.transact(put_many(1, 1..=2)).await.unwrap();
+    writer.transact(erase(3, 1)).await.unwrap();
+    writer.retained_root(None).await.unwrap();
+    let collector = || Collector::over(&cell.erasure(), cell.keeper_time(DATABASE));
+    let (position, _) = collector().run_erasures(DATABASE).await.unwrap().into_iter().next().unwrap();
+    writer.flush().await.unwrap();
+    writer.reclaim_keys().await.unwrap();
+    for key in durable_roots::root_keys(cell.store.as_ref(), DATABASE).await.unwrap() {
+        cell.plant(&key, bytes::Bytes::from_static(b"damaged")).await;
+    }
+    let newest = || async {
+        let register = CollectionRecords::new(cell.store.as_ref()).read_root_register(DATABASE).await.unwrap().unwrap();
+        register.root_published().max().unwrap()
+    };
+    let damaged = newest().await;
+
+    let log = cell.logs.observer(DATABASE);
+    cell.advance_by(60_000_000);
+    let collected = Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).collect_db(&log).await.unwrap();
+    assert!(collected.pending > 0, "the pass stays owed");
+    let head = log.head().await.unwrap();
+    let needed = || async {
+        ByReachability::without_retirement().history_writer_needed(&cell.erasure(), &log, &head).await.unwrap()
+    };
+    assert_eq!(needed().await, HistoryWriter::ReplaceRoot(damaged));
+    writer.reclaim_keys().await.unwrap();
+    assert_eq!(newest().await, damaged, "a visit that is told nothing reads no root object and cuts no root");
+
+    writer.replace_damaged_root(damaged).await.unwrap();
+    let replaced = newest().await;
+    assert!(replaced.0 > damaged.0, "the new root is a later one");
+    assert_eq!(needed().await, HistoryWriter::NotNeeded);
+    writer.replace_damaged_root(damaged).await.unwrap();
+    assert_eq!(newest().await, replaced, "a late request names a root that is no longer the newest");
+
+    for _ in 0..3 {
+        cell.advance_by(60_000_000);
+        Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).collect_db(&log).await.unwrap();
+    }
+    assert_eq!(collector().review_images(&log, DATABASE, position).await.unwrap(), ImageStanding::Settled);
+    assert_eq!(visible_docs(&cell.reader(DATABASE).await).await, 1);
+}
+
 /// Pass D law 5, end to end: a dropped database whose range through its checked end has a generation that is neither
 /// folded into a stored root nor sealed in its archive is kept whole, with no final retirement, tombstone or deletion,
 /// until that generation is certified.

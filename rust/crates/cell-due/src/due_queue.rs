@@ -888,6 +888,9 @@ impl DueRegisters<'_> {
         let marker = match work {
             MaintenanceWork::Pass => DueMarker::of_db(pool.clone(), 0, DueKind::Maintenance, db),
             MaintenanceWork::ExpireIndex(expiry) => DueMarker::index_expiry(pool.clone(), db, expiry),
+            // It comes from the collection of any member and has no due of its own. The root it names is its guard: the
+            // writer cuts one root in the place of its newest, and does nothing for another.
+            MaintenanceWork::ReplaceDamagedRoot { .. } => return Ok(true),
         };
         self.holds_job_claim(&marker, node, now).await
     }

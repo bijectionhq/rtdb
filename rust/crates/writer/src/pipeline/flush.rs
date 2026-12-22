@@ -1841,8 +1841,8 @@ impl FlushWriter<'_> {
     }
 
     /// Publishes the head's catalog as a new root through the head, when no rows wait to flush and the catalog has moved
-    /// past the newest root or that root is withheld. With no write to flush, an idle database names a published rewrite,
-    /// or replaces a withheld root, only so.
+    /// past the newest root, or that root is withheld or its object was found damaged. With no write to flush, an idle
+    /// database names a published rewrite, or replaces such a root, only so.
     pub(super) async fn publish_catalog(&mut self, writer_epoch: AppendAuthority) -> Result<Option<Lsn>> {
         if !self.catalog_due(writer_epoch)? { return Ok(None); }
         let at = self.publish_current_root(writer_epoch).await?;
@@ -1881,6 +1881,7 @@ impl FlushWriter<'_> {
                         && !uncovered_tail
                         && !self.database.holds_lapsed_turn()?
                         && self.database.unnamed_root != Some(newest.at)
+                        && self.database.damaged_root != Some(registered(&newest.root_publish))
                         && !rtdb_effects::buggify!("writer.flush.force_catalog_due", 50_000))
                 {
                     return Ok(false);
