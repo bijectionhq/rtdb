@@ -31,6 +31,18 @@
         "category": "postcondition not satisfied"
       }]
     },
+    "join_time_keeps_left_upper": {
+      "mutate": [{
+        "file": "rust/crates/format/src/trie/summary_step.rs",
+        "find": "        upper: if left.upper >= right.upper {\n            left.upper\n        } else {\n            right.upper\n        },\n    }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(result =>\n    ensures\n        covers_iid",
+        "replace": "        upper: left.upper,\n    }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(result =>\n    ensures\n        covers_iid"
+      }],
+      "expect": [{
+        "file": "rust/crates/format/src/trie/summary_step.rs",
+        "function": "join_time",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "forget_right_erase": {
       "mutate": [{
         "file": "rust/crates/format/src/trie/summary_step.rs",

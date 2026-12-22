@@ -28,6 +28,10 @@ verus! {
         if left <= right { left } else { right }
     }
 
+    pub open spec fn maximum_bound(left: int, right: int) -> int {
+        if left <= right { right } else { left }
+    }
+
     pub open spec fn range_position_covers(outer_lo: nat, outer_hi: nat, inner_lo: nat, inner_hi: nat) -> bool {
         outer_lo <= inner_lo && inner_hi <= outer_hi
     }
@@ -75,6 +79,7 @@ verus! {
     ensures
         covers_time(result, left), covers_time(result, right),
         result.lower as int == minimum_bound(left.lower as int, right.lower as int),
+        result.upper as int == maximum_bound(left.upper as int, right.upper as int),
 ))]
 fn join_time(left: Bounds<i64>, right: Bounds<i64>) -> Bounds<i64> {
     Bounds {
@@ -92,7 +97,10 @@ fn join_time(left: Bounds<i64>, right: Bounds<i64>) -> Bounds<i64> {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(result =>
-    ensures covers_iid(result, left), covers_iid(result, right),
+    ensures
+        covers_iid(result, left), covers_iid(result, right),
+        result.lower as int == minimum_bound(left.lower as int, right.lower as int),
+        result.upper as int == maximum_bound(left.upper as int, right.upper as int),
 ))]
 fn join_iid(left: Bounds<u128>, right: Bounds<u128>) -> Bounds<u128> {
     Bounds {

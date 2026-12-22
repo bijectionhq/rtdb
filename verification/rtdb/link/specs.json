@@ -248,6 +248,7 @@
   "page_summary": {
     "rust/crates/format/src/trie/summary_step.rs": {
       "minimum_bound": "RTDB.Repr.Summary.lowerBound",
+      "maximum_bound": "RTDB.Repr.Summary.upperBound",
       "range_position_covers": "RTDB.Repr.Summary.includesPositionRange"
     }
   },

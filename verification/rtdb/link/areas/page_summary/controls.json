@@ -12,5 +12,12 @@
     "find": "outer_lo <= inner_lo && inner_hi <= outer_hi",
     "replace": "outer_lo <= inner_lo && inner_hi < outer_hi",
     "theorem": "link_range_position_covers"
+  },
+  {
+    "name": "keeps_earlier_upper_bound",
+    "file": "rust/crates/format/src/trie/summary_step.rs",
+    "find": "if left <= right { right } else { left }",
+    "replace": "if left <= right { left } else { right }",
+    "theorem": "link_maximum_bound"
   }
 ]

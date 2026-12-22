@@ -19,6 +19,9 @@ def Bounds.join (left right : Bounds) : Bounds :=
 def lowerBound (left right : Int) : Int :=
   ((Bounds.point left).join (Bounds.point right)).lower
 
+def upperBound (left right : Int) : Int :=
+  ((Bounds.point left).join (Bounds.point right)).upper
+
 def includesPositionRange (outerLower outerUpper innerLower innerUpper : Nat) : Prop :=
   outerLower ≤ innerLower ∧ innerUpper ≤ outerUpper
 
