@@ -8,9 +8,8 @@ type) gets exactly one status:
                 in a Cargo Verus crate whose in-place body controls are registered
   linked        registered against a Lean reference (generated or proved equal),
                 or a composition unit whose semantic law is named in the scope file
-  glue          makes no decision: manual (census-classified.tsv, with the caller or
-                type that covers it), or mechanical when the scope enables
-                `mechanical_glue` (see the section of that name below): a body
+  glue          makes no decision, judged mechanically only (scope `mechanical_glue`,
+                see the section of that name below): a body
                 with no branch, loop, early exit, comparison, arithmetic, cast,
                 indexing, closure, boolean literal or bare `None` answer, whose every call resolves
                 to covered code or to a listed decision-free library operation; a `?` is
@@ -18,6 +17,8 @@ type) gets exactly one status:
   trusted       an explicit TCB entry: external_body, verifier::external,
                 admit() or assume( in the body, or a trusted scope entry
   open          decides something and is not yet covered
+  shell         a reviewed shell: census-classified.tsv labels it glue, but the
+                mechanical rule rejects its body (in scope, not covered)
   out-of-scope  a scope entry or test code, with its reason
 
 The scan is a pure source inventory: it reads files and runs no compiler,
@@ -45,7 +46,9 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 # `type` declarations decide nothing: listed, but outside both numerator and denominator.
-STATUSES = ("verified", "linked", "glue", "trusted", "open", "out-of-scope", "type")
+STATUSES = ("verified", "linked", "glue", "trusted", "open", "shell", "out-of-scope", "type")
+# A manual `glue` label the mechanical rule rejects: a reviewed shell, in scope and not covered.
+SHELL_BASIS = "reviewed shell (mechanical glue rule rejects the body): "
 MANUAL = {"glue", "trusted", "out-of-scope"}
 TIERS = {"kernel", "composition", "out-of-scope", "trusted"}
 TEST_DIRS = {"tests", "benches", "examples", "fuzz", "fuzz_targets", "testdata", "test_support"}
@@ -690,20 +693,32 @@ def census(repo: Repo):
                     basis = "contract not mounted by any area"
                 else:
                     basis = "-"
+            reviewed = None
             if status == "open":
                 for probe in (key, (path, "*")):
                     if probe in manual:
                         status, basis = manual[probe]
                         used_manual.add(probe)
                         break
+                if status == "glue":
+                    # Glue is mechanical only: a manual label is a review, and the body
+                    # still has to pass the mechanical rule to count as covered.
+                    status, reviewed = "open", basis
             rows.append({
                 "path": path, "line": item["line"], "kind": item["kind"], "name": name,
                 "unit": repo.crate_of(path), "tier": "test" if basis == "test code" else rule["tier"],
-                "status": status, "basis": basis, "item": item,
+                "status": status, "basis": basis, "item": item, "reviewed": reviewed,
             })
     stale = sorted(set(manual) - used_manual)
     if repo.scope.get("mechanical_glue"):
         mechanical_glue(rows, repo.scope["mechanical_glue"], repo)
+    for r in rows:
+        if r.get("reviewed") is None:
+            continue
+        if r["status"] == "glue":
+            r["basis"] = f"{r['basis']}; reviewed: {r['reviewed']}"
+        elif r["status"] == "open":
+            r["status"], r["basis"] = "shell", SHELL_BASIS + r["reviewed"]
     return rows, stale
 
 
@@ -950,7 +965,8 @@ def scoreboard(name: str, rows, issues=None) -> str:
     kc, ki, kp = score(tally(kernel))
     return (f"{name}: covered {covered}/{in_scope} in scope = {pct:.2f}% "
             f"(verified {by['verified']}, linked {by['linked']}, glue {by['glue']}; "
-            f"trusted {by['trusted']}, open {by['open']}; out of scope {by['out-of-scope']}; "
+            f"trusted {by['trusted']}, open {by['open']}, reviewed shell {by['shell']}; "
+            f"out of scope {by['out-of-scope']}; "
             f"types {by['type']}); kernel tier {kc}/{ki} = {kp:.2f}%; "
             f"Verus-only twins {sum(r['basis'] == TWIN_BASIS for r in rows)}; "
             f"unused links {sum(r['basis'] == UNUSED_LINK for r in rows)}"
