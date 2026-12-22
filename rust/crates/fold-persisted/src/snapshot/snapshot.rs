@@ -64,7 +64,8 @@ struct VisibleState {
     /// The time of the transaction whose own writes this snapshot layers, set before its first write.
     transaction_time: Option<Timestamp>,
     position_cap: Option<Version>,
-    /// The history floor the read law admitted this snapshot above: no cap may lower it below.
+    /// The history floor the read law admitted this snapshot above: no cap may lower it below, and no query reads a
+    /// version that ended at or below it.
     read_floor: Timestamp,
     lineage_keys: LineageKeys,
     erased: Arc<LineageErasures>,
@@ -413,6 +414,16 @@ impl Snapshot {
             self.visible = Arc::new(VisibleState { read_floor: floor, ..(*self.visible).clone() });
         }
         self
+    }
+
+    pub(crate) fn read_floor(&self) -> Timestamp { self.visible.read_floor }
+
+    /// The part of a system `window` that this snapshot's history holds whole: the part at or after its floor.
+    /// Files can still hold versions that ended below the floor until a rewrite drops them, so a read that reached them
+    /// would answer by when the rewrite ran. A window below the floor entirely is refused `rtdb/history-window`.
+    pub fn readable_system_time(&self, window: rtdb_value::time::Interval) -> Result<rtdb_value::time::Interval> {
+        let floor = self.visible.read_floor;
+        rtdb_fold_core::temporal::basis::from_floor(floor, window)?.ok_or_else(|| super::history_window(floor))
     }
 
     /// Governs tables with their declared label columns at this snapshot's cut.

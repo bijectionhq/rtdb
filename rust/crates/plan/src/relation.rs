@@ -31,8 +31,9 @@ pub struct Scan {
     pub predicates: Vec<Expr>,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub nullness: BTreeSet<ColumnId>,
-    /// Whether the scan also yields rows whose `_expires` has passed at its cut. Only `ERASE` sets it: an erase must
-    /// reach every stored version, and a query or another write reads an expired row as absent.
+    /// Whether the scan also yields rows whose `_expires` has passed at its cut, and versions that ended at or below the
+    /// history floor and are still stored. Only `ERASE` sets it: an erase must reach every stored version, and a query or
+    /// another write reads both as absent.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub includes_expired: bool,
 }

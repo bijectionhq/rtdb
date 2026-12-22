@@ -17,6 +17,13 @@ class ReadShellTests(ShellCase):
              "entity.erased |= header.op == EventOp::Erase;"),
             ("point lookup skips unadmitted erases before testing for a terminal erase",
              "if !applies {", "if !applies && header.op != EventOp::Erase {"),
+            ("a query's system window starts at the history floor, and only an erase reaches the versions stored below it",
+             "{ selected } else { snapshot.readable_system_time(selected)? }", "{ selected } else { selected }"),
+            ("a query's system window starts at the history floor, and only an erase reaches the versions stored below it",
+             "if scan.includes_expired { selected }", "if false { selected }"),
+            ("a snapshot refuses a system window that lies below its floor entirely",
+             "from_floor(floor, window)?.ok_or_else(|| super::history_window(floor))",
+             "from_floor(floor, window)?.ok_or(window)"),
         ):
             self.check_rejected_replacements("scan", law, original, (replacement,))
 

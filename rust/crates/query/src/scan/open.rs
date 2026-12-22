@@ -113,7 +113,7 @@ impl ScanCursor {
             let Some(confined) = partition.share().of_table(snapshot.placement(&scan.table.name.table)) else { continue };
             let Some(confined) = intersect_confined(confined, context.scan_iid_range) else { continue };
             let system_limit = database.system_limit(snapshot.system_time_cap());
-            let bounds = bounds_at(&scan, system_limit, &execution).await?;
+            let bounds = bounds_at(&scan, snapshot, system_limit, &execution).await?;
             if let (Some((claim, reader)), Some(parameters)) = (active_claim, bound_parameters.as_ref()) {
                 let declaration = partition.declaration(&scan.table.name.table, &claim.declaration_name)
                     .filter(|decl| decl.kind == claim.kind && decl.generation == claim.declaration_generation)

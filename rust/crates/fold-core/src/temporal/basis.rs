@@ -113,9 +113,27 @@ pub fn window(
     })
 }
 
+/// The part of a system `window` at or after the history `floor`, `None` where the window lies below it entirely.
+/// A version that ended at or below the floor is in no such part, whether or not a file still holds it.
+pub fn from_floor(floor: Timestamp, window: Interval) -> Result<Option<Interval>> {
+    basis_step::from_floor(floor.0, window.lower().0, window.upper().0).map(|(lo, hi)| Interval::from_micros(lo, hi)).transpose()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_system_window_starts_at_the_history_floor() {
+        let span = |lo, hi| Interval::from_micros(lo, hi).unwrap();
+        let part = |lo, hi| from_floor(Timestamp(20), span(lo, hi)).unwrap();
+        assert_eq!(part(i64::MIN, 41), Some(span(20, 41)), "all system time starts at the floor");
+        assert_eq!(part(20, 21), Some(span(20, 21)), "the floor itself is readable");
+        assert_eq!(part(30, 41), Some(span(30, 41)));
+        assert_eq!(part(19, 20), None, "a window that ends at the floor holds no readable instant");
+        assert_eq!(part(10, 10), Some(span(10, 10)), "a window of no instant stays empty");
+        assert_eq!(from_floor(Timestamp::MIN, Interval::ALL).unwrap(), Some(Interval::ALL));
+    }
 
     #[test]
     fn a_future_system_window_uses_the_captured_cut() {

@@ -1093,7 +1093,15 @@ entity TypedRead {
         -- A statement of an open transaction judges its current rows at the transaction's own time, never at the older cut.
         -- A scan of all system time judges every version at the cut, so it omits each version whose _expires has passed then.
         -- Every SQL route reads through that scan, and text statistics omit an expired document.
-        -- The target of a SQL ERASE is the one exception: it is every stored version, expired or not.
+        -- The target of a SQL ERASE is the one exception: it is every stored version, expired or not, below the history floor or not.
+    }
+
+    invariant SystemTimeQueryStartsAtTheFloor {
+        -- A SQL or XTQL scan's system window is the part of the selected window at or after the history floor of its read.
+        -- So its answer is a function of the cut and the floor, never of the files: a version that ended at or below the floor is not read while a file still holds it.
+        -- A version in force at the floor is read whole, with its own start.
+        -- A selected window that holds an instant and lies below the floor entirely is refused HistoryWindow with the earliest readable time.
+        -- A legal hold's capture and an erase read stored versions below the floor through their own readers, never through this window.
         -- A change row closes a row that expired before its batch, and shows no image of it.
         -- expired_rows_answered counts expired rows answered with a declared column.
         expired_rows_answered == 0 and erased_versions_answered == 0

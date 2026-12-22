@@ -27,11 +27,15 @@ pub async fn bounds(
     snapshot: &Snapshot,
     work: &impl ScanBasis,
 ) -> Result<TemporalBounds> {
-    bounds_at(scan, work.system_limit(&scan.table.name.database, snapshot)?, work).await
+    bounds_at(scan, snapshot, work.system_limit(&scan.table.name.database, snapshot)?, work).await
 }
 
 /// Resolves both scan windows at the already admitted system limit.
-pub async fn bounds_at(scan: &Scan, system_limit: Option<Timestamp>, work: &impl ScanBasis) -> Result<TemporalBounds> {
+/// The system window starts at the snapshot's history floor. Only the target of an `ERASE` reaches below it, because an
+/// erase ends every stored version.
+pub async fn bounds_at(
+    scan: &Scan, snapshot: &Snapshot, system_limit: Option<Timestamp>, work: &impl ScanBasis,
+) -> Result<TemporalBounds> {
     let valid = work.selector(&scan.valid_time).await?;
     let (clock, valid_time) = if valid == Selector::Default {
         if let Some(range) = work.default_valid_time_range() {
@@ -48,7 +52,8 @@ pub async fn bounds_at(scan: &Scan, system_limit: Option<Timestamp>, work: &impl
     };
     let system = work.selector(&scan.system_time).await?;
     let system_time = if let Some(system_limit) = system_limit {
-        window(system_limit, clock, system, Selector::All)?.system_time
+        let selected = window(system_limit, clock, system, Selector::All)?.system_time;
+        if scan.includes_expired { selected } else { snapshot.readable_system_time(selected)? }
     } else {
         if system != Selector::Default {
             system.interval(clock)?;

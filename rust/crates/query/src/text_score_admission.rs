@@ -182,7 +182,7 @@ async fn bind(
             return Err(section_missing(table));
         }
         let system_limit = database.system_limit(read.snapshot().system_time_cap());
-        let bounds = rtdb_query_scan::basis::bounds_at(scan, system_limit, execution).await?;
+        let bounds = rtdb_query_scan::basis::bounds_at(scan, read.snapshot(), system_limit, execution).await?;
         epoch_eligible &= owner.cut().recorded_time.is_some_and(|time| {
             bounds.system_time.lower() == time && bounds.valid_time.lower() >= time
         }) && !read.snapshot().has_overlays();

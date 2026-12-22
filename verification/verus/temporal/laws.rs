@@ -47,6 +47,19 @@ pub fn a_future_selector_projects_to_the_captured_chronon() {
     assert(window == (20, 21));
 }
 
+/// Two copies of a table that differ only in versions which ended at or below the floor show a query the same ones: such
+/// a version overlaps no window that a query reads, and every other version overlaps it as it did the window asked for.
+pub fn a_stored_version_that_ended_below_the_floor_is_never_read(
+    floor: i64, lo: i64, hi: i64, began: i64, ended: i64,
+)
+    requires lo < hi, began < ended,
+{
+    if let Some(window) = basis::from_floor(floor, lo, hi) {
+        assert(ended <= floor ==> !(began < window.1 && window.0 < ended));
+        assert(ended > floor ==> ((began < window.1 && window.0 < ended) <==> (began < hi && lo < ended)));
+    }
+}
+
 pub fn a_slow_clock_still_reaches_the_cut() {
     let time = basis::query_clock(19, 20);
     assert(time == 20);

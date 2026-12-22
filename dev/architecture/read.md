@@ -858,7 +858,12 @@ A row whose `_expires` has passed at the cut (`Row::live_at`, the one expiry rul
 SQL applies the same rule in `rtdb_query_scan::RowVisibility`, which every stored row a statement reads passes, at the last instant of the scan's system window: the cut, `t` for `FOR SYSTEM_TIME AS OF t`, and the cut again for all system time.
 A statement of an open transaction judges both at the transaction's own time, because its database may have last committed long before.
 A scan of all system time therefore omits every version whose `_expires` has passed at the cut, and an archive export with it.
-Only the target of a SQL `ERASE` includes expired rows (`Scan::includes_expired`).
+A SQL or XTQL scan reads no version that ended at or below the history floor, for `FOR ALL SYSTEM_TIME` and every other system selector (`Snapshot::readable_system_time`).
+Its answer is therefore a function of the cut and the floor, and does not change when a rewrite drops such a version from the files.
+A read across shards starts each shard's rows at that shard's own floor.
+The version in force at the floor is read whole, with the system time it really began at.
+A system selector that names only instants below the floor is refused `rtdb/history-window` with the earliest readable time, as a cut there is, because an empty answer would say that no row existed.
+Only the target of a SQL `ERASE` includes expired rows and versions still stored below the floor (`Scan::includes_expired`).
 A `rtdb.v1` change page closes a row that expired before the batch, without an image of it.
 The typed change feed (`rtdb.data.v1.Changes`) is one bidirectional stream per client process and database, served where the database's writer applies and holding the database awake while open.
 The ledger preserves each erase's issuer and source version.

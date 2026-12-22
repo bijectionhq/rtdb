@@ -254,6 +254,8 @@ A query opts into the approximate route by adding `APPROXIMATE_NEAREST(column, v
 The route probes the published generations, ranks the rows above their frontier exactly, and returns exact distances for candidates that may omit true neighbours.
 Without an index, or when the filter is selective, the same query ranks exactly.
 Use `FOR SYSTEM_TIME` or `FOR ALL SYSTEM_TIME` for transaction-time reads within the query cut.
+The history they read begins at the database's history floor: a version that ended at or before it is not returned, and a range that starts below it is read from the floor on.
+A time or range that lies below the floor entirely is refused `rtdb/history-window`, with the earliest readable system time in `earliest-system-time`.
 
 `Changes` requests a set of tables and reports open and closed system-time history intervals.
 Each output row carries a table, a system time, the interval boundary direction, and selected Arrow IPC key or row images.

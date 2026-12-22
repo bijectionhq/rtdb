@@ -2,6 +2,14 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/fold-persisted/src/snapshot/snapshot.rs"
+      ],
+      "require": {
+        "a snapshot refuses a system window that lies below its floor entirely": "let floor = self\\.visible\\.read_floor;\\s*rtdb_fold_core::temporal::basis::from_floor\\(floor, window\\)\\?\\.ok_or_else\\(\\|\\| super::history_window\\(floor\\)\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/fold-persisted/src/read.rs"
       ],
       "require": {
@@ -28,6 +36,7 @@
         "rust/crates/query-scan/src/basis.rs"
       ],
       "require": {
+        "a query's system window starts at the history floor, and only an erase reaches the versions stored below it": "if scan\\.includes_expired \\{ selected \\} else \\{ snapshot\\.readable_system_time\\(selected\\)\\? \\}",
         "admitted selectors share the temporal kernel window": "\\bwindow\\(system_limit,\\s*clock,\\s*system,\\s*Selector::All\\)"
       },
       "forbid": {
