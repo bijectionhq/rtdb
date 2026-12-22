@@ -43,8 +43,20 @@ fn wait_after(moves: usize) -> Duration {
 const LOOK_EVERY: Duration = Duration::from_secs(5);
 /// How long one own test may take. A slower one has failed.
 const OWN_KEYS_WITHIN: Duration = Duration::from_secs(5);
-/// How many seats one look treats at once.
-const SEATS_AT_ONCE: usize = 16;
+/// How many seats one look tests, all at once and the longest untested first. It bounds what a node asks of the key home
+/// when very many of its writers owe a roll together, as after an outage of that key home.
+const TESTS_A_LOOK: usize = 64;
+/// How many questions and moves run at once.
+const QUESTIONS_AT_ONCE: usize = 16;
+
+/// The wait before the next own test of a seat after `alike` tests in a row with the same outcome: 5 s, twice as long each
+/// time, and never longer than the wait before a question.
+///
+/// The first waits add up to [`SEAT_WITHOUT_KEY_FOR`], so the test that finds a question due comes no later for it.
+fn wait_to_test(alike: u32) -> Duration {
+    let times = 1_u32.checked_shl(alike.saturating_sub(1)).unwrap_or(u32::MAX);
+    LOOK_EVERY.saturating_mul(times).min(SEAT_WITHOUT_KEY_FOR)
+}
 
 /// Seats that this node kept although it cannot use its segment keys, because no successor proved that it can or because the
 /// longer wait after earlier moves still runs.
@@ -71,6 +83,9 @@ pub(super) struct KeySeat {
 struct Doubt {
     /// The seat, and when the first of its failed tests began. `None` once a test worked.
     unread: Option<(KeySeat, Tick)>,
+    /// The seat's last own test, and how many in a row had its outcome. It outlives the doubt for a while, so a writer that
+    /// is refused again and again is not tested at every look.
+    tested: Option<Tested>,
     /// When the last question to a successor began. It outlives the seat, so a database that comes back is not asked about
     /// again at once.
     asked: Option<Tick>,
@@ -79,6 +94,27 @@ struct Doubt {
     /// When this node gave the database away for want of a key, within [`MOVES_COUNTED_FOR`]. Only this node's own moves,
     /// and only since it started.
     moves: Vec<Tick>,
+}
+
+#[derive(Clone, Copy)]
+struct Tested {
+    seat: KeySeat,
+    at: Tick,
+    worked: bool,
+    alike: u32,
+}
+
+impl Doubt {
+    fn record_test(&mut self, seat: KeySeat, at: Tick, worked: bool) {
+        let alike = self.tested.filter(|last| last.seat == seat && last.worked == worked).map_or(0, |last| last.alike);
+        self.tested = Some(Tested { seat, at, worked, alike: alike.saturating_add(1) });
+    }
+
+    /// Whether another own test of `seat` is due at `now`.
+    fn test_due(&self, seat: KeySeat, now: Tick) -> bool {
+        self.tested.filter(|last| last.seat == seat)
+            .is_none_or(|last| now.saturating_duration_since(last.at) >= wait_to_test(last.alike))
+    }
 }
 
 /// The answer of `successor` that it could use its keys for one database at one head version. [`Mover::ask_successor`]
@@ -114,33 +150,42 @@ impl Mover {
         if self.presence.is_draining() { return; }
         let now = self.dialer.monotonic().now();
         let seats = self.residency.seats_in_key_doubt();
-        let looks: Vec<_> = seats.into_iter().map(|(db_id, seat)| {
+        let mut looks: Vec<_> = seats.into_iter().map(|(db_id, seat)| {
             let mut doubt = doubts.remove(&db_id).unwrap_or_default();
             if doubt.unread.is_some_and(|(of, _)| of != seat) { doubt.unread = None; }
             doubt.moves.retain(|moved| now.saturating_duration_since(*moved) < MOVES_COUNTED_FOR);
             (db_id, seat, doubt)
         }).collect();
-        // The other databases keep only what still delays a question: its last one and the moves of the last day.
+        // The other databases keep only what still delays a test or a question: the last ones and the moves of the last day.
         doubts.retain(|_, doubt| {
             doubt.unread = None;
             doubt.moves.retain(|moved| now.saturating_duration_since(*moved) < MOVES_COUNTED_FOR);
             !doubt.moves.is_empty()
-                || doubt.asked.is_some_and(|asked| now.saturating_duration_since(asked) < SEAT_WITHOUT_KEY_FOR)
+                || doubt.asked.max(doubt.tested.map(|last| last.at))
+                    .is_some_and(|last| now.saturating_duration_since(last) < SEAT_WITHOUT_KEY_FOR)
         });
-        let looked: Vec<_> = futures::stream::iter(looks)
-            .map(|(db_id, seat, doubt)| async move { (db_id, self.look_at_key(db_id, seat, doubt).await) })
-            .buffer_unordered(SEATS_AT_ONCE)
+        looks.sort_by_key(|(_, _, doubt)| doubt.tested.map(|last| last.at));
+        let (due, later): (Vec<_>, Vec<_>) = looks.into_iter().partition(|(_, seat, doubt)| doubt.test_due(*seat, now));
+        let mut due = due.into_iter();
+        let tested: Vec<_> = due.by_ref().take(TESTS_A_LOOK).collect();
+        doubts.extend(due.chain(later).map(|(db_id, _, doubt)| (db_id, doubt)));
+        let questions = &tokio::sync::Semaphore::new(QUESTIONS_AT_ONCE);
+        let looked: Vec<_> = futures::stream::iter(tested)
+            .map(|(db_id, seat, doubt)| async move { (db_id, self.look_at_key(db_id, seat, doubt, questions).await) })
+            .buffer_unordered(TESTS_A_LOOK)
             .collect().await;
         doubts.extend(looked);
     }
 
-    async fn look_at_key(&self, db_id: DatabaseId, seat: KeySeat, mut doubt: Doubt) -> Doubt {
+    async fn look_at_key(&self, db_id: DatabaseId, seat: KeySeat, mut doubt: Doubt, questions: &tokio::sync::Semaphore) -> Doubt {
         let clock = self.dialer.monotonic();
         let since = |from: Tick| micros(clock.now().saturating_duration_since(from));
         let (wait_us, good_us) = (micros(wait_after(doubt.moves.len())), micros(TAKEOVER_WITHIN));
 
         let began = clock.now();
-        if self.own_keys_work(db_id, seat, &DispatchBudget::within(clock, OWN_KEYS_WITHIN)).await.is_ok() {
+        let worked = self.own_keys_work(db_id, seat, &DispatchBudget::within(clock, OWN_KEYS_WITHIN)).await.is_ok();
+        doubt.record_test(seat, began, worked);
+        if worked {
             self.residency.keys_work(db_id, seat);
             doubt.unread = None;
             return doubt;
@@ -156,6 +201,8 @@ impl Mover {
             return doubt;
         }
 
+        // The wait for a turn comes before the budget, and the second own test after the answer.
+        let Ok(_turn) = questions.acquire().await else { return doubt };
         // The question, the second own test, the fence and the successor's seal spend this one budget, which starts before the
         // question is sent.
         let asked = clock.now();
@@ -166,6 +213,8 @@ impl Mover {
             Ok(()) => None,
             Err(_) => Some(since(failing_since)),
         };
+        // Counted from here, the next test finds the next question due.
+        doubt.record_test(seat, clock.now(), unread_us.is_none());
         let answered = KeyQuestion::Answered { proved: proof.is_ok(), age_us: since(asked) };
         match (key_act(unread_us, answered, wait_us, good_us), proof) {
             (KeyAct::Move, Ok(proof)) => {
@@ -261,5 +310,27 @@ mod tests {
         let spent = |moves: usize| (1..moves).map(wait_after).sum::<Duration>();
         assert!(spent(11) < MOVES_COUNTED_FOR, "the eleventh move still fits");
         assert!(spent(12) >= MOVES_COUNTED_FOR, "the twelfth does not");
+    }
+
+    #[test]
+    fn own_tests_back_off_to_the_wait_before_a_question_and_not_past_it() {
+        assert_eq!((1..=3).map(wait_to_test).sum::<Duration>(), SEAT_WITHOUT_KEY_FOR, "the fourth test finds the question due");
+        for alike in 1..70 { assert!(wait_to_test(alike) <= wait_to_test(alike + 1)); }
+        assert_eq!(wait_to_test(u32::MAX), SEAT_WITHOUT_KEY_FOR);
+    }
+
+    #[test]
+    fn a_new_segment_or_another_outcome_starts_the_waits_again() {
+        let (seat, start) = (KeySeat { writer_epoch: 1, segment: SegmentId(1) }, Tick::from_std(std::time::Instant::now()));
+        let at = |seconds| start + Duration::from_secs(seconds);
+        let mut doubt = Doubt::default();
+        assert!(doubt.test_due(seat, start), "a seat without a test is due at once");
+        doubt.record_test(seat, start, false);
+        assert!(!doubt.test_due(seat, at(4)) && doubt.test_due(seat, at(5)));
+        doubt.record_test(seat, at(5), false);
+        assert!(!doubt.test_due(seat, at(14)) && doubt.test_due(seat, at(15)));
+        assert!(doubt.test_due(KeySeat { segment: SegmentId(2), ..seat }, at(5)), "a roll made another segment");
+        doubt.record_test(seat, at(15), true);
+        assert!(doubt.test_due(seat, at(20)), "another outcome");
     }
 }
