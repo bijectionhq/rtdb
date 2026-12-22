@@ -17,6 +17,9 @@ mod address;
 mod path;
 #[path = "../../../rust/crates/blob/src/object/listing.rs"]
 mod listing;
+#[path = "../../../rust/crates/unit-store/src/unit_name/family.rs"]
+mod family;
+mod routing;
 mod pagination;
 mod mounted;
 mod names;

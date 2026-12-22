@@ -1682,7 +1682,13 @@ The production `listing` and `listed` methods round-trip the qualified row insid
 `sibling` shows that any present name outside that directory is skipped before interpreting the rest of the path.
 The [S3](../../rust/crates/s3/src/blob_store.rs), [GCS](../../rust/crates/gcs/src/blob_store.rs) and [Azure](../../rust/crates/azure/src/blob_store.rs) adapters use the shared [listing entry points](../../rust/crates/blob/src/key.rs).
 The wrappers' choice of request prefix, metadata validation and actual responses remain external.
-Space selection, the opaque name function, UTF-8 conversion, the pre-send register write, the destination choice and the asynchronous listing remain caller obligations.
+[Routing](../verus/page_reach/routing.rs) invokes the production [family selector](../../rust/crates/unit-store/src/unit_name/family.rs).
+It accepts the catalog and collection families exactly on their respective first components with a nonempty remainder.
+For canonical paths the former use sealed durable units that ship to recovery and require closure.
+The latter use durable registers without those gates.
+Only a lease has ephemeral custody, and the closure gate covers the units and root positions.
+`mounted` runs the selector on both the written page and the name recovered from its register.
+The physical mapping of family spaces, the opaque name function, UTF-8 conversion, the pre-send register write, the destination choice and the asynchronous listing remain caller obligations.
 Racing attempts can still conflict at the immutable store.
 One page and the set of observed continuation tokens are retained independently of the allocation counter.
 The [token guard](../../rust/crates/blob/src/object/listing.rs) inserts exactly the previously unseen nonempty strings, assuming the standard comparison laws for owned strings.

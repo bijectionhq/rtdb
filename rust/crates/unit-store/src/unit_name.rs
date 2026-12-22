@@ -2,72 +2,12 @@ use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
 
 use crate::page_view::PageView;
 
-/// The families of key a storage domain holds.
-/// Each family is either sealed, or plaintext with the reason it holds no data in its variant's name.
-/// A key in no family is refused rather than passed through, so a new kind of object cannot reach the provider unsealed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum KeyFamily {
-    /// `~objects/`: data files, derived artefacts and directory pages, create-only.
-    Object,
-    /// `catalog/`: catalog pages and roots, create-only.
-    CatalogPage,
-    /// `data/<domain>/erase-ledger/`: a database's erase ledger, the subjects of each erase it admitted, create-only.
-    EraseLedger,
-    /// `data/<domain>/erase-progress/`: an erase job's closed, value-digest-named progress records, create-only.
-    EraseProgress,
-    /// `data/<domain>/patches/`: an erase's patch objects, each holding the descriptors successors replace files by,
-    /// create-only.
-    ErasurePatch,
-    /// `data/<domain>/adapter-seals/`: sealed segment packs and restore retry receipts, create-only.
-    AdapterEvidence,
-    /// `~rtdb-v1/<db>/`: token keys wrapped by the key service.
-    WrappedTokenKey,
-    /// `db/<db>/roots/`: root objects, positions and the reference of a catalog top page.
-    RootOfPositions,
-    /// `held-answers/<db>/<cut>/<digest>`: digests and read ranges for answer replay: a read witness, held in ephemeral
-    /// custody ([`Custody::Ephemeral`]).
-    HeldAnswer,
-    /// Lineage, family and evidence manifests containing identifiers and positions.
-    ManifestOfIds,
-    /// `collection/`: unified plaintext collection family (root register, retirements, final retirement, claims, tombstones).
-    CollectionOfNames,
-}
+mod family;
+pub use family::{Custody, FamilySpace, KeyFamily};
 
 impl KeyFamily {
-    /// Local creates and recovery transfers race retirement on this gate.
-    pub fn requires_close(self) -> bool {
-        self.sealed() || self.ships_to_recovery()
-    }
-
-    pub(crate) fn ships_to_recovery(self) -> bool {
-        matches!(self, Self::Object | Self::CatalogPage | Self::EraseLedger | Self::ErasurePatch | Self::RootOfPositions)
-    }
-
     pub fn of(key: &ObjectKey) -> Result<Self> {
-        let path = key.as_str();
-        let (head, rest) = path.split_once('/').unwrap_or((path, ""));
-        let family = match (head, rest) {
-            (_, "") => None,
-            ("~objects", _) => Some(Self::Object),
-            ("catalog", _) => Some(Self::CatalogPage),
-            ("~rtdb-v1", _) => Some(Self::WrappedTokenKey),
-            ("db", rest) => rest.split_once('/').filter(|(_, path)| path.starts_with("roots/")).map(|_| Self::RootOfPositions),
-            ("lineage" | "family", _) => Some(Self::ManifestOfIds),
-            ("collection", _) => Some(Self::CollectionOfNames),
-            ("held-answers", _) => Some(Self::HeldAnswer),
-            ("data", rest) => match rest.split_once('/') {
-                Some((_, path)) if path.starts_with("erase-ledger/") => Some(Self::EraseLedger),
-                Some((_, path)) if path.starts_with("erase-progress/") => Some(Self::EraseProgress),
-                Some((_, path)) if path.starts_with("patches/") => Some(Self::ErasurePatch),
-                Some((_, path)) if path.strip_prefix("adapter-seals/")
-                    .and_then(|path| path.split_once('/')).is_some_and(|(_, name)| name == "manifest") =>
-                    Some(Self::ManifestOfIds),
-                Some((_, path)) if path.starts_with("adapter-seals/") => Some(Self::AdapterEvidence),
-                _ => None,
-            },
-            _ => None,
-        };
-        family.ok_or_else(|| Error::UnsealedKeyFamily { key: key.to_string() })
+        Self::classify(key.as_str().as_bytes()).ok_or_else(|| Error::UnsealedKeyFamily { key: key.to_string() })
     }
 
     /// A concrete family directory, including its root, can qualify children in one provider space.
@@ -91,58 +31,6 @@ impl KeyFamily {
         }
         Ok(None)
     }
-
-    /// Whether the family's objects are units, sealed under a publication keyring.
-    pub fn sealed(self) -> bool {
-        match self {
-            Self::Object | Self::CatalogPage | Self::EraseLedger | Self::EraseProgress | Self::ErasurePatch | Self::AdapterEvidence => true,
-            Self::WrappedTokenKey | Self::RootOfPositions | Self::HeldAnswer | Self::ManifestOfIds | Self::CollectionOfNames => false,
-        }
-    }
-
-    /// Whether a copy of one of the family's objects may be read from a disk cache or a zone peer: only an object
-    /// that never changes once written may, and every such family is sealed.
-    pub fn cacheable(self) -> bool { self.sealed() }
-
-    /// The provider space the family's objects live in (Pass L §3.1): sealed units in `UnitSpace`, create-only plain
-    /// objects in `ImmutableSpace`, tag-CAS values in `RegisterSpace`, read witnesses in `LeaseSpace`. Exhaustive, so a new
-    /// family names its space.
-    pub fn space(self) -> FamilySpace {
-        match self {
-            Self::Object | Self::CatalogPage | Self::EraseLedger | Self::EraseProgress | Self::ErasurePatch | Self::AdapterEvidence => FamilySpace::Unit,
-            Self::WrappedTokenKey | Self::RootOfPositions => FamilySpace::Immutable,
-            Self::ManifestOfIds | Self::CollectionOfNames => FamilySpace::Register,
-            Self::HeldAnswer => FamilySpace::Lease,
-        }
-    }
-
-    /// What losing one of the family's objects would mean, and so whether its write carries a barrier.
-    pub fn custody(self) -> Custody { self.space().custody() }
-}
-
-/// The storage semantics of a record: what its loss would mean, which decides whether its write is barrier-synced.
-///
-/// One concept with two values, decided by the record's family and never by its caller:
-/// - a **durable** record is a Settlement fact (a committed root, a collection register such as the held-answer floor, an
-///   erase ledger, a unit). Its loss would move a decided verdict back to pending, which the Settlement order forbids
-///   (`Logkeeper.Settlement` `lines_mono`), so it is written through a barrier (`F_FULLFSYNC`/`F_BARRIERFSYNC` and a
-///   directory sync on the filesystem leaf, the provider's PUT elsewhere) before its write is acknowledged;
-/// - a record in **ephemeral custody** is a Lease's holding (a read witness). Its loss only raises the Lease's end from
-///   pending to decided, which the order permits, and its redeemer refuses it (`Logkeeper.Lease` `ended_not_usable`), so
-///   it is written with no barrier. It is still retired by the erasure pass and the floor advance like any object.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Custody {
-    Durable,
-    Ephemeral,
-}
-
-/// The disjoint provider space a [`KeyFamily`] is stored in.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FamilySpace {
-    Unit,
-    Immutable,
-    Register,
-    Lease,
 }
 
 impl FamilySpace {
@@ -153,14 +41,6 @@ impl FamilySpace {
             Self::Immutable => rtdb_blob::IMMUTABLE_SPACE_PREFIX,
             Self::Register => rtdb_blob::REGISTER_SPACE_PREFIX,
             Self::Lease => rtdb_blob::LEASE_SPACE_PREFIX,
-        }
-    }
-
-    /// The custody every object of the space is in: only the lease space is ephemeral.
-    pub fn custody(self) -> Custody {
-        match self {
-            Self::Unit | Self::Immutable | Self::Register => Custody::Durable,
-            Self::Lease => Custody::Ephemeral,
         }
     }
 }
@@ -191,13 +71,26 @@ impl UnitName {
     pub fn key(&self) -> &ObjectKey { &self.0 }
 }
 
-/// Whether `key` names a unit: a published object, a catalog page, an erase ledger entry or an erasure patch.
-/// A key in no family is not one.
+/// Whether a recognized key names a sealed unit eligible for cache and peer reads.
 pub fn is_unit(key: &ObjectKey) -> bool { KeyFamily::of(key).is_ok_and(KeyFamily::sealed) }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_complete_component_selects_the_catalog_or_archive_manifest() {
+        let family = |key| KeyFamily::of(&ObjectKey::new(key).unwrap());
+        for key in ["catalog", "catalogue/x", "collection", "collection-a/x", "db/d/roots", "data/z/adapter-seals"] {
+            assert!(matches!(family(key), Err(Error::UnsealedKeyFamily { .. })));
+        }
+        assert_eq!(family("catalog/ø/1").unwrap(), KeyFamily::CatalogPage);
+        assert_eq!(family("collection/object-admission/catalog/ø/1").unwrap(), KeyFamily::CollectionOfNames);
+        assert_eq!(family("data/δ/adapter-seals/db/manifest").unwrap(), KeyFamily::ManifestOfIds);
+        for key in ["data/δ/adapter-seals/db/manifest/x", "data/δ/adapter-seals/manifest", "data/δ/adapter-seals/db/run"] {
+            assert_eq!(family(key).unwrap(), KeyFamily::AdapterEvidence);
+        }
+    }
 
     #[test]
     fn a_key_is_stored_under_the_prefix_of_its_familys_space() {

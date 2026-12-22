@@ -1098,6 +1098,11 @@ verification/verus/page_reach/retry.rs	page_reach	verus	keep	r-w3-reclaim	Closed
 rust/crates/blob/src/object/listing.rs	page_reach	verus	keep	r-w3-reclaim	Verified continuation set update, comparison and initialization	design	active
 rust/crates/blob/src/object.rs	page_reach	verus	keep	r-w3-reclaim	Listing entry point preserves the terminal token and maps invalid continuations to provider failure	design	active
 rust/crates/blob/src/key/path.rs	page_reach	verus	keep	r-w3-reclaim	Canonical name validation, containment, qualification and provider listing projection	design	active
+rust/crates/unit-store/src/unit_name.rs	page_reach	verus	keep	r-w3-reclaim	Caller presents canonical name bytes and rejects every unknown family	design	active
+rust/crates/unit-store/src/unit_store.rs	page_reach	verus	keep	r-w3-reclaim	Caller selects cache and peer eligibility from the unit family	design	active
+rust/crates/unit-store/src/unit_name/family.rs	page_reach	verus	keep	r-w3-reclaim	Component classification and the provider space, custody, closure and transfer decision for every family	design	active
+verification/verus/page_reach/routing.rs	-	verus	keep	r-w3-reclaim	Catalog and collection family selection	design	active
+verification/verus/page_reach/routing.rs	page_reach	verus	keep	r-w3-reclaim	Whole-component selection and distinct treatment of the page and its admission register	design	active
 verification/verus/page_reach/mounted.rs	-	verus	keep	r-w3-reclaim	Catalog admission through physical mount qualification and logical listing	design	active
 verification/verus/page_reach/mounted.rs	page_reach	verus	keep	r-w3-reclaim	Optional provider root, exact qualification, validated key separation and fresh issue after a relisted reservation	design	active
 rust/crates/fold-persisted/src/catalog/pages/read.rs	page_reach	verus	keep	r-w3-reclaim	Caller enumerates pages protected by each live catalog root	design	active

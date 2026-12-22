@@ -33,7 +33,7 @@ use rtdb_blob::{
     CreateOutcome, ReadContext, ReadContextSource, ReplaceOutcome, Tag, error::Error, error::Result, key::ObjectKey,
     read_reservation::{ObjectReadAllocation, ReadReservation, RetainedBytes},
 };
-use crate::unit_name::{FamilySpace, KeyFamily, UnitName};
+use crate::unit_name::{FamilySpace, KeyFamily, UnitName, is_unit};
 use crate::page_view::{PageView, UnitSource};
 use crate::{
     SealedPages, StoredUnit,
@@ -399,7 +399,7 @@ impl UnitStore {
 
     /// `key`'s plaintext from the cache, while the lease of the keyring that opened it runs.
     fn cached(&self, key: &ObjectKey, expected: Option<ExpectedDigest<'_>>) -> Option<Bytes> {
-        let cache = self.plaintext.as_ref().filter(|_| KeyFamily::of(key).is_ok_and(KeyFamily::cacheable))?;
+        let cache = self.plaintext.as_ref().filter(|_| is_unit(key))?;
         cache.get(key, || self.keys.now(), expected, self.lineage)
     }
 
@@ -427,7 +427,7 @@ impl UnitStore {
 
     /// The tiers `key` is read through, when it may be read from a copy.
     fn tiers(&self, key: &ObjectKey) -> Option<&Arc<ReadTiers>> {
-        self.tiers.as_ref().filter(|_| KeyFamily::of(key).is_ok_and(KeyFamily::cacheable))
+        self.tiers.as_ref().filter(|_| is_unit(key))
     }
 
     /// `read` of a unit through its tiers, then from the provider alone, with the copy forgotten, when what the tiers
@@ -582,7 +582,7 @@ impl UnitStore {
         let insertion = self
             .plaintext
             .as_ref()
-            .filter(|_| KeyFamily::of(key).is_ok_and(KeyFamily::cacheable))
+            .filter(|_| is_unit(key))
             .map(|cache| cache.insertion());
         let (keyring, lease) = self.range_lease(key, header.seal).await?;
         Ok(Leased {

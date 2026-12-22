@@ -121,6 +121,10 @@ The first component `keys` belongs to the key home.
 A valid deeper component called `keys` must be checked again when removing a provider prefix would expose it as the first component.
 Joining valid names keeps the first component intact and checks the combined extent before appending.
 Stripping a directory starts after a whole slash code point, even when either side contains multibyte characters.
+The [family selector](../../rust/crates/unit-store/src/unit_name/family.rs) classifies whole components.
+Every `catalog/` entry is a sealed unit that requires closure, travels to recovery and uses durable custody.
+Every `collection/` entry is a durable register outside that closure and transfer protocol.
+Only a unit is eligible for cache and peer reads.
 At a fixed register mount and admission directory, qualification and stripping recover the same catalog page name and therefore the same issued number.
 The [flat listing adapter](../../rust/crates/blob/src/key.rs) appends the final slash after qualification, with an explicit size check.
 A present name that lies outside that byte prefix is skipped.

@@ -30,7 +30,9 @@
     "rust/crates/erasure/src/passes/collection/disposal_evidence.rs",
     "rust/crates/erasure/src/passes/erasure/images.rs",
     "rust/crates/fold-persisted/src/catalog.rs",
-    "rust/crates/blob/src/object.rs"
+    "rust/crates/blob/src/object.rs",
+    "rust/crates/unit-store/src/unit_name.rs",
+    "rust/crates/unit-store/src/unit_store.rs"
   ],
   "required_functions": {
     "proof::catalog_candidates::order": "rust/crates/erasure/src/passes/collection/catalog_candidates.rs",
@@ -155,9 +157,106 @@
     "proof::retry::attempts": "verification/verus/page_reach/retry.rs",
     "proof::retry::tops": "verification/verus/page_reach/retry.rs",
     "proof::pagination::absent": "verification/verus/page_reach/pagination.rs",
-    "proof::pagination::after_scan": "verification/verus/page_reach/pagination.rs"
+    "proof::pagination::after_scan": "verification/verus/page_reach/pagination.rs",
+    "proof::family::component": "rust/crates/unit-store/src/unit_name/family.rs",
+    "proof::family::named": "rust/crates/unit-store/src/unit_name/family.rs",
+    "proof::family::KeyFamily::classify": "rust/crates/unit-store/src/unit_name/family.rs",
+    "proof::family::KeyFamily::requires_close": "rust/crates/unit-store/src/unit_name/family.rs",
+    "proof::family::KeyFamily::ships_to_recovery": "rust/crates/unit-store/src/unit_name/family.rs",
+    "proof::family::KeyFamily::sealed": "rust/crates/unit-store/src/unit_name/family.rs",
+    "proof::family::KeyFamily::space": "rust/crates/unit-store/src/unit_name/family.rs",
+    "proof::family::KeyFamily::custody": "rust/crates/unit-store/src/unit_name/family.rs",
+    "proof::family::FamilySpace::custody": "rust/crates/unit-store/src/unit_name/family.rs",
+    "proof::routing::labels": "verification/verus/page_reach/routing.rs",
+    "proof::routing::directory": "verification/verus/page_reach/routing.rs",
+    "proof::routing::route": "verification/verus/page_reach/routing.rs"
   },
   "controls": {
+    "catalog_register": {
+      "defect": "Classify an immutable catalog page as a mutable collection register.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/unit_name/family.rs",
+          "find": "if named(root, \"catalog\") { return Some(Self::CatalogPage); }",
+          "replace": "if named(root, \"catalog\") { return Some(Self::CollectionOfNames); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/unit_name/family.rs",
+          "function": "classify",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unknown_space": {
+      "defect": "Route an unrecognized two-component key to the object mount.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/unit_name/family.rs",
+          "find": "if item.is_empty() { return None; }",
+          "replace": "if item.is_empty() { return Some(Self::Object); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/unit_name/family.rs",
+          "function": "classify",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "archive_manifest": {
+      "defect": "Treat an archive manifest as sealed adapter data.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/unit_name/family.rs",
+          "find": "if named(suffix, \"manifest\") { Some(Self::ManifestOfIds) }",
+          "replace": "if named(suffix, \"manifest\") { Some(Self::AdapterEvidence) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/unit_name/family.rs",
+          "function": "classify",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "open_evidence": {
+      "defect": "Skip the admission gate for a unit that does not transfer to recovery.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/unit_name/family.rs",
+          "find": "self.sealed() || self.ships_to_recovery()",
+          "replace": "self.ships_to_recovery()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/unit_name/family.rs",
+          "function": "requires_close",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ephemeral_register": {
+      "defect": "Use lease custody for a durable register.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/unit_name/family.rs",
+          "find": "Self::Unit | Self::Immutable | Self::Register => Custody::Durable,",
+          "replace": "Self::Unit | Self::Immutable => Custody::Durable,\n            Self::Register => Custody::Ephemeral,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/unit_name/family.rs",
+          "function": "custody",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "terminal_charge": {
       "defect": "Return no retry credits on the final page.",
       "mutate": [

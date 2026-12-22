@@ -3,7 +3,7 @@
 //! prefixes on publication and listing, with faithful UTF-8 conversion.
 
 use crate::{
-    address, fixed, path::{self, ObjectKey}, readback,
+    address, fixed, path::{self, ObjectKey}, readback, routing,
 };
 use vstd::{prelude::*, utf8};
 
@@ -166,6 +166,10 @@ fn mounted(
     let dir = ObjectKey::validated(directory).ok().unwrap();
     let page = ObjectKey::validated(logical).ok().unwrap();
 
+    assert(given@.take(8) =~= routing::catalog().push(47u8));
+    assert(routing::below(routing::catalog(), page.raw()));
+    let family = routing::route(page.as_str().as_bytes()).unwrap();
+    assert(family is CatalogPage);
     let record = under(permanent, &page).unwrap();
     let physical = under(mount, &record).unwrap();
     let query = under(permanent, &dir).unwrap();
@@ -201,6 +205,9 @@ fn mounted(
     let local = listed.is_under(&dir);
     assert(local);
 
+    let kind = routing::route(listed.as_str().as_bytes()).unwrap();
+    let fenced = kind.requires_close();
+    assert(kind is CatalogPage && fenced);
     let mut next = address::observe(dir.as_str().as_bytes(), listed.as_str().as_bytes(), base);
     assert(0x8000_0000_0000_0000u64 + next as int > seq);
     if let Some(fresh) = readback::issue(&mut next) {
