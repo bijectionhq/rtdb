@@ -54,7 +54,8 @@ holds. Then send drop with writer_epoch, the epoch in the suspension receipt, an
 decided. RTDB refuses a drop without an epoch, and one whose epoch has moved because the database was resumed: suspend it\n\
 and look at the holds again. It cannot check that no hold was placed between the look and the suspension, so never look\n\
 first. A quarantined database cannot be suspended: read_quarantine (name) answers the writer_epoch to name.\n\
-declare_loss needs a retry_key of 32 bytes, as raise_stale_work_bound does. When no answer came, repeat the same request\n\
+declare_loss needs a retry_key, a JSON array of 32 bytes: first the time you make it, in Unix milliseconds as 8 big-endian\n\
+bytes, then 24 random bytes. A digest is refused. Keep the key before you send. When no answer came, repeat the same request\n\
 with the same key: it answers the one outcome, for any operator, and never makes a second successor. Each repeated call\n\
 can take the whole wait again. The key refuses a changed statement. If the database has moved on, the call says so and\n\
 declares nothing: look at the database again, and use a new key only if it is still lost.\n\

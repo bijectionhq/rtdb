@@ -1764,7 +1764,9 @@ rule DeclareLostWaitsQuietWindowAndCleansUpOnNotLost {
     -- The exact due report replaces the predecessor's standing dues after the seal.
     -- The End CAS checks that the exact head annex it replaces is well formed, including on an annex-only retry.
     -- The lost database's due report uses EndDisposition.moved so declared loss does not arm disposal on the lost database.
-    -- The operator supplies a retry key with its issue time, and a call without one is refused. All operators of the Cell share the key's record.
+    -- The operator supplies a retry key: 8 big-endian bytes with its issue time in Unix milliseconds, then 24 random bytes. A call without a key does not decode.
+    -- A key whose first 8 bytes are no time after 1970, or one too far ahead of the control process, is refused LossRetryKey before any record or act, never as expired. No key of a loss expires.
+    -- All operators of the Cell share the key's record.
     -- The first call records a plan create-only before any act: the lost database, its pool, one fresh successor id and the version of the lost head. Every call under the key dispatches the recorded plan.
     -- The same key with the same statement answers the first outcome, also after a lost reply, a restart during a wait, a change of the name or two calls at once. The key refuses any other statement.
     -- A finished loss is answered from its record or from its End. Any other repeated call waits the whole quiet window again, because no earlier wait is recorded.

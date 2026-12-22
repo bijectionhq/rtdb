@@ -72,6 +72,8 @@ pub const LOSS_SUCCESSOR_ENDED: Code = Code::new("rtdb.multi/loss-successor-ende
 /// The code of a loss whose newest durable point ends below the end of a segment a quorum sealed (Logkeeper
 /// `DurablePoint::covers`): its live keepers still hold those records, so nothing was declared or born.
 pub const LOSS_UNCOVERED: Code = Code::new("rtdb.multi/loss-uncovered", Kind::Unavailable(UnavailableKind::Unavailable));
+/// A declared loss came under a retry key that does not start with its issue time.
+pub const LOSS_RETRY_KEY: Code = Code::new("rtdb.multi/loss-retry-key", Kind::Incorrect(IncorrectKind::Invalid));
 pub const LOSS_UNCONFIRMED: Code = Code::new("rtdb.multi/loss-unconfirmed", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 pub const STALE_WORK_BOUND_LOWERED: Code = Code::new("rtdb/stale-work-bound-lowered", Kind::Incorrect(IncorrectKind::StaleWorkBoundLowered));
 pub const MASKS_CHANGED: Code = Code::new("rtdb.census/masks-changed", Kind::Busy(BusyKind::Busy));

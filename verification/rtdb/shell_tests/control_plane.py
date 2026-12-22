@@ -3170,6 +3170,8 @@ class ControlPlaneShellTests(ShellCase):
             ("every call under a loss key dispatches the recorded successor and head version",
              "successor: (name.clone(), successor), name, db: database,",
              "successor: (name.clone(), Db(crate::fresh_uuid(self.entropy())?)), name, db: database,"),
+            ("a loss key of another form is refused before anything is read",
+             "if issued_at_millis <= 0 || issued_at_millis >", "if issued_at_millis < 0 || issued_at_millis >"),
             ("a loss key refuses another statement",
              "    if record.request_fingerprint != fingerprint {", "    if false {"),
             ("operators share the retry record of a loss",

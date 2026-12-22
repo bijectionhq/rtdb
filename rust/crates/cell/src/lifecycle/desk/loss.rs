@@ -44,12 +44,19 @@ impl LossDeclaration {
     }
 }
 
-/// The retry record's key. The first eight bytes of `retry_key` are its big-endian issue time in Unix milliseconds.
-fn loss_receipt(retry_key: &[u8; 32]) -> Result<ReceiptKey> {
+/// The retry record's key. The first eight bytes of `retry_key` are the time the operator made it, in Unix milliseconds,
+/// big-endian and after 1970, and at most `max_future_skew_millis` ahead of this process. The other 24 are random. A key
+/// of another form, such as a digest, is refused here by its own code, before anything is read or recorded. Nothing about
+/// the age of a key is refused: no loss record is ever removed, so no key of a loss expires.
+fn loss_receipt(retry_key: &[u8; 32], now_millis: i64, max_future_skew_millis: i64) -> Result<ReceiptKey> {
     let (issued, _) = retry_key.split_first_chunk::<8>().expect("a 32-byte key has an 8-byte prefix");
     let issued_at_millis = i64::from_be_bytes(*issued);
-    if issued_at_millis < 0 {
-        return Err(Anomaly::from_code(rtdb_cell_records::errors::RECEIPT_SKEW, "The retry key of a declared loss requires a nonnegative issue time"));
+    if issued_at_millis <= 0 || issued_at_millis > now_millis.saturating_add(max_future_skew_millis) {
+        return Err(Anomaly::from_code(rtdb_cell_records::errors::LOSS_RETRY_KEY, format!(
+            "The retry key of a declared loss has the wrong form, and this call declared nothing. Its first 8 bytes are the time it \
+             was made, in Unix milliseconds and big-endian, and the other 24 are random, so a digest is no such key. This key \
+             gives {issued_at_millis}, and this process reads {now_millis}",
+        )));
     }
     Ok(ReceiptKey {
         issued_at_millis, principal: LOSS_PRINCIPAL.to_owned(), key: rtdb_value::ordered_hex::hex_bytes(retry_key),
@@ -80,8 +87,8 @@ impl LifecycleDesk {
         {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::ACCESS_DENIED, "Caller is not authorized to declare a loss"));
         }
+        let receipt = &loss_receipt(retry_key, now_millis, self.max_future_skew_millis)?;
         check_loss_evidence(&declaration.evidence)?;
-        let receipt = &loss_receipt(retry_key)?;
         let fingerprint = declaration.digest();
         let scope = Pool::new(rtdb_identity::CONTROL_POOL);
         let key = &self.records.receipt_key(&scope, receipt)?;

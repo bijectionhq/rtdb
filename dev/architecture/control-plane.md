@@ -159,7 +159,8 @@ Replay reads the retained decision through the lifecycle desk, and replies are c
 Terminal evidence is create-only at the database and Cold predecessor version.
 The terminal CAS uses that exact predecessor, and the committed End selects the evidence used for replay.
 Logkeeper's `Heads::seal` commits the terminal transition and selected annex together through one exact-predecessor `SealEnvelope`.
-An operator declares a loss under a retry key of their own, whose first eight bytes are its issue time.
+An operator declares a loss under a retry key of their own: 8 big-endian bytes with its issue time in Unix milliseconds, then 24 random bytes.
+A key of another form, such as a digest, is refused `rtdb.multi/loss-retry-key` before anything is recorded, and no key of a loss expires.
 All operators of the Cell share the key's record, which belongs to the exact statement and lies in the control scope, where no sweep removes it.
 Before any act the record fixes one successor id and the version of the lost head, and every call under the key uses them (`LossPlan`, `LifecycleDesk::declare_loss`).
 A finished loss answers the same outcome from the record or from the End. Any other repeated call waits the whole quiet window again.

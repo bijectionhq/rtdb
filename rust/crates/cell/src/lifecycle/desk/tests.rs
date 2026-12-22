@@ -1149,7 +1149,7 @@ async fn two_calls_that_race_for_a_fresh_loss_key_dispatch_one_plan() {
 }
 
 #[tokio::test]
-async fn a_loss_key_refuses_another_statement_and_a_negative_time() {
+async fn a_loss_key_refuses_another_statement_and_another_form() {
     let (pool, desk, budget) = losing_desk(0);
     let operator = CallerScope::Control { principal: "operator.c1.alice".into() };
     let bound = || async { Ok(Some((Pool::new("p1"), Db(Uuid::from_u128(1))))) };
@@ -1158,8 +1158,13 @@ async fn a_loss_key_refuses_another_statement_and_a_negative_time() {
     let other = declared_loss(LossEvidence { statement: "another statement".into(), ..complete_evidence() });
     let refused = desk.declare_loss(&operator, &key, 1_000, other, bound(), &budget).await.unwrap_err();
     assert_eq!(refused.code, rtdb_cell_records::errors::RETRY_CONFLICT);
-    let refused = desk.declare_loss(&operator, &[0xff; 32], 1_000, declared_loss(complete_evidence()), bound(), &budget).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_cell_records::errors::RECEIPT_SKEW);
+    // Two digests, one before 1970 and one in the far future, and a key without a time.
+    for unstamped in [[0xff; 32], [0x5a; 32], [0; 32]] {
+        let refused = desk.declare_loss(&operator, &unstamped, 1_000, declared_loss(complete_evidence()), bound(), &budget).await.unwrap_err();
+        assert_eq!(refused.code, rtdb_cell_records::errors::LOSS_RETRY_KEY);
+    }
+    let years_later = desk.declare_loss(&operator, &key, 100_000_000_000, declared_loss(complete_evidence()), bound(), &budget).await;
+    assert!(years_later.is_ok(), "no key of a loss expires");
     let tenant = CallerScope::Pool { principal: "alice".into(), pool: Pool::new("p1") };
     let refused = desk.declare_loss(&tenant, &loss_key(4), 1_000, declared_loss(complete_evidence()), bound(), &budget).await.unwrap_err();
     assert_eq!(refused.code, rtdb_cell_records::errors::ACCESS_DENIED);
