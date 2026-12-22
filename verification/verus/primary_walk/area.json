@@ -1,21 +1,34 @@
 {
-  "summary": "Completeness of a primary page: disjoint key ranges walked in order, the keys a source may report, the settled frontier across unread persisted pages and live keys, the point range, the staged rows of a page and what a continuation still owes.",
+  "summary": "Completeness of a primary page: page bounds that enclose every key added to the page, disjoint key ranges walked in order, the keys a source may report, the settled frontier across unread persisted pages and live keys, the point range, the staged rows of a page and what a continuation still owes.",
   "caller_sources": [
     "rust/crates/typed/src/read/primary.rs",
     "rust/crates/typed/src/seek.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/seek.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/reader.rs",
-    "rust/crates/format/src/statistics.rs"
+    "rust/crates/format/src/statistics.rs",
+    "rust/crates/fold-persisted/src/persisted/page_reader.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::key_bound::ByteBounds::into_parts": "rust/crates/format/src/key_bound.rs",
+    "proof::key_bound::ByteBounds::parts": "rust/crates/format/src/key_bound.rs",
+    "proof::key_bound::ByteBounds::with": "rust/crates/format/src/key_bound.rs",
+    "proof::key_bound::a_key_in_range_keeps_its_page": "rust/crates/format/src/key_bound.rs",
+    "proof::key_bound::a_page_encloses_its_keys": "rust/crates/format/src/key_bound.rs",
+    "proof::key_bound::between": "rust/crates/format/src/key_bound.rs",
     "proof::key_bound::byte_bound_prefix": "rust/crates/format/src/key_bound.rs",
+    "proof::key_bound::byte_bounds_contain": "rust/crates/format/src/key_bound.rs",
+    "proof::key_bound::byte_bounds_meet": "rust/crates/format/src/key_bound.rs",
+    "proof::key_bound::copied": "rust/crates/format/src/key_bound.rs",
+    "proof::key_bound::cut_leads": "rust/crates/format/src/key_bound.rs",
     "proof::key_bound::cuts_order": "rust/crates/format/src/key_bound.rs",
+    "proof::key_bound::joined": "rust/crates/format/src/key_bound.rs",
     "proof::key_bound::page_order": "rust/crates/format/src/key_bound.rs",
     "proof::key_bound::settles": "rust/crates/format/src/key_bound.rs",
     "proof::key_bound::trailing_page_holds_later_keys": "rust/crates/format/src/key_bound.rs",
+    "proof::key_bound::wider": "rust/crates/format/src/key_bound.rs",
     "proof::key_walk::after": "rust/crates/typed/src/key_walk.rs",
     "proof::key_walk::after_row": "rust/crates/typed/src/key_walk.rs",
     "proof::key_walk::below_next": "rust/crates/typed/src/key_walk.rs",
@@ -211,6 +224,57 @@
         {
           "file": "rust/crates/format/src/key_bound.rs",
           "function": "page_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "page_keeps_its_first_key_as_least": {
+      "defect": "A smaller key does not lower the least bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/key_bound.rs",
+          "find": "            bounds.min = copied(prefix);",
+          "replace": "            bounds.min = copied(bounds.min.as_slice());"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/key_bound.rs",
+          "function": "with",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "joined_page_keeps_one_leaf": {
+      "defect": "A page that two leaves route to keeps the greatest bound of one.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/key_bound.rs",
+          "find": "{ max = copied(other_max); }",
+          "replace": "{ max = copied(max.as_slice()); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/key_bound.rs",
+          "function": "joined",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "range_misses_the_last_key": {
+      "defect": "A page whose greatest key is the low end of the range is skipped.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/key_bound.rs",
+          "find": "!matches!(lex::compare(bounds.1, byte_bound_prefix(lo)), Ordering::Less)",
+          "replace": "matches!(lex::compare(bounds.1, byte_bound_prefix(lo)), Ordering::Greater)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/key_bound.rs",
+          "function": "byte_bounds_meet",
           "category": "postcondition not satisfied"
         }
       ]

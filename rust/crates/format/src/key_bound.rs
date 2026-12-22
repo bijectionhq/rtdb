@@ -1,6 +1,7 @@
 #![allow(unexpected_cfgs)]
 
-//! What a page's truncated key bounds say of the keys on it, and when they let a walk settle a key.
+//! How a page's truncated key bounds are taken from its keys, what they then say of those keys, and when they let a walk
+//! settle a key.
 
 use std::cmp::Ordering;
 
@@ -43,6 +44,50 @@ pub proof fn cuts_order(a: Seq<u8>, b: Seq<u8>)
     assert(lex::smaller(a, b, i));
 }
 
+/// Truncation never moves a value up.
+pub proof fn cut_leads(value: Seq<u8>)
+    ensures !lex::before(value, cut(value)),
+{
+    let prefix = cut(value);
+    lex::order(prefix, value);
+    if prefix != value {
+        assert(lex::shared(prefix, value, prefix.len() as int));
+        assert(lex::smaller(prefix, value, prefix.len() as int));
+    }
+}
+
+/// `low <= mid <= high`.
+proof fn between(low: Seq<u8>, mid: Seq<u8>, high: Seq<u8>)
+    requires !lex::before(mid, low), !lex::before(high, mid),
+    ensures !lex::before(high, low),
+{
+    lex::order(low, mid);
+    lex::order(mid, high);
+    lex::order(low, high);
+    if low != mid && mid != high { lex::transitive(low, mid, high); }
+}
+
+/// Whether a page with these bounds may hold a key of `[lo, hi)`. An empty `hi` leaves the range unbounded.
+pub open spec fn overlaps(bounds: (Seq<u8>, Seq<u8>), lo: Seq<u8>, hi: Seq<u8>) -> bool {
+    !lex::before(bounds.1, cut(lo)) && (hi.len() == 0 || lex::before(bounds.0, hi))
+}
+
+/// Law PAGE-BOUND-1. A range that holds a key of the page meets the page's bounds, so no such page is skipped.
+pub proof fn a_key_in_range_keeps_its_page(bounds: (Seq<u8>, Seq<u8>), value: Seq<u8>, lo: Seq<u8>, hi: Seq<u8>)
+    requires encloses(bounds, value), !lex::before(value, lo), hi.len() == 0 || lex::before(value, hi),
+    ensures overlaps(bounds, lo, hi),
+{
+    let v = cut(value);
+    if lex::before(v, cut(lo)) { cuts_order(value, lo); }
+    between(cut(lo), v, bounds.1);
+    if hi.len() != 0 {
+        cut_leads(value);
+        between(bounds.0, v, value);
+        lex::order(bounds.0, value);
+        if bounds.0 != value { lex::transitive(bounds.0, value, hi); }
+    }
+}
+
 /// Law READ-SETTLE-1. No key of a trailing page equals the settled key or comes before it.
 pub proof fn trailing_page_holds_later_keys(reverse: bool, key: Seq<u8>, bounds: (Seq<u8>, Seq<u8>), value: Seq<u8>)
     requires trails(reverse, key, bounds), encloses(bounds, value),
@@ -72,6 +117,154 @@ pub fn byte_bound_prefix(value: &[u8]) -> &[u8] {
     #[cfg(verus_keep_ghost)]
     proof! { assert(prefix@ =~= cut(value@)); }
     prefix
+}
+
+/// The least and greatest prefix of the keys added so far. Only a key makes or moves them.
+#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq))]
+pub struct ByteBounds {
+    min: Vec<u8>,
+    max: Vec<u8>,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+impl ByteBounds {
+    pub closed spec fn bounds(self) -> (Seq<u8>, Seq<u8>) { (self.min@, self.max@) }
+}
+
+/// `after` encloses `value` and everything `before` encloses.
+pub open spec fn widens(before: Option<(Seq<u8>, Seq<u8>)>, value: Seq<u8>, after: (Seq<u8>, Seq<u8>)) -> bool {
+    &&& encloses(after, value)
+    &&& before matches Some(held) ==> forall|other: Seq<u8>| #[trigger] encloses(held, other) ==> encloses(after, other)
+}
+
+pub open spec fn known(bounds: Option<ByteBounds>) -> Option<(Seq<u8>, Seq<u8>)> {
+    match bounds { Some(bounds) => Some(bounds.bounds()), None => None }
+}
+
+/// `after[i]` are the bounds once the keys through `i` are added.
+pub open spec fn added(values: Seq<Seq<u8>>, after: Seq<(Seq<u8>, Seq<u8>)>, i: int) -> bool {
+    widens(if i == 0 { None } else { Some(after[i - 1]) }, values[i], after[i])
+}
+
+/// Law PAGE-BOUND-2. The bounds of a page enclose every key added to it, whatever the order of the keys.
+pub proof fn a_page_encloses_its_keys(values: Seq<Seq<u8>>, after: Seq<(Seq<u8>, Seq<u8>)>, i: int, n: int)
+    requires
+        0 <= i <= n < values.len(),
+        after.len() == values.len(),
+        forall|k: int| 0 <= k < values.len() ==> #[trigger] added(values, after, k),
+    ensures encloses(after[n], values[i]),
+    decreases n - i,
+{
+    assert(added(values, after, n));
+    if i < n {
+        a_page_encloses_its_keys(values, after, i, n - 1);
+        assert(encloses(after[n - 1], values[i]));
+    }
+}
+
+/// Lower and higher bounds enclose at least as much.
+proof fn wider(inner: (Seq<u8>, Seq<u8>), outer: (Seq<u8>, Seq<u8>))
+    requires !lex::before(inner.0, outer.0), !lex::before(outer.1, inner.1),
+    ensures forall|value: Seq<u8>| #[trigger] encloses(inner, value) ==> encloses(outer, value),
+{
+    assert forall|value: Seq<u8>| #[trigger] encloses(inner, value) implies encloses(outer, value) by {
+        between(outer.0, inner.0, cut(value));
+        between(cut(value), inner.1, outer.1);
+    }
+}
+
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == bytes@))]
+fn copied(bytes: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(bytes.len());
+    out.extend_from_slice(bytes);
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(out@ =~= bytes@); }
+    out
+}
+
+impl ByteBounds {
+    /// The bounds once `value` is on the page as well.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures widens(known(held), value@, out.bounds()),
+    ))]
+    pub fn with(held: Option<Self>, value: &[u8]) -> Self {
+        let prefix = byte_bound_prefix(value);
+        #[cfg(verus_keep_ghost)]
+        proof! { lex::order(prefix@, prefix@); }
+        let Some(mut bounds) = held else { return Self { min: copied(prefix), max: copied(prefix) }; };
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost before = bounds.bounds(); }
+        #[cfg(verus_keep_ghost)]
+        proof! { lex::order(before.0, before.0); lex::order(before.1, before.1); }
+        if matches!(lex::compare(prefix, bounds.min.as_slice()), Ordering::Less) {
+            #[cfg(verus_keep_ghost)]
+            proof! { lex::order(prefix@, before.0); }
+            bounds.min = copied(prefix);
+        }
+        if matches!(lex::compare(prefix, bounds.max.as_slice()), Ordering::Greater) {
+            #[cfg(verus_keep_ghost)]
+            proof! { lex::order(before.1, prefix@); }
+            bounds.max = copied(prefix);
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! { wider(before, bounds.bounds()); }
+        bounds
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures (out.0@, out.1@) == self.bounds()))]
+    pub fn parts(&self) -> (&[u8], &[u8]) { (self.min.as_slice(), self.max.as_slice()) }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures (out.0@, out.1@) == self.bounds()))]
+    pub fn into_parts(self) -> (Vec<u8>, Vec<u8>) { (self.min, self.max) }
+}
+
+/// The bounds of a page that two leaves route to. A leaf without bounds leaves the page without them.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some == (left is Some && right is Some),
+        out matches Some(both) ==> forall|value: Seq<u8>|
+            encloses(((left->0).0@, (left->0).1@), value) || encloses(((right->0).0@, (right->0).1@), value)
+                ==> #[trigger] encloses((both.0@, both.1@), value),
+))]
+pub fn joined(left: Option<(Vec<u8>, Vec<u8>)>, right: Option<(&[u8], &[u8])>) -> Option<(Vec<u8>, Vec<u8>)> {
+    let (Some((mut min, mut max)), Some((other_min, other_max))) = (left, right) else { return None; };
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost before = (min@, max@); }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        lex::order(before.0, before.0);
+        lex::order(before.1, before.1);
+        lex::order(other_min@, other_min@);
+        lex::order(other_max@, other_max@);
+        lex::order(other_min@, before.0);
+        lex::order(other_max@, before.1);
+    }
+    if matches!(lex::compare(other_min, min.as_slice()), Ordering::Less) { min = copied(other_min); }
+    if matches!(lex::compare(other_max, max.as_slice()), Ordering::Greater) { max = copied(other_max); }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        wider(before, (min@, max@));
+        wider((other_min@, other_max@), (min@, max@));
+    }
+    Some((min, max))
+}
+
+/// Whether a page whose byte column has `bounds` may hold a value in `[lo, hi)`, an empty `hi` leaving it unbounded.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == overlaps((bounds.0@, bounds.1@), lo@, hi@)))]
+pub fn byte_bounds_meet(bounds: (&[u8], &[u8]), lo: &[u8], hi: &[u8]) -> bool {
+    !matches!(lex::compare(bounds.1, byte_bound_prefix(lo)), Ordering::Less)
+        && (hi.is_empty() || matches!(lex::compare(bounds.0, hi), Ordering::Less))
+}
+
+/// Whether a page whose byte column has `bounds` may hold a value equal to `target`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == encloses((bounds.0@, bounds.1@), target@)))]
+pub fn byte_bounds_contain(bounds: (&[u8], &[u8]), target: &[u8]) -> bool {
+    let prefix = byte_bound_prefix(target);
+    !matches!(lex::compare(prefix, bounds.0), Ordering::Less) && !matches!(lex::compare(bounds.1, prefix), Ordering::Less)
 }
 
 /// Pages in the order a walk reads them: those without bounds first, then by the bound the walk approaches from.
@@ -120,6 +313,28 @@ pub fn settles(reverse: bool, key: &[u8], following: Option<Option<(&[u8], &[u8]
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_page_encloses_every_key_added_in_any_order_and_a_joined_page_both_sides() {
+        let long = |last: u8| { let mut key = vec![b'k'; BYTE_BOUND_PREFIX]; key.push(last); key };
+        let mut keys = [b"m".to_vec(), long(2), Vec::new(), b"m\0".to_vec(), long(1), vec![255; 80]];
+        for _ in 0..keys.len() {
+            keys.rotate_left(1);
+            let page = |keys: &[Vec<u8>]| keys.iter().fold(None, |held, key| Some(ByteBounds::with(held, key))).unwrap();
+            let whole = page(&keys);
+            let (left, right) = keys.split_at(2);
+            let both = joined(Some(page(left).into_parts()), Some(page(right).parts())).unwrap();
+            assert_eq!((both.0.as_slice(), both.1.as_slice()), whole.parts());
+            for key in &keys {
+                assert!(byte_bounds_contain(whole.parts(), key));
+                let after = [key.as_slice(), &[0]].concat();
+                assert!(byte_bounds_meet(whole.parts(), key, &after));
+                assert!(byte_bounds_meet(whole.parts(), key, &[]));
+            }
+        }
+        assert_eq!(joined(None, Some((b"a", b"b"))), None);
+        assert_eq!(joined(Some((b"a".to_vec(), b"b".to_vec())), None), None);
+    }
 
     #[test]
     fn a_key_settles_only_strictly_before_every_unread_and_live_key() {

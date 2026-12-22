@@ -1,5 +1,5 @@
 {
-  "summary": "From live rows to a published root. One decision over each table's oldest live row and flushed position names the files a cut owes, says what may leave the live index and admits the root: a root is complete exactly when no live row or batch time of any table lies at or below its cut, a group with any of its rows landed in any order loses nothing, a whole group (empty groups and skipped tables included) makes the root complete, a group without its batch times keeps them and leaves the root incomplete, and a cold start from a complete root has every row. A root rebuilt from a whole state is admitted exactly when every live row and batch time through its cut is in a file of its own. A root is appended only from a value formed after its object was put, while the claim outlives the commit margin, and no collector ends such a claim within the margin. The laws are Bijection's RootAdmission (rootable_iff, flush, flush_empty, group_safe, lands, tip, cold) and CheckpointLife window.",
+  "summary": "From live rows to a published root. One decision over each table's oldest live row and flushed position names the files a cut owes, says what may leave the live index and admits the root: a root is complete exactly when no live row or batch time of any table lies at or below its cut, a group with any of its rows landed in any order loses nothing, a whole group (empty groups and skipped tables included) makes the root complete, a group without its batch times keeps them and leaves the root incomplete, and a cold start from a complete root has every row. A root rebuilt from a whole state is admitted exactly when every live row and batch time through its cut is in a file of its own. A root is appended only from a value formed after its object was put, while the claim outlives the commit margin, and no collector ends such a claim within the margin. The files of a complete cut hold every row written at or below it. The laws are Bijection's RootAdmission (rootable_iff, flush, flush_empty, group_safe, lands, tip, cold) and CheckpointLife window.",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -43,7 +43,8 @@
     "proof::laws::lands": "verification/verus/root_cover/laws.rs",
     "proof::laws::tip": "verification/verus/root_cover/laws.rs",
     "proof::laws::cold": "verification/verus/root_cover/laws.rs",
-    "proof::laws::window": "verification/verus/root_cover/laws.rs"
+    "proof::laws::window": "verification/verus/root_cover/laws.rs",
+    "proof::laws::inventory_whole": "verification/verus/root_cover/laws.rs"
   },
   "controls": {
     "a_table_at_its_flushed_position_is_written_again": {

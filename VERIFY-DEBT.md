@@ -2319,3 +2319,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes a workspace build with warnings denied, `cargo test --locked -p rtdb-adapter-server verbs`, `-p rtdb-adapter-api evidence::request`, `-p rtdb-writer pipeline::tests::adapter`, `-p rtdb-host --test session_serving --test sealed_changes --test flight`, and the changed shell gates with their mutants.
   In-process tests that took no frame now look one up, so watch for fixtures whose log shows no commit.
   Nothing was compiled or run.
+- verify(format): page key bounds are built, joined and tested by functions under contract, and the files of a complete cut hold every row at or below it. Unexecuted.
+  Owes the `primary_walk` area with controls `page_keeps_its_first_key_as_least`, `joined_page_keeps_one_leaf` and `range_misses_the_last_key`, the `root_cover` area with `inventory_whole`, and `cargo test -p rtdb-format key_bound statistics` and `-p rtdb-fold-persisted page_reader`.
+  The bound comparisons now go byte by byte over at most 64 bytes per key; the flush cost is unmeasured.

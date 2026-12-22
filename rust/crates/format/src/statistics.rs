@@ -1,5 +1,5 @@
 use rtdb_value::ordered::StructFields;
-use std::{collections::BTreeMap, ops::{Bound, Range}, sync::Arc};
+use std::{collections::BTreeMap, ops::Range, sync::Arc};
 
 use arrow_array::{
     Array, ArrayRef, BinaryArray, BooleanArray, FixedSizeListArray, Float64Array, Int32Array, Int64Array,
@@ -13,7 +13,7 @@ use arrow_buffer::{
 use arrow_schema::{DataType, Field, UnionMode};
 use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, id::StatsSeed, value::Value};
 
-use crate::{bloom::BloomFilter, held::Held};
+use crate::bloom::BloomFilter;
 
 enum Mask {
     All,
@@ -74,26 +74,7 @@ struct Statistics {
     byte_bounds: Option<ByteBounds>,
 }
 
-/// The least and greatest `BYTE_BOUND_PREFIX`-byte prefix of a byte column's values on one page.
-/// Truncation keeps byte order, so the prefixes bound every value: a range whose low key's prefix exceeds `max`, or
-/// whose high key is at most `min`, holds none of the page's values.
-#[derive(Clone, Debug, PartialEq)]
-struct ByteBounds { min: Vec<u8>, max: Vec<u8> }
-
-pub use crate::key_bound::{BYTE_BOUND_PREFIX, byte_bound_prefix};
-
-/// Whether a page whose byte column has `bounds` may hold a value in `[lo, hi)`, an empty `hi` leaving it unbounded.
-pub fn byte_bounds_meet((min, max): (&[u8], &[u8]), lo: &[u8], hi: &[u8]) -> bool {
-    Held::Within(min, max).may_meet(
-        Bound::Included(byte_bound_prefix(lo)), if hi.is_empty() { Bound::Unbounded } else { Bound::Excluded(hi) },
-    )
-}
-
-/// Whether a page whose byte column has `bounds` may hold a value equal to `target`.
-pub fn byte_bounds_contain((min, max): (&[u8], &[u8]), target: &[u8]) -> bool {
-    let prefix = byte_bound_prefix(target);
-    Held::Within(min, max).may_meet(Bound::Included(prefix), Bound::Included(prefix))
-}
+pub use crate::key_bound::{BYTE_BOUND_PREFIX, ByteBounds, byte_bound_prefix, byte_bounds_contain, byte_bounds_meet};
 
 fn byte_cell(array: &dyn Array, row: usize) -> Option<&[u8]> {
     if array.is_null(row) { return None; }
@@ -253,7 +234,10 @@ fn column_value(column: ColumnSummary) -> Result<Value> {
             ])),
             Flavour::Bytes(bloom, bounds) => {
                 let bloom = bloom.map(|bloom| bloom.to_bytes()).transpose()?;
-                let (min, max) = bounds.map_or((Value::Null, Value::Null), |bounds| (Value::Binary(bounds.min), Value::Binary(bounds.max)));
+                let (min, max) = bounds.map_or((Value::Null, Value::Null), |bounds| {
+                    let (min, max) = bounds.into_parts();
+                    (Value::Binary(min), Value::Binary(max))
+                });
                 Value::Struct(StructFields::from([
                     ("bloom".into(), bloom.map_or(Value::Null, Value::Binary)),
                     ("min".into(), min),
@@ -317,7 +301,7 @@ fn build_statistics(columns: &[ColumnSummary]) -> Result<StructArray> {
                     _ => None,
                 });
                 let bound = |lower: bool| BinaryArray::from_iter(cells().map(|cell| match cell {
-                    Some(Flavour::Bytes(_, Some(bounds))) => Some(if lower { bounds.min.as_slice() } else { bounds.max.as_slice() }),
+                    Some(Flavour::Bytes(_, Some(bounds))) => Some(if lower { bounds.parts().0 } else { bounds.parts().1 }),
                     _ => None,
                 }));
                 let fields = vec![
@@ -500,14 +484,7 @@ fn fold(field: &Field, array: &dyn Array, mask: &Mask, with_bloom: bool, blooms:
         statistics.bytes_seen = true;
         for row in mask.rows(array.len()) {
             let Some(value) = byte_cell(array, row) else { continue };
-            let prefix = byte_bound_prefix(value);
-            match &mut statistics.byte_bounds {
-                Some(bounds) => {
-                    if prefix < bounds.min.as_slice() { bounds.min = prefix.to_vec(); }
-                    if prefix > bounds.max.as_slice() { bounds.max = prefix.to_vec(); }
-                }
-                None => statistics.byte_bounds = Some(ByteBounds { min: prefix.to_vec(), max: prefix.to_vec() }),
-            }
+            statistics.byte_bounds = Some(ByteBounds::with(statistics.byte_bounds.take(), value));
         }
         if with_bloom {
             let bloom = statistics.bloom.get_or_insert_with(BloomFilter::default);

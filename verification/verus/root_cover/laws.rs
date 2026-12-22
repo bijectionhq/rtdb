@@ -354,6 +354,25 @@ pub proof fn lands(
     }
 }
 
+/// The files of a complete cut hold every row and batch time written at or below it: a reader at the cut that opens every
+/// file of a table misses none.
+pub proof fn inventory_whole(h: Head, w: Wrote, cut: u64)
+    requires safe(h, w), rootable(h, cut),
+    ensures
+        forall|p: nat| #[trigger] w.times.contains(p) && p <= cut ==> h.times.held.contains(p),
+        forall|i: int, p: nat| 0 <= i < h.tables.len() && #[trigger] w.tables[i].contains(p) && p <= cut ==>
+            h.tables[i].held.contains(p),
+{
+    assert forall|p: nat| #[trigger] w.times.contains(p) && p <= cut implies h.times.held.contains(p) by {
+        if h.times.live.contains(p) { assert(low(h.times, cut)); }
+    }
+    assert forall|i: int, p: nat| 0 <= i < h.tables.len() && #[trigger] w.tables[i].contains(p) && p <= cut implies
+        h.tables[i].held.contains(p) by {
+        assert(kept(h.tables[i], w.tables[i]));
+        if h.tables[i].live.contains(p) { assert(low(h.tables[i], cut)); }
+    }
+}
+
 /// `RootAdmission.Landed.tip`: the root covers the tip, which can lie above the cut, when nothing is live between.
 pub proof fn tip(h: Head, cut: u64, tip: u64)
     requires

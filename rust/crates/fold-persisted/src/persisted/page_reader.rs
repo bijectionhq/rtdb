@@ -1966,8 +1966,9 @@ pub(crate) struct KeyedPage {
 impl KeyedPage {
     /// The bounds of a page several leaves route to, which holds every leaf's rows.
     fn widen(&mut self, other: &KeyedPage) {
-        self.keys = self.keys.take().zip(other.keys.clone())
-            .map(|((min, max), (other_min, other_max))| (min.min(other_min), max.max(other_max)));
+        self.keys = rtdb_format::key_bound::joined(
+            self.keys.take(), other.keys.as_ref().map(|(min, max)| (min.as_slice(), max.as_slice())),
+        );
         self.iids = self.iids.zip(other.iids)
             .map(|((min, max), (other_min, other_max))| (min.min(other_min), max.max(other_max)));
         self.max_system_from = self.max_system_from.zip(other.max_system_from)

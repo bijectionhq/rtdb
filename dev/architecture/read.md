@@ -1139,7 +1139,8 @@ The laws are listed under [primary page completeness](../../verification/rtdb/TR
 
 What the claim still takes on trust:
 
-- the page inventory of the cut is whole, and each page's bounds enclose its keys;
+- a merge keeps every version it does not elide, and a dated file is skipped only when it holds no version current at the floor;
+- the writer adds every present key of a page to the page's bounds, which then enclose them by proof;
 - a live run yields its keys in order, and the shell passes the first unread page and the least live key;
 - an exact point read does not use the settle decision: it derives the row's IID and relies on IID bounds and membership blocks;
 - resolving a key gives its visible slices at the cut;
