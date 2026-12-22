@@ -359,7 +359,7 @@ mod tests {
         let manifest = Manifest::default().encode();
         let mut future = manifest.to_vec();
         future[MANIFEST_MAGIC.len() - 1] = 2;
-        for refused in [b"RTDB-SEALS\x03".as_slice(), &future] {
+        for refused in [b"RTDB-SEALS\x05".as_slice(), &future] {
             assert_eq!(Manifest::decode(refused).err().unwrap().code.name, "rtdb.adapter/cut-evidence");
         }
     }

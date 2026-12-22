@@ -26,6 +26,7 @@ rtdb-store.workspace = true
 rtdb-value.workspace = true
 logkeeper = { workspace = true, features = ["stream"] }
 logkeeper-keeper.workspace = true
+logkeeper-law.workspace = true
 logkeeper-net = { workspace = true, features = ["tls"] }
 logkeeper-proto.workspace = true
 parking_lot.workspace = true

@@ -64,6 +64,21 @@ pub(super) proof fn bounds(count: int, span: int, offset: int)
 }
 }
 
+/// A prefix or suffix outside the selected block must itself be
+/// realizable. Only a zero-length interval can hold zero packets.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if count == 0 { span == 0 && !birth }
+        else { known(count as int, span as int, 0, birth) },
+))]
+pub(super) fn fits(count: u32, span: u64, birth: bool) -> bool {
+    if count == 0 { return span == 0 && !birth; }
+    let n = u64::from(count);
+    #[cfg(verus_keep_ghost)]
+    proof! { capacity(); }
+    if span < n || span > n * CAP { return false; }
+    !birth || span - 1 <= (n - 1) * CAP
+}
+
 /// Return the skip and read count relative to the beginning of the
 /// selected block. Remaining includes this block and all later packets.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -82,7 +97,7 @@ pub(super) fn needed(count: u32, span: u64, offset: u64, remaining: u32, limit: 
     let n = u64::from(count);
     #[cfg(verus_keep_ghost)]
     proof! { capacity(); }
-    if count > remaining || n == 0 || span < n || span > n * CAP || offset >= span {
+    if count > remaining || !fits(count, span, false) || offset >= span {
         return None;
     }
     let right = span - 1 - offset;
@@ -114,15 +129,17 @@ pub(super) fn select(
     count: u32, span: u64, offset: u64, remaining: u32, limit: usize, birth: bool,
 ) -> Option<(u32, u32)> {
     if !birth { return needed(count, span, offset, remaining, limit); }
-    #[cfg(verus_keep_ghost)]
-    proof! { capacity(); }
-    if count > remaining || count == 0 || span < u64::from(count)
-        || span - 1 > u64::from(count - 1) * CAP || offset >= span
-    {
+    if count > remaining || !fits(count, span, true) || offset >= span {
         return None;
     }
     if offset == 0 {
         return Some((0, limit.min(remaining as usize) as u32));
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        capacity();
+        assert(span - 1 <= (count - 1) * 4096);
+        assert(shape(count - 1, span - 1, offset - 1));
     }
     let (skip, len) = needed(count - 1, span - 1, offset - 1, remaining - 1, limit)?;
     Some((skip + 1, len))

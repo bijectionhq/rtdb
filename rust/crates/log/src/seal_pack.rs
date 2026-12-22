@@ -8,11 +8,13 @@ use rtdb_history::writer_evidence::VerifiedSeal;
 
 use {rtdb_value::error::{Anomaly, Result}, rtdb_history::frame_header::FrameOpening, crate::writer_seal::WriterSeal};
 
+mod cuts;
 mod seek;
 mod window;
+use cuts::Cuts;
 use window::Window;
 
-const MAGIC: &[u8] = b"RTDB-SEALS\x04";
+const MAGIC: &[u8] = b"RTDB-SEALS\x05";
 const INDEX_STRIDE: u32 = 256;
 
 /// Upper bound on the number of records in a placed segment.
@@ -70,11 +72,11 @@ impl Header {
         };
         if header.first == Lsn(0) || header.last < header.first || header.count == 0
             || header.last.0 - header.first.0 >= MAX_RECORDS
-            || u64::from(header.count) > header.last.0 - header.first.0 + 1
         {
             return Err(malformed());
         }
         let frames = header.last.0 - header.first.0 + 1;
+        if !seek::fits(header.count, frames, header.birth) { return Err(malformed()); }
         let min_openings = if header.birth {
             FrameOpening::MIN_GENESIS_BYTES as u64 + (frames - 1) * FrameOpening::MIN_CONTINUING_BYTES as u64
         } else {
@@ -90,33 +92,47 @@ impl Header {
         HEADER_BYTES..HEADER_BYTES + u64::from(self.genesis_bytes)
     }
 
+    fn openings(&self) -> Cuts {
+        Cuts { count: (self.last.0 - self.first.0 + 1) as u32, total: self.opening_bytes }
+    }
+
+    fn indexed(&self) -> Cuts {
+        Cuts { count: self.count.div_ceil(INDEX_STRIDE), total: self.openings().count }
+    }
+
     pub fn index(&self) -> Range<u64> {
         let start = self.genesis().end;
-        start..start + u64::from(self.count.div_ceil(INDEX_STRIDE)) * 8
+        start..start + self.indexed().bytes()
     }
 
     fn offsets_end(&self) -> u64 {
-        self.index().end + (self.last.0 - self.first.0 + 2) * 4
+        self.index().end + self.openings().bytes()
+    }
+
+    fn opening_slice(&self, first: Lsn, last: Lsn) -> Result<(u32, u32, u32, u32)> {
+        if first < self.first || first > last || last > self.last { return Err(malformed()); }
+        let from = (first.0 - self.first.0) as u32;
+        let to = (last.0 - self.first.0) as u32;
+        let (a, b) = self.openings().span(from, to).ok_or_else(malformed)?;
+        Ok((from, to, a, b))
     }
 
     pub fn opening_offsets(&self, first: Lsn, last: Lsn) -> Result<Range<u64>> {
-        if first < self.first || first > last || last > self.last { return Err(malformed()); }
+        let (_, _, a, b) = self.opening_slice(first, last)?;
         let start = self.index().end;
-        Ok(start + (first.0 - self.first.0) * 4..start + (last.0 - self.first.0 + 2) * 4)
+        Ok(start + u64::from(a) * 4..start + u64::from(b) * 4)
     }
 
     pub fn opening_ranges(&self, first: Lsn, last: Lsn, offsets: &[u8]) -> Result<Vec<OpeningRange>> {
-        if first < self.first || first > last || last > self.last { return Err(malformed()); }
-        let (offsets, rem) = offsets.as_chunks::<4>();
-        if !rem.is_empty() || offsets.len() as u64 != last.0 - first.0 + 2 { return Err(malformed()); }
+        let (from, to, a, b) = self.opening_slice(first, last)?;
+        let (words, rem) = offsets.as_chunks::<4>();
+        if !rem.is_empty() || words.len() != (b - a) as usize { return Err(malformed()); }
         let base = self.offsets_end();
-        offsets.windows(2).enumerate().map(|(index, ends)| {
-            let start = u32::from_be_bytes(ends[0]);
-            let end = u32::from_be_bytes(ends[1]);
-            let len = end.checked_sub(start).ok_or_else(malformed)?;
-            if end > self.opening_bytes { return Err(malformed()); }
+        (from..=to).map(|piece| {
+            let (start, end) = self.openings().interval(words, a, piece).ok_or_else(malformed)?;
+            let len = end - start;
             let range = base + u64::from(start)..base + u64::from(end);
-            if self.birth && first == self.first && index == 0 {
+            if self.birth && piece == 0 {
                 if (len as usize) < FrameOpening::MIN_GENESIS_BYTES { return Err(malformed()); }
                 Ok(OpeningRange::Genesis(range))
             } else {
@@ -127,21 +143,21 @@ impl Header {
     }
 
     pub fn seals_at(&self, index: &[u8], position: Lsn, max: usize) -> Result<Range<u64>> {
-        let (ends, rest) = index.as_chunks::<8>();
-        if !rest.is_empty() || ends.len() != self.count.div_ceil(INDEX_STRIDE) as usize
-            || ends.last().copied().map(|end| Lsn(u64::from_be_bytes(end))) != Some(self.last)
-            || !(self.first..=self.last).contains(&position)
+        let (words, rest) = index.as_chunks::<4>();
+        if !rest.is_empty() || !(self.first..=self.last).contains(&position) {
+            return Err(malformed());
+        }
+        let target = (position.0 - self.first.0) as u32;
+        let (block, before, through) = self.indexed().locate(words, target).ok_or_else(malformed)?;
+        let ordinal = block * INDEX_STRIDE;
+        let remaining = self.count.checked_sub(ordinal).ok_or_else(malformed)?;
+        if !seek::fits(ordinal, u64::from(before), self.birth && block > 0)
+            || !seek::fits(remaining.saturating_sub(INDEX_STRIDE), u64::from(self.indexed().total - through), false)
         {
             return Err(malformed());
         }
-        let block = ends.partition_point(|end| Lsn(u64::from_be_bytes(*end)) < position);
-        let ordinal = block as u32 * INDEX_STRIDE;
-        let remaining = self.count.checked_sub(ordinal).ok_or_else(malformed)?;
-        let before = if block == 0 { self.first.0.checked_sub(1).ok_or_else(malformed)? }
-            else { u64::from_be_bytes(ends[block - 1]) };
-        let through = u64::from_be_bytes(*ends.get(block).ok_or_else(malformed)?);
-        let span = through.checked_sub(before).ok_or_else(malformed)?;
-        let offset = position.0.checked_sub(before).and_then(|d| d.checked_sub(1)).ok_or_else(malformed)?;
+        let span = u64::from(through - before);
+        let offset = u64::from(target - before);
         let (skip, len) = seek::select(
             remaining.min(INDEX_STRIDE), span, offset, remaining, max, self.birth && block == 0,
         ).ok_or_else(malformed)?;
@@ -185,7 +201,7 @@ pub fn encode(genesis: &SegmentGenesis, seals: &[BatchSeal], openings: &[FrameOp
 
     let genesis_bytes = genesis.bytes();
     let mut payload = Vec::new();
-    let mut offsets = vec![0];
+    let mut offsets = Vec::with_capacity(openings.len());
     for opening in openings {
         payload.extend(opening.encode()?);
         offsets.push(u32::try_from(payload.len()).map_err(|_| malformed())?);
@@ -204,12 +220,16 @@ pub fn encode(genesis: &SegmentGenesis, seals: &[BatchSeal], openings: &[FrameOp
     bytes.extend_from_slice(&header.opening_bytes.to_be_bytes());
     bytes.push(u8::from(header.birth));
     bytes.extend_from_slice(&genesis_bytes);
-    for block in seals.chunks(INDEX_STRIDE as usize) {
-        bytes.extend_from_slice(&block.last().ok_or_else(malformed)?.last.0.to_be_bytes());
+    for (i, block) in seals.chunks(INDEX_STRIDE as usize).enumerate() {
+        let end = u32::try_from(block.last().ok_or_else(malformed)?.last.0 - start.0).map_err(|_| malformed())?;
+        if !header.indexed().append(&mut bytes, i as u32 + 1, end) { return Err(malformed()); }
     }
-    for offset in offsets { bytes.extend_from_slice(&offset.to_be_bytes()); }
+    for (i, end) in offsets.into_iter().enumerate() {
+        if !header.openings().append(&mut bytes, i as u32 + 1, end) { return Err(malformed()); }
+    }
     bytes.extend(payload);
     for seal in seals { seal.put(&mut bytes); }
+    if bytes.len() != length { return Err(malformed()); }
     Ok(bytes.into())
 }
 
@@ -300,7 +320,8 @@ pub(crate) mod tests {
             opening_bytes: 513 * FrameOpening::MIN_CONTINUING_BYTES as u32,
             birth: false,
         };
-        let index = [256u64, 512, 513].into_iter().flat_map(u64::to_be_bytes).collect::<Vec<_>>();
+        let index = [256u32, 512].into_iter().flat_map(u32::to_be_bytes).collect::<Vec<_>>();
+        assert_eq!(header.index().end - header.index().start, 8);
         let start = header.offsets_end() + u64::from(header.opening_bytes);
         let size = BATCH_SEAL_BYTES as u64;
         assert_eq!(header.seals_at(&index, Lsn(256), 2).unwrap(), start + 255 * size..start + 257 * size);
@@ -308,6 +329,32 @@ pub(crate) mod tests {
         assert_eq!(header.seals_at(&index, Lsn(513), 2).unwrap(), start + 512 * size..start + 513 * size);
         assert_eq!(header.seals_at(&index, Lsn(513), usize::MAX).unwrap(), start + 512 * size..start + 513 * size);
         assert_eq!(header.seals_at(&index, Lsn(1), 0).unwrap(), start..start);
+        for bad in [[255u32, 512], [256, 511], [257, 512], [0, 0], [512, 256]] {
+            let words = bad.into_iter().flat_map(u32::to_be_bytes).collect::<Vec<_>>();
+            assert!(header.seals_at(&words, Lsn(258), 1).is_err());
+        }
+        assert!(header.seals_at(&index[..4], Lsn(1), 1).is_err());
+        assert!(header.seals_at(&index[..7], Lsn(1), 1).is_err());
+        assert!(header.seals_at(&[index, 513u32.to_be_bytes().to_vec()].concat(), Lsn(1), 1).is_err());
+    }
+
+    #[test]
+    fn relative_sparse_end_handles_a_high_base_and_the_short_final_block() {
+        let header = Header {
+            first: Lsn(u64::MAX - 259), last: Lsn(u64::MAX), count: 257, genesis_bytes: 64,
+            opening_bytes: 260 * FrameOpening::MIN_CONTINUING_BYTES as u32, birth: false,
+        };
+        let start = header.offsets_end() + u64::from(header.opening_bytes);
+        let size = BATCH_SEAL_BYTES as u64;
+        let index = 256u32.to_be_bytes();
+        assert_eq!(header.index().end - header.index().start, 4);
+        assert_eq!(header.seals_at(&index, Lsn(u64::MAX - 4), 1).unwrap(), start + 255 * size..start + 256 * size);
+        for at in u64::MAX - 3..=u64::MAX {
+            assert_eq!(header.seals_at(&index, Lsn(at), 1).unwrap(), start + 256 * size..start + 257 * size);
+        }
+        for bad in [0u32, 255, 260, u32::MAX] {
+            assert!(header.seals_at(&bad.to_be_bytes(), header.last, 1).is_err());
+        }
     }
 
     #[test]
@@ -316,7 +363,9 @@ pub(crate) mod tests {
             first: Lsn(1), last: Lsn(7), count: 4, genesis_bytes: 64,
             opening_bytes: 7 * FrameOpening::MIN_CONTINUING_BYTES as u32, birth: false,
         };
-        let index = 7u64.to_be_bytes();
+        let index = [];
+        assert!(header.index().is_empty());
+        assert!(header.seals_at(&7u32.to_be_bytes(), Lsn(1), 1).is_err());
         let start = header.offsets_end() + u64::from(header.opening_bytes);
         let size = BATCH_SEAL_BYTES as u64;
         assert_eq!(header.seals_at(&index, Lsn(2), 1).unwrap(), start..start + 2 * size);
@@ -355,12 +404,22 @@ pub(crate) mod tests {
             "rtdb.adapter/cut-evidence",
         );
 
-        let offsets: Vec<u8> = [0u32, genesis_min, genesis_min + continuing_min, genesis_min + 2 * continuing_min]
+        let offsets: Vec<u8> = [genesis_min, genesis_min + continuing_min]
             .into_iter().flat_map(u32::to_be_bytes).collect();
         let slots = birth_pack.opening_ranges(Lsn(1), Lsn(3), &offsets).unwrap();
         assert!(matches!(slots.as_slice(), [OpeningRange::Genesis(_), OpeningRange::Continuing(_), OpeningRange::Continuing(_)]));
 
-        let short_genesis: Vec<u8> = [0u32, continuing_min, 2 * continuing_min, genesis_min + 2 * continuing_min]
+        let start = birth_pack.index().end;
+        for (first, last, a, b) in [(1, 1, 0, 4), (2, 2, 0, 8), (3, 3, 4, 8), (1, 2, 0, 8), (2, 3, 0, 8)] {
+            let (f, l) = (Lsn(first), Lsn(last));
+            assert_eq!(birth_pack.opening_offsets(f, l).unwrap(), start + a..start + b);
+            assert_eq!(birth_pack.opening_ranges(f, l, &offsets[a as usize..b as usize]).unwrap(),
+                slots[(first - 1) as usize..last as usize]);
+            assert!(birth_pack.opening_ranges(f, l, &offsets[a as usize..b as usize - 1]).is_err());
+        }
+        assert!(birth_pack.opening_ranges(Lsn(3), Lsn(3), &offsets).is_err());
+        assert!(birth_pack.opening_ranges(Lsn(3), Lsn(3), &u32::MAX.to_be_bytes()).is_err());
+        let short_genesis: Vec<u8> = [continuing_min, 2 * continuing_min]
             .into_iter().flat_map(u32::to_be_bytes).collect();
         assert_eq!(birth_pack.opening_ranges(Lsn(1), Lsn(3), &short_genesis).unwrap_err().code.name, "rtdb.adapter/cut-evidence");
 
@@ -426,6 +485,8 @@ pub(crate) mod tests {
             assert_eq!(page(&seals, 1, 1).unwrap()[0].seal, Some(first_seal));
         }
         let offsets_range = decoded_header.opening_offsets(Lsn(1), Lsn(2)).unwrap();
+        assert!(decoded_header.index().is_empty());
+        assert_eq!(offsets_range.end - offsets_range.start, 4);
         let slots = decoded_header.opening_ranges(Lsn(1), Lsn(2), &packed[offsets_range.start as usize..offsets_range.end as usize]).unwrap();
         assert_eq!(slots.len(), 2);
         let first_bytes = &packed[slots[0].range().start as usize..slots[0].range().end as usize];
@@ -439,6 +500,10 @@ pub(crate) mod tests {
         let continuing_header = Header::decode(&continuing_pack[..HEADER_BYTES as usize]).unwrap();
         assert!(!continuing_header.birth);
         let offsets_range = continuing_header.opening_offsets(Lsn(2), Lsn(2)).unwrap();
+        assert!(continuing_header.index().is_empty());
+        assert!(offsets_range.is_empty());
+        assert_eq!(continuing_header.seals_at(&[], Lsn(2), 1).unwrap().end, continuing_pack.len() as u64);
+        assert!(continuing_header.opening_ranges(Lsn(2), Lsn(2), &0u32.to_be_bytes()).is_err());
         let slots = continuing_header.opening_ranges(Lsn(2), Lsn(2), &continuing_pack[offsets_range.start as usize..offsets_range.end as usize]).unwrap();
         assert!(matches!(slots.as_slice(), [OpeningRange::Continuing(_)]));
         let bytes = &continuing_pack[slots[0].range().start as usize..slots[0].range().end as usize];
@@ -447,7 +512,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_seal_pack_refuses_the_whole_segment_encoding() {
+    fn a_seal_pack_refuses_prior_index_encodings() {
         let mut bytes = b"RTDB-SEALS\x03".to_vec();
         bytes.extend(1u64.to_be_bytes());
         bytes.extend(1u64.to_be_bytes());
@@ -455,6 +520,8 @@ pub(crate) mod tests {
         bytes.extend(64u32.to_be_bytes());
         bytes.extend((FrameOpening::MIN_CONTINUING_BYTES as u32).to_be_bytes());
         bytes.push(0);
+        assert!(Header::decode(&bytes).is_err());
+        bytes[MAGIC.len() - 1] = 4;
         assert!(Header::decode(&bytes).is_err());
     }
 

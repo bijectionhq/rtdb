@@ -4807,6 +4807,7 @@ dependencies = [
  "logkeeper",
  "logkeeper-contract",
  "logkeeper-keeper",
+ "logkeeper-law",
  "logkeeper-net",
  "logkeeper-proto",
  "logkeeper-testkit",
