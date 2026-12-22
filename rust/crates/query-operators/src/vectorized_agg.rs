@@ -1135,7 +1135,8 @@ fn accumulate_extremum<T: Copy>(
     Ok(())
 }
 
-/// Returns net delta in retained string bytes across all groups.
+/// Returns net delta in retained string bytes across all groups. Each row is decided by `extremum::replaces` over the
+/// byte order of the text, as `accumulate_extremum` decides numbers.
 fn accumulate_extremum_utf8(
     out: &mut [Option<String>],
     arr: &StringArray,
@@ -1155,16 +1156,7 @@ fn accumulate_extremum_utf8(
                 work.check_cancelled_at(row)?;
                 if filter.is_none_or(|s| s.contains(row)) && nulls.is_none_or(|n| n.is_valid(row)) {
                     let candidate = arr.value(row);
-                    let beats = match best {
-                        None => true,
-                        Some(prev) => {
-                            if is_min {
-                                candidate.as_bytes() < prev.as_bytes()
-                            } else {
-                                candidate.as_bytes() > prev.as_bytes()
-                            }
-                        }
-                    };
+                    let beats = extremum::replaces(best.map(|prev| Order::from(candidate.as_bytes().cmp(prev.as_bytes()))), is_min);
                     if beats {
                         best = Some(candidate);
                         updated = true;
@@ -1184,16 +1176,10 @@ fn accumulate_extremum_utf8(
                 if filter.is_none_or(|s| s.contains(row)) && nulls.is_none_or(|n| n.is_valid(row)) {
                     let g = g as usize;
                     let candidate = arr.value(row);
-                    let beats = match &out[g] {
-                        None => true,
-                        Some(prev) => {
-                            if is_min {
-                                candidate.as_bytes() < prev.as_bytes()
-                            } else {
-                                candidate.as_bytes() > prev.as_bytes()
-                            }
-                        }
-                    };
+                    let beats = extremum::replaces(
+                        out[g].as_ref().map(|prev| Order::from(candidate.as_bytes().cmp(prev.as_bytes()))),
+                        is_min,
+                    );
                     if beats {
                         let old_len = out[g].as_ref().map_or(0, String::len) as isize;
                         let new_len = candidate.len() as isize;
