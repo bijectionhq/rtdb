@@ -3386,6 +3386,57 @@
           "category": "possible arithmetic underflow/overflow"
         }
       ]
+    },
+    "foldable_image_drops_a_live_receipt": {
+      "defect": "An image loses rows that its floor has not expired, so a retry of a live key is decided a second time.",
+      "mutate": [
+        {
+          "file": "verification/verus/fold/foldable_log.rs",
+          "find": "if (self.dropped)(at) && at.0 <= state.floor { None }",
+          "replace": "if (self.dropped)(at) { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fold/foldable_log.rs",
+          "function": "checkpoint_sound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "foldable_image_forgets_its_floor": {
+      "defect": "An image records a lower floor than the one its rows were dropped under, so a reader takes an expired key for a new one.",
+      "mutate": [
+        {
+          "file": "verification/verus/fold/foldable_log.rs",
+          "find": "            floor: state.floor,\n            rows: |at: (int, K)| if (self.dropped)",
+          "replace": "            floor: state.floor - 1,\n            rows: |at: (int, K)| if (self.dropped)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fold/foldable_log.rs",
+          "function": "checkpoint_sound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "foldable_floor_falls": {
+      "defect": "A record of the suffix lowers the floor, so keys whose rows the image dropped are live again.",
+      "mutate": [
+        {
+          "file": "verification/verus/fold/foldable_log.rs",
+          "find": "floor: if state.floor < floor { floor } else { state.floor },",
+          "replace": "floor,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fold/foldable_log.rs",
+          "function": "step_homomorphism",
+          "category": "assertion failed"
+        }
+      ]
     }
   }
 }
