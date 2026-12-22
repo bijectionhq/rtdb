@@ -4061,7 +4061,9 @@ fn a_fired_deadline_page_names_its_pool_table_and_one_purpose_and_at_most_128_du
         purpose: "owner".into(), row_key_prefix: Bytes::from_static(b"range/"), limit: 128,
         ..Default::default()
     };
+    let one_each = proto::FiredDeadlinesRequest { pool: "pool".into(), one_per_database: true, ..Default::default() };
     assert!(DecodedFiredDeadlines::try_from(request.clone()).is_ok());
+    assert!(DecodedFiredDeadlines::try_from(one_each.clone()).is_ok(), "one due per database needs no table and no purpose");
     assert!(DecodedFiredDeadlines::try_from(proto::FiredDeadlinesRequest { row_key_prefix: Bytes::new(), ..request.clone() }).is_ok(),
         "an empty prefix selects every row key of the table");
     for invalid in [
@@ -4075,6 +4077,10 @@ fn a_fired_deadline_page_names_its_pool_table_and_one_purpose_and_at_most_128_du
         proto::FiredDeadlinesRequest { purpose: "a/b".into(), ..request.clone() },
         proto::FiredDeadlinesRequest { row_key_prefix: Bytes::from(vec![0; 4097]), ..request.clone() },
         proto::FiredDeadlinesRequest { continuation: Some(Bytes::new()), ..request.clone() },
+        proto::FiredDeadlinesRequest { one_per_database: true, ..request.clone() },
+        proto::FiredDeadlinesRequest { one_per_database: true, purpose: "owner".into(), ..one_each.clone() },
+        proto::FiredDeadlinesRequest { row_key_prefix: Bytes::from_static(b"range/"), ..one_each.clone() },
+        proto::FiredDeadlinesRequest { limit: 129, ..one_each.clone() },
     ] {
         assert_eq!(DecodedFiredDeadlines::try_from(invalid).unwrap_err().code(), tonic::Code::InvalidArgument);
     }

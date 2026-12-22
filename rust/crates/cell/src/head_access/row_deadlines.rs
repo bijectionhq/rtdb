@@ -164,7 +164,8 @@ struct RowDeadlineRead {
 /// Decides whether a caller may see one fired deadline: the caller's authority over its table and database.
 ///
 /// The paged read applies it to every index entry before the entry is counted, verified or named by a position
-/// (SHARD-v2 R30), so a refused entry never shapes a page's order, boundary or token.
+/// (SHARD-v2 R30), so a refused entry never shapes a page's order, boundary or token. The walk of databases
+/// ([`HeadAccess::fired_databases`]) passes a database at the first entry it refuses.
 #[async_trait::async_trait]
 pub trait FiredDueGate: Send {
     async fn admits(&mut self, due: &FiredDue) -> Result<bool>;
@@ -294,7 +295,7 @@ impl HeadAccess {
     /// The listed form of `due` when its database's head holds it fired and pending; forgets it when the head shows it
     /// spurious. It lists the entry before it reads the head again, and forgets only what it listed, so it never takes the
     /// entry of a deadline that a restore made pending meanwhile.
-    async fn verified_fired(&self, pool: &Pool, due: FiredDue) -> Result<Option<FiredRowDue>> {
+    pub(super) async fn verified_fired(&self, pool: &Pool, due: FiredDue) -> Result<Option<FiredRowDue>> {
         match self.fired_standing(pool, &due).await? {
             FiredStanding::Pending { writer_epoch, slot } => Ok(Some(listed(due, writer_epoch, slot))),
             FiredStanding::Undecided => Ok(None),

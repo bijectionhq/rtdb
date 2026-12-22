@@ -1592,6 +1592,17 @@ class ControlPlaneShellTests(ShellCase):
             "let want = (FIRED_DEADLINE_SCAN - examined).min(rtdb_cell_due::fired_dues::LIST_PAGE);",
             ("let want = rtdb_cell_due::fired_dues::LIST_PAGE;",),
         )
+        for law, original, mutants in (
+            ("a walk of the databases with a fire applies the caller's authority before it counts, verifies or names one",
+             "if !admits.admits(&due).await? { return Ok(FirstFired::Refused); }", ("",)),
+            ("a walk of the databases with a fire leaves a database only at a pending due or at its last entry",
+             "Ok(None) => {}", ("Ok(None) => return Ok(FirstFired::Nothing),",)),
+            ("a walk of the databases with a fire leaves a database only at a pending due or at its last entry",
+             "return Ok(FirstFired::Stopped(event));", ("return Ok(FirstFired::Nothing);",)),
+            ("a page of one fired due per database passes the common judgement and goes on at the first due it withheld",
+             "stopped.or(resume)", ("resume",)),
+        ):
+            self.check_rejected_replacements("fired-row-dues", law, original, mutants)
 
     def test_cell_account_edits_require_control_and_compare_the_revision(self):
         for law, original, mutant in (

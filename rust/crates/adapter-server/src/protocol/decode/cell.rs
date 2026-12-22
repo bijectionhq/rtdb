@@ -474,12 +474,18 @@ pub enum FiredDeadlineTable {
     Prefix(TableRef),
 }
 
+/// What a page of fired deadlines lists.
+#[derive(Debug)]
+pub enum DecodedFiredSelection {
+    Rows { table: FiredDeadlineTable, purpose: String, row_key_prefix: Bytes },
+    /// One due of each database that has one, of any table and purpose.
+    OnePerDatabase,
+}
+
 #[derive(Debug)]
 pub struct DecodedFiredDeadlines {
     pub pool: Pool,
-    pub table: FiredDeadlineTable,
-    pub purpose: String,
-    pub row_key_prefix: Bytes,
+    pub selection: DecodedFiredSelection,
     pub limit: usize,
     pub continuation: Option<Bytes>,
 }
@@ -490,25 +496,34 @@ impl TryFrom<proto::FiredDeadlinesRequest> for DecodedFiredDeadlines {
     fn try_from(request: proto::FiredDeadlinesRequest) -> Result<Self, Status> {
         use rtdb_history::row_deadline::{DEFAULT_FIRED_PAGE_SIZE, MAX_FIRED_PAGE_SIZE, valid_role};
         require(!request.pool.is_empty(), "a fired deadline page names its pool")?;
-        let table = match (request.table, request.table_prefix) {
-            (Some(table), None) => FiredDeadlineTable::Exact(due_table(Some(table))?),
-            (None, Some(prefix)) => {
+        let table = match (request.table, request.table_prefix, request.one_per_database) {
+            (Some(table), None, false) => Some(FiredDeadlineTable::Exact(due_table(Some(table))?)),
+            (None, Some(prefix), false) => {
                 require(rtdb_typed::model::typed_table(&prefix.schema, &prefix.name), "invalid typed fired deadline table prefix")?;
-                FiredDeadlineTable::Prefix(TableRef::new(prefix.schema, prefix.name))
+                Some(FiredDeadlineTable::Prefix(TableRef::new(prefix.schema, prefix.name)))
             }
-            _ => return Err(invalid_request_status("a fired deadline page names one table or one table prefix")),
+            (None, None, true) => None,
+            _ => return Err(invalid_request_status("a fired deadline page names one table, one table prefix or one due per database")),
         };
-        require(valid_role(&request.purpose), "a fired deadline page names one valid purpose")?;
-        require(request.row_key_prefix.len() <= 4096, "invalid fired deadline row key prefix")?;
+        let selection = match table {
+            Some(table) => {
+                require(valid_role(&request.purpose), "a fired deadline page names one valid purpose")?;
+                require(request.row_key_prefix.len() <= 4096, "invalid fired deadline row key prefix")?;
+                DecodedFiredSelection::Rows { table, purpose: request.purpose, row_key_prefix: request.row_key_prefix }
+            }
+            None => {
+                require(request.purpose.is_empty() && request.row_key_prefix.is_empty(),
+                    "one fired deadline per database takes no purpose or row key prefix")?;
+                DecodedFiredSelection::OnePerDatabase
+            }
+        };
         let limit = admit_page_limit(request.limit, DEFAULT_FIRED_PAGE_SIZE, MAX_FIRED_PAGE_SIZE,
             "invalid fired deadline page size")?;
         require(request.continuation.as_ref().is_none_or(|bytes| !bytes.is_empty() && bytes.len() <= *FIRED_DEADLINES_CURSOR_BYTES),
             "invalid fired deadline continuation")?;
         Ok(Self {
             pool: Pool::new(request.pool),
-            table,
-            purpose: request.purpose,
-            row_key_prefix: request.row_key_prefix,
+            selection,
             limit,
             continuation: request.continuation,
         })

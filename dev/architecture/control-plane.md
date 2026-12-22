@@ -755,7 +755,14 @@ Readers verify each admitted entry against its database's head (`HeadAccess::fir
 
 `rtdb.cell.v1` `FiredDeadlines` pages the pool index by table, purpose and row-key prefix, listing dues only for feeds the caller can read.
 A typed table-name prefix seeks the family projection under purpose, schema and table-name prefix, and uses one cursor ordered by table name, row-key head, database and event.
-Both forms apply the same feed authorization to each due before counting it, verifying it or using its position in a continuation.
+A request with `one_per_database` names no table and no purpose, and lists the first fired, unclaimed deadline of each database that has one, in database order (`HeadAccess::fired_databases`).
+It reads the names under `db/<database>/<event>` once for a page and leaves a database at its first pending deadline, so its cost follows the databases that owe work and a large backlog takes one place.
+A process that serves many databases repeats this walk to find a fire that no feed delivered to it.
+The walk rests on the write order of the index, which `rtdb_cell_due::fired_dues` states for a fire, a claim, a restore, a fork, a pool move and an erase.
+A listed due that an inherited erase withholds ends the page at that event, and the next page reads the next event of that database.
+A fork past the page's bound of opened forks starts the next page, so this form refuses no limit for its forks.
+A database whose slots cannot be decoded is passed with a warning, because its deadlines cannot be claimed either.
+Every form applies the same feed authorization to each due before counting it, verifying it or using its position in a continuation.
 An unreadable match contributes no table name, page boundary or continuation position.
 Fired-deadline pages are a discovery surface over the caller's readable feeds.
 An index page counts at most 1024 authorized entries and returns at most 128 dues.

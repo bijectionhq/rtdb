@@ -984,17 +984,33 @@ impl RegisterStore {
         if let Some(after) = after {
             register_object_key(after)?;
         }
-        self.collect_keys(prefix, after, limit).await
+        self.collect_names(prefix, limit, |key| {
+            (key.starts_with(prefix) && after.is_none_or(|after| key > after)).then_some(key)
+        }).await
+    }
+
+    /// At most `limit` names directly under the directory `prefix` (which ends in `/`) that hold a key below them, strictly
+    /// after `after`, in name order. It scans the listing once and keeps at most `limit` names, however many keys one holds.
+    pub async fn list_directories(&self, prefix: &str, after: Option<&str>, limit: usize) -> Result<Vec<String>> {
+        if limit == 0 {
+            return Ok(Vec::new());
+        }
+        self.collect_names(prefix, limit, |key| {
+            let (name, _) = key.strip_prefix(prefix)?.split_once('/')?;
+            after.is_none_or(|after| name > after).then_some(name)
+        }).await
     }
 
     /// Lists every key under `prefix` in key order, forwarding each native cursor once.
     pub async fn list_all(&self, prefix: &str) -> Result<Vec<String>> {
-        self.collect_keys(prefix, None, usize::MAX).await
+        self.collect_names(prefix, usize::MAX, |key| key.starts_with(prefix).then_some(key)).await
     }
 
-    async fn collect_keys(&self, prefix: &str, after: Option<&str>, limit: usize) -> Result<Vec<String>> {
+    async fn collect_names(
+        &self, prefix: &str, limit: usize, select: impl for<'k> Fn(&'k str) -> Option<&'k str> + Send,
+    ) -> Result<Vec<String>> {
         let directory = prefix.rsplit_once('/').map(|(directory, _)| register_object_key(directory)).transpose()?;
-        let mut keys = BTreeSet::new();
+        let mut names = BTreeSet::new();
         let mut cursors = rtdb_blob::object::ListingCursors::default();
         let mut continuation = None;
         let context = self.context.current();
@@ -1009,11 +1025,11 @@ impl RegisterStore {
             ).await.map_err(read_error)?;
             for meta in page.entries {
                 let key = meta.key.as_str();
-                if key.starts_with(prefix) && after.is_none_or(|after| key > after) {
+                if let Some(name) = select(key) {
                     register_object_key(key)?;
-                    keys.insert(meta.key.to_string());
-                    if keys.len() > limit {
-                        keys.pop_last();
+                    names.insert(name.to_owned());
+                    if names.len() > limit {
+                        names.pop_last();
                     }
                 }
             }
@@ -1022,7 +1038,7 @@ impl RegisterStore {
                 .map_err(|error| Anomaly::from_code(crate::errors::STORE, error.to_string()))?;
             continuation = Some(next);
         }
-        Ok(keys.into_iter().collect())
+        Ok(names.into_iter().collect())
     }
 }
 
@@ -1683,6 +1699,18 @@ mod tests {
         store.delete("rtdb/pool/p/a").await.unwrap();
         store.delete("rtdb/pool/p/a").await.unwrap();
         assert_eq!(store.list_all("rtdb/pool/p/").await.unwrap(), ["rtdb/pool/p/b", "rtdb/pool/p/c", "rtdb/pool/p/d"]);
+    }
+
+    #[tokio::test]
+    async fn listing_directories_names_each_once_however_many_keys_it_holds() {
+        let store = RegisterStore::in_memory();
+        for key in ["b/1", "a/1", "a/2", "a/3", "c/1", "plain"] {
+            store.create(&format!("rtdb/pool/p/{key}"), &b"x"[..]).await.unwrap();
+        }
+        store.create("rtdb/pool/q/z/1", &b"x"[..]).await.unwrap();
+        assert_eq!(store.list_directories("rtdb/pool/p/", None, 2).await.unwrap(), ["a", "b"]);
+        assert_eq!(store.list_directories("rtdb/pool/p/", Some("a"), 8).await.unwrap(), ["b", "c"]);
+        assert!(store.list_directories("rtdb/pool/p/", Some("c"), 8).await.unwrap().is_empty());
     }
 
     #[tokio::test]

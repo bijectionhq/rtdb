@@ -9,6 +9,7 @@ use rtdb_database::{delivery::cleared::Judged, read_progress::InflightBasis};
 use rtdb_history::row_deadline::{RowAddress, Slot};
 use rtdb_log::deadline::RowDeadlineHead;
 use rtdb_row_deadlines::RowDeadlineIndex;
+use rtdb_value::error::Kind;
 
 use super::*;
 
@@ -98,7 +99,7 @@ impl HeadAccess {
     /// The page opens at most [`FORK_OPENS_PER_PAGE`] forks. It leaves out the ones past that and names them.
     ///
     /// A database with no open head here or no birth record is left out whole, and so is such a member while it is
-    /// quarantined, moving or entering or leaving a suspension.
+    /// quarantined, moving or entering or leaving a suspension, and a database whose head or rows cannot be decoded.
     pub async fn clear_deadlines<D: ListedDeadline>(
         &self, reader: &SealedChangesReader, pool: &str, listed: Vec<D>,
     ) -> Result<Cleared<StandingDeadlines<D>>> {
@@ -113,7 +114,15 @@ impl HeadAccess {
         let mut beyond = BTreeSet::new();
         let mut opens = FORK_OPENS_PER_PAGE;
         for (db, places) in databases {
-            match self.judge_database(reader, &pool, db, &listed, &places, &mut opens).await? {
+            let judgement = match self.judge_database(reader, &pool, db, &listed, &places, &mut opens).await {
+                // It answers no read of its rows either, and it must not end the page of every other database.
+                Err(error) if matches!(error.kind, Kind::Fault(_)) => {
+                    tracing::warn!(database = %db, code = %error.code.name, "The listed deadlines of a database cannot be judged");
+                    Judgement::Unjudged
+                }
+                judgement => judgement?,
+            };
+            match judgement {
                 Judgement::Judged(database) => { judged.insert(db, database); }
                 Judgement::Unjudged => { unjudged.insert(db); }
                 Judgement::Beyond => { beyond.insert(db); }

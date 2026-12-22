@@ -2910,14 +2910,17 @@ entity FiredDeadlinePage {
     -- One page of rtdb.cell.v1 FiredDeadlines selects fired, unclaimed row deadlines by exact table or typed table-name prefix within a schema, a purpose, and a row-key prefix.
     -- It seeks the fired index by exact table and purpose, or by purpose, schema and table prefix; it reads no armed deadlines, due queue, or databases without a candidate fire.
     -- The family projection is filled from existing fired index entries before prefix reads admit; new fires write both projections before publication.
+    -- A selection of one due per database names no table or purpose, seeks the index by database, and lists the first pending due by event of each database that has one.
+    -- It leaves a database at that due, so a large backlog delays no database after it, and it rests on the entry standing before its fire can be claimed (FiredIndexHoldsEveryPendingFire).
+    -- A due withheld because its row does not stand ends that page there, and the next page reads the next event of the same database.
     -- It counts at most 1024 authorized entries and lists at most limit dues, each verified against the head that owns its slot (AReaderForgetsOnlyASpuriousEntry).
-    -- Exact and prefix selections require a capability of this cell and pool and admit each matching table's due only when that capability reads its database feed.
-    -- Both selections also require unrestricted row visibility before cursor decoding or index access.
+    -- Every selection requires a capability of this cell and pool and admits each matching table's due only when that capability reads its database feed.
+    -- Every selection also requires unrestricted row visibility before cursor decoding or index access.
     -- A restricted caller receives Unsupported(row-visibility) with NotApplied.
     -- Unreadable entries are skipped before counting, verification or choosing a resume position, so they contribute no table names, page boundaries or continuation positions.
     -- FiredDeadlines is discovery of readable dues, so omitting unreadable matches preserves its contract.
     -- R18 decision reads must refuse when an unreadable protected row could affect the decision (trust.allium).
-    -- Pages follow index key order: the row key's first 128 bytes, database and event, with table name first for a prefix selection.
+    -- Pages follow index key order: the row key's first 128 bytes, database and event, with table name first for a prefix selection, and database order for one due per database.
     -- One continuation binds the full selection and resumes strictly after the last entry counted.
     -- R83: register-backed continuation bounds account for the full position and the fields of the cursor encoding.
     -- A page sequence is no snapshot: a readable deadline fired and unclaimed for the whole sequence is listed exactly once; one that fires or is claimed while it runs may be listed or not.

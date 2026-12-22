@@ -547,7 +547,7 @@ rule FamilyReadAdmitsCommittedErase {
 -- The head's slots reflect the database's own erases, and a member that inherits erases has each row read under the family mask in force before the page leaves.
 -- A database that cannot be judged has none of its deadlines listed, and a pool feed page names it as clipped.
 -- One page opens at most FORK_OPENS_PER_PAGE forks that the node does not already follow.
--- Past that bound an armed or fired page refuses DeadlinePageForks for a retry with a smaller limit, and a pool feed page names the forks as clipped.
+-- Past that bound an armed or fired page refuses DeadlinePageForks for a retry with a smaller limit, a page of one fired due per database ends before the first such fork, and a pool feed page names the forks as clipped.
 -- A logical census confirms the masks behind its totals after its last head read and refuses MasksChanged when an erase is ahead of them.
 -- The exempt replies are the directory of routes, scopes, positions and seals, a fork's stated filter, a footprint's bytes, the fence enrollments, the database's history floors, the global generations, the fence register, the owner counters, a reaction's lane and layout, an index's build coverage, and a census register without totals: each says nothing about a row.
 -- A live feed takes the closure when it opens and ends IncompleteHistory once an inherited unit mask advances, since an inherited mask has no position on its line.

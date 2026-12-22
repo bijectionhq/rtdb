@@ -1374,6 +1374,35 @@ async fn the_pool_lists_fired_unclaimed_deadlines_by_table_purpose_and_prefix_un
     assert!(registers.fired_dues().of_database(&pool, db, 16).await.unwrap().contains(&in_flight),
         "an entry whose fire may still land is kept");
 
+    // Two more idle databases. The first one's oldest entry is a lost fire, and the second one's only entry is one.
+    let idle = [Db(Uuid::from_u128(8)), Db(Uuid::from_u128(9))];
+    for (at, &other) in idle.iter().enumerate() {
+        let due = timer(b"range/idle", "lease", 30 + at as u128);
+        let log = logs.database(other.0);
+        let created = log.create(Bytes::from_static(b"root")).await.unwrap();
+        let lost = FiredDue { db: other, timer: timer(b"range/lost", "owner", 10) };
+        registers.fired_dues().record(&pool, &lost).await.unwrap();
+        if at == 0 {
+            let index = RowDeadlineIndex::new(registers.directory().shared().objects(), &memory, "cell", other);
+            let mut slots = Slots::default();
+            slots.edit("lease", Edit::Set { at_micros: 0 }, || due.event_id).unwrap();
+            let roots = index.stage_rows(RowDeadlineRoots::default(), BTreeMap::from([(row_of(&due), slots)])).await.unwrap();
+            log.compare_row_deadline_roots(created, roots).await.unwrap();
+            arm(&registers, &pool, other, &due, "test").await.unwrap();
+            assert!(fire(&registers, &logs, &DueMarker::of_row_deadline(pool.clone(), other, &due)).await.unwrap());
+        }
+    }
+    let (mut named, mut resume) = (Vec::new(), None);
+    loop {
+        let page = heads.fired_databases(pool.as_str(), resume.as_ref(), 1, AdmitAll).await.unwrap();
+        assert!(page.dues.len() <= 1);
+        named.extend(page.dues.into_iter().map(|due| (due.db, due.row.slot.armed.event_id.as_u128())));
+        match page.resume { Some(next) => resume = Some(next), None => break }
+    }
+    assert_eq!(named, [(db, 1), (idle[0], 30)], "each database with a pending fire once, whatever its table, purpose and backlog");
+    assert!(registers.fired_dues().of_database(&pool, idle[1], 16).await.unwrap().is_empty(), "a lost fire names no database again");
+    registers.fired_dues().forget_database(&pool, idle[0]).await.unwrap();
+
     // A claim (a cancel) whose writer never forgot its entry: a reader finds it spurious and forgets it.
     // A re-arm whose writer told the pool: the entry is gone before any reader looks.
     let head = log.head().await.unwrap();

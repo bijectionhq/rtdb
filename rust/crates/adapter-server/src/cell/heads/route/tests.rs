@@ -2727,6 +2727,7 @@ use rtdb_row_deadlines::{DueTarget, RowDeadlineIndex, RowDeadlineTimer};
     let request = proto::FiredDeadlinesRequest {
         pool: pool.to_string(), table: None, table_prefix: Some(proto::Table { schema: "app".into(), name: "leases_".into() }),
         purpose: purpose.into(), row_key_prefix: Bytes::new(), continuation: None, limit: 1, writer_epoch: None,
+        one_per_database: false,
     };
     let (first, release) = backend.fired_deadlines(request.clone().try_into().unwrap()).await.unwrap();
     assert_eq!(release.windows().len(), 2);
@@ -2738,6 +2739,25 @@ use rtdb_row_deadlines::{DueTarget, RowDeadlineIndex, RowDeadlineTimer};
     let Some(Remainder::Continuation(continuation)) = first.remainder else { panic!("expected a continuation"); };
     let cursor = proto::FiredDeadlinesCursor::decode(continuation.clone()).unwrap();
     assert!(cursor.after.ends_with(&Uuid::from_u128(2).simple().to_string()));
+
+    let one_each = proto::FiredDeadlinesRequest { pool: pool.to_string(), one_per_database: true, limit: 1, ..Default::default() };
+    assert!(backend.fired_deadlines(proto::FiredDeadlinesRequest {
+        continuation: Some(continuation.clone()), ..one_each.clone()
+    }.try_into().unwrap()).await.is_err(), "a continuation belongs to its selection");
+    let (mut names, mut page) = (Vec::new(), one_each.clone());
+    loop {
+        let answer = backend.fired_deadlines(page.try_into().unwrap()).await.unwrap().0.split().0;
+        names.extend(answer.dues.into_iter().map(|due| due.address.unwrap().table.unwrap().name));
+        match answer.remainder.unwrap() {
+            Remainder::Continuation(next) => {
+                let after = proto::FiredDeadlinesCursor::decode(next.clone()).unwrap().after;
+                assert!(after.starts_with("61"), "a token names no database outside the caller's range: {after}");
+                page = proto::FiredDeadlinesRequest { continuation: Some(next), ..one_each.clone() };
+            }
+            Remainder::Complete(_) => break,
+        }
+    }
+    assert_eq!(names, ["leases_b", "leases_d"], "the databases with a fire that the caller reads, without naming a table or purpose");
 
     let last = backend.fired_deadlines(proto::FiredDeadlinesRequest {
         continuation: Some(continuation), limit: 2, ..request

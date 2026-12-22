@@ -1,7 +1,7 @@
 use rtdb_history::row_deadline::{FiredKey, RowRange};
 use prost::Message;
 use rtdb_cell::head_access::{PendingResume, PendingRowDuesError, PendingRowPosition, PendingScope, PendingWatermark, SealedChangesError};
-use rtdb_cell::head_access::{ArmedDeadlinePosition, Db, FiredDue, FiredDueGate, FiredDuePosition, FiredRowDue, FiredSelection, FiredTables, HeadAccess, ListedDeadline, Pool, RowDeadlineTimer, StandingDeadlines};
+use rtdb_cell::head_access::{ArmedDeadlinePosition, Db, FiredDatabasePage, FiredDatabasePosition, FiredDue, FiredDueGate, FiredDuePosition, FiredRowDue, FiredSelection, FiredTables, HeadAccess, ListedDeadline, Pool, RowDeadlineTimer, StandingDeadlines};
 use rtdb_database::feeds::ExpiredRestore;
 use rtdb_trust::trust_roots::AdmittedCapability;
 use rtdb_value::{id::TableRef, labels::ReaderScope, timestamp::Timestamp};
@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use crate::protocol::pages::{cursor_expired, sealed_exactly};
 use crate::cell::row_due::RowDueStatement;
-use crate::protocol::{PendingRowDuesResponse, decode::cell::FiredDeadlineTable};
+use crate::protocol::{PendingRowDuesResponse, decode::cell::{DecodedFiredSelection, FiredDeadlineTable}};
 
 use super::*;
 
@@ -203,6 +203,31 @@ pub(super) fn admit_deadline_disclosure(capability: &AdmittedCapability) -> Repl
         .map_err(|_| Reason::Unsupported(proto::refusal::Unsupported { feature: rtdb_auth::ROW_VISIBILITY.into() }))
 }
 
+/// Lists a due only where the capability reads the feed of its database, which covers every table and purpose there.
+struct CapabilityGate<'a> {
+    access: &'a HeadAccess,
+    capability: &'a AdmittedCapability,
+    member: Option<rtdb_domain::tenant::TenantMember<'a>>,
+    now: logkeeper_contract::effects::WallTime,
+    readable: std::collections::BTreeMap<Db, bool>,
+}
+
+#[async_trait::async_trait]
+impl FiredDueGate for CapabilityGate<'_> {
+    async fn admits(&mut self, due: &FiredDue) -> rtdb_value::error::Result<bool> {
+        // Read authority for the due's table is the same feed right as for an exact selection.
+        let db = due.db;
+        if let Some(&known) = self.readable.get(&db) { return Ok(known); }
+        let birth_key = self.access.admitted_birth_feed_key(db.0, self.member).await?;
+        let reads = match birth_key.as_deref() {
+            Some(birth_key) => self.capability.rights_on(AccessTarget::FeedOf { id: *db.0.as_bytes(), birth_key }, self.now)?.contains(Right::Read),
+            None => false,
+        };
+        self.readable.insert(db, reads);
+        Ok(reads)
+    }
+}
+
 impl BoundHeads {
     fn admit_deadline_discovery(&self, pool: &Pool) -> Reply<(&pool_watch::PoolWatch, &AdmittedCapability)> {
         if self.writer_epoch.is_some() { return Err(Reason::Forbidden(Empty {})); }
@@ -282,56 +307,53 @@ impl BoundHeads {
         Ok((closure.over(proto::ArmedDeadlinesPage { deadlines, remainder: Some(remainder) }), release))
     }
 
-    /// One page of fired deadlines in the selected table or typed table prefix.
-    /// Both selections list only dues whose database feeds the caller can read.
+    /// One page of fired deadlines in the selected table or typed table prefix, or of one deadline per database.
+    /// Every selection lists only dues whose database feeds the caller can read.
     pub(super) async fn read_fired_deadlines(&self, request: DecodedFiredDeadlines) -> Reply<(Cleared<proto::FiredDeadlinesPage>, AnswerRelease)> {
         let (watch, capability) = self.admit_deadline_discovery(&request.pool)?;
-        let table = match &request.table {
-            FiredDeadlineTable::Exact(table) => FiredTables::Exact(table),
-            FiredDeadlineTable::Prefix(table) => FiredTables::Prefix(table),
-        };
         let now = watch.wall.now();
-        let selection = FiredSelection { table, purpose: &request.purpose, row_key_prefix: &request.row_key_prefix };
         let binding = fired_binding(&request, self.heads.access.cell());
-        let resume = request.continuation.as_deref().map(|bytes| decode_fired_cursor(bytes, &binding)).transpose()?;
-        struct CapabilityGate<'a> {
-            access: &'a HeadAccess,
-            capability: &'a rtdb_trust::trust_roots::AdmittedCapability,
-            member: Option<rtdb_domain::tenant::TenantMember<'a>>,
-            now: logkeeper_contract::effects::WallTime,
-            readable: std::collections::BTreeMap<Db, bool>,
-        }
-        #[async_trait::async_trait]
-        impl FiredDueGate for CapabilityGate<'_> {
-            async fn admits(&mut self, due: &FiredDue) -> rtdb_value::error::Result<bool> {
-                // Read authority for the due's table is the same feed right as for an exact selection.
-                let db = due.db;
-                if let Some(&known) = self.readable.get(&db) { return Ok(known); }
-                let birth_key = self.access.admitted_birth_feed_key(db.0, self.member).await?;
-                let reads = match birth_key.as_deref() {
-                    Some(birth_key) => self.capability.rights_on(AccessTarget::FeedOf { id: *db.0.as_bytes(), birth_key }, self.now)?.contains(Right::Read),
-                    None => false,
-                };
-                self.readable.insert(db, reads);
-                Ok(reads)
-            }
-        }
+        let after = request.continuation.as_deref().map(|bytes| decode_fired_cursor(bytes, &binding)).transpose()?;
         let admits = CapabilityGate {
             access: &self.heads.access, capability, member: self.principal.tenant_member(), now,
             readable: std::collections::BTreeMap::new(),
         };
+        let DecodedFiredSelection::Rows { table, purpose, row_key_prefix } = &request.selection else {
+            let resume = after.map(|name| FiredDatabasePosition::from_name(&name).ok_or_else(invalid_cursor)).transpose()?;
+            let FiredDatabasePage { dues, resume } = self.heads.access
+                .fired_databases(request.pool.as_str(), resume.as_ref(), request.limit, admits)
+                .await.map_err(|error| refusal(&error))?;
+            let listed: Vec<_> = dues.iter().map(|due| (due.db, due.row.slot.armed.event_id)).collect();
+            let (standing, closure) = self.heads.clear_deadlines(request.pool.as_str(), dues).await?.split();
+            let (standing, stopped) = standing.through_first_withheld(&listed);
+            let resume = stopped.or(resume).map(|position| position.name());
+            return self.fired_page(watch, &request.pool, standing, closure, resume, binding).await;
+        };
+        let table = match table {
+            FiredDeadlineTable::Exact(table) => FiredTables::Exact(table),
+            FiredDeadlineTable::Prefix(table) => FiredTables::Prefix(table),
+        };
+        let selection = FiredSelection { table, purpose, row_key_prefix };
+        let resume = after.map(|name| FiredDuePosition::from_name(name).ok_or_else(invalid_cursor)).transpose()?;
         let page = self.heads.access.fired_row_deadlines(request.pool.as_str(), &selection, resume.as_ref(), request.limit, admits)
             .await.map_err(|error| refusal(&error))?;
         let (standing, closure) = self.heads.clear_deadlines(request.pool.as_str(), page.dues).await?.split();
         let standing = standing.within_bound().map_err(|error| refusal(&error))?;
+        self.fired_page(watch, &request.pool, standing, closure, page.resume.map(|position| position.name().to_owned()), binding).await
+    }
+
+    async fn fired_page(
+        &self, watch: &pool_watch::PoolWatch, pool: &Pool, standing: StandingDeadlines<FiredRowDue>, closure: Cleared<()>,
+        resume: Option<String>, binding: Bytes,
+    ) -> Reply<(Cleared<proto::FiredDeadlinesPage>, AnswerRelease)> {
         let disclosed: std::collections::BTreeSet<_> = standing.deadlines.iter().map(|(due, _)| due.db.0).collect();
         let dues = standing.deadlines.into_iter()
             .map(|(due, lineage)| watch.wire_row_due(&self.heads, &self.principal, due, lineage)).collect::<Reply<_>>()?;
-        let remainder = match page.resume {
-            Some(resume) => proto::fired_deadlines_page::Remainder::Continuation(encode_fired_cursor(&resume, binding)),
+        let remainder = match resume {
+            Some(after) => proto::fired_deadlines_page::Remainder::Continuation(encode_fired_cursor(after, binding)),
             None => proto::fired_deadlines_page::Remainder::Complete(Empty {}),
         };
-        let release = self.deadline_release(&request.pool, disclosed).await?;
+        let release = self.deadline_release(pool, disclosed).await?;
         Ok((closure.over(proto::FiredDeadlinesPage { dues, remainder: Some(remainder) }), release))
     }
 }
@@ -340,11 +362,17 @@ impl BoundHeads {
 fn fired_binding(request: &DecodedFiredDeadlines, cell: &str) -> Bytes {
     let mut digest = Sha256::new();
     digest.update(b"rtdb.cell.v1/fired-deadlines\0");
-    for part in [cell.as_bytes(), request.pool.as_str().as_bytes(), request.purpose.as_bytes(), request.row_key_prefix.as_ref()] {
+    let (table, purpose, row_key_prefix) = match &request.selection {
+        DecodedFiredSelection::Rows { table, purpose, row_key_prefix } => (Some(table), purpose.as_bytes(), row_key_prefix.as_ref()),
+        DecodedFiredSelection::OnePerDatabase => (None, &b""[..], &b""[..]),
+    };
+    for part in [cell.as_bytes(), request.pool.as_str().as_bytes(), purpose, row_key_prefix] {
         digest.update((part.len() as u64).to_be_bytes());
         digest.update(part);
     }
-    let table = match &request.table {
+    // Every other selection names a purpose, so its empty one already tells this selection apart.
+    let Some(table) = table else { return Bytes::copy_from_slice(&digest.finalize()) };
+    let table = match table {
         FiredDeadlineTable::Exact(table) => table,
         FiredDeadlineTable::Prefix(prefix) => {
             digest.update(b"table-prefix\0");
@@ -355,14 +383,15 @@ fn fired_binding(request: &DecodedFiredDeadlines, cell: &str) -> Bytes {
     Bytes::copy_from_slice(&digest.finalize())
 }
 
-fn encode_fired_cursor(resume: &FiredDuePosition, binding: Bytes) -> Bytes {
-    proto::FiredDeadlinesCursor { selection_digest: binding, after: resume.name().to_owned() }.encode_to_vec().into()
+fn encode_fired_cursor(after: String, binding: Bytes) -> Bytes {
+    proto::FiredDeadlinesCursor { selection_digest: binding, after }.encode_to_vec().into()
 }
 
-fn decode_fired_cursor(bytes: &[u8], binding: &Bytes) -> Reply<FiredDuePosition> {
+/// The position a continuation of this very selection names, which the selection's own index parses.
+fn decode_fired_cursor(bytes: &[u8], binding: &Bytes) -> Reply<String> {
     let cursor = proto::FiredDeadlinesCursor::decode(bytes).map_err(|_| invalid_cursor())?;
     if &cursor.selection_digest != binding { return Err(invalid_cursor()); }
-    FiredDuePosition::from_name(cursor.after).ok_or_else(invalid_cursor)
+    Ok(cursor.after)
 }
 
 /// The digest an armed-deadline continuation is bound to: the cell, pool, window and row selection of its request.
@@ -606,22 +635,24 @@ mod tests {
             purpose: "owner".into(), row_key_prefix: Bytes::from_static(b"range/"),
             ..Default::default()
         };
-        let position = FiredDuePosition::from_name("k72616e67652f61.0123.4567".into()).unwrap();
+        let position = "k72616e67652f61.0123.4567".to_owned();
         let binding = fired_binding(&DecodedFiredDeadlines::try_from(request.clone()).unwrap(), "cell");
         assert_eq!(rtdb_value::ordered_hex::hex_bytes(&binding), "6895b95e4e0db28acfdba56f24473705ce0b605bab3bef4a6321654b314d272b");
-        let opaque = encode_fired_cursor(&position, binding.clone());
+        let opaque = encode_fired_cursor(position.clone(), binding.clone());
         assert_eq!(decode_fired_cursor(&opaque, &binding), Ok(position));
         for other in [
             proto::FiredDeadlinesRequest { row_key_prefix: Bytes::from_static(b"range/x"), ..request.clone() },
             proto::FiredDeadlinesRequest { purpose: "lease".into(), ..request.clone() },
             proto::FiredDeadlinesRequest { pool: "other".into(), ..request.clone() },
             proto::FiredDeadlinesRequest { table: Some(proto::Table { schema: "app".into(), name: "leases".into() }), ..request.clone() },
+            proto::FiredDeadlinesRequest { pool: "pool".into(), one_per_database: true, ..Default::default() },
         ] {
             assert!(decode_fired_cursor(&opaque, &fired_binding(&DecodedFiredDeadlines::try_from(other.clone()).unwrap(), "cell")).is_err());
         }
         assert!(decode_fired_cursor(&opaque, &fired_binding(&DecodedFiredDeadlines::try_from(request.clone()).unwrap(), "elsewhere")).is_err());
-        let forged = proto::FiredDeadlinesCursor { selection_digest: binding.clone(), after: "../due-item".into() }.encode_to_vec();
-        assert!(decode_fired_cursor(&forged, &binding).is_err());
+        for forged in ["../due-item", "k/a"] {
+            assert!(FiredDuePosition::from_name(forged.into()).is_none() && FiredDatabasePosition::from_name(forged).is_none());
+        }
     }
 
     #[test]
@@ -630,9 +661,9 @@ mod tests {
         let request = proto::FiredDeadlinesRequest {
             pool: "pool".into(), purpose: "owner".into(), table_prefix: Some(prefix.clone()), ..Default::default()
         };
-        let position = FiredDuePosition::from_name("t6c65617365735f312e.k0a.0123.4567".into()).unwrap();
+        let position = "t6c65617365735f312e.k0a.0123.4567".to_owned();
         let binding = fired_binding(&DecodedFiredDeadlines::try_from(request.clone()).unwrap(), "cell");
-        let opaque = encode_fired_cursor(&position, binding.clone());
+        let opaque = encode_fired_cursor(position.clone(), binding.clone());
         assert_eq!(decode_fired_cursor(&opaque, &binding), Ok(position));
         let exact = proto::FiredDeadlinesRequest { table: Some(prefix), table_prefix: None, ..request.clone() };
         assert!(decode_fired_cursor(&opaque, &fired_binding(&DecodedFiredDeadlines::try_from(exact.clone()).unwrap(), "cell")).is_err());

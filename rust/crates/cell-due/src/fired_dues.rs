@@ -6,7 +6,7 @@
 //!
 //! - `row/<table digest>/<purpose>/k<row key head, hex>.<db>.<event>`, which pages one table's and one purpose's fired
 //!   deadlines in row-key order, so a row-key prefix is a key prefix; and
-//! - `db/<db>/<event>`, which names one database's fired deadlines; and
+//! - `db/<db>/<event>`, which names one database's fired deadlines, and by its directories every database that has one; and
 //! - `family/<purpose>/<schema>/t<table name, hex>.k<row key head, hex>.<db>.<event>` for a typed table-name prefix.
 //!
 //! It is a superset of the authority, never a subset, by the order of its writes:
@@ -18,17 +18,32 @@
 //!   for a head read after the listing. So an older judgement never takes the entry a later publication relies on
 //!   (`RTDB.Erase.DeadlineTimers.a_named_slot_is_found`).
 //!
+//! So a reader that walks the databases of `db/` ([`FiredDues::databases`]) finds every database whose served head holds a
+//! fired, unclaimed deadline, whatever the reader missed before. `db/` is the strongest of the three: its key is written
+//! first and deleted last, so it holds an entry whenever another does. Where the head names the slot before the entry is
+//! written, no caller can reach the database yet:
+//! - a fork's head holds the fires it inherits before [`crate::due_runner::row_deadlines::arm_fork`] records them, and the
+//!   birth answers only afterwards. A birth that stopped is repeated, or its unbound database is dropped;
+//! - a pool move adopts the head in the destination before it records there, and publishes the route only afterwards. Until
+//!   then the source keeps its entries, and a move that stopped is finished by its record;
+//! - a restore of a parked database arms and records before its head is exposed, and is answered after it reconciled.
+//!
+//! An erase ends the slots of its rows in the head that commits it and forgets their entries only afterwards, so it hides
+//! no other deadline of the database. A database that is ended serves no claim, and its entries go.
+//!
 //! An entry a lost fire CAS, a crashed claim or an undone fire left behind is spurious: a reader verifies every entry
 //! against its database's head and forgets one whose slot no longer holds that event.
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use uuid::Uuid;
+
 use rtdb_row_deadlines::RowDeadlineTimer;
 use rtdb_blob::Tag;
 use rtdb_store::register::{CasOutcome, Db, Pool, RegisterStore, check_component, decode_envelope, encode_envelope};
 use rtdb_typed::model::typed_table;
-use rtdb_value::{error::Result, id::TableRef};
+use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
 
 use rtdb_cell_records::records::ControlFamily;
 use crate::selected_move::SelectedMove;
@@ -94,6 +109,35 @@ impl FiredDuePosition {
     }
 
     pub fn name(&self) -> &str { &self.after }
+}
+
+/// Where a walk of the databases that have an entry stopped.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FiredDatabasePosition {
+    /// The walk is done with this database and every one before it.
+    Past(Db),
+    /// The walk is done with the entries of this database through this event, and with every database before it.
+    Within(Db, Uuid),
+}
+
+impl FiredDatabasePosition {
+    /// The position at which `db` is read from its first entry. No event has the nil id.
+    pub fn at(db: Db) -> Self { Self::Within(db, Uuid::nil()) }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        let id = |text: &str| Uuid::try_parse(text).ok().filter(|id| id.simple().to_string() == text);
+        match name.split_once('.') {
+            None => id(name).map(|db| Self::Past(Db(db))),
+            Some((db, event)) => Some(Self::Within(Db(id(db)?), id(event)?)),
+        }
+    }
+
+    pub fn name(&self) -> String {
+        match self {
+            Self::Past(db) => db.to_string(),
+            Self::Within(db, event) => format!("{db}.{}", event.simple()),
+        }
+    }
 }
 
 /// One index entry: its name in the selection's directory and its body if it still exists.
@@ -212,6 +256,29 @@ impl FiredDues<'_> {
         Ok(entries)
     }
 
+    /// The databases with an entry in `pool`, strictly after `after`, by id, at most `limit`. It costs one scan of the
+    /// names under `db/`, so it follows the fired, unclaimed deadlines and not the databases of the pool.
+    pub async fn databases(&self, pool: &Pool, after: Option<Db>, limit: usize) -> Result<Vec<Db>> {
+        let prefix = ControlFamily::FiredRowDues.prefix(pool.as_str(), &["db"])?.into_string();
+        let after = after.map(|db| db.to_string());
+        self.store.list_directories(&prefix, after.as_deref(), limit).await?.iter()
+            .map(|name| parsed(name).map(Db)).collect()
+    }
+
+    /// The events of `db`'s entries in `pool`, strictly after `after`, in order, at most `limit`.
+    pub async fn events(&self, pool: &Pool, db: Db, after: Option<Uuid>, limit: usize) -> Result<Vec<Uuid>> {
+        let prefix = ControlFamily::FiredRowDues.prefix(pool.as_str(), &["db", &db.to_string()])?.into_string();
+        let after = after.map(|event| format!("{prefix}{}", event.simple()));
+        self.store.list(&prefix, after.as_deref(), limit).await?.iter()
+            .map(|key| parsed(&key[prefix.len()..])).collect()
+    }
+
+    /// The entry of one event of `db`, if it is still there.
+    pub async fn entry(&self, pool: &Pool, db: Db, event: Uuid) -> Result<Option<FiredDue>> {
+        self.store.get_tagged(&db_key(pool, db, event)?).await?
+            .map(|(bytes, _)| decode_envelope(FIRED_FORMAT, &bytes)).transpose()
+    }
+
     /// Every entry of `db` in `pool`, at most `limit`, by event.
     pub async fn of_database(&self, pool: &Pool, db: Db, limit: usize) -> Result<Vec<FiredDue>> {
         let prefix = ControlFamily::FiredRowDues.prefix(pool.as_str(), &["db", &db.to_string()])?.into_string();
@@ -318,7 +385,13 @@ fn family_key(pool: &Pool, due: &FiredDue) -> Result<Option<String>> {
     Ok(Some(ControlFamily::FiredRowDues.key(pool.as_str(), &["family", &due.timer.role, &table.schema, &name])?.into_string()))
 }
 
-fn db_key(pool: &Pool, db: Db, event_id: uuid::Uuid) -> Result<String> {
+fn parsed(name: &str) -> Result<Uuid> {
+    Uuid::try_parse(name).map_err(|_| {
+        Anomaly::from_code(rtdb_store::errors::KEY, format!("Not a database or event in the fired index: {name:?}"))
+    })
+}
+
+fn db_key(pool: &Pool, db: Db, event_id: Uuid) -> Result<String> {
     Ok(ControlFamily::FiredRowDues.key(pool.as_str(), &["db", &db.to_string(), &event_id.simple().to_string()])?.into_string())
 }
 
@@ -346,7 +419,6 @@ fn hex(bytes: &[u8]) -> String {
 mod tests {
     use super::*;
     use crate::due_store::DueStore;
-    use uuid::Uuid;
 
     fn due(db: u128, table: &str, purpose: &str, row_key: &[u8], event: u128) -> FiredDue {
         FiredDue {
@@ -468,6 +540,37 @@ mod tests {
         fired.forget_database(&pool, db).await.unwrap();
         assert!(fired.of_database(&pool, db, 16).await.unwrap().is_empty());
         assert!(names(&fired, &pool, &every).await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_databases_with_a_fire_are_walked_once_each_whatever_they_hold() {
+        let registers = DueStore::in_memory();
+        let fired = registers.fired_dues();
+        let pool = Pool::new("pool");
+        let id = |db: u128| Db(Uuid::from_u128(db));
+        for event in 1..=5 { fired.record(&pool, &due(1, "ranges", "owner", b"a", event)).await.unwrap(); }
+        for db in 2..=3 { fired.record(&pool, &due(db, "leases", "lease", b"b", 9)).await.unwrap(); }
+        fired.record(&Pool::new("other"), &due(4, "ranges", "owner", b"a", 1)).await.unwrap();
+        assert_eq!(fired.databases(&pool, None, 2).await.unwrap(), [id(1), id(2)]);
+        assert_eq!(fired.databases(&pool, Some(id(2)), 2).await.unwrap(), [id(3)]);
+        assert_eq!(fired.events(&pool, id(1), Some(Uuid::from_u128(3)), 8).await.unwrap(), [Uuid::from_u128(4), Uuid::from_u128(5)]);
+        assert_eq!(fired.events(&pool, id(1), Some(Uuid::nil()), 1).await.unwrap(), [Uuid::from_u128(1)]);
+        assert_eq!(fired.entry(&pool, id(1), Uuid::from_u128(4)).await.unwrap(), Some(due(1, "ranges", "owner", b"a", 4)));
+        fired.forget_database(&pool, id(2)).await.unwrap();
+        assert_eq!(fired.entry(&pool, id(2), Uuid::from_u128(9)).await.unwrap(), None);
+        assert_eq!(fired.databases(&pool, None, 8).await.unwrap(), [id(1), id(3)]);
+    }
+
+    #[test]
+    fn a_database_position_names_only_its_own_form() {
+        let db = Db(Uuid::from_u128(1));
+        for position in [FiredDatabasePosition::Past(db), FiredDatabasePosition::Within(db, Uuid::from_u128(2)), FiredDatabasePosition::at(db)] {
+            assert_eq!(FiredDatabasePosition::from_name(&position.name()), Some(position));
+        }
+        let name = FiredDatabasePosition::Past(db).name();
+        for invalid in [String::new(), "../due-item".into(), format!("{name}/"), format!("{name}."), format!("{name}.x"), db.0.to_string(), "k0a.x.y".into()] {
+            assert_eq!(FiredDatabasePosition::from_name(&invalid), None, "{invalid}");
+        }
     }
 
     #[test]
