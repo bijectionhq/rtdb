@@ -20,8 +20,9 @@ one step:
 every invariant of the model to every instant of the deployment: the journal laws of `RTDBJournalGuarantees`, the
 claim tickets, the hole-free served history. The deployed journal at each instant is the model's (`journal_realized`).
 
-What this module does not discharge: `Realizes.step` for each production step. Each arm of `Next` names the code that
-must realize it, and the linked step functions that do so where one exists:
+`Compose.ProductionSteps.realizes` discharges `Realizes` for the deployed machine made of production steps, arm by arm,
+and `productionRun` is the `Run` built from them. Each arm of `Next` names the code that realizes it, and the linked
+step functions that do so where one exists:
 
 * `.log`: the keeper's own step, Logkeeper's ideal step refinement (`Execution.born/next`, owed by Logkeeper, see
   `KeeperRun.realizes` for the RTDB half).
@@ -31,7 +32,8 @@ must realize it, and the linked step functions that do so where one exists:
 * `.ledger` and `.object`: the root register and object store, under the provider assumptions of the trusted base.
 * `.crash` and `.restart`: process loss, which drops a node's replicas and nothing durable.
 
-The async callers that sequence these steps are read, not proved (TRACE closure row 1).
+The writer arm's session decisions (`Writer.Session.step`) have no linked Rust function, and the async callers that
+sequence these steps are read, not proved (TRACE closure row 1).
 -/
 
 namespace RTDB.System.Compose.Realization

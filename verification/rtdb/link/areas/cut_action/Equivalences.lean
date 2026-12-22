@@ -1,6 +1,7 @@
 import RTDB.Link.Generated
 import RTDB.Writer.CutAdmission
 import RTDB.Writer.AppendWitness
+import RTDB.System.Compose.ProductionSteps
 
 /-! How a submission meets the flush cut in flight. `writer/src/pipeline/writer/cut_action.rs`
 `cut_action`, the contract of `CutAction::classify` in Verus area `retained_watch_ack`, is Lean
@@ -46,6 +47,18 @@ theorem link_cut_next (phase : CutAdmission.Phase) (event : CutAdmission.Event) 
   cases phase <;> cases event <;> rfl
 
 #print axioms link_cut_next
+
+/-- The deployed cut step runs `cut_next`: a production cut move (`Compose.ProductionSteps.Moves.cut`) takes the cut
+to the phase `cut_next` admits for its event. -/
+theorem production_cut_step {Value : Type} {backend : RTDB.System.Compose.Backend Value}
+    {d e : RTDB.System.Compose.ProductionSteps.Deployed backend} {node : RTDB.System.Compose.NodeId}
+    {db : RTDB.System.Compose.DatabaseId} {ev : CutAdmission.Event}
+    (moved : RTDB.System.Compose.ProductionSteps.Moves d (.cut node db ev) e) :
+    cut_next (phaseOf (d.cuts node db)) (eventOf ev) = some (phaseOf (e.cuts node db)) := by
+  cases moved with
+  | cut _ stepped => simp [link_cut_next, stepped]
+
+#print axioms production_cut_step
 
 /-! When a write takes the append's witness interval as its commit time: `writer/src/pipeline/writer/witness_time.rs`
 `witness_time`, the contract of `WitnessTime::of`, is Lean `RTDB.Writer.AppendWitness.time`; times are the signed

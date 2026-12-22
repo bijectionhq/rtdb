@@ -1,5 +1,6 @@
 import RTDB.Link.Generated
 import RTDB.System.SuccessorCut
+import RTDB.System.Compose.ProductionSteps
 
 /-! The writer seat machine. `writer/src/pipeline/seat/phase.rs` `seat_step` is the step every production transition
 of the seat (`Phase::start`, `vacate`, `take_out`, `put_back`) ensures in Verus area `retained_watch_ack`; it is the
@@ -66,8 +67,20 @@ theorem link_move_keeps_writer (sent : RTDB.System.SuccessorCut.FenceSent) (held
   cases sent <;> cases held <;> simp [move_keeps_writer, sentOf, RTDB.System.SuccessorCut.moveKeepsWriter]
 
 #print axioms link_move_keeps_writer
+
+/-- The deployed seat step runs `seat_step`: a production seat move (`Compose.ProductionSteps.Moves.seat`, the arm
+that realizes the model's `idle`) leaves the seat where `seat_step` takes it. -/
+theorem production_seat_step {Value : Type} {backend : RTDB.System.Compose.Backend Value}
+    {d e : RTDB.System.Compose.ProductionSteps.Deployed backend} {node : RTDB.System.Compose.NodeId}
+    {db : RTDB.System.Compose.DatabaseId} {ev : RTDB.System.SuccessorCut.SeatEvent}
+    (moved : RTDB.System.Compose.ProductionSteps.Moves d (.seat node db ev) e) :
+    modelOf (e.seats node db) = seat_step (modelOf (d.seats node db)) (eventOf ev) := by
+  cases moved with
+  | seat _ => simp [link_seat_step]
+
 #print axioms link_admits
 #print axioms link_seat_step
 #print axioms link_ack_step
+#print axioms production_seat_step
 
 end RTDB.Link.seat_machine
