@@ -2137,7 +2137,7 @@ fn queued_submit(
 ) -> ((GuardedWrite, crate::pipeline::writer::Origin), tokio::sync::oneshot::Receiver<Result<SubmitReply>>) {
     let (reply, result) = tokio::sync::oneshot::channel();
     let request = GuardedWrite::adapter(PRINCIPAL, submit);
-    let origin = crate::pipeline::writer::Origin::Typed { epoch, grant: None, seal, options: Default::default(), reply };
+    let origin = crate::pipeline::writer::Origin::Typed { epoch, grant: None, options: Default::default(), reply };
     ((request, origin), result)
 }
 

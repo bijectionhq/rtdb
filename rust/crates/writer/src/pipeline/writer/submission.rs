@@ -1800,7 +1800,6 @@ mod tests {
         let origin = Origin::Typed {
             epoch,
             grant: None,
-            seal:
             options: AdapterSubmitOptions { basis_generation: Some(basis), ..Default::default() },
             reply,
         };
