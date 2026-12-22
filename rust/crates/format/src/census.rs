@@ -10,6 +10,8 @@ pub const COUNTER_FIELD: &str = "n";
 /// The rows of one table at the places a selector admits.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct CensusGroup {
+    /// A fixed name the caller chose. It must carry no row data: it stays in the history of every kept root, logs and alerts
+    /// print it, and no erase finds it. Nothing here can tell such a name from another.
     pub name: String,
     pub table: TableRef,
     pub selector: Selector,
@@ -24,6 +26,7 @@ impl CensusGroup {
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct CensusCounter {
+    /// A fixed name with no row data, as for [`CensusGroup::name`].
     pub name: String,
     pub table: TableRef,
     pub key: Vec<u8>,

@@ -142,6 +142,8 @@ message CensusCounter {
 message CensusGroup {
   reserved 2;
   reserved "prefix";
+  // A fixed name. It must carry no row data: logs and alerts print it, and no
+  // erase removes it.
   string name = 1;
   rtdb.data.v1.Table table = 3;
   Selector selector = 4;
