@@ -744,7 +744,7 @@ rule EraseImageRetirement {
     -- Release a disposing-child marker only on the exact child's settled disposal.
     -- A parent visit attempts completion for every listed child and retries markers left after interruption.
     -- Missing preparation, remaining tombstones, final retirement, registered or listed roots and pending segments prevent fresh completion.
-    -- A birth attempt that outlived the sweep can write the birth record and the birth root again. Once completion is prepared and no tombstone is left, completion removes both, so they hold neither the receipt nor an erase of the family.
+    -- A birth attempt that outlived the sweep can write the birth record and the birth root again. A holder of the last head can write a copy of a damaged birth root as late. Once completion is prepared and no tombstone is left, completion removes all of them, so they hold neither the receipt nor an erase of the family.
     -- Every attempt that writes one of the two arms a timer first and ends before it fires. A fork's edge timer, a create's unbound timer and an import's late-birth timer each take both back for a disposed id. The late-birth timer waits while the disposal is under way and ends no database.
     -- A lost publication reply keeps the marker until a retry observes the receipt.
     -- With no pending segment, first raise permanent DisposalReady to cover every deadline in the observed lease row.

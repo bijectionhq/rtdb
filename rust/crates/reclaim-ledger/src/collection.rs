@@ -2557,8 +2557,8 @@ impl<'a> CollectionRecords<'a> {
         Ok(true)
     }
 
-    /// Removes the birth record and the birth root a birth attempt wrote after `database` was swept, and answers whether
-    /// its disposal is far enough for that. The attempt can have stopped through the whole life of the database, and what
+    /// Removes the birth record, the birth root and the copies of it that were written after `database` was swept, and answers
+    /// whether its disposal is far enough for that. The attempt can have stopped through the whole life of the database, and what
     /// it writes would hold the receipt, and every erase of the family with it, for ever.
     /// Only a prepared completion without a tombstone allows it. Before that the disposal still reads both, and the
     /// sweep removes them itself.
@@ -2569,6 +2569,10 @@ impl<'a> CollectionRecords<'a> {
             return Ok(false);
         }
         delete_missing_ok(self.store, Passthrough::birth_root(database)?.key()).await?;
+        // A holder of the last head can have stopped before it stored a copy of a damaged birth root.
+        for object in self.store.list(Some(&Passthrough::roots(database)?)).await? {
+            if Passthrough::is_birth_copy(&object.key) { delete_missing_ok(self.store, &object.key).await?; }
+        }
         lineage_secrets::forget_birth(self.store, database).await?;
         Ok(true)
     }
@@ -3290,6 +3294,7 @@ mod tests {
         let db = Uuid::from_u128(1);
         let late = async || {
             Passthrough::birth_root(db).unwrap().write(&store, Bytes::from_static(b"late")).await.unwrap();
+            Passthrough::birth_copy(db, 7).unwrap().write(&store, Bytes::from_static(b"late copy")).await.unwrap();
             lineage_secrets::write_birth(&store, db, db).await.unwrap();
         };
         let born = async || (

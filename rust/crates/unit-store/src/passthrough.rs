@@ -55,6 +55,11 @@ impl Passthrough {
         Self::root_object(database, &format!("{:020}/{version:020}/{BIRTH_COPY_NAME}", 0))
     }
 
+    /// Whether `key`, listed under [`Self::roots`], names a copy that [`Self::birth_copy`] made. No other root object ends so.
+    pub fn is_birth_copy(key: &ObjectKey) -> bool {
+        key.as_str().rsplit_once('/').is_some_and(|(_, name)| name == BIRTH_COPY_NAME)
+    }
+
     /// `<register>/<name>`: one register object, replaced only by tag-CAS, or an index entry written once.
     pub fn register_entry(register: Register, name: &str) -> Result<Self> {
         Self::publication(format!("{}/{}", register.root(), segment(name)?))

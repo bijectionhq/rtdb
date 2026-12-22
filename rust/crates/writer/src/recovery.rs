@@ -221,7 +221,9 @@ fn unanswered(error: &Anomaly, damaged: &Anomaly) -> bool {
     error.code == damaged.code || [crate::errors::ROOT_MISSING, crate::errors::GENESIS_MISSING].contains(&error.code)
 }
 
+/// A root of another fold encoder is whole, and only a build with that encoder may open the database, so its refusal stays.
 fn root_damaged(database: Uuid, damaged: &Anomaly, error: &Anomaly) -> Anomaly {
+    if damaged.code == rtdb_fold_persisted::errors::FOLD_ENCODER { return damaged.clone(); }
     let object = damaged.context.get("object").and_then(|object| object.as_str()).unwrap_or("unnamed");
     Anomaly::from_code(crate::errors::ROOT_DAMAGED, format!(
         "The root object {object} of {database} does not open ({damaged}), and no older root with a whole log answers for it ({error}). \
@@ -511,6 +513,17 @@ mod tests {
         match log.heads.seal(logkeeper_contract::SealEnvelope::new(&log.db, expected, Next::Hot { checkpoint: None, last_allowed: None })).await.unwrap() {
             Sealed::Hot { head, writer } => (head, writer),
             Sealed::Settled(head) => panic!("a wake returns the writer, not {head:?}"),
+        }
+    }
+
+    #[test]
+    fn a_root_of_another_encoder_is_not_reported_as_damaged() {
+        let error = Anomaly::from_code(crate::errors::ROOT_MISSING, "no older root");
+        for (code, reported) in [
+            (rtdb_fold_persisted::errors::FOLD_ENCODER, rtdb_fold_persisted::errors::FOLD_ENCODER),
+            (rtdb_fold_persisted::errors::ROOT_MALFORMED, crate::errors::ROOT_DAMAGED),
+        ] {
+            assert_eq!(root_damaged(Uuid::from_u128(1), &Anomaly::from_code(code, "refused"), &error).code, reported);
         }
     }
 

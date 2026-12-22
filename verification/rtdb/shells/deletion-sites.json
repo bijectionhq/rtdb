@@ -184,6 +184,14 @@
       "require": {
         "a review trims the checkpoints at the oldest kept root": "index\\.trim_reaction_cuts_below\\(roots, kept\\.oldest\\)\\.await\\?"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/reclaim-ledger/src/collection.rs"
+      ],
+      "require": {
+        "a late copy of a birth root leaves with the birth root": "async fn withdraw_late_birth\\(&self, database: Uuid\\)[\\s\\S]*?for object in self\\.store\\.list\\(Some\\(&Passthrough::roots\\(database\\)\\?\\)\\)\\.await\\? \\{\\s*if Passthrough::is_birth_copy\\(&object\\.key\\) \\{ delete_missing_ok\\(self\\.store, &object\\.key\\)\\.await\\?; \\}\\s*\\}"
+      }
     }
   ]
 }
