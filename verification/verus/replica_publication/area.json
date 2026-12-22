@@ -1,0 +1,75 @@
+{
+  "summary": "What a turn of a followed replica shows its readers: the folded head only when the kept claim covers its position (RTDB Read.ReplicaPublication).",
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "publication",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::publication::publication": "rust/crates/database/src/replica/publication.rs",
+    "proof::laws::an_ended_replica_shows_nothing_new": "verification/verus/replica_publication/laws.rs",
+    "proof::laws::a_folded_head_is_claimed": "verification/verus/replica_publication/laws.rs"
+  },
+  "controls": {
+    "ended_shows_what_it_folded": {
+      "defect": "A replica that ended shows a position no claim was kept for.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/replica/publication.rs",
+          "find": "    if folded == claimed && (stands || !follows) {",
+          "replace": "    if !follows || folded == claimed && stands {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/replica/publication.rs",
+          "function": "publication",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lapsing_claim_is_not_asked_again": {
+      "defect": "A claim due for renewal is not asked again while the position stands.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/replica/publication.rs",
+          "find": "    if folded == claimed && (stands || !follows) {",
+          "replace": "    if folded == claimed {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/replica/publication.rs",
+          "function": "publication",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "contract_dropped": {
+      "defect": "The decision promises nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/replica/publication.rs",
+          "find": "        out is Folded <==> shows(folded, claimed, stands, follows),\n        out is Claimed <==> asks(folded, claimed, stands, follows),",
+          "replace": "        true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/replica_publication/laws.rs",
+          "function": "an_ended_replica_shows_nothing_new",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/replica_publication/laws.rs",
+          "function": "a_folded_head_is_claimed",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

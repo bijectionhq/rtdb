@@ -25,6 +25,8 @@
 //! On promotion, [`ReplicaHandle::promote`] ends the replica task and returns the `Follower` by value so the lifecycle
 //! Active Object can pass it into `Writer::open`. Dropping every handle ends the task.
 
+mod publication;
+
 use std::sync::{
     Arc,
     atomic::{AtomicU64, Ordering},
@@ -50,6 +52,8 @@ use rtdb_writer::{
 };
 use tokio::sync::{broadcast, mpsc, oneshot, watch};
 use tokio_util::task::AbortOnDropHandle;
+
+use self::publication::{Publication, publication};
 
 /// Default bounded capacity of one database's push-tail ring before a stalled subscriber observes `Lagged`.
 pub const DEFAULT_PUSH_FEED_CAPACITY: usize = 256;
@@ -488,20 +492,34 @@ impl Replica {
         }
         let mut snapshot = AppliedHead::of(&self.follower, &self.services, self.ended, self.claimed.standing);
         // Once ended the replica serves nothing new and asks for no claim: its holder reopens the database, and the claim
-        // it has runs out. Before that, the claim on the unended tail is in a served log before any reader can see the
-        // position; a claim that cannot be kept leaves the published head where it was, until its own claim lapses, and
-        // the next turn publishes again.
-        if !self.ended && snapshot.fault.is_none() && snapshot.head.is_some()
-            && !self.claimed.covers(snapshot.position, self.monotonic.as_ref())
-        {
-            match Claimed::keep(&self.observed, snapshot.position, self.monotonic.as_ref()).await {
-                Ok(claimed) => self.claimed = claimed,
-                Err(error) => {
-                    tracing::warn!(code = %error.code.name, "The replica's claim could not be kept; it publishes nothing new");
+        // it has runs out. The turn that met the fence may have folded further first, or a turn before it folded a
+        // position whose claim was refused, so the end alone is published over the head the claim covers. Before that, the
+        // claim on the unended tail is in a served log before any reader can see the position; a claim that cannot be kept
+        // leaves the published head where it was, until its own claim lapses, and the next turn publishes again.
+        if snapshot.head.is_some() {
+            let stands = self.claimed.covers(snapshot.position, self.monotonic.as_ref());
+            let follows = !self.ended && snapshot.fault.is_none();
+            match publication(snapshot.position.0, self.claimed.position.0, stands, follows) {
+                Publication::Folded => {}
+                Publication::Claimed => {
+                    match Claimed::keep(&self.observed, snapshot.position, self.monotonic.as_ref()).await {
+                        Ok(claimed) => self.claimed = claimed,
+                        Err(error) => {
+                            tracing::warn!(code = %error.code.name, "The replica's claim could not be kept; it publishes nothing new");
+                            return;
+                        }
+                    }
+                    snapshot.standing = self.claimed.standing;
+                }
+                Publication::Unchanged => {
+                    let (ended, fault) = (self.ended, snapshot.fault);
+                    self.applied.send_modify(|applied| {
+                        applied.ended = ended;
+                        applied.fault = fault;
+                    });
                     return;
                 }
             }
-            snapshot.standing = self.claimed.standing;
         }
         let applied = snapshot.position;
         self.positions.send_if_modified(|position| {
@@ -806,7 +824,8 @@ impl ReplicaHandle {
         self.applied.clone()
     }
 
-    /// Asks the replica to catch up to the log head now, and answers the writer head's basis and stream version.
+    /// Asks the replica to catch up to the log head now, and answers the writer head's basis and stream version. It says
+    /// nothing of the published head, which stays below that basis while no claim on it can be kept.
     pub async fn progress(&self) -> Result<(Basis, u64)> {
         let (tx, rx) = oneshot::channel();
         if rtdb_effects::buggify!("database::delay_progress_request") {

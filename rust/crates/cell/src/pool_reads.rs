@@ -138,8 +138,15 @@ impl PoolReads {
         let probe = self.probes.of(Db(db_id.uuid()));
         for _ in 0..2 {
             let (handle, opened) = self.follow(db_id).await?;
-            handle.follower_progress().await?;
-            let captured = handle.follower_head()?;
+            let captured = match handle.caught_up_follower_head().await {
+                Ok(captured) => captured,
+                // A replica that ended publishes nothing newer. The next one opens at the current head.
+                Err(_) if handle.follower_ended() => {
+                    self.followers.discard(db_id, &handle);
+                    continue;
+                }
+                Err(error) => return Err(error),
+            };
             let fresh = probe.cut().await?;
             let checked = scope.checked_head(writer_epoch).await?;
             let current = checked.version == opened && match (checked.value, fresh) {

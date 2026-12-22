@@ -118,3 +118,49 @@ async fn a_follower_refuses_a_read_whose_min_cut_lies_above_its_admitted_cut() {
     assert_eq!(refused.retry(), rtdb_value::error::Retry::Later, "a follower behind the min cut is retried, never answered below it");
     assert_eq!(refused.context.get("min-cut").and_then(|cut| cut.as_u64()), Some(unwritten));
 }
+
+/// A pool node that keeps claims until it is told to refuse them.
+struct Claims(std::sync::atomic::AtomicBool);
+
+impl rtdb_log::served::PoolClaims for Claims {
+    fn keep(
+        &self, _: Uuid, _: logkeeper_contract::SegmentId, _: logkeeper_contract::Lsn,
+    ) -> logkeeper_contract::BoxFuture<'_, rtdb_value::error::Result<()>> {
+        Box::pin(async move {
+            if self.0.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err(rtdb_value::error::Anomaly::from_code(rtdb_cell_records::errors::SERVED_CLAIMS, "refused"));
+            }
+            Ok(())
+        })
+    }
+}
+
+#[tokio::test]
+async fn a_replica_never_shows_a_position_whose_claim_was_refused_even_once_it_ended() {
+    let cell = cell().await;
+    let writer = cell.writer(DATABASE, 1).await;
+    let first = writer.transact(put(1, 1, 0)).await.unwrap();
+    let claims = Arc::new(Claims(std::sync::atomic::AtomicBool::new(false)));
+    let observer = cell.logs().observer_pool();
+    let log = rtdb_log::PoolLog::for_node(
+        Arc::new(cell.logs().handle(9)), cell.logs().verifier(), observer.limits, observer.scope.clone(),
+        rtdb_log::served::ClaimKeeper::Pool(Arc::clone(&claims) as Arc<dyn rtdb_log::served::PoolClaims>),
+    ).database(DATABASE);
+    let head = log.head().await.unwrap();
+    let reader = Arc::new(cell.storage().reader_at_head(log, head, cell.store().as_ref()).await.unwrap());
+    let handle = rtdb_database::DatabaseHandle::follow(reader).await.unwrap();
+    assert!(handle.caught_up_follower_head().await.unwrap().cut().basis.position() >= first.basis.position());
+
+    claims.0.store(true, std::sync::atomic::Ordering::SeqCst);
+    let second = writer.transact(put(2, 2, 0)).await.unwrap();
+    let (folded, _) = handle.follower_progress().await.unwrap();
+    assert!(folded.position() >= second.basis.position(), "the replica folded the commit");
+    assert!(handle.follower_head().unwrap().cut().basis.position() < second.basis.position());
+    let stale = handle.caught_up_follower_head().await.unwrap_err();
+    assert_eq!(stale.code, rtdb_fold_persisted::errors::BASIS_AHEAD, "a read of the log head is refused, not answered below it");
+
+    let _successor = cell.writer(DATABASE, 2).await;
+    tokio::time::timeout(Duration::from_secs(30), handle.follower_end()).await.expect("the fenced replica ends");
+    assert!(handle.follower_ended());
+    assert!(handle.follower_head().unwrap().cut().basis.position() < second.basis.position(), "the end shows no unclaimed position");
+}

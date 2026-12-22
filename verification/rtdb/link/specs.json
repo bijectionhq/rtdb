@@ -358,6 +358,12 @@
       "counted": "RTDB.Read.CutCensus.counted"
     }
   },
+  "replica_publication": {
+    "rust/crates/database/src/replica/publication.rs": {
+      "shows": "RTDB.Read.ReplicaPublication.shows",
+      "asks": "RTDB.Read.ReplicaPublication.asks"
+    }
+  },
   "erase_notice": {
     "rust/crates/typed/src/changes/erase_notice.rs": {
       "shows": "RTDB.Read.EraseNotice.shows",

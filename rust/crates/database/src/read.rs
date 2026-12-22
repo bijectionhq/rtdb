@@ -275,6 +275,14 @@ impl DatabaseHandle {
         Ok(Cleared::checked(value))
     }
 
+    /// The followed head at or above the cut a round of the log answers after this call. The replica may fold that cut and
+    /// not publish it, when no claim on it can be kept, so the published head is held to the cut: it is refused below it,
+    /// as [`Self::admitted_head`] refuses, and never handed out stale.
+    pub async fn caught_up_follower_head(&self) -> Result<CapturedHead> {
+        let (cut, _) = self.follower_progress().await?;
+        self.admitted_head(cut.position(), self.monotonic.now()).await
+    }
+
     fn followed_handle(&self) -> Result<&super::Followed> {
         self.followed().ok_or_else(follower_unavailable)
     }

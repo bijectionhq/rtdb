@@ -1885,6 +1885,9 @@ entity FollowedRead {
     -- The follower folds the same head a writer does, visibility history included, so it serves every database.
     -- A replica follows the one writer segment it opened on: once a successor fences that segment, or when it opened on
     -- a parked database, it ends, and the next read follows the database afresh from its current head.
+    -- Every position a replica shows was first kept as a served claim (`rtdb_database::replica::publication`, Lean `RTDB.Read.ReplicaPublication`, Link and Verus area `replica_publication`).
+    -- A position whose claim is refused is folded and not shown, and the turn that ends the replica shows no position beyond the kept claim.
+    -- A pool read of the log head is answered at or above the cut a keeper round started after it answers, and refuses BasisAhead while the replica cannot show that cut.
     -- The follower checks the caller's authority, the database identity and the live floor and family closure.
     -- A certified read satisfies the original caller's epoch binding when supplied.
     -- The follower rechecks the database's current name binding and provisioned access before every replica page delivery.

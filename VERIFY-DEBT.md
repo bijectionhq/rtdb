@@ -2958,3 +2958,5 @@ Written, not run (no cargo, no terraform under the owner rule):
 - feat(columnar): every writer of a stored union places its rows with the verified `UnionPlaces`, and every run-end writer takes its ends from the verified `RunEnds`. Nothing was compiled, proved or run.
   Owes Verus `value_columns` with its three controls, Lean `RTDB.Read.ValueColumns`, the generated census, and the build and tests of `rtdb-columnar`, `rtdb-format` and `rtdb-maintenance`.
   `RunEnds` keeps each end as a `usize` until the column is written, so `copy_runs` takes up to six bytes more for each run than before; the tests that bound a copy's memory are owed.
+- fix(replica): a replica shows only positions whose served claim was kept, and a pool read of the log head is held to the cut of its round. Nothing was compiled, elaborated, proved or run.
+  Owes Verus `replica_publication` (3 controls), link `--area replica_publication` (2), the Lean module `RTDB.Read.ReplicaPublication`, the crates `rtdb-database` and `rtdb-cell`, and the test `a_replica_never_shows_a_position_whose_claim_was_refused_even_once_it_ended`.

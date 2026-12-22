@@ -1,0 +1,16 @@
+[
+  {
+    "name": "ended_shows_what_it_folded",
+    "file": "rust/crates/database/src/replica/publication.rs",
+    "find": "    folded == claimed && (stands || !follows)\n}",
+    "replace": "    !follows || folded == claimed && stands\n}",
+    "theorem": "link_shows"
+  },
+  {
+    "name": "an_ended_replica_asks",
+    "file": "rust/crates/database/src/replica/publication.rs",
+    "find": "    follows && !shows(folded, claimed, stands, follows)\n}",
+    "replace": "    !shows(folded, claimed, stands, follows)\n}",
+    "theorem": "link_asks"
+  }
+]
