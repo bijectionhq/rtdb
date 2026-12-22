@@ -3,7 +3,7 @@
     {
       "paths": ["rust/crates/pgwire/src/connection.rs"],
       "require": {
-        "pgwire checks installation through the admitted session": "auth\\.admit_login\\(outcome, parsed\\.capability_chain\\.as_deref\\(\\), proof, roots, host\\.node\\(\\)\\.now\\(\\)\\)\\.await\\?;\\s*let mut session = host\\.node\\(\\)\\.session\\(database, principal\\)\\?;\\s*let database_id = session\\.database_id\\(\\)\\?;\\s*if let Some\\(required\\) = &parsed\\.require_installation \\{\\s*if required != &uuid::Uuid::from_bytes\\(database_id\\)\\.to_string\\(\\)"
+        "pgwire checks installation through the admitted session": "auth\\.admit_login\\(outcome, parsed\\.capability_chain\\.as_deref\\(\\), proof, roots, host\\.node\\(\\)\\.now\\(\\)\\)\\.await\\?;\\s*let place = rtdb_net::timeout\\([\\s\\S]*?\\.ok_or_else\\(crate::server::over_capacity\\)\\?;\\s*let mut session = host\\.node\\(\\)\\.session\\(database, principal\\)\\?;\\s*let database_id = session\\.database_id\\(\\)\\?;\\s*if let Some\\(required\\) = &parsed\\.require_installation \\{\\s*if required != &uuid::Uuid::from_bytes\\(database_id\\)\\.to_string\\(\\)"
       },
       "forbid": {
         "pgwire startup has no pre-admission database lookup": "host\\.node\\(\\)\\.(reopen_settled|database_id)\\(database\\)"

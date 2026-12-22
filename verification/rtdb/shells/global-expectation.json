@@ -82,11 +82,18 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-api/src/evidence/answer.rs",
+        "rust/crates/adapter-api/src/evidence/answer.rs"
+      ],
+      "require": {
+        "the pool seal authenticates the complete answer, its position and the records asked (R94)": "let answer = proto::ReadGlobalGenerationsReply \\{ seal: Bytes::new\\(\\), \\.\\.reply\\.clone\\(\\) \\};\\s*Stated \\{\\s*kind: Kind::GlobalGenerations,\\s*subject: digest\\(\\[database, at\\.as_slice\\(\\)\\]\\.into_iter\\(\\)\\.chain\\(asked\\.iter\\(\\)\\.map\\(Vec::as_slice\\)\\)\\),\\s*content: digest\\(\\[answer\\.encode_to_vec\\(\\)\\.as_slice\\(\\)\\]\\),[\\s\\S]*?generations\\(&request\\.database_id, request\\.at, &request\\.records, reply\\)\\.verify\\(&reply\\.seal, origin, slot\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/adapter-api/src/evidence/cut.rs"
       ],
       "require": {
-        "the pool seal authenticates the complete evidence and selection (R94)": "(?s)let answer = proto::ReadGlobalGenerationsReply \\{ seal: Bytes::new\\(\\), \\.\\.reply\\.clone\\(\\) \\};.*?content: digest\\(\\[answer\\.encode_to_vec\\(\\)\\.as_slice\\(\\)\\]\\).*?request\\.at\\.is_some_and\\(\\|at\\| at != cut\\.position\\).*?reply\\.entries\\.iter\\(\\)\\.map\\(\\|entry\\| entry\\.record\\.as_ref\\(\\)\\)\\.eq\\(request\\.records\\.iter\\(\\)\\.map\\(Some\\)\\).*?answer::verify_generations\\(reply, request, self\\.origin\\(pool\\), slot\\)\\?;"
+        "a global answer is for the position and records asked before its seal is checked (R94)": "if request\\.at\\.is_some_and\\(\\|at\\| at != cut\\.position\\)[\\s\\S]*?!reply\\.entries\\.iter\\(\\)\\.map\\(\\|entry\\| entry\\.record\\.as_ref\\(\\)\\)\\.eq\\(request\\.records\\.iter\\(\\)\\.map\\(Some\\)\\)[\\s\\S]*?return Err\\(malformed\\(\\)\\);\\s*\\}\\s*answer::verify_generations\\(reply, request, self\\.origin\\(pool\\), slot\\)\\?;"
       }
     },
     {

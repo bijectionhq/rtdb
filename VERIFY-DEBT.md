@@ -2660,3 +2660,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   New tests: `a_resume_marked_before_it_completes_is_dropped_without_a_held_batch`, `a_mark_that_lands_during_a_roll_refuses_it_and_stays_resolvable`, `seal_absent_leaves_a_quarantined_head_to_its_resolution`,
   `an_equivocating_writer_is_marked_before_it_answers_and_released_by_its_tick` and `a_live_successor_stops_at_its_next_standing_read_and_clear_keeps_what_it_acknowledged`.
   Owes the `standing`, `suspension`, `tenure-fences`, `authz-read-release`, `group-commit` and `seat-roll` shell gates with their mutants.
+
+- verify(shells): bind 14 source rules to the code they moved with.
+  Owes `python3 verification/rtdb/shell_gate.py` and `python3 verification/rtdb/shell_gate.py --selftest`. The rules and most of their mutants were matched as text by a script. Nothing was run.

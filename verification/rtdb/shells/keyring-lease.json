@@ -96,8 +96,8 @@
         "rust/crates/seal/src/frames.rs"
       ],
       "require": {
-        "the shared frame writer checks the chunk key after reading and stops before encryption if the lease ended": "for \\(chunk, entry\\) in header\\.entries\\.iter\\(\\)\\.enumerate\\(\\) \\{\\s*buffer\\.resize\\(entry\\.length as usize, 0\\);\\s*source\\.read_exact\\(&mut buffer\\)\\?;\\s*let Some\\(material\\) = keys\\.chunk_key\\(entry\\.page, code_of\\(entry\\.code\\), &header\\.salt\\)\\s*\\.map_err\\(FrameError::Key\\)\\? else \\{\\s*return Ok\\(Err\\(LeaseStopped\\)\\);\\s*\\};\\s*seal_chunk\\(&material, &header, binding, chunk, &mut buffer\\)\\?;\\s*sink\\.write_all\\(&buffer\\)\\?;",
-        "the guarded chunk step calls authenticated encryption": "(?s)fn seal_chunk<S: KeySource>\\(.*?Aes256Gcm::new\\(material\\.expose\\(\\)\\)\\s*\\.seal_in_place_append_tag\\(chunk_nonce\\(chunk\\), &chunk_aad::<S>\\(header, binding, chunk\\), buffer\\)"
+        "the shared frame writer checks the chunk key after reading and stops before encryption if the lease ended": "for \\(chunk, entry\\) in header\\.entries\\.iter\\(\\)\\.enumerate\\(\\) \\{\\s*buffer\\.resize\\(entry\\.length as usize, 0\\);\\s*source\\.read_exact\\(&mut buffer\\)\\?;\\s*let Some\\(material\\) = keys\\.chunk_key\\(entry\\.page, code_of\\(entry\\.code\\), &header\\.salt\\)\\s*\\.map_err\\(FrameError::Key\\)\\? else \\{\\s*return Ok\\(Err\\(LeaseStopped\\)\\);\\s*\\};\\s*let nonce = nonces\\.draw\\(\\)\\.ok_or_else\\([^\\n]*\\)\\?;\\s*seal_chunk\\(&material, &header, binding, chunk, nonce, &mut buffer\\)\\?;\\s*sink\\.write_all\\(&buffer\\)\\?;",
+        "the guarded chunk step calls authenticated encryption": "(?s)fn seal_chunk<S: KeySource>\\(.*?Aes256Gcm::new\\(material\\.expose\\(\\)\\)\\s*\\.seal_in_place_append_tag\\(nonce, &chunk_aad::<S>\\(header, binding, chunk\\), buffer\\)"
       }
     },
     {

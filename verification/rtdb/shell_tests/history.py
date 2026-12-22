@@ -3360,7 +3360,7 @@ class HistoryShellTests(ShellCase):
             ("the embedded mask moves the exact visible predecessor into only the entitled projection using birth coverage",
              "kept_group(&table.def, projection, &image.project(added))?", "None"),
             ("embedded member purge reflects every retained cut before it removes any source payload",
-             "self.reflect_history(&family)?;\n        for key in pending", "for key in pending"),
+             "self.reflect_history(family)?;\n        for key in pending", "for key in pending"),
             ("embedded read capture takes the mask and grouped residue from the same family view",
              "(family.closed_units(id), family.reflect(id, state)?)\n        };\n        let definitions = state.definitions.as_ref();\n        let mut source = source::MemorySections::new(self,",
              "(family.closed_units(id), Cow::Borrowed(&state.carries))\n        };\n        let definitions = state.definitions.as_ref();\n        let mut source = source::MemorySections::new(self,"),
