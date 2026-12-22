@@ -1,0 +1,78 @@
+{
+  "summary": "A page's sorted block of entity ids answers a point, a range and a selection exactly, so a read that skips a page on it skips no row it wants. Whether the block holds the id of every row of the page is a premise of the laws. lex_native::compare is a trusted library specification.",
+  "caller_sources": [
+    "rust/crates/format/src/run_index.rs",
+    "rust/crates/fold-persisted/src/persisted/page_reader.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::iid_block::chained": "rust/crates/format/src/iid_block.rs",
+    "proof::iid_block::contains": "rust/crates/format/src/iid_block.rs",
+    "proof::iid_block::in_order": "rust/crates/format/src/iid_block.rs",
+    "proof::iid_block::intersects": "rust/crates/format/src/iid_block.rs",
+    "proof::iid_block::leads": "rust/crates/format/src/iid_block.rs",
+    "proof::iid_block::less": "rust/crates/format/src/iid_block.rs",
+    "proof::iid_block::meets": "rust/crates/format/src/iid_block.rs",
+    "proof::iid_block::seek": "rust/crates/format/src/iid_block.rs",
+    "proof::iid_block::seek_probe": "rust/crates/format/src/iid_block.rs",
+    "proof::iid_block::trails": "rust/crates/format/src/iid_block.rs",
+    "proof::laws::a_point_skips_no_row": "verification/verus/iid_block/laws.rs",
+    "proof::laws::a_range_skips_no_row": "verification/verus/iid_block/laws.rs",
+    "proof::laws::a_selection_skips_no_row": "verification/verus/iid_block/laws.rs"
+  },
+  "controls": {
+    "a_descent_is_accepted": {
+      "defect": "A block whose second key is below its first is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/iid_block.rs",
+          "find": "if less(&keys[i], &keys[i - 1]) {",
+          "replace": "if i > 1 && less(&keys[i], &keys[i - 1]) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/iid_block.rs",
+          "function": "in_order",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "a_probe_is_passed_unread": {
+      "defect": "The probe after the current one is skipped without a comparison.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/iid_block.rs",
+          "find": "let next = seek_probe(probes, j + 1, &keys[i]);",
+          "replace": "let next = if j + 2 <= probes.len() { j + 2 } else { j + 1 };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/iid_block.rs",
+          "function": "intersects",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "a_key_past_the_range_counts": {
+      "defect": "A block whose first key at or above the lower bound is past the upper one is read as holding the range.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/iid_block.rs",
+          "find": " && !less(upper, &keys[at])",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/iid_block.rs",
+          "function": "meets",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

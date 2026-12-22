@@ -1,0 +1,50 @@
+use crate::iid_block::{contains, holds, intersects, meets};
+use crate::id::Iid;
+use crate::lex;
+use vstd::prelude::*;
+
+verus! {
+
+/// What the producer of a block owes: the block holds the id of every row of its page.
+pub open spec fn covers(keys: Seq<[u8; 16]>, rows: Seq<[u8; 16]>) -> bool {
+    forall|r: int| 0 <= r < rows.len() ==> holds(keys, #[trigger] rows[r]@)
+}
+
+/// LAW IID-BLOCK-1. A point read that skips a page skips no row of its entity.
+fn a_point_skips_no_row(keys: &[[u8; 16]], rows: Ghost<Seq<[u8; 16]>>, key: &[u8; 16])
+    requires crate::iid_block::ascending(keys@), covers(keys@, rows@),
+{
+    if !contains(keys, key) {
+        assert(forall|r: int| 0 <= r < rows@.len() ==> #[trigger] rows@[r]@ != key@);
+    }
+}
+
+/// LAW IID-BLOCK-2. A read of an id range that skips a page skips no row of the range.
+fn a_range_skips_no_row(keys: &[[u8; 16]], rows: Ghost<Seq<[u8; 16]>>, lower: &[u8; 16], upper: &[u8; 16])
+    requires crate::iid_block::ascending(keys@), covers(keys@, rows@),
+{
+    if !meets(keys, lower, upper) {
+        proof {
+            assert forall|r: int| 0 <= r < rows@.len()
+                implies lex::before(#[trigger] rows@[r]@, lower@) || lex::before(upper@, rows@[r]@) by {
+                assert(holds(keys@, rows@[r]@));
+            }
+        }
+    }
+}
+
+/// LAW IID-BLOCK-3. A read of selected ids that skips a page skips no row of a selected entity.
+fn a_selection_skips_no_row(keys: &[[u8; 16]], rows: Ghost<Seq<[u8; 16]>>, probes: &[Iid])
+    requires crate::iid_block::ascending(keys@), crate::iid_block::selected(probes@), covers(keys@, rows@),
+{
+    if !intersects(keys, probes) {
+        proof {
+            assert forall|r: int, j: int| 0 <= r < rows@.len() && 0 <= j < probes@.len()
+                implies #[trigger] rows@[r]@ != #[trigger] probes@[j].0@ by {
+                assert(holds(keys@, rows@[r]@));
+            }
+        }
+    }
+}
+
+}

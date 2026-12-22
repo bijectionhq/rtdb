@@ -94,11 +94,3 @@ pub fn matching_iid_rows<'a>(
         (start..cursor).map(move |row| (index, row))
     })
 }
-
-/// Intersect a sorted membership block with a sorted selection spanning multiple leaves.
-pub fn intersects_iids(keys: &[[u8; 16]], probes: &[Iid]) -> bool {
-    let Some((first, last)) = keys.first().zip(keys.last()) else { return false };
-    let start = probes.partition_point(|iid| iid.0 < *first);
-    let end = start + probes[start..].partition_point(|iid| iid.0 <= *last);
-    matching_iid_rows(keys, &probes[start..end]).next().is_some()
-}

@@ -43,13 +43,15 @@ mod statistics;
 mod dated_file;
 pub mod key_bound;
 pub use statistics::columns_for_event_page;
+mod iid_block;
 mod iid_prefix;
 
 pub mod generated {
     include!(concat!(env!("OUT_DIR"), "/protos.rs"));
 }
 
-pub use iid_prefix::{IID_PREFIX_BYTES, IidPrefixRange, intersects_iids, matching_iid_rows};
+pub use iid_block::intersects as intersects_iids;
+pub use iid_prefix::{IID_PREFIX_BYTES, IidPrefixRange, matching_iid_rows};
 pub mod log_record;
 
 pub mod trie;

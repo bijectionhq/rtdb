@@ -5,6 +5,7 @@ use rtdb_columnar::frame_digest::{FRAME_DIGEST_LEN, frame_digest};
 use rtdb_value::{error::{Anomaly, Result}, id::Iid, timestamp::Timestamp};
 
 use crate::{
+    iid_block,
     ipc::PageDecoder,
     trie::proto,
     metadata::MetadataNode,
@@ -88,7 +89,7 @@ impl IidBlock {
     pub fn verify<'a>(&self, bytes: &'a [u8]) -> Result<Membership<'a>> {
         let (keys, tail) = bytes.as_chunks::<16>();
         if bytes.len() as u64 != self.range.end - self.range.start || !tail.is_empty()
-            || frame_digest([bytes]) != self.digest || !keys.is_sorted()
+            || frame_digest([bytes]) != self.digest || !iid_block::in_order(keys)
         {
             return Err(invalid("Invalid physical IID block"));
         }
@@ -108,15 +109,15 @@ impl IidBlock {
 pub struct Membership<'a>(&'a [[u8; 16]]);
 
 impl Membership<'_> {
-    pub fn contains(&self, iid: Iid) -> bool { self.0.binary_search(&iid.0).is_ok() }
+    pub fn contains(&self, iid: Iid) -> bool { iid_block::contains(self.0, &iid.0) }
 
     pub fn meets(&self, lower: Iid, upper: Iid) -> bool {
-        self.0.get(self.0.partition_point(|key| *key < lower.0)).is_some_and(|key| *key <= upper.0)
+        iid_block::meets(self.0, &lower.0, &upper.0)
     }
 
     /// The caller's sorted selection can span many leaves. Search only candidates in this block's bounds.
     pub fn intersects(&self, keys: &[Iid]) -> bool {
-        crate::intersects_iids(self.0, keys)
+        iid_block::intersects(self.0, keys)
     }
 
     pub fn fingerprints(&self) -> impl Iterator<Item = u32> + '_ {
