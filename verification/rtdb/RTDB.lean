@@ -46,6 +46,8 @@ import RTDB.Writer.Outcome
 import RTDB.Writer.LogHeadroom
 import RTDB.Writer.RecordCharge
 import RTDB.Writer.RetainedRelease
+import RTDB.Writer.BatchLength
+import RTDB.Writer.FoldedCount
 import RTDB.Writer.Window
 import RTDB.Writer.RootLife
 import RTDB.Writer.AdapterWindow

@@ -90,6 +90,26 @@ theorem client_bounded (T : Nat) : ∀ (h : List (Class × Nat)) (held final : N
         cases c <;> simp only [owed, owedBy, ceiling] at ih fits ⊢ <;> omega
       · simp at ran
 
+/-- The bytes of a history. -/
+def spent : List (Class × Nat) → Nat
+  | [] => 0
+  | (_, bytes) :: rest => bytes + spent rest
+
+/-- An admitted history adds exactly its charges: nothing is reserved or returned between two refreshes. -/
+theorem run_spent (T : Nat) : ∀ (h : List (Class × Nat)) (held final : Nat),
+    run T held h = some final → final = held + spent h
+  | [], held, final, ran => by
+      simp only [run, Option.some.injEq] at ran
+      simp only [spent]
+      omega
+  | (c, bytes) :: rest, held, final, ran => by
+      simp only [run] at ran
+      split at ran
+      · have ih := run_spent T rest (held + bytes) final ran
+        simp only [spent]
+        omega
+      · simp at ran
+
 /-- From a quiet stock, a flush cycle of `G` bytes is admitted after any admitted history whose owed bytes and the
 cycle fit the headroom above the client ceiling. -/
 theorem flush_fits (T held final G : Nat) (h : List (Class × Nat))

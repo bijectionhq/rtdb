@@ -4,7 +4,7 @@ import RTDB.Writer.LogHeadroom
 # The native byte charge of one log record
 
 `LogBudget::admit` (rust/crates/writer/src/pipeline.rs) charges each sealed record of a group
-`retained_charge(record.bytes.len())` (`record_charges`, rust/crates/writer/src/pipeline/writer/append.rs), and
+`retained_charge(record.bytes.len())` (`Frame::new`, rust/crates/writer/src/acknowledged.rs), and
 `retained_charge` (rust/crates/log/src/segment_log/charge.rs) is the length, or 1 for an empty record.
 The record is the stored form `charge::pack(RECORD, opening, sealed)`, read back by `charge::stored`, so its length is
 fixed by four encoders,
@@ -37,8 +37,10 @@ On-disk bytes: the keeper's own framing and sector rounding (Logkeeper `WalPacki
 
 A group is charged its sum and admitted or refused whole (`admit_whole`); on a nonempty group the saturating Rust
 comparison is `LogHeadroom.run` (`admit_run`), and only an empty group separates them (`admit_empty`).
-`LogBudget::admit` also refuses when the group's sum or the new stock overflows `u64` (`checked_add`); over `Nat`
-`admit` has no such refusal, a bounded-width divergence unreachable below `2^64` bytes.
+`LogBudget::admit` also refuses when the group's sum or the new stock overflows `u64` (`admitWord`, `checked_add`).
+Under a quota neither refusal ever decides: `admitWord` is `admit` on every group, including one whose sum overflows
+(`quota_exact`). Only a budget without a quota can meet them (`no_quota`, `overflow_apart`).
+The ceiling itself is admitted and one byte more is refused (`one_short`).
 Grouping alone can refuse a record that fits by itself (`grouping`).
 Replay recharges each record from the length its opened tag carries (`charge::opened`), the same charge (`replayed`).
 After an unknown outcome the stock keeps the group's charge until recovery reads the retained prefix back and
@@ -173,6 +175,26 @@ theorem charge_floor (f : Frame) : 242 ≤ f.charge := by
     simp only [Frame.stored, Frame.entry, sealed, opening, Header.len, locator, fixedHeader, chunkEntry, tag, salt] <;>
     omega
 
+/-- A timed record below zstd's threshold charges at least its raw frame or an LZ4 frame of an empty block. -/
+theorem record_floor (f : Frame) (lawful : f.Lawful) (timed : f.header.timed = true)
+    (small : f.body.record < appendHalf) : min (250 + f.body.record) 261 ≤ f.charge := by
+  obtain ⟨h, w, b, wire⟩ := f
+  obtain ⟨_, lb, _⟩ := lawful
+  have eight : bit h.timed 8 = 8 := by
+    have t : h.timed = true := timed
+    simp [bit, t]
+  rw [charge_stored]
+  cases b with
+  | packed r z =>
+    obtain ⟨big, _⟩ := lb
+    have less : r < appendHalf := small
+    omega
+  | raw r =>
+    cases wire <;>
+      simp only [Frame.stored, Frame.entry, Body.len, Body.record, sealed, opening, Header.len, locator, fixedHeader,
+        chunkEntry, tag, salt] <;>
+      omega
+
 /-- LZ4 only lowers the charge of the same entry. -/
 theorem lz4_lowers (h : Header) (w : Nat) (b : Body) (s : Nat)
     (lawful : Wire.Lawful (Frame.entry ⟨h, w, b, .whole⟩) (.lz4 s)) :
@@ -294,6 +316,109 @@ theorem admit_empty :
     admit (some 65536) 60000 [] .client = some 60000 ∧
     LogHeadroom.run 65536 60000 [(.client, 0)] = none := by
   decide
+
+/-! ## Machine width -/
+
+/-- `u64::MAX + 1`. -/
+def word : Nat := 18446744073709551616
+
+/-- `u64::checked_add`. -/
+def checkedAdd (a b : Nat) : Option Nat := if a + b < word then some (a + b) else none
+
+/-- `try_fold(held, u64::checked_add)`. -/
+def foldChecked : Nat → List Nat → Option Nat
+  | held, [] => some held
+  | held, x :: xs =>
+    match checkedAdd held x with
+    | none => none
+    | some next => foldChecked next xs
+
+/-- The checked fold refuses exactly when the whole sum does not fit. -/
+theorem foldChecked_eq : ∀ (xs : List Nat) (held : Nat), held < word →
+    foldChecked held xs = if held + total xs < word then some (held + total xs) else none
+  | [], held, small => by
+      have same : held + total [] = held := rfl
+      rw [same, ite_eq_left small]
+      rfl
+  | x :: xs, held, _ => by
+      have sum : held + total (x :: xs) = held + x + total xs := by
+        simp only [total]
+        omega
+      rw [sum]
+      by_cases next : held + x < word
+      · have ih := foldChecked_eq xs (held + x) next
+        simp only [foldChecked, checkedAdd, ite_eq_left next]
+        exact ih
+      · have big : ¬ held + x + total xs < word := by omega
+        simp only [foldChecked, checkedAdd, ite_eq_right next, ite_eq_right big]
+
+/-- `LogBudget::admit` with both `checked_add`s. -/
+def admitWord (limit : Option Nat) (held : Nat) (charges : List Nat) (c : LogHeadroom.Class) : Option Nat :=
+  match foldChecked 0 charges with
+  | none => none
+  | some bytes =>
+    match limit with
+    | none => checkedAdd held bytes
+    | some T => if bytes ≤ LogHeadroom.ceiling T c - held then checkedAdd held bytes else none
+
+theorem ceiling_le (T : Nat) (c : LogHeadroom.Class) : LogHeadroom.ceiling T c ≤ T := by
+  cases c <;> simp only [LogHeadroom.ceiling] <;> omega
+
+/-- Under a quota the overflow refusals never decide: a sum that does not fit `u64` is already over the ceiling, and an
+admitted stock is at most the quota. -/
+theorem quota_exact (T held : Nat) (cs : List Nat) (c : LogHeadroom.Class) (quota : T < word) (stock : held < word) :
+    admitWord (some T) held cs c = admit (some T) held cs c := by
+  have sum := foldChecked_eq cs 0 (by decide)
+  rw [Nat.zero_add] at sum
+  have top := ceiling_le T c
+  by_cases small : total cs < word
+  · rw [ite_eq_left small] at sum
+    by_cases fits : total cs ≤ LogHeadroom.ceiling T c - held
+    · have room : held + total cs < word := by omega
+      simp only [admitWord, admit, sum, checkedAdd, ite_eq_left fits, ite_eq_left room]
+    · simp only [admitWord, admit, sum, ite_eq_right fits]
+  · rw [ite_eq_right small] at sum
+    have over : ¬ total cs ≤ LogHeadroom.ceiling T c - held := by omega
+    simp only [admitWord, admit, sum, ite_eq_right over]
+
+/-- Without a quota the new stock must still fit `u64`. -/
+theorem no_quota (held : Nat) (cs : List Nat) (c : LogHeadroom.Class) :
+    admitWord none held cs c = if held + total cs < word then some (held + total cs) else none := by
+  have sum := foldChecked_eq cs 0 (by decide)
+  rw [Nat.zero_add] at sum
+  by_cases small : total cs < word
+  · rw [ite_eq_left small] at sum
+    simp only [admitWord, sum, checkedAdd]
+  · rw [ite_eq_right small] at sum
+    have big : ¬ held + total cs < word := by omega
+    simp only [admitWord, sum, ite_eq_right big]
+
+/-- Without a quota the two models differ at the last byte. -/
+theorem overflow_apart :
+    admit none 18446744073709551615 [1] .client = some 18446744073709551616 ∧
+    admitWord none 18446744073709551615 [1] .client = none := by
+  decide
+
+/-- A group that reaches the ceiling exactly is admitted, and any group one byte larger is refused. -/
+theorem one_short (T held : Nat) (cs ds : List Nat) (c : LogHeadroom.Class)
+    (edge : held + total cs = LogHeadroom.ceiling T c) (more : total ds = total cs + 1) :
+    admit (some T) held cs c = some (LogHeadroom.ceiling T c) ∧ admit (some T) held ds c = none := by
+  have fits : total cs ≤ LogHeadroom.ceiling T c - held := by omega
+  have over : ¬ total ds ≤ LogHeadroom.ceiling T c - held := by omega
+  constructor
+  · simp only [admit, ite_eq_left fits]
+    rw [edge]
+  · simp only [admit, ite_eq_right over]
+
+/-- The bytes the submission loop reports in flight for a group, the length of its records and at least one, are the
+group's charge. -/
+theorem flight_bytes (fs : List Frame) (nonempty : fs ≠ []) : max 1 (total (fs.map Frame.stored)) = group fs := by
+  have same : fs.map Frame.stored = fs.map Frame.charge :=
+    List.map_congr_left fun f _ => (charge_stored f).symm
+  have pos := group_pos fs nonempty
+  rw [same]
+  show max 1 (group fs) = group fs
+  omega
 
 /-- The least timed frame charges 250 and the least untimed one 242. -/
 theorem least :

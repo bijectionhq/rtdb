@@ -166,6 +166,40 @@ theorem observeDropped (p : Prefix) (base : Nat) :
     show p.held + (if p.floor < base then p.freed base else 0) = p.held
     simp only [ite_eq_right h, Nat.add_zero]
 
+/-- A verify read at the head that meets the keepers' trim through that head empties the stock. -/
+theorem retainAll (p : Prefix) : (p.observe (.retainPrefix (p.floor + p.rows.length))).held = 0 := by
+  obtain ⟨φ, rows⟩ := p
+  cases rows with
+  | nil =>
+    have no : ¬ φ < φ + ([] : List Nat).length := Nat.lt_irrefl φ
+    show (if φ < φ + ([] : List Nat).length then Prefix.trimTo ⟨φ, []⟩ (φ + ([] : List Nat).length)
+      else (⟨φ, []⟩ : Prefix)).held = 0
+    rw [ite_eq_right no]
+    rfl
+  | cons r rs =>
+    have above : φ < φ + (r :: rs).length := by
+      simp only [List.length_cons]
+      omega
+    have all : min (φ + (r :: rs).length - φ) (r :: rs).length = (r :: rs).length := by omega
+    show (if φ < φ + (r :: rs).length then Prefix.trimTo ⟨φ, r :: rs⟩ (φ + (r :: rs).length)
+      else (⟨φ, r :: rs⟩ : Prefix)).held = 0
+    rw [ite_eq_left above]
+    show total ((r :: rs).drop (min (φ + (r :: rs).length - φ) (r :: rs).length)) = 0
+    rw [all, List.drop_length]
+    rfl
+
+/-- An unknown append of `cs` of which recovery keeps the first `k`: the stock gains exactly their charges, never more
+than the group's, and a trim through the recovered head read there still empties it. -/
+theorem unknownSettled (p : Prefix) (cs : List Nat) (k : Nat) :
+    (p.append (cs.take k)).held = p.held + total (cs.take k) ∧
+    (p.append (cs.take k)).held ≤ (p.append cs).held ∧
+    ((p.append (cs.take k)).observe
+      (.retainPrefix (p.floor + (p.append (cs.take k)).rows.length))).held = 0 := by
+  have kept := held_append p (cs.take k)
+  have whole := held_append p cs
+  have part := (RTDB.Writer.RecordCharge.unknown_refresh p.rows cs k).2.2.1
+  exact ⟨kept, by omega, retainAll (p.append (cs.take k))⟩
+
 /-! ## The separating history -/
 
 /-- Positions 6–20 at the least record charge: segment 6–18, then 19–20. -/
