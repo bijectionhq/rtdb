@@ -501,8 +501,8 @@ verification/verus/acceptance_stage/laws.rs	-	verus	retire	pass-B	XTDB source an
 verification/verus/acceptance_stage/laws.rs	acceptance_stage	verus	retire	pass-B	XTDB source and replica framing deleted (pass B X6-h, TB-47; bx-framing)	design	retired
 verification/verus/acceptance_stage/proof.rs	-	verus	retire	pass-B	XTDB source and replica framing deleted (pass B X6-h, TB-47; bx-framing)	design	retired
 verification/verus/acceptance_stage/proof.rs	acceptance_stage	verus	retire	pass-B	XTDB source and replica framing deleted (pass B X6-h, TB-47; bx-framing)	design	retired
-verification/verus/adapter_submit_judge/area.json	-	verus	keep	pass-A	adapter_submit_judge SubmitJudge steps, opening counter expiry, ordered receipt bytes and Stage/suffix image partition	design	active
-verification/verus/adapter_submit_judge/area.json	adapter_submit_judge	verus	keep	pass-A	adapter_submit_judge SubmitJudge steps, opening counter expiry, ordered receipt bytes and Stage/suffix image partition	design	active
+verification/verus/adapter_submit_judge/area.json	-	verus	keep	pass-A	RTDB.Core.Resolve (resolve_serializable, Retained.expired_without_row): SubmitJudge steps, opening counter expiry, ordered receipt bytes and Stage/suffix image partition	design	active
+verification/verus/adapter_submit_judge/area.json	adapter_submit_judge	verus	keep	pass-A	RTDB.Core.Resolve (resolve_serializable, Retained.expired_without_row): SubmitJudge steps, opening counter expiry, ordered receipt bytes and Stage/suffix image partition	design	active
 verification/verus/adapter_submit_judge/laws.rs	-	verus	keep	pass-A	adapter_submit_judge SubmitJudge steps, opening counter expiry, ordered receipt bytes and Stage/suffix image partition	design	active
 verification/verus/adapter_submit_judge/laws.rs	adapter_submit_judge	verus	keep	pass-A	adapter_submit_judge SubmitJudge steps, opening counter expiry, ordered receipt bytes and Stage/suffix image partition	design	active
 verification/verus/adapter_submit_judge/proof.rs	-	verus	keep	pass-A	adapter_submit_judge SubmitJudge steps, opening counter expiry, ordered receipt bytes and Stage/suffix image partition	design	active
@@ -851,8 +851,8 @@ verification/verus/idempotency_window/link_projection.rs	-	verus	retire	r-w4-tem
 verification/verus/idempotency_window/link_projection.rs	idempotency_window	verus	retire	r-w4-temporal	input deleted at 9b2705d06a; was: RTDB.Core.Resolve receipt projection (4a7f29eab8)	design	retired
 verification/verus/idempotency_window/proof.rs	-	verus	retire	r-w4-temporal	input deleted at 9b2705d06a; was: RTDB.Core.History / RTDB.Core.Temporal	design	retired
 verification/verus/idempotency_window/proof.rs	idempotency_window	verus	retire	r-w4-temporal	input deleted at 9b2705d06a; was: RTDB.Core.History / RTDB.Core.Temporal	design	retired
-verification/verus/iid_partition/area.json	-	verus	keep	r-w5-compaction	RTDB.Repr	design	active
-verification/verus/iid_partition/area.json	iid_partition	verus	keep	r-w5-compaction	RTDB.Repr	design	active
+verification/verus/iid_partition/area.json	-	verus	keep	r-w5-compaction	RTDB.Repr.Layout.MemoryTrie (buckets_preserve_rows, addAll_preserves_rows): the base-four split keeps every row once, in leaf order, under its child path	design	active
+verification/verus/iid_partition/area.json	iid_partition	verus	keep	r-w5-compaction	RTDB.Repr.Layout.MemoryTrie (buckets_preserve_rows, addAll_preserves_rows): the base-four split keeps every row once, in leaf order, under its child path	design	active
 verification/verus/iid_partition/laws.rs	-	verus	keep	r-w5-compaction	RTDB.Repr	design	active
 verification/verus/iid_partition/laws.rs	iid_partition	verus	keep	r-w5-compaction	RTDB.Repr	design	active
 verification/verus/iid_partition/proof.rs	-	verus	keep	r-w5-compaction	RTDB.Repr	design	active
@@ -1342,8 +1342,8 @@ verification/verus/reset_retirement/laws.rs	-	verus	merge	r-w3-reclaim	reclaim_k
 verification/verus/reset_retirement/laws.rs	reset_retirement	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
 verification/verus/reset_retirement/proof.rs	-	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
 verification/verus/reset_retirement/proof.rs	reset_retirement	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
-verification/verus/retained_change_history/area.json	-	verus	rewrite	r-w2-fold	database/src/feeds/retained_changes.rs	design	active
-verification/verus/retained_change_history/area.json	retained_change_history	verus	rewrite	r-w2-fold	database/src/feeds/retained_changes.rs	design	active
+verification/verus/retained_change_history/area.json	-	verus	rewrite	r-w2-fold	RTDB.Read.Changes (changes_exact, changes_erasure_basis): database/src/feeds/retained_changes.rs admits a complete retained interval under both history floors and its erasure basis	design	active
+verification/verus/retained_change_history/area.json	retained_change_history	verus	rewrite	r-w2-fold	RTDB.Read.Changes (changes_exact, changes_erasure_basis): database/src/feeds/retained_changes.rs admits a complete retained interval under both history floors and its erasure basis	design	active
 verification/verus/retained_change_history/kernel_laws.rs	-	verus	keep	r-w2-fold	database/src/feeds/retained_changes.rs	design	active
 verification/verus/retained_change_history/kernel_laws.rs	retained_change_history	verus	keep	r-w2-fold	database/src/feeds/retained_changes.rs	design	active
 verification/verus/retained_change_history/proof.rs	-	verus	rewrite	r-w2-fold	database/src/feeds/retained_changes.rs	design	active
