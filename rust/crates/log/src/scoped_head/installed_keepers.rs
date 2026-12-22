@@ -28,6 +28,8 @@ struct InstalledKeepers {
 #[serde(deny_unknown_fields)]
 struct InstalledSegment {
     pool: String,
+    /// When its genesis was issued.
+    issued_ms: u64,
     members: Vec<InstalledMember>,
 }
 
@@ -42,7 +44,7 @@ struct InstalledMember {
 impl InstalledSegment {
     fn of(genesis: &SegmentGenesis) -> Self {
         Self {
-            pool: genesis.db.pool.name.as_str().to_owned(),
+            pool: genesis.db.pool.name.as_str().to_owned(), issued_ms: genesis.issued_ms(),
             members: genesis.members.iter().map(|member| InstalledMember {
                 keeper: Uuid::from_u128(member.keeper.0), zone: member.zone.as_str().to_owned(),
                 store: Uuid::from_u128(member.store.0),
@@ -51,13 +53,13 @@ impl InstalledSegment {
     }
 
     fn keepers(self, db: &DbRef, segment: Uuid) -> Option<SegmentKeepers> {
-        let mut db = db.clone();
+        let (mut db, issued_by_ms) = (db.clone(), self.issued_ms);
         db.pool.name = PoolName::new(self.pool)?;
         let members = self.members.into_iter().map(|member| Some(Member {
             keeper: KeeperId(member.keeper.as_u128()), zone: Zone::new(member.zone)?,
             store: StoreIncarnation(member.store.as_u128()),
         })).collect::<Option<Vec<_>>>()?;
-        (!members.is_empty()).then_some(SegmentKeepers { db, segment: SegmentId(segment.as_u128()), members })
+        (!members.is_empty()).then_some(SegmentKeepers { db, segment: SegmentId(segment.as_u128()), members, issued_by_ms })
     }
 }
 
@@ -144,7 +146,7 @@ mod tests {
 
     fn segment(pool: &str, store: u128) -> InstalledSegment {
         InstalledSegment {
-            pool: pool.into(),
+            pool: pool.into(), issued_ms: 5,
             members: vec![InstalledMember { keeper: Uuid::from_u128(1), zone: "z1".into(), store: Uuid::from_u128(store) }],
         }
     }

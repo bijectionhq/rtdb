@@ -2,7 +2,9 @@ use logkeeper_contract::{
     DbRef, EndCause, EndedKeys, Head, Lsn, Member, Predecessor, ReadResult, Refusal, RootBasis, SegmentHeader, SegmentId, SegmentRef,
 };
 
-use super::{DatabaseLog, SegmentKeepers, dead_keys::HistoryGivenUp};
+use super::{
+    DatabaseLog, SegmentKeepers, dead_keys::HistoryGivenUp, keeper_release::{header_issued_ms, predecessor_issued_by_ms},
+};
 
 pub enum TerminalSegments {
     Unconfirmed,
@@ -37,7 +39,7 @@ enum LocalLink {
     Opened(SegmentRef),
     /// No keeper answers for its genesis. Its checked successor still names the segment and its members, which is all that
     /// deleting its key and asking its keepers to drop it take. What came before it is unknown.
-    Named { db: DbRef, id: SegmentId, members: Vec<Member>, base: Lsn },
+    Named { db: DbRef, id: SegmentId, members: Vec<Member>, base: Lsn, issued_by_ms: u64 },
 }
 
 impl TerminalSegment {
@@ -64,7 +66,9 @@ impl TerminalSegment {
     pub fn keepers(&self) -> SegmentKeepers {
         match &self.link {
             LocalLink::Opened(segment) => SegmentKeepers::from(segment),
-            LocalLink::Named { db, id, members, .. } => SegmentKeepers { db: db.clone(), segment: *id, members: members.clone() },
+            LocalLink::Named { db, id, members, issued_by_ms, .. } => {
+                SegmentKeepers { db: db.clone(), segment: *id, members: members.clone(), issued_by_ms: *issued_by_ms }
+            }
         }
     }
 }
@@ -114,9 +118,9 @@ impl DatabaseLog {
         while let Some(link) = segment {
             let current = match link {
                 LocalLink::Opened(current) => current,
-                LocalLink::Named { db, id, members, base } => {
+                LocalLink::Named { db, id, members, base, issued_by_ms } => {
                     if through.0.checked_add(1).is_none_or(|next| next < base.0) { return Err(Refusal::Corrupted); }
-                    local.push(TerminalSegment { link: LocalLink::Named { db, id, members, base }, end: through });
+                    local.push(TerminalSegment { link: LocalLink::Named { db, id, members, base, issued_by_ms }, end: through });
                     break;
                 }
             };
@@ -133,6 +137,7 @@ impl DatabaseLog {
                         Ok(_) => return Err(Refusal::Corrupted),
                         Err(refusal) if undescribed(&refusal) => LocalLink::Named {
                             db: current.db().clone(), id: *id, members: members.clone(), base: *base,
+                            issued_by_ms: predecessor_issued_by_ms(&current.genesis),
                         },
                         Err(error) => return Err(error),
                     };
@@ -159,6 +164,7 @@ impl DatabaseLog {
             Ok(_) => Err(Refusal::Corrupted),
             Err(refusal) if undescribed(&refusal) => Ok(LocalLink::Named {
                 db: header.db.clone(), id: header.id(), members: header.members.clone(), base: header.base,
+                issued_by_ms: header_issued_ms(header),
             }),
             Err(error) => Err(error),
         }

@@ -24,7 +24,7 @@ use uuid::Uuid;
 use super::{CollectionKey, CollectionRecords, SegmentRetirement, bad_key};
 pub use super::release::{MemberBytes, MemberEvidence, drops_complete, journal_settles_log, release_complete, settle_member};
 
-const KEEPER_RELEASE_FORMAT: u8 = 1;
+const KEEPER_RELEASE_FORMAT: u8 = 2;
 const KEEPER_RELEASE_PREFIX: &str = "collection/keeper-release";
 
 /// How often a node asks the keepers of its pool again for what they still owe.
@@ -36,17 +36,25 @@ pub const KEEPER_RELEASES_PER_PASS: usize = 256;
 /// Rows one pass asks for at the same time.
 pub const KEEPER_RELEASES_AT_ONCE: usize = 16;
 
-/// By when the bytes of every one of `owed` segments of a pool are gone from its keepers' disks. It runs from the moment
+/// How long a keeper that dropped a segment may still have its records in a file: until its next checkpoint, which
+/// Logkeeper takes this often.
+pub const KEEPER_CHECKPOINT_INTERVAL: Duration = Duration::from_secs(30);
+
+/// By when the bytes of every one of `owed` segments of a pool are gone from its keepers' disks. The row settles one pass
+/// later, when the keeper is asked again and signs it. It runs from the moment
 /// their keys are tombstoned in both regions, every genesis member answers and a node of the segments' own pool runs. A
 /// database that moved leaves its earlier segments to its former pool, so that pool needs a running node too, and it
 /// cannot retire before then. No bound holds for a member that never answers: the row then stays until an operator
 /// records that the member's store is destroyed. The bytes are unreadable from the key's deletion on, whatever this says.
 pub const fn physical_destruction_bound(owed: usize) -> Duration {
+    if owed == 0 {
+        return Duration::ZERO;
+    }
     let rounds = (KEEPER_RELEASES_PER_PASS / KEEPER_RELEASES_AT_ONCE) as u32;
     let pass = KEEPER_RELEASE_RETRY.saturating_add(RELEASE_CALL_TIMEOUT.saturating_mul(RELEASE_CALLS_PER_MEMBER * rounds));
     let passes = owed.div_ceil(KEEPER_RELEASES_PER_PASS);
     let passes = if passes > u32::MAX as usize { u32::MAX } else { passes as u32 };
-    pass.saturating_mul(passes)
+    pass.saturating_mul(passes).saturating_add(KEEPER_CHECKPOINT_INTERVAL)
 }
 
 #[derive(Serialize, Deserialize)]
@@ -55,6 +63,7 @@ struct StoredRelease {
     format: u8,
     cell: String,
     domain: String,
+    issued_by_ms: u64,
     members: Vec<StoredMember>,
 }
 
@@ -119,7 +128,7 @@ impl KeeperRelease {
     fn encode(&self) -> Result<Bytes> {
         serde_json::to_vec(&StoredRelease {
             format: KEEPER_RELEASE_FORMAT, cell: self.kept.db.cell.as_str().to_owned(),
-            domain: self.kept.db.pool.domain.as_str().to_owned(),
+            domain: self.kept.db.pool.domain.as_str().to_owned(), issued_by_ms: self.kept.issued_by_ms,
             members: self.kept.members.iter().zip(&self.members).map(|(member, bytes)| StoredMember {
                 keeper: Uuid::from_u128(member.keeper.0), zone: member.zone.as_str().to_owned(),
                 store: Uuid::from_u128(member.store.0), bytes: *bytes,
@@ -147,7 +156,8 @@ impl KeeperRelease {
             members.push(member.bytes);
         }
         let db = DbRef { cell, pool: PoolId { domain, name }, db: DbId(database.as_u128()) };
-        Ok(Self { kept: SegmentKeepers { db, segment: SegmentId(segment.as_u128()), members: chosen }, members })
+        let kept = SegmentKeepers { db, segment: SegmentId(segment.as_u128()), members: chosen, issued_by_ms: stored.issued_by_ms };
+        Ok(Self { kept, members })
     }
 }
 
@@ -162,7 +172,8 @@ impl CollectionRecords<'_> {
         loop {
             backoff.wait().await;
             if let Some((bytes, _)) = self.store.get_tagged(&key).await? {
-                return if KeeperRelease::decode(&key, database, &bytes)?.kept == owed.kept { Ok(()) } else { Err(malformed_release()) };
+                let held = KeeperRelease::decode(&key, database, &bytes)?.kept;
+                return if held.names_the_same(&owed.kept) { Ok(()) } else { Err(malformed_release()) };
             }
             if matches!(self.store.create(&key, owed.encode()?).await?, CreateOutcome::Created(_)) {
                 return Ok(());
@@ -374,7 +385,7 @@ mod tests {
                 cell: CellId::new("c1").unwrap(), db: DbId(7),
                 pool: PoolId { domain: DomainId::new("d1").unwrap(), name: PoolName::new("p1").unwrap() },
             },
-            segment: SegmentId(9), members: vec![member(1), member(2), member(3)],
+            segment: SegmentId(9), members: vec![member(1), member(2), member(3)], issued_by_ms: 5,
         }).unwrap();
         row.members[1] = MemberBytes::Released;
         let key = row.key().encode().unwrap();
@@ -387,6 +398,7 @@ mod tests {
     fn the_destruction_bound_grows_with_the_backlog() {
         assert_eq!(physical_destruction_bound(0), Duration::ZERO);
         assert_eq!(physical_destruction_bound(1), physical_destruction_bound(KEEPER_RELEASES_PER_PASS));
-        assert_eq!(physical_destruction_bound(KEEPER_RELEASES_PER_PASS + 1), physical_destruction_bound(1) * 2);
+        let pass = physical_destruction_bound(1) - KEEPER_CHECKPOINT_INTERVAL;
+        assert_eq!(physical_destruction_bound(KEEPER_RELEASES_PER_PASS + 1), physical_destruction_bound(1) + pass);
     }
 }

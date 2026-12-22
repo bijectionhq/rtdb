@@ -4,7 +4,8 @@ use logkeeper_contract::{BoxFuture, Checkpoint, DbRef, EndCause, Head, Lsn, Memb
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::{
-    DatabaseLog, HistoryHolding, HistoryRead, HistoryRelease, database_scope::keeper_release::Owing, log_error,
+    DatabaseLog, HistoryHolding, HistoryRead, HistoryRelease, database_scope::keeper_release::{Owing, header_issued_ms, predecessor_issued_by_ms},
+    log_error,
     ended::{EndKind, LogEnded},
 };
 
@@ -104,6 +105,8 @@ struct Named<'a> {
     db: &'a DbRef,
     id: SegmentId,
     members: &'a [Member],
+    /// A time by which its genesis was issued ([`SegmentKeepers::issued_by_ms`](crate::database_scope::SegmentKeepers)).
+    issued_by_ms: u64,
     end: Lsn,
 }
 
@@ -201,7 +204,9 @@ impl DatabaseLog {
                     let evidence = if let Some(segment) = retired {
                         UnreadableEvidence::KeyRetired { segment }
                     } else {
-                        let named = Named { db: segment.db(), id: segment.id, members: segment.members(), end };
+                        let named = Named {
+                            db: segment.db(), id: segment.id, members: segment.members(), issued_by_ms: segment.genesis.issued_ms(), end,
+                        };
                         self.stored_nowhere(&named, at, destroyed).await?
                     };
                     history.unreadable.push(UnreadableRange { from: at, through: last, evidence });
@@ -243,7 +248,10 @@ impl DatabaseLog {
         while at < segment.genesis.base {
             let below = match &segment.genesis.predecessor {
                 Predecessor::Segment { id, members, end, .. } => {
-                    let named = Named { db: segment.db(), id: *id, members: members.as_slice(), end: *end };
+                    let named = Named {
+                        db: segment.db(), id: *id, members: members.as_slice(),
+                        issued_by_ms: predecessor_issued_by_ms(&segment.genesis), end: *end,
+                    };
                     let answer = match self.predecessor_evidence(&segment).await {
                         Ok(HistoryHolding::Segment { segment, .. }) => Answer::Held(segment),
                         // A checkpoint covers the empty predecessor only once its key is tombstoned.
@@ -275,7 +283,10 @@ impl DatabaseLog {
 
     async fn below_checkpoint(&self, checkpoint: &Checkpoint, at: Lsn, destroyed: &dyn DestroyedStores) -> std::result::Result<Extent, Stop> {
         let header = checkpoint.genesis();
-        let named = Named { db: &header.db, id: header.id(), members: header.members.as_slice(), end: checkpoint.through };
+        let named = Named {
+            db: &header.db, id: header.id(), members: header.members.as_slice(), issued_by_ms: header_issued_ms(header),
+            end: checkpoint.through,
+        };
         self.judge(chain_answer(self.checkpoint_genesis(checkpoint, at).await), named, at, destroyed).await
     }
 
@@ -297,7 +308,7 @@ impl DatabaseLog {
     ) -> std::result::Result<UnreadableEvidence, Stop> {
         let undecided = |waits| Stop::Undecided(UndecidedSegment { segment: named.id, from, waits });
         if named.members.is_empty() { return Err(log_error(Refusal::InvalidBasis).into()); }
-        let owing = match self.members_not_empty(named.db, named.id, named.members).await {
+        let owing = match self.members_not_empty(named.db, named.id, named.members, named.issued_by_ms).await {
             Ok(owing) => owing,
             Err(Refusal::NotInScope) => return Err(undecided(UndecidedOn::OtherPool { pool: named.db.pool.name.as_str().to_owned() })),
             Err(refusal) => return Err(log_error(refusal).into()),

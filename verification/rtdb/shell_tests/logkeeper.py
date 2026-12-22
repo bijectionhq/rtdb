@@ -202,8 +202,12 @@ class LogkeeperShellTests(ShellCase):
             self.skipTest("use --logkeeper-root to check the pinned Logkeeper source")
         for law, original, replacement in (
             ("birth publishes the initial head by a create-only write",
-             "match self.put_head(&record, Condition::Absent, None).await? {",
-             "match self.put_head(&record, condition, None).await? {"),
+             "match self.put_head(HeadPut::Birth(&record), None).await? {",
+             "match self.put_head(HeadPut::Seal(&record), None).await? {"),
+            ("a birth is put over nothing and a seal over the tag that it read",
+             "HeadPut::Birth(record) => (record, Condition::Absent),", "HeadPut::Birth(record) => (record, Condition::Any),"),
+            ("a birth is put over nothing and a seal over the tag that it read",
+             "Condition::Matches(seal.condition().clone())", "Condition::Any"),
             ("unborn retirement occupies the same head key by a create-only write",
              ".put_if(&head_key(db), receipt.bytes().into(), Condition::Absent)",
              ".put_if(&format!(\"{}/retired\", head_key(db)), receipt.bytes().into(), Condition::Absent)"),
@@ -298,7 +302,7 @@ class LogkeeperShellTests(ShellCase):
         prepare = ("let (segment, signer, data_key) = self\n"
                    "                    .prepare(&target, &current.feed_key, current.version, base, last_allowed, *predecessor, masking)\n"
                    "                    .await?;")
-        cas = "self.heads.put_head(&record, Condition::Matches(tag), Some(envelope)).await;"
+        cas = "self.heads.put_head(HeadPut::Seal(&put), Some(envelope)).await;"
         self.check_rejected_replacements(
             "logkeeper-seat-roll", "the hot seal prepares its fresh segment and key before the register CAS",
             prepare, (f"{cas}\n                {prepare}",), source=self.logkeeper, manifest=LOGKEEPER_ROLL,
@@ -307,10 +311,10 @@ class LogkeeperShellTests(ShellCase):
     def test_logkeeper_competing_seals_must_use_the_expected_tag(self):
         if self.logkeeper is None:
             self.skipTest("Pass --logkeeper-root to exercise the pinned dependency")
-        cas = "self.heads.put_head(&record, Condition::Matches(tag), Some(envelope)).await"
+        over = "Replacement::over(current, tag, record, installed)"
         self.check_rejected_replacements(
             "logkeeper-seat-roll", "the hot seal prepares its fresh segment and key before the register CAS",
-            cas, (cas.replace("Condition::Matches(tag)", "Condition::Any"),),
+            over, (over.replace("tag", "other"),),
             source=self.logkeeper, manifest=LOGKEEPER_ROLL,
         )
 
