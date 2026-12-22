@@ -238,9 +238,10 @@ def flatIid (chunks : List (List R)) (iid : R → I) (row : Nat) : Option I :=
 /-- The contract of the chunk search: every row of the table is addressed by the last chunk starting at or before it. -/
 def Located (chunks : List (List R)) (address : Nat → Option (Nat × Nat)) : Prop :=
   ∀ row, row < chunks.flatten.length → ∃ index offset, address row = some (index, offset) ∧
-    ∃ present : index < chunks.length, LiveRowAddress.chunkStart chunks index + offset = row ∧
+    ∃ _present : index < chunks.length, LiveRowAddress.chunkStart chunks index + offset = row ∧
       ∀ next, index < next → next < chunks.length → row < LiveRowAddress.chunkStart chunks next
 
+omit [DecidableEq I] in
 /-- The IID read through a located chunk address is the flat history's. -/
 theorem chunk_iid_is_flat (chunks : List (List R)) (iid : R → I) {address : Nat → Option (Nat × Nat)}
     (located : Located chunks address) (row : Nat) (inTable : row < chunks.flatten.length) :

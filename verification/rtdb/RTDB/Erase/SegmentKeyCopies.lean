@@ -111,7 +111,7 @@ theorem Reach.bounded {hold : Kind → Int} {clock : Int} {s : State} (run : Rea
   generalize start : State.born clock = b at run
   induction run with
   | refl => subst start; exact ⟨fun T eq => by simp [State.born] at eq, fun c mem => by simp [State.born] at mem⟩
-  | step _ next ih => exact next.bounded (ih start)
+  | step _ next ih => exact next.bounded ih
 
 /-- **The premise of a signed drop.** Once `deadline` has passed, no process can use the retired key, for any `deadline`
 that covers the longest hold of any kind from the retirement on. Its bytes may still be in memory. -/

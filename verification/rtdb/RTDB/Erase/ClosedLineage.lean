@@ -49,7 +49,7 @@ structure Inv (d : Database) : Prop where
 
 theorem run_inv {d : Database} (run : Run d) : Inv d := by
   induction run with
-  | start => exact ⟨fun h => nomatch h, fun _ => rfl⟩
+  | start => exact ⟨(fun h => nomatch h), fun _ => rfl⟩
   | next _ step inv =>
     cases step with
     | openEdge opens => exact ⟨fun h => absurd (opens.symm.trans (inv.alone h).1) Bool.false_ne_true, inv.kept⟩

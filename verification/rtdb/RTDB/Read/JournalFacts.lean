@@ -122,7 +122,7 @@ def written [DecidableEq K] (record : List (Write K V)) (k : K) : Option (Option
 /-- A record writes nothing at a key that none of its rows has. -/
 theorem written_nothing [DecidableEq K] (record : List (Write K V)) (k : K) :
     written record k = none ↔ ∀ write, write ∈ record → write.key ≠ k := by
-  simp [written, List.getLast?_eq_none_iff, List.filter_eq_nil_iff]
+  simp [written]
 
 theorem recorded [DecidableEq K] (record : List (Write K V)) (n : Nat) (k : K) :
     ((recordLog n record k).head?).map image = written record k := by
