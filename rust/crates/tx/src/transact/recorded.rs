@@ -113,6 +113,16 @@ proof fn cut_size(db: [u8; 16], position: u64)
     assert(number(16, position).len() == 1 + varint::bytes(position).len());
 }
 
+proof fn prefix_parts(stamp: Stamp, answer: Seq<u8>)
+    ensures prefix(stamp) + answer == submessage::bytes(10, stamp.key) +
+        (submessage::bytes(18, cut(stamp.database, stamp.position)) +
+            (number(24, varint::encoded_signed(stamp.time)) + answer)),
+{
+    assert(prefix(stamp) + answer =~= submessage::bytes(10, stamp.key) +
+        (submessage::bytes(18, cut(stamp.database, stamp.position)) +
+            (number(24, varint::encoded_signed(stamp.time)) + answer)));
+}
+
 pub(super) proof fn recover(stamp: Stamp, answer: Seq<u8>)
     requires stamp.key.len() <= u64::MAX,
     ensures parse(prefix(stamp) + answer) == Some((stamp, answer)),
@@ -132,8 +142,7 @@ pub(super) proof fn recover(stamp: Stamp, answer: Seq<u8>)
     varint::signed_width(stamp.time, 10);
     submessage::appended(18, at, when);
     submessage::appended(10, stamp.key, submessage::bytes(18, at) + when);
-    assert(prefix(stamp) + answer =~=
-        submessage::bytes(10, stamp.key) + (submessage::bytes(18, at) + when));
+    prefix_parts(stamp, answer);
 }
 }
 
@@ -224,7 +233,7 @@ impl<'a> Origin<'a> {
         #[cfg(verus_keep_ghost)]
         proof! {
             assert(next@ == number(24, varint::encoded_signed(origin.time)) + answer@);
-            assert(input@ =~= prefix(origin.stamp()) + answer@);
+            prefix_parts(origin.stamp(), answer@);
         }
         Some((origin, answer))
     }

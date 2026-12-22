@@ -216,7 +216,7 @@ pub(super) struct Fields {
     pub(super) cancelled_deadlines: Seq<Seq<u8>>,
 }
 
-spec fn optional_adapter(answer: Option<Adapter<&[u8]>>) -> Option<Adapter<Seq<u8>>> {
+pub(super) open spec fn optional_adapter(answer: Option<Adapter<&[u8]>>) -> Option<Adapter<Seq<u8>>> {
     match answer {
         Some(a) => Some(a.fields()),
         None => None,
@@ -224,7 +224,7 @@ spec fn optional_adapter(answer: Option<Adapter<&[u8]>>) -> Option<Adapter<Seq<u
 }
 
 impl<'a> Answer<'a> {
-    pub(super) closed spec fn fields(self) -> Fields {
+    pub(super) open spec fn fields(self) -> Fields {
         Fields {
             outcome: self.outcome.fields(), replayed: self.replayed, erasure: self.erasure,
             adapter: optional_adapter(self.adapter),

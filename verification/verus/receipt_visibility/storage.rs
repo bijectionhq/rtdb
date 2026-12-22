@@ -189,25 +189,37 @@ spec fn before_intent(fields: Fields) -> Fields {
     Fields { fingerprint: fields.fingerprint, namespace: fields.namespace, intent: None }
 }
 
+proof fn cancel_word(tag: u8, a: [u8; 32], b: [u8; 32], left: Seq<u8>, right: Seq<u8>)
+    requires body::field(tag, a) + left == body::field(tag, b) + right,
+    ensures a == b, left == right,
+{
+    submessage::appended(tag, a@, left);
+    submessage::appended(tag, b@, right);
+    assert(a =~= b);
+}
+
+spec fn optional(fields: Fields) -> Seq<u8> {
+    body::optional(26, fields.namespace) + body::optional(34, fields.intent)
+}
+
 proof fn shorter_suffix(a: Fields, b: Fields, extra: Seq<u8>)
     requires body::suffix(a) + extra == body::suffix(b), extra.len() > 0,
     ensures a == core(b) || a == before_intent(b),
 {
-    let observed = body::suffix(a);
-    let complete = body::suffix(b);
-    assert(observed.subrange(2, 34) =~= a.fingerprint@);
-    assert(complete.subrange(2, 34) =~= b.fingerprint@);
-    assert(observed.subrange(2, 34) =~= complete.subrange(2, 34));
-    assert(a.fingerprint =~= b.fingerprint);
-    if observed.len() > 34 {
-        assert(observed.len() == 68 && complete.len() == 102);
+    let left = optional(a) + extra;
+    let right = optional(b);
+    assert(body::suffix(a) + extra =~= body::field(18, a.fingerprint) + left);
+    assert(body::suffix(b) =~= body::field(18, b.fingerprint) + right);
+    cancel_word(18, a.fingerprint, b.fingerprint, left, right);
+    if optional(a).len() > 0 {
+        assert(optional(a).len() == 34 && right.len() == 68);
         assert(b.namespace is Some && b.intent is Some);
-        assert(complete[34] == 26);
-        if a.namespace is None { assert(observed[34] == 34); }
-        assert(observed.subrange(36, 68) =~= a.namespace.unwrap()@);
-        assert(complete.subrange(36, 68) =~= b.namespace.unwrap()@);
-        assert(observed.subrange(36, 68) =~= complete.subrange(36, 68));
-        assert(a.namespace.unwrap() =~= b.namespace.unwrap());
+        assert(right[0] == 26);
+        if a.namespace is None { assert(left[0] == 34); }
+        let x = a.namespace.unwrap();
+        let y = b.namespace.unwrap();
+        assert(left =~= body::field(26, x) + extra);
+        cancel_word(26, x, y, extra, body::optional(34, b.intent));
     }
 }
 

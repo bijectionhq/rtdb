@@ -1,5 +1,5 @@
 {
-  "summary": "Compose RTDB's deadline, checkpoint, compaction and reclamation rules with the actual Logkeeper grant and settlement at the shared Cargo and Lake revision. Replay the selected receipt through validation, undo, retention and intent comparison. Prove exact expiry after row reclamation. The production restore validator and interval search compute the mask at the selected position, including eviction and inheritance. Derive when an additional restore changes a retry. Time validity, duration projection, row ordering, inner receipt decoding, field projections and physical authority over the restore records remain caller obligations. Verify the full retry identity and namespace and locate inherited origins through every intervening fork. Decode the exact binary row address, then require the selected anchor, both key words and both namespaces. Digest calculation and projection from the column container are inputs. Under the standard ordered-map and set laws, an unfetched slot produces its exact repair key and every outstanding read suppresses provisional results. One successful prefetch installs the requested history. A live key needs one slot observation at an ordinary valid instant. An already expired key needs none. The exact reuse summary of arbitrary read rounds retains only the strongest effective valid-time bound and the addressable byte total. An empty receipt slot contributes its fixed entry size and the owned key length. Decode the canonical StoredReceipt envelope before comparing its actual namespace and publication intent. Authentication of the complete row is an input. Truncation succeeds exactly at complete field boundaries after the mandatory fingerprint. Critical extensions use one checked length before the ordinary body. Prove a unique split, denial without the interpreter and exact validation at the receipt position. The aligned delivery proof refuses every extended body. Both durable forms restore a single key, issuer, position and signed time before the opaque answer. The encoded sizes are exact, a strict prefix cannot replace the origin and separate lengths bound the two transaction writers. The reader derives its key, issuer and coordinates only from those bytes. The answer decoder and native caller bindings remain external. Canonical answer decoding binds each outcome, typed refusal code and details, replay bit, optional erasure time, adapter choice and ordered deadline payload to exactly one wire image.",
+  "summary": "Compose RTDB's deadline, checkpoint, compaction and reclamation rules with the actual Logkeeper grant and settlement at the shared Cargo and Lake revision. Replay the selected receipt through validation, undo, retention and intent comparison. Prove exact expiry after row reclamation. The production restore validator and interval search compute the mask at the selected position, including eviction and inheritance. Derive when an additional restore changes a retry. Time validity, duration projection, row ordering, nested payload interpretation, field projections and physical authority over the restore records remain caller obligations. Verify the full retry identity and namespace and locate inherited origins through every intervening fork. Decode the exact binary row address, then require the selected anchor, both key words and both namespaces. Digest calculation and projection from the column container are inputs. Under the standard ordered-map and set laws, an unfetched slot produces its exact repair key and every outstanding read suppresses provisional results. One successful prefetch installs the requested history. A live key needs one slot observation at an ordinary valid instant. An already expired key needs none. The exact reuse summary of arbitrary read rounds retains only the strongest effective valid-time bound and the addressable byte total. An empty receipt slot contributes its fixed entry size and the owned key length. Decode the canonical StoredReceipt envelope before comparing its actual namespace and publication intent. Authentication of the complete row is an input. Truncation succeeds exactly at complete field boundaries after the mandatory fingerprint. Critical extensions use one checked length before the ordinary body. Prove a unique split, denial without the interpreter and exact validation at the receipt position. The aligned delivery proof refuses every extended body. Both durable forms restore a single key, issuer, position and signed time before the ordered answer. The encoded sizes are exact, a strict prefix cannot replace the origin and separate lengths bound the two transaction writers. The reader derives its key, issuer and coordinates only from those bytes. Canonical answer decoding binds each outcome, typed refusal code and details, replay bit, optional erasure time, adapter choice and ordered deadline payload to exactly one wire image. A replay returns precisely the selected receipt bytes. Physical redactions retain event coordinates. Undo and retention use the recorded coordinates, which must match the event for attached answers and frameless firing refusals. Recognizing the typed firing error and interpreting nested payloads are caller obligations.",
   "flags": [
     "--edition",
     "2024",
@@ -231,7 +231,10 @@
     "proof::answer::recover_erasure": "rust/crates/tx/src/transact/answer.rs",
     "proof::answer::recover_replay": "rust/crates/tx/src/transact/answer.rs",
     "proof::answer::recover": "rust/crates/tx/src/transact/answer.rs",
-    "proof::answer::receipt_injective": "rust/crates/tx/src/transact/answer.rs"
+    "proof::answer::receipt_injective": "rust/crates/tx/src/transact/answer.rs",
+    "proof::delivery::represented": "verification/verus/receipt_visibility/delivery.rs",
+    "proof::storage::cancel_word": "verification/verus/receipt_visibility/storage.rs",
+    "proof::recorded::prefix_parts": "rust/crates/tx/src/transact/recorded.rs"
   },
   "controls": {
     "truncate": {
@@ -1090,12 +1093,12 @@
       ]
     },
     "payload_binding": {
-      "defect": "The nested receipt projections come from unrelated bytes.",
+      "defect": "A retry returns only the outcome suffix, dropping its key, issuer, position and time.",
       "mutate": [
         {
           "file": "verification/verus/receipt_visibility/delivery.rs",
-          "find": "if !known || !retained::same_slot(",
-          "replace": "if !retained::same_slot("
+          "find": "answer: payload,",
+          "replace": "answer,"
         }
       ],
       "expect": [
@@ -1845,6 +1848,74 @@
           "file": "rust/crates/tx/src/transact/answer.rs",
           "function": "split",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "parse_body_as_answer": {
+      "defect": "The answer parser receives the origin instead of the answer bytes.",
+      "mutate": [
+        {
+          "file": "verification/verus/receipt_visibility/delivery.rs",
+          "find": "let decoded = answer::split(answer)?;",
+          "replace": "let decoded = answer::split(payload)?;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_visibility/delivery.rs",
+          "function": "accepts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "missing_adapter_origin": {
+      "defect": "A stored adapter answer is treated as an ordinary receipt.",
+      "mutate": [
+        {
+          "file": "verification/verus/receipt_visibility/delivery.rs",
+          "find": "let adapter = decoded.adapter.is_some();",
+          "replace": "let adapter = false;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_visibility/delivery.rs",
+          "function": "accepts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "missing_retired_origin": {
+      "defect": "An arbitrary refusal without a frame is treated as a direct firing refusal.",
+      "mutate": [
+        {
+          "file": "verification/verus/receipt_visibility/delivery.rs",
+          "find": "answer::Decision::Refused { .. }) && body.retired;",
+          "replace": "answer::Decision::Refused { .. });"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_visibility/delivery.rs",
+          "function": "accepts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ordinary_origin": {
+      "defect": "An ordinary receipt is incorrectly required to use the event coordinates.",
+      "mutate": [
+        {
+          "file": "verification/verus/receipt_visibility/delivery.rs",
+          "find": "retained::origin_matches(body.adapter, body.frameless,",
+          "replace": "retained::origin_matches(true, body.frameless,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_visibility/delivery.rs",
+          "function": "deliver",
+          "category": "unable to prove post-condition of closure"
         }
       ]
     }

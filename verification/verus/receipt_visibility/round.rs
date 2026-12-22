@@ -10,22 +10,22 @@ verus! {
 
 pub(super) type Slot = slot::Slot<Place>;
 
-pub(super) struct Fetched<R, U> {
-    pub(super) events: Vec<Event<Recorded<R>, U>>,
+pub(super) struct Fetched<U> {
+    pub(super) events: Vec<Event<Recorded, U>>,
 }
 
-impl<R, U> DeepView for Fetched<R, U> {
-    type V = Seq<Event<Recorded<R>, U>>;
+impl<U> DeepView for Fetched<U> {
+    type V = Seq<Event<Recorded, U>>;
     closed spec fn deep_view(&self) -> Self::V { self.events@ }
 }
 
-pub(super) type Rows<R, U> = BTreeMap<Slot, Fetched<R, U>>;
+pub(super) type Rows<U> = BTreeMap<Slot, Fetched<U>>;
 
 pub(super) open spec fn index(scope: Scope<'_>, key: Seq<u8>) -> <Slot as DeepView>::V {
     (scope.anchor, scope.namespace.deep_view(), key)
 }
 
-pub(super) open spec fn ordered<R, U>(rows: &Rows<R, U>) -> bool {
+pub(super) open spec fn ordered<U>(rows: &Rows<U>) -> bool {
     &&& obeys_cmp::<Slot>()
     &&& obeys_cmp_deep_eq::<Slot>()
     &&& btree_map_inv(rows)
@@ -33,9 +33,9 @@ pub(super) open spec fn ordered<R, U>(rows: &Rows<R, U>) -> bool {
 
 /// One BTreeMap lookup obtains exactly the selected history or returns
 /// that slot itself. A fetched empty history is a hit.
-pub(super) fn fetch<'a, R, U>(
-    rows: &'a Rows<R, U>, scope: Scope<'_>, key: &[u8], misses: &mut BTreeSet<Slot>,
-) -> (out: Option<&'a Fetched<R, U>>)
+pub(super) fn fetch<'a, U>(
+    rows: &'a Rows<U>, scope: Scope<'_>, key: &[u8], misses: &mut BTreeSet<Slot>,
+) -> (out: Option<&'a Fetched<U>>)
     requires ordered(rows), btree_set_inv(old(misses)),
     ensures
         btree_set_inv(final(misses)),
@@ -74,8 +74,8 @@ fn suppress<T, E, K: Ord + DeepView>(
 
 /// A prefetch at one slot installs that history and leaves every other
 /// slot unchanged, including another namespace or place of this key.
-pub(super) fn install<R, U>(
-    rows: &mut Rows<R, U>, scope: Scope<'_>, key: &[u8], fetched: Fetched<R, U>,
+pub(super) fn install<U>(
+    rows: &mut Rows<U>, scope: Scope<'_>, key: &[u8], fetched: Fetched<U>,
 )
     requires ordered(old(rows)),
     ensures
@@ -84,7 +84,7 @@ pub(super) fn install<R, U>(
 {
     let ghost before = *rows;
     slot::store(rows, scope.anchor, scope.namespace, key, fetched);
-    let ghost (id, prior) = choose|id: Slot, prior: Option<Fetched<R, U>>|
+    let ghost (id, prior) = choose|id: Slot, prior: Option<Fetched<U>>|
         id.0 == scope.anchor && id.1 == scope.namespace && id.2@ == key@
         && #[trigger] btree_map_insert_ensures(&before, rows, id, fetched, prior);
     assert(id.deep_view() == index(scope, key@));
@@ -93,8 +93,8 @@ pub(super) fn install<R, U>(
     }
 }
 
-fn one_round<R, U>(
-    mut rows: Rows<R, U>, scope: Scope<'_>, key: &[u8], fetched: Fetched<R, U>,
+fn one_round<U>(
+    mut rows: Rows<U>, scope: Scope<'_>, key: &[u8], fetched: Fetched<U>,
 )
     requires ordered(&rows),
 {

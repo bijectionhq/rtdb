@@ -1,6 +1,6 @@
-//! Lift a selected adapter receipt through both validation steps, the
-//! canonical receipt origin and publication judge. The answer after
-//! that origin and the restore lookup supply the remaining projections.
+//! Recover the exact receipt bytes presented for replay. The column
+//! projection, typed error classification and nested payload interpreters
+//! remain separate from this proof of selection, decoding and delivery.
 
 use super::*;
 use judge_step::ReceiptStep;
@@ -83,37 +83,68 @@ pub(super) fn read<B, U>(
     }
 }
 
-pub(super) struct Recorded<R> {
+pub(super) struct Recorded {
     pub(super) id: Vec<u8>,
     /// Opaque output of receipt_digest(column_namespace, column_key).
     pub(super) digest: [u8; 16],
     pub(super) column_key: Vec<u8>,
     pub(super) column_namespace: Option<[u8; 32]>,
     pub(super) wire: Vec<u8>,
-    /// Only the bytes after the origin are interpreted by the answer decoder.
-    pub(super) answer_wire: Vec<u8>,
-    pub(super) frameless: bool,
-    pub(super) answer: R,
+    /// The interpreter recognizes ReactionSourcesRetired in the typed details.
+    pub(super) retired: bool,
 }
 
-struct Opened<'a, R> {
+struct Opened<'a> {
     fields: body::Fields,
     position: u64,
     time: Timestamp,
+    adapter: bool,
     frameless: bool,
-    answer: &'a R,
+    answer: &'a [u8],
 }
 
-impl<R> Recorded<R> {
-    pub(super) open spec fn origin(&self) -> recorded::Stamp {
-        recorded::parse(body::parse(self.wire@).unwrap().0).unwrap().0
+pub(super) open spec fn image<'a>(s: Seq<u8>) -> &'a [u8] {
+    choose|x: &'a [u8]| x@ == s
+}
+
+proof fn represented<'a>(ans: &'a [u8])
+    ensures ans == image(ans@),
+{
+    let s = ans@;
+    assert(exists|x: &'a [u8]| #[trigger] x@ == s) by { assert(ans@ == s); }
+    assert(image(ans@)@ == ans@);
+    assert(ans =~= image(ans@));
+}
+
+pub(super) open spec fn direct(a: answer::Fields, retired: bool) -> bool {
+    a.adapter is Some || (a.outcome is Refused && retired)
+}
+
+impl Recorded {
+    pub(super) open spec fn payload(&self) -> Seq<u8> {
+        body::parse(self.wire@).unwrap().0
     }
 
-    spec fn opened(&self) -> Opened<'_, R> {
+    pub(super) open spec fn origin(&self) -> recorded::Stamp {
+        recorded::parse(self.payload()).unwrap().0
+    }
+
+    pub(super) open spec fn answer(&self) -> answer::Fields {
+        answer::parse(recorded::parse(self.payload()).unwrap().1).unwrap()
+    }
+
+    pub(super) open spec fn at_event(&self, position: u64, time: Timestamp) -> bool {
+        direct(self.answer(), self.retired) ==>
+            self.origin().position == position && Timestamp(self.origin().time) == time
+    }
+
+    spec fn opened(&self) -> Opened<'_> {
         Opened {
             fields: body::parse(self.wire@).unwrap().1,
-            position: self.origin().position, time: Timestamp(self.origin().time), frameless: self.frameless,
-            answer: &self.answer,
+            position: self.origin().position, time: Timestamp(self.origin().time),
+            adapter: self.answer().adapter is Some,
+            frameless: self.answer().adapter is None && self.answer().outcome is Refused && self.retired,
+            answer: image(self.payload()),
         }
     }
 }
@@ -129,19 +160,23 @@ pub(super) struct Scope<'a> {
 }
 
 impl<'a> Scope<'a> {
-    pub(super) open spec fn identifies<R>(self, key: Seq<u8>, body: Recorded<R>) -> bool {
+    pub(super) open spec fn identifies(self, key: Seq<u8>, body: Recorded) -> bool {
         let stamp = body.origin();
         &&& body.id@ == address::wire(body.digest, self.anchor)
         &&& body.column_key@ == key
         &&& body.column_namespace == self.namespace
         &&& stamp.key == key
         &&& body::parse(body.wire@) matches Some((payload, fields)) &&
-            recorded::parse(payload) == Some((stamp, body.answer_wire@)) && fields.namespace == self.namespace
+            fields.namespace == self.namespace &&
+            (recorded::parse(payload) matches Some((origin, suffix)) &&
+                origin == stamp && answer::parse(suffix) is Some)
         &&& self.local == stamp.database || ancestry::inherited(self.ancestors@, stamp.database, stamp.position)
     }
 
-    fn accepts<'b, R>(self, key: &[u8], body: &'b Recorded<R>) -> (out: Option<Opened<'b, R>>)
-        ensures out == if self.identifies(key@, *body) { Some(body.opened()) } else { None },
+    fn accepts<'b>(self, key: &[u8], body: &'b Recorded) -> (out: Option<Opened<'b>>)
+        ensures
+            out == if self.identifies(key@, *body) { Some(body.opened()) } else { None },
+            out matches Some(o) ==> o.answer@ == body.payload(),
     {
         let place = address::decode(body.digest, body.id.as_slice())?;
         if !retained::same_row(self.anchor, key, self.namespace, place, body.column_key.as_slice(), body.column_namespace) {
@@ -152,15 +187,17 @@ impl<'a> Scope<'a> {
         let ordinary = framing::aligned(body.wire.as_slice())?;
         let (payload, fields) = body::decode(ordinary)?;
         let (origin, answer) = recorded::Origin::split(payload)?;
-        let known = answer == body.answer_wire.as_slice();
-        proof { if known { assert(answer@ =~= body.answer_wire@); } }
-        if !known || !retained::same_slot(key, self.namespace, origin.key, fields.namespace)
+        let decoded = answer::split(answer)?;
+        let adapter = decoded.adapter.is_some();
+        let frameless = !adapter && matches!(decoded.outcome, answer::Decision::Refused { .. }) && body.retired;
+        if !retained::same_slot(key, self.namespace, origin.key, fields.namespace)
             || !ancestry::Ancestor::contains_origin(self.ancestors, self.local, origin.database, origin.position) {
             return None;
         }
+        proof { represented(payload); }
         Some(Opened {
-            fields, position: origin.position, time: Timestamp(origin.time), frameless: body.frameless,
-            answer: &body.answer,
+            fields, position: origin.position, time: Timestamp(origin.time), adapter, frameless,
+            answer: payload,
         })
     }
 }
@@ -171,10 +208,10 @@ pub(super) enum Invalid {
     Origin,
 }
 
-pub(super) open spec fn expected<'a, R>(
-    version: Option<ReceiptVersion<&'a Recorded<R>>>, intent: [u8; 32],
+pub(super) open spec fn expected<'a>(
+    version: Option<ReceiptVersion<&'a Recorded>>, intent: [u8; 32],
     mask: spec_fn(u64) -> bool, scope: Scope<'_>, key: Seq<u8>,
-) -> Result<ReceiptStep<&'a R>, Invalid> {
+) -> Result<ReceiptStep<&'a [u8]>, Invalid> {
     match version {
         None => Ok(ReceiptStep::Proceed),
         Some(ReceiptVersion::Redacted { position, .. }) =>
@@ -182,27 +219,27 @@ pub(super) open spec fn expected<'a, R>(
         Some(ReceiptVersion::Body { cells, position, system_time }) =>
             if !scope.identifies(key, *cells) {
                 Err(Invalid::Identity)
-            } else if cells.origin().position != position || Timestamp(cells.origin().time) != system_time {
+            } else if !cells.at_event(position, system_time) {
                 Err(Invalid::Origin)
             } else if mask(cells.origin().position) {
-                Ok(ReceiptStep::RetryUnverifiable { position })
+                Ok(ReceiptStep::RetryUnverifiable { position: cells.origin().position })
             } else if body::parse(cells.wire@).unwrap().1.intent == Some(intent) {
-                Ok(ReceiptStep::Replay(&cells.answer))
+                Ok(ReceiptStep::Replay(image(cells.payload())))
             } else {
                 Ok(ReceiptStep::KeyConflict)
             },
     }
 }
 
-pub(super) open spec fn expected_at<'a, R>(
-    version: Option<ReceiptVersion<&'a Recorded<R>>>, intent: [u8; 32],
+pub(super) open spec fn expected_at<'a>(
+    version: Option<ReceiptVersion<&'a Recorded>>, intent: [u8; 32],
     key_horizon: Option<Timestamp>, expiry: spec_fn(Timestamp) -> Option<Timestamp>,
     mask: spec_fn(u64) -> bool, scope: Scope<'_>, key: Seq<u8>,
-) -> Result<ReceiptStep<&'a R>, Invalid> {
+) -> Result<ReceiptStep<&'a [u8]>, Invalid> {
     let answer = expected(version, intent, mask, scope, key);
     let expired = match version {
         None => false,
-        Some(ReceiptVersion::Body { system_time, .. }) => expiry(system_time) is Some,
+        Some(ReceiptVersion::Body { cells, .. }) => expiry(Timestamp(cells.origin().time)) is Some,
         Some(ReceiptVersion::Redacted { system_time, .. }) => expiry(system_time) is Some,
     };
     if answer is Ok && key_horizon is None && expired {
@@ -228,44 +265,51 @@ pub(super) open spec fn observes<M: Fn(u64) -> bool>(
 }
 
 /// No comparison can turn an identity or origin failure into a vacancy.
-/// The returned reference is the original recorded answer, including a
-/// refusal. A redaction or an undo cannot supply that reference.
-fn deliver<'a, R, G: Fn(Timestamp) -> Option<Timestamp>, M: Fn(u64) -> bool>(
-    version: Option<ReceiptVersion<&'a Recorded<R>>>, intent: [u8; 32],
+/// The returned slice is the original receipt, including the origin,
+/// refusal and nested fields. A redaction or undo cannot supply it.
+fn deliver<'a, G: Fn(Timestamp) -> Option<Timestamp>, M: Fn(u64) -> bool>(
+    version: Option<ReceiptVersion<&'a Recorded>>, intent: [u8; 32],
     key_horizon: Option<Timestamp>, expire: G, Ghost(expiry): Ghost<spec_fn(Timestamp) -> Option<Timestamp>>,
     lookup: M, Ghost(mask): Ghost<spec_fn(u64) -> bool>, scope: Scope<'_>, key: &[u8],
-) -> (out: Result<ReceiptStep<&'a R>, Invalid>)
+) -> (out: Result<ReceiptStep<&'a [u8]>, Invalid>)
     requires projects(expire, expiry), observes(lookup, mask),
-    ensures out == expected_at(version, intent, key_horizon, expiry, mask, scope, key@),
+    ensures
+        out == expected_at(version, intent, key_horizon, expiry, mask, scope, key@),
+        out matches Ok(ReceiptStep::Replay(bytes)) ==>
+            (version matches Some(ReceiptVersion::Body { cells, .. }) && bytes@ == cells.payload()),
 {
-    let decode = |row: &'a Recorded<R>| -> (out: Result<Opened<'a, R>, Invalid>)
-        ensures out == if scope.identifies(key@, *row) { Ok(row.opened()) } else { Err(Invalid::Identity) },
+    let decode = |row: &'a Recorded| -> (out: Result<Opened<'a>, Invalid>)
+        ensures
+            out == if scope.identifies(key@, *row) { Ok(row.opened()) } else { Err(Invalid::Identity) },
+            out matches Ok(o) ==> o.answer@ == row.payload(),
     {
         if let Some(record) = scope.accepts(key, row) { Ok(record) } else { Err(Invalid::Identity) }
     };
     let raw = retained::from_read(version, decode)?;
     assert(version matches Some(ReceiptVersion::Body { cells, position, system_time }) ==>
-        scope.identifies(key@, *cells) && raw == Some(Retained::Body((cells.opened(), position, system_time))));
+        scope.identifies(key@, *cells) && cells.opened().answer@ == cells.payload() &&
+            raw == Some(Retained::Body((cells.opened(), position, system_time))));
     let checked = match raw {
         None => None,
         Some(row) => {
-            let origin = |item: (Opened<'a, R>, u64, Timestamp)| -> (out: Result<Opened<'a, R>, Invalid>)
-                ensures out == if item.0.position == item.1 && item.0.time == item.2 {
+            let origin = |item: (Opened<'a>, u64, Timestamp)| -> (out: Result<Opened<'a>, Invalid>)
+                ensures out == if !(item.0.adapter || item.0.frameless) || (item.0.position == item.1 && item.0.time == item.2) {
                     Ok(item.0)
                 } else {
                     Err(Invalid::Origin)
                 },
             {
                 let (body, position, time) = item;
-                if !retained::origin_matches(!body.frameless, body.frameless, (body.position, body.time), (position, time)) {
+                if !retained::origin_matches(body.adapter, body.frameless, (body.position, body.time), (position, time)) {
                     return Err(Invalid::Origin);
                 }
                 Ok(body)
             };
             let decoded = row.try_map(origin)?;
             assert(row matches Retained::Body((cells, position, system_time)) ==>
-                cells.position == position && cells.time == system_time && decoded == Retained::Body(cells));
-            let undo = |body: &Opened<'a, R>| -> (mark: (bool, u64, Timestamp))
+                ((cells.adapter || cells.frameless) ==> cells.position == position && cells.time == system_time)
+                && decoded == Retained::Body(cells));
+            let undo = |body: &Opened<'a>| -> (mark: (bool, u64, Timestamp))
                 ensures mark == (mask(body.position), body.position, body.time),
             {
                 (lookup(body.position), body.position, body.time)
@@ -274,7 +318,7 @@ fn deliver<'a, R, G: Fn(Timestamp) -> Option<Timestamp>, M: Fn(u64) -> bool>(
             assert(decoded matches Retained::Body(cells) ==> masked == if mask(cells.position) {
                 Retained::Redacted { position: cells.position, system_time: cells.time }
             } else { decoded });
-            let recorded = |body: &Opened<'a, R>| -> (out: Timestamp)
+            let recorded = |body: &Opened<'a>| -> (out: Timestamp)
                 ensures out == body.time,
             {
                 body.time
@@ -297,7 +341,7 @@ fn deliver<'a, R, G: Fn(Timestamp) -> Option<Timestamp>, M: Fn(u64) -> bool>(
         None => None,
         Some(row) => Some(row.as_ref()),
     };
-    let project = |body: &Opened<'a, R>| -> (pair: (Option<[u8; 32]>, &'a R))
+    let project = |body: &Opened<'a>| -> (pair: (Option<[u8; 32]>, &'a [u8]))
         ensures pair == (body.fields.intent, body.answer),
     {
         (body.fields.intent, body.answer)
@@ -319,17 +363,20 @@ fn deliver<'a, R, G: Fn(Timestamp) -> Option<Timestamp>, M: Fn(u64) -> bool>(
     Ok(result)
 }
 
-pub(super) fn retry_at<'a, R, U, G: Fn(Timestamp) -> Option<Timestamp>, M: Fn(u64) -> bool>(
-    history: &'a [Event<Recorded<R>, U>], valid: i64, system: Option<i64>, intent: [u8; 32],
+pub(super) fn retry_at<'a, U, G: Fn(Timestamp) -> Option<Timestamp>, M: Fn(u64) -> bool>(
+    history: &'a [Event<Recorded, U>], valid: i64, system: Option<i64>, intent: [u8; 32],
     key_horizon: Option<Timestamp>, expire: G, Ghost(expiry): Ghost<spec_fn(Timestamp) -> Option<Timestamp>>,
     lookup: M, Ghost(mask): Ghost<spec_fn(u64) -> bool>, scope: Scope<'_>, key: &[u8],
-) -> (out: Result<ReceiptStep<&'a R>, Invalid>)
+) -> (out: Result<ReceiptStep<&'a [u8]>, Invalid>)
     requires projects(expire, expiry), observes(lookup, mask),
     ensures
         (out == Ok(ReceiptStep::Proceed)) <==> !(exists|i: int|
             #[trigger] wins(coordinates(history@), valid, system, i) && history@[i].occupied()),
         forall|i: int| #[trigger] wins(coordinates(history@), valid, system, i) ==>
             out == expected_at(history@[i].presentation(), intent, key_horizon, expiry, mask, scope, key@),
+        forall|i: int| #[trigger] wins(coordinates(history@), valid, system, i) ==>
+            (out matches Ok(ReceiptStep::Replay(bytes)) ==>
+                (history@[i].op matches Operation::Put(body) && bytes@ == body.payload())),
 {
     let (_, version) = read(history, valid, system);
     deliver(version, intent, key_horizon, expire, Ghost(expiry), lookup, Ghost(mask), scope, key)

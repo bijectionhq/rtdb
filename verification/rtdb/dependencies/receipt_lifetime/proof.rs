@@ -265,10 +265,10 @@ impl<'a> Restores<'a> {
 /// Checkpoint admission precedes row decoding. A bounded key at the
 /// restored floor is settled even with an absent or malformed row.
 /// A perpetual slot never disappears when its answer lapses.
-fn retry_after_reopen<'a, R, U>(
+fn retry_after_reopen<'a, U>(
     scope: Scope<'_>, key: &ledger::RetryIdentity, initial: Option<Timestamp>, span: (u64, u32),
-    restores: Restores<'_>, history: &'a [Event<Recorded<R>, U>], valid: i64, system: Option<i64>, intent: [u8; 32],
-) -> (out: Result<ReceiptStep<&'a R>, Invalid>)
+    restores: Restores<'_>, history: &'a [Event<Recorded, U>], valid: i64, system: Option<i64>, intent: [u8; 32],
+) -> (out: Result<ReceiptStep<&'a [u8]>, Invalid>)
     requires key.valid(),
     ensures
         !restores.admitted() ==> out == Err(Invalid::Checkpoint),
@@ -283,6 +283,9 @@ fn retry_after_reopen<'a, R, U>(
                 out == delivery::expected_at(history@[i].presentation(), intent,
                     ledger::deadline(key.wire()), |time: Timestamp| deadline::due(time, span, initial),
                     |p: u64| restores.undone(p), scope, key.wire()),
+        forall|i: int| #[trigger] wins(coordinates(history@), valid, system, i) ==>
+            (out matches Ok(ReceiptStep::Replay(bytes)) ==>
+                (history@[i].op matches Operation::Put(body) && bytes@ == body.payload())),
 {
     if !restores.checked() { return Err(Invalid::Checkpoint); }
     let head = witness::HeadWitness(initial);
@@ -294,10 +297,10 @@ fn retry_after_reopen<'a, R, U>(
         deadline::expired_deadline(time, span, restored.0)
     };
     if let Some(horizon) = key.expired_horizon(restored.0) {
-        let row: Retained<(&'a R, Timestamp)> = Retained::Expired { horizon };
-        let current = row.at_deadline(key.horizon(), |body: &(&'a R, Timestamp)| body.1, expiry);
+        let row: Retained<(&'a [u8], Timestamp)> = Retained::Expired { horizon };
+        let current = row.at_deadline(key.horizon(), |body: &(&'a [u8], Timestamp)| body.1, expiry);
         assert(current == Retained::Expired { horizon });
-        let result = retained::publication(Some(current), intent, |body: (&'a R, Timestamp)| {
+        let result = retained::publication(Some(current), intent, |body: (&'a [u8], Timestamp)| {
             (None, body.0)
         });
         return Ok(result);
@@ -318,10 +321,10 @@ fn retry_after_reopen<'a, R, U>(
 /// Once a bounded key expires, every row image gives the same answer,
 /// even a conflicting or absent body. Recovery must carry a floor that
 /// covers the planning witness. Planning time is not read on recovery.
-fn compacted_retry<'a, R, U>(
+fn compacted_retry<'a, U>(
     scope: Scope<'_>, key: &ledger::RetryIdentity, planned: Timestamp, recovery: Option<Timestamp>, span: (u64, u32),
     earlier: Restores<'_>, later: Restores<'_>,
-    before: &'a [Event<Recorded<R>, U>], after: &'a [Event<Recorded<R>, U>],
+    before: &'a [Event<Recorded, U>], after: &'a [Event<Recorded, U>],
     valid: i64, system: Option<i64>, intent: [u8; 32],
 )
     requires
@@ -345,7 +348,7 @@ fn reclaimed_floor(
     requires key.valid(), restores.admitted(),
 {
     if let Some(h) = key.horizon() {
-        let empty: [Event<Recorded<u64>, ()>; 0] = [];
+        let empty: [Event<Recorded, ()>; 0] = [];
         let expected = retry_after_reopen(scope, key, Some(h), span, restores, &empty, 0, None, intent);
         let actual = retry_after_reopen(scope, key, restored, span, restores, &empty, 0, None, intent);
         assert(expected == Ok(ReceiptStep::KeyExpired));
@@ -354,14 +357,15 @@ fn reclaimed_floor(
     }
 }
 
-/// An undo and a physical redaction expose the same position until
-/// expiry. Neither a changed request nor retention can make a vacancy.
-fn one_decision<R>(
+/// The replay payload comes only from the retained image. A physical
+/// redaction supplies the event coordinates. An undo supplies the body's
+/// recording coordinates, which must coincide for direct adapter answers.
+fn one_decision(
     scope: Scope<'_>, key: &ledger::RetryIdentity, floor: Option<Timestamp>, span: (u64, u32),
-    position: u64, time: Timestamp, answer: R, restores: Restores<'_>,
+    position: u64, time: Timestamp, restores: Restores<'_>,
     digest: [u8; 16], place: place::Place, column_key: Vec<u8>, column_namespace: Option<[u8; 32]>,
     recorded: &ledger::RetryIdentity, owner: Option<[u8; 32]>, issuer: [u8; 16],
-    claimed: (u64, Timestamp), frameless: bool, intent: Option<[u8; 32]>, requested: [u8; 32],
+    claimed: (u64, Timestamp), retired: bool, intent: Option<[u8; 32]>, requested: [u8; 32],
     payload: Vec<u8>, fingerprint: [u8; 32],
 )
     requires key.valid(), recorded.valid(), restores.admitted(),
@@ -381,16 +385,16 @@ fn one_decision<R>(
     };
     proof { body::first_tag(wire@); }
     let Some(wire) = extension::attach(None, wire) else { assert(false); return; };
-    let rows: [Event<Recorded<R>, ()>; 1] = [
+    let rows: [Event<Recorded, ()>; 1] = [
         Event {
             op: Operation::Put(Recorded {
                 id, digest, column_key, column_namespace,
-                wire, answer_wire: payload, frameless, answer,
+                wire, retired,
             }),
             position, system_time: time, lower: i64::MIN, upper: i64::MAX,
         },
     ];
-    let redacted: [Event<Recorded<R>, ()>; 1] = [
+    let redacted: [Event<Recorded, ()>; 1] = [
         Event { op: Operation::Redacted, position, system_time: time, lower: i64::MIN, upper: i64::MAX },
     ];
     let first = retry_after_reopen(scope, key, floor, span, restores, &rows, 0, None, requested);
@@ -405,54 +409,67 @@ fn one_decision<R>(
     assert(masked == if late { Ok(ReceiptStep::KeyExpired) }
         else { Ok(ReceiptStep::RetryUnverifiable { position }) });
     let ghost shared = issuer == scope.local || ancestry::inherited(scope.ancestors@, issuer, claimed.0);
+    let ghost decoded = answer::parse(payload@);
+    let ghost body_late = ledger::deadline(key.wire()) is None && deadline::due(claimed.1, span, floor) is Some;
+    let ghost receipt = recorded::prefix(origin.stamp()) + payload@;
     assert(first == if ledger::reached(ledger::deadline(key.wire()), floor) { Ok(ReceiptStep::KeyExpired) }
         else if scope.anchor != place || column_key@ != key.wire() || column_namespace != scope.namespace {
             Err(Invalid::Identity)
         }
         else if recorded.wire() != key.wire() || owner != scope.namespace || !shared { Err(Invalid::Identity) }
-        else if claimed != (position, time) { Err(Invalid::Origin) }
-        else if late || restores.undone(position) { masked }
-        else if intent == Some(requested) { Ok(ReceiptStep::Replay(&answer)) }
+        else if decoded is None { Err(Invalid::Identity) }
+        else if delivery::direct(decoded.unwrap(), retired) && claimed != (position, time) { Err(Invalid::Origin) }
+        else if body_late { Ok(ReceiptStep::KeyExpired) }
+        else if restores.undone(claimed.0) { Ok(ReceiptStep::RetryUnverifiable { position: claimed.0 }) }
+        else if intent == Some(requested) { Ok(ReceiptStep::Replay(delivery::image(receipt))) }
         else { Ok(ReceiptStep::KeyConflict) });
+    assert(first matches Ok(ReceiptStep::Replay(bytes)) ==> bytes@ == receipt &&
+        recorded::parse(bytes@) == Some((origin.stamp(), payload@)) && decoded is Some);
     assert(first != Ok(ReceiptStep::Proceed));
+}
+
+spec fn recording<U>(event: Event<Recorded, U>) -> u64 {
+    match event.op {
+        Operation::Put(body) => body.origin().position,
+        _ => event.position,
+    }
 }
 
 /// A restore is observable exactly at a live, validated body. It can
 /// suppress either a replay or a conflict, never resurrect an empty slot.
-spec fn comparable<R, U>(
+spec fn comparable<U>(
     scope: Scope<'_>, key: Seq<u8>,
-    event: Event<Recorded<R>, U>, horizon: Option<Timestamp>, floor: Option<Timestamp>, span: (u64, u32),
+    event: Event<Recorded, U>, horizon: Option<Timestamp>, floor: Option<Timestamp>, span: (u64, u32),
 ) -> bool {
     &&& event.op matches Operation::Put(body) && scope.identifies(key, body)
-        && body.origin().position == event.position && Timestamp(body.origin().time) == event.system_time
+        && body.at_event(event.position, event.system_time)
+        && (horizon is Some || deadline::due(Timestamp(body.origin().time), span, floor) is None)
     &&& !ledger::reached(horizon, floor)
-    &&& horizon is Some || deadline::due(event.system_time, span, floor) is None
 }
 
-fn exact_mask_observation<'a, R, U>(
+fn exact_mask_observation<'a, U>(
     scope: Scope<'_>, key: &ledger::RetryIdentity, floor: Option<Timestamp>, span: (u64, u32),
     earlier: Restores<'_>, later: Restores<'_>,
-    rows: &'a [Event<Recorded<R>, U>], valid: i64, system: Option<i64>, intent: [u8; 32],
-) -> (out: (Result<ReceiptStep<&'a R>, Invalid>, Result<ReceiptStep<&'a R>, Invalid>))
+    rows: &'a [Event<Recorded, U>], valid: i64, system: Option<i64>, intent: [u8; 32],
+) -> (out: (Result<ReceiptStep<&'a [u8]>, Invalid>, Result<ReceiptStep<&'a [u8]>, Invalid>))
     requires key.valid(), earlier.admitted(), later.admitted(),
     ensures
         out.0 != out.1 <==> (exists|i: int|
             #[trigger] wins(coordinates(rows@), valid, system, i)
             && comparable(scope, key.wire(), rows@[i], ledger::deadline(key.wire()), floor, span)
-            && earlier.undone(rows@[i].position) != later.undone(rows@[i].position)),
+            && earlier.undone(recording(rows@[i])) != later.undone(recording(rows@[i]))),
 {
     let first = retry_after_reopen(scope, key, floor, span, earlier, rows, valid, system, intent);
     let next = retry_after_reopen(scope, key, floor, span, later, rows, valid, system, intent);
     let ghost horizon = ledger::deadline(key.wire());
     assert forall|i: int| #[trigger] wins(coordinates(rows@), valid, system, i) implies
         (first != next <==> comparable(scope, key.wire(), rows@[i], horizon, floor, span)
-            && earlier.undone(rows@[i].position) != later.undone(rows@[i].position)) by {
+            && earlier.undone(recording(rows@[i])) != later.undone(recording(rows@[i]))) by {
         if !ledger::reached(horizon, floor) {
             let event = rows@[i];
             match event.op {
                 Operation::Put(body) => {
-                    if scope.identifies(key.wire(), body) && body.origin().position == event.position &&
-                        Timestamp(body.origin().time) == event.system_time {
+                    if scope.identifies(key.wire(), body) && body.at_event(event.position, event.system_time) {
                         assert(event.presentation() is Some);
                     }
                 },
@@ -496,11 +513,11 @@ proof fn imposed(before: Restores<'_>, after: Restores<'_>, edge: chain::Named, 
 /// A newly restored checkpoint changes a retry precisely when its
 /// selected, previously live body lies strictly inside the new gap.
 /// The criterion includes conflicts, refusals and redactions.
-fn additional_restore<'a, R, U>(
+fn additional_restore<'a, U>(
     scope: Scope<'_>, key: &ledger::RetryIdentity, floor: Option<Timestamp>, span: (u64, u32),
     before: Restores<'_>, after: Restores<'_>, edge: chain::Named,
-    rows: &'a [Event<Recorded<R>, U>], valid: i64, system: Option<i64>, intent: [u8; 32],
-) -> (out: (Result<ReceiptStep<&'a R>, Invalid>, Result<ReceiptStep<&'a R>, Invalid>))
+    rows: &'a [Event<Recorded, U>], valid: i64, system: Option<i64>, intent: [u8; 32],
+) -> (out: (Result<ReceiptStep<&'a [u8]>, Invalid>, Result<ReceiptStep<&'a [u8]>, Invalid>))
     requires
         key.valid(), before.admitted(),
         after.kept@.len() <= 64 && (after.older@.len() == 0 || after.kept@.len() == 64),
@@ -513,8 +530,8 @@ fn additional_restore<'a, R, U>(
             ==> (out.0 != out.1 <==> (exists|i: int|
             #[trigger] wins(coordinates(rows@), valid, system, i)
             && comparable(scope, key.wire(), rows@[i], ledger::deadline(key.wire()), floor, span)
-            && !before.undone(rows@[i].position)
-            && edge.1.cap.0 < rows@[i].position < edge.1.marker.0)),
+            && !before.undone(recording(rows@[i]))
+            && edge.1.cap.0 < recording(rows@[i]) < edge.1.marker.0)),
 {
     proof { chain::extension(before.older@ + before.kept@, edge); }
     if !after.checked() {
@@ -524,9 +541,9 @@ fn additional_restore<'a, R, U>(
     }
     let out = exact_mask_observation(scope, key, floor, span, before, after, rows, valid, system, intent);
     assert forall|i: int| #[trigger] wins(coordinates(rows@), valid, system, i) implies
-        (before.undone(rows@[i].position) != after.undone(rows@[i].position) <==>
-            !before.undone(rows@[i].position) && edge.1.cap.0 < rows@[i].position < edge.1.marker.0) by {
-        imposed(before, after, edge, rows@[i].position);
+        (before.undone(recording(rows@[i])) != after.undone(recording(rows@[i])) <==>
+            !before.undone(recording(rows@[i])) && edge.1.cap.0 < recording(rows@[i]) < edge.1.marker.0) by {
+        imposed(before, after, edge, recording(rows@[i]));
     }
     out
 }
@@ -545,10 +562,10 @@ spec fn completed<T>(answer: Result<ReceiptStep<T>, Invalid>) -> Round<T> {
     }
 }
 
-fn read_request<'a, R, U>(
+fn read_request<'a, U>(
     scope: Scope<'_>, key: &ledger::RetryIdentity, floor: Option<Timestamp>, span: (u64, u32),
-    restores: Restores<'_>, rows: &'a round::Rows<R, U>, valid: i64, system: Option<i64>, intent: [u8; 32],
-) -> (out: Round<&'a R>)
+    restores: Restores<'_>, rows: &'a round::Rows<U>, valid: i64, system: Option<i64>, intent: [u8; 32],
+) -> (out: Round<&'a [u8]>)
     requires key.valid(), round::ordered(rows),
     ensures
         !restores.admitted() ==> out == Err(Invalid::Checkpoint),
@@ -558,6 +575,16 @@ fn read_request<'a, R, U>(
         (out matches Ok(Lookup::NeedReads(_))) <==>
             restores.admitted() && !ledger::reached(ledger::deadline(key.wire()), floor)
             && !rows.deep_view().contains_key(round::index(scope, key.wire())),
+        out matches Ok(Lookup::Found(ReceiptStep::Replay(bytes))) ==> ({
+            let id = round::index(scope, key.wire());
+            let history = rows.deep_view()[id];
+            rows.deep_view().contains_key(id) && exists|i: int|
+                #[trigger] wins(coordinates(history), valid, system, i) &&
+                (history[i].op matches Operation::Put(body) &&
+                    bytes@ == body.payload() && scope.identifies(key.wire(), body) &&
+                    !restores.undone(body.origin().position) &&
+                    body::parse(body.wire@).unwrap().1.intent == Some(intent))
+        }),
         ({
             let id = round::index(scope, key.wire());
             let history = rows.deep_view()[id];
@@ -579,7 +606,7 @@ fn read_request<'a, R, U>(
         }),
 {
     let mut misses = BTreeSet::new();
-    let history: &'a [Event<Recorded<R>, U>] = if restores.checked() && key.expired_horizon(floor).is_none() {
+    let history: &'a [Event<Recorded, U>] = if restores.checked() && key.expired_horizon(floor).is_none() {
         match round::fetch(rows, scope, key.as_bytes(), &mut misses) {
             Some(row) => row.events.as_slice(),
             None => {
@@ -593,6 +620,19 @@ fn read_request<'a, R, U>(
     let provisional = retry_after_reopen(scope, key, floor, span, restores, history, valid, system, intent);
     let response = query::answer(provisional, misses);
     assert(misses@.len() == 0 ==> response == completed(provisional));
+    proof {
+        if let Ok(Lookup::Found(ReceiptStep::Replay(bytes))) = response {
+            assert(provisional == Ok(ReceiptStep::Replay(bytes)));
+            assert(exists|i: int| #[trigger] wins(coordinates(history@), valid, system, i) &&
+                history@[i].occupied());
+            let i = choose|i: int| #[trigger] wins(coordinates(history@), valid, system, i) &&
+                history@[i].occupied();
+            assert(history@[i].op matches Operation::Put(body) &&
+                bytes@ == body.payload() && scope.identifies(key.wire(), body) &&
+                !restores.undone(body.origin().position) &&
+                body::parse(body.wire@).unwrap().1.intent == Some(intent));
+        }
+    }
     response
 }
 
@@ -600,10 +640,10 @@ fn read_request<'a, R, U>(
 /// A successful prefetch at that same cut discharges the only
 /// dependency of this comparison. The replacement can contain an
 /// arbitrary history, including a refusal, a redaction or no events.
-fn repaired_read<R, U>(
+fn repaired_read<U>(
     scope: Scope<'_>, key: &ledger::RetryIdentity, floor: Option<Timestamp>, span: (u64, u32),
-    restores: Restores<'_>, mut rows: round::Rows<R, U>, valid: i64, system: Option<i64>,
-    intent: [u8; 32], replacement: round::Fetched<R, U>,
+    restores: Restores<'_>, mut rows: round::Rows<U>, valid: i64, system: Option<i64>,
+    intent: [u8; 32], replacement: round::Fetched<U>,
 )
     requires key.valid(), round::ordered(&rows),
 {
@@ -630,10 +670,10 @@ fn need_for_information(
 )
     requires key.valid(), valid < i64::MAX,
 {
-    let rows: [Event<Recorded<u64>, ()>; 1] = [
+    let rows: [Event<Recorded, ()>; 1] = [
         Event { op: Operation::Redacted, position, system_time: time, lower: i64::MIN, upper: i64::MAX },
     ];
-    let empty: [Event<Recorded<u64>, ()>; 0] = [];
+    let empty: [Event<Recorded, ()>; 0] = [];
     let prior = retry_after_reopen(scope, key, floor, span, restores, &rows, valid, Some(time.0), intent);
     let absent = retry_after_reopen(scope, key, floor, span, restores, &empty, valid, Some(time.0), intent);
     assert(wins(coordinates(rows@), valid, Some(time.0), 0));
