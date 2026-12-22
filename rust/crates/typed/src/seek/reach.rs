@@ -5,13 +5,16 @@
 use rtdb_value::index_key::{KeyRange, ordered_place, successor};
 
 use super::posting::changes_key;
+use super::row_postings::expires_key;
 
 #[cfg(verus_keep_ghost)]
 use super::posting::{changes_key_spec, position_spec};
 #[cfg(verus_keep_ghost)]
+use super::row_postings::expires_spec;
+#[cfg(verus_keep_ghost)]
 use rtdb_value::big_endian;
 #[cfg(verus_keep_ghost)]
-use rtdb_value::index_key::{below_successor, extends, extension_is_not_before, ordered_spec, split_extends, words_split};
+use rtdb_value::index_key::{below_successor, extends, extension_is_not_before, ordered_spec, signed_spec, signed_words, split_extends, words_split};
 #[cfg(verus_keep_ghost)]
 use rtdb_value::lex;
 #[cfg(verus_keep_ghost)]
@@ -64,6 +67,26 @@ proof fn stamps_sort(place: Seq<u8>, position: u64, id: Seq<u8>, from: u64)
     } else {
         let i = words_split(position, from);
         split_extends(prefix, big_endian::bytes(position), id, big_endian::bytes(from), none, i, position < from);
+    }
+}
+
+/// At one place, an entry lies before the least key of the instant `from` exactly when it expires earlier.
+proof fn instants_sort(place: Seq<u8>, at: i64, id: Seq<u8>, from: i64)
+    ensures lex::before(expires_spec(place, at, id), expires_spec(place, from, Seq::empty())) == (at < from),
+{
+    let prefix = ordered_spec(place);
+    let none = Seq::<u8>::empty();
+    let key = expires_spec(place, at, id);
+    let least = expires_spec(place, from, none);
+    let (word, other) = (signed_spec(at), signed_spec(from));
+    signed_words(at, from);
+    if at == from {
+        assert(least =~= prefix + big_endian::bytes(other));
+        assert(lex::shared(key, least, least.len() as int));
+        extension_is_not_before(key, least);
+    } else {
+        let i = words_split(word, other);
+        split_extends(prefix, big_endian::bytes(word), id, big_endian::bytes(other), none, i, at < from);
     }
 }
 
@@ -145,6 +168,39 @@ pub fn changed_after(place: &[u8], since: u64) -> KeyRange {
             stamps_sort(place@, position, id, from);
             assert(extends(key, _prefix@));
             assert(reaches((_prefix, hi), key));
+        }
+    }
+    (lo, hi)
+}
+
+/// The `expires` entries at `place` whose expiry lies in `[from, to)`, either end open where `None`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures forall|at: i64, id: Seq<u8>| #[trigger] reaches(out, expires_spec(place@, at, id))
+        == ((from matches Some(from) ==> from <= at) && (to matches Some(to) ==> at < to)),
+))]
+pub fn expiring_at(place: &[u8], from: Option<i64>, to: Option<i64>) -> KeyRange {
+    let least = match from { Some(from) => from, None => i64::MIN };
+    let lo = expires_key(place, least, &[]);
+    let (_prefix, end) = prefixed(ordered_place(place));
+    let hi = match to {
+        Some(to) => expires_key(place, to, &[]),
+        None => end,
+    };
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(lo@ =~= expires_spec(place@, least, Seq::empty()));
+        if let Some(to) = to { assert(hi@ =~= expires_spec(place@, to, Seq::empty())); }
+        assert forall|at: i64, id: Seq<u8>| #[trigger] reaches((lo, hi), expires_spec(place@, at, id))
+            == ((from matches Some(from) ==> from <= at) && (to matches Some(to) ==> at < to)) by {
+            let key = expires_spec(place@, at, id);
+            instants_sort(place@, at, id, least);
+            match to {
+                Some(to) => { instants_sort(place@, at, id, to); }
+                None => {
+                    assert(extends(key, _prefix@));
+                    assert(reaches((_prefix, hi), key));
+                }
+            }
         }
     }
     (lo, hi)

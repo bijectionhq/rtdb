@@ -98,6 +98,7 @@ import RTDB.Read.Visibility
 import RTDB.Read.ServedPage
 import RTDB.Read.PageLaws
 import RTDB.Read.KeyLog
+import RTDB.Read.IndexPostings
 import RTDB.Read.VisibleWindow
 import RTDB.Read.Sections
 import RTDB.Read.CutView

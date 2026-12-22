@@ -5,8 +5,8 @@
       "require": {
         "only the writer submits a canonical sweep on its own": "if let Some\\(mutation\\) = submit\\.names_sweep\\(\\)\\s*&& \\(principal != SWEEP_PRINCIPAL \\|\\| submit\\.sweep_entries\\(\\)\\.is_none\\(\\)\\)\\s*\\{\\s*return Err\\(Refusal::InvalidMutation \\{ mutation \\}\\);",
         "the page waits for its assigned commit time": "entries\\.iter\\(\\)\\.any\\(\\|entry\\| entry\\.expires > view\\.time\\)",
-        "every visible version must be expired for the ordinary delete over all valid time": "let removes = !versions\\.is_empty\\(\\) && versions\\.iter\\(\\)\\.all\\(\\|row\\| !row\\.live_at\\(view\\.time\\)\\);\\s*if removes \\{\\s*writes\\.push\\(Write::Delete \\{ table: table\\.clone\\(\\), key: key\\.clone\\(\\), valid: DeleteValidTime::All, units: BTreeSet::new\\(\\) \\}\\);",
-        "entries still carried by a version of a kept row remain": "filter\\(\\|expires\\| removes \\|\\| versions\\.iter\\(\\)\\.all\\(\\|row\\| row\\.expires != Some\\(\\*expires\\)\\)\\)"
+        "every visible version must be expired for the ordinary delete over all valid time": "let mut visible: Vec<Option<i64>> = versions\\.iter\\(\\)\\.map\\(\\|row\\| row\\.expires\\)\\.collect\\(\\);\\s*let removes = crate::seek::swept\\(&visible, view\\.time\\);\\s*if removes \\{\\s*writes\\.push\\(Write::Delete \\{ table: table\\.clone\\(\\), key: key\\.clone\\(\\), valid: DeleteValidTime::All, units: BTreeSet::new\\(\\) \\}\\);",
+        "entries still carried by a version of a kept row remain": "visible\\.clear\\(\\);\\s*\\}[\\s\\S]*?filter\\(\\|expires\\| crate::seek::unneeded\\(\\*expires, &visible\\)\\)"
       }
     },
     {

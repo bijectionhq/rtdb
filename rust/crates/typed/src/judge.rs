@@ -2047,12 +2047,14 @@ fn sweep_expired<V: Predecessor>(view: &AtCommit<'_, V>, entries: &[ExpiryEntry]
             continue;
         }
         let versions = view.view.versions(table, key)?;
-        let removes = !versions.is_empty() && versions.iter().all(|row| !row.live_at(view.time));
+        let mut visible: Vec<Option<i64>> = versions.iter().map(|row| row.expires).collect();
+        let removes = crate::seek::swept(&visible, view.time);
         if removes {
             writes.push(Write::Delete { table: table.clone(), key: key.clone(), valid: DeleteValidTime::All, units: BTreeSet::new() });
+            visible.clear();
         }
         let expiries: BTreeSet<_> = group.iter().map(|entry| entry.expires)
-            .filter(|expires| removes || versions.iter().all(|row| row.expires != Some(*expires)))
+            .filter(|expires| crate::seek::unneeded(*expires, &visible))
             .collect();
         if !expiries.is_empty() {
             writes.push(Write::EndExpiries { table: table.clone(), key: key.clone(), expiries });

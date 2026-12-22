@@ -611,7 +611,7 @@ class TransactionShellTests(ShellCase):
             ("held read membership is the hold unit",
              "Cow::Owned([hold_unit(hold)].into())", "Cow::Borrowed(&row.units)"),
             ("unit posting membership uses the same held selection",
-             "entries.extend(row.units.iter()", "entries.extend(BTreeSet::new().iter()"),
+             "put_postings(unit_digests(table, &row.units), expires,", "put_postings(Vec::new(), expires,"),
             ("the erase judge selects held versions by the unit posting set",
              "!version.units.is_disjoint(&erase.units)", "true"),
             ("hosted erase decisions recheck the posting candidates by the same membership",

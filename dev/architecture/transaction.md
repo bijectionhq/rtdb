@@ -673,6 +673,7 @@ Embedded reads and ordered comparisons reflect the contribution alongside the fa
 Before purging the row and its derived entries, the member materializes each retained cut's carries.
 An already transferred event keeps its existing admission and adds nothing on reflection or purge.
 The page names at most 64 entries from the `expires` index, and the judge reads their rows' stored versions at the predecessor.
+The sweep ends an entry only where no version it leaves visible expires at that instant, so a seek of the index still finds each visible version with an expiry.
 If the assigned commit time precedes any entry's expiry, the whole page waits without a write.
 The judge deletes a row when every visible version has expired at the commit time, so a re-extended row survives.
 This uses the normal row delete, change entry and row-deadline release, with a tombstone spanning all valid time.

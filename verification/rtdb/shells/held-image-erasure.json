@@ -21,7 +21,7 @@
         "rust/crates/typed/src/seek.rs"
       ],
       "require": {
-        "unit posting membership uses the same held selection": "entries\\.extend\\(row\\.units\\.iter\\(\\)\\.map\\(\\|unit\\| put\\(Index::Units, units_key\\(unit, &key\\)\\)\\)\\);"
+        "unit posting membership uses the same held selection": "units\\.iter\\(\\)\\.map\\(\\|unit\\| \\(Index::Units\\.of\\(table\\), UnitDigest::of\\(unit\\)\\.0\\)\\)\\.collect\\(\\)[\\s\\S]*?row_postings::put_postings\\(unit_digests\\(table, &row\\.units\\), expires,"
       }
     },
     {

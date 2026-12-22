@@ -236,7 +236,7 @@ pub proof fn words_split(a: u64, b: u64) -> (i: int)
     }
 }
 
-proof fn signed_words(a: i64, b: i64)
+pub proof fn signed_words(a: i64, b: i64)
     ensures
         (signed_spec(a) < signed_spec(b)) == (a < b),
         (signed_spec(a) == signed_spec(b)) == (a == b),
@@ -475,6 +475,10 @@ pub proof fn rows_split(a: Seq<Key>, id: Seq<u8>, b: Seq<Key>, other: Seq<u8>) -
 /// A signed number as an unsigned word in the same order.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == signed_spec(number)))]
 pub fn signed_order(number: i64) -> u64 { (number as u64) ^ 0x8000_0000_0000_0000 }
+
+/// A signed instant or integer as eight bytes ordered as the numbers are.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == big_endian::bytes(signed_spec(micros))))]
+pub fn ordered_instant(micros: i64) -> [u8; 8] { big_endian::encode(signed_order(micros)) }
 
 /// A signed wide number as its two order words, the high one first.
 #[cfg_attr(verus_keep_ghost, verus_spec(

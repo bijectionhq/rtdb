@@ -45,8 +45,7 @@ mod field;
 mod ordered;
 pub use bound::successor;
 pub use comparison::{Comparison, compared_range};
-pub use field::{Scalar, append_scalar};
-use field::signed_order;
+pub use field::{Scalar, append_scalar, ordered_instant};
 pub use ordered::{ordered_bytes, ordered_place};
 
 #[inline]
@@ -133,9 +132,6 @@ pub fn prefix_range(prefix: Vec<u8>) -> KeyRange {
     let end = successor(&prefix);
     (prefix, end)
 }
-
-/// A signed instant or integer as eight bytes ordered as the numbers are.
-pub fn ordered_instant(micros: i64) -> [u8; 8] { crate::big_endian::encode(signed_order(micros)) }
 
 /// An f64 as eight bytes ordered by the total order.
 pub fn ordered_float(float: f64) -> [u8; 8] { crate::float_order::f64_key(float).to_be_bytes() }

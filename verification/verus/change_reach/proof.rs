@@ -5,6 +5,9 @@ extern crate self as rtdb_value;
 #[path = "../../../rust/crates/value/src/lex.rs"]
 pub mod lex;
 
+#[path = "../../../rust/crates/value/src/lex_native.rs"]
+pub mod lex_native;
+
 #[path = "../../../rust/crates/value/src/big_endian.rs"]
 pub mod big_endian;
 
@@ -22,7 +25,7 @@ pub mod field;
 
 pub mod index_key {
     pub use crate::bound::*;
-    pub use crate::field::{split_extends, words_split};
+    pub use crate::field::{ordered_instant, signed_spec, signed_words, split_extends, words_split};
     pub use crate::ordered::*;
 
     pub type KeyRange = (Vec<u8>, Vec<u8>);
@@ -30,6 +33,12 @@ pub mod index_key {
 
 #[path = "../../../rust/crates/typed/src/seek/posting.rs"]
 pub mod posting;
+
+#[path = "../../../rust/crates/typed/src/key_walk.rs"]
+pub mod key_walk;
+
+#[path = "../../../rust/crates/typed/src/seek/row_postings.rs"]
+pub mod row_postings;
 
 #[path = "../../../rust/crates/typed/src/seek/reach.rs"]
 pub mod reach;

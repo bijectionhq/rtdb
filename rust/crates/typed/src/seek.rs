@@ -34,7 +34,7 @@
 use std::collections::BTreeSet;
 
 use rtdb_value::index_key::{
-    KeyRange, ordered_bytes, ordered_field, ordered_instant, ordered_place, skip_ordered_place, split_ordered_place,
+    KeyRange, ordered_bytes, ordered_field, ordered_place, skip_ordered_place, split_ordered_place,
     split_ordered_place_cow, successor,
 };
 use rtdb_value::place::{family_of, row_key, split_key};
@@ -133,11 +133,6 @@ pub fn sought_unit(filter: &Filter) -> Option<Vec<u8>> {
 /// Every key: the whole of a table or an index as one range.
 pub fn whole_range() -> KeyRange { (Vec::new(), Vec::new()) }
 
-/// The `expires` entry of the row `id` at `place` expiring at `expires`.
-pub fn expires_key(place: &[u8], expires: i64, id: &[u8]) -> Vec<u8> {
-    [ordered_place(place).as_slice(), &ordered_instant(expires), id].concat()
-}
-
 /// The place, the expiry and the row id an `expires` entry names ([`expires_key`]).
 pub fn split_expires_key(key: &[u8]) -> Option<(Vec<u8>, i64, &[u8])> {
     let (place, rest) = split_ordered_place(key)?;
@@ -159,21 +154,13 @@ pub fn expiry_ends(table: &TableName, key: &[u8], expiries: &BTreeSet<i64>) -> V
     expiries.iter().map(|expires| Entry::End { index: Index::Expires.of(table), key: expires_key(place, *expires, id), place: place.to_vec() }).collect()
 }
 
-/// The `expires` entries at `place` whose expiry lies in `[from, to)`, either end open where `None`.
-pub fn expiring_at(place: &[u8], from: Option<i64>, to: Option<i64>) -> KeyRange {
-    let prefix = ordered_place(place);
-    let lo = [prefix.as_slice(), &ordered_instant(from.unwrap_or(i64::MIN))].concat();
-    let hi = match to {
-        Some(to) => [prefix.as_slice(), &ordered_instant(to)].concat(),
-        None => successor(&prefix),
-    };
-    (lo, hi)
-}
-
 mod posting;
 mod reach;
+mod row_postings;
 pub use posting::changes_key;
-pub use reach::{changed_after, family_entries};
+pub use reach::{changed_after, expiring_at, family_entries};
+pub use row_postings::expires_key;
+pub(crate) use row_postings::{swept, unneeded};
 use reach::prefixed;
 
 /// The place, the batch position and the row id a `changes` entry names.
@@ -196,16 +183,17 @@ pub type Entry = posting::Entry<TableRef>;
 /// One indexed row write, including its mandatory change.
 pub type RowEntries = posting::RowEntries<TableRef>;
 
+/// Each unit's index and digest, as its entry names it.
+fn unit_digests(table: &TableName, units: &BTreeSet<Vec<u8>>) -> Vec<(TableRef, [u8; 32])> {
+    units.iter().map(|unit| (Index::Units.of(table), UnitDigest::of(unit).0)).collect()
+}
+
 /// The entries a put of `row` into `table` by the batch at `position` writes.
 pub fn put_entries(table: &TableName, row: &Row, position: u64) -> RowEntries {
     let key = row.key();
-    let put = |index: Index, entry: Vec<u8>| Entry::Put { index: index.of(table), key: entry, row: key.clone(), place: row.place.clone() };
-    let places = put(Index::Places, places_key(&row.place));
-    let mut entries = Vec::with_capacity(row.units.len() + usize::from(row.expires.is_some()));
-    entries.extend(row.units.iter().map(|unit| put(Index::Units, units_key(unit, &key))));
-    if let Some(expires) = row.expires {
-        entries.push(put(Index::Expires, expires_key(&row.place, expires, &row.id)));
-    }
+    let places = Entry::Put { index: Index::Places.of(table), key: places_key(&row.place), row: key.clone(), place: row.place.clone() };
+    let expires = row.expires.map(|at| (Index::Expires.of(table), at));
+    let entries = row_postings::put_postings(unit_digests(table, &row.units), expires, &row.place, &row.id, &key);
     posting::row_entries(Index::Changes.of(table), &row.place, position, &row.id, &key, Some(places), entries)
 }
 
@@ -215,15 +203,7 @@ pub fn removal_entries(
     table: &TableName, key: &[u8], position: u64, erased: bool, units: &BTreeSet<Vec<u8>>,
 ) -> Option<RowEntries> {
     let (place, id) = split_key(key)?;
-    let additional = units.iter().map(|unit| {
-        let index = Index::Units.of(table);
-        let entry = units_key(unit, key);
-        if erased {
-            Entry::Erase { index, key: entry, place: place.to_vec() }
-        } else {
-            Entry::Put { index, key: entry, row: key.to_vec(), place: place.to_vec() }
-        }
-    }).collect();
+    let additional = row_postings::unit_postings(unit_digests(table, units), place, key, erased);
     Some(posting::row_entries(Index::Changes.of(table), place, position, id, key, None, additional))
 }
 

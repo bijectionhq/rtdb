@@ -1,8 +1,9 @@
 {
-  "summary": "The key ranges a guard's reads seek: every change entry of a batch after the basis at a place, every entry of a family's members, and every key a prefix begins.",
+  "summary": "The key ranges a guard's reads seek: every change entry of a batch after the basis at a place, every entry of a family's members, and every key a prefix begins. A put posts an entry for each unit and for its expiry, where the seeks for them look, and a sweep ends no expiry entry that a visible version needs.",
   "caller_sources": [
     "rust/crates/typed/src/seek.rs",
-    "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
+    "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs",
+    "rust/crates/typed/src/judge.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -15,7 +16,17 @@
     "proof::reach::family_entries": "rust/crates/typed/src/seek/reach.rs",
     "proof::reach::stamps_sort": "rust/crates/typed/src/seek/reach.rs",
     "proof::reach::member_begins": "rust/crates/typed/src/seek/reach.rs",
-    "proof::laws::a_guards_ranges_hold_every_later_change": "verification/verus/change_reach/laws.rs"
+    "proof::laws::a_guards_ranges_hold_every_later_change": "verification/verus/change_reach/laws.rs",
+    "proof::row_postings::expires_key": "rust/crates/typed/src/seek/row_postings.rs",
+    "proof::row_postings::unit_postings": "rust/crates/typed/src/seek/row_postings.rs",
+    "proof::row_postings::put_postings": "rust/crates/typed/src/seek/row_postings.rs",
+    "proof::row_postings::swept": "rust/crates/typed/src/seek/row_postings.rs",
+    "proof::row_postings::unneeded": "rust/crates/typed/src/seek/row_postings.rs",
+    "proof::reach::expiring_at": "rust/crates/typed/src/seek/reach.rs",
+    "proof::reach::instants_sort": "rust/crates/typed/src/seek/reach.rs",
+    "proof::field::ordered_instant": "rust/crates/value/src/index_key/field.rs",
+    "proof::laws::a_put_is_found_by_its_unit_and_its_expiry": "verification/verus/change_reach/laws.rs",
+    "proof::laws::a_sweep_ends_only_unneeded_entries": "verification/verus/change_reach/laws.rs"
   },
   "controls": {
     "the_next_batch_is_skipped": {
@@ -66,6 +77,91 @@
           "file": "rust/crates/typed/src/seek/reach.rs",
           "function": "prefixed",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_expiry_is_not_posted": {
+      "defect": "A put with an expiry posts no entry for it, so no sweep and no expiry seek finds the row.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/seek/row_postings.rs",
+          "find": "    if let Some((index, at)) = expires {\n        entries.push(",
+          "replace": "    if let Some((index, at)) = expires && at > 0 {\n        entries.push("
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/seek/row_postings.rs",
+          "function": "put_postings",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_unit_is_posted_under_the_key_alone": {
+      "defect": "A unit's entry lacks its digest, so an erase of the unit misses the row.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/seek/row_postings.rs",
+          "find": "let entry = unit_entry(&digest, key);",
+          "replace": "let entry = owned(key);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/seek/row_postings.rs",
+          "function": "unit_postings",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_sweep_removes_a_live_version": {
+      "defect": "A sweep removes a row when its first version has expired.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/seek/row_postings.rs",
+          "find": "        if !gone { return false; }\n        index += 1;",
+          "replace": "        return gone;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/seek/row_postings.rs",
+          "function": "swept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_needed_entry_is_ended": {
+      "defect": "A sweep ends the entry of a version it leaves.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/seek/row_postings.rs",
+          "find": "        if needs { return false; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/seek/row_postings.rs",
+          "function": "unneeded",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_last_instant_is_sought": {
+      "defect": "The range of expiries includes its end.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/seek/reach.rs",
+          "find": "        Some(to) => expires_key(place, to, &[]),",
+          "replace": "        Some(to) => expires_key(place, to.saturating_add(1), &[]),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/seek/reach.rs",
+          "function": "expiring_at",
+          "category": "assertion failed"
         }
       ]
     }

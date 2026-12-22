@@ -2,7 +2,9 @@
 
 use super::index_key::{ordered_spec, KeyRange};
 use super::posting::{changes_key_spec, position_spec};
-use super::reach::{changed_after, family_entries, member, reaches};
+use super::reach::{changed_after, expiring_at, family_entries, member, prefixed, reaches};
+use super::row_postings::{expired, expires_spec, posts, put_postings, swept, units_spec, unneeded};
+use super::posting::Entry;
 use vstd::prelude::*;
 
 verus! {
@@ -26,6 +28,57 @@ fn a_guards_ranges_hold_every_later_change(place: &[u8], family: &[u8], since: u
         }
     }
     (at, under)
+}
+
+/// CHANGE-REACH-2: a put posts an entry for each unit and for its expiry, and the range sought for a unit, for a window of
+/// expiries at the row's place or for a family of places holds the entry.
+fn a_put_is_found_by_its_unit_and_its_expiry<Table>(
+    units: Vec<(Table, [u8; 32])>, expires: Option<(Table, i64)>, place: &[u8], id: &[u8], key: &[u8], sought: Vec<u8>,
+    from: Option<i64>, to: Option<i64>, family: &[u8],
+) -> (out: (Vec<Entry<Table>>, KeyRange, KeyRange, KeyRange))
+    ensures
+        forall|u: int| 0 <= u < units@.len() ==> posts(#[trigger] out.0@[u], units@[u].0, units_spec(units@[u].1@, key@), key@),
+        forall|u: int| 0 <= u < units@.len() && units@[u].1@ == sought@
+            ==> #[trigger] reaches(out.1, units_spec(units@[u].1@, key@)),
+        expires matches Some((index, at)) ==> {
+            &&& posts(out.0@[units@.len() as int], index, expires_spec(place@, at, id@), key@)
+            &&& (from matches Some(from) ==> from <= at) && (to matches Some(to) ==> at < to)
+                ==> reaches(out.2, expires_spec(place@, at, id@))
+            &&& member(family@, place@) ==> reaches(out.3, expires_spec(place@, at, id@))
+        },
+{
+    let ghost named = sought@;
+    let ghost all = units@;
+    let by_unit = prefixed(sought);
+    let by_expiry = expiring_at(place, from, to);
+    let under = family_entries(family);
+    let entries = put_postings(units, expires, place, id, key);
+    proof {
+        assert forall|u: int| 0 <= u < all.len() && all[u].1@ == named
+            implies #[trigger] reaches(by_unit, units_spec(all[u].1@, key@)) by {
+            assert(super::index_key::extends(units_spec(all[u].1@, key@), named));
+        }
+        if let Some((_, at)) = expires {
+            let tail = super::big_endian::bytes(super::index_key::signed_spec(at)) + id@;
+            assert(expires_spec(place@, at, id@) =~= ordered_spec(place@) + tail);
+        }
+    }
+    (entries, by_unit, by_expiry, under)
+}
+
+/// CHANGE-REACH-3: a sweep ends no expiry entry that a version it leaves visible needs. Where it removes the row, each
+/// visible version had expired, and none is left.
+fn a_sweep_ends_only_unneeded_entries(visible: Vec<Option<i64>>, now: i64, nominated: i64) -> (out: (bool, bool))
+    ensures
+        out.0 ==> forall|v: int| 0 <= v < visible@.len() ==> expired(#[trigger] visible@[v], now),
+        !out.0 && out.1 ==> forall|v: int| 0 <= v < visible@.len() ==> #[trigger] visible@[v] != Some(nominated),
+{
+    let ghost before = visible@;
+    let mut left = visible;
+    let removes = swept(&left, now);
+    if removes { left.clear(); }
+    let ends = unneeded(nominated, &left);
+    (removes, ends)
 }
 
 }

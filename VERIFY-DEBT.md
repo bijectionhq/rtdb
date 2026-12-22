@@ -2858,3 +2858,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes the generated `rtdb.data.v1` code for `ErasedLate` and `SubmitReply.erased_late`, the `rtdb-writer` test `an_erase_retried_past_its_acknowledgement_bound_stands_but_is_not_acknowledged`,
   the `rtdb-adapter-server` tests of `seal_evidence`, and a build of `rtdb-adapter-api` and `rtdb-conformance`.
   No test sends a late erase through a hosted Submit: that needs a hosted clock past the bound between the commit and the reply, and on the retry.
+- verify(typed): `seek/row_postings.rs` makes the unit and expiry entries of a row write and decides which entries a sweep ends, `reach::expiring_at` and `field::ordered_instant` are verified, and `RTDB.Read.IndexPostings` is new. Nothing was compiled, proved or run.
+  Owes the build and tests of `rtdb-value`, `rtdb-typed`, `rtdb-typed-memory` and `rtdb-tx`, Verus `change_reach` with five new controls, `ordered_selection`, the Lean build of `RTDB`, and the shell gates `expiry-sweep` and `held-image-erasure`.
