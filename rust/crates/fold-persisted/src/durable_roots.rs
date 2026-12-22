@@ -258,8 +258,8 @@ impl ForkRoot {
 /// database certificate, the inventoried base object and the certified cut.
 /// `owner` is the database whose id names the catalog: the replacement, or the never-flushed replacement whose declared
 /// loss `lost` an in-Cell successor inherits it from.
-/// `owed` holds the family erases by unit the family head committed after the certified base, which the image applied
-/// and the projected catalog does not reflect: no ledger of this storage domain records them, so the database born on
+/// `owed` holds every erase by unit of the family through the head the image was opened at. The projected files are
+/// already masked under all of them, but no ledger of this storage domain records them, so the database born on
 /// this root holds them from its birth and owes each a resolution of its own history before its first root of its own.
 /// They are strictly ordered by issuer and position.
 #[derive(Clone, Debug, PartialEq, Eq)]

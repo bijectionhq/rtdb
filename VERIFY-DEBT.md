@@ -66,6 +66,10 @@ Every push to `main` is preceded by a manual `dev/check-static.sh` run.
   - The replaced source's bytes have an owner. Name what destroys its files, its staged parts and their keys, for an erase the source still owed at the cut and for one ordered later in the replacement, and say what the erase's receipt answers while the source's region is unreachable. Today nothing does: every pass reads its own storage domain only.
   - An image still lists the family's retirement effects at the capture as reflected by its base (`WitnessCaptureBinding::bind`), with no evidence from the export. Every closure is masked and owed from birth, so no erased unit is readable through it. Nothing commits a retirement today, and the caller that will must supply that evidence.
   - The birth root of a replacement lists every erase by unit its family ever issued. Nothing bounds that list.
+    It sits in the root bytes of the `Cold` head value, so a large family may pass the register store's item limit and have its birth refused every time (inferred; the limit was not read).
+    The first writer also appends one resolution per closure before `require_family_resolved` allows a first root, and `birth_masks` are not counted against `erase_ledger_bytes`.
+    Keep the list in an object of its own with its digest in the root, or certify a compact set of closed units. Drop no retired erase without evidence that the image no longer holds its units.
+  - What the import's masking does to a unit under legal hold has not been checked.
   - A database with a punctured file or archived run that no rewrite has replaced yet can be exported. The export reads each object whole under its own keys and follows no successor, so it is refused until a rewrite drops the object. Name what recovers such a database.
   - `EraseLedger::prepare_family_erase_seal` has a production caller. Only a test calls it today.
 - [ ] **Hold rework** [L5530].
