@@ -131,6 +131,9 @@ impl Witnessed {
 mod deadline;
 pub use deadline::WitnessedDeadline;
 
+/// How long after its retirement a segment key can still be in some process ([`WitnessedDeadline::after_segment_key`]).
+const SEGMENT_KEY_HOLD: Duration = logkeeper_contract::L_KEY.saturating_add(logkeeper_contract::KEY_WATCH);
+
 impl WitnessedDeadline {
     /// Bounds leases started before this round, on any reader's clock ([`Witnessed::key_lease_wait`]). Sample after the
     /// last key retirement.
@@ -144,11 +147,12 @@ impl WitnessedDeadline {
     /// last retirement. No record gives an upper bound on when a segment was installed (its genesis carries only the
     /// clock of the node that issued it), so this counts from the retirement, which is later.
     ///
-    /// This is the one place that decides it. A Logkeeper whose writer holds the key for no longer than its last quorum
-    /// answer and `L_KEY` tightens `SEGMENT_KEY_HOLD` and nothing else.
+    /// Every copy is in Logkeeper, which uses one for at most `L_KEY` after a proof that the key was live and drops it
+    /// from memory at most `KEY_WATCH` later: its cache, a page read, a seal and a writer that is cut off alike. No proof
+    /// of a retired key is possible. Lean `Erase.SegmentKeyCopies.recorded_hold`.
     pub fn after_segment_key(now: Witnessed) -> Result<Self> {
         rtdb_value::lapse::deadline_with_rate_margin(
-            now.upper(), crate::key_use::SEGMENT_KEY_HOLD, MAX_CLOCK_RATE_PPM,
+            now.upper(), SEGMENT_KEY_HOLD, MAX_CLOCK_RATE_PPM,
         ).map(Self::at).ok_or_else(Self::overflow)
     }
 
@@ -664,8 +668,8 @@ mod tests {
         let short = rtdb_value::lapse::rate_inflated(logkeeper_contract::L_KEY, own.effective_bounds().max_rate_ppm);
         assert!(short.as_micros() * 995_000 / 1_000_000 < logkeeper_contract::L_KEY.as_micros());
         assert!(own.key_lease_wait().as_micros() * 995_000 / 1_000_000 >= logkeeper_contract::L_KEY.as_micros());
-        let life = i64::try_from(logkeeper_contract::D_SEG.as_micros()).unwrap();
-        assert!(WitnessedDeadline::after_segment_key(sample(90, 100)).unwrap().as_micros() > deadline.as_micros() + life);
+        let watch = i64::try_from(logkeeper_contract::KEY_WATCH.as_micros()).unwrap();
+        assert!(WitnessedDeadline::after_segment_key(sample(90, 100)).unwrap().as_micros() >= deadline.as_micros() + watch);
     }
 
     #[test]

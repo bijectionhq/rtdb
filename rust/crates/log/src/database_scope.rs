@@ -642,11 +642,10 @@ impl PoolLog {
         L: Heads + HeadReads + SegmentReads + Maintenance + Clock + 'static,
     {
         debug_assert!(limits.clock_bounds.is_valid(), "invalid X-7 ClockBounds on CellLimits");
-        let bounded = crate::key_use::KeyUse::over(Arc::clone(&log), Arc::clone(&monotonic));
         Self {
-            heads: HeadActs::new(Arc::clone(&bounded) as Arc<dyn Heads>),
-            head_reads: Arc::clone(&bounded) as Arc<dyn HeadReads>,
-            segments: bounded as Arc<dyn SegmentReads>,
+            heads: HeadActs::new(Arc::clone(&log) as Arc<dyn Heads>),
+            head_reads: Arc::clone(&log) as Arc<dyn HeadReads>,
+            segments: Arc::clone(&log) as Arc<dyn SegmentReads>,
             maintenance: Arc::clone(&log) as Arc<dyn Maintenance>,
             segment_keys,
             segment_key_reconciliation: None,
@@ -1529,13 +1528,12 @@ impl DatabaseLog {
         let turn = claim.turn(registers, &self.db)?;
         let input = turn.register_input();
         let native = Arc::new(registers.restore_log(&turn.db, input.clone())?);
-        let bounded = crate::key_use::KeyUse::over(native.clone(), self.monotonic.clone());
         Ok(Self {
             heads: HeadActs::new(Arc::new(ScopedHeads {
-                inner: bounded.clone(), registers: registers.clone(), register_input: Some((turn.db.clone(), input)),
+                inner: native.clone(), registers: registers.clone(), register_input: Some((turn.db.clone(), input)),
             })),
-            head_reads: bounded.clone(),
-            segments: bounded,
+            head_reads: native.clone(),
+            segments: native.clone(),
             maintenance: native,
             restore: Some(turn),
             ..self.clone()

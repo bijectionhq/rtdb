@@ -376,10 +376,8 @@ Inside the deadline margin the follow-up collects, wakes a cold member that must
 The evidence separates four distinct states and keeps its limits explicit:
 - **Logical masking** (`family_masked`, logged `Punctured` records, live head index mask) hides erased rows at commit and proves nothing destroyed.
 - **Inaccessible ciphertext** (`Log`, `Objects`, `Backups`, `Replica` settling as `Punctured`) requires two-region key tombstones or punctures plus keeper-witnessed `L_KEY` lease expiry (`FramesDestroyed`, `ImagesRetired` with `RetiredKeyLeases`, and regional recovery settlement).
-  For the key of a log segment the wait is longer: `KEY_USE_LIMIT + D_SEG + L_KEY` (120 s, 24 h and 30 s, with the clock-rate margin) after its retirement in both regions, decided by `WitnessedDeadline::after_segment_key` alone.
-  A replaced writer that is cut off and has not learned it keeps the key in memory until its segment lifetime ends, so an earlier receipt would be wrong.
-  A cached key ends within `L_KEY`, and `KeyUse` ends a page read or a seal that still holds one within `KEY_USE_LIMIT`.
-  `FramesDestroyed`, the receipt of a disposal and the retained floor therefore follow a drop by a little over 24 h ([law](../../verification/rtdb/RTDB/Erase/SegmentKeyCopies.lean)).
+  For the key of a log segment the wait is `L_KEY + KEY_WATCH` (35 s, with the clock-rate margin) after its retirement in both regions, decided by `WitnessedDeadline::after_segment_key` alone.
+  Every process that has a segment key, a replaced writer that is cut off included, uses it for at most `L_KEY` after a proof that it was live ([law](../../verification/rtdb/RTDB/Erase/SegmentKeyCopies.lean)).
 - **Rewritten/deleted live surfaces** (`Pages`, `Derived`, `IndexSections`, `IndexRouters` settling as `Deleted`) replace the live files; superseded copies are accounted for under `Objects` as `Punctured` plus best-effort object deletion.
 - **Provider limits** (provider object versions on data buckets, provider backups, keeper-local ciphertext retention, and unconfirmed physical media destruction) remain outside store evidence.
 
