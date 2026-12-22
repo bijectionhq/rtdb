@@ -1247,6 +1247,12 @@ impl DatabaseLog {
     /// starting strictly after `*attempted`, confirming two-region [`SegmentKeyState::Tombstoned`] for
     /// every retired key.
     ///
+    /// A last page without a key covers every segment that a head ever installed. `ended` was read from the public head
+    /// before the listing, so no head installs a segment after it, and an installed segment's key was stored in both
+    /// regions before its head was written. This holds for a restore's private head too, which is part of the same object.
+    /// A key that still lands after that page is of a segment that never opened, so it seals nothing. The sweep needs no
+    /// wait for the object store (Logkeeper `admit_ended_keys`, Lean `ks_late_key_is_of_no_segment`).
+    ///
     /// Fails closed (`reconciliation_complete: false`, `saw_work: true`) when no two-region
     /// reconciliation port is configured, so terminal finality can never rely on a single-region or
     /// live-only listing.
