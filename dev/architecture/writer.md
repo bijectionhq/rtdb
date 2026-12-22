@@ -477,8 +477,9 @@ The FIFO owns the task handle, the prepared writes and their admissions until or
 Dropping the handle aborts the task, and a failed join yields an unknown outcome.
 Only the FIFO owner folds the completed batch's keeper witnesses and binds its acknowledgement.
 Row-deadline reservations stay on the writer task through settlement.
-The prepared group carries an `acknowledged::Cut` with its log number, writer epoch and expected final log position.
-The writer binds its entries and charges to the reported acknowledgement at that position and checks the log and epoch before publication.
+The prepared group carries an `acknowledged::Cut` with its database ID, writer epoch and expected final log position.
+The writer binds its entries and charges to the reported acknowledgement at that position and checks the database and epoch before publication.
+The publication stages carry that database, interval and epoch to the answer, as [Evidence types](evidence.md) describes.
 The serving writer can promote a contiguous prefix of staged application transactions directly into the committed live index.
 Each decision binds its encoded `TxBatch` and optional co-folded `StagingRootEdit` with a SHA-256 digest.
 A staging settlement renews that binding only if the staged receipt remains unchanged.

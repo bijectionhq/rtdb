@@ -1,5 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as logkeeper_contract;
 extern crate self as rtdb_log;
 extern crate self as rtdb_history;
 extern crate self as rtdb_value;
@@ -68,7 +69,7 @@ mod line;
 #[path = "../../../rust/crates/value/src/coord/cut.rs"]
 mod cut;
 mod coord {
-    pub use crate::{cut::{Cut, TimedCut}, line::{Version, WriterEpoch}};
+    pub use crate::{cut::{Cut, DatabaseId, TimedCut}, line::{Version, WriterEpoch}};
 }
 
 #[path = "../../../rust/crates/value/src/position/key.rs"]
@@ -188,6 +189,7 @@ mod promotion;
 mod queue;
 
 use acknowledged::{Cut, Frame, Settled, admits_entry, belongs_to, bind, projects};
+use coord::DatabaseId;
 use vstd::prelude::*;
 
 verus! {
@@ -263,7 +265,7 @@ spec fn attributed<F>(database: [u8; 16], staged: Option<Staged>, waiter: Submit
 /// pairing loop and scoped request comparison. Encoders may fail independently.
 fn bound_waiters<'a, F: Fn() -> Option<canonical::CanonicalRequest>>(
     accepted: &acknowledged::Acknowledged<Option<Staged<'a>>>,
-    database: [u8; 16], epoch: u64, through: u64, waiters: &[Submitted<'a, F>],
+    database: [u8; 16], epoch: WriterEpoch, through: Lsn, waiters: &[Submitted<'a, F>],
 )
     requires forall|i: int| 0 <= i < waiters.len() ==> encodes(#[trigger] waiters@[i]),
 {
@@ -495,14 +497,14 @@ fn pending_history<B, M, D: Clone, E, F, G>(
 /// In a confirmed writer interval every waiter consumes exactly one slot.
 /// Prior misses and mismatches cannot change the slot selected by later keys.
 fn sparse_waiter<W>(
-    accepted: acknowledged::Acknowledged<W>, epoch: u64, through: u64,
+    accepted: acknowledged::Acknowledged<W>, epoch: WriterEpoch, through: Lsn,
     rows: std::collections::VecDeque<receipt::Receipt>, database: [u8; 16], offset: i64,
     waiters: &[RetryIdentity], extra: &RetryIdentity,
 )
 {
     if !accepted.confirms(epoch, through, waiters.len()) { return; }
     let group = accepted.settled();
-    let (first, end) = (group.before() + 1, group.through());
+    let (first, end) = (group.before().0 + 1, group.through().0);
     let mut answers = sparse::slots(rows, first, end, database, offset);
     let ghost valid = sparse::ordered(rows@, rows@.len() as int,
         database, first + offset, end + offset);
@@ -623,13 +625,13 @@ fn dispatch_agreement(
 fn drain_and_confirm<Q, W, B, Stamp, Cost, Project>(
     staged: &mut std::collections::VecDeque<queue::Staged<Q, W>>, capacity: usize, limit: u64,
     stamp: Stamp, cost: Cost, items: Ghost<Seq<queue::Item>>,
-    cut: Cut, observed: u64, frames: Vec<Frame<B>>, tail: [u8; 32],
-    project: Project, stamps: Ghost<Seq<(u64, u64)>>, owner: u128,
+    cut: Cut, observed: Lsn, frames: Vec<Frame<B>>, tail: [u8; 32],
+    project: Project, stamps: Ghost<Seq<acknowledged::Stamp>>, owner: DatabaseId,
 )
     where
-        Stamp: Fn(&W) -> (u64, u64),
+        Stamp: Fn(&W) -> (Lsn, WriterEpoch),
         Cost: Fn(&queue::Staged<Q, W>) -> u64,
-        Project: Fn(&B) -> (u64, u64),
+        Project: Fn(&B) -> (Lsn, WriterEpoch),
     requires
         queue::measured(old(staged)@, stamp, cost, items@),
         projects(frames@, project, stamps@),
@@ -639,7 +641,7 @@ fn drain_and_confirm<Q, W, B, Stamp, Cost, Project>(
     assert(epoch == items@[0].1);
     let Some((waiters, writes, end)) = queue::drain(staged, capacity, limit, stamp, cost, items) else {
         assert(staged@ == old(staged)@);
-        assert(capacity == 0 || items@[0].0 == 0);
+        assert(capacity == 0 || items@[0].0.0 == 0);
         return;
     };
     let ghost n = writes@.len();
@@ -657,18 +659,18 @@ fn drain_and_confirm<Q, W, B, Stamp, Cost, Project>(
     assert(confirmed == agrees);
     if confirmed {
         let group = batch.settled();
-        let (first, last) = (group.before() + 1, group.through());
-        assert(group.group().2 == epoch);
-        assert(first == items@[0].0 && last == end);
+        let (first, last) = (group.before().0 + 1, group.through());
+        assert(group.tenure() == epoch && group.owner() == cut.database);
+        assert(first == items@[0].0.0 && last == end);
         let (actual, records, digest) = batch.into_parts();
         let current = belongs_to(&actual, owner, epoch);
-        assert(current == (owner == cut.log_number));
+        assert(current == (owner == cut.database));
         assert(actual.through == observed && digest@ == tail@);
         assert(records@.len() == waiters@.len());
         assert(staged@ == old(staged)@.skip(n as int));
         assert forall|i: int| 0 <= i < n implies {
             &&& (#[trigger] records@[i]) == frames@[i]
-            &&& stamps@[i].0 == first + i
+            &&& stamps@[i].0.0 == first + i
             &&& waiters@[i] == old(staged)@[i].work
             &&& writes@[i] == old(staged)@[i].write
         } by {}
@@ -680,7 +682,7 @@ fn drain_and_confirm<Q, W, B, Stamp, Cost, Project>(
 fn take_prefix<Q>(
     staged: &mut std::collections::VecDeque<queue::Staged<Q, queue::Item>>, capacity: usize, limit: u64,
 ) {
-    let stamp = |write: &queue::Item| -> (r: (u64, u64))
+    let stamp = |write: &queue::Item| -> (r: (Lsn, WriterEpoch))
         ensures r == (write.0, write.1),
     { (write.0, write.1) };
     let cost = |item: &queue::Staged<Q, queue::Item>| -> (r: u64)
@@ -692,10 +694,10 @@ fn take_prefix<Q>(
         let ghost n = writes@.len();
         assert(0 < n <= capacity && n <= items.len());
         assert(n == 1 || queue::bytes(items, n as int) <= limit);
-        assert(through == items[0].0 + n - 1);
+        assert(through.0 == items[0].0.0 + n - 1);
         assert(staged@ == old(staged)@.skip(n as int));
         assert forall|i: int| 0 <= i < n implies {
-            &&& (#[trigger] writes@[i]).0 == items[0].0 + i
+            &&& (#[trigger] writes@[i]).0.0 == items[0].0.0 + i
             &&& writes@[i].1 == items[0].1
             &&& waiters@[i] == old(staged)@[i].work
         } by { assert(items[i] == old(staged)@[i].write); }
@@ -706,16 +708,16 @@ fn take_prefix<Q>(
 
 /// No assumptions on the count, endpoint, reply, epoch or ordering. The caller
 /// supplies exactly the position and epoch it reads from each prepared write.
-fn publication<W, Project: Fn(&W) -> (u64, u64)>(
-    cut: Cut, observed: u64, frames: Vec<Frame<W>>, tail: [u8; 32], project: Project,
-    stamps: Ghost<Seq<(u64, u64)>>, owner: u128, epoch: u64, through: u64, count: usize,
+fn publication<W, Project: Fn(&W) -> (Lsn, WriterEpoch)>(
+    cut: Cut, observed: Lsn, frames: Vec<Frame<W>>, tail: [u8; 32], project: Project,
+    stamps: Ghost<Seq<acknowledged::Stamp>>, owner: DatabaseId, epoch: WriterEpoch, through: Lsn, count: usize,
 )
     requires projects(frames@, project, stamps@),
 {
     let accepted = #[verus_spec(with stamps)] acknowledged::bind(cut, observed, frames, tail, project);
-    let ghost eligible = observed == cut.through && 0 < frames@.len() <= observed
+    let ghost eligible = observed == cut.through && 0 < frames@.len() <= observed.0
         && forall|i: int| 0 <= i < frames@.len() ==> {
-            &&& #[trigger] stamps@[i].0 + frames@.len() == observed + i + 1
+            &&& #[trigger] stamps@[i].0.0 + frames@.len() == observed.0 + i + 1
             &&& stamps@[i].1 == cut.epoch
         };
     assert(accepted.is_some() == eligible);
@@ -723,22 +725,22 @@ fn publication<W, Project: Fn(&W) -> (u64, u64)>(
         let confirmed = batch.confirms(epoch, through, count);
         let before = batch.before();
         let group = batch.settled();
-        let (first, end) = (group.before() + 1, group.through());
-        assert(group.group().0 == before && group.group().2 == cut.epoch);
+        let (first, end) = (group.before().0 + 1, group.through());
+        assert(group.start() == before && group.tenure() == cut.epoch && group.owner() == cut.database);
         let held = batch.frames();
         assert(held@ == frames@);
         let (actual, published, last) = batch.into_parts();
         let belongs = belongs_to(&actual, owner, epoch);
         assert(confirmed == (through == observed && count == frames@.len() && epoch == cut.epoch));
-        assert(belongs == (owner == cut.log_number && epoch == cut.epoch));
-        assert(before < observed && before + published@.len() == observed);
-        assert(first == before + 1 && end == observed);
-        assert(confirmed ==> first + count == through + 1);
+        assert(belongs == (owner == cut.database && epoch == cut.epoch));
+        assert(before.0 < observed.0 && before.0 + published@.len() == observed.0);
+        assert(first == before.0 + 1 && end == observed);
+        assert(confirmed ==> first + count == through.0 + 1);
         assert(last@ == tail@);
         assert forall|i: int| 0 <= i < published@.len() implies {
-            &&& before < stamps@[i].0 <= observed
-            &&& stamps@[i].0 == first + i
-            &&& stamps@[i].0 == before + 1 + i
+            &&& before.0 < stamps@[i].0.0 <= observed.0
+            &&& stamps@[i].0.0 == first + i
+            &&& stamps@[i].0.0 == before.0 + 1 + i
             &&& stamps@[i].1 == actual.epoch
             &&& #[trigger] published@[i].write == frames@[i].write
             &&& published@[i].charge == frames@[i].charge
@@ -750,20 +752,20 @@ fn publication<W, Project: Fn(&W) -> (u64, u64)>(
 
 /// Every coordinate comes from the prepared append and its own entry.
 /// Positions, epochs and the observed endpoint are otherwise unrestricted.
-spec fn stamped(cut: Cut, observed: u64, frames: Seq<Frame<Append>>) -> bool {
-    &&& observed == cut.through && 0 < frames.len() <= observed
+spec fn stamped(cut: Cut, observed: Lsn, frames: Seq<Frame<Append>>) -> bool {
+    &&& observed == cut.through && 0 < frames.len() <= observed.0
     &&& forall|i: int| 0 <= i < frames.len() ==> {
-        &&& (#[trigger] frames[i]).write.opened().0.0 + frames.len() == observed + i + 1
-        &&& frames[i].write.opened().2.epoch.0 == cut.epoch
+        &&& (#[trigger] frames[i]).write.opened().0.0 + frames.len() == observed.0 + i + 1
+        &&& frames[i].write.opened().2.epoch == cut.epoch
     }
 }
 
 /// The log settled exactly the records sealed from these frames, in order: each at the frame's own position and with the
 /// frame's own plaintext commitment.
-spec fn sealed_as<R>(frames: Seq<Frame<Append>>, records: Seq<R>, model: spec_fn(R) -> (u64, [u8; 32])) -> bool {
+spec fn sealed_as<R>(frames: Seq<Frame<Append>>, records: Seq<R>, model: spec_fn(R) -> (Lsn, [u8; 32])) -> bool {
     &&& frames.len() == records.len()
     &&& forall|i: int| 0 <= i < frames.len() ==>
-        model(#[trigger] records[i]) == (frames[i].write.opened().0.0, frames[i].commit)
+        model(#[trigger] records[i]) == (frames[i].write.opened().0, frames[i].commit)
 }
 
 /// A strictly ordered integer sequence needs at least one version per step.
@@ -806,14 +808,14 @@ proof fn endpoints(q: Seq<InFlight>, rows: Seq<StagedFrame>, observed: u64, offs
     }
 }
 
-fn staged_publication<R, Read: Fn(&R) -> (u64, [u8; 32]), I: Fn(&InFlight) -> applied::Opening<'_> + Copy>(
-    cut: Cut, observed: u64, frames: Vec<Frame<Append>>, tail: [u8; 32],
-    settled: &[R], read: Read, model: Ghost<spec_fn(R) -> (u64, [u8; 32])>,
+fn staged_publication<R, Read: Fn(&R) -> (Lsn, [u8; 32]), I: Fn(&InFlight) -> applied::Opening<'_> + Copy>(
+    cut: Cut, observed: Lsn, frames: Vec<Frame<Append>>, tail: [u8; 32],
+    settled: &[R], read: Read, model: Ghost<spec_fn(R) -> (Lsn, [u8; 32])>,
     q: &PendingQueue, inspect: I, obs: Ghost<promotion::Observation>, offset: i64, index: usize,
 )
     requires order::ordered(q@), obs@.describes(inspect), acknowledged::reads(settled@, read, model@),
 {
-    let bound = #[verus_spec(with model)] bind_settled(cut, Lsn(observed), frames, tail, settled, read);
+    let bound = #[verus_spec(with model)] bind_settled(cut, observed, frames, tail, settled, read);
     let Some(batch) = bound else {
         assert(!(stamped(cut, observed, frames@) && sealed_as(frames@, settled@, model@)));
         return;
@@ -829,13 +831,13 @@ fn staged_publication<R, Read: Fn(&R) -> (u64, [u8; 32]), I: Fn(&InFlight) -> ap
     assert(order::exact(q@, rows@.len() as int, frames@.last().write.opened().1));
     assert forall|i: int| 0 <= i < rows@.len() implies {
         let row = #[trigger] rows@[i];
-        &&& row.at.0 + rows@.len() == observed + i + 1
-        &&& row.entry.epoch.0 == cut.epoch
+        &&& row.at.0 + rows@.len() == observed.0 + i + 1
+        &&& row.entry.epoch == cut.epoch
         &&& row.charge == frames@[i].charge
         &&& *row.entry == frames@[i].write.opened().2
         &&& q@[i].cut_value().basis.version == frames@[i].write.opened().1
     } by {}
-    proof { endpoints(q@, rows@, observed, offset); }
+    proof { endpoints(q@, rows@, observed.0, offset); }
     if index < rows.len() {
         let row = &rows[index];
         let version = Version(q.entries()[index].position());
@@ -855,14 +857,14 @@ fn staged_publication<R, Read: Fn(&R) -> (u64, [u8; 32]), I: Fn(&InFlight) -> ap
 /// which every decision carries from its construction. Everything between those two boundaries is decided by the functions
 /// called here.
 fn installed_is_acknowledged<R, Read, I, Matches>(
-    cut: Cut, observed: u64, frames: Vec<Frame<Append>>, tail: [u8; 32],
-    settled: &[R], read: Read, model: Ghost<spec_fn(R) -> (u64, [u8; 32])>,
+    cut: Cut, observed: Lsn, frames: Vec<Frame<Append>>, tail: [u8; 32],
+    settled: &[R], read: Read, model: Ghost<spec_fn(R) -> (Lsn, [u8; 32])>,
     q: &PendingQueue, inspect: I, obs: Ghost<promotion::Observation>,
     matches: Matches, same: Ghost<spec_fn(StagedBatch, Entry<Record>) -> bool>,
     sealed: Ghost<spec_fn(Entry<Record>, [u8; 32]) -> bool>,
 )
     where
-        Read: Fn(&R) -> (u64, [u8; 32]), I: Fn(&InFlight) -> applied::Opening<'_> + Copy,
+        Read: Fn(&R) -> (Lsn, [u8; 32]), I: Fn(&InFlight) -> applied::Opening<'_> + Copy,
         Matches: Fn(&StagedFrame<'_>) -> bool,
     requires
         order::ordered(q@), obs@.describes(inspect), acknowledged::reads(settled@, read, model@),
@@ -871,7 +873,7 @@ fn installed_is_acknowledged<R, Read, I, Matches>(
             ==> yes == (same@)(*row.batch, *row.entry),
         forall|i: int| 0 <= i < frames@.len() ==> (sealed@)((#[trigger] frames@[i]).write.opened().2, frames@[i].commit),
 {
-    let acknowledged = #[verus_spec(with model)] bind_settled(cut, Lsn(observed), frames, tail, settled, read);
+    let acknowledged = #[verus_spec(with model)] bind_settled(cut, observed, frames, tail, settled, read);
     let Some(batch) = acknowledged else { return; };
     let (_, mut records, _) = batch.into_parts();
     let Some(rows) = promotion::pair(q, records.as_mut_slice(), inspect, obs) else { return; };
@@ -882,15 +884,15 @@ fn installed_is_acknowledged<R, Read, I, Matches>(
     assert forall|i: int| 0 <= i < writes@.len() implies {
         let row = rows@[i];
         let record = (model@)(settled@[i]);
-        &&& record.0 + writes@.len() == observed + i + 1
-        &&& row.at.0 == record.0
+        &&& record.0.0 + writes@.len() == observed.0 + i + 1
+        &&& row.at == record.0
         &&& (sealed@)(*row.entry, record.1)
         &&& (same@)(*row.batch, *row.entry)
         &&& *(#[trigger] writes@[i]) == *row.batch.staged()
         &&& judged::staged_from(row.batch.record(), row.batch.staged())
     } by {
         assert(obs@.paired(q@[i], frames@[i], rows@[i]));
-        assert((model@)(settled@[i]) == (frames@[i].write.opened().0.0, frames@[i].commit));
+        assert((model@)(settled@[i]) == (frames@[i].write.opened().0, frames@[i].commit));
         assert(*writes@[i] == *rows@[i].batch.staged());
     }
 }
@@ -900,32 +902,32 @@ fn installed_is_acknowledged<R, Read, I, Matches>(
 /// install, the packs its commit from `before` on the segment after `base` makes due were kept by that writer (the full
 /// packs through the group's own end), and the seat owned the same group again afterwards. The due packs are decided by
 /// the shared rule over the group's own end, so no caller chooses which obligations to discharge. The confirmed token
-/// names that group's own end and epoch.
+/// names that group: its database, interval and epoch.
 fn publish_stages(
-    group: &Settled, first: (bool, bool), current: Option<u64>, before: u64, base: u64,
+    group: &Settled, first: (bool, bool), current: Option<WriterEpoch>, before: Lsn, base: Lsn,
     rolled: Option<RolledEvidence>, full: Option<FullEvidence>, second: (bool, bool),
-) -> (out: Option<publish_order::Confirmed>)
+) -> (out: Option<publish_order::ConfirmedNow>)
     ensures
-        out.is_some() == (first.0 && first.1 && current == Some(group.group().2)
-            && (obligations(before, group.group().1, base).0 ==>
-                (rolled matches Some(r) && r.writer() == group.group().2))
-            && (obligations(before, group.group().1, base).1 ==>
-                (full matches Some(f) && f.covers() == (group.group().2, group.group().1)))
+        out.is_some() == (first.0 && first.1 && current == Some(group.tenure())
+            && (obligations(before.0, group.end().0, base.0).0 ==>
+                (rolled matches Some(r) && r.writer() == group.tenure().0))
+            && (obligations(before.0, group.end().0, base.0).1 ==>
+                (full matches Some(f) && f.covers() == (group.tenure().0, group.end().0)))
             && second.0 && second.1),
-        out matches Some(confirmed) ==> confirmed.group() == (group.group().1, group.group().2),
+        out matches Some(confirmed) ==> confirmed.group() == *group,
 {
     let owned = match publish_order::owned(group, first.0, first.1) { Some(owned) => owned, None => return None };
     let installed = owned.installed();
     let authorized = match installed.authorized(current) { Some(authorized) => authorized, None => return None };
     let due = authorized.due(before, base);
     let (rolled_due, full_due) = (due.rolled(), due.full());
-    assert(rolled_due == (before <= base));
+    assert(rolled_due == (before.0 <= base.0));
     let kept = match due.kept(rolled, full) { Some(kept) => kept, None => return None };
     let again = match publish_order::owned(group, second.0, second.1) { Some(owned) => owned, None => return None };
     let confirmed = kept.confirmed(again);
     if let Some(confirmed) = &confirmed {
-        let end = confirmed.acknowledge(Some(group.epoch()), 0);
-        assert(end == Some(group.group().1));
+        let end = confirmed.acknowledge(Some(group.epoch()), Lsn(0));
+        assert(end == Some(group.end()));
     }
     confirmed
 }
@@ -933,30 +935,30 @@ fn publish_stages(
 /// From the judged entries to an applied answer, over the production functions in the order the writer calls them.
 /// Whatever the log reports, an original receipt is answered only when the log settled the record sealed from the entry
 /// at the receipt's own position, the sending writer owned the group before and after installing it, and the serving
-/// writer's acknowledged end is the group's end. No premise says any of those hold.
-fn answered_is_judged<R, Read: Fn(&R) -> (u64, [u8; 32])>(
-    cut: Cut, head: u64, frames: Vec<Frame<Append>>, tail: [u8; 32],
-    settled: &[R], read: Read, model: Ghost<spec_fn(R) -> (u64, [u8; 32])>,
-    first: (bool, bool), current: Option<u64>, base: u64,
+/// writer's acknowledged end is the group's end. The receipt names the database whose log holds the group. No premise says any of those hold.
+fn answered_is_judged<R, Read: Fn(&R) -> (Lsn, [u8; 32])>(
+    cut: Cut, head: Lsn, frames: Vec<Frame<Append>>, tail: [u8; 32],
+    settled: &[R], read: Read, model: Ghost<spec_fn(R) -> (Lsn, [u8; 32])>,
+    first: (bool, bool), current: Option<WriterEpoch>, base: Lsn,
     rolled: Option<RolledEvidence>, full: Option<FullEvidence>, second: (bool, bool),
-    serving: Option<u64>, acknowledged: u64,
-    receipt: receipt::Receipt, database: [u8; 16], offset: i64,
+    serving: Option<WriterEpoch>, acknowledged: Lsn,
+    receipt: receipt::Receipt, offset: i64,
 ) -> (out: Option<Answer>)
     requires acknowledged::reads(settled@, read, model@),
     ensures
         out matches Some(answer) ==> {
-            let i = receipt.basis.version.0 - offset - (cut.through - frames@.len()) - 1;
+            let i = receipt.basis.version.0 - offset - (cut.through.0 - frames@.len()) - 1;
             &&& answer.receipt_value() == receipt && !receipt.request_local()
-            &&& receipt.basis.database.0 == database
+            &&& receipt.basis.database == cut.database
             &&& head == cut.through && sealed_as(frames@, settled@, model@)
             &&& 0 <= i < frames@.len()
             &&& frames@[i].write.opened().0.0 + offset == receipt.basis.version.0
-            &&& model@(settled@[i]) == (frames@[i].write.opened().0.0, frames@[i].commit)
+            &&& model@(settled@[i]) == (frames@[i].write.opened().0, frames@[i].commit)
             &&& first.0 && first.1 && second.0 && second.1
-            &&& serving == Some(cut.epoch) && acknowledged <= cut.through
+            &&& serving == Some(cut.epoch) && acknowledged.0 <= cut.through.0
         },
 {
-    let bound = #[verus_spec(with model)] bind_settled(cut, Lsn(head), frames, tail, settled, read);
+    let bound = #[verus_spec(with model)] bind_settled(cut, head, frames, tail, settled, read);
     let batch = match bound { Some(batch) => batch, None => return None };
     let group = batch.settled();
     let confirmed = match publish_stages(&group, first, current, group.before(), base, rolled, full, second) {
@@ -964,34 +966,36 @@ fn answered_is_judged<R, Read: Fn(&R) -> (u64, [u8; 32])>(
         None => return None,
     };
     let end = match confirmed.acknowledge(serving, acknowledged) { Some(end) => end, None => return None };
-    let released = match confirmed.released(&group, end) {
+    let released = match confirmed.released(end) {
         Some(released) => released,
         None => { assert(false); return None; },
     };
-    let answer = Answer::acknowledged(&released, receipt, database, offset);
+    let answer = Answer::acknowledged(&released, receipt, offset);
     proof {
         if answer.is_some() {
-            let i = receipt.basis.version.0 - offset - (cut.through - frames@.len()) - 1;
+            let i = receipt.basis.version.0 - offset - (cut.through.0 - frames@.len()) - 1;
             assert(0 <= i < frames@.len());
-            assert(frames@[i].write.opened().0.0 + frames@.len() == cut.through + i + 1);
-            assert(model@(settled@[i]) == (frames@[i].write.opened().0.0, frames@[i].commit));
+            assert(frames@[i].write.opened().0.0 + frames@.len() == cut.through.0 + i + 1);
+            assert(model@(settled@[i]) == (frames@[i].write.opened().0, frames@[i].commit));
         }
     }
     answer
 }
 
-/// A decision that appended nothing is answered only at or below the acknowledged end, and never as a replay. What
+/// A decision that appended nothing is answered only at a cut of the acknowledged database at or below its end, and never as a replay. What
 /// comes back unanswered is the same receipt.
 fn unappended_waits(receipt: receipt::Receipt, acknowledged: &answer::AcknowledgedEnd) {
     match Answer::unappended(receipt, acknowledged) {
         Ok(answer) => {
-            assert(receipt.basis.version.0 <= acknowledged.through() && !receipt.replayed);
+            assert(receipt.basis.database == acknowledged.end().database && !receipt.replayed
+                && receipt.basis.version.0 <= acknowledged.end().version.0);
             let left = answer.into_receipt();
             assert(left == receipt);
         }
         Err(kept) => {
             assert(kept == receipt);
-            assert(receipt.replayed || acknowledged.through() < receipt.basis.version.0);
+            assert(receipt.replayed || receipt.basis.database != acknowledged.end().database
+                || acknowledged.end().version.0 < receipt.basis.version.0);
         }
     }
 }
@@ -1007,6 +1011,9 @@ fn failed_append_answers(kind: failure::AttemptFailureKind) {
 /// One step of a writer's acknowledged end: the seat serving under `step.0` acknowledges the confirmed group `step.1`.
 pub type AckStep = (Option<u64>, (u64, u64));
 
+/// The end and epoch of a group, as a step of the acknowledged end takes them.
+pub(crate) open spec fn step_of(group: Settled) -> (u64, u64) { (group.end().0, group.tenure().0) }
+
 /// The acknowledged end of the writer of epoch `epoch` after the run: the left fold of production's one step
 /// `publish_order::ack_move` (Lean `SuccessorCut.ackedEnd`, the fold of `ackMove`, link area `acknowledged_end`).
 pub open spec fn acked_end(start: u64, epoch: u64, run: Seq<AckStep>) -> u64
@@ -1021,22 +1028,22 @@ pub open spec fn acked_end(start: u64, epoch: u64, run: Seq<AckStep>) -> u64
 }
 
 /// Each production acknowledgement is one step of `acked_end`: on the writer the seat serves, the end
-/// `Confirmed::acknowledge` returns is the end after the step, and a refusal leaves it in place.
+/// `ConfirmedNow::acknowledge` returns is the end after the step, and a refusal leaves it in place.
 fn acknowledge_step(
-    confirmed: &publish_order::Confirmed, epoch: u64, start: u64, run: Ghost<Seq<AckStep>>, acknowledged: u64,
-) -> (out: Option<u64>)
-    requires acknowledged == acked_end(start, epoch, run@),
+    confirmed: &publish_order::ConfirmedNow, epoch: WriterEpoch, start: u64, run: Ghost<Seq<AckStep>>, acknowledged: Lsn,
+) -> (out: Option<Lsn>)
+    requires acknowledged.0 == acked_end(start, epoch.0, run@),
     ensures
-        acked_end(start, epoch, run@.push((Some(epoch), confirmed.group()))) == match out {
-            Some(end) => end,
-            None => acknowledged,
+        acked_end(start, epoch.0, run@.push((Some(epoch.0), step_of(confirmed.group())))) == match out {
+            Some(end) => end.0,
+            None => acknowledged.0,
         },
 {
     let out = confirmed.acknowledge(Some(epoch), acknowledged);
     proof {
-        let next = run@.push((Some(epoch), confirmed.group()));
+        let next = run@.push((Some(epoch.0), step_of(confirmed.group())));
         assert(next.drop_last() =~= run@);
-        assert(next.last() == (Some(epoch), confirmed.group()));
+        assert(next.last() == (Some(epoch.0), step_of(confirmed.group())));
     }
     out
 }
@@ -1324,11 +1331,12 @@ fn one_record<W>(write: W, stored: &[u8], identity: [u8; 32], commit: [u8; 32]) 
 }
 
 fn input_entries_use_one_writer_epoch_and_contiguous_positions() {
-    let next = admits_entry(10, 1, 11, 5, 5);
-    let zero = admits_entry(0, 0, 0, 5, 5);
-    let gap = admits_entry(10, 1, 12, 5, 5);
-    let foreign = admits_entry(10, 1, 11, 5, 4);
-    let exhausted = admits_entry(u64::MAX, 1, 0, 5, 5);
+    let (own, other) = (WriterEpoch(5), WriterEpoch(4));
+    let next = admits_entry(Lsn(10), 1, Lsn(11), own, own);
+    let zero = admits_entry(Lsn(0), 0, Lsn(0), own, own);
+    let gap = admits_entry(Lsn(10), 1, Lsn(12), own, own);
+    let foreign = admits_entry(Lsn(10), 1, Lsn(11), own, other);
+    let exhausted = admits_entry(Lsn(u64::MAX), 1, Lsn(0), own, own);
     assert(next && !zero && !gap && !foreign && !exhausted);
 }
 

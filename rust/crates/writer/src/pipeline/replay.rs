@@ -178,7 +178,7 @@ impl WriterCore {
     /// refusal then waits for the version it was judged at ([`Unsent::Waiting`]).
     pub(super) async fn open_judged(&self, receipt: rtdb_tx::transact::Receipt) -> Result<Unsent> {
         let current = self.current_receipts().await?;
-        let (replayed, version) = (receipt.replayed, receipt.basis.position());
+        let (replayed, version) = (receipt.replayed, receipt.basis.version());
         if replayed && !AcknowledgedEnd::of(self)?.reaches(version) {
             return Err(rtdb_log::no_writer().with_prior_use_unknown());
         }

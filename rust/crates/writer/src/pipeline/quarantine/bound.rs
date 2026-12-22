@@ -4,7 +4,7 @@
 //! when it ends at or after the sent batch's predecessor end (`cell/src/lifecycle/quarantine_bound.rs`
 //! `reaches_acknowledged`). That bound keeps every acknowledged append only if the writer acknowledged nothing past the
 //! sent batch's predecessor end. The writer decides it here, from the end it had acknowledged when it withdrew: the
-//! acknowledgement path needs a serving writer and a publish `Owned` token of that writer
+//! acknowledgement path needs a serving writer and a publish `OwnedNow` token of that writer
 //! (`writer/stages/publish_order.rs` `owned`), so a withdrawn writer acknowledges nothing more.
 //!
 //! `verification/verus/quarantine_bound` mounts this file; the link area `quarantine_bound` proves `bounds` equal to

@@ -4,7 +4,7 @@
 // `quarantine_writer`), and the cell admits the held seal only when it reaches that predecessor end
 // (`cell/src/lifecycle/quarantine_bound.rs` `reaches_acknowledged`, called by `Seats::quarantined`). The premise that
 // every end the writer acknowledged is at most the end it held at withdrawal is `Final` in Lean: the writer's
-// acknowledged end only advances, and a withdrawn writer forms no publish `Owned` token (`stages/publish_order.rs`).
+// acknowledged end only advances, and a withdrawn writer forms no publish `OwnedNow` token (`stages/publish_order.rs`).
 use crate::cell_bound::reaches_acknowledged;
 use crate::dispute::{Batch, Dispute, HistoryEnd, excludes, own_spec, same_spec};
 use crate::writer_bound::bounds;

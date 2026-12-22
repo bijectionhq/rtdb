@@ -194,7 +194,7 @@ async fn a_substituted_batch_leaves_the_entire_prefix_and_frames_available_for_r
         stage_local(&mut writer, put(3, 3, "last")).await,
     ];
     for write in &mut writes { write.entry.coordinates = prefix.stream; }
-    let mut frames = writes.map(|write| crate::acknowledged::Frame { write, charge: 1, digest: [0; 32] });
+    let mut frames = writes.map(|write| crate::acknowledged::Frame { write, charge: 1, digest: [0; 32], commit: [0; 32] });
     frames[1].charge = 47;
     frames[1].digest = [1; 32];
     let sections = frames[0].write.entry.sections.clone();

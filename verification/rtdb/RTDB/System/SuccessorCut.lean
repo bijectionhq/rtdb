@@ -104,7 +104,7 @@ def reportsHeld (acknowledged : Option Nat) (sentPrevious : Nat) : Bool :=
 
 /-- The writer's acknowledgements end with its withdrawal: every end `acked` it acknowledged is at
 most the end `acknowledged` it held when it withdrew. `append.rs` `acknowledge_publication` moves the
-end only through `stages/publish_order.rs` `Confirmed::acknowledge` (`ackMove`), on the writer the seat
+end only through `stages/publish_order.rs` `ConfirmedNow::acknowledge` (`ackMove`), on the writer the seat
 serves. `final_acknowledgement` below (and Verus `final_acknowledgement`, area `retained_watch_ack`)
 proves it from the seat's own run: a writer starts only through `seat/occupancy.rs`
 `SeatEpochs::occupy`, which admits an epoch only above every epoch the seat served, and a taken
@@ -304,7 +304,7 @@ def Seat.trace : Seat → List SeatEvent → List AckStep
   | _, [] => []
   | s, ev :: evs => ev.ackStep s :: (s.step ev).trace evs
 
-/-- `stages/publish_order.rs` `Confirmed::acknowledge` on the writer of `epoch`: only a step the seat
+/-- `stages/publish_order.rs` `ConfirmedNow::acknowledge` on the writer of `epoch`: only a step the seat
 serves under that epoch, for a group of that epoch, at or past the end, moves it. -/
 def ackMove (epoch prior : Nat) (step : AckStep) : Nat :=
   if step.serving = some epoch ∧ step.epoch = epoch ∧ prior ≤ step.through then step.through else prior

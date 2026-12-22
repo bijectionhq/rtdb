@@ -105,13 +105,14 @@ pub(in crate::pipeline) struct Accepted {
 
 impl Accepted {
     pub(super) fn confirms(&self, writer: AppendAuthority, through: Lsn, count: usize) -> bool {
-        self.batch.confirms(writer.epoch.0, through.0, count)
+        self.batch.confirms(writer.epoch, through, count)
     }
 
     #[cfg(test)]
     pub(super) fn for_stage(seat: &rtdb_log::segment_log::SeatedLog, writes: Vec<Append>, epoch: u64, through: u64) -> Self {
         let frames = writes.into_iter().map(|write| Frame::new(write, &[0; 64], [1; 32], [2; 32])).collect();
-        let cut = acknowledged::Cut { log_number: 1, epoch, through };
+        let through = Lsn(through);
+        let cut = acknowledged::Cut { database: DatabaseId::from_log_number(1), epoch: WriterEpoch(epoch), through };
         Self {
             batch: acknowledged::bind(cut, through, frames, [7; 32], Append::stamp).expect("valid acknowledged cut"),
             writer: Arc::clone(&seat.writer),
@@ -339,7 +340,7 @@ impl Authority {
         let mut application_batch = false;
         let mut has_reaction_edits = false;
         for (offset, mut write) in writes.into_iter().enumerate() {
-            if !acknowledged::admits_entry(self.next.0, offset, write.at.0, self.writer_epoch.epoch.0, write.entry.epoch.0) {
+            if !acknowledged::admits_entry(self.next, offset, write.at, self.writer_epoch.epoch, write.entry.epoch) {
                 return Err(AttemptError::Local(order_error(
                     "The append group must follow the acknowledged prefix under the active writer epoch",
                 )));
@@ -492,7 +493,7 @@ impl Authority {
         if has_reaction_edits {
             self.owner_reactions = None;
         }
-        let cut = acknowledged::Cut { log_number: self.db_log.number(), epoch: self.writer_epoch.epoch.0, through: expected.0 };
+        let cut = acknowledged::Cut { database: self.db_log.database_id(), epoch: self.writer_epoch.epoch, through: expected };
         // Commit the provisional charge with the cursor, after the last fallible preparation.
         self.next = next(expected).map_err(AttemptError::Local)?;
         self.budget = budget;
@@ -705,7 +706,7 @@ impl Prepared {
             .map_err(|error| AppendFailed::Unknown(AttemptError::MayHold(error)))?;
         let Self { cut, frames, tail, restore_opening, records, .. } = self;
         let batch = super::submitted::bind_settled(
-            cut, head, frames, tail, records.as_slice(), |(at, record)| (at.0, record.plain_commit),
+            cut, head, frames, tail, records.as_slice(), |(at, record)| (*at, record.plain_commit),
         ).ok_or_else(|| {
             AppendFailed::Unknown(AttemptError::Local(order_error("The log acknowledgment does not match the prepared writer interval")))
         })?;
@@ -858,7 +859,7 @@ impl Writes<'_> {
         let before = group.before();
         let (cut, mut frames, tail) = batch.into_parts();
         // Each call takes a fresh ownership token of this group; the publication stages consume them in order.
-        let still_owned = |database: &WriterCore| -> Result<publish_order::Owned> {
+        let still_owned = |database: &WriterCore| -> Result<publish_order::OwnedNow> {
             let seat = database.db_log.seat().ok_or_else(no_writer)?;
             let owned = publish_order::owned(
                 &group, Arc::ptr_eq(&sending, &seat.writer), seat.require_settlement(&packets).is_ok(),
@@ -870,7 +871,7 @@ impl Writes<'_> {
         // The served identity of this group is the segment and end its own send and poll verified.
         let observed = self.database.db_log.seat().ok_or_else(no_writer)?.acknowledged(&packets)
             .map_err(rtdb_log::segment_log::segment_log_error)?;
-        if !acknowledged::belongs_to(&cut, self.database.db_log.number(), writer_epoch.epoch.0) {
+        if !acknowledged::belongs_to(&cut, self.database.db_log.database_id(), writer_epoch.epoch) {
             return Err(order_error("The acknowledged group belongs to a different database log or writer epoch"));
         }
         if frames.iter().any(|frame| frame.write.witness_ceiling.is_some()) {
@@ -880,7 +881,7 @@ impl Writes<'_> {
             writer.keeper_time.observe_append(decided_wall_us);
             tracing::debug!(target: "rtdb::writer::burst", one_rtt_groups = 1u64, one_rtt_writes = frames.len() as u64);
         }
-        let through = Lsn(cut.through);
+        let through = cut.through;
         let armed_expiry = frames.iter().filter_map(|frame| frame.write.armed_expiry_micros).min();
         let ends_bound = frames.iter().any(|frame| frame.write.transaction().is_some_and(crate::pipeline::bound_reclaim::ends_bound));
         let begins_seed = frames.iter().any(|frame| frame.write.transaction().is_some_and(crate::pipeline::bound_seed::begins_seed));
@@ -988,7 +989,7 @@ impl Writes<'_> {
         };
         self.database.seat.phase.reoccupy(occupant);
         self.database.recent_frames.keep(&records, &self.database.options.memory);
-        let current = self.database.seat.phase.writer().map(|writer| writer.writer_epoch.epoch.0);
+        let current = self.database.seat.phase.writer().map(|writer| writer.writer_epoch.epoch);
         let authorized = installed.authorized(current).ok_or_else(no_writer)?;
         let evidence = now();
         if let Some(deadline) = armed_expiry {
@@ -996,7 +997,7 @@ impl Writes<'_> {
         }
         if ends_bound { self.database.bound_reclaim.arm(); }
         if begins_seed { self.database.bound_seed.arm(); }
-        let segment_base = self.database.db_log.seat().ok_or_else(no_writer)?.segment().genesis.predecessor_end().0;
+        let segment_base = self.database.db_log.seat().ok_or_else(no_writer)?.segment().genesis.predecessor_end();
         let due = authorized.due(before, segment_base);
         // Rolled-segment evidence stays synchronous (spec/writer.allium): `keep_rolled_evidence`
         // closes fenced predecessor packs (`closed = true`) and persists birth evidence
@@ -1033,7 +1034,7 @@ impl Writes<'_> {
             let folded = state.capture_basis(state.transactions.head().clone())?;
             Publication::Anchored { anchors, folded }
         };
-        let receipts = self.acknowledge_publication(confirmed, &group, publication)?;
+        let receipts = self.acknowledge_publication(confirmed, publication)?;
         if let (Some(start), Some(apply), Some(install), Some(keep), Some(ack), Some(end)) =
             (started, applying, installing, evidence, acknowledging, now())
         {
@@ -1055,15 +1056,15 @@ impl Writes<'_> {
     /// Any failed installation may have folded only a prefix of its anchors.
     /// Keep the committed prefix and remove the speculative writer as a unit.
     fn acknowledge_publication(
-        &mut self, confirmed: publish_order::Confirmed, group: &acknowledged::Settled, publication: Publication,
+        &mut self, confirmed: publish_order::ConfirmedNow, publication: Publication,
     ) -> Result<Published> {
         let stream = self.database.require_prefix()?.stream;
         let runtime = self.database.options.monotonic.as_ref();
         // The seat's `Ack` step: the epoch is the one the occupant's credential names (`Phase::serving_epoch`).
-        let serving = self.database.seat.phase.serving_epoch();
+        let serving = self.database.seat.phase.serving_epoch().map(WriterEpoch);
         let writer = self.database.seat.phase.serving_mut().ok_or_else(no_writer)?;
         // Verus `laws::final_acknowledgement`: the writer's acknowledged end only advances, and only while it serves.
-        let through = Lsn(confirmed.acknowledge(serving, writer.acknowledged.0).ok_or_else(no_writer)?);
+        let through = confirmed.acknowledge(serving, writer.acknowledged).ok_or_else(no_writer)?;
         if let Some(gate) = &writer.hold_gate { gate.acknowledge(through); }
         let receipts = match publication.install(&mut writer.pipeline, stream, through, runtime) {
             Ok(receipts) => receipts,
@@ -1074,7 +1075,7 @@ impl Writes<'_> {
         };
         writer.acknowledged = through;
         if !receipts.is_empty() { writer.idle_since = runtime.now(); }
-        let released = confirmed.released(group, writer.acknowledged.0).ok_or_else(no_writer)?;
+        let released = confirmed.released(writer.acknowledged).ok_or_else(no_writer)?;
         Ok(Published::new(released, receipts))
     }
 
@@ -1582,10 +1583,10 @@ mod tests {
     }
 
     /// The publication token of a group whose own writer still serves, with no pack due.
-    fn confirmed(group: &crate::acknowledged::Settled) -> publish_order::Confirmed {
+    fn confirmed(group: &crate::acknowledged::Settled) -> publish_order::ConfirmedNow {
         let owned = || publish_order::owned(group, true, true).expect("an owned group");
         owned().installed().authorized(Some(group.epoch())).expect("the group's writer")
-            .due(group.through(), 0).kept(None, None).expect("no pack is due")
+            .due(group.through(), Lsn(0)).kept(None, None).expect("no pack is due")
             .confirmed(owned()).expect("the same group")
     }
 
@@ -1640,7 +1641,7 @@ mod tests {
         let group = accepted.batch.settled();
         assert_ne!(folded.cut().basis, settled.basis);
         let change = Publication::Anchored { anchors: Vec::new(), folded };
-        let Err(error) = writer.writes().acknowledge_publication(confirmed(&group), &group, change) else {
+        let Err(error) = writer.writes().acknowledge_publication(confirmed(&group), change) else {
             panic!("the outdated receipt row must not be served")
         };
         assert_eq!(error.code, rtdb_fold_persisted::errors::TRANSACTION_ORDER);
@@ -1676,10 +1677,10 @@ mod tests {
         let change = Publication::Anchored { anchors, folded };
         let prior = writer.state().transactions.head().meta.witnessed_lo();
         assert!(writer.seat.phase.serving().is_some());
-        let cut = crate::acknowledged::Cut { log_number: writer.db_log.number(), epoch: epoch.epoch.0, through: through.0 };
-        let frame = Frame::new(through.0, &[0], [1; 32], [2; 32]);
-        let group = crate::acknowledged::bind(cut, through.0, vec![frame], [7; 32], |at| (*at, epoch.epoch.0)).unwrap().settled();
-        assert!(writer.writes().acknowledge_publication(confirmed(&group), &group, change).is_err());
+        let cut = crate::acknowledged::Cut { database: writer.db_log.database_id(), epoch: epoch.epoch, through };
+        let frame = Frame::new(through, &[0], [1; 32], [2; 32]);
+        let group = crate::acknowledged::bind(cut, through, vec![frame], [7; 32], |at| (*at, epoch.epoch)).unwrap().settled();
+        assert!(writer.writes().acknowledge_publication(confirmed(&group), change).is_err());
         assert!(writer.seat.phase.writer().is_none());
         assert_eq!(writer.state().head, through);
         assert_eq!(writer.state().transactions.head().meta.witnessed_lo(), prior);

@@ -1157,7 +1157,7 @@ class WriterShellTests(ShellCase):
             ("the logged handoff returns every waiter unless the acknowledged interval matches",
              "accepted.confirms(writer_epoch, through, waiters.len())", "true"),
             ("the waiter count is checked against the issued epoch and exact end",
-             "self.batch.confirms(writer.epoch.0, through.0, count)", "self.batch.confirms(writer.epoch.0, through.0, 1)"),
+             "self.batch.confirms(writer.epoch, through, count)", "self.batch.confirms(writer.epoch, through, 1)"),
         ):
             self.check_rejected_replacements("group-commit", law, original, (replacement,))
 
@@ -1396,14 +1396,14 @@ class WriterShellTests(ShellCase):
             self.check_rejected_replacements("group-commit", law, original, (mutant,))
         law = "an applied answer is an original receipt of this database at an entry of the released group"
         for original, mutant in (
-            ("reply::unique(self.receipts, id, offset, position.0, key)?",
+            ("reply::unique(self.receipts, self.released.database().0, offset, position.0, key)?",
              "self.receipts.into_iter().next()?"),
-            ("reply::unique(self.receipts, id, offset, position.0, key)?",
-             "reply::unique(self.receipts, id, 0, position.0, key)?"),
-            ("sparse::slots(VecDeque::from(self.receipts), first, end, id, offset)",
-             "sparse::slots(VecDeque::from(self.receipts), end, end, id, offset)"),
-            ("sparse::slots(VecDeque::from(self.receipts), first, end, id, offset)",
-             "sparse::slots(VecDeque::from(self.receipts), first, end, [0; 16], offset)"),
+            ("reply::unique(self.receipts, self.released.database().0, offset, position.0, key)?",
+             "reply::unique(self.receipts, self.released.database().0, 0, position.0, key)?"),
+            ("sparse::slots(VecDeque::from(self.receipts), first.0, end.0, self.released.database().0, offset)",
+             "sparse::slots(VecDeque::from(self.receipts), end.0, end.0, self.released.database().0, offset)"),
+            ("sparse::slots(VecDeque::from(self.receipts), first.0, end.0, self.released.database().0, offset)",
+             "sparse::slots(VecDeque::from(self.receipts), first.0, end.0, [0; 16], offset)"),
         ):
             self.check_rejected_replacements("group-commit", law, original, (mutant,))
 
@@ -2193,7 +2193,7 @@ class WriterShellTests(ShellCase):
              ("Ok(())",)),
             ("home's writer decides due packs by the shared rule (R79 §3.2)",
              "let due = authorized.due(before, segment_base);",
-             ("let due = authorized.due(segment_base, segment_base);", "let due = authorized.due(before, 0);")),
+             ("let due = authorized.due(segment_base, segment_base);", "let due = authorized.due(before, Lsn(0));")),
             ("home's writer decides due packs by the shared rule (R79 §3.2)",
              "let before = group.before();", ("let before = group.through();",)),
         ):

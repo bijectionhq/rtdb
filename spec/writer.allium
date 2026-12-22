@@ -827,10 +827,11 @@ rule GroupCommitQueuedWrites {
     -- Each fresh waiter requires an original receipt for its database and retry key whose stream version maps to its own interval position.
     -- Serial transaction, family resolution and router publication select exactly one fresh receipt for the staged physical position, typed key and database.
     -- A second matching candidate makes the serial answer uncertain even when the candidate bodies agree.
-    -- An applied answer has one maker (`Answer::acknowledged`). It takes the release token of a published group and answers an original receipt of this database only at a position of that group.
+    -- An applied answer has one maker (`Answer::acknowledged`). It takes the release token of a published group and answers an original receipt only of the database that token names, at a position of that group.
     -- The release token forms after the log settled the group's own records, the group was applied and the writer's acknowledged end reached the group's end.
+    -- Every publication stage carries the settled group: its database, interval and writer epoch. Ownership of a group of another database confirms nothing.
     -- The settled records are compared with the frames of the decided entries, in order, by position and plaintext commitment. An acknowledgement of other bytes at the same positions is an unknown outcome.
-    -- A decision that appends nothing, a refusal or a validation, names the version it was judged at. It is answered only with evidence (`AcknowledgedEnd`) that the applied prefix reaches that version.
+    -- A decision that appends nothing, a refusal or a validation, names the database and version it was judged at. It is answered only with evidence (`AcknowledgedEnd`) that the applied prefix of the same database reaches that version.
     -- Promotion installs one staged write per frame, for every position of the group. It forms (`staged::bound`) only when each acknowledged entry carries exactly the sections of the decision whose rows it installs.
     -- A decision and the rows staged from it are one value, formed by staging and moved to another position as a whole.
     -- A settlement that rewrites the receipt after staging ends those rows. They are installed for no group, and the writer serves the decision only from the rows its entry replays to.

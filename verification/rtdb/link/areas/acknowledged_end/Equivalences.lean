@@ -2,7 +2,7 @@ import RTDB.Link.Generated
 import RTDB.System.SuccessorCut
 
 /-! A writer's acknowledged end. `writer/src/pipeline/writer/stages/publish_order.rs` `ack_move`, the step
-`Confirmed::acknowledge` takes (Verus area `retained_watch_ack`), is Lean `RTDB.System.SuccessorCut.ackMove`; Verus
+`ConfirmedNow::acknowledge` takes (Verus area `retained_watch_ack`), is Lean `RTDB.System.SuccessorCut.ackMove`; Verus
 `acked_end` is its left fold, as Lean `ackedEnd` is the left fold of `ackMove`, so `final_acknowledgement` in both
 speaks of one end. -/
 

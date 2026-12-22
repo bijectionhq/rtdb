@@ -145,7 +145,7 @@ impl<P, E> Health<P, E> {
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<P, E, O, W, M> Phase<P, E, O, W, M> {
     /// `Ack`: the epoch the seat serves under, read off the credential of the writer on it. `append.rs`
-    /// `acknowledge_publication` hands exactly this to `Confirmed::acknowledge`, so an acknowledgement step sees the
+    /// `acknowledge_publication` hands exactly this to `ConfirmedNow::acknowledge`, so an acknowledgement step sees the
     /// seat's own `serving` (Lean `SeatEvent.ackStep`), and reading it leaves the seat as it was (`seat_step` of `Ack`).
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures out == self.serving(),

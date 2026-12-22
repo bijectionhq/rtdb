@@ -752,10 +752,8 @@ impl SegmentLog {
         self.fork_birth.as_ref().map(|(cut, _)| *cut)
     }
 
-    /// The number this log is traced and acknowledged under: its database id.
-    pub fn number(&self) -> u128 {
-        self.database.as_u128()
-    }
+    /// The database this log belongs to, which an acknowledgement of its records names.
+    pub fn database_id(&self) -> rtdb_value::coord::DatabaseId { rtdb_value::coord::DatabaseId::from_uuid(self.database) }
 
     /// This log with its appends going to `seat`'s segment.
     pub fn seated(&self, seat: SeatedLog) -> Self {

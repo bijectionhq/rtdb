@@ -2765,7 +2765,7 @@ pub(super) mod tests {
             write.entry.coordinates = stream;
         }
         let mut frames: Vec<_> = writes.into_iter().map(|write| crate::acknowledged::Frame {
-            write, charge: 256, digest: [0; 32],
+            write, charge: 256, digest: [0; 32], commit: [0; 32],
         }).collect();
         let (state_opt, occupant) = db.seat.phase.take_prefix();
         let mut fast_state = state_opt.unwrap();

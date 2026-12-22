@@ -1,0 +1,65 @@
+# Evidence types
+
+A step that cannot be undone takes a value that proves the step is allowed.
+The steps are acknowledging a write, publishing a root, trimming or sealing a log, deleting stored bytes and serving a prefix.
+Such a value is an evidence type.
+Queries, codecs and ordinary code do not use one.
+
+## The shape
+
+1. The fields are private, and one function of the owning module decides the value. No other function makes one, and a test fixture is `#[cfg(test)]`.
+2. The deciding function has a Verus contract that says exactly what was checked and when the value forms: `out.is_some() == (...)`. What the function cannot see, such as a register read, is a parameter, and its caller is listed as a premise.
+3. The value names its database as a `DatabaseId`. It names its segment and its writer epoch where the fact depends on them. A consumer reads them from the value and takes no second copy from its caller.
+4. The step takes the value. A step that has a proof about one value has the proof about every caller.
+
+A caller that cannot supply the evidence reports a gap in the design. There is no constructor for that case.
+
+## Two kinds
+
+**Permanent** evidence stays true once it is true: the log holds this group, this root is stored, this cut was applied.
+Its name is a participle or a noun, such as `Settled`, `Released` or `TrimBasis`.
+It may be `Clone` or `Copy`.
+A stored fact that is read from a register is permanent only when a law shows that later register writes keep it.
+`rtdb_log::TrimBasis` is the model: `basis::stands` in `rtdb-reclaim-ledger` is that law.
+
+**Perishable** evidence was true when it was taken, and another party can end it: a seat owns the group, an epoch is current, a lease has time left.
+Its name ends in `Now`.
+It is never `Clone` or `Copy`, and it is not stored.
+The step consumes it, or checks again at use what can have ended it.
+It keeps the deadline or epoch that ends it, so that the check at use is possible.
+A perishable value becomes permanent only through a step whose contract says so.
+
+## What the types do not give
+
+- `Lsn`, `Version`, `WriterEpoch` and `DatabaseId` stop a swap between two kinds of number. They do not stop a swap of two positions or of two epochs. The contract of the function does that.
+- Versions of two databases are not comparable. A version without its database is no evidence.
+- A value can be dropped, so evidence never proves that a cleanup finishes.
+- Nothing in memory survives a crash. Recovery decides its evidence again from stored facts.
+- `Now` marks a fact that can end. The name does not check it.
+
+There is no common trait. The rule is the name, the private fields and the contract.
+
+## The writer's acknowledgement
+
+| Type | Made by | Kind | Taken by |
+| --- | --- | --- | --- |
+| `acknowledged::Acknowledged` | `acknowledged::bind`, through `submitted::bind_settled` | permanent, consumed by apply | the fold and `Acknowledged::settled` |
+| `acknowledged::Settled` | `Acknowledged::settled` | permanent | `publish_order::owned` |
+| `publish_order::OwnedNow` | `publish_order::owned` | perishable | `OwnedNow::installed`, `PacksKept::confirmed` |
+| `publish_order::Installed` | `OwnedNow::installed` | permanent | `Installed::authorized` |
+| `publish_order::AuthorizedNow` | `Installed::authorized` | perishable | `AuthorizedNow::due` |
+| `publish_order::Due` | `AuthorizedNow::due` | permanent | `Due::kept` |
+| `publish_order::PacksKept` | `Due::kept` | permanent | `PacksKept::confirmed`, with a second `OwnedNow` |
+| `publish_order::ConfirmedNow` | `PacksKept::confirmed` | perishable | `ConfirmedNow::acknowledge` checks the serving epoch again; `ConfirmedNow::released` |
+| `publish_order::Released` | `ConfirmedNow::released` | permanent | `Answer::acknowledged` |
+| `answer::AcknowledgedEnd` | `AcknowledgedEnd::of` | permanent | `Answer::unappended` |
+
+Every stage carries the whole `Settled`, so a stage cannot name another database, interval or epoch than the log's acknowledgement did.
+`Settled` names no segment: the positions of a log continue over a roll, and one group can lie on both sides of it.
+
+These parts are premises that the contracts do not check:
+
+- `publish_order::owned` takes two booleans from its caller: that the sending seat is the current one, and that it still holds the packets settled.
+- `Answer::acknowledged` takes the stream offset, which maps a log position to a version, from its caller.
+- `AcknowledgedEnd::of` reads the writer's applied state outside Verus.
+- `cut_evidence::RolledEvidence` and `FullEvidence` name no database.

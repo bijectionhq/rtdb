@@ -1,14 +1,16 @@
 //! What the writer may answer a caller. An [`Answer`] has three makers, and the reply path takes nothing else.
 //!
 //! - [`Answer::acknowledged`]: the original receipt of a write, only at a position of the group whose log acknowledgement
-//!   [`Released`] stands for. This is the only way to answer a write applied for the first time.
+//!   [`Released`] stands for, in that group's own database. This is the only way to answer a write applied for the first time.
 //! - [`Answer::recorded`] and [`Answer::retried`]: a stored receipt, only with the evidence that it is still current.
 //! - [`Answer::unappended`]: a decision that appended nothing, only once the prefix it was judged on is acknowledged.
 
 #![allow(unexpected_cfgs)]
 
 use super::publish_order::Released;
+use logkeeper_contract::Lsn;
 use rtdb_tx::transact::Receipt;
+use rtdb_value::coord::{Cut, Version};
 #[cfg(not(verus_keep_ghost))]
 use crate::pipeline::receipt_evidence::{CurrentReceipts, Recorded};
 #[cfg(verus_keep_ghost)]
@@ -18,9 +20,10 @@ use vstd::prelude::*;
 #[cfg_attr(not(verus_keep_ghost), derive(Debug))]
 pub(crate) struct Answer(Receipt);
 
-/// How far the prefix the writer applied reaches. Apply takes only acknowledged entries, so every version at or below it
-/// is acknowledged. It stays true: the applied prefix is only extended.
-pub(crate) struct AcknowledgedEnd { version: u64 }
+/// The database and version the prefix the writer applied reaches. Apply takes only acknowledged entries, so every version
+/// of that database at or below it is acknowledged. It stays true: the applied prefix is only extended.
+#[derive(Clone, Copy)]
+pub(crate) struct AcknowledgedEnd { cut: Cut }
 
 #[cfg(not(verus_keep_ghost))]
 impl AcknowledgedEnd {
@@ -28,32 +31,39 @@ impl AcknowledgedEnd {
     /// this is the state's own cut and not the version of the last frame.
     pub(in crate::pipeline) fn of(database: &crate::pipeline::WriterCore) -> rtdb_value::error::Result<Self> {
         database.require_prefix()?;
-        Ok(Self { version: database.durable_transactions()?.cut().basis.position() })
+        Ok(Self { cut: database.durable_transactions()?.cut().basis })
     }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl AcknowledgedEnd {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (version <= self.through())))]
-    pub(crate) fn reaches(&self, version: u64) -> bool { version <= self.version }
+    /// Whether the prefix holds `version` of its own database's line.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (version.0 <= self.end().version.0)))]
+    pub(crate) fn reaches(&self, version: Version) -> bool { version.0 <= self.cut.version.0 }
+
+    /// Whether the prefix holds `cut`: the same database, at or below its end.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out == (cut.database == self.end().database && cut.version.0 <= self.end().version.0),
+    ))]
+    pub(crate) fn covers(&self, cut: Cut) -> bool { cut.database.same(self.cut.database) && self.reaches(cut.version) }
 }
 
 #[cfg(verus_keep_ghost)]
 verus! {
     impl AcknowledgedEnd {
-        pub(crate) closed spec fn through(&self) -> u64 { self.version }
+        pub(crate) closed spec fn end(&self) -> Cut { self.cut }
     }
 
     impl Answer {
         pub(crate) closed spec fn receipt_value(&self) -> Receipt { self.0 }
     }
 
-    /// `receipt` is an original of `database` at an entry of the released group, on the line that maps position `p` to
-    /// version `p + offset`.
-    pub(crate) open spec fn original_in(receipt: Receipt, released: Released, database: [u8; 16], offset: i64) -> bool {
+    /// `receipt` is an original of the released group's database at an entry of that group, on the line that maps position
+    /// `p` to version `p + offset`.
+    pub(crate) open spec fn original_in(receipt: Receipt, released: Released, offset: i64) -> bool {
         &&& !receipt.request_local()
-        &&& receipt.basis.database.0 == database
-        &&& released.positions().0 < receipt.basis.version.0 - offset <= released.positions().1
+        &&& receipt.basis.database == released.group().owner()
+        &&& released.group().start().0 < receipt.basis.version.0 - offset <= released.group().end().0
     }
 }
 
@@ -63,28 +73,29 @@ impl Answer {
     /// another database and a position outside the group are not answered.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
-            out.is_some() == original_in(receipt, *released, database, offset),
+            out.is_some() == original_in(receipt, *released, offset),
             out matches Some(answer) ==> answer.receipt_value() == receipt,
     ))]
-    pub(crate) fn acknowledged(released: &Released, receipt: Receipt, database: [u8; 16], offset: i64) -> Option<Self> {
+    pub(crate) fn acknowledged(released: &Released, receipt: Receipt, offset: i64) -> Option<Self> {
         let version = receipt.basis.position();
-        if !receipt.original_at(database, version) { return None; }
+        if !receipt.original_at(released.database().0, version) { return None; }
         let position = version as i128 - offset as i128;
-        if position < 0 || position > u64::MAX as i128 || !released.holds(position as u64) { return None; }
+        if position < 0 || position > u64::MAX as i128 || !released.holds(Lsn(position as u64)) { return None; }
         Some(Self(receipt))
     }
 
-    /// The answer of a decision that appended nothing. It names the version it was judged at, so it waits until the
-    /// writer acknowledged that version: before, a caller would learn of a write that may never be stored. A replay is
+    /// The answer of a decision that appended nothing. It names the cut it was judged at, so it waits until this
+    /// database's writer acknowledged that cut: before, a caller would learn of a write that may never be stored. A replay is
     /// not such an answer. The receipt comes back when it may not be answered.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
-            (out is Ok) == (!receipt.replayed && receipt.basis.version.0 <= acknowledged.through()),
+            (out is Ok) == (!receipt.replayed && receipt.basis.database == acknowledged.end().database
+                && receipt.basis.version.0 <= acknowledged.end().version.0),
             out matches Ok(answer) ==> answer.receipt_value() == receipt,
             out matches Err(kept) ==> kept == receipt,
     ))]
     pub(crate) fn unappended(receipt: Receipt, acknowledged: &AcknowledgedEnd) -> Result<Self, Receipt> {
-        if !receipt.replayed && acknowledged.reaches(receipt.basis.position()) { Ok(Self(receipt)) } else { Err(receipt) }
+        if !receipt.replayed && acknowledged.covers(receipt.basis) { Ok(Self(receipt)) } else { Err(receipt) }
     }
 
     /// The same answer at the version its caller may see: a label scope moves nothing else.

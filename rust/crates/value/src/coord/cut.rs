@@ -11,6 +11,18 @@ use vstd::prelude::*;
 #[cfg_attr(not(verus_keep_ghost), serde(transparent))]
 pub struct DatabaseId(pub [u8; 16]);
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl DatabaseId {
+    /// Whether both name one database.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self == other)))]
+    pub fn same(self, other: Self) -> bool {
+        let same = self.0 == other.0;
+        #[cfg(verus_keep_ghost)]
+        proof! { if same { assert(self.0 =~= other.0); } }
+        same
+    }
+}
+
 /// The basis token names a history version on a database.
 ///
 /// Versions are ordered only on one database's line: a fork child or a replacement database starts its own, which may

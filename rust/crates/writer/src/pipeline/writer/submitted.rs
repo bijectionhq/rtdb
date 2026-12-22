@@ -2,7 +2,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use super::{Admission, Arc, BTreeMap, Entry, Lsn, Record, Timestamp, Version};
+use super::{Admission, Arc, BTreeMap, Entry, Lsn, Record, Timestamp, Version, WriterEpoch};
 use crate::acknowledged::{self, Frame};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -54,9 +54,9 @@ verus! {
 
 impl Append {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures out == (self.opened().0.0, self.opened().2.epoch.0),
+        ensures out == (self.opened().0, self.opened().2.epoch),
     ))]
-    pub(super) fn stamp(&self) -> (u64, u64) { (self.at.0, self.entry.epoch.0) }
+    pub(super) fn stamp(&self) -> (Lsn, WriterEpoch) { (self.at, self.entry.epoch) }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
@@ -74,32 +74,32 @@ impl Append {
 /// from the append and its own entry. `records` are the records the log settled through `head`: each must be the one
 /// sealed from the frame at its place, so the entry acknowledged is the entry judged.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(model): Ghost<spec_fn(R) -> (u64, [u8; 32])>
+    with Ghost(model): Ghost<spec_fn(R) -> (Lsn, [u8; 32])>
     requires acknowledged::reads(records@, read, model),
     ensures
         out.is_some() == (frames@.len() == records@.len()
             && (forall|i: int| 0 <= i < frames@.len() ==>
-                model(#[trigger] records@[i]) == (frames@[i].write.opened().0.0, frames@[i].commit))
-            && head.0 == cut.through && 0 < frames@.len() <= cut.through
+                model(#[trigger] records@[i]) == (frames@[i].write.opened().0, frames@[i].commit))
+            && head == cut.through && 0 < frames@.len() <= cut.through.0
             && forall|i: int| 0 <= i < frames@.len() ==> {
-                &&& (#[trigger] frames@[i]).write.opened().0.0 + frames@.len() == cut.through + i + 1
-                &&& frames@[i].write.opened().2.epoch.0 == cut.epoch
+                &&& (#[trigger] frames@[i]).write.opened().0.0 + frames@.len() == cut.through.0 + i + 1
+                &&& frames@[i].write.opened().2.epoch == cut.epoch
             }),
         out matches Some(batch) ==> batch.cut_value() == cut
             && batch.frame_values() == frames@ && batch.tail_bytes() == tail@,
 ))]
-pub(super) fn bind_settled<R, Read: Fn(&R) -> (u64, [u8; 32])>(
+pub(super) fn bind_settled<R, Read: Fn(&R) -> (Lsn, [u8; 32])>(
     cut: acknowledged::Cut, head: Lsn, frames: Vec<Frame<Append>>, tail: [u8; 32], records: &[R], read: Read,
 ) -> Option<acknowledged::Acknowledged<Append>> {
     #[cfg(verus_keep_ghost)]
     proof_decl! {
         let ghost stamps = Seq::new(frames@.len(), |i: int|
-            (frames@[i].write.opened().0.0, frames@[i].write.opened().2.epoch.0));
+            (frames@[i].write.opened().0, frames@[i].write.opened().2.epoch));
     }
     #[cfg(verus_keep_ghost)]
     proof! {
         assert forall|i: int| 0 <= i < frames@.len() implies stamps[i]
-            == ((#[trigger] frames@[i]).write.opened().0.0, frames@[i].write.opened().2.epoch.0) by {}
+            == ((#[trigger] frames@[i]).write.opened().0, frames@[i].write.opened().2.epoch) by {}
     }
     #[cfg(verus_keep_ghost)]
     proof_with! { Ghost(stamps), Ghost(model) }
@@ -107,10 +107,10 @@ pub(super) fn bind_settled<R, Read: Fn(&R) -> (u64, [u8; 32])>(
     #[cfg(verus_keep_ghost)]
     proof! {
         assert(same == (frames@.len() == records@.len() && forall|i: int| 0 <= i < frames@.len() ==>
-            model(#[trigger] records@[i]) == (frames@[i].write.opened().0.0, frames@[i].commit)));
+            model(#[trigger] records@[i]) == (frames@[i].write.opened().0, frames@[i].commit)));
     }
     if !same { return None; }
     #[cfg(verus_keep_ghost)]
     proof_with! { Ghost(stamps) }
-    acknowledged::bind(cut, head.0, frames, tail, Append::stamp)
+    acknowledged::bind(cut, head, frames, tail, Append::stamp)
 }

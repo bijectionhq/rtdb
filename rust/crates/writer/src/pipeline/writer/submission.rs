@@ -500,13 +500,12 @@ async fn drive(
                 Some(unclaimed) => unclaimed,
                 None => {
                     if staged.is_empty() { break; }
-                    let Some((waiters, writes, end)) = queue::drain(
+                    let Some((waiters, writes, through)) = queue::drain(
                         &mut staged, capacity, MAX_GROUP_BYTES, Append::stamp, |item| item.estimated_cost().0,
                     ) else {
                         stage.stop(Vec::new(), AttemptError::Local(order_error("No positive append interval fits the staged head")));
                         break;
                     };
-                    let through = Lsn(end);
                     let preparing_at = clock.now();
                     if !flight.is_empty() {
                         stage.start_preparing(|mut auth| {
@@ -2494,7 +2493,7 @@ mod tests {
         let left = stream.lsn(first.version()).unwrap();
         let right = stream.lsn(second.version()).unwrap();
         let answers = |rows| {
-            let mut slots = Published::fixture((left.0, right.0), rows).slots(&writer);
+            let mut slots = Published::fixture(writer.database_id(), (left.0, right.0), rows).slots(&writer);
             let mut answer = |key| slots.answer(key).map(Answer::into_receipt);
             let pair = (answer(&a.key), answer(&b.key));
             assert_eq!(answer(&a.key), None);
@@ -2589,7 +2588,7 @@ mod tests {
             rtdb_tx::adapter::FreshPremises { generation: Some(generation), epochs: None }).await.unwrap().into_receipt();
         let at = writer.state().stream.lsn(receipt.basis.version()).unwrap();
         let key = first.key();
-        let group = |rows| Published::fixture((at.0, at.0 + 1), rows);
+        let group = |rows| Published::fixture(writer.database_id(), (at.0, at.0 + 1), rows);
         assert_eq!(applied_receipt(&writer, &key.key, at, group(vec![receipt.clone()])).unwrap().into_receipt(), receipt);
         let database = writer.database_id();
         let at_version = |version| Receipt { basis: Basis::new(database, version), ..receipt.clone() };
@@ -2626,7 +2625,8 @@ mod tests {
             applied_receipt(&writer, &key.key, at, group(vec![receipt.clone(), receipt.clone()])),
             applied_receipt(&writer, &key.key, at, group(vec![])),
             applied_receipt(&writer, &key.key, Lsn(at.0 + 1), group(vec![receipt.clone()])),
-            applied_receipt(&writer, &key.key, at, Published::fixture((at.0 + 1, at.0 + 2), vec![receipt.clone()])),
+            applied_receipt(&writer, &key.key, at, Published::fixture(database, (at.0 + 1, at.0 + 2), vec![receipt.clone()])),
+            applied_receipt(&writer, &key.key, at, Published::fixture([0xff; 16], (at.0, at.0 + 1), vec![receipt.clone()])),
             applied_receipt(&writer, &other.key().key, at, group(vec![receipt.clone()])),
             applied_receipt(&writer, &key.key, at, group(vec![Receipt { replayed: true, ..receipt }])),
         ] {

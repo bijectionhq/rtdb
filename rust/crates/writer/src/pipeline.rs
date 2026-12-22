@@ -990,11 +990,6 @@ impl WriterCore {
         Ok(())
     }
 
-    /// The number this database's log is traced under: its database id.
-    pub fn log_number(&self) -> u128 {
-        self.db_log.number()
-    }
-
     pub fn retained_floor(&self) -> Option<Lsn> {
         self.seat.phase.prefix().map(|state| state.floor)
     }

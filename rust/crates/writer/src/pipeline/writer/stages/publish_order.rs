@@ -1,81 +1,90 @@
 //! The publication order of one acknowledged group. The sending seat owns the group, its prefix installs, the writer that
 //! admitted it is still the writer, the packs its commit makes due are decided and their evidence is kept, the seat still
 //! owns it, and only then is the group acknowledged. The first stage starts from [`Settled`], which only the log's
-//! acknowledgement of the group forms, and the last one, [`Released`], is what an applied answer needs. Each stage is a token only this module constructs, and each
-//! transition consumes the token before it, so the type checker carries the order through the asynchronous publish path
-//! and Verus checks every transition.
+//! acknowledgement of the group forms, and the last one, [`Released`], is what an applied answer needs. Every stage carries
+//! that evidence itself, so it names the group's database, interval and epoch, and no stage of one group continues another.
+//! Each stage is a token only this module constructs, and each transition consumes the token before it, so the type checker
+//! carries the order through the asynchronous publish path and Verus checks every transition.
+//!
+//! A stage whose name ends in `Now` is perishable: another writer can end what it says. The others stay true
+//! (`dev/architecture/evidence.md`).
 
 #![allow(unexpected_cfgs)]
 
 use super::{FullEvidence, RolledEvidence, packs_due};
 use crate::acknowledged::Settled;
+use logkeeper_contract::Lsn;
+use rtdb_value::coord::WriterEpoch;
 #[cfg(verus_keep_ghost)]
 use super::obligations;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// The sending seat owned the group ending at `through` under writer epoch `epoch` when this was taken.
-pub(crate) struct Owned { through: u64, epoch: u64 }
+/// The sending seat owned the group when this was taken.
+pub(crate) struct OwnedNow { group: Settled }
 
 /// The group's prefix was installed while its sending seat owned it.
-pub(crate) struct Installed { through: u64, epoch: u64 }
+pub(crate) struct Installed { group: Settled }
 
-/// The installed group's writer epoch is still this database's writer.
-pub(crate) struct Authorized { through: u64, epoch: u64 }
+/// The installed group's writer epoch was this database's writer when this was taken.
+pub(crate) struct AuthorizedNow { group: Settled }
 
 /// The authorized group with the pack obligations its commit made due.
-pub(crate) struct Due { through: u64, epoch: u64, rolled: bool, full: bool }
+pub(crate) struct Due { group: Settled, rolled: bool, full: bool }
 
 /// The authorized group's due pack evidence is kept, or held by the work that keeps it.
-pub(crate) struct Kept { through: u64, epoch: u64 }
+pub(crate) struct PacksKept { group: Settled }
 
-/// The kept group's sending seat owns it again: only this stage may be acknowledged.
-pub(crate) struct Confirmed { through: u64, epoch: u64 }
+/// The sending seat owned the group again after its packs were kept: only this stage may be acknowledged.
+pub(crate) struct ConfirmedNow { group: Settled }
 
-/// The confirmed group whose end is the writer's acknowledged end: its own receipts may be answered. The interval is
-/// the positions after `before` through `through`.
+/// The writer's acknowledged end reached the group's own end: its receipts may be answered.
 #[cfg_attr(not(verus_keep_ghost), derive(Debug))]
-pub(crate) struct Released { before: u64, through: u64 }
+pub(crate) struct Released { group: Settled }
 
 #[cfg(verus_keep_ghost)]
 verus! {
     /// The acknowledged end of the writer of epoch `epoch` after one step from `prior`: the seat serving under `serving`
     /// acknowledges the confirmed group ending at `through` under `group_epoch`. Only a step the seat serves under the
-    /// writer's epoch, for a group of that epoch, at or past the end, moves it. [`Confirmed::acknowledge`] takes exactly
+    /// writer's epoch, for a group of that epoch, at or past the end, moves it. [`ConfirmedNow::acknowledge`] takes exactly
     /// this step; link area `acknowledged_end` proves it equal to Lean `RTDB.System.SuccessorCut.ackMove`.
     pub(crate) open spec fn ack_move(epoch: u64, prior: u64, serving: Option<u64>, through: u64, group_epoch: u64) -> u64 {
         if serving == Some(epoch) && group_epoch == epoch && prior <= through { through } else { prior }
     }
 
-    impl Owned {
-        pub(crate) closed spec fn group(self) -> (u64, u64) { (self.through, self.epoch) }
+    /// The number of the epoch a seat serves under, as [`ack_move`] takes it.
+    pub(crate) open spec fn served(serving: Option<WriterEpoch>) -> Option<u64> {
+        match serving { Some(epoch) => Some(epoch.0), None => None }
+    }
+
+    impl OwnedNow {
+        pub(crate) closed spec fn group(self) -> Settled { self.group }
     }
 
     impl Installed {
-        pub(crate) closed spec fn group(self) -> (u64, u64) { (self.through, self.epoch) }
+        pub(crate) closed spec fn group(self) -> Settled { self.group }
     }
 
-    impl Authorized {
-        pub(crate) closed spec fn group(self) -> (u64, u64) { (self.through, self.epoch) }
+    impl AuthorizedNow {
+        pub(crate) closed spec fn group(self) -> Settled { self.group }
     }
 
     impl Due {
-        pub(crate) closed spec fn group(self) -> (u64, u64) { (self.through, self.epoch) }
+        pub(crate) closed spec fn group(self) -> Settled { self.group }
 
         pub(crate) closed spec fn obligations(self) -> (bool, bool) { (self.rolled, self.full) }
     }
 
-    impl Kept {
-        pub(crate) closed spec fn group(self) -> (u64, u64) { (self.through, self.epoch) }
+    impl PacksKept {
+        pub(crate) closed spec fn group(self) -> Settled { self.group }
     }
 
-    impl Confirmed {
-        pub(crate) closed spec fn group(self) -> (u64, u64) { (self.through, self.epoch) }
+    impl ConfirmedNow {
+        pub(crate) closed spec fn group(self) -> Settled { self.group }
     }
 
     impl Released {
-        /// The position before the group's first entry, and its last entry's position.
-        pub(crate) closed spec fn positions(&self) -> (u64, u64) { (self.before, self.through) }
+        pub(crate) closed spec fn group(&self) -> Settled { self.group }
     }
 }
 
@@ -84,49 +93,46 @@ verus! {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out.is_some() == (same_writer && settled),
-        out matches Some(owned) ==> owned.group() == (group.group().1, group.group().2),
+        out matches Some(owned) ==> owned.group() == *group,
 ))]
-pub(crate) fn owned(group: &Settled, same_writer: bool, settled: bool) -> Option<Owned> {
-    let (through, epoch) = (group.through(), group.epoch());
-    if same_writer && settled { Some(Owned { through, epoch }) } else { None }
+pub(crate) fn owned(group: &Settled, same_writer: bool, settled: bool) -> Option<OwnedNow> {
+    if same_writer && settled { Some(OwnedNow { group: *group }) } else { None }
 }
 
-impl Owned {
+impl OwnedNow {
     /// The only way to the installed stage: called once the owned group's prefix is installed.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures out.group() == self.group(),
     ))]
-    pub(crate) fn installed(self) -> Installed {
-        Installed { through: self.through, epoch: self.epoch }
-    }
+    pub(crate) fn installed(self) -> Installed { Installed { group: self.group } }
 }
 
 impl Installed {
     /// Admits the installed group only while `current`, the database's writer epoch, is the group's own.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
-            out.is_some() == (current == Some(self.group().1)),
+            out.is_some() == (current == Some(self.group().tenure())),
             out matches Some(authorized) ==> authorized.group() == self.group(),
     ))]
-    pub(crate) fn authorized(self, current: Option<u64>) -> Option<Authorized> {
+    pub(crate) fn authorized(self, current: Option<WriterEpoch>) -> Option<AuthorizedNow> {
         match current {
-            Some(epoch) if epoch == self.epoch => Some(Authorized { through: self.through, epoch: self.epoch }),
+            Some(epoch) if epoch.0 == self.group.epoch().0 => Some(AuthorizedNow { group: self.group }),
             _ => None,
         }
     }
 }
 
-impl Authorized {
+impl AuthorizedNow {
     /// Decides the packs the group's commit makes due, by the shared rule over the group's own end: the commit moved the
     /// seat's acknowledged head from `before`, on a segment whose records start after `segment_base`.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             out.group() == self.group(),
-            out.obligations() == obligations(before, self.group().0, segment_base),
+            out.obligations() == obligations(before.0, self.group().end().0, segment_base.0),
     ))]
-    pub(crate) fn due(self, before: u64, segment_base: u64) -> Due {
-        let (rolled, full) = packs_due(before, self.through, segment_base);
-        Due { through: self.through, epoch: self.epoch, rolled, full }
+    pub(crate) fn due(self, before: Lsn, segment_base: Lsn) -> Due {
+        let (rolled, full) = packs_due(before.0, self.group.through().0, segment_base.0);
+        Due { group: self.group, rolled, full }
     }
 }
 
@@ -148,90 +154,112 @@ impl Due {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             out.is_some() == (
-                (self.obligations().0 ==> (rolled matches Some(r) && r.writer() == self.group().1))
-                && (self.obligations().1 ==> (full matches Some(f) && f.covers() == (self.group().1, self.group().0)))
+                (self.obligations().0 ==> (rolled matches Some(r) && r.writer() == self.group().tenure().0))
+                && (self.obligations().1 ==>
+                    (full matches Some(f) && f.covers() == (self.group().tenure().0, self.group().end().0)))
             ),
             out matches Some(kept) ==> kept.group() == self.group(),
     ))]
-    pub(crate) fn kept(self, rolled: Option<RolledEvidence>, full: Option<FullEvidence>) -> Option<Kept> {
+    pub(crate) fn kept(self, rolled: Option<RolledEvidence>, full: Option<FullEvidence>) -> Option<PacksKept> {
+        let (writer, end) = (self.group.epoch().0, self.group.through().0);
         if self.rolled {
             match &rolled {
-                Some(evidence) if evidence.epoch() == self.epoch => {}
+                Some(evidence) if evidence.epoch() == writer => {}
                 _ => return None,
             }
         }
         if self.full {
             match &full {
-                Some(evidence) if evidence.epoch() == self.epoch && evidence.through() == self.through => {}
+                Some(evidence) if evidence.epoch() == writer && evidence.through() == end => {}
                 _ => return None,
             }
         }
-        Some(Kept { through: self.through, epoch: self.epoch })
+        Some(PacksKept { group: self.group })
     }
 }
 
-impl Kept {
+impl PacksKept {
     /// Confirms the kept group with a fresh ownership token of the same group, taken after its evidence was kept.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             out.is_some() == (owned.group() == self.group()),
             out matches Some(confirmed) ==> confirmed.group() == self.group(),
     ))]
-    pub(crate) fn confirmed(self, owned: Owned) -> Option<Confirmed> {
-        if owned.through == self.through && owned.epoch == self.epoch {
-            Some(Confirmed { through: self.through, epoch: self.epoch })
-        } else {
-            None
-        }
+    pub(crate) fn confirmed(self, owned: OwnedNow) -> Option<ConfirmedNow> {
+        if owned.group.same(&self.group) { Some(ConfirmedNow { group: self.group }) } else { None }
     }
 }
 
-impl Confirmed {
+impl ConfirmedNow {
     /// The acknowledged end after acknowledging the confirmed group on the writer the seat serves under epoch
     /// `serving`, whose end is `acknowledged`: only the writer serving under the group's own epoch acknowledges it, and
     /// its end never moves back. A withdrawn writer is served under no epoch, so its end stays where it withdrew.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
-            out.is_some() == (serving == Some(self.group().1) && acknowledged <= self.group().0),
-            out matches Some(end) ==> end == self.group().0,
-            match out { Some(end) => end, None => acknowledged }
-                == ack_move(self.group().1, acknowledged, serving, self.group().0, self.group().1),
+            out.is_some() == (serving == Some(self.group().tenure()) && acknowledged.0 <= self.group().end().0),
+            out matches Some(end) ==> end == self.group().end(),
+            (match out { Some(end) => end.0, None => acknowledged.0 }) == ack_move(
+                self.group().tenure().0, acknowledged.0, served(serving), self.group().end().0, self.group().tenure().0,
+            ),
     ))]
-    pub(crate) fn acknowledge(&self, serving: Option<u64>, acknowledged: u64) -> Option<u64> {
+    pub(crate) fn acknowledge(&self, serving: Option<WriterEpoch>, acknowledged: Lsn) -> Option<Lsn> {
         match serving {
-            Some(epoch) if epoch == self.epoch && acknowledged <= self.through => Some(self.through),
+            Some(epoch) if epoch.0 == self.group.epoch().0 && acknowledged.0 <= self.group.through().0 =>
+                Some(self.group.through()),
             _ => None,
         }
     }
 
     /// Releases the group's own receipts once `acknowledged`, the serving writer's acknowledged end, is the group's own
-    /// end. `group` supplies the first position, which the stages do not carry.
+    /// end.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
-            out.is_some() == (self.group() == (group.group().1, group.group().2) && acknowledged == self.group().0),
-            out matches Some(released) ==> released.positions() == (group.group().0, group.group().1),
+            out.is_some() == (acknowledged == self.group().end()),
+            out matches Some(released) ==> released.group() == self.group(),
     ))]
-    pub(crate) fn released(self, group: &Settled, acknowledged: u64) -> Option<Released> {
-        if group.through() == self.through && group.epoch() == self.epoch && acknowledged == self.through {
-            Some(Released { before: group.before(), through: self.through })
-        } else {
-            None
-        }
+    pub(crate) fn released(self, acknowledged: Lsn) -> Option<Released> {
+        if acknowledged.0 == self.group.through().0 { Some(Released { group: self.group }) } else { None }
     }
 }
 
 impl Released {
+    /// The database whose log holds the group.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.group().owner()))]
+    pub(crate) fn database(&self) -> rtdb_value::coord::DatabaseId { self.group.database() }
+
     /// Whether `position` is one of the released group's own entries.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures out == (self.positions().0 < position <= self.positions().1),
+        ensures out == (self.group().start().0 < position.0 <= self.group().end().0),
     ))]
-    pub(crate) fn holds(&self, position: u64) -> bool { self.before < position && position <= self.through }
+    pub(crate) fn holds(&self, position: Lsn) -> bool {
+        self.group.before().0 < position.0 && position.0 <= self.group.through().0
+    }
 
     /// The group's first and last position. Only positions the group holds are answered through it, so an interval
     /// that is empty, which no acknowledged group has, answers nothing.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures self.positions().0 < self.positions().1 ==>
-            out == ((self.positions().0 + 1) as u64, self.positions().1),
+        ensures self.group().start().0 < self.group().end().0 ==>
+            out.0.0 == self.group().start().0 + 1 && out.1 == self.group().end(),
     ))]
-    pub(crate) fn interval(&self) -> (u64, u64) { (self.before.saturating_add(1), self.through) }
+    pub(crate) fn interval(&self) -> (Lsn, Lsn) { (Lsn(self.group.before().0.saturating_add(1)), self.group.through()) }
+}
+
+#[test]
+fn a_kept_group_is_confirmed_only_by_its_own_databases_ownership() {
+    use crate::acknowledged::{Cut, Frame, bind};
+    use rtdb_value::coord::DatabaseId;
+    let group = |database| {
+        let cut = Cut { database: DatabaseId([database; 16]), epoch: WriterEpoch(5), through: Lsn(11) };
+        let frame = Frame::new((Lsn(11), WriterEpoch(5)), &[0], [1; 32], [2; 32]);
+        bind(cut, Lsn(11), vec![frame], [7; 32], |stamp| *stamp).unwrap().settled()
+    };
+    let kept = |group: &Settled| {
+        owned(group, true, true).unwrap().installed().authorized(Some(WriterEpoch(5))).unwrap()
+            .due(Lsn(10), Lsn(0)).kept(None, None).unwrap()
+    };
+    let (mine, other) = (group(1), group(2));
+    assert!(kept(&mine).confirmed(owned(&other, true, true).unwrap()).is_none(), "another database, same end and epoch");
+    let confirmed = kept(&mine).confirmed(owned(&mine, true, true).unwrap()).unwrap();
+    let released = confirmed.released(Lsn(11)).unwrap();
+    assert_eq!((released.database(), released.interval()), (DatabaseId([1; 16]), (Lsn(11), Lsn(11))));
 }

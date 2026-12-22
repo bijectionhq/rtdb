@@ -1,5 +1,5 @@
 {
-  "summary": "The pending deque stays strictly ordered across arbitrary staging, withheld applications, retirement and withdrawal. The queue owns a retry index equal to precisely its distinct pending namespace and ledger-word pairs. Duplicate refusal precedes non-advancing order. Batch and metadata edits preserve the complete slot sequence and cuts. Each decision holds its record and the rows staged from it as one value, formed only by the staging call, and a settlement that rewrites the receipt ends those rows. One indexed boundary lookup selects exactly the eligible prefix. Its timed cut determines the conflict position, signed live-index key and physical receipt origin. Grouped promotion reads the timed cut from the receipt after comparing staged metadata and both predecessor projections. Under pending ownership this recovers the discarded cut and signed live-index key exactly. Each confirmed frame binds the complete request and retry slot to its waiter. Replays, reservation guards and transient adapter answers are excluded from staging and original-frame release. Directly check the native Receipt, typed Evidence variants and original-at-cut test. Payloads copied through without inspection have separate opaque carriers. A lookup consumes its original receipt and sets the replay flag while preserving every other field. Distinct originals stay distinct, repeated replay is idempotent and no replay is eligible at any new cut. A deterministic retirement projection commutes with replay and preserves request locality. Serial and sparse dispatch inspect the typed receipt directly. They agree after any earlier requests on a valid batch. Malformed batches and exhausted cursors withhold every reply. A sparse cursor consists of the pending receipt sequence and the gap before its first member. This state is the exact quotient for all finite key probes. A fixed one-row family needs one code per possible gap, with a 64-bit worst case on the standalone selector's signed input range. The applied writer checks every pending predecessor and owner against the returned receipts, with exact first-failure attribution. The same replacement supplies the observed endpoint and becomes the entire durable state on success. Any failure leaves both the durable state and the pending queue intact. Typed projections of the heads, staged write and batch, and equality of nested receipt values are parameters. Retry slots are ordered by namespace presence, then namespace bytes, then the complete ledger word. The native PartialEq, PartialOrd and Ord implementations induce exactly slot equality and satisfy the ordered collection laws. Anchored serial adoption passes each original pending entry and preceding result to the next callback. It checks every returned receipt at its slot and cut before any retirement. Success installs the last result and frees exactly the eligible prefix. A failed callback or mismatched owner preserves the entire durable state and queue. The original state copy follows the supplied Clone contract. The transaction fold is a callback. For one successful-empty-reply observation at every requested version the optional front position is the exact quotient. After a successful anchored acknowledgement precisely the later slots remain pending. A second acknowledgement returns an empty success exactly when no original position lies above the first bound and at or below the second one. Repeating an earlier bound leaves the queue and state unchanged. An applied answer has one maker. It takes the released group, which only the log's settlement of the records sealed from the judged entries, the ordered publication stages and the writer's own acknowledged end form. A decision that appended nothing is answered only at or below that end. A promoted group installs, for every frame and not only the last one, the staged rows of the decision whose exact sections that acknowledged frame carries.",
+  "summary": "The pending deque stays strictly ordered across arbitrary staging, withheld applications, retirement and withdrawal. The queue owns a retry index equal to precisely its distinct pending namespace and ledger-word pairs. Duplicate refusal precedes non-advancing order. Batch and metadata edits preserve the complete slot sequence and cuts. Each decision holds its record and the rows staged from it as one value, formed only by the staging call, and a settlement that rewrites the receipt ends those rows. One indexed boundary lookup selects exactly the eligible prefix. Its timed cut determines the conflict position, signed live-index key and physical receipt origin. Grouped promotion reads the timed cut from the receipt after comparing staged metadata and both predecessor projections. Under pending ownership this recovers the discarded cut and signed live-index key exactly. Each confirmed frame binds the complete request and retry slot to its waiter. Replays, reservation guards and transient adapter answers are excluded from staging and original-frame release. Directly check the native Receipt, typed Evidence variants and original-at-cut test. Payloads copied through without inspection have separate opaque carriers. A lookup consumes its original receipt and sets the replay flag while preserving every other field. Distinct originals stay distinct, repeated replay is idempotent and no replay is eligible at any new cut. A deterministic retirement projection commutes with replay and preserves request locality. Serial and sparse dispatch inspect the typed receipt directly. They agree after any earlier requests on a valid batch. Malformed batches and exhausted cursors withhold every reply. A sparse cursor consists of the pending receipt sequence and the gap before its first member. This state is the exact quotient for all finite key probes. A fixed one-row family needs one code per possible gap, with a 64-bit worst case on the standalone selector's signed input range. The applied writer checks every pending predecessor and owner against the returned receipts, with exact first-failure attribution. The same replacement supplies the observed endpoint and becomes the entire durable state on success. Any failure leaves both the durable state and the pending queue intact. Typed projections of the heads, staged write and batch, and equality of nested receipt values are parameters. Retry slots are ordered by namespace presence, then namespace bytes, then the complete ledger word. The native PartialEq, PartialOrd and Ord implementations induce exactly slot equality and satisfy the ordered collection laws. Anchored serial adoption passes each original pending entry and preceding result to the next callback. It checks every returned receipt at its slot and cut before any retirement. Success installs the last result and frees exactly the eligible prefix. A failed callback or mismatched owner preserves the entire durable state and queue. The original state copy follows the supplied Clone contract. The transaction fold is a callback. For one successful-empty-reply observation at every requested version the optional front position is the exact quotient. After a successful anchored acknowledgement precisely the later slots remain pending. A second acknowledgement returns an empty success exactly when no original position lies above the first bound and at or below the second one. Repeating an earlier bound leaves the queue and state unchanged. An applied answer has one maker. It takes the released group, which only the log's settlement of the records sealed from the judged entries, the ordered publication stages and the writer's own acknowledged end form. It carries the database, interval and epoch of that group, so an answer from it names that database. A decision that appended nothing is answered only in the same database at or below that end. A promoted group installs, for every frame and not only the last one, the staged rows of the decision whose exact sections that acknowledged frame carries.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/writer/append.rs",
     "rust/crates/writer/src/pipeline/writer/row_deadlines.rs",
@@ -49,9 +49,9 @@
     "proof::publication": "verification/verus/retained_watch_ack/proof.rs",
     "proof::pipeline::bind_settled": "rust/crates/writer/src/pipeline/writer/submitted.rs",
     "proof::publish_order::owned": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
-    "proof::publish_order::Owned::installed": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+    "proof::publish_order::OwnedNow::installed": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
     "proof::publish_order::Installed::authorized": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
-    "proof::publish_order::Authorized::due": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+    "proof::publish_order::AuthorizedNow::due": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
     "proof::publish_order::Due::rolled": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
     "proof::publish_order::Due::full": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
     "proof::publish_order::Due::kept": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
@@ -65,22 +65,26 @@
     "proof::packs::FullEvidence::epoch": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs",
     "proof::packs::FullEvidence::through": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs",
     "proof::pack_rule": "verification/verus/retained_watch_ack/proof.rs",
-    "proof::publish_order::Kept::confirmed": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
-    "proof::publish_order::Confirmed::acknowledge": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+    "proof::publish_order::PacksKept::confirmed": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+    "proof::publish_order::ConfirmedNow::acknowledge": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
     "proof::acknowledged::Acknowledged::settled": "rust/crates/writer/src/acknowledged.rs",
     "proof::acknowledged::Settled::before": "rust/crates/writer/src/acknowledged.rs",
     "proof::acknowledged::Settled::through": "rust/crates/writer/src/acknowledged.rs",
     "proof::acknowledged::Settled::epoch": "rust/crates/writer/src/acknowledged.rs",
+    "proof::acknowledged::Settled::database": "rust/crates/writer/src/acknowledged.rs",
+    "proof::acknowledged::Settled::same": "rust/crates/writer/src/acknowledged.rs",
     "proof::acknowledged::same_commit": "rust/crates/writer/src/acknowledged.rs",
     "proof::acknowledged::stored": "rust/crates/writer/src/acknowledged.rs",
-    "proof::publish_order::Confirmed::released": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+    "proof::publish_order::ConfirmedNow::released": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
     "proof::publish_order::Released::holds": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+    "proof::publish_order::Released::database": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
     "proof::publish_order::Released::interval": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
     "proof::answer::Answer::acknowledged": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
     "proof::answer::Answer::unappended": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
     "proof::answer::Answer::projected": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
     "proof::answer::Answer::into_receipt": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
     "proof::answer::AcknowledgedEnd::reaches": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
+    "proof::answer::AcknowledgedEnd::covers": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
     "proof::judged::Judged::stage": "rust/crates/tx/src/transact/judged.rs",
     "proof::judged::Judged::rebind": "rust/crates/tx/src/transact/judged.rs",
     "proof::judged::Judged::held": "rust/crates/tx/src/transact/judged.rs",
@@ -128,6 +132,7 @@
     "proof::reply::unique": "rust/crates/writer/src/pipeline/writer/stages/reply.rs",
     "proof::serial_choice": "verification/verus/retained_watch_ack/proof.rs",
     "proof::cut::Cut::database_id": "rust/crates/value/src/coord/cut.rs",
+    "proof::cut::DatabaseId::same": "rust/crates/value/src/coord/cut.rs",
     "proof::cut::Cut::position": "rust/crates/value/src/coord/cut.rs",
     "proof::version_line::position": "rust/crates/history/src/frame_header/version_line.rs",
     "proof::sparse::check": "rust/crates/writer/src/pipeline/writer/stages/sparse.rs",
@@ -260,7 +265,7 @@
     "accept_a_different_group_head": {
       "mutate": [{
         "file": "rust/crates/writer/src/acknowledged.rs",
-        "find": "observed != cut.through || frames.is_empty()",
+        "find": "observed.0 != cut.through.0 || frames.is_empty()",
         "replace": "frames.is_empty()"
       }],
       "expect": [{
@@ -288,8 +293,8 @@
     "admit_zero_origin": {
       "mutate": [{
         "file": "rust/crates/writer/src/acknowledged.rs",
-        "find": "next > 0 && next.checked_add",
-        "replace": "next.checked_add"
+        "find": "next.0 > 0 && next.0.checked_add",
+        "replace": "next.0.checked_add"
       }],
       "expect": [{
         "file": "rust/crates/writer/src/acknowledged.rs",
@@ -300,8 +305,8 @@
     "reuse_the_first_append_position": {
       "mutate": [{
         "file": "rust/crates/writer/src/acknowledged.rs",
-        "find": "next.checked_add(offset as u64)",
-        "replace": "next.checked_add(0)"
+        "find": "next.0.checked_add(offset as u64)",
+        "replace": "next.0.checked_add(0)"
       }],
       "expect": [{
         "file": "rust/crates/writer/src/acknowledged.rs",
@@ -312,8 +317,8 @@
     "admit_a_mixed_epoch_group": {
       "mutate": [{
         "file": "rust/crates/writer/src/acknowledged.rs",
-        "find": "Some(at) && writer_epoch == entry_epoch",
-        "replace": "Some(at)"
+        "find": "Some(at.0) && writer.0 == entry.0",
+        "replace": "Some(at.0)"
       }],
       "expect": [{
         "file": "rust/crates/writer/src/acknowledged.rs",
@@ -336,7 +341,7 @@
     "omit_group_width": {
       "mutate": [{
         "file": "rust/crates/writer/src/acknowledged.rs",
-        "find": "self.cut.through - self.frames.len() as u64",
+        "find": "Lsn(self.cut.through.0 - self.frames.len() as u64)",
         "replace": "self.cut.through"
       }],
       "expect": [{
@@ -348,8 +353,8 @@
     "forget_first_position": {
       "mutate": [{
         "file": "rust/crates/writer/src/acknowledged.rs",
-        "find": "self.cut.through - self.frames.len() as u64",
-        "replace": "self.cut.through - self.frames.len() as u64 + 1"
+        "find": "Lsn(self.cut.through.0 - self.frames.len() as u64)",
+        "replace": "Lsn(self.cut.through.0 - self.frames.len() as u64 + 1)"
       }],
       "expect": [{
         "file": "rust/crates/writer/src/acknowledged.rs",
@@ -360,8 +365,8 @@
     "confirm_wrong_end": {
       "mutate": [{
         "file": "rust/crates/writer/src/acknowledged.rs",
-        "find": "self.cut.epoch == epoch && self.cut.through == through && self.frames.len() == count",
-        "replace": "self.cut.epoch == epoch && self.frames.len() == count"
+        "find": "self.cut.epoch.0 == epoch.0 && self.cut.through.0 == through.0 && self.frames.len() == count",
+        "replace": "self.cut.epoch.0 == epoch.0 && self.frames.len() == count"
       }],
       "expect": [{
         "file": "rust/crates/writer/src/acknowledged.rs",
@@ -384,8 +389,8 @@
     "confirm_wrong_epoch": {
       "mutate": [{
         "file": "rust/crates/writer/src/acknowledged.rs",
-        "find": "self.cut.epoch == epoch && self.cut.through == through",
-        "replace": "self.cut.through == through"
+        "find": "self.cut.epoch.0 == epoch.0 && self.cut.through.0 == through.0",
+        "replace": "self.cut.through.0 == through.0"
       }],
       "expect": [{
         "file": "rust/crates/writer/src/acknowledged.rs",
@@ -448,8 +453,8 @@
     "apply_an_ack_from_another_log": {
       "mutate": [{
         "file": "rust/crates/writer/src/acknowledged.rs",
-        "find": "    cut.log_number == log_number && cut.epoch == epoch\n}",
-        "replace": "    cut.epoch == epoch\n}"
+        "find": "    cut.database.same(database) && cut.epoch.0 == epoch.0\n}",
+        "replace": "    cut.epoch.0 == epoch.0\n}"
       }],
       "expect": [{
         "file": "rust/crates/writer/src/acknowledged.rs",
@@ -460,8 +465,8 @@
     "apply_an_ack_from_another_epoch": {
       "mutate": [{
         "file": "rust/crates/writer/src/acknowledged.rs",
-        "find": "    cut.log_number == log_number && cut.epoch == epoch\n}",
-        "replace": "    cut.log_number == log_number\n}"
+        "find": "    cut.database.same(database) && cut.epoch.0 == epoch.0\n}",
+        "replace": "    cut.database.same(database)\n}"
       }],
       "expect": [{
         "file": "rust/crates/writer/src/acknowledged.rs",
@@ -525,8 +530,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
-          "find": "(self.before.saturating_add(1), self.through)",
-          "replace": "(self.before, self.through)"
+          "find": "(Lsn(self.group.before().0.saturating_add(1)), self.group.through())",
+          "replace": "(self.group.before(), self.group.through())"
         }
       ],
       "expect": [
@@ -541,8 +546,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
-          "find": "(self.before.saturating_add(1), self.through)",
-          "replace": "(self.before.saturating_add(1), self.before.saturating_add(1))"
+          "find": "(Lsn(self.group.before().0.saturating_add(1)), self.group.through())",
+          "replace": "(Lsn(self.group.before().0.saturating_add(1)), Lsn(self.group.before().0.saturating_add(1)))"
         }
       ],
       "expect": [
@@ -672,7 +677,7 @@
     "queue_accept_zero": {
       "mutate": [{
         "file": "rust/crates/writer/src/pipeline/writer/stages/queue.rs",
-        "find": "if first == 0 { return None; }",
+        "find": "if first.0 == 0 { return None; }",
         "replace": ""
       }],
       "expect": [{
@@ -712,8 +717,8 @@
     "saturate_position": {
       "mutate": [{
         "file": "rust/crates/writer/src/acknowledged.rs",
-        "find": "next.checked_add(offset as u64) == Some(at)",
-        "replace": "next.saturating_add(offset as u64) == at"
+        "find": "next.0.checked_add(offset as u64) == Some(at.0)",
+        "replace": "next.0.saturating_add(offset as u64) == at.0"
       }],
       "expect": [{
         "file": "rust/crates/writer/src/acknowledged.rs",
@@ -3504,8 +3509,8 @@
     "stamp_epoch": {
       "mutate": [{
         "file": "rust/crates/writer/src/pipeline/writer/submitted.rs",
-        "find": "(self.at.0, self.entry.epoch.0)",
-        "replace": "(self.at.0, 0)"
+        "find": "(self.at, self.entry.epoch) }",
+        "replace": "(self.at, WriterEpoch(0)) }"
       }],
       "expect": [{
         "file": "rust/crates/writer/src/pipeline/writer/submitted.rs",
@@ -3516,8 +3521,8 @@
     "stamp_physical": {
       "mutate": [{
         "file": "rust/crates/writer/src/pipeline/writer/submitted.rs",
-        "find": "(self.at.0, self.entry.epoch.0)",
-        "replace": "(self.version.0, self.entry.epoch.0)"
+        "find": "(self.at, self.entry.epoch) }",
+        "replace": "(Lsn(self.version.0), self.entry.epoch) }"
       }],
       "expect": [{
         "file": "rust/crates/writer/src/pipeline/writer/submitted.rs",
@@ -3528,8 +3533,8 @@
     "stamp_through": {
       "mutate": [{
         "file": "rust/crates/writer/src/pipeline/writer/submitted.rs",
-        "find": "acknowledged::bind(cut, head.0, frames, tail, Append::stamp)",
-        "replace": "acknowledged::bind(cut, frames.len() as u64, frames, tail, Append::stamp)"
+        "find": "acknowledged::bind(cut, head, frames, tail, Append::stamp)",
+        "replace": "acknowledged::bind(cut, Lsn(frames.len() as u64), frames, tail, Append::stamp)"
       }],
       "expect": [{
         "file": "rust/crates/writer/src/pipeline/writer/submitted.rs",
@@ -3540,8 +3545,8 @@
     "stamp_epoch_carrier": {
       "mutate": [{
         "file": "rust/crates/writer/src/pipeline/writer/submitted.rs",
-        "find": "ensures out == (self.opened().0.0, self.opened().2.epoch.0),",
-        "replace": "ensures out.0 == self.opened().0.0,"
+        "find": "ensures out == (self.opened().0, self.opened().2.epoch),",
+        "replace": "ensures out.0 == self.opened().0,"
       }],
       "expect": [{
         "file": "rust/crates/writer/src/pipeline/writer/submitted.rs",
@@ -3552,8 +3557,8 @@
     "stamp_nonempty": {
       "mutate": [{
         "file": "rust/crates/writer/src/pipeline/writer/submitted.rs",
-        "find": "head.0 == cut.through && 0 < frames@.len() <= cut.through",
-        "replace": "head.0 == cut.through && frames@.len() <= cut.through"
+        "find": "head == cut.through && 0 < frames@.len() <= cut.through.0",
+        "replace": "head == cut.through && frames@.len() <= cut.through.0"
       }],
       "expect": [{
         "file": "rust/crates/writer/src/pipeline/writer/submitted.rs",
@@ -3613,7 +3618,7 @@
       "mutate": [
         {
           "file": "verification/verus/retained_watch_ack/proof.rs",
-          "find": "let bound = #[verus_spec(with model)] bind_settled(cut, Lsn(observed), frames, tail, settled, read);",
+          "find": "let bound = #[verus_spec(with model)] bind_settled(cut, observed, frames, tail, settled, read);",
           "replace": "let bound = #[verus_spec(with model)] bind_settled(cut, Lsn(0), frames, tail, settled, read);"
         }
       ],
@@ -3652,44 +3657,20 @@
     "publish_owned_without_settlement": {
       "mutate": [{
         "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
-        "find": "if same_writer && settled { Some(Owned { through, epoch }) }",
-        "replace": "if same_writer { Some(Owned { through, epoch }) }"
+        "find": "if same_writer && settled { Some",
+        "replace": "if same_writer { Some"
       }],
       "expect": [{
         "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
         "function": "owned",
-        "category": "postcondition not satisfied"
-      }]
-    },
-    "publish_owned_other_epoch": {
-      "mutate": [{
-        "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
-        "find": "if same_writer && settled { Some(Owned { through, epoch }) }",
-        "replace": "if same_writer && settled { Some(Owned { through, epoch: through }) }"
-      }],
-      "expect": [{
-        "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
-        "function": "owned",
-        "category": "postcondition not satisfied"
-      }]
-    },
-    "publish_installed_moves_group": {
-      "mutate": [{
-        "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
-        "find": "Installed { through: self.through, epoch: self.epoch }",
-        "replace": "Installed { through: self.epoch, epoch: self.epoch }"
-      }],
-      "expect": [{
-        "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
-        "function": "installed",
         "category": "postcondition not satisfied"
       }]
     },
     "publish_authorized_any_writer": {
       "mutate": [{
         "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
-        "find": "Some(epoch) if epoch == self.epoch =>",
-        "replace": "Some(_) =>"
+        "find": "Some(epoch) if epoch.0 == self.group.epoch().0 => Some(AuthorizedNow",
+        "replace": "Some(_) => Some(AuthorizedNow"
       }],
       "expect": [{
         "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
@@ -3724,7 +3705,7 @@
     "publish_kept_rolled_other_writer": {
       "mutate": [{
         "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
-        "find": "Some(evidence) if evidence.epoch() == self.epoch => {}",
+        "find": "Some(evidence) if evidence.epoch() == writer => {}",
         "replace": "Some(_) => {}"
       }],
       "expect": [{
@@ -3736,8 +3717,8 @@
     "publish_kept_full_other_end": {
       "mutate": [{
         "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
-        "find": "Some(evidence) if evidence.epoch() == self.epoch && evidence.through() == self.through => {}",
-        "replace": "Some(evidence) if evidence.epoch() == self.epoch => {}"
+        "find": "Some(evidence) if evidence.epoch() == writer && evidence.through() == end => {}",
+        "replace": "Some(evidence) if evidence.epoch() == writer => {}"
       }],
       "expect": [{
         "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
@@ -3748,8 +3729,8 @@
     "publish_due_other_end": {
       "mutate": [{
         "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
-        "find": "packs_due(before, self.through, segment_base)",
-        "replace": "packs_due(before, before, segment_base)"
+        "find": "packs_due(before.0, self.group.through().0, segment_base.0)",
+        "replace": "packs_due(before.0, before.0, segment_base.0)"
       }],
       "expect": [{
         "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
@@ -3760,8 +3741,8 @@
     "publish_due_swapped": {
       "mutate": [{
         "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
-        "find": "Due { through: self.through, epoch: self.epoch, rolled, full }",
-        "replace": "Due { through: self.through, epoch: self.epoch, rolled: full, full: rolled }"
+        "find": "Due { group: self.group, rolled, full }",
+        "replace": "Due { group: self.group, rolled: full, full: rolled }"
       }],
       "expect": [{
         "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
@@ -3814,7 +3795,7 @@
     "publish_kept_contract_any_writer": {
       "mutate": [{
         "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
-        "find": "(rolled matches Some(r) && r.writer() == self.group().1)",
+        "find": "(rolled matches Some(r) && r.writer() == self.group().tenure().0)",
         "replace": "(rolled is Some)"
       }],
       "expect": [{
@@ -3830,8 +3811,8 @@
     "publish_due_contract_unbound": {
       "mutate": [{
         "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
-        "find": "out.obligations() == obligations(before, self.group().0, segment_base),",
-        "replace": "out.obligations().0 == obligations(before, self.group().0, segment_base).0,"
+        "find": "out.obligations() == obligations(before.0, self.group().end().0, segment_base.0),",
+        "replace": "out.obligations().0 == obligations(before.0, self.group().end().0, segment_base.0).0,"
       }],
       "expect": [{
         "file": "verification/verus/retained_watch_ack/proof.rs",
@@ -3842,8 +3823,8 @@
     "publish_confirmed_other_group": {
       "mutate": [{
         "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
-        "find": "if owned.through == self.through && owned.epoch == self.epoch {",
-        "replace": "if owned.through == self.through {"
+        "find": "if owned.group.same(&self.group) {",
+        "replace": "if owned.group.epoch().0 == self.group.epoch().0 {"
       }],
       "expect": [{
         "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
@@ -3855,8 +3836,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
-          "find": "            Some(epoch) if epoch == self.epoch && acknowledged <= self.through => Some(self.through),",
-          "replace": "            Some(_epoch) if acknowledged <= self.through => Some(self.through),"
+          "find": "            Some(epoch) if epoch.0 == self.group.epoch().0 && acknowledged.0 <= self.group.through().0 =>\n",
+          "replace": "            Some(_epoch) if acknowledged.0 <= self.group.through().0 =>\n"
         }
       ],
       "expect": [
@@ -3871,8 +3852,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
-          "find": "            Some(epoch) if epoch == self.epoch && acknowledged <= self.through => Some(self.through),",
-          "replace": "            Some(epoch) if epoch == self.epoch => Some(self.through),"
+          "find": "            Some(epoch) if epoch.0 == self.group.epoch().0 && acknowledged.0 <= self.group.through().0 =>\n",
+          "replace": "            Some(epoch) if epoch.0 == self.group.epoch().0 =>\n"
         }
       ],
       "expect": [
@@ -3887,8 +3868,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
-          "find": "            out.is_some() == (serving == Some(self.group().1) && acknowledged <= self.group().0),",
-          "replace": "            out.is_some() == (serving == Some(self.group().1)),"
+          "find": "(serving == Some(self.group().tenure()) && acknowledged.0 <= self.group().end().0),",
+          "replace": "(serving == Some(self.group().tenure())),"
         }
       ],
       "expect": [
@@ -4105,8 +4086,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/acknowledged.rs",
-          "find": "if at != stored_at || !same_commit(&frame.commit, &held) { return false; }",
-          "replace": "if at != stored_at { return false; }"
+          "find": "if at.0 != stored_at.0 || !same_commit(&frame.commit, &held) { return false; }",
+          "replace": "if at.0 != stored_at.0 { return false; }"
         }
       ],
       "expect": [
@@ -4121,7 +4102,7 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/acknowledged.rs",
-          "find": "if at != stored_at || !same_commit(&frame.commit, &held) { return false; }",
+          "find": "if at.0 != stored_at.0 || !same_commit(&frame.commit, &held) { return false; }",
           "replace": "if !same_commit(&frame.commit, &held) { return false; }"
         }
       ],
@@ -4153,8 +4134,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/acknowledged.rs",
-          "find": "Settled { before: self.before(), through: self.cut.through, epoch: self.cut.epoch }",
-          "replace": "Settled { before: self.cut.through, through: self.cut.through, epoch: self.cut.epoch }"
+          "find": "database: self.cut.database, before: self.before(), through",
+          "replace": "database: self.cut.database, before: self.cut.through, through"
         }
       ],
       "expect": [
@@ -4169,8 +4150,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
-          "find": "group.epoch() == self.epoch && acknowledged == self.through {",
-          "replace": "group.epoch() == self.epoch {"
+          "find": "if acknowledged.0 == self.group.through().0 { Some(Released { group: self.group }) } else { None }",
+          "replace": "Some(Released { group: self.group })"
         }
       ],
       "expect": [
@@ -4181,18 +4162,53 @@
         }
       ]
     },
-    "release_another_writers_group": {
+    "confirm_another_databases_group": {
+      "defect": "A group kept in one database is confirmed by ownership of a group at the same positions and epoch in another one.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
-          "find": "if group.through() == self.through && group.epoch() == self.epoch && acknowledged",
-          "replace": "if group.through() == self.through && acknowledged"
+          "file": "rust/crates/writer/src/acknowledged.rs",
+          "find": "self.database.same(other.database) && self.before.0",
+          "replace": "self.before.0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
-          "function": "released",
+          "file": "rust/crates/writer/src/acknowledged.rs",
+          "function": "same",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "answer_another_databases_receipt": {
+      "defect": "A receipt that names another database is answered from this group because the positions agree.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
+          "find": "original_at(released.database().0, version)",
+          "replace": "original_at(receipt.basis.database.0, version)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
+          "function": "acknowledged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "answer_unappended_of_another_database": {
+      "defect": "A decision judged at a cut of another database is answered because its version is at or below this end.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
+          "find": "{ cut.database.same(self.cut.database) && self.reaches(cut.version) }",
+          "replace": "{ self.reaches(cut.version) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
+          "function": "covers",
           "category": "postcondition not satisfied"
         }
       ]
@@ -4201,8 +4217,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
-          "find": "self.before < position && position <= self.through",
-          "replace": "self.before <= position && position <= self.through"
+          "find": "self.group.before().0 < position.0 && position.0",
+          "replace": "self.group.before().0 <= position.0 && position.0"
         }
       ],
       "expect": [
@@ -4217,7 +4233,7 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
-          "find": " || !released.holds(position as u64) { return None; }",
+          "find": " || !released.holds(Lsn(position as u64)) { return None; }",
           "replace": " { return None; }"
         }
       ],
@@ -4233,8 +4249,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
-          "find": "if !receipt.original_at(database, version) { return None; }",
-          "replace": "if !receipt.basis.is_at(database, version) { return None; }"
+          "find": "if !receipt.original_at(released.database().0, version) { return None; }",
+          "replace": "if !receipt.basis.is_at(released.database().0, version) { return None; }"
         }
       ],
       "expect": [
@@ -4359,8 +4375,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
-          "find": "{ version <= self.version }",
-          "replace": "{ version <= self.version || version - 1 == self.version }"
+          "find": "{ version.0 <= self.cut.version.0 }",
+          "replace": "{ version.0 <= self.cut.version.0 || version.0 - 1 == self.cut.version.0 }"
         }
       ],
       "expect": [
@@ -4375,7 +4391,7 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
-          "find": "if !receipt.replayed && acknowledged.reaches(receipt.basis.position()) { Ok",
+          "find": "if !receipt.replayed && acknowledged.covers(receipt.basis) { Ok",
           "replace": "if !receipt.replayed { Ok"
         }
       ],
@@ -4391,7 +4407,7 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
-          "find": "        &&& released.positions().0 < receipt.basis.version.0 - offset <= released.positions().1\n",
+          "find": "        &&& released.group().start().0 < receipt.basis.version.0 - offset <= released.group().end().0\n",
           "replace": ""
         }
       ],

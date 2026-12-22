@@ -2,17 +2,20 @@
 //! The interior identity and stored-byte charge follow the write through Apply.
 //! Only the last accepted record supplies the distinct read-back hash.
 //! [`stored`] compares each frame with the record the log settled at its place, by position and plaintext commitment.
+//! [`Settled`] is the permanent evidence of the group (`dev/architecture/evidence.md`).
 
 #![allow(unexpected_cfgs)]
 
+use logkeeper_contract::Lsn;
 use rtdb_log::segment_log::retained_charge;
+use rtdb_value::coord::{DatabaseId, WriterEpoch};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 pub struct Cut {
-    pub log_number: u128,
-    pub epoch: u64,
-    pub through: u64,
+    pub database: DatabaseId,
+    pub epoch: WriterEpoch,
+    pub through: Lsn,
 }
 
 pub(crate) struct Frame<W> {
@@ -40,33 +43,44 @@ pub struct Acknowledged<W> {
     tail: [u8; 32],
 }
 
-/// The interval and writer epoch of one acknowledged group. Only [`Acknowledged::settled`] forms it, so a value names
-/// entries the log acknowledged. It outlives the frames, which Apply consumes.
+/// The log of `database` holds the group after `before` through `through`, written at `epoch`. Only
+/// [`Acknowledged::settled`] forms it. It stays true, so it may be copied, and it outlives the frames, which Apply consumes.
+/// It names no segment: the positions of a log go on over a roll, and one group can lie on both sides of it.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
 pub(crate) struct Settled {
-    before: u64,
-    through: u64,
-    epoch: u64,
+    database: DatabaseId,
+    before: Lsn,
+    through: Lsn,
+    epoch: WriterEpoch,
 }
 
 #[cfg(verus_keep_ghost)]
 verus! {
     impl Settled {
-        /// The position before the first entry, the last entry's position, and the epoch.
-        pub(crate) closed spec fn group(&self) -> (u64, u64, u64) { (self.before, self.through, self.epoch) }
+        pub(crate) closed spec fn owner(&self) -> DatabaseId { self.database }
+        /// The position before the first entry.
+        pub(crate) closed spec fn start(&self) -> Lsn { self.before }
+        /// The last entry's position.
+        pub(crate) closed spec fn end(&self) -> Lsn { self.through }
+        pub(crate) closed spec fn tenure(&self) -> WriterEpoch { self.epoch }
     }
 
+    /// The position a frame is appended at and the epoch its entry is written under.
+    pub(crate) type Stamp = (Lsn, WriterEpoch);
+
     /// `read` returns the position and the plaintext commitment that `model` names for each record.
-    pub(crate) open spec fn reads<R, Read: Fn(&R) -> (u64, [u8; 32])>(
-        records: Seq<R>, read: Read, model: spec_fn(R) -> (u64, [u8; 32]),
+    pub(crate) open spec fn reads<R, Read: Fn(&R) -> (Lsn, [u8; 32])>(
+        records: Seq<R>, read: Read, model: spec_fn(R) -> (Lsn, [u8; 32]),
     ) -> bool {
         &&& forall|i: int| 0 <= i < records.len() ==> #[trigger] call_requires(read, (&records[i],))
-        &&& forall|i: int, reply: (u64, [u8; 32])| 0 <= i < records.len()
+        &&& forall|i: int, reply: (Lsn, [u8; 32])| 0 <= i < records.len()
             && #[trigger] call_ensures(read, (&records[i],), reply) ==> reply == model(records[i])
     }
 
     /// Frame `i` is the record at place `i`: the same position and the same commitment.
     pub(crate) open spec fn same_records<W, R>(
-        frames: Seq<Frame<W>>, stamps: Seq<(u64, u64)>, records: Seq<R>, model: spec_fn(R) -> (u64, [u8; 32]),
+        frames: Seq<Frame<W>>, stamps: Seq<Stamp>, records: Seq<R>, model: spec_fn(R) -> (Lsn, [u8; 32]),
     ) -> bool {
         &&& frames.len() == records.len()
         &&& forall|i: int| 0 <= i < frames.len() ==>
@@ -80,16 +94,16 @@ verus! {
 
         #[verifier::type_invariant]
         closed spec fn positive_interval(&self) -> bool {
-            0 < self.frames@.len() <= self.cut.through
+            0 < self.frames@.len() <= self.cut.through.0
         }
     }
 
-    pub(crate) open spec fn projects<W, Project: Fn(&W) -> (u64, u64)>(
-        frames: Seq<Frame<W>>, project: Project, stamps: Seq<(u64, u64)>,
+    pub(crate) open spec fn projects<W, Project: Fn(&W) -> (Lsn, WriterEpoch)>(
+        frames: Seq<Frame<W>>, project: Project, stamps: Seq<Stamp>,
     ) -> bool {
         &&& frames.len() == stamps.len()
         &&& forall|i: int| 0 <= i < frames.len() ==> #[trigger] call_requires(project, (&frames[i].write,))
-        &&& forall|i: int, reply: (u64, u64)| 0 <= i < frames.len()
+        &&& forall|i: int, reply: Stamp| 0 <= i < frames.len()
             && #[trigger] call_ensures(project, (&frames[i].write,), reply) ==> reply == stamps[i]
     }
 
@@ -105,10 +119,10 @@ verus! {
                 b == relation(frames[i].write, waiters[i])
     }
 
-    pub(crate) open spec fn contiguous(cut: Cut, stamps: Seq<(u64, u64)>) -> bool {
-        &&& 0 < stamps.len() <= cut.through
+    pub(crate) open spec fn contiguous(cut: Cut, stamps: Seq<Stamp>) -> bool {
+        &&& 0 < stamps.len() <= cut.through.0
         &&& forall|i: int| 0 <= i < stamps.len() ==> {
-            &&& (#[trigger] stamps[i]).0 == cut.through - stamps.len() + 1 + i
+            &&& (#[trigger] stamps[i]).0.0 == cut.through.0 - stamps.len() + 1 + i
             &&& stamps[i].1 == cut.epoch
         }
     }
@@ -160,31 +174,34 @@ impl<W> Acknowledged<W> {
 
     /// The open lower endpoint exists even for a group ending at u64::MAX.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out + self.frame_values().len() == self.cut_value().through,
-        out < self.cut_value().through,
+        out.0 + self.frame_values().len() == self.cut_value().through.0,
+        out.0 < self.cut_value().through.0,
     ))]
-    pub(crate) fn before(&self) -> u64 {
+    pub(crate) fn before(&self) -> Lsn {
         #[cfg(verus_keep_ghost)]
         proof! { use_type_invariant(self); }
-        self.cut.through - self.frames.len() as u64
+        Lsn(self.cut.through.0 - self.frames.len() as u64)
     }
 
     /// The group this value acknowledges.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out.group().0 + self.frame_values().len() == self.cut_value().through,
-        out.group().0 < out.group().1,
-        out.group().1 == self.cut_value().through, out.group().2 == self.cut_value().epoch,
+        out.start().0 + self.frame_values().len() == self.cut_value().through.0,
+        out.start().0 < out.end().0,
+        out.end() == self.cut_value().through, out.tenure() == self.cut_value().epoch,
+        out.owner() == self.cut_value().database,
     ))]
     pub(crate) fn settled(&self) -> Settled {
-        Settled { before: self.before(), through: self.cut.through, epoch: self.cut.epoch }
+        Settled {
+            database: self.cut.database, before: self.before(), through: self.cut.through, epoch: self.cut.epoch,
+        }
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out == (self.cut_value().epoch == epoch && self.cut_value().through == through
             && self.frame_values().len() == count),
     ))]
-    pub(crate) fn confirms(&self, epoch: u64, through: u64, count: usize) -> bool {
-        self.cut.epoch == epoch && self.cut.through == through && self.frames.len() == count
+    pub(crate) fn confirms(&self, epoch: WriterEpoch, through: Lsn, count: usize) -> bool {
+        self.cut.epoch.0 == epoch.0 && self.cut.through.0 == through.0 && self.frames.len() == count
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -197,14 +214,24 @@ impl<W> Acknowledged<W> {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Settled {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.group().0))]
-    pub(crate) fn before(&self) -> u64 { self.before }
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.start()))]
+    pub(crate) fn before(&self) -> Lsn { self.before }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.group().1))]
-    pub(crate) fn through(&self) -> u64 { self.through }
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.end()))]
+    pub(crate) fn through(&self) -> Lsn { self.through }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.group().2))]
-    pub(crate) fn epoch(&self) -> u64 { self.epoch }
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.tenure()))]
+    pub(crate) fn epoch(&self) -> WriterEpoch { self.epoch }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.owner()))]
+    pub(crate) fn database(&self) -> DatabaseId { self.database }
+
+    /// Whether both name one group of one database.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (*self == *other)))]
+    pub(crate) fn same(&self, other: &Self) -> bool {
+        self.database.same(other.database) && self.before.0 == other.before.0 && self.through.0 == other.through.0
+            && self.epoch.0 == other.epoch.0
+    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (*left == *right)))]
@@ -218,13 +245,13 @@ fn same_commit(left: &[u8; 32], right: &[u8; 32]) -> bool {
 /// Whether the frames are exactly the records the log settled, in order. The position and the epoch of a frame say
 /// which entry was judged; only the commitment says that this entry's bytes are the ones the keepers hold.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(stamps): Ghost<Seq<(u64, u64)>>, Ghost(model): Ghost<spec_fn(R) -> (u64, [u8; 32])>
+    with Ghost(stamps): Ghost<Seq<Stamp>>, Ghost(model): Ghost<spec_fn(R) -> (Lsn, [u8; 32])>
     requires
         projects(frames@, project, stamps),
         reads(records@, read, model),
     ensures out == same_records(frames@, stamps, records@, model),
 ))]
-pub(crate) fn stored<W, R, Project: Fn(&W) -> (u64, u64), Read: Fn(&R) -> (u64, [u8; 32])>(
+pub(crate) fn stored<W, R, Project: Fn(&W) -> (Lsn, WriterEpoch), Read: Fn(&R) -> (Lsn, [u8; 32])>(
     frames: &[Frame<W>], records: &[R], project: Project, read: Read,
 ) -> bool {
     if frames.len() != records.len() { return false; }
@@ -249,43 +276,45 @@ pub(crate) fn stored<W, R, Project: Fn(&W) -> (u64, u64), Read: Fn(&R) -> (u64, 
             assert(call_ensures(read, (&records@[i as int],), (stored_at, held)));
             assert(model(records@[i as int]) == (stored_at, held));
         }
-        if at != stored_at || !same_commit(&frame.commit, &held) { return false; }
+        if at.0 != stored_at.0 || !same_commit(&frame.commit, &held) { return false; }
         i += 1;
     }
     true
 }
 
+/// Whether the entry at `at` is the one `offset` places after `next`, written under the writer's own epoch. The types keep
+/// a position out of the place of an epoch. They do not order the two positions or the two epochs.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (next > 0 && next as int + offset as int == at as int && writer_epoch == entry_epoch),
+    out == (next.0 > 0 && next.0 as int + offset as int == at.0 as int && writer == entry),
 ))]
-pub(crate) fn admits_entry(next: u64, offset: usize, at: u64, writer_epoch: u64, entry_epoch: u64) -> bool {
-    next > 0 && next.checked_add(offset as u64) == Some(at) && writer_epoch == entry_epoch
+pub(crate) fn admits_entry(next: Lsn, offset: usize, at: Lsn, writer: WriterEpoch, entry: WriterEpoch) -> bool {
+    next.0 > 0 && next.0.checked_add(offset as u64) == Some(at.0) && writer.0 == entry.0
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(stamps): Ghost<Seq<(u64, u64)>>
+    with Ghost(stamps): Ghost<Seq<Stamp>>
     requires projects(frames@, project, stamps),
     ensures
         out.is_some() == (observed == cut.through && contiguous(cut, stamps)),
         out matches Some(accepted) ==> accepted.cut_value() == cut
             && accepted.frame_values() == frames@ && accepted.tail_bytes() == tail@,
 ))]
-pub(crate) fn bind<W, Project: Fn(&W) -> (u64, u64)>(
-    cut: Cut, observed: u64, frames: Vec<Frame<W>>, tail: [u8; 32], project: Project,
+pub(crate) fn bind<W, Project: Fn(&W) -> (Lsn, WriterEpoch)>(
+    cut: Cut, observed: Lsn, frames: Vec<Frame<W>>, tail: [u8; 32], project: Project,
 ) -> Option<Acknowledged<W>> {
-    if observed != cut.through || frames.is_empty() || frames.len() as u64 > cut.through {
+    if observed.0 != cut.through.0 || frames.is_empty() || frames.len() as u64 > cut.through.0 {
         return None;
     }
-    let first = cut.through - frames.len() as u64 + 1;
+    let first = Lsn(cut.through.0 - frames.len() as u64 + 1);
     let mut i = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             projects(frames@, project, stamps),
-            0 < frames@.len() <= cut.through,
+            0 < frames@.len() <= cut.through.0,
             i <= frames@.len(),
-            first == cut.through - frames@.len() + 1,
+            first.0 == cut.through.0 - frames@.len() + 1,
             observed == cut.through,
-            forall|j: int| 0 <= j < i ==> (#[trigger] stamps[j]).0 == first + j && stamps[j].1 == cut.epoch,
+            forall|j: int| 0 <= j < i ==> (#[trigger] stamps[j]).0.0 == first.0 + j && stamps[j].1 == cut.epoch,
         decreases frames.len() - i,
     ))]
     while i < frames.len() {
@@ -304,47 +333,53 @@ pub(crate) fn bind<W, Project: Fn(&W) -> (u64, u64)>(
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (cut.log_number == log_number && cut.epoch == epoch),
+    ensures out == (cut.database == database && cut.epoch == epoch),
 ))]
-pub(crate) fn belongs_to(cut: &Cut, log_number: u128, epoch: u64) -> bool {
-    cut.log_number == log_number && cut.epoch == epoch
+pub(crate) fn belongs_to(cut: &Cut, database: DatabaseId, epoch: WriterEpoch) -> bool {
+    cut.database.same(database) && cut.epoch.0 == epoch.0
 }
 
 #[test]
 fn acknowledgment_carries_the_exact_nonempty_frame_interval() {
-    let cut = |through| Cut { log_number: 7, epoch: 5, through };
-    let frame = |at, epoch| Frame::new((at, epoch), &[0, 1, 2], [81; 32], [71; 32]);
-    let project = |write: &(u64, u64)| *write;
+    let (own, other) = (DatabaseId([7; 16]), DatabaseId([8; 16]));
+    let cut = |through| Cut { database: own, epoch: WriterEpoch(5), through: Lsn(through) };
+    let frame = |at, epoch| Frame::new((Lsn(at), WriterEpoch(epoch)), &[0, 1, 2], [81; 32], [71; 32]);
+    let project = |write: &(Lsn, WriterEpoch)| *write;
     let tail = [93; 32];
-    assert!(bind(cut(11), 10, vec![frame(11, 5)], tail, project).is_none());
-    assert!(bind(cut(11), 11, vec![], tail, project).is_none());
-    assert!(bind(cut(1), 1, vec![frame(0, 5), frame(1, 5)], tail, project).is_none());
-    assert!(bind(cut(11), 11, vec![frame(9, 5), frame(11, 5)], tail, project).is_none());
-    assert!(bind(cut(11), 11, vec![frame(10, 4), frame(11, 5)], tail, project).is_none());
-    assert!(!admits_entry(0, 0, 0, 5, 5));
+    assert!(bind(cut(11), Lsn(10), vec![frame(11, 5)], tail, project).is_none());
+    assert!(bind(cut(11), Lsn(11), vec![], tail, project).is_none());
+    assert!(bind(cut(1), Lsn(1), vec![frame(0, 5), frame(1, 5)], tail, project).is_none());
+    assert!(bind(cut(11), Lsn(11), vec![frame(9, 5), frame(11, 5)], tail, project).is_none());
+    assert!(bind(cut(11), Lsn(11), vec![frame(10, 4), frame(11, 5)], tail, project).is_none());
+    assert!(!admits_entry(Lsn(0), 0, Lsn(0), WriterEpoch(5), WriterEpoch(5)));
     let end = u64::MAX;
-    let frames = vec![frame(end - 1, 5), Frame::new((end, 5), &[], [82; 32], [72; 32])];
-    let accepted = bind(cut(end), end, frames, tail, project).unwrap();
-    assert_eq!(accepted.before(), end - 2);
+    let frames = vec![frame(end - 1, 5), Frame::new((Lsn(end), WriterEpoch(5)), &[], [82; 32], [72; 32])];
+    let accepted = bind(cut(end), Lsn(end), frames, tail, project).unwrap();
+    assert_eq!(accepted.before(), Lsn(end - 2));
     let settled = accepted.settled();
-    assert_eq!((settled.before(), settled.through(), settled.epoch()), (end - 2, end, 5));
-    assert!(accepted.confirms(5, end, 2));
-    assert!(!accepted.confirms(5, end, 1));
+    assert_eq!((settled.before(), settled.through(), settled.epoch()), (Lsn(end - 2), Lsn(end), WriterEpoch(5)));
+    assert_eq!(settled.database(), own);
+    assert!(settled.same(&accepted.settled()));
+    assert!(accepted.confirms(WriterEpoch(5), Lsn(end), 2));
+    assert!(!accepted.confirms(WriterEpoch(5), Lsn(end), 1));
     let (cut, frames, actual) = accepted.into_parts();
-    assert!(belongs_to(&cut, 7, 5));
-    assert!(!belongs_to(&cut, 8, 5));
-    assert!(!belongs_to(&cut, 7, 6));
-    assert_eq!(frames[0].write, (end - 1, 5));
+    assert!(belongs_to(&cut, own, WriterEpoch(5)));
+    assert!(!belongs_to(&cut, other, WriterEpoch(5)));
+    assert!(!belongs_to(&cut, own, WriterEpoch(6)));
+    assert_eq!(frames[0].write, (Lsn(end - 1), WriterEpoch(5)));
     assert_eq!((frames[0].charge, frames[0].digest), (3, [81; 32]));
     assert_eq!((frames[1].charge, frames[1].digest), (1, [82; 32]));
     assert_eq!(actual, tail);
+    let foreign = bind(Cut { database: other, ..cut }, Lsn(end), frames, tail, project).unwrap();
+    assert!(!settled.same(&foreign.settled()), "another database's group at the same positions and epoch");
 }
 
 #[test]
 fn an_acknowledgment_of_other_bytes_at_the_same_positions_is_not_this_groups() {
-    let project = |write: &(u64, u64)| *write;
-    let read = |record: &(u64, [u8; 32])| *record;
-    let frames = [Frame::new((10, 5), &[1], [81; 32], [1; 32]), Frame::new((11, 5), &[2], [82; 32], [2; 32])];
+    let project = |write: &(Lsn, WriterEpoch)| *write;
+    let read = |record: &(u64, [u8; 32])| (Lsn(record.0), record.1);
+    let frame = |at, digest, commit| Frame::new((Lsn(at), WriterEpoch(5)), &[1], [digest; 32], [commit; 32]);
+    let frames = [frame(10, 81, 1), frame(11, 82, 2)];
     assert!(stored(&frames, &[(10, [1; 32]), (11, [2; 32])], project, read));
     assert!(!stored(&frames, &[(10, [9; 32]), (11, [2; 32])], project, read), "an interior entry was replaced");
     assert!(!stored(&frames, &[(10, [2; 32]), (11, [1; 32])], project, read), "two entries changed places");

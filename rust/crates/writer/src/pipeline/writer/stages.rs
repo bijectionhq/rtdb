@@ -59,9 +59,9 @@ impl Published {
 
     /// The answer of the one write a serial append carried: the only original receipt under `key` at `position`.
     pub(super) fn only(self, database: &WriterCore, key: &RetryIdentity, position: Lsn) -> Option<Answer> {
-        let (id, offset) = (database.database_id(), database.require_prefix().ok()?.stream.offset);
-        let receipt = reply::unique(self.receipts, id, offset, position.0, key)?;
-        Answer::acknowledged(&self.released, receipt, id, offset)
+        let offset = database.require_prefix().ok()?.stream.offset;
+        let receipt = reply::unique(self.receipts, self.released.database().0, offset, position.0, key)?;
+        Answer::acknowledged(&self.released, receipt, offset)
     }
 
     /// A recovered prefix or reload may leave holes in the fresh answers.
@@ -69,29 +69,30 @@ impl Published {
     /// A later receipt stays pending until its own physical position is visited. Without a prefix no receipt can be
     /// placed, so every caller misses.
     pub(super) fn slots(mut self, database: &WriterCore) -> BurstAnswers {
-        let id = database.database_id();
         let offset = database.require_prefix().map_or_else(|_| { self.receipts.clear(); 0 }, |state| state.stream.offset);
         let (first, end) = self.released.interval();
         BurstAnswers {
-            slots: sparse::slots(VecDeque::from(self.receipts), first, end, id, offset),
-            released: self.released, database: id, offset,
+            slots: sparse::slots(VecDeque::from(self.receipts), first.0, end.0, self.released.database().0, offset),
+            released: self.released, offset,
         }
     }
 
     #[cfg(test)]
     pub(in crate::pipeline) fn receipts(self) -> Vec<Receipt> { self.receipts }
 
-    /// Receipts of the entries `first..=through`, as if a group of them had been published.
+    /// Receipts of `database`'s entries `first..=through`, as if a group of them had been published.
     #[cfg(test)]
-    pub(super) fn fixture((first, through): (u64, u64), receipts: Vec<Receipt>) -> Self {
+    pub(super) fn fixture(database: [u8; 16], (first, through): (u64, u64), receipts: Vec<Receipt>) -> Self {
         let frames = (first..=through)
-            .map(|at| crate::acknowledged::Frame::new(at, &[0], [1; 32], [2; 32])).collect();
-        let cut = crate::acknowledged::Cut { log_number: 1, epoch: 5, through };
-        let settled = crate::acknowledged::bind(cut, through, frames, [7; 32], |at| (*at, 5)).expect("a contiguous group").settled();
+            .map(|at| crate::acknowledged::Frame::new(Lsn(at), &[0], [1; 32], [2; 32])).collect();
+        let (epoch, through) = (WriterEpoch(5), Lsn(through));
+        let cut = crate::acknowledged::Cut { database: DatabaseId(database), epoch, through };
+        let settled = crate::acknowledged::bind(cut, through, frames, [7; 32], |at| (*at, epoch))
+            .expect("a contiguous group").settled();
         let owned = || publish_order::owned(&settled, true, true).expect("an owned group");
-        let kept = owned().installed().authorized(Some(5)).expect("the group's writer")
-            .due(through, 0).kept(None, None).expect("no pack is due");
-        let released = kept.confirmed(owned()).and_then(|confirmed| confirmed.released(&settled, through));
+        let kept = owned().installed().authorized(Some(epoch)).expect("the group's writer")
+            .due(through, Lsn(0)).kept(None, None).expect("no pack is due");
+        let released = kept.confirmed(owned()).and_then(|confirmed| confirmed.released(through));
         Self { released: released.expect("a released group"), receipts }
     }
 }
@@ -100,14 +101,13 @@ impl Published {
 pub(super) struct BurstAnswers {
     released: Released,
     slots: sparse::Slots,
-    database: [u8; 16],
     offset: i64,
 }
 
 impl BurstAnswers {
     pub(super) fn answer(&mut self, key: &RetryIdentity) -> Option<Answer> {
         let receipt = self.slots.answer(key)?;
-        Answer::acknowledged(&self.released, receipt, self.database, self.offset)
+        Answer::acknowledged(&self.released, receipt, self.offset)
     }
 }
 
@@ -127,7 +127,7 @@ impl Unsent {
     pub(super) fn awaits(&self, database: &WriterCore) -> bool {
         match self {
             Self::Judged(receipt) | Self::Waiting(receipt) if !receipt.replayed =>
-                AcknowledgedEnd::of(database).is_ok_and(|end| !end.reaches(receipt.basis.position())),
+                AcknowledgedEnd::of(database).is_ok_and(|end| !end.reaches(receipt.basis.version())),
             Self::Current(_) | Self::Judged(_) | Self::Waiting(_) => false,
         }
     }
@@ -240,15 +240,15 @@ mod tests {
         assert_eq!(staged.len(), 4);
 
         let (waiters, writes, end) = queue::drain(&mut staged, 4, 2, Append::stamp, |_| 1).unwrap();
-        assert_eq!((waiters.len(), writes.len(), end), (2, 2, 11));
+        assert_eq!((waiters.len(), writes.len(), end), (2, 2, Lsn(11)));
         assert_eq!(staged.len(), 2);
 
         let (_, writes, end) = queue::drain(&mut staged, 4, 2, Append::stamp, |_| 1).unwrap();
-        assert_eq!((writes.len(), end), (1, 12));
+        assert_eq!((writes.len(), end), (1, Lsn(12)));
         assert_eq!(staged.len(), 1);
 
         let (_, writes, end) = queue::drain(&mut staged, 1, 0, Append::stamp, |_| 1).unwrap();
-        assert_eq!((writes.len(), end), (1, 14));
+        assert_eq!((writes.len(), end), (1, Lsn(14)));
         assert!(queue::drain(&mut staged, 1, 8, Append::stamp, |_| 1).is_none());
     }
 
@@ -292,10 +292,10 @@ mod tests {
 
     #[test]
     fn applied_group_preserves_receipts_and_positions() {
-        let applied = AppliedGroup::new(Published::fixture((10, 11), Vec::new()), None);
+        let applied = AppliedGroup::new(Published::fixture([1; 16], (10, 11), Vec::new()), None);
         let (published, evidence) = applied.into_parts();
         assert!(published.receipts.is_empty());
-        assert_eq!(published.released.interval(), (10, 11));
+        assert_eq!(published.released.interval(), (Lsn(10), Lsn(11)));
         assert!(evidence.is_none());
     }
 }
