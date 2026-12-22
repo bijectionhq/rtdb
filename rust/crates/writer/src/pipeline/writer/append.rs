@@ -435,7 +435,7 @@ impl Authority {
             }))) {
                 return Err(AttemptError::BeforeAppend(rtdb_tx::transact::reservation_refused(rtdb_typed::reservation::Refusal::Expired)));
             }
-            return Err(AttemptError::Local(Anomaly::from_code(crate::errors::SHARD_LATE, "The batch missed its admission deadline")));
+            return Err(AttemptError::BeforeAppend(Anomaly::from_code(crate::errors::SHARD_LATE, "The batch missed its admission deadline")));
         }
         let append = if application_batch || frames.iter().any(|frame| frame.write.records_client_command()) {
             // Only a full stock tells erasure apart from other client work, so only then is the group read for it.
@@ -1786,13 +1786,14 @@ mod tests {
         writer.writes().publish_staged(epoch, accepted).await.unwrap();
         authority.refresh_published(writer.write_view()).unwrap();
 
-        // An admit_before at or below safe_lo is known past in true time and refuses SHARD_LATE.
+        // An admit_before at or below safe_lo is known past in true time and refuses SHARD_LATE. Nothing was sent, so the
+        // writer keeps serving.
         let mut past_safe = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
         past_safe.admit_before = Some(authority.witnessed_lower());
-        assert!(matches!(
-            authority.prepare(vec![past_safe]).await,
-            Err(AttemptError::Local(ref err)) if err.code.name == crate::errors::SHARD_LATE_NAME
-        ));
+        let Err(late) = authority.prepare(vec![past_safe]).await else { panic!("a passed deadline refuses") };
+        assert!(matches!(&late, AttemptError::BeforeAppend(error) if error.code.name == crate::errors::SHARD_LATE_NAME));
+        assert_eq!(writer.writes().append_failed(late).await.code.name, crate::errors::SHARD_LATE_NAME);
+        assert!(!writer.seat.phase.recovering());
     }
 
     /// F15-P8-3 negative control: writer prediction (`pending_lower()`) and the

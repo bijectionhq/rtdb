@@ -3601,12 +3601,16 @@ impl Writes<'_> {
 
     /// Appends file records as one acknowledged group and reports the position of the last. Every object they name was
     /// stored when the claim over them was last asked, and the claim then had the commit margin left. The claim must be this
-    /// writer's own, and its deadline is the records' last admission time.
+    /// writer's own, and its deadline is the records' last admission time. A deadline that passes before the send is
+    /// answered as a claim that is too short: the caller uploads again.
     pub(super) async fn append_files(
         &mut self, writer_epoch: AppendAuthority, files: PublishableNow<FileRecords>,
     ) -> Result<Lsn> {
         let (files, until) = self.open_claimed(writer_epoch, files)?;
-        self.append_entries(writer_epoch, files.into_entries(), until).await
+        self.append_entries(writer_epoch, files.into_entries(), until).await.map_err(|error| {
+            if error.code != crate::errors::SHARD_LATE { return error; }
+            Anomaly::from_code(crate::errors::ROOT_OVERTAKEN, "The claim on the published files ended before they were sent")
+        })
     }
 
     /// The records or the root of `ready` for an append by this writer, with the time its claim ends.
@@ -3617,7 +3621,7 @@ impl Writes<'_> {
     }
 
     /// Appends the record of a stored root and reports its position, or `None` where the claim on its object could end
-    /// within the commit margin. The applied prefix admits it first as a replay of the log will, so a root it would refuse
+    /// within the commit margin, or ended before the record was sent. The applied prefix admits it first as a replay of the log will, so a root it would refuse
     /// is refused before the append. This derives the root's image a second time per root, which can take long, so the
     /// claim is asked after it.
     pub(super) async fn append_root_record(
@@ -3632,7 +3636,10 @@ impl Writes<'_> {
         let publish = admitted.record_at(next).filter(|admitted| *admitted == named)
             .ok_or_else(|| Anomaly::from_code(crate::errors::ROOT_OVERTAKEN, "Another record took the root's position"))?;
         let record = rtdb_history::Entry::single(&rtdb_fold_persisted::sections::RootPublish(publish))?;
-        self.append_entries(writer_epoch, vec![record], until).await.map(Some)
+        match self.append_entries(writer_epoch, vec![record], until).await {
+            Err(error) if error.code == crate::errors::SHARD_LATE => Ok(None),
+            appended => appended.map(Some),
+        }
     }
 
     /// No entry is sent once a keeper has shown the time `until` past.

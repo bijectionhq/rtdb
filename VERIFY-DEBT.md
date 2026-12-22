@@ -3436,3 +3436,5 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(log): a pool keeps its hold on a database whose register shows no head. `keeps_segments_in_this_pool` answered "none", which let the pool release the hold that protects the segments on its keepers.
   Owes the build and tests of `rtdb-log`, `rtdb-cell` and `rtdb-host`. No test holds a database without a head.
 - fix(adapter): a recorded name that does not parse refuses a lifecycle act, where policy judged the database under its id. Owes the build of `rtdb-adapter-server`.
+- fix(writer): a published object's claim that ends before the send costs no recovery. Nothing was compiled or run.
+  Owes the tests of `rtdb-writer` (`witnessed_lower_subtracts_seat_max_ahead_us_before_admit_before_refusal`) and the shell `native-decisions` with its mutants. No test lets a claim end between the last question about it and the append.
