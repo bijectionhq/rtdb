@@ -2177,3 +2177,7 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes nothing to run; the Verus trust-site scan it cites is a source scan.
 - refactor(writer): the residual pre-barrier sweep's cursor decision is reclaim-ledger retirement.rs sweep_step (verified in reclaim_kernel).
   Owes Verus reclaim_kernel (baseline + sweep_settles_dirty, sweep_carries_dirty_wrap), cargo -p rtdb-reclaim-ledger -p rtdb-writer.
+
+- fix(cell): refuse to fork, restore or succeed a database whose class is unrecorded.
+  Owes `cargo test --locked -p rtdb-cell-records -p rtdb-cell -p rtdb-adapter-server -p rtdb-host` and the `suspension` shell gate.
+  Fixtures that rebuild a database without a birth record now fail; those found by reading were given one.

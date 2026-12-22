@@ -1151,7 +1151,12 @@ async fn a_cells_named_census_lists_its_cell_pool_catalog_root_beside_installati
     let unrecorded = records.class(&cell, Db(Uuid::from_u128(0x02))).await.unwrap_err();
     assert_eq!(unrecorded.code, crate::errors::CLASS_UNRECORDED);
     records.require_rebuildable(&cell, installation).await.unwrap();
+    records.refuse_ledger_rebuild(&cell, installation).await.unwrap();
     assert_eq!(records.require_rebuildable(&cell, ledger).await.unwrap_err().code, crate::errors::LEDGER_CLASS);
+    assert_eq!(records.refuse_ledger_rebuild(&cell, ledger).await.unwrap_err().code, crate::errors::LEDGER_CLASS);
+    let unborn = Db(Uuid::from_u128(0x02));
+    assert_eq!(records.require_rebuildable(&cell, unborn).await.unwrap_err().code, crate::errors::CLASS_UNRECORDED);
+    records.refuse_ledger_rebuild(&cell, unborn).await.unwrap();
     assert_eq!(records.named_databases(&Cell::new("empty")).await.unwrap(), Vec::<Db>::new());
 }
 

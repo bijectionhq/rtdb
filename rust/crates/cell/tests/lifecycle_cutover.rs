@@ -812,8 +812,9 @@ async fn quarantine_blocks_split_terminal_seal() {
 
 #[tokio::test]
 async fn restore_returns_cut_proof_receipt_handles_at_head_and_refuses_while_suspended() {
-    let (_, heads, _, _, desk) = harness();
+    let (records, heads, _, _, desk) = harness();
     let db = Db(Uuid::from_u128(400));
+    records.create_named(&Cell::new("c1"), db, &NamedRecord::new("orders")).await.unwrap();
     heads.insert_live(db, 4, 15, 3);
     let caller = CallerScope::Pool { principal: "alice".into(), pool: Pool::new("p1") };
 
@@ -883,6 +884,7 @@ async fn restore_returns_cut_proof_receipt_handles_at_head_and_refuses_while_sus
         .and_then(|s| s.step(rtdb_cell_records::standing::StandingEvent::CompleteSuspend { identity: id, cut }))
         .unwrap();
     heads.heads.lock().insert(suspended_db, (2, 5, 1, standing));
+    records.create_named(&Cell::new("c1"), suspended_db, &NamedRecord::new("orders")).await.unwrap();
     let susp_key = ReceiptKey { issued_at_millis: 4_020, principal: "alice".into(), key: "rest-susp".into() };
     let err = desk
         .admit(
@@ -908,6 +910,7 @@ async fn restore_returns_cut_proof_receipt_handles_at_head_and_refuses_while_sus
 async fn an_applied_restore_replays_its_unfinished_receipt_after_suspension() {
     let (records, heads, acts, _, desk) = harness();
     let db = Db(Uuid::from_u128(402));
+    records.create_named(&Cell::new("c1"), db, &NamedRecord::new("orders")).await.unwrap();
     let pool = Pool::new("p1");
     let caller = CallerScope::Pool { principal: "alice".into(), pool: pool.clone() };
     let key = ReceiptKey { issued_at_millis: 4_000, principal: "alice".into(), key: "restore-before-suspend".into() };
@@ -946,6 +949,7 @@ async fn discard_fork_checks_parent_cut_filter_feed_key_and_handles_born_child()
     let (records, heads, _, _, desk) = harness();
     let parent = Db(Uuid::from_u128(500));
     let child = Db(Uuid::from_u128(501));
+    records.create_named(&Cell::new("c1"), parent, &NamedRecord::new("orders")).await.unwrap();
     heads.insert_live(parent, 3, 20, 1);
 
     let caller = CallerScope::Pool { principal: "alice".into(), pool: Pool::new("p1") };

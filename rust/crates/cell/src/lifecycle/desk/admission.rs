@@ -131,9 +131,9 @@ impl LifecycleDesk {
             return self.settle_pool_move(name, from_pool, to_pool, db, route_generation, receipt_key, now_millis, fingerprint, budget).await;
         }
 
-        // A ledger is never re-created from an earlier cut: refused before any receipt or act.
+        // A ledger is never re-created from an earlier cut: refused before any receipt or act. The act requires the birth record.
         if let Some(rebuilt) = request.base_rebuilds() {
-            self.records.require_rebuildable(&self.cell, rebuilt).await?;
+            self.records.refuse_ledger_rebuild(&self.cell, rebuilt).await?;
         }
 
         let planned = request.plan_receipt(self.entropy())?;

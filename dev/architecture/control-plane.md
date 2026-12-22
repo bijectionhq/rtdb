@@ -84,7 +84,9 @@ The source marker removes only the invitation generations, fired entry tags, and
 `rtdb-cell-records` records each database's `DatabaseClass` (`Data` or `Ledger`) immutably in its create-only name-binding `NamedRecord`, from `CreateRequest.class`.
 The first writer signs the same class in the database's birth header, which `Birth::Created` carries.
 `ServingScope` answers the recorded class and that signed birth, and refuses when the two differ.
-A database without a birth record has no known class: `ServingScope` and `ConfirmScopes` fail and never answer `Data`.
+A database without a birth record has no known class: `ServingScope` and `ConfirmScopes` fail and never answer `Data`, and a fork, restore or declared loss of it is refused `rtdb.multi/class-unrecorded` by the act.
+Every birth writes the record, though a birth interrupted before it, and a region replacement until its admission, has a head and no record.
+Disposal deletes the record, so the desk reads the receipt of a repeated request before the act looks for it.
 `rtdb_adapter_api::evidence::reply::ReplyVerifier::database_class` lets a caller refuse a wrong class on reopen from the reply and the cell's certificate authority.
 A ledger database is never forked, restored, rewound or succeeded after a declared loss: the control process and the pool node both refuse those acts `LEDGER_CLASS`, answered `Refusal.ledger_class`.
 The control plane enforces the shared `MAX_FORK_FILTER_ENTRIES = 64` bound from `rtdb-value::fork_filter`.

@@ -1496,6 +1496,8 @@ rule RefuseLedgerRebuild {
     -- A fork or prepared fork whose parent is a ledger, a restore or rewind of a ledger (with or without keep_undone), and a declared loss of a ledger are refused LedgerClass before any effect.
     -- LifecycleDesk refuses any request whose rebuilt database is a ledger before writing a receipt or dispatching an act.
     -- LifecycleActs checks the same ledger rule itself on the pool node, so every fork, restore, and declared-loss path is refused identically.
+    -- A database without a birth record may be a ledger, so the act refuses it ClassUnrecorded before any effect.
+    -- Disposal deletes the birth record, so LifecycleDesk leaves an absent one to the request's receipt, which can still replay a settled answer, and to the act.
     -- No fork child, kept fork, or loss successor is ever made from a ledger's state, and a lost ledger is never succeeded: an operator drops it.
     when: RebuildRequested(db)
     requires: db.class == ledger

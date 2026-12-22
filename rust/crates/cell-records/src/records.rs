@@ -815,6 +815,14 @@ pub struct ControlRecords {
     route_appender: Option<Arc<RouteAppends>>,
 }
 
+fn rebuildable(db: Db, class: DatabaseClass) -> Result<()> {
+    match class {
+        DatabaseClass::Data => Ok(()),
+        DatabaseClass::Ledger => Err(Anomaly::from_code(crate::errors::LEDGER_CLASS,
+            format!("{db} is a ledger database: it is never forked, restored, rewound or succeeded"))),
+    }
+}
+
 impl ControlRecords {
     pub fn new(space: RegisterSpace) -> Self {
         Self::on(RegisterStore::new(space))
@@ -933,12 +941,15 @@ impl ControlRecords {
     }
 
     /// Refuses [`crate::errors::LEDGER_CLASS`] an act that would re-create `db`'s state from an earlier cut when `db` is a ledger.
-    /// A ledger's birth record precedes its head, so an absent record names no ledger.
+    /// A database without a birth record refuses [`crate::errors::CLASS_UNRECORDED`]: it may be a ledger.
     pub async fn require_rebuildable(&self, cell: &Cell, db: Db) -> Result<()> {
-        match self.named(cell, db).await?.map(|named| named.value.class) {
-            Some(DatabaseClass::Data) | None => Ok(()),
-            Some(DatabaseClass::Ledger) => Err(Anomaly::from_code(crate::errors::LEDGER_CLASS, format!("{db} is a ledger database: it is never forked, restored, rewound or succeeded"))),
-        }
+        rebuildable(db, self.class(cell, db).await?)
+    }
+
+    /// The part of [`Self::require_rebuildable`] a request answers before its receipt is read. Disposal deletes a birth record,
+    /// so an absent one leaves the request to its receipt, which may hold a settled answer, and then to the act.
+    pub async fn refuse_ledger_rebuild(&self, cell: &Cell, db: Db) -> Result<()> {
+        self.named(cell, db).await?.map_or(Ok(()), |named| rebuildable(db, named.value.class))
     }
 
     pub async fn binding(&self, cell: &Cell, db: Db) -> Result<Option<DatabaseBinding>> {

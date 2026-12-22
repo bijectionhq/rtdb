@@ -835,6 +835,18 @@ async fn fork_records_its_parent_cut_and_a_restore_with_keep_as_forks_before_it_
     let (trace, acts, records, _) = harness((4, 10, Standing::default()));
     let parent = Db(Uuid::from_u128(30));
     let kept = Db(Uuid::from_u128(31));
+    let restore = |target_position| LifecycleAct::Restore {
+        custody_edep: None, db: parent, target_position, keep_as: Some((name("orders-before"), kept)),
+        window: Duration::from_secs(60), retry_digest: [1; 32],
+    };
+    let fork = LifecycleAct::Fork {
+        custody_edep: None, child: name("orders-before"), db: kept, parent, cut_position: 6, filter: None, window: Duration::from_secs(60),
+    };
+    for unrecorded in [fork, restore(6)] {
+        assert_eq!(acts.act(unrecorded).await.unwrap_err().code, rtdb_cell_records::errors::CLASS_UNRECORDED);
+    }
+    assert!(trace.events.lock().is_empty(), "a database of unknown class is never rebuilt");
+    records.create_named(acts.cell(), parent, &rtdb_cell_records::records::NamedRecord::new("orders")).await.unwrap();
 
     let restored = acts
         .act(LifecycleAct::Restore {
@@ -870,8 +882,9 @@ async fn fork_records_its_parent_cut_and_a_restore_with_keep_as_forks_before_it_
 
 #[tokio::test]
 async fn restore_due_report_is_sealed_at_the_confirmed_marker_lsn() {
-    let (trace, acts, _, _) = harness((4, 10, Standing::default()));
+    let (trace, acts, records, _) = harness((4, 10, Standing::default()));
     let db = Db(Uuid::from_u128(31));
+    records.create_named(acts.cell(), db, &rtdb_cell_records::records::NamedRecord::new("orders")).await.unwrap();
     *trace.restore_marker_lsn.lock() = Some(11);
 
     acts.restore(db, Version(6), None, Duration::from_secs(60), [1; 32], None).await.unwrap();
@@ -885,6 +898,7 @@ async fn restore_judges_the_target_and_kept_fork_on_the_recorded_version_line() 
     let db = Db(Uuid::from_u128(31));
     let kept = Db(Uuid::from_u128(32));
     let window = Duration::from_secs(60);
+    records.create_named(acts.cell(), db, &rtdb_cell_records::records::NamedRecord::new("orders")).await.unwrap();
     *trace.restore_frontier.lock() = Some(Version(50));
     *trace.restore_marker_lsn.lock() = Some(11);
 
