@@ -12,7 +12,7 @@
               "String::new", "String::with_capacity", "HashMap::new", "BTreeMap::new", "HashSet::new", "BTreeSet::new",
               "VecDeque::new", "Mutex::new", "RwLock::new", "Cell::new", "RefCell::new", "mem::take", "mem::replace",
               "mem::swap", "Duration::from_secs", "Duration::from_millis", "Duration::from_micros",
-              "Duration::from_nanos", "Bytes::from_static", "Bytes::new", "PhantomData::default"],
+              "Duration::from_nanos", "Bytes::from_static", "Bytes::new", "PhantomData::default", "io::Error::new", "io::Error::other"],
     "methods": ["clone", "as_ref", "as_mut", "borrow", "borrow_mut", "as_slice", "as_str", "as_bytes", "as_path",
                 "to_vec", "to_owned", "into", "iter", "iter_mut", "into_iter", "into_inner", "cloned", "copied",
                 "by_ref", "as_deref"],

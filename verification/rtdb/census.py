@@ -278,6 +278,81 @@ def impl_trait(code: str, pos: int) -> str:
     return m.group(1) if m else ""
 
 
+IMPL = re.compile(r"\bimpl\b")
+STRUCT = re.compile(r"\bstruct\s+([A-Za-z_][A-Za-z0-9_]*)")
+# Wrappers a field's methods reach through (Deref, or a lock guard the scan read as trusted).
+FIELD_WRAPPERS = {"Arc", "Rc", "Box", "Mutex", "RwLock", "Cell", "RefCell", "OnceLock", "OnceCell"}
+
+
+def skip_generics(head: str) -> str:
+    """`head` without a leading `<...>` (an impl's own generics)."""
+    h = head.lstrip()
+    if not h.startswith("<"):
+        return h
+    depth = 0
+    for j, c in enumerate(h):
+        depth += {"<": 1, ">": -1}.get(c, 0)
+        if depth == 0:
+            return h[j + 1:]
+    return ""
+
+
+def type_name(text: str) -> str:
+    """The type a type expression names, through references and FIELD_WRAPPERS: the
+    last path segment (`&mut store::Holdoffs<K>` -> `Holdoffs`, `Arc<Mutex<X>>` -> `X`)."""
+    while True:
+        m = re.match(r"\s*(?:&\s*(?:'[A-Za-z_]\w*\s+)?(?:mut\s+)?)?(?:dyn\s+)?"
+                     r"((?:[A-Za-z_]\w*\s*::\s*)*)([A-Za-z_]\w*)\s*(<)?", text)
+        if not m:
+            return ""
+        if m.group(2) in FIELD_WRAPPERS and m.group(3):
+            text = text[m.end():]
+            continue
+        return m.group(2)
+
+
+def impl_owners(code: str) -> list[tuple[int, int, str]]:
+    """(open brace, close brace, self type) of each `impl` block."""
+    out = []
+    for m in IMPL.finditer(code):
+        brace = code.find("{", m.end())
+        semi = code.find(";", m.end())
+        if brace < 0 or 0 <= semi < brace:
+            continue
+        head = skip_generics(code[m.end():brace])
+        head = re.split(r"\bwhere\b", head)[0]
+        target = re.search(r"\bfor\s+(.*)$", head, re.S)
+        out.append((brace, matching(code, brace), type_name(target.group(1) if target else head)))
+    return out
+
+
+def struct_fields(code: str) -> dict[str, dict[str, str]]:
+    """Each braced struct of a file: field name -> the type it names (see type_name)."""
+    out: dict[str, dict[str, str]] = {}
+    for m in STRUCT.finditer(code):
+        brace = code.find("{", m.end())
+        semi = code.find(";", m.end())
+        if brace < 0 or 0 <= semi < brace or "(" in code[m.end():brace]:
+            continue
+        body, depth, part, parts = code[brace + 1:matching(code, brace)], 0, "", []
+        for c in body:
+            depth += {"<": 1, "(": 1, "[": 1, "{": 1, ">": -1, ")": -1, "]": -1, "}": -1}.get(c, 0)
+            if c == "," and depth == 0:
+                parts.append(part)
+                part = ""
+            else:
+                part += c
+        parts.append(part)
+        fields = {}
+        for field in parts:
+            f = re.match(r"\s*(?:#\[[^\]]*\]\s*)*(?:pub\s*(?:\([^)]*\))?\s*)?([a-z_][A-Za-z0-9_]*)\s*:(?!:)(.*)$",
+                         field, re.S)
+            if f:
+                fields[f.group(1)] = type_name(f.group(2))
+        out[m.group(1)] = fields
+    return out
+
+
 def scan(text: str, impl_contracts: dict | None = None) -> dict:
     """`impl_contracts` maps an attribute macro that emits its impl inside `verus!`
     to {trait: [methods whose contract the trait declares]}."""
@@ -321,6 +396,13 @@ def scan(text: str, impl_contracts: dict | None = None) -> dict:
     def inside(pos):
         return [r for r in regions if r.start < pos < r.end]
 
+    owners = impl_owners(code)
+    fields = struct_fields(code)
+
+    def owner_at(pos):
+        enclosing = [o for o in owners if o[0] < pos < o[1]]
+        return max(enclosing)[2] if enclosing else None
+
     items = []
     for kind, pattern in (("fn", FN), ("enum", ENUM)):
         for m in pattern.finditer(code):
@@ -360,6 +442,8 @@ def scan(text: str, impl_contracts: dict | None = None) -> dict:
                 "contract": contract,
                 "body": body,
                 "sig": sig,
+                "owner": owner_at(m.start()) if kind == "fn" else None,
+                "fields": fields.get(owner_at(m.start()) or "", {}) if kind == "fn" else {},
             })
     return {"items": items, "gated_mods": gated_mods}
 
@@ -815,6 +899,16 @@ def library_imports(code: str, is_local) -> set[str]:
     return names
 
 
+def receiver(inner: str, dot: int) -> str | None:
+    """The receiver of the method call whose `.` is at `dot`: `self`, `field:<name>` for
+    `self.<name>`, or None when the source does not name it this simply."""
+    head = inner[:dot].rstrip()
+    m = re.search(r"(?:(?<![.\w:])self\s*\.\s*([A-Za-z_][A-Za-z0-9_]*)|(?<![.\w:])(self))$", head)
+    if not m:
+        return None
+    return "self" if m.group(2) else "field:" + m.group(1)
+
+
 def glue_calls(item: dict, config: dict, imported: set[str] = frozenset(), is_local=lambda root: False,
                locks: bool = False):
     """The calls of a branch-free body as (qualifier, name), or None if the body decides.
@@ -869,7 +963,7 @@ def glue_calls(item: dict, config: dict, imported: set[str] = frozenset(), is_lo
         while j >= 0 and inner[j].isspace():
             j -= 1
         if j >= 0 and inner[j] == ".":
-            calls.append((".", name))
+            calls.append((".", name, receiver(inner, j)))
             continue
         if j >= 1 and inner[j - 1:j + 1] == "::":
             q = re.search(r"([A-Za-z_][A-Za-z0-9_]*)\s*$", inner[:j - 1])
@@ -877,18 +971,23 @@ def glue_calls(item: dict, config: dict, imported: set[str] = frozenset(), is_lo
             path = inner[max(0, j - 200):j - 1]
             root = re.search(r"(?:^|[^A-Za-z0-9_:])([A-Za-z_][A-Za-z0-9_]*)(?:\s*::\s*[A-Za-z_][A-Za-z0-9_]*)*\s*$", path)
             root = root.group(1) if root else q
+            segs = re.search(r"((?:[A-Za-z_][A-Za-z0-9_]*\s*::\s*)*[A-Za-z_][A-Za-z0-9_]*)\s*$", inner[:j - 1])
+            segs = re.sub(r"\s+", "", segs.group(1)) if segs else q
             if root in imported or root in ("std", "core", "alloc") or (
                     "::" in path[-80:] and root not in ("crate", "super", "self", "Self") and not is_local(root)):
-                calls.append(("use:" + q, name))  # a library path
+                calls.append(("use:" + segs, name, None))  # a library path
             else:
-                calls.append((q, name))
+                calls.append((q, name, None))
             continue
         if name in bound or (j >= 0 and inner[j] in ")]"):
             return None  # a call through a local value
-        calls.append(("use" if name in imported else "", name))
+        calls.append(("use" if name in imported else "", name, None))
     if re.search(r"[)\]]\s*\(", inner):
         return None  # a call through a computed value
     return calls
+
+
+RESOLUTION: Counter = Counter()  # callees of glue candidates resolved by type or file, or by name only
 
 
 def mechanical_glue(rows, config: dict, repo: "Repo") -> None:
@@ -908,6 +1007,39 @@ def mechanical_glue(rows, config: dict, repo: "Repo") -> None:
             if not (r["tier"] == "trusted" and r["status"] == "trusted"):  # library side: see trusted lists
                 covered_names[r["name"]].append(r)
     trusted_paths = {tuple(entry.split("::")) for entry in config.get("paths", [])}
+
+    def path_trusted(segs: str, name: str) -> bool:
+        """A library path is listed when an entry's segments end the call's path."""
+        segs = tuple(segs.split("::"))
+        return any(e[-1] == name and len(e) - 1 <= len(segs) and segs[len(segs) - len(e) + 1:] == e[:-1]
+                   for e in trusted_paths)
+    by_owner: dict[tuple[str, str], list] = defaultdict(list)
+    free: dict[tuple[str, str], list] = defaultdict(list)
+    for defs in covered_names.values():
+        for d in defs:
+            owner = d["item"].get("owner")
+            if owner:
+                by_owner[(owner, d["name"])].append(d)
+            else:
+                free[(d["path"], d["name"])].append(d)
+                free[(Path(d["path"]).stem if Path(d["path"]).stem != "mod" else Path(d["path"]).parent.name,
+                      d["name"])].append(d)
+
+    def resolve(r, qualifier: str, name: str, recv: str | None):
+        """The repository functions a call names, decided by the impl type or file the
+        source makes determinable; None when only its name is known."""
+        item = r["item"]
+        if qualifier == "Self" or recv == "self":
+            found = by_owner.get((item.get("owner") or "", name))
+        elif recv and recv.startswith("field:"):
+            found = by_owner.get((item.get("fields", {}).get(recv[6:], ""), name))
+        elif qualifier and qualifier not in (".", "use") and not qualifier.startswith("use:"):
+            found = by_owner.get((qualifier, name)) or free.get((qualifier, name))
+        elif qualifier == "":
+            found = free.get((r["path"], name))
+        else:
+            found = None
+        return found or None
     trusted_methods = set(config.get("methods", []))
     trusted_bare = set(config.get("functions", []))
     candidates = {}
@@ -919,7 +1051,13 @@ def mechanical_glue(rows, config: dict, repo: "Repo") -> None:
                 locked[r["path"]] = std_locks(code)
             calls = glue_calls(r["item"], config, imports[r["path"]], is_local, locked[r["path"]])
             if calls is not None:
-                candidates[i] = calls
+                candidates[i] = [(q, n, recv, resolve(r, q, n, recv)) for q, n, recv in calls]
+    for calls in candidates.values():
+        for q, n, recv, found in calls:
+            if found is not None:
+                RESOLUTION["typed"] += 1
+            elif not q.startswith("use") and covered_names.get(n):
+                RESOLUTION["by_name"] += 1
     glue = set(candidates)
 
     def covered(r) -> bool:
@@ -929,12 +1067,19 @@ def mechanical_glue(rows, config: dict, repo: "Repo") -> None:
         glue_ids = {id(rows[i]) for i in glue}
         drop = set()
         for i in glue:
-            for qualifier, name in candidates[i]:
+            for qualifier, name, _, found in candidates[i]:
                 if qualifier.startswith("use:"):
-                    if (qualifier[4:], name) in trusted_paths:
+                    if path_trusted(qualifier[4:], name):
                         continue
                     drop.add(i)
                     break
+                if found is not None:
+                    # The source names the callee's type or file: its own coverage decides,
+                    # whatever std calls a method of that name.
+                    if not all(covered(d) for d in found):
+                        drop.add(i)
+                        break
+                    continue
                 if qualifier and (qualifier, name) in trusted_paths:
                     continue
                 if STD_DECIDING.match(name):
@@ -993,6 +1138,8 @@ def scoreboard(name: str, rows, issues=None) -> str:
             f"types {by['type']}); kernel tier {kc}/{ki} = {kp:.2f}%; "
             f"Verus-only twins {sum(r['basis'] == TWIN_BASIS for r in rows)}; "
             f"unused links {sum(r['basis'] == UNUSED_LINK for r in rows)}"
+            + (f"; glue callees resolved by type or file {RESOLUTION['typed']}, by name only {RESOLUTION['by_name']}"
+               if RESOLUTION else "")
             + (f"; stale Link registrations {len(issues[0])}, on Verus models {len(issues[1])}" if issues else ""))
 
 
