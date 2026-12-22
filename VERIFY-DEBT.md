@@ -829,6 +829,8 @@ Bisect skip list for the final pass: these commits do not compile on their own.
   Run one Lean module and one Link area with `verify_changed.py`, and check on another machine that `debt.py` reports both as passed.
   Read the diff of the first `debt.py --write` before it lands.
   TLA+ suites, crate tests, shell rules and dependency areas leave no record that it reads.
+- build(lint): deny a lock or `RefCell` guard held across an await, in every crate that takes the workspace lints.
+  Run `cargo clippy --locked --workspace --all-targets`. No guard was found by reading; Clippy has not run. `bench` and `lang/rust` keep their own lints.
 - fix(lineage): keep a hold lease unknown until its last write is answered.
   Run `cargo test --locked -p rtdb-lineage hold_fence`, `cargo test --locked -p rtdb-writer pipeline::tests`, `python3 verification/rtdb/census.py` (`census.tsv` counts the functions of `hold_fence/gate.rs` and was not regenerated) and shell `hold-gate-store-down`, whose pattern now names `lease.held()`, with its mutants.
   No test drops a lease write in flight; the tests store the write and discard its answer.

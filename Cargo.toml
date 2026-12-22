@@ -175,6 +175,8 @@ unsafe_op_in_unsafe_fn = "deny"
 
 # `clippy.toml` lists the methods and types. Deciding crates deny them in their own `lib.rs`.
 [workspace.lints.clippy]
+await_holding_lock = "deny"
+await_holding_refcell_ref = "deny"
 disallowed_methods = "allow"
 disallowed_types = "allow"
 
