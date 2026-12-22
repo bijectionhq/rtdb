@@ -1,0 +1,62 @@
+{
+  "summary": "The leaves of a distance read. A wider ring seeks exactly the leaves of its cover that no earlier ring sought, and what is recorded as sought names no leaf that no ring sought. So no point within the radius is skipped without a sign.",
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "leaf_range",
+    "--verify-module",
+    "laws"
+  ],
+  "caller_sources": [
+    "rust/crates/index/src/spatial.rs",
+    "rust/crates/typed/src/query/spatial.rs"
+  ],
+  "required_functions": {
+    "proof::leaf_range::pushed": "rust/crates/index/src/spatial/leaf_range.rs",
+    "proof::leaf_range::taken": "rust/crates/index/src/spatial/leaf_range.rs",
+    "proof::leaf_range::appended": "rust/crates/index/src/spatial/leaf_range.rs",
+    "proof::leaf_range::between": "rust/crates/index/src/spatial/leaf_range.rs",
+    "proof::leaf_range::uncovered": "rust/crates/index/src/spatial/leaf_range.rs",
+    "proof::leaf_range::joined": "rust/crates/index/src/spatial/leaf_range.rs",
+    "proof::laws::a_wider_ring_misses_no_leaf": "verification/verus/leaf_cover/laws.rs",
+    "proof::laws::a_sought_leaf_was_in_a_ring": "verification/verus/leaf_cover/laws.rs"
+  },
+  "controls": {
+    "skip_the_leaves_after_a_ring": {
+      "defect": "The next ring skips the leaves between an earlier one and its own last leaf, and a point there is never read.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/spatial/leaf_range.rs",
+          "find": "if done.last >= first { first = done.last + 1; }",
+          "replace": "if done.last >= first { first = range.last; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/spatial/leaf_range.rs",
+          "function": "uncovered",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "join_over_an_unsought_leaf": {
+      "defect": "Two ranges two apart always join, also where a leaf lies between them.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/spatial/leaf_range.rs",
+          "find": "range.first - open.last <= 1 + open.last % 2",
+          "replace": "range.first - open.last <= 2"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/spatial/leaf_range.rs",
+          "function": "joined",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

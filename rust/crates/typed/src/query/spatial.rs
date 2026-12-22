@@ -15,7 +15,7 @@ use rtdb_value::{
     index_key::{KeyRange, ordered_bytes, successor, skip_ordered_field, split_ordered_place},
 };
 
-use rtdb_index::{derive::sliced_entry_key, spatial::{LeafRange, PointRegion, Posted, point_leaves, shape_cover, stored_shape}};
+use rtdb_index::{derive::sliced_entry_key, spatial::{LeafRange, PointRegion, Posted, point_leaves, shape_cover, stored_shape, uncovered}};
 use crate::{
     index_projection::projection, seek::{ordered_tuple_key, spatial_prefixes},
     model::{ColumnType, F64, IndexKind, Row, TableDef, Value},
@@ -241,7 +241,7 @@ impl<'a> SpatialProbe<'a> {
         if reach >= radius_m.min(MAX_POINT_DISTANCE_METRES) || window.lookahead().is_some_and(|rank| rank.score.0 <= reach) { return false; }
         let next = (reach * RING_GROWTH).min(radius_m);
         self.reach = Some(next);
-        self.leaves = clip(LeafRange::uncovered(&self.area.leaves(Some(next)), &self.sought), self.envelope);
+        self.leaves = clip(uncovered(&self.area.leaves(Some(next)), &self.sought), self.envelope);
         true
     }
 

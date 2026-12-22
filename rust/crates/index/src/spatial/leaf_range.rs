@@ -1,0 +1,274 @@
+//! The leaves that a spatial read seeks: which of a wider ring it has not sought, and what it has sought together.
+//!
+//! A leaf wrongly taken as sought is never read, so a point under it is missing from the page with no sign of it.
+//! `verification/verus/leaf_cover` mounts this file. Lean `RTDB.Read.JoinPages.a_settled_ring_is_the_page` states when
+//! the rings that were read decide the page.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// Inclusive raw bounds of the leaf cells a typed point posting is keyed by.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq, PartialOrd, Ord))]
+pub struct LeafRange {
+    pub first: u64,
+    pub last: u64,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+pub open spec fn holds(range: LeafRange, leaf: u64) -> bool { range.first <= leaf && leaf <= range.last }
+
+/// Whether one of `ranges` holds `leaf`.
+pub open spec fn within(ranges: Seq<LeafRange>, leaf: u64) -> bool {
+    exists|i: int| 0 <= i < ranges.len() && holds(#[trigger] ranges[i], leaf)
+}
+
+/// Ranges in ascending order, none empty and no two with a common leaf.
+pub open spec fn disjoint(ranges: Seq<LeafRange>) -> bool {
+    &&& forall|i: int| 0 <= i < ranges.len() ==> (#[trigger] ranges[i]).first <= ranges[i].last
+    &&& forall|i: int, j: int| 0 <= i < j < ranges.len() ==> (#[trigger] ranges[i]).last < (#[trigger] ranges[j]).first
+}
+
+/// Ranges in the order of their first leaves, none empty.
+pub open spec fn ascending(ranges: Seq<LeafRange>) -> bool {
+    &&& forall|i: int| 0 <= i < ranges.len() ==> (#[trigger] ranges[i]).first <= ranges[i].last
+    &&& forall|i: int, j: int| 0 <= i < j < ranges.len() ==> (#[trigger] ranges[i]).first <= (#[trigger] ranges[j]).first
+}
+
+pub proof fn pushed(ranges: Seq<LeafRange>, range: LeafRange, leaf: u64)
+    ensures within(ranges.push(range), leaf) == (within(ranges, leaf) || holds(range, leaf)),
+{
+    let all = ranges.push(range);
+    if within(ranges, leaf) {
+        let i = choose|i: int| 0 <= i < ranges.len() && holds(#[trigger] ranges[i], leaf);
+        assert(all[i] == ranges[i]);
+    }
+    if holds(range, leaf) { assert(all[ranges.len() as int] == range); }
+    if within(all, leaf) {
+        let i = choose|i: int| 0 <= i < all.len() && holds(#[trigger] all[i], leaf);
+        if i < ranges.len() { assert(all[i] == ranges[i]); }
+    }
+}
+
+pub proof fn taken(ranges: Seq<LeafRange>, n: int, leaf: u64)
+    requires 0 <= n < ranges.len(),
+    ensures within(ranges.take(n + 1), leaf) == (within(ranges.take(n), leaf) || holds(ranges[n], leaf)),
+{
+    assert(ranges.take(n + 1) =~= ranges.take(n).push(ranges[n]));
+    pushed(ranges.take(n), ranges[n], leaf);
+}
+
+pub proof fn appended(ranges: Seq<LeafRange>, range: LeafRange)
+    requires
+        disjoint(ranges),
+        range.first <= range.last,
+        forall|i: int| 0 <= i < ranges.len() ==> (#[trigger] ranges[i]).last < range.first,
+    ensures disjoint(ranges.push(range)),
+{
+    let all = ranges.push(range);
+    assert forall|i: int| 0 <= i < all.len() implies (#[trigger] all[i]).first <= all[i].last by {
+        if i < ranges.len() { assert(all[i] == ranges[i]); }
+    }
+    assert forall|i: int, j: int| 0 <= i < j < all.len() implies (#[trigger] all[i]).last < (#[trigger] all[j]).first by {
+        assert(all[i] == ranges[i]);
+        if j < ranges.len() { assert(all[j] == ranges[j]); }
+    }
+}
+
+/// A leaf between two neighbours of a disjoint list is in none of it.
+pub proof fn between(ranges: Seq<LeafRange>, at: int, leaf: u64)
+    requires
+        disjoint(ranges),
+        0 <= at <= ranges.len(),
+        forall|k: int| 0 <= k < at ==> (#[trigger] ranges[k]).last < leaf,
+        at < ranges.len() ==> leaf < ranges[at].first,
+    ensures !within(ranges, leaf),
+{
+    if within(ranges, leaf) {
+        let i = choose|i: int| 0 <= i < ranges.len() && holds(#[trigger] ranges[i], leaf);
+        if i > at { assert(ranges[at].last < ranges[i].first); }
+    }
+}
+
+}
+
+/// The parts of sorted disjoint `ranges` outside sorted disjoint `scanned`: each leaf of `ranges` is in the answer or
+/// was scanned, and never both.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires disjoint(ranges@), disjoint(scanned@),
+    ensures
+        disjoint(out@),
+        forall|leaf: u64| #[trigger] within(out@, leaf) == (within(ranges@, leaf) && !within(scanned@, leaf)),
+))]
+pub fn uncovered(ranges: &[LeafRange], scanned: &[LeafRange]) -> Vec<LeafRange> {
+    let mut left: Vec<LeafRange> = Vec::with_capacity(ranges.len());
+    let mut at = 0usize;
+    let mut next = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            next <= ranges@.len(),
+            at <= scanned@.len(),
+            disjoint(ranges@),
+            disjoint(scanned@),
+            disjoint(left@),
+            next < ranges@.len() ==> forall|k: int| 0 <= k < at ==> (#[trigger] scanned@[k]).last < ranges@[next as int].first,
+            next < ranges@.len() ==> forall|i: int| 0 <= i < left@.len() ==> (#[trigger] left@[i]).last < ranges@[next as int].first,
+            forall|leaf: u64| #[trigger] within(left@, leaf) == (within(ranges@.take(next as int), leaf) && !within(scanned@, leaf)),
+        decreases ranges@.len() - next,
+    ))]
+    while next < ranges.len() {
+        let range = ranges[next];
+        let mut first = range.first;
+        let mut open = true;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                next < ranges@.len(),
+                at <= scanned@.len(),
+                range == ranges@[next as int],
+                disjoint(scanned@),
+                disjoint(left@),
+                range.first <= first,
+                open ==> first <= range.last,
+                forall|k: int| 0 <= k < at ==> (#[trigger] scanned@[k]).last <= range.last,
+                open ==> forall|k: int| 0 <= k < at ==> (#[trigger] scanned@[k]).last < first,
+                forall|i: int| 0 <= i < left@.len() ==> (#[trigger] left@[i]).last <= range.last,
+                open ==> forall|i: int| 0 <= i < left@.len() ==> (#[trigger] left@[i]).last < first,
+                forall|leaf: u64| #[trigger] within(left@, leaf) == ((within(ranges@.take(next as int), leaf)
+                    || (range.first <= leaf && (if open { leaf < first } else { leaf <= range.last })))
+                    && !within(scanned@, leaf)),
+            decreases scanned@.len() - at + (if open { 1int } else { 0int }),
+        ))]
+        while open && at < scanned.len() && scanned[at].first <= range.last {
+            let done = scanned[at];
+            #[cfg(verus_keep_ghost)]
+            proof_decl! { let ghost before = left@; let ghost low = first; let ghost here = at as int; }
+            if done.first > first {
+                let piece = LeafRange { first, last: done.first - 1 };
+                #[cfg(verus_keep_ghost)]
+                proof! { appended(left@, piece); }
+                left.push(piece);
+            }
+            // One earlier ring can span several of these ranges, so it stays for the next one.
+            if done.last >= range.last {
+                open = false;
+            } else {
+                if done.last >= first { first = done.last + 1; }
+                at += 1;
+            }
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(done == scanned@[here]);
+                assert forall|leaf: u64| #[trigger] within(left@, leaf) == ((within(ranges@.take(next as int), leaf)
+                    || (range.first <= leaf && (if open { leaf < first } else { leaf <= range.last })))
+                    && !within(scanned@, leaf)) by {
+                    assert(within(before, leaf) == ((within(ranges@.take(next as int), leaf)
+                        || (range.first <= leaf && leaf < low)) && !within(scanned@, leaf)));
+                    if done.first > low { pushed(before, LeafRange { first: low, last: (done.first - 1) as u64 }, leaf); }
+                    if low <= leaf && leaf < done.first { between(scanned@, here, leaf); }
+                    if done.first <= leaf && leaf <= done.last { assert(holds(scanned@[here], leaf)); }
+                }
+            }
+        }
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost before = left@; }
+        if open {
+            let piece = LeafRange { first, last: range.last };
+            #[cfg(verus_keep_ghost)]
+            proof! { appended(left@, piece); }
+            left.push(piece);
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|leaf: u64| #[trigger] within(left@, leaf)
+                == (within(ranges@.take(next + 1), leaf) && !within(scanned@, leaf)) by {
+                taken(ranges@, next as int, leaf);
+                assert(within(before, leaf) == ((within(ranges@.take(next as int), leaf)
+                    || (range.first <= leaf && (if open { leaf < first } else { leaf <= range.last })))
+                    && !within(scanned@, leaf)));
+                if open {
+                    pushed(before, LeafRange { first, last: range.last }, leaf);
+                    if first <= leaf && leaf <= range.last { between(scanned@, at as int, leaf); }
+                }
+            }
+            if next + 1 < ranges@.len() { assert(ranges@[next as int].last < ranges@[next + 1].first); }
+        }
+        next += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(ranges@.take(next as int) =~= ranges@); }
+    left
+}
+
+/// Ascending ranges with overlapping and adjacent ones joined. It names no leaf that `ranges` does not: a leaf id is odd,
+/// so nothing lies between two ranges one apart, nor between two that are two apart after an odd bound.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires ascending(ranges@),
+    ensures
+        disjoint(out@),
+        forall|leaf: u64| leaf % 2 == 1 ==> #[trigger] within(out@, leaf) == within(ranges@, leaf),
+))]
+pub fn joined(ranges: &[LeafRange]) -> Vec<LeafRange> {
+    let mut merged: Vec<LeafRange> = Vec::with_capacity(ranges.len());
+    if ranges.len() == 0 { return merged; }
+    let mut open = ranges[0];
+    let mut next = 1usize;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|leaf: u64| #[trigger] within(ranges@.take(1), leaf) == holds(open, leaf) by {
+            taken(ranges@, 0, leaf);
+        }
+    }
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            1 <= next <= ranges@.len(),
+            ascending(ranges@),
+            disjoint(merged@),
+            open.first <= open.last,
+            open.first <= ranges@[next - 1].first,
+            forall|i: int| 0 <= i < merged@.len() ==> (#[trigger] merged@[i]).last < open.first,
+            forall|leaf: u64| leaf % 2 == 1 ==>
+                (#[trigger] within(merged@, leaf) || holds(open, leaf)) == within(ranges@.take(next as int), leaf),
+        decreases ranges@.len() - next,
+    ))]
+    while next < ranges.len() {
+        let range = ranges[next];
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost before = merged@; let ghost held = open; }
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(ranges@[next - 1].first <= ranges@[next as int].first); }
+        if range.first <= open.last || range.first - open.last <= 1 + open.last % 2 {
+            if range.last > open.last { open = LeafRange { first: open.first, last: range.last }; }
+        } else {
+            #[cfg(verus_keep_ghost)]
+            proof! { appended(merged@, open); }
+            merged.push(open);
+            open = range;
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|leaf: u64| leaf % 2 == 1 implies
+                (#[trigger] within(merged@, leaf) || holds(open, leaf)) == within(ranges@.take(next + 1), leaf) by {
+                taken(ranges@, next as int, leaf);
+                assert((within(before, leaf) || holds(held, leaf)) == within(ranges@.take(next as int), leaf));
+                pushed(before, held, leaf);
+            }
+        }
+        next += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(ranges@.take(next as int) =~= ranges@);
+        appended(merged@, open);
+        assert forall|leaf: u64| leaf % 2 == 1 implies
+            #[trigger] within(merged@.push(open), leaf) == within(ranges@, leaf) by {
+            pushed(merged@, open, leaf);
+            assert((within(merged@, leaf) || holds(open, leaf)) == within(ranges@.take(next as int), leaf));
+        }
+    }
+    merged.push(open);
+    merged
+}

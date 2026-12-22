@@ -17,12 +17,17 @@ The pages of a spatial join, of a nearest join and of a list of instant series.
 * `a_finished_join`: the pages of a spatial join, joined, are the pairs of the whole join, wherever each page stops:
   after a left row or inside its matches. `each_pair_exactly_once` says that none occurs twice.
 * `nearest_pages_are_whole`: a nearest join stops only after a left row, so its pages are those of its left ranking.
+* `a_settled_ring_is_the_page`: a distance read that has read every hit within a reach, and holds a full page within it,
+  has the page of the whole radius. A page that also holds a hit past the reach need not be it
+  (`a_hit_past_the_ring_hides_a_nearer_one`). `the_last_ring_is_whole` is the end at the radius.
 * `a_finished_series`: the samples of every selected series come once, in the order of the series and then of time.
 
-Rust refinement: `rtdb_typed::read::{join_answer, nearest_answer}`, `query::ranked::RankedPosition` and
+Rust refinement: `rtdb_typed::query::spatial::SpatialRead::widen` for the rings, with Verus `leaf_cover` for the leaves
+that each one seeks; `rtdb_typed::read::{join_answer, nearest_answer}`, `query::ranked::RankedPosition` and
 `RankOrder::compare_position`, `read::series::select`. Premises, by reading: the order of positions is strict, since a
 page refuses two hits with one position; each right read is the ranked read of its left row at the cut of the join; and
-a cursor resumes the same left row (its digest is checked).
+a cursor resumes the same left row (its digest is checked). For the rings: the leaves of a reach hold every fact
+within it, which is a property of the float geometry of the cell cover.
 -/
 
 namespace RTDB.Read.JoinPages
@@ -73,6 +78,44 @@ theorem a_whole_list_or_a_full_one {rows rest : List H} {per : Nat} (within : ro
   cases rest with
   | nil => rw [List.append_nil, List.take_of_length_le within]
   | cons h t => rw [List.take_append_of_le_length (full (List.cons_ne_nil h t)), List.take_of_length_le within]
+
+/-! ## Rings of a distance read -/
+
+/-- `seen` holds every hit within `reach`, and maybe some past it. When the first `n` seen hits are all within `reach`,
+they are the first `n` of all hits, so no hit outside the rings can enter the page. -/
+theorem a_settled_ring_is_the_page (distance : H → Nat) (seen : H → Bool) (reach : Nat) :
+    ∀ (n : Nat) (hits : List H), hits.Pairwise (fun a b => distance a ≤ distance b) →
+      (∀ h, h ∈ hits → distance h ≤ reach → seen h = true) → n ≤ (hits.filter seen).length →
+      (∀ h, h ∈ (hits.filter seen).take n → distance h ≤ reach) → (hits.filter seen).take n = hits.take n
+  | 0, hits, _, _, _, _ => by rw [List.take_zero, List.take_zero]
+  | _ + 1, [], _, _, _, _ => rfl
+  | n + 1, h :: rest, ordered, near, full, inside => by
+    obtain ⟨first, later⟩ := List.pairwise_cons.mp ordered
+    by_cases met : seen h = true
+    · rw [List.filter_cons_of_pos met] at full inside ⊢
+      rw [List.take_succ_cons] at inside ⊢
+      rw [List.take_succ_cons, a_settled_ring_is_the_page distance seen reach n rest later
+        (fun other member => near other (List.mem_cons_of_mem _ member)) (Nat.le_of_succ_le_succ full)
+        (fun other member => inside other (List.mem_cons_of_mem _ member))]
+    · rw [List.filter_cons_of_neg met] at full inside
+      cases found : rest.filter seen with
+      | nil =>
+        rw [found] at full
+        exact absurd full (Nat.not_succ_le_zero n)
+      | cons k more =>
+        rw [found, List.take_succ_cons] at inside
+        have listed : k ∈ rest.filter seen := by
+          rw [found]
+          exact List.mem_cons_self
+        have close : distance h ≤ reach :=
+          Nat.le_trans (first k (List.mem_filter.mp listed).1) (inside k List.mem_cons_self)
+        exact absurd (near h List.mem_cons_self close) met
+
+/-- A ring that reaches every hit leaves none out, also where the page is short. -/
+theorem the_last_ring_is_whole (distance : H → Nat) (seen : H → Bool) (reach : Nat) {hits : List H}
+    (near : ∀ h, h ∈ hits → distance h ≤ reach → seen h = true) (all : ∀ h, h ∈ hits → distance h ≤ reach) :
+    hits.filter seen = hits :=
+  List.filter_eq_self.mpr fun h member => near h member (all h member)
 
 end Positions
 
@@ -233,6 +276,12 @@ theorem a_distance_alone_loses_a_tie :
 
 /-- A list of two that shows one hit and says that more follow is not the two nearest. -/
 theorem a_short_list_hides_a_neighbour : ([1] : List Nat) ≠ ([1] ++ [2]).take 2 := by decide
+
+/-- Hits at distances 1, 3 and 4, a ring of reach 2, and a posting of that ring that also leads to the hit at 4. Two hits
+are seen, but they are not the two nearest. -/
+theorem a_hit_past_the_ring_hides_a_nearer_one :
+    let seen : Nat → Bool := fun distance => distance != 3
+    (([1, 3, 4] : List Nat).filter seen).take 2 ≠ ([1, 3, 4] : List Nat).take 2 := by decide
 
 end Controls
 

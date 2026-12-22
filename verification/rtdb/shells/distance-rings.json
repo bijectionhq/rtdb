@@ -1,0 +1,13 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/typed/src/query/spatial.rs"
+      ],
+      "require": {
+        "a distance read stops only at its radius or with its lookahead inside the ring": "pub fn widen<R: Clone>[^\\n]*\\{\\s*let \\(Some\\(reach\\), Area::Distance \\{ radius_m, \\.\\. \\}\\) = \\(self\\.reach, &self\\.area\\) else \\{ return false \\};\\s*let radius_m = \\*radius_m;\\s*self\\.sought = LeafRange::union\\(self\\.sought\\.iter\\(\\)\\.chain\\(&self\\.leaves\\)\\.copied\\(\\)\\.collect\\(\\)\\);\\s*if reach >= radius_m\\.min\\(MAX_POINT_DISTANCE_METRES\\) \\|\\| window\\.lookahead\\(\\)\\.is_some_and\\(\\|rank\\| rank\\.score\\.0 <= reach\\) \\{ return false; \\}",
+        "the next ring is its whole cover less what was sought": "let next = \\(reach \\* RING_GROWTH\\)\\.min\\(radius_m\\);\\s*self\\.reach = Some\\(next\\);\\s*self\\.leaves = clip\\(uncovered\\(&self\\.area\\.leaves\\(Some\\(next\\)\\), &self\\.sought\\), self\\.envelope\\);\\s*true"
+      }
+    }
+  ]
+}

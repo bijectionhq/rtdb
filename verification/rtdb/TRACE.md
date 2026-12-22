@@ -2572,7 +2572,10 @@ A page refuses two hits with one position, which keeps the order strict.
 
 A byte ceiling could end a nearest list before `per` facts, and no page reads the rest of it.
 Such a list is refused with `READ_PAGE_BYTES` (`is_whole_list`). Before, the page passed it on, and it looked like a full list with more behind it.
-Read off the code: the walk of a distance read offers every fact within the radius to its window, or stops when the rings it has not read are further than the window's last hit (`widen`, `settle`).
+A distance read seeks rings of growing reach.
+`widen` ends when the ring is the whole radius (`the_last_ring_is_whole`), or when the window holds the hit after its page within the ring (`a_settled_ring_is_the_page`). `shells/distance-rings.json` ties both to the code.
+Each ring is its cover less the leaves already sought. Verus `leaf_cover` states that no leaf of the cover is left out, and that no leaf is recorded as sought that no ring sought (`uncovered`, `joined`).
+Read off the code: the cover of a reach holds every fact within it, since that is float geometry. So is the cut of a settled read's leaves to what can still change its page (`settle`, `intersect`, `clip`).
 
 ## What a head may claim
 

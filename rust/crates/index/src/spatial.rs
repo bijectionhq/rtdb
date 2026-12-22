@@ -10,6 +10,10 @@ use rtdb_geometry::{
 };
 use rtdb_value::{error::Result, index_key::{KeyRange, ordered_instant}};
 
+mod leaf_range;
+use leaf_range::joined;
+pub use leaf_range::{LeafRange, uncovered};
+
 pub const COVERING_GEOMETRY: u8 = 0;
 /// This row requires exact evaluation even if a query's cover names no posting for it.
 pub const GEOMETRY_RESIDUAL: u8 = 1;
@@ -153,13 +157,6 @@ impl Posted {
 /// It closes the seam, so a box reaching either side of 180 degrees meets the leaves of both.
 const PIECE_PAD_DEGREES: f64 = 1e-7;
 
-/// Inclusive raw bounds of the leaf cells a typed point posting is keyed by.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct LeafRange {
-    pub first: u64,
-    pub last: u64,
-}
-
 impl LeafRange {
     /// Every leaf of the six faces.
     pub fn every() -> Self {
@@ -173,17 +170,10 @@ impl LeafRange {
         (bound(self.first), bound(self.last + 1))
     }
 
-    /// Sorted, overlapping and adjacent ranges joined. Every leaf id is odd, so adjacent leaves differ by two.
+    /// The ranges in ascending order, overlapping and adjacent ones joined ([`joined`]).
     pub fn union(mut ranges: Vec<Self>) -> Vec<Self> {
         ranges.sort_unstable();
-        let mut merged: Vec<Self> = Vec::with_capacity(ranges.len());
-        for range in ranges {
-            match merged.last_mut() {
-                Some(last) if range.first <= last.last.saturating_add(2) => last.last = last.last.max(range.last),
-                _ => merged.push(range),
-            }
-        }
-        merged
+        joined(&ranges)
     }
 
     /// The first leaf where any of `cover` meets sorted disjoint `leaves`: where a read meets a shape in leaf order.
@@ -212,25 +202,6 @@ impl LeafRange {
         firsts.sort_unstable();
         firsts.dedup();
         firsts
-    }
-
-    /// The parts of sorted disjoint `ranges` outside sorted disjoint `scanned`.
-    pub fn uncovered(ranges: &[Self], scanned: &[Self]) -> Vec<Self> {
-        let mut left = Vec::with_capacity(ranges.len());
-        let mut prior = scanned.iter().peekable();
-        'next: for range in ranges {
-            let mut first = range.first;
-            while let Some(done) = prior.peek() {
-                if done.first > range.last { break; }
-                if done.first > first { left.push(Self { first, last: done.first - 1 }); }
-                // A single previous ring can span several disjoint new ranges.
-                if done.last >= range.last { continue 'next; }
-                first = first.max(done.last + 1);
-                prior.next();
-            }
-            left.push(Self { first, last: range.last });
-        }
-        left
     }
 }
 
@@ -432,8 +403,8 @@ mod tests {
         let range = |first, last| LeafRange { first, last };
         let next = [range(1, 5), range(9, 11), range(19, 25), range(31, u64::MAX)];
         let prior = [range(3, 21), range(25, 27), range(35, u64::MAX)];
-        assert_eq!(LeafRange::uncovered(&next, &prior), [range(1, 2), range(22, 24), range(31, 34)]);
-        assert!(LeafRange::uncovered(&next, &next).is_empty());
+        assert_eq!(uncovered(&next, &prior), [range(1, 2), range(22, 24), range(31, 34)]);
+        assert!(uncovered(&next, &next).is_empty());
     }
 
     #[test]
@@ -443,10 +414,12 @@ mod tests {
         assert_eq!(LeafRange::union(faces.to_vec()), vec![LeafRange::every()]);
         assert_eq!(LeafRange::union(vec![range(9, 11), range(1, 3), range(4, 5)]), vec![range(1, 5), range(9, 11)]);
         assert_eq!(
-            LeafRange::uncovered(&[range(1, 20)], &[range(0, 2), range(5, 6), range(19, 30)]),
+            uncovered(&[range(1, 20)], &[range(0, 2), range(5, 6), range(19, 30)]),
             vec![range(3, 4), range(7, 18)],
         );
-        assert!(LeafRange::uncovered(&[range(5, 6)], &[range(1, 10)]).is_empty());
+        assert!(uncovered(&[range(5, 6)], &[range(1, 10)]).is_empty());
+        // Leaf 5 lies between the first two. Only the even 8 lies between the last two.
+        assert_eq!(LeafRange::union(vec![range(1, 4), range(6, 7), range(9, 11)]), vec![range(1, 4), range(6, 11)]);
     }
 
     #[test]
