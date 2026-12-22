@@ -13,7 +13,8 @@ type) gets exactly one status:
                 `mechanical_glue` (see the section of that name below): a body
                 with no branch, loop, early exit, comparison, arithmetic, cast,
                 indexing, closure, boolean literal or bare `None` answer, whose every call resolves
-                to covered code or to a listed decision-free library operation
+                to covered code or to a listed decision-free library operation; a `?` is
+                allowed only directly on such a call's result (error propagation)
   trusted       an explicit TCB entry: external_body, verifier::external,
                 admit() or assume( in the body, or a trusted scope entry
   open          decides something and is not yet covered
@@ -709,8 +710,8 @@ def census(repo: Repo):
 # ---------------------------------------------------------------- mechanical glue
 #
 # A function is mechanical glue when the scan proves it decides nothing: its body
-# has no branch, loop, early exit, comparison, arithmetic, cast, indexing or
-# closure, every macro it expands is on the trusted list, and every call it makes
+# has no branch, loop, early exit (a `?` directly on a call's result is propagation,
+# not a decision), comparison, arithmetic, cast, indexing or closure, every macro it expands is on the trusted list, and every call it makes
 # resolves to covered code (verified, linked or glue) or to a decision-free
 # library operation on the trusted list. Resolution is by name and conservative:
 # a call counts only when EVERY production function of that name in the
@@ -723,7 +724,34 @@ def census(repo: Repo):
 # question is a decision fixed in code.
 GLUE_KEYWORDS = re.compile(r"\b(?:if|match|while|for|loop|else|unsafe|async|as|continue|break|yield|dyn|impl|true|false)\b")
 USE = re.compile(r"\buse\s+([^;]+);")
-GLUE_OPERATORS = re.compile(r"\?|<|>|\+|-|/|%|\^|\||==|!=|&&")
+GLUE_OPERATORS = re.compile(r"<|>|\+|-|/|%|\^|\||==|!=|&&")
+AWAIT = re.compile(r"\.\s*await\s*$")
+
+
+def propagates_call(inner: str, at: int) -> bool:
+    """Whether the `?` at `at` applies directly to a named call's result (`f(x)?`, `x.f()?`,
+    `f(x).await?`). Its error propagation then decides nothing the call does not: the call
+    itself must still be covered or trusted. A `?` on anything else, or on a macro, decides."""
+    j = at - 1
+    while j >= 0 and inner[j].isspace():
+        j -= 1
+    if (m := AWAIT.search(inner[:j + 1])):
+        j = m.start() - 1
+        while j >= 0 and inner[j].isspace():
+            j -= 1
+    if j < 0 or inner[j] != ")":
+        return False
+    depth = 0
+    while j >= 0:
+        depth += {")": 1, "(": -1}.get(inner[j], 0)
+        if depth == 0:
+            break
+        j -= 1
+    k = j - 1
+    while k >= 0 and inner[k].isspace():
+        k -= 1
+    name = re.search(r"[A-Za-z_][A-Za-z0-9_]*$", inner[:k + 1])
+    return bool(name) and name.group(0) not in RUST_KEYWORDS and name.group(0) not in ("if", "match", "while")
 TURBOFISH = re.compile(r"::\s*<")
 CALL = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)\s*(!\s*)?[\(\[\{]")
 BINDING = re.compile(r"\blet\s+(?:mut\s+)?([a-z_][A-Za-z0-9_]*)|\b([a-z_][A-Za-z0-9_]*)\s*:(?!:)")
@@ -769,6 +797,8 @@ def glue_calls(item: dict, config: dict, imported: set[str] = frozenset(), is_lo
     if TURBOFISH.search(inner):
         return None
     if GLUE_OPERATORS.search(inner.replace("->", "  ").replace("=>", "  ")):
+        return None
+    if not all(propagates_call(inner, m.start()) for m in re.finditer(r"\?", inner)):
         return None
     for m in re.finditer(r"[*&!\[]", inner):
         j = m.start() - 1
