@@ -1,5 +1,5 @@
 {
-  "summary": "From live rows to a published root. One decision over each table's oldest live row and flushed position names the files a cut owes, says what may leave the live index and admits the root: a root is complete exactly when no live row or batch time of any table lies at or below its cut, a group with any of its rows landed in any order loses nothing, a whole group (empty groups and skipped tables included) makes the root complete, a group without its batch times keeps them and leaves the root incomplete, and a cold start from a complete root has every row. A root rebuilt from a whole state is admitted exactly when every live row and batch time through its cut is in a file of its own. The walk that finds a missing row answers the oldest live one the root owes and its file lacks. A file record is encoded only when each object it names was put or found in the store, so a catalog names its former objects and stored ones, and a rebuilt catalog names exactly those put for it. A root is appended only from a value formed after its object was put, while the claim outlives the commit margin, and no collector ends such a claim within the margin. Along a whole replay every row that a record wrote is live or in a file unless a record let it go, no table counts as flushed above the head, and rows leave the live index by whole segments, only with the value that the decision forms. The files of a complete cut hold every row written at or below it. The laws are Bijection's RootAdmission (rootable_iff, flush, flush_empty, group_safe, lands, tip, cold) and CheckpointLife window.",
+  "summary": "From live rows to a published root. One decision over each table's oldest live row and flushed position names the files a cut owes, says what may leave the live index and admits the root: a root is complete exactly when no live row or batch time of any table lies at or below its cut, a group with any of its rows landed in any order loses nothing, a whole group (empty groups and skipped tables included) makes the root complete, a group without its batch times keeps them and leaves the root incomplete, and a cold start from a complete root has every row. A root rebuilt from a whole state is admitted exactly when every live row and batch time through its cut is in a file of its own. The walk that finds a missing row answers the oldest live one the root owes and its file lacks. A file record is encoded only when each object it names was put or found in the store, so a catalog names its former objects and stored ones, and a rebuilt catalog names exactly those put for it. A root is appended only from a value formed after its object was put, while the claim outlives the commit margin, and no collector ends such a claim within the margin. Only the writer that made the claim, in its own database, appends the name, and it learns when the claim ends. Along a whole replay every row that a record wrote is live or in a file unless a record let it go, no table counts as flushed above the head, and rows leave the live index by whole segments, only with the value that the decision forms. The files of a complete cut hold every row written at or below it. The laws are Bijection's RootAdmission (rootable_iff, flush, flush_empty, group_safe, lands, tip, cold) and CheckpointLife window.",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -30,13 +30,14 @@
     "proof::coverage::Extent::has_row": "rust/crates/fold-persisted/src/live/coverage.rs",
     "proof::coverage::Extent::holds": "rust/crates/fold-persisted/src/live/coverage.rs",
     "proof::coverage::Covered::through": "rust/crates/fold-persisted/src/live/coverage.rs",
+    "proof::coverage::Covered::database": "rust/crates/fold-persisted/src/live/coverage.rs",
     "proof::coverage::selected": "rust/crates/fold-persisted/src/live/coverage.rs",
     "proof::stored::claim_outlasts": "rust/crates/fold-persisted/src/durable_roots/publication/stored.rs",
     "proof::stored::stored": "rust/crates/fold-persisted/src/durable_roots/publication/stored.rs",
     "proof::stored::Stored::outlasting": "rust/crates/fold-persisted/src/durable_roots/publication/stored.rs",
     "proof::stored::Stored::named": "rust/crates/fold-persisted/src/durable_roots/publication/stored.rs",
     "proof::stored::Stored::expires": "rust/crates/fold-persisted/src/durable_roots/publication/stored.rs",
-    "proof::stored::Publishable::into_named": "rust/crates/fold-persisted/src/durable_roots/publication/stored.rs",
+    "proof::stored::PublishableNow::append_by": "rust/crates/fold-persisted/src/durable_roots/publication/stored.rs",
     "proof::stored::Name::same": "rust/crates/fold-persisted/src/durable_roots/publication/stored.rs",
     "proof::stored::is_stored": "rust/crates/fold-persisted/src/durable_roots/publication/stored.rs",
     "proof::stored::all_stored": "rust/crates/fold-persisted/src/durable_roots/publication/stored.rs",
@@ -55,6 +56,7 @@
     "proof::laws::lands": "verification/verus/root_cover/laws.rs",
     "proof::laws::tip": "verification/verus/root_cover/laws.rs",
     "proof::laws::cold": "verification/verus/root_cover/laws.rs",
+    "proof::laws::appended": "verification/verus/root_cover/laws.rs",
     "proof::laws::window": "verification/verus/root_cover/laws.rs",
     "proof::laws::inventory_whole": "verification/verus/root_cover/laws.rs",
     "proof::laws::every_written_key_is_stored": "verification/verus/root_cover/laws.rs",
@@ -193,7 +195,7 @@
         {
           "file": "rust/crates/fold-persisted/src/live/coverage.rs",
           "find": "        proof! { assert(tables@[owed.tables@[0] as int].due(cut)); }\n        None\n",
-          "replace": "        proof! { assert(tables@[owed.tables@[0] as int].due(cut)); }\n        Some(Covered { through: cut })\n"
+          "replace": "        proof! { assert(tables@[owed.tables@[0] as int].due(cut)); }\n        Some(Covered { database, through: cut })\n"
         }
       ],
       "expect": [
@@ -226,7 +228,7 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/durable_roots/publication/stored.rs",
-          "find": "        if claim_outlasts(self.expires, needed) {",
+          "find": "        if claim_outlasts(self.claim.expires, needed) {",
           "replace": "        if true {"
         }
       ],
@@ -234,6 +236,57 @@
         {
           "file": "rust/crates/fold-persisted/src/durable_roots/publication/stored.rs",
           "function": "outlasting",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_databases_writer_appends_the_name": {
+      "defect": "A writer of another database appends the name of an object that this database claimed.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/publication/stored.rs",
+          "find": "!owner.same(database) || claimed.0 != epoch.0",
+          "replace": "claimed.0 != epoch.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/publication/stored.rs",
+          "function": "append_by",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_later_writer_appends_under_an_ended_claim": {
+      "defect": "A writer appends the name of an object whose claim belongs to an earlier epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/publication/stored.rs",
+          "find": " || claimed.0 != epoch.0",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/publication/stored.rs",
+          "function": "append_by",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_append_never_learns_the_deadline": {
+      "defect": "The deadline of the claim is dropped, so a late append has nothing to compare with.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/publication/stored.rs",
+          "find": "let until = if expires == 0 { None } else { Some(expires as i64) };",
+          "replace": "let until: Option<i64> = None;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/publication/stored.rs",
+          "function": "append_by",
           "category": "postcondition not satisfied"
         }
       ]

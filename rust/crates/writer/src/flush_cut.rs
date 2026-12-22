@@ -123,7 +123,7 @@ pub async fn flush_cut(
             "The frozen cut precedes a table's flushed position",
         ));
     }
-    let group = decide(times, &extents, through.0).group;
+    let group = decide(database, times, &extents, through.0).group;
     let batch_rows = group.times.then(|| batch_time_rows(frozen, memory)).transpose()?;
     let tables = batch_rows
         .iter()

@@ -223,8 +223,9 @@ Recovery retains its seat to settle the suffix and rebuild the cursor before ser
 The actor releases at most 16 queued publications plus one catalog turn.
 Each ordinary turn may yield one intake window under current pressure.
 The actor reacquires the prefix after the window, and each section group checks it before reserving consecutive positions.
-File records take one way into the log, `append_files`, which needs `Publishable<FileRecords>`: every object they name was stored and its claim still has the commit margin.
-A root record takes `append_root_record`, which needs `Publishable<RootPublish>`.
+File records take one way into the log, `append_files`, which needs `PublishableNow<FileRecords>`: every object they name was stored and its claim still has the commit margin.
+A root record takes `append_root_record`, which needs `Stored<RootPublish>` and asks the claim itself, after the prefix has admitted the root.
+Both open the value for their own database and writer epoch only, and give the claim's deadline to the records as their last admission time.
 The other section appends refuse both.
 `System.Multi.FlushSettlement` projects the selected decisions into that window, including acknowledgement of the decision after the boundary.
 The projection uses the distinguishing first byte of these tickets only and cannot establish general receipt identity.

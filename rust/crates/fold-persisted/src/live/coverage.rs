@@ -21,6 +21,7 @@
 
 #![allow(unexpected_cfgs)]
 
+use rtdb_value::coord::DatabaseId;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -43,9 +44,13 @@ pub struct Group {
 /// Evidence that no row or batch time through its cut is live and in no file. [`decide`] forms one where none is live at
 /// or below the cut, and [`rebuilt`] where every one that is live was found in the root's own files. Which of the rows
 /// already in files a root names is not its claim: a filtered fork's root holds the selected ones.
+///
+/// It names the database of the head it was decided on, because the cut is a version of that database's line. It stays
+/// true, because later records lie above the cut, so it is `Copy`.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub struct Covered {
+    database: DatabaseId,
     through: u64,
 }
 
@@ -128,6 +133,8 @@ pub open spec fn clear(tables: Seq<Extent>, upto: int, cut: u64) -> bool {
 
 impl Covered {
     pub closed spec fn cut(self) -> u64 { self.through }
+
+    pub closed spec fn owner(self) -> DatabaseId { self.database }
 }
 
 impl Leaving {
@@ -173,6 +180,9 @@ proof fn selected(before: Seq<usize>, tables: Seq<Extent>, i: usize, cut: u64)
 impl Covered {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.cut()))]
     pub fn through(self) -> u64 { self.through }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.owner()))]
+    pub fn database(self) -> DatabaseId { self.database }
 }
 
 impl Leaving {
@@ -248,12 +258,12 @@ impl Extent {
     }
 }
 
-/// The group, the root and the absorption at `cut`.
+/// The group, the root and the absorption at `cut` of a head of `database`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out.group.times == times.due(cut),
     selects(out.group.tables@, tables@, tables@.len() as int, cut),
     match out.root {
-        Cover::Complete(covered) => covered.cut() == cut && !times.live(cut) && clear(tables@, tables@.len() as int, cut),
+        Cover::Complete(covered) => covered.owner() == database && covered.cut() == cut && !times.live(cut) && clear(tables@, tables@.len() as int, cut),
         Cover::TimesLive => times.live(cut) && clear(tables@, tables@.len() as int, cut),
         Cover::RowsLive => !clear(tables@, tables@.len() as int, cut),
     },
@@ -261,7 +271,7 @@ impl Extent {
     out.leaving matches Some(leaving) ==> leaving.cut() == cut
         && leaving.times() as nat == timed(natural(times.flushed), cut as nat),
 ))]
-pub fn decide(times: Extent, tables: &[Extent], cut: u64) -> Coverage {
+pub fn decide(database: DatabaseId, times: Extent, tables: &[Extent], cut: u64) -> Coverage {
     let mut owed: Vec<usize> = Vec::new();
     let mut rows = false;
     let mut i: usize = 0;
@@ -298,7 +308,7 @@ pub fn decide(times: Extent, tables: &[Extent], cut: u64) -> Coverage {
     } else if live {
         Cover::TimesLive
     } else {
-        Cover::Complete(Covered { through: cut })
+        Cover::Complete(Covered { database, through: cut })
     };
     Coverage { group: Group { times: live && !times.holds(cut), tables: owed }, root, leaving }
 }
@@ -325,10 +335,10 @@ pub fn lacking(oldest: Option<u64>, at: u64, cut: u64, found: bool) -> Option<u6
 /// One missing row or batch time refuses the root (`crate::head::Rewritten`).
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     (out is Some) == (!times.due(cut) && forall|i: int| 0 <= i < tables@.len() ==> !(#[trigger] tables@[i]).due(cut)),
-    out matches Some(covered) ==> covered.cut() == cut,
+    out matches Some(covered) ==> covered.owner() == database && covered.cut() == cut,
 ))]
-pub fn rebuilt(times: Extent, tables: &[Extent], cut: u64) -> Option<Covered> {
-    let owed = decide(times, tables, cut).group;
+pub fn rebuilt(database: DatabaseId, times: Extent, tables: &[Extent], cut: u64) -> Option<Covered> {
+    let owed = decide(database, times, tables, cut).group;
     if owed.times { return None; }
     if owed.tables.is_empty() {
         #[cfg(verus_keep_ghost)]
@@ -340,7 +350,7 @@ pub fn rebuilt(times: Extent, tables: &[Extent], cut: u64) -> Option<Covered> {
                 }
             }
         }
-        Some(Covered { through: cut })
+        Some(Covered { database, through: cut })
     } else {
         #[cfg(verus_keep_ghost)]
         proof! { assert(tables@[owed.tables@[0] as int].due(cut)); }
@@ -352,32 +362,34 @@ pub fn rebuilt(times: Extent, tables: &[Extent], cut: u64) -> Option<Covered> {
 mod tests {
     use super::*;
 
+    const OWN: DatabaseId = DatabaseId([1; 16]);
+
     fn at(oldest: Option<u64>, flushed: Option<u64>) -> Extent { Extent { oldest, flushed } }
 
     #[test]
     fn a_table_without_a_row_at_the_cut_is_skipped_and_its_next_file_starts_where_the_last_ended() {
         let tables = [at(Some(4), Some(3)), at(None, Some(3)), at(Some(9), Some(3))];
-        let first = decide(at(Some(4), Some(3)), &tables, 5);
+        let first = decide(OWN, at(Some(4), Some(3)), &tables, 5);
         assert_eq!(first.group, Group { times: true, tables: vec![0] });
         assert_eq!((first.root, first.leaving), (Cover::RowsLive, None));
-        let later = decide(at(Some(7), Some(5)), &[at(None, Some(5)), at(Some(8), Some(3)), at(Some(9), Some(3))], 9);
+        let later = decide(OWN, at(Some(7), Some(5)), &[at(None, Some(5)), at(Some(8), Some(3)), at(Some(9), Some(3))], 9);
         assert_eq!(later.group, Group { times: true, tables: vec![1, 2] });
     }
 
     #[test]
     fn an_empty_cut_owes_nothing_and_its_root_is_admitted() {
-        let empty = decide(at(None, Some(5)), &[at(None, Some(5)), at(Some(8), None)], 7);
+        let empty = decide(OWN, at(None, Some(5)), &[at(None, Some(5)), at(Some(8), None)], 7);
         assert_eq!(empty.group, Group { times: false, tables: Vec::new() });
-        assert!(matches!(empty.root, Cover::Complete(covered) if covered.through() == 7));
+        assert!(matches!(empty.root, Cover::Complete(covered) if (covered.database(), covered.through()) == (OWN, 7)));
     }
 
     #[test]
     fn a_rebuilt_root_is_refused_while_one_live_table_or_batch_time_has_no_file() {
         let (written, missed) = (at(Some(4), Some(5)), at(Some(4), None));
-        assert_eq!(rebuilt(at(None, None), &[written, written], 5).map(Covered::through), Some(5));
-        assert_eq!(rebuilt(at(None, None), &[written, missed], 5), None, "a table no flush ever wrote");
-        assert_eq!(rebuilt(missed, &[written], 5), None, "a batch time no file holds");
-        assert_eq!(rebuilt(at(None, None), &[at(Some(6), None)], 5).map(Covered::through), Some(5), "a row above the cut");
+        assert_eq!(rebuilt(OWN, at(None, None), &[written, written], 5).map(Covered::through), Some(5));
+        assert_eq!(rebuilt(OWN, at(None, None), &[written, missed], 5), None, "a table no flush ever wrote");
+        assert_eq!(rebuilt(OWN, missed, &[written], 5), None, "a batch time no file holds");
+        assert_eq!(rebuilt(OWN, at(None, None), &[at(Some(6), None)], 5).map(Covered::through), Some(5), "a row above the cut");
     }
 
     #[test]
@@ -390,10 +402,10 @@ mod tests {
 
     #[test]
     fn a_cut_with_no_row_still_owes_the_batch_times_an_earlier_group_left() {
-        let owed = decide(at(Some(4), Some(3)), &[at(None, Some(5))], 5);
+        let owed = decide(OWN, at(Some(4), Some(3)), &[at(None, Some(5))], 5);
         assert_eq!(owed.group, Group { times: true, tables: Vec::new() });
         assert_eq!((owed.root, owed.leaving), (Cover::TimesLive, Some(Leaving { through: 5, timed: 3 })));
-        let written = decide(at(Some(4), Some(5)), &[at(None, Some(5))], 5);
+        let written = decide(OWN, at(Some(4), Some(5)), &[at(None, Some(5))], 5);
         assert_eq!((written.group.times, written.leaving), (false, Some(Leaving { through: 5, timed: 5 })));
         assert_eq!(written.root, Cover::TimesLive, "a time still live is not yet absorbed");
     }
@@ -402,15 +414,15 @@ mod tests {
     fn rows_leave_only_with_the_last_table_whatever_order_the_files_land_in() {
         let (held, open) = (at(Some(4), Some(5)), at(Some(4), Some(3)));
         for tables in [[held, open], [open, held]] {
-            assert_eq!(decide(held, &tables, 5).leaving, None);
+            assert_eq!(decide(OWN, held, &tables, 5).leaving, None);
         }
-        assert_eq!(decide(held, &[held, held], 5).leaving, Some(Leaving { through: 5, timed: 5 }));
-        assert_eq!(decide(at(Some(4), None), &[held, held], 5).leaving, Some(Leaving { through: 5, timed: 0 }));
+        assert_eq!(decide(OWN, held, &[held, held], 5).leaving, Some(Leaving { through: 5, timed: 5 }));
+        assert_eq!(decide(OWN, at(Some(4), None), &[held, held], 5).leaving, Some(Leaving { through: 5, timed: 0 }));
     }
 
     #[test]
     fn a_segment_goes_whole_or_refuses_the_step() {
-        let leaving = decide(at(None, None), &[at(Some(4), Some(5))], 5).leaving.unwrap();
+        let leaving = decide(OWN, at(None, None), &[at(Some(4), Some(5))], 5).leaving.unwrap();
         let spans = |spans: &[Option<(u64, u64)>]| leaving.stays(spans, |span| *span);
         assert_eq!(spans(&[Some((3, 5)), Some((6, 9)), None]), Some(vec![false, true, true]));
         assert_eq!(spans(&[Some((3, 5)), Some((5, 6))]), None, "a row above the cut would go with it");

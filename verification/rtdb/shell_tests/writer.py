@@ -1581,7 +1581,7 @@ class WriterShellTests(ShellCase):
         for law, original, replacement in (
             (naming, "Some(&erase) => record.absorbing(erase)?,", "Some(_) => record,"),
             (naming, "for keys in uploaded.keys {", "for keys in uploaded.keys.into_iter().skip(1) {"),
-            (naming, "FileRecords::of(uploaded.publications)?.claimed(uploaded.upload_expires)", "FileRecords::of(uploaded.publications)?.claimed(0)"),
+            (naming, "FileRecords::of(uploaded.publications)?.claimed(uploaded.claim)", "FileRecords::of(uploaded.publications)?.claimed(Claim { expires: 0, ..uploaded.claim })"),
             (commit, "let files = if absorbed.is_empty()", "let files = if true"),
             (commit, "pending.tip != cut.tip || ", ""),
             (commit, "!Arc::ptr_eq(&pending.meta, &cut.meta)", "false"),

@@ -20,7 +20,8 @@
 // - `lapsed`: a collector ends a claim only as `rtdb_value::lapse::lapsed` says, on a keeper's floor.
 use crate::coverage::{Cover, Coverage, Covered, Extent, Leaving, Span, above, aside, clear, decide, lacking, natural, rebuilt, selects, timed};
 use crate::page_statement::stores_every;
-use crate::stored::{Name, Publishable, Stored, all_stored, names_agree, outlasts};
+use crate::coord::{DatabaseId, WriterEpoch};
+use crate::stored::{Name, PublishableNow, Stored, all_stored, names_agree, outlasts};
 use vstd::prelude::*;
 
 verus! {
@@ -139,29 +140,29 @@ proof fn cleared(times: Extent, tables: Seq<Extent>, h: Head, cut: u64)
 }
 
 /// `RootAdmission.rootable_iff`: the root is complete exactly when no live row of any table lies at or below its cut.
-pub fn rootable_iff(times: Extent, tables: &[Extent], cut: u64, Ghost(h): Ghost<Head>) -> (out: Coverage)
+pub fn rootable_iff(database: DatabaseId, times: Extent, tables: &[Extent], cut: u64, Ghost(h): Ghost<Head>) -> (out: Coverage)
     requires views(times, tables@, h, cut),
     ensures
         (out.root is Complete) == rootable(h, cut),
-        out.root matches Cover::Complete(covered) ==> covered.cut() == cut,
+        out.root matches Cover::Complete(covered) ==> covered.owner() == database && covered.cut() == cut,
 {
-    let out = decide(times, tables, cut);
+    let out = decide(database, times, tables, cut);
     proof { cleared(times, tables@, h, cut); }
     out
 }
 
 /// A root rebuilt from a whole state. `lost` is the head with only the live rows and batch times that no rebuilt file
 /// holds: the root is admitted exactly when none of them lies at or below its cut.
-pub fn rebuilt_iff(times: Extent, tables: &[Extent], cut: u64, Ghost(lost): Ghost<Head>) -> (out: Option<Covered>)
+pub fn rebuilt_iff(database: DatabaseId, times: Extent, tables: &[Extent], cut: u64, Ghost(lost): Ghost<Head>) -> (out: Option<Covered>)
     requires
         views(times, tables@, lost, cut),
         times.flushed is None,
         forall|i: int| 0 <= i < tables@.len() ==> (#[trigger] tables@[i]).flushed is None,
     ensures
         (out is Some) == rootable(lost, cut),
-        out matches Some(covered) ==> covered.cut() == cut,
+        out matches Some(covered) ==> covered.owner() == database && covered.cut() == cut,
 {
-    let out = rebuilt(times, tables, cut);
+    let out = rebuilt(database, times, tables, cut);
     proof {
         cleared(times, tables@, lost, cut);
         assert(times.due(cut) == times.live(cut));
@@ -271,7 +272,7 @@ pub fn rebuilt_names(named: &[Name], put: &[Name], Ghost(stored): Ghost<Set<Name
 
 /// `RootAdmission.flush`: the group is the batch times, then exactly the tables with a live row through the cut that no
 /// file reaches, in order.
-pub fn flush(times: Extent, tables: &[Extent], cut: u64, Ghost(h): Ghost<Head>) -> (out: Coverage)
+pub fn flush(database: DatabaseId, times: Extent, tables: &[Extent], cut: u64, Ghost(h): Ghost<Head>) -> (out: Coverage)
     requires views(times, tables@, h, cut),
     ensures
         out.group.times == (low(h.times, cut) && !times.reached(cut)),
@@ -284,7 +285,7 @@ pub fn flush(times: Extent, tables: &[Extent], cut: u64, Ghost(h): Ghost<Head>) 
         forall|i: int| 0 <= i < h.tables.len() && low(#[trigger] h.tables[i], cut) && !tables@[i].reached(cut) ==>
             exists|k: int| 0 <= k < out.group.tables@.len() && (#[trigger] out.group.tables@[k]) as int == i,
 {
-    let out = decide(times, tables, cut);
+    let out = decide(database, times, tables, cut);
     proof {
         seen(times, h.times, cut);
         assert forall|i: int| 0 <= i < tables@.len() implies
@@ -300,10 +301,10 @@ pub fn flush(times: Extent, tables: &[Extent], cut: u64, Ghost(h): Ghost<Head>) 
 }
 
 /// `RootAdmission.flush_empty`: a cut with nothing live has an empty group, and its root is admitted as it stands.
-pub fn flush_empty(times: Extent, tables: &[Extent], cut: u64, Ghost(h): Ghost<Head>)
+pub fn flush_empty(database: DatabaseId, times: Extent, tables: &[Extent], cut: u64, Ghost(h): Ghost<Head>)
     requires views(times, tables@, h, cut), rootable(h, cut),
 {
-    let out = decide(times, tables, cut);
+    let out = decide(database, times, tables, cut);
     proof {
         cleared(times, tables@, h, cut);
         if out.group.tables@.len() > 0 {
@@ -318,14 +319,14 @@ pub fn flush_empty(times: Extent, tables: &[Extent], cut: u64, Ghost(h): Ghost<H
 
 /// A cut that froze no row still owes the batch times that an earlier group left in no file. Its group is their file
 /// alone, and no root is complete before it lands.
-pub fn owed_times(times: Extent, tables: &[Extent], cut: u64, Ghost(h): Ghost<Head>)
+pub fn owed_times(database: DatabaseId, times: Extent, tables: &[Extent], cut: u64, Ghost(h): Ghost<Head>)
     requires
         views(times, tables@, h, cut),
         forall|i: int| 0 <= i < h.tables.len() ==> !low(#[trigger] h.tables[i], cut),
         low(h.times, cut),
         !times.reached(cut),
 {
-    let out = decide(times, tables, cut);
+    let out = decide(database, times, tables, cut);
     proof {
         cleared(times, tables@, h, cut);
         if out.group.tables@.len() > 0 {
@@ -372,12 +373,12 @@ pub open spec fn times_leaving(out: Coverage) -> Option<u64> {
 }
 
 /// Production's answer is one of them. `group_safe`, `lands` and `every_row_stays_live_or_stored` take it from here.
-pub fn answers(times: Extent, tables: &[Extent], cut: u64) -> (out: Coverage)
+pub fn answers(database: DatabaseId, times: Extent, tables: &[Extent], cut: u64) -> (out: Coverage)
     ensures
         decided(times, tables@, cut, times_leaving(out)),
         out.leaving matches Some(leaving) ==> leaving.cut() == cut,
 {
-    let out = decide(times, tables, cut);
+    let out = decide(database, times, tables, cut);
     proof {
         let group = out.group.tables@;
         if group.len() > 0 {
@@ -554,7 +555,7 @@ pub open spec fn opened(t: Table, next: Table, wrote: Set<nat>, cut: u64) -> boo
 /// `RootAdmission.cold`, by table: what a root claims is in its files, so a cold start from it has every row. A complete
 /// root gives this for every table and the batch times. A root over live times gives it for every table, which is why a
 /// replay may open over one, and not for the times, which is why no segment goes for it.
-pub fn cold(times: Extent, tables: &[Extent], cut: u64, Ghost(h): Ghost<Head>, Ghost(next): Ghost<Head>, Ghost(w): Ghost<Wrote>)
+pub fn cold(database: DatabaseId, times: Extent, tables: &[Extent], cut: u64, Ghost(h): Ghost<Head>, Ghost(next): Ghost<Head>, Ghost(w): Ghost<Wrote>)
     -> (out: Coverage)
     requires
         views(times, tables@, h, cut), safe(h, w),
@@ -566,7 +567,7 @@ pub fn cold(times: Extent, tables: &[Extent], cut: u64, Ghost(h): Ghost<Head>, G
         out.root is TimesLive ==>
             forall|i: int| 0 <= i < next.tables.len() ==> kept(#[trigger] next.tables[i], w.tables[i]),
 {
-    let out = decide(times, tables, cut);
+    let out = decide(database, times, tables, cut);
     proof {
         cleared(times, tables@, h, cut);
         if !(out.root is RowsLive) {
@@ -823,16 +824,33 @@ pub open spec fn lapsed(expires: nat, floor: int) -> bool {
 /// `CheckpointLife.window`: an object that was put and may be published is protected from the check to the end of the
 /// margin. `ceiling` is at or above the time of the check, and no keeper's floor passes the present time.
 pub fn window<T>(put: Stored<T>, needed: i64, Ghost(ceiling): Ghost<int>, Ghost(margin): Ghost<int>)
-    -> (out: Option<Publishable<T>>)
+    -> (out: Option<PublishableNow<T>>)
     requires needed as int == ceiling + margin, 0 <= margin,
     ensures
         (out is Some) == outlasts(put.deadline() as nat, needed as int),
         out matches Some(ready) ==> {
-            &&& ready.object() == put.object()
+            &&& ready.object() == put.object() && ready.terms() == put.terms()
             &&& forall|now: int, floor: int| floor <= now <= ceiling + margin ==> !#[trigger] at(put.deadline(), now, floor)
         },
 {
     put.outlasting(needed)
+}
+
+/// What reaches an append. Only the writer that claimed the object, in the claim's own database, appends its name, and it
+/// is told the deadline: a time later than the margin that was asked for, and none only where the claim has none.
+pub fn appended<T>(put: Stored<T>, needed: i64, database: DatabaseId, epoch: WriterEpoch) -> (out: Option<(T, Option<i64>)>)
+    ensures
+        (out is Some) == (outlasts(put.deadline() as nat, needed as int)
+            && put.terms().database == database && put.terms().epoch == epoch),
+        out matches Some((named, until)) ==> named == put.object() && match until {
+            Some(at) => needed < at && at as int == put.deadline() as int,
+            None => put.deadline() == 0,
+        },
+{
+    match put.outlasting(needed) {
+        Some(ready) => ready.append_by(database, epoch),
+        None => None,
+    }
 }
 
 pub open spec fn at(deadline: u64, now: int, floor: int) -> bool { lapsed(deadline as nat, floor) }

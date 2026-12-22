@@ -1069,7 +1069,7 @@ class HistoryShellTests(ShellCase):
             ("a head admitted for another writer is never sealed",
              "if !admission.belongs_to(own.epoch.0) { return Err(no_writer()); }", ""),
             ("a root publication is appended only for its stored object",
-             "append_root_record(writer_epoch, publishable)", "append_root_record(writer_epoch, named)"),
+             "append_root_record(writer_epoch, stored)", "append_root_record(writer_epoch, named)"),
             ("a boundary stages before storage and reopens the winner after coverage and promotion",
              "records.cover_boundary(database, epoch, registered, &checkpoint)", "records.wake_checkpoint(database, epoch, registered, &checkpoint)"),
             ("a boundary stages before storage and reopens the winner after coverage and promotion",

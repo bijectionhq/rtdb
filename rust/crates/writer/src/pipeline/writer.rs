@@ -50,7 +50,7 @@ use rtdb_catalog::PublishRecord;
 use rtdb_tx::transact::{COUNT_RANGE_CONSTRAINT, EntryBatch, Frame, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, RELATIVE_VALID_TIME, Receipt, WriteAuthority, GuardedWrite, Lookup, TransactState, TransactionRecord, read_until};
 use rtdb_tx::ledger::TxKey;
 use rtdb_fold_persisted::head::HeadState;
-use rtdb_fold_persisted::durable_roots::publication::{FileRecords, Publishable};
+use rtdb_fold_persisted::durable_roots::publication::{FileRecords, PublishableNow, Stored};
 use rtdb_catalog::{Admission, Decision as CatalogDecision, PublicationRequest, UnpublishedBudget};
 use rtdb_maintenance::CapRewrite;
 use rtdb_fold_persisted::persisted::{ReadKey, ReadSet, prefetch};
@@ -3596,41 +3596,55 @@ impl Writes<'_> {
         &mut self, writer_epoch: AppendAuthority, entries: Vec<rtdb_history::Entry>,
     ) -> Result<Lsn> {
         for sections in &entries { refuse_claimed_records(sections)?; }
-        self.append_entries(writer_epoch, entries).await
+        self.append_entries(writer_epoch, entries, None).await
     }
 
     /// Appends file records as one acknowledged group and reports the position of the last. Every object they name was
-    /// stored when the claim over them was last asked, and the claim then had the commit margin left.
+    /// stored when the claim over them was last asked, and the claim then had the commit margin left. The claim must be this
+    /// writer's own, and its deadline is the records' last admission time.
     pub(super) async fn append_files(
-        &mut self, writer_epoch: AppendAuthority, files: Publishable<FileRecords>,
+        &mut self, writer_epoch: AppendAuthority, files: PublishableNow<FileRecords>,
     ) -> Result<Lsn> {
-        self.append_entries(writer_epoch, files.into_named().into_entries()).await
+        let (files, until) = self.open_claimed(writer_epoch, files)?;
+        self.append_entries(writer_epoch, files.into_entries(), until).await
     }
 
-    /// Appends the record of a root whose object was stored under a claim that then had the commit margin left, and
-    /// reports its position. The applied prefix admits it first as a replay of the log will, so a root it would refuse is
-    /// refused before the append. This derives the root's image a second time per root.
+    /// The records or the root of `ready` for an append by this writer, with the time its claim ends.
+    fn open_claimed<T>(&self, writer_epoch: AppendAuthority, ready: PublishableNow<T>) -> Result<(T, Option<Timestamp>)> {
+        let (named, until) = ready.append_by(self.database.db_log.database_id(), writer_epoch.epoch)
+            .ok_or_else(|| Anomaly::from_code(crate::errors::ROOT_OVERTAKEN, "The claim on a published object belongs to another writer"))?;
+        Ok((named, until.map(Timestamp)))
+    }
+
+    /// Appends the record of a stored root and reports its position, or `None` where the claim on its object could end
+    /// within the commit margin. The applied prefix admits it first as a replay of the log will, so a root it would refuse
+    /// is refused before the append. This derives the root's image a second time per root, which can take long, so the
+    /// claim is asked after it.
     pub(super) async fn append_root_record(
-        &mut self, writer_epoch: AppendAuthority, root: Publishable<rtdb_catalog::publish::RootPublish>,
-    ) -> Result<Lsn> {
+        &mut self, writer_epoch: AppendAuthority, root: Stored<rtdb_catalog::publish::RootPublish>,
+    ) -> Result<Option<Lsn>> {
         self.database.require_settled_epoch(writer_epoch)?;
         let next = self.database.seat.phase.writer().ok_or_else(no_writer)?.next;
-        let admitted = self.database.require_prefix()?.admit_publication(next, root.into_named()).await?;
+        let admitted = self.database.require_prefix()?.admit_publication(next, root.named().clone()).await?;
+        let Some(ready) = self.database.flush_read().publishable(root).await? else { return Ok(None) };
+        let (named, until) = self.open_claimed(writer_epoch, ready)?;
         let next = self.database.seat.phase.writer().ok_or_else(no_writer)?.next;
-        let publish = admitted.record_at(next)
+        let publish = admitted.record_at(next).filter(|admitted| *admitted == named)
             .ok_or_else(|| Anomaly::from_code(crate::errors::ROOT_OVERTAKEN, "Another record took the root's position"))?;
         let record = rtdb_history::Entry::single(&rtdb_fold_persisted::sections::RootPublish(publish))?;
-        self.append_entries(writer_epoch, vec![record]).await
+        self.append_entries(writer_epoch, vec![record], until).await.map(Some)
     }
 
+    /// No entry is sent once a keeper has shown the time `until` past.
     async fn append_entries(
-        &mut self, writer_epoch: AppendAuthority, entries: Vec<rtdb_history::Entry>,
+        &mut self, writer_epoch: AppendAuthority, entries: Vec<rtdb_history::Entry>, until: Option<Timestamp>,
     ) -> Result<Lsn> {
         self.database.require_settled_epoch(writer_epoch)?;
         let mut writes = Vec::with_capacity(entries.len());
         for sections in entries {
             let mut write = self.reserve_control(writer_epoch, Record::Beacon)?;
             write.entry.sections = sections;
+            write.admit_before = until;
             writes.push(write);
         }
         let last = writes.last().map(|write| write.at).ok_or_else(no_writer)?;
@@ -3656,7 +3670,7 @@ impl Writes<'_> {
 }
 
 /// A file record adds names to a catalog and a root record names the catalog, so each is appended only from a
-/// [`Publishable`].
+/// [`PublishableNow`].
 fn refuse_claimed_records(entry: &rtdb_history::Entry) -> Result<()> {
     use rtdb_fold_persisted::sections::{CatalogPublish, RootPublish};
     use rtdb_value::schema::Schema;

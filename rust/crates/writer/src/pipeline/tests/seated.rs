@@ -5098,8 +5098,7 @@ async fn a_takeover_flushes_only_the_sibling_above_the_interrupted_publication()
     assert_eq!(second.writes().append_section_group(epoch, vec![raw]).await.unwrap_err().code,
         rtdb_fold_persisted::errors::RECORD_NAMES_UNSTORED, "a root record has one way into the log");
     assert_eq!(second.state().head.0, covered.0 + 2 + count);
-    let root = second.flush_read().publishable(stored).await.unwrap().unwrap();
-    let end = second.writes().append_root_record(epoch, root).await.unwrap();
+    let end = second.writes().append_root_record(epoch, stored).await.unwrap().unwrap();
     drop(second);
 
     let (mut third, opened) = fail_over(&cell, &log, [3; 32]).await;
@@ -5669,8 +5668,7 @@ async fn takeover_after_the_boundary_control_lands_before_promotion() {
     let stored = second.flush_writer().stage_root(epoch, &cut).await.unwrap().unwrap().0;
     assert_eq!(stored.named().through.0, frozen.0);
     let point = (frozen.0, stored.named().root);
-    let root = second.flush_read().publishable(stored).await.unwrap().unwrap();
-    second.writes().append_root_record(epoch, root).await.unwrap();
+    second.writes().append_root_record(epoch, stored).await.unwrap().unwrap();
     drop(second);
 
     let records = CollectionRecords::new(&cell.store);
@@ -5850,8 +5848,7 @@ async fn publish_without_coverage(writer: &mut WriterCore) {
     let uploaded = pending.upload().await.unwrap();
     let cut = writer.flush_writer().append_tables(epoch, uploaded).await.unwrap().unwrap();
     let stored = writer.flush_writer().stage_root(epoch, &cut).await.unwrap().unwrap().0;
-    let root = writer.flush_read().publishable(stored).await.unwrap().unwrap();
-    writer.writes().append_root_record(epoch, root).await.unwrap();
+    writer.writes().append_root_record(epoch, stored).await.unwrap().unwrap();
 }
 
 #[tokio::test]

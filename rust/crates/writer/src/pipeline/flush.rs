@@ -40,7 +40,7 @@ use {
 use crate::due::{Disposition, DueSet};
 use super::{AppendAuthority, WriterCore};
 use rtdb_tx::replay::{BoundaryError, Committed, CutTip, FrameChain, PendingCut, SegmentOpening, SegmentStart};
-use rtdb_fold_persisted::durable_roots::{RootRef, publication::{FileRecords, InStore, Publishable, PublishedCheckpoint, Stored, claim_outlasts}};
+use rtdb_fold_persisted::durable_roots::{RootRef, publication::{Claim, FileRecords, InStore, PublishableNow, PublishedCheckpoint, Stored, claim_outlasts}};
 use rtdb_log::segment_log::next;
 
 /// The window a root cut's `Collect` due item is rounded up to.
@@ -172,14 +172,19 @@ impl RootImage {
         Retirement::from_keys(through, self.root.digest, changes.retired, changes.added)
     }
 
+    /// `meta` is the fold metadata at the cut `covered` was decided for. Both must be of one database: a root of another
+    /// one's coverage would claim versions that its own files do not hold.
     fn publish(
-        &self, covered: Covered, through: Lsn, t_through: Timestamp, chain: &FrameChain,
+        &self, covered: Covered, through: Lsn, meta: &DbHead, chain: &FrameChain,
         reader_lease_floor: Timestamp, writer_history_floor: u64,
     ) -> Result<RootPublish> {
+        if covered.database() != meta.head().basis.database {
+            return Err(Anomaly::from_code(crate::errors::ROOT_COVERS_UNFLUSHED, "The coverage of a root belongs to another database"));
+        }
         let chain = root_chain(chain, through)?;
         Ok(RootPublish {
             frontier: Version(covered.through()), through: rtdb_value::coord::Lsn(through.0), root: self.root.digest,
-            chain, fold: self.fold, t_through, reader_lease_floor, writer_history_floor,
+            chain, fold: self.fold, t_through: meta.head().system_time, reader_lease_floor, writer_history_floor,
         })
     }
 }
@@ -208,7 +213,7 @@ impl RootBasis {
 
     fn publication(&self, image: &RootImage, chain: &FrameChain, reader: Timestamp, history: u64) -> Result<RootPublish> {
         let Some(existing) = &self.existing else {
-            return image.publish(self.covered, self.through, self.meta.head().system_time, chain, reader, history);
+            return image.publish(self.covered, self.through, &self.meta, chain, reader, history);
         };
         if existing.root != image.root.digest || existing.fold != image.fold || existing.chain != root_chain(chain, self.through)?
             || existing.t_through != self.meta.head().system_time || existing.frontier != self.frontier()
@@ -566,6 +571,15 @@ impl Publications {
         Publication { store, keys }
     }
 
+    /// The terms this writer's uploads are claimed under, read from the tag that claims them.
+    fn claim(&self) -> Result<Claim> {
+        let rtdb_unit_store::publication::TagOrigin::Writer { epoch } = self.tag.origin() else { return Err(no_writer()) };
+        Ok(Claim {
+            database: rtdb_value::coord::DatabaseId::from_uuid(self.tag.database()),
+            epoch: rtdb_value::coord::WriterEpoch(epoch.as_u64()), expires: self.tag.lease_expires(),
+        })
+    }
+
     /// A fresh tracked clone of this publication's upload tag, for scopes that hand off claims before returning.
     pub(crate) fn tracked_tag(&self) -> UploadTag {
         self.tag.fresh_tracked()
@@ -606,7 +620,6 @@ pub(crate) struct CutUpload {
     /// Where the cut's objects are recorded unrooted, and the database they belong to.
     store: Arc<UnitStore>,
     database: uuid::Uuid,
-    upload_expires: u64,
     #[cfg(test)]
     gate: Option<Arc<tokio::sync::Semaphore>>,
 }
@@ -617,21 +630,22 @@ pub(crate) struct UploadedCut {
     pub(super) frontier: u64,
     pub(super) publications: Vec<(PublishRecord, InStore)>,
     pub(super) keys: Vec<Arc<PublicationKeys>>,
-    pub(super) upload_expires: u64,
+    /// The terms the objects were put under.
+    pub(super) claim: Claim,
 }
 
 impl CutUpload {
     pub(super) fn new(
         stream: FrameCoordinates, frontier: Version, frozen: Option<FrozenLive>, head: &HeadState, erased: Arc<rtdb_fold_core::erasure::LineageErasures>,
         publications: Publications, memory: Arc<MemoryBudget>,
-        store: Arc<UnitStore>, database: uuid::Uuid, upload_expires: u64,
+        store: Arc<UnitStore>, database: uuid::Uuid,
     ) -> Result<Self> {
         let through = stream.require_aligned()?.own_lsn(frontier)?;
         Ok(Self {
             frontier, through, frozen, catalog: Arc::clone(head.catalog()), seed: head.snapshot().stats_seed(),
             allocations: Arc::clone(head.snapshot().shared_table_catalog()),
             meta: Arc::clone(&head.meta), erased,
-            publications, memory, store, database, upload_expires,
+            publications, memory, store, database,
             #[cfg(test)]
             gate: None,
         })
@@ -645,6 +659,7 @@ impl CutUpload {
         if let Some(gate) = &self.gate {
             gate.acquire().await.map_err(|_| Anomaly::from_code(crate::errors::FLUSH, "The test's upload gate closed"))?.forget();
         }
+        let claim = self.publications.claim()?;
         let stores = CutPublications { publications: self.publications, opened: std::sync::Mutex::default() };
         let catalog = self.catalog.with_allocations_of(&self.allocations)?;
         let frozen = self.frozen.map(|rows| {
@@ -665,7 +680,7 @@ impl CutUpload {
             frontier: self.frontier.0,
             publications,
             keys: stores.opened.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner),
-            upload_expires: self.upload_expires,
+            claim,
         })
     }
 }
@@ -745,7 +760,7 @@ impl TablePlan {
         for keys in uploaded.keys {
             keys.publish().await?;
         }
-        let files = FileRecords::of(uploaded.publications)?.claimed(uploaded.upload_expires);
+        let files = FileRecords::of(uploaded.publications)?.claimed(uploaded.claim);
         Ok(PreparedTables { basis: self.basis, files })
     }
 }
@@ -1207,7 +1222,6 @@ impl FlushWriter<'_> {
             Arc::clone(&self.database.flush_cut.memory),
             Arc::clone(&self.database.store),
             self.database.options.database,
-            upload_expires,
         )?;
         #[cfg(test)]
         let upload = CutUpload { gate: self.database.flush_cut.upload_gate.clone(), ..upload };
@@ -1492,8 +1506,8 @@ impl FlushWriter<'_> {
             && self.database.require_prefix()?.transactions.head().catalog().sketch_drops(&self.database.erasure_reader.current()).is_empty())
     }
 
-    /// `stored` is the root's object, put under a claim. The claim is asked last before the append, and only its answer
-    /// yields the publication to append. Staging protects bytes before append. Coverage becomes durable only
+    /// `stored` is the root's object, put under a claim. The append asks the claim last, and `None` says that it could end
+    /// within the commit margin. Staging protects bytes before append. Coverage becomes durable only
     /// after every erase ran or was armed. A lost reply replays the same fold.
     async fn append_root(
         &mut self, writer_epoch: AppendAuthority, stored: Stored<RootPublish>, retires: bool,
@@ -1501,8 +1515,7 @@ impl FlushWriter<'_> {
     ) -> Result<Option<Lsn>> {
         if !self.root_erasure_current(planned).await? { return Ok(None); }
         let root = (stored.named().through.0, stored.named().root);
-        let Some(publishable) = self.database.flush_read().publishable(stored).await? else { return Ok(None) };
-        let root_published = self.database.writes().append_root_record(writer_epoch, publishable).await?;
+        let Some(root_published) = self.database.writes().append_root_record(writer_epoch, stored).await? else { return Ok(None) };
         if let Err(error) = self.database.erasure_work().cover_unrooted().await {
             tracing::error!(code = %error.code, database = %self.database.options.database,
                 "An erase newer than the versions a root holds could not be run for it");
@@ -1687,7 +1700,9 @@ impl FlushWriter<'_> {
                 } else {
                     error
                 }
-            })?.claimed(upload_expires);
+            })?.claimed(Claim {
+                database: self.database.db_log.database_id(), epoch: writer_epoch.epoch, expires: upload_expires,
+            });
             // The prepared pages are pinned on this resident head. Check the
             // actual encoded publication before the tail claim and final ledger read.
             for sections in files.named().entries() {
@@ -2327,7 +2342,7 @@ impl FlushWriter<'_> {
         let upload_expires = self.database.flush_read().upload_lease_expires().await?;
         let publication = self.database.flush_read().publications_under_leased(writer_epoch, upload_expires)?.publication();
         let image = RootImage::write(&catalog, &since, end, &publication).await?;
-        let root_publish = image.publish(covered, end, meta.head().system_time, &chain, reader_lease_floor, writer_history_floor)?;
+        let root_publish = image.publish(covered, end, &meta, &chain, reader_lease_floor, writer_history_floor)?;
         if self.database.db_log.seat().is_some() {
             self.database.flush_read().advance_restorable_floor(
                 writer_epoch, meta.head().system_time, meta.readable_window(),
@@ -2552,7 +2567,7 @@ impl FlushRead<'_> {
     }
 
     /// `stored` as an append may publish it, `None` where its claim could end within the commit margin.
-    pub(super) async fn publishable<T>(&self, stored: Stored<T>) -> Result<Option<Publishable<T>>> {
+    pub(super) async fn publishable<T>(&self, stored: Stored<T>) -> Result<Option<PublishableNow<T>>> {
         let needed = self.commit_margin(stored.expires()).await?;
         Ok(stored.outlasting(needed))
     }

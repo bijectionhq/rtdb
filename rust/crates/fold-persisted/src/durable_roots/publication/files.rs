@@ -21,7 +21,7 @@ use rtdb_scratch::ScratchFile;
 use rtdb_unit_store::{unit_name::UnitName, unit_store::UnitStore};
 use rtdb_value::{error::{Anomaly, Result}, object::{ObjectName, PhysicalObjectName, published_object_key}};
 
-use super::stored::{Name, Stored, all_stored, names_agree, stored};
+use super::stored::{Claim, Name, Stored, all_stored, names_agree, stored};
 use crate::sections::CatalogPublish;
 
 /// How many of a worker's objects are looked for at once.
@@ -131,9 +131,9 @@ impl FileRecords {
 
     pub fn into_entries(self) -> Vec<Entry> { self.entries }
 
-    /// The records under the claim their objects were put under, which ends at `expires`. The caller answers for the
-    /// deadline: it is the one its upload tag carried, or the one the job's root gave the worker.
-    pub fn claimed(self, expires: u64) -> Stored<Self> { stored(self, expires) }
+    /// The records under the claim their objects were put under. The caller answers for its terms: they are those of its
+    /// upload tag, or those the job's root gave the worker.
+    pub fn claimed(self, claim: Claim) -> Stored<Self> { stored(self, claim) }
 }
 
 #[cfg(test)]

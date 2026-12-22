@@ -474,8 +474,7 @@ async fn imported_boundary_orders_six_files_and_keeps_the_covered_cut() {
         let stored = next.flush_writer().stage_root(epoch, &cut).await.unwrap().unwrap().0;
         let root = stored.named();
         assert_eq!((root.through, root.frontier, root.t_through), (RootLsn(2), auth.basis.version(), auth.system_time));
-        let root = next.flush_read().publishable(stored).await.unwrap().unwrap();
-        assert_eq!(next.writes().append_root_record(epoch, root).await.unwrap(), Lsn(11));
+        assert_eq!(next.writes().append_root_record(epoch, stored).await.unwrap(), Some(Lsn(11)));
         drop(next);
         live_packet(&other, 7, 4, 10).await;
 

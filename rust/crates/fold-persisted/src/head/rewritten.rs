@@ -74,6 +74,6 @@ impl<'a> Rewritten<'a> {
         let tables: Vec<Extent> = live.oldest_rows().iter()
             .map(|(table, oldest)| Extent { oldest: self.missing.get(table).copied().unwrap_or(Some(oldest.0)), flushed: None })
             .collect();
-        rebuilt(times, &tables, self.cut.0)
+        rebuilt(self.head.cut().basis.database, times, &tables, self.cut.0)
     }
 }

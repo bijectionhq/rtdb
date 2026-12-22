@@ -12,7 +12,7 @@
 mod files;
 mod stored;
 pub use files::{FileRecords, InStore, Output};
-pub use stored::{Publishable, Stored, claim_outlasts};
+pub use stored::{Claim, PublishableNow, Stored, claim_outlasts};
 
 use rtdb_unit_store::unit_store::UnitStore;
 use logkeeper_contract::{Checkpoint, Lsn, RootBasis, SegmentId, root_digest};
@@ -119,7 +119,10 @@ pub async fn put_root_leased(
         return Err(malformed("a root does not read back from its bytes"));
     }
     put_object(store, db, epoch, expires, &image, (root.root_publish.through.0, root.root_publish.root)).await?;
-    Ok(stored::stored(root.root_publish.clone(), expires))
+    let claim = Claim {
+        database: rtdb_value::coord::DatabaseId::from_uuid(db), epoch: rtdb_value::coord::WriterEpoch(epoch), expires,
+    };
+    Ok(stored::stored(root.root_publish.clone(), claim))
 }
 
 /// Writes the root object of a `Cold` head after the log supplies its sealed checkpoint. A wake writes it

@@ -3,7 +3,8 @@
 //! A collector removes an unpublished object only once a keeper's floor reaches the claim's deadline
 //! (`rtdb_value::lapse::lapsed`), or once the writer epoch that claimed it ended. The publication therefore waits for
 //! the put, and then asks a fresh keeper ceiling whether the claim still has the commit margin left. An answer above
-//! that ceiling says the object is there now, and stays there for the margin.
+//! that ceiling says the object is there now, and stays there for the margin. The answer names the claim, so the append
+//! learns whose claim it is and when it ends.
 //!
 //! What was put is told by name. [`all_stored`] decides whether a record names only stored objects, and [`names_agree`]
 //! whether a rebuilt catalog names exactly those stored for it.
@@ -12,25 +13,39 @@
 
 #![allow(unexpected_cfgs)]
 
+use rtdb_value::coord::{DatabaseId, WriterEpoch};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// The object that `T` names was claimed until `expires` (Unix microseconds, 0 for the writer epoch's own claim, which
-/// has no deadline), and its put was confirmed.
+/// The terms an object was put under. They describe a claim and prove nothing alone.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub struct Claim {
+    pub database: DatabaseId,
+    /// The writer epoch that made the claim, or that gave it to the worker that did.
+    pub epoch: WriterEpoch,
+    /// When the claim ends, in Unix microseconds. 0 is a claim with no deadline, which ends with its writer epoch.
+    pub expires: u64,
+}
+
+/// The object that `T` names was put under `claim`, and the put was confirmed. That stays true. Whether the object is
+/// still protected is asked of the claim ([`Stored::outlasting`]).
 #[cfg_attr(not(verus_keep_ghost), derive(Debug))]
 pub struct Stored<T> {
     named: T,
-    expires: u64,
+    claim: Claim,
 }
 
 /// A [`Stored`] object whose claim outlived the commit margin when it was last asked. An append consumes it.
 ///
-/// It says nothing after the claim lapses: it holds until keeper time reaches the instant it was asked for. So it is
-/// asked last before the append, which must finish within the margin, and it is never kept across another wait. A
-/// writer stopped for longer than the margin between the two is not caught here.
+/// It is perishable: it says nothing once keeper time reaches the claim's deadline, or once the writer epoch of the claim
+/// ends. So it is asked last before the append, and it keeps the claim. [`Self::append_by`] gives the object only to that
+/// writer of that database, together with the deadline, and the append refuses itself once a keeper has shown the
+/// deadline past. A writer that was stopped and has heard no keeper since is not caught by that.
 #[cfg_attr(not(verus_keep_ghost), derive(Debug))]
-pub struct Publishable<T> {
+pub struct PublishableNow<T> {
     named: T,
+    claim: Claim,
 }
 
 /// An object's name as words: its producer's space in four, then its sequence.
@@ -55,11 +70,15 @@ pub open spec fn outlasts(expires: nat, needed: int) -> bool {
 impl<T> Stored<T> {
     pub closed spec fn object(self) -> T { self.named }
 
-    pub closed spec fn deadline(self) -> u64 { self.expires }
+    pub closed spec fn terms(self) -> Claim { self.claim }
+
+    pub open spec fn deadline(self) -> u64 { self.terms().expires }
 }
 
-impl<T> Publishable<T> {
+impl<T> PublishableNow<T> {
     pub closed spec fn object(self) -> T { self.named }
+
+    pub closed spec fn terms(self) -> Claim { self.claim }
 }
 
 }
@@ -155,31 +174,50 @@ pub fn names_agree(named: &[Name], stored: &[Name]) -> bool {
 }
 
 /// Formed where the put was awaited.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.object() == named, out.deadline() == expires))]
-pub(super) fn stored<T>(named: T, expires: u64) -> Stored<T> { Stored { named, expires } }
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.object() == named, out.terms() == claim))]
+pub(super) fn stored<T>(named: T, claim: Claim) -> Stored<T> { Stored { named, claim } }
 
 impl<T> Stored<T> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures *out == self.object()))]
     pub fn named(&self) -> &T { &self.named }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.deadline()))]
-    pub fn expires(&self) -> u64 { self.expires }
+    pub fn expires(&self) -> u64 { self.claim.expires }
 
     /// The object may be published while its claim lasts past `needed`. A refusal gives the object back to collection.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         match out {
-            Some(ready) => outlasts(self.deadline() as nat, needed as int) && ready.object() == self.object(),
+            Some(ready) => outlasts(self.deadline() as nat, needed as int)
+                && ready.object() == self.object() && ready.terms() == self.terms(),
             None => !outlasts(self.deadline() as nat, needed as int),
         },
     ))]
-    pub fn outlasting(self, needed: i64) -> Option<Publishable<T>> {
-        if claim_outlasts(self.expires, needed) { Some(Publishable { named: self.named }) } else { None }
+    pub fn outlasting(self, needed: i64) -> Option<PublishableNow<T>> {
+        if claim_outlasts(self.claim.expires, needed) {
+            Some(PublishableNow { named: self.named, claim: self.claim })
+        } else {
+            None
+        }
     }
 }
 
-impl<T> Publishable<T> {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.object()))]
-    pub fn into_named(self) -> T { self.named }
+impl<T> PublishableNow<T> {
+    /// Opens the object for one append by the writer of `database` at `epoch`, with the time by which the record must be
+    /// ordered. Only the writer whose claim protects the object gets it: another epoch's claim can end at any time, and
+    /// another database's record names other objects.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is Some == (self.terms().database == database && self.terms().epoch == epoch && self.terms().expires <= i64::MAX),
+        out matches Some((named, until)) ==> named == self.object() && match until {
+            Some(at) => at as int == self.terms().expires as int && 0 < at,
+            None => self.terms().expires == 0,
+        },
+    ))]
+    pub fn append_by(self, database: DatabaseId, epoch: WriterEpoch) -> Option<(T, Option<i64>)> {
+        let Claim { database: owner, epoch: claimed, expires } = self.claim;
+        if !owner.same(database) || claimed.0 != epoch.0 || expires > i64::MAX as u64 { return None; }
+        let until = if expires == 0 { None } else { Some(expires as i64) };
+        Some((self.named, until))
+    }
 }
 
 #[cfg(test)]
@@ -200,10 +238,20 @@ mod tests {
 
     #[test]
     fn a_publication_needs_a_claim_that_ends_after_the_margin() {
-        assert_eq!(stored(7, 0).outlasting(i64::MAX).unwrap().into_named(), 7);
-        assert_eq!(stored(7, 100).outlasting(99).unwrap().into_named(), 7);
-        assert!(stored(7, 100).outlasting(100).is_none());
-        assert!(stored(7, u64::MAX).outlasting(0).is_none(), "no keeper time reaches this deadline");
+        let until = |expires| stored(7, Claim { database: DatabaseId([1; 16]), epoch: WriterEpoch(3), expires });
+        assert!(until(0).outlasting(i64::MAX).is_some() && until(100).outlasting(99).is_some());
+        assert!(until(100).outlasting(100).is_none());
+        assert!(until(u64::MAX).outlasting(0).is_none(), "no keeper time reaches this deadline");
         assert!(claim_outlasts(1, -1));
+    }
+
+    #[test]
+    fn only_the_writer_that_claimed_an_object_appends_its_name() {
+        let (own, epoch) = (DatabaseId([1; 16]), WriterEpoch(3));
+        let ready = |expires| stored(7, Claim { database: own, epoch, expires }).outlasting(9).unwrap();
+        assert_eq!(ready(100).append_by(own, epoch), Some((7, Some(100))), "the append learns when the claim ends");
+        assert_eq!(ready(0).append_by(own, epoch), Some((7, None)));
+        assert_eq!(ready(100).append_by(DatabaseId([2; 16]), epoch), None);
+        assert_eq!(ready(0).append_by(own, WriterEpoch(4)), None, "the claim ended with the epoch that made it");
     }
 }

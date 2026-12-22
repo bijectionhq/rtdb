@@ -2025,7 +2025,7 @@ Written, not run (no cargo, no terraform under the owner rule):
   the link area `register_edit` with its two controls, the Lean module `RTDB.System.Multi.RegisteredDrop` (`shelvedStable`, `shelved`, `reachingStable`, `Trim.licence`, `ownEntryEnds`, `unstoredLoses`),
   the shell gates `registered-retained-roots`, `restorable-floor`, `frame-commitment`, `edep-restore-head-stamp`, `frame-extension`, `hold-private-rewind`, `inherited-restore`, `seal-evidence`, `seat-roll` and `terminal-successor`, and `check_inventory.py`.
   A takeover whose replay lacks a logged entry (`winners::carried`) is refused. `replayed_takeover` in the entry below derives the fact from the replay token.
-  That a logged entry's object was stored before its publication rests on `Stored` and `Publishable` at the append, and no proof joins them to `RootEdit::brings`.
+  That a logged entry's object was stored before its publication rests on `Stored` and `PublishableNow` at the append, and no proof joins them to `RootEdit::brings`.
   `ParkedObject` and the two joins in `CollectionRecords::{park_checkpoint,trim_basis}` are plain Rust, outside Verus.
 
 - fix(fold-persisted): keep a batch time live until the batch-time table holds it.

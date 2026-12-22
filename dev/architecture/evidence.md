@@ -39,6 +39,15 @@ A perishable value becomes permanent only through a step whose contract says so.
 
 There is no common trait. The rule is the name, the private fields and the contract.
 
+## Facts that a child inherits
+
+A fork child and a replacement keep facts that an ancestor recorded, and each keeps the database that issued it.
+The check for such a fact is "on this history, and at or below the end".
+"The same database" is wrong here, because it refuses what the child rightly inherited.
+A version alone is wrong too, because the ancestor went on after the fork, and its later versions are numbers that the child's own line also reaches.
+`rtdb_fold_core::ancestry::Ancestor::contains_origin` decides whether a database and a version are on this history, and `answer::AcknowledgedEnd::holds` is the model of its use.
+A fact that a database decides about itself, such as an acknowledged group or a claim, is never inherited. Its check is the same database.
+
 ## The writer's acknowledgement
 
 | Type | Made by | Kind | Taken by |
@@ -90,6 +99,18 @@ The opening, the settlement and the replay must each name the database that the 
 `ReceiptsNow::of_owner` compares the database of each value with the database of the prefix.
 It does not compare the segment of `Serving`: the token keeps the segment of its opening round, and the seat can roll off that segment while it serves.
 
+## A publication
+
+| Type | Made by | Kind | Taken by |
+| --- | --- | --- | --- |
+| `coverage::Covered` | `coverage::decide`, `coverage::rebuilt` | permanent | `RootImage::publish`, which compares its database with that of the fold metadata |
+| `publication::Stored` | `put_root_leased`, `FileRecords::claimed` | permanent: the put was confirmed under this claim | `Stored::outlasting` |
+| `publication::PublishableNow` | `Stored::outlasting`, by a fresh keeper ceiling | perishable: the claim ends at its deadline or with its writer epoch | `PublishableNow::append_by`, in `append_files` and `append_root_record` |
+| `collection::ParkedObject` | `CollectionRecords::store_parked` | permanent; it names its database, epoch and checkpoint | the registration of a parked root |
+
+`publication::Claim` describes the claim: its database, writer epoch and deadline. It is no evidence.
+`append_by` opens the value for the claim's own database and writer only, and returns the deadline. The records carry it as their last admission time.
+
 ## Premises
 
 These parts are premises that the contracts do not check:
@@ -103,6 +124,10 @@ These parts are premises that the contracts do not check:
 - `RolledEvidence::kept` takes the fenced segments and their ends from the seat's stand.
 - The birth copy that a fenced segment owes is written before the evidence forms, but the evidence does not name it.
 - `FullEvidence` also forms while the work that keeps the packs still holds them. That work can be dropped, and the roll that fences the segment asks for every pack again.
+
+- The claim that `FileRecords::claimed` takes is the one the objects were put under. A flush reads it from its upload tag. For a worker's objects, `PreparedPublication::bind_job` compares the job's epoch with the writer's and takes the job's deadline.
+- The append is refused after the claim's deadline only by what this writer has heard from a keeper. A writer that was stopped for longer than the margin, and has heard none since, is not caught. The keepers do not compare the deadline themselves.
+- `Projection::rebuild` decides `Covered` on the head it copies, and the birth's root does not compare the two databases.
 
 ## The rows of a rewrite and of a flush
 

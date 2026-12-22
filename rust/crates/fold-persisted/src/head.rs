@@ -20,7 +20,7 @@ use crate::live::LiveIndex;
 use crate::live::coverage::{Coverage, Extent, decide};
 use crate::persisted::{AppliedBasis, BasisHead};
 use rtdb_catalog::TableCatalog;
-use rtdb_value::coord::TimedCut as Cut;
+use rtdb_value::coord::{DatabaseId, TimedCut as Cut};
 use crate::{history::DbHead, meta::HeadLimits};
 use crate::history::{RestoreRecord, UnitAnchor};
 
@@ -829,7 +829,7 @@ impl HeadState {
         };
         let absorbed = match event {
             CatalogEvent::Publish(record) => match record.publication().tail {
-                Some((_, hi)) => absorbed(self.live(), &catalog, hi)?,
+                Some((_, hi)) => absorbed(self.cut().basis.database, self.live(), &catalog, hi)?,
                 None => None,
             },
             _ => None,
@@ -941,7 +941,7 @@ impl HeadState {
 
     /// What the files of this head still lack through `cut`: the group a flush owes, what may leave the live index and
     /// whether a root may claim the cut ([`crate::live::coverage`]).
-    pub fn coverage(&self, cut: Version) -> Result<Coverage> { coverage(self.live(), self.catalog(), cut) }
+    pub fn coverage(&self, cut: Version) -> Result<Coverage> { coverage(self.cut().basis.database, self.live(), self.catalog(), cut) }
 
     pub fn has_erase_above(&self, position: u64) -> bool {
         self.meta.erasure().last_erase().is_some_and(|last| last > position)
@@ -981,7 +981,7 @@ impl rtdb_fold_core::erasure::EraseBasis for HeadState {
 }
 
 /// Each table's oldest live row and flushed position, and the batch times' own, judged at `cut`.
-fn coverage(live: &LiveIndex, catalog: &BoundedCatalog, cut: Version) -> Result<Coverage> {
+fn coverage(database: DatabaseId, live: &LiveIndex, catalog: &BoundedCatalog, cut: Version) -> Result<Coverage> {
     i64::try_from(cut.0)
         .map_err(|_| Anomaly::from_code(crate::errors::HEAD_STEP, "A covered position exceeds the transaction id range"))?;
     let flushed = |table: &TableRef| catalog.flushed(table).map(|flushed| flushed.0);
@@ -992,7 +992,7 @@ fn coverage(live: &LiveIndex, catalog: &BoundedCatalog, cut: Version) -> Result<
     let tables: Vec<Extent> = live.oldest_rows().iter()
         .map(|(table, oldest)| Extent { oldest: Some(oldest.0), flushed: flushed(table) })
         .collect();
-    Ok(decide(times, &tables, cut.0))
+    Ok(decide(database, times, &tables, cut.0))
 }
 
 /// The live index without what the published files hold through `hi`, `None` where nothing leaves it.
@@ -1000,8 +1000,8 @@ fn coverage(live: &LiveIndex, catalog: &BoundedCatalog, cut: Version) -> Result<
 /// A batch time leaves with them only where the batch-time table is flushed through its position. A flush cut publishes
 /// that table first, so a complete group drops both at once. After a group without it the times stay live: they are in
 /// no file, the head is still a lawful one to open, and `checkpoint` refuses a root over them until a cut writes them.
-fn absorbed(live: &LiveIndex, catalog: &BoundedCatalog, hi: Version) -> Result<Option<LiveIndex>> {
-    match coverage(live, catalog, hi)?.leaving {
+fn absorbed(database: DatabaseId, live: &LiveIndex, catalog: &BoundedCatalog, hi: Version) -> Result<Option<LiveIndex>> {
+    match coverage(database, live, catalog, hi)?.leaving {
         Some(leaving) => live.leave(leaving),
         None => Ok(None),
     }

@@ -471,7 +471,6 @@ async fn a_flush_cut_publishes_the_time_of_a_batch_without_rows() {
         rtdb_budget::memory::MemoryBudget::new(1 << 20),
         Arc::clone(&writer.store),
         DATABASE,
-        writer.flush_read().upload_lease_expires().await.unwrap(),
     ).unwrap();
     let uploaded = upload.upload().await.unwrap();
     assert_eq!(uploaded.frontier, 42);
