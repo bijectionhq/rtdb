@@ -6,6 +6,7 @@ use rtdb_value::{error::Result, timestamp::Timestamp};
 use uuid::Uuid;
 
 use crate::{
+    admission::UnreadAdmission,
     condemned::CondemnedSeries,
     evidence::{CheckedEnding, Coverage, EndingKind, LineageEvidence, Witness},
     kernel_step::{self, EndedBranch, LaterHolds},
@@ -68,52 +69,6 @@ impl UnreadEvidence {
             readers: self.readers,
             accounted: self.accounted,
         }
-    }
-}
-
-/// Authority to record that one dropped database is destroyed with an uncovered range. Only [`disposal_verdict`] makes one.
-///
-/// ```compile_fail
-/// let admission = rtdb_reclaim::UnreadAdmission(uuid::Uuid::nil());
-/// ```
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct UnreadAdmission(Uuid);
-
-impl UnreadAdmission {
-    pub fn database(&self) -> Uuid {
-        self.0
-    }
-}
-
-/// Authority to close the masking mark of one ended database, after which no erase of it can be published. Only
-/// [`owed_verdict`] makes one.
-///
-/// ```compile_fail
-/// let admission = rtdb_reclaim::MarkCloseAdmission(uuid::Uuid::nil());
-/// ```
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct MarkCloseAdmission(Uuid);
-
-impl MarkCloseAdmission {
-    pub fn database(&self) -> Uuid {
-        self.0
-    }
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum OwedVerdict {
-    Close(MarkCloseAdmission),
-    /// The erase can never be published. The living relatives are flagged before the mark closes.
-    Record,
-    Wait,
-}
-
-/// Judges what the log of `database` still owes its relatives, before its masking mark closes.
-pub fn owed_verdict(database: Uuid, facts: &kernel_step::OwedFacts) -> OwedVerdict {
-    match kernel_step::owed_step(facts) {
-        kernel_step::OwedStep::Close => OwedVerdict::Close(MarkCloseAdmission(database)),
-        kernel_step::OwedStep::Record => OwedVerdict::Record,
-        kernel_step::OwedStep::Wait => OwedVerdict::Wait,
     }
 }
 
@@ -279,6 +234,10 @@ pub fn disposal_verdict(evidence: &DisposalEvidence) -> DisposalVerdict {
         Ok(condemned) => return DisposalVerdict::Gone(condemned),
         Err(step) => step,
     };
+    let step = match UnreadAdmission::decide(db, step) {
+        Ok(admission) => return DisposalVerdict::RecordUnread(admission),
+        Err(step) => step,
+    };
     match step {
         kernel_step::Disposal::AwaitHeld(until) => DisposalVerdict::Await(AwaitReason::RetentionHeld { until }),
         kernel_step::Disposal::AwaitSuccessor(Some(successor)) => {
@@ -289,7 +248,7 @@ pub fn disposal_verdict(evidence: &DisposalEvidence) -> DisposalVerdict {
         kernel_step::Disposal::AwaitForkStaging => DisposalVerdict::Await(AwaitReason::ForkStagingActive),
         kernel_step::Disposal::AwaitLineage => DisposalVerdict::Await(AwaitReason::LineageHoldsRemain),
         kernel_step::Disposal::AwaitHoldInstance => DisposalVerdict::Await(AwaitReason::HoldInstanceStands),
-        kernel_step::Disposal::RecordUnread => DisposalVerdict::RecordUnread(UnreadAdmission(db)),
+        kernel_step::Disposal::RecordUnread => unreachable!("an unread range to record is admitted"),
         kernel_step::Disposal::Retire { include_root_objects, tombstone_names_parent } => {
             DisposalVerdict::Retire(FinalRetirementPlan {
                 database: db,
@@ -305,6 +264,7 @@ pub fn disposal_verdict(evidence: &DisposalEvidence) -> DisposalVerdict {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::admission::{OwedVerdict, owed_verdict};
 
     #[test]
     fn a_mark_closes_over_an_owed_erase_only_once_it_is_impossible_and_on_record() {

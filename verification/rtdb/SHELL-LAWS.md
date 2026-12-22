@@ -33,6 +33,10 @@ Between `rtdb-log` and `rtdb-reclaim-ledger` the edge does not separate modules:
 | --- | --- |
 | `a decision is prepared in one place`, `a prepared append is rebound in two places` and `a prepared append is made by prepare or by a rebind` | A `PreparedAppend` holds a `LookedUp`. `Vacant::spend` makes one from the lookup that found nothing, by value, and a rebind takes it out of the append that it moves. It is not `Clone`, and its field is private to `receipts/vacant.rs`. |
 
+| Prior law of `disposal-tombstone` | What enforces it now |
+| --- | --- |
+| `UnreadAdmission has a private field and one construction site` | `UnreadAdmission` is private to `reclaim/src/admission.rs`, and `UnreadAdmission::decide` is the one function there that makes one, from the kernel's own step. It is no longer `Copy`. `MarkCloseAdmission` beside it follows the same rule. |
+
 ## Receipt rows after removal of placed handoff
 
 The former `retaining_places` filter was the only source of a missing receipt row or excluded deadline edits.

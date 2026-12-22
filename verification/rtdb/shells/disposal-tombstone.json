@@ -260,8 +260,7 @@
       ],
       "require": {
         "an unread range is clear of holds only over a closed masking mark": "no_hold: self\\.mark_closed && matches!\\(self\\.holds, OrderedHolds::Clear \\{ \\.\\. \\}\\),",
-        "a range that nothing certifies stays while a later hold is possible": "hold_current: !matches!\\(self\\.later_holds, LaterHolds::Possible\\),",
-        "UnreadAdmission has a private field and one construction site": "pub struct UnreadAdmission\\(Uuid\\);[\\s\\S]*?kernel_step::Disposal::RecordUnread => DisposalVerdict::RecordUnread\\(UnreadAdmission\\(db\\)\\),"
+        "a range that nothing certifies stays while a later hold is possible": "hold_current: !matches!\\(self\\.later_holds, LaterHolds::Possible\\),"
       }
     },
     {

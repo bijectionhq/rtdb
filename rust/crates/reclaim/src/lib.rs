@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 #![cfg_attr(not(test), deny(clippy::disallowed_methods))]
 
+mod admission;
 pub mod cold_erasure;
 mod condemned;
 pub mod disposal;
@@ -21,6 +22,7 @@ mod unneeded;
 #[cfg(test)]
 mod fixtures;
 
+pub use admission::{MarkCloseAdmission, OwedVerdict, UnreadAdmission, owed_verdict};
 pub use cold_erasure::{
     ColdManifestInventory, ColdManifestRef, CompartmentRetirementDecision, MissingColdEvidence,
     decide_cold_object_removal, plan_compartment_retirement, reach_with_cold,
@@ -28,8 +30,8 @@ pub use cold_erasure::{
 pub use condemned::CondemnedSeries;
 pub use disposal::{
     AwaitReason, DisposalAdmission, DisposalEvidence, DisposalObservation,
-    DisposalRead, DisposalVerdict, FinalRetirementPlan, MarkCloseAdmission, OrderedHolds, OwedVerdict, RecordedEnding, UnreadAdmission,
-    UnreadEvidence, disposal_verdict, owed_verdict, retention_hold_active,
+    DisposalRead, DisposalVerdict, FinalRetirementPlan, OrderedHolds, RecordedEnding,
+    UnreadEvidence, disposal_verdict, retention_hold_active,
 };
 pub use due::{DueEvidence, DueItem, due_items};
 pub use evidence::{
