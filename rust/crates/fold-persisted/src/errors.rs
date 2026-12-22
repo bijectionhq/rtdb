@@ -67,6 +67,8 @@ pub const PAGE_SIZE: Code = Code::new("rtdb.query/page-size", Kind::Incorrect(In
 pub const PART_CUT: Code = Code::new("rtdb.shard/part-cut", Kind::Fault(FaultKind::Internal));
 pub const PLACED_NOT_ID_KEYED: Code =
     Code::new("rtdb.index/placed-not-id-keyed", Kind::Incorrect(IncorrectKind::Invalid));
+/// A rebuilt catalog stands below an erase that its source recorded, so its files would count as admitted before it.
+pub const REBUILT_BEFORE_ERASE: Code = Code::new("rtdb.catalog/rebuilt-before-erase", Kind::Fault(FaultKind::Internal));
 pub const RESERVATION_INVALID: Code = Code::new("rtdb/reservation-invalid", Kind::Incorrect(IncorrectKind::Invalid));
 pub const PLACEMENT_INVALID: Code = Code::new("rtdb.shard/placement-invalid", Kind::Incorrect(IncorrectKind::Invalid));
 /// R79 §3.1, CR6: a Mark whose fold digest is not the one the replay of home's log computes, or a zombie home's Mark under an

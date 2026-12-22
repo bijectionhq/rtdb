@@ -68,7 +68,8 @@ impl<'a> Projection<'a> {
     ///
     /// The tables are those the catalog lists, those with a live row, and the batch times. The catalog lists a table only
     /// once a flush published a file for it, so alone it leaves out every table that was never flushed. A live row or
-    /// batch time that is in no file written here refuses the projection.
+    /// batch time that is in no file written here refuses the projection. Each table keeps its latest erase, which its
+    /// cold runs may still wait to settle.
     pub(super) async fn rebuild(
         &self, head: &HeadState, mut selection: Selection<'_>, birth_version: Version, cut: Cut,
     ) -> Result<Rebuilt<'a>> {
@@ -124,6 +125,7 @@ impl<'a> Projection<'a> {
         let covered = head.rebuilt(cut.basis.version(), &written, &times).ok_or_else(|| Anomaly::from_code(
             crate::errors::ROOT_COVERS_UNFLUSHED, "A rebuilt root would leave out a live table or batch time below its cut",
         ))?;
+        let catalog = catalog.with_erases_of(head.catalog(), head.meta.cold_index())?;
         Ok(Rebuilt { empty, catalog, covered, units: self.units, tag: self.tag })
     }
 

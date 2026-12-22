@@ -5623,6 +5623,8 @@ async fn a_recovered_boundary_root_holds_no_row_an_erase_below_the_sealed_end_re
     let mut first = wake(&cell, &handle, cold).await;
     first.apply_transaction(&super::put_subject(1, 1)).await.unwrap();
     first.apply_transaction(&erase_subject(2)).await.unwrap();
+    let erased = first.state().transactions.head().catalog().last_erase(&super::table());
+    assert!(erased.is_some());
     let version = handle.observe_head().await.unwrap().head.version;
     drop(first);
     let (_, dead) = seal_hot(&handle, version).await;
@@ -5632,6 +5634,9 @@ async fn a_recovered_boundary_root_holds_no_row_an_erase_below_the_sealed_end_re
     let observed = handle.observe_head().await.unwrap();
     cell.storage.writerless_boundary(handle.clone(), &observed).await.unwrap();
     assert_eq!(written_holding_subject(&cell, &before).await, Vec::<String>::new());
+    let reader = cell.storage.recorded_reader_state_at_head(handle.clone(), observed.head).await.unwrap();
+    assert_eq!(reader.state().transactions.head().catalog().last_erase(&super::table()), erased,
+        "a cold manifest of the table still waits for this erase");
 }
 
 /// The erase lands after the recovery read the ledgers and before it publishes. The first attempt's files hold the row:

@@ -529,6 +529,26 @@ impl BoundedCatalog {
         Ok(next)
     }
 
+    /// This rebuilt catalog with the latest erase `source` recorded on each of its tables, and a place for each table of
+    /// `source` that `cold` still holds runs of. The rebuilt files hold no erased row, but a cold run is not rewritten:
+    /// its manifest still waits for its settlement, which is planned from the table's place and its latest erase. A
+    /// table without a rebuilt file keeps both all the same. An erase above this catalog's position is refused, since
+    /// every file here would count as admitted before it.
+    pub fn with_erases_of(&self, source: &BoundedCatalog, cold: &crate::history::ColdArchiveIndex) -> Result<Self> {
+        let mut next = self.clone();
+        for table in source.tables() {
+            let erase = source.last_erase(table);
+            if erase.is_none() && cold.get(table).is_none() { continue; }
+            if let Some(erase) = erase.filter(|erase| *erase > self.at()) {
+                return Err(Anomaly::from_code(crate::errors::REBUILT_BEFORE_ERASE, format!(
+                    "Table {table} was erased at {}, after the position {} its files are rebuilt at", erase.0, self.at().0)));
+            }
+            next.tables.ensure_table(table, &mut next.root)?;
+            next.tables.edit_scalars(table, |scalars| Scalars { last_erase: scalars.last_erase.max(erase), ..scalars });
+        }
+        Ok(next)
+    }
+
     /// What `next`, a later image of this catalog or of a fork child reincarnated from it, no longer reaches of what this
     /// image reaches, and what it reaches that this image does not. Neither image's own top page is named.
     /// Both images' pages must be stored. Only the tables whose table page differs are loaded, so the cost follows what

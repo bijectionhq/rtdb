@@ -297,6 +297,31 @@ fn publish_requires_an_erase_at_its_ordered_catalog_position() {
     assert_eq!(replayed.top_digest(rtdb_value::coord::Lsn(0)).unwrap(), digest);
 }
 
+/// A rebuilt catalog holds no file the erase tainted, and a cold manifest may still wait for that erase.
+#[tokio::test]
+async fn a_rebuilt_catalog_keeps_the_latest_erase_of_a_table_with_or_without_a_file() {
+    let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+    let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20)));
+    let erase = rtdb_catalog::Taint::erased(Version(5), rtdb_value::timestamp::Timestamp(0), vec![(table(), rtdb_value::id::Iid([0; 16]), 0)]).0.remove(0);
+    let source = empty.step(Version(2), &flush(0, 1, 100)).unwrap().step(Version(5), &erase).unwrap();
+    let cold = crate::history::ColdArchiveIndex::default();
+
+    let written_again = empty.step(Version(5), &flush(0, 4, 101)).unwrap();
+    let without_rows = empty.step(Version(5), &CatalogEvent::Advance).unwrap();
+    for (rebuilt, files) in [(written_again, 1), (without_rows, 0)] {
+        assert_eq!(rebuilt.last_erase(&table()), None);
+        let kept = rebuilt.with_erases_of(&source, &cold).unwrap();
+        let root = written(&kept, &empty, &store).await;
+        let opened = BoundedCatalog::install(root, store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20)), &crate::BaseHead).await.unwrap();
+        assert_eq!(opened.last_erase(&table()), Some(Version(5)));
+        let tries = opened.tries(&table()).await.unwrap();
+        assert_eq!((tries.files().len(), tries.files().iter().any(|file| file.tainted)), (files, false));
+    }
+
+    let below = empty.step(Version(4), &CatalogEvent::Advance).unwrap();
+    assert_eq!(below.with_erases_of(&source, &cold).unwrap_err().code, crate::errors::REBUILT_BEFORE_ERASE);
+}
+
 #[tokio::test]
 async fn publish_view_taints_a_resident_file_at_the_erase_cut_before_new_pages() {
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();

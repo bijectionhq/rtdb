@@ -17,7 +17,7 @@ use crate::catalog::{BoundedCatalog, PageCache, TableTries};
 use rtdb_catalog::CatalogEvent;
 use crate::catalog::CatalogRefusal;
 use crate::live::LiveIndex;
-use crate::live::coverage::{Coverage, Covered, Extent, decide, rebuilt};
+use crate::live::coverage::{Cover, Coverage, Covered, Extent, decide, rebuilt};
 use crate::persisted::{AppliedBasis, BasisHead};
 use rtdb_catalog::TableCatalog;
 use rtdb_value::coord::TimedCut as Cut;
@@ -684,6 +684,11 @@ impl HeadState {
     pub async fn composed(&self, place: Version, at: Version, giver: &HeadState) -> Result<Self> {
         if self.catalog().merge_composed(place, at) {
             return Ok(self.clone());
+        }
+        // The composition reads the giver's files and keeps this head's live index, so what the giver holds live, at any
+        // position, has no other way across.
+        if !matches!(giver.coverage(Version(i64::MAX as u64))?.root, Cover::Complete(_)) {
+            return Err(Anomaly::from_code(crate::errors::MERGE_COMPOSE, "The giver still holds a live row or batch time that its files lack"));
         }
         let mut census = self.meta.census_fold().clone();
         census.readmit(giver.meta.census_fold())?;
@@ -1597,6 +1602,18 @@ mod tests {
         assert!(crate::read::read(&copy, None, copy.cut()).is_err());
         assert_eq!(held.cut().basis, flushed.cut().basis);
         assert!(flushed.catalog().require_stationary().is_ok());
+    }
+
+    #[tokio::test]
+    async fn a_merge_refuses_a_giver_that_still_holds_a_live_row() {
+        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+        let (_, flushed) = flushed_head(&store);
+        let live = put(flushed.live(), &other(), 3, &MemoryBudget::new(1 << 20));
+        let segments = BTreeMap::from([(other(), Arc::clone(live.tables().get(&other()).unwrap()))]);
+        let snapshot = flushed.snapshot().with_transaction_segments(live.latest_completed_tx().unwrap(), &segments).unwrap();
+        let giver = flushed.clone().with_snapshot(snapshot);
+        let refused = flushed.composed(Version(5), Version(6), &giver).await.unwrap_err();
+        assert_eq!(refused.message.as_deref(), Some("The giver still holds a live row or batch time that its files lack"));
     }
 
 

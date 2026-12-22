@@ -2231,3 +2231,5 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(erasure): bound a member's covered log frames only by a root that reflects the erase.
   Nothing was compiled, proved or run. Owes Verus `frame_bound` with its three controls, `lake build RTDB.Erase.FrameBound`, `cargo test --locked -p rtdb-erasure frame_bound`,
   and `cargo test --locked -p rtdb-writer --test erasure_suite`, first `a_member_that_wrote_before_it_resolved_a_unit_erase_keeps_its_log_line_owed`, which moves the fixture's keeper clock back once to stand for a leading member.
+- fix(writer): a rebuilt root keeps each table's latest erase, and a shard merge refuses a giver with live rows.
+  Unbuilt. Owes `cargo test --locked -p rtdb-fold-persisted -p rtdb-writer`, first `a_rebuilt_catalog_keeps_the_latest_erase_of_a_table_with_or_without_a_file`, `a_merge_refuses_a_giver_that_still_holds_a_live_row` and `a_recovered_boundary_root_holds_no_row_an_erase_below_the_sealed_end_removed`, and the shell gate `inherited-restore`.
