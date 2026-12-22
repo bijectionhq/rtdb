@@ -375,9 +375,15 @@ impl WriteView<'_> {
     ) -> Result<()> {
         use rtdb_log::segment_log::{DropCoveredError, DropDisposition, segment_log_error};
 
-        self.require_registered_seal(coverage).await?;
         let roots = &self.database.options.parent_roots;
         let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(self.database.store.as_ref());
+        // A later writer may have settled this drop and moved the register past the parked cut.
+        let extent = rtdb_reclaim_ledger::collection::SegmentExtent::fenced(&segment.genesis, coverage.through);
+        let state = records.segment_drop(log.database(), Uuid::from_u128(segment.id.0), extent).await?;
+        if matches!(state, Some(rtdb_reclaim_ledger::collection::SegmentRetirementState::Settled(_))) {
+            return Ok(());
+        }
+        self.require_registered_seal(coverage).await?;
         let drop = records.drop_journalled_segment(log, segment, coverage.through, (coverage, roots.as_ref()),
             || self.puncture_segment_records(log, segment, coverage.through, coverage)).await;
         match drop {

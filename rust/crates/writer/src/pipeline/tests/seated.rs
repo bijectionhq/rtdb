@@ -1082,6 +1082,29 @@ async fn a_wake_drops_a_parked_segment_covered_by_its_seal_alone() {
 }
 
 #[tokio::test]
+async fn a_repeated_parked_drop_answers_from_its_settled_row_after_the_register_moves_on() {
+    use rtdb_reclaim_ledger::collection::CollectionRecords;
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.apply_transaction(&put(1, 1, "before the park")).await.unwrap();
+    let parked_on = segment(&handle).await;
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    let sealed = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+    let coverage = sealed.value.checkpoint().unwrap();
+    let woken = wake(&cell, &handle, sealed.clone()).await;
+    assert!(!log.holds_key(parked_on.id));
+
+    let epoch = woken.authority().unwrap().epoch.0;
+    CollectionRecords::new(cell.store.as_ref())
+        .write_root_register(DATABASE, epoch, [(coverage.through.0 + 1, [7; 32])], None).await.unwrap();
+    assert!(!register_selects(&cell, &sealed).await);
+    writer.write_view().drop_parked_history(&handle, &parked_on, coverage).await.unwrap();
+}
+
+#[tokio::test]
 async fn a_reopening_writer_whose_drop_of_the_parked_segment_fails_admits_nothing() {
     let cell = Cell::new();
     let log = Mem::new();
