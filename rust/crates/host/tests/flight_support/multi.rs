@@ -278,6 +278,11 @@ impl Running {
 
     pub fn database_id(&self, name: &str) -> [u8; 16] { *self.uuid(name).as_bytes() }
 
+    /// Moves the clock the node and the cell read.
+    pub fn advance(&self, by: Duration) {
+        self.node_clock.0.fetch_add(i64::try_from(by.as_micros()).unwrap(), Ordering::Relaxed);
+    }
+
     pub fn seat(&self, name: &str) -> Arc<Seat> { self.placed(name, |placed| Arc::clone(&placed.seat)) }
 
     pub fn serving(&self, name: &str) -> Arc<Attachment> { self.placed(name, |placed| Arc::clone(&placed.serving)) }

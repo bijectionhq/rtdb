@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use rtdb_value::{error::{Anomaly, Result}, claim::{ClaimFootprint, MAX_FOOTPRINT_BYTES}, coord::Cut as Basis};
+use rtdb_value::{error::{Anomaly, Result}, claim::{ClaimFootprint, MAX_FOOTPRINT_BYTES}, coord::Cut as Basis, timestamp::Timestamp};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Claim(Vec<u8>);
@@ -34,6 +34,8 @@ pub struct ClaimEvidence {
     pub footprint: ClaimFootprint,
     #[serde(default)]
     pub binding: ClaimBinding,
+    /// The transaction time a write's statements judged each row's lifetime at; absent where the claim's cut judged it.
+    pub judged_at: Option<Timestamp>,
 }
 
 pub trait ClaimVerifier: Send + Sync {
@@ -59,6 +61,7 @@ mod tests {
             basis,
             footprint: ClaimFootprint::default(),
             binding: ClaimBinding::Unbound,
+            judged_at: None,
         };
         let payload = serde_json::to_vec(&evidence).unwrap();
         let sealer = TokenSealer::new(database);
@@ -72,6 +75,7 @@ mod tests {
             basis,
             footprint: ClaimFootprint::default(),
             binding: ClaimBinding::Grant([7; 32]),
+            judged_at: Some(Timestamp(300)),
         };
         let bound_sealed = sealer.seal::<Claim>(1, &key, &serde_json::to_vec(&bound).unwrap()).unwrap().into_bytes();
         let bound_read = sealer.open::<Claim>(1, &key, &bound_sealed).unwrap();

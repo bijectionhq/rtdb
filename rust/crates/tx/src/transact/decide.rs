@@ -316,8 +316,15 @@ pub(super) fn crosses_valid_boundary(start: Timestamp, end: Timestamp, valid: In
     crossed(valid.lower()) || crossed(valid.upper())
 }
 
+/// Whether a row alive at one of the two instants has expired at the other, by the one expiry rule.
+pub(super) fn crosses_expiry(judged: Timestamp, now: Timestamp, cells: &StructFields<Value>) -> Result<bool> {
+    let expires = rtdb_fold_persisted::persisted::stored_expiry(cells)?;
+    let live = |at: Timestamp| rtdb_typed::model::expiry_live_at(expires, at.0);
+    Ok(live(judged) != live(now))
+}
+
 /// Nothing in the claim's footprint changed between its cut and `now`: no write, no erase, no
-/// redeclaration, and no valid-time boundary crossed the reader's clock.
+/// redeclaration, no valid-time boundary crossed the reader's clock, and no row's lifetime ended since it was judged.
 /// A restricted caller's claim is judged only over rows it writes; a footprint over a table, an index range or the whole
 /// database names no closed set of rows and refuses before any version is read.
 pub(super) fn claim_unchanged(
@@ -343,6 +350,9 @@ pub(super) fn claim_unchanged(
     let changed = |table, history: &[db_writer::Version]| -> Result<bool> {
         for version in history {
             require_version(visibility, rows.meta(), table, version)?;
+        }
+        for cells in history.iter().filter_map(|version| version.cells.as_ref()) {
+            if crosses_expiry(claim.judged_at.unwrap_or(cut.system_time), now, cells)? { return Ok(true); }
         }
         Ok(history.iter().any(|version| {
             version.written_after(cut) || crosses_valid_boundary(cut.system_time, now, version.valid)

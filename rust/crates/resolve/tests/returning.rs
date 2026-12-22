@@ -72,7 +72,8 @@ async fn returning_projects_the_same_rows_that_the_transaction_changes() {
     assert_eq!(memory.used_bytes(), 0);
 }
 
-/// Row 1 expired at 150 and no sweep removed it; row 2 has no lifetime. Each statement runs at 200, over its own copy.
+/// Row 1 expired at 150 and no sweep removed it; row 2 has no lifetime. The database last committed at 100, before the
+/// expiry, and each statement runs first in a transaction at 200, so the transaction's time judges it and not the cut.
 #[tokio::test]
 async fn a_statement_acts_on_no_expired_row_before_its_sweep() {
     let memory = MemoryBudget::new(1 << 28);
@@ -88,6 +89,10 @@ async fn a_statement_acts_on_no_expired_row_before_its_sweep() {
         write.put(table.clone(), cells, rtdb_value::time::Interval::ALL).unwrap();
     }
     state.apply(&write.stage().unwrap()).unwrap();
+    let cut = rtdb_value::coord::TimedCut { basis: rtdb_value::coord::Cut::new([0; 16], 1), system_time: Timestamp(100) };
+    let head = over_bare_snapshot(state.value().snapshot()).into_head();
+    let meta = head.meta.advance(cut).unwrap();
+    let base = rtdb_fold_persisted::read::read(&head.with_meta(Arc::new(meta)), None, cut).unwrap();
     let resolver = Arc::new(SqlResolve::new(ResolveContext {
         database: "xtdb".into(),
         storage: Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())),
@@ -101,7 +106,7 @@ async fn a_statement_acts_on_no_expired_row_before_its_sweep() {
         ("INSERT INTO copies (_id, foo) SELECT _id, foo FROM docs RETURNING _id", vec![vec![Value::I64(2)]]),
         ("INSERT INTO docs (_id, foo) VALUES (1, 'again') RETURNING foo", vec![vec![text("again")]]),
     ] {
-        let mut batch = resolver.open(over_bare_snapshot(state.value().snapshot()), Timestamp(200), SubmitOptions::default(), rtdb_value::labels::DecisionVisibility::unrestricted()).unwrap();
+        let mut batch = Arc::clone(&resolver).open(base.clone(), Timestamp(200), SubmitOptions::default(), rtdb_value::labels::DecisionVisibility::unrestricted()).unwrap();
         assert_eq!(returned_values(&batch.apply_returning(sql, None).await.unwrap()), expected, "{sql}");
     }
 }

@@ -260,6 +260,7 @@ mod tests {
             basis: Cut::new([1; 16], 1),
             footprint: ClaimFootprint::default(),
             binding: ClaimBinding::Unbound,
+            judged_at: None,
         };
         let resolved = ResolvedWrite::new(catalog, rows, claim);
         assert_eq!(resolved.catalog_effects().len(), 1);

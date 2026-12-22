@@ -96,7 +96,9 @@ impl ResolutionBatch for WriterBatch {
     async fn finish(self: Box<Self>) -> Result<ResolvedWrite> {
         let base = self.base;
         let reads = self.reads;
-        let staged = self.buffer.ok_or_else(failed)?.stage()?;
+        let buffer = self.buffer.ok_or_else(failed)?;
+        let judged_at = Some(buffer.tx_key().system_time);
+        let staged = buffer.stage()?;
         let storage = &self.resolve.context.storage;
         let memory = &self.resolve.context.memory;
         let (mut ids, mut localities) = (BTreeMap::new(), BTreeMap::new());
@@ -123,6 +125,7 @@ impl ResolutionBatch for WriterBatch {
             basis: base.cut().basis,
             footprint: reads.footprint(),
             binding: ClaimBinding::Unbound,
+            judged_at,
         };
         Ok(ResolvedWrite::new(catalog_effects, row_effects, evidence))
     }

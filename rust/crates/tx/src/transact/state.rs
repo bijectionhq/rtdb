@@ -944,6 +944,11 @@ impl RebindableAppend {
                                 if decide::crosses_valid_boundary(snapshot_cut.system_time, cut.system_time, event.valid_time) {
                                     return Ok(None);
                                 }
+                                if let StoredOperation::Put(cells) = &event.operation
+                                    && decide::crosses_expiry(snapshot_cut.system_time, cut.system_time, cells)?
+                                {
+                                    return Ok(None);
+                                }
                             }
                         }
                     }

@@ -286,7 +286,7 @@ pub(crate) async fn open_scoped_claim(
     if nonce.len() != 16 || basis.database_id() != *database_id.as_bytes()
         || *namespace != scope.main_read_database_id(*database_id.as_bytes())
     { return Err(Claim::invalid()); }
-    Ok(ClaimEvidence { basis, footprint: Default::default(), binding: ClaimBinding::Unbound })
+    Ok(ClaimEvidence { basis, footprint: Default::default(), binding: ClaimBinding::Unbound, judged_at: None })
 }
 
 #[cfg(test)]

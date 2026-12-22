@@ -61,6 +61,8 @@ struct VisibleState {
     staged_times: imbl::OrdMap<u64, Timestamp>,
     basis: Option<TransactionKey>,
     system_time_cap: Option<Timestamp>,
+    /// The time of the transaction whose own writes this snapshot layers, set before its first write.
+    transaction_time: Option<Timestamp>,
     position_cap: Option<Version>,
     /// The history floor the read law admitted this snapshot above: no cap may lower it below.
     read_floor: Timestamp,
@@ -97,6 +99,7 @@ impl Clone for VisibleState {
             staged_times: self.staged_times.clone(),
             basis: self.basis,
             system_time_cap: self.system_time_cap,
+            transaction_time: self.transaction_time,
             position_cap: self.position_cap,
             read_floor: self.read_floor,
             lineage_keys: self.lineage_keys.clone(),
@@ -142,7 +145,7 @@ impl Snapshot {
         Self {
             visible: Arc::new(VisibleState {
                 trie_catalog, table_catalog, durable: live, layered: BTreeMap::new(), staged_times: imbl::OrdMap::new(),
-                basis, system_time_cap, position_cap: None, read_floor: Timestamp::MIN, lineage_keys, erased: LineageErasures::none(),
+                basis, system_time_cap, transaction_time: None, position_cap: None, read_floor: Timestamp::MIN, lineage_keys, erased: LineageErasures::none(),
                 total_clearance: Ok(Default::default()), label_columns: Arc::default(), remask: None, memos: SnapshotMemos::default(),
             }),
             cold_successors: Arc::new(rtdb_catalog::NoSuccessors),
@@ -383,6 +386,12 @@ impl Snapshot {
 
     pub fn system_time_cap(&self) -> Option<Timestamp> { self.visible.system_time_cap }
 
+    /// The time an open transaction decides at, where this is its own read and no earlier cap narrows it.
+    /// It is later than the cut the read was admitted at, whether or not the transaction has written yet.
+    pub fn transaction_time(&self) -> Option<Timestamp> {
+        self.visible.transaction_time.filter(|_| self.visible.system_time_cap == self.visible.transaction_time)
+    }
+
     pub(crate) fn with_position_cap(mut self, cap: Version) -> Self {
         let cap = Some(self.visible.position_cap.map_or(cap, |held| held.min(cap)));
         if self.visible.position_cap != cap {
@@ -528,8 +537,8 @@ impl Snapshot {
         names
     }
 
-    /// Whether some version of `table` may carry a lifetime. Only the typed writer stores `_expires`, since SQL and
-    /// document writes refuse a column of that name.
+    /// Whether some version of `table` may carry a lifetime. SQL and document writes refuse a
+    /// column named `_expires`, and an ordinary transaction stores only a timestamp there, so its presence is a lifetime.
     pub fn may_expire(&self, table: &TableRef) -> bool {
         let expires = rtdb_typed::model::EXPIRES;
         self.visible.table_catalog.metadata(table).is_some_and(|metadata| metadata.column_types.contains_key(expires))
@@ -613,6 +622,7 @@ impl Snapshot {
             }
             visible.basis = Some(tx_key);
             visible.system_time_cap = Some(tx_key.system_time);
+            visible.transaction_time = Some(tx_key.system_time);
             Ok(())
         })?;
         Ok(next)

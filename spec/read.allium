@@ -1073,6 +1073,7 @@ entity TypedRead {
         -- Primary selection and recorded replay skip only the expiry comparison, including at the minimum timestamp.
         -- A sweep or replacement changes the visible version at its own cut.
         -- A SQL scan judges the lifetime at the last instant of its system window: the cut, or t FOR SYSTEM_TIME AS OF t.
+        -- A statement of an open transaction judges its current rows at the transaction's own time, never at the older cut.
         -- A scan of all system time judges every version at the cut, so it omits each version whose _expires has passed then.
         -- Every SQL route reads through that scan, and text statistics omit an expired document.
         -- The target of a SQL ERASE is the one exception: it is every stored version, expired or not.

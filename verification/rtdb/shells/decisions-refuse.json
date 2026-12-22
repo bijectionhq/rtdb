@@ -76,7 +76,7 @@
         "a native count is cleared before it counts": "visibility\\.clear\\(rows\\.meta\\(\\)\\.visibility\\(&range\\.table\\)\\.is_some\\(\\), DecisionSupport::Open\\)\\?;\\s*rows\\.count_at_most\\(range, time\\)",
         "a native claim is cleared before any version is read": "visibility\\.clear\\(governed\\(table\\), support\\)\\?;\\s*\\},\\s*\\}\\s*let basis = claim\\.basis;",
         "a native point guard checks version visibility before deciding": "let row = rows\\.row\\(table, id, valid_at\\.unwrap_or\\(time\\)\\)\\?;\\s*if let Some\\(version\\) = &row \\{\\s*require_version\\(visibility, rows\\.meta\\(\\), table, version\\)\\?;\\s*\\}\\s*Ok\\(match expect",
-        "an OCC conflict checks visibility before judging changes in the history": "let changed = \\|table, history: &\\[db_writer::Version\\]\\| -> Result<bool> \\{\\s*for version in history \\{\\s*require_version\\(visibility, rows\\.meta\\(\\), table, version\\)\\?;\\s*\\}\\s*Ok\\(history\\.iter\\(\\)\\.any\\("
+        "an OCC conflict checks visibility before judging changes in the history": "let changed = \\|table, history: &\\[db_writer::Version\\]\\| -> Result<bool> \\{\\s*for version in history \\{\\s*require_version\\(visibility, rows\\.meta\\(\\), table, version\\)\\?;\\s*\\}\\s*for cells in history\\.iter\\(\\)\\.filter_map\\(\\|version\\| version\\.cells\\.as_ref\\(\\)\\) \\{\\s*if crosses_expiry\\([^\\n]*\\)\\? \\{ return Ok\\(true\\); \\}\\s*\\}\\s*Ok\\(history\\.iter\\(\\)\\.any\\("
       }
     },
     {

@@ -375,6 +375,8 @@ rule AttachClaimGuard {
     -- For SQL, a later version in the claimed footprint invalidates the claim even when the version has the claimed cut's system time.
     -- A database-wide SQL claim covers tables introduced by writes as well as declared tables.
     -- Valid-time boundary crossings are evaluated by time.
+    -- A row alive when the statement judged it and expired at the commit, or the reverse, invalidates the claim.
+    -- A SQL write judges lifetimes at its transaction's time, which the claim carries; a read's claim judges them at its cut.
     when: GuardAttached(tx, guard)
     requires: tx.state == open and (guard.kind == unchanged implies guard.claim != null)
 

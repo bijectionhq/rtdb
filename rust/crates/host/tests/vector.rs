@@ -169,3 +169,36 @@ async fn a_built_vector_index_ranks_compacted_and_live_rows_exactly_as_the_exact
     drop(session);
     placed.stop().await;
 }
+
+/// The nearest row expired and no sweep removed it. The index still nominates it, so its place goes to the next row.
+#[tokio::test]
+async fn a_nearest_row_whose_lifetime_ended_takes_no_place_in_the_top_k() {
+    let placed = Placed::start(local()).await;
+    let mut session = placed.node.session("rtdb", placed::principal().await).unwrap();
+    let nearest = "SELECT _id FROM vecs ORDER BY COSINE_DISTANCE(embedding, ARRAY[1.0, 0.25]), _id LIMIT 2";
+    let expires = Value::Timestamp { value: 30_000_000, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()) };
+    commit(&mut session, "CREATE VECTOR INDEX vecs_embedding ON vecs (embedding) WITH (dimensions = 2, method = 'ivf', recall = 0.95)").await;
+    placed.clock.set(10_000_000);
+    let document = StructFields::from([
+        ("_id".to_owned(), Value::I64(1)),
+        ("embedding".to_owned(), Value::List([1.0, 0.25].map(Value::F64).to_vec().into())),
+        ("_expires".to_owned(), expires),
+    ]);
+    assert!(matches!(placed.put("rtdb", "vecs", vec![document]).await.outcome, Outcome::Then));
+    for (id, x, y) in [(2, 0.9, 0.3), (3, 1.0, 0.0), (4, 0.0, 1.0)] {
+        put_vector(&placed, id, "a", [x, y]).await;
+    }
+    assert_eq!(ids(rows(session.query_sql(nearest, vec![]).await.unwrap()).await), [1, 2]);
+    placed.flush("rtdb").await;
+    placed.compact_all("rtdb").await;
+    assert_eq!(ids(rows(session.query_sql(nearest, vec![]).await.unwrap()).await), [1, 2]);
+
+    placed.clock.set(40_000_000);
+    put_vector(&placed, 5, "a", [-1.0, 0.0]).await;
+    assert_eq!(ids(rows(session.query_sql(nearest, vec![]).await.unwrap()).await), [2, 3]);
+    placed.flush("rtdb").await;
+    placed.compact_all("rtdb").await;
+    assert_eq!(ids(rows(session.query_sql(nearest, vec![]).await.unwrap()).await), [2, 3]);
+    drop(session);
+    placed.stop().await;
+}

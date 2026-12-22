@@ -189,6 +189,47 @@ async fn ticket_basis_is_immutable_and_update_ticket_redemption_is_effect_free()
     running.stop().await;
 }
 
+/// The copy is the first statement after the expiry, so its own transaction's time judges the row: the database last
+/// committed while the row was alive. The count that follows reads at the copy's commit.
+#[tokio::test]
+async fn flight_sql_counts_and_copies_no_row_whose_lifetime_ended() {
+    use rtdb_typed::{model::{ColumnDef, ColumnType, TableDef, TableName, Value}, submit::{Instant, Mutation, PutRow, Submit, Term}};
+
+    let running = Running::start(None, FlightTransport::default()).await;
+    let mut client = Client::connect(&running.server, None).await;
+    let seat = running.seat(DEFAULT_DATABASE);
+    let handle = seat.handle().as_ref();
+    let epoch = handle.adapter_writer().await.unwrap().epoch;
+    let table = TableName::new("app", "sessions").unwrap();
+    let expires = running.node.now().0 + 60_000_000;
+    let put = |id: &[u8], n, expires: Option<i64>| Mutation::Put { table: table.clone(), row: PutRow {
+        bound_debits: Default::default(), id: id.to_vec(), place: b"home".to_vec(), units: Default::default(),
+        valid_from: None, valid_to: None, expires: expires.map(Instant::At),
+        columns: [("n".to_owned(), Term::Value(Value::Int64(n)))].into(),
+    } };
+    let define = Mutation::Define(TableDef {
+        table: table.clone(), columns: vec![ColumnDef { name: "n".into(), ty: ColumnType::Int64, nullable: false, backfill: None }],
+        indexes: vec![], valid_mode: false.into(), expires: true, place_by: None, domain: None,
+    });
+    for (key, ops) in [(1, vec![define]), (2, vec![put(b"brief", 1, Some(expires)), put(b"lasting", 2, None)])] {
+        let submit = Submit {
+            fence_lineage: None, guards: vec![], alternative: None, within: None, ops,
+            database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(running.database_id(DEFAULT_DATABASE))).bytes(),
+            retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![key; 16]).unwrap(),
+        };
+        handle.adapter_submit(epoch, [7; 32], submit, None, rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap();
+    }
+    assert_eq!(integer(&client.query("SELECT count(*) AS n FROM app.sessions").await[0], 0, 0), 2);
+
+    running.advance(Duration::from_secs(61));
+    client.update("INSERT INTO copies (_id, n) SELECT _id, n FROM app.sessions", None).await;
+    let copies = client.query("SELECT n FROM copies").await;
+    assert_eq!(copies.iter().map(RecordBatch::num_rows).sum::<usize>(), 1);
+    assert_eq!(integer(&copies[0], 0, 0), 2);
+    assert_eq!(integer(&client.query("SELECT count(*) AS n FROM app.sessions").await[0], 0, 0), 1);
+    running.stop().await;
+}
+
 #[tokio::test]
 async fn flight_redeems_ordered_distinct_from_index_batches_at_the_ticket_basis() {
     let running = Running::start(None, FlightTransport::default()).await;

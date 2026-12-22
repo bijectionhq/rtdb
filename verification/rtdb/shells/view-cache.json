@@ -13,7 +13,7 @@
         "rust/crates/fold-persisted/src/snapshot/snapshot.rs"
       ],
       "require": {
-        "even an empty segment map installs the transaction key and cap": "(?s)pub fn with_transaction_segments\\(.*?visible\\.basis = Some\\(tx_key\\);\\s*visible\\.system_time_cap = Some\\(tx_key\\.system_time\\);\\s*Ok\\(\\(\\)\\)"
+        "even an empty segment map installs the transaction key and cap": "(?s)pub fn with_transaction_segments\\(.*?visible\\.basis = Some\\(tx_key\\);\\s*visible\\.system_time_cap = Some\\(tx_key\\.system_time\\);\\s*visible\\.transaction_time = Some\\(tx_key\\.system_time\\);\\s*Ok\\(\\(\\)\\)"
       }
     },
     {

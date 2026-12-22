@@ -854,6 +854,7 @@ A label-scoped approximate request on a non-bitemporal table can record its exac
 After the signed dependency signals a possible change, the guard compares the projected rows and scores, logical continuation, recall, distance bound and examined count under the same row authority.
 A row whose `_expires` has passed at the cut (`Row::live_at`, the one expiry rule the writer's judge also applies at its commit time), and a version an erase masked, reads as absent.
 SQL applies the same rule in `rtdb_query_scan::RowVisibility`, which every stored row a statement reads passes, at the last instant of the scan's system window: the cut, `t` for `FOR SYSTEM_TIME AS OF t`, and the cut again for all system time.
+A statement of an open transaction judges both at the transaction's own time, because its database may have last committed long before.
 A scan of all system time therefore omits every version whose `_expires` has passed at the cut, and an archive export with it.
 Only the target of a SQL `ERASE` includes expired rows (`Scan::includes_expired`).
 A `rtdb.v1` change page closes a row that expired before the batch, without an image of it.

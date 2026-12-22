@@ -991,7 +991,7 @@ async fn a_sql_claim_detects_later_writes_and_erases_at_its_system_time() -> Res
     for iid in iids {
         let claim = |version| ClaimEvidence {
             basis: cut(version).basis, footprint: ClaimFootprint::from_regions([ClaimRegion::Row { table: table.clone(), iid }]),
-            binding: Default::default(),
+            binding: Default::default(), judged_at: None,
         };
         let visibility = DecisionVisibility::unrestricted();
         assert!(!decide::claim_unchanged(&view, &claim(1), Timestamp(10), &visibility, &decide::WrittenRows::default())?);
@@ -1000,23 +1000,74 @@ async fn a_sql_claim_detects_later_writes_and_erases_at_its_system_time() -> Res
     assert!(head.meta.table(&table).is_none());
     assert!(head.snapshot().contains_table(&table));
     let database_claim = |version| ClaimEvidence {
-        basis: cut(version).basis, footprint: ClaimFootprint::default(), binding: Default::default(),
+        basis: cut(version).basis, footprint: ClaimFootprint::default(), binding: Default::default(), judged_at: None,
     };
     let visibility = DecisionVisibility::unrestricted();
     assert!(!decide::claim_unchanged(&view, &database_claim(1), Timestamp(10), &visibility, &decide::WrittenRows::default())?);
     assert!(decide::claim_unchanged(&view, &database_claim(2), Timestamp(10), &visibility, &decide::WrittenRows::default())?);
     let table_claim = ClaimEvidence {
         basis: cut(2).basis, footprint: ClaimFootprint::from_regions([ClaimRegion::Table(table.clone())]),
-        binding: Default::default(),
+        binding: Default::default(), judged_at: None,
     };
     let point_claim = ClaimEvidence {
         basis: cut(2).basis, footprint: ClaimFootprint::from_regions([ClaimRegion::Row { table, iid: iids[0] }]),
-        binding: Default::default(),
+        binding: Default::default(), judged_at: None,
     };
     let written = decide::WrittenRows::default();
     assert!(decide::claim_unchanged(&view, &table_claim, Timestamp(11), &visibility, &written)?);
     assert!(!decide::claim_unchanged(&view, &table_claim, Timestamp(12), &visibility, &written)?);
     assert!(decide::claim_unchanged(&view, &point_claim, Timestamp(12), &visibility, &written)?);
+    Ok(())
+}
+
+/// The row expires at 11. A statement judged it at the claim's cut, 10, or at its transaction's time.
+#[tokio::test]
+async fn a_sql_claim_fails_once_a_row_it_judged_alive_has_expired() -> Result<()> {
+    use rtdb_budget::memory::MemoryBudget;
+    use rtdb_fold_persisted::live::TransactionBuffer;
+    use rtdb_value::claim::{ClaimFootprint, ClaimRegion};
+
+    let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+    let budget = MemoryBudget::new(1 << 20);
+    let head = HeadState::empty(
+        rtdb_value::coord::SpaceId([3; 32]), DbHead::genesis([1; 16]), &store,
+        rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&budget)), rtdb_format::trie::TrieConfig::default(),
+        rtdb_keys::memory::lineage_keys(),
+    );
+    let table = TableRef::new("public", "docs");
+    let at = Cut { basis: Basis::new([1; 16], 1), system_time: Timestamp(10) };
+    let mut tx = TransactionBuffer::new(head.snapshot().clone(), db_writer::tx_key(at)?, Arc::clone(&budget))?;
+    tx.put(table.clone(), StructFields::from([
+        ("_id".into(), Value::I64(1)),
+        ("_expires".into(), Value::Timestamp { value: 11, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) }),
+    ]), Interval::ALL)?;
+    let live = head.live().apply(&tx.stage()?)?;
+    let head = HeadState::from_parts((**head.catalog()).clone(), Arc::new(head.meta.advance(at)?), live, head.snapshot().lineage_keys().clone())?;
+    let iid = head.snapshot().lineage_keys().table(&table).of(&EntityId::Integer(1));
+    let keys = [
+        ReadKey::Point { table: table.clone(), iid }, ReadKey::BatchTime { pos: 1 },
+        ReadKey::Range { table: table.clone(), lo: Vec::new(), hi: Vec::new() },
+    ].into();
+    let storage = Arc::new(rtdb_unit_store::cache::BufferPool::new(store, 1 << 20, rtdb_effects::system::monotonic()));
+    let mut admission = rtdb_catalog::Admission::read(&budget)?;
+    let prefetched = rtdb_fold_persisted::persisted::prefetch(&head, &storage, &keys, at, &mut admission).await?;
+    let reads = db_writer::Reads::new(&prefetched, &head, &rtdb_format::log_record::AlignedRecordFacts);
+    let view = state::View { head: &head, cut: at, reads: &reads };
+    for footprint in [
+        ClaimFootprint::from_regions([ClaimRegion::Row { table: table.clone(), iid }]),
+        ClaimFootprint::from_regions([ClaimRegion::Table(table.clone())]),
+        ClaimFootprint::default(),
+    ] {
+        for (judged_at, now, holds) in [
+            (None, 10, true), (None, 11, false), (Some(10), 11, false), (Some(11), 12, true), (Some(11), 10, false),
+        ] {
+            let claim = ClaimEvidence {
+                basis: at.basis, footprint: footprint.clone(), binding: Default::default(), judged_at: judged_at.map(Timestamp),
+            };
+            let unchanged = decide::claim_unchanged(&view, &claim, Timestamp(now), &DecisionVisibility::unrestricted(), &decide::WrittenRows::default())?;
+            assert_eq!(unchanged, holds, "judged at {judged_at:?}, decided at {now}");
+        }
+    }
     Ok(())
 }
 
@@ -2733,7 +2784,7 @@ async fn an_unknown_session_claim_basis_misses_without_deciding_the_retry_key() 
     struct Verified(Basis);
     impl ClaimVerifier for Verified {
         fn verify(&self, _: &Claim) -> Result<ClaimEvidence> {
-            Ok(ClaimEvidence { basis: self.0, footprint: Default::default(), binding: Default::default() })
+            Ok(ClaimEvidence { basis: self.0, footprint: Default::default(), binding: Default::default(), judged_at: None })
         }
     }
 

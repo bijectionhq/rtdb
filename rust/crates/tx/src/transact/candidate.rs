@@ -1186,7 +1186,19 @@ fn validate_cells(definition: &BranchTable, cells: &StructFields<Value>) -> Resu
             validate_index_key(name, cell)?;
         }
     }
+    // Every read judges the lifetime of a row that has one, so a value no read can judge is never stored.
+    rtdb_fold_persisted::persisted::stored_expiry(cells)
+        .map_err(|_| Anomaly::from_code(rtdb_fold_persisted::errors::RESERVED_FIELD, "The _expires of a row must be a timestamp"))?;
     Ok(())
+}
+
+#[test]
+fn a_put_refuses_a_lifetime_no_read_can_judge() {
+    let expires = |value| StructFields::from([(rtdb_typed::model::EXPIRES.into(), value)]);
+    let timestamp = Value::Timestamp { value: 7, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()) };
+    validate_cells(&BranchTable::default(), &expires(timestamp)).unwrap();
+    let error = validate_cells(&BranchTable::default(), &expires(Value::I64(7))).unwrap_err();
+    assert_eq!(error.code, rtdb_fold_persisted::errors::RESERVED_FIELD);
 }
 
 fn validate_index_key(name: &str, cell: &Value) -> Result<()> {

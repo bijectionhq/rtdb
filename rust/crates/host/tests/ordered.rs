@@ -125,6 +125,31 @@ async fn an_erased_indexed_row_never_appears_through_the_index() {
     placed.stop().await;
 }
 
+/// Every other statement finds no row whose lifetime ended. An erase must: a read before the expiry still shows the row.
+#[tokio::test]
+async fn an_erase_reaches_a_row_whose_lifetime_ended() {
+    use rtdb_value::{logical::TimeUnit, ordered::StructFields};
+
+    const BEFORE: &str = "SELECT _id FROM orders FOR SYSTEM_TIME AS OF TIMESTAMP '1970-01-01T00:00:20Z' ORDER BY _id";
+    let placed = Placed::start(local()).await;
+    let mut session = placed.node.session("rtdb", placed::eraser().await).unwrap();
+    let order = |id| StructFields::from([("_id".to_owned(), Value::I64(id)), ("customer".to_owned(), Value::Utf8("a".into()))]);
+    placed.clock.set(10_000_000);
+    let mut expiring = order(1);
+    expiring.insert("_expires".into(), Value::Timestamp { value: 30_000_000, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) });
+    placed.put("rtdb", "orders", vec![expiring, order(2)]).await;
+    placed.clock.set(40_000_000);
+    placed.put("rtdb", "orders", vec![order(3)]).await;
+
+    commit(&mut session, "DELETE FROM orders WHERE _id = 1").await;
+    assert_eq!(ids(session.query_sql("SELECT _id FROM orders ORDER BY _id", vec![]).await.unwrap()).await, [2, 3]);
+    assert_eq!(ids(session.query_sql(BEFORE, vec![]).await.unwrap()).await, [1, 2]);
+    commit(&mut session, "ERASE FROM orders WHERE _id = 1").await;
+    assert_eq!(ids(session.query_sql(BEFORE, vec![]).await.unwrap()).await, [2]);
+    drop(session);
+    placed.stop().await;
+}
+
 #[tokio::test]
 async fn a_fork_child_reads_its_parents_ordered_index() {
     let placed = Placed::start(local()).await;

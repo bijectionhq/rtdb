@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 
 use rtdb_columnar::ArrowCell;
 use rtdb_fold_persisted::{erasure::project_read_op, live::IndexBatch, snapshot::Snapshot};
-use rtdb_plan::Scan;
+use rtdb_plan::{Scan, TemporalFilter};
 use rtdb_typed::model::{EXPIRES, expiry_live_at};
 use rtdb_value::{
     error::{Anomaly, Result}, id::TableRef, labels::{ReadVisibility, ReaderScope, RowAccess},
@@ -17,9 +17,13 @@ use rtdb_value::{
 /// The instant a scan judges `_expires` at, where `scan` drops expired rows of a table that may hold some: the last
 /// one of its system window. That is the cut of a current read, `t` of `FOR SYSTEM_TIME AS OF t`, and the cut again of
 /// a read of all system time, since [`crate::basis::bounds_at`] caps every window at the cut.
+/// A statement of an open transaction judges both at the transaction's own time instead, as the writer will, whatever
+/// time its database last committed at.
 pub fn expiry_instant(snapshot: &Snapshot, scan: &Scan, bounds: TemporalBounds) -> Option<Timestamp> {
-    (!scan.includes_expired && snapshot.may_expire(&scan.table.name.table))
-        .then(|| Timestamp(bounds.system_time.upper().0.saturating_sub(1)))
+    if scan.includes_expired || !snapshot.may_expire(&scan.table.name.table) { return None; }
+    let last = Timestamp(bounds.system_time.upper().0.saturating_sub(1));
+    let current = matches!(scan.system_time, TemporalFilter::Default | TemporalFilter::All);
+    Some(snapshot.transaction_time().filter(|_| current).map_or(last, |time| time.max(last)))
 }
 
 /// Per-partition-scan visibility transient joining the declared label column with the reader's authority, and the

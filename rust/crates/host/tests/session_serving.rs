@@ -550,7 +550,7 @@ async fn native_decisions_refuse_unreadable_versions_and_occ_conflicts() {
     let claim = driver.placed().read_tokens().seal_claim(&ClaimEvidence {
         basis: base,
         footprint: ClaimFootprint::from_regions([ClaimRegion::Table(table.clone())]),
-        binding: Default::default(),
+        binding: Default::default(), judged_at: None,
     }).await.unwrap();
 
     let mut put = write(2, "private", None);

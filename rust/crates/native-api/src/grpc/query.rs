@@ -552,6 +552,7 @@ impl NativeService {
                 basis: page.basis,
                 footprint,
                 binding: rtdb_keys::claims::ClaimBinding::Unbound,
+                judged_at: None,
             };
             let claim = issuer.seal_claim(&evidence).await.map_err(rtdb_wire::grpc::anomaly)?;
             Some(proto::Claim { value: claim.into_bytes() })

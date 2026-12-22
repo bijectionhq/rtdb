@@ -208,8 +208,10 @@ impl ScanCursor {
                 pushdowns.clone(), canonical_entity_iids)?;
             read.confined = confined;
             // A scan narrowed to named IIDs reads a few pages wherever they are; only a whole scan of a single-partition database is split.
+            // A peer knows neither an open transaction's writes nor its time.
             let split = match (&fragmenter, snapshot.tx_basis()) {
-                (Some(fragmenter), Some(basis)) if split_allowed && database_partitions.len() == 1 && !snapshot.has_overlays() =>
+                (Some(fragmenter), Some(basis)) if split_allowed && database_partitions.len() == 1
+                    && !snapshot.has_overlays() && snapshot.transaction_time().is_none() =>
                     fragmenter.depth(&name, &scan.table.name.table, persisted_bytes(snapshot)).map(|depth| (depth, basis)),
                 _ => None,
             };

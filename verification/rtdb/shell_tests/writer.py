@@ -2029,6 +2029,8 @@ class WriterShellTests(ShellCase):
              "version.written_after(cut)", "version.system_from > cut.system_time"),
             ("a placed claim rejects a recorded change or a crossed valid time boundary",
              " || crossed(valid.upper())", ""),
+            ("a placed claim rejects a recorded change or a crossed valid time boundary",
+             "crosses_expiry(claim.judged_at.unwrap_or(cut.system_time), now, cells)?", "false"),
             ("only single byte-key columns use byte bounds",
              "if self.is_compound() { return false; }", ""),
             ("only single byte-key columns use byte bounds",
