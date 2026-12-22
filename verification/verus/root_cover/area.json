@@ -1,5 +1,5 @@
 {
-  "summary": "From live rows to a published root. One decision over each table's oldest live row and flushed position names the files a cut owes, says what may leave the live index and admits the root: a root is complete exactly when no live row or batch time of any table lies at or below its cut, a group with any of its rows landed in any order loses nothing, a whole group (empty groups and skipped tables included) makes the root complete, a group without its batch times keeps them and leaves the root incomplete, and a cold start from a complete root has every row. A root is appended only from a value formed after its object was put, while the claim outlives the commit margin, and no collector ends such a claim within the margin. The laws are Bijection's RootAdmission (rootable_iff, flush, flush_empty, group_safe, lands, tip, cold) and CheckpointLife window.",
+  "summary": "From live rows to a published root. One decision over each table's oldest live row and flushed position names the files a cut owes, says what may leave the live index and admits the root: a root is complete exactly when no live row or batch time of any table lies at or below its cut, a group with any of its rows landed in any order loses nothing, a whole group (empty groups and skipped tables included) makes the root complete, a group without its batch times keeps them and leaves the root incomplete, and a cold start from a complete root has every row. A root rebuilt from a whole state is admitted exactly when every live row and batch time through its cut is in a file of its own. A root is appended only from a value formed after its object was put, while the claim outlives the commit margin, and no collector ends such a claim within the margin. The laws are Bijection's RootAdmission (rootable_iff, flush, flush_empty, group_safe, lands, tip, cold) and CheckpointLife window.",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -17,10 +17,12 @@
     "rust/crates/fold-persisted/src/durable_roots/publication.rs",
     "rust/crates/tx/src/replay.rs",
     "rust/crates/writer/src/flush_cut.rs",
-    "rust/crates/writer/src/pipeline/flush.rs"
+    "rust/crates/writer/src/pipeline/flush.rs",
+    "rust/crates/writer/src/pipeline/fork/projection.rs"
   ],
   "required_functions": {
     "proof::coverage::decide": "rust/crates/fold-persisted/src/live/coverage.rs",
+    "proof::coverage::rebuilt": "rust/crates/fold-persisted/src/live/coverage.rs",
     "proof::coverage::Extent::has_row": "rust/crates/fold-persisted/src/live/coverage.rs",
     "proof::coverage::Extent::holds": "rust/crates/fold-persisted/src/live/coverage.rs",
     "proof::coverage::Covered::through": "rust/crates/fold-persisted/src/live/coverage.rs",
@@ -142,6 +144,40 @@
         {
           "file": "rust/crates/fold-persisted/src/live/coverage.rs",
           "function": "decide",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_rebuilt_root_forgets_the_batch_times": {
+      "defect": "A root rebuilt from a whole state does not ask for the batch times.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/coverage.rs",
+          "find": "    if owed.times { return None; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/coverage.rs",
+          "function": "rebuilt",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_rebuilt_root_forgets_an_unwritten_table": {
+      "defect": "A root rebuilt from a whole state is admitted over a live table that no file holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/coverage.rs",
+          "find": "        proof! { assert(tables@[owed.tables@[0] as int].due(cut)); }\n        None\n",
+          "replace": "        proof! { assert(tables@[owed.tables@[0] as int].due(cut)); }\n        Some(Covered { through: cut })\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/coverage.rs",
+          "function": "rebuilt",
           "category": "postcondition not satisfied"
         }
       ]

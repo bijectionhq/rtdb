@@ -2184,3 +2184,6 @@ Written, not run (no cargo, no terraform under the owner rule):
 - verify(evidence): contracts on the commit a reply shows. `shown` and `settle` in `history/src/writer_evidence/commit.rs` decide `CommitProof::commits` and the `Commitment` of `ReplyVerifier`.
   Nothing was compiled or proved. Owes `python3 verification/rtdb/run_area.py packet_cover --logkeeper-objects <objects>` with its eight new controls, `lake build RTDB.Log.CommitEvidence`,
   and `a_batch_counts_as_committed_only_under_a_signed_commit_that_reaches_it` in `rtdb-adapter-server`.
+- fix(writer): a root rebuilt from a whole state writes every live table and batch time, or is refused.
+  Unbuilt. Owes `cargo test --locked -p rtdb-fold-persisted -p rtdb-writer`, first `a_boundary_root_holds_a_table_no_flush_ever_wrote`, `a_replacement_holds_a_table_its_source_never_flushed`, `a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collection_and_child_wake` and `a_rebuilt_root_is_refused_while_one_live_table_or_batch_time_has_no_file`,
+  Verus `root_cover` (baseline + 12 controls) and the shell gates `inherited-restore` and `staging-disposal` (matched by text only).

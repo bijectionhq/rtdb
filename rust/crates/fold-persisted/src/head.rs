@@ -17,7 +17,7 @@ use crate::catalog::{BoundedCatalog, PageCache, TableTries};
 use rtdb_catalog::CatalogEvent;
 use crate::catalog::CatalogRefusal;
 use crate::live::LiveIndex;
-use crate::live::coverage::{Coverage, Extent, decide};
+use crate::live::coverage::{Coverage, Covered, Extent, decide, rebuilt};
 use crate::persisted::{AppliedBasis, BasisHead};
 use rtdb_catalog::TableCatalog;
 use rtdb_value::coord::TimedCut as Cut;
@@ -767,6 +767,29 @@ impl HeadState {
         self.catalog().with_allocations_of(self.snapshot().table_catalog())
     }
 
+    /// This head's catalog with what only its live index knows of the table registry: the oids, the column types and the
+    /// declarations of its unflushed writes. A flush folds them with the rows it moves ([`HeadState::step`]). A root
+    /// rebuilt from the whole state moves no row through a step, so its registry starts here.
+    pub fn with_live_registry(&self) -> Result<BoundedCatalog> {
+        let catalog = self.with_staged_allocations()?;
+        let mut registry = catalog.table_catalog().as_ref().clone();
+        for table in self.live().table_names() {
+            let segments: Vec<_> = self.live().table_segments(table).collect();
+            for live in segments.into_iter().rev() {
+                if live.row_count() == 0 {
+                    registry = registry.with_declarations([(table, live.declared_columns())])?;
+                    continue;
+                }
+                let types = rtdb_catalog::TableMeta {
+                    column_types: live.column_types().clone(), declared_columns: live.declared_columns().clone(), ..Default::default()
+                };
+                registry = registry.fold(&std::collections::BTreeMap::from([(table.clone(), types)]))?;
+            }
+        }
+        if registry == **catalog.table_catalog() { return Ok(catalog); }
+        catalog.with_table_catalog(Arc::new(registry))
+    }
+
     /// `catalog` with the statistics of the rows a flush's `Publish` of `table` moved out of the live index folded into
     /// its stats page: the row count, the column types and the column sketches under the lineage's stats seed.
     /// Writer and follower fold the same frozen rows, so their stats pages agree.
@@ -932,6 +955,17 @@ impl HeadState {
     /// What the files of this head still lack through `cut`: the group a flush owes, what may leave the live index and
     /// whether a root may claim the cut ([`crate::live::coverage`]).
     pub fn coverage(&self, cut: Version) -> Result<Coverage> { coverage(self.live(), self.catalog(), cut) }
+
+    /// Whether files rebuilt from this whole state may stand for it through `cut`: `written` are the tables whose rows
+    /// through the cut were read and written again, and `times` the batches whose times were. `None` where a table with a
+    /// live row or a live batch time is in neither ([`crate::live::coverage::rebuilt`]).
+    pub fn rebuilt(&self, cut: Version, written: &BTreeSet<TableRef>, times: &BTreeSet<u64>) -> Option<Covered> {
+        let missing = Extent { oldest: self.live().batch_times().keys().copied().find(|at| !times.contains(at)), flushed: None };
+        let tables: Vec<Extent> = self.live().oldest_rows().iter()
+            .map(|(table, oldest)| Extent { oldest: Some(oldest.0), flushed: written.contains(table).then_some(cut.0) })
+            .collect();
+        rebuilt(missing, &tables, cut.0)
+    }
 
     pub fn has_erase_above(&self, position: u64) -> bool {
         self.meta.erasure().last_erase().is_some_and(|last| last > position)

@@ -15,19 +15,19 @@ use rtdb_value::object::{PhysicalObjectName, published_object_key};
 use rtdb_layout::FIXED;
 use rtdb_format::ipc::pages::ARROW_FILE;
 use rtdb_fold_persisted::catalog::BoundedCatalog;
-use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_fold_persisted::live::{BlockPages, FrozenLive, LiveTable, TableWrite};
 use rtdb_fold_persisted::live::coverage::{Extent, decide};
 use rtdb_index::section::SectionKey;
 use rtdb_index::section::Section;
 use rtdb_fold_persisted::live::IndexBatch;
+use rtdb_fold_persisted::persisted::batch_time_event;
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::unit_name::UnitName;
-use rtdb_fold_core::temporal::time_map::{BATCH_LABELS, BATCH_POS, BATCH_T, batch_iid, batches_columns, batches_table};
+use rtdb_fold_core::temporal::time_map::{batches_columns, batches_table};
 use rtdb_fold_core::temporal::table_class::{TableClass, table_class};
 use rtdb_format::trie::{Summary, TrieConfig, TrieNode, summarize_derived};
 use {
-    rtdb_value::{error::{Anomaly, Result}, time::{EventPosition, Interval}, id::{StatsSeed, TableRef}, ordered::StructFields, logical::TimeUnit, coord::Version, position::TxId, value::Value},
+    rtdb_value::{error::{Anomaly, Result}, id::{StatsSeed, TableRef}, coord::Version, value::Value},
     rtdb_value::object::{ObjectName, ObjectRef}, rtdb_catalog::publish::Publication,
 };
 use tokio_util::sync::CancellationToken;
@@ -187,38 +187,7 @@ fn batch_time_rows(frozen: &FrozenLive, memory: &Arc<MemoryBudget>) -> Result<Li
         let _labels = memory.reserve(
             label_bytes.ok_or_else(|| invalid("Batch labels exceed addressable memory"))?,
         )?;
-        let event =
-            StoredEvent {
-                admission: None,
-                position: Some(EventPosition {
-                    transaction: TxId(i64::try_from(at).map_err(|_| {
-                        invalid("Batch position exceeds the event coordinate range")
-                    })?),
-                    ordinal: 0,
-                }),
-                origin: None,
-                entity_key: None,
-                iid: batch_iid(at),
-                system_from: batch.t,
-                commit_position: 0,
-                valid_time: Interval::ALL,
-                operation: StoredOperation::Put(StructFields::from([
-                    (BATCH_POS.into(), Value::U64(at)),
-                    (
-                        BATCH_T.into(),
-                        Value::Timestamp {
-                            value: batch.t.0,
-                            unit: TimeUnit::Microsecond,
-                            timezone: Some("UTC".into()),
-                        },
-                    ),
-                    (
-                        BATCH_LABELS.into(),
-                        Value::Set(batch.labels.iter().cloned().map(Value::Binary).collect()),
-                    ),
-                ])),
-                recency: None,
-            };
+        let event = batch_time_event(at, batch)?;
         let rows = IndexBatch::copy_events(&[event], &schema, memory)?;
         live = live.append(&TableWrite::new(schema.clone(), Some(rows)), batch.t)?;
     }
@@ -482,6 +451,9 @@ fn check_cancelled(cancellation: &CancellationToken) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_fold_core::temporal::time_map::{BATCH_LABELS, BATCH_POS, BATCH_T, batch_iid};
+    use rtdb_format::event::StoredOperation;
+    use rtdb_value::{ordered::StructFields, position::TxId, time::Interval};
     use rtdb_store::ObjectRead;
     use super::*;
 

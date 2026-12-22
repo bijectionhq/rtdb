@@ -1,0 +1,142 @@
+//! A root rebuilt from a whole state: a filtered fork's birth, a regional replacement's birth and a writerless boundary.
+//!
+//! These roots do not come from a flush. Each reads every row of a head at one cut and writes it into files of a new
+//! catalog, so no flush group and no absorption stands behind its claim. The claim is checked here instead, by the
+//! decision the flush asks ([`rtdb_fold_persisted::live::coverage`]), before the root can be written.
+
+use std::{collections::BTreeSet, sync::Arc};
+
+use rtdb_fold_core::temporal::time_map::{batch_pos, batches_table};
+use rtdb_fold_persisted::{
+    catalog::{BoundedCatalog, roots::{Catalogs, write_root}},
+    head::HeadState,
+    history::DbHead,
+    live::coverage::Covered,
+};
+use rtdb_history::fork_filter::ForkFilter;
+use rtdb_unit_store::{publication::UploadTag, unit_store::LineageStore};
+use rtdb_value::{coord::{Lsn, TimedCut as Cut, Version}, error::{Anomaly, Result}, object::ObjectRef};
+
+use super::census;
+
+/// Which rows of a head a projected image holds.
+pub(super) enum Selection<'a> {
+    /// A filtered fork's selected rows, whose census the child is born with.
+    Filter(&'a ForkFilter, &'a mut census::MaterializedCensus),
+    /// Every row: a regional replacement's imported image, or a writerless boundary root of the database itself, whose
+    /// census its fold already carries.
+    Whole,
+}
+
+/// Where a projected birth image's files are read from and written to: `buffers` reads the head's files, and the
+/// files are sealed in `units` under the birth's upload `tag`.
+pub(super) struct Projection<'a> {
+    pub(super) buffers: &'a Arc<rtdb_unit_store::cache::BufferPool>,
+    pub(super) memory: &'a Arc<rtdb_budget::memory::MemoryBudget>,
+    pub(super) units: &'a LineageStore,
+    pub(super) tag: &'a UploadTag,
+}
+
+/// Every table of a whole state, written again into files of a new catalog, with the evidence that the files hold
+/// everything the state had live through the cut. [`Projection::rebuild`] alone forms one, and [`Rebuilt::write`] is the
+/// one way its root is written, so a projection that missed a table or a batch time has no root.
+pub(super) struct Rebuilt<'a> {
+    empty: BoundedCatalog,
+    catalog: BoundedCatalog,
+    covered: Covered,
+    units: &'a LineageStore,
+    tag: &'a UploadTag,
+}
+
+impl Rebuilt<'_> {
+    /// The version the root may claim.
+    pub(super) fn frontier(&self) -> Version { Version(self.covered.through()) }
+
+    /// Writes the catalog pages under `meta` and returns the root they name.
+    pub(super) async fn write(self, catalogs: &Catalogs, meta: &DbHead, through: Lsn) -> Result<(ObjectRef, BoundedCatalog)> {
+        let catalog = catalogs.checkpoint(&self.catalog, meta)?;
+        let (keys, output) = self.units.publication(self.tag.clone());
+        let written = write_root(&catalog, &self.empty, through, &output).await?;
+        keys.publish().await?;
+        Ok(written)
+    }
+}
+
+impl<'a> Projection<'a> {
+    /// Every selected row of `head` at `cut` in files of its own at `birth_version`, over an empty catalog under
+    /// `head`'s catalog id and fold, before its fold metadata is checkpointed.
+    ///
+    /// The tables are those the catalog lists, those with a live row, and the batch times. The catalog lists a table only
+    /// once a flush published a file for it, so alone it leaves out every table that was never flushed. A live row or
+    /// batch time that is in no file written here refuses the projection.
+    pub(super) async fn rebuild(
+        &self, head: &HeadState, mut selection: Selection<'_>, birth_version: Version, cut: Cut,
+    ) -> Result<Rebuilt<'a>> {
+        use rtdb_catalog::CatalogEvent;
+
+        let empty = head.with_live_registry()?.empty_projection(self.units.store()).await?;
+        let mut catalog = empty.with_fold(head.catalog().fold().clone()).step(birth_version, &CatalogEvent::Advance)
+            .map_err(|error| Anomaly::from_code(crate::errors::FORK_CATALOG, format!("The fork catalog could not start at its cut: {error:?}")))?;
+        let batches = batches_table();
+        let tables: BTreeSet<_> = head.catalog().tables().chain(head.live().table_names()).chain([&batches]).cloned().collect();
+        let (mut written, mut times) = (BTreeSet::new(), BTreeSet::new());
+        let memory = self.memory;
+        let filter = match &selection {
+            Selection::Filter(filter, _) => Some(*filter),
+            Selection::Whole => None,
+        };
+        // The typed definitions the birth carries, whose indexes' sections each birth file carries (wave 46 I1).
+        let registry = rtdb_tx::typed::cells::definitions();
+        let definitions = if tables.contains(&registry) {
+            rtdb_tx::typed::derive::registry_live_definitions(&self.rows(head, &registry, filter, cut).await?)?
+        } else {
+            std::collections::BTreeMap::new()
+        };
+        for table in &tables {
+            // A fork's receipts are its parent's; a replacement continues its source's, so it keeps them.
+            if *table == rtdb_fold_core::temporal::time_map::receipts_table() && filter.is_some() {
+                continue;
+            }
+            let rows = self.rows(head, table, filter, cut).await?;
+            if *table == batches {
+                times.extend(rows.batches().flat_map(|batch| batch.headers()).filter_map(|row| batch_pos(row.iid)));
+            }
+            if rows.row_count() == 0 {
+                written.insert(table.clone());
+                continue;
+            }
+            if let Selection::Filter(_, census) = &mut selection {
+                census.add(&head.meta, head.snapshot().lineage_keys(), &rows, memory)?;
+            }
+            let (keys, output) = self.units.publication(self.tag.clone());
+            let names = output.object_allocator()?;
+            let mut file = crate::flush_cut::write_l0(&rows, Vec::new(), birth_version, &output, memory, head.snapshot().stats_seed(), names.reserve_file()?).await?;
+            if let Some(defined) = rtdb_typed::model::TableName::new(&table.schema, &table.table).and_then(|name| definitions.get(&name)) {
+                let generation = head.meta.table(table).map_or(0, |definition| definition.generation);
+                let sections = rtdb_tx::typed::derive::derive_fork_rows(defined, generation, cut.system_time, &rows)?;
+                let sections = sections.into_iter().map(|(key, entries)| (key, rtdb_index::section::Section::new(entries))).collect::<Vec<_>>();
+                file.sections = crate::flush_cut::write_sections(sections, &output, &names).await?;
+            }
+            keys.publish().await?;
+            catalog = catalog.with_fork_file(table, file, rows.row_count())?;
+            written.insert(table.clone());
+        }
+        let covered = head.rebuilt(cut.basis.version(), &written, &times).ok_or_else(|| Anomaly::from_code(
+            crate::errors::ROOT_COVERS_UNFLUSHED, "A rebuilt root would leave out a live table or batch time below its cut",
+        ))?;
+        Ok(Rebuilt { empty, catalog, covered, units: self.units, tag: self.tag })
+    }
+
+    /// One table's rows at `cut`: those `filter` selects, or every row.
+    async fn rows(
+        &self, head: &HeadState, table: &rtdb_value::id::TableRef, filter: Option<&ForkFilter>, cut: Cut,
+    ) -> Result<rtdb_fold_persisted::live::LiveTable> {
+        use rtdb_fold_persisted::persisted::{filtered_fork_rows, whole_rows_at_cut};
+
+        let (position, time) = (cut.basis.position(), cut.system_time);
+        match filter {
+            Some(filter) => filtered_fork_rows(head, self.buffers, self.memory, table, filter, position, time).await,
+            None => whole_rows_at_cut(head, self.buffers, self.memory, table, position, time).await,
+        }
+    }
+}

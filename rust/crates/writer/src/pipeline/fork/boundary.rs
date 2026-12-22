@@ -36,7 +36,6 @@ use std::sync::Arc;
 
 use logkeeper_contract::{Checkpoint, Head, Lsn, Predecessor, RootBasis, SegmentGenesis, root_digest};
 use rtdb_fold_persisted::{
-    catalog::roots,
     durable_roots::{ColdRoot, RootRef, publication::put_root, retained::RegisteredRetainedRoot},
 };
 use rtdb_keys::family_head::recovery::image::AppliedClosure;
@@ -213,17 +212,15 @@ impl WriterCore {
 
         let tag = UploadTag::writer(Arc::clone(&self.store), self.options.database, WriterEpoch::new(epoch));
         let projection = Projection { buffers: &self.buffers, memory: &self.catalogs.memory, units: &self.options.units, tag: &tag };
-        let (empty, catalog) = projection.files(&applied, Selection::Whole, version, cut).await?;
-        let catalog = self.catalogs().checkpoint(&catalog, &meta)?;
-        let (keys, output) = self.options.units.publication(tag);
+        let rebuilt = projection.rebuild(&applied, Selection::Whole, version, cut).await?;
         let through = RootLsn(end.0);
-        let (root, written) = roots::write_root(&catalog, &empty, through, &output).await?;
-        keys.publish().await?;
+        let frontier = rebuilt.frontier();
+        let (root, written) = rebuilt.write(self.catalogs(), &meta, through).await?;
 
         let previous = state.root_publishes.as_ref().map(|(_, newest)| newest.root_publish.reader_lease_floor);
         let reader_lease_floor = previous.into_iter().fold(applied.catalog().fold().read_floor(), Timestamp::min);
         let root_publish = rtdb_catalog::publish::RootPublish {
-            frontier: version,
+            frontier,
             through,
             root: root.digest,
             chain: self.flush_read().chain_at(version).await?,

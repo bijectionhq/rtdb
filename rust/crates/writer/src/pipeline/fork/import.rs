@@ -19,7 +19,7 @@
 use std::sync::Arc;
 
 use rtdb_fold_persisted::{
-    catalog::{PageCache, database_id, roots::{self, Catalogs, FollowedSuccessors}},
+    catalog::{PageCache, database_id, roots::{Catalogs, FollowedSuccessors}},
     durable_roots::{ColdImage, ColdRoot, ImportedRoot, birth_object},
 };
 use rtdb_keys::family_head::recovery::image::{CertifiedImage, ImageBinding};
@@ -138,14 +138,12 @@ impl WriterCore {
         let cut_in_replacement = rtdb_value::coord::TimedCut {
             basis: rtdb_value::coord::Cut::new(*replacement.as_bytes(), version.0), system_time: cut.system_time,
         };
-        let (empty, catalog) = projection.files(&head, Selection::Whole, version, cut_in_replacement).await?;
-        let catalog = self.catalogs().checkpoint(&catalog, &meta)?;
-        let (keys, output) = self.options.units.publication(tag);
-        let (root, written) = roots::write_root(&catalog, &empty, RootLsn(0), &output).await?;
-        keys.publish().await?;
+        let rebuilt = projection.rebuild(&head, Selection::Whole, version, cut_in_replacement).await?;
+        let frontier = rebuilt.frontier();
+        let (root, written) = rebuilt.write(self.catalogs(), &meta, RootLsn(0)).await?;
         let source_publish = &opened_publish(&state)?;
         let root_publish = rtdb_catalog::publish::RootPublish {
-            frontier: version,
+            frontier,
             through: RootLsn(0),
             root: root.digest,
             chain: rtdb_fold_core::digest::chain_seed(database_id(replacement)),

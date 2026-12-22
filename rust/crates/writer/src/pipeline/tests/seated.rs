@@ -4895,6 +4895,56 @@ async fn a_failover_opens_its_segment_with_a_boundary_cut_whose_empty_root_retir
     assert_eq!(super::visible_docs(&second).await, 2);
 }
 
+/// A table defined and written once, never flushed. Its writer dies, and the boundary root is all that is left of it: the
+/// row, its receipt, its batch time and the typed definition are in the root's own files.
+#[tokio::test]
+async fn a_boundary_root_holds_a_table_no_flush_ever_wrote() {
+    use rtdb_typed::{model::{ColumnDef, ColumnType, TableDef, TableName}, submit::{Mutation, Submit}};
+    use rtdb_value::coord::{DatabaseId, LogId};
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut first = wake(&cell, &handle, cold).await;
+    let defined = TableName::new("app", "never_flushed").unwrap();
+    first.apply_transaction(&GuardedWrite::adapter([4; 32], Submit {
+        database_id: LogId::of(DatabaseId::from(DATABASE)).bytes(),
+        retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([9; 16]).unwrap(),
+        fence_lineage: None, guards: vec![], alternative: None, within: None,
+        ops: vec![Mutation::Define(TableDef {
+            table: defined.clone(),
+            columns: vec![ColumnDef { name: "value".into(), ty: ColumnType::Binary, nullable: false, backfill: None }],
+            indexes: vec![], valid_mode: false.into(), expires: false, place_by: None, domain: None,
+        })],
+    })).await.unwrap();
+    let written = first.apply_transaction(&put(2, 1, "once")).await.unwrap();
+    assert!(first.state().transactions.head().catalog().flushed(&super::table()).is_none(), "no flush wrote the table");
+    let version = handle.observe_head().await.unwrap().head.version;
+    drop(first);
+    let (_, dead) = seal_hot(&handle, version).await;
+    drop(dead);
+
+    let observed = handle.observe_head().await.unwrap();
+    let recovered = cell.storage.writerless_boundary(handle.clone(), &observed).await.unwrap();
+    assert_eq!(recovered.through, segment(&handle).await.genesis.predecessor_end());
+    let reader = cell.storage.recorded_reader_state_at_head(handle.clone(), observed.head).await.unwrap();
+    let head = reader.state().transactions.head();
+    assert!(head.live().batch_times().is_empty(), "the reader opened from the recovered root alone");
+    assert_eq!(super::visible_docs(&reader).await, 1);
+    assert_eq!(rtdb_fold_persisted::persisted::recorded_time(head, &reader.buffers, written.basis.version()).await.unwrap(),
+        Some(written.system_time));
+    let registry = rtdb_fold_persisted::persisted::whole_rows_at_cut(
+        head, &reader.buffers, &reader.catalogs.memory, &rtdb_tx::typed::cells::definitions(), head.cut().basis.position(), head.cut().system_time,
+    ).await.unwrap();
+    assert!(rtdb_tx::typed::derive::registry_live_definitions(&registry).unwrap().contains_key(&defined));
+    drop(reader);
+
+    let (mut second, _) = fail_over(&cell, &log, [2; 32]).await;
+    let retry = second.apply_transaction(&put(2, 1, "once")).await.unwrap();
+    assert!(retry.replayed, "the receipt answers the retry");
+    assert_eq!(retry.basis.position(), written.basis.position());
+}
+
 /// Writerless recovery (Logkeeper SPEC §4 WB1–WB4). S1 holds a flushed row and an unflushed one; S2 is installed at S1's
 /// fenced end and its writer dies before it appends a record or publishes a root. The boundary root at S1's end comes
 /// from sealed evidence alone, holds both rows, and is the durable point a declared loss of S2 continues and a

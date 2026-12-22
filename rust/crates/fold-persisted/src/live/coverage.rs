@@ -35,7 +35,8 @@ pub struct Group {
     pub tables: Vec<usize>,
 }
 
-/// Evidence that no live row and no live batch time lay at or below its cut. Only [`decide`] forms one.
+/// Evidence that the files hold every row and batch time through its cut. [`decide`] forms one where none is live at or
+/// below the cut, and [`rebuilt`] where every one that is live was written again into the root's own files.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub struct Covered {
@@ -206,6 +207,34 @@ pub fn decide(times: Extent, tables: &[Extent], cut: u64) -> Coverage {
     Coverage { group: Group { times: live && !times.holds(cut), tables: owed }, root, leaving }
 }
 
+/// Whether a root rebuilt from a whole state may claim `cut`. Such a root is written beside a live index that keeps its
+/// rows, so it asks what the new files reach: each `flushed` here is the position the rebuilt file of that table was
+/// written through. One table or batch time that no file reaches refuses the root.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Some) == (!times.due(cut) && forall|i: int| 0 <= i < tables@.len() ==> !(#[trigger] tables@[i]).due(cut)),
+    out matches Some(covered) ==> covered.cut() == cut,
+))]
+pub fn rebuilt(times: Extent, tables: &[Extent], cut: u64) -> Option<Covered> {
+    let owed = decide(times, tables, cut).group;
+    if owed.times { return None; }
+    if owed.tables.is_empty() {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|i: int| 0 <= i < tables@.len() implies !(#[trigger] tables@[i]).due(cut) by {
+                if tables@[i].due(cut) {
+                    let k = choose|k: int| 0 <= k < owed.tables@.len() && (#[trigger] owed.tables@[k]) as int == i;
+                    assert(0 <= k < owed.tables@.len());
+                }
+            }
+        }
+        Some(Covered { through: cut })
+    } else {
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(tables@[owed.tables@[0] as int].due(cut)); }
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -227,6 +256,15 @@ mod tests {
         let empty = decide(at(None, Some(5)), &[at(None, Some(5)), at(Some(8), None)], 7);
         assert_eq!(empty.group, Group { times: false, tables: Vec::new() });
         assert!(matches!(empty.root, Cover::Complete(covered) if covered.through() == 7));
+    }
+
+    #[test]
+    fn a_rebuilt_root_is_refused_while_one_live_table_or_batch_time_has_no_file() {
+        let (written, missed) = (at(Some(4), Some(5)), at(Some(4), None));
+        assert_eq!(rebuilt(at(None, None), &[written, written], 5).map(Covered::through), Some(5));
+        assert_eq!(rebuilt(at(None, None), &[written, missed], 5), None, "a table no flush ever wrote");
+        assert_eq!(rebuilt(missed, &[written], 5), None, "a batch time no file holds");
+        assert_eq!(rebuilt(at(None, None), &[at(Some(6), None)], 5).map(Covered::through), Some(5), "a row above the cut");
     }
 
     #[test]

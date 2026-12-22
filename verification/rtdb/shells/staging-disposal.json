@@ -174,7 +174,7 @@
       ],
       "require": {
         "fork birth output and its genesis tag use the same staged attempt": "fn birth_uploads\\([^{]*\\{\\s*let parent_units = &self\\.database\\.options\\.units;\\s*let \\(units, tag_store\\) = match staging \\{\\s*Some\\(staging\\) => \\(\\s*parent_units\\.with_fork_staging\\(staging\\.clone\\(\\)\\),\\s*Arc::new\\(parent_units\\.units\\(\\)\\.with_fork_staging\\(staging\\.clone\\(\\)\\)\\),\\s*\\),\\s*None => \\(parent_units\\.clone\\(\\), Arc::clone\\(&self\\.database\\.store\\)\\),\\s*\\};\\s*(?://[^\\n]*\\n\\s*)*\\(units, UploadTag::writer\\(tag_store, child, WriterEpoch::GENESIS\\)\\)",
-        "filtered fork births use the shared fork upload binding": "let birth_version = Version\\(fork\\.at\\);\\s*let \\(units, tag\\) = self\\.birth_uploads\\(child, staging\\);[\\s\\S]*?let projection = Projection \\{ buffers: &self\\.database\\.buffers, memory, units: &units, tag: &tag \\};[\\s\\S]*?let \\(keys, output\\) = units\\.publication\\(tag\\.clone\\(\\)\\);"
+        "filtered fork births use the shared fork upload binding": "let birth_version = Version\\(fork\\.at\\);\\s*let \\(units, tag\\) = self\\.birth_uploads\\(child, staging\\);[\\s\\S]*?let projection = Projection \\{ buffers: &self\\.database\\.buffers, memory, units: &units, tag: &tag \\};[\\s\\S]*?let \\(root, _\\) = rebuilt\\.write\\(self\\.database\\.catalogs\\(\\), &meta,"
       }
     }
   ]

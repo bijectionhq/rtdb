@@ -212,11 +212,28 @@ async fn rows_at_cut(
         }
         Ok(())
     }).await?;
+    if batch_times {
+        // A live batch is in no segment. Its row is in a file as well between its flush and its absorption, and the
+        // live batch then stands for it.
+        let live = reader.snapshot.live().batches();
+        events.retain(|event| rtdb_fold_core::temporal::time_map::batch_pos(event.iid).is_none_or(|at| !live.contains_key(&at)));
+        for (&at, batch) in live.range(..=position) {
+            if batch.t > time { continue; }
+            let event = crate::persisted::batch_time_event(at, batch)?;
+            held = held.saturating_add(event_bytes(&event)?);
+            grow(&mut scratch, held)?;
+            events.push(event);
+        }
+    }
     newest_first(&mut events);
     events.reverse();
     let mut rows = LiveTable::new(table.clone(), TrieConfig::default());
     for batch in events.chunk_by(|left, right| left.system_from == right.system_from) {
-        let columns = IndexBatch::inferred_event_put_types(batch).unwrap_or_default();
+        let columns = if batch_times {
+            rtdb_fold_core::temporal::time_map::batches_columns()
+        } else {
+            IndexBatch::inferred_event_put_types(batch).unwrap_or_default()
+        };
         let copied = IndexBatch::copy_events(batch, &columns, memory)?;
         rows = rows.append(&TableWrite::new(columns, Some(copied)), batch[0].system_from)?;
     }

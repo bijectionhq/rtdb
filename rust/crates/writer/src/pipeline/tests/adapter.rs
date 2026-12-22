@@ -1600,6 +1600,8 @@ async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collecti
     assert_eq!(cold_head.meta.fork_depth(), 0);
     assert_eq!(cold_head.meta.fork_edge(), None);
     let census = cold_head.meta.filtered_birth_census().unwrap();
+    let recorded = rtdb_fold_persisted::persisted::recorded_time(&cold_head, &cold_child.buffers, cut.basis.version()).await.unwrap();
+    assert_eq!(recorded, Some(cut.system_time), "the filter selects rows, and every batch time through the cut is kept");
     assert_eq!(cold_head.meta.census_fold().moment_time(), origin.birth_time);
     let time = origin.birth_time.0 as u128;
     for (_, group) in census.aggregate.group_moments().chain(std::iter::once(("", census.aggregate.ungrouped_moments()))) {

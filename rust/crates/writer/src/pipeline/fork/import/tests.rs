@@ -183,6 +183,34 @@ async fn a_sealed_replacement_reads_equal_the_image_at_the_cut() {
     }
 }
 
+/// The source flushed one table and only wrote the other. The replacement holds the row, the receipt and the batch time
+/// of the one no flush ever wrote.
+#[tokio::test]
+async fn a_replacement_holds_a_table_its_source_never_flushed() {
+    let source_cell = Cell::new();
+    source_cell.create(DATABASE).await;
+    let mut writer = source_cell.writer(DATABASE, 1).await;
+    let mut other = put(1, 1, "flushed");
+    let RowEffect::Put { table, .. } = &mut other.then.rows[0] else { unreachable!() };
+    *table = TableRef::new("public", "notes");
+    writer.apply_transaction(&other).await.unwrap();
+    writer.flush_writer().flush().await.unwrap().expect("live rows are due");
+    let once = writer.apply_transaction(&put(2, 2, "once")).await.unwrap();
+    assert!(writer.head().catalog().flushed(&docs()).is_none(), "no flush wrote the table");
+    let image = certified(&source_cell, committed_cut(&source_cell).await).await;
+
+    let cell = partner().await;
+    let cold = cell.storage.import_image(REPLACEMENT, &image, &image.binding([9; 32])).await.unwrap();
+    cell.logs.bear(REPLACEMENT, &cold).await.unwrap();
+    let mut replacement = cell.writer(REPLACEMENT, 1).await;
+    assert_eq!(rows_at(&replacement, docs(), replacement.head().cut()).await.len(), 1);
+    let time = rtdb_fold_persisted::persisted::recorded_time(&replacement.head(), &replacement.buffers, once.basis.version()).await.unwrap();
+    assert_eq!(time, Some(once.system_time));
+    let replay = replacement.apply_transaction(&put(2, 2, "once")).await.unwrap();
+    assert!(replay.replayed);
+    assert_eq!(replay.basis.position(), once.basis.position());
+}
+
 /// F5-6 and the projection's caps (Phase 5 lane 08, unrun): a replacement of a source restored in place serves none of the rows
 /// the restore undid and refuses their keys at their recorded positions, whether the marker is in the image's base or its
 /// suffix. Control: a key below the cap replays.

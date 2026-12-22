@@ -1,8 +1,8 @@
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_fold_core::temporal::time_map::{BATCH_T, batch_iid, batches_table};
-use rtdb_format::event::StoredOperation;
+use rtdb_fold_core::temporal::time_map::{BATCH_LABELS, BATCH_POS, BATCH_T, batch_iid, batches_table};
+use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, logical::TimeUnit, position::TransactionKey, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
@@ -11,6 +11,32 @@ use crate::snapshot::{ReadBasis, Snapshot};
 use rtdb_catalog::{Limits, UnpublishedBudget};
 
 use super::{ReadKey, page_reader::trie_predecessor, prefetch};
+
+/// The stored row of the batch applied at `at`. A live batch is not a row of any segment, so whoever writes the
+/// batch-time table forms its rows here: a flush cut, and a root rebuilt from a whole state.
+pub fn batch_time_event(at: u64, batch: &crate::live::LiveBatch) -> Result<StoredEvent> {
+    use rtdb_value::{ordered::StructFields, position::TxId, time::{EventPosition, Interval}};
+
+    let transaction = i64::try_from(at).map(TxId).map_err(|_| Anomaly::from_code(
+        crate::errors::INVALID_FLUSH, "Batch position exceeds the event coordinate range",
+    ))?;
+    Ok(StoredEvent {
+        admission: None,
+        position: Some(EventPosition { transaction, ordinal: 0 }),
+        origin: None,
+        entity_key: None,
+        iid: batch_iid(at),
+        system_from: batch.t,
+        commit_position: 0,
+        valid_time: Interval::ALL,
+        operation: StoredOperation::Put(StructFields::from([
+            (BATCH_POS.into(), Value::U64(at)),
+            (BATCH_T.into(), Value::Timestamp { value: batch.t.0, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) }),
+            (BATCH_LABELS.into(), Value::Set(batch.labels.iter().cloned().map(Value::Binary).collect())),
+        ])),
+        recency: None,
+    })
+}
 
 /// The system time of `head`'s batch at `version`.
 pub async fn batch_time(head: &impl ReadBasis, storage: &Arc<BufferPool>, version: Version) -> Result<Timestamp> {
