@@ -880,6 +880,18 @@ STD_COLLECTIONS = {"Vec", "VecDeque", "BTreeSet", "BTreeMap", "HashSet", "HashMa
 PREDICATE = re.compile(r"\s*((?:[A-Za-z_][A-Za-z0-9_]*\s*::\s*)*)([A-Za-z_][A-Za-z0-9_]*)\s*$")
 
 
+# The std deciding names that stay deciding on a receiver the source does not type, even
+# when a repository function shares the name: comparisons, arithmetic and Option/Result
+# accessors, which std defines on the primitive and prelude types any local value can
+# have. Every other STD_DECIDING name decides only on a library receiver type or when no
+# repository function has the name (22 Dec coordinator ruling: a pattern matches std
+# receiver types or paths, never a repository method).
+STD_CORE = re.compile(
+    r"^(?:min|max|cmp|partial_cmp|eq|ne|lt|le|gt|ge|clamp|abs|pow|signum|neg|not|unwrap|expect|ok|err|"
+    r"then|then_some|is_some.*|is_none.*|is_ok.*|is_err.*|unwrap_or.*|map_or.*|checked_.*|saturating_.*|"
+    r"wrapping_.*|overflowing_.*|div.*|rem.*|add.*|sub.*|mul.*|bit.*|shl.*|shr.*)$")
+
+
 # A std::sync lock guard: `.lock()`, `.read()` or `.write()` with no argument, then
 # `.unwrap()`, `.expect("...")` or `?` on the poison result. Taking the guard is a
 # trusted library call (assumptions: lock semantics). The shape is std's: tokio's
@@ -920,12 +932,57 @@ def library_imports(code: str, is_local) -> set[str]:
 
 def receiver(inner: str, dot: int) -> str | None:
     """The receiver of the method call whose `.` is at `dot`: `self`, `field:<name>` for
-    `self.<name>`, or None when the source does not name it this simply."""
+    `self.<name>`, `var:<name>` for a plain name (typed when it is a parameter), or None
+    when the source does not name it this simply."""
     head = inner[:dot].rstrip()
-    m = re.search(r"(?:(?<![.\w:])self\s*\.\s*([A-Za-z_][A-Za-z0-9_]*)|(?<![.\w:])(self))$", head)
-    if not m:
+    m = re.search(r"(?<![.\w:])(self|[a-z_][A-Za-z0-9_]*)((?:\s*\.\s*[A-Za-z_][A-Za-z0-9_]*)*)$", head)
+    if not m or (m.group(1) != "self" and m.group(1) in RUST_KEYWORDS):
         return None
-    return "self" if m.group(2) else "field:" + m.group(1)
+    path = re.findall(r"[A-Za-z_][A-Za-z0-9_]*", m.group(2))
+    if m.group(1) == "self":
+        if not path:
+            return "self"
+        if len(path) == 1:
+            return "field:" + path[0]
+    elif not path:
+        return "var:" + m.group(1)
+    return "chain:" + ".".join([m.group(1), *path])
+
+
+# Types the standard library or a vendored crate defines, so the repository owns none of
+# their methods except by an impl that names the type (`impl Trait for u64`), which the
+# callee resolution finds first. A method call on one of them is a library call.
+LIBRARY_TYPES = {
+    "u8", "u16", "u32", "u64", "u128", "usize", "i8", "i16", "i32", "i64", "i128", "isize",
+    "f32", "f64", "bool", "char", "str", "String", "Vec", "VecDeque", "BTreeMap", "BTreeSet",
+    "HashMap", "HashSet", "BinaryHeap", "Option", "Result", "Duration", "SystemTime", "Path",
+    "PathBuf", "OsStr", "OsString", "Bytes", "BytesMut", "Cow",
+}
+
+
+def parameter_types(sig: str) -> dict[str, str]:
+    """A signature's parameters that bind a plain name: name -> the type it names."""
+    h = sig.lstrip()
+    if h.startswith("<"):
+        h = skip_generics(h)
+    start = h.find("(")
+    if start < 0:
+        return {}
+    inner, depth, part, parts = h[start + 1:matching(h, start)], 0, "", []
+    for c in inner:
+        depth += {"<": 1, "(": 1, "[": 1, "{": 1, ">": -1, ")": -1, "]": -1, "}": -1}.get(c, 0)
+        if c == "," and depth == 0:
+            parts.append(part)
+            part = ""
+        else:
+            part += c
+    parts.append(part)
+    out = {}
+    for param in parts:
+        f = re.match(r"\s*(?:mut\s+)?([a-z_][A-Za-z0-9_]*)\s*:(?!:)\s*(.*)$", param, re.S)
+        if f and not re.match(r"\s*(?:impl|dyn)\b", f.group(2)):
+            out[f.group(1)] = type_name(f.group(2))
+    return out
 
 
 def glue_calls(item: dict, config: dict, imported: set[str] = frozenset(), is_local=lambda root: False,
@@ -1028,6 +1085,9 @@ def mechanical_glue(rows, config: dict, repo: "Repo") -> None:
     def is_local(name: str) -> bool:
         return name in own or name.startswith(prefixes)
     imports: dict[str, set[str]] = {}
+    # Each struct's field types by struct name, for field paths; a name two files define
+    # with different fields resolves no field.
+    type_fields: dict[str, dict[str, str]] = {}
     locked: dict[str, object] = {}
     for r in rows:
         if r["kind"] == "fn" and r["tier"] not in ("test", "out-of-scope") and r["status"] != "out-of-scope":
@@ -1052,14 +1112,35 @@ def mechanical_glue(rows, config: dict, repo: "Repo") -> None:
                 free[(Path(d["path"]).stem if Path(d["path"]).stem != "mod" else Path(d["path"]).parent.name,
                       d["name"])].append(d)
 
+    def recv_type(r, recv: str | None) -> str:
+        """The type the source gives a method call's receiver, or "" when it gives none.
+        A field path (`self.inner.charged`, `log.inner.charged`) follows each struct's
+        field types, through lock and pointer wrappers, while every step names one type."""
+        item = r["item"]
+        if recv and recv.startswith("chain:"):
+            root, *path = recv[6:].split(".")
+            kind = recv_type(r, "self" if root == "self" else "var:" + root)
+            for field in path:
+                kind = type_fields.get(kind, {}).get(field, "") if kind else ""
+            return kind
+        if recv == "self":
+            return item.get("owner") or ""
+        if recv and recv.startswith("field:"):
+            return item.get("fields", {}).get(recv[6:], "")
+        if recv and recv.startswith("var:"):
+            if "params" not in item:
+                item["params"] = parameter_types(item["sig"])
+            return item["params"].get(recv[4:], "")
+        return ""
+
     def resolve(r, qualifier: str, name: str, recv: str | None):
         """The repository functions a call names, decided by the impl type or file the
         source makes determinable; None when only its name is known."""
         item = r["item"]
         if qualifier == "Self" or recv == "self":
             found = by_owner.get((item.get("owner") or "", name))
-        elif recv and recv.startswith("field:"):
-            found = by_owner.get((item.get("fields", {}).get(recv[6:], ""), name))
+        elif recv and recv != "self":
+            found = by_owner.get((recv_type(r, recv), name))
         elif qualifier and qualifier not in (".", "use") and not qualifier.startswith("use:"):
             found = by_owner.get((qualifier, name)) or free.get((qualifier, name))
         elif qualifier == "":
@@ -1069,6 +1150,10 @@ def mechanical_glue(rows, config: dict, repo: "Repo") -> None:
         return found or None
     trusted_methods = set(config.get("methods", []))
     trusted_bare = set(config.get("functions", []))
+    for path in sorted({r["path"] for r in rows if r["kind"] == "fn" and r["tier"] not in ("test", "out-of-scope")}):
+        code = blank((root / path).read_text(errors="replace"))
+        for kind, fields in struct_fields(code).items():
+            type_fields[kind] = fields if type_fields.get(kind, fields) == fields else {}
     candidates = {}
     for i, r in enumerate(rows):
         if r["status"] == "open" and r["kind"] == "fn":
@@ -1122,6 +1207,13 @@ def mechanical_glue(rows, config: dict, repo: "Repo") -> None:
                     continue
                 if qualifier and (qualifier, name) in trusted_paths:
                     continue
+                if qualifier == "." and recv_type(rows[i], recv) in LIBRARY_TYPES:
+                    # a method of a library type the repository does not implement:
+                    # only the decision-free library list counts
+                    if name in trusted_methods or name in STD_BUILDING:
+                        continue
+                    drop.add(i)
+                    break
                 if qualifier == "." and name in STD_BUILDING:
                     # a std collection field, or no repository method of the name but covered ones
                     if r_fields(i).get((recv or "")[6:]) in STD_COLLECTIONS and (recv or "").startswith("field:"):
@@ -1130,7 +1222,8 @@ def mechanical_glue(rows, config: dict, repo: "Repo") -> None:
                         continue
                     drop.add(i)
                     break
-                if STD_DECIDING.match(name):
+                if STD_DECIDING.match(name) and (qualifier not in ("", ".") or STD_CORE.match(name)
+                                                  or not covered_names.get(name)):
                     drop.add(i)
                     break
                 if qualifier == "use":  # an imported library function
