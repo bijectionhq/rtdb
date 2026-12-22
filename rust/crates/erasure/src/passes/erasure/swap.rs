@@ -193,7 +193,7 @@ struct Attempt {
 enum SwapAttempt {
     Done(EraseOutcome),
     MarginSpent,
-    /// Definite pre-commit refusal (`!sends.preserves_doubt()`) because a target ring's closed swap floor
+    /// Definite pre-commit refusal (`!sends.in_doubt()`) because a target ring's closed swap floor
     /// already covers this attempt's generation. Carry the maximum closed floor observed across target rings
     /// so the next attempt picks a generation strictly above it.
     Closed(ClosedSwap),

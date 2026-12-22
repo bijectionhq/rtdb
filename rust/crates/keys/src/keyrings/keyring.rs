@@ -112,7 +112,7 @@ pub(super) enum Mutation {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum UpdateOutcome {
     Committed(KeyringCommit),
-    /// Definite pre-commit refusal (`!sends.preserves_doubt()`): the keyring's closed swap floor
+    /// Definite pre-commit refusal (`!sends.in_doubt()`): the keyring's closed swap floor
     /// already covers the attempted swap generation.
     SwapClosed { closed_through: u64 },
 }
@@ -306,7 +306,7 @@ impl Keyrings {
         let mut sends = MutationSends::default();
         let mut unsettled_msg: Option<String> = None;
         let preserve_doubt = |sends: &MutationSends, unsettled_msg: &Option<String>, error: Error| {
-            if sends.preserves_doubt() {
+            if sends.in_doubt() {
                 Error::Unsettled(unsettled_msg.clone().unwrap_or_default())
             } else {
                 error
@@ -319,7 +319,7 @@ impl Keyrings {
             // The slot lock serializes local edits only. Never renew a swap when a
             // competing primary write supplied a newer base, even after unknown delivery.
             if let Mutation::Swap(generation) = mutation && generation.get() <= stored.closed_through() {
-                if sends.preserves_doubt() {
+                if sends.in_doubt() {
                     return Err(Error::Unsettled(unsettled_msg.clone().unwrap_or_default()));
                 }
                 return Ok(UpdateOutcome::SwapClosed { closed_through: stored.closed_through() });

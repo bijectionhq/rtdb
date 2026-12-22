@@ -1218,7 +1218,7 @@ impl<T: DeserializeOwned> Register<T> {
         }
         let observed = match self.read_identified(&prepared.key).await {
             Ok(observed) => observed,
-            Err(error) if prepared.sends.preserves_doubt() => {
+            Err(error) if prepared.in_doubt() => {
                 return Err(Anomaly::from_code(
                     crate::errors::OUTCOME_UNKNOWN,
                     format!("Read-back to settle ambiguous register write on {} failed: {error}", prepared.key),
@@ -1239,7 +1239,7 @@ impl<T: DeserializeOwned> Register<T> {
         self.require_delete()?;
         let observed = match self.read_identified(&prepared.key).await {
             Ok(observed) => observed,
-            Err(error) if prepared.sends.preserves_doubt() => {
+            Err(error) if prepared.in_doubt() => {
                 return Err(Anomaly::from_code(
                     crate::errors::OUTCOME_UNKNOWN,
                     format!("Read-back to settle ambiguous register delete on {} failed: {error}", prepared.key),
