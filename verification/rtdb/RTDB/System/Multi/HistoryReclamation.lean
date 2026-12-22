@@ -1,4 +1,5 @@
 import Logkeeper.HistoryReclamation
+import RTDB.Recovery.CheckpointReadback
 import RTDB.System.Multi.ReaderRelease
 
 set_option autoImplicit false
@@ -156,6 +157,28 @@ theorem fromWinner (pub : Published line src store i cut s ref) (binding : Bindi
     (advance : prior < cut) (applied : cut ≤ head) :
     Post line src store i cut s ref :=
   reclaim pub binding read (ReaderRelease.winner pub binding read placement advance applied)
+
+/-- The placement production names: `catalog::root_name(database_id(db), through)` is the
+database's catalog space and the top-page sequence `TOP_PAGE_SEQ | through`. The catalog
+digest is not part of the name (`durable_roots::object_keys_at` lists every root object at
+one `through`). `space` is `catalog::database_id`. -/
+def rootPlacement (space : Nat → Core.Incarnation) : Nat → Nat → D → Core.ObjectName :=
+  fun db cut _ => ⟨space db, _root_.RTDB.Recovery.CheckpointReadback.topPage + cut⟩
+
+/-- Two roots share a placement only at one database and one cut. -/
+theorem rootPlacement_injective {space : Nat → Core.Incarnation} (inj : Function.Injective space)
+    {db' cut' : Nat} {d d' : D}
+    (same : rootPlacement space db cut d = rootPlacement space db' cut' d') : db = db' ∧ cut = cut' := by
+  simp only [rootPlacement, Core.ObjectName.mk.injEq] at same
+  exact ⟨inj same.1, Nat.add_left_cancel same.2⟩
+
+/-- `fromWinner` at production's placement: the release names the root object reclamation
+keeps, so no caller supplies the naming map. -/
+theorem fromRoots (pub : Published line src store i cut s ref) (binding : Binding store)
+    (read : Opened store ref) (space : Nat → Core.Incarnation)
+    (advance : prior < cut) (applied : cut ≤ head) :
+    Post line src store i cut s ref :=
+  fromWinner pub binding read (rootPlacement space) advance applied
 
 /-- A real census may have siblings absent from the single-reader trace.
 Even one remaining reachable record blocks delivery through that record. -/

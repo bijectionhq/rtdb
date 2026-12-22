@@ -194,7 +194,16 @@
     "proof::reading::Reading::trimmed": "rust/crates/log/src/segment_log/retained/reading.rs",
     "proof::reading::Reading::stopped": "rust/crates/log/src/segment_log/retained/reading.rs",
     "proof::reading::Reading::settle": "rust/crates/log/src/segment_log/retained/reading.rs",
-    "proof::journal_pages::any_answers": "verification/verus/fold/journal_pages.rs"
+    "proof::journal_pages::any_answers": "verification/verus/fold/journal_pages.rs",
+    "proof::roots::names": "rust/crates/tx/src/replay/roots.rs",
+    "proof::roots::rotate": "rust/crates/tx/src/replay/roots.rs",
+    "proof::roots::keeps_older": "rust/crates/tx/src/replay/roots.rs",
+    "proof::roots::journals": "rust/crates/tx/src/replay/roots.rs",
+    "proof::root_rotation::applied_publication_keeps_two_distinct_roots": "verification/verus/fold/root_rotation.rs",
+    "proof::root_rotation::a_later_equal_image_is_another_root": "verification/verus/fold/root_rotation.rs",
+    "proof::root_rotation::trim_forgets_only_older_roots_below_the_floor": "verification/verus/fold/root_rotation.rs",
+    "proof::root_rotation::the_opening_publication_is_not_journalled": "verification/verus/fold/root_rotation.rs",
+    "proof::root_rotation::a_journalled_publication_lies_inside_the_prefix": "verification/verus/fold/root_rotation.rs"
   },
   "controls": {
     "cursor_unreserved": {
@@ -2964,6 +2973,91 @@
         {
           "file": "rust/crates/log/src/segment_log/retained/reading.rs",
           "function": "settle",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "roots_name_ignores_digest": {
+      "defect": "An equal through with another digest names the same root, so a republication over a changed image replaces the newest root.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/roots.rs",
+          "find": "    let equal = *held_root == *root;",
+          "replace": "    let equal = true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/roots.rs",
+          "function": "names",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "roots_rename_drops_older": {
+      "defect": "A publication that names the newest root again forgets the older root.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/roots.rs",
+          "find": "        Some((older, current)) => (if renames { older } else { Some(current) }, newest),",
+          "replace": "        Some((_older, current)) => (if renames { None } else { Some(current) }, newest),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/roots.rs",
+          "function": "rotate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "roots_rename_keeps_current": {
+      "defect": "A publication that names the newest root again keeps it as older, so both held roots name one root.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/roots.rs",
+          "find": "        Some((older, current)) => (if renames { older } else { Some(current) }, newest),",
+          "replace": "        Some((_older, current)) => (Some(current), newest),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/roots.rs",
+          "function": "rotate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "roots_journal_counts_opening": {
+      "defect": "The publication installed at the opening cut counts as journalled.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/roots.rs",
+          "find": "    through < applied_at && applied_at <= head && same\n}",
+          "replace": "    through <= applied_at && applied_at <= head && same\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/roots.rs",
+          "function": "journals",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "roots_trim_keeps_below_floor": {
+      "defect": "A trim keeps an older root applied below its floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/roots.rs",
+          "find": "    floor <= applied_at\n}",
+          "replace": "    floor <= applied_at + 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/roots.rs",
+          "function": "keeps_older",
           "category": "postcondition not satisfied"
         }
       ]

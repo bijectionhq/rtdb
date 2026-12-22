@@ -52,6 +52,7 @@ mod cut;
 mod decided;
 mod evidence;
 mod frame_index;
+mod roots;
 mod staged;
 mod visit;
 pub use staged::StagedFrame;
@@ -584,7 +585,7 @@ impl RootPublished {
     /// Whether `publish` names this root again: a root is its `through` and its digest together, and an equal image
     /// published at a later `through` is another root.
     fn names_root_of(&self, root_publish: &RootPublish) -> bool {
-        (self.root_publish.through, self.root_publish.root) == (root_publish.through, root_publish.root)
+        roots::names(self.root_publish.through.0, &self.root_publish.root, root_publish.through.0, &root_publish.root)
     }
 }
 
@@ -771,10 +772,8 @@ impl Committed {
             metadata: self.since_root.metadata.filter(|at| *at > publish.frontier),
         };
         let newest = RootPublished { at: lsn, root, root_publish: publish, cover };
-        let previous = self.root_publishes.take().and_then(|(older, current)| {
-            if current.names_root_of(&newest.root_publish) { older } else { Some(current) }
-        });
-        self.root_publishes = Some((previous, newest));
+        let renames = self.root_publishes.as_ref().is_some_and(|(_, current)| current.names_root_of(&newest.root_publish));
+        self.root_publishes = Some(roots::rotate(self.root_publishes.take(), newest, renames));
         Ok(())
     }
 
@@ -806,7 +805,7 @@ impl Committed {
     /// The synthetic publication installed at the opening cut has no such record.
     pub fn contains_root_publish(&self, root_publish: &RootPublish) -> bool {
         let applied = |root: &RootPublished| {
-            root.at.0 > root_publish.through.0 && root.at <= self.head && &root.root_publish == root_publish
+            roots::journals(root.at.0, root_publish.through.0, self.head.0, &root.root_publish == root_publish)
         };
         self.root_publishes.as_ref().is_some_and(|(older, newest)| {
             applied(newest) || older.as_ref().is_some_and(applied)
@@ -1308,7 +1307,7 @@ impl Committed {
         self.log_floor = floor;
         self.resident_frames.trim(floor.0);
         if let Some((previous, _)) = self.root_publishes.as_mut()
-            && previous.as_ref().is_some_and(|previous| previous.at < floor)
+            && previous.as_ref().is_some_and(|previous| !roots::keeps_older(previous.at.0, floor.0))
         {
             *previous = None;
         }

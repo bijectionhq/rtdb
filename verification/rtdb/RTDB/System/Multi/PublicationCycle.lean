@@ -149,7 +149,7 @@ inductive Path (line : Log.Logkeeper.Timeline H d0 key states) (src : Source B V
       (kept : store.pages reader.fetched.bytes.catalog =
         (trimmed b.store src.db b.cut).pages reader.fetched.bytes.catalog)
       (binding : Binding store) (read : Opened store ref)
-      (name : Nat → Nat → D → Core.ObjectName)
+      (space : Nat → Core.Incarnation)
       (covered : Suffix line src i p.id.through (b.history ++ xs) issue.j p.endAt ys)
       (live : ∃ out, ys.foldl (advance src) (some m) = some out) :
       Path line src a
@@ -163,7 +163,7 @@ theorem Path.safe (path : Path line src a b count) (initial : Safe line src a) :
   induction path with
   | start => exact ⟨initial, ⟨[], (List.append_nil _).symm⟩, Nat.le_refl _, Nat.le_refl _⟩
   | @publish b count i p xs ys m store ref previous later moved extend applied issue
-      frozen current incumbent carried reader kept binding read name covered live ih =>
+      frozen current incumbent carried reader kept binding read space covered live ih =>
     obtain ⟨safe, ⟨extra, history⟩, cuts, heads⟩ := ih
     obtain ⟨run, folded, _⟩ := (safe.capture extend applied).sound safe.post.binding
     have cost : p.id.through + 3 ≤ p.endAt := by
@@ -172,8 +172,8 @@ theorem Path.safe (path : Path line src a b count) (initial : Safe line src a) :
       rw [issue.ready]
       change _ ≤ p.start + p.tables.length + 1 + p.punctures.length + 1
       omega
-    have post := HistoryReclamation.fromWinner (RootPublication.published issue)
-      binding read name moved (show p.id.through ≤ p.endAt by omega)
+    have post := HistoryReclamation.fromRoots (RootPublication.published issue)
+      binding read space moved (show p.id.through ≤ p.endAt by omega)
     refine ⟨⟨run, folded, post, covered, live⟩, ⟨extra ++ xs ++ ys, ?_⟩, ?_, ?_⟩
     · change (b.history ++ xs) ++ ys = _
       rw [history]
@@ -247,7 +247,7 @@ theorem Path.generations (path : Path line src a b count) :
   induction path with
   | start => exact Nat.le_refl _
   | @publish b count i p xs ys m store ref previous later moved extend applied issue
-      frozen current incumbent carried reader kept binding read name covered live ih =>
+      frozen current incumbent carried reader kept binding read space covered live ih =>
     have edits := issue.generation.1
     exact Nat.le_trans (show a.generation + 2 * (count + 1) ≤ issue.prior.tag + 2 by omega)
       (Nat.le_of_eq edits.symm)
@@ -266,7 +266,7 @@ theorem Path.removed (path : Path line src a b count) (initial : Safe line src a
   cases path with
   | start => exact False.elim (Nat.lt_irrefl 0 positive)
   | @publish prev rounds i p xs ys m store ref previous later moved extend applied issue
-      frozen current incumbent carried reader kept binding read name covered live =>
+      frozen current incumbent carried reader kept binding read space covered live =>
     have safe := (previous.safe initial).1
     obtain ⟨pub⟩ := safe.post.published
     obtain ⟨old⟩ := safe.post.opened
@@ -290,7 +290,7 @@ open Multi.Record.ExampleA in
 /-- The selected pre-interruption directory and material are realized on
 the actual three-to-six example after every finite sequence of sweep stops.
 This is the control example, independent of any customer instantiation. -/
-theorem exampleRestart (generation : Nat) (name : Nat → Nat → Token Nat → Core.ObjectName)
+theorem exampleRestart (generation : Nat) (space : Nat → Core.Incarnation)
     (stops : List (Token Nat → Prop)) :
     let source := sourceA (Multi.Record.ExampleA.codec Command) Multi.Record.ExampleA.producer
     ∃ w : Surviving Multi.Record.ExampleA.row source (front Command) (back Command),
@@ -305,7 +305,7 @@ theorem exampleRestart (generation : Nat) (name : Nat → Nat → Token Nat → 
   obtain ⟨w⟩ := recovered_example.surviving
   let base : Point Nat Nat (Token Nat) :=
     ⟨w.store, w.ref, 0, 3, [front Command], emptyMaterial, 15, 6, [back Command], generation⟩
-  have post := HistoryReclamation.fromWinner w.publication w.binding w.read name
+  have post := HistoryReclamation.fromRoots w.publication w.binding w.read space
     (by decide : 0 < 3) (by decide : 3 ≤ 6)
   have applied := w.applied
   rw [w.publication.opened w.binding w.read] at applied
@@ -363,7 +363,7 @@ theorem one {R : Type} {keepers : Nat → ThirdTenure.Keeper R} {owner : Nat →
     (reader : Opened disk start.ref)
     (kept : disk.pages reader.fetched.bytes.catalog =
       (trimmed start.store source.db start.cut).pages reader.fetched.bytes.catalog)
-    (binding : Binding disk) (name : Nat → Nat → List R → Core.ObjectName) :
+    (binding : Binding disk) (space : Nat → Core.Incarnation) :
     let im : Image A := ⟨m, Retained.project (events (start.history ++ xs))⟩
     let digest := tag (disk.digest (writePages im))
     let id := (FreshFlush.plan digest).id
@@ -405,7 +405,7 @@ theorem one {R : Type} {keepers : Nat → ThirdTenure.Keeper R} {owner : Nat →
     .start before earlier more applied issue nextReservation.1 current incumbent carried
     (FreshRegister.opened source.db digest im old reader) kept
     (FreshRegister.binding source.db digest im old binding)
-    (FreshRegister.opened source.db digest im old read) name suffix live
+    (FreshRegister.opened source.db digest im old read) space suffix live
   refine ⟨_, path, (path.safe initial).1, rfl, rfl, rfl, ?_⟩
   exact (FreshRegister.installed disk source.db digest im old).2.2.2.2.1
 

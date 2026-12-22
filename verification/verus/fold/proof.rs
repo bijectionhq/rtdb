@@ -31,6 +31,11 @@ mod checkpoint;
 #[path = "../../../rust/crates/tx/src/replay/frame_index.rs"]
 mod frame_index;
 
+#[path = "../../../rust/crates/tx/src/replay/roots.rs"]
+mod roots;
+
+mod root_rotation;
+
 #[path = "../../../rust/crates/tx/src/replay/visit.rs"]
 mod visit;
 pub mod replay {
