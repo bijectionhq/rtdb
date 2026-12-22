@@ -16,10 +16,10 @@
 pub use logkeeper_contract::IdentityVerifier;
 
 use logkeeper_contract::{BatchSeal, Lsn, PlainCommitmentPath, SegmentGenesis, SegmentId};
-use rtdb_value::{coord::{HOME_OWNER, Lsn as HomeLsn}, error::Anomaly, timestamp::Timestamp};
+use rtdb_value::{coord::{HOME_OWNER, Lsn as HomeLsn, Version}, error::Anomaly, timestamp::Timestamp};
 use rtdb_domain::{cell::CellRange};
 
-use crate::frame_header::{FrameHeader, FrameOpening};
+use crate::frame_header::{FrameCoordinates, FrameHeader, FrameOpening};
 use crate::writer_evidence::authenticate_frame;
 
 /// The most bytes of a segment genesis a verifier decodes from a reply. A genesis holds its members, one certified writer
@@ -124,25 +124,29 @@ impl CertifiedSegment {
     /// The last position before the segment's first.
     pub fn opened_after(&self) -> u64 { self.0.predecessor_end().0 }
 
-    /// The end of the batch `seal` signs and the commit position signed with it.
-    pub fn signed_tip(&self, seal: &[u8]) -> Result<(u64, u64), Invalid> {
+    /// Versions that the end of the batch `seal` signs and the commit signed with it have reached at least. A seal names log
+    /// positions, and a version is never below its position. [`Self::signed_versions`] gives the versions themselves.
+    pub fn signed_version_floor(&self, seal: &[u8]) -> Result<(Version, Version), Invalid> {
         let seal = BatchSeal::decode(seal).ok_or(Invalid::Malformed)?;
         crate::writer_evidence::VerifiedSeal::verify(&self.0, &seal).map_err(|_| Invalid::Seal)?;
-        Ok((seal.last.0, seal.commit.0))
+        let lowest = FrameCoordinates::default();
+        let version = |at| lowest.version(at).map_err(|_| Invalid::Malformed);
+        Ok((version(seal.last)?, version(seal.commit)?))
     }
 
-    /// [`Self::signed_tip`] in the versions of this segment's database. `frame` opens one frame of the batch that `seal`
-    /// signs. A log keeps one distance between its positions and its versions, so that frame's header states it for both.
+    /// The versions of the end of the batch `seal` signs and of the commit signed with it. The other arguments
+    /// open one frame of that batch. A log keeps one distance between its positions and its versions, so the frame's header
+    /// states it for both.
     pub fn signed_versions<S: AsRef<[u8]>>(
         &self, seal: &[u8], header: &[u8], record_leaf: &[u8], batch_index: u64, siblings: &[S],
-    ) -> Result<(u64, u64), Invalid> {
+    ) -> Result<(Version, Version), Invalid> {
         let seal = BatchSeal::decode(seal).ok_or(Invalid::Malformed)?;
         let (opening, path) = decode_opening(header, record_leaf, batch_index, siblings, FrameHeader::decode)?;
         let opened = SealedFrame { genesis: self.0.clone(), seal, opening, path }.verified_opening()?;
         let header = &opened.opening().header;
         if header.requires_extension() { return Err(Invalid::FrameExtensionUnsupported); }
         let line = header.coordinates().and_then(|coordinates| coordinates.require_aligned()).map_err(|_| Invalid::Malformed)?;
-        let version = |at| line.version(at).map(|version| version.0).map_err(|_| Invalid::Malformed);
+        let version = |at| line.version(at).map_err(|_| Invalid::Malformed);
         Ok((version(seal.last)?, version(seal.commit)?))
     }
 }

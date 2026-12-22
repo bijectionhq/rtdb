@@ -2339,6 +2339,15 @@ class HistoryShellTests(ShellCase):
             "log.facts().clock(&frame)?", ("frame.opening().header.system_time()",),
         )
         self.check_forbidden_replacements(
+            "frame-facts", "a version comes from a log position only through the frame coordinates",
+            "let version = |at| lowest.version(at).map_err(|_| Invalid::Malformed);",
+            ("let version = |_: Lsn| Ok(Version(seal.last.0));", "let version = |_: Lsn| lowest.version(Lsn(opened.version.0));"),
+        )
+        self.check_forbidden_replacements(
+            "frame-facts", "an adapter turns a wire cut into a log position only where the wire names one",
+            "    let version = Version(cut.position);", ("    let version = Version(Lsn(cut.position).0);",),
+        )
+        self.check_forbidden_replacements(
             "frame-facts", "L2 the takeover CAS never decodes a header to classify fence time",
             "match facts.fence_time(&verified)? {", ("match frame_evidence(&record.bytes)?.1 {",),
         )

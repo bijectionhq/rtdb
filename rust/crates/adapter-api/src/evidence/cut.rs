@@ -65,10 +65,9 @@ impl ReplyVerifier<'_> {
                     Some(frame) => segment.signed_versions(
                         &signed.seal, &frame.header, &frame.record_leaf, frame.batch_index, &frame.siblings,
                     ),
-                    // A version is never below its log position, so what the positions reach, the versions reach.
-                    None => segment.signed_tip(&signed.seal),
+                    None => segment.signed_version_floor(&signed.seal),
                 }.map_err(Invalid::anomaly)?;
-                Some(SignedTip { last, commit })
+                Some(SignedTip { last: last.0, commit: commit.0 })
             }
         };
         let standing = reaches(tip, segment.opened_after(), cut.position).ok_or_else(|| Invalid::Downgrade.anomaly())?;

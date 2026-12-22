@@ -27,6 +27,33 @@
     },
     {
       "paths": [
+        "rust/crates/*/src/**/*.rs"
+      ],
+      "exclude": [
+        "rust/crates/fold-persisted/src/catalog/roots.rs",
+        "rust/crates/fold-persisted/src/history/fork_child.rs"
+      ],
+      "forbid": {
+        "a version comes from a log position only through the frame coordinates": "\\bVersion\\((?:\\w+(?:\\(\\))?\\.)*(?:\\w*lsn|recorded\\(\\)|(?:seal|batch|genesis)\\.(?:last|commit|base)|predecessor_end\\(\\)|durable_end)\\.0\\)|\\b\\w*Lsn\\((?:\\w+(?:\\(\\))?\\.)*(?:\\w*version|\\w*frontier)(?:\\(\\))?\\.0\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-api/src/**/*.rs",
+        "rust/crates/adapter-server/src/**/*.rs"
+      ],
+      "exclude": [
+        "rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs",
+        "rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription.rs",
+        "rust/crates/adapter-server/src/cell/heads/route/seal_history.rs",
+        "rust/crates/adapter-server/src/protocol/seal_evidence.rs"
+      ],
+      "forbid": {
+        "an adapter turns a wire cut into a log position only where the wire names one": "\\b\\w*Lsn\\((?:\\w+\\.)*(?:cut|through|committed|after|from|to|read_cut)\\.position\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/adapter-server/src/protocol/seal_evidence.rs",
         "rust/crates/pool-feed/src/lib.rs",
         "rust/crates/log/src/scoped_head.rs",
