@@ -1,8 +1,10 @@
+mod counted;
 mod fold;
 mod live;
 mod register;
 mod timeline;
 
+pub use counted::{CensusEvent, census_counts};
 pub use fold::CensusFold;
 pub use live::LiveRows;
 pub use register::CensusHostRegister;

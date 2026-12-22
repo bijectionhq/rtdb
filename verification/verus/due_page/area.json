@@ -1,0 +1,52 @@
+{
+  "summary": "A page of a database's fired deadlines either lists every entry the index holds or says that it does not.",
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "due_page",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::due_page::due_page": "rust/crates/cell/src/head_access/due_page.rs",
+    "proof::laws::a_page_is_whole_or_says_so": "verification/verus/due_page/laws.rs"
+  },
+  "controls": {
+    "full_page_called_whole": {
+      "defect": "A page that left an entry out says that it is whole.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/due_page.rs",
+          "find": "if listed > limit { (limit, true) }",
+          "replace": "if listed > limit { (limit, false) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/due_page.rs",
+          "function": "due_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "contract_dropped": {
+      "defect": "The page promises nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/due_page.rs",
+          "find": "        out.1 == (listed > limit),",
+          "replace": "        true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/due_page/laws.rs",
+          "function": "a_page_is_whole_or_says_so",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,75 @@
+{
+  "summary": "Which write of a batch reports an instant of valid time: the last one that covers it (RTDB Read.BatchOrder).",
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "batch_order",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::batch_order::superseded": "rust/crates/database/src/feeds/batch_order.rs",
+    "proof::laws::a_covered_write_does_not_report": "verification/verus/batch_order/laws.rs",
+    "proof::laws::the_last_covering_write_reports": "verification/verus/batch_order/laws.rs"
+  },
+  "controls": {
+    "end_included": {
+      "defect": "A later write is said to cover the instant its valid time ends at, so nobody reports that instant.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/batch_order.rs",
+          "find": "if span.from <= at && at < span.to {",
+          "replace": "if span.from <= at && at <= span.to {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/batch_order.rs",
+          "function": "superseded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "first_later_write_only": {
+      "defect": "Only the next write is asked, so an instant a third write covers is reported twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/batch_order.rs",
+          "find": "        i += 1;\n    }\n    false",
+          "replace": "        i = later.len();\n    }\n    false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/batch_order.rs",
+          "function": "superseded",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "contract_dropped": {
+      "defect": "The decision promises nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/batch_order.rs",
+          "find": "    ensures out == superseded_by(later@, at),",
+          "replace": "    ensures true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/batch_order/laws.rs",
+          "function": "a_covered_write_does_not_report",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/batch_order/laws.rs",
+          "function": "the_last_covering_write_reports",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

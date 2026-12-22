@@ -19,6 +19,7 @@ use rtdb_value::timestamp::Timestamp;
 use sha2::{Digest, Sha256};
 
 use rtdb_cell_records::restore_points::RestoreMark;
+use super::due_page::due_page;
 
 use super::*;
 
@@ -279,8 +280,8 @@ impl HeadAccess {
         // The index is counted before its entries are verified: a spurious one takes a place, so fewer than `limit`
         // dues do not mean that the index ended.
         let mut listed = self.registers.fired_dues().of_database(&pool, db, limit.saturating_add(1)).await?;
-        let clipped = listed.len() > limit;
-        listed.truncate(limit);
+        let (kept, clipped) = due_page(listed.len(), limit);
+        listed.truncate(kept);
         let mut dues = Vec::new();
         for due in listed {
             if let Some(due) = self.verified_fired(&pool, due).await? {

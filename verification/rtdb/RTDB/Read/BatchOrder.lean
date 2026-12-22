@@ -1,0 +1,90 @@
+import Std
+
+set_option autoImplicit false
+
+/-!
+# RTDB.Read.BatchOrder
+
+What a change feed says about one entity when a batch writes it more than once.
+
+A write reports an instant it covers unless a later write of the batch covers it
+too. So the last write that covers an instant is the only one to report it
+(`reporters_newest`), no instant is closed or opened twice (`one_report`), and a
+mirror that applies the reports holds what a read after the batch holds
+(`reports_give_the_state_after`).
+
+`covers` is that of `rtdb_database::feeds::batch_order`, linked by the area
+`batch_order`. The Rust contract of `superseded` is the `any` below. That
+`BatchOrder::after` hands it exactly the writes with a greater precedence, in a
+batch whose precedences are distinct, is call-site reading of a sort and a
+`partition_point`.
+-/
+
+namespace RTDB.Read.BatchOrder
+
+def covers (from_ to_ at_ : Int) : Bool := decide (from_ ≤ at_) && decide (at_ < to_)
+
+/-- One write: its valid time and the image it leaves, none for a delete. -/
+structure Write (V : Type) where
+  from_ : Int
+  to_ : Int
+  image : Option V
+
+variable {V : Type}
+
+def Write.at (w : Write V) (t : Int) : Bool := covers w.from_ w.to_ t
+
+/-- The writes that report `t`, in the order of the batch. -/
+def reporters : List (Write V) → Int → List (Write V)
+  | [], _ => []
+  | w :: later, t => (if w.at t && !(later.any (fun l => l.at t)) then [w] else []) ++ reporters later t
+
+/-- The last write that covers `t`. -/
+def newest : List (Write V) → Int → Option (Write V)
+  | [], _ => none
+  | w :: later, t => match newest later t with
+    | some l => some l
+    | none => if w.at t then some w else none
+
+theorem newest_isSome (ws : List (Write V)) (t : Int) :
+    (newest ws t).isSome = ws.any (fun l => l.at t) := by
+  induction ws with
+  | nil => rfl
+  | cons w later ih =>
+    simp only [newest, List.any_cons, ← ih]
+    cases newest later t <;> cases w.at t <;> simp
+
+/-- The last covering write is the one that reports. -/
+theorem reporters_newest (ws : List (Write V)) (t : Int) : reporters ws t = (newest ws t).toList := by
+  induction ws with
+  | nil => rfl
+  | cons w later ih =>
+    have some_iff := newest_isSome later t
+    simp only [reporters, newest, ih, ← some_iff]
+    cases newest later t <;> cases w.at t <;> simp
+
+/-- No instant is reported twice. -/
+theorem one_report (ws : List (Write V)) (t : Int) : (reporters ws t).length ≤ 1 := by
+  rw [reporters_newest]
+  cases newest ws t <;> simp
+
+/-- What the entity holds at each instant after one write. -/
+def step (held : Int → Option V) (w : Write V) (t : Int) : Option V := if w.at t then w.image else held t
+
+theorem state_after (ws : List (Write V)) (held : Int → Option V) (t : Int) :
+    ws.foldl step held t = match newest ws t with
+      | some w => w.image
+      | none => held t := by
+  induction ws generalizing held with
+  | nil => rfl
+  | cons w later ih =>
+    simp only [List.foldl_cons, ih, newest, step]
+    cases newest later t <;> cases w.at t <;> simp
+
+/-- A mirror that replaces its image at `t` by that of each report holds what a read after the batch holds. -/
+theorem reports_give_the_state_after (ws : List (Write V)) (held : Int → Option V) (t : Int) :
+    (reporters ws t).foldl (fun _ w => w.image) (held t) = ws.foldl step held t := by
+  rw [reporters_newest, state_after]
+  cases newest ws t <;> rfl
+
+end RTDB.Read.BatchOrder

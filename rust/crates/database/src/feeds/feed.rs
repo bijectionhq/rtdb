@@ -7,6 +7,7 @@ use crate::read_progress::AppliedProgress;
 use crate::read_capture::CapturedHead;
 use crate::read_files::DatabaseFiles;
 use crate::ordered_reads::RangeErasures;
+use super::batch_order::{Span, superseded};
 use rtdb_fold_core::temporal::time_map;
 use rtdb_typed::changes::{EraseNotice, ErasedRow, erase_notice};
 use crate::retained_batches::{AppliedBatch, BatchWrite, FeedHistory, read_applied_batches};
@@ -182,9 +183,11 @@ pub fn append_change_rows(
         boundaries.extend([event.valid_time.lower(), event.valid_time.upper()].into_iter()
             .filter(|boundary| valid.contains(*boundary)));
     }
+    let later: Vec<_> = later.iter()
+        .map(|event| Span { from: event.valid_time.lower().0, to: event.valid_time.upper().0 }).collect();
     let starts = boundaries.iter().copied();
     for (from, to) in starts.clone().zip(starts.skip(1)) {
-        if later.iter().any(|event| event.valid_time.contains(from)) { continue; }
+        if superseded(&later, from.0) { continue; }
         let slice = Some(Interval::new(from, to)?);
         let previous = image_at(before, from);
         if previous.is_some() || current.is_none() {

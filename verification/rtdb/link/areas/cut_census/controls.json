@@ -1,0 +1,23 @@
+[
+  {
+    "name": "unwritten_image_is_current",
+    "file": "rust/crates/fold-persisted/src/census/counted.rs",
+    "find": "    generation > 0 && match written { Some(at) => at < generation, None => true }\n}",
+    "replace": "    generation > 0 && match written { Some(at) => at < generation, None => false }\n}",
+    "theorem": "link_stale"
+  },
+  {
+    "name": "later_erase_is_passed",
+    "file": "rust/crates/fold-persisted/src/census/counted.rs",
+    "find": "    (erase || !after_cut) && !(put && stale)\n}",
+    "replace": "    !after_cut && !(put && stale)\n}",
+    "theorem": "link_counted"
+  },
+  {
+    "name": "older_generation_counts",
+    "file": "rust/crates/fold-persisted/src/census/counted.rs",
+    "find": "    (erase || !after_cut) && !(put && stale)\n}",
+    "replace": "    erase || !after_cut\n}",
+    "theorem": "link_counted"
+  }
+]

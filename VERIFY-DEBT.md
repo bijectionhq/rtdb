@@ -2934,3 +2934,6 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(cell,writer,fold-persisted,seal,log): bounded plaintext in a running process. Nothing was compiled, proved or run.
   Owes the Lean build of `RTDB.Erase.PlaintextPlaces` and `RTDB.Erase.SegmentKeyCopies`, the shell gate `plaintext-egress` with its mutants, and the tests of `rtdb-seal`, `rtdb-unit-store`, `rtdb-fold-persisted`, `rtdb-writer`, `rtdb-cell`, `rtdb-erasure` and `rtdb-log`.
   No test cuts a held seat off for ten minutes.
+- verify(feed, census): the last write of a batch reports an instant (`batch_order`), a census of a cut counts no later commit (`cut_census`), and a page of fired deadlines says when it is not whole (`due_page`). Nothing was compiled, elaborated, proved or run.
+  Owes Verus `batch_order` (3 controls), `cut_census` (4) and `due_page` (2), link `--area batch_order` (2 controls) and `--area cut_census` (3), the Lean modules `RTDB.Read.BatchOrder` and `RTDB.Read.CutCensus`, and the feed and census tests of `rtdb-database`, `rtdb-fold-persisted`, `rtdb-writer` and `rtdb-cell`.
+  The refund of an erase is not proved end to end: `judge/bounds/debits.rs` carries the arithmetic of one charge, and that every erased slice is charged back once is tested only.

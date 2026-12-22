@@ -347,6 +347,17 @@
       "serves": "RTDB.System.Multi.SeatRecovery.Recovery.prefixAdmits"
     }
   },
+  "batch_order": {
+    "rust/crates/database/src/feeds/batch_order.rs": {
+      "covers": "RTDB.Read.BatchOrder.covers"
+    }
+  },
+  "cut_census": {
+    "rust/crates/fold-persisted/src/census/counted.rs": {
+      "stale": "RTDB.Read.CutCensus.stale",
+      "counted": "RTDB.Read.CutCensus.counted"
+    }
+  },
   "erase_notice": {
     "rust/crates/typed/src/changes/erase_notice.rs": {
       "shows": "RTDB.Read.EraseNotice.shows",

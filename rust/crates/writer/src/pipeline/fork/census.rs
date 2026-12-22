@@ -36,11 +36,12 @@ impl MaterializedCensus {
         events.sort_unstable_by_key(|row| (row.header.iid, row.header.precedence()));
         for row in events {
             let event = row.source.event()?;
-            if row.header.op == EventOp::Put && generation > 0
-                && written_basis(&event).is_none_or(|basis| basis.position() < generation)
-            {
-                continue;
-            }
+            // The projection selected these rows at the cut, so none was committed after it.
+            let counted = census::CensusEvent {
+                erase: row.header.op == EventOp::Erase, put: row.header.op == EventOp::Put, after_cut: false,
+                written: written_basis(&event).map(|basis| basis.position()),
+            };
+            if !census::census_counts(counted, generation) { continue; }
             self.fold.apply_event(table, definition, table_id, self.cut.system_time, event)?;
         }
         Ok(())

@@ -1,0 +1,16 @@
+[
+  {
+    "name": "end_is_covered",
+    "file": "rust/crates/database/src/feeds/batch_order.rs",
+    "find": "-> bool { from <= at && at < to }",
+    "replace": "-> bool { from <= at && at <= to }",
+    "theorem": "link_covers"
+  },
+  {
+    "name": "start_is_not_covered",
+    "file": "rust/crates/database/src/feeds/batch_order.rs",
+    "find": "-> bool { from <= at && at < to }",
+    "replace": "-> bool { from < at && at < to }",
+    "theorem": "link_covers"
+  }
+]

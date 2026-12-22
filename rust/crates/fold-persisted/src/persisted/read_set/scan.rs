@@ -27,16 +27,14 @@ pub async fn rebuild_census(
             let mut scratch = memory.reserve(held)?;
             let range = (Iid(lower.to_be_bytes()), Iid(upper.to_be_bytes()));
             let visited = reader.visit(table, range, &mut |event| {
-                if !matches!(event.operation, StoredOperation::Erase) && (event.system_from > cut.system_time
-                    || event.position.is_some_and(|position| u64::try_from(position.transaction.0).is_ok_and(|at| at > cut.basis.position())))
-                {
-                    return Ok(());
-                }
-                if matches!(event.operation, StoredOperation::Put(_)) && generation > 0
-                    && rtdb_format::event::written_basis(&event).is_none_or(|basis| basis.position() < generation)
-                {
-                    return Ok(());
-                }
+                let counted = census::CensusEvent {
+                    erase: matches!(event.operation, StoredOperation::Erase),
+                    put: matches!(event.operation, StoredOperation::Put(_)),
+                    after_cut: event.system_from > cut.system_time
+                        || event.position.is_some_and(|position| u64::try_from(position.transaction.0).is_ok_and(|at| at > cut.basis.position())),
+                    written: rtdb_format::event::written_basis(&event).map(|basis| basis.position()),
+                };
+                if !census::census_counts(counted, generation) { return Ok(()); }
                 held = held.saturating_add(event_bytes(&event)?);
                 grow(&mut scratch, held)?;
                 events.push(event);

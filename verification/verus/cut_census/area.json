@@ -1,0 +1,92 @@
+{
+  "summary": "Which events the census of a cut counts: none from after the cut but an erase, and no image of an earlier generation (RTDB Read.CutCensus).",
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "counted",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::counted::census_counts": "rust/crates/fold-persisted/src/census/counted.rs",
+    "proof::laws::a_later_commit_is_not_counted": "verification/verus/cut_census/laws.rs",
+    "proof::laws::an_erase_is_always_counted": "verification/verus/cut_census/laws.rs"
+  },
+  "controls": {
+    "later_commit_counted": {
+      "defect": "A rebuilt census counts a row its parent wrote after the cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/counted.rs",
+          "find": "    (event.erase || !event.after_cut) && !(event.put && stale)\n}",
+          "replace": "    !(event.put && stale)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/counted.rs",
+          "function": "census_counts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "later_erase_passed": {
+      "defect": "A rebuilt census counts a row an erase after the cut removed.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/counted.rs",
+          "find": "    (event.erase || !event.after_cut) && !(event.put && stale)\n}",
+          "replace": "    !event.after_cut && !(event.put && stale)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/counted.rs",
+          "function": "census_counts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unwritten_position_counted": {
+      "defect": "An image that names no write position counts in a table that was dropped and created again.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/counted.rs",
+          "find": "    let stale = generation > 0 && match event.written { Some(at) => at < generation, None => true };",
+          "replace": "    let stale = generation > 0 && match event.written { Some(at) => at < generation, None => false };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/counted.rs",
+          "function": "census_counts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "contract_dropped": {
+      "defect": "The decision promises nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/counted.rs",
+          "find": "    ensures out == counted(event.erase, event.put, event.after_cut, stale(generation, event.written)),",
+          "replace": "    ensures true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/cut_census/laws.rs",
+          "function": "a_later_commit_is_not_counted",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/cut_census/laws.rs",
+          "function": "an_erase_is_always_counted",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

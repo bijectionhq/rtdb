@@ -24,6 +24,7 @@ use rtdb_cell_records::seal_history::{HistoryError, HistoryStart, SealHistory};
 
 mod remote_idle_beacon;
 pub use remote_idle_beacon::RemoteIdleBeacon;
+mod due_page;
 mod row_deadlines;
 mod listed_deadlines;
 pub use listed_deadlines::{ListedDeadline, StandingDeadlines};

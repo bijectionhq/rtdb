@@ -1,3 +1,4 @@
+mod batch_order;
 mod feed;
 mod adapter_read;
 #[cfg(any(test, feature = "test-support"))]
