@@ -1358,10 +1358,6 @@ impl rtdb_cell::node_dues::PoolDueWork for RecordingPoolWork {
         self.ops.lock().push(format!("dispose:{}", ended.db()));
         Ok(None)
     }
-    async fn reclaim(&self, db: Db) -> Result<()> {
-        self.ops.lock().push(format!("reclaim:{db}"));
-        Ok(())
-    }
     async fn close_fork_edge(&self, parent: Db, child: Db) -> Result<()> {
         self.ops.lock().push(format!("close_fork_edge:{parent}->{child}"));
         Ok(())

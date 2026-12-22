@@ -92,8 +92,6 @@ pub enum DueKind {
     /// Compaction, missing sections, artefacts and router work for a writer.
     Maintenance,
     IndexExpiry,
-    /// The erasure-verification sample.
-    Sweep,
     /// `pin_expiry/<db>`: a history pin's folded expiry. Reach the database's writer, waking it if parked, so that a
     /// fold past the expiry drops the pin and the next root and collection let its history go.
     PinExpiry,
@@ -123,9 +121,9 @@ const _: () = {
 };
 
 impl DueKind {
-    pub const ALL: [Self; 20] = [
+    pub const ALL: [Self; 19] = [
         Self::Awake, Self::Unbound, Self::Fork, Self::ForkStaging, Self::ForkEdge, Self::LateBirth, Self::Dispose, Self::Erasure,
-        Self::Collect, Self::Maintenance, Self::IndexExpiry, Self::Sweep, Self::PinExpiry, Self::RegisterDisposal,
+        Self::Collect, Self::Maintenance, Self::IndexExpiry, Self::PinExpiry, Self::RegisterDisposal,
         Self::RowDeadline, Self::ReactionConversion, Self::RowExpiry, Self::AfterErase, Self::ScopeJob, Self::Restore,
     ];
 
@@ -142,7 +140,6 @@ impl DueKind {
             Self::Collect => "collect",
             Self::Maintenance => "maintenance",
             Self::IndexExpiry => "index_expiry",
-            Self::Sweep => "sweep",
             Self::PinExpiry => "pin_expiry",
             Self::RegisterDisposal => "register_disposal",
             Self::RowDeadline => "row_deadline",
@@ -160,7 +157,7 @@ impl DueKind {
     /// still refers to the source objects that its invitation was armed to check.
     pub(crate) fn follows_database(self) -> bool {
         match self {
-            Self::Erasure | Self::Collect | Self::Maintenance | Self::Sweep | Self::PinExpiry
+            Self::Erasure | Self::Collect | Self::Maintenance | Self::PinExpiry
             | Self::RowDeadline | Self::ReactionConversion | Self::RowExpiry | Self::AfterErase | Self::ScopeJob | Self::IndexExpiry => true,
             Self::Awake | Self::Unbound | Self::Fork | Self::ForkStaging
             | Self::ForkEdge | Self::LateBirth | Self::Dispose | Self::RegisterDisposal | Self::Restore => false,
@@ -181,7 +178,7 @@ impl DueKind {
             // bound, and can need a person.
             Self::Unbound => Some(Told { after: DAY, every: Some(7 * DAY) }),
             Self::Awake | Self::Fork | Self::ForkStaging | Self::ForkEdge | Self::LateBirth | Self::Dispose | Self::Collect
-            | Self::Maintenance | Self::IndexExpiry | Self::Sweep | Self::PinExpiry | Self::RegisterDisposal
+            | Self::Maintenance | Self::IndexExpiry | Self::PinExpiry | Self::RegisterDisposal
             | Self::RowDeadline | Self::ReactionConversion | Self::RowExpiry | Self::ScopeJob => Some(Told { after: FAILING_AFTER, every: None }),
         }
     }
@@ -2156,7 +2153,7 @@ mod tests {
         let collect = DueMarker::of_db(from.clone(), 20, DueKind::Collect, home);
         let awake = DueMarker::of_db(from.clone(), 20, DueKind::Awake, home);
         let family = DueMarker::of_db(from.clone(), 17, DueKind::RowExpiry, shard);
-        let elsewhere = DueMarker::of_db(from.clone(), 20, DueKind::Sweep, other);
+        let elsewhere = DueMarker::of_db(from.clone(), 20, DueKind::PinExpiry, other);
         for marker in [&collect, &awake, &family, &elsewhere] {
             timers.arm_in_pool(marker, "source", None).await.unwrap();
         }
@@ -2189,8 +2186,8 @@ mod tests {
         assert!(timers.armed(&retimed.work.marker).await.unwrap());
         head.0.store(true, std::sync::atomic::Ordering::SeqCst);
         // The source accepted this one after the destination read its queue. The first retirement carries it over.
-        let late = DueMarker::of_db(from.clone(), 30, DueKind::Sweep, home);
-        let carried = DueMarker::of_db(to.clone(), 30, DueKind::Sweep, home);
+        let late = DueMarker::of_db(from.clone(), 30, DueKind::PinExpiry, home);
+        let carried = DueMarker::of_db(to.clone(), 30, DueKind::PinExpiry, home);
         timers.arm_in_pool(&late, "another pool", None).await.unwrap();
         assert!(!timers.armed(&carried).await.unwrap());
         for _ in 0..2 {

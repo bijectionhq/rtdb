@@ -187,7 +187,6 @@ pub const SPLIT_CHILD_WRONG_CUT: Code = Code::new("rtdb.multi/split-child-wrong-
 pub const SPLIT_CHILD_WRONG_FILTER: Code = Code::new("rtdb.multi/split-child-wrong-filter", Kind::Conflict(ConflictKind::Conflict));
 pub const STANDING_STEP: Code = Code::new("rtdb.multi/standing-step", Kind::Fault(FaultKind::Internal));
 pub const STORAGE_UNAVAILABLE: Code = Code::new("rtdb.census/storage-unavailable", Kind::Unavailable(UnavailableKind::Unavailable));
-pub const SWEEP_UNWRITTEN: Code = Code::new("rtdb.multi/sweep-unwritten", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const TAKEOVER: Code = Code::new("rtdb.multi/takeover", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const TERMINAL_EVIDENCE: Code = Code::new("rtdb.multi/terminal-evidence", Kind::Incorrect(IncorrectKind::Invalid));
 /// A terminal decision's evidence is still settling: its `End` names a successor whose create-only

@@ -293,8 +293,6 @@ pub enum DuePurpose {
     Dispose { at_micros: i64 },
     /// Pool-level silent-writer awake check.
     Awake { at_micros: i64 },
-    /// Pool-level erasure verification sample sweep.
-    Sweep { at_micros: i64 },
     /// An erase's follow-up, fired at the writer of the owner that owes it (SHARD-v2 R52, R53).
     AfterErase(AfterErase),
     /// A hold close or placed scoped-erase job, paced by the keeper-witnessed clock.
@@ -316,7 +314,6 @@ impl DuePurpose {
                 | Self::ForkStaging { .. }
                 | Self::Dispose { .. }
                 | Self::Awake { .. }
-                | Self::Sweep { .. }
         )
     }
 
@@ -341,7 +338,6 @@ impl DuePurpose {
             Self::ForkStaging { attempt, .. } => DueKey::ForkStaging { attempt: attempt.clone() },
             Self::Dispose { .. } => DueKey::Dispose,
             Self::Awake { .. } => DueKey::Awake,
-            Self::Sweep { .. } => DueKey::Sweep,
             Self::AfterErase(after) => DueKey::AfterErase(match after.purpose {
                 AfterErasePurpose::ReviewArchive { .. } => AfterErase::review_archive(after.database, after.position),
                 AfterErasePurpose::RouterRetirement | AfterErasePurpose::RewriteCondemned { .. }
@@ -387,7 +383,6 @@ impl DuePurpose {
                 Self::Dispose { at_micros: a.min(b) }
             }
             (Self::Awake { at_micros: a }, Self::Awake { at_micros: b }) => Self::Awake { at_micros: a.min(b) },
-            (Self::Sweep { at_micros: a }, Self::Sweep { at_micros: b }) => Self::Sweep { at_micros: a.min(b) },
             (Self::RowExpiry { at_micros: a }, Self::RowExpiry { at_micros: b }) => Self::RowExpiry { at_micros: a.min(b) },
             (Self::ReceiptReclamation { at_micros: a }, Self::ReceiptReclamation { at_micros: b }) => {
                 Self::ReceiptReclamation { at_micros: a.min(b) }
@@ -421,7 +416,6 @@ pub enum DueKey {
     ForkStaging { attempt: String },
     Dispose,
     Awake,
-    Sweep,
     RowExpiry,
     ReceiptReclamation,
     AfterErase(AfterErase),

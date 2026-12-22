@@ -58,8 +58,6 @@ pub trait PoolDueWork: Send + Sync {
     async fn collect(&self, db: Db) -> Result<rtdb_erasure::Collected>;
     /// Pool-level disposal of a checked dropped `End` head. Returns `Some(next_at_ms)` if work remains.
     async fn dispose(&self, ended: LogEnded) -> Result<Option<Millis>>;
-    /// Erasure verification reclaim pass on the writer currently held by this node.
-    async fn reclaim(&self, db: Db) -> Result<()>;
     /// Executes the pass at the current writer on behalf of the durable due claim.
     async fn maintain(&self, db: Db, work: &MaintenanceWork) -> Result<FireOutcome>;
     /// Closes an abandoned fork edge `parent -> child` from the parent's lineage manifest alone.
@@ -606,13 +604,6 @@ impl PoolDueWork for NodePoolDueWork {
         let db = Db(ended.db());
         let disposed = self.disposal.dispose_until(ended).await;
         self.arming_damaged(db, disposed).await
-    }
-
-    async fn reclaim(&self, db: Db) -> Result<()> {
-        let Some(seated) = self.acts.residency().get(db).and_then(|tenancy| tenancy.held()) else {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::SWEEP_UNWRITTEN, format!("This node no longer writes {db}; the sweep fires again")));
-        };
-        seated.seat.writer().reclaim_keys().await
     }
 
     async fn close_fork_edge(&self, parent: Db, child: Db) -> Result<()> {
@@ -1176,23 +1167,6 @@ impl DueExecutor for NodeDueExecutor {
                 | HeadFireState::EndDropped
                 | HeadFireState::EndMoved
                 | HeadFireState::OtherEnd => Ok(FireOutcome::Superseded),
-            },
-            DuePurpose::Sweep { .. } => match self.classify_head(db).await? {
-                HeadFireState::Hot | HeadFireState::Cold => {
-                    match self.acts.wake(db, WakeBasis::Ordinary, SeatKind::Serving).await? {
-                        Outcome::Writing { db } => {
-                            self.work.reclaim(db).await?;
-                            Ok(FireOutcome::Done)
-                        }
-                        Outcome::Redirect { .. } | Outcome::Done | Outcome::Created { .. } => Ok(FireOutcome::Done),
-                        Outcome::Gone | Outcome::Elsewhere { .. } => Ok(FireOutcome::Superseded),
-                    }
-                }
-                HeadFireState::Suspended => Ok(FireOutcome::Deferred),
-                HeadFireState::EndDropped | HeadFireState::EndMoved | HeadFireState::OtherEnd => {
-                    self.work.collect(db).await?;
-                    Ok(FireOutcome::Done)
-                }
             },
             DuePurpose::RowExpiry { .. } => match self.classify_head(db).await? {
                 HeadFireState::Cold => match self.acts.wake(db, WakeBasis::Ordinary, SeatKind::Serving).await? {

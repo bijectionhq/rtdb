@@ -5,8 +5,6 @@
 //! (`DbHead::live_pins`): a parked database's expired pin needs only a `Collect` then, whose
 //! collector fetches its own witness, to let its history go. Nothing wakes the database for it.
 
-use std::time::Duration;
-
 pub use rtdb_writer::due::{
     AfterErasePurpose,
     AfterErase, AppDue, DeriveInput, Disposition, DueKey, DuePurpose, DueReporter, DueSet, DueTarget, EndDisposition,
@@ -18,9 +16,6 @@ use rtdb_store::register::Millis;
 use crate::due_queue::DueKind;
 use crate::pacing::pacing_millis;
 
-/// The cadence of the sampled erasure-verification sweep.
-pub const SWEEP_EVERY: Duration = Duration::from_secs(7 * 24 * 60 * 60);
-
 /// One timer a database owes: `kind` at `at` (pacing milliseconds).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Due {
@@ -28,7 +23,7 @@ pub struct Due {
     pub at: Millis,
 }
 
-/// The commit-time pool due items derived from a whole [`DueSet`] without adding a sampled sweep.
+/// The commit-time pool due items derived from a whole [`DueSet`], earliest first.
 pub fn due_commit(set: &DueSet) -> Vec<Due> {
     let mut items = Vec::new();
     for purpose in &set.entries {
@@ -59,24 +54,6 @@ pub fn due_commit(set: &DueSet) -> Vec<Due> {
     items
 }
 
-/// The timers a parked [`DueSet`] calls for, earliest first.
-///
-/// - `Erasure`: at the erase's due instant (or now), while an erase is open, for its erase job.
-/// - `Sweep`: a sampled verification, `SWEEP_EVERY` after `now_millis`, while any erasure is owed.
-/// - `Collect`: now when collection is pending, and at the earliest live pin's expiry.
-/// - `Dispose`: at the disposal instant when a dropped head still awaits disposal.
-/// - `RowExpiry`: at the next expiry the parked database's writer owes.
-pub fn due(set: &DueSet, now_millis: Millis) -> Vec<Due> {
-    let mut items = due_commit(set);
-    if set.entries.iter().any(|purpose| matches!(purpose, DuePurpose::Erase { .. })) {
-        let millis = i64::try_from(SWEEP_EVERY.as_millis()).unwrap_or(i64::MAX);
-        items.push(Due { kind: DueKind::Sweep, at: now_millis.saturating_add(millis) });
-    }
-    items.sort_by_key(|due| (due.at, due.kind));
-    items.dedup();
-    items
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -95,11 +72,10 @@ mod tests {
     }
 
     #[test]
-    fn an_open_erase_owes_its_job_now_and_a_sampled_sweep_a_week_on() {
-        let sweep_at = 100 + i64::try_from(SWEEP_EVERY.as_millis()).unwrap();
+    fn an_open_erase_owes_its_job_now_and_nothing_else() {
         let set = DueSet::from_iter([DuePurpose::Erase { due_at_micros: None }]);
-        assert_eq!(due(&set, 100), [Due { kind: DueKind::Erasure, at: 0 }, Due { kind: DueKind::Sweep, at: sweep_at }]);
-        assert!(due(&DueSet::empty(), 100).is_empty(), "nothing owed arms nothing");
+        assert_eq!(due_commit(&set), [Due { kind: DueKind::Erasure, at: 0 }]);
+        assert!(due_commit(&DueSet::empty()).is_empty(), "nothing owed arms nothing");
     }
 
     #[test]
@@ -108,7 +84,7 @@ mod tests {
             DuePurpose::Collect { due_at_micros: None },
             DuePurpose::PinExpiry { at_micros: 100_000 },
         ]);
-        assert_eq!(due(&set, 50), [
+        assert_eq!(due_commit(&set), [
             Due { kind: DueKind::Collect, at: 0 },
             Due { kind: DueKind::Collect, at: 100 },
         ]);

@@ -84,7 +84,7 @@ class WriterShellTests(ShellCase):
              'if same_head && (fixed_tenure || HoldLease::settles(lease.as_ref(), instance, through)) {',
              ('if same_head && (fixed_tenure || taken_over || HoldLease::settles(lease.as_ref(), instance, through)) {',)),
             ('hold-stream-takeover', 'G6 the takeover is the pool\'s failover wake, due now (\u00a72.10-H.19 G6)',
-             'DuePurpose::Awake { at_micros: 0 }', ('DuePurpose::Sweep { at_micros: 0 }',)),
+             'DuePurpose::Awake { at_micros: 0 }', ('DuePurpose::Unbound { at_micros: 0 }',)),
             ('hold-private-rewind', 'G11 a rewind is gated after its seal, and a refused one returns the register to its base (\u00a72.10-H.19 G11 steps 1 and 4)',
              'if let Some(ticket) = ticket { ticket.unsent(); }', ('drop(ticket);',)),
             ('hold-private-rewind', 'early restore refusals use the captured claim or the original empty fence',

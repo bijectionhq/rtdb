@@ -378,7 +378,6 @@ impl DueRunner {
                 return self.executor.settle_restore(db()?, due_since).await;
             }
             DueKind::Collect => DuePurpose::Collect { due_at_micros: Some(at_micros) },
-            DueKind::Sweep => DuePurpose::Sweep { at_micros },
             DueKind::PinExpiry => DuePurpose::PinExpiry { at_micros },
             DueKind::RowExpiry => DuePurpose::RowExpiry { at_micros },
         };

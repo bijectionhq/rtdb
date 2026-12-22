@@ -6057,7 +6057,7 @@ Each retired shell's inventory row is marked `retired`.
 | `terminal-retention` · direct disposal checks retention before authorization | MOVED. | `terminal-disposal.json`, same law name, `erasure/src/passes/collector.rs`. |
 | `terminal-retention` · each floor CAS attempt refuses a raise against an ended head | MOVED. | `terminal-disposal.json`, same law name, `log/src/restorable_floor.rs`. |
 | `terminal-retention` · an erase timer runs the erase pass regardless of lifecycle | MOVED. | `terminal-disposal.json`, same law name, `cell/src/due_runner/node_executor.rs`. |
-| `terminal-retention` · a sweep on a terminal decision still runs collection for custody destroys | MOVED. | `terminal-disposal.json`, same law name, `cell/src/due_runner/node_executor.rs`. |
+| `terminal-retention` · a sweep on a terminal decision still runs collection for custody destroys | RESTATED. | `terminal-disposal.json`: "a collect timer runs the collection pass regardless of lifecycle", `cell/src/node_dues.rs`. The sweep timer that the old law read was never armed and is gone. |
 | `terminal-retention` · the predicate job completes from the exact retained terminal root | MOVED. | `terminal-disposal.json`, same law name, `cell/src/databases.rs`. |
 | `terminal-retention` · settlement measures the hold on the keepers and publishes its expiry with the decision | MOVED. | `terminal-disposal.json`, same law name, `cell/src/lifecycle/acts/terminal.rs`. |
 | `terminal-retention` · the serving tier caps a hold before ordering the end | MOVED. | `terminal-disposal.json`, same law name, `cell/src/lifecycle/desk/admission.rs`. |

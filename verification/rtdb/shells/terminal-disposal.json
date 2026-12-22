@@ -70,7 +70,7 @@
       ],
       "require": {
         "an erase timer runs the erase pass regardless of lifecycle": "DuePurpose::Erase\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+\\{\\s*self\\.work\\.erase\\(db\\)\\.await\\?;\\s*Ok\\(FireOutcome::Done\\)\\s*\\}",
-        "a sweep on a terminal decision still runs collection for custody destroys": "DuePurpose::Sweep\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>[\\s\\S]*?HeadFireState::EndDropped\\s+\\|\\s+HeadFireState::EndMoved\\s+\\|\\s+HeadFireState::OtherEnd\\s+=>\\s+\\{\\s*self\\.work\\.collect\\(db\\)\\.await\\?;\\s*Ok\\(FireOutcome::Done\\)\\s*\\}"
+        "a collect timer runs the collection pass regardless of lifecycle": "DuePurpose::Collect\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+\\{\\s*let collected = self\\.work\\.collect\\(db\\)\\.await\\?;"
       }
     },
     {
