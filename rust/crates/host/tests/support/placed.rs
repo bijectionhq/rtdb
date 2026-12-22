@@ -260,12 +260,18 @@ impl Placed {
         let cancellation = CancellationToken::new();
         let mut total = 0usize;
         let mut offloads = 0usize;
-        for _ in 0..64 {
+        'plan: for _ in 0..128 {
             let Some(root) = seat.maintenance().job_root().await.unwrap() else { break };
-            let mut requests = self.cell.jobs().compaction_requests(db_id, root).await.unwrap();
-            requests.extend(self.cell.jobs().artefact_requests(db_id, root, &cancellation).await.unwrap());
-            requests.extend(self.cell.jobs().section_requests(db_id, root).await.unwrap().complete().unwrap());
-            requests.extend(self.cell.jobs().cold_offload_requests(db_id, root).await.unwrap());
+            let root_id = (root.through, root.digest);
+            let comp = self.cell.jobs().compaction_requests(db_id, root).await.unwrap();
+            let requests = if !comp.is_empty() {
+                comp
+            } else {
+                let mut reqs = self.cell.jobs().section_requests(db_id, root).await.unwrap().complete().unwrap();
+                reqs.extend(self.cell.jobs().artefact_requests(db_id, root, &cancellation).await.unwrap());
+                reqs.extend(self.cell.jobs().cold_offload_requests(db_id, root).await.unwrap());
+                reqs
+            };
             let mut applied = false;
             for request in requests {
                 let is_offload = matches!(request.job, rtdb_maintenance::jobs::JobKind::ColdOffload { .. });
@@ -282,6 +288,11 @@ impl Placed {
                             if is_offload {
                                 offloads += 1;
                             }
+                            if seat.maintenance().job_root().await.unwrap().map(|r| (r.through, r.digest)) != Some(root_id) {
+                                continue 'plan;
+                            }
+                        } else if accepted.is_none() && applied {
+                            continue 'plan;
                         }
                     }
                 }

@@ -44,6 +44,8 @@ use std::{
     time::Duration,
 };
 
+use arrow_array::{Array, Int32Array, Int64Array, RecordBatch, StringArray, TimestampMicrosecondArray};
+
 use rtdb_columnar::read_value;
 use logkeeper_contract::effects::WallTime;
 use rtdb_effects::{buggify::BuggifyConfig, buggify::BuggifyGuard, buggify::BuggifyReport, buggify::BuggifySweepStats, deterministic::DeterministicEffects, deterministic::FaultPlan, deterministic::Seed};
@@ -88,25 +90,41 @@ const VALID_FOREVER: &str = "TIMESTAMP '2200-01-01T00:00:00Z'";
 /// Seed-independent inputs only. PreparedSql owns a mutable plan and a node budget,
 /// so each world binds these templates locally and opens a fresh snapshot for each audit.
 struct ModelSql {
-    docs_cuts: [String; CUT_BATCH],
-    balance_cuts: [String; CUT_BATCH],
+    docs_cuts: [String; CUT_SHAPES.len()],
+    balance_cuts: [String; CUT_SHAPES.len()],
     accounts: String,
     history: String,
     docs_at: String,
     balance_at: String,
     search: [String; KEYS as usize],
+    search_all: String,
 }
 
-// Bound the UNION tree and the number of prepared statement shapes per world.
-const CUT_BATCH: usize = 8;
+// Bound the UNION tree (< 4096 bytes to stay below deep-stack growth) and prepared shapes per world.
+const CUT_SHAPES: [usize; 6] = [1, 2, 4, 8, 16, 24];
+const CUT_BATCH: usize = 24;
 
-fn cut_queries(columns: &str, table: &str) -> [String; CUT_BATCH] {
-    std::array::from_fn(|last| {
-        (0..=last).map(|i| format!(
+fn cut_queries(columns: &str, table: &str) -> [String; CUT_SHAPES.len()] {
+    std::array::from_fn(|idx| {
+        let count = CUT_SHAPES[idx];
+        let sql = (0..count).map(|i| format!(
             "SELECT {i} AS cut_no, {columns} FROM {table} FOR SYSTEM_TIME AS OF ${} FOR VALID_TIME AS OF {VALID_FOREVER}",
             i + 1,
-        )).collect::<Vec<_>>().join(" UNION ALL ")
+        )).collect::<Vec<_>>().join(" UNION ALL ");
+        assert!(sql.len() < 4096, "cut query shape {count} exceeded deep-stack threshold");
+        sql
     })
+}
+
+fn decompose_cuts(mut remaining: usize) -> Vec<usize> {
+    let mut shapes = Vec::new();
+    for (idx, &size) in CUT_SHAPES.iter().enumerate().rev() {
+        while remaining >= size {
+            shapes.push(idx);
+            remaining -= size;
+        }
+    }
+    shapes
 }
 
 fn model_sql() -> &'static ModelSql {
@@ -124,6 +142,10 @@ fn model_sql() -> &'static ModelSql {
         docs_at: format!("SELECT _id, val, n FROM docs FOR SYSTEM_TIME AS OF $1 FOR VALID_TIME AS OF {VALID_FOREVER}"),
         balance_at: format!("SELECT bal FROM acct FOR SYSTEM_TIME AS OF $1 FOR VALID_TIME AS OF {VALID_FOREVER}"),
         search: std::array::from_fn(|i| format!("SELECT _id FROM docs WHERE MATCH(body, 'tok{}') ORDER BY _id", i + 1)),
+        search_all: (1..=KEYS)
+            .map(|k| format!("SELECT {k} AS k, _id FROM docs WHERE MATCH(body, 'tok{k}')"))
+            .collect::<Vec<_>>()
+            .join(" UNION ALL "),
     })
 }
 
@@ -216,23 +238,54 @@ enum Op {
 }
 
 impl Op {
-    fn statements(&self) -> Vec<String> {
+    /// Fixed parameterized SQL templates so the resolver's `MutationPlans` cache hits across every step.
+    fn tx_ops(&self, memory: &Arc<rtdb_budget::memory::MemoryBudget>) -> Vec<TxOp> {
+        use rtdb_tx::SqlArguments;
+        use rtdb_value::logical::{LogicalType, ScalarType};
+        let i64_ty = || LogicalType::Scalar(ScalarType::I64);
+        let str_ty = || LogicalType::Scalar(ScalarType::Utf8);
+        let op = |sql: &'static str, types: Vec<LogicalType>, row: Vec<Value>| -> TxOp {
+            let args = SqlArguments::new(types, vec![row], memory).expect("in-memory SQL args fit budget");
+            TxOp::Sql { sql: sql.to_owned(), args: Some(args) }
+        };
         match self {
-            Self::Insert { key, tag } => vec![format!(
-                "INSERT INTO docs RECORDS {{_id: {key}, val: '{tag}', n: 0, body: 'tok{key} {tag}'}}"
+            Self::Insert { key, tag } => vec![op(
+                "INSERT INTO docs RECORDS {_id: $1, val: $2, n: 0, body: $3}",
+                vec![i64_ty(), str_ty(), str_ty()],
+                vec![Value::I64(*key), Value::Utf8(tag.as_str().into()), Value::Utf8(format!("tok{key} {tag}").into())],
             )],
-            Self::Increment { key, tag } => vec![format!(
-                "UPDATE docs SET n = n + 1, val = '{tag}', body = 'tok{key} {tag}' WHERE _id = {key}"
+            Self::Increment { key, tag } => vec![op(
+                "UPDATE docs SET n = n + 1, val = $1, body = $2 WHERE _id = $3",
+                vec![str_ty(), str_ty(), i64_ty()],
+                vec![Value::Utf8(tag.as_str().into()), Value::Utf8(format!("tok{key} {tag}").into()), Value::I64(*key)],
             )],
-            Self::Delete { key } => vec![format!("DELETE FROM docs WHERE _id = {key}")],
+            Self::Delete { key } => vec![op(
+                "DELETE FROM docs WHERE _id = $1",
+                vec![i64_ty()],
+                vec![Value::I64(*key)],
+            )],
             Self::Transfer { from, to, amount } | Self::InteractiveTransfer { from, to, amount } => vec![
-                format!("UPDATE acct SET bal = bal - {amount} WHERE _id = {from}"),
-                format!("UPDATE acct SET bal = bal + {amount} WHERE _id = {to}"),
+                op(
+                    "UPDATE acct SET bal = bal - $1 WHERE _id = $2",
+                    vec![i64_ty(), i64_ty()],
+                    vec![Value::I64(*amount), Value::I64(*from)],
+                ),
+                op(
+                    "UPDATE acct SET bal = bal + $1 WHERE _id = $2",
+                    vec![i64_ty(), i64_ty()],
+                    vec![Value::I64(*amount), Value::I64(*to)],
+                ),
             ],
-            Self::RollbackInsert { key, tag } => vec![format!(
-                "INSERT INTO docs RECORDS {{_id: {key}, val: '{tag}', n: 777, body: 'tok{key} {tag}'}}"
+            Self::RollbackInsert { key, tag } => vec![op(
+                "INSERT INTO docs RECORDS {_id: $1, val: $2, n: 777, body: $3}",
+                vec![i64_ty(), str_ty(), str_ty()],
+                vec![Value::I64(*key), Value::Utf8(tag.as_str().into()), Value::Utf8(format!("tok{key} {tag}").into())],
             )],
-            Self::Erase { key } => vec![format!("ERASE FROM docs WHERE _id = {key}")],
+            Self::Erase { key } => vec![op(
+                "ERASE FROM docs WHERE _id = $1",
+                vec![i64_ty()],
+                vec![Value::I64(*key)],
+            )],
         }
     }
 }
@@ -339,6 +392,36 @@ fn text(value: &Value) -> String {
     }
 }
 
+fn col_int(batch: &RecordBatch, col: usize, row: usize) -> i64 {
+    let arr = batch.column(col);
+    if let Some(a) = arr.as_any().downcast_ref::<Int64Array>() {
+        return a.value(row);
+    }
+    if let Some(a) = arr.as_any().downcast_ref::<Int32Array>() {
+        return i64::from(a.value(row));
+    }
+    int(&read_value(batch.schema_ref().field(col), arr.as_ref(), row).unwrap())
+}
+
+fn col_text(batch: &RecordBatch, col: usize, row: usize) -> String {
+    let arr = batch.column(col);
+    if let Some(a) = arr.as_any().downcast_ref::<StringArray>() {
+        return a.value(row).to_owned();
+    }
+    text(&read_value(batch.schema_ref().field(col), arr.as_ref(), row).unwrap())
+}
+
+fn col_micros(batch: &RecordBatch, col: usize, row: usize) -> Option<i64> {
+    let arr = batch.column(col);
+    if arr.is_null(row) {
+        return None;
+    }
+    if let Some(a) = arr.as_any().downcast_ref::<TimestampMicrosecondArray>() {
+        return Some(a.value(row));
+    }
+    micros(&read_value(batch.schema_ref().field(col), arr.as_ref(), row).unwrap())
+}
+
 #[derive(Debug, PartialEq, Eq)]
 struct CutAnswer {
     at: i64,
@@ -396,9 +479,13 @@ impl World {
         self.snapshot_rows(sql, &[], &mut None).await
     }
 
-    async fn snapshot_rows(
-        &self, sql: &'static str, at: &[i64], snapshot: &mut Option<AuditSnapshot>,
-    ) -> std::result::Result<Vec<Vec<Value>>, Anomaly> {
+    async fn snapshot_batches(
+        &self,
+        sql: &'static str,
+        at: &[i64],
+        snapshot: &mut Option<AuditSnapshot>,
+        mut on_batch: impl FnMut(&RecordBatch),
+    ) -> std::result::Result<(), Anomaly> {
         if snapshot.is_none() {
             let mut session = self.session().await?;
             let context = session.query_context().await?;
@@ -425,10 +512,18 @@ impl World {
             }
         };
         let mut cursor = statement.open_query(Arc::clone(context), arguments).await?;
-        let mut rows = Vec::new();
         while let Some(batch) = cursor.next_batch().await? {
-            let batch = batch.as_record_batch();
-            let schema = batch.schema();
+            on_batch(batch.as_record_batch());
+        }
+        Ok(())
+    }
+
+    async fn snapshot_rows(
+        &self, sql: &'static str, at: &[i64], snapshot: &mut Option<AuditSnapshot>,
+    ) -> std::result::Result<Vec<Vec<Value>>, Anomaly> {
+        let mut rows = Vec::new();
+        self.snapshot_batches(sql, at, snapshot, |batch| {
+            let schema = batch.schema_ref();
             for row in 0..batch.num_rows() {
                 rows.push(
                     schema
@@ -439,7 +534,7 @@ impl World {
                         .collect(),
                 );
             }
-        }
+        }).await?;
         Ok(rows)
     }
 
@@ -451,12 +546,39 @@ impl World {
     async fn read_snapshot(
         &self, sql: &'static str, at: &[i64], snapshot: &mut Option<AuditSnapshot>,
     ) -> Vec<Vec<Value>> {
+        let mut rows = Vec::new();
+        self.read_snapshot_batches(sql, at, snapshot, &mut rows, Vec::clear, |rows, batch| {
+            let schema = batch.schema_ref();
+            for row in 0..batch.num_rows() {
+                rows.push(
+                    schema
+                        .fields()
+                        .iter()
+                        .enumerate()
+                        .map(|(column, field)| read_value(field, batch.column(column).as_ref(), row).unwrap())
+                        .collect(),
+                );
+            }
+        }).await;
+        rows
+    }
+
+    async fn read_snapshot_batches<T>(
+        &self,
+        sql: &'static str,
+        at: &[i64],
+        snapshot: &mut Option<AuditSnapshot>,
+        acc: &mut T,
+        mut reset: impl FnMut(&mut T),
+        mut on_batch: impl FnMut(&mut T, &RecordBatch),
+    ) {
         let mut last = None;
         // Preserve the roughly 19s recovery window as retries spread out.
         const ATTEMPTS: u64 = 27;
         for attempt in 0..ATTEMPTS {
-            match self.snapshot_rows(sql, at, snapshot).await {
-                Ok(rows) => return rows,
+            reset(acc);
+            match self.snapshot_batches(sql, at, snapshot, |batch| on_batch(acc, batch)).await {
+                Ok(()) => return,
                 Err(error) => {
                     *snapshot = None;
                     self.check_writer.notify_one();
@@ -477,6 +599,7 @@ impl World {
             Ok(session) => session,
             Err(error) => return Outcome::Refused(format!("session: {}", error.code.name)),
         };
+        let memory = &self.placed.cell.memory;
         match op {
             Op::RollbackInsert { .. } => {
                 let settings = rtdb_session::session::TransactionSettings {
@@ -486,8 +609,8 @@ impl World {
                 if let Err(error) = session.state_mut().begin_with(settings) {
                     return Outcome::Refused(error.code.name.to_owned());
                 }
-                for sql in op.statements() {
-                    if let Err(error) = session.state_mut().execute_operation(TxOp::Sql { sql, args: None }).await {
+                for tx_op in op.tx_ops(memory) {
+                    if let Err(error) = session.state_mut().execute_operation(tx_op).await {
                         let _ = session.state_mut().rollback_tx();
                         return Outcome::Refused(error.code.name.to_owned());
                     }
@@ -503,12 +626,35 @@ impl World {
                 if let Err(error) = session.state_mut().begin_with(settings) {
                     return Outcome::Refused(error.code.name.to_owned());
                 }
-                // Snapshot read inside the interactive write transaction before updating both accounts.
-                if let Ok(mut cursor) = session.query_sql(&format!("SELECT bal FROM acct WHERE _id = {from}"), vec![]).await {
-                    while let Ok(Some(_)) = cursor.next_batch().await {}
+                // Snapshot read inside the interactive write transaction before updating both accounts,
+                // reusing a cached PreparedSql via StatementAdmission so claim_reads is preserved.
+                const IXFER_READ: &str = "SELECT bal FROM acct WHERE _id = $1";
+                let cancel = tokio_util::sync::CancellationToken::new();
+                if let Ok(admission) = session.admit_statement_read(&cancel).await {
+                    let prepared = {
+                        let cached = self.reads.lock().unwrap().get(IXFER_READ).cloned();
+                        match cached {
+                            Some(stmt) => Ok(stmt),
+                            None => {
+                                let opts = rtdb_session::StatementOptions::with_parameter_types(&[
+                                    rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::I64),
+                                ]);
+                                let res = admission.binding().prepare(opts, IXFER_READ, session.shared_plans());
+                                if let Ok(ref stmt) = res {
+                                    self.reads.lock().unwrap().insert(IXFER_READ, stmt.clone());
+                                }
+                                res
+                            }
+                        }
+                    };
+                    if let Ok(stmt) = prepared
+                        && let Ok(mut cursor) = admission.execute(&stmt, vec![Value::I64(*from)]).await
+                    {
+                        while let Ok(Some(_)) = cursor.next_batch().await {}
+                    }
                 }
-                for sql in op.statements() {
-                    if let Err(error) = session.state_mut().execute_operation(TxOp::Sql { sql, args: None }).await {
+                for tx_op in op.tx_ops(memory) {
+                    if let Err(error) = session.state_mut().execute_operation(tx_op).await {
                         let _ = session.state_mut().rollback_tx();
                         return Outcome::Refused(error.code.name.to_owned());
                     }
@@ -533,7 +679,7 @@ impl World {
             }
             _ => {}
         }
-        let operations = op.statements().into_iter().map(|sql| TxOp::Sql { sql, args: None }).collect();
+        let operations = op.tx_ops(memory);
         match session.state_mut().execute_tx(operations, AutonomousTxOptions::default()).await {
             Ok(result) if result.committed() => Outcome::Committed(result.tx_key().system_time),
             Ok(result) => match result.error() {
@@ -567,19 +713,23 @@ impl World {
         outcomes
     }
 
-    async fn history(&self) -> Vec<Version> {
-        let mut versions: Vec<Version> = self
-            .read(&model_sql().history, None)
-            .await
-            .iter()
-            .map(|row| Version {
-                row: Row { id: int(&row[0]), val: text(&row[1]), n: int(&row[2]) },
-                from: micros(&row[3]).expect("a version has a system start"),
-                to: micros(&row[4]),
-            })
-            .collect();
+    async fn history_in(&self, snapshot: &mut Option<AuditSnapshot>) -> Vec<Version> {
+        let mut versions = Vec::new();
+        self.read_snapshot_batches(&model_sql().history, &[], snapshot, &mut versions, Vec::clear, |versions, batch| {
+            for r in 0..batch.num_rows() {
+                versions.push(Version {
+                    row: Row { id: col_int(batch, 0, r), val: col_text(batch, 1, r), n: col_int(batch, 2, r) },
+                    from: col_micros(batch, 3, r).expect("a version has a system start"),
+                    to: col_micros(batch, 4, r),
+                });
+            }
+        }).await;
         versions.sort_by(|a, b| (a.row.id, a.from).cmp(&(b.row.id, b.from)));
         versions
+    }
+
+    async fn history(&self) -> Vec<Version> {
+        self.history_in(&mut None).await
     }
 
     // Each UNION ALL arm performs the actual AS OF scan. The ordinal survives
@@ -593,9 +743,33 @@ impl World {
             rows: Vec::new(),
             balance: setup.is_some_and(|start| at >= start).then_some(0),
         }).collect();
-        for row in self.read_snapshot(&sql.docs_cuts[cuts.len() - 1], cuts, snapshot).await {
-            let slot = usize::try_from(int(&row[0])).unwrap();
-            answers[slot].rows.push(Row { id: int(&row[1]), val: text(&row[2]), n: int(&row[3]) });
+        let mut offset = 0;
+        for shape_idx in decompose_cuts(cuts.len()) {
+            let count = CUT_SHAPES[shape_idx];
+            let slice = &cuts[offset..offset + count];
+            let mut dst = &mut answers[offset..offset + count];
+            self.read_snapshot_batches(
+                &sql.docs_cuts[shape_idx],
+                slice,
+                snapshot,
+                &mut dst,
+                |dst| {
+                    for answer in dst.iter_mut() {
+                        answer.rows.clear();
+                    }
+                },
+                |dst, batch| {
+                    for r in 0..batch.num_rows() {
+                        let slot = usize::try_from(col_int(batch, 0, r)).unwrap();
+                        dst[slot].rows.push(Row {
+                            id: col_int(batch, 1, r),
+                            val: col_text(batch, 2, r),
+                            n: col_int(batch, 3, r),
+                        });
+                    }
+                },
+            ).await;
+            offset += count;
         }
         for answer in &mut answers {
             answer.rows.sort();
@@ -604,43 +778,112 @@ impl World {
         let first = answers.partition_point(|answer| answer.balance.is_none());
         let eligible = &cuts[first..];
         if !eligible.is_empty() {
-            self.sync_keeper_clock();
             let balances = &mut answers[first..];
-            for row in self.read_snapshot(&sql.balance_cuts[eligible.len() - 1], eligible, snapshot).await {
-                let slot = usize::try_from(int(&row[0])).unwrap();
-                *balances[slot].balance.as_mut().unwrap() += int(&row[1]);
+            let mut offset = 0;
+            for shape_idx in decompose_cuts(eligible.len()) {
+                let count = CUT_SHAPES[shape_idx];
+                let slice = &eligible[offset..offset + count];
+                self.sync_keeper_clock();
+                let mut dst = &mut balances[offset..offset + count];
+                self.read_snapshot_batches(
+                    &sql.balance_cuts[shape_idx],
+                    slice,
+                    snapshot,
+                    &mut dst,
+                    |dst| {
+                        for answer in dst.iter_mut() {
+                            answer.balance = Some(0);
+                        }
+                    },
+                    |dst, batch| {
+                        for r in 0..batch.num_rows() {
+                            let slot = usize::try_from(col_int(batch, 0, r)).unwrap();
+                            *dst[slot].balance.as_mut().unwrap() += col_int(batch, 1, r);
+                        }
+                    },
+                ).await;
+                offset += count;
             }
         }
         answers
     }
 
-    async fn rows_at(&self, at: Option<i64>) -> Vec<Row> {
+    async fn rows_at_in(&self, at: Option<i64>, snapshot: &mut Option<AuditSnapshot>) -> Vec<Row> {
         let sql = match at {
             None => "SELECT _id, val, n FROM docs",
             Some(_) => model_sql().docs_at.as_str(),
         };
-        let mut rows: Vec<Row> = self
-            .read(sql, at)
-            .await
-            .iter()
-            .map(|row| Row { id: int(&row[0]), val: text(&row[1]), n: int(&row[2]) })
-            .collect();
+        let mut rows = Vec::new();
+        self.read_snapshot_batches(sql, at.as_slice(), snapshot, &mut rows, Vec::clear, |rows, batch| {
+            for r in 0..batch.num_rows() {
+                rows.push(Row { id: col_int(batch, 0, r), val: col_text(batch, 1, r), n: col_int(batch, 2, r) });
+            }
+        }).await;
         rows.sort();
         rows
     }
 
-    async fn indexed_order(&self) -> Vec<(i64, i64)> {
+    async fn rows_at(&self, at: Option<i64>) -> Vec<Row> {
+        self.rows_at_in(at, &mut None).await
+    }
+
+    async fn indexed_order_in(&self, snapshot: &mut Option<AuditSnapshot>) -> Vec<(i64, i64)> {
         self.sync_keeper_clock();
-        self.read("SELECT _id, n FROM docs WHERE n >= 0 ORDER BY n, _id", None)
-            .await
-            .iter()
-            .map(|row| (int(&row[0]), int(&row[1])))
-            .collect()
+        let mut pairs = Vec::new();
+        self.read_snapshot_batches(
+            "SELECT _id, n FROM docs WHERE n >= 0 ORDER BY n, _id",
+            &[],
+            snapshot,
+            &mut pairs,
+            Vec::clear,
+            |pairs, batch| {
+                for r in 0..batch.num_rows() {
+                    pairs.push((col_int(batch, 0, r), col_int(batch, 1, r)));
+                }
+            },
+        ).await;
+        pairs
+    }
+
+    async fn indexed_order(&self) -> Vec<(i64, i64)> {
+        self.indexed_order_in(&mut None).await
     }
 
     async fn search_hits(&self, sql: &'static str) -> Vec<i64> {
         self.sync_keeper_clock();
-        self.read(sql, None).await.iter().map(|row| int(&row[0])).collect()
+        let mut hits = Vec::new();
+        self.read_snapshot_batches(sql, &[], &mut None, &mut hits, Vec::clear, |hits, batch| {
+            for r in 0..batch.num_rows() {
+                hits.push(col_int(batch, 0, r));
+            }
+        }).await;
+        hits
+    }
+
+    async fn search_all_hits(&self, snapshot: &mut Option<AuditSnapshot>) -> [Vec<i64>; KEYS as usize] {
+        self.sync_keeper_clock();
+        let mut by_key: [Vec<i64>; KEYS as usize] = std::array::from_fn(|_| Vec::new());
+        self.read_snapshot_batches(
+            &model_sql().search_all,
+            &[],
+            snapshot,
+            &mut by_key,
+            |by_key| {
+                for hits in by_key.iter_mut() {
+                    hits.clear();
+                }
+            },
+            |by_key, batch| {
+                for r in 0..batch.num_rows() {
+                    let k = usize::try_from(col_int(batch, 0, r) - 1).unwrap();
+                    by_key[k].push(col_int(batch, 1, r));
+                }
+            },
+        ).await;
+        for hits in &mut by_key {
+            hits.sort_unstable();
+        }
+        by_key
     }
 
     async fn compact_traced(&self, label: &str) {
@@ -649,21 +892,29 @@ impl World {
         let cancellation = tokio_util::sync::CancellationToken::new();
         let mut applied_at_root: BTreeMap<((u64, [u8; 32]), String), (usize, Option<rtdb_maintenance::jobs::JobRoot>)> = BTreeMap::new();
         let mut retries = 0;
-        'plan: for pass in 0..128usize {
+        'plan: for pass in 0..256usize {
             let seat = self.placed.seat(DB);
             let Some(root) = seat.maintenance().job_root().await.unwrap() else { return };
+            // Mirror production `JobDispatcher::pass_at`: compact before planning sections/artefacts
+            // so derived jobs are never built against L0 tries that compaction is about to replace.
             let comp = self.placed.cell.jobs().compaction_requests(db_id, root).await.unwrap();
-            let art = self.placed.cell.jobs().artefact_requests(db_id, root, &cancellation).await.unwrap();
-            let sec = self.placed.cell.jobs().section_requests(db_id, root).await.unwrap().complete().unwrap();
+            let (requests, art_len, sec_len) = if !comp.is_empty() {
+                (comp, 0, 0)
+            } else {
+                let sec = self.placed.cell.jobs().section_requests(db_id, root).await.unwrap().complete().unwrap();
+                let sec_len = sec.len();
+                let art = self.placed.cell.jobs().artefact_requests(db_id, root, &cancellation).await.unwrap();
+                let art_len = art.len();
+                let mut reqs = sec;
+                reqs.extend(art);
+                (reqs, art_len, sec_len)
+            };
             if verbose {
                 eprintln!(
-                    "[sim_model seed={}] {label} pass={pass} root={root:?} comp={} art={} sec={}",
-                    self.seed, comp.len(), art.len(), sec.len()
+                    "[sim_model seed={}] {label} pass={pass} root={root:?} reqs={} art={art_len} sec={sec_len}",
+                    self.seed, requests.len()
                 );
             }
-            let mut requests = comp;
-            requests.extend(art);
-            requests.extend(sec);
             let mut applied = false;
             let root_id = (root.through, root.digest);
             for request in requests {
@@ -708,13 +959,20 @@ impl World {
                             self.seed, request.job, root_id, head.cut()
                         );
                     }
+                    // If applying this job advanced the root, re-plan immediately instead of building
+                    // remaining jobs against a stale root/ledger (avoiding O(N^2) LedgerOvertaken builds).
+                    if after_root.map(|r| (r.through, r.digest)) != Some(root_id) {
+                        continue 'plan;
+                    }
+                } else if decision.is_none() && applied {
+                    continue 'plan;
                 }
             }
             if !applied {
                 return;
             }
         }
-        panic!("seed {}: {label} compact_traced exceeded 128 passes!", self.seed);
+        panic!("seed {}: {label} compact_traced exceeded 256 passes!", self.seed);
     }
 
     async fn flush_checked(&self, label: &str) {
@@ -988,7 +1246,13 @@ impl World {
             None => "SELECT bal FROM acct",
             Some(_) => model_sql().balance_at.as_str(),
         };
-        self.read(sql, at).await.iter().map(|row| int(&row[0])).sum()
+        let mut total = 0i64;
+        self.read_snapshot_batches(sql, at.as_slice(), &mut None, &mut total, |total| *total = 0, |total, batch| {
+            for r in 0..batch.num_rows() {
+                *total += col_int(batch, 0, r);
+            }
+        }).await;
+        total
     }
 }
 
@@ -1140,9 +1404,9 @@ async fn setup(world: &World, journal: &Mutex<Journal>) {
         ("search-index", "CREATE SEARCH INDEX docs_body ON docs (body)"),
         ("acct-seed", model_sql().accounts.as_str()),
     ];
+    let mut session = world.session().await.unwrap();
     for (label, sql) in ddl {
         world.sync_keeper_clock();
-        let mut session = world.session().await.unwrap();
         let result = session
             .state_mut()
             .execute_tx(vec![TxOp::Sql { sql: sql.to_owned(), args: None }], AutonomousTxOptions::default())
@@ -1395,26 +1659,42 @@ fn judge(seed: u64, journal: &Journal, history: &[Version], phase: &str) {
 
 async fn final_checks(world: &World, journal: &Mutex<Journal>, phase: &str, swarm: SwarmProfile) {
     shrink::observe("final", 0, phase);
-    let history = world.history().await;
-    let current = world.rows_at(None).await;
+    // Pins retain their original per-statement admission and cursor schedule.
+    // Bulk runs share one quiescent snapshot across the entire phase.
+    let mut snapshot = None;
+    let bulk = swarm != SwarmProfile::Regression;
+    let history = if bulk { world.history_in(&mut snapshot).await } else { world.history().await };
+    let current = if bulk { world.rows_at_in(None, &mut snapshot).await } else { world.rows_at(None).await };
     if let Err(violation) = history_law::current_is_open(&history, &current) {
         shrink::observe("open", 0, (&history, &current));
         panic!("seed {} [{phase}]: {violation}", world.seed);
     }
-    let by_index = world.indexed_order().await;
+    let by_index = if bulk { world.indexed_order_in(&mut snapshot).await } else { world.indexed_order().await };
     let mut expected: Vec<_> = current.iter().map(|row| (row.id, row.n)).collect();
     expected.sort_unstable_by_key(|&(id, n)| (n, id));
     assert_eq!(by_index, expected, "seed {} [{phase}]: the ordered index read disagrees with the base rows", world.seed);
 
     // Search index agreement: every live key matches its token, and no deleted/erased key matches.
-    for (key, sql) in (1..=KEYS).zip(&model_sql().search) {
-        let hits = world.search_hits(sql).await;
-        let expected_hits: Vec<i64> = if current.binary_search_by_key(&key, |row| row.id).is_ok() { vec![key] } else { Vec::new() };
-        assert_eq!(
-            hits, expected_hits,
-            "seed {} [{phase}]: search index disagrees with base table for _id {key}",
-            world.seed
-        );
+    if bulk {
+        let all_hits = world.search_all_hits(&mut snapshot).await;
+        for (idx, key) in (1..=KEYS).enumerate() {
+            let expected_hits: Vec<i64> = if current.binary_search_by_key(&key, |row| row.id).is_ok() { vec![key] } else { Vec::new() };
+            assert_eq!(
+                all_hits[idx], expected_hits,
+                "seed {} [{phase}]: search index disagrees with base table for _id {key}",
+                world.seed
+            );
+        }
+    } else {
+        for (key, sql) in (1..=KEYS).zip(&model_sql().search) {
+            let hits = world.search_hits(sql).await;
+            let expected_hits: Vec<i64> = if current.binary_search_by_key(&key, |row| row.id).is_ok() { vec![key] } else { Vec::new() };
+            assert_eq!(
+                hits, expected_hits,
+                "seed {} [{phase}]: search index disagrees with base table for _id {key}",
+                world.seed
+            );
+        }
     }
 
     // Sample cuts at every version boundary and between them.
@@ -1435,12 +1715,11 @@ async fn final_checks(world: &World, journal: &Mutex<Journal>, phase: &str, swar
         }));
         guard.acct_setup_at
     };
-    // Pins retain their original per-statement admission and cursor schedule.
-    // Bulk runs share a snapshot only within this quiescent phase.
-    let mut snapshot = None;
     let cuts: Vec<_> = cuts.into_iter().filter(|at| *at > 0).collect();
-    for chunk in cuts.chunks(if swarm == SwarmProfile::Regression { 1 } else { CUT_BATCH }) {
-        let answers = if swarm == SwarmProfile::Regression {
+    for chunk in cuts.chunks(if bulk { CUT_BATCH } else { 1 }) {
+        let answers = if bulk {
+            world.audit_cuts(chunk, acct_setup_at, &mut snapshot).await
+        } else {
             let at = chunk[0];
             let rows = world.rows_at(Some(at)).await;
             let balance = if acct_setup_at.is_some_and(|setup| at >= setup) {
@@ -1449,8 +1728,6 @@ async fn final_checks(world: &World, journal: &Mutex<Journal>, phase: &str, swar
                 None
             };
             vec![CutAnswer { at, rows, balance }]
-        } else {
-            world.audit_cuts(chunk, acct_setup_at, &mut snapshot).await
         };
         let mut guard = journal.lock().unwrap();
         for CutAnswer { at, rows, balance } in answers {
@@ -2061,6 +2338,15 @@ fn batched_cuts_match_single_queries_across_setup_and_first_insert() {
             expected.push(CutAnswer { at, rows, balance });
         }
         assert_eq!(world.audit_cuts(&cuts, Some(setup_at), &mut None).await, expected);
+        let mut search_expected: [Vec<i64>; KEYS as usize] = std::array::from_fn(|_| Vec::new());
+        for (idx, sql) in model_sql().search.iter().enumerate() {
+            search_expected[idx] = world.search_hits(sql).await;
+        }
+        assert_eq!(world.search_all_hits(&mut None).await, search_expected);
+        for n in 1..=64 {
+            let parts = decompose_cuts(n);
+            assert_eq!(parts.iter().map(|&idx| CUT_SHAPES[idx]).sum::<usize>(), n);
+        }
         let world = Arc::try_unwrap(world).unwrap_or_else(|_| panic!("clock retained the world"));
         world.placed.stop().await;
     });
