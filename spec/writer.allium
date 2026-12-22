@@ -879,6 +879,8 @@ rule GroupCommitQueuedWrites {
     -- A control after the decision blocks rebinding at the next version even if it leaves the clock unchanged.
     -- For order observations alone, the earliest usable tick and adjacency suffice alongside that head.
     -- Both disappear on exhaustion (RTDB.Writer.Frontier.futures_iff).
+    -- With that head known, the writer order model needs exactly 65 more bits in the worst case.
+    -- RTDB.Writer.Frontier.capacity_iff counts each fixed head separately over signed views.
     -- The writer derives the initial keys again under the ordered authority and checks the generation and contiguous suffix before using prepared histories.
     -- A key is touched when a later decision wrote its entity, put a row in its range, or wrote the table it counts.
     -- A receipt and a count at the cut's time can change as the cut advances, and a batch or cut time may gain a predecessor above the snapshot.

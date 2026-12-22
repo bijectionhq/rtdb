@@ -112,6 +112,7 @@ import RTDB.Writer.Session
 import RTDB.Writer.Tenure
 import RTDB.Writer.Sequencer
 import RTDB.Writer.Frontier
+import RTDB.Writer.FrontierCapacity
 import RTDB.Writer.PlacedKeys
 import RTDB.Writer.PlacedDelete
 import RTDB.Writer.PlacedMove
