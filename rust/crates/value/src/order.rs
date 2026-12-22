@@ -407,8 +407,14 @@ impl<'a> OrderKey<'a> {
     /// elements equal). Every NaN equals every other NaN and no number; `-0.0 = 0` yields `Some(true)`.
     /// URIs are equal when their normal forms are, and a local time meets an instant where the session zone places it.
     pub fn sql_eq(&self, other: &OrderKey<'a>) -> Option<bool> {
-        if self.is_null() || other.is_null() {
-            return None;
+        self.equality(other, truth::NullEquality::Unknown)
+    }
+
+    /// SQL equality with `nulls` deciding for an absent key, in the elements of a list and the fields of a struct as for
+    /// the key itself (Lean `Operators.together`).
+    fn equality(&self, other: &OrderKey<'a>, nulls: truth::NullEquality) -> Option<bool> {
+        if let Some(decided) = truth::absent_equality(nulls, self.is_null(), other.is_null()) {
+            return decided;
         }
         if let (Some(left), Some(right)) = (self.byte_buffer(), other.byte_buffer()) {
             return Some(left == right);
@@ -420,7 +426,7 @@ impl<'a> OrderKey<'a> {
                 }
                 let mut equal = Some(true);
                 for (x, y) in a.iter().zip(b.iter()) {
-                    equal = truth::and(equal, x.sql_eq(y));
+                    equal = truth::and(equal, x.equality(y, nulls));
                     if equal == Some(false) {
                         return equal;
                     }
@@ -436,7 +442,7 @@ impl<'a> OrderKey<'a> {
                     if ka != kb {
                         return Some(false);
                     }
-                    equal = truth::and(equal, va.sql_eq(vb));
+                    equal = truth::and(equal, va.equality(vb, nulls));
                     if equal == Some(false) {
                         return equal;
                     }
@@ -449,14 +455,16 @@ impl<'a> OrderKey<'a> {
 
     /// Whether GROUP BY, DISTINCT and set operations put two keys together.
     ///
-    /// It is SQL equality with NULL in one group, except that a zoned timestamp never joins a date or a local
-    /// timestamp: a group holds values of one kind, so the kind of the value it shows does not depend on which row
-    /// arrived first. Equality is the total order's, so this relation is an equivalence.
+    /// It is SQL equality with NULL equal to NULL at any depth, except that a zoned timestamp never joins a date or a
+    /// local timestamp: a group holds values of one kind, so the kind of the value it shows does not depend on which row
+    /// arrived first. The relation is an equivalence, so every value is in one group with itself.
     pub fn same_group(&self, other: &OrderKey<'a>) -> bool {
-        if let Some(equal) = truth::absent_equality(truth::NullEquality::Grouped, self.is_null(), other.is_null()) {
-            return equal == Some(true);
-        }
-        self.sql_eq(other) == Some(true) && self.same_kind(other)
+        self.not_distinct(other) && self.same_kind(other)
+    }
+
+    /// `IS NOT DISTINCT FROM`: SQL equality with NULL equal to NULL at any depth.
+    pub fn not_distinct(&self, other: &OrderKey<'a>) -> bool {
+        self.equality(other, truth::NullEquality::Grouped) == Some(true)
     }
 
     /// Whether two equal keys hold zoned timestamps at the same positions.
@@ -1962,6 +1970,14 @@ mod tests {
             set(vec![times[1].clone(), times[2].clone()], false), set(vec![times[1].clone(), times[2].clone()], true),
             set(vec![times[1].clone(), times[1].clone()], false),
         ];
+        let nested = keys.len();
+        let list = OrderKey::List;
+        keys.extend([
+            list(vec![OrderKey::Null]), list(vec![OrderKey::Int(1), OrderKey::Null]),
+            list(vec![float(1.0), OrderKey::Null]), list(vec![OrderKey::Null, OrderKey::Null]),
+            list(vec![list(vec![OrderKey::Null])]), OrderKey::Struct(vec![("a".into(), OrderKey::Null)]),
+            OrderKey::Struct(vec![("b".into(), OrderKey::Null)]), list(vec![float(1.0), OrderKey::Int(2)]),
+        ]);
         for time in times {
             keys.push(OrderKey::List(vec![time.clone()]));
             keys.push(OrderKey::Struct(vec![("at".into(), time.clone())]));
@@ -1981,6 +1997,13 @@ mod tests {
         assert_eq!(keys[6].sql_eq(&keys[8]), Some(true));
         assert!(keys[9].same_group(&keys[10]) && !keys[9].same_group(&keys[11]));
         assert!(!OrderKey::Null.same_group(&keys[1]));
+        for (index, key) in keys[nested..nested + 8].iter().enumerate() {
+            for (other, right) in keys[nested..nested + 8].iter().enumerate() {
+                assert_eq!(key.same_group(right), index == other || (index.min(other), index.max(other)) == (1, 2), "{key:?} and {right:?}");
+            }
+            assert!(!key.same_group(&OrderKey::Null));
+        }
+        assert_eq!(keys[nested].sql_eq(&keys[nested]), None, "a filter does not put two NULLs together");
     }
 
     #[cfg(feature = "arrow")]

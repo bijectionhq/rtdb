@@ -33,8 +33,8 @@
       "defect": "Join keys put NULL with NULL, so an inner join pairs absent keys.",
       "mutate": [{
         "file": "rust/crates/value/src/truth.rs",
-        "find": "        NullEquality::Unknown => None,\n        NullEquality::Equal | NullEquality::Grouped => Some(left_absent && right_absent),",
-        "replace": "        NullEquality::Unknown | NullEquality::Equal | NullEquality::Grouped => Some(left_absent && right_absent),"
+        "find": "        NullEquality::Unknown => None,\n        NullEquality::Grouped => Some(left_absent && right_absent),",
+        "replace": "        NullEquality::Unknown | NullEquality::Grouped => Some(left_absent && right_absent),"
       }],
       "expect": [{
         "file": "rust/crates/value/src/truth.rs",

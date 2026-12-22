@@ -198,22 +198,22 @@ impl<'a> PlainListKey<'a> {
         hash
     }
 
-    fn equal(&self, right: &Self) -> Option<Option<bool>> {
-        self.equal_children(right.rows.clone().map(|row| right.children.read(row)))
+    fn equal(&self, right: &Self, nulls: NullEquality) -> Option<Option<bool>> {
+        self.equal_children(right.rows.clone().map(|row| right.children.read(row)), nulls)
     }
 
-    /// Equality of the elements: the conjunction of their SQL equalities, as `OrderKey::sql_eq` folds a list.
+    /// Equality of the elements: the conjunction of their equalities under `nulls`, as `OrderKey` folds a list.
     /// The two list types hold the same values, so the type a list has separates nothing.
     /// `None` when an element pair is one the scalar keys cannot decide; the value path then answers.
-    fn equal_children(&self, right: impl ExactSizeIterator<Item = ScalarKey<'a>>) -> Option<Option<bool>> {
+    fn equal_children(&self, right: impl ExactSizeIterator<Item = ScalarKey<'a>>, nulls: NullEquality) -> Option<Option<bool>> {
         if self.rows.len() != right.len() {
             return Some(Some(false));
         }
         rtdb_value::truth::conjoin(self.rows.clone().map(|row| self.children.read(row)).zip(right).map(|(left, right)| {
-            if matches!(left, ScalarKey::Null) || matches!(right, ScalarKey::Null) {
-                Some(None)
-            } else {
-                left.equal(right).map(Some)
+            let absent = |key: &ScalarKey<'_>| matches!(key, ScalarKey::Null);
+            match rtdb_value::truth::absent_equality(nulls, absent(&left), absent(&right)) {
+                Some(decided) => Some(decided),
+                None => left.equal(right).map(Some),
             }
         }))
     }
@@ -327,11 +327,11 @@ impl<'a> DirectKey<'a> {
         }
         match (self, right) {
             (Self::Scalar(left), Self::Scalar(right)) => left.equal(right).map(Some),
-            (Self::ScalarList(left), Self::ScalarList(right)) => left.equal(&right),
+            (Self::ScalarList(left), Self::ScalarList(right)) => left.equal(&right, nulls),
             (Self::ScalarList(list), Self::FloatList(vector)) | (Self::FloatList(vector), Self::ScalarList(list)) =>
                 list.equal_children(vector.range.clone().map(|row| {
                     vector.float_component(row).map_or(ScalarKey::Null, ScalarKey::Float)
-                })),
+                }), nulls),
             (Self::ScalarList(_), _) | (_, Self::ScalarList(_)) => None,
             (Self::Date(left), Self::Date(right)) => Some(Some(left == right)),
             (Self::Date(_), _) | (_, Self::Date(_)) => None,
@@ -345,9 +345,10 @@ impl<'a> DirectKey<'a> {
                     return Some(Some(false));
                 }
                 rtdb_value::truth::conjoin(left.range.clone().zip(right.range.clone()).map(|(l, r)| {
-                    Some(match (left.float_component(l), right.float_component(r)) {
-                        (Some(l), Some(r)) => Some(TotalF64::new(l) == TotalF64::new(r)),
-                        _ => None,
+                    let (l, r) = (left.float_component(l), right.float_component(r));
+                    Some(match rtdb_value::truth::absent_equality(nulls, l.is_none(), r.is_none()) {
+                        Some(decided) => decided,
+                        None => Some(TotalF64::new(l?) == TotalF64::new(r?)),
                     })
                 }))
             }
@@ -364,13 +365,15 @@ impl<'a> DirectKey<'a> {
         };
         if vector.range.len() != list.len() { return Some(Some(false)); }
         rtdb_value::truth::conjoin(vector.range.clone().zip(list.iter()).map(|(index, value)| {
-            match vector.float_component(index) {
-                Some(left) if !matches!(value.as_ref(), Value::Null | Value::Undefined) => {
+            let left = vector.float_component(index);
+            let absent = matches!(value.as_ref(), Value::Null | Value::Undefined);
+            match rtdb_value::truth::absent_equality(nulls, left.is_none(), absent) {
+                Some(decided) => Some(decided),
+                None => {
                     // The general comparison reports an element that has no order key.
                     let right = OrderKey::from_value(value.as_ref(), ZoneId::utc()).ok()?;
-                    Some(OrderKey::Float(TotalF64::new(left)).sql_eq(&right))
+                    Some(OrderKey::Float(TotalF64::new(left?)).sql_eq(&right))
                 }
-                _ => Some(None),
             }
         }))
     }
@@ -1349,9 +1352,9 @@ mod tests {
 
         let nulls = typed.key(2, BatchShape::Native);
         let nan = typed.key(1, BatchShape::Native);
-        assert_eq!(nulls.equal_at(&nulls, 1, NullEquality::Equal, &context, None).unwrap(), Some(true));
+        assert_eq!(nulls.equal_at(&nulls, 1, NullEquality::Grouped, &context, None).unwrap(), Some(true));
         assert_eq!(nulls.equal_at(&nulls, 1, NullEquality::Unknown, &context, None).unwrap(), None);
-        assert_eq!(nan.equal_at(&nan, 1, NullEquality::Equal, &context, None).unwrap(), Some(true));
+        assert_eq!(nan.equal_at(&nan, 1, NullEquality::Grouped, &context, None).unwrap(), Some(true));
         assert!(typed.equal_rows(0, 5));
     }
 
@@ -1389,7 +1392,7 @@ mod tests {
                         assert_eq!(left.equal_at(&right, 1, NullEquality::Unknown, &context, None).unwrap(), expected);
                         let both_null = matches!((&lvalue, &rvalue), (Value::Null, Value::Null));
                         if both_null || expected == Some(true) {
-                            assert_eq!(left.equal_at(&right, 1, NullEquality::Equal, &context, None).unwrap(), Some(true));
+                            assert_eq!(left.equal_at(&right, 1, NullEquality::Grouped, &context, None).unwrap(), Some(true));
                             assert_eq!(hash, right_hash);
                         }
                     }
@@ -1399,8 +1402,38 @@ mod tests {
 
         let positive = Key::for_columns(&pages[2], 0, BatchShape::Native, &[0], &context).unwrap();
         let negative = Key::for_columns(&pages[1], 0, BatchShape::Native, &[0], &context).unwrap();
-        assert_ne!(positive.hash(KeyHash::group("UTC")).unwrap() & 3, negative.hash(KeyHash::group("UTC")).unwrap() & 3);
-        assert_eq!(positive.hash(KeyHash::join("UTC")).unwrap(), negative.hash(KeyHash::join("UTC")).unwrap());
+        for hashing in [KeyHash::group("UTC"), KeyHash::join("UTC")] {
+            assert_eq!(positive.hash(hashing).unwrap(), negative.hash(hashing).unwrap(), "both zeros are one key");
+        }
+    }
+
+    #[test]
+    fn a_list_that_holds_null_groups_with_its_equals_and_joins_nothing() {
+        let context = context();
+        let page = |values: &[Value]| {
+            let (column, lease) = rtdb_columnar::pack_evaluated_column(values, &context.memory).unwrap();
+            ColumnBatch::settled(vec![column], values.len(), lease).unwrap()
+        };
+        let ints = page(&[Value::list(vec![Value::I64(1), Value::Null]), Value::list(vec![Value::I64(1), Value::I64(2)])]);
+        let floats = page(&[Value::list(vec![Value::F64(1.0), Value::Null]), Value::list(vec![Value::Null, Value::F64(1.0)])]);
+        // A column of two element types reads its lists as values, so a float list meets a value list too.
+        let mixed = page(&[Value::list(vec![Value::F64(1.0), Value::Null]), Value::list(vec![Value::Utf8("a".into()), Value::Null])]);
+        for left in [&ints, &floats, &mixed] {
+            for right in [&ints, &floats, &mixed] {
+                for (row, equal) in [(0, true), (1, std::ptr::eq(left, right))] {
+                    let l = Key::for_columns(left, row, BatchShape::Native, &[0], &context).unwrap();
+                    let r = Key::for_columns(right, row, BatchShape::Native, &[0], &context).unwrap();
+                    assert_eq!(l.equal_at(&r, 0, NullEquality::Grouped, &context, None).unwrap(), Some(equal));
+                    if equal {
+                        let hashing = KeyHash::group(context.timezone);
+                        assert_eq!(l.hash(hashing).unwrap(), r.hash(hashing).unwrap());
+                    }
+                }
+                let l = Key::for_columns(left, 0, BatchShape::Native, &[0], &context).unwrap();
+                let r = Key::for_columns(right, 0, BatchShape::Native, &[0], &context).unwrap();
+                assert_eq!(l.equal_at(&r, 0, NullEquality::Unknown, &context, None).unwrap(), None);
+            }
+        }
     }
 
     #[test]
@@ -1959,12 +1992,12 @@ mod tests {
     fn decoded_keys_compare_as_the_column_keys_they_copy() {
         let stored = [OwnedScalar::Signed(1), OwnedScalar::Text("a".into()), OwnedScalar::Null];
         let parts = |keys: &[ScalarKey<'static>]| keys.to_vec().into_iter().map(|key| Some(DirectKey::Scalar(key)));
-        assert_eq!(decoded_equal(parts(&[ScalarKey::Float(1.0), ScalarKey::Keyword("a"), ScalarKey::Null]), &stored, NullEquality::Equal),
+        assert_eq!(decoded_equal(parts(&[ScalarKey::Float(1.0), ScalarKey::Keyword("a"), ScalarKey::Null]), &stored, NullEquality::Grouped),
             Some(ScalarKey::Float(1.0).equal(ScalarKey::Signed(1)) == Some(true) && ScalarKey::Keyword("a").equal(ScalarKey::Text("a")) == Some(true)));
-        assert_eq!(decoded_equal(parts(&[ScalarKey::Signed(2), ScalarKey::Text("a"), ScalarKey::Null]), &stored, NullEquality::Equal), Some(false));
-        assert_eq!(decoded_equal(parts(&[ScalarKey::Signed(1), ScalarKey::Text("a"), ScalarKey::Signed(0)]), &stored, NullEquality::Equal), Some(false), "null differs from a value");
-        assert_eq!(decoded_equal(parts(&[ScalarKey::Signed(1)]), &stored, NullEquality::Equal), None, "a different width takes the general comparison");
-        assert_eq!(decoded_equal(parts(&[ScalarKey::Uri("https://example.com"), ScalarKey::Text("a"), ScalarKey::Null]), &stored, NullEquality::Equal), None);
+        assert_eq!(decoded_equal(parts(&[ScalarKey::Signed(2), ScalarKey::Text("a"), ScalarKey::Null]), &stored, NullEquality::Grouped), Some(false));
+        assert_eq!(decoded_equal(parts(&[ScalarKey::Signed(1), ScalarKey::Text("a"), ScalarKey::Signed(0)]), &stored, NullEquality::Grouped), Some(false), "null differs from a value");
+        assert_eq!(decoded_equal(parts(&[ScalarKey::Signed(1)]), &stored, NullEquality::Grouped), None, "a different width takes the general comparison");
+        assert_eq!(decoded_equal(parts(&[ScalarKey::Uri("https://example.com"), ScalarKey::Text("a"), ScalarKey::Null]), &stored, NullEquality::Grouped), None);
         assert!(OwnedScalar::payload_bytes(DirectKey::Scalar(ScalarKey::Uri("https://example.com"))).is_none());
     }
 

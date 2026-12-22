@@ -45,7 +45,7 @@ ENUMS = {
         "Next": (".next", ()), "Resolve": (".resolve", ()), "Refuse": (".refuse", ()),
     }),
     "NullEquality": ("RTDB.Query.Operators.NullEquality", (), {
-        "Equal": (".equal", ()), "Unknown": (".unknown", ()), "Grouped": (".grouped", ()),
+        "Unknown": (".unknown", ()), "Grouped": (".grouped", ()),
     }),
     "Level": ("RTDB.Query.Precedence.Level", (), {
         "Or": (".or", ()), "And": (".and", ()), "Not": (".not", ()), "Comparison": (".comparison", ()),

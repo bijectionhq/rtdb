@@ -52,8 +52,9 @@ impl KeyHash {
     pub fn group(timezone: &str) -> Self { Self { grouped: true, ..Self::join(timezone) } }
 
 
+    /// The equality the hash follows. A join or a membership test never pairs a NULL.
     pub(super) fn equality(self) -> NullEquality {
-        if self.grouped { NullEquality::Grouped } else { NullEquality::Equal }
+        if self.grouped { NullEquality::Grouped } else { NullEquality::Unknown }
     }
 
     /// Every NaN shares a hash here, and not in the hashes that stored statistics keep. Both zeros share one, and a URI
@@ -277,6 +278,7 @@ mod join_hash_tests {
             Value::IntervalMonthDayNano { months: 0, days: 0, nanoseconds: 86_400_000_000_000 },
             Value::list(vec![Value::F64(0.0)]), Value::list(vec![Value::F64(-0.0)]), Value::list(vec![Value::I64(0)]),
             fields(false), fields(true),
+            Value::list(vec![Value::F64(1.0), Value::Null]), Value::list(vec![Value::I64(1), Value::Null]),
         ];
         values.push(Value::list(vec![Value::DateDay(20_454)]));
         values.push(Value::list(vec![timestamp(1_767_225_600, Second, None)]));

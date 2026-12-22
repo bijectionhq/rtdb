@@ -120,7 +120,7 @@ async fn bounded_row_number_retains_all_input_for_lead_in_the_same_window() {
 }
 
 #[tokio::test]
-async fn multiple_window_outputs_share_sorted_input_with_nonreflexive_group_keys() {
+async fn multiple_window_outputs_share_sorted_input_with_nulls_inside_partition_keys() {
     let null_list = V::list(vec![V::Null]);
     let rows = vec![vec![V::Null,V::I64(3)],vec![null_list.clone(),V::I64(5)],vec![V::Null,V::I64(1)],vec![null_list.clone(),V::I64(2)]];
     let context = context(1 << 24);
@@ -133,8 +133,8 @@ async fn multiple_window_outputs_share_sorted_input_with_nonreflexive_group_keys
     assert_eq!(actual, [
         vec![V::Null,V::I64(1),V::I64(1),V::I64(3),V::Null],
         vec![V::Null,V::I64(3),V::I64(2),V::Null,V::I64(1)],
-        vec![null_list.clone(),V::I64(5),V::I64(1),V::Null,V::Null],
-        vec![null_list,V::I64(2),V::I64(1),V::Null,V::Null],
+        vec![null_list.clone(),V::I64(2),V::I64(1),V::I64(5),V::Null],
+        vec![null_list,V::I64(5),V::I64(2),V::Null,V::I64(2)],
     ]);
     assert!(context.spill_peak_bytes() > 0);
     drop(cursor);

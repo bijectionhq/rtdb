@@ -50,15 +50,15 @@ fn eval_null_eq(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     let [a, b] = args else {
         return Err(Anomaly::from_code(crate::errors::ARITY, "null_eq expects 2 arguments"));
     };
-    if is_null(a) && is_null(b) {
-        return Ok(Value::Bool(true));
-    }
+    not_distinct(a, b, ctx).map(Value::Bool)
+}
+
+/// `IS NOT DISTINCT FROM`. `IS DISTINCT FROM` is its negation, and neither is ever unknown.
+fn not_distinct(a: &Value, b: &Value, ctx: &EvalContext<'_>) -> Result<bool> {
     if is_null(a) || is_null(b) {
-        return Ok(Value::Bool(false));
+        return Ok(is_null(a) && is_null(b));
     }
-    let ka = OrderKey::from_value(a, ctx.timezone)?;
-    let kb = OrderKey::from_value(b, ctx.timezone)?;
-    Ok(Value::Bool(ka == kb || ka.sql_eq(&kb) == Some(true)))
+    Ok(OrderKey::from_value(a, ctx.timezone)?.not_distinct(&OrderKey::from_value(b, ctx.timezone)?))
 }
 
 fn eval_strict_eq(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
@@ -72,11 +72,7 @@ fn eval_distinct_from(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     let [a, b] = args else {
         return Err(Anomaly::from_code(crate::errors::ARITY, "distinct_from expects 2 arguments"));
     };
-    if is_null(a) || is_null(b) {
-        return Ok(Value::Bool(is_null(a) != is_null(b)));
-    }
-    Ok(crate::value_ops::sql_eq_values(a, b, ctx.timezone)?
-        .map_or(Value::Null, |equal| Value::Bool(!equal)))
+    not_distinct(a, b, ctx).map(|same| Value::Bool(!same))
 }
 
 fn truth_value(truth: Option<bool>) -> Value {

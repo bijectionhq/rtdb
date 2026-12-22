@@ -465,18 +465,17 @@ async fn spill_quota_failure_releases_partial_runs() {
 }
 
 #[tokio::test]
-async fn distinct_groups_top_level_nulls_and_keeps_nonreflexive_compound_keys() {
+async fn distinct_puts_nulls_together_at_any_depth() {
     let compound = Value::Struct(StructFields::from([("x".into(), Value::Null)]));
     let rows = vec![Value::Null, Value::Null, compound.clone(), compound.clone(), Value::F64(f64::NAN), Value::F64(f64::from_bits(0xfff8_0000_0000_0123))];
     let ty = LogicalType::join_all(&rows.iter().map(Value::logical_type).collect::<Vec<_>>());
     let input = values(0, "key", ty, rows);
     let distinct = Arc::new(Relation::new(input.schema().clone(), RelationNode::Distinct { input }).unwrap());
     let rows = collect(distinct, query_context(QueryOptions::default())).await.unwrap();
-    assert_eq!(rows.len(), 4);
+    assert_eq!(rows.len(), 3);
     assert_eq!(rows[0], vec![Value::Null]);
-    assert_eq!(rows[1], vec![compound.clone()]);
-    assert_eq!(rows[2], vec![compound]);
-    assert!(matches!(rows[3][0], Value::F64(value) if value.is_nan()));
+    assert_eq!(rows[1], vec![compound]);
+    assert!(matches!(rows[2][0], Value::F64(value) if value.is_nan()));
 }
 
 /// The two NaN patterns are one value above every number, as in PostgreSQL.
@@ -591,13 +590,13 @@ async fn empty_global_aggregates_and_groups_excluded_by_filter_keep_their_rows()
 }
 
 #[tokio::test]
-async fn group_ids_preserve_nonreflexive_keys_and_top_level_null_groups() {
+async fn group_ids_put_nulls_together_at_any_depth() {
     let nested = Value::list(vec![Value::Null]);
     let ty = LogicalType::list(LogicalType::Null).maybe();
     let input = values(0, "key", ty.clone(), vec![Value::Null, Value::Null, nested.clone(), nested.clone()]);
     let group = NamedExpr { field: field(1, "key", ty), expr: input.schema().fields()[0].expression() };
     let count = agg(2, AggregateFunction::CountStar, None, scalar(ScalarType::I64));
-    assert_eq!(collect(aggregate(input, vec![group], vec![count]), query_context(QueryOptions::default())).await.unwrap(), vec![vec![Value::Null, Value::I64(2)], vec![nested.clone(), Value::I64(1)], vec![nested, Value::I64(1)]]);
+    assert_eq!(collect(aggregate(input, vec![group], vec![count]), query_context(QueryOptions::default())).await.unwrap(), vec![vec![Value::Null, Value::I64(2)], vec![nested, Value::I64(2)]]);
 }
 
 #[tokio::test]

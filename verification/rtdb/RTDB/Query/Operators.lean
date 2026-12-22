@@ -10,7 +10,8 @@ Projection, joins on keys and grouping, over relations held as lists (`RTDB.Quer
 
 Projection keeps every row, duplicates included, and commutes with selection (`project_length`, `select_project`).
 Two keys are equal by SQL equality when both are present. When either is absent, `absentEquality` decides:
-join keys are unknown beside a NULL, while `IS NOT DISTINCT FROM` keys and groups put NULL with NULL.
+join keys are unknown beside a NULL, while `IS NOT DISTINCT FROM` and groups put NULL with NULL, at any depth inside a
+list or struct (`together`, an equivalence).
 So an inner join on keys never pairs an absent key (`inner_join_keys_present`), and grouping keys are reflexive and
 symmetric (`keyEq_refl`, `keyEq_symm`), NULL included. A left join keeps every left row
 (`RTDB.Query.OuterJoin.left_join_keeps_every_left_row`) and extends an unmatched one with NULL
@@ -51,7 +52,6 @@ end Projection
 
 /-- How two keys compare when either is absent (Rust `truth::NullEquality`). -/
 inductive NullEquality where
-  | equal
   | unknown
   | grouped
   deriving DecidableEq
@@ -83,7 +83,6 @@ theorem keyEq_refl (nulls : NullEquality) (together : nulls ≠ .unknown) (refl 
   cases x with
   | none =>
     cases nulls with
-    | equal => rfl
     | unknown => exact absurd rfl together
     | grouped => rfl
   | some a => exact compared_eq_refl order refl a
@@ -116,7 +115,7 @@ theorem inner_join_keys_present {L R : Type} (left : L → Option α) (right : R
 
 A join matches through its ON predicate's three-valued semantics, whatever its kind (spec `sql.allium`: NULL stays
 apart). A key written `=` is `keyEq .unknown`, which never pairs NULL with NULL; only `IS NOT DISTINCT FROM` is
-`keyEq .equal`. So a left join on `=` keys extends a left row whose key is absent with NULL, once
+`keyEq .grouped`. So a left join on `=` keys extends a left row whose key is absent with NULL, once
 (`left_join_absent_key_extended`). The rule that took NULL equal to NULL because the join preserves its probe side
 pairs such a row with every right row whose key is absent instead (`null_safe_pairs_absent_keys`), so the kind of the
 join cannot choose the null rule. Rust: every `BatchJoin` hash key is an `=` of the ON clause
@@ -136,13 +135,129 @@ theorem left_join_absent_key_extended {L R : Type} (left : L → Option α) (rig
 /-- Taking NULL equal to NULL instead pairs an absent left key with an absent right key. -/
 theorem null_safe_pairs_absent_keys {L R : Type} (left : L → Option α) (right : R → Option α) (row : L) (r : R)
     (absentLeft : left row = none) (absentRight : right r = none) :
-    RTDB.Query.OuterJoin.matchFor (fun l r => keyEq order .equal (left l) (right r)) row [r] = [some r] := by
-  have pairs : RTDB.Query.OuterJoin.accepts (keyEq order .equal (left row) (right r)) = true := by
+    RTDB.Query.OuterJoin.matchFor (fun l r => keyEq order .grouped (left l) (right r)) row [r] = [some r] := by
+  have pairs : RTDB.Query.OuterJoin.accepts (keyEq order .grouped (left row) (right r)) = true := by
     rw [absentLeft, absentRight]
     rfl
   simp [RTDB.Query.OuterJoin.matchFor, List.filter_cons, pairs]
 
 end Keys
+
+/-! ### Nested keys
+
+A key can hold lists and structs, whose members can be absent (Rust `OrderKey::equality` under
+`NullEquality::Grouped`). A struct is the list of its fields' values here: two structs with other field names are never
+together. `nulls` says whether an absent member is together with another. With it the relation is an equivalence, so a
+row is in one group with itself. Without it a list that holds a NULL is not (`apart_without_nested_nulls`), and an
+operator that groups by such a value splits one row's group. -/
+
+section Nested
+
+variable {α : Type}
+
+/-- A key: absent, a scalar, or the members of a list or struct. -/
+inductive Nested (α : Type) where
+  | absent
+  | atom (a : α)
+  | list (members : List (Nested α))
+
+mutual
+/-- Whether a grouping puts two keys together. -/
+def together (nulls : Bool) (same : α → α → Bool) : Nested α → Nested α → Bool
+  | .absent, .absent => nulls
+  | .atom a, .atom b => same a b
+  | .list xs, .list ys => togetherAll nulls same xs ys
+  | .absent, .atom _ => false
+  | .absent, .list _ => false
+  | .atom _, .absent => false
+  | .atom _, .list _ => false
+  | .list _, .absent => false
+  | .list _, .atom _ => false
+
+/-- Member by member, with equal lengths. -/
+def togetherAll (nulls : Bool) (same : α → α → Bool) : List (Nested α) → List (Nested α) → Bool
+  | [], [] => true
+  | x :: xs, y :: ys => together nulls same x y && togetherAll nulls same xs ys
+  | [], _ :: _ => false
+  | _ :: _, [] => false
+end
+
+variable {same : α → α → Bool}
+
+mutual
+/-- Every key is together with itself, whatever it holds. -/
+theorem together_refl (refl : ∀ a, same a a = true) : ∀ x : Nested α, together true same x x = true
+  | .absent => by simp [together]
+  | .atom a => by simp [together, refl a]
+  | .list xs => by simp [together, togetherAll_refl refl xs]
+
+theorem togetherAll_refl (refl : ∀ a, same a a = true) :
+    ∀ xs : List (Nested α), togetherAll true same xs xs = true
+  | [] => by simp [togetherAll]
+  | x :: xs => by simp [togetherAll, together_refl refl x, togetherAll_refl refl xs]
+end
+
+mutual
+theorem together_symm (nulls : Bool) (symm : ∀ a b, same b a = same a b) :
+    ∀ x y : Nested α, together nulls same y x = together nulls same x y
+  | .absent, .absent => rfl
+  | .atom a, .atom b => by simp [together, symm a b]
+  | .list xs, .list ys => by simp [together, togetherAll_symm nulls symm xs ys]
+  | .absent, .atom _ => by simp [together]
+  | .absent, .list _ => by simp [together]
+  | .atom _, .absent => by simp [together]
+  | .atom _, .list _ => by simp [together]
+  | .list _, .absent => by simp [together]
+  | .list _, .atom _ => by simp [together]
+
+theorem togetherAll_symm (nulls : Bool) (symm : ∀ a b, same b a = same a b) :
+    ∀ xs ys : List (Nested α), togetherAll nulls same ys xs = togetherAll nulls same xs ys
+  | [], [] => rfl
+  | x :: xs, y :: ys => by simp [togetherAll, together_symm nulls symm x y, togetherAll_symm nulls symm xs ys]
+  | [], _ :: _ => by simp [togetherAll]
+  | _ :: _, [] => by simp [togetherAll]
+end
+
+mutual
+theorem together_trans (nulls : Bool) (trans : ∀ a b c, same a b = true → same b c = true → same a c = true) :
+    ∀ x y z : Nested α, together nulls same x y = true → together nulls same y z = true →
+      together nulls same x z = true
+  | .absent, .absent, _, _, q => q
+  | .atom a, .atom b, .atom c, p, q => by
+    simp only [together] at p q ⊢
+    exact trans a b c p q
+  | .list xs, .list ys, .list zs, p, q => by
+    simp only [together] at p q ⊢
+    exact togetherAll_trans nulls trans xs ys zs p q
+  | .atom _, .atom _, .absent, _, q => by simp [together] at q
+  | .atom _, .atom _, .list _, _, q => by simp [together] at q
+  | .list _, .list _, .absent, _, q => by simp [together] at q
+  | .list _, .list _, .atom _, _, q => by simp [together] at q
+  | .absent, .atom _, _, p, _ => by simp [together] at p
+  | .absent, .list _, _, p, _ => by simp [together] at p
+  | .atom _, .absent, _, p, _ => by simp [together] at p
+  | .atom _, .list _, _, p, _ => by simp [together] at p
+  | .list _, .absent, _, p, _ => by simp [together] at p
+  | .list _, .atom _, _, p, _ => by simp [together] at p
+
+theorem togetherAll_trans (nulls : Bool) (trans : ∀ a b c, same a b = true → same b c = true → same a c = true) :
+    ∀ xs ys zs : List (Nested α), togetherAll nulls same xs ys = true → togetherAll nulls same ys zs = true →
+      togetherAll nulls same xs zs = true
+  | [], [], _, _, q => q
+  | x :: xs, y :: ys, z :: zs, p, q => by
+    simp only [togetherAll, Bool.and_eq_true] at p q ⊢
+    exact ⟨together_trans nulls trans x y z p.1 q.1, togetherAll_trans nulls trans xs ys zs p.2 q.2⟩
+  | _ :: _, _ :: _, [], _, q => by simp [togetherAll] at q
+  | [], _ :: _, _, p, _ => by simp [togetherAll] at p
+  | _ :: _, [], _, p, _ => by simp [togetherAll] at p
+end
+
+/-- Leaving NULL apart from NULL inside a list leaves that list apart from itself. -/
+theorem apart_without_nested_nulls (same : α → α → Bool) :
+    together false same (.list [.absent]) (.list [.absent]) = false := by
+  simp [together, togetherAll]
+
+end Nested
 
 /-! ## Grouping -/
 

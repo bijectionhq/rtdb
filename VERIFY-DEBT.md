@@ -3116,3 +3116,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes Verus `retraction_cut` (baseline + 3 controls), the Lean build of `RTDB.Read.Changes`, the `rtdb-format` build and its timeseries unit tests (VersionedRetractions record/compact/truncate/rewind).
 - verify(query): the vectorized TEXT MIN/MAX accumulator decides by `extremum::replaces` over byte order too; only `merge_from`'s tie-by-row rule stays call-site reading. Nothing was compiled or run.
   Owes the rtdb-query-operators vectorized aggregate tests.
+- fix(query, value, plan): a group puts NULL with NULL at any depth, and `NullEquality` has two rules. Nothing was compiled, elaborated, proved or run.
+  Owes the tests of `rtdb-value`, `rtdb-lang`, `rtdb-query-operators`, `rtdb-plan`, `rtdb-query` and `rtdb-sql`, Lean `RTDB.Query.Operators` and `RTDB.Query.Decorrelate`, Verus and link `three_valued`, and shell `page-exclusion` with its mutants.

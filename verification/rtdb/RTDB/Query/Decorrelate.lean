@@ -21,9 +21,9 @@ of its input with that relation, grouped by each input row, whose aggregates cou
   (`Controls.unfiltered_count_star_counts_the_extension`). The aggregates that read present inputs only are blind to
   the extension even unfiltered (`count_absent`, `sum_absent`), since it carries no present input (`present_absent`).
 
-The groups themselves: `ungrouped_aggregate` groups by the numbered input columns directly only when every column's
-equality is reflexive (`decorrelate::reflexive_key`, `Operators.keyEq_refl` over present scalars); otherwise it groups
-by the row number alone and joins the input back. That choice is call-site reading.
+The groups themselves: `ungrouped_aggregate` groups by the input columns and the row number. The number keeps two equal
+input rows apart, and every value is in one group with itself (`Operators.together_refl`), so each input row has
+exactly one group.
 -/
 
 namespace RTDB.Query.Decorrelate

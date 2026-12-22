@@ -70,12 +70,11 @@ pub enum Relation {
     GtEq,
 }
 
-/// How two keys compare when either is absent. Present keys compare by SQL equality in all three.
+/// How two keys compare when either is absent, at every depth inside a list or struct. Present keys compare by SQL
+/// equality in both.
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 #[derive(Clone, Copy)]
 pub enum NullEquality {
-    /// SQL equality, with NULL equal to NULL: `IS NOT DISTINCT FROM` keys.
-    Equal,
     /// SQL equality, unknown beside a NULL: join keys.
     Unknown,
     /// Membership of one group: NULL equals NULL, and a zoned timestamp equals neither a date nor a local timestamp.
@@ -291,7 +290,7 @@ pub fn absent_equality(nulls: NullEquality, left_absent: bool, right_absent: boo
     }
     Some(match nulls {
         NullEquality::Unknown => None,
-        NullEquality::Equal | NullEquality::Grouped => Some(left_absent && right_absent),
+        NullEquality::Grouped => Some(left_absent && right_absent),
     })
 }
 

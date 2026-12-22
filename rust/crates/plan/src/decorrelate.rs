@@ -5,7 +5,7 @@
 //! A rule answers `Ok(None)` where it does not apply, which keeps the apply; an error building a rewrite fails the plan.
 
 use std::sync::Arc;
-use crate::{AggregateExpr, AggregateFunction, ApplyKind, BinaryOp, CastTarget, ColumnId, Expr, Field, JoinKind, MaterializedBinding, NamedExpr, OrdinalityScope, PercentileFraction, Relation, RelationNode, Schema, SortExpr, UnaryOp};
+use crate::{AggregateExpr, AggregateFunction, ApplyKind, BinaryOp, CastTarget, ColumnId, Expr, Field, JoinKind, NamedExpr, OrdinalityScope, PercentileFraction, Relation, RelationNode, Schema, SortExpr, UnaryOp};
 use rtdb_value::{logical::{ListKind, LogicalType, ScalarType}, error::Result, value::Value};
 use super::{Ids, with_children};
 
@@ -506,21 +506,13 @@ fn ungrouped_aggregate(
     if input.schema().fields().iter().any(|field| crate::validate_equality_types(&field.data_type, &field.data_type).is_err()) { return Ok(None); }
     let number = hidden(ids.next()?, "_row_number", LogicalType::Scalar(ScalarType::I64));
     let numbered = Arc::new(Arc::clone(input).with_ordinality(number.clone(), OrdinalityScope::Relation)?);
-    let direct_groups = input.schema().fields().iter().all(|field| reflexive_key(&field.data_type));
-    let (binding, source_input) = if direct_groups {
-        (None, numbered)
-    } else {
-        let binding = Arc::new(MaterializedBinding { name: format!("_decorrelate_{}", number.id.0), relation: numbered });
-        let reference = Arc::new(Relation::new(binding.relation.schema().clone(), RelationNode::Reference { binding: Arc::clone(&binding) })?);
-        (Some(binding), reference)
-    };
     let (rows, present) = if let Some(lifted) = lift(source, correlation, false)? {
-        if !source_input.schema().ids().is_disjoint(&lifted.base.schema().ids()) { return Ok(None); }
+        if !numbered.schema().ids().is_disjoint(&lifted.base.schema().ids()) { return Ok(None); }
         let mut conditions: Vec<Expr> = lifted.filters.into_iter().flat_map(|filter| conjuncts(&correlation.substitute(filter))).collect();
-        let base = exclude_null_keys(source_input.schema(), lifted.base, &mut conditions)?;
+        let base = exclude_null_keys(numbered.schema(), lifted.base, &mut conditions)?;
         let matched = hidden(ids.next()?, "_dep_countable", LogicalType::Scalar(ScalarType::Bool));
         let marked = Arc::new(base.extend(vec![NamedExpr { field: matched.clone(), expr: Expr::Literal(Value::Bool(true)) }])?);
-        let joined = Arc::new(Relation::join(source_input, marked, JoinKind::Left, conjunction(conditions))?);
+        let joined = Arc::new(Relation::join(numbered, marked, JoinKind::Left, conjunction(conditions))?);
         let matched_expr = joined.schema().get(matched.id).expect("joined schema holds _dep_countable").expression();
         let unmatched = Expr::unary(UnaryOp::IsNull, matched_expr.clone());
         let rows = if lifted.computed.is_empty() { joined } else {
@@ -534,7 +526,7 @@ fn ungrouped_aggregate(
             Arc::new(joined.extend(computed)?)
         };
         (rows, Expr::unary(UnaryOp::IsNotNull, matched_expr))
-    } else if let Some((rows, present)) = outer_column_table(&source_input, source, correlation, ids)? {
+    } else if let Some((rows, present)) = outer_column_table(&numbered, source, correlation, ids)? {
         (rows, present)
     } else {
         return Ok(None);
@@ -547,22 +539,9 @@ fn ungrouped_aggregate(
         }),
         ..aggregate.clone()
     }).collect();
-    let (grouped, binding) = match binding {
-        None => {
-            let groups: Vec<NamedExpr> = input.schema().fields().iter().chain([&number]).map(|field| NamedExpr { field: field.clone(), expr: field.expression() }).collect();
-            let grouped_schema = Schema::new(groups.iter().map(|group| group.field.clone()).chain(aggregates.iter().map(|aggregate| aggregate.field.clone())).collect())?;
-            (Arc::new(Relation::new(grouped_schema, RelationNode::Aggregate { input: rows, groups, aggregates })?), None)
-        }
-        Some(binding) => {
-            let key = hidden(ids.next()?, "_row_key", LogicalType::Scalar(ScalarType::I64));
-            let groups = vec![NamedExpr { field: key.clone(), expr: number.expression() }];
-            let grouped_schema = Schema::new(groups.iter().map(|group| group.field.clone()).chain(aggregates.iter().map(|aggregate| aggregate.field.clone())).collect())?;
-            let grouped = Arc::new(Relation::new(grouped_schema, RelationNode::Aggregate { input: rows, groups, aggregates })?);
-            let outer_ref = Arc::new(Relation::new(binding.relation.schema().clone(), RelationNode::Reference { binding: Arc::clone(&binding) })?);
-            let rejoined = Arc::new(Relation::join(outer_ref, grouped, JoinKind::Inner, Some(Expr::binary(BinaryOp::Eq, number.expression(), key.expression())))?);
-            (rejoined, Some(binding))
-        }
-    };
+    let groups: Vec<NamedExpr> = input.schema().fields().iter().chain([&number]).map(|field| NamedExpr { field: field.clone(), expr: field.expression() }).collect();
+    let grouped_schema = Schema::new(groups.iter().map(|group| group.field.clone()).chain(aggregates.iter().map(|aggregate| aggregate.field.clone())).collect())?;
+    let grouped = Arc::new(Relation::new(grouped_schema, RelationNode::Aggregate { input: rows, groups, aggregates })?);
     let carried = input.schema().fields().iter().map(|field| NamedExpr { field: field.clone(), expr: field.expression() });
     let nullable_expr = |expr: Expr, target: &LogicalType| {
         if expr.data_type() == *target { expr } else {
@@ -588,12 +567,7 @@ fn ungrouped_aggregate(
         }
         _ => return Ok(None),
     };
-    let projected = Arc::new(grouped.project(expressions)?);
-    let result = match binding {
-        Some(binding) => Arc::new(Relation::new(projected.schema().clone(), RelationNode::Let { binding, body: projected })?),
-        None => projected,
-    };
-    restore(result, schema)
+    restore(Arc::new(grouped.project(expressions)?), schema)
 }
 
 /// Unnests a correlated `ColumnTable` with `outer: true` for rule 9, returning the rows and the predicate selecting
@@ -838,45 +812,19 @@ fn grouped_lateral(input: &Arc<Relation>, dependent: &Arc<Relation>, correlation
     if input.schema().fields().iter().any(|field| crate::validate_equality_types(&field.data_type, &field.data_type).is_err()) { return Ok(None); }
     let number = hidden(ids.next()?, "_row_number", LogicalType::Scalar(ScalarType::I64));
     let numbered = Arc::new(Arc::clone(input).with_ordinality(number.clone(), OrdinalityScope::Relation)?);
-    let direct_groups = input.schema().fields().iter().all(|field| reflexive_key(&field.data_type));
-    let (binding, source_input) = if direct_groups {
-        (None, numbered)
-    } else {
-        let binding = Arc::new(MaterializedBinding { name: format!("_decorrelate_{}", number.id.0), relation: numbered });
-        let reference = Arc::new(Relation::new(binding.relation.schema().clone(), RelationNode::Reference { binding: Arc::clone(&binding) })?);
-        (Some(binding), reference)
-    };
-    if !source_input.schema().ids().is_disjoint(&source.schema().ids()) { return Ok(None); }
-    let applied = ApplyKind::Inner.result_schema(source_input.schema(), source.schema(), None)?;
-    let Some(rows) = rewrite(&source_input, source, correlation.arguments, ApplyKind::Inner, None, &applied, ids)? else { return Ok(None) };
+    if !numbered.schema().ids().is_disjoint(&source.schema().ids()) { return Ok(None); }
+    let applied = ApplyKind::Inner.result_schema(numbered.schema(), source.schema(), None)?;
+    let Some(rows) = rewrite(&numbered, source, correlation.arguments, ApplyKind::Inner, None, &applied, ids)? else { return Ok(None) };
     let carried = || input.schema().fields().iter().map(|field| NamedExpr { field: field.clone(), expr: field.expression() });
     let aggregates: Vec<AggregateExpr> = aggregates.iter().map(|aggregate| AggregateExpr {
         filter: aggregate.filter.clone().map(|filter| correlation.substitute(filter)), ..aggregate.clone()
     }).collect();
     let sub_groups = groups.iter().map(|group| NamedExpr { field: group.field.clone(), expr: correlation.substitute(group.expr.clone()) });
-    let (grouped, binding) = match binding {
-        None => {
-            let groups: Vec<NamedExpr> = carried().chain([NamedExpr { field: number.clone(), expr: number.expression() }]).chain(sub_groups).collect();
-            let grouped_schema = Schema::new(groups.iter().map(|group| group.field.clone()).chain(aggregates.iter().map(|aggregate| aggregate.field.clone())).collect())?;
-            (Arc::new(Relation::new(grouped_schema, RelationNode::Aggregate { input: rows, groups, aggregates })?), None)
-        }
-        Some(binding) => {
-            let key = hidden(ids.next()?, "_row_key", LogicalType::Scalar(ScalarType::I64));
-            let groups: Vec<NamedExpr> = std::iter::once(NamedExpr { field: key.clone(), expr: number.expression() }).chain(sub_groups).collect();
-            let grouped_schema = Schema::new(groups.iter().map(|group| group.field.clone()).chain(aggregates.iter().map(|aggregate| aggregate.field.clone())).collect())?;
-            let grouped = Arc::new(Relation::new(grouped_schema, RelationNode::Aggregate { input: rows, groups, aggregates })?);
-            let outer_ref = Arc::new(Relation::new(binding.relation.schema().clone(), RelationNode::Reference { binding: Arc::clone(&binding) })?);
-            let rejoined = Arc::new(Relation::join(outer_ref, grouped, JoinKind::Inner, Some(Expr::binary(BinaryOp::Eq, number.expression(), key.expression())))?);
-            (rejoined, Some(binding))
-        }
-    };
+    let groups: Vec<NamedExpr> = carried().chain([NamedExpr { field: number.clone(), expr: number.expression() }]).chain(sub_groups).collect();
+    let grouped_schema = Schema::new(groups.iter().map(|group| group.field.clone()).chain(aggregates.iter().map(|aggregate| aggregate.field.clone())).collect())?;
+    let grouped = Arc::new(Relation::new(grouped_schema, RelationNode::Aggregate { input: rows, groups, aggregates })?);
     let expressions: Vec<NamedExpr> = carried().chain(outputs.into_iter().map(|named| NamedExpr { field: named.field, expr: correlation.substitute(named.expr) })).collect();
-    let projected = Arc::new(grouped.project(expressions)?);
-    let result = match binding {
-        Some(binding) => Arc::new(Relation::new(projected.schema().clone(), RelationNode::Let { binding, body: projected })?),
-        None => projected,
-    };
-    restore(result, schema)
+    restore(Arc::new(grouped.project(expressions)?), schema)
 }
 
 /// `apply-table-col->unnest`: `R A× T(l)`, the table of the elements of a list `l` read from R, as `μ l (R)`, with the
@@ -1125,19 +1073,6 @@ fn unnest_rows(input: Arc<Relation>, expr: Expr, element: &Field, ordinality: Op
     Ok(Arc::new(unnested.extend(vec![NamedExpr { field, expr: cast }])?))
 }
 
-/// Whether every value of `data_type` is in one group with itself (`OrderKey::same_group`).
-/// A list or struct that holds a null equals nothing, which would split a single numbered input row into multiple
-/// groups if carried directly in `GROUP BY` (Lean `RTDB.Query.Decorrelate`, module doc; `Operators.keyEq_refl`).
-fn reflexive_key(data_type: &LogicalType) -> bool {
-    match data_type {
-        LogicalType::Null | LogicalType::Nothing => true,
-        LogicalType::Scalar(_) => true,
-        LogicalType::Maybe(inner) | LogicalType::RunEndEncoded { value: inner, .. } => reflexive_key(inner),
-        LogicalType::Union(legs) => legs.iter().all(reflexive_key),
-        LogicalType::List { .. } | LogicalType::Struct(_) => false,
-    }
-}
-
 /// Whether the aggregate over a group whose rows its filter rejects gives what it gives over an empty input.
 /// The reference's rule 9 excludes the collecting aggregates for the same reason. For such an aggregate, Lean
 /// `RTDB.Query.Decorrelate` proves the rewrite: filtered by the match marker, the aggregate over an input row's left join
@@ -1187,8 +1122,7 @@ fn push_right_filters(right: Arc<Relation>, conditions: &mut Vec<Expr>) -> Resul
 }
 
 /// Drops right-side rows whose equi-join key is null before a left or single join, and pushes right-only conjuncts below
-/// it. Normal left and single hash joins compare top-level null equi-keys as equal (matching XTDB's `with-nil-row?`
-/// comparator), whereas the apply they replace evaluated `=` under SQL three-valued equality where NULL never matches.
+/// it. The join would not match such a row either, so this only spares it the row.
 fn exclude_null_keys(left: &Schema, right: Arc<Relation>, conditions: &mut Vec<Expr>) -> Result<Arc<Relation>> {
     let right_schema = right.schema().clone();
     let mut right = push_right_filters(right, conditions)?;

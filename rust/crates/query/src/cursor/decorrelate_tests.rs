@@ -421,7 +421,7 @@ fn corpus() -> Vec<(&'static str, Arc<Relation>, bool)> {
         ("scalar count over lateral unnest", scalar_unnest_count, true),
         ("scalar filtered sum over lateral unnest", scalar_unnest_filtered_sum, true),
         ("scalar is-null count over lateral unnest", scalar_unnest_null_filter, true),
-        ("lateral grouped over non-reflexive list input", apply(&tagged(), Arc::clone(&per_amount), by_customer(), ApplyKind::Inner, None), true),
+        ("lateral grouped over an input with lists that hold nulls", apply(&tagged(), Arc::clone(&per_amount), by_customer(), ApplyKind::Inner, None), true),
         ("lateral unnest of a correlated selection", apply(&customers(), customer_tags(false, false), by_customer(), ApplyKind::Inner, None), true),
         ("lateral left outer unnest of a correlated selection with ordinality", apply(&customers(), customer_tags(true, true), by_customer(), ApplyKind::Left, None), true),
         ("exists over an unnest of a correlated selection", exists(one(customer_tags(false, false)), by_customer(), false, None), true),

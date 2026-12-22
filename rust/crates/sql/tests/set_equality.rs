@@ -41,6 +41,13 @@ async fn emitted_byte_buffer_equality_applies_to_operators_and_nested_values() {
 }
 
 #[tokio::test]
+async fn distinct_from_is_never_unknown_and_puts_nested_nulls_together() {
+    assert_eq!(query("SELECT ARRAY[1, NULL] IS NOT DISTINCT FROM ARRAY[1, NULL], ARRAY[1, NULL] IS DISTINCT FROM ARRAY[1, NULL], \
+        ARRAY[1, NULL] IS DISTINCT FROM ARRAY[1, 2], ARRAY[1, NULL] IS NOT DISTINCT FROM ARRAY[1, 2], ARRAY[1, NULL] = ARRAY[1, NULL]", vec![]).await.unwrap(),
+        [vec![V::Bool(true), V::Bool(false), V::Bool(true), V::Bool(false), V::Null]]);
+}
+
+#[tokio::test]
 async fn emitted_byte_buffers_keep_their_types_through_hash_join_and_membership() {
     let keyword = V::Keyword(rtdb_value::id::Keyword::from_name("abc"));
     assert_eq!(query("SELECT a.id AS keyword_id, b.id AS string_id FROM (VALUES (KEYWORD 'abc')) a(id) JOIN (VALUES ('abc')) b(id) ON a.id = b.id", vec![]).await.unwrap(),
