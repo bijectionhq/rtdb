@@ -1767,8 +1767,8 @@ fn competing_successor<D: PartialEq, K: PartialEq, H: PartialEq, S: Fn(&H) -> He
         head_record::exact::<D>(), head_record::exact::<K>(), head_record::exact::<H>(),
         reflects_shape(shape, view),
     ensures
-        out.is_ok() == (!(view(current.head) is End) && current.version.0 < u64::MAX
-            && requested@.len() <= head::MAX_HEAD_ANNEX),
+        out.is_ok() == (!(view(current.head) is End) && requested@.len() <= head::MAX_HEAD_ANNEX
+            && current.version.0 + 1 + head::reserved(head::kept_state(view(current.head))) <= u64::MAX),
         out matches Ok((accepted, reply)) ==> {
             &&& accepted == (observed.version.0 == current.version.0 + 1 && if sealed {
                 observed.nonce != current.nonce
