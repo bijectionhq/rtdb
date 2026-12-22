@@ -32,7 +32,7 @@ use logkeeper::{Condition, FencedPrefix, Log, RegisterError, Objects, Tag};
 use logkeeper::locator::{HEAD_ROOT, head_key};
 use logkeeper::seal_plan::{Planned, Recovered, successor};
 use logkeeper_contract::{
-    BatchSeal, Birth, BoxFuture, CheckpointEvidence, DbRef, Digest32, EndCause, Head, HeadRecord,
+    BatchSeal, Birth, BoxFuture, CheckpointEvidence, DbRef, Digest32, EndCause, Ending, Head, HeadRecord,
     Heads, HeadSlot, HeadVersion, Lsn, Next, NodeId, Predecessor, ReadResult, Refusal,
     Replication, RetireUnborn, RetireUnbornOutcome, RootBasis, Scope, SealAnnex, Sealed,
     SealEnvelope, SegmentId, SegmentReads, SegmentRef, UnbornFenceReceipt, UnknownCause,
@@ -68,13 +68,23 @@ impl RestoreTurn {
     }
 
     fn from_register_input(db: &DbRef, input: &Bytes) -> Result<Self, RegisterError> {
-        if input.len() != restore::TURN { return Err(malformed()); }
+        if input.len() != restore::TURN && input.len() != restore::ENDING { return Err(malformed()); }
         Ok(Self { db: db.clone(), input: input.clone() })
     }
 
     fn from_seal(envelope: &SealEnvelope) -> Result<Option<Self>, RegisterError> {
-        envelope.register_input().map(|input| Self::from_register_input(envelope.db(), input)).transpose()
+        let turn = envelope.register_input().map(|input| Self::from_register_input(envelope.db(), input)).transpose()?;
+        // A turn that ends the database does nothing else, and its base is parked, so no keeper held a batch of it.
+        if turn.as_ref().is_some_and(Self::ends)
+            && (envelope.recovery().is_some() || !matches!(envelope.next(), Next::End(Ending::Terminal { .. })))
+        {
+            return Err(RegisterError::Busy);
+        }
+        Ok(turn)
     }
+
+    /// Whether this turn ends the database at the parked base of a marked head, and so sees that base.
+    pub(crate) fn ends(&self) -> bool { self.input.len() == restore::ENDING }
 }
 
 /// Fork births awaiting their create-only head write, keyed by the exact birth (database and root digest).
@@ -306,6 +316,16 @@ struct RestoreHeadEvidence {
 enum HeadView<'a> {
     Current(Option<&'a RestoreTurn>),
     RestoreBasis(&'a DbRef),
+}
+
+impl<'a> HeadView<'a> {
+    /// The database whose parked base this view shows while a restore hides the head.
+    fn base_of(self) -> Option<&'a DbRef> {
+        match self {
+            Self::RestoreBasis(db) => Some(db),
+            Self::Current(turn) => turn.filter(|turn| turn.ends()).map(|turn| &turn.db),
+        }
+    }
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -1042,7 +1062,7 @@ impl ScopedHeadRegisters {
             if !receipt.child.same_database(db) { return Err(Refusal::Corrupted); }
             return Err(Refusal::RetiredUnborn { receipt: Box::new(receipt) });
         }
-        let reads_base = matches!(view, HeadView::RestoreBasis(_)) && restore::marked(bytes);
+        let reads_base = view.base_of().is_some() && restore::marked(bytes);
         let (record, writer_epoch, cut, raw, last_seal) = visible(bytes, view).map_err(|error| match error {
             RegisterError::Busy => Refusal::Busy,
             _ => Refusal::Corrupted,
@@ -1078,6 +1098,21 @@ impl ScopedHeadRegisters {
         let (retry, unstarted) = (pending.retry, restore::untouched(&pending));
         let claim = RestoreClaim { registers: self, object };
         Ok(Some(StandingRestore { retry, predecessor_epoch, base, working, unstarted, claim }))
+    }
+
+    /// The parked base under the mark on `db`'s head, and the turn that can end the database there. All of it comes from one
+    /// object, and the turn names that object, so a mark that moved or went gives the turn nothing.
+    pub(crate) async fn ending(&self, db: &DbRef) -> ReadResult<Option<([u8; 32], HeadObservation, RestoreTurn)>> {
+        let Some(object) = self.head_object(&head_key(db)).await.map_err(read_error)? else { return Ok(None) };
+        if !restore::marked(object.bytes()) { return Ok(None); }
+        let pending = restore::decode(object.bytes()).ok_or(Refusal::Corrupted)?;
+        let (retry, input) = (pending.retry, restore::issue_end(object.bytes()).ok_or(Refusal::Corrupted)?);
+        let (parked, ..) = decode(pending.base).ok_or(Refusal::Corrupted)?;
+        // The pool that parked the database ends it.
+        if parked.db != *db && parked.db.same_database(db) { return Err(Refusal::Busy); }
+        let turn = RestoreTurn { db: db.clone(), input: Bytes::copy_from_slice(input) };
+        let base = self.observe_object(db, object, HeadView::Current(Some(&turn)))?;
+        Ok(Some((retry, base, turn)))
     }
 
     /// Fix the current annex and version for a private rewind. A cold
@@ -1288,24 +1323,24 @@ fn open_segments(bytes: &[u8]) -> Result<(Option<u128>, Option<u128>), RegisterE
 }
 
 fn visible<'a>(bytes: &'a [u8], view: HeadView<'_>) -> Result<(HeadRecord, u64, RecordedCut, &'a [u8], HeadVersion), RegisterError> {
-    let (selected, private) = restore::select(bytes, matches!(view, HeadView::RestoreBasis(_))).ok_or_else(malformed)?;
+    if let HeadView::Current(Some(turn)) = view
+        && turn.ends() && restore::marked(bytes) && !restore::ends(bytes, &turn.input)
+    {
+        return Err(RegisterError::Busy);
+    }
+    let (selected, private) = restore::select(bytes, view.base_of().is_some()).ok_or_else(malformed)?;
     let observed = decode(selected).ok_or_else(malformed)?;
     let head = &observed.0;
-    match view {
-        HeadView::RestoreBasis(db) => {
-            if private.is_some()
-                && !restore::basis(head.db == *db, matches!(head.head, Head::Cold(..)), observed.1, head.version.0)
-            {
-                return Err(malformed());
-            }
+    if let Some(db) = view.base_of() {
+        if private.is_some()
+            && !restore::basis(head.db == *db, matches!(head.head, Head::Cold(..)), observed.1, head.version.0)
+        {
+            return Err(malformed());
         }
-        HeadView::Current(turn) => {
-            if !restore::owns(
-                private.as_ref(), turn.map(|t| t.input.as_ref()), turn.is_none_or(|t| t.db == head.db),
-            ) {
-                return Err(RegisterError::Busy);
-            }
-        }
+    } else if let HeadView::Current(turn) = view
+        && !restore::owns(private.as_ref(), turn.map(|t| t.input.as_ref()), turn.is_none_or(|t| t.db == head.db))
+    {
+        return Err(RegisterError::Busy);
     }
     Ok(observed)
 }
@@ -1762,7 +1797,7 @@ impl ScopedHeadRegisters {
         let (head, epoch, _, raw, _) = visible(&bytes, HeadView::Current(turn))?;
         // After the comparison loses, Logkeeper must still read the
         // new version to settle the earlier seal without fencing again.
-        if turn.is_some() && let Some(envelope) = seal && head.version == envelope.expected() {
+        if turn.is_some_and(|turn| !turn.ends()) && let Some(envelope) = seal && head.version == envelope.expected() {
             private_seal(&bytes, &head, epoch, envelope, None)?;
         }
         Ok(Some((Bytes::copy_from_slice(raw), tag)))
@@ -1831,7 +1866,11 @@ impl ScopedHeadRegisters {
                 }
                 Ok((head, epoch, cut, last_seal))
             }).transpose()?;
-            let private = if turn.is_some() {
+            // An End over the parked base takes the restore with it, so the object is written as for any other End. Without
+            // the mark there is no restore to take, and the ordinary End decides.
+            let ending = turn.as_ref().is_some_and(RestoreTurn::ends);
+            if ending && !prior.is_some_and(restore::marked) { return Err(RegisterError::Lost); }
+            let private = if turn.is_some() && !ending {
                 let (head, epoch, ..) = before.as_ref().ok_or_else(malformed)?;
                 Some(private_seal(prior.ok_or_else(malformed)?, head, *epoch, envelope.ok_or_else(malformed)?, Some(&next))?)
             } else {
@@ -1877,8 +1916,9 @@ impl ScopedHeadRegisters {
                 None
             };
             let birth = if let Some(prior) = prior {
-                let (working, _) = restore::select(prior, false).ok_or_else(malformed)?;
-                split_birth(working).ok_or_else(malformed)?.0
+                // The evidence goes with the head that is replaced. The End replaces the base.
+                let (replaced, _) = restore::select(prior, ending).ok_or_else(malformed)?;
+                split_birth(replaced).ok_or_else(malformed)?.0
             } else { BirthEvidence::default() };
             // The sender chooses the operation. Never reinterpret
             // malformed direct bytes as a seal, or a seal as an annex.
@@ -1933,7 +1973,7 @@ impl ScopedHeadRegisters {
             };
             if matches!(&next.head, Head::End { .. }) {
                 let (current, ..) = before.as_ref().ok_or_else(malformed)?;
-                if prior.is_some_and(restore::marked)
+                if (prior.is_some_and(restore::marked) && !ending)
                     || current.db != next.db
                     || (matches!(&next.head, Head::End { cause: EndCause::Lost { .. }, .. })
                         && !matches!(&current.head, Head::Hot { .. }))

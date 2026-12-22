@@ -966,6 +966,26 @@ impl LostRestore<'_> {
     pub async fn release(self) -> Result<()> { self.claim.give_up().await.map_err(crate::log_anomaly) }
 }
 
+/// A parked database whose head a restore hides, and the log that can end it there. The End leaves no mark and no restore, so
+/// it needs no word of the restore's keepers. Nobody was told that a restore under a mark is done, and the End is written
+/// only over the mark that was read here, so it loses no answered commit.
+///
+/// The caller judges the Drop over `base` and seals it through `log` at the base's version and its recorded end
+/// ([`DatabaseLog::seal_terminal_at`]). A restore that moved, finished or was given up since then refuses the seal as Busy
+/// or with the head that stands. After a lost reply the same log shows the End, and its selected control tells whose it is.
+///
+/// The restore's own segment gets no other record: its members are in the installed record since before the head named it,
+/// and the disposal of an ended log hands those over and destroys every key of the database that is still listed.
+#[must_use = "a restore still hides the head"]
+pub struct HiddenBase {
+    pub retry: [u8; 32],
+    /// The parked head as it was before the restore, with its writer epoch, last seal and standing. All of it was read from
+    /// the object that the End replaces.
+    pub base: HeadObservation,
+    /// Reads the base while the mark stands, and seals nothing but a terminal End.
+    pub log: DatabaseLog,
+}
+
 /// A keeper that heard the segment's writer within the quiet window refuses the fence. That writer still restores.
 fn restore_fence_refused(error: WriteError) -> Anomaly {
     match error {
@@ -1750,6 +1770,21 @@ impl DatabaseLog {
     pub fn for_restore(&self, claim: &RestoreClaim<'_>) -> ReadResult<Self> {
         let registers = self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
         let turn = claim.turn(registers, &self.db)?;
+        self.under(registers, turn)
+    }
+
+    /// The parked base under the restore that hides this database's head, for a Drop. `None` when no restore hides it.
+    /// It asks no keeper and changes nothing.
+    pub async fn hidden_base(&self) -> Result<Option<HiddenBase>> {
+        let Some(registers) = &self.scoped_heads else { return Ok(None) };
+        let Some((retry, base, turn)) = registers.ending(&self.db).await.map_err(crate::log_anomaly)? else { return Ok(None) };
+        self.check_head(&base.head.value).map_err(crate::log_anomaly)?;
+        let log = self.under(registers, turn).map_err(crate::log_anomaly)?;
+        Ok(Some(HiddenBase { retry, base, log }))
+    }
+
+    /// This log with every head read and every seal under `turn`.
+    fn under(&self, registers: &Arc<ScopedHeadRegisters>, turn: RestoreTurn) -> ReadResult<Self> {
         let input = turn.register_input();
         let native = Arc::new(registers.restore_log(&turn.db, input.clone())?);
         Ok(Self {
@@ -2090,7 +2125,9 @@ impl DatabaseLog {
     async fn prepare_terminal_at(&self, version: HeadVersion, next: Next, evidence: Bytes) -> WriteResult<SealEnvelope> {
         let registers = self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
         let Next::End(ending) = &next else { return Err(Refusal::InvalidBasis.into()); };
-        let observed = registers.read(&self.db, None).await?;
+        // A restore's own turn ends nothing, so an ordinary End waits for it.
+        let ending = self.restore.as_ref().filter(|turn| turn.ends());
+        let observed = registers.read(&self.db, ending).await?;
         check_seal_predecessor(&observed.head, version)?;
         self.require_open_seal(&observed.head).await?;
         let mut annex = self.read_annex(&observed.head).await?;

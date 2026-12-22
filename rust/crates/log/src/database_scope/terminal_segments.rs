@@ -8,6 +8,7 @@ use super::{
 
 pub enum TerminalSegments {
     Unconfirmed,
+    /// Nobody answers this any more. The ledger still matches it, and both go together.
     Empty,
     Local { segments: Vec<TerminalSegment>, ended: EndedLog },
 }
@@ -95,12 +96,10 @@ impl DatabaseLog {
         }
         let mut segment = match (cause, basis) {
             (EndCause::Terminal { last: Some(last), .. }, _) => Some(LocalLink::Opened(SegmentRef::new((**last).clone()))),
-            (EndCause::Terminal { last: None, .. }, RootBasis::Empty) if end == Lsn(0) => {
-                return Ok(TerminalSegments::Empty);
-            }
-            (EndCause::Terminal { last: None, .. }, RootBasis::Fork { cap, .. }) if *cap == end => {
-                return Ok(TerminalSegments::Empty);
-            }
+            // The chain has no segment of its own, but the database can still have keys: a restore of the parked birth that was
+            // cancelled, given up or ended with the database installed a segment that no public head ever named.
+            (EndCause::Terminal { last: None, .. }, RootBasis::Empty) if end == Lsn(0) => None,
+            (EndCause::Terminal { last: None, .. }, RootBasis::Fork { cap, .. }) if *cap == end => None,
             (EndCause::Terminal { last: None, .. } | EndCause::Split { .. }, RootBasis::Checkpoint(checkpoint))
                 if checkpoint.db.same_database(&self.db) && checkpoint.through == end =>
             {

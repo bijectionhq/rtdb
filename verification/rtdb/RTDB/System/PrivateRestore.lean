@@ -40,6 +40,17 @@ claim is weaker than for a cancel. `given_up_restore_keeps` says that every othe
 
 A restore whose receipt is stored and whose head is not parked is not given up. It waits for its keepers.
 
+## A database that is ended under a restore
+
+A Drop can end the database while the restore stands (`DatabaseLog::hidden_base`). For everybody else that is the
+ordinary End of the parked base. It needs no fence, whatever state the restore is in. `ended_restore_keeps_answers` says
+that every record that a caller was told of is in the image at the cut of the End.
+
+| Premise | What supplies it |
+| --- | --- |
+| No caller was told of a record above the base (`unanswered`) | As for a restore that is given up: only an exposure answers. The End replaces exactly the marked object that it was judged on (`restore::ends`), so no exposure came before it. |
+| No exposure comes after it | Read from the code. Without the mark `expose_restore` answers Busy, and nothing marks a head that ended. |
+
 ## A restore that publishes
 
 Its execution has the working head as its register, from the claim on. The publication changes nothing in that
@@ -207,6 +218,64 @@ theorem given_up_restore_keeps_answers {v : _root_.Logkeeper.NativeRun.Trace Nat
   · rw [same] at told
     exact absurd told (unanswered q above)
 
+/-! ## The End over a pending restore -/
+
+/-- The instant at which the database ended under a restore. The view can stand anywhere but at an End of its own. -/
+structure EndedOver (v : _root_.Logkeeper.NativeRun.Trace Nat W R X) (claim ending through : Nat) (root : Nat → R) :
+    Prop where
+  order : claim ≤ ending
+  parked : (v.state claim).head = .cold through root
+  open_ : (v.state ending).head ≠ .done
+
+/-- The parked image has every committed record at or below its cut, on any segment that the view installed. -/
+theorem base_keeps (hash : ChainInjective H) {a s u : Sys Nat W R X} (reach : Reachable H d0 a)
+    {through : Nat} {root : Nat → R} (parked : a.head = .cold through root) (view : Steps H d0 a s)
+    (open_ : s.head ≠ .done) (late : Steps H d0 s u) {T time q : Nat} (installed : s.installed T = some time)
+    (committed : Committed u T q) (positive : 0 < q) (low : q ≤ through) : root q = u.log T q := by
+  have first := (reachable_inv hash reach).head_ok
+  unfold HeadOk at first
+  rw [parked] at first
+  obtain ⟨start, image, _⟩ := first
+  have began : history a = a.hist := by unfold history; rw [parked]
+  have reached := view.reachable reach
+  have inv := reachable_inv hash reached
+  have grown := (history_kept hash reach view).1
+  have held : root q = history s q := by
+    rw [(history_kept hash reach view).2 q positive (by omega), began]
+    exact image q positive low
+  rcases inv.current_or_sealed installed with here | ⟨sr, closed⟩ | ⟨L, lost⟩
+  · have ok := inv.head_ok
+    unfold HeadOk at ok
+    rw [here] at ok
+    obtain ⟨_, _, ⟨g, gen, base⟩, _⟩ := ok
+    have now : history s = s.log T := by unfold history; rw [here]
+    have floor := inv.wlen_base T g gen
+    rw [held, now]
+    exact (late.keeps_written gen (by omega)).1.symm
+  · obtain ⟨still, same, _⟩ := sealed_prefix_is_history hash reached closed late
+    have within := (reachable_inv hash (late.reachable reached)).committed_le_E still committed
+    obtain ⟨agrees, _⟩ := inv.history_agree closed
+    exact held.trans ((agrees q positive within).trans (same q positive within).symm)
+  · exact absurd (inv.lost_ok T L lost).1 open_
+
+/-- **An End under a restore loses no answered record.** `e` is the End or any later instant, so this covers a restore
+that still runs, and keepers that come back. -/
+theorem ended_restore_keeps_answers {v : _root_.Logkeeper.NativeRun.Trace Nat W R X} {c : CallsAt Nat Nat W R D X}
+    {G : Nat → Ledger Nat R X} {claim ending through e : Nat} {root : Nat → R}
+    (ended : EndedOver v claim ending through root) (back : Backed H d0 v c) (b : Built H d0 v e G) (later : ending ≤ e)
+    (answered : Nat → Nat → Prop) (unanswered : ∀ T q, through < q → ¬ answered T q) {T q : Nat} (told : answered T q)
+    (installed : ∃ time, (v.state ending).installed T = some time) (committed : Committed (v.state e) T q)
+    (positive : 0 < q) : q ≤ through ∧ root q = (v.state e).log T q := by
+  by_cases low : q ≤ through
+  · obtain ⟨time, was⟩ := installed
+    obtain ⟨time', there⟩ := (b.fits ending later).is_installed was
+    exact ⟨low, base_keeps (a := _root_.Logkeeper.NativeRun.dress (v.state claim) (G claim))
+      (s := _root_.Logkeeper.NativeRun.dress (v.state ending) (G ending))
+      (u := _root_.Logkeeper.NativeRun.dress (v.state e) (G e)) back.hash
+      (b.reachable (Nat.le_trans ended.order later)) ended.parked (b.between ended.order later) ended.open_
+      (b.between later (Nat.le_refl e)) there committed positive low⟩
+  · exact absurd told (unanswered T q (by omega))
+
 /-- Negative control: a fence of another private segment at the same base admits no cancel. -/
 example : cancels (7, 5) (8, 5) 4 true true = false := by decide
 
@@ -218,5 +287,7 @@ example : cancels (7, 5) (7, 5) 5 true true = false := by decide
 #print axioms cancelled_restore_keeps
 #print axioms given_up_restore_keeps
 #print axioms given_up_restore_keeps_answers
+#print axioms base_keeps
+#print axioms ended_restore_keeps_answers
 
 end RTDB.System.PrivateRestore

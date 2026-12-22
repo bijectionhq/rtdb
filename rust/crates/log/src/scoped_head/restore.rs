@@ -309,6 +309,37 @@ pub(super) fn owns(
 /// A private append is either an ordinary dependency stamp or a
 /// masking restore. Both add exactly one physical position. The
 /// parked image determines which evidence is required.
+/// The input of a turn that ends the database at the parked base. It is the revision of the marked object that the turn was
+/// read from, which no later object repeats. A [`TURN`] has another length, so neither passes for the other.
+pub(super) const ENDING: usize = HEADER_SIZE;
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> fits(bytes@),
+        out matches Some(input) ==> input@ == bytes@.subrange(21, 37),
+))]
+pub(super) fn issue_end(bytes: &[u8]) -> Option<&[u8]> {
+    decode(bytes)?;
+    let start = RESTORE_TAG.len() + 1;
+    Some(&bytes[start..start + ENDING])
+}
+
+/// Whether `bytes` is the marked object that `input` was issued for. The restore may have moved since then, and its next
+/// step raised the revision.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (fits(bytes@) && input@ == bytes@.subrange(21, 37)),
+))]
+pub(super) fn ends(bytes: &[u8], input: &[u8]) -> bool {
+    let Some(revision) = issue_end(bytes) else { return false; };
+    let equal = input == revision;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if equal { assert(input@ =~= revision@); }
+        if input@ == revision@ { assert(equal); }
+    }
+    equal
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct Parked {
     pub version: u64,

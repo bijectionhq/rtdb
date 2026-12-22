@@ -1664,6 +1664,27 @@ fn two_restore_segments<I>(
     (numeric, earlier, later)
 }
 
+/// Every write over the marked object raises its revision, so the input of an End that was judged on an earlier object does
+/// not name a later one. A restore that moved in between keeps its head.
+proof fn an_end_names_one_object(judged: Seq<u8>, later: Seq<u8>)
+    requires judged.len() >= 37, later.len() >= 37, revision::number(judged) < revision::number(later),
+    ensures judged.subrange(21, 37) != later.subrange(21, 37),
+{
+    let (first, second) = (judged.subrange(21, 37), later.subrange(21, 37));
+    if first == second {
+        assert forall|i: int| 0 <= i < 16 implies judged[21 + i] == later[21 + i] by {
+            assert(first[i] == judged[21 + i] && second[i] == later[21 + i]);
+        }
+        assert forall|i: int| 0 <= i < 8 implies judged.skip(21)[i] == later.skip(21)[i]
+            && judged.skip(29)[i] == later.skip(29)[i] by {
+            assert(judged[21 + i] == later[21 + i] && judged[21 + (i + 8)] == later[21 + (i + 8)]);
+        }
+        assert(big_endian::value(judged.skip(21)) == big_endian::value(later.skip(21)));
+        assert(big_endian::value(judged.skip(29)) == big_endian::value(later.skip(29)));
+        assert(false);
+    }
+}
+
 /// The persisted signed batch survives the Logkeeper wire unchanged.
 fn signed_batch(batch: &BatchSeal) -> (held: BatchSeal)
     ensures held == *batch,

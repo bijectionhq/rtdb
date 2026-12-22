@@ -696,6 +696,106 @@ async fn another_node_ends_a_restore_only_when_the_fence_shows_its_segment_empty
     }
 }
 
+/// A database whose head a restore hides can be ended whatever the restore's keepers say. The End takes the whole marked
+/// object, so the restore, its finisher and its release all find nothing afterwards.
+#[tokio::test(start_paused = true)]
+async fn a_drop_ends_the_database_over_a_committed_restore_without_its_keepers() {
+    use crate::head_annex::ControlKind;
+    use logkeeper_contract::{Lsn, Record};
+
+    let cell = CellId::new("cell").unwrap();
+    let pool = logkeeper_testkit::test_pool("pool");
+    let keepers = MemoryKeepers::new(3, 3, 1000).in_cell(cell.clone()).unwrap();
+    let tier = tier(&keepers, &cell, &pool, &cell);
+    let registers = tier.scoped_heads();
+    let log = crate::PoolLog::new(tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell, pool })
+        .with_scoped_heads(registers.clone()).database(uuid::Uuid::from_u128(83));
+    let cold = log.create(Bytes::from_static(b"root")).await.unwrap();
+    let epoch = log.observe_head().await.unwrap().writer_epoch;
+    assert!(log.hidden_base().await.unwrap().is_none(), "no restore hides the head");
+
+    let (_, _, claim) = registers.begin_restore(&log.db, cold.version, [9; 32], epoch).await.unwrap();
+    let private = log.for_restore(&claim).unwrap();
+    let Sealed::Hot { writer, .. } = private.seal(cold.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap()
+        else { panic!("expected the private segment"); };
+    let segment = writer.segment().clone();
+    writer.send(segment.genesis.base, vec![Record::plain(Bytes::from_static(b"private"), [3; 32])]).unwrap().await.unwrap();
+    drop(writer);
+    tokio::time::sleep(2 * Q).await;
+    let committed = log.end_unrecorded_restore().await.unwrap().expect("the record is committed");
+    for member in &segment.genesis.members { keepers.stop(member.keeper); }
+
+    let hidden = log.hidden_base().await.unwrap().expect("a restore hides the head");
+    assert_eq!((hidden.retry, &hidden.base.head, hidden.base.writer_epoch), ([9; 32], &cold, epoch));
+    let end = crate::terminal::drop_seal(Lsn(0));
+    let order = Bytes::from(serde_json::json!({"predecessor": cold.version.0}).to_string());
+    for refused in [&log, &private] {
+        assert!(matches!(refused.seal_terminal_at(cold.version, end.clone(), order.clone()).await,
+            Err(WriteError::Definite(Refusal::Busy))), "only the ending turn passes the mark");
+    }
+    assert!(matches!(hidden.log.seal(cold.version, Next::Hot { checkpoint: None, last_allowed: None }).await,
+        Err(WriteError::Definite(Refusal::Busy))), "the ending turn opens no writer");
+
+    let ended = hidden.log.seal_terminal_at(cold.version, end.clone(), order.clone()).await.unwrap().into_head();
+    assert_eq!(ended.version.0, cold.version.0 + 1);
+    assert_eq!(ended.value.recorded(), Lsn(0), "the End is at the cut of the base, below the restore's record");
+    assert_eq!(log.head().await.unwrap(), ended);
+    assert!(log.hidden_base().await.unwrap().is_none());
+
+    // The reply can be lost. The same log then shows the End and whose order it selected.
+    let after = hidden.log.observe_head().await.unwrap();
+    assert_eq!(after.head, ended);
+    assert_eq!(registers.read_control_record(&log.db, &after.head.annex, ControlKind::Terminal).await.unwrap(), order);
+    assert!(hidden.log.seal_terminal_at(cold.version, end, order).await.is_err(), "one End is written once");
+
+    // The finisher, the restore and a late release each compare the object they read.
+    assert_eq!(private.head().await, Err(Refusal::Busy));
+    assert!(committed.finish_giving_up().await.is_err());
+    assert_eq!(claim.give_up().await, Err(Refusal::Busy));
+    assert_eq!(log.head().await.unwrap(), ended);
+    assert!(log.installed_keepers().await.unwrap().iter().any(|kept| kept.segment == segment.id),
+        "the disposal of the ended log finds the restore's segment on record");
+}
+
+/// The ending turn names one object. A restore that took a step, was cancelled, or was cancelled and begun again since the
+/// Drop was judged leaves it nothing to end.
+#[tokio::test(start_paused = true)]
+async fn a_drop_over_a_restore_that_moved_or_went_changes_nothing() {
+    use logkeeper_contract::Lsn;
+
+    let cell = CellId::new("cell").unwrap();
+    let pool = logkeeper_testkit::test_pool("pool");
+    let keepers = MemoryKeepers::new(3, 3, 1000).in_cell(cell.clone()).unwrap();
+    let tier = tier(&keepers, &cell, &pool, &cell);
+    let registers = tier.scoped_heads();
+    let log = crate::PoolLog::new(tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell, pool })
+        .with_scoped_heads(registers.clone()).database(uuid::Uuid::from_u128(84));
+    let cold = log.create(Bytes::from_static(b"root")).await.unwrap();
+    let epoch = log.observe_head().await.unwrap().writer_epoch;
+    let end = crate::terminal::drop_seal(Lsn(0));
+    let order = Bytes::from(serde_json::json!({"predecessor": cold.version.0}).to_string());
+
+    let (_, _, claim) = registers.begin_restore(&log.db, cold.version, [9; 32], epoch).await.unwrap();
+    let judged = log.hidden_base().await.unwrap().unwrap();
+    claim.cancel_unstarted().await.unwrap();
+    assert!(matches!(judged.log.seal_terminal_at(cold.version, end.clone(), order.clone()).await,
+        Err(WriteError::Definite(Refusal::HeadMoved { .. }))), "without the mark the ordinary End decides");
+    assert_eq!(log.head().await.unwrap(), cold);
+
+    let (_, _, claim) = registers.begin_restore(&log.db, cold.version, [9; 32], epoch).await.unwrap();
+    assert!(matches!(judged.log.seal_terminal_at(cold.version, end.clone(), order.clone()).await,
+        Err(WriteError::Definite(Refusal::Busy))), "the same request over the same base is another mark");
+
+    let judged = log.hidden_base().await.unwrap().unwrap();
+    let private = log.for_restore(&claim).unwrap();
+    let Sealed::Hot { head, .. } = private.seal(cold.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap()
+        else { panic!("expected the private segment"); };
+    assert!(matches!(judged.log.seal_terminal_at(cold.version, end, order).await,
+        Err(WriteError::Definite(Refusal::Busy))), "the restore took a step");
+    assert_eq!(private.head().await.unwrap(), head);
+    assert_eq!(log.head().await, Err(Refusal::Busy));
+}
+
 #[tokio::test(start_paused = true)]
 async fn only_the_public_resume_can_install_and_replay_after_a_restore_withdraws() {
     use crate::database_scope::ResumeSeat;

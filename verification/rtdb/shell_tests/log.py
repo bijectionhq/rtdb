@@ -930,10 +930,10 @@ class LogShellTests(ShellCase):
             ("a retry reads the original receipt position", "self.cut_lsn(receipt.basis.version()).map_err(Anomaly::with_prior_use_unknown)?",
              "self.cut_lsn(receipt.basis.position() + 1).map_err(Anomaly::with_prior_use_unknown)?"),
             ("the readback takes the head and annex from the requested database key",
-             "let reads_base = matches!(view, HeadView::RestoreBasis(_)) && restore::marked(bytes);",
+             "let reads_base = view.base_of().is_some() && restore::marked(bytes);",
              "let reads_base = false;"),
             ("a private restore exposes the original basis or a working head for its own turn",
-             "restore::select(bytes, matches!(view, HeadView::RestoreBasis(_)))",
+             "restore::select(bytes, view.base_of().is_some())",
              "restore::select(bytes, true)"),
             ("a private restore exposes the original basis or a working head for its own turn",
              "turn.is_none_or(|t| t.db == head.db)", "true"),
@@ -991,6 +991,20 @@ class LogShellTests(ShellCase):
         for original, replacement in (
             ("let base = restore::unstarted(self.object.bytes())", "let base = Some(self.object.bytes().as_ref())"),
             ("&self.object, self.object.bytes().slice_ref(base)", "&self.object, self.object.bytes().clone()"),
+        ):
+            self.check_rejected_replacements("scoped-head-cas", law, original, (replacement,))
+
+    def test_an_end_over_a_hidden_restore_replaces_only_the_object_it_was_judged_on(self):
+        law = ("an End over a hidden restore replaces the exact marked object it was judged on, from the parked base, "
+               "and nothing else passes under that turn")
+        for original, replacement in (
+            ("envelope.recovery().is_some() || !matches!(envelope.next(), Next::End(Ending::Terminal { .. }))",
+             "envelope.recovery().is_some()"),
+            ("&& turn.ends() && restore::marked(bytes) && !restore::ends(bytes, &turn.input)",
+             "&& turn.ends() && !restore::marked(bytes)"),
+            ("if ending && !prior.is_some_and(restore::marked) { return Err(RegisterError::Lost); }", ""),
+            ("restore::select(prior, ending)", "restore::select(prior, false)"),
+            ("if (prior.is_some_and(restore::marked) && !ending)", "if false"),
         ):
             self.check_rejected_replacements("scoped-head-cas", law, original, (replacement,))
 
@@ -1460,9 +1474,12 @@ class LogShellTests(ShellCase):
     def test_a_terminal_seal_checks_its_predecessor_and_keeps_the_held_bound(self):
         for law, original, mutants in (
             ("a successor or split End never rebases the exact evidence predecessor",
-             ("let observed = registers.read(&self.db, None).await?;\n"
+             ("let observed = registers.read(&self.db, ending).await?;\n"
               "        check_seal_predecessor(&observed.head, version)?;"),
-             ("let observed = registers.read(&self.db, None).await?;",)),
+             ("let observed = registers.read(&self.db, ending).await?;",)),
+            ("a successor or split End never rebases the exact evidence predecessor",
+             "let ending = self.restore.as_ref().filter(|turn| turn.ends());",
+             ("let ending = self.restore.as_ref();",)),
             ("a successor or split End never rebases the exact evidence predecessor",
              "self.heads.replace(Route::EndHeld(held), envelope).await",
              ("self.heads.replace(Route::End, envelope).await",)),
