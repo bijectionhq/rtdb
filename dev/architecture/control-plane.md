@@ -1399,8 +1399,9 @@ The sealed `Probe` routes return fixed HTTP responses and have no access to the 
 
 A cell deploys as one cell root and one root per pool (round 28 G2): `aws/terraform/rtdb-cell` holds the shared identity (cell CA and issuance function), the registers bucket and its control role, the storage domain, the keepers (Logkeeper's `logkeeper-cluster`, composed and placed by zone) and the edge; each pool is its own `aws/terraform/rtdb-pool` root, applied by Control over the cell root's `pool_contract` output.
 Before starting a pool, the home control role records its `PoolDomain` binding with `rtdb bind-pool-domain`.
-The binding names the storage domain, its object store and both key stores, and every node, worker and follower compares it with its own document before it opens any of them.
-Only `rtdb move-domain-media` changes the names, for all pools of the domain at once and after every process of them ended.
+The binding names the storage domain, and one record of the domain names its object store and both key stores for all of its pools.
+Every node, worker and follower compares both with its own document before it opens any of them.
+Only `rtdb move-domain-media` replaces the domain's record, after every process of every pool bound to the domain ended.
 The issuer reads the binding on each issuance or renewal and requires the cell's configured storage domain.
 Both Terraform roots render head and annex access from that one domain.
 The home bucket matches a member task role to its pool tag, account, organization and cell OU.

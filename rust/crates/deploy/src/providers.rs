@@ -417,7 +417,7 @@ async fn bound_key_home(
     bound: &Bound<'_>, records: &rtdb_cell_records::records::ControlRecords, scope: &PoolAddress,
 ) -> Result<KeyHomeMedia> {
     let pool = rtdb_cell_records::pool_name::data_pool(scope.pool.as_str())?;
-    records.confirm_pool_domain(&pool, &bound.deployment().binding()).await?;
+    records.confirm_pool_domain(&pool, &bound.deployment().binding()?).await?;
     key_home(bound).await
 }
 
@@ -439,7 +439,7 @@ pub async fn domain_media(bound: &Bound<'_>, key_home: &KeyHomeMedia, scope: &Po
     Ok(DomainMedia {
         storage: StorageMedia {
             domain,
-            opened: bound.deployment().binding(),
+            opened: bound.deployment().binding()?,
             objects,
             recovery_history,
             // A node over a storage domain disposes of its databases' key series, so it holds the retirement.
@@ -465,7 +465,7 @@ pub async fn worker_storage_media(bound: &Bound<'_>, key_home: &KeyHomeMedia, sc
     };
     Ok(StorageMedia {
         domain,
-        opened: bound.deployment().binding(),
+        opened: bound.deployment().binding()?,
         objects,
         recovery_history: None,
         keys: Keys::Shared(Arc::new(key_home::key_service(bound).await?)),

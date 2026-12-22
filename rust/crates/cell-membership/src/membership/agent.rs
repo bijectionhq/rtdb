@@ -22,7 +22,7 @@ use async_trait::async_trait;
 use parking_lot::Mutex;
 use logkeeper_contract::effects::WallClock;
 use rtdb_log::append_capacity::AppendCapacity;
-use rtdb_identity::issuer_records::PoolDomainRecord;
+use rtdb_identity::issuer_records::StorageBinding;
 use rtdb_store::register::{Db, NodeId, Pool};
 use rtdb_blob::Tag;
 use rtdb_store::register::CasOutcome;
@@ -131,7 +131,7 @@ pub struct MembershipAgent {
     records: ControlRecords,
     drain: Arc<dyn DisplacedDrain>,
     /// The storage domain and media this process opened, which its pool must still be bound to once it is advertised.
-    opened: Option<PoolDomainRecord>,
+    opened: Option<StorageBinding>,
     state: Mutex<PresenceState>,
     /// One advertisement write at a time, so none sends a record built before a later one landed. `true` once this
     /// process withdrew its record: it never advertises again.
@@ -179,7 +179,7 @@ impl MembershipAgent {
     }
 
     /// Has [`Self::run`] confirm, after the first advertisement, that the pool is still bound to what this process opened.
-    pub fn with_opened(mut self, opened: PoolDomainRecord) -> Self {
+    pub fn with_opened(mut self, opened: StorageBinding) -> Self {
         self.opened = Some(opened);
         self
     }
@@ -483,7 +483,7 @@ mod tests {
     #[tokio::test]
     async fn a_process_stops_where_the_media_it_opened_are_no_longer_its_pools() {
         let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
-        let (pool, node, opened) = (Pool::new("p1"), NodeId::new("n1"), PoolDomainRecord::in_memory("d1"));
+        let (pool, node, opened) = (Pool::new("p1"), NodeId::new("n1"), StorageBinding::in_memory("d1"));
         let drain = Arc::new(RecordingDrain(AtomicBool::new(false)));
         let agent = Arc::new(MembershipAgent::new(
             rtdb_effects::system::entropy().as_ref(), rtdb_effects::system::wall(), pool.clone(), node.clone(), "z1".into(),

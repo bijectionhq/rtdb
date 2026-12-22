@@ -95,7 +95,7 @@ async fn run_move<L>(
 ) -> Result<(LifecycleOutcome, Versioned<Head>)> {
     let records = registers.control_records();
     for pool in [source.acts.pool(), destination.acts.pool()] {
-        records.bind_pool_domain(pool, &rtdb_identity::issuer_records::PoolDomainRecord::in_memory("one")).await?;
+        records.bind_pool_domain(pool, &rtdb_identity::issuer_records::StorageBinding::in_memory("one")).await?;
     }
     let dispatch = Arc::new(MoveDispatch {
         source: source.acts.clone(), destination: destination.acts.clone(), source_log: source.log.clone(),
@@ -329,7 +329,7 @@ impl StoppedMove {
         let db = created(&registers, &x, "n").await;
         let records = registers.control_records();
         for pool in [&a, &b] {
-            records.bind_pool_domain(pool, &rtdb_identity::issuer_records::PoolDomainRecord::in_memory("one")).await.unwrap();
+            records.bind_pool_domain(pool, &rtdb_identity::issuer_records::StorageBinding::in_memory("one")).await.unwrap();
         }
         let dispatch = Arc::new(StoppingDispatch { source: x.acts.clone(), destination: y.acts.clone(), stop: Mutex::new(stop) });
         let desk = LifecycleDesk::new(&rtdb_effects::system::effects(), x.acts.cell().clone(), records.clone(), HistoryPolicy::default(),

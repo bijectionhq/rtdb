@@ -554,7 +554,7 @@ async fn a_storage_domain_over_a_shared_key_service_is_refused_for_want_of_the_k
         .unwrap();
     let media = StorageMedia {
         domain: rtdb_keys::bucket::StorageDomain::new("pool-a").unwrap(),
-        opened: rtdb_identity::issuer_records::PoolDomainRecord::in_memory("pool-a"),
+        opened: rtdb_identity::issuer_records::StorageBinding::in_memory("pool-a"),
         objects: OpenedObjects { opened, retirement: Some(Arc::new(retirement)) },
         keys: Keys::Shared(Arc::new(rtdb_keys::memory::LocalKeyService::new(rtdb_effects::system::entropy()))),
         key_home: Arc::new(keyhome::KeyHome::open("pool-a",

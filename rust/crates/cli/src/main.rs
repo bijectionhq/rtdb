@@ -129,9 +129,7 @@ async fn run(arguments: Vec<String>) -> Result<()> {
         ).await,
         "move-domain-media" => {
             let from = arguments.document("from")?;
-            providers::move_domain_media(
-                &from.deployment, &arguments.config()?.deployment, arguments.required("pools")?.split(','), &effects,
-            ).await
+            providers::move_domain_media(&from.deployment, &arguments.config()?.deployment, &effects).await
         }
         "pool-domains" => {
             let bindings = providers::pool_domains(
@@ -312,8 +310,8 @@ async fn due_signing_key(arguments: &Arguments, effects: &rtdb_effects::Effects)
     let bound = providers::Bound::open(&config.deployment, effects.clone()).await?;
     let space = providers::register_store(&bound).await?;
     let records = rtdb_cell_records::records::ControlRecords::new(space.clone());
-    if records.pool_domain(&pool).await?.is_some_and(|bound| bound != config.deployment.binding()) {
-        return Err(usage("The configuration names another storage domain or other media than the pool".into()));
+    if records.pool_domain(&pool).await?.is_some() {
+        records.confirm_pool_domain(&pool, &config.deployment.binding()?).await?;
     }
     let keys = providers::key_home(&bound).await?.due_signing_keys(&scope.cell, &scope.pool)?;
     rtdb_cell_records::grant_roots::GrantRoots::new(space, rtdb_cell::peer::own_cell(&scope)).activate_signer(&pool, version, &keys).await

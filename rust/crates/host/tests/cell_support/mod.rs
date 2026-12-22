@@ -551,7 +551,7 @@ impl Cell {
         let records = self.registers.control_records();
         let class = rtdb_cell_records::pool_class::PoolClass::parse("standard")?;
         records.bind_pool_class(&pool, &class).await?;
-        let domain = rtdb_identity::issuer_records::PoolDomainRecord::in_memory(node.storage().domain_name());
+        let domain = rtdb_identity::issuer_records::StorageBinding::in_memory(node.storage().domain_name());
         records.bind_pool_domain(&pool, &domain).await?;
         let effects = rtdb_effects::system::effects();
         let dialer = peer::Dialer::new(
@@ -703,7 +703,7 @@ impl Cell {
             usize::try_from(databases.opener.settings().cache_bytes).unwrap_or(usize::MAX),
             options.admission.max_open,
         );
-        let opened = rtdb_identity::issuer_records::PoolDomainRecord::in_memory(DOMAIN);
+        let opened = rtdb_identity::issuer_records::StorageBinding::in_memory(DOMAIN);
         self.registers.control_records().bind_pool_domain(&pool, &opened).await?;
         let agent = Agent::new(AgentParts {
             network,

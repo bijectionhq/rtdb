@@ -344,8 +344,8 @@ impl MemoryMedia {
         Ok((identity, Certification::Renewed(renewal)))
     }
 
-    fn binding(&self) -> rtdb_identity::issuer_records::PoolDomainRecord {
-        rtdb_identity::issuer_records::PoolDomainRecord::in_memory(self.key_home.domain().as_str())
+    fn binding(&self) -> rtdb_identity::issuer_records::StorageBinding {
+        rtdb_identity::issuer_records::StorageBinding::in_memory(self.key_home.domain().as_str())
     }
 
     async fn registered_log_pool(&self, name: &str) -> Result<logkeeper_contract::PoolId> {

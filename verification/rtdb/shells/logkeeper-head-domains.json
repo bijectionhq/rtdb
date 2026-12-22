@@ -94,7 +94,7 @@
         "rust/crates/deploy/src/providers.rs"
       ],
       "require": {
-        "no medium of a domain opens before the pool is bound to the names in the document": "records\\.confirm_pool_domain\\(&pool, &bound\\.deployment\\(\\)\\.binding\\(\\)\\)\\.await\\?;\\s*key_home\\(bound\\)\\.await\\s*\\}"
+        "no medium of a domain opens before the pool is bound to the names in the document": "records\\.confirm_pool_domain\\(&pool, &bound\\.deployment\\(\\)\\.binding\\(\\)\\?\\)\\.await\\?;\\s*key_home\\(bound\\)\\.await\\s*\\}"
       }
     },
     {
@@ -110,7 +110,8 @@
         "rust/crates/cell-records/src/records/domain_media.rs"
       ],
       "require": {
-        "the old names are gone before the processes are listed, and the new ones are bound last": "bindings\\.delete_tagged\\([\\s\\S]*?self\\.require_stopped\\(pool\\)[\\s\\S]*?self\\.bind_pool_domain\\(pool, from\\)[\\s\\S]*?self\\.bind_pool_domain\\(pool, to\\)\\.await\\?; \\}\\s*Ok\\(\\(\\)\\)"
+        "the old names are gone before the pools and their processes are listed, and the new ones are bound last": "medias\\.delete_tagged\\([\\s\\S]*?for pool in self\\.bound_pools\\(domain\\)\\.await\\? \\{\\s*if let Err\\(running\\) = self\\.require_stopped\\(&pool\\)\\.await \\{\\s*self\\.bind_media\\(from\\)\\.await\\?;\\s*return Err\\(running\\);\\s*\\}\\s*\\}\\s*self\\.bind_media\\(to\\)\\.await\\s*\\}",
+        "a domain without media that has pools takes none but by its move": "if self\\.domain_media\\(&binding\\.domain\\)\\.await\\?\\.is_none\\(\\) \\{\\s*let pools = self\\.bound_pools\\(&binding\\.domain\\)\\.await\\?;\\s*if !pools\\.is_empty\\(\\) \\{\\s*return Err\\(refused"
       }
     }
   ]

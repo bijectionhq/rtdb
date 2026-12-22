@@ -25,7 +25,7 @@ Usage: rtdb --build-info\n\
        rtdb destroyed-keeper-store --config FILE --cell CELL --keeper UUID --store UUID --statement TEXT\n\
        rtdb destroyed-region OPERATOR --control ADDR --db-id DATABASE --lost-cell CELL --loss UUID --statement TEXT\n\
        rtdb bind-pool-domain --config FILE --pool POOL\n\
-       rtdb move-domain-media --from FILE --config FILE --pools POOL[,POOL...]\n\
+       rtdb move-domain-media --from FILE --config FILE\n\
        rtdb pool-domains --config FILE --pools POOL[,POOL...]\n\
        rtdb iam-policy cell|pool\n\n\
 `run` runs the process its configuration document names: a node, worker, read follower, ingress (the edge) or control\n\
@@ -147,14 +147,17 @@ destroyed-region records for good that everything the lost cell CELL stored is d
 images in every region, its log on the keepers and the keys of each. DATABASE is a database of this cell whose family was\n\
 imported by the declared loss UUID. Every erase of a family imported by that loss waits for it, and RTDB cannot check it:\n\
 a false statement makes erase receipts false. Control signs it. A second loss needs a statement of its own.\n\
-bind-pool-domain binds the pool to the storage domain and to the names of its object store and both key stores, from the\n\
-deployment in FILE. A process whose document names others does not start. An edit of a document never changes the binding.\n\
+bind-pool-domain binds the pool to the storage domain of the deployment in FILE. The first pool of a domain also binds the\n\
+names of its object store and both key stores, once for all pools of the domain. A process whose document names others does\n\
+not start. An edit of a document never changes the binding.\n\
 move-domain-media gives a storage domain other media. Do this in order: stop every process of every pool of the domain; copy\n\
-each object and each key of both key stores under its own name; run the command, with --from the old document, --config the\n\
-new one and --pools every pool of the domain; start the pools with the new document. It refuses while a process of one of\n\
-them is advertised (settle_member states the end of a lapsed one), and then leaves the old media bound. If it stops halfway\n\
-no process of these pools starts until the same command completes. It does not check the copy.\n\
-On AWS, run it under the home control role before deploying the pool.\n\
+each object and each key of both key stores under its own name; run the command, with --from the old document and --config\n\
+the new one; start the pools with the new document. It finds every pool that is bound to the domain itself. It refuses while\n\
+a process of one of them is advertised (settle_member states the end of a lapsed one), and then leaves the old media bound.\n\
+If it stops halfway no process of the domain starts until the same command completes. It does not check the copy.\n\
+On AWS, run both commands under the home control role. move-domain-media deletes the record of the old media, which that role\n\
+may do only while the cell's Terraform input allow_domain_rebind is true. Without it the command is refused and changes\n\
+nothing. Set the input to false again after.\n\
 pool-domains reads each requested pool's binding and prints the cell's node_pools Terraform input as JSON.\n\
 The edge serves one TLS port (5432 in the cell Terraform deployment). Offer exactly one ALPN.\n\
 For pgwire use direct TLS (sslnegotiation=direct, ALPN postgresql) and name the pool by SNI.\n\
@@ -190,7 +193,7 @@ impl Arguments {
             "destroyed-keeper-store" => (&["config", "cell", "keeper", "store", "statement"], false),
             "destroyed-region" => (&["control", "db-id", "lost-cell", "loss", "statement"], true),
             "bind-pool-domain" => (&["config", "pool"], false),
-            "move-domain-media" => (&["config", "from", "pools"], false),
+            "move-domain-media" => (&["config", "from"], false),
             "pool-domains" => (&["config", "pools"], false),
             _ => return Err(usage(format!("Unknown command {command}"))),
         };

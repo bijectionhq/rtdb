@@ -555,7 +555,7 @@ impl ControlRecords {
             return Ok(());
         }
         Err(Anomaly::from_code(crate::errors::MOVE_DOMAIN, format!(
-            "Pool {source} serves {source_domain} and pool {destination} serves {destination_domain}: a move stays inside one domain and its media"
+            "Pool {source} serves {source_domain} and pool {destination} serves {destination_domain}: a move stays inside one domain"
         )))
     }
 

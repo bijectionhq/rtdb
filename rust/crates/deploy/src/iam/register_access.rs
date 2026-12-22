@@ -1,7 +1,7 @@
 //! Register-family metadata for grants and guards narrower than a grant class.
 
 use rtdb_cell_records::records::ControlFamily;
-use rtdb_identity::issuer_records::{PoolDomainRecord, accounts::CELL_ACCOUNTS};
+use rtdb_identity::issuer_records::{MediaNames, PoolDomainRecord, accounts::CELL_ACCOUNTS};
 use rtdb_log::scoped_head::HeadCensus;
 use rtdb_store::register::{GrantClass, RegisterFamily};
 
@@ -25,6 +25,13 @@ const POOL_BINDING: RegisterAccess = RegisterAccess {
     selection: RegisterSelection::Child(PoolDomainRecord::KEY_SUFFIX),
 };
 
+/// The media of the cell's storage domain.
+const DOMAIN_MEDIA: RegisterAccess = RegisterAccess {
+    family: MediaNames::FAMILY,
+    reach: Reach::Scope,
+    selection: RegisterSelection::Child(MediaNames::KEY_SUFFIX),
+};
+
 const WATERMARK: RegisterAccess = RegisterAccess {
     family: ControlFamily::ReceiptWatermark.declaration(),
     reach: Reach::EveryPool,
@@ -39,39 +46,42 @@ const fn cell_family(family: RegisterFamily) -> RegisterAccess {
     RegisterAccess { family, reach: Reach::Scope, selection: RegisterSelection::Descendants }
 }
 
-/// A worker reads its pool's binding before it opens any medium. Its class grants give it nothing of the family.
+/// Every pool's domain and the domain's media, which only the control role writes, once each.
+fn bindings() -> Vec<Resource> { vec![POOL_BINDING.resource(), DOMAIN_MEDIA.resource()] }
+
+/// A worker reads its pool's binding and the domain's media before it opens any medium. Its class grants give it neither.
 pub(super) fn worker() -> Statement {
     let own = RegisterAccess { reach: Reach::OwnPool, ..POOL_BINDING };
-    Statement::allow("WorkerReadPoolDomain".into(), vec!["s3:GetObject"], vec![own.resource()], None)
+    Statement::allow("WorkerReadPoolDomain".into(), vec!["s3:GetObject"], vec![own.resource(), DOMAIN_MEDIA.resource()], None)
 }
 
 pub(super) fn control() -> Vec<Statement> {
     [
-        ("ReadPoolDomain", &["s3:GetObject"][..], POOL_BINDING.resource(), None),
+        ("ReadPoolDomain", &["s3:GetObject"][..], bindings(), None),
         // The discovery of pools lists the scope of all pools at once, which no grant of a class within a pool covers.
-        ("ControlPoolList", &["s3:ListBucket"][..], Resource::Bucket, Some(Condition::Prefixes(vec![Resource::Root("registers/rtdb/pool/")]))),
-        ("BindPoolDomain", &["s3:PutObject"][..], POOL_BINDING.resource(), Some(Condition::CreateOnly)),
+        ("ControlPoolList", &["s3:ListBucket"][..], vec![Resource::Bucket], Some(Condition::Prefixes(vec![Resource::Root("registers/rtdb/pool/")]))),
+        ("BindPoolDomain", &["s3:PutObject"][..], bindings(), Some(Condition::CreateOnly)),
         ("ControlFenceLineage", &["s3:GetObject", "s3:PutObject", "s3:DeleteObject"][..],
-            cell_family(ControlFamily::FenceLineage.declaration()).resource(), None),
+            vec![cell_family(ControlFamily::FenceLineage.declaration()).resource()], None),
         ("ControlFenceInstallationRead", &["s3:GetObject"][..],
-            cell_family(ControlFamily::FenceInstallation.declaration()).resource(), None),
-        ("ControlFenceRecoveryHeads", &["s3:GetObject"][..], Resource::AllHeadObjects, None),
-        ("ControlTerminalHeadAnnex", &["s3:GetObject"][..], Resource::AllHeadAnnexes, None),
-        ("ControlFenceRecoveryList", &["s3:ListBucket"][..], Resource::Bucket, Some(Condition::Prefixes(vec![
+            vec![cell_family(ControlFamily::FenceInstallation.declaration()).resource()], None),
+        ("ControlFenceRecoveryHeads", &["s3:GetObject"][..], vec![Resource::AllHeadObjects], None),
+        ("ControlTerminalHeadAnnex", &["s3:GetObject"][..], vec![Resource::AllHeadAnnexes], None),
+        ("ControlFenceRecoveryList", &["s3:ListBucket"][..], vec![Resource::Bucket], Some(Condition::Prefixes(vec![
             Resource::Root(HeadCensus::PREFIX),
             RegisterAccess { selection: RegisterSelection::Exact, ..ENROLLMENT }.resource(),
             ENROLLMENT.resource(),
         ]))),
-        ("ControlTerminalPrincipalRevocationList", &["s3:ListBucket"][..], Resource::Bucket,
+        ("ControlTerminalPrincipalRevocationList", &["s3:ListBucket"][..], vec![Resource::Bucket],
             Some(Condition::Prefixes(vec![REVOCATION.resource()]))),
-    ].into_iter().map(|(sid, actions, resource, condition)| {
-        Statement::allow(sid.into(), actions.to_vec(), vec![resource], condition)
+    ].into_iter().map(|(sid, actions, resources, condition)| {
+        Statement::allow(sid.into(), actions.to_vec(), resources, condition)
     }).collect()
 }
 
 pub(super) fn break_glass() -> Vec<Statement> {
     vec![Statement::allow(
-        "BreakGlassDomainRebind".into(), vec!["s3:DeleteObject"], vec![POOL_BINDING.resource()], None,
+        "BreakGlassDomainRebind".into(), vec!["s3:DeleteObject"], bindings(), None,
     )]
 }
 
@@ -148,19 +158,19 @@ pub(super) fn cell_control_only_denials(family: RegisterFamily) -> Vec<Statement
 
 pub(super) fn bucket_denials() -> Vec<Statement> {
     let mut statements: Vec<_> = [
-        (&REVOCATION, "DenyForeignTerminalPrincipalRevocationWrites", Some("DenyTerminalPrincipalRevocationSwap"), Some("DenyTerminalPrincipalRevocationDelete")),
-        (&ACCOUNT, "DenyForeignMemberAccountWrites", None, Some("DenyMemberAccountDelete")),
-        (&WATERMARK, "DenyForeignReceiptWatermarkWrites", None, Some("DenyReceiptWatermarkRemoval")),
-        (&POOL_BINDING, "DenyForeignPoolDomainWrites", Some("DenyPoolDomainSwap"), None),
-    ].into_iter().flat_map(|(access, foreign, swap, delete)| {
+        (vec![REVOCATION.resource()], "DenyForeignTerminalPrincipalRevocationWrites", Some("DenyTerminalPrincipalRevocationSwap"), Some("DenyTerminalPrincipalRevocationDelete")),
+        (vec![ACCOUNT.resource()], "DenyForeignMemberAccountWrites", None, Some("DenyMemberAccountDelete")),
+        (vec![WATERMARK.resource()], "DenyForeignReceiptWatermarkWrites", None, Some("DenyReceiptWatermarkRemoval")),
+        (bindings(), "DenyForeignPoolDomainWrites", Some("DenyPoolDomainSwap"), None),
+    ].into_iter().flat_map(|(resources, foreign, swap, delete)| {
         let foreign_actions = match delete {
             Some(_) => vec!["s3:PutObject"],
             None => vec!["s3:PutObject", "s3:DeleteObject", "s3:DeleteObjectVersion"],
         };
         [
-            Some(Statement::deny(foreign, foreign_actions, vec![access.resource()], Condition::OutsideControl)),
-            swap.map(|sid| Statement::deny(sid, vec!["s3:PutObject"], vec![access.resource()], Condition::CompareAndSwap)),
-            delete.map(|sid| Statement::deny(sid, vec!["s3:DeleteObject", "s3:DeleteObjectVersion"], vec![access.resource()], None)),
+            Some(Statement::deny(foreign, foreign_actions, resources.clone(), Condition::OutsideControl)),
+            swap.map(|sid| Statement::deny(sid, vec!["s3:PutObject"], resources.clone(), Condition::CompareAndSwap)),
+            delete.map(|sid| Statement::deny(sid, vec!["s3:DeleteObject", "s3:DeleteObjectVersion"], resources.clone(), None)),
         ].into_iter().flatten()
     }).collect();
     let mut control_only = Vec::new();

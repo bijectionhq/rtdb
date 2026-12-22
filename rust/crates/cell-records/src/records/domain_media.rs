@@ -1,70 +1,116 @@
-//! The match of a process's media with its pool's binding, and the one way to give a storage domain other media.
+//! The media of a storage domain: one record for the whole domain, the check a process makes against it, and the one way to
+//! give the domain other media.
 //!
 //! A process and an operator that moves the media pass each other in opposite orders. The process advertises itself and then
-//! reads the binding. The operator takes the binding away and then lists the processes. So the operator finds the process,
-//! or the process finds its binding gone and stops.
-
-use std::collections::BTreeSet;
+//! reads the media. The operator takes the media's record away and then lists the pools and their processes. So the operator
+//! finds the process, or the process finds the record gone and stops.
 
 use rtdb_blob::DeleteOutcome;
-use rtdb_identity::issuer_records::PoolDomainRecord;
-use rtdb_store::register::Tagged;
+use rtdb_identity::issuer_records::{MediaNames, PoolDomainRecord, StorageBinding};
+use rtdb_store::register::{Domain, Register, Tagged};
 use rtdb_value::error::{Anomaly, Result};
 
-use super::{ControlRecords, MemberCensusRequest, Pool};
+use super::{ControlRecords, MemberCensusRequest, Pool, bind_once};
 
 impl ControlRecords {
-    /// Refuses `rtdb.directory/pool-domain` unless `pool` is bound to exactly `opened`, the domain and media a process of
-    /// it has opened or is about to open.
-    pub async fn confirm_pool_domain(&self, pool: &Pool, opened: &PoolDomainRecord) -> Result<()> {
+    fn domain_medias(&self) -> Register<MediaNames> { self.store.family(MediaNames::FAMILY) }
+
+    /// The media of a storage domain, or `None` where no pool was ever bound to it or a move of its media is not complete.
+    pub async fn domain_media(&self, domain: &Domain) -> Result<Option<MediaNames>> {
+        Ok(self.domain_medias().read(&MediaNames::key(domain)?).await?.map(|tagged| tagged.value))
+    }
+
+    /// Refuses `rtdb.directory/pool-domain` unless `pool` serves exactly the domain of `opened` and that domain has its
+    /// media, which a process of the pool has opened or is about to open.
+    pub async fn confirm_pool_domain(&self, pool: &Pool, opened: &StorageBinding) -> Result<()> {
         match self.pool_domain(pool).await? {
-            Some(bound) if bound == *opened => Ok(()),
-            Some(bound) => Err(refused(format!("Pool {pool} serves {bound}, and this process names {opened}"))),
-            None => Err(refused(format!("Pool {pool} has no storage domain binding"))),
+            Some(bound) if bound.domain == opened.domain => {}
+            Some(bound) => return Err(refused(format!("Pool {pool} serves {bound}, and this process names {opened}"))),
+            None => return Err(refused(format!("Pool {pool} has no storage domain binding"))),
+        }
+        match self.domain_media(&opened.domain).await? {
+            Some(media) if media == opened.media => Ok(()),
+            Some(media) => Err(refused(format!("Storage domain {} has {media}, and this process names {}", opened.domain, opened.media))),
+            None => Err(refused(format!("Storage domain {} has no media: a move of them is not complete", opened.domain))),
         }
     }
 
-    /// Gives a storage domain the media of `to` in place of those of `from`, for `pools`, which are all of its pools. The
-    /// operator has stopped every process of them and copied each object and key under its own name before.
+    /// Binds `pool` to a storage domain, whose first pool also binds its media. A bound pool keeps its domain, and only
+    /// [`Self::move_domain_media`] gives a domain other media.
+    pub async fn bind_pool_domain(&self, pool: &Pool, binding: &StorageBinding) -> Result<()> {
+        let record = PoolDomainRecord { domain: binding.domain.clone() };
+        if let Some(bound) = self.pool_domain(pool).await? && bound != record {
+            return Err(other_domain(pool, &bound, &record));
+        }
+        if self.domain_media(&binding.domain).await?.is_none() {
+            let pools = self.bound_pools(&binding.domain).await?;
+            if !pools.is_empty() {
+                return Err(refused(format!(
+                    "Storage domain {} has no media although it has the pools {}: complete the move of its media first",
+                    binding.domain, named(&pools),
+                )));
+            }
+        }
+        self.bind_media(binding).await?;
+        bind_once(&self.pool_domains(), &PoolDomainRecord::key(pool.as_str())?, &record, |bound| other_domain(pool, bound, &record)).await
+    }
+
+    async fn bind_media(&self, binding: &StorageBinding) -> Result<()> {
+        let StorageBinding { domain, media } = binding;
+        bind_once(&self.domain_medias(), &MediaNames::key(domain)?, media, |bound| {
+            refused(format!("Storage domain {domain} has {bound}, not {media}"))
+        }).await
+    }
+
+    /// Gives a storage domain the media of `to` in place of those of `from`. The operator has stopped every process of every
+    /// pool of the domain and copied each object and key under its own name before.
     ///
-    /// Refuses while a process of one of the pools is advertised and not stated as ended, and binds the old media again
-    /// then. A call that stopped halfway leaves pools without a binding, where no process starts, and the same call
-    /// completes it.
-    pub async fn move_domain_media(&self, pools: &BTreeSet<Pool>, from: &PoolDomainRecord, to: &PoolDomainRecord) -> Result<()> {
-        if from.domain != to.domain {
-            return Err(refused(format!("The media of {} cannot become those of {}", from.domain, to.domain)));
+    /// Refuses while a process of a pool that is bound to the domain is advertised and not stated as ended, and the domain
+    /// keeps the media of `from` then. A call that stopped halfway leaves the domain without media, where no process
+    /// starts, and the same call completes it. The one record holds for all pools, so no two of them have different media.
+    pub async fn move_domain_media(&self, from: &StorageBinding, to: &StorageBinding) -> Result<()> {
+        let domain = &from.domain;
+        if *domain != to.domain {
+            return Err(refused(format!("The media of {domain} cannot become those of {}", to.domain)));
         }
-        for pool in self.member_pools().await? {
-            if !pools.contains(&pool) && self.pool_domain(&pool).await?.is_some_and(|bound| bound.domain == from.domain) {
-                return Err(refused(format!("Pool {pool} serves {} too: name every pool of the domain", from.domain)));
+        let medias = self.domain_medias();
+        let key = MediaNames::key(domain)?;
+        match medias.read(&key).await? {
+            Some(Tagged { value, .. }) if value == to.media => return Ok(()),
+            Some(Tagged { value, tag }) if value == from.media => {
+                let kept = match medias.delete_tagged(&key, &tag).await {
+                    Ok(DeleteOutcome::Deleted | DeleteOutcome::Missing) => None,
+                    Ok(DeleteOutcome::Conflict) => Some("it changed meanwhile".to_owned()),
+                    // The answer may be lost and the record gone all the same, so it is bound again below.
+                    Err(error) => Some(format!("on AWS that needs allow_domain_rebind: {error}")),
+                };
+                if let Some(reason) = kept {
+                    self.bind_media(from).await?;
+                    return Err(refused(format!("Storage domain {domain} keeps {}, whose record could not be deleted: {reason}", from.media)));
+                }
             }
+            Some(Tagged { value, .. }) => return Err(refused(format!("Storage domain {domain} has {value}, not {}", from.media))),
+            None => {}
         }
-        let bindings = self.pool_domains();
-        let mut leaving = Vec::new();
-        let mut unbound = Vec::new();
-        for pool in pools {
-            let key = PoolDomainRecord::key(pool.as_str())?;
-            match bindings.read(&key).await? {
-                Some(Tagged { value, .. }) if value == *to => {}
-                Some(Tagged { value, tag }) if value == *from => leaving.push((pool, key, tag)),
-                Some(Tagged { value, .. }) => return Err(refused(format!("Pool {pool} serves {value}, not {from}"))),
-                None => unbound.push(pool),
-            }
-        }
-        for (pool, key, tag) in leaving {
-            match bindings.delete_tagged(&key, &tag).await? {
-                DeleteOutcome::Deleted | DeleteOutcome::Missing => unbound.push(pool),
-                DeleteOutcome::Conflict => return Err(refused(format!("The binding of pool {pool} changed meanwhile"))),
-            }
-        }
-        for pool in &unbound {
-            if let Err(running) = self.require_stopped(pool).await {
-                for pool in &unbound { self.bind_pool_domain(pool, from).await?; }
+        for pool in self.bound_pools(domain).await? {
+            if let Err(running) = self.require_stopped(&pool).await {
+                self.bind_media(from).await?;
                 return Err(running);
             }
         }
-        for pool in unbound { self.bind_pool_domain(pool, to).await?; }
-        Ok(())
+        self.bind_media(to).await
+    }
+
+    /// Every pool that is bound to `domain`, whether a process of it ever joined or not.
+    async fn bound_pools(&self, domain: &Domain) -> Result<Vec<Pool>> {
+        let mut pools = Vec::new();
+        for key in self.store.list_all("rtdb/pool/").await? {
+            let Some((pool, _)) = key.strip_prefix("rtdb/pool/").and_then(|rest| rest.split_once('/')) else { continue };
+            if PoolDomainRecord::key(pool)?.as_str() != key.as_str() { continue; }
+            let pool = Pool::new(pool);
+            if self.pool_domain(&pool).await?.is_some_and(|bound| bound.domain == *domain) { pools.push(pool); }
+        }
+        Ok(pools)
     }
 
     /// Refuses unless a complete list of `pool`'s processes shows none, or only those an operator stated as ended.
@@ -82,6 +128,14 @@ impl ControlRecords {
     }
 }
 
+fn named(pools: &[Pool]) -> String {
+    pools.iter().map(Pool::as_str).collect::<Vec<_>>().join(", ")
+}
+
+fn other_domain(pool: &Pool, bound: &PoolDomainRecord, named: &PoolDomainRecord) -> Anomaly {
+    refused(format!("Pool {pool} serves {bound}, not {named}"))
+}
+
 fn refused(detail: String) -> Anomaly { Anomaly::from_code(crate::errors::POOL_DOMAIN, detail) }
 
 #[cfg(test)]
@@ -91,8 +145,8 @@ mod tests {
     use super::*;
     use crate::records::{EndEvidence, MemberRecord, MemberRole};
 
-    fn moved(domain: &str) -> PoolDomainRecord {
-        let mut binding = PoolDomainRecord::in_memory(domain);
+    fn moved(domain: &str) -> StorageBinding {
+        let mut binding = StorageBinding::in_memory(domain);
         binding.media.objects = "s3://copied".into();
         binding
     }
@@ -110,13 +164,14 @@ mod tests {
     #[tokio::test]
     async fn a_process_whose_document_names_other_media_is_refused() {
         let records = ControlRecords::on(RegisterStore::in_memory());
-        let (pool, bound) = (Pool::new("p1"), PoolDomainRecord::in_memory("d1"));
+        let (pool, bound) = (Pool::new("p1"), StorageBinding::in_memory("d1"));
         assert_eq!(records.confirm_pool_domain(&pool, &bound).await.unwrap_err().code, crate::errors::POOL_DOMAIN);
         records.bind_pool_domain(&pool, &bound).await.unwrap();
+        records.bind_pool_domain(&pool, &bound).await.unwrap();
         records.confirm_pool_domain(&pool, &bound).await.unwrap();
-        let other = |change: fn(&mut PoolDomainRecord)| { let mut other = bound.clone(); change(&mut other); other };
+        let other = |change: fn(&mut StorageBinding)| { let mut other = bound.clone(); change(&mut other); other };
         for named in [
-            other(|named| named.domain = rtdb_store::register::Domain::new("d2")),
+            other(|named| named.domain = Domain::new("d2")),
             other(|named| named.media.objects = "empty".into()),
             other(|named| named.media.primary_keys = "empty".into()),
             other(|named| named.media.replica_keys = "empty".into()),
@@ -124,46 +179,67 @@ mod tests {
             assert_eq!(records.confirm_pool_domain(&pool, &named).await.unwrap_err().code, crate::errors::POOL_DOMAIN, "{named}");
             assert_eq!(records.bind_pool_domain(&pool, &named).await.unwrap_err().code, crate::errors::POOL_DOMAIN, "{named}");
         }
-        assert_eq!(records.pool_domain(&pool).await.unwrap(), Some(bound));
+        assert_eq!(records.domain_media(&Domain::new("d2")).await.unwrap(), None, "a refused binding leaves nothing");
+        assert_eq!(records.pool_domain(&pool).await.unwrap(), Some(PoolDomainRecord { domain: bound.domain.clone() }));
+        assert_eq!(records.domain_media(&bound.domain).await.unwrap(), Some(bound.media));
     }
 
     #[tokio::test]
-    async fn a_domain_takes_other_media_only_as_a_whole_and_after_every_process_of_it_ended() {
+    async fn no_second_pool_gives_a_domain_other_media() {
         let records = ControlRecords::on(RegisterStore::in_memory());
-        let (from, to) = (PoolDomainRecord::in_memory("d1"), moved("d1"));
-        let (one, two) = (Pool::new("p1"), Pool::new("p2"));
-        for pool in [&one, &two] { records.bind_pool_domain(pool, &from).await.unwrap(); }
-        let key = records.member_key(&one, &NodeId::new("n1")).unwrap();
-        let lapsed = records.members().create(&key, &worker(None)).await.unwrap().applied().unwrap();
+        let (bound, two) = (StorageBinding::in_memory("d1"), Pool::new("p2"));
+        records.bind_pool_domain(&Pool::new("p1"), &bound).await.unwrap();
+        let refused = records.bind_pool_domain(&two, &moved("d1")).await.unwrap_err().to_string();
+        assert!(refused.contains("s3://copied") && refused.contains(&bound.media.objects), "a refusal shows both names: {refused}");
+        assert_eq!(records.pool_domain(&two).await.unwrap(), None);
+    }
 
-        let all = BTreeSet::from([one.clone(), two.clone()]);
-        let omitted = records.move_domain_media(&BTreeSet::from([two.clone()]), &from, &to).await.unwrap_err();
-        assert!(omitted.to_string().contains("name every pool"), "{omitted}");
-        records.move_domain_media(&all, &from, &to).await.unwrap_err();
-        for pool in [&one, &two] {
-            assert_eq!(records.pool_domain(pool).await.unwrap().as_ref(), Some(&from), "a refused move leaves the old media bound");
+    #[tokio::test]
+    async fn a_domain_takes_other_media_only_after_every_process_of_every_pool_of_it_ended() {
+        let records = ControlRecords::on(RegisterStore::in_memory());
+        let (from, to) = (StorageBinding::in_memory("d1"), moved("d1"));
+        // No process of the first pool ever joined, and the last pool has another domain.
+        let (one, two, three) = (Pool::new("p1"), Pool::new("p2"), Pool::new("p3"));
+        for pool in [&one, &two] { records.bind_pool_domain(pool, &from).await.unwrap(); }
+        records.bind_pool_domain(&three, &StorageBinding::in_memory("d3")).await.unwrap();
+        for pool in [&two, &three] {
+            let key = records.member_key(pool, &NodeId::new("n1")).unwrap();
+            records.members().create(&key, &worker(None)).await.unwrap().applied().unwrap();
         }
 
+        records.move_domain_media(&from, &to).await.unwrap_err();
+        for pool in [&one, &two] { records.confirm_pool_domain(pool, &from).await.unwrap(); }
+
+        let key = records.member_key(&two, &NodeId::new("n1")).unwrap();
+        let lapsed = records.members().read(&key).await.unwrap().unwrap().tag;
         let ended = EndEvidence::stated("its host was terminated".into(), "operator".into(), 1).unwrap();
         records.members().cas(&key, Some(&lapsed), &worker(Some(ended))).await.unwrap().applied().unwrap();
-        records.move_domain_media(&all, &from, &to).await.unwrap();
-        records.move_domain_media(&all, &from, &to).await.unwrap();
+        records.move_domain_media(&from, &to).await.unwrap();
+        records.move_domain_media(&from, &to).await.unwrap();
         for pool in [&one, &two] {
             records.confirm_pool_domain(pool, &to).await.unwrap();
             records.confirm_pool_domain(pool, &from).await.unwrap_err();
         }
-        assert!(records.move_domain_media(&all, &to, &moved("d2")).await.is_err(), "a move of media keeps the domain");
+        assert!(records.move_domain_media(&to, &moved("d2")).await.is_err(), "a move of media keeps the domain");
+        records.move_domain_media(&from, &StorageBinding { media: StorageBinding::in_memory("other").media, ..from.clone() }).await.unwrap_err();
+        records.confirm_pool_domain(&one, &to).await.unwrap();
     }
 
     #[tokio::test]
-    async fn a_move_that_stopped_halfway_is_completed_by_the_same_call() {
+    async fn a_domain_whose_move_stopped_halfway_opens_nothing_until_the_same_call_completes() {
         let records = ControlRecords::on(RegisterStore::in_memory());
-        let (from, to) = (PoolDomainRecord::in_memory("d1"), moved("d1"));
-        let (done, unbound, old) = (Pool::new("p1"), Pool::new("p2"), Pool::new("p3"));
-        records.bind_pool_domain(&done, &to).await.unwrap();
-        records.bind_pool_domain(&old, &from).await.unwrap();
-        let all = BTreeSet::from([done, unbound, old]);
-        records.move_domain_media(&all, &from, &to).await.unwrap();
-        for pool in &all { records.confirm_pool_domain(pool, &to).await.unwrap(); }
+        let (from, to) = (StorageBinding::in_memory("d1"), moved("d1"));
+        let (one, late) = (Pool::new("p1"), Pool::new("p2"));
+        records.bind_pool_domain(&one, &from).await.unwrap();
+        let key = MediaNames::key(&from.domain).unwrap();
+        let tag = records.domain_medias().read(&key).await.unwrap().unwrap().tag;
+        records.domain_medias().delete_tagged(&key, &tag).await.unwrap();
+        for named in [&from, &to] {
+            records.confirm_pool_domain(&one, named).await.unwrap_err();
+            records.bind_pool_domain(&late, named).await.unwrap_err();
+        }
+        records.move_domain_media(&from, &to).await.unwrap();
+        records.confirm_pool_domain(&one, &to).await.unwrap();
+        records.bind_pool_domain(&late, &to).await.unwrap();
     }
 }

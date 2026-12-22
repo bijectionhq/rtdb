@@ -376,6 +376,8 @@ fn a_worker_reads_its_own_pools_binding_and_control_lists_the_pools() {
         assert_eq!(s3_allowed(&worker, "s3:GetObject", &binding, &context), allowed, "{pool}");
         assert!(!s3_allowed(&worker, "s3:PutObject", &binding, &[("s3:if-none-match", "*"), ("aws:SecureTransport", "true")]));
     }
+    let media = format!("{REGISTERS}/registers/rtdb/domain/d1/domain-mutable/rtdb-cell/domain-media/names");
+    assert!(s3_allowed(&worker, "s3:GetObject", &media, &context));
     let pools = [("aws:SecureTransport", "true"), ("s3:prefix", "registers/rtdb/pool/")];
     assert!(s3_allowed(&section(None, "control"), "s3:ListBucket", REGISTERS, &pools));
     assert!(!s3_allowed(&worker, "s3:ListBucket", REGISTERS, &pools));
@@ -423,8 +425,11 @@ fn ingress_only_reads() {
 #[test]
 fn the_break_glass_statement_deletes_exactly_every_pools_domain_binding() {
     let rebind = statement(&section(None, "control_break_glass"), "BreakGlassDomainRebind");
-    let [resource] = <[String; 1]>::try_from(strings(&rebind["Resource"])).expect("one resource");
+    let [resource, media] = <[String; 2]>::try_from(strings(&rebind["Resource"])).expect("the pools' domains and the domain's media");
     assert_eq!(strings(&rebind["Action"]), ["s3:DeleteObject"]);
+    let names = |domain: &str| format!("{REGISTERS}/registers/{}",
+        rtdb_identity::issuer_records::MediaNames::key(&rtdb_store::register::Domain::new(domain)).unwrap().as_str());
+    assert!(covers(&media, &names("d1")) && !covers(&media, &names("d2")), "{media}");
     for pool in ["p1", "p2", "a-pool-added-later"] {
         let binding = format!("{REGISTERS}/registers/{}", rtdb_identity::issuer_records::PoolDomainRecord::key(pool).unwrap().as_str());
         assert!(covers(&resource, &binding), "{resource} misses {binding}");
@@ -543,6 +548,8 @@ fn the_pool_domain_head_boundary_uses_a_control_owned_create_only_binding() {
     assert_eq!(read["Action"], json!(["s3:GetObject"]));
     assert_eq!(deny_writes["Resource"], bind["Resource"]);
     assert_eq!(deny_swap["Resource"], bind["Resource"]);
+    let media = "/registers/rtdb/domain/d1/domain-mutable/rtdb-cell/domain-media/names";
+    assert!(strings(&bind["Resource"]).iter().any(|resource| resource.ends_with(media)), "{bind}");
 }
 
 #[test]

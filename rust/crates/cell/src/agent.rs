@@ -17,7 +17,7 @@ use logkeeper_contract::KeyDigest;
 use logkeeper_contract::effects::WallClock;
 use rtdb_identity::{NodeIdentity, Standing, network_caps::{Job, MemberDialer}};
 use rtdb_log::append_capacity::AppendCapacity;
-use rtdb_identity::issuer_records::PoolDomainRecord;
+use rtdb_identity::issuer_records::StorageBinding;
 use rtdb_store::register::{Cell, Db, NodeId as MemberNode, Pool};
 use rtdb_value::coord::DatabaseId;
 use rtdb_value::error::{Anomaly, Result};
@@ -100,7 +100,7 @@ impl NodePresence {
     pub(super) fn new(
         entropy: &dyn logkeeper_contract::effects::Entropy,
         wall: Arc<dyn WallClock>, pool: Pool, node: MemberNode, membership: Arc<Membership>,
-        registers: DueStore, opened: PoolDomainRecord, writer: KeyDigest, certified: rtdb_identity::PoolRole, addr: String,
+        registers: DueStore, opened: StorageBinding, writer: KeyDigest, certified: rtdb_identity::PoolRole, addr: String,
         options: &AgentOptions, append_capacity: Option<Arc<AppendCapacity>>,
         read_placement: Option<Arc<rtdb_cell_membership::membership::agent::ObserveReadPlacement>>,
         schemas: rtdb_history::admission::AdvertisedSchemas,
@@ -324,7 +324,7 @@ pub struct AgentParts {
     pub logs: crate::lifecycle::LifecycleLogs,
     pub databases: Arc<dyn WriterDatabases>,
     /// The storage domain and media that `databases` are opened over.
-    pub opened: PoolDomainRecord,
+    pub opened: StorageBinding,
     pub attachments: Arc<dyn LocalAttachments>,
     pub addr: String,
     pub standing: Receiver<Standing>,
@@ -599,7 +599,7 @@ mod tests {
         let registers = DueStore::in_memory();
         let presence = NodePresence::new(
             rtdb_effects::system::entropy().as_ref(), rtdb_effects::system::wall(), Pool::new("p"), MemberNode::new("n"), Arc::default(),
-            registers.clone(), PoolDomainRecord::in_memory("d"),
+            registers.clone(), StorageBinding::in_memory("d"),
             [1; 32], rtdb_identity::PoolRole::Member, "localhost:1".into(), &options, None, None, Default::default(),
         ).unwrap();
         assert!(matches!(presence.publish(0.5).await.unwrap(), PresenceState::Active { .. }));

@@ -1,6 +1,6 @@
 //! Opens the cell's register namespace and the bucket-root Logkeeper objects over the shared S3 adapter.
 
-use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
+use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_blob::StorageRoot;
 use rtdb_cell_records::records::{ControlRecords, Pool};
@@ -20,26 +20,18 @@ pub async fn bind_pool_domain(deployment: &Deployment, name: &str, effects: &Eff
     DomainName::try_from(deployment.domain().to_owned())?;
     let bound = Bound::open(deployment, effects.clone()).await?;
     let records = ControlRecords::new(super::register_store(&bound).await?);
-    records.bind_pool_domain(&pool, &deployment.binding()).await
+    records.bind_pool_domain(&pool, &deployment.binding()?).await
 }
 
-/// Binds every pool of `from`'s storage domain to the media `to` names, after the operator stopped the pools and copied the
-/// media. Both documents name the same registers.
-pub async fn move_domain_media<'a>(
-    from: &Deployment, to: &Deployment, names: impl IntoIterator<Item = &'a str>, effects: &Effects,
-) -> Result<()> {
-    let same = match (from, to) {
-        (Deployment::Cloud(from), Deployment::Cloud(to)) => from.registers == to.registers,
-        (Deployment::Local(from), Deployment::Local(to)) => from.directory == to.directory,
-        _ => false,
-    };
-    if !same {
+/// Gives `from`'s storage domain the media `to` names, after the operator stopped every pool of it and copied the media.
+/// Both documents name the same registers.
+pub async fn move_domain_media(from: &Deployment, to: &Deployment, effects: &Effects) -> Result<()> {
+    if !from.same_registers(to)? {
         return Err(crate::deployment::invalid("Both documents must name the registers that hold the pools' bindings"));
     }
-    let pools = names.into_iter().map(data_pool).collect::<Result<BTreeSet<_>>>()?;
     let bound = Bound::open(to, effects.clone()).await?;
     let records = ControlRecords::new(super::register_store(&bound).await?);
-    records.move_domain_media(&pools, &from.binding(), &to.binding()).await
+    records.move_domain_media(&from.binding()?, &to.binding()?).await
 }
 
 /// Reads the durable bindings for the pools included in an IAM deployment.
@@ -180,8 +172,8 @@ mod tests {
         let records = ControlRecords::on(RegisterStore::in_memory());
         let first = data_pool("first").unwrap();
         let second = data_pool("second").unwrap();
-        let main = rtdb_identity::issuer_records::PoolDomainRecord::in_memory("main");
-        let other = rtdb_identity::issuer_records::PoolDomainRecord::in_memory("other");
+        let main = rtdb_identity::issuer_records::StorageBinding::in_memory("main");
+        let other = rtdb_identity::issuer_records::StorageBinding::in_memory("other");
         records.bind_pool_domain(&first, &main).await.unwrap();
         records.bind_pool_domain(&second, &other).await.unwrap();
         records.bind_pool_domain(&first, &main).await.unwrap();

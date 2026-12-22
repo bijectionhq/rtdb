@@ -677,8 +677,8 @@ class ControlPlaneShellTests(ShellCase):
             ),
             (
                 "the bucket denies writes by other principals and all swaps and deletions at the revocation prefix",
-                'delete.map(|sid| Statement::deny(sid, vec!["s3:DeleteObject", "s3:DeleteObjectVersion"], vec![access.resource()], None))',
-                ('delete.map(|sid| Statement::deny(sid, vec!["s3:DeleteObject"], vec![access.resource()], None))', ""),
+                'delete.map(|sid| Statement::deny(sid, vec!["s3:DeleteObject", "s3:DeleteObjectVersion"], resources.clone(), None))',
+                ('delete.map(|sid| Statement::deny(sid, vec!["s3:DeleteObject"], resources.clone(), None))', ""),
             ),
         ):
             self.check_rejected_replacements("terminal-principal-revocations", law, original, mutants)
@@ -1818,13 +1818,13 @@ class ControlPlaneShellTests(ShellCase):
             ),
             (
                 "cell account records can only be written by Control",
-                'Statement::deny(foreign, foreign_actions, vec![access.resource()], Condition::OutsideControl)',
-                'Statement::deny(foreign, foreign_actions, vec![access.resource()], Condition::Node)',
+                'Statement::deny(foreign, foreign_actions, resources.clone(), Condition::OutsideControl)',
+                'Statement::deny(foreign, foreign_actions, resources.clone(), Condition::Node)',
             ),
             (
                 "cell account closure records cannot be deleted",
-                'delete.map(|sid| Statement::deny(sid, vec!["s3:DeleteObject", "s3:DeleteObjectVersion"], vec![access.resource()], None))',
-                'delete.map(|sid| Statement::deny(sid, vec!["s3:DeleteObjectVersion"], vec![access.resource()], None))',
+                'delete.map(|sid| Statement::deny(sid, vec!["s3:DeleteObject", "s3:DeleteObjectVersion"], resources.clone(), None))',
+                'delete.map(|sid| Statement::deny(sid, vec!["s3:DeleteObjectVersion"], resources.clone(), None))',
             ),
             (
                 "unconditional typed register writes are denied in their physical space",
@@ -2139,6 +2139,10 @@ class ControlPlaneShellTests(ShellCase):
             ("pool domain inspection reads the durable binding",
              'let binding = records.pool_domain(&pool).await?.ok_or_else(||',
              'let binding = Some(Domain::new("main")).ok_or_else(||'),
+            ("the old names are gone before the pools and their processes are listed, and the new ones are bound last",
+             'if let Err(running) = self.require_stopped(&pool).await {', 'if let Err(running) = Ok::<(), Anomaly>(()) {'),
+            ("a domain without media that has pools takes none but by its move",
+             'if !pools.is_empty() {', 'if false {'),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 

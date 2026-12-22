@@ -2,17 +2,16 @@ use rtdb_store::register::{Domain, GrantClass, RegisterFamily, RegisterKey, Writ
 use rtdb_value::error::Result;
 use serde::{Deserialize, Serialize};
 
-/// The storage domain a pool serves and the media that hold it, named once for the pool. Media under other names can be
-/// empty, and an empty store reads as a store that owes nothing, so a process opens none before its own names match these.
-/// Two pools share a domain only where the whole records are equal.
+/// The storage domain a pool serves.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PoolDomainRecord {
     pub domain: Domain,
-    pub media: MediaNames,
 }
 
-/// Where a storage domain's objects and its two copies of keys are, as its deployment names them.
+/// Where a storage domain's objects and its two copies of keys are, as its deployment names them. The domain has one such
+/// record for all of its pools, so no two of them open different media. Media under other names can be empty, and an empty
+/// store reads as a store that owes nothing, so a process opens none before its own names match these.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MediaNames {
@@ -21,10 +20,52 @@ pub struct MediaNames {
     pub replica_keys: String,
 }
 
+/// The storage domain a deployment names, with the names of its media.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StorageBinding {
+    pub domain: Domain,
+    pub media: MediaNames,
+}
+
 impl std::fmt::Display for PoolDomainRecord {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { write!(f, "storage domain {}", self.domain) }
+}
+
+impl std::fmt::Display for MediaNames {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let MediaNames { objects, primary_keys, replica_keys } = &self.media;
-        write!(f, "storage domain {} with objects in {objects} and keys in {primary_keys} and {replica_keys}", self.domain)
+        let Self { objects, primary_keys, replica_keys } = self;
+        write!(f, "objects in {objects} and keys in {primary_keys} and {replica_keys}")
+    }
+}
+
+impl std::fmt::Display for StorageBinding {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "storage domain {} with {}", self.domain, self.media)
+    }
+}
+
+impl StorageBinding {
+    /// A storage domain whose media live in this process's memory.
+    pub fn in_memory(domain: impl Into<String>) -> Self {
+        let name = |medium: &str| format!("memory:{medium}");
+        let media = MediaNames { objects: name("objects"), primary_keys: name("primary"), replica_keys: name("secondary") };
+        Self { domain: Domain::new(domain), media }
+    }
+}
+
+impl MediaNames {
+    /// Control alone writes it: the bucket policy refuses every other principal and any replacement.
+    pub const FAMILY: RegisterFamily = RegisterFamily::new(
+        GrantClass::DomainMutable,
+        WriteDiscipline::CreateThenDelete,
+        rtdb_store::register_owner!(persisted "rtdb-cell"),
+        "domain-media",
+        1,
+    );
+    pub const KEY_SUFFIX: &'static str = "names";
+
+    pub fn key(domain: &Domain) -> Result<RegisterKey> {
+        Self::FAMILY.key(domain.as_str(), &[Self::KEY_SUFFIX])
     }
 }
 
@@ -34,16 +75,9 @@ impl PoolDomainRecord {
         WriteDiscipline::CreateThenDelete,
         rtdb_store::register_owner!(persisted "rtdb-cell"),
         "pool-domain",
-        2,
+        3,
     );
     pub const KEY_SUFFIX: &'static str = "domain";
-
-    /// The binding of a pool whose media live in this process's memory.
-    pub fn in_memory(domain: impl Into<String>) -> Self {
-        let name = |medium: &str| format!("memory:{medium}");
-        let media = MediaNames { objects: name("objects"), primary_keys: name("primary"), replica_keys: name("secondary") };
-        Self { domain: Domain::new(domain), media }
-    }
 
     pub fn key(pool: &str) -> Result<RegisterKey> {
         Self::FAMILY.key(pool, &[Self::KEY_SUFFIX])
@@ -70,6 +104,10 @@ mod tests {
         assert_eq!(
             PoolDomainRecord::key("orders").unwrap().as_str(),
             "rtdb/pool/orders/pool-create/rtdb-cell/pool-domain/domain",
+        );
+        assert_eq!(
+            MediaNames::key(&Domain::new("main")).unwrap().as_str(),
+            "rtdb/domain/main/domain-mutable/rtdb-cell/domain-media/names",
         );
     }
 }

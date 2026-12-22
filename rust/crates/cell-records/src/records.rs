@@ -882,6 +882,29 @@ fn unrecorded_class(db: Db) -> Anomaly {
     Anomaly::from_code(crate::errors::CLASS_UNRECORDED, format!("{db} has no birth record, so its class is unknown"))
 }
 
+/// Creates a record that is never replaced, or confirms that the one in its place is `value`. `other` refuses any other.
+async fn bind_once<T: Serialize + serde::de::DeserializeOwned + PartialEq>(
+    register: &Register<T>, key: &RegisterKey, value: &T, other: impl Fn(&T) -> Anomaly,
+) -> Result<()> {
+    let confirm = |bound: T| if bound == *value { Ok(()) } else { Err(other(&bound)) };
+    if let Some(Tagged { value: bound, .. }) = register.read(key).await? { return confirm(bound); }
+    let mut prepared = register.prepare_create(key, value)?;
+    let unknown = |detail: &str| Anomaly::from_code(rtdb_store::errors::OUTCOME_UNKNOWN, format!("{key} {detail}"));
+    match register.send(&mut prepared).await? {
+        SendOutcome::Applied(_) => Ok(()),
+        SendOutcome::NotApplied => match register.read(key).await? {
+            Some(Tagged { value: bound, .. }) => confirm(bound),
+            None => Err(unknown("conflicted and then read as absent")),
+        },
+        SendOutcome::Unknown => match register.settle(&prepared).await {
+            Ok(WriteSettlement::Applied(_)) => Ok(()),
+            Ok(WriteSettlement::NotApplied(Some(existing))) => confirm(existing.value),
+            Ok(WriteSettlement::NotApplied(None) | WriteSettlement::Pending(_) | WriteSettlement::Unknown(_)) | Err(_) =>
+                Err(unknown("create outcome is unsettled")),
+        },
+    }
+}
+
 impl ControlRecords {
     pub fn new(space: RegisterSpace) -> Self {
         Self::on(RegisterStore::new(space))
@@ -1682,7 +1705,7 @@ impl ControlRecords {
         Ok(logkeeper_contract::PoolId::new(domain, name))
     }
 
-    /// The storage domain of `pool` with the names of its media. Pools share a domain where these are equal.
+    /// The storage domain of `pool`.
     pub async fn pool_domain(&self, pool: &Pool) -> Result<Option<PoolDomainRecord>> {
         let key = PoolDomainRecord::key(pool.as_str())?;
         Ok(self.pool_domains().read(&key).await?.map(|tagged| tagged.value))
@@ -1706,78 +1729,9 @@ impl ControlRecords {
     pub async fn bind_pool_class(&self, pool: &Pool, class: &PoolClass) -> Result<()> {
         let key = ControlFamily::PoolClass.key(pool.as_str(), &["class"])?;
         let family = self.store.family::<PoolClass>(ControlFamily::PoolClass.declaration());
-        let confirm = |value: PoolClass| {
-            if value == *class {
-                Ok(())
-            } else {
-                Err(Anomaly::from_code(
-                    crate::errors::CONFIGURATION,
-                    format!("Pool {pool} has another placement class"),
-                ))
-            }
-        };
-        let mut prepared = family.prepare_create(&key, class)?;
-        match family.send(&mut prepared).await? {
-            SendOutcome::Applied(_) => Ok(()),
-            SendOutcome::NotApplied => match family.read(&key).await? {
-                Some(record) => confirm(record.value),
-                None => Err(Anomaly::from_code(
-                    rtdb_store::errors::OUTCOME_UNKNOWN,
-                    format!("{key} conflicted and then read as absent"),
-                )),
-            },
-            SendOutcome::Unknown => match family.settle(&prepared).await {
-                Ok(WriteSettlement::Applied(_)) => Ok(()),
-                Ok(WriteSettlement::NotApplied(Some(existing))) => confirm(existing.value),
-                Ok(
-                    WriteSettlement::NotApplied(None)
-                    | WriteSettlement::Pending(_)
-                    | WriteSettlement::Unknown(_),
-                )
-                | Err(_) => Err(Anomaly::from_code(
-                    rtdb_store::errors::OUTCOME_UNKNOWN,
-                    format!("{key} create outcome is unsettled"),
-                )),
-            },
-        }
-    }
-
-    /// Binds `pool` to its storage domain and the media that hold it. A bound pool keeps its binding: only
-    /// [`Self::move_domain_media`] names other media.
-    pub async fn bind_pool_domain(&self, pool: &Pool, binding: &PoolDomainRecord) -> Result<()> {
-        let key = PoolDomainRecord::key(pool.as_str())?;
-        let reg = self.pool_domains();
-        let confirm = |value: PoolDomainRecord| {
-            if value == *binding {
-                Ok(())
-            } else {
-                Err(Anomaly::from_code(crate::errors::POOL_DOMAIN, format!("Pool {pool} serves {value}, not {binding}")))
-            }
-        };
-        if let Some(Tagged { value, .. }) = reg.read(&key).await? {
-            return confirm(value);
-        }
-        let mut prepared = reg.prepare_create(&key, binding)?;
-        match reg.send(&mut prepared).await? {
-            SendOutcome::Applied(_) => Ok(()),
-            SendOutcome::NotApplied => match reg.read(&key).await? {
-                Some(Tagged { value, .. }) => confirm(value),
-                None => Err(Anomaly::from_code(rtdb_store::errors::OUTCOME_UNKNOWN, format!("{key} conflicted and then read as absent"))),
-            },
-            SendOutcome::Unknown => match reg.settle(&prepared).await {
-                Ok(WriteSettlement::Applied(_)) => Ok(()),
-                Ok(WriteSettlement::NotApplied(Some(existing))) => confirm(existing.value),
-                Ok(
-                    WriteSettlement::NotApplied(None)
-                    | WriteSettlement::Pending(_)
-                    | WriteSettlement::Unknown(_),
-                )
-                | Err(_) => Err(Anomaly::from_code(
-                    rtdb_store::errors::OUTCOME_UNKNOWN,
-                    format!("{key} create outcome is unsettled"),
-                )),
-            },
-        }
+        bind_once(&family, &key, class, |_| {
+            Anomaly::from_code(crate::errors::CONFIGURATION, format!("Pool {pool} has another placement class"))
+        }).await
     }
 
     /// Begins a lifecycle receipt with bounded CAS (`Absent` claim); returns existing record on conflict.

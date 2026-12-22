@@ -56,7 +56,7 @@ async fn a_document_that_names_other_media_opens_none_of_them() {
     let scope = PoolAddress::new("cell", "pool").unwrap();
     let bound = Bound::open(&right, rtdb_effects::system::effects()).await.unwrap();
     let records = rtdb_cell_records::records::ControlRecords::new(register_store(&bound).await.unwrap());
-    records.bind_pool_domain(&rtdb_store::register::Pool::new("pool"), &right.binding()).await.unwrap();
+    records.bind_pool_domain(&rtdb_store::register::Pool::new("pool"), &right.binding().unwrap()).await.unwrap();
     bound_key_home(&bound, &records, &scope).await.unwrap();
     let misled = Bound::open(&wrong, rtdb_effects::system::effects()).await.unwrap();
     let refused = bound_key_home(&misled, &records, &scope).await.err().unwrap();
@@ -68,11 +68,11 @@ async fn a_document_that_names_other_media_opens_none_of_them() {
 fn a_binding_names_each_medium_that_can_be_empty() {
     let config = crate::config::Config::decode(crate::config::tests::CLOUD).unwrap();
     let Deployment::Cloud(cloud) = &config.deployment else { panic!("a cloud document") };
-    let bound = config.deployment.binding();
+    let bound = config.deployment.binding().unwrap();
     let changed = |change: fn(&mut crate::deployment::Cloud)| {
         let mut cloud = cloud.clone();
         change(&mut cloud);
-        Deployment::Cloud(cloud).binding()
+        Deployment::Cloud(cloud).binding().unwrap()
     };
     let elsewhere = || crate::deployment::CloudObjects::S3(crate::deployment::S3Location { bucket: "elsewhere".into(), prefix: None });
     assert_ne!(changed(|cloud| cloud.domain = "other".into()), bound);
@@ -80,7 +80,52 @@ fn a_binding_names_each_medium_that_can_be_empty() {
     assert_ne!(changed(|cloud| cloud.keys.replica_bucket = "elsewhere".into()), bound);
     let mut moved = cloud.clone();
     moved.objects = elsewhere();
-    assert_ne!(Deployment::Cloud(moved).binding(), bound);
+    assert_ne!(Deployment::Cloud(moved).binding().unwrap(), bound);
+}
+
+#[test]
+fn one_medium_has_one_name_however_the_document_spells_it() {
+    let place = tempfile::tempdir().unwrap();
+    let cell = place.path().join("cell");
+    let absent = local(&cell).binding().unwrap();
+    std::fs::create_dir_all(cell.join("keys")).unwrap();
+    let bound = local(&cell).binding().unwrap();
+    assert_eq!(absent, bound, "the first process creates the names that it bound");
+    std::os::unix::fs::symlink(&cell, place.path().join("link")).unwrap();
+    for (directory, keys) in [
+        (cell.clone(), cell.join("../cell/keys")),
+        (cell.clone(), place.path().join("link/keys")),
+        (place.path().join("link"), cell.join("keys")),
+        (place.path().join("link/../cell"), cell.join("./keys/")),
+    ] {
+        let mut spelled = local(&directory);
+        let Deployment::Local(named) = &mut spelled else { unreachable!() };
+        named.keys.directory = keys;
+        assert_eq!(spelled.binding().unwrap(), bound);
+        assert!(spelled.same_registers(&local(&cell)).unwrap());
+    }
+    let mut elsewhere = local(&cell);
+    let Deployment::Local(named) = &mut elsewhere else { unreachable!() };
+    named.keys.directory = place.path().join("keys");
+    assert_ne!(elsewhere.binding().unwrap(), bound);
+
+    let config = crate::config::Config::decode(crate::config::tests::CLOUD).unwrap();
+    let Deployment::Cloud(cloud) = &config.deployment else { panic!("a cloud document") };
+    let of = |objects| { let mut cloud = cloud.clone(); cloud.objects = objects; Deployment::Cloud(cloud) };
+    let s3 = |prefix: Option<&str>| of(crate::deployment::CloudObjects::S3(crate::deployment::S3Location {
+        bucket: "objects".into(), prefix: prefix.map(str::to_owned),
+    }));
+    let azure = |container: &str| of(crate::deployment::CloudObjects::Azure {
+        storage_account: "account".into(), container: container.into(), prefix: None, token_file: "/token".into(), ca_certificate: "ca".into(),
+    });
+    let gcs = |bucket: &str| of(crate::deployment::CloudObjects::Gcs {
+        project_id: "project".into(), bucket: bucket.into(), prefix: None, token_file: "/token".into(), ca_certificate: "ca".into(),
+    });
+    assert_eq!(s3(None).binding().unwrap(), s3(Some("")).binding().unwrap());
+    for named in [s3(Some("cells/a")), azure("objects"), gcs("objects")] { named.validate().unwrap(); }
+    for misspelled in [s3(Some("cells/a/")), s3(Some("/cells/a")), azure("Objects"), azure("objects/"), gcs("Objects"), gcs("gs://objects")] {
+        misspelled.validate().unwrap_err();
+    }
 }
 
 #[tokio::test]

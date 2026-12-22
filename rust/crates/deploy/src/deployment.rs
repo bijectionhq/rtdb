@@ -7,7 +7,7 @@
 use std::path::{Path, PathBuf};
 
 use logkeeper_contract::Replication;
-use rtdb_identity::issuer_records::{MediaNames, PoolDomainRecord};
+use rtdb_identity::issuer_records::{MediaNames, StorageBinding};
 use rtdb_log::keeper::Zones;
 use rtdb_value::error::{Anomaly, Result};
 use serde::Deserialize;
@@ -325,6 +325,40 @@ impl TryFrom<String> for KmsKeyArn {
     }
 }
 
+impl CloudObjects {
+    /// The key prefix of the domain's objects. An empty one is none, as the providers read it.
+    fn prefix(&self) -> Option<&str> {
+        let (Self::S3(S3Location { prefix, .. }) | Self::Azure { prefix, .. } | Self::Gcs { prefix, .. }) = self;
+        prefix.as_deref().filter(|prefix| !prefix.is_empty())
+    }
+}
+
+/// Whether `name` is spelled as Azure and GCS spell a container or a bucket. They hold none in another spelling.
+fn provider_name(name: &str) -> bool {
+    !name.is_empty() && name.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || b"-_.".contains(&byte))
+}
+
+/// The one name of the absolute `path`: every link on the way is followed, as the process that opens it would. The part
+/// that does not exist yet is taken as written, which is how the process creates it.
+fn resolved(path: &Path) -> Result<PathBuf> {
+    let mut place = PathBuf::new();
+    for part in path.components() {
+        match part {
+            std::path::Component::ParentDir => { place.pop(); }
+            std::path::Component::CurDir => {}
+            part => {
+                place.push(part);
+                match std::fs::canonicalize(&place) {
+                    Ok(real) => place = real,
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(error) => return Err(Anomaly::from_code(crate::errors::IO, format!("{}: {error}", place.display()))),
+                }
+            }
+        }
+    }
+    Ok(place)
+}
+
 impl KmsKeyArn {
     pub fn as_str(&self) -> &str { &self.arn }
 
@@ -342,18 +376,22 @@ impl Deployment {
                     CloudObjects::S3(s3) => Some(&s3.bucket),
                     CloudObjects::Azure { storage_account, container, token_file, ca_certificate, .. } => {
                         if !(3..=24).contains(&storage_account.len()) || !storage_account.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
-                            || container.is_empty() || !token_file.is_absolute() || ca_certificate.trim().is_empty() {
-                            return Err(invalid("Azure needs an account, container, absolute token file and CA bundle"));
+                            || !provider_name(container) || !token_file.is_absolute() || ca_certificate.trim().is_empty() {
+                            return Err(invalid("Azure needs an account, a container in lowercase, an absolute token file and a CA bundle"));
                         }
                         None
                     }
                     CloudObjects::Gcs { project_id, bucket, token_file, ca_certificate, .. } => {
-                        if project_id.is_empty() || bucket.is_empty() || !token_file.is_absolute() || ca_certificate.trim().is_empty() {
-                            return Err(invalid("GCS needs a project, bucket, absolute token file and CA bundle"));
+                        if project_id.is_empty() || !provider_name(bucket) || !token_file.is_absolute() || ca_certificate.trim().is_empty() {
+                            return Err(invalid("GCS needs a project, a bucket in lowercase, an absolute token file and a CA bundle"));
                         }
                         None
                     }
                 };
+                if let Some(prefix) = cloud.objects.prefix() {
+                    rtdb_blob::ObjectKey::new(prefix).map_err(|_| invalid(format!(
+                        "The object prefix {prefix} must be a key without a slash at either end")))?;
+                }
                 if objects == Some(&cloud.keys.primary_bucket) || objects == Some(&cloud.keys.replica_bucket)
                 {
                     return Err(invalid("The key home's buckets must not be the domain's object bucket"));
@@ -398,14 +436,15 @@ impl Deployment {
         }
     }
 
-    /// The storage domain with the names of its media, which must be the binding of the pool that a process serves.
+    /// The storage domain with the names of its media, which a process compares with the records of its pool and the domain.
+    /// One medium has one name: [`Self::validate`] admits one spelling of a cloud name, and a local path is resolved here.
     ///
     /// A local cell keeps its registers beside its objects, so its names are relative to the directory of both, and the
     /// cell can be moved as a whole.
-    pub fn binding(&self) -> PoolDomainRecord {
+    pub fn binding(&self) -> Result<StorageBinding> {
         let place = |scheme: &str, parts: &[&str], prefix: Option<&str>| {
             let mut name = format!("{scheme}://{}", parts.join("/"));
-            if let Some(prefix) = prefix.map(|prefix| prefix.trim_matches('/')).filter(|prefix| !prefix.is_empty()) {
+            if let Some(prefix) = prefix {
                 name.push('/');
                 name.push_str(prefix);
             }
@@ -414,21 +453,31 @@ impl Deployment {
         let media = match self {
             Self::Cloud(cloud) => MediaNames {
                 objects: match &cloud.objects {
-                    CloudObjects::S3(s3) => place("s3", &[&s3.bucket], s3.prefix.as_deref()),
-                    CloudObjects::Azure { storage_account, container, prefix, .. } =>
-                        place("azure", &[storage_account, container], prefix.as_deref()),
-                    CloudObjects::Gcs { bucket, prefix, .. } => place("gs", &[bucket], prefix.as_deref()),
+                    CloudObjects::S3(s3) => place("s3", &[&s3.bucket], cloud.objects.prefix()),
+                    CloudObjects::Azure { storage_account, container, .. } =>
+                        place("azure", &[storage_account, container], cloud.objects.prefix()),
+                    CloudObjects::Gcs { bucket, .. } => place("gs", &[bucket], cloud.objects.prefix()),
                 },
                 primary_keys: place("s3", &[&cloud.keys.primary_bucket], None),
                 replica_keys: place("s3", &[&cloud.keys.replica_bucket], None),
             },
             Self::Local(local) => {
-                let keys = local.keys.directory.strip_prefix(&local.directory).unwrap_or(&local.keys.directory);
+                let (cell, keys) = (resolved(&local.directory)?, resolved(&local.keys.directory)?);
+                let keys = keys.strip_prefix(&cell).unwrap_or(&keys);
                 let copy = |name: &str| format!("file:{}", keys.join(name).display());
                 MediaNames { objects: "file:objects".into(), primary_keys: copy("primary"), replica_keys: copy("secondary") }
             }
         };
-        PoolDomainRecord { domain: rtdb_store::register::Domain::new(self.domain()), media }
+        Ok(StorageBinding { domain: rtdb_store::register::Domain::new(self.domain()), media })
+    }
+
+    /// Whether both documents name the registers that hold one set of bindings.
+    pub fn same_registers(&self, other: &Self) -> Result<bool> {
+        Ok(match (self, other) {
+            (Self::Cloud(one), Self::Cloud(other)) => one.registers == other.registers,
+            (Self::Local(one), Self::Local(other)) => resolved(&one.directory)? == resolved(&other.directory)?,
+            _ => false,
+        })
     }
 
     /// The cell CA's anchors.
