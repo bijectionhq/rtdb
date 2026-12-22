@@ -816,7 +816,7 @@ async fn a_refused_fork_is_final_only_when_nothing_can_bear_its_child_any_more()
                 if fenced {
                     assert_eq!(replayed.unwrap_err().code, FORK_ID_SPENT, "{case:?}: nothing was ever born");
                 } else {
-                    let ended = LifecycleReadAnswer::ForkEnded { end: rtdb_cell_records::records::DatabaseEnd::Dropped, birth: None };
+                    let ended = LifecycleReadAnswer::ForkEnded { end: rtdb_cell_records::records::DatabaseEnd::Dropped, birth: None, unread: false };
                     assert_eq!(replayed.unwrap(), ended, "{case:?}: a fork that was born and dropped is told as that");
                 }
                 assert_eq!(heads.retired_unborn.lock().contains(&child), fenced, "{case:?}");

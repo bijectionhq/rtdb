@@ -3740,6 +3740,8 @@ class ControlPlaneShellTests(ShellCase):
              "if let Some(end) = self.fork_end(child).await? {", "if let Some(end) = None {"),
             ("a hosted caller learns the end only of a fork that is tied to its parent",
              "end if ours => told_end(child, &end),", "end if true => told_end(child, &end),"),
+            ("a hosted caller learns the end only of a fork that is tied to its parent",
+             "DatabaseEnd::Dropped | DatabaseEnd::Ended if !unread =>", "DatabaseEnd::Dropped | DatabaseEnd::Ended =>"),
             ("an ended fork of another parent is refused",
              "Some(source) if source == Some(parent.0.into_bytes()) => Ok(true),", "Some(_) if true => Ok(true),"),
         ):

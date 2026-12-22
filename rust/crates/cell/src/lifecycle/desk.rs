@@ -843,8 +843,9 @@ pub enum LifecycleReadAnswer {
     RestorePoints(rtdb_cell_records::restore_points::RestorePoints),
     /// `None` until the child's head carries a signed birth.
     ForkBirth(Option<Vec<u8>>),
-    /// The child was born and ended. `birth` is its signed birth while that can still be read.
-    ForkEnded { end: rtdb_cell_records::records::DatabaseEnd, birth: Option<Vec<u8>> },
+    /// The child was born and ended. `birth` is its signed birth while that can still be read, and `unread` says that the
+    /// attempt to read it failed, so its absence proves nothing.
+    ForkEnded { end: rtdb_cell_records::records::DatabaseEnd, birth: Option<Vec<u8>>, unread: bool },
     ForkTime {
         lo_micros: i64,
         hi_micros: i64,

@@ -754,7 +754,7 @@ async fn the_end_of_a_fork_is_told_to_whoever_forked_it_and_to_nobody_else() {
         filter: None, mode: Some(proto::LifecycleMode::ReplayOnly), feed_key: vec![9],
         retry_key: ForkRetryKey::from_wire(&[0; 32]).unwrap(), evidence: vec![],
     };
-    let ended = |end| Some(LifecycleReadAnswer::ForkEnded { end, birth: None });
+    let ended = |end| Some(LifecycleReadAnswer::ForkEnded { end, birth: None, unread: false });
     let lost = || DatabaseEnd::Lost(LossRecord::decided(successor, None));
 
     for (end, cause) in [(DatabaseEnd::Dropped, GoneCause::Dropped), (DatabaseEnd::Ended, GoneCause::Ended), (lost(), GoneCause::Lost)] {
@@ -773,6 +773,8 @@ async fn the_end_of_a_fork_is_told_to_whoever_forked_it_and_to_nobody_else() {
         *dispatcher.fork.lock() = ended(end);
         assert_eq!(caller.fork(replay(unknown)).await, Err(told));
     }
+    *dispatcher.fork.lock() = Some(LifecycleReadAnswer::ForkEnded { end: DatabaseEnd::Dropped, birth: None, unread: true });
+    assert_eq!(caller.fork(replay(unknown)).await, Err(Reason::NoDecision(Empty {})), "the birth that was not read may be the caller's");
 }
 
 /// The verbs that make a child of a database, publish it or split the database.

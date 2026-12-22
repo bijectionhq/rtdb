@@ -443,13 +443,14 @@ impl LifecycleApi {
                             Ok(Done::Forked(ForkedChild { child, scope: scope_proto(&scope), birth }))
                         }
                         Ok(LifecycleReadAnswer::ForkBirth(None)) => Err(Reason::NoDecision(Empty {})),
-                        Ok(LifecycleReadAnswer::ForkEnded { end, birth }) => {
+                        Ok(LifecycleReadAnswer::ForkEnded { end, birth, unread }) => {
                             let ours = capability.is_none() || recorded.is_some()
                                 || self.ended_fork_of(&key, (parent_db, child), birth.as_deref()).await?;
                             Err(match end {
                                 end if ours => told_end(child, &end),
-                                DatabaseEnd::Dropped | DatabaseEnd::Ended => Reason::ForkIdSpent(Empty {}),
-                                DatabaseEnd::Lost(_) => Reason::NoDecision(Empty {}),
+                                // The birth that could not be read may name this parent, and a spent id is told for good.
+                                DatabaseEnd::Dropped | DatabaseEnd::Ended if !unread => Reason::ForkIdSpent(Empty {}),
+                                _ => Reason::NoDecision(Empty {}),
                             })
                         }
                         Ok(_) => Err(unavailable()),

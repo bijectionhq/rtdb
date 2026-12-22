@@ -35,7 +35,8 @@ impl LifecycleActs {
             LifecycleRead::ForkBirth { child, log_cut } => {
                 let birth = self.heads.fork_birth(child).await;
                 if let Some(end) = self.fork_end(child).await? {
-                    return Ok(LifecycleReadAnswer::ForkEnded { end, birth: birth.ok().flatten() });
+                    let unread = birth.is_err();
+                    return Ok(LifecycleReadAnswer::ForkEnded { end, birth: birth.unwrap_or_default(), unread });
                 }
                 if !matches!(birth, Ok(Some(_))) && self.heads.fork_id_spent(child).await? {
                     return Err(super::birth::fork_id_spent(child));

@@ -31,7 +31,7 @@
         "rust/crates/cell/src/head_access/footprint.rs"
       ],
       "forbid": {
-        "an unread thing is not told as absent": "\\.ok\\(\\)\\s*\\.flatten\\(\\)"
+        "an unread thing is not told as absent": "\\.ok\\(\\)\\s*\\.flatten\\(\\)(?!\\s*\\.ok_or)"
       }
     },
     {

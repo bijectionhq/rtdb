@@ -2129,7 +2129,7 @@ rule AttachPublishesAReservedFork {
     -- A successful reply must prove the fork birth of that child.
     -- ForkIdSpent says that no fork exists under the child id of the reply and that none ever will. It is final: every retry, under any key that has not expired, and every replay gets it again (RTDB.Erase.ForkRefusal.a_final_refusal_lasts).
     -- A replay of a fork whose child was born and ended answers Gone with what its End says, and never that no fork was born: Dropped, Ended, or Lost with the successor (RTDB.Erase.ForkRefusal.a_child_that_was_born_is_never_told_as_never).
-    -- A hosted caller is told that end only where the birth record, the signed birth, the recorded end or its own receipt ties the child to the parent it asks about. Otherwise it gets ForkIdSpent, or NoDecision for a lost child, and a child of another parent is refused.
+    -- A hosted caller is told that end only where the birth record, the signed birth, the recorded end or its own receipt ties the child to the parent it asks about. Otherwise it gets ForkIdSpent, or NoDecision for a lost child or where the signed birth could not be read, and a child of another parent is refused.
     -- It is read from what lasts: the child's lineage register spent the id, or its create-only head slot holds an unborn fence or a drop. So a crash or a lost reply does not change it.
     -- A fork whose parent opens no fork edge any more fences the child's head slot before it answers so, unless the child's birth image stands, which a retry adopts, or the id is planned for another birth.
     -- An attempt that still runs competes for the same slot. If it won, the child is born and the reply is the refusal of the one attempt.
