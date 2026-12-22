@@ -30,6 +30,10 @@ use rtdb_cell_records::records::{
 };
 use rtdb_cell_records::standing::Standing;
 
+/// How long one birth attempt may write. It ends a minute before its fork edge and its unbound timer do
+/// ([`super::seats::BIRTH_BOUND`]), which leaves a request it sent last the time to land.
+const BIRTH_ATTEMPT: Duration = super::seats::BIRTH_BOUND.saturating_sub(Duration::from_secs(60));
+
 /// The evidence that `db` may be created again must be about `db`.
 fn require_source(source: Rebuildable, db: Db) -> Result<()> {
     if source.db() != db {
@@ -55,6 +59,20 @@ impl NodeHeads {
     }
 
     pub fn seats(&self) -> &Arc<Seats> { &self.seats }
+
+    /// Runs one birth attempt and gives it up at [`BIRTH_ATTEMPT`], before the timer it armed fires. The timer takes back
+    /// what the attempt wrote for an id that was disposed meanwhile, so an attempt that wrote later would leave a birth
+    /// record nobody removes. Giving up is a crash of the attempt, and a retry finishes or refuses the birth.
+    /// The bound is polled first, so an attempt that slept past it issues no further write.
+    async fn within_birth_attempt(&self, attempt: impl std::future::Future<Output = Result<Born>>) -> Result<Born> {
+        tokio::select! {
+            biased;
+            () = self.monotonic.sleep(BIRTH_ATTEMPT) => Err(Anomaly::from_code(
+                rtdb_cell_records::errors::ACT_OUTCOME, "The birth attempt outlived its bound; retry",
+            )),
+            born = attempt => born,
+        }
+    }
 
     /// The version of `db`'s head once any `Hot{me}` head this node holds is parked: a seal that ends or
     /// restores always seals a `Cold` head. A head another node writes is not this node's to seal.
@@ -216,12 +234,12 @@ impl HeadAuthority for NodeHeads {
     }
 
     async fn birth(&self, db: Db, plan: BirthPlan, admission: super::acts::BirthAdmission) -> Result<Born> {
-        self.seats.birth(db, &plan, admission).await
+        self.within_birth_attempt(self.seats.birth(db, &plan, admission)).await
     }
 
     async fn prepare_fork(&self, child: Db, parent: Rebuildable, fork: PreparedFork) -> Result<Born> {
         require_source(parent, fork.parent)?;
-        self.seats.prepare_fork(child, &fork).await
+        self.within_birth_attempt(self.seats.prepare_fork(child, &fork)).await
     }
 
     async fn require_unused_media(&self, db: Db) -> Result<()> {

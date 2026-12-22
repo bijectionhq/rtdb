@@ -80,6 +80,9 @@ const SEAL_ATTEMPTS: usize = 3;
 /// How long a fork's staging attempt may take before its due item collects what it left.
 const STAGING_BOUND: Duration = Duration::from_secs(300);
 
+/// How long after a birth attempt begins its fork edge and its unbound timer take back what it left.
+pub(super) const BIRTH_BOUND: Duration = Duration::from_secs(300);
+
 struct MoveMembership {
     read: Arc<dyn ReadPipeline>,
     inherited_version: Option<Version>,

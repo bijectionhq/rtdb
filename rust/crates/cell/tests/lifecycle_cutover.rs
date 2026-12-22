@@ -1191,6 +1191,10 @@ impl rtdb_cell::node_dues::PoolDueWork for RecordingPoolWork {
         self.ops.lock().push(format!("close_fork_edge_attempt:{parent}->{child}:{attempt}"));
         Ok(())
     }
+    async fn withdraw_late_birth(&self, db: Db) -> Result<()> {
+        self.ops.lock().push(format!("withdraw_late_birth:{db}"));
+        Ok(())
+    }
     async fn collect_fork_staging(&self, child: Db, attempt: Uuid) -> Result<rtdb_cell_due::due_runner::FireOutcome> {
         self.ops.lock().push(format!("collect_fork_staging:{child}:{attempt}"));
         Ok(if *self.fork_staging_pending.lock() {
@@ -1532,9 +1536,12 @@ async fn unbound_and_fork_expiry_retire_abandoned_unborn_births_and_protect_acce
     *heads.fork_time_lo.lock() = 1_000;
     assert_eq!(runner.fire_purpose(unborn, &DuePurpose::Unbound { at_micros: 5_000 }).await.unwrap(), FireOutcome::NotYet);
     assert!(!heads.retired_unborn.lock().contains(&unborn));
+    let withdrawn = |db: Db| work.ops.lock().iter().filter(|op| **op == format!("withdraw_late_birth:{db}")).count();
+    assert_eq!(withdrawn(unborn), 0, "an attempt that may still write is not cleaned up after");
     *heads.fork_time_lo.lock() = 5_000;
     assert_eq!(runner.fire_purpose(unborn, &DuePurpose::Unbound { at_micros: 5_000 }).await.unwrap(), FireOutcome::Done);
     assert!(heads.retired_unborn.lock().contains(&unborn));
+    assert_eq!(withdrawn(unborn), 1);
     assert_eq!(*heads.unborn_disposals.lock(), vec![unborn]);
 
     // Accepted declared-loss successor is never ended by unbound cleanup.
@@ -1567,4 +1574,5 @@ async fn unbound_and_fork_expiry_retire_abandoned_unborn_births_and_protect_acce
         FireOutcome::Done,
     );
     assert!(work.ops.lock().iter().any(|op| op == &format!("close_fork_edge_attempt:{parent}->{unborn}:{attempt}")));
+    assert_eq!(withdrawn(unborn), 2, "a fork attempt's own timer takes back what it wrote last");
 }

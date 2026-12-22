@@ -132,7 +132,7 @@ impl Seats {
     /// abandoned admitted birth (whether or not its head was created) is fenced unborn or dropped and disposed.
     pub(crate) async fn arm_unbound_birth(&self, db: Db) -> Result<rtdb_cell_due::due_queue::DueMarker> {
         use rtdb_cell_due::due_queue::{DueKind, DueMarker};
-        const UNBOUND_BIRTH_BOUND: std::time::Duration = std::time::Duration::from_secs(300);
+        const UNBOUND_BIRTH_BOUND: std::time::Duration = super::BIRTH_BOUND;
 
         let hi = self.fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?.hi_micros();
         let bound_micros = i64::try_from(UNBOUND_BIRTH_BOUND.as_micros()).unwrap_or(i64::MAX);

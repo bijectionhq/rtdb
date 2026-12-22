@@ -55,6 +55,8 @@ pub trait PoolDueWork: Send + Sync {
     async fn close_fork_edge(&self, parent: Db, child: Db) -> Result<()>;
     /// Closes `parent -> child` only if the open edge still belongs to `attempt`.
     async fn close_fork_edge_attempt(&self, parent: Db, child: Db, attempt: Uuid) -> Result<()>;
+    /// Removes what a birth attempt wrote for `db` after its disposal finished. Does nothing for any other database.
+    async fn withdraw_late_birth(&self, db: Db) -> Result<()>;
     /// Drains and settles an abandoned fork staging attempt (T9a). Returns [`FireOutcome::NotYet`]
     /// when logical closure completed while unfenced provider handles still retain durable physical
     /// reclamation obligations, or [`FireOutcome::Done`] once the attempt is physically settled.
@@ -553,6 +555,11 @@ impl PoolDueWork for NodePoolDueWork {
             .await
     }
 
+    async fn withdraw_late_birth(&self, db: Db) -> Result<()> {
+        let store = self.databases.opener().store();
+        rtdb_reclaim_ledger::collection::CollectionRecords::new(store.as_ref()).withdraw_late_birth(db.0).await.map(drop)
+    }
+
     async fn collect_fork_staging(&self, child: Db, attempt: Uuid) -> Result<FireOutcome> {
         let stages = self.databases.collection().fork_staging(child)?;
         let Some(mut observed) = stages.observe_identified(attempt).await? else {
@@ -985,6 +992,8 @@ impl DueExecutor for NodeDueExecutor {
                         return Ok(FireOutcome::NotYet);
                     }
                 }
+                // The attempt that armed this has given up by now, and may have written after the id was disposed.
+                self.work.withdraw_late_birth(db).await?;
                 if self.acts.end_unbound(db).await? {
                     Ok(FireOutcome::Done)
                 } else {
@@ -1015,6 +1024,7 @@ impl DueExecutor for NodeDueExecutor {
                         return Ok(FireOutcome::NotYet);
                     }
                 }
+                self.work.withdraw_late_birth(db).await?;
                 match attempt {
                     Some(attempt) => self.work.close_fork_edge_attempt(Db(*parent), db, *attempt).await?,
                     None => self.work.close_fork_edge(Db(*parent), db).await?,

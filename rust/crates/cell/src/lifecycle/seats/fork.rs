@@ -34,7 +34,7 @@ use rtdb_cell_records::records::ParkedSeal;
 /// that opened it did not. Bound is measured in keeper time (`expires_at = keeper_upper + FORK_EDGE_BOUND`), never
 /// local host wall clock alone, and each edge carries its attempt token so a stale closer never removes a newer
 /// attempt's live edge.
-const FORK_EDGE_BOUND: Duration = Duration::from_secs(300);
+const FORK_EDGE_BOUND: Duration = super::BIRTH_BOUND;
 
 /// Durable ownership handle for one fork-edge birth attempt armed on `parent`.
 pub(super) struct ArmedForkEdge {
