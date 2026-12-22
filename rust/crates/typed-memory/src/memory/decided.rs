@@ -363,11 +363,10 @@ impl MemoryDatabase {
                 since: family.erase_epoch(),
             }
         };
-        let key = decided.receipt_key();
+        self.receipts.insert(decided.receipt_key(), receipt);
         self.publish(position.0, state, effects, &Step::Decided {
-            receipt: &key, fingerprint: &decided.fingerprint, branch: decided.branch(),
+            receipt: &decided.receipt_key(), fingerprint: &decided.fingerprint, branch: decided.branch(),
         });
-        self.receipts.insert(key, receipt);
         if erasures.is_some() { self.settle_issued(family, position, time); }
         Ok(())
     }

@@ -114,7 +114,7 @@
         "rust/crates/typed-memory/src/memory/decided.rs"
       ],
       "require": {
-        "the embedded decision validates the reaction before publishing its rows and receipt (R73)": "decided\\.arm\\.reactions\\.iter\\(\\)\\.cloned\\(\\)\\.map\\(Mutation::Reaction\\)\\.collect\\(\\);[\\s\\S]*?state\\.apply_reactions\\(position,\\s+selected,\\s+&decided\\.writes,\\s+self,\\s+&mut\\s+effects\\.feed,\\s+erased\\)\\s+\\.map_err\\(\\|error\\|\\s+Refusal::Reaction\\(Box::new\\(error\\)\\)\\)\\?;[\\s\\S]*?self\\.receipts\\.insert\\(decided\\.receipt_key\\(\\),\\s+receipt\\);\\s+self\\.publish\\(position\\.0,\\s+state,\\s+effects\\);"
+        "the embedded decision validates the reaction before publishing its rows and receipt (R73)": "decided\\.arm\\.reactions\\.iter\\(\\)\\.cloned\\(\\)\\.map\\(Mutation::Reaction\\)\\.collect\\(\\);[\\s\\S]*?state\\.apply_reactions\\(position,\\s+selected,\\s+&decided\\.writes,\\s+self,\\s+&mut\\s+effects\\.feed,\\s+erased\\)\\s+\\.map_err\\(\\|error\\|\\s+Refusal::Reaction\\(Box::new\\(error\\)\\)\\)\\?;[\\s\\S]*?self\\.receipts\\.insert\\(decided\\.receipt_key\\(\\),\\s+receipt\\);\\s+self\\.publish\\(position\\.0,\\s+state,\\s+effects,\\s+&Step::Decided\\s+\\{\\s+receipt:\\s+&decided\\.receipt_key\\(\\),\\s+fingerprint:\\s+&decided\\.fingerprint,\\s+branch:\\s+decided\\.branch\\(\\),\\s+\\}\\);"
       }
     },
     {
