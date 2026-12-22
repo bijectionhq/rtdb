@@ -1,5 +1,5 @@
 import RTDB.Reclaim.Admission
-import RTDB.Reclaim.Provider
+import RTDB.Reclaim.PhysicalRetirement
 
 set_option autoImplicit false
 
@@ -39,11 +39,17 @@ The comparison outcome applies only if that operation is dispatched. -/
 structure Answers where
   mounted : Option Nat
   before : Bool
-  remote : Bool
+  readback : Option (Option (List UInt8))
+  putAck : Bool
   localErase : Bool
   after : Bool
   absent : Bool
   comparison : Provider.Fork.Payment
+
+/-- A successful recovery call provides either a conditional empty
+write acknowledgement or a read of the tombstone itself. -/
+def Answers.remote (a : Answers) : Bool :=
+  PhysicalRetirement.remoteReceipt a.readback a.putAck
 
 inductive Stop where
   | missing
@@ -134,7 +140,7 @@ theorem settled (a : Answers) (tag : Nat) :
     (attempt .retire a (some (.settled, tag))).effects =
       if a.after then [.after, .head] else [.after] := by
   cases a with
-  | mk mounted before remote localErase after absent result =>
+  | mk mounted before readback putAck localErase after absent result =>
     cases after <;> cases absent <;> exact ⟨rfl, rfl, rfl⟩
 
 /-- The order and target of every call that can install a marker.
@@ -306,7 +312,7 @@ def replies (due : Due) (visits : List Visit) : List Bool :=
   (run due visits).2.map Result.ack
 
 private def probe (mount : Option Nat) (outcome : Provider.Fork.Payment) : Visit :=
-  ⟨.retire, ⟨mount, true, true, true, true, true, outcome⟩, 0⟩
+  ⟨.retire, ⟨mount, true, none, true, true, true, true, outcome⟩, 0⟩
 
 private theorem lost_probe (target : Option Nat) :
     ((probe none .interrupted).read (some target)).ack = false := by
@@ -314,7 +320,10 @@ private theorem lost_probe (target : Option Nat) :
 
 private theorem remote_probe (i j : Nat) :
     ((probe (some i) .applied).read (some (some j))).ack = true ↔ i = j := by
-  by_cases eq : i = j <;> simp [probe, Visit.read, attempt, pay, check, call, eq, Result.ack]
+  by_cases eq : i = j
+  · simp [probe, Visit.read, attempt, pay, check, call, eq, Result.ack,
+      Answers.remote, PhysicalRetirement.remoteReceipt]
+  · simp [probe, Visit.read, attempt, pay, call, eq, Result.ack]
 
 /-- Every distinct pair of obligations can be separated by one explicit
 retirement with a suitable mount and provider outcomes. No test needs
@@ -426,5 +435,135 @@ theorem exact_codes (limit buckets width : Nat) :
   · rintro (_ | target) valid
     · refine ⟨(none, [probe none .applied]), (target_iff _ _ _ _).mpr trivial, rfl⟩
     · exact ⟨(target, []), (target_iff _ _ _ _).mpr valid, rfl⟩
+
+open Kernel (Evidence Db verdict inventoryEmpty grant_inventory)
+
+/-- An open name never pays. A closed name is marked only if one
+of its attempted replacements took effect. -/
+def marked (s : State) (visits : List Visit) : Bool :=
+  match s with
+  | (.available _ _, _) => false
+  | (.closed, target) => (run (some target) visits).1.isNone
+
+theorem grant_marker (objects progress ledger : List Nat) (rows : List (Nat × Bool))
+    (name : Nat) (s : State) (visits : List Visit)
+    (listed : (name, marked s visits) ∈ rows) {e : Evidence} {d : Db}
+    (grant : verdict { e with inventoryEmpty := inventoryEmpty (sweepNames objects rows) progress ledger } = .gone d) :
+    s.1 = .closed ∧ (run (some s.2) visits).1 = none := by
+  have empty := (grant_inventory (e := e) (sweepNames objects rows) progress ledger grant).1
+  have paid : marked s visits = true := by
+    cases flag : marked s visits with
+    | true => rfl
+    | false =>
+      rw [flag] at listed
+      have present : name ∈ sweepNames objects rows := List.mem_append.mpr (Or.inr
+        (List.mem_map.mpr ⟨(name, false), List.mem_filter.mpr ⟨listed, rfl⟩, rfl⟩))
+      rw [empty] at present
+      exact False.elim (List.not_mem_nil present)
+  obtain ⟨g, t⟩ := s
+  cases g with
+  | available => contradiction
+  | closed => exact ⟨rfl, Option.isNone_iff_eq_none.mp paid⟩
+
+private theorem transfer {limit bucket : Nat} {s next : State}
+    (sent : propose limit (.ship bucket) s = some next) :
+    registerTransfer bucket s = some next := by
+  obtain ⟨g, t⟩ := s
+  cases g with
+  | closed => contradiction
+  | available =>
+    simp only [propose] at sent
+    split at sent
+    · exact sent
+    · contradiction
+
+/-- A terminal grant for a listed name with an earlier registered
+transfer requires a complete trace at that original bucket. The grant
+does not by itself guarantee that the provider listed this name. -/
+theorem grant_path {limit t finish bucket name : Nat}
+    (state : Nat → State) (event : Nat → Option Edit)
+    (prefixSteps : ∀ i, state (i + 1) = advance limit (state i) (event i))
+    (sent : event t = some (.ship bucket)) (changed : state (t + 1) ≠ state t) (later : t < finish)
+    (visits : List Visit) (objects progress ledger : List Nat) (rows : List (Nat × Bool))
+    (listed : (name, marked (state finish) visits) ∈ rows) {e : Evidence} {d : Db}
+    (grant : verdict { e with inventoryEmpty := inventoryEmpty (sweepNames objects rows) progress ledger } = .gone d) :
+    state finish = (.closed, some bucket) ∧ ∃ v ∈ visits,
+      v.answers.mounted = some bucket ∧
+      (v.answers.putAck = true ∨ v.answers.readback = some (some [])) ∧
+      v.answers.before = true ∧ v.answers.localErase = true ∧
+      v.answers.after = true ∧ v.answers.absent = true ∧ v.answers.comparison.landed = true ∧
+      ⟨path (some bucket) v.tag, .compared v.answers.comparison⟩ ∈ (run (some (some bucket)) visits).2 := by
+  have steps (i : Nat) : CustodyChange (state i) (state (i + 1)) := by
+    rw [prefixSteps]
+    exact advance_step _ _ _
+  obtain ⟨closed, done⟩ := grant_marker (e := e) objects progress ledger rows name _ visits listed grant
+  have actual : propose limit (.ship bucket) (state t) = some (state (t + 1)) := by
+    have result := prefixSteps t
+    rw [sent, advance] at result
+    cases decision : propose limit (.ship bucket) (state t) with
+    | none =>
+      rw [decision] at result
+      exact False.elim (changed result)
+    | some next =>
+      rw [decision] at result
+      exact congrArg some (Eq.symm result)
+  have held := transfer_retained state steps (transfer actual) later
+  rw [held] at done
+  obtain ⟨before, v, rest, here, _, win, trace⟩ := first_payment (some bucket) visits done
+  have facts := (refinement v.request v.answers (.closed, some bucket) v.tag).symm.trans win
+  simp only [paidAt, canRetire, Option.isNone_some, Bool.false_or, Bool.and_eq_true,
+    decide_eq_true_eq, Answers.remote, PhysicalRetirement.remoteReceipt, Bool.or_eq_true] at facts
+  obtain ⟨⟨⟨⟨mount, recovery⟩, evicted, erased⟩, cleared, absent⟩, installed⟩ := facts
+  refine ⟨Prod.ext closed held, v, ?_, mount, recovery, evicted, erased, cleared, absent, installed, ?_⟩
+  · rw [here]
+    exact List.mem_append.mpr (Or.inr (List.mem_cons_self ..))
+  · rw [trace]
+    exact List.mem_append.mpr (Or.inr (List.mem_cons_self ..))
+
+def work (due : Due) (visits : List Visit) : Nat :=
+  ((run due visits).2.map Result.calls).sum
+
+theorem work_bound (due : Due) (visits : List Visit) : work due visits ≤ 7 * visits.length := by
+  induction visits generalizing due with
+  | nil => exact Nat.zero_le _
+  | cons v tail ih =>
+    have first : (v.read due).calls ≤ 7 := by
+      cases due <;> exact bound _ _ _
+    rw [List.length_cons, Nat.mul_succ, Nat.add_comm]
+    simp only [work, run, List.map_cons, List.sum_cons]
+    exact Nat.add_le_add first (ih _)
+
+/-- Arbitrarily many attempts can consume the whole allowance without
+paying the name. An upper bound on successful installations cannot
+bound this work independently of the delivered calls. -/
+theorem tight (bucket n : Nat) :
+    let due := some (some bucket)
+    let visits := List.replicate n (probe (some bucket) .interrupted)
+    (run due visits).1 = due ∧ work due visits = 7 * n ∧ replies due visits = List.replicate n false := by
+  have interruption :
+      (probe (some bucket) .interrupted).read (some (some bucket)) =
+        ⟨path (some bucket) 0, .compared .interrupted⟩ := by
+    simp [Visit.read, probe, attempt, pay, check, call, path, Answers.remote,
+      PhysicalRetirement.remoteReceipt]
+  induction n with
+  | zero => exact ⟨rfl, rfl, rfl⟩
+  | succ n ih =>
+    obtain ⟨same, charge, failures⟩ := ih
+    simp only [work, replies] at charge failures
+    simp only [work, replies, List.replicate_succ, run, interruption, Result.installed,
+      Provider.Fork.Payment.landed, Bool.false_eq_true, ite_false, same, List.map_cons,
+      List.sum_cons, charge, failures, Nat.mul_succ]
+    exact ⟨trivial, Nat.add_comm 7 _, rfl⟩
+
+/-- Two indistinguishable lost replies can leave different obligations.
+A single additional request distinguishes the alternatives. -/
+theorem lost_reply :
+    let due := some none
+    let missed := probe none .interrupted
+    let applied := probe none .appliedReplyLost
+    replies due [missed] = replies due [applied] ∧
+    (run due [missed]).1 = due ∧ (run due [applied]).1 = none ∧
+    replies due [missed, missed] ≠ replies due [applied, missed] := by
+  exact ⟨rfl, rfl, rfl, by decide⟩
 
 end RTDB.Reclaim.Admission.Payment

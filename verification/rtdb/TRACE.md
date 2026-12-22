@@ -1541,6 +1541,14 @@ A positive revision budget requires exactly n + 2 codewords for the n possible r
 At zero budget no transfer is reachable, leaving exactly two classes.
 These bounds concern the modeled continuation language and exclude provider tags, pending concurrent operations and storage metadata.
 
+`grant_marker` derives settlement of each listed name from a terminal grant over the actual sweep union.
+`grant_path` follows a successful transfer edit through intervening edits, closure and any finite sequence of fresh retry attempts.
+It exhibits a complete call sequence at the original destination with an acknowledged empty write or an explicit tombstone read, successful primary erase, fresh absence and a landed conditional replacement.
+This relies on the provider contract and visibility of the particular register row at the inventory cut.
+`work_bound` and `tight` give a sharp bound of seven caller operations per visit.
+An arbitrary number of interrupted attempts can attain the bound without any successful installation.
+`lost_reply` separates an interrupted replacement from a committed one with a lost reply using one later visit.
+
 The [physical admission proof](../verus/physical_admission/proof.rs) follows the [register transition](../../rust/crates/unit-store/src/retirement/admission.rs) before creating or retiring one name.
 `changed` admits a send exactly when two positions fit beyond the revision and its existing debt.
 Each successful change strictly advances the revision.
