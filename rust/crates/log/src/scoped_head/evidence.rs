@@ -79,7 +79,7 @@ pub(super) open spec fn remaining(raw: Seq<u8>) -> Seq<u8> {
     raw.skip(4).skip(length(raw) as int)
 }
 
-proof fn field_inverse(data: Seq<u8>, tail: Seq<u8>)
+pub(super) proof fn field_inverse(data: Seq<u8>, tail: Seq<u8>)
     requires data.len() <= u32::MAX,
     ensures ({
         let raw = field(data) + tail;
@@ -115,6 +115,16 @@ pub(super) fn split_length(bytes: &[u8]) -> Option<(u32, &[u8])> {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(
+    ensures final(bytes)@ == old(bytes)@ + width(n),
+))]
+pub(super) fn append_length(bytes: &mut Vec<u8>, n: u32) {
+    let length = [(n >> 24) as u8, (n >> 16) as u8, (n >> 8) as u8, n as u8];
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(length@ =~= width(n)); };
+    bytes.extend_from_slice(&length);
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(
     requires data@.len() <= u32::MAX,
     ensures final(bytes)@ == old(bytes)@ + field(data@),
         final(bytes)@ == old(bytes)@ + width(data@.len() as u32) + data@,
@@ -122,10 +132,9 @@ pub(super) fn split_length(bytes: &[u8]) -> Option<(u32, &[u8])> {
 ))]
 pub(super) fn append_field(bytes: &mut Vec<u8>, data: &[u8]) {
     let n = data.len() as u32;
-    let length = [(n >> 24) as u8, (n >> 16) as u8, (n >> 8) as u8, n as u8];
+    append_length(bytes, n);
     #[cfg(verus_keep_ghost)]
-    proof! { reveal(field); assert(length@ =~= width(n)); };
-    bytes.extend_from_slice(&length);
+    proof! { reveal(field); }
     bytes.extend_from_slice(data);
     #[cfg(verus_keep_ghost)]
     proof! { assert(bytes@ =~= old(bytes)@ + field(data@)); }
@@ -372,6 +381,23 @@ proof fn fixed_inverse(write: Seq<u8>, kind: u8, epoch: u64, suffix: Seq<u8>)
     assert(raw.subrange(21, 37) =~= write);
     assert(raw.skip(37).take(8) =~= big_endian::bytes(epoch));
     assert(raw.skip(45) =~= suffix);
+}
+
+pub(super) proof fn after_stamp(before: Seq<u8>, after: Seq<u8>)
+    requires
+        fits(before), before.len() == after.len(),
+        before.take(21) == after.take(21), before.skip(37) == after.skip(37),
+    ensures
+        fits(after),
+        before[20] == after[20],
+        before.skip(45) == after.skip(45),
+        encoded_epoch(before) == encoded_epoch(after),
+{
+    reveal(encoded_epoch);
+    assert(before.take(20) =~= after.take(20));
+    assert(before.take(21)[20] == before[20] && after.take(21)[20] == after[20]);
+    assert(before.skip(45) =~= before.skip(37).skip(8));
+    assert(after.skip(45) =~= after.skip(37).skip(8));
 }
 
 /// Recover all fields with an arbitrary outer revision and arbitrary

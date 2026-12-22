@@ -6,7 +6,7 @@ mod marks;
 mod restore;
 mod revision;
 use restore::PendingRestore;
-use evidence::{BirthEvidence, split_birth, take_evidence};
+use evidence::{BirthEvidence, split_birth};
 use revision::WIDTH as HEADER_SIZE;
 #[cfg(test)]
 use revision::PREFIX;
@@ -1055,8 +1055,9 @@ impl ScopedHeadRegisters {
         let prior = split_birth(pending.working).ok_or_else(corrupt)?.0;
         let chain;
         let birth = if let Some(marker) = rewind {
-            chain = encode_restores(prior.restores, db, marker, self.facts, self.replication)?;
-            BirthEvidence { restores: &chain, ..prior }
+            let existing = decode_restores(db, prior.restores, self.facts, self.replication)?;
+            chain = encode_restores(existing, db, marker, self.facts, self.replication)?;
+            BirthEvidence { restores: chain.as_deref().unwrap_or(prior.restores), ..prior }
         } else {
             prior
         };
@@ -1080,13 +1081,13 @@ impl ScopedHeadRegisters {
             let (prior, ..) = split_birth(&bytes).ok_or_else(|| crate::log_error(Refusal::Corrupted))?;
             let (head, epoch, cut, raw, last_seal) = decode(&bytes).ok_or_else(|| crate::log_error(Refusal::Corrupted))?;
             if head.db != *db { return Err(crate::log_error(Refusal::Corrupted)); }
-            if let Some(existing) = decode_restores(db, prior.restores, self.facts, self.replication)? {
-                if existing.last == *last_restore { return Ok(()); }
-                if existing.last.marker_position() > last_restore.marker_position() {
-                    return Ok(());
-                }
+            let existing = decode_restores(db, prior.restores, self.facts, self.replication)?;
+            if existing.as_ref().is_some_and(|head| head.last.marker_position() > last_restore.marker_position()) {
+                return Ok(());
             }
-            let next_restores = encode_restores(prior.restores, db, last_restore, self.facts, self.replication)?;
+            let Some(next_restores) = encode_restores(existing, db, last_restore, self.facts, self.replication)? else {
+                return Ok(());
+            };
             let next = encode_with_birth(epoch, cut, raw, BirthEvidence { restores: &next_restores, ..prior }, last_seal)
                 .map_err(read_error).map_err(crate::log_error)?;
             match self.write_head(&key, &bytes, tag, next).await {
@@ -1212,9 +1213,7 @@ fn decode_birth(db: &DbRef, bytes: &[u8], replication: Replication) -> ReadResul
 fn decode_restores(db: &DbRef, bytes: &[u8], facts: &dyn FrameFacts, replication: Replication) -> rtdb_value::error::Result<Option<RestoreHeadEvidence>> {
     let corrupted = || crate::log_error(Refusal::Corrupted);
     if bytes.is_empty() { return Ok(None); }
-    let (sealed_bytes, rest) = take_evidence(bytes).ok_or_else(corrupted)?;
-    let (count, rest) = rest.split_first_chunk::<4>().ok_or_else(corrupted)?;
-    let count = u32::from_be_bytes(*count) as usize;
+    let (sealed_bytes, count, rest) = marks::unpack(bytes).ok_or_else(corrupted)?;
     let last = SealedRestore::decode_with_replication(sealed_bytes, facts, replication).map_err(restore_read_error)?;
     if !last.sealed.genesis.db.same_database(db) { return Err(corrupted()); };
     let previous = last.previous_marker().map_or(0, |marker| marker.0);
@@ -1232,19 +1231,20 @@ fn extends_restores(tip: Option<(Version, Lsn)>, previous: Option<Version>, at: 
     tip.map(|(version, _)| version) == previous && tip.is_none_or(|(_, position)| position < at)
 }
 
+/// The caller has already reopened the held chain in this database.
+/// An exact retry keeps its bytes. A new marker must also survive the
+/// configured replication check before it can enter the scoped object.
 fn encode_restores(
-    prior_bytes: &[u8], db: &DbRef, next: &LastRestoreEvidence, facts: &dyn FrameFacts, replication: Replication,
-) -> rtdb_value::error::Result<Vec<u8>> {
-    next.verify(db, facts).map_err(restore_read_error)?;
-    let existing = decode_restores(db, prior_bytes, facts, replication)?;
-    if existing.as_ref().is_some_and(|head| head.last == *next) {
-        return Ok(prior_bytes.to_vec());
-    }
+    existing: Option<RestoreHeadEvidence>, db: &DbRef, next: &LastRestoreEvidence, facts: &dyn FrameFacts, replication: Replication,
+) -> rtdb_value::error::Result<Option<Vec<u8>>> {
+    if existing.as_ref().is_some_and(|head| head.last == *next) { return Ok(None); }
+    let sealed_bytes = next.encode_for(db, facts).map_err(restore_read_error)?;
     let tip = existing.as_ref().map(|head| (head.last.marker_version(), head.last.marker_position()));
     if !extends_restores(tip, next.previous_marker(), next.marker_position()) {
         return Err(crate::log_error(Refusal::Corrupted));
     }
-    let sealed_bytes = next.encode(facts).map_err(restore_read_error)?;
+    let reopened = SealedRestore::decode_with_replication(&sealed_bytes, facts, replication).map_err(restore_read_error)?;
+    if &reopened != next { return Err(crate::log_error(Refusal::Corrupted)); }
     let mut prior = Vec::new();
     if let Some(existing) = existing {
         for mark in existing.prior.into_iter().chain(std::iter::once(existing.last.mark())) {
@@ -1255,18 +1255,9 @@ fn encode_restores(
             prior.push(mark);
         }
     }
-    let count = u32::try_from(prior.len()).map_err(|_| crate::log_error(Refusal::Corrupted))?;
-    let sealed_len = u32::try_from(sealed_bytes.len()).map_err(|_| crate::log_error(Refusal::Corrupted))?;
-    let mut out = Vec::new();
-    out.extend_from_slice(&sealed_len.to_be_bytes());
-    out.extend_from_slice(&sealed_bytes);
-    out.extend_from_slice(&count.to_be_bytes());
     let previous = next.previous_marker().map_or(0, |marker| marker.0);
-    if !marks::write(&mut out, &prior, previous, next.cap_position().0) {
-        return Err(crate::log_error(Refusal::Corrupted));
-    }
-    decode_restores(db, &out, facts, replication)?;
-    Ok(out)
+    marks::pack(&sealed_bytes, &prior, previous, next.cap_position().0)
+        .map(Some).ok_or_else(|| crate::log_error(Refusal::Corrupted))
 }
 
 #[cfg(test)]
@@ -2179,6 +2170,22 @@ mod tests {
         assert_eq!(marks::read(&bytes, 2, 8, 8), None);
         assert_eq!(marks::read(&bytes, 2, 8, 7), Some(vec![a, b]));
         assert!(!marks::write(&mut Vec::new(), &[a, RestoreMark { position: 3, ..b }], 7, 7));
+    }
+
+    #[test]
+    fn scoped_restore_payload_keeps_the_seal_and_count_before_the_marker_list() {
+        use rtdb_value::timestamp::Timestamp;
+        let a = RestoreMark { position: 0, at: 4, cap: Timestamp(i64::MIN) };
+        let b = RestoreMark { position: 4, at: 7, cap: Timestamp(9) };
+        let seal = b"sealed";
+        let bytes = marks::pack(seal, &[a, b], 7, 7).unwrap();
+        assert_eq!(bytes.len(), 8 + seal.len() + 16 + 24);
+        for n in 0..8 + seal.len() { assert!(marks::unpack(&bytes[..n]).is_none()); }
+        let (held, count, rest) = marks::unpack(&bytes).unwrap();
+        assert_eq!(held, seal);
+        assert_eq!(count, 2);
+        assert_eq!(marks::read(rest, count, 7, 7), Some(vec![a, b]));
+        assert!(marks::pack(seal, &[a, b], 7, 6).is_none());
     }
 
     #[test]

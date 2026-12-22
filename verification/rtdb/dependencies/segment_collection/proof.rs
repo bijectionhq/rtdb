@@ -329,23 +329,6 @@ fn prepared_cut(
     Some((held, suffix))
 }
 
-proof fn evidence_after_stamp(before: Seq<u8>, after: Seq<u8>)
-    requires
-        evidence::fits(before), before.len() == after.len(),
-        before.take(21) == after.take(21), before.skip(37) == after.skip(37),
-    ensures
-        evidence::fits(after),
-        before[20] == after[20],
-        before.skip(45) == after.skip(45),
-        evidence::encoded_epoch(before) == evidence::encoded_epoch(after),
-{
-    reveal(evidence::encoded_epoch);
-    assert(before.take(20) =~= after.take(20));
-    assert(before.take(21)[20] == before[20] && after.take(21)[20] == after[20]);
-    assert(before.skip(45) =~= before.skip(37).skip(8));
-    assert(after.skip(45) =~= after.skip(37).skip(8));
-}
-
 /// The stamp is written after all evidence and the opaque cut and head
 /// suffix. Reading the stamped image must return the issuing writer,
 /// both evidence bodies, exactly its own predecessor and the whole suffix.
@@ -378,7 +361,7 @@ fn evidence_readback(
     if revision::stamp(prior, &mut bytes).is_err() { return None; }
     proof {
         evidence::recover(write@, epoch, source, suffix@);
-        evidence_after_stamp(draft, bytes@);
+        evidence::after_stamp(draft, bytes@);
         assert(draft.skip(evidence::size(epoch, source)) =~= suffix@);
         let offset = evidence::size(epoch, source);
         assert(draft.skip(offset) =~= draft.skip(45).skip(offset - 45));

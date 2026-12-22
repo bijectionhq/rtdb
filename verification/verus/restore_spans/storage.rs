@@ -4,7 +4,8 @@
 //! No assumption that an external issuer signs every projection is needed.
 
 use crate::interval::{RestoreMark, covers, wins};
-use crate::marks::{answers, canonical, history, span};
+use crate::{evidence, marks, revision};
+use marks::{answers, canonical, history, span};
 use crate::timestamp::Timestamp;
 use vstd::prelude::*;
 use vstd::set_lib::{lemma_int_range, lemma_len_subset, lemma_map_size, set_int_range};
@@ -96,10 +97,10 @@ fn probe(mark: RestoreMark, timed: bool, Ghost(i): Ghost<int>) -> (out: Option<R
     let prior = [mark, second];
     proof {
         assert(prior@ =~= seq![mark, following()]);
-        assert(crate::marks::admitted(prior@, second.at, last.position));
-        reveal_with_fuel(crate::marks::timed, 3);
+        assert(marks::admitted(prior@, second.at, last.position));
+        reveal_with_fuel(marks::timed, 3);
         assert(prior@.drop_first() =~= seq![second]);
-        assert(crate::marks::timed(prior@) == if timed { 1int } else { 0int });
+        assert(marks::timed(prior@) == if timed { 1int } else { 0int });
     }
     let (size, answer) = readback(&prior, second.at, last, R + 1)?;
     assert(size == width(timed) + 16);
@@ -211,22 +212,22 @@ fn readback(
     rows: &[RestoreMark], previous: u64, last: RestoreMark, position: u64,
 ) -> (out: Option<(usize, Option<RestoreMark>)>)
     ensures
-        out is Some <==> crate::marks::admitted(rows@, previous, last.position),
+        out is Some <==> marks::admitted(rows@, previous, last.position),
         out matches Some((n, answer)) ==> {
-            &&& n == 16 * rows@.len() + 8 * crate::marks::timed(rows@)
+            &&& n == 16 * rows@.len() + 8 * marks::timed(rows@)
             &&& answers(rows@, last, position, answer)
         },
 {
     let count = rows.len();
     let mut bytes = Vec::new();
-    if !crate::marks::write(&mut bytes, rows, previous, last.position) { return None; }
+    if !marks::write(&mut bytes, rows, previous, last.position) { return None; }
     proof {
-        crate::marks::cost(rows@);
-        assert(bytes@ =~= crate::marks::image(rows@));
-        assert(crate::marks::represents(rows@, bytes@, count, previous, last.position));
+        marks::cost(rows@);
+        assert(bytes@ =~= marks::image(rows@));
+        assert(marks::represents(rows@, bytes@, count, previous, last.position));
     }
-    let prior = crate::marks::read(&bytes, count, previous, last.position)?;
-    let answer = crate::marks::undone(&prior, last, position);
+    let prior = marks::read(&bytes, count, previous, last.position)?;
+    let answer = marks::undone(&prior, last, position);
     Some((bytes.len(), answer))
 }
 
@@ -237,27 +238,27 @@ fn partial_history(
     rows: &[RestoreMark], previous: u64, cap: u64, count: usize, end: usize,
 ) -> (out: Option<Vec<RestoreMark>>)
     requires
-        crate::marks::admitted(rows@, previous, cap),
-        count == rows@.len() || end == crate::marks::image(rows@).len(),
+        marks::admitted(rows@, previous, cap),
+        count == rows@.len() || end == marks::image(rows@).len(),
     ensures
-        out is Some <==> count == rows@.len() && end == crate::marks::image(rows@).len(),
+        out is Some <==> count == rows@.len() && end == marks::image(rows@).len(),
         out matches Some(got) ==> got@ == rows@,
 {
     let mut bytes = Vec::new();
-    if !crate::marks::write(&mut bytes, rows, previous, cap) { return None; }
-    assert(bytes@ =~= crate::marks::image(rows@));
+    if !marks::write(&mut bytes, rows, previous, cap) { return None; }
+    assert(bytes@ =~= marks::image(rows@));
     if end > bytes.len() { return None; }
     let raw = &bytes[..end];
     proof {
         if end == bytes@.len() && count == rows@.len() {
             assert(raw@ =~= bytes@);
-            assert(crate::marks::represents(rows@, raw@, count, previous, cap));
+            assert(marks::represents(rows@, raw@, count, previous, cap));
         }
     }
-    let got = crate::marks::read(raw, count, previous, cap)?;
+    let got = marks::read(raw, count, previous, cap)?;
     proof {
         assert(bytes@ =~= raw@ + bytes@.skip(end as int));
-        crate::marks::prefix(rows@, got@, bytes@.skip(end as int));
+        marks::prefix(rows@, got@, bytes@.skip(end as int));
         assert(rows@.take(rows@.len() as int) =~= rows@);
     }
     Some(got)
@@ -273,26 +274,88 @@ fn omitted_interval() {
     let long = [a, b];
     let short = [a];
     let mut bytes = Vec::new();
-    let written = crate::marks::write(&mut bytes, &long, 11, 8);
+    let written = marks::write(&mut bytes, &long, 11, 8);
     proof {
-        assert(crate::marks::admitted(long@, 11, 8) && crate::marks::admitted(short@, 11, 8));
+        assert(marks::admitted(long@, 11, 8) && marks::admitted(short@, 11, 8));
         assert(written);
-        assert(bytes@ =~= crate::marks::image(long@));
-        reveal_with_fuel(crate::marks::image, 3);
-        crate::marks::recover(a, seq![]);
-        crate::marks::recover(b, seq![]);
-        assert(bytes@ =~= crate::marks::frame(a) + crate::marks::frame(b));
-        assert(bytes@.take(16) =~= crate::marks::image(short@));
-        assert(crate::marks::represents(long@, bytes@, 2, 11, 8));
-        assert(crate::marks::represents(short@, bytes@.take(16), 1, 11, 8));
+        assert(bytes@ =~= marks::image(long@));
+        reveal_with_fuel(marks::image, 3);
+        marks::recover(a, seq![]);
+        marks::recover(b, seq![]);
+        assert(bytes@ =~= marks::frame(a) + marks::frame(b));
+        assert(bytes@.take(16) =~= marks::image(short@));
+        assert(marks::represents(long@, bytes@, 2, 11, 8));
+        assert(marks::represents(short@, bytes@.take(16), 1, 11, 8));
     }
-    let intact = crate::marks::read(&bytes, 2, 11, 8).unwrap();
-    let altered = crate::marks::read(&bytes[..16], 1, 11, 8).unwrap();
-    let original = crate::marks::undone(&intact, last, 6);
-    let omitted = crate::marks::undone(&altered, last, 6);
+    let intact = marks::read(&bytes, 2, 11, 8).unwrap();
+    let altered = marks::read(&bytes[..16], 1, 11, 8).unwrap();
+    let original = marks::undone(&intact, last, 6);
+    let omitted = marks::undone(&altered, last, 6);
     assert(wins(history(intact@), 6, 1));
     assert(crate::interval::clear(history(altered@), 6, 0));
     assert(original == Some(b) && omitted is None);
+}
+
+fn body_lookup(
+    body: &[u8], count: usize, previous: u64, last: RestoreMark, position: u64,
+    Ghost(rows): Ghost<Seq<RestoreMark>>,
+) -> (out: Option<Option<RestoreMark>>)
+    requires marks::represents(rows, body@, count, previous, last.position),
+    ensures out matches Some(answer) && answers(rows, last, position, answer),
+{
+    let stored = marks::read(body, count, previous, last.position)?;
+    Some(marks::undone(&stored, last, position))
+}
+
+/// Stamp and reopen a scope containing both opaque evidence bodies.
+/// The latest seal reaches the authenticator unchanged. Its checked
+/// predecessor and cap projections select the original history.
+fn scope_lookup(
+    before: Option<&[u8]>, epoch: u64, birth: &[u8], predecessor: Option<(u64, [u8; 32])>,
+    seal: &[u8], rows: &[RestoreMark], previous: u64, last: RestoreMark,
+    suffix: &[u8], position: u64,
+) -> (out: Option<(usize, Option<RestoreMark>)>)
+    ensures
+        out is Some <==> {
+            let history = 8 + seal@.len() + 16 * rows@.len() + 8 * marks::timed(rows@);
+            let extra = if predecessor matches Some((bound, _)) && bound == epoch { 32int } else { 0int };
+            &&& epoch > 0 && birth@.len() <= u32::MAX && history <= u32::MAX
+            &&& 53 + birth@.len() + history + extra <= isize::MAX
+            &&& revision::readable(before) && revision::start(before) < u128::MAX
+            &&& marks::admitted(rows@, previous, last.position)
+        },
+        out matches Some((size, result)) ==> {
+            let extra = if predecessor matches Some((bound, _)) && bound == epoch { 32int } else { 0int };
+            &&& size == 61 + birth@.len() + seal@.len() + 16 * rows@.len()
+                + 8 * marks::timed(rows@) + extra + suffix@.len()
+            &&& answers(rows@, last, position, result)
+        },
+{
+    proof {
+        if marks::admitted(rows@, previous, last.position) { marks::cost(rows@); }
+    }
+    let history = marks::pack(seal, rows, previous, last.position)?;
+    let source = evidence::BirthEvidence { birth, restores: &history, epoch_predecessor: predecessor };
+    let write = [0u8; 16];
+    let mut raw = evidence::header(write, epoch, source)?;
+    raw.extend_from_slice(suffix);
+    let ghost draft = raw@;
+    assert(draft =~= evidence::packed(write@, epoch, source) + suffix@);
+    if revision::stamp(before, &mut raw).is_err() { return None; }
+    proof {
+        evidence::recover(write@, epoch, source, suffix@);
+        evidence::after_stamp(draft, raw@);
+        assert(revision::number(raw@) == revision::start(before) + 1);
+    }
+    let (observed, writer, tail) = evidence::split_birth(&raw)?;
+    assert(tail@ == suffix@ && observed.birth@ == birth@ && writer == epoch);
+    assert(observed.restores@ == history@);
+    proof { marks::recover_history(seal@, rows@); }
+    let (current, count, body) = marks::unpack(observed.restores)?;
+    assert(current@ == seal@);
+    assert(marks::represents(rows@, body@, count, previous, last.position));
+    let reply = body_lookup(body, count, previous, last, position, Ghost(rows@))?;
+    Some((raw.len(), reply))
 }
 
 }

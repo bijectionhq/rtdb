@@ -258,8 +258,12 @@ class LogShellTests(ShellCase):
              "marks::read(rest, count, previous, last.cap_position().0)",
              "marks::read(rest, count, 0, last.cap_position().0)"),
             ("both marker history directions use the signed predecessor and cap",
-             "marks::write(&mut out, &prior, previous, next.cap_position().0)",
-             "marks::write(&mut out, &prior, previous, next.marker_version().0)"),
+             "marks::pack(&sealed_bytes, &prior, previous, next.cap_position().0)",
+             "marks::pack(&sealed_bytes, &prior, previous, next.marker_version().0)"),
+            ("the scoped marker encoder binds the selected database and the decoder checks the issuer",
+             "self.verify(db, facts)?;", "self.verify(&self.sealed.genesis.db, facts)?;"),
+            ("the scoped marker encoder binds the selected database and the decoder checks the issuer",
+             "restore.verify(&restore.sealed.genesis.db, facts)?;", ""),
             ("the scoped restore lookup uses the authenticated marker and the requested version",
              "marks::undone(&head.prior, head.last.mark(), version.0)",
              "marks::undone(&head.prior, head.last.mark(), 0)"),
@@ -615,8 +619,11 @@ class LogShellTests(ShellCase):
              "if seal.previous_last != parked.through || seal.last != at || seal.chain != keeper_chain",
              ("if seal.last != at || seal.chain != keeper_chain",)),
             ("the head register preserves typed restore-evidence refusals",
-             "next.verify(db, facts).map_err(restore_read_error)?;",
-             ("next.verify(db, facts).map_err(|_| crate::log_error(Refusal::Corrupted))?;",)),
+             "if &reopened != next { return Err(crate::log_error(Refusal::Corrupted)); }",
+             ("",)),
+            ("the head register preserves typed restore-evidence refusals",
+             "next.encode_for(db, facts).map_err(restore_read_error)?;",
+             ("next.encode_for(db, facts).map_err(|_| crate::log_error(Refusal::Corrupted))?;",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

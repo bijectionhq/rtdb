@@ -5,6 +5,7 @@
 #![allow(unexpected_cfgs)]
 
 use crate::head_word as word;
+use super::evidence;
 use rtdb_history::{basis::UndoneSpan, lineage::RestoreMark};
 #[cfg(verus_keep_ghost)]
 use crate::interval::{clear, covers, wins};
@@ -509,4 +510,79 @@ pub(super) fn read(bytes: &[u8], count: usize, previous: u64, cap: u64) -> Optio
     #[cfg(verus_keep_ghost)]
     proof! { assert(bytes@ =~= image(seen@)); }
     Some(seen)
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+pub(super) open spec fn framed(seal: Seq<u8>, rows: Seq<RestoreMark>) -> Seq<u8> {
+    evidence::field(seal) + (evidence::width(rows.len() as u32) + image(rows))
+}
+
+pub(super) open spec fn payload(rest: Seq<u8>) -> Seq<u8> {
+    evidence::remaining(rest).skip(4)
+}
+
+pub(super) proof fn recover_history(seal: Seq<u8>, rows: Seq<RestoreMark>)
+    requires seal.len() <= u32::MAX, rows.len() <= u32::MAX,
+    ensures ({
+        let bytes = framed(seal, rows);
+        &&& evidence::complete(bytes)
+        &&& evidence::content(bytes) == seal
+        &&& evidence::remaining(bytes).len() >= 4
+        &&& evidence::length(evidence::remaining(bytes)) == rows.len()
+        &&& payload(bytes) == image(rows)
+        &&& bytes.len() == 8 + seal.len() + image(rows).len()
+    }),
+{
+    let count = rows.len() as u32;
+    let suffix = evidence::width(count) + image(rows);
+    evidence::field_inverse(seal, suffix);
+    evidence::length_width(count);
+    assert(suffix.take(4) =~= evidence::width(count));
+    assert(suffix.skip(4) =~= image(rows));
+}
+}
+
+/// The newest authenticated restore remains opaque to the list
+/// codec. The caller opens its predecessor and cap in the database
+/// and replication scope before reading the older marks.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> evidence::complete(raw@) && evidence::remaining(raw@).len() >= 4,
+        out matches Some((seal, count, body)) ==> {
+            &&& seal@ == evidence::content(raw@)
+            &&& count == evidence::length(evidence::remaining(raw@))
+            &&& body@ == payload(raw@)
+            &&& raw@ == evidence::field(seal@) + (evidence::width(count as u32) + body@)
+        },
+))]
+pub(super) fn unpack(raw: &[u8]) -> Option<(&[u8], usize, &[u8])> {
+    let (seal, tail) = evidence::take_evidence(raw)?;
+    let (count, body) = evidence::split_length(tail)?;
+    Some((seal, count as usize, body))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> seal@.len() <= u32::MAX && rows@.len() <= u32::MAX
+            && admitted(rows@, previous, cap),
+        out matches Some(bytes) ==> bytes@ == framed(seal@, rows@)
+            && bytes@.len() == 8 + seal@.len() + 16 * rows@.len() + 8 * timed(rows@),
+))]
+pub(super) fn pack(seal: &[u8], rows: &[RestoreMark], previous: u64, cap: u64) -> Option<Vec<u8>> {
+    if seal.len() > u32::MAX as usize || rows.len() > u32::MAX as usize { return None; }
+    let mut bytes = Vec::new();
+    evidence::append_field(&mut bytes, seal);
+    evidence::append_length(&mut bytes, rows.len() as u32);
+    if !write(&mut bytes, rows, previous, cap) { return None; }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        cost(rows@);
+        recover_history(seal@, rows@);
+        vstd::seq_lib::lemma_concat_associative(
+            evidence::field(seal@), evidence::width(rows@.len() as u32), image(rows@),
+        );
+        assert(bytes@ =~= framed(seal@, rows@));
+    }
+    Some(bytes)
 }

@@ -388,6 +388,9 @@
 -- Seals, control-only writes and restore exposure carry the floor and both collection fields.
 -- Public control edits require the entire matched object to be public and every observed field to equal its decoding.
 -- The administrative reader selects the restore base for evidence. Neither the base nor the working view confers public write authority.
+-- The restore section starts with a four-byte seal length, the complete sealed record and a four-byte marker count.
+-- Publishing a different record reopens its bytes with the configured replication and requires the entire signed record to match.
+-- An equal record reuses the already opened history.
 -- Every compact restore marker follows its cap. Ascending words store the cap and marker without an instant.
 -- Descending words store the marker and cap followed by a signed instant at a positive cap.
 -- Equal endpoints and an explicit lower timestamp endpoint have no representation.

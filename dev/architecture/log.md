@@ -231,6 +231,14 @@ A timed cap uses two descending words, marker then position, followed by its sig
 This costs 16 or 24 bytes per mark.
 Equal words, an instant at position zero and an explicitly stored lower timestamp endpoint are invalid.
 
+The scoped restore field holds a four-byte length, the latest sealed record, a four-byte count and the earlier marks.
+A publisher opens the installed history once.
+An exact replay leaves those bytes in place.
+For a new record it checks the issuer database, then reopens the encoded seal with the configured replication and compares the complete record before packing the surviving marks.
+The [scope readback proof](../../verification/verus/restore_spans/storage.rs) follows the opaque seal and the counted history through the birth field, physical revision stamp and both lengths.
+It recovers the opaque bytes unchanged and derives the same marker lookup from the authenticated cap and predecessor.
+The authenticator and its projection remain separate obligations.
+
 A history of `n` earlier marks with `t` timed caps occupies `16n + 8t` bytes after the count.
 It admits disjoint intervals in increasing order and no surviving marker above the newest cap.
 When the signed predecessor lies at or below that cap it must end the stored prefix.

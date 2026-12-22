@@ -62,7 +62,7 @@
         "rust/crates/log/src/scoped_head.rs"
       ],
       "require": {
-        "the head register preserves typed restore-evidence refusals": "if\\s+let\\s+Some\\(existing\\)\\s+=\\s+decode_restores\\(db,\\s+prior\\.restores,\\s+self\\.facts,\\s+self\\.replication\\)\\?\\s+\\{[\\s\\S]*?next\\.verify\\(db,\\s+facts\\)\\.map_err\\(restore_read_error\\)\\?;[\\s\\S]*?let\\s+existing\\s+=\\s+decode_restores\\(db,\\s+prior_bytes,\\s+facts,\\s+replication\\)\\?;[\\s\\S]*?let\\s+sealed_bytes\\s+=\\s+next\\.encode\\(facts\\)\\.map_err\\(restore_read_error\\)\\?;"
+        "the head register preserves typed restore-evidence refusals": "let\\s+existing\\s+=\\s+decode_restores\\(db,\\s+prior\\.restores,\\s+self\\.facts,\\s+self\\.replication\\)\\?;[\\s\\S]*?let\\s+Some\\(next_restores\\)\\s+=\\s+encode_restores\\(existing,\\s+db,\\s+last_restore,\\s+self\\.facts,\\s+self\\.replication\\)\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\);\\s+\\};[\\s\\S]*?let\\s+last\\s+=\\s+SealedRestore::decode_with_replication\\(sealed_bytes,\\s+facts,\\s+replication\\)\\.map_err\\(restore_read_error\\)\\?;[\\s\\S]*?let\\s+sealed_bytes\\s+=\\s+next\\.encode_for\\(db,\\s+facts\\)\\.map_err\\(restore_read_error\\)\\?;[\\s\\S]*?let\\s+reopened\\s+=\\s+SealedRestore::decode_with_replication\\(\\&sealed_bytes,\\s+facts,\\s+replication\\)\\.map_err\\(restore_read_error\\)\\?;\\s+if\\s+\\&reopened\\s+!=\\s+next\\s+\\{\\s+return\\s+Err\\(crate::log_error\\(Refusal::Corrupted\\)\\);\\s+\\}"
       }
     }
   ]

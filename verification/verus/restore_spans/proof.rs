@@ -19,6 +19,12 @@ pub mod lineage {
 #[path = "../../../rust/crates/value/src/big_endian.rs"]
 mod head_word;
 
+#[path = "../../../rust/crates/log/src/scoped_head/revision.rs"]
+mod revision;
+
+#[path = "../../../rust/crates/log/src/scoped_head/evidence.rs"]
+mod evidence;
+
 #[path = "../../../rust/crates/log/src/scoped_head/marks.rs"]
 mod marks;
 

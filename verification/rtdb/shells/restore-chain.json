@@ -11,7 +11,8 @@
         "rust/crates/log/src/sealed_frame.rs"
       ],
       "require": {
-        "a restore marker verifies the seal then the commitment of its frame arm": "let frame = self\\.frame\\.verify\\(&self\\.sealed, marker\\)\\?;\\s+let commitment = facts\\.restore_commitment\\(&frame\\)\\?\\.ok_or_else\\(malformed\\)\\?;\\s+if !self\\.opening\\.verifies_commitment\\(&commitment\\)\\?"
+        "a restore marker verifies the seal then the commitment of its frame arm": "let frame = self\\.frame\\.verify\\(&self\\.sealed, marker\\)\\?;\\s+let commitment = facts\\.restore_commitment\\(&frame\\)\\?\\.ok_or_else\\(malformed\\)\\?;\\s+if !self\\.opening\\.verifies_commitment\\(&commitment\\)\\?",
+        "the scoped marker encoder binds the selected database and the decoder checks the issuer": "pub\\(crate\\)\\s+fn\\s+encode_for\\(\\&self,\\s+db:\\s+\\&logkeeper_contract::DbRef,\\s+facts:\\s+\\&dyn\\s+FrameFacts\\)\\s+\\->\\s+Result<Vec<u8>>\\s+\\{\\s+self\\.verify\\(db,\\s+facts\\)\\?;[\\s\\S]*?restore\\.verify\\(\\&restore\\.sealed\\.genesis\\.db,\\s+facts\\)\\?;\\s+Ok\\(restore\\)"
       }
     },
     {
@@ -82,7 +83,7 @@
       "paths": ["rust/crates/log/src/scoped_head.rs"],
       "require": {
         "the scoped restore lookup uses the authenticated marker and the requested version": "Ok\\(decode_restores\\(db,\\s+self\\.evidence\\(\\)\\.map_err\\(crate::log_error\\)\\?\\.restores,\\s+self\\.facts\\(\\),\\s+self\\.replication\\)\\?\\s+\\.and_then\\(\\|head\\|\\s+marks::undone\\(\\&head\\.prior,\\s+head\\.last\\.mark\\(\\),\\s+version\\.0\\)\\)\\)",
-        "both marker history directions use the signed predecessor and cap": "let\\s+previous\\s+=\\s+last\\.previous_marker\\(\\)\\.map_or\\(0,\\s+\\|marker\\|\\s+marker\\.0\\);\\s+let\\s+prior\\s+=\\s+marks::read\\(rest,\\s+count,\\s+previous,\\s+last\\.cap_position\\(\\)\\.0\\)\\.ok_or_else\\(corrupted\\)\\?;[\\s\\S]*?let\\s+previous\\s+=\\s+next\\.previous_marker\\(\\)\\.map_or\\(0,\\s+\\|marker\\|\\s+marker\\.0\\);\\s+if\\s+!marks::write\\(\\&mut\\s+out,\\s+\\&prior,\\s+previous,\\s+next\\.cap_position\\(\\)\\.0\\)\\s+\\{\\s+return\\s+Err\\(crate::log_error\\(Refusal::Corrupted\\)\\);\\s+\\}"
+        "both marker history directions use the signed predecessor and cap": "let\\s+\\(sealed_bytes,\\s+count,\\s+rest\\)\\s+=\\s+marks::unpack\\(bytes\\)\\.ok_or_else\\(corrupted\\)\\?;[\\s\\S]*?let\\s+previous\\s+=\\s+last\\.previous_marker\\(\\)\\.map_or\\(0,\\s+\\|marker\\|\\s+marker\\.0\\);\\s+let\\s+prior\\s+=\\s+marks::read\\(rest,\\s+count,\\s+previous,\\s+last\\.cap_position\\(\\)\\.0\\)\\.ok_or_else\\(corrupted\\)\\?;[\\s\\S]*?let\\s+previous\\s+=\\s+next\\.previous_marker\\(\\)\\.map_or\\(0,\\s+\\|marker\\|\\s+marker\\.0\\);\\s+marks::pack\\(\\&sealed_bytes,\\s+\\&prior,\\s+previous,\\s+next\\.cap_position\\(\\)\\.0\\)\\s+\\.map\\(Some\\)\\.ok_or_else\\(\\|\\|\\s+crate::log_error\\(Refusal::Corrupted\\)\\)"
       }
     },
     {

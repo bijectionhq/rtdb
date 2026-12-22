@@ -128,8 +128,9 @@
     "proof::evidence::fixed_inverse": "rust/crates/log/src/scoped_head/evidence.rs",
     "proof::evidence::field_as_read": "rust/crates/log/src/scoped_head/evidence.rs",
     "proof::evidence::canonical": "rust/crates/log/src/scoped_head/evidence.rs",
-    "proof::evidence_after_stamp": "verification/rtdb/dependencies/segment_collection/proof.rs",
+    "proof::evidence::after_stamp": "rust/crates/log/src/scoped_head/evidence.rs",
     "proof::evidence::field_inverse": "rust/crates/log/src/scoped_head/evidence.rs",
+    "proof::evidence::append_length": "rust/crates/log/src/scoped_head/evidence.rs",
     "proof::evidence::append_field": "rust/crates/log/src/scoped_head/evidence.rs",
     "proof::evidence::take_evidence": "rust/crates/log/src/scoped_head/evidence.rs",
     "proof::evidence::split_epoch": "rust/crates/log/src/scoped_head/evidence.rs",
@@ -1631,7 +1632,7 @@
       "expect": [
         {
           "file": "rust/crates/log/src/scoped_head/evidence.rs",
-          "function": "append_field",
+          "function": "append_length",
           "category": "assertion failed"
         }
       ]

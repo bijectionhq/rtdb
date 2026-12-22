@@ -1,5 +1,5 @@
 {
-  "summary": "Mount production restore marks, authenticated links, interval search, successor checks and cursor advancement. Compare a compact prefix and full suffix at every eviction boundary. Inherited intervals affect occupancy but cannot reach a child above their markers. The observable quotient for an isolated receipt mask differs from a named chain predecessor. Mount the production checkpoint stack validator on arbitrary projected compact and full records. Characterize acceptance by the live writer's successor and strict-cap tests at every prefix. Compact cap timestamps survive the live marker projection exactly. The scoped head stores one mark in two or three words. Every counted marker body reopens exactly when it is ordered and satisfies the signed predecessor and cap boundary. Check the exact aggregate cost and reject every proper suffix loss or isolated count change. Strict endpoint order signals a following instant and decoding preserves an arbitrary suffix. Prove matching worst-case byte bounds for every encoding that answers the same fixed hidden-version query in the presence of two fixed successors. For the acceptance bit on arbitrary projected restore attempts, prove the exact equivalence class of every prefix and a one-command distinguisher for every inequivalent pair. The temporary validator stores a canonical vector of disjoint nonempty intervals and a single previous link. Every prefix retains at most one span per restore with a nonempty interior.",
+  "summary": "Mount production restore marks, authenticated links, interval search, successor checks and cursor advancement. Compare a compact prefix and full suffix at every eviction boundary. Inherited intervals affect occupancy but cannot reach a child above their markers. The observable quotient for an isolated receipt mask differs from a named chain predecessor. Mount the production checkpoint stack validator on arbitrary projected compact and full records. Characterize acceptance by the live writer's successor and strict-cap tests at every prefix. Compact cap timestamps survive the live marker projection exactly. Stamp a scope carrying the sealed restore, explicit count and prior history, then prove byte identity at the authentication boundary and the exact lookup. The scoped head stores one mark in two or three words. Every counted marker body reopens exactly when it is ordered and satisfies the signed predecessor and cap boundary. Check the exact aggregate cost and reject every proper suffix loss or isolated count change. Strict endpoint order signals a following instant and decoding preserves an arbitrary suffix. Prove matching worst-case byte bounds for every encoding that answers the same fixed hidden-version query in the presence of two fixed successors. For the acceptance bit on arbitrary projected restore attempts, prove the exact equivalence class of every prefix and a one-command distinguisher for every inequivalent pair. The temporary validator stores a canonical vector of disjoint nonempty intervals and a single previous link. Every prefix retains at most one span per restore with a nonempty interior.",
   "flags": [
     "--edition",
     "2024",
@@ -14,6 +14,7 @@
     "rust/crates/fold-persisted/src/history/restore.rs",
     "rust/crates/fold-persisted/src/history/snapshots.rs",
     "rust/crates/log/src/scoped_head.rs",
+    "rust/crates/log/src/sealed_frame.rs",
     "rust/crates/typed/src/changes.rs",
     "rust/crates/typed-memory/src/memory/deadlines.rs",
     "rust/crates/cell/src/lifecycle/seats/fork.rs",
@@ -21,6 +22,32 @@
     "rust/crates/adapter-server/src/cell/heads/route/seal_history.rs"
   ],
   "required_functions": {
+    "proof::evidence::fixed_inverse": "rust/crates/log/src/scoped_head/evidence.rs",
+    "proof::evidence::field_as_read": "rust/crates/log/src/scoped_head/evidence.rs",
+    "proof::evidence::canonical": "rust/crates/log/src/scoped_head/evidence.rs",
+    "proof::evidence::after_stamp": "rust/crates/log/src/scoped_head/evidence.rs",
+    "proof::evidence::field_inverse": "rust/crates/log/src/scoped_head/evidence.rs",
+    "proof::evidence::append_length": "rust/crates/log/src/scoped_head/evidence.rs",
+    "proof::evidence::append_field": "rust/crates/log/src/scoped_head/evidence.rs",
+    "proof::evidence::take_evidence": "rust/crates/log/src/scoped_head/evidence.rs",
+    "proof::evidence::split_epoch": "rust/crates/log/src/scoped_head/evidence.rs",
+    "proof::evidence::header": "rust/crates/log/src/scoped_head/evidence.rs",
+    "proof::evidence::starts": "rust/crates/log/src/scoped_head/evidence.rs",
+    "proof::evidence::split_birth": "rust/crates/log/src/scoped_head/evidence.rs",
+    "proof::evidence::recover": "rust/crates/log/src/scoped_head/evidence.rs",
+    "proof::evidence::length_width": "rust/crates/log/src/scoped_head/evidence.rs",
+    "proof::evidence::width_length": "rust/crates/log/src/scoped_head/evidence.rs",
+    "proof::evidence::split_length": "rust/crates/log/src/scoped_head/evidence.rs",
+    "proof::revision::bounds": "rust/crates/log/src/scoped_head/revision.rs",
+    "proof::revision::successor": "rust/crates/log/src/scoped_head/revision.rs",
+    "proof::revision::stamp": "rust/crates/log/src/scoped_head/revision.rs",
+    "proof::revision::read": "rust/crates/log/src/scoped_head/revision.rs",
+    "proof::revision::room": "rust/crates/log/src/scoped_head/revision.rs",
+    "proof::marks::pack": "rust/crates/log/src/scoped_head/marks.rs",
+    "proof::marks::unpack": "rust/crates/log/src/scoped_head/marks.rs",
+    "proof::marks::recover_history": "rust/crates/log/src/scoped_head/marks.rs",
+    "proof::storage::body_lookup": "verification/verus/restore_spans/storage.rs",
+    "proof::storage::scope_lookup": "verification/verus/restore_spans/storage.rs",
     "proof::marks::boundary": "rust/crates/log/src/scoped_head/marks.rs",
     "proof::marks::extend": "rust/crates/log/src/scoped_head/marks.rs",
     "proof::marks::append_image": "rust/crates/log/src/scoped_head/marks.rs",
@@ -218,6 +245,101 @@
           "file": "rust/crates/log/src/scoped_head/marks.rs",
           "function": "write",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "body_count": {
+      "defect": "Write the seal byte length as the number of earlier marks.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/marks.rs",
+          "find": "evidence::append_length(&mut bytes, rows.len() as u32);",
+          "replace": "evidence::append_length(&mut bytes, seal.len() as u32);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/marks.rs",
+          "function": "pack",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "body_discard": {
+      "defect": "Ignore the declared number of prior marks.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/marks.rs",
+          "find": "Some((seal, count as usize, body))",
+          "replace": "Some((seal, 0usize, body))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/marks.rs",
+          "function": "unpack",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "body_length": {
+      "defect": "Drop the low length octet when writing either piece of evidence or a pending base.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/evidence.rs",
+          "find": "(n >> 8) as u8, n as u8];",
+          "replace": "(n >> 8) as u8, 0u8];"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/evidence.rs",
+          "function": "append_length",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "body_cap": {
+      "defect": "On reopening use the marker version in place of its cap.",
+      "mutate": [
+        {
+          "file": "verification/verus/restore_spans/storage.rs",
+          "find": "marks::read(body, count, previous, last.position)?;",
+          "replace": "marks::read(body, count, previous, last.at)?;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restore_spans/storage.rs",
+          "function": "body_lookup",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "body_seal": {
+      "defect": "Substitute birth bytes for the latest authenticated restore.",
+      "mutate": [
+        {
+          "file": "verification/verus/restore_spans/storage.rs",
+          "find": "let history = marks::pack(seal, rows, previous, last.position)?;",
+          "replace": "let history = marks::pack(birth, rows, previous, last.position)?;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restore_spans/storage.rs",
+          "function": "scope_lookup",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/restore_spans/storage.rs",
+          "function": "scope_lookup",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/restore_spans/storage.rs",
+          "function": "scope_lookup",
+          "category": "precondition not satisfied"
         }
       ]
     },

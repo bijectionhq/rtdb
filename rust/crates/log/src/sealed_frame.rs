@@ -367,8 +367,11 @@ impl SealedRestore {
     }
 
     pub fn encode(&self, facts: &dyn FrameFacts) -> Result<Vec<u8>> {
-        let db = self.sealed.genesis.db.clone();
-        self.verify(&db, facts)?;
+        self.encode_for(&self.sealed.genesis.db, facts)
+    }
+
+    pub(crate) fn encode_for(&self, db: &logkeeper_contract::DbRef, facts: &dyn FrameFacts) -> Result<Vec<u8>> {
+        self.verify(db, facts)?;
         let witness = self.sealed.bytes().ok_or_else(malformed)?;
         let frame_opening = self.frame.opening.encode()?;
         let opening = self.opening.encode()?;
@@ -423,8 +426,7 @@ impl SealedRestore {
         };
         let opening = RestoredRecordOpening::decode(opening_bytes)?;
         let restore = Self { sealed, frame, opening };
-        let db = restore.sealed.genesis.db.clone();
-        restore.verify(&db, facts)?;
+        restore.verify(&restore.sealed.genesis.db, facts)?;
         Ok(restore)
     }
 }
