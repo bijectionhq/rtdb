@@ -393,6 +393,47 @@ theorem limitedPage_progress (requested most : Nat) (items : List α) (positive 
   · omega
   · exact remaining none
 
+/-! ### Answer egress
+
+An answer stream may carry several delivery cutoffs (the relay's, each release's window, each grant's transport
+deadline). It emits a byte only while it is open, before every cutoff and with every grant live. The stream keeps only
+the earliest cutoff (`database/src/delivery/egress.rs` `EgressState::install`) and its gate compares the time with that
+one (`delivery/egress/gate.rs` `admits_egress`, Verus area `retained_store_delivery`): keeping the earliest is exact. -/
+
+/-- The cutoff a stream holds after installing `cutoffs`: the earliest, or none. -/
+def heldCutoff : List Nat → Option Nat
+  | [] => none
+  | first :: rest => some (rest.foldl min first)
+
+/-- What the gate admits from the held cutoff. -/
+def heldAdmits (closed : Bool) (held : Option Nat) (grantsLive : Bool) (now : Nat) : Prop :=
+  closed = false ∧ held.all (fun cutoff => decide (now < cutoff)) = true ∧ grantsLive = true
+
+/-- What egress must satisfy: open, before every cutoff, every grant live. -/
+def egressAllowed (closed : Bool) (cutoffs : List Nat) (grantsLive : Bool) (now : Nat) : Prop :=
+  closed = false ∧ (∀ cutoff ∈ cutoffs, now < cutoff) ∧ grantsLive = true
+
+theorem before_earliest_iff (now : Nat) (rest : List Nat) :
+    ∀ first, now < rest.foldl min first ↔ now < first ∧ ∀ cutoff ∈ rest, now < cutoff := by
+  induction rest with
+  | nil => intro first; simp
+  | cons next rest ih =>
+    intro first
+    simp only [List.foldl_cons, ih, Nat.lt_min, List.forall_mem_cons, and_assoc]
+
+/-- Keeping only the earliest cutoff decides egress exactly as every cutoff would. -/
+theorem held_cutoff_exact (closed : Bool) (cutoffs : List Nat) (grantsLive : Bool) (now : Nat) :
+    heldAdmits closed (heldCutoff cutoffs) grantsLive now ↔ egressAllowed closed cutoffs grantsLive now := by
+  cases cutoffs with
+  | nil => simp [heldAdmits, egressAllowed, heldCutoff]
+  | cons first rest =>
+    simp only [heldAdmits, egressAllowed, heldCutoff, Option.all_some, decide_eq_true_eq,
+      before_earliest_iff, List.forall_mem_cons]
+
+/-- Control: keeping the latest cutoff instead lets bytes out after an earlier one passed. -/
+theorem latest_cutoff_leaks : 7 < 10 ∧ ¬ (∀ cutoff ∈ [5, 10], 7 < cutoff) := by
+  decide
+
 /-- Control: reading a zero request as a zero-item page stalls a reader that still has items. -/
 theorem zero_as_empty_stalls :
     ([1] : List Nat).take (if (0 : Nat) = 0 then 0 else min 0 5) = [] := by

@@ -74,6 +74,60 @@ theorem ordered_page (order : Order A) (streams : List (List A))
       ((streams.flatten.mergeSort order.le).filter keep).take limit := by
   rw [firstMatches_eq_take, mergeStreams_refines_sort order streams sorted]
 
+/-! ### Trie leaves
+
+A trie leaf holds its rows in the leaf order (`format/src/trie/leaf_merge_step.rs` `RowRank`): IID ascending, then
+the input index descending, so of two occurrences of one IID the later input comes first. The tie-break is complete,
+so merging sorted inputs yields the one list with their contents in this order (Verus area `trie_leaf_merge`), and a
+persisted leaf is in order once each adjacent pair is (Verus area `trie_leaf_load`). -/
+
+/-- The leaf order over (IID, input index). -/
+def leafOrder : Order (Nat × Nat) where
+  le a b := decide (a.1 < b.1) || (a.1 == b.1 && decide (b.2 ≤ a.2))
+  trans := by
+    intro a b c first second
+    simp at first second ⊢
+    omega
+  total := by
+    intro a b
+    simp
+    omega
+  antisymm := by
+    intro a b first second
+    cases a
+    cases b
+    simp at first second ⊢
+    omega
+
+/-- Merging leaves sorted in the leaf order gives the unique sorted list of all their occurrences. -/
+theorem leaf_merge_unique (leaves : List (List (Nat × Nat)))
+    (sorted : ∀ leaf ∈ leaves, leaf.Pairwise (fun a b => leafOrder.le a b = true)) :
+    mergeStreams leafOrder leaves = leaves.flatten.mergeSort leafOrder.le :=
+  mergeStreams_refines_sort leafOrder leaves sorted
+
+/-- Whether each adjacent pair is in order: what persisted-leaf validation checks. -/
+def adjacentOrdered (order : Order A) : List A → Bool
+  | a :: b :: rest => order.le a b && adjacentOrdered order (b :: rest)
+  | _ => true
+
+/-- Checking each adjacent pair establishes the whole order. -/
+theorem adjacentOrdered_sorted (order : Order A) :
+    ∀ rows : List A, adjacentOrdered order rows = true → rows.Pairwise (fun a b => order.le a b = true)
+  | [], _ => .nil
+  | [a], _ => List.pairwise_singleton _ a
+  | a :: b :: rest, checked => by
+    simp only [adjacentOrdered, Bool.and_eq_true] at checked
+    have tail := adjacentOrdered_sorted order (b :: rest) checked.2
+    refine List.Pairwise.cons ?_ tail
+    intro c member
+    rcases List.mem_cons.mp member with rfl | later
+    · exact checked.1
+    · exact order.trans a b c checked.1 (List.rel_of_pairwise_cons tail later)
+
+/-- Control: two occurrences of one IID out of index order fail the check. -/
+theorem stale_occurrence_first_refused : adjacentOrdered leafOrder [(1, 0), (1, 1)] = false := by
+  decide
+
 /-- A keyset continuation compares the full order key at the same basis. -/
 theorem continuation (order : Order A) (front tail : List A) (last : A)
     (before : ∀ row ∈ front, order.le row last = true)
