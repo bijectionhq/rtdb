@@ -49,7 +49,10 @@
     "proof::production::explained": "rust/crates/typed/src/judge/judge_step.rs",
     "proof::production::follows": "rust/crates/typed/src/judge/judge_step.rs",
     "proof::laws::a_condition_is_the_fold_of_its_guards": "verification/verus/adapter_submit_judge/laws.rs",
-    "proof::laws::a_walked_history_splits_at_the_basis": "verification/verus/adapter_submit_judge/laws.rs",
+    "proof::production::Walk::begin": "rust/crates/typed/src/judge/judge_step.rs",
+    "proof::production::Walk::keep": "rust/crates/typed/src/judge/judge_step.rs",
+    "proof::production::Walk::edit": "rust/crates/typed/src/judge/judge_step.rs",
+    "proof::production::Walk::split": "rust/crates/typed/src/judge/judge_step.rs",
     "proof::laws::no_window_admits_every_time": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::laws::a_time_below_not_before_is_early": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::laws::a_time_at_or_past_before_is_late": "verification/verus/adapter_submit_judge/laws.rs",
@@ -565,23 +568,6 @@
           "file": "verification/verus/adapter_submit_judge/laws.rs",
           "function": "an_inverted_window_would_admit_no_time",
           "category": "assertion failed"
-        }
-      ]
-    },
-    "an_event_of_the_basis_follows_an_edit": {
-      "defect": "An event at or before the basis is taken after an edit, so its row counts as shown at the basis.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/judge/judge_step.rs",
-          "find": "        (Some(_), None) => false,\n        (Some(held), Some(next)) => held <= next,\n    }\n}\n",
-          "replace": "        (Some(_), None) => true,\n        (Some(held), Some(next)) => held <= next,\n    }\n}\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/judge/judge_step.rs",
-          "function": "follows",
-          "category": "postcondition not satisfied"
         }
       ]
     },
@@ -1446,8 +1432,8 @@
       "mutate": [
         {
           "file": "rust/crates/value/src/float_bits.rs",
-          "find": "{ bits ^ SIGN } else { !bits }\n}\n\n/// The bits",
-          "replace": "{ bits ^ SIGN } else if bits == SIGN { SIGN } else { !bits }\n}\n\n/// The bits"
+          "find": "{ bits ^ SIGN } else { !bits }\n}\n\n/// The key as",
+          "replace": "{ bits ^ SIGN } else if bits == SIGN { SIGN } else { !bits }\n}\n\n/// The key as"
         }
       ],
       "expect": [
@@ -2025,6 +2011,23 @@
         {
           "file": "rust/crates/typed/src/filter/instants.rs",
           "function": "through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_event_of_the_basis_follows_an_edit": {
+      "defect": "The walk takes an event of the basis after an edit, so the rows of the basis are not those shown before the first edit.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/judge_step.rs",
+          "find": "        if self.edits.len() != 0 { return false; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/judge_step.rs",
+          "function": "keep",
           "category": "postcondition not satisfied"
         }
       ]

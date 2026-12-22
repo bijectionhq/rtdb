@@ -742,22 +742,78 @@ pub fn fold_guards(checks: &[GuardCheck]) -> Result<(), GuardRefusal> {
     }
 }
 
-/// Whether an event may come next in one row's history, oldest first. `None` is the basis or earlier, and `held` is the
-/// position of the last event after the basis. So the events of the basis form a prefix, and the edits after it are in the
-/// order of their positions: the rows shown before the first edit are those of the basis.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (match (held, next) {
-        (None, _) => true,
-        (Some(_), None) => false,
-        (Some(held), Some(next)) => held <= next,
-    }),
-))]
-pub fn follows(held: Option<u64>, next: Option<u64>) -> bool {
-    match (held, next) {
-        (None, _) => true,
-        (Some(_), None) => false,
-        (Some(held), Some(next)) => held <= next,
+/// One row's history, taken oldest first and split at a basis: the events of the basis, then the edits after it with their
+/// positions. An event of the basis after an edit is refused, and so is an edit before the last one. So the rows that
+/// `earlier` shows are those of the basis, and `edits` are in the order in which they were made.
+pub struct Walk<B, E> {
+    earlier: Vec<B>,
+    edits: Vec<(u64, E)>,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+impl<B, E> Walk<B, E> {
+    pub closed spec fn basis(self) -> Seq<B> { self.earlier@ }
+    pub closed spec fn made(self) -> Seq<(u64, E)> { self.edits@ }
+}
+
+pub open spec fn in_order<E>(edits: Seq<(u64, E)>) -> bool {
+    forall|i: int, j: int| 0 <= i <= j < edits.len() ==> (#[trigger] edits[i]).0 <= (#[trigger] edits[j]).0
+}
+
+}
+
+impl<B, E> Walk<B, E> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out.basis() == Seq::<B>::empty(), out.made() == Seq::<(u64, E)>::empty(), in_order(out.made()),
+    ))]
+    pub fn begin() -> Self { Self { earlier: Vec::new(), edits: Vec::new() } }
+
+    /// Takes an event of the basis or earlier.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            final(self).made() == old(self).made(),
+            out == (old(self).made().len() == 0),
+            final(self).basis() == (if out { old(self).basis().push(event) } else { old(self).basis() }),
+    ))]
+    #[must_use]
+    pub fn keep(&mut self, event: B) -> bool {
+        if self.edits.len() != 0 { return false; }
+        self.earlier.push(event);
+        true
     }
+
+    /// Takes an edit after the basis.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires in_order(old(self).made()),
+        ensures
+            in_order(final(self).made()),
+            final(self).basis() == old(self).basis(),
+            out == (old(self).made().len() == 0 || old(self).made().last().0 <= at),
+            final(self).made() == (if out { old(self).made().push((at, edit)) } else { old(self).made() }),
+    ))]
+    #[must_use]
+    pub fn edit(&mut self, at: u64, edit: E) -> bool {
+        let count = self.edits.len();
+        if count != 0 && self.edits[count - 1].0 > at { return false; }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let next = self.edits@.push((at, edit));
+            assert forall|i: int, j: int| 0 <= i <= j < next.len() implies (#[trigger] next[i]).0 <= (#[trigger] next[j]).0 by {
+                if j == count && i < count { assert(self.edits@[i].0 <= self.edits@[count - 1].0); }
+                else if j < count { assert(self.edits@[i].0 <= self.edits@[j].0); }
+            }
+        }
+        self.edits.push((at, edit));
+        true
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires in_order(self.made()),
+        ensures out.0@ == self.basis(), out.1@ == self.made(), in_order(out.1@),
+    ))]
+    pub fn split(self) -> (Vec<B>, Vec<(u64, E)>) { (self.earlier, self.edits) }
 }
 
 /// Whether a row the change index names after the basis is judged by its images: `edited` where an event after the basis
@@ -906,8 +962,10 @@ mod tests {
         assert_eq!(image_in_window(3, 5, 5), Some(true));
         assert_eq!(image_in_window(3, 5, 6), None);
 
-        assert!(follows(None, None) && follows(None, Some(4)) && follows(Some(4), Some(4)) && follows(Some(4), Some(5)));
-        assert!(!follows(Some(4), None) && !follows(Some(4), Some(3)));
+        let mut walk = Walk::begin();
+        assert!(walk.keep('a') && walk.keep('b') && walk.edit(4, 'c') && walk.edit(4, 'd') && walk.edit(5, 'e'));
+        assert!(!walk.keep('f') && !walk.edit(3, 'g'));
+        assert_eq!(walk.split(), (vec!['a', 'b'], vec![(4, 'c'), (4, 'd'), (5, 'e')]));
         assert_eq!(check_unchanged_basis(5, 5), Ok(()));
         assert_eq!(check_unchanged_basis(5, 4), Ok(()));
         assert_eq!(check_unchanged_basis(5, 6), Err(5));

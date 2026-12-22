@@ -420,9 +420,7 @@ fn place_changes_after(
         };
         let mut erased_since = None;
         let mut superseded = false;
-        let mut earlier = Vec::new();
-        let mut edits = Vec::new();
-        let mut previous = None;
+        let mut walk = judge_step::Walk::begin();
         for event in events.iter().rev() {
             if generation > 0 && let StoredOperation::Put(stored) = &event.operation {
                 let Some(written) = cells::written_position(stored) else { return Ok(Err(untold)); };
@@ -445,18 +443,18 @@ fn place_changes_after(
                 changes.redacted = changes.redacted.into_iter().chain(later.or(at)).min();
             }
             let event = if slot == Some(Slot::Tombstone) { Cow::Owned(tombstone(event)) } else { Cow::Borrowed(event) };
-            if !judge_step::follows(previous, at.map(|at| at.0)) { return Ok(Err(untold)); }
             let Some(at) = at else {
-                earlier.push(event);
+                if !walk.keep(event) { return Ok(Err(untold)); }
                 continue;
             };
-            previous = Some(at.0);
             let put = match &event.operation {
                 StoredOperation::Put(stored) => Some(cells::row(defined, id, event.valid_time, stored)?),
                 StoredOperation::Delete(_) | StoredOperation::Redacted | StoredOperation::Erase => None,
             };
-            edits.push((at, edit, put));
+            if !walk.edit(at.0, (edit, put)) { return Ok(Err(untold)); }
         }
+        let (earlier, edits) = walk.split();
+        let edits: Vec<_> = edits.into_iter().map(|(at, (valid, put))| (Version(at), valid, put)).collect();
         match judge_step::explained(!edits.is_empty(), erased_since.is_some(), superseded) {
             Some(true) => {}
             Some(false) => continue,

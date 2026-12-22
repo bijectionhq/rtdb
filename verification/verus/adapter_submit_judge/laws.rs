@@ -400,49 +400,6 @@ pub fn a_condition_is_the_fold_of_its_guards(checks: &[GuardCheck]) -> (out: Opt
     }
 }
 
-// One row's history, oldest first, as `place_changes_after` walks it: `None` is an event of the basis. A walk that never
-// stops splits it into the events of the basis and the edits after it, in the order of their positions. So the rows shown
-// by the first part are those of the basis, and `rtdb_index::derive::moves::moved` takes the second part in order.
-pub fn a_walked_history_splits_at_the_basis(at: &[Option<u64>]) -> (out: Option<usize>)
-    ensures out matches Some(edits) ==> {
-        &&& edits <= at@.len()
-        &&& forall|i: int| 0 <= i < edits ==> (#[trigger] at@[i]) is None
-        &&& forall|i: int| edits <= i < at@.len() ==> (#[trigger] at@[i]) is Some
-        &&& forall|i: int, j: int| edits <= i <= j < at@.len() ==> (#[trigger] at@[i])->0 <= (#[trigger] at@[j])->0
-    },
-{
-    let mut held: Option<u64> = None;
-    let mut edits: usize = 0;
-    let mut index: usize = 0;
-    while index < at.len()
-        invariant
-            edits <= index <= at@.len(),
-            held is None ==> edits == index,
-            held is Some ==> edits < index && at@[index - 1] == held,
-            forall|i: int| 0 <= i < edits ==> (#[trigger] at@[i]) is None,
-            forall|i: int| edits <= i < index ==> (#[trigger] at@[i]) is Some,
-            forall|i: int, j: int| edits <= i <= j < index ==> (#[trigger] at@[i])->0 <= (#[trigger] at@[j])->0,
-        decreases at@.len() - index,
-    {
-        let next = at[index];
-        if !follows(held, next) { return None; }
-        proof {
-            if next is Some {
-                assert forall|i: int, j: int| edits <= i <= j < index + 1 implies
-                    (#[trigger] at@[i])->0 <= (#[trigger] at@[j])->0 by {
-                    if j == index && i < index { assert(at@[i]->0 <= at@[index - 1]->0); }
-                }
-            }
-        }
-        match next {
-            Some(position) => held = Some(position),
-            None => edits += 1,
-        }
-        index += 1;
-    }
-    Some(edits)
-}
-
 // Readable-window retirement, and the head as the reported floor: an explicit reset anchor.
 
 pub fn genesis_never_retires(time_at_since: i64, head_time: i64, window: i64) {

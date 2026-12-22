@@ -1916,7 +1916,7 @@ class HistoryShellTests(ShellCase):
             ("a typed unchanged guard separates later writes and basis images by version",
              "let Some(at) = at else {\n", "let Some(at) = at.filter(|at| at.0 > since.0 + 1) else {\n"),
             ("a typed unchanged guard separates later writes and basis images by version",
-             ("earlier.push(event);\n"
+             ("if !walk.keep(event) { return Ok(Err(untold)); }\n"
               "                continue;"),
              "continue;"),
             ("a typed unchanged guard checks definition writes after its version",
