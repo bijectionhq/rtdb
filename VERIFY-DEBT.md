@@ -3232,3 +3232,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   `ImageChain.Injective`, `chain_injective`, `consumed_exactly`, `faithful` and `successor` are gone: they took a chain step with no collision on any input, which no digest of fixed width is.
 - verify(fold-persisted): `append_group` calls the one function whose contract says what an append adds. Nothing was compiled or run.
   Owes Verus `live_install` (`relation::append`, `run_end`, new control `run-past-the-end`) and the tests of `rtdb-fold-persisted`.
+- fix(database, adapter-server): erase status denies an erase only from a confirmed head, and only by its own code. Nothing was compiled, proved or run.
+  Owes the tests of `rtdb-database` and `rtdb-adapter-server` (new: `a_deposed_writer_does_not_deny_an_erase_above_its_head`) and the shells `adapter-erase` and `adapter-controls` with their new mutants.

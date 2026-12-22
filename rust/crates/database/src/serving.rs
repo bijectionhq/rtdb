@@ -2120,7 +2120,8 @@ impl HostedDatabase {
         &self, position: u64, ordinal: u32, _cancellation: &CancellationToken,
     ) -> Result<(rtdb_typed::purge::ErasureState, rtdb_value::coord::TimedCut)> {
         self.serve(async {
-            let head = self.current_head().await?;
+            // An erase above this head is denied, so the head must cover every commit: a deposed writer refuses here.
+            let head = self.handle.linearizable_head().await?;
             let current = head.cut();
             if position == 0 || position > current.basis.position() {
                 return Err(Anomaly::from_code(crate::errors::UNKNOWN_ERASURE, "No erase is recorded at this position"));

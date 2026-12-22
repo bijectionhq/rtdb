@@ -1457,9 +1457,9 @@ impl WriteCall {
         let (position, ordinal) = request.operation.ok_or(Reason::InvalidRequest(proto::Empty {}))?;
         let (state, read_at) = self.lifecycle()
             .erase_status(position.0, ordinal, &self.cancellation).await
-            .map_err(|error| match error.category() {
-                rtdb_value::error::AnomalyCategory::NotFound => Reason::NoDecision(proto::Empty {}),
-                _ => refusal_of(&error),
+            .map_err(|error| {
+                // Only this code says that no erase is recorded. A missing object or a retired cut says nothing of it.
+                if error.code == rtdb_database::errors::UNKNOWN_ERASURE { Reason::NoDecision(proto::Empty {}) } else { refusal_of(&error) }
             })?;
         let cut = |erased: rtdb_value::coord::TimedCut| proto::Cut {
             database_id: to_wire(request.database),
@@ -2881,6 +2881,23 @@ mod tests {
             suspension::restrict_to_erasure(seat.maintenance()).await;
             assert!(capture().await.is_err());
             assert!(held.grant(&cancellation).await.is_err());
+        }
+
+        /// A deposed writer's head lacks what its successor committed, so it cannot say that no erase is recorded there.
+        #[tokio::test]
+        async fn a_deposed_writer_does_not_deny_an_erase_above_its_head() {
+            let registers = DueStore::in_memory();
+            let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
+            let (writer, _, _seat) = writer(&cell, &registers).await;
+            define(&writer).await;
+            let cancellation = CancellationToken::new();
+            let above = writer.handle().current_head().await.unwrap().cut().basis.position() + 1;
+            let status = || writer.adapter_lifecycle();
+            assert_eq!(status().erase_status(above, 0, &cancellation).await.unwrap_err().code, rtdb_database::errors::UNKNOWN_ERASURE);
+
+            let successor = Seat::new(cell.logs().writer(DATABASE, 2).await.unwrap());
+            successor.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
+            assert_eq!(status().erase_status(above, 0, &cancellation).await.unwrap_err().code, rtdb_database::errors::DATABASE_NOT_HELD);
         }
 
         #[tokio::test]

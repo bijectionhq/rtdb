@@ -177,6 +177,8 @@ entity EraseStatusAnswer {
     -- It names the cut it was read at with the writer's signed cut, and the pool signer states the erase, the answer and that cut together.
     -- That the purge is still owed at that cut is the serving node's word, unlike a signed attestation of a finished erase.
     -- A cut without a committed erase entry answers NoDecision, including when a prepared entry lies beyond the live mark.
+    -- NoDecision above the head needs a head confirmed after the request, so a deposed writer refuses the route instead.
+    -- A missing object or a retired cut keeps its own refusal and never reads as NoDecision.
     erased_at: history/Version
     covered: Boolean
     recovery_copies_punctured: Boolean
