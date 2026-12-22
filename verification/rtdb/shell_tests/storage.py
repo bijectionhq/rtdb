@@ -124,15 +124,12 @@ class StorageShellTests(ShellCase):
              "Err(error) => Err(error.into()),", ("Err(_) => return Ok(proto::ReadSurvivingRecoveryCertificateReply::default()),",)),
             ("a changed Cell head, manifest or fence withholds the surviving evidence",
              "|| first.writer != current.writer", ("",)),
-<<<<<<< HEAD
             ("coverage and its fence come from one read of the Cell record, and its live buckets from later reads",
              "record.view(now, live))))", ("record.view(now, Vec::new()))))",)),
             ("a destroyed bucket leaves its page and is never registered there again",
              "if page.closed(bucket) || page.holds_epoch(bucket) {", ("if page.holds_epoch(bucket) {",)),
-=======
             ("a settled birth is checked under the recorded Control that signed it",
              "self.history.certified_key(&installed.control).await?", ("self.signer.public_key().clone()",)),
->>>>>>> 8a4254597a (fix(cell,cell-records)!: a lost region's import survives a new Control key (unverified))
             ("a recovery bucket is destroyed and closed only on a keeper round past its expiry",
              "DeadlineVerdict::NotYet | DeadlineVerdict::Undetermined => None,",
              ("DeadlineVerdict::Undetermined => Some(Self(live.bucket.clone())),\n            DeadlineVerdict::NotYet => None,",)),
