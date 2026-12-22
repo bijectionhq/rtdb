@@ -959,6 +959,11 @@ impl Committed {
     }
 
     /// A state over `head`, with no log record applied yet.
+    ///
+    /// The standing starts at the opened head's own cut, and equals the head's cut between any two folds: only a fold moves
+    /// the cut (`Held::appended`, `Held::restored_to_its_end`), and every other change of the head goes through
+    /// `Held::replaced`, which refuses another cut. A fold that fails rolls the head back and leaves the standing. So the
+    /// check in [`Committed::shown`] refuses no valid replay.
     pub async fn over(head: HeadState, catalogs: &Catalogs, receipt_retention: std::time::Duration, floor: Lsn, root: Option<RootPublished>) -> Result<Self> {
         let root_publishes = root.clone().map(|root| (None, root));
         let head = match &root {
