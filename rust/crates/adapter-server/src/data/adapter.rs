@@ -2105,7 +2105,7 @@ mod tests {
             let view = AnswerRead::new(Arc::clone(&cell.memory), Arc::clone(&monotonic), Arc::clone(&wall));
             view.track_protected_cut(HeldView::new(Arc::new(())),
                 Arc::new(ReadLease::until(monotonic.now() + Duration::from_secs(5), Arc::clone(&monotonic)))).unwrap();
-            let custody = view.grant().await.unwrap();
+            let custody = view.unjudged_fixture().await.unwrap();
             let release = call.answer_release().await.unwrap();
             let [window, _] = release.windows() else { panic!("an exact read permit carries its own window and its root freshness") };
             let authority = rtdb_database::delivery::DeliveryCutoff::from_sample(

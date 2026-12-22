@@ -2,6 +2,7 @@ use std::sync::{Arc, Weak};
 
 use async_trait::async_trait;
 use rtdb_database::attached::{LocalCatalog, AttachmentGeneration};
+use rtdb_database::delivery::{RegionServed, ReleaseHold};
 use rtdb_database::read_progress::InflightBasis;
 use rtdb_value::error::{Anomaly, Result};
 use tokio::time::Instant;
@@ -62,28 +63,22 @@ impl<A: ServingAttachment> HeldQueryDelivery<A> {
 
 #[async_trait]
 impl<A: ServingAttachment> rtdb_query::QueryDeliveryGuard for HeldQueryDelivery<A> {
-    async fn check(&self, cancellation: &CancellationToken) -> Result<()> {
+    async fn check(&self, cancellation: &CancellationToken) -> Result<RegionServed> {
         let attachment = self.delivering().await?;
         self.catalog.with_current_attachment(&attachment, || Ok(()))?;
         let placed = attachment.placed();
         placed.check_read_delivery(None, cancellation).await?;
-        placed.check_erased_since(&self.inflight, cancellation).await?;
-        self.catalog.with_current_attachment(&attachment, || Ok(()))
+        let region = placed.check_erased_since(&self.inflight, cancellation).await?;
+        self.catalog.with_current_attachment(&attachment, || Ok(region))
     }
 
-    async fn release_hold(&self, cancellation: &CancellationToken) -> Result<Option<rtdb_database::delivery::ReleaseHold>> {
+    async fn release_hold(&self, cancellation: &CancellationToken) -> Result<(Option<ReleaseHold>, RegionServed)> {
         let attachment = self.delivering().await?;
         self.catalog.with_current_attachment(&attachment, || Ok(()))?;
         let placed = attachment.placed();
         let permit = placed.release_read(None, cancellation).await?;
-        placed.check_erased_since(&self.inflight, cancellation).await?;
-        self.catalog.with_current_attachment(&attachment, || Ok(permit))
-    }
-}
-
-impl<A: ServingAttachment> rtdb_database::delivery::PlaintextReleaseCheck for HeldQueryDelivery<A> {
-    fn require_current(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send + '_>> {
-        Box::pin(async { rtdb_query::QueryDeliveryGuard::check(self, &CancellationToken::new()).await })
+        let region = placed.check_erased_since(&self.inflight, cancellation).await?;
+        self.catalog.with_current_attachment(&attachment, || Ok((permit, region)))
     }
 }
 

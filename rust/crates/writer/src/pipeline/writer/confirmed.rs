@@ -100,11 +100,11 @@ mod tests {
         let later = handle.transact(put(2, 2, "later")).await.unwrap();
         let (covered, _) = handle.confirmed_prefix(cut).await.unwrap().unwrap();
         assert_eq!(covered.cut().basis, later.basis);
-        let masks = handle.read_masks().await.unwrap();
+        let (masks, _) = handle.read_masks().await.unwrap();
         assert!(masks.unresolved().is_empty());
         handle.shutdown().await.unwrap();
         assert!(handle.confirmed_prefix(cut).await.unwrap().is_none());
-        assert!(handle.read_masks().await.unwrap().unresolved().is_empty());
+        assert!(handle.read_masks().await.unwrap().0.unresolved().is_empty());
     }
 
     fn withdraw_probe(handle: &WriterHandle) {

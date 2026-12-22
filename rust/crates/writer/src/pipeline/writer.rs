@@ -1121,7 +1121,7 @@ impl WriterHandle {
     /// Reads the live floor and committed family masks on the caller's task, even with appends in flight.
     pub async fn speculative_read_admission(
         &self, generation: SpeculativeGeneration, epoch: Option<u64>, pool: Option<&str>,
-    ) -> Result<(u64, Arc<rtdb_fold_core::erasure::LineageErasures>)> {
+    ) -> Result<(u64, Arc<rtdb_fold_core::erasure::LineageErasures>, rtdb_log::region_answer::RegionServed)> {
         let snapshot = self.live_snapshot(generation)?;
         let floor = super::flush::history_floor_in_force(&snapshot.seat.log).await?;
         let descent = snapshot.decision.head().meta.descent();
@@ -1134,8 +1134,8 @@ impl WriterHandle {
         ).await?;
         let snapshot = self.live_snapshot(generation)?;
         self.check_snapshot_scope(&snapshot, epoch, pool).await?;
-        self.require_region()?;
-        Ok((floor, masks))
+        let region = self.require_region()?;
+        Ok((floor, masks, region))
     }
 
     fn live_snapshot(&self, generation: SpeculativeGeneration) -> Result<Arc<PublishedSnapshot>> {

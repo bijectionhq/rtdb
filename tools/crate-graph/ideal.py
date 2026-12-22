@@ -66,7 +66,7 @@ USES = {
     'keys': 'blob reclaim',
     'reclaim': 'blob',
     'read-tiers': 'blob',
-    'delivery': 'blob',
+    'delivery': 'blob log',  # A release check returns the log's evidence that the cell's region still answers.
     'unit-store': 'blob keys read-tiers reclaim scratch store trust',
     'lineage': 'blob keys store unit-store',
     'reclaim-ledger': 'blob keys lineage log store unit-store',

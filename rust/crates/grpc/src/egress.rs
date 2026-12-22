@@ -179,7 +179,7 @@ mod tests {
                 rtdb_budget::memory::MemoryBudget::new(64 << 10), Arc::clone(effects.monotonic()), Arc::clone(effects.wall()),
             );
             let cutoff = DeliveryCutoff::answer_window(Arc::clone(effects.monotonic()), Arc::clone(effects.wall()));
-            answered.admit(view.grant().await.unwrap(), rtdb_auth::AnswerRelease::for_configured_read(), Some(cutoff)).unwrap();
+            answered.admit(view.unjudged_fixture().await.unwrap(), rtdb_auth::AnswerRelease::for_configured_read(), Some(cutoff)).unwrap();
             let fenced_body = |egress| fenced(http::Response::new(Body::new(String::from("page"))), egress, AnswerConnection::default()).into_body();
             let (mut lapsing, mut other) = (fenced_body(answered), fenced_body(Arc::new(StreamEgress::default())));
 

@@ -103,15 +103,15 @@ pub(crate) struct SpeculativeReadRelease {
 }
 
 impl crate::delivery::PlaintextReleaseCheck for SpeculativeReadRelease {
-    fn require_current(&self) -> std::pin::Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
+    fn require_current(&self) -> std::pin::Pin<Box<dyn Future<Output = Result<crate::delivery::RegionServed>> + Send + '_>> {
         Box::pin(async {
-            let current = self.database.admit_speculative_read(self.generation, self.position, self.epoch, self.pool.as_deref()).await?;
+            let (current, region) = self.database.admit_speculative_read(self.generation, self.position, self.epoch, self.pool.as_deref()).await?;
             if current.family_closure().read_fingerprint() != self.mask {
                 self.report.observe_cover(current.family_closure().admitted_custody_edeps().max())?;
                 return Err(Anomaly::from_code(rtdb_fold_core::errors::ERASED_SINCE_BASIS,
                     "The speculative read missed a committed erasure; re-open it"));
             }
-            Ok(())
+            Ok(region)
         })
     }
 }
@@ -653,14 +653,17 @@ impl HostedDatabase {
         self.release_read(None, cancellation).await.map(drop)
     }
 
-    pub async fn check_erased_since(&self, basis: &InflightBasis, cancellation: &CancellationToken) -> Result<()> {
+    /// Returns the evidence that the cell's region still answers, which clears one delivery.
+    pub async fn check_erased_since(
+        &self, basis: &InflightBasis, cancellation: &CancellationToken,
+    ) -> Result<crate::delivery::RegionServed> {
         cancellation.run_until_cancelled(self.handle.check_erased_since(basis)).await.ok_or_else(interrupted)?
     }
 
     /// [`Self::check_erased_since`], with the evidence a transport takes for one delivery.
     pub async fn clear_erased_since(&self, basis: &InflightBasis, cancellation: &CancellationToken) -> Result<crate::delivery::cleared::Cleared<()>> {
-        self.check_erased_since(basis, cancellation).await?;
-        Ok(crate::delivery::cleared::Cleared::checked(()))
+        let region = self.check_erased_since(basis, cancellation).await?;
+        Ok(crate::delivery::cleared::Cleared::checked((), region))
     }
 
     pub async fn release_read(
@@ -1111,7 +1114,7 @@ impl HostedDatabase {
                     return Err(Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "An indexed place set requires a committed read"));
                 }
                 let (head, generation, position) = self.handle.writes.speculative_head(epoch, pool).await?;
-                let admission = self.handle.admit_speculative_read(generation, position, epoch, pool).await?;
+                let (admission, _) = self.handle.admit_speculative_read(generation, position, epoch, pool).await?;
                 let release = SpeculativeReadRelease {
                     database: Arc::clone(&self.handle), generation, position, epoch, pool: pool.map(str::to_owned),
                     report: work.clone(),
@@ -1845,8 +1848,8 @@ impl HostedDatabase {
         if let Some(basis) = basis && self.adapter_feed_family_advanced(basis).await? {
             return Ok(None);
         }
-        self.handle.require_region()?;
-        Ok(Some(Cleared::checked(page)))
+        let region = self.handle.require_region()?;
+        Ok(Some(Cleared::checked(page, region)))
     }
 
     /// Waits for a watched applied touch, a progress boundary, or a new ancestor mask.

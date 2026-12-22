@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use logkeeper_contract::effects::Tick;
 use rtdb_fold_core::erasure::LineageErasures;
+use rtdb_log::region_answer::RegionServed;
 use rtdb_value::{error::{Anomaly, Result}, coord::Cut as Basis};
 
 use super::read_capture::{CapturedHead, UnopenedHead};
@@ -134,7 +135,7 @@ impl ReplicaRead {
 
 impl DatabaseHandle {
     /// Refuses an answer that no mask check precedes, in a cell that another region replaced or may have replaced.
-    pub(crate) fn require_region(&self) -> Result<()> { self.writes.require_region() }
+    pub fn require_region(&self) -> Result<RegionServed> { self.writes.require_region() }
 
     /// Certifies a pool read's cut under this database's current writer.
     pub async fn certify_read_index(&self, scope: Option<rtdb_typed::read::ReadIndexScope>) -> Result<rtdb_value::coord::Cut> {
@@ -151,22 +152,22 @@ impl DatabaseHandle {
         if let Some(position) = requested {
             require_floor(floor, position)?;
         }
-        let masks = self.writes.read_masks().await?;
+        let (masks, _) = self.writes.read_masks().await?;
         Ok(ReadAdmission { floor, masks })
     }
 
     pub(crate) async fn admit_speculative_read(
         &self, generation: rtdb_value::coord::SpeculativeGeneration, position: u64, epoch: Option<u64>, pool: Option<&str>,
-    ) -> Result<ReadAdmission> {
-        let (floor, masks) = self.writes.speculative_read_admission(generation, epoch, pool).await?;
+    ) -> Result<(ReadAdmission, RegionServed)> {
+        let (floor, masks, region) = self.writes.speculative_read_admission(generation, epoch, pool).await?;
         let admission = ReadAdmission { floor, masks };
         admission.require_cut(position)?;
-        Ok(admission)
+        Ok((admission, region))
     }
 
     /// Observes family changes for feed invalidation, without granting a row read.
     pub(crate) async fn observe_family_mask(&self) -> Result<Arc<LineageErasures>> {
-        self.writes.read_masks().await
+        self.writes.read_masks().await.map(|(masks, _)| masks)
     }
 
     /// Confirms a head read here is linearizable: this handle writes its database, and its applied head holds every
@@ -254,31 +255,31 @@ impl DatabaseHandle {
     }
 
     /// The row source can be fixed or lagging. Delivery always judges the writer's refreshed erase history.
-    pub async fn check_erased_since(&self, basis: &InflightBasis) -> Result<()> {
+    pub async fn check_erased_since(&self, basis: &InflightBasis) -> Result<RegionServed> {
         read_progress::check_erased_since(self, basis).await
     }
 
-    pub async fn require_current_family(&self, basis: &InflightBasis) -> Result<()> {
+    pub async fn require_current_family(&self, basis: &InflightBasis) -> Result<RegionServed> {
         self.check_current_family(basis, None).await
     }
 
     pub async fn check_current_family(
         &self, basis: &InflightBasis, report: Option<&rtdb_typed::read::ReadReport>,
-    ) -> Result<()> {
-        let masks = self.writes.read_masks().await?;
+    ) -> Result<RegionServed> {
+        let (masks, region) = self.writes.read_masks().await?;
         let current = basis.require_family_unchanged(&masks);
         if current.is_err() && let Some(report) = report {
             report.observe_cover(masks.admitted_custody_edeps().max())?;
         }
-        current
+        current.map(|()| region)
     }
 
     /// Clears `value` for delivery once the family of the basis it was read at is rechecked.
     pub async fn clear_family<T>(
         &self, basis: &InflightBasis, report: Option<&rtdb_typed::read::ReadReport>, value: T,
     ) -> Result<Cleared<T>> {
-        self.check_current_family(basis, report).await?;
-        Ok(Cleared::checked(value))
+        let region = self.check_current_family(basis, report).await?;
+        Ok(Cleared::checked(value, region))
     }
 
     /// The followed head at or above the cut a round of the log answers after this call. The replica may fold that cut and

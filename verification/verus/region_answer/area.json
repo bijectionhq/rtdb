@@ -11,12 +11,32 @@
   ],
   "required_functions": {
     "proof::region_answer::region_answer": "rust/crates/log/src/region_answer.rs",
+    "proof::region_answer::admit_region": "rust/crates/log/src/region_answer.rs",
     "proof::laws::a_replaced_cell_never_answers": "verification/verus/region_answer/laws.rs",
     "proof::laws::an_observation_ends": "verification/verus/region_answer/laws.rs",
     "proof::laws::an_unwitnessed_node_answers_nothing": "verification/verus/region_answer/laws.rs",
-    "proof::laws::a_healthy_region_answers": "verification/verus/region_answer/laws.rs"
+    "proof::laws::a_healthy_region_answers": "verification/verus/region_answer/laws.rs",
+    "proof::laws::no_evidence_without_a_serving_region": "verification/verus/region_answer/laws.rs",
+    "proof::laws::a_cell_without_recovery_answers": "verification/verus/region_answer/laws.rs"
   },
   "controls": {
+    "an_unwitnessed_region_clears_an_answer": {
+      "defect": "A cell that may have been replaced hands out the evidence that clears an answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/region_answer.rs",
+          "find": "        None | Some(RegionAnswer::Served) => Ok(RegionServed(())),",
+          "replace": "        None | Some(RegionAnswer::Served | RegionAnswer::Unwitnessed) => Ok(RegionServed(())),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/region_answer.rs",
+          "function": "admit_region",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_observation_never_ends": {
       "defect": "A region cut off from the witness answers for ever, also after it was replaced.",
       "mutate": [

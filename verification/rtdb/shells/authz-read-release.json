@@ -570,7 +570,7 @@
         "rust/crates/session/src/serving/viewed_query_delivery.rs"
       ],
       "require": {
-        "a statement over a cut view judges every delivery against the erases that followed its capture": "async fn check\\(&self, _: &CancellationToken\\) -> Result<\\(\\)> \\{\\s*self\\.source\\.check_erased_since\\(&self\\.inflight\\)\\.await\\s*\\}"
+        "a statement over a cut view judges every delivery against the erases that followed its capture": "async fn check\\(&self, _: &CancellationToken\\) -> Result<rtdb_database::delivery::RegionServed> \\{\\s*self\\.source\\.check_erased_since\\(&self\\.inflight\\)\\.await\\s*\\}"
       }
     },
     {
@@ -628,7 +628,7 @@
       ],
       "require": {
         "a grant reaches a transport only with the evidence that its answer was checked": "pub fn cleared\\(self, _closure: cleared::Cleared<\\(\\)>\\) -> DeliveryGrant \\{ DeliveryGrant\\(self\\.0\\) \\}",
-        "a typed answer grants its custody only after its tracked checks passed": "pub async fn grant\\(&self\\) -> Result<DeliveryGrant> \\{\\s*Ok\\(UnjudgedGrant::new\\(self\\.0\\.grant\\(\\)\\.await\\?\\)\\.cleared\\(cleared::Cleared::checked\\(\\(\\)\\)\\)\\)"
+        "a typed answer grants its custody only after its tracked checks passed": "pub async fn grant\\(&self\\) -> Result<DeliveryGrant> \\{\\s*UnjudgedGrant::new\\(self\\.0\\.grant\\(\\)\\.await\\?\\)\\.judged\\(\\)"
       }
     },
     {
@@ -636,7 +636,7 @@
         "rust/crates/session/src/statement_read.rs"
       ],
       "require": {
-        "a statement grants its own custody only when its guard judged it": "DeliveryGuard::Judged\\(_\\) => Ok\\(custody\\.cleared\\(Cleared::judged\\(\\(\\), Judged::StatementGuard\\)\\)\\),\\s*DeliveryGuard::Unguarded\\(why\\) => Err\\("
+        "a statement grants its own custody only when its guard judged it": "DeliveryGuard::Judged\\(_\\) => custody\\.judged\\(\\),\\s*DeliveryGuard::Unguarded\\(why\\) => Err\\("
       }
     },
     {
@@ -644,7 +644,7 @@
         "rust/crates/database/src/serving.rs"
       ],
       "require": {
-        "a transport judges its page before it takes the evidence for one delivery": "pub async fn clear_erased_since\\([^\\n]*\\{\\s*self\\.check_erased_since\\(basis, cancellation\\)\\.await\\?;\\s*Ok\\(crate::delivery::cleared::Cleared::checked\\(\\(\\)\\)\\)"
+        "a transport judges its page before it takes the evidence for one delivery": "pub async fn clear_erased_since\\([^\\n]*\\{\\s*let region = self\\.check_erased_since\\(basis, cancellation\\)\\.await\\?;\\s*Ok\\(crate::delivery::cleared::Cleared::checked\\(\\(\\), region\\)\\)"
       }
     },
     {

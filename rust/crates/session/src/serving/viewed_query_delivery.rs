@@ -18,7 +18,7 @@ impl ViewedQueryDelivery {
 
 #[async_trait::async_trait]
 impl rtdb_query::QueryDeliveryGuard for ViewedQueryDelivery {
-    async fn check(&self, _: &CancellationToken) -> Result<()> {
+    async fn check(&self, _: &CancellationToken) -> Result<rtdb_database::delivery::RegionServed> {
         self.source.check_erased_since(&self.inflight).await
     }
 }

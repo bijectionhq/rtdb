@@ -38,7 +38,7 @@
         "rust/crates/database/src/read.rs"
       ],
       "require": {
-        "row admission and a feed's observation take the same committed family prefix, with no resolution fence (SHARD-v2 R52)": "pub async fn admit_replica_read\\([\\s\\S]*?let masks = self\\.writes\\.read_masks\\(\\)\\.await\\?;\\s*Ok\\(ReadAdmission \\{ floor, masks \\}\\)[\\s\\S]*?fn observe_family_mask\\(&self\\) -> Result<Arc<LineageErasures>> \\{\\s*self\\.writes\\.read_masks\\(\\)\\.await\\s*\\}"
+        "row admission and a feed's observation take the same committed family prefix, with no resolution fence (SHARD-v2 R52)": "pub async fn admit_replica_read\\([\\s\\S]*?let \\(masks, _\\) = self\\.writes\\.read_masks\\(\\)\\.await\\?;\\s*Ok\\(ReadAdmission \\{ floor, masks \\}\\)[\\s\\S]*?fn observe_family_mask\\(&self\\) -> Result<Arc<LineageErasures>> \\{\\s*self\\.writes\\.read_masks\\(\\)\\.await\\.map\\(\\|\\(masks, _\\)\\| masks\\)\\s*\\}"
       }
     },
     {
@@ -394,7 +394,7 @@
         "rust/crates/session/src/serving/held_query_delivery.rs"
       ],
       "require": {
-        "every held query delivery judges the basis it was captured under": "async fn check\\(&self, cancellation: &CancellationToken\\) -> Result<\\(\\)> \\{[\\s\\S]*?placed\\.check_erased_since\\(&self\\.inflight, cancellation\\)\\.await\\?;"
+        "every held query delivery judges the basis it was captured under": "async fn check\\(&self, cancellation: &CancellationToken\\) -> Result<RegionServed> \\{[\\s\\S]*?let region = placed\\.check_erased_since\\(&self\\.inflight, cancellation\\)\\.await\\?;"
       },
       "forbid": {
         "a held query delivery without a captured basis": "inflight: Option<InflightBasis>"

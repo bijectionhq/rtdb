@@ -773,7 +773,7 @@ async fn clocked_writer() -> (HostedCell, HostedClock, Attachment, Seat) {
 
 #[tokio::test]
 async fn a_materialized_changes_page_releases_its_source_pin_before_egress_drains() {
-    use rtdb_database::delivery::{ReleaseHold, egress::StreamEgress};
+    use rtdb_database::delivery::{RegionServed, ReleaseHold, egress::StreamEgress};
     use rtdb_query::{Observation, QueryDeliveryGuard, QueryHost, ReadSettings};
     use rtdb_tx::floor::FloorHolder;
 
@@ -781,12 +781,13 @@ async fn a_materialized_changes_page_releases_its_source_pin_before_egress_drain
 
     #[async_trait::async_trait]
     impl QueryDeliveryGuard for WriterRelease {
-        async fn check(&self, cancellation: &CancellationToken) -> Result<()> {
-            self.0.check_read_delivery(None, cancellation).await
+        async fn check(&self, cancellation: &CancellationToken) -> Result<RegionServed> {
+            self.0.check_read_delivery(None, cancellation).await?;
+            self.0.handle().require_region()
         }
 
-        async fn release_hold(&self, cancellation: &CancellationToken) -> Result<Option<ReleaseHold>> {
-            self.0.release_read(None, cancellation).await
+        async fn release_hold(&self, cancellation: &CancellationToken) -> Result<(Option<ReleaseHold>, RegionServed)> {
+            Ok((self.0.release_read(None, cancellation).await?, self.0.handle().require_region()?))
         }
     }
 

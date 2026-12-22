@@ -3,7 +3,7 @@ use std::{future::Future, sync::Arc, time::Duration};
 use super::{read::ReadAdmission, read_capture::{CapturedHead, UnopenedHead}, read_progress::InflightBasis, serving::SpeculativeReadRelease};
 use logkeeper_contract::effects::{Monotonic, RelayAnchor, SuspendSample, Tick, WallClock, WallTime};
 pub use rtdb_value::relay::RelayWitness;
-pub use rtdb_delivery::delivery::{PlaintextReleaseCheck, ReleaseHold};
+pub use rtdb_delivery::delivery::{PlaintextReleaseCheck, RegionServed, ReleaseHold};
 use rtdb_unit_store::{HeldView, ReadContext, ReadLease};
 use rtdb_delivery::delivery::{AnswerHandoff, DeliveryDeadline, PLAINTEXT_DELIVERY_WINDOW, PlaintextDelivery, PlaintextView};
 use rtdb_trust::release::AnswerRelease;
@@ -143,12 +143,26 @@ impl UnjudgedGrant {
 
     /// The grant a transport takes, once `_closure` shows that the answer's own check passed.
     pub fn cleared(self, _closure: cleared::Cleared<()>) -> DeliveryGrant { DeliveryGrant(self.0) }
+
+    /// The grant a transport takes where the answer's own release check or delivery guard judged it. That check left its
+    /// evidence in the custody, and custody without it was judged by nothing.
+    pub fn judged(mut self) -> Result<DeliveryGrant> {
+        let region = self.0.take_region().ok_or_else(|| Anomaly::from_code(
+            crate::errors::ANSWER_EGRESS, "No check judged this answer against the erases that followed its read"))?;
+        Ok(self.cleared(cleared::Cleared::checked((), region)))
+    }
 }
 
 /// Custody and storage leases of an answer whose erase check passed, held until the transport finishes delivering it.
 pub struct DeliveryGrant(PlaintextDelivery);
 
 impl DeliveryGrant {
+    /// Custody no read produced, for a test of what a transport does with it.
+    #[cfg(any(test, feature = "test-support"))]
+    pub(crate) fn fixture(custody: PlaintextDelivery) -> Self {
+        UnjudgedGrant::new(custody).cleared(cleared::Cleared::fixture(()))
+    }
+
     /// Delivers one answer page through `handoff`, consuming the `release` authority for it: the transport also
     /// stops at the release's own window when it has one.
     pub async fn deliver<T>(
@@ -210,7 +224,13 @@ impl AnswerRead {
 
     /// The custody of the answer, once every release check its capture tracked has passed.
     pub async fn grant(&self) -> Result<DeliveryGrant> {
-        Ok(UnjudgedGrant::new(self.0.grant().await?).cleared(cleared::Cleared::checked(())))
+        UnjudgedGrant::new(self.0.grant().await?).judged()
+    }
+
+    /// The custody of an answer no read produced, for a test of what a transport does with one.
+    #[cfg(any(test, feature = "test-support"))]
+    pub async fn unjudged_fixture(&self) -> Result<DeliveryGrant> {
+        Ok(DeliveryGrant::fixture(self.0.grant().await?))
     }
 }
 
@@ -232,7 +252,7 @@ struct FamilyReadRelease {
 }
 
 impl PlaintextReleaseCheck for FamilyReadRelease {
-    fn require_current(&self) -> std::pin::Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
+    fn require_current(&self) -> std::pin::Pin<Box<dyn Future<Output = Result<RegionServed>> + Send + '_>> {
         Box::pin(self.database.check_current_family(&self.basis, self.report.as_ref()))
     }
 }
@@ -261,7 +281,7 @@ impl super::DatabaseHandle {
             let head = Arc::new(admission.mask(&head));
             let release: Arc<dyn PlaintextReleaseCheck> = match speculative {
                 Some(release) => {
-                    release.require_current().await?;
+                    let _ = release.require_current().await?;
                     Arc::new(release)
                 }
                 None => Arc::new(FamilyReadRelease {

@@ -45,6 +45,7 @@ logkeeper-net = { workspace = true, features = ["sim-wire"] }
 tonic-prost = "=0.14.5"
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 rtdb-auth = { workspace = true, features = ["test-support"] }
+rtdb-database = { workspace = true, features = ["test-support"] }
 rtdb-tx.workspace = true
 
 [lints]

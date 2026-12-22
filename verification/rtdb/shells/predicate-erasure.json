@@ -69,7 +69,7 @@
       ],
       "require": {
         "the writer receives the held head and marker before fresh family admission": "let \\(meta, own_deadline, keeper_time\\) = writes\\.erase_inflight\\(basis\\.head, basis\\.restore\\)\\.await\\?;\\s*let admission = database\\.admit_replica_read\\(None\\)\\.await\\?;\\s*let masks = admission\\.family_closure\\(\\);\\s*basis\\.require_family_unchanged\\(masks\\)\\?;",
-        "work checks both masks and folded erases beyond its basis": "(?s)if Arc::ptr_eq\\(masks, &self\\.masks\\) \\{ return Ok\\(None\\); \\}\\s*masks\\.earliest_unheld_deadline\\(&self\\.masks\\).*?let ledger = basis\\.ledger_deadline\\(masks\\)\\?;\\s*let Some\\(deadline\\) = own_deadline\\.into_iter\\(\\)\\.chain\\(ledger\\)\\.min\\(\\) else \\{ return Ok\\(\\(\\)\\) \\};"
+        "work checks both masks and folded erases beyond its basis": "(?s)if Arc::ptr_eq\\(masks, &self\\.masks\\) \\{ return Ok\\(None\\); \\}\\s*masks\\.earliest_unheld_deadline\\(&self\\.masks\\).*?let ledger = basis\\.ledger_deadline\\(masks\\)\\?;\\s*let Some\\(deadline\\) = own_deadline\\.into_iter\\(\\)\\.chain\\(ledger\\)\\.min\\(\\) else \\{ return database\\.require_region\\(\\) \\};"
       }
     },
     {
@@ -123,7 +123,7 @@
         "rust/crates/database/src/read_progress.rs"
       ],
       "require": {
-        "delivery judges the recorded deadline on a fresh keeper witness's upper bound and refuses without one": "(?s)let Some\\(deadline\\) = own_deadline\\.into_iter\\(\\)\\.chain\\(ledger\\)\\.min\\(\\) else \\{ return Ok\\(\\(\\)\\) \\};\\s*let witnessed = match keeper_time \\{\\s*Some\\(time\\) => time\\.witness_scope\\(\\)\\.await,\\s*None => Err\\(Anomaly::from_code\\(rtdb_log::errors::UNWITNESSED, \"no seat\"\\)\\),.*?Ok\\(now\\) => require_within\\(deadline, now\\.upper\\(\\)\\),\\s*Err\\(error\\) => Err\\(Anomaly::from_code\\(rtdb_fold_core::errors::ERASED_SINCE_BASIS,"
+        "delivery judges the recorded deadline on a fresh keeper witness's upper bound and refuses without one": "(?s)let Some\\(deadline\\) = own_deadline\\.into_iter\\(\\)\\.chain\\(ledger\\)\\.min\\(\\) else \\{ return database\\.require_region\\(\\) \\};\\s*let witnessed = match keeper_time \\{\\s*Some\\(time\\) => time\\.witness_scope\\(\\)\\.await,\\s*None => Err\\(Anomaly::from_code\\(rtdb_log::errors::UNWITNESSED, \"no seat\"\\)\\),.*?Ok\\(now\\) => \\{\\s*require_within\\(deadline, now\\.upper\\(\\)\\)\\?;\\s*database\\.require_region\\(\\)\\s*\\}\\s*Err\\(error\\) => Err\\(Anomaly::from_code\\(rtdb_fold_core::errors::ERASED_SINCE_BASIS,"
       }
     },
     {

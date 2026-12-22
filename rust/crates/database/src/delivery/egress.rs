@@ -218,7 +218,7 @@ mod tests {
             HeldView::new(Arc::new(())), Some(Arc::new(ReadLease::new(2_000_000, clock))),
         );
         let egress = Arc::new(StreamEgress::default());
-        egress.admit(grant.into(), AnswerRelease::for_configured_read(), None).unwrap();
+        egress.admit(DeliveryGrant::fixture(grant), AnswerRelease::for_configured_read(), None).unwrap();
         let mut gate = EgressGate::new(egress);
         checked(&mut gate).unwrap();
 
@@ -238,7 +238,7 @@ mod tests {
             HeldView::new(Arc::new(())), Some(Arc::new(ReadLease::new(2_000_000, clock))),
         );
         let answered = Arc::new(StreamEgress::default());
-        answered.admit(grant.into(), AnswerRelease::for_configured_read(), None).unwrap();
+        answered.admit(DeliveryGrant::fixture(grant), AnswerRelease::for_configured_read(), None).unwrap();
         let (mut answered, mut other) = (EgressGate::new(answered), EgressGate::new(Arc::new(StreamEgress::default())));
 
         time.store(2_000_000, Ordering::Relaxed);
@@ -277,7 +277,7 @@ mod tests {
             Some(Arc::new(ReadLease::until(monotonic.now().saturating_add(Duration::from_secs(30)), Arc::clone(&monotonic)))));
         let egress = Arc::new(StreamEgress::default());
         let gate = EgressGate::new(Arc::clone(&egress));
-        egress.admit(grant.into(), AnswerRelease::for_configured_read(), None).unwrap();
+        egress.admit(DeliveryGrant::fixture(grant), AnswerRelease::for_configured_read(), None).unwrap();
         drop(view);
         assert!(lifetime.upgrade().is_some(), "the stream's egress keeps the view after the answer is admitted");
         drop(gate);
@@ -285,7 +285,7 @@ mod tests {
         let next = PlaintextView::new(MemoryBudget::new(64 << 10), monotonic, Some(rtdb_effects::system::wall()));
         let next = next.grant().await.unwrap();
         let cutoff = DeliveryCutoff::answer_window(rtdb_effects::system::monotonic(), rtdb_effects::system::wall());
-        assert!(egress.admit(next.into(), AnswerRelease::for_configured_read(), Some(cutoff)).is_err(),
+        assert!(egress.admit(DeliveryGrant::fixture(next), AnswerRelease::for_configured_read(), Some(cutoff)).is_err(),
             "a closed stream admits nothing more");
     }
 }

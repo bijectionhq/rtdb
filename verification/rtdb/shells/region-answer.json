@@ -2,11 +2,22 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/*/src/**/*.rs"
+      ],
+      "exclude": [
+        "rust/crates/writer/src/pipeline/writer/ports.rs"
+      ],
+      "forbid": {
+        "only a database's own handle says that it was opened at no head register": "\\bDatabaseLog::require_region\\("
+      }
+    },
+    {
+      "paths": [
         "rust/crates/writer/src/pipeline/writer/ports.rs"
       ],
       "require": {
-        "every admission and release of a read asks for the cell's region after it read the masks": "pub async fn read_masks\\(&self\\)[^{]*\\{\\s*let masks = self\\.committed_masks\\(\\)\\.await\\?;\\s*self\\.require_region\\(\\)\\?;\\s*Ok\\(masks\\)\\s*\\}",
-        "a recorded census asks for the cell's region after its masks were confirmed": "let confirmed = self\\.call_control\\(\\|reply\\| WriterControl::ConfirmRecordedMasks \\{ recorded, reply \\}\\)\\.await\\?;\\s*self\\.require_region\\(\\)\\?;\\s*Ok\\(confirmed\\)"
+        "every admission and release of a read asks for the cell's region after it read the masks": "pub async fn read_masks\\(&self\\)[^{]*\\{\\s*let masks = self\\.committed_masks\\(\\)\\.await\\?;\\s*let region = self\\.require_region\\(\\)\\?;\\s*Ok\\(\\(masks, region\\)\\)\\s*\\}",
+        "a recorded census asks for the cell's region after its masks were confirmed": "let confirmed = self\\.call_control\\(\\|reply\\| WriterControl::ConfirmRecordedMasks \\{ recorded, reply \\}\\)\\.await\\?;\\s*let region = self\\.require_region\\(\\)\\?;\\s*Ok\\(confirmed\\.then_some\\(region\\)\\)"
       }
     },
     {

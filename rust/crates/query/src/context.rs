@@ -12,7 +12,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_plan::TableBinding;
 use rtdb_query_operators::{expression_execution::ExpressionContext, spill::{SpillFile, SpillReader, SpillRegion}};
-use rtdb_delivery::delivery::{PlaintextDelivery, PlaintextView};
+use rtdb_delivery::delivery::{PlaintextDelivery, PlaintextView, RegionServed};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
@@ -208,10 +208,10 @@ fn cap_system_time(catalog: &mut CatalogSnapshot, cap: Option<Timestamp>) -> Res
 
 #[async_trait::async_trait]
 pub trait QueryDeliveryGuard: Send + Sync {
-    async fn check(&self, cancellation: &CancellationToken) -> Result<()>;
-    async fn release_hold(&self, cancellation: &CancellationToken) -> Result<Option<rtdb_delivery::delivery::ReleaseHold>> {
-        self.check(cancellation).await?;
-        Ok(None)
+    /// Judges the read against the erases that followed it, and returns the evidence that the cell's region still answers.
+    async fn check(&self, cancellation: &CancellationToken) -> Result<RegionServed>;
+    async fn release_hold(&self, cancellation: &CancellationToken) -> Result<(Option<rtdb_delivery::delivery::ReleaseHold>, RegionServed)> {
+        Ok((None, self.check(cancellation).await?))
     }
 }
 
@@ -251,8 +251,9 @@ impl QueryDelivery {
             .await.flatten().ok_or_else(cancelled)??;
         if let DeliveryGuard::Judged(guard) = &self.guard {
             let began = self.held.begins();
-            let permit = owner.run_until_cancelled(guard.release_hold(cancellation)).await.ok_or_else(cancelled)??;
+            let (permit, region) = owner.run_until_cancelled(guard.release_hold(cancellation)).await.ok_or_else(cancelled)??;
             self.held.served(began);
+            grant = grant.judged(region);
             if let Some(permit) = permit { grant = grant.with_release_hold(permit); }
         }
         if let Some(lease) = lease { lease.check()?; }
@@ -266,7 +267,7 @@ impl QueryDelivery {
         &self, cancellation: &CancellationToken, work: impl std::future::Future<Output = Result<T>>,
     ) -> Result<T> {
         match &self.guard {
-            DeliveryGuard::Judged(guard) => self.held.while_served(work, || guard.check(cancellation)).await,
+            DeliveryGuard::Judged(guard) => self.held.while_served(work, || async { guard.check(cancellation).await.map(drop) }).await,
             DeliveryGuard::Unguarded(_) => work.await,
         }
     }
@@ -537,7 +538,7 @@ impl QueryContext {
     /// Whether the read may still be held; an error says that its rows must go now.
     pub async fn judge_held(&self) -> Result<()> {
         match &self.delivery.guard {
-            DeliveryGuard::Judged(guard) => self.delivery.held.judge(guard.check(&self.cancellation)).await,
+            DeliveryGuard::Judged(guard) => self.delivery.held.judge(async { guard.check(&self.cancellation).await.map(drop) }).await,
             DeliveryGuard::Unguarded(_) => Ok(()),
         }
     }

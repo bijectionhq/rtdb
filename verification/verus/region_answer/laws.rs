@@ -1,6 +1,6 @@
 // A node of a cell with regional recovery answers a read only under a young observation that its cell still serves
 // (RTDB `Read.ReturnedRegion`).
-use crate::region_answer::{RegionAnswer, region_answer};
+use crate::region_answer::{RegionAnswer, admit_region, region_answer};
 use vstd::prelude::*;
 
 verus! {
@@ -33,6 +33,21 @@ fn a_healthy_region_answers(age_us: u64, lives_us: u64)
 {
     let out = region_answer(false, true, age_us, lives_us);
     assert(out is Served);
+}
+
+/// REGION-ANSWER-5: nothing clears an answer of a cell that was replaced, or of a node whose observation ended.
+fn no_evidence_without_a_serving_region(replaced: bool, witnessed: bool, age_us: u64, lives_us: u64)
+    requires
+        replaced || !witnessed || lives_us <= age_us,
+{
+    let out = admit_region(Some(region_answer(replaced, witnessed, age_us, lives_us)));
+    assert(out is Err);
+}
+
+/// REGION-ANSWER-6: a cell without regional recovery answers, since no replacement of it can exist.
+fn a_cell_without_recovery_answers() {
+    let out = admit_region(None);
+    assert(out is Ok);
 }
 
 } // verus!

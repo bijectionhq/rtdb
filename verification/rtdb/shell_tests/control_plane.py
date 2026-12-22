@@ -3830,14 +3830,20 @@ class ControlPlaneShellTests(ShellCase):
 
     def test_a_replaced_region_answers_no_read(self):
         shell = "region-answer"
+        self.check_forbidden_replacements(
+            shell, "only a database's own handle says that it was opened at no head register",
+            "let region = self.logs.of(&pool).await?.require_region()?;",
+            ("let region = rtdb_log::DatabaseLog::require_region(None)?;",),
+        )
         for law, original, mutants in (
             ("every admission and release of a read asks for the cell's region after it read the masks",
-             "let masks = self.committed_masks().await?;\n        self.require_region()?;\n        Ok(masks)",
-             ("let masks = self.committed_masks().await?;\n        Ok(masks)",)),
+             "let masks = self.committed_masks().await?;\n        let region = self.require_region()?;",
+             ("let region = self.require_region()?;\n        let masks = self.committed_masks().await?;",)),
             ("a recorded census asks for the cell's region after its masks were confirmed",
-             "self.require_region()?;\n        Ok(confirmed)", ("Ok(confirmed)",)),
+             "Ok(confirmed.then_some(region))", ("Ok(Some(region))",)),
             ("listed deadlines leave only from a cell whose region still answers",
-             "self.logs.of(&pool).await?.require_region()?;\n", ("",)),
+             "self.logs.of(&pool).await?.require_region()?;\n",
+             ("rtdb_log::DatabaseLog::require_region(None)?;\n",)),
             ("a retired generation stays observed, and an observation is dated before its request",
              "            observed.replaced = true;", ("            observed.serving = None;",)),
             ("every node role keeps observing the writer generation, a stateless reader too",

@@ -129,12 +129,12 @@ impl HeadAccess {
             }
         }
         // No mask read precedes the slots of a founder, so the cell's region is asked for here.
-        self.logs.of(&pool).await?.require_region()?;
+        let region = self.logs.of(&pool).await?.require_region()?;
         let deadlines = listed.into_iter().enumerate().filter_map(|(at, deadline)| {
             let database = judged.get(&deadline.database())?;
             database.standing.contains(&at).then_some((deadline, database.lineage))
         }).collect();
-        Ok(Cleared::judged(StandingDeadlines { deadlines, unjudged, beyond }, Judged::StandingRows))
+        Ok(Cleared::judged(StandingDeadlines { deadlines, unjudged, beyond }, Judged::StandingRows, region))
     }
 
     async fn judge_database<D: ListedDeadline>(

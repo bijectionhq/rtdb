@@ -371,7 +371,7 @@ impl InflightBasis {
 /// provably began with enough margin to finish delivery before the deadline (X-7, per answer).
 pub(crate) async fn check_erased_since(
     database: &crate::DatabaseHandle, basis: &InflightBasis,
-) -> Result<()> {
+) -> Result<rtdb_log::region_answer::RegionServed> {
     use rtdb_erase_ledger::retirement;
     let writes = &database.writes;
     let (meta, own_deadline, keeper_time) = writes.erase_inflight(basis.head, basis.restore).await?;
@@ -388,13 +388,16 @@ pub(crate) async fn check_erased_since(
         }
     }
     let ledger = basis.ledger_deadline(masks)?;
-    let Some(deadline) = own_deadline.into_iter().chain(ledger).min() else { return Ok(()) };
+    let Some(deadline) = own_deadline.into_iter().chain(ledger).min() else { return database.require_region() };
     let witnessed = match keeper_time {
         Some(time) => time.witness_scope().await,
         None => Err(Anomaly::from_code(rtdb_log::errors::UNWITNESSED, "no seat")),
     };
     match witnessed {
-        Ok(now) => require_within(deadline, now.upper()),
+        Ok(now) => {
+            require_within(deadline, now.upper())?;
+            database.require_region()
+        }
         Err(error) => Err(Anomaly::from_code(rtdb_fold_core::errors::ERASED_SINCE_BASIS, format!(
             "This work's basis predates an erase whose in-flight deadline is {}, and no keeper witness places it before it ({}): re-open it",
             deadline.0, error.code))),

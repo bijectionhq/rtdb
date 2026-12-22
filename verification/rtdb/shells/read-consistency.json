@@ -163,7 +163,7 @@
         "rust/crates/database/src/serving.rs"
       ],
       "require": {
-        "speculative release re-admits the same position and compares the masks the answer held": "impl\\s+crate::delivery::PlaintextReleaseCheck\\s+for\\s+SpeculativeReadRelease\\s+\\{\\s+fn\\s+require_current\\(\\&self\\)\\s+\\->\\s+std::pin::Pin<Box<dyn\\s+Future<Output\\s+=\\s+Result<\\(\\)>>\\s+\\+\\s+Send\\s+\\+\\s+'_>>\\s+\\{\\s+Box::pin\\(async\\s+\\{\\s+let\\s+current\\s+=\\s+self\\.database\\.admit_speculative_read\\(self\\.generation,\\s+self\\.position,\\s+self\\.epoch,\\s+self\\.pool\\.as_deref\\(\\)\\)\\.await\\?;\\s+if\\s+current\\.family_closure\\(\\)\\.read_fingerprint\\(\\)\\s+!=\\s+self\\.mask\\s+\\{\\s+self\\.report\\.observe_cover\\(current\\.family_closure\\(\\)\\.admitted_custody_edeps\\(\\)\\.max\\(\\)\\)\\?;\\s+return\\s+Err\\(Anomaly::from_code\\(rtdb_fold_core::errors::ERASED_SINCE_BASIS,"
+        "speculative release re-admits the same position and compares the masks the answer held": "impl\\s+crate::delivery::PlaintextReleaseCheck\\s+for\\s+SpeculativeReadRelease\\s+\\{\\s+fn\\s+require_current\\(\\&self\\)\\s+\\->\\s+std::pin::Pin<Box<dyn\\s+Future<Output\\s+=\\s+Result<crate::delivery::RegionServed>>\\s+\\+\\s+Send\\s+\\+\\s+'_>>\\s+\\{\\s+Box::pin\\(async\\s+\\{\\s+let\\s+\\(current,\\s+region\\)\\s+=\\s+self\\.database\\.admit_speculative_read\\(self\\.generation,\\s+self\\.position,\\s+self\\.epoch,\\s+self\\.pool\\.as_deref\\(\\)\\)\\.await\\?;\\s+if\\s+current\\.family_closure\\(\\)\\.read_fingerprint\\(\\)\\s+!=\\s+self\\.mask\\s+\\{\\s+self\\.report\\.observe_cover\\(current\\.family_closure\\(\\)\\.admitted_custody_edeps\\(\\)\\.max\\(\\)\\)\\?;\\s+return\\s+Err\\(Anomaly::from_code\\(rtdb_fold_core::errors::ERASED_SINCE_BASIS,"
       }
     },
     {
@@ -171,7 +171,7 @@
         "rust/crates/database/src/read.rs"
       ],
       "require": {
-        "speculative admission rejects a position below the live floor": "let \\(floor, masks\\) = self\\.writes\\.speculative_read_admission\\(generation, epoch, pool\\)\\.await\\?;\\s*let admission = ReadAdmission \\{ floor, masks \\};\\s*admission\\.require_cut\\(position\\)\\?;\\s*Ok\\(admission\\)"
+        "speculative admission rejects a position below the live floor": "let \\(floor, masks, region\\) = self\\.writes\\.speculative_read_admission\\(generation, epoch, pool\\)\\.await\\?;\\s*let admission = ReadAdmission \\{ floor, masks \\};\\s*admission\\.require_cut\\(position\\)\\?;\\s*Ok\\(\\(admission, region\\)\\)"
       }
     },
     {
@@ -180,7 +180,7 @@
       ],
       "require": {
         "speculative selection uses the grant republished after the head observation": "(?s)pub async fn speculative_head.*?let checked = self\\.check_snapshot_scope\\(&snapshot, epoch, pool\\)\\.await\\?;.*?let decision = &checked\\.decision;.*?async fn check_snapshot_scope.*?seat\\.head_epoch\\(\\)\\.await.*?if !owns_head \\|\\| seat\\.stand\\(\\)\\.fence_seen\\(\\).*?let latest = self\\.live_snapshot\\(snapshot\\.decision\\.mark\\.generation\\)\\?;.*?latest\\.admission\\.require_scope\\(&seat\\.log\\.db, current, epoch\\.unwrap_or\\(current\\)\\)\\?;",
-        "speculative admission reads the live seat floor and fresh complete masking chain without joining the writer queue": "(?s)pub async fn speculative_read_admission\\(.*?let snapshot = self\\.live_snapshot\\(generation\\)\\?;\\s*let floor = super::flush::history_floor_in_force\\(&snapshot\\.seat\\.log\\)\\.await\\?;\\s*let descent = snapshot\\.decision\\.head\\(\\)\\.meta\\.descent\\(\\);\\s*let chain = rtdb_maintenance::jobs::lineage_chain\\(\\s*snapshot\\.domain_objects\\.as_ref\\(\\), Uuid::from_bytes\\(self\\.database_id\\), descent,\\s*\\)\\.await\\?;\\s*let masks = snapshot\\.erasures\\.refresh\\(\\s*&chain, snapshot\\.erase_ledger_bytes,\\s*rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh,\\s*\\)\\.await\\?;\\s*let snapshot = self\\.live_snapshot\\(generation\\)\\?;\\s*self\\.check_snapshot_scope\\(&snapshot, epoch, pool\\)\\.await\\?;\\s*self\\.require_region\\(\\)\\?;\\s*Ok\\(\\(floor, masks\\)\\)\\s*\\}.*?snapshot\\.decision\\.mark\\.generation == generation && snapshot\\.decision\\.is_live\\(\\)"
+        "speculative admission reads the live seat floor and fresh complete masking chain without joining the writer queue": "(?s)pub async fn speculative_read_admission\\(.*?let snapshot = self\\.live_snapshot\\(generation\\)\\?;\\s*let floor = super::flush::history_floor_in_force\\(&snapshot\\.seat\\.log\\)\\.await\\?;\\s*let descent = snapshot\\.decision\\.head\\(\\)\\.meta\\.descent\\(\\);\\s*let chain = rtdb_maintenance::jobs::lineage_chain\\(\\s*snapshot\\.domain_objects\\.as_ref\\(\\), Uuid::from_bytes\\(self\\.database_id\\), descent,\\s*\\)\\.await\\?;\\s*let masks = snapshot\\.erasures\\.refresh\\(\\s*&chain, snapshot\\.erase_ledger_bytes,\\s*rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh,\\s*\\)\\.await\\?;\\s*let snapshot = self\\.live_snapshot\\(generation\\)\\?;\\s*self\\.check_snapshot_scope\\(&snapshot, epoch, pool\\)\\.await\\?;\\s*let region = self\\.require_region\\(\\)\\?;\\s*Ok\\(\\(floor, masks, region\\)\\)\\s*\\}.*?snapshot\\.decision\\.mark\\.generation == generation && snapshot\\.decision\\.is_live\\(\\)"
       }
     },
     {
@@ -189,7 +189,7 @@
       ],
       "require": {
         "typed delivery requires and applies the read admission before it holds the capture": "(?s)pub\\(crate\\) fn protected_answer<.*?admission: &ReadAdmission,.*?let head = capture\\.await\\?;\\s*let head = Arc::new\\(admission\\.mask\\(&head\\)\\);\\s*let release: Arc<dyn PlaintextReleaseCheck> = match speculative \\{.*?None => Arc::new\\(FamilyReadRelease \\{\\s*database: Arc::clone\\(self\\), report: report\\.cloned\\(\\), basis: InflightBasis::of\\(&\\*head\\)\\s*\\}\\),\\s*\\};\\s*answer\\.0\\.track_release_check_until\\(\\[0; 32\\], release, cutoff\\)\\?;.*?HeldView::new\\(head\\.clone\\(\\)\\)",
-        "a speculative generation is checked at capture and again alongside the family at delivery": "(?s)let release: Arc<dyn PlaintextReleaseCheck> = match speculative \\{\\s*Some\\(release\\) => \\{\\s*release\\.require_current\\(\\)\\.await\\?;\\s*Arc::new\\(release\\)\\s*\\}.*?answer\\.0\\.track_release_check_until\\(\\[0; 32\\], release, cutoff\\)\\?;"
+        "a speculative generation is checked at capture and again alongside the family at delivery": "(?s)let release: Arc<dyn PlaintextReleaseCheck> = match speculative \\{\\s*Some\\(release\\) => \\{\\s*let _ = release\\.require_current\\(\\)\\.await\\?;\\s*Arc::new\\(release\\)\\s*\\}.*?answer\\.0\\.track_release_check_until\\(\\[0; 32\\], release, cutoff\\)\\?;"
       }
     },
     {
@@ -237,7 +237,7 @@
         "rust/crates/database/src/serving.rs"
       ],
       "require": {
-        "a speculative read admits its position and family closure and passes the generation to delivery": "(?s)pub async fn adapter_read_speculative\\(.*?let \\(head, generation, position\\) = self\\.handle\\.writes\\.speculative_head\\(epoch, pool\\)\\.await\\?;\\s*let admission = self\\.handle\\.admit_speculative_read\\(generation, position, epoch, pool\\)\\.await\\?;\\s*let release = SpeculativeReadRelease \\{.*?generation, position, epoch, pool: pool\\.map\\(str::to_owned\\),.*?mask: admission\\.family_closure\\(\\)\\.read_fingerprint\\(\\),\\s*\\};.*?protected_answer\\(Arc::clone\\(&self\\.memory\\), &admission, capture, Some\\(release\\).*?read_typed_at\\(&head, &storage, &queries, cut, register, scope, options, None, work\\)\\.await"
+        "a speculative read admits its position and family closure and passes the generation to delivery": "(?s)pub async fn adapter_read_speculative\\(.*?let \\(head, generation, position\\) = self\\.handle\\.writes\\.speculative_head\\(epoch, pool\\)\\.await\\?;\\s*let \\(admission, _\\) = self\\.handle\\.admit_speculative_read\\(generation, position, epoch, pool\\)\\.await\\?;\\s*let release = SpeculativeReadRelease \\{.*?generation, position, epoch, pool: pool\\.map\\(str::to_owned\\),.*?mask: admission\\.family_closure\\(\\)\\.read_fingerprint\\(\\),\\s*\\};.*?protected_answer\\(Arc::clone\\(&self\\.memory\\), &admission, capture, Some\\(release\\).*?read_typed_at\\(&head, &storage, &queries, cut, register, scope, options, None, work\\)\\.await"
       }
     },
     {

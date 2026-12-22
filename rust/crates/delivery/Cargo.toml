@@ -13,6 +13,7 @@ parking_lot.workspace = true
 rtdb-blob.workspace = true
 rtdb-budget.workspace = true
 rtdb-effects.workspace = true
+rtdb-log.workspace = true
 rtdb-observe.workspace = true
 rtdb-value.workspace = true
 tokio.workspace = true

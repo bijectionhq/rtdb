@@ -9,7 +9,7 @@ use arrow_schema::{DataType, Field, Schema as ArrowSchema};
 use rtdb_budget::allocation::{checked_add as add, checked_mul as mul};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_database::read_files::DatabaseFiles;
-use rtdb_database::delivery::{DeliveryGrant, UnjudgedGrant, cleared::{Cleared, Judged}};
+use rtdb_database::delivery::{DeliveryGrant, UnjudgedGrant};
 use rtdb_columnar::{
     ArrowCell, FundedBatch,
     arguments::{
@@ -53,7 +53,7 @@ impl StatementRead {
 /// transport that judges it ([`ResultCursor::custody_grant`]).
 fn guarded(guard: &DeliveryGuard, custody: UnjudgedGrant) -> Result<DeliveryGrant> {
     match guard {
-        DeliveryGuard::Judged(_) => Ok(custody.cleared(Cleared::judged((), Judged::StatementGuard))),
+        DeliveryGuard::Judged(_) => custody.judged(),
         DeliveryGuard::Unguarded(why) => Err(Anomaly::from_code(crate::errors::UNGUARDED_DELIVERY,
             format!("The statement carries no delivery guard: {why:?}"))),
     }

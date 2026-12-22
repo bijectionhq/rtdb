@@ -21,6 +21,12 @@ pub enum RegionAnswer {
     Unwitnessed,
 }
 
+/// Evidence that a cell's region was asked for and still answers. Only [`admit_region`] makes one, and each clears one
+/// answer: whatever hands out a value that an erase can reach takes it by value, so a path that never asks for the
+/// region does not compile. A caller asks after it computed the value.
+#[derive(Debug)]
+pub struct RegionServed(());
+
 #[cfg(verus_keep_ghost)]
 verus! {
 
@@ -44,5 +50,19 @@ pub fn region_answer(replaced: bool, witnessed: bool, age_us: u64, lives_us: u64
         RegionAnswer::Served
     } else {
         RegionAnswer::Unwitnessed
+    }
+}
+
+/// `region` is what the cell's fence says of its region, and `None` where the cell takes part in no regional recovery, so
+/// that no replacement of it exists. A refusal returns the answer that refused.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Ok <==> region is None || region == Some(RegionAnswer::Served),
+        out is Err ==> region == Some(out->Err_0),
+))]
+pub(crate) fn admit_region(region: Option<RegionAnswer>) -> Result<RegionServed, RegionAnswer> {
+    match region {
+        None | Some(RegionAnswer::Served) => Ok(RegionServed(())),
+        Some(refused) => Err(refused),
     }
 }

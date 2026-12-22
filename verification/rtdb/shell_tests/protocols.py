@@ -1314,8 +1314,8 @@ class ProtocolsShellTests(ShellCase):
              "if let Some(basis) = basis && self.adapter_feed_family_advanced(basis).await? {",
              ("if false {",)),
             ("a feed page clears only while no ancestor erase has passed its baseline",
-             "self.handle.require_region()?;\n        Ok(Some(Cleared::checked(page)))",
-             ("Ok(Some(Cleared::checked(page)))",)),
+             "let region = self.handle.require_region()?;",
+             ("let region = rtdb_log::DatabaseLog::require_region(None)?;",)),
             ("the live family probe shares read admission and checks again without a local apply",
              "let masks = self.handle.observe_family_mask().await?;",
              ("let masks = self.handle.admit_replica_read(None).await?.family_closure().clone();",)),
@@ -2174,7 +2174,7 @@ class ProtocolsShellTests(ShellCase):
             ("typed delivery requires and applies the read admission before it holds the capture",
              "basis: InflightBasis::of(&*head)\n                }),", ("basis: unchecked }),",)),
             ("a speculative generation is checked at capture and again alongside the family at delivery",
-             "release.require_current().await?;\n                    Arc::new(release)", ("Arc::new(release)",)),
+             "let _ = release.require_current().await?;\n                    Arc::new(release)", ("Arc::new(release)",)),
             ("a speculative generation is checked at capture and again alongside the family at delivery",
              "answer.0.track_release_check_until([0; 32], release, cutoff)?;", ("",)),
             ("a speculative read admits its position and family closure and passes the generation to delivery",
@@ -2192,7 +2192,7 @@ class ProtocolsShellTests(ShellCase):
             ("speculative release re-admits the same position and compares the masks the answer held",
              "if current.family_closure().read_fingerprint() != self.mask {", ("if false {",)),
             ("speculative admission rejects a position below the live floor",
-             "admission.require_cut(position)?;\n        Ok(admission)", ("Ok(admission)",)),
+             "admission.require_cut(position)?;\n        Ok((admission, region))", ("Ok((admission, region))",)),
             ("speculative admission reads the live seat floor and fresh complete masking chain without joining the writer queue",
              "let floor = super::flush::history_floor_in_force(&snapshot.seat.log).await?;", ("let floor = 0;",)),
             ("speculative admission reads the live seat floor and fresh complete masking chain without joining the writer queue",
@@ -2203,10 +2203,9 @@ class ProtocolsShellTests(ShellCase):
              ("&chain, snapshot.erase_ledger_bytes,\n            rtdb_erase_ledger::erase_ledger::AncestorMarks::Leased,",)),
             ("speculative admission reads the live seat floor and fresh complete masking chain without joining the writer queue",
              ("self.check_snapshot_scope(&snapshot, epoch, pool).await?;\n"
-              "        self.require_region()?;\n"
-              "        Ok((floor, masks))"),
-             ("self.require_region()?;\n        Ok((floor, masks))",
-              "self.check_snapshot_scope(&snapshot, epoch, pool).await?;\n        Ok((floor, masks))")),
+              "        let region = self.require_region()?;\n"
+              "        Ok((floor, masks, region))"),
+             ("let region = self.require_region()?;\n        Ok((floor, masks, region))",)),
         ):
             self.check_rejected_replacements(shell, law, original, replacements)
 

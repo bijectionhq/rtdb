@@ -21,6 +21,7 @@ use rtdb_observe::CertifiedRead;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
 use rtdb_blob::{HeldView, ReadContext, ReadLease};
+pub use rtdb_log::region_answer::RegionServed;
 
 /// Sample before consulting the key owner. An issuer cannot extend this window
 /// by delaying its reply or by reusing a successful earlier read.
@@ -29,8 +30,10 @@ const GRANT_WINDOW: Duration = Duration::from_secs(30);
 pub const PLAINTEXT_DELIVERY_WINDOW: Duration = GRANT_WINDOW;
 
 /// The authority that still owns plaintext at delivery (moved from `rtdb-keys::plaintext_delivery`).
+/// It judges the erases that followed the read, and it returns the evidence that the cell's region still answers, since
+/// a cell that another region replaced learns of no later erase.
 pub trait PlaintextReleaseCheck: Send + Sync {
-    fn require_current(&self) -> Pin<Box<dyn Future<Output = rtdb_value::error::Result<()>> + Send + '_>>;
+    fn require_current(&self) -> Pin<Box<dyn Future<Output = rtdb_value::error::Result<RegionServed>> + Send + '_>>;
 }
 
 /// Holds an admitted read through the next transport handoff (moved from `rtdb-keys::plaintext_delivery`).
@@ -360,16 +363,6 @@ impl PlaintextView {
     }
 
     /// Preserve the first cutoff for this subject through response handoff.
-    pub fn track_release_check(
-        &self,
-        key: [u8; 32],
-        owner: Arc<dyn PlaintextReleaseCheck>,
-        monotonic: Arc<dyn Monotonic>,
-        wall: Arc<dyn WallClock>,
-    ) -> rtdb_value::error::Result<()> {
-        self.track_release_check_until(key, owner, DeliveryDeadline::answer_window(monotonic, wall))
-    }
-
     pub fn track_release_check_until(
         &self,
         key: [u8; 32],
@@ -528,13 +521,14 @@ impl PlaintextView {
                 .reserve(checks.len().saturating_mul(std::mem::size_of::<Arc<CheckedRelease>>()))?;
             (charge, checks.values().cloned().collect::<Vec<_>>())
         };
+        let mut region = None;
         for check in checks {
             if !check.cutoff.is_live() {
                 return Err(expired());
             }
             tokio::select! {
                 biased;
-                res = check.owner.require_current() => res?,
+                res = check.owner.require_current() => region = Some(res?),
                 () = self.monotonic.sleep_until(check.cutoff.instant) => return Err(expired()),
             };
             deadline = Some(deadline.map_or_else(|| check.cutoff.clone(), |prior| prior.earlier(&check.cutoff)));
@@ -548,6 +542,7 @@ impl PlaintextView {
             wall: self.wall.clone(),
             certified_reads: certified_reads.values().map(|(read, _)| read.clone()).collect(),
             _trace_bytes: trace_bytes,
+            region,
             deadline,
             views: Vec::new(),
             lease: None,
@@ -605,6 +600,8 @@ pub struct PlaintextDelivery {
     wall: Option<Arc<dyn WallClock>>,
     certified_reads: Vec<Arc<CertifiedRead>>,
     _trace_bytes: Arc<MemoryReservation>,
+    /// Left by the last check that judged the answer. `None` while nothing has.
+    region: Option<RegionServed>,
     deadline: Option<DeliveryDeadline>,
     views: Vec<Arc<HeldView>>,
     lease: Option<Arc<ReadLease>>,
@@ -615,6 +612,17 @@ pub struct PlaintextDelivery {
 impl PlaintextDelivery {
     pub fn monotonic(&self) -> &Arc<dyn Monotonic> {
         &self.monotonic
+    }
+
+    /// Records that a guard outside the view judged the answer and found the cell's region still answering.
+    pub fn judged(mut self, region: RegionServed) -> Self {
+        self.region = Some(region);
+        self
+    }
+
+    /// The evidence of the check that judged this answer, spent by the one delivery it clears.
+    pub fn take_region(&mut self) -> Option<RegionServed> {
+        self.region.take()
     }
 
     pub fn observe_answer(&self) {

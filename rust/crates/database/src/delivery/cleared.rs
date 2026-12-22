@@ -6,7 +6,7 @@ use std::sync::Arc;
 use rtdb_value::error::Result;
 use tokio_util::sync::CancellationToken;
 
-use super::{DeliveryGrant, RelayWitness};
+use super::{DeliveryGrant, RegionServed, RelayWitness};
 use crate::feeds::AdapterReadDelivery;
 
 /// A computed answer together with the view it was read from. Only [`Self::clear`] turns it into something a transport
@@ -76,11 +76,13 @@ pub enum Judged {
     /// Every listed row stands at its database's current head: its deadline slot is there, which an erase of that database
     /// cancels in its own commit, and where the database inherits erases, the row itself under the family mask in force.
     StandingRows,
-    /// The statement's own delivery guard judged every erase that followed its capture when it granted the custody.
-    StatementGuard,
 }
 
 /// A value whose closure check has passed, with the custody that check left, or a value no erase can reach.
+///
+/// A closure check reads this cell's ledgers, and a cell that another region replaced learns of no later erase. So every
+/// constructor of a value an erase can reach spends the [`RegionServed`] that its check returned, and an answer of another
+/// node carries the keeper witness of the node that asked for it.
 #[must_use = "a cleared answer is spent by the transport that takes it"]
 pub struct Cleared<T> {
     value: T,
@@ -99,20 +101,20 @@ impl<T> Cleared<T> {
         Self { value, grants: Vec::new() }
     }
 
-    /// A value the check `_by` names has just passed.
-    pub fn judged(value: T, _by: Judged) -> Self {
+    /// A value the check `_by` names has just passed, in the cell `_region` was asked of after that check.
+    pub fn judged(value: T, _by: Judged, _region: RegionServed) -> Self {
         Self { value, grants: Vec::new() }
     }
 
     /// A value whose fork-family check has just passed. Only the check itself calls this.
-    pub(crate) fn checked(value: T) -> Self {
+    pub(crate) fn checked(value: T, _region: RegionServed) -> Self {
         Self { value, grants: Vec::new() }
     }
 
     /// A value computed at the recorded head `reader` was opened at, once the masks it read under still hold every
     /// committed erase of its family. `None` where an erase is ahead of them or of the head.
     pub async fn under_recorded_masks(value: T, reader: &rtdb_writer::WriterHandle, recorded: u64) -> Result<Option<Self>> {
-        Ok(reader.confirm_recorded_masks(recorded).await?.then(|| Self::checked(value)))
+        Ok(reader.confirm_recorded_masks(recorded).await?.map(|region| Self::checked(value, region)))
     }
 
     /// An answer another node cleared before it sent it, under the keeper witness it carries. The release minted from

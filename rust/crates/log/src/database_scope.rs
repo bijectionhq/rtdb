@@ -16,6 +16,7 @@ use crate::{CellLimits, deadline::RowDeadlineRoots, parked_root::ParkedRoot, res
 use crate::head_annex::{ControlDigest, ControlKind, HeadAnnex};
 use crate::log_address;
 use crate::append_capacity::AppendCapacity;
+use crate::region_answer::{RegionAnswer, RegionServed, admit_region};
 use crate::recovery_history::SegmentShipper;
 use crate::served::ClaimKeeper;
 
@@ -566,17 +567,15 @@ pub trait CellWriteFence: Send + Sync {
 
 /// Refuses every read of a cell that another region replaced, or that may have been replaced since its node last reached the
 /// recovery witness ([`crate::region_answer`]). A cell without regional recovery always passes.
-fn require_region(fence: Option<&dyn CellWriteFence>) -> Result<()> {
-    use crate::region_answer::RegionAnswer;
-    match fence.and_then(|fence| fence.region()) {
-        None | Some(RegionAnswer::Served) => Ok(()),
-        Some(RegionAnswer::Replaced) => Err(Anomaly::from_code(
+fn require_region(fence: Option<&dyn CellWriteFence>) -> Result<RegionServed> {
+    admit_region(fence.and_then(|fence| fence.region())).map_err(|refused| match refused {
+        RegionAnswer::Replaced => Anomaly::from_code(
             crate::errors::REGION_REPLACED, "Another region replaced this cell; its databases answer no read here",
-        )),
-        Some(RegionAnswer::Unwitnessed) => Err(Anomaly::from_code(
+        ),
+        RegionAnswer::Unwitnessed | RegionAnswer::Served => Anomaly::from_code(
             crate::errors::REGION_UNWITNESSED, "The recovery witness did not answer in time, so this cell may have been replaced",
-        )),
-    }
+        ),
+    })
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -755,7 +754,7 @@ impl PoolLog {
     }
 
     /// Whether this node may answer a read of the pool's databases ([`require_region`]).
-    pub fn require_region(&self) -> Result<()> { require_region(self.cell_write_fence.as_deref()) }
+    pub fn require_region(&self) -> Result<RegionServed> { require_region(self.cell_write_fence.as_deref()) }
 
     pub fn with_segment_key_reconciliation(mut self, port: Arc<dyn SegmentKeyReconciliation>) -> Self {
         self.segment_key_reconciliation = Some(port);
@@ -1030,8 +1029,11 @@ impl DatabaseLog {
 
     pub fn cell_write_fence(&self) -> Option<&Arc<dyn CellWriteFence>> { self.cell_write_fence.as_ref() }
 
-    /// Whether this node may answer a read of the database ([`require_region`]).
-    pub fn require_region(&self) -> Result<()> { require_region(self.cell_write_fence.as_deref()) }
+    /// Whether this node may answer a read of the database opened at `register` ([`require_region`]). One opened at no
+    /// head register is in no cell, so no region can have replaced it.
+    pub fn require_region(register: Option<&Self>) -> Result<RegionServed> {
+        require_region(register.and_then(|register| register.cell_write_fence.as_deref()))
+    }
 
     /// What a loss of the region would leave of the database ([`CellWriteFence::coverage`]).
     pub fn region_coverage(&self) -> Option<RegionCoverage> {

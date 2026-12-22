@@ -4051,6 +4051,7 @@ dependencies = [
  "rtdb-blob",
  "rtdb-budget",
  "rtdb-effects",
+ "rtdb-log",
  "rtdb-observe",
  "rtdb-value",
  "tokio",

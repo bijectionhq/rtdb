@@ -2291,6 +2291,7 @@ invariant ReplacedRegionAnswersNoRead {
     -- So a node started after the loss answers nothing, and one cut off by the loss answers for less than 30 seconds after the fence, plus the delivery window of what it released.
     -- A healthy region that cannot reach the witness stops too. The rule prefers no answer to a row that the replacement erased.
     -- It covers every answer that can hold a row, at the admission of the read and at the release of the answer. A reply without a row, such as a route or a position, is not refused.
+    -- A check of the region returns a RegionServed, which only the contracted admit_region makes. Every value that an erase can reach, and every custody of one, takes it by value, so an answer path without the check does not compile.
     -- Lean: RTDB.Read.ReturnedRegion. Rust: log region_answer.rs, cell lifecycle/region_recovery/enrollment.rs, WriterHandle::read_masks.
     for answer in ReadAnswers where answer.may_hold_a_row:
         answer.cell.region_recovery = none or answer.released_at < answer.cell.last_seen_serving_began + observation_life

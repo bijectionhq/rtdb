@@ -85,7 +85,7 @@ impl QueryTarget {
     /// Whether an execution that has no page to hand on may still hold the rows it read under `inflight`.
     async fn check_erased_since(&self, inflight: &InflightBasis, cancellation: &CancellationToken) -> ValueResult<()> {
         match self {
-            Self::Catalog(database) => database.serving().placed().check_erased_since(inflight, cancellation).await,
+            Self::Catalog(database) => database.serving().placed().check_erased_since(inflight, cancellation).await.map(drop),
             Self::ExactReplica(replica) => replica.read.clear_erased_since(inflight, cancellation).await.map(drop),
         }
     }

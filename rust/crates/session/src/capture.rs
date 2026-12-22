@@ -82,7 +82,9 @@ impl<A: ServingAttachment> HeldTransactionRead<A> {
     pub(crate) async fn judge(&self, cancellation: &CancellationToken) -> Result<()> {
         let attachment = self.attachment.upgrade().ok_or_else(|| Anomaly::from_code(
             crate::errors::TRANSACTION_ATTACHMENT, "The database was detached during the transaction"))?;
-        self.judgement.judge(attachment.placed().check_erased_since(&self.inflight, cancellation)).await
+        self.judgement.judge(async {
+            attachment.placed().check_erased_since(&self.inflight, cancellation).await.map(drop)
+        }).await
     }
 }
 
