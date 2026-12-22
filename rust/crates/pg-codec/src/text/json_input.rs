@@ -245,6 +245,20 @@ mod tests {
             panic!()
         };
         assert_eq!(items.len(), 3);
+
+        // Equal members repeat whatever their field order or the sign of zero, and a long set of different ones is one pass.
+        let Value::Set(items) = read_json(
+            r#"{"@type":"xt:set","@value":[{"a":[0.0],"b":1},{"b":1,"a":[-0.0]},[0.0],[1.0],[0.0],"1",1,1.0,"1"]}"#,
+        )
+        .unwrap() else {
+            panic!()
+        };
+        assert_eq!(items.len(), 6);
+        let numbers: Vec<String> = (0..200_000).map(|number| number.to_string()).collect();
+        let Value::Set(items) = read_json(&format!(r#"{{"@type":"xt:set","@value":[{}]}}"#, numbers.join(","))).unwrap() else {
+            panic!()
+        };
+        assert_eq!(items, (0..200_000).map(Value::I64).collect::<Vec<_>>());
         assert_eq!(
             read_json(r#"{"@type":"xt:long","@value":"20","ignored":{"@type":"xt:missing"}}"#).unwrap(),
             Value::I64(20)

@@ -258,8 +258,13 @@ impl TimeSeriesColumn {
     }
 
     fn decode_raw(value_type: TimeSeriesValueType, row_count: usize, mut input: &[u8]) -> Result<Self> {
+        // A value or a length takes at least one byte, and the shared timestamps say how many rows every column has.
+        let row_per_byte = |input: &[u8]| {
+            if row_count > input.len() { Err(invalid("TimeSeriesBlock column has fewer bytes than rows")) } else { Ok(()) }
+        };
         let col = match value_type {
             TimeSeriesValueType::Int64 => {
+                row_per_byte(input)?;
                 let mut values = Vec::with_capacity(row_count);
                 let mut prev = 0i128;
                 for _ in 0..row_count {
@@ -277,6 +282,7 @@ impl TimeSeriesColumn {
                 Self::Float64(values)
             }
             TimeSeriesValueType::Bytes | TimeSeriesValueType::Utf8 => {
+                row_per_byte(input)?;
                 let mut offsets = Vec::with_capacity(row_count + 1);
                 offsets.push(0u32);
                 let mut total = 0u32;
@@ -2159,6 +2165,16 @@ mod tests {
     use std::collections::BTreeMap;
 
     use super::*;
+
+    #[test]
+    fn a_column_shorter_than_its_rows_is_refused_before_it_allocates_them() {
+        for value_type in [TimeSeriesValueType::Int64, TimeSeriesValueType::Bytes, TimeSeriesValueType::Utf8] {
+            // Reserving this many rows would abort the process.
+            assert!(TimeSeriesColumn::decode_raw(value_type, usize::MAX / 16, &[0; 64]).is_err());
+            assert!(TimeSeriesColumn::decode_raw(value_type, 65, &[0; 64]).is_err());
+            assert_eq!(TimeSeriesColumn::decode_raw(value_type, 64, &[0; 64]).unwrap().len(), 64);
+        }
+    }
 
     #[test]
     fn roaring_retraction_bitmap_serializes_single_point_in_65536_rows_under_32_bytes() {
