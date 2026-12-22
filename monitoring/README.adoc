@@ -143,6 +143,21 @@ A sparse checkout can hide `monitoring/`, so a search of the working tree finds 
 |`RtdbMaskingMarkLost`
 |===
 
+== Erasure incidents
+
+The passes of an erase count these incidents, listed in `rust/crates/reclaim/src/physical.rs`.
+Only the series below has an alert so far.
+
+[cols="3,4,2"]
+|===
+|Series |Meaning |Alert
+
+|`rtdb_erasure_images_held_late_total`
+|From one margin before the deadline of an erase on, a database still stores a root, a page or an upload that the erase covers.
+The error log names the database, what holds it and who keeps the root. A fork that has not yet resolved an erase of its parent is one cause.
+|`RtdbErasureImagesHeldLate`
+|===
+
 == Tracing
 
 Tracing is opt-in and exports OTLP protobuf over HTTP.
