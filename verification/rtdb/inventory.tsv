@@ -116,8 +116,8 @@ rust/crates/fold-persisted/src/meta/visibility/winner.rs	hosted_held_visible_row
 rust/crates/fold-persisted/src/meta/visibility/winner.rs	hosted_same_incarnation_writer_replacement	verus	retire	r-w9-retire-docs	area hosted_same_incarnation_writer_replacement deleted at cfe4648e61; was: active hosted production proof in hosted_same_incarnation_writer_replacement	inferred	retired
 rust/crates/fold-persisted/src/meta/visibility/winner.rs	label_projection	verus	retire	r-w4-query	deleted with fold-persisted/src/meta/visibility/winner.rs (Pass J §3.3/§6)	design	retired
 rust/crates/fold-persisted/src/meta/visibility/winner.rs	retired_store_range	verus	retire	r-w9-retire-docs	area retired_store_range deleted at cfe4648e61; was: client store adapter	design	retired
-rust/crates/fold-persisted/src/row_address.rs	live_iid_contents	verus	keep	r-w5-compaction	RTDB.Repr	design	active
-rust/crates/fold-persisted/src/row_address.rs	live_row_address	verus	keep	r-w5-compaction	RTDB.Repr	design	active
+rust/crates/fold-persisted/src/row_address.rs	live_iid_contents	verus	keep	r-w5-compaction	RTDB.Repr.Layout.LiveRowAddress	design	active
+rust/crates/fold-persisted/src/row_address.rs	live_row_address	verus	keep	r-w5-compaction	RTDB.Repr.Layout.LiveRowAddress	design	active
 rust/crates/fold-persisted/src/store/closure_fence/admission.rs	erase_kernel	verus	retire	r-w9-retire-docs	input deleted at cfe4648e61; was: RTDB.Erase exact closure floor coverage (b173a4a68c)	design	retired
 rust/crates/fold-persisted/src/store/epoch_claim/decision.rs	erase_kernel	verus	retire	r-w9-retire-docs	input deleted at cfe4648e61; was: RTDB.Erase epoch-local prior claim selection (e5ba05a03c)	design	retired
 rust/crates/fold-persisted/src/store/epoch_index_backfill/admission.rs	erase_kernel	verus	retire	r-w9-retire-docs	input deleted at cfe4648e61; was: RTDB.Erase historical epoch marker admission (cb4caffb04)	design	retired
@@ -951,18 +951,18 @@ verification/verus/limit_bounds/area.json	-	verus	keep	r-w4-query	RTDB.Query	des
 verification/verus/limit_bounds/area.json	limit_bounds	verus	keep	r-w4-query	RTDB.Query	design	active
 verification/verus/limit_bounds/proof.rs	-	verus	keep	r-w4-query	RTDB.Query	design	active
 verification/verus/limit_bounds/proof.rs	limit_bounds	verus	keep	r-w4-query	RTDB.Query	design	active
-verification/verus/live_iid_contents/area.json	-	verus	keep	r-w5-compaction	RTDB.Repr	design	active
-verification/verus/live_iid_contents/area.json	live_iid_contents	verus	keep	r-w5-compaction	RTDB.Repr	design	active
-verification/verus/live_iid_contents/contents.rs	-	verus	keep	r-w5-compaction	RTDB.Repr	design	active
-verification/verus/live_iid_contents/contents.rs	live_iid_contents	verus	keep	r-w5-compaction	RTDB.Repr	design	active
-verification/verus/live_iid_contents/proof.rs	-	verus	keep	r-w5-compaction	RTDB.Repr	design	active
-verification/verus/live_iid_contents/proof.rs	live_iid_contents	verus	keep	r-w5-compaction	RTDB.Repr	design	active
-verification/verus/live_row_address/area.json	-	verus	keep	r-w5-compaction	RTDB.Repr	design	active
-verification/verus/live_row_address/area.json	live_row_address	verus	keep	r-w5-compaction	RTDB.Repr	design	active
-verification/verus/live_row_address/laws.rs	-	verus	keep	r-w5-compaction	RTDB.Repr	design	active
-verification/verus/live_row_address/laws.rs	live_row_address	verus	keep	r-w5-compaction	RTDB.Repr	design	active
-verification/verus/live_row_address/proof.rs	-	verus	keep	r-w5-compaction	RTDB.Repr	design	active
-verification/verus/live_row_address/proof.rs	live_row_address	verus	keep	r-w5-compaction	RTDB.Repr	design	active
+verification/verus/live_iid_contents/area.json	-	verus	keep	r-w5-compaction	RTDB.Repr.Layout.LiveRowAddress	design	active
+verification/verus/live_iid_contents/area.json	live_iid_contents	verus	keep	r-w5-compaction	RTDB.Repr.Layout.LiveRowAddress	design	active
+verification/verus/live_iid_contents/contents.rs	-	verus	keep	r-w5-compaction	RTDB.Repr.Layout.LiveRowAddress	design	active
+verification/verus/live_iid_contents/contents.rs	live_iid_contents	verus	keep	r-w5-compaction	RTDB.Repr.Layout.LiveRowAddress	design	active
+verification/verus/live_iid_contents/proof.rs	-	verus	keep	r-w5-compaction	RTDB.Repr.Layout.LiveRowAddress	design	active
+verification/verus/live_iid_contents/proof.rs	live_iid_contents	verus	keep	r-w5-compaction	RTDB.Repr.Layout.LiveRowAddress	design	active
+verification/verus/live_row_address/area.json	-	verus	keep	r-w5-compaction	RTDB.Repr.Layout.LiveRowAddress	design	active
+verification/verus/live_row_address/area.json	live_row_address	verus	keep	r-w5-compaction	RTDB.Repr.Layout.LiveRowAddress	design	active
+verification/verus/live_row_address/laws.rs	-	verus	keep	r-w5-compaction	RTDB.Repr.Layout.LiveRowAddress	design	active
+verification/verus/live_row_address/laws.rs	live_row_address	verus	keep	r-w5-compaction	RTDB.Repr.Layout.LiveRowAddress	design	active
+verification/verus/live_row_address/proof.rs	-	verus	keep	r-w5-compaction	RTDB.Repr.Layout.LiveRowAddress	design	active
+verification/verus/live_row_address/proof.rs	live_row_address	verus	keep	r-w5-compaction	RTDB.Repr.Layout.LiveRowAddress	design	active
 verification/verus/local_repair/area.json	-	verus	retire	r-w9-retire-docs	local anchor removed at d7654ac126, exact archived baseline and controls in W9-local-repair-anchor	design	retired
 verification/verus/local_repair/area.json	local_repair	verus	retire	r-w9-retire-docs	local anchor removed at d7654ac126, exact archived baseline and controls in W9-local-repair-anchor	design	retired
 verification/verus/local_repair/laws.rs	-	verus	retire	r-w9-retire-docs	local anchor removed at d7654ac126, exact archived baseline and controls in W9-local-repair-anchor	design	retired

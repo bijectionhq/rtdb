@@ -1,5 +1,6 @@
 import RTDB.Read.Fresh
 import RTDB.Read.VisibleWindow
+import RTDB.Read.PageBytes
 
 set_option autoImplicit false
 
@@ -17,7 +18,8 @@ gives it:
 * `resolves`: one key's versions (Verus `visible_slices`, `a_row_shows_its_timeline`,
   `a_settled_window_needs_no_older_version` and `a_closed_run_moves_no_start`; `closure_sound_at`).
 
-The fields are the premises of a page. `RTDB.Read.PageLaws.served_by` derives them from the statements those laws
+`a_read_back_page_resolves` carries `resolves` from the versions written to those decoded from the file
+(`RTDB.Read.PageBytes`). The fields are the premises of a page. `RTDB.Read.PageLaws.served_by` derives them from the statements those laws
 conclude, and `RTDB.Read.KeyLog` says that a key's log is the writes of the journal at that key.
 -/
 
@@ -95,6 +97,27 @@ theorem fresh_page_reads_every_acknowledged_version {ackAt : Nat → Nat → Pro
     {ackTime : Nat} (before : ackTime < view.invoked) (acked : ackAt ackTime version.at_) :
     version ∈ (log k).filter (fun e => decide (e.at_ ≤ cut)) :=
   List.mem_filter.mpr ⟨written, decide_eq_true (Nat.le_trans (covers ackTime version.at_ before acked) reached)⟩
+
+/-- The versions a page resolves are decoded from a data page read through its directory digest
+(`RTDB.Read.PageBytes.read`, Verus `event_page`). A decoded page is the written one, so versions that resolve the fold
+when written still resolve it once read back from the file; any other bytes are refused and never served. -/
+theorem a_read_back_page_resolves {D : Type} [DecidableEq D] {log : K → List (Version V)} {asked : Int → Prop}
+    {cut : Nat} (c : RTDB.Recovery.CanonicalPages.Codec (List (Version V)))
+    (round : RTDB.Recovery.CanonicalPages.RoundTrips c) (digest : List UInt8 → D) (k : K)
+    (written : List (Version V)) (returned : List UInt8)
+    (distinct : RTDB.Read.PageBytes.Distinct digest (c.enc written) returned)
+    (resolvesWritten : ∀ t, asked t → show_ written t = (history (V := V)).readCut Version.at_ cut (log k) t)
+    {decoded : List (Version V)}
+    (fromFile : RTDB.Read.PageBytes.read c digest (digest (c.enc written)) returned = some decoded) :
+    ∀ t, asked t → show_ decoded t = (history (V := V)).readCut Version.at_ cut (log k) t := by
+  have same : decoded = written := by
+    rcases RTDB.Read.PageBytes.read_is_written_or_refused c round digest written returned distinct with h | h
+    · rw [h] at fromFile
+      exact (Option.some.inj fromFile).symm
+    · rw [h] at fromFile
+      cases fromFile
+  rw [same]
+  exact resolvesWritten
 
 /-- Control: a walk that misses a stored key serves a page that differs from the fold. -/
 theorem a_missed_key_is_not_the_fold :
