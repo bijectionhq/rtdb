@@ -1273,6 +1273,8 @@ rule FailSessionTransaction {
 -- A write or guard still checks ownership at its own ordered cut.
 -- A database request names its database's current name or its id in text form, and the writer epoch it is bound to, in typed request fields.
 -- Text in the form of an id is never read as a name. A database without a name is addressed by its id alone.
+-- Only a capability addresses a database by its id. A configured account that gives an id gets the refusal of an unknown name,
+-- because its grants are entries by name and an id would select its default grant.
 -- A Submit call is one session: its first request binds the session's database and writer epoch, and a later request
 -- naming another database or epoch is refused InvalidRequest and never reaches the writer.
 -- A typed submit encodes both mutation arms with one Arrow stream per table and gives every put an ordinal in that stream.

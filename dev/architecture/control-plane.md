@@ -544,7 +544,8 @@ Attach claims that reservation for its original principal and retry key, then pu
 Attach installs a name binding only if the caller supplied a name.
 The adapter passes a typed child, fork retry key, optional name and grants to the placement path, and checks that the returned signed fork birth identifies the same child.
 A capability authorizes an unnamed database by its ID and immutable birth feed key.
-Every database call, a data call too, can give the ID in its text form where a name stands.
+A call under a capability, a data call too, can give the ID in its text form where a name stands.
+A data call of a configured account gives the name, because its grants are entries by name.
 RTDB never reads that form as a name, so no name can stand for another database's ID.
 
 A hosted pool publishes the placement class from its deployment declaration.

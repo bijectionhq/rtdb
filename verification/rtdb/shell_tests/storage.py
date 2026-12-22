@@ -441,5 +441,9 @@ class StorageShellTests(ShellCase):
              "(input.str().ok()? == SUFFIX_DOMAIN).then_some(())?;\n        ImageSalt::skip(input)?;", "(input.str().ok()? == SUFFIX_DOMAIN).then_some(())?;\n        let _: [u8; 32] = fixed(input)?;"),
             ("every shipped image object draws its own salt, and an object without one does not open",
              "(salt != [0; 32]).then_some(Self(salt))", "Some(Self(salt))"),
+            ("the relayed canonical seal distinguishes the logical cut from the keeper position",
+             "= SigningDomain::RecoveryCertificateRead;", "= SigningDomain::MemberRead;"),
+            ("the recovery certificate read signing domain keeps its version",
+             '"rtdb.data.v1/recovery-certificate-read/v2"', '"rtdb.data.v1/recovery-certificate-read/v1"'),
         ):
             self.check_rejected_replacements("recovery-certificate", law, original, (mutant,))

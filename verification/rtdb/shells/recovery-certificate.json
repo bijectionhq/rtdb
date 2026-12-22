@@ -2,6 +2,14 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/crypto/src/signing_domain.rs"
+      ],
+      "require": {
+        "the recovery certificate read signing domain keeps its version": "^    RecoveryCertificateRead = \"rtdb\\.data\\.v1/recovery-certificate-read/v2\",$"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/keys/src/family_head/recovery/buckets.rs"
       ],
       "require": {
@@ -14,7 +22,7 @@
       ],
       "require": {
         "read attestation verifies the outstanding route and challenge under the selected slot": "(?s)pub fn verify\\(.*?Statement::from_read\\(read, context, slot\\.version\\(\\)\\).*?\\.verify\\(slot\\.key\\(\\)\\)\\?;.*?if signed != expected.*?route_generation != context\\.route_generation\\.get\\(\\).*?certified\\.database != context\\.database\\.0 \\|\\| certified\\.writer_epoch != context\\.writer_epoch\\.get\\(\\).*?challenge: context\\.challenge,.*?sealed_digest: Sha256::digest\\(&read\\.sealed_certificate\\)",
-        "the relayed canonical seal distinguishes the logical cut from the keeper position": "(?s)const DOMAIN: &'static str = \"rtdb\\.data\\.v1/recovery-certificate-read/v2\";.*?encoder\\.array\\(9\\).*?wire\\.u64\\(self\\.activation\\).*?put_family\\(wire, self\\.checked\\).*?wire\\.i64\\(self\\.now\\).*?self\\.certified\\.encode\\(wire\\).*?wire\\.bytes\\(&self\\.sealed_digest\\).*?wire\\.array\\(14\\)\\?\\.array\\(3\\)\\?\\.bytes\\(&self\\.database\\)\\?\\.u64\\(self\\.version\\)\\?\\.i64\\(self\\.cut_time\\).*?put_family\\(wire, self\\.family\\)\\?;\\s*wire\\.u64\\(self\\.log_position\\)\\?\\.i64\\(self\\.bucket_time\\)"
+        "the relayed canonical seal distinguishes the logical cut from the keeper position": "(?s)const DOMAIN: SigningDomain = SigningDomain::RecoveryCertificateRead;.*?encoder\\.array\\(9\\).*?wire\\.u64\\(self\\.activation\\).*?put_family\\(wire, self\\.checked\\).*?wire\\.i64\\(self\\.now\\).*?self\\.certified\\.encode\\(wire\\).*?wire\\.bytes\\(&self\\.sealed_digest\\).*?wire\\.array\\(14\\)\\?\\.array\\(3\\)\\?\\.bytes\\(&self\\.database\\)\\?\\.u64\\(self\\.version\\)\\?\\.i64\\(self\\.cut_time\\).*?put_family\\(wire, self\\.family\\)\\?;\\s*wire\\.u64\\(self\\.log_position\\)\\?\\.i64\\(self\\.bucket_time\\)"
       }
     },
     {

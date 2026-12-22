@@ -1,6 +1,14 @@
 {
   "checks": [
     {
+      "paths": [
+        "rust/crates/crypto/src/signing_domain.rs"
+      ],
+      "require": {
+        "the member read signing domain keeps its version": "^    MemberRead = \"rtdb\\.data\\.v1/member-read/v2\",$"
+      }
+    },
+    {
       "paths": ["rust/proto/data/read_results.proto"],
       "require": {
         "the signed member actor replaces the retired unqualified principal field": "(?s)message MemberReadDelegation \\{\\s*reserved 1;\\s*reserved \"principal\";[^}]*rtdb\\.admission\\.v1\\.Actor admission = 7;"
@@ -15,7 +23,7 @@
     {
       "paths": ["rust/crates/adapter-api/src/evidence/member_read.rs"],
       "require": {
-        "member admission commits actor and grant under new signature and probe domains": "(?s)const DOMAIN: &'static str = \"rtdb\\.data\\.v1/member-read/v2\";.*?Sha256::digest\\(unsigned\\.encode_to_vec\\(\\)\\).*?new_with_prefix\\(b\"rtdb\\.data\\.v1/descendant-binding-probe/v2\\\\0\"\\).*?pub fn verify\\(.*?statement\\.digest != digest\\(delegation\\).*?open_proved_actor\\(delegation\\.admission\\.as_ref\\(\\)\\.ok_or_else\\(invalid\\)\\?, &realm\\)"
+        "member admission commits actor and grant under new signature and probe domains": "(?s)const DOMAIN: SigningDomain = SigningDomain::MemberRead;.*?Sha256::digest\\(unsigned\\.encode_to_vec\\(\\)\\).*?new_with_prefix\\(b\"rtdb\\.data\\.v1/descendant-binding-probe/v2\\\\0\"\\).*?pub fn verify\\(.*?statement\\.digest != digest\\(delegation\\).*?open_proved_actor\\(delegation\\.admission\\.as_ref\\(\\)\\.ok_or_else\\(invalid\\)\\?, &realm\\)"
       }
     },
     {

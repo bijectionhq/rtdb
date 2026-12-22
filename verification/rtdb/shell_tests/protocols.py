@@ -463,7 +463,7 @@ class ProtocolsShellTests(ShellCase):
              "if rotation.from_version != current.version {",
              ("if false {",)),
             ("a link's parent digest is the parent's domain and canonical content, whatever its signatures",
-             "        hash.update(T::DOMAIN.as_bytes());\n",
+             "        hash.update(T::DOMAIN.as_str().as_bytes());\n",
              ("",)),
             ("each admitted delegation becomes the parent by its content digest",
              "digest: Chain::link_digest(link),",

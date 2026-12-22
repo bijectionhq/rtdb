@@ -59,20 +59,14 @@ impl PoolReads {
 
     pub fn pool(&self) -> &Pool { &self.pool }
 
-    /// The database that `name` serves in this pool, if `user` may reach it. A `name` in the form of a database id is that
-    /// id and never a binding: a fork can have no name, and a database can bear another one's id as its name. Both end at
+    /// The database that `name` serves in this pool, if `user` may reach it, by the rule of [`Self::addressed`] and then
     /// [`Self::attachment_access`], which is closed for a database that this pool does not serve.
     pub async fn admit(
         &self, name: &str, user: Option<rtdb_domain::tenant::TenantMember<'_>>,
         capability: Option<&rtdb_trust::trust_roots::AdmittedCapability>,
     ) -> Result<(DatabaseId, AttachmentAccess)> {
         let unknown = || Anomaly::gone("The pool has no binding for this database");
-        let db_id = match named_id(name) {
-            Some(id) => id,
-            None => self.registers.control_records().name(&self.pool, name).await?
-                .and_then(|name| name.value.serving()).map(|db| DatabaseId::from(db.0))
-                .ok_or_else(unknown)?,
-        };
+        let db_id = self.addressed(name, capability.is_some()).await?.ok_or_else(unknown)?;
         let access = self.attachment_access(Db(db_id.uuid())).await?;
         if !access.admits(user) {
             return Err(unknown());
@@ -87,6 +81,18 @@ impl PoolReads {
             }
         }
         Ok((db_id, access))
+    }
+
+    /// The database that `name` stands for. A `name` in the form of a database id is that id and never a binding: a fork can
+    /// have no name, and a database can bear another one's id as its name. Only a capability addresses by id, because it is
+    /// checked against the id and the birth key. A configured account is judged by its grant on the text it gives, so an id
+    /// would replace the grant on the database's name with the account's default grant.
+    async fn addressed(&self, name: &str, by_capability: bool) -> Result<Option<DatabaseId>> {
+        if let Some(id) = named_id(name) {
+            return Ok(by_capability.then_some(id));
+        }
+        Ok(self.registers.control_records().name(&self.pool, name).await?
+            .and_then(|name| name.value.serving()).map(|db| DatabaseId::from(db.0)))
     }
 
     /// The birth feed key of `db_id`, which a feed-key capability must cover to reach it.
@@ -376,7 +382,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_id_addresses_a_database_with_or_without_a_name_and_never_a_binding() {
+    async fn only_a_capability_addresses_a_database_by_its_id_and_an_id_is_never_a_binding() {
         use rtdb_cell_records::records::NamedRecord;
         use rtdb_database::attached::TenantAccess;
 
@@ -405,11 +411,15 @@ mod tests {
             cell, registers, views: views(pool, host.logs().observer_pool(), host.storage()), max_followed: 1,
         });
         for db in [unnamed, named] {
-            assert_eq!(reads.admit(&db.to_string(), None, None).await.unwrap().0, DatabaseId::from(db.0));
+            let id = DatabaseId::from(db.0);
+            assert_eq!(reads.addressed(&db.to_string(), true).await.unwrap(), Some(id));
+            assert_eq!(reads.attachment_access(db).await.unwrap(), AttachmentAccess::Open);
+            assert!(reads.admit(&db.to_string(), None, None).await.unwrap_err().is_gone(), "a configured account gives a name");
         }
-        assert!(reads.admit(&away.to_string(), None, None).await.unwrap_err().is_gone(), "another pool serves it");
-        assert!(reads.admit(&Uuid::from_u128(35).to_string(), None, None).await.unwrap_err().is_gone());
-        assert!(reads.admit(&unnamed.0.simple().to_string(), None, None).await.unwrap_err().is_gone(), "one spelling only");
+        assert_eq!(reads.admit("named", None, None).await.unwrap().0, DatabaseId::from(named.0));
+        assert_eq!(reads.attachment_access(away).await.unwrap(), AttachmentAccess::Closed, "another pool serves it");
+        assert_eq!(reads.attachment_access(Db(Uuid::from_u128(35))).await.unwrap(), AttachmentAccess::Closed);
+        assert_eq!(reads.addressed(&unnamed.0.simple().to_string(), true).await.unwrap(), None, "one spelling only");
     }
 
     #[tokio::test]

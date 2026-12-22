@@ -143,6 +143,8 @@ class SystemShellTests(ShellCase):
             ("delegated actor decoding requires the proved arm and checks the realm",
              "wire.proof != i32::from(v1::Proof::Proved)", "wire.proof == i32::from(v1::Proof::Unspecified)"),
             ("member admission commits actor and grant under new signature and probe domains",
+             "= SigningDomain::MemberRead;", "= SigningDomain::ReadSelection;"),
+            ("the member read signing domain keeps its version",
              '"rtdb.data.v1/member-read/v2"', '"rtdb.data.v1/member-read/v1"'),
             ("the issuing node copies only the authenticated actor after checking the proved leaf key",
              "admitted.origin().proof.key() != Some(capability.subject_key())", "false"),
