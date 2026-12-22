@@ -11,6 +11,8 @@
   ],
   "required_functions": {
     "proof::observation::observed": "rust/crates/adapter-api/src/evidence/edep/observation.rs",
+    "proof::observation::looked_to": "rust/crates/adapter-api/src/evidence/edep/observation.rs",
+    "proof::laws::a_page_without_a_cut_is_refused": "verification/verus/erase_evidence/laws.rs",
     "proof::laws::a_page_that_says_nothing_is_refused": "verification/verus/erase_evidence/laws.rs",
     "proof::laws::no_version_holds_for_the_whole_page": "verification/verus/erase_evidence/laws.rs",
     "proof::laws::an_observed_version_is_never_lost": "verification/verus/erase_evidence/laws.rs"
@@ -46,6 +48,23 @@
         {
           "file": "rust/crates/adapter-api/src/evidence/edep/observation.rs",
           "function": "observed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_missing_cut_reads_as_zero": {
+      "defect": "A page that names no cut is admitted with a look that covers nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/edep/observation.rs",
+          "find": "None => if spans { Ok(0) } else { Err(Flaw::NoCut) },",
+          "replace": "None => Ok(0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/edep/observation.rs",
+          "function": "looked_to",
           "category": "postcondition not satisfied"
         }
       ]

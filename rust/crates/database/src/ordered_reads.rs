@@ -199,6 +199,12 @@ impl<'a> RangeErasures<'a> {
         if boundary.issuer == self.order.head().basis.database_id() { EraseLine::Own } else { EraseLine::Inherited }
     }
 
+    /// Whose log recorded the erase event that a row holds at `at`. A fork that filters its parent keeps the events of the
+    /// shared history, and their batches name labels only for the rows that it still holds.
+    pub fn line_at(&self, at: u64) -> EraseLine {
+        if self.order.ancestors().first().is_some_and(|parent| at <= parent.forked_at) { EraseLine::Inherited } else { EraseLine::Own }
+    }
+
     /// Each erased row with the receiving version.
     pub fn boundaries(&self, range: std::ops::RangeInclusive<Iid>) -> impl Iterator<Item = (Iid, u64, EraseLine)> + '_ {
         self.masks.boundaries(self.table).into_iter().flat_map(move |entries| entries.range(range.clone())).flat_map(move |(&iid, boundaries)| {

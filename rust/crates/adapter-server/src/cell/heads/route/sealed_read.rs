@@ -106,7 +106,7 @@ impl BoundHeads {
                 return Err(Reason::Unavailable(Empty {}));
             }
             let release = self.sealed_read_release(id).await?;
-            let page = sealed.clear_family(Some(&request.work), page).await.map_err(|error| refusal(&error))?;
+            let page = sealed.clear_family(&request.work, page).await.map_err(|error| refusal(&error))?;
             Ok((page, release))
         }.await;
         let (page, release) = match current {

@@ -21,7 +21,7 @@
         "rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs"
       ],
       "require": {
-        "OP2 the archive rechecks custody and lineage before emitting a page": "let response = archive\\.clear_family\\(SealedChangeResponse::Rows\\(response\\)\\)\\.await\\.map_err\\(\\|error\\|\\ refusal\\(\\&error\\)\\)\\?;"
+        "OP2 the archive rechecks custody and lineage before emitting a page": "let response = archive\\.clear_family\\(report, SealedChangeResponse::Rows\\(response\\)\\)\\.await\\.map_err\\(\\|error\\|\\ refusal\\(\\&error\\)\\)\\?;"
       }
     },
     {

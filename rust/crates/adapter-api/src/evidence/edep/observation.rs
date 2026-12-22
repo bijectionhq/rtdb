@@ -2,7 +2,8 @@
 //!
 //! A page whose reader finds no version waits for no erase, so a page that says nothing and a page whose server found
 //! nothing must not read the same. The server names the position up to which it looked, and a client refuses a page
-//! without a dependency.
+//! without a dependency. A page that names no cut would take a look at nothing for a whole one, so only the page of a
+//! family's subjects, which spans databases, may name none.
 //!
 //! `verification/verus/erase_evidence` mounts this file.
 
@@ -33,6 +34,8 @@ pub enum Flaw {
     Unnamed,
     /// The server looked only below the answer's cut.
     LookedShort,
+    /// The answer names no cut, and its kind has one.
+    NoCut,
 }
 
 #[cfg(verus_keep_ghost)]
@@ -47,6 +50,20 @@ pub open spec fn covers(sent: Sent, cut: u64) -> bool {
     }
 }
 
+}
+
+/// The position up to which the server had to look, where the answer names `cut`. An answer that `spans` databases has no
+/// cut of its own: its server admitted each part at that part's cut.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Ok == (cut is Some || spans),
+        out matches Ok(through) ==> through == (if cut is Some { cut->Some_0 } else { 0u64 }),
+))]
+pub fn looked_to(cut: Option<u64>, spans: bool) -> Result<u64, Flaw> {
+    match cut {
+        Some(cut) => Ok(cut),
+        None => if spans { Ok(0) } else { Err(Flaw::NoCut) },
+    }
 }
 
 /// The version that the answer at `cut` rests on. `None` is the server's word that it observed none up to the cut.

@@ -471,6 +471,8 @@ pub struct DecodedChangesOpen {
     pub owner_scope: Option<DecodedOwnerScope>,
     pub through: Option<u64>,
     pub pin_id: Option<u64>,
+    /// What the feed's reads observed, for the refusal that ends it.
+    pub work: rtdb_typed::read::ReadReport,
 }
 
 impl TryFrom<&proto::ChangesOpen> for DecodedChangesOpen {
@@ -501,6 +503,7 @@ impl TryFrom<&proto::ChangesOpen> for DecodedChangesOpen {
             owner_scope,
             through: open.through,
             pin_id: open.pin_id,
+            work: Default::default(),
         })
     }
 }
@@ -766,6 +769,8 @@ pub struct DecodedSealedChanges {
     pub interests: SealedInterests,
     pub owner_scope: Option<DecodedOwnerScope>,
     pub expected_registry_digest: Option<[u8; 32]>,
+    /// What the read observed, for its refusal.
+    pub work: rtdb_typed::read::ReadReport,
 }
 
 impl TryFrom<proto::SealedChangesRequest> for DecodedSealedChanges {
@@ -790,7 +795,7 @@ impl TryFrom<proto::SealedChangesRequest> for DecodedSealedChanges {
         let range = SealedChangeRange { database, after: request.after, through: request.through,
             limit_groups: request.limit_groups, indexed: interests.is_indexed(), owner_scoped: owner_scope.is_some(),
             pin_id: request.pin_id };
-        Ok(Self { range, interests, owner_scope, expected_registry_digest })
+        Ok(Self { range, interests, owner_scope, expected_registry_digest, work: Default::default() })
     }
 }
 

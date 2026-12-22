@@ -236,7 +236,7 @@ impl OwnerFeedPort {
             after_event: None, event_pages: None,
         }, Some((&snapshot.seat, &snapshot.head))).await?;
         let release = port.release_interest(&opener).await?;
-        let page = snapshot.archive.clear_family(SealedChangeResponse::Rows(page)).await.map_err(|error| refusal(&error))?;
+        let page = snapshot.archive.clear_family(&decoded.work, SealedChangeResponse::Rows(page)).await.map_err(|error| refusal(&error))?;
         port.check_snapshot(request.after, &snapshot.seat).await?;
         Ok((page, interests, release))
     }
@@ -423,7 +423,7 @@ impl ChangeFeedPort for OwnerFeedPort {
             Ok(None) => return Err(Reason::Unauthorized(Default::default())),
             Err(lapsed) => return Ok(FeedPage::AuthorityLapsed(lapsed)),
         };
-        let page = snapshot.archive.clear_family(page).await.map_err(|error| refusal(&error))?;
+        let page = snapshot.archive.clear_family(&read.open.work, page).await.map_err(|error| refusal(&error))?;
         self.check_snapshot(read.after, &snapshot.seat).await?;
         let (page, closure) = page.split();
         Ok(match page? {

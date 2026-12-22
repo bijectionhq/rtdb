@@ -1140,7 +1140,7 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
         let source_redacted = hidden || matches!(event.operation, StoredOperation::Redacted);
         changes.push((index, event, at, receipt, disclose_redaction, source_redacted, change));
     }
-    for (at, (repair, line)) in boundaries {
+    for (&at, &(repair, line)) in &boundaries {
         if !repair && events.iter().any(|event| {
             matches!(event.operation, StoredOperation::Erase) && recorded_position(event) == Some(at)
         }) {
@@ -1200,8 +1200,10 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
                     || readable_before(head, table, events, event.system_from, recorded_position(event), scope)
             }
         };
+        // The erase that a boundary at the same version names is this one, and its line counts here.
+        let line = boundaries.get(&at).map_or(EraseLine::Own, |&(_, line)| line).max(erasures.line_at(at));
         if matches!(change, AdapterChange::Erase { .. })
-            && erase_ends_feed(head, storage, request, scratch, erase_times, Some(key), event.system_from, (at, EraseLine::Own), visible).await?
+            && erase_ends_feed(head, storage, request, scratch, erase_times, Some(key), event.system_from, (at, line), visible).await?
         {
             return Err(cursor_expired());
         }
@@ -2611,6 +2613,7 @@ mod tests {
 
         assert_eq!(erasures.boundaries_of(iid).collect::<Vec<_>>(), vec![(3, false, EraseLine::Inherited), (8, true, EraseLine::Inherited)]);
         assert_eq!(erasures.boundaries(iid..=iid).collect::<Vec<_>>(), vec![(iid, 3, EraseLine::Inherited), (iid, 8, EraseLine::Inherited)]);
+        assert_eq!([4, 5].map(|at| erasures.line_at(at)), [EraseLine::Inherited, EraseLine::Own], "the fork's own line begins after 4");
     }
 
     #[test]

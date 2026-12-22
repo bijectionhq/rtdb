@@ -234,8 +234,7 @@ pub fn verify_read_page(
     let evidence = required(&page.evidence)?;
     let opening = evidence.certificate.as_ref().map(super::edep::Opening::of).transpose()?
         .unwrap_or(super::edep::Opening::SingleLog);
-    super::edep::admit(page.edep_evidence.as_ref(), Some(opening), cut.position)?;
-    super::edep::check_footprints(page, Some(opening))?;
+    super::edep::admit_page(page, Some(opening))?;
     if let Some(wire) = &evidence.certificate {
         if matches!(kind, ReadKind::Exact) {
             return Err(unsupported_extension());

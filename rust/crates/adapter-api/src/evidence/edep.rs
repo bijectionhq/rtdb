@@ -2,7 +2,7 @@
 
 use rtdb_value::error::{Anomaly, Result};
 
-use observation::{Flaw, Sent, observed};
+use observation::{Flaw, Sent, looked_to, observed};
 use super::certificate::{CERTIFICATE_INVALID, unsupported_extension};
 use crate::data::v1::{self as wire, CutCertificate, EdepEvidence, cut_certificate, edep_evidence};
 
@@ -38,15 +38,20 @@ pub fn admit(
         Some(Some(edep_evidence::Observation::Base(version))) => Sent::Version(*version),
         Some(Some(edep_evidence::Observation::NoneThrough(looked))) => Sent::NoneThrough(*looked),
     };
-    let version = observed(sent, cut).map_err(|flaw| invalid(match flaw {
-        Flaw::NotSent => "The page carries no custody dependency",
-        Flaw::Unnamed => "The custody dependency has no observation",
-        Flaw::LookedShort => "The custody dependency was looked for only below the page's cut",
-    }))?;
+    let version = observed(sent, cut).map_err(flawed)?;
     if opening.is_some_and(|expected| Opening::SingleLog != expected) {
         return Err(invalid("The custody dependency disagrees with its cut opening"));
     }
     Ok(version.map(|version| (Opening::SingleLog, version)))
+}
+
+fn flawed(flaw: Flaw) -> Anomaly {
+    invalid(match flaw {
+        Flaw::NotSent => "The page carries no custody dependency",
+        Flaw::Unnamed => "The custody dependency has no observation",
+        Flaw::LookedShort => "The custody dependency was looked for only below the page's cut",
+        Flaw::NoCut => "The page names no cut for its custody dependency",
+    })
 }
 
 /// Opens the dependency of a refusal. A refusal may come before any cut was read, so one without a dependency says nothing.
@@ -88,15 +93,29 @@ macro_rules! admit_coordinate_evidence {
 }
 
 admit_coordinate_evidence!(
-    wire::WitnessInvalidated => |reply| position(reply.observed.as_ref()),
-    wire::PlaceCensusReply => |reply| position(reply.cut.as_ref()),
-    wire::PlanJoinOrderAnswer => |reply| position(reply.cut.as_ref()),
+    wire::WitnessInvalidated => |reply| position(reply.observed.as_ref())?,
+    wire::PlaceCensusReply => |reply| position(reply.cut.as_ref())?,
+    wire::PlanJoinOrderAnswer => |reply| position(reply.cut.as_ref())?,
     wire::FamilyMemberPageReply => |reply| reply.ceiling,
-    wire::OwnerCounterPage => |reply| position(reply.through.as_ref()),
+    wire::OwnerCounterPage => |reply| position(reply.through.as_ref())?,
 );
 
-/// The position that a reply's cut names, or 0 where it names none.
-pub fn position(cut: Option<&wire::Cut>) -> u64 { cut.map_or(0, |cut| cut.position) }
+/// The position that a reply's cut names. A reply that names none is refused.
+fn position(cut: Option<&wire::Cut>) -> Result<u64> { looked_to(cut.map(|cut| cut.position), false).map_err(flawed) }
+
+/// The position that a page's cut names. Only a page of a family's subjects spans databases and names none.
+fn page_position(page: &wire::ReadPage) -> Result<u64> {
+    let spans = !page.answers.is_empty()
+        && page.answers.iter().all(|answer| matches!(answer.answer, Some(wire::answer::Answer::FamilySubjects(_))));
+    looked_to(page.cut.as_ref().map(|cut| cut.position), spans).map_err(flawed)
+}
+
+/// Opens the dependency of a read page and of every footprint in it.
+pub fn admit_page(page: &wire::ReadPage, opening: Option<Opening>) -> Result<Option<(Opening, u64)>> {
+    let admitted = admit(page.edep_evidence.as_ref(), opening, page_position(page)?)?;
+    check_footprints(page)?;
+    Ok(admitted)
+}
 
 /// Renders the version observed by the cut's authenticated runtime. The caller looked up to and including `looked`, so
 /// `None` is an observation too, and the evidence is always present.
@@ -116,25 +135,26 @@ pub fn encode_refused(dependency: Option<u64>, opening: Opening) -> Result<Optio
     encode(dependency, opening, 0)
 }
 
-/// A read's dependency-bearing footprints belong to its own opening and its own cut.
-pub fn check_footprints(
-    page: &crate::data::v1::ReadPage, opening: Option<Opening>,
-) -> Result<()> {
+/// Each footprint of a page states the page's own dependency. A relay keeps the page's alone, so a footprint that states
+/// another one would lose it there.
+fn check_footprints(page: &wire::ReadPage) -> Result<()> {
     use crate::data::v1::answer::{Answer, section_page::Fragment};
-    let cut = position(page.cut.as_ref());
+    let agrees = |footprint: &wire::ReadFootprint| if footprint.edep_evidence == page.edep_evidence { Ok(()) } else {
+        Err(invalid("A footprint states another custody dependency than its page"))
+    };
     for answer in &page.answers {
         let footprint = match &answer.answer {
             Some(Answer::Rows(rows) | Answer::Ranked(rows)) => rows.footprint.as_ref(),
             Some(Answer::Nearest(rows)) => rows.footprint.as_ref(),
             Some(Answer::Fused(rows)) => {
                 for component in &rows.components {
-                    if let Some(footprint) = &component.footprint { admit(footprint.edep_evidence.as_ref(), opening, cut)?; }
+                    if let Some(footprint) = &component.footprint { agrees(footprint)?; }
                 }
                 rows.footprint.as_ref()
             }
             Some(Answer::Joined(joined)) => {
                 for side in &joined.right {
-                    if let Some(footprint) = &side.footprint { admit(footprint.edep_evidence.as_ref(), opening, cut)?; }
+                    if let Some(footprint) = &side.footprint { agrees(footprint)?; }
                 }
                 joined.left.as_ref().and_then(|left| left.footprint.as_ref())
             }
@@ -145,7 +165,7 @@ pub fn check_footprints(
             _ => None,
         };
         for footprint in footprint.into_iter().chain(answer.summary_footprint.as_ref()) {
-            admit(footprint.edep_evidence.as_ref(), opening, cut)?;
+            agrees(footprint)?;
         }
     }
     Ok(())
@@ -235,12 +255,33 @@ mod tests {
     }
 
     #[test]
-    fn a_footprint_without_a_dependency_refuses_its_page() {
+    fn a_footprint_that_states_another_dependency_refuses_its_page() {
+        let sent = |dependency| encode(dependency, Opening::SingleLog, 7).unwrap();
         let page = |edep_evidence| wire::ReadPage {
+            cut: Some(wire::Cut { position: 7, ..Default::default() }), edep_evidence: sent(Some(3)),
             answers: vec![wire::Answer { summary_footprint: Some(wire::ReadFootprint { edep_evidence, ..Default::default() }), ..Default::default() }],
             ..Default::default()
         };
-        assert!(check_footprints(&page(encode(None, Opening::SingleLog, 0).unwrap()), None).is_ok());
-        assert_eq!(check_footprints(&page(None), None).unwrap_err().code, CERTIFICATE_INVALID);
+        assert_eq!(admit_page(&page(sent(Some(3))), None).unwrap(), Some((Opening::SingleLog, 3)));
+        for other in [None, sent(None), sent(Some(4))] {
+            assert_eq!(admit_page(&page(other), None).unwrap_err().code, CERTIFICATE_INVALID);
+        }
+    }
+
+    #[test]
+    fn only_a_page_of_family_subjects_names_no_cut() {
+        use wire::answer::{Answer, FamilySubjectPage, Rows};
+        let page = |answers: Vec<Answer>| wire::ReadPage {
+            edep_evidence: encode(None, Opening::SingleLog, 0).unwrap(),
+            answers: answers.into_iter().map(|answer| wire::Answer { answer: Some(answer), ..Default::default() }).collect(),
+            ..Default::default()
+        };
+        let subjects = || Answer::FamilySubjects(FamilySubjectPage::default());
+        assert_eq!(admit_page(&page(vec![subjects()]), None).unwrap(), None);
+        for answers in [vec![], vec![Answer::Rows(Rows::default())], vec![subjects(), Answer::Rows(Rows::default())]] {
+            assert_eq!(admit_page(&page(answers), None).unwrap_err().code, CERTIFICATE_INVALID);
+        }
+        let census = wire::PlaceCensusReply { edep_evidence: encode(None, Opening::SingleLog, 0).unwrap(), ..Default::default() };
+        assert_eq!(census.admitted_edep().unwrap_err().code, CERTIFICATE_INVALID);
     }
 }

@@ -5343,7 +5343,7 @@ class ControlPlaneShellTests(ShellCase):
             ("owner-archive-passive", "OP2 clipped erase markers require a signed routing cell",
              "|| cells.is_some_and(|cells| !cells.contains(row.cell))", ("|| false",)),
             ("owner-archive-passive", "OP2 the archive rechecks custody and lineage before emitting a page",
-             "let response = archive.clear_family(SealedChangeResponse::Rows(response)).await.map_err(|error| refusal(&error))?;", ("",)),
+             "let response = archive.clear_family(report, SealedChangeResponse::Rows(response)).await.map_err(|error| refusal(&error))?;", ("",)),
             ("owner-page-routing", "OP1 a scoped archive refuses a writer epoch",
              'require(owner_scope.is_none() || request.writer_epoch.is_none(), "an owner archive has no writer epoch")?;',
              ('require(true, "an owner archive has no writer epoch")?;',)),

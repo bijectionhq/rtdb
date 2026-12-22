@@ -627,8 +627,7 @@ pub fn observe_read_edep(
         Some(certificate) => Some(edep::Opening::of(certificate).map_err(normalize)?),
         None => page.cut.as_ref().map(|_| edep::Opening::SingleLog),
     };
-    rtdb_adapter_api::evidence::edep::check_footprints(page, opening).map_err(normalize)?;
-    observe_wire_edep(report, edep::admit(page.edep_evidence.as_ref(), opening, edep::position(page.cut.as_ref())))
+    observe_wire_edep(report, edep::admit_page(page, opening))
 }
 
 /// Joins the dependency that a peer's reply was admitted with.

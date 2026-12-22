@@ -1,6 +1,6 @@
 // What a client may conclude from the custody dependency of a page. The caller, `evidence::edep::admit`, hands every form
 // that the wire can hold to `observed`, with the page's own cut.
-use crate::observation::{Flaw, Sent, observed};
+use crate::observation::{Flaw, Sent, looked_to, observed};
 use vstd::prelude::*;
 
 verus! {
@@ -11,6 +11,12 @@ pub fn a_page_that_says_nothing_is_refused(cut: u64) {
     assert(nothing is Err);
     let unnamed = observed(Sent::Unnamed, cut);
     assert(unnamed is Err);
+}
+
+/// A page that names no cut is refused, unless its kind spans databases.
+pub fn a_page_without_a_cut_is_refused() {
+    let position = looked_to(None, false);
+    assert(position is Err);
 }
 
 /// A client that waits for no erase was told so for the whole of its page.

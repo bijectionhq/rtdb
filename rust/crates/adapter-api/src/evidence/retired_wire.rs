@@ -219,13 +219,14 @@ mod tests {
     fn client_checks_dependency_evidence_before_yielding_pages_witnesses_or_refusals() {
         let base = data::EdepEvidence { observation: Some(Observation::Base(0)) };
         let replies = |edep_evidence: Option<data::EdepEvidence>| {
+            let cut = Some(data::Cut::default());
             [
-                check_reply(data::PlaceCensusReply { edep_evidence: edep_evidence.clone(), ..Default::default() }),
+                check_reply(data::PlaceCensusReply { cut: cut.clone(), edep_evidence: edep_evidence.clone(), ..Default::default() }),
                 check_reply(data::FamilyMemberPageReply { edep_evidence: edep_evidence.clone(), ..Default::default() }),
-                check_reply(data::OwnerCounterPage { edep_evidence: edep_evidence.clone(), ..Default::default() }),
+                check_reply(data::OwnerCounterPage { through: cut.clone(), edep_evidence: edep_evidence.clone(), ..Default::default() }),
                 check_reply(data::ChangesReply {
                     outcome: Some(data::changes_reply::Outcome::WitnessInvalidated(data::WitnessInvalidated {
-                        edep_evidence: edep_evidence.clone(), ..Default::default()
+                        observed: cut, edep_evidence: edep_evidence.clone(), ..Default::default()
                     })),
                     ..Default::default()
                 }),

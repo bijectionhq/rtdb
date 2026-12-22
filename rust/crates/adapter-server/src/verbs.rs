@@ -709,7 +709,7 @@ pub fn change_feed<P: ChangeFeedPort>(
                         }
                     }
                     Err(reason) => {
-                        yield FeedFrame::Control(reply(refused(reason)));
+                        yield FeedFrame::Control(reply(Reply::Refusal(changes_read_refusal(reason, &open.work))));
                         break;
                     }
                 },
@@ -1301,15 +1301,16 @@ pub async fn sealed_changes(
     backend: &BoundHeads, request: proto::SealedChangesRequest,
 ) -> Result<UnaryAnswer<proto::SealedChangesReply>, Status> {
     let decoded = DecodedSealedChanges::try_from(request)?;
-    let range = decoded.range;
+    let (range, report) = (decoded.range, decoded.work.clone());
     let answer = backend.sealed_changes(decoded).await;
-    sealed_changes_reply(range, answer)
+    sealed_changes_reply(range, &report, answer)
 }
 
 /// A sealed-changes answer as its reply, checked against the request: a page under an Exact seal of its cut, or the
-/// marker of the restore the cursor sits in, each released by the release its read minted; or a refusal.
+/// marker of the restore the cursor sits in, each released by the release its read minted; or a refusal with the erase that
+/// `report` observed.
 pub(crate) fn sealed_changes_reply(
-    request: SealedChangeRange, answer: Outcome<(Cleared<crate::protocol::SealedChangeResponse>, InterestIndex, AnswerRelease)>,
+    request: SealedChangeRange, report: &ReadReport, answer: Outcome<(Cleared<crate::protocol::SealedChangeResponse>, InterestIndex, AnswerRelease)>,
 ) -> Result<UnaryAnswer<proto::SealedChangesReply>, Status> {
     use crate::protocol::SealedChangeResponse;
     use proto::sealed_changes_reply::Outcome;
@@ -1340,7 +1341,7 @@ pub(crate) fn sealed_changes_reply(
             }
             (Outcome::Restored(proto::ChangesRestored { cap: Some(cap), at: Some(at), cap_time_micros }), Some(release))
         }
-        Err(reason) => (Outcome::Refusal(proto::Refusal::for_verb(Verb::SealedChanges, reason, true)), None),
+        Err(reason) => (Outcome::Refusal(read_refusal_with_work(Verb::SealedChanges, reason, report)), None),
     };
     let reply = proto::SealedChangesReply { database_id, outcome: Some(outcome) };
     Ok(match release {

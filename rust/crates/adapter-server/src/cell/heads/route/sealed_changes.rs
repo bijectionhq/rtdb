@@ -81,7 +81,7 @@ impl BoundHeads {
         let (mut interests, indexed) = decoded.interests.admit(scope.clone());
         let reader = self.heads.sealed_changes_reader.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
         if let Some(owner) = decoded.owner_scope {
-            let (page, release) = self.sealed_owner_changes(reader, request, &pool, &scope, &interests, owner).await?;
+            let (page, release) = self.sealed_owner_changes(reader, request, &pool, &scope, &interests, owner, &decoded.work).await?;
             return Ok((page, interests, release));
         }
         let sealed = self.heads.access.open_sealed_changes(reader, &pool, id).await.map_err(sealed_error())?;
@@ -179,7 +179,7 @@ impl BoundHeads {
             }
             restored @ RowChangeResponse::Restored { .. } => SealedChangeResponse::Rows(restored),
         };
-        let response = sealed.clear_family(None, response).await.map_err(|error| refusal(&error))?;
+        let response = sealed.clear_family(&decoded.work, response).await.map_err(|error| refusal(&error))?;
         self.heads.access.confirm_sealed_hold(reader, &pool, id).await.map_err(sealed_error())?;
         let (current_pool, current_scope) = self.sealed_read_scope(id).await?;
         if current_pool != pool || current_scope != scope {
@@ -197,6 +197,7 @@ impl BoundHeads {
     async fn sealed_owner_changes(
         &self, reader: &SealedChangesReader, request: crate::protocol::decode::data::SealedChangeRange, pool: &str,
         scope: &ReaderScope, interests: &InterestIndex, owner: crate::protocol::decode::data::DecodedOwnerScope,
+        report: &rtdb_typed::read::ReadReport,
     ) -> Reply<(Cleared<SealedChangeResponse>, AnswerRelease)> {
         if self.writer_epoch.is_some() || !interests.tables().eq(std::iter::once(&owner.table)) {
             return Err(Reason::InvalidRequest(Empty {}));
@@ -227,7 +228,7 @@ impl BoundHeads {
             interests, after: after.0, through: request.through, limit_groups: request.limit_groups,
             after_event: None, event_pages: None,
         }, None).await?;
-        let response = archive.clear_family(SealedChangeResponse::Rows(response)).await.map_err(|error| refusal(&error))?;
+        let response = archive.clear_family(report, SealedChangeResponse::Rows(response)).await.map_err(|error| refusal(&error))?;
         if archive.terminal() {
             self.heads.access.confirm_sealed_hold(reader, pool, id).await.map_err(sealed_error())?;
         }
