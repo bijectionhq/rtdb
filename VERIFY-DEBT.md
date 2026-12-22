@@ -1865,3 +1865,6 @@ Written, not run (no cargo, no terraform under the owner rule):
 
 - refactor(tx): the receipt row holds its write admission, so admission disclosure answers from the durable summary.
   Owes: cargo check/test -p rtdb-fold-core -p rtdb-tx -p rtdb-writer (ReceiptRow.admission column, receipt_at tuple, check_write_admission equality, disclose_admission deleted); Lean `RTDB.Recovery.CheckpointReadback` (`retained_log_disclosure_differs`); shell gate seal-evidence authz-ordered-admission anchored-receipts + transaction.py mutants.
+
+- verify(lean): LogkeeperJournal.frameAtPosition holds with no addressing premise (the journal names each record at its keeper position).
+  Owes: Lean `RTDB.System.Compose.LogkeeperJournal` (`addressAt_pos`, `addressed`, `emptyAtStart`, `frameAtPosition`, `readBackAtPosition`; `List.getElem?_mapIdx` / `List.length_mapIdx` / `List.mapIdx_nil` forms unchecked) and Bijection's RTDBSubstrate instantiation (the premise argument is gone).

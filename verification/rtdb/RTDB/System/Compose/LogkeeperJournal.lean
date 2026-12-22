@@ -8,7 +8,8 @@ set_option autoImplicit false
 
 `backend H d0 others` is a `Compose.Backend` whose log is the ideal Logkeeper system of one
 database born `Cold{empty}`: each log step is a keeper `Step`, and the database journal is the
-installed history (`Log.Logkeeper.journal`) with nothing trimmed below it. A read-back of
+installed history (`Log.Logkeeper.journal`) with nothing trimmed below it, each record named at
+the position the keeper holds it at (`addressed`). A read-back of
 position `through` with digest `digest` under the writer's own identity is observed only from a
 verified page whose record at `through` carries that digest. Every other observation is the
 caller's `others`.
@@ -17,8 +18,9 @@ Bijection's `RTDBSubstrate` takes three journal clauses as fields. Over this bac
 theorems with stable names:
 
 - `emptyAtStart`: the journal of the initial state is empty;
-- `frameAtPosition`: a frame in slot `index` sits at position `index + 1`, given that the
-  writer addresses each frame at the position it is written at;
+- `frameAtPosition`: a frame in slot `index` sits at position `index + 1`, with no premise: a
+  production frame header holds no position (only `version - lsn`), so the position a reader
+  names a frame by is the keeper's (`RTDB.Log.FrameAddress.member_iff`);
 - `readBackAtPosition`: an observed read-back lies above the floor and names the frame the
   journal holds at that position.
 
@@ -41,11 +43,35 @@ def ReadBack (H : D → Database.Slot V → D) (d0 : D) (s : Sys Nat W (Database
   ∃ (page : VerifiedPage H d0 s) (frame : Core.Framed V),
     (some frame, through) ∈ page.records.zipIdx (page.after + 1) ∧ frame.stored.digest = digest
 
+/-- A slot named at keeper position `p`: a frame's position is the position the keeper holds
+it at. A production frame header carries its coordinates (`version - lsn`), never the position
+itself, and the reader names each record by the position it reads it at, the inverse of the
+point-read index (`RTDB.Log.FrameAddress.member_iff`). -/
+def addressAt (p : Nat) : Database.Slot V → Database.Slot V :=
+  Option.map fun frame => { frame with pos := p }
+
+theorem addressAt_pos {p : Nat} {slot : Database.Slot V} {frame : Core.Framed V}
+    (named : addressAt p slot = some frame) : frame.pos = p := by
+  cases slot with
+  | none => cases named
+  | some stored =>
+    cases named
+    rfl
+
+/-- The journal view of keeper state `s`: its installed history with each record named at its
+keeper position. -/
+noncomputable def addressed (s : Sys Nat W (Database.Slot V) X) : Log.View (Database.Slot V) where
+  history := (journal s).history.mapIdx fun i slot => addressAt (i + 1) slot
+  floor := (journal s).floor
+  floor_le_head := by
+    rw [List.length_mapIdx]
+    exact (journal s).floor_le_head
+
 /-- The database journal of keeper state `s`. -/
 noncomputable def journalOf (H : D → Database.Slot V → D) (d0 : D)
     (others : Sys Nat W (Database.Slot V) X → SessionId → Database.Observation → Prop)
     (s : Sys Nat W (Database.Slot V) X) : Database.Journal V where
-  view := journal s
+  view := addressed s
   observed session observation := match observation with
     | .readBack _ through digest true => ReadBack H d0 s through digest
     | other => others s session other
@@ -91,21 +117,26 @@ theorem reachable (run : Run (machine (backend H d0 others))) (time : Nat) :
 theorem emptyAtStart (run : Run (machine (backend H d0 others))) (db : DatabaseId) :
     ((run.state 0).database db).journal.view.history = [] := by
   obtain ⟨root, log0, start⟩ := run.initial.1
-  show (journal (run.state 0).log).history = []
-  rw [start]
-  exact journal_init_empty root log0
+  show ((journal (run.state 0).log).history.mapIdx fun i slot => addressAt (i + 1) slot) = []
+  simp only [start, journal_init_empty, List.mapIdx_nil]
 
-/-- Bijection `RTDBSubstrate.frameAtPosition`, given that the writer addresses each frame at
-the position it is written at. -/
-theorem frameAtPosition (run : Run (machine (backend H d0 others)))
-    (addressed : ∀ time p (frame : Core.Framed V),
-      history (run.state time).log p = some frame → frame.pos = p) :
+/-- Bijection `RTDBSubstrate.frameAtPosition`: a frame in slot `index` sits at position
+`index + 1`, the position the keeper holds it at. -/
+theorem frameAtPosition (run : Run (machine (backend H d0 others))) :
     ∀ db time index {frame : Core.Framed V},
       ((run.state time).database db).journal.view.history[index]? = some (some frame) →
         frame.pos = index + 1 := by
   intro db time index frame present
-  have slot : (journal (run.state time).log).history[index]? = some (some frame) := present
-  exact addressed time (index + 1) frame (journal_getElem?_some slot)
+  have slot : ((journal (run.state time).log).history.mapIdx
+      fun i slot => addressAt (i + 1) slot)[index]? = some (some frame) := present
+  rw [List.getElem?_mapIdx] at slot
+  cases held : (journal (run.state time).log).history[index]? with
+  | none =>
+    rw [held] at slot
+    cases slot
+  | some stored =>
+    rw [held] at slot
+    exact addressAt_pos (Option.some.inj slot)
 
 /-- Bijection `RTDBSubstrate.readBackAtPosition`: an observed read-back lies above the floor and
 names the frame the journal holds at that position. -/
@@ -125,8 +156,11 @@ theorem readBackAtPosition (inj : ChainInjective H) (run : Run (machine (backend
   have position : page.after + (through - (page.after + 1)) + 1 = through := by omega
   rw [position] at recorded cover
   have within := (journal_head_iff (reachable_inv inj reached) through).mpr cover
-  refine ⟨show 0 < through by omega, frame, ?_, digested⟩
-  show (journal (run.state time).log).history[through - 1]? = some (some frame)
-  rw [journal_slot (by omega) within, recorded, held]
+  have named : through - 1 + 1 = through := by omega
+  refine ⟨show 0 < through by omega, { frame with pos := through }, ?_, digested⟩
+  show ((journal (run.state time).log).history.mapIdx
+    fun i slot => addressAt (i + 1) slot)[through - 1]? = some (some { frame with pos := through })
+  rw [List.getElem?_mapIdx, journal_slot (by omega) within, recorded, held]
+  exact congrArg (fun p => some (addressAt p (some frame))) named
 
 end RTDB.System.Compose.LogkeeperJournal
