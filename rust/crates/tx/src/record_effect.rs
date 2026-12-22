@@ -277,7 +277,7 @@ pub(crate) fn event_version(event: &StoredEvent) -> Option<u64> {
 }
 
 pub(crate) fn written_after(position: Option<u64>, time: Timestamp, cut: TimedCut) -> bool {
-    position.map_or(time > cut.system_time, |position| position > cut.basis.position())
+    crate::claim_step::written_after(cut.basis.position(), cut.system_time.0, position, time.0)
 }
 
 pub(crate) fn event_after(event: &StoredEvent, cut: TimedCut) -> bool {

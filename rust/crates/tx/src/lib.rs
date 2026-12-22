@@ -3,6 +3,7 @@
 pub mod floor;
 pub mod founder_authority;
 pub(crate) mod model;
+mod claim_step;
 pub mod decide;
 pub mod family;
 pub mod ledger;

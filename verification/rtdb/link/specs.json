@@ -958,5 +958,12 @@
       "passes": null,
       "already_holds": "RTDB.Erase.HeldLedger.alreadyHolds"
     }
+  },
+  "claim_step": {
+    "rust/crates/tx/src/claim_step.rs": {
+      "crosses": "RTDB.Writer.SessionClaim.crosses",
+      "boundary": "RTDB.Writer.SessionClaim.boundary",
+      "later": "RTDB.Writer.SessionClaim.later"
+    }
   }
 }

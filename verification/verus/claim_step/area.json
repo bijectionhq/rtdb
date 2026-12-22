@@ -1,0 +1,69 @@
+{
+  "summary": "The two time rules of a session's claim (Lean RTDB.Writer.SessionClaim). crosses_boundary says whether a version's valid time begins or ends after the first instant and no later than the second; without such a boundary the version is valid at both instants or at neither, and two adjacent spans together miss none. written_after places a version after the claim's cut by its log position, and by its system time where it has no position.",
+  "caller_sources": [
+    "rust/crates/tx/src/transact/decide.rs",
+    "rust/crates/tx/src/record_effect.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::claim_step::crosses_boundary": "rust/crates/tx/src/claim_step.rs",
+    "proof::claim_step::written_after": "rust/crates/tx/src/claim_step.rs",
+    "proof::laws::a_quiet_span_shows_the_same_version": "verification/verus/claim_step/laws.rs",
+    "proof::laws::spans_compose": "verification/verus/claim_step/laws.rs"
+  },
+  "controls": {
+    "a_version_that_ends_in_the_span_is_missed": {
+      "defect": "Only the beginning of a valid time counts, so a version that ended before the commit still holds the claim.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/claim_step.rs",
+          "find": " || (start < upper && upper <= end)\n",
+          "replace": "\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/claim_step.rs",
+          "function": "crosses_boundary",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_version_that_begins_at_the_commit_is_missed": {
+      "defect": "The commit instant itself lies outside the span.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/claim_step.rs",
+          "find": "(start < lower && lower <= end)",
+          "replace": "(start < lower && lower < end)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/claim_step.rs",
+          "function": "crosses_boundary",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_write_at_the_cut_counts_as_later": {
+      "defect": "The claim's own last commit fails it.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/claim_step.rs",
+          "find": "Some(place) => place > position,",
+          "replace": "Some(place) => place >= position,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/claim_step.rs",
+          "function": "written_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

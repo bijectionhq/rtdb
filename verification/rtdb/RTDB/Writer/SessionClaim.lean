@@ -35,7 +35,7 @@ theorem a_valid_time_expiry_at_the_decision_clock_changes_the_claim
 Point, table and byte index validation in `transact::decide::claim_unchanged`.
 Keys are order ranks in the finite set of observed byte keys and bounds.
 An absent key represents a delete or an image lacking the indexed value.
-Use the position whenever present, otherwise the event's system time, as in `record_effect::written_after`.
+Use the position whenever present, otherwise the event's system time, as in `claim_step::written_after`; the link area `claim_step` binds `crosses`, `boundary` and `later`.
 -/
 structure Version where
   key : Option Int

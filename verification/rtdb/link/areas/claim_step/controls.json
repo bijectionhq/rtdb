@@ -1,0 +1,23 @@
+[
+  {
+    "name": "the_commit_instant_is_outside",
+    "file": "rust/crates/tx/src/claim_step.rs",
+    "find": "{ start < edge && edge <= end }",
+    "replace": "{ start < edge && edge < end }",
+    "theorem": "link_crosses"
+  },
+  {
+    "name": "only_the_beginning_counts",
+    "file": "rust/crates/tx/src/claim_step.rs",
+    "find": "crosses(start, end, lower) || crosses(start, end, upper)",
+    "replace": "crosses(start, end, lower)",
+    "theorem": "link_boundary"
+  },
+  {
+    "name": "the_cut_itself_is_later",
+    "file": "rust/crates/tx/src/claim_step.rs",
+    "find": "Some(place) => position < place,",
+    "replace": "Some(place) => position <= place,",
+    "theorem": "link_later"
+  }
+]

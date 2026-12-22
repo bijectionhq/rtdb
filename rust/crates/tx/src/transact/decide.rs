@@ -328,8 +328,7 @@ impl WrittenRows {
 
 /// Whether an end of `valid` lies after `start` and no later than `end`.
 pub(super) fn crosses_valid_boundary(start: Timestamp, end: Timestamp, valid: Interval) -> bool {
-    let crossed = |at: Timestamp| start < at && at <= end;
-    crossed(valid.lower()) || crossed(valid.upper())
+    crate::claim_step::crosses_boundary(start.0, end.0, valid.lower().0, valid.upper().0)
 }
 
 /// Whether a row alive at one of the two instants has expired at the other, by the one expiry rule.
