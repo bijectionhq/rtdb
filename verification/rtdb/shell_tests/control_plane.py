@@ -4449,8 +4449,8 @@ class ControlPlaneShellTests(ShellCase):
     def test_private_handoff_fences_and_compares_the_same_predecessor(self):
         for law, original, replacement in (
             ("the source hands over its checked revision only after the keeper fence verifies",
-             "let version = super::seat::seat_version(&seat).await?;\n            seat.stand().mark_fenced();",
-             "let version = seat.log.head().await.map_err(rtdb_log::log_error)?.version;\n            seat.stand().mark_fenced();"),
+             "let version = super::seat::seat_version(&seat).await?;\n            seat.writer.keep_votes().await;",
+             "let version = seat.log.head().await.map_err(rtdb_log::log_error)?.version;\n            seat.writer.keep_votes().await;"),
             ("handoff requires the authenticated source writer in the same pool",
              "!own.is_control() && peer.scope.same_pool(own) && peer.key == *last_writer,",
              "!own.is_control() && peer.scope.same_pool(own),"),

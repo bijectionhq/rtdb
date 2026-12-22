@@ -1774,7 +1774,7 @@ class WriterShellTests(ShellCase):
              "let lapse = deadline.min(Timestamp(now.0.saturating_add(lease)));",
              ("let lapse = deadline.max(Timestamp(now.0.saturating_add(lease)));", "let lapse = deadline;")),
             ("the base binding supplies the writer's own reservation book (SHARD-v2 R40 and §9)",
-             "Self::BaseTurns(reply) => finish(db, status, reply, Ok(db.local_turns())),",
+             "Self::BaseTurns(reply) => finish(db, status, reply, db.local_turns()),",
              ("Self::BaseTurns(reply) => finish(db, status, reply, Err(no_writer())),",)),
             ("a table every branch writes with a range constraint, and a grouped bound no equality narrows, is the whole table, which the writer must clear (SHARD-v2 R45)",
              "if !definition.constraints.is_empty() && visibility.require(governed, None).is_err() {",
@@ -2093,8 +2093,8 @@ class WriterShellTests(ShellCase):
             ("a live attachment checks the catalog and database before reusing its Home bundle",
              "if current.database() != base.opening.database() {", ("if false {",)),
             ("a database without a recovered prefix refuses its head and is never answered as an empty one",
-             "pub fn applied_head(&self) -> Result<HeadState> {\n        self.require_prefix()?;",
-             ("pub fn applied_head(&self) -> Result<HeadState> {",)),
+             "Ok(self.erasure().masked(self.durable_transactions()?.head()))",
+             ("Ok(self.erasure().masked(self.seat.phase.prefix().map_or(&TransactState::default(), |state| &state.transactions).head()))",)),
             ("opening evidence comes from the authenticated replay prefix",
              "db.applied_head().map(|head| Arc::clone(&head.meta))", ("Ok(Arc::default())",)),
             ("a seat orders authenticated openings through its one runtime slot",
@@ -2189,7 +2189,7 @@ class WriterShellTests(ShellCase):
     def test_the_home_writer_feeds_its_seal_archive_before_replying(self):
         for law, original, mutants in (
             ("the Home writer keeps eligible packs through the archive feed",
-             "self.archive_feed(epoch).keep_packs(log, segment, through, closed, self.birth_segment(segment)).await",
+             "self.archive_feed(epoch).keep_packs(log, segment, through, closed, self.birth_segment(segment)?).await",
              ("Ok(())",)),
             ("home's writer decides due packs by the shared rule (R79 §3.2)",
              "let due = authorized.due(before, segment_base);",
@@ -2882,14 +2882,13 @@ class WriterShellTests(ShellCase):
              "let ResumeCut { cut, fence_sealed, sealed } = self.heads.resume_cut(db, view.version, *fence).await?;",
              "let ResumeCut { cut, fence_sealed, sealed } = self.heads.resume_cut(db, view.version, SuspensionCut { head_version: view.version, ..*fence }).await?;"),
             ("dropping covered segments honours suspension retention",
-             "drop_covered(coverage, through.min(database.drop_limit()),",
-             "drop_covered(&coverage, Lsn(u64::MAX),"),
+             "drop_covered(coverage, through.min(limit),",
+             "drop_covered(coverage, Lsn(u64::MAX),"),
             ("dropping covered segments honours suspension retention",
              "ledger.drop_journalled_segment(log, &segment, end, basis, roots, || async {",
              "let _ = &segment;"),
             ("a suspended scan starts at or above the fence",
-             "retry_from.unwrap_or_else(|| self.database.drop_limit().0).max(fence.position)",
-             "retry_from.unwrap_or_else(|| self.database.drop_limit().0)"),
+             "released.max(fence.position)", "released"),
             ("dropping segments checks both root coverage and the release limit",
              "coverage.through.min(through)", "coverage.through"),
             ("the first non erase remains sticky and prevents resume",
@@ -2918,8 +2917,7 @@ class WriterShellTests(ShellCase):
     def test_suspension_scan_retries_gaps_without_releasing_an_unread_range(self):
         for law, original, replacement in (
             ("a suspended scan starts at or above the fence",
-             "retry_from.unwrap_or_else(|| self.database.drop_limit().0).max(fence.position)",
-             "retry_from.unwrap_or_else(|| self.database.drop_limit().0)"),
+             "released.max(fence.position)", "released"),
         ):
             self.check_rejected_replacements("suspension", law, original, (replacement,))
 

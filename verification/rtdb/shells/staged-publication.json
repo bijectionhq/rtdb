@@ -462,7 +462,7 @@
         "rust/crates/writer/src/pipeline/writer/publication.rs"
       ],
       "require": {
-        "an exact Publish retry answers before opening released staging pages": "state\\.retry_publication\\(reads, &key, intent\\)[\\s\\S]*?if let Some\\(receipt\\) = retry \\{(?:(?!let pages)[\\s\\S])*?return Ok\\(receipt\\);\\s*\\}[\\s\\S]*?let pages = self\\.publication_pages\\(\\)\\?;"
+        "an exact Publish retry answers before opening released staging pages": "state\\.retry_publication\\(reads, &key, intent\\)[\\s\\S]*?if let Some\\(receipt\\) = retry \\{(?:(?!let pages)[\\s\\S])*?return Ok\\(receipt\\);\\s*\\}[\\s\\S]*?let pages = self\\.publication_pages\\(\\)\\.await\\?;"
       }
     },
     {
