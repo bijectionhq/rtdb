@@ -1915,6 +1915,13 @@ impl HostedDatabase {
         self.adapter_submit_ordered(epoch, principal, submit, seal, grant, visibility, Default::default(), None, Default::default(), Default::default(), None, None, None, cancellation).await
     }
 
+    /// Runs a write under a retry key. A closing attachment or a cancelled call, started or not, ends it without the
+    /// writer's comparison of the key's receipt, so prior use of the key stays unknown.
+    async fn serve_keyed<T>(&self, cancellation: &CancellationToken, write: impl Future<Output = Result<T>>) -> Result<T> {
+        let _admitted = self.enter().map_err(Anomaly::with_prior_use_unknown)?;
+        cancellation.run_until_cancelled(write).await.ok_or_else(|| interrupted().with_prior_use_unknown())?
+    }
+
     pub async fn adapter_submit_ordered(
         &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed::submit::Submit, seal: rtdb_typed::submit::SubmitSeal,
         grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::labels::DecisionVisibility,
@@ -1924,15 +1931,9 @@ impl HostedDatabase {
         descendant_reader: Option<Arc<dyn rtdb_typed::erase::binding::DescendantBindingReader>>,
         cancellation: &CancellationToken,
     ) -> Result<(rtdb_typed::submit::AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
-        self.serve(async {
-            let mut started = false;
-            cancellation.run_until_cancelled(async {
-                started = true;
-                self.handle.adapter_submit_ordered(epoch, principal, submit, seal, grant, visibility, turn, work, options, fences, custody_edep, write_admission, descendant_reader).await
-            }).await.ok_or_else(|| {
-                if started { interrupted().with_prior_use_unknown() } else { interrupted() }
-            })?
-        }).await
+        self.serve_keyed(cancellation, self.handle.adapter_submit_ordered(
+            epoch, principal, submit, seal, grant, visibility, turn, work, options, fences, custody_edep, write_admission, descendant_reader,
+        )).await
     }
 
     pub async fn redeem_adapter_conflict(
@@ -1970,15 +1971,9 @@ impl HostedDatabase {
         cancellation: &CancellationToken,
     ) -> Result<(rtdb_typed::submit::AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         let admission = rtdb_writer::publication::PublicationAdmission { writer, grant };
-        self.serve(async {
-            let mut started = false;
-            cancellation.run_until_cancelled(async {
-                started = true;
-                self.handle.publish_publication(admission, id, manifest, terminal, within, visibility, seal, turn, require_turn_support, custody_edep, write_admission, generation_lease, descendant_reader).await
-            }).await.ok_or_else(|| {
-                if started { interrupted().with_prior_use_unknown() } else { interrupted() }
-            })?
-        }).await
+        self.serve_keyed(cancellation, self.handle.publish_publication(
+            admission, id, manifest, terminal, within, visibility, seal, turn, require_turn_support, custody_edep, write_admission, generation_lease, descendant_reader,
+        )).await
     }
 
     pub async fn adapter_abandon(

@@ -60,8 +60,8 @@ pub trait AdmittedRoutes {
     /// The route of `path`; `None` for a path the service does not serve, which it answers itself.
     fn route(path: &str) -> Option<Route>;
 
-    /// The status an admission refusal answers with on this service's wire.
-    fn refusal(status: Status) -> Status {
+    /// The status an admission refusal of `path` answers with on this service's wire.
+    fn refusal(_path: &str, status: Status) -> Status {
         status
     }
 }
@@ -324,7 +324,7 @@ where
                     request.extensions_mut().insert(call);
                     inner.call(request).await
                 }
-                Err(status) => Ok(S::refusal(status).into_http()),
+                Err(status) => Ok(S::refusal(request.uri().path(), status).into_http()),
             }
         })
     }

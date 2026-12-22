@@ -44,12 +44,16 @@ impl RefusalVerbExt for Refusal {
 /// Derive the refusal effect from the reason, the verb, and whether execution had handed off
 /// to the backend.
 ///
-/// Read-only verbs and ordinary pre-handoff refusals are [`RefusalEffect::NotApplied`].
-/// An ended Submit basis leaves the original key unresolved at any boundary.
+/// Read-only verbs and pre-handoff refusals of an unkeyed verb are [`RefusalEffect::NotApplied`].
+/// A keyed write refused before hand-off is [`RefusalEffect::MayHaveApplied`]: nothing compared the receipt of its key,
+/// so an earlier attempt under it may have applied. An ended Submit basis leaves the key unresolved at any boundary.
 /// After hand-off on a mutating verb, definite refusals are [`RefusalEffect::NotApplied`] and
 /// unknown-outcome refusals are [`RefusalEffect::MayHaveApplied`].
 pub fn effect_for(verb: Verb, reason: &Reason, after_handoff: bool) -> RefusalEffect {
     if verb == Verb::Submit && matches!(reason, Reason::GenerationEnded(_)) {
+        return RefusalEffect::MayHaveApplied;
+    }
+    if !after_handoff && verb.is_keyed_write() {
         return RefusalEffect::MayHaveApplied;
     }
     if !after_handoff || !verb.is_mutating() {
@@ -450,6 +454,15 @@ pub fn unsettled_write_status(error: Status) -> Status {
     match anomaly {
         Some(error) => rtdb_wire::grpc::with_error_detail(status, rtdb_wire::grpc::detail(error.with_prior_use_unknown())),
         None => status,
+    }
+}
+
+/// The status of `verb` refused before its backend ran. A keyed write keeps its reason and leaves its key unsettled.
+pub fn status_before_handoff(verb: Verb, error: Status) -> Status {
+    if verb.is_keyed_write() {
+        unsettled_write_status(error)
+    } else {
+        status_from_external(error, RefusalEffect::NotApplied)
     }
 }
 

@@ -18,7 +18,7 @@ use tonic_prost::{ProstCodec, ProstEncoder};
 
 use crate::protocol::fields::{MAX_HEADS, require, require_limit, table};
 use crate::protocol::interests::SealedInterests;
-use crate::protocol::status::{RefusalEffect, internal_status, status_from_external};
+use crate::protocol::status::{RefusalEffect, internal_status, status_from_external, unsettled_write_status};
 use rtdb_adapter_api::data::v1 as proto;
 
 /// Borrowed only for synchronous codec work. Never retain a large frame.
@@ -228,6 +228,36 @@ impl<Request: Name + Default> Decoder for CheckedRequestDecoder<Request> {
 
     fn decode(&mut self, frame: &mut DecodeBuf<'_>) -> std::result::Result<Option<Request>, Status> {
         decode_checked_request(frame.copy_to_bytes(frame.remaining())).map(Some)
+    }
+}
+
+/// [`CheckedRequestCodec`] for a unary write under a retry key. A request refused here never reaches the writer that
+/// compares its key's receipt, and another build may have admitted and applied the same bytes.
+pub struct KeyedRequestCodec<Reply, Request>(CheckedRequestCodec<Reply, Request>);
+
+impl<Reply, Request> Default for KeyedRequestCodec<Reply, Request> {
+    fn default() -> Self { Self(CheckedRequestCodec::default()) }
+}
+
+impl<Reply: Message + Send + 'static, Request: Name + Default + Send + 'static> Codec for KeyedRequestCodec<Reply, Request> {
+    type Encode = Reply;
+    type Decode = Request;
+    type Encoder = ProstEncoder<Reply>;
+    type Decoder = KeyedRequestDecoder<Request>;
+
+    fn encoder(&mut self) -> Self::Encoder { self.0.encoder() }
+
+    fn decoder(&mut self) -> Self::Decoder { KeyedRequestDecoder(self.0.decoder()) }
+}
+
+pub struct KeyedRequestDecoder<Request>(CheckedRequestDecoder<Request>);
+
+impl<Request: Name + Default> Decoder for KeyedRequestDecoder<Request> {
+    type Item = Request;
+    type Error = Status;
+
+    fn decode(&mut self, frame: &mut DecodeBuf<'_>) -> std::result::Result<Option<Request>, Status> {
+        self.0.decode(frame).map_err(unsettled_write_status)
     }
 }
 

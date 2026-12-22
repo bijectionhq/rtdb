@@ -823,17 +823,17 @@ impl WriterHandle {
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         use super::erasure::{ProbeProgress, ProbeRound};
 
-        maintenance_authority::require_public_submit(&submit)?;
+        maintenance_authority::require_public_submit(&submit).map_err(Anomaly::with_prior_use_unknown)?;
         let database = Uuid::from_bytes(self.database_id);
         let local = rtdb_reclaim_ledger::held_answers::HeldAnswers::new(self.buffers.object_store().ephemeral_custody(), database);
         let holds: &dyn rtdb_tx::transact::AnswerHolds = self.answer_holds.get().map_or(&local as &dyn rtdb_tx::transact::AnswerHolds, Arc::as_ref);
         let mut options = options;
         let request = Box::pin(GuardedWrite::adapter_admitted(principal, submit, visibility).with_turn(turn).with_submit_work(work)
             .with_span(options.span)
-            .with_fence_premises(fences)?
-            .with_custody_edep(custody_edep)?
+            .with_fence_premises(fences).map_err(Anomaly::with_prior_use_unknown)?
+            .with_custody_edep(custody_edep).map_err(Anomaly::with_prior_use_unknown)?
             .with_client_admission_tag(write_admission.as_ref().and_then(|admission| admission.client_tag.clone()))
-            .with_permit_provenance(write_admission.map(|admission| admission.provenance))?
+            .with_permit_provenance(write_admission.map(|admission| admission.provenance)).map_err(Anomaly::with_prior_use_unknown)?
             .with_generation_lease(options.generation_lease.take())
             .with_fence_actor(options.fence_actor.take())
             .open_adapter_witnesses(database, self.tokens.as_ref(), holds, options.is_writer_bound)).await;

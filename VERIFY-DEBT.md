@@ -1700,3 +1700,10 @@ Written, not run (no cargo, no terraform under the owner rule):
   were rebound (`hosted-history-basis`, `captured-erasure`, `edep-birth-stamp`, `funded-clock-range`,
   `text-statistics-epoch`); the full manifest run shows no new failure against the parent and the touched shell test
   methods pass.
+
+- fix(adapter-server): leave a keyed write unsettled until its receipt is compared.
+  Nothing was compiled or run.
+  `cargo test --locked -p rtdb-grpc`, `cargo test --locked -p rtdb-adapter-server`, `cargo test --locked -p rtdb-database`, `cargo test --locked -p rtdb-writer` and `cargo test --locked -p rtdb-host --test flight adapter`.
+  `python3 verification/rtdb/shell_gate.py` for the rebound laws of `staged-publication`, `authz-client-admission-ingress`, `authz-erasure`, `generation-floor`, `speculative-submit-settlement`, `suspension` and `adapter-erase`, and the shell tests that carry their controls.
+  Neither a cancelled call nor a closing attachment before the first poll of a keyed write has its own test.
+  A peer of an earlier build can still answer a relayed Publish with a definite status raised before its receipt lookup.

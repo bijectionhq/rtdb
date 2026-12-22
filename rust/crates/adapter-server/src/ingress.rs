@@ -28,7 +28,7 @@ use tower::ServiceExt;
 
 use crate::protocol::{Verb, status::{
     RefusalEffect, forbidden_status, has_terminal_status, status_from_anomaly, status_from_external,
-    unavailable_status, unknown_transport_status,
+    unavailable_status, unknown_transport_status, unsettled_write_status,
 }};
 
 mod family;
@@ -105,8 +105,9 @@ impl RoutedIngress {
         let service = service_fn(move |request| -> BoxFuture<'static, std::result::Result<http::Response<Body>, Infallible>> {
             let (ingress, client, hint, fence) = (self.clone(), client.clone(), hint.clone(), Arc::new(StreamEgress::default()));
             Box::pin(async move {
+                let verb = Verb::from_path(request.uri().path());
                 let response = ingress.forward(request, client, hint, remote, Arc::clone(&fence)).await;
-                let response = response.unwrap_or_else(|status| rtdb_grpc::status::map_status(status).into_http());
+                let response = response.unwrap_or_else(|status| rtdb_grpc::status::map_status(ingress_refusal(verb, status)).into_http());
                 Ok(rtdb_grpc::egress::fenced(response, fence))
             })
         });
@@ -293,10 +294,15 @@ impl RoutedIngress {
 }
 
 fn forwarded_effect(path: &str) -> RefusalEffect {
-    match path.rsplit_once('/').and_then(|(_, method)| Verb::from_method(method)) {
+    match Verb::from_path(path) {
         Some(verb) if !verb.is_mutating() => RefusalEffect::NotApplied,
         _ => RefusalEffect::MayHaveApplied,
     }
+}
+
+/// The ingress never compares a retry key's receipt, so its own refusal of a keyed write leaves the key unsettled.
+fn ingress_refusal(verb: Option<Verb>, status: Status) -> Status {
+    if verb.is_some_and(Verb::is_keyed_write) { unsettled_write_status(status) } else { status }
 }
 
 fn admit_route<B>(
@@ -350,6 +356,25 @@ mod tests {
             let refusal = crate::protocol::status::decode_status_refusal(&status).unwrap();
             assert_eq!(refusal.effect, expected as i32);
             assert!(matches!(refusal.reason, Some(Reason::Unavailable(_))));
+        }
+    }
+
+    #[test]
+    fn an_ingress_refusal_leaves_only_a_keyed_write_unsettled() {
+        use rtdb_adapter_api::{cell_paths, data_paths, data::v1::refusal::{Effect, Reason}};
+
+        for (path, expected) in [
+            (data_paths::SUBMIT, Effect::MayHaveApplied),
+            (data_paths::PUBLISH, Effect::MayHaveApplied),
+            (data_paths::PUBLISH_PAGES, Effect::MayHaveApplied),
+            (DATA_READ, Effect::NotApplied),
+            (cell_paths::CREATE, Effect::NotApplied),
+        ] {
+            let status = ingress_refusal(Verb::from_path(path), forbidden_status("another pool"));
+            assert_eq!(status.code(), tonic::Code::PermissionDenied);
+            let refusal = crate::protocol::status::decode_status_refusal(&status).unwrap();
+            assert_eq!(refusal.effect(), expected, "{path}");
+            assert!(matches!(refusal.reason, Some(Reason::Forbidden(_))));
         }
     }
 

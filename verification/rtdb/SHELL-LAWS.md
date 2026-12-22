@@ -5618,7 +5618,8 @@ No shared descriptor source changed in S3E.
 
 | Shell and law | Classification | Live binding and control |
 | --- | --- | --- |
-| `staged-publication` · paged Publish locates the serving writer and preserves early typed failures | MOVED CONTROL | `adapter-server/src/data/service/publication.rs` maps early routing failures through `publish_route_failure`. Mutants bind the historical epoch or omit the mapping. |
+| `staged-publication` · paged Publish locates the serving writer and leaves its key unsettled on early failures | MOVED CONTROL | `adapter-server/src/data/service/publication.rs` maps every failure before the receipt lookup through `status_before_handoff`. Mutants bind the historical epoch or omit the mapping. |
+| `staged-publication` · every hosted Publish check before the receipt lookup leaves the key unsettled | REPLACES | The former laws that static Publish input and an unknown target are definite no longer hold, because another build, pool or credential may have applied the key. The control returns the early refusal unmapped. |
 | `staged-publication` · the named Stage and Abandon scope surrounds the writer lookup | MOVED CONTROL | `adapter-server/src/data/adapter.rs::bind_writer` has identical calls on both sides. Mutants remove each one independently. |
 | `staged-publication` · queued publication checks grant expiry and bound epoch, and Stage checks closures before allocation and installation | MOVED CONTROL | The new retry branch duplicates checks in the writer. Controls target the queued order's expiry check and the initial closure check by their following statements. The Stage binding now requires the early check before deriving the unchanged prefix. The existing bound-epoch and installation closure mutants remain. |
 

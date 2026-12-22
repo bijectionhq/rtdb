@@ -45,14 +45,9 @@ where
     P: Future<Output = Result<Response<T>, Status>>,
 {
     let effect = relay_effect(verb);
-    let relayed_req = relayed_with_deadline(metadata, body, monotonic, deadline, RefusalEffect::NotApplied)?;
-    let client = relay_to_peer(peer).await.map_err(|error| {
-        if matches!(verb, Verb::Publish | Verb::PublishPages) {
-            unsettled_write_status(error)
-        } else {
-            error
-        }
-    })?;
+    let relayed_req = relayed_with_deadline(metadata, body, monotonic, deadline, RefusalEffect::NotApplied)
+        .map_err(|error| status_before_handoff(verb, error))?;
+    let client = relay_to_peer(peer).await.map_err(|error| status_before_handoff(verb, error))?;
     relayed_reply(run_until(admitted, monotonic, deadline, forward(client, relayed_req), effect).await, effect)
 }
 
@@ -126,7 +121,7 @@ impl DataService {
             }
         };
         let placed = self.writer(&admitted, &route.name, route.epoch, right, route.purpose).await
-            .map_err(|error| if verb == Verb::Publish { crate::data::adapter::publish_route_failure(error) } else { error })?;
+            .map_err(|error| status_before_handoff(verb, error))?;
         match placed {
             Placed::Here(call, _held) => {
                 let database = Arc::clone(call.database());

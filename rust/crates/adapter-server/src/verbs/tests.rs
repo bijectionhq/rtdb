@@ -2563,7 +2563,7 @@ async fn append_envelope_refusal_skips_backend_and_keeps_the_submit_stream_open(
         reason: Some(proto::refusal::Reason::AppendEnvelopeExceeded(_)),
         recorded_cut: None,
         effect, ..
-    })) if effect == proto::refusal::Effect::NotApplied as i32));
+    })) if effect == proto::refusal::Effect::MayHaveApplied as i32), "Publish may already have ordered this key");
     let reply = output.next().await.unwrap().unwrap();
     assert!(matches!(reply.outcome, Some(Outcome::Validated(_))));
     assert_eq!(backend.started_times(), vec![53]);

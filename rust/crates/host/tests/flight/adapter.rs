@@ -2909,7 +2909,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         });
         let status = client.client.publish(invalid).await.unwrap_err();
         let refusal = decode_status_refusal(&status).unwrap();
-        assert_eq!(refusal.effect, proto::refusal::Effect::NotApplied as i32);
+        assert_eq!(refusal.effect(), proto::refusal::Effect::MayHaveApplied);
         assert!(matches!(refusal.reason, Some(Reason::ClientAdmissionTagInvalid(_))));
         let wrong = client.request(proto::PublishRequest { manifest: vec![0; 32].into(), ..publish.clone() });
         let failed = client.client.publish(wrong).await.unwrap_err();
@@ -2997,7 +2997,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let status = client.client.publish(publish).await.unwrap_err();
         let refusal = decode_status_refusal(&status).unwrap();
         assert!(matches!(&refusal.reason, Some(Reason::Unsupported(feature)) if feature.feature == "publication-erase"));
-        assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
+        assert_eq!(refusal.effect(), proto::refusal::Effect::MayHaveApplied);
         assert_eq!(publication_count(&running.server, Some(commit_version)).await, 3);
         assert_eq!(publication_count(&running.server, None).await, 3);
         let request = client.request(proto::AbandonRequest { target: Some(target(3)), manifest: staged.manifest });
@@ -3555,7 +3555,9 @@ async fn every_data_rpc_refuses_a_request_without_an_egress_fence() {
         let status = tonic::Status::from_header_map(response.headers()).unwrap();
         assert_eq!(status.code(), tonic::Code::PermissionDenied, "{method}");
         let failure = rtdb_wire::grpc::decode_status_anomaly(&status).unwrap();
-        assert_eq!(failure.effect(), rtdb_value::error::OutcomeEffect::NotApplied, "{method}");
+        let keyed = matches!(method, "Submit" | "Publish" | "PublishPages");
+        let expected = if keyed { rtdb_value::error::OutcomeEffect::MayHaveApplied } else { rtdb_value::error::OutcomeEffect::NotApplied };
+        assert_eq!(failure.effect(), expected, "{method}");
         assert_eq!(failure.message.as_deref(), Some("The request has no answer-egress fence"));
     }
     running.stop().await;
@@ -3565,7 +3567,7 @@ async fn every_data_rpc_refuses_a_request_without_an_egress_fence() {
 mod strict_scan;
 
 #[tokio::test]
-async fn publish_static_refusals_are_definite_for_unary_and_paged_calls() {
+async fn a_publish_refused_before_the_receipt_lookup_leaves_its_key_unsettled() {
     use proto::refusal::{Effect, Reason};
 
     let running = Running::start_with_data(
@@ -3595,7 +3597,7 @@ async fn publish_static_refusals_are_definite_for_unary_and_paged_calls() {
         };
         for error in [unary, paged] {
             let refusal = decode_status_refusal(&error).unwrap();
-            assert_eq!(refusal.effect(), Effect::NotApplied);
+            assert_eq!(refusal.effect(), Effect::MayHaveApplied);
             assert!(match refusal.reason {
                 Some(Reason::InvalidRequest(_)) => invalid,
                 Some(Reason::Gone(_)) => !invalid,
@@ -3603,6 +3605,62 @@ async fn publish_static_refusals_are_definite_for_unary_and_paged_calls() {
             });
         }
     }
+    running.stop().await;
+}
+
+#[tokio::test]
+async fn a_submit_refused_before_the_receipt_lookup_leaves_the_applied_key_to_an_authorized_retry() {
+    use proto::{refusal::{Effect, Reason}, submit_reply::Outcome};
+
+    let running = Running::start_with_data(
+        Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Catalog, &["tenant"],
+    ).await;
+    let submit = proto::SubmitRequest {
+        database: "tenant".into(),
+        database_id: running.database_id("tenant").to_vec().into(),
+        retry_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![81; 16].into())) }),
+        mutations: vec![proto::Mutation { bound_debits: Vec::new(), op: Some(proto::mutation::Op::SetGlobal(proto::SetGlobal {
+            key: Bytes::from_static(b"submit-once"), value_digest: Bytes::from_static(&[8; 32]),
+        })) }],
+        ..Default::default()
+    };
+    let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
+    // The caller lost this reply.
+    let Some(Outcome::Applied(original)) = client.submit(vec![submit.clone()]).await.unwrap().pop().unwrap().outcome else {
+        panic!("expected an applied Submit");
+    };
+
+    let mut stranger = Data::connect(&running.server, Some("rtdb:wrong")).await;
+    let denied = stranger.submit(vec![submit.clone()]).await.unwrap_err();
+    let vacant = proto::SubmitRequest {
+        retry_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![82; 16].into())) }), ..submit.clone()
+    };
+    let denied_vacant = stranger.submit(vec![vacant]).await.unwrap_err();
+    // An applied key and a vacant one refuse alike, so the refusal discloses no receipt.
+    assert_eq!((denied.code(), denied.message(), denied.details()), (denied_vacant.code(), denied_vacant.message(), denied_vacant.details()));
+
+    let mut skewed = client.request(stream::iter([submit.clone()]));
+    skewed.metadata_mut().insert("x-rtdb-require", "typed.future".parse().unwrap());
+    let skewed = match client.client.submit(skewed).await {
+        Ok(replies) => replies.into_inner().message().await.unwrap_err(),
+        Err(error) => error,
+    };
+    let unrouted = client.submit(vec![proto::SubmitRequest { database: "missing".into(), ..submit.clone() }]).await.unwrap_err();
+    for (error, expected) in [(denied, 0), (skewed, 1), (unrouted, 2)] {
+        let refusal = decode_status_refusal(&error).unwrap();
+        assert_eq!(refusal.effect(), Effect::MayHaveApplied, "{refusal:?}");
+        assert!(match refusal.reason {
+            Some(Reason::Unauthorized(_)) => expected == 0,
+            Some(Reason::Unsupported(feature)) => expected == 1 && feature.feature == "typed.future",
+            Some(Reason::Gone(_)) => expected == 2,
+            _ => false,
+        });
+    }
+
+    let Some(Outcome::Applied(replayed)) = client.submit(vec![submit]).await.unwrap().pop().unwrap().outcome else {
+        panic!("expected the original Submit");
+    };
+    assert_eq!(replayed.cut, original.cut);
     running.stop().await;
 }
 

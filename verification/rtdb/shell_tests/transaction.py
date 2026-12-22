@@ -2350,12 +2350,12 @@ class TransactionShellTests(ShellCase):
              "let part = lower_part(Verb::AdmitPublicationPart, target, part, 0)?;"),
             ("publication routing passes the admitted target to the local call",
              "local(call, target, body, wire_bytes)", "local(call, publication_target(&None)?, body, wire_bytes)"),
-            ("static Publish input and rebound refusals are definite",
-             ".map_err(|reason| refusal(Verb::Publish, reason, false))?;",
-             ".map_err(publish_refusal)?;"),
-            ("unknown publication targets retain their definite routing refusal",
-             "if static_error { error } else { unsettled_write_status(error) }",
-             "unsettled_write_status(error)"),
+            ("every hosted Publish check before the receipt lookup leaves the key unsettled",
+             "self.publish_order(&target, request, tag).await.map_err(unsettled_write_status)?;",
+             "self.publish_order(&target, request, tag).await?;"),
+            ("the shared writer classifies publication routing failures before handoff",
+             "right, route.purpose).await\n            .map_err(|error| status_before_handoff(verb, error))?;",
+             "right, route.purpose).await?;"),
         ):
             self.check_rejected_replacements("staged-publication", law, original, (replacement,))
 
@@ -2377,10 +2377,10 @@ class TransactionShellTests(ShellCase):
             ("self.require_publication_order(admission).await?;",),
         )
         self.check_rejected_replacements(
-            "staged-publication", "paged Publish routes by the serving writer and preserves early typed failures",
-            "self.writer(&admitted, &target.name, None, Right::Write, WriterPurpose::Serving).await.map_err(publish_route_failure)?",
+            "staged-publication", "paged Publish routes by the serving writer and leaves its key unsettled on early failures",
+            "self.writer(&admitted, &target.name, None, Right::Write, WriterPurpose::Serving).await.map_err(before)?",
             (
-                "self.writer(&admitted, &target.name, target.writer_epoch, Right::Write, WriterPurpose::Serving).await.map_err(publish_route_failure)?",
+                "self.writer(&admitted, &target.name, target.writer_epoch, Right::Write, WriterPurpose::Serving).await.map_err(before)?",
                 "self.writer(&admitted, &target.name, None, Right::Write, WriterPurpose::Serving).await?",
             ),
         )
@@ -2643,7 +2643,7 @@ class TransactionShellTests(ShellCase):
              "self.publish_scope(writer.epoch.0).await?;\n        self.check_reader_authority().await.map_err(publish_refusal)?;",
              "self.check_reader_authority().await.map_err(publish_refusal)?;"),
             ("hosted Publish bounds and admits the terminal part before queueing it with the manifest",
-             "lower_part(Verb::Publish, &target, part, wire_bytes)", "lower_part(Verb::Publish, &target, part, 0)"),
+             "lower_part(Verb::Publish, target, part, wire_bytes)", "lower_part(Verb::Publish, target, part, 0)"),
             ("hosted Publish bounds and admits the terminal part before queueing it with the manifest",
              "id, manifest, terminal.as_ref(), within", "id, manifest, None, within"),
             ("hosted Publish forwards the admitted terminal part unchanged to the writer",
@@ -3909,10 +3909,10 @@ class TransactionShellTests(ShellCase):
              "proto::AdmitPublicationPartReply, CheckedRequestCodec::default())",
              ("proto::AdmitPublicationPartReply, ProstCodec::default())",)),
             ("publication ingress uses the write frame codec for stage and both publish forms",
-             "proto::SubmitReply, CheckedRequestCodec::default())",
+             "proto::SubmitReply, KeyedRequestCodec::default())",
              ("proto::SubmitReply, ProstCodec::default())",)),
             ("publication ingress uses the write frame codec for stage and both publish forms",
-             "server_streaming, request, move |request: Request<proto::PublishRequest>| async move { service.publish_pages(request).await },\n                CheckedRequestCodec::default()",
+             "server_streaming, request, move |request: Request<proto::PublishRequest>| async move { service.publish_pages(request).await },\n                KeyedRequestCodec::default()",
              ("server_streaming, request, move |request: Request<proto::PublishRequest>| async move { service.publish_pages(request).await },\n                ProstCodec::default()",)),
             ("the relay surfaces the rejected input after the preceding admitted replies",
              "if let Ok(error) = failed_input.try_recv() {\n                Err(error)?;",

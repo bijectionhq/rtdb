@@ -62,7 +62,7 @@ mod publication;
 mod change_feed;
 pub(crate) use change_feed::FeedPort;
 use change_feed::AttachedChanges;
-pub(super) use publication::{PublicationTarget, publish_route_failure, target as publication_target};
+pub(super) use publication::{PublicationTarget, target as publication_target};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WriterPurpose {
@@ -1175,7 +1175,8 @@ impl WriteCall {
     /// fixes an error refusal of a Submit as definitely not applied ([`crate::protocol::status::effect_for`]), so it is
     /// where the pins armed on the submission settle as its refusal settles them, and its key is fenced
     /// ([`Self::settled_effect`]). An ambiguous error (`MayHaveApplied`) settles nothing: the pins wait for a definite
-    /// answer to a retry under the same key.
+    /// answer to a retry under the same key, or for their fence. A refusal raised before the writer compares the key's
+    /// receipt is ambiguous, whatever its reason.
     async fn submit_bound(
         &self, writer: WriterBinding, order: SubmitOrder,
         decided: tokio::sync::oneshot::Sender<rtdb_typed::submit::Decided>,
@@ -1223,36 +1224,46 @@ impl WriteCall {
         decided: tokio::sync::oneshot::Sender<rtdb_typed::submit::Decided>,
         work: Option<SubmitWork>, fence_actor: Option<rtdb_typed::fence::FenceActor>,
     ) -> Outcome<SubmitResult> {
+        use crate::protocol::status::{indeterminate_submit, reason_for_anomaly};
+
         let basis_generation = order.basis;
         let expected_epochs = order.epochs;
-        let mut transaction = order.transaction.map_err(|error| match error {
-            DataSubmitError::RequiresOrderedControl => Reason::Unsupported(proto::refusal::Unsupported { feature: "ordered-control".into() }),
-            DataSubmitError::EnvelopeExceeded => Reason::AppendEnvelopeExceeded(proto::Empty {}),
-            DataSubmitError::UnitIdTooShort => Reason::UnitIdTooShort(proto::Empty {}),
-            DataSubmitError::Malformed(_) => Reason::IncompleteHistory(proto::Empty {}),
-        })?;
-        let (visibility, write_admission) = self.submit_admission(transaction.required_rights(), order.client_admission_tag)?;
-        let fences = std::mem::take(&mut transaction.fences);
-        let mut submit = transaction.bind(writer.db_log);
-        submit.resolve_literal_unions();
-        let turn = order.turn?;
-        if visibility.bound_authority() != rtdb_value::labels::BoundAuthority::Write
-            && !rtdb_typed::submit::erases_only(&submit.ops, submit.alternative.as_ref())
-        {
-            return Err(Reason::Unauthorized(Default::default()));
-        }
-        // A fence write acts in the lineage its stable actor owns; a principal without one writes no fence.
-        let fence_actor = match (&submit.fence_lineage, fence_actor) {
-            (Some(_), None) => return Err(Reason::NoStableActor(proto::Empty {})),
-            (Some(_), actor) => actor,
-            (None, _) => None,
+        let admit = || -> Outcome<_> {
+            let mut transaction = order.transaction.map_err(|error| match error {
+                DataSubmitError::RequiresOrderedControl => Reason::Unsupported(proto::refusal::Unsupported { feature: "ordered-control".into() }),
+                DataSubmitError::EnvelopeExceeded => Reason::AppendEnvelopeExceeded(proto::Empty {}),
+                DataSubmitError::UnitIdTooShort => Reason::UnitIdTooShort(proto::Empty {}),
+                DataSubmitError::Malformed(_) => Reason::IncompleteHistory(proto::Empty {}),
+            })?;
+            let (visibility, write_admission) = self.submit_admission(transaction.required_rights(), order.client_admission_tag)?;
+            let fences = std::mem::take(&mut transaction.fences);
+            let mut submit = transaction.bind(writer.db_log);
+            submit.resolve_literal_unions();
+            let turn = order.turn?;
+            if visibility.bound_authority() != rtdb_value::labels::BoundAuthority::Write
+                && !rtdb_typed::submit::erases_only(&submit.ops, submit.alternative.as_ref())
+            {
+                return Err(Reason::Unauthorized(Default::default()));
+            }
+            // A fence write acts in the lineage its stable actor owns; a principal without one writes no fence.
+            let fence_actor = match (&submit.fence_lineage, fence_actor) {
+                (Some(_), None) => return Err(Reason::NoStableActor(proto::Empty {})),
+                (Some(_), actor) => actor,
+                (None, _) => None,
+            };
+            let every = submit.all_guards().filter_map(|guard| guard.predicate()).any(|predicate| predicate.every_place());
+            let span = self.span_for_guard(every)?;
+            Ok((visibility, write_admission, fences, submit, turn, fence_actor, span))
+        };
+        // The writer has not compared the key's receipt, so these refusals settle neither the key nor its armed pins.
+        let (visibility, write_admission, fences, submit, turn, fence_actor, span) = match admit() {
+            Ok(admitted) => admitted,
+            Err(reason) => return Ok(indeterminate_submit(reason)),
         };
         let epoch = self.writer_epoch.unwrap_or(writer.epoch.0);
         let grant = submit_grant(&self.principal);
         let within = submit.within;
         let reserve_dedicated_turn_before = order.reserve_dedicated_turn_before;
-        let every = submit.all_guards().filter_map(|guard| guard.predicate()).any(|predicate| predicate.every_place());
-        let span = self.span_for_guard(every)?;
         let options = rtdb_tx::adapter::AdapterSubmitOptions {
             is_writer_bound: self.writer_epoch.is_some(),
             serving_scope: (basis_generation.is_some() || self.writer_epoch.is_some()).then(|| rtdb_tx::adapter::SubmitScope {
@@ -1279,7 +1290,6 @@ impl WriteCall {
                 epoch, principal, submit, seal, grant,
                 visibility, turn, work, options, fences, order.custody_edep, write_admission, self.descendant_reader.clone(), &self.cancellation,
             ).await;
-        use crate::protocol::status::{indeterminate_submit, reason_for_anomaly};
         let (receipt, exact) = match result {
             Ok(answer) => answer,
             Err(error) => {
@@ -1518,13 +1528,15 @@ impl WriteCall {
         &self, writer: WriterBinding, order: SubmitOrder, decided: tokio::sync::oneshot::Sender<rtdb_typed::submit::Decided>,
         fence_actor: Option<rtdb_typed::fence::FenceActor>,
     ) -> SubmitAnswer {
+        // An unauthorized caller learns its reason and that the key is unsettled, never whether a receipt exists.
+        let unsettled = |reason| SubmitAnswer { outcome: Ok(crate::protocol::status::indeterminate_submit(reason)), work: None };
         if let Err(reason) = self.check_reader_authority().await {
-            return SubmitAnswer { outcome: Err(reason), work: None };
+            return unsettled(reason);
         }
         if let Ok(transaction) = &order.transaction
             && let Err(reason) = self.authorize_submit(transaction.required_rights())
         {
-            return SubmitAnswer { outcome: Err(reason), work: None };
+            return unsettled(reason);
         }
         let basis = if order.report_work {
             self.attachment().admitted_feed_head().await.ok().map(|head| InflightBasis::of(&head))

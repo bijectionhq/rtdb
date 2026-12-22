@@ -37,7 +37,7 @@ use std::{
     time::Duration,
 };
 
-use futures::{Stream, StreamExt, stream::BoxStream};
+use futures::{Stream, StreamExt, TryStreamExt as _, stream::BoxStream};
 use prost::Message;
 use rtdb_adapter_api::{DataClient, data_paths};
 use rtdb_auth::{AnswerRelease, Right};
@@ -56,7 +56,7 @@ use crate::protocol::{
     proto::{self, SubmitRequest, refusal::Reason},
     status::{
         cancelled_status, forbidden_status, internal_status, read_status, status_from_anomaly,
-        RefusalVerbExt as _, status_from_external, status_from_refusal, unmet_requirement_status, unsettled_write_status, unavailable_status, unsupported_status,
+        RefusalVerbExt as _, status_before_handoff, status_from_external, status_from_refusal, unmet_requirement_status, unsettled_write_status, unavailable_status, unsupported_status,
     },
 };
 use rtdb_auth::chain::ChainAdmission;
@@ -82,7 +82,7 @@ use tonic_prost::ProstCodec;
 use tower::Service;
 
 use super::adapter::{AdapterIngress, Call, FeedPort, Serves, FollowerFanout, PublicationTarget, ReadCall, ReadIndexRouting, ReaderTarget, Reading, WriteCall, WriterPurpose, WriterTarget, publication_target};
-use crate::protocol::decode::data::{DecodedChangesOpen, DecodedSealedChanges, DecodedEraseStatus, DecodedHandoff, DecodedPinFeed, DecodedPlanJoinOrder, DecodedRaiseFloor, DecodedRead, DecodedReadIndex, DecodedReleaseFeedPin, ReadCodec, ReadFrame, CheckedRequestCodec, require_read_request_budget};
+use crate::protocol::decode::data::{DecodedChangesOpen, DecodedSealedChanges, DecodedEraseStatus, DecodedHandoff, DecodedPinFeed, DecodedPlanJoinOrder, DecodedRaiseFloor, DecodedRead, DecodedReadIndex, DecodedReleaseFeedPin, ReadCodec, ReadFrame, CheckedRequestCodec, KeyedRequestCodec, require_read_request_budget};
 use rtdb_adapter_api::typed::ReadAt;
 use rtdb_adapter_api::typed::planning::{PlanSelector, plan_join_order_answer_to_wire};
 
@@ -206,8 +206,11 @@ impl AdmittedRoutes for DataService {
         }
     }
 
-    fn refusal(status: Status) -> Status {
-        status_from_external(status, RefusalEffect::NotApplied)
+    fn refusal(path: &str, status: Status) -> Status {
+        match Verb::from_path(path) {
+            Some(verb) => status_before_handoff(verb, status),
+            None => status_from_external(status, RefusalEffect::NotApplied),
+        }
     }
 }
 
@@ -829,12 +832,6 @@ impl DataService {
 
     fn require_features(&self, metadata: &MetadataMap) -> Result<(), Status> {
         require_features(metadata, self.supports_owner_feeds(), self.family_member_routing().is_some(), self.supports_owner_counters())
-    }
-
-    /// The requirements of a write under a retry key. They are judged before the key's receipt is read, so a refusal
-    /// leaves open whether an earlier attempt under the key was applied.
-    pub(super) fn require_keyed_write_features(&self, metadata: &MetadataMap) -> Result<(), Status> {
-        self.require_features(metadata).map_err(unsettled_write_status)
     }
 
     pub(super) fn admit_controls(&self, metadata: &MetadataMap, acquire_scan_permit: bool) -> Result<RequestControls, Status> {
@@ -2071,13 +2068,20 @@ impl DataService {
         ).await
     }
 
-    /// One submit session. Its first request fixes the session's database and requested writer epoch.
-    /// The serving writer compares retained receipts before admitting that epoch for fresh work.
+    /// One submit session, whose definite answers travel only in a `SubmitReply`. A `Status` here or on its stream was
+    /// raised without comparing the receipt of the caller's key, so it leaves that key unsettled and keeps its reason.
     async fn submit(&self, request: Request<Streaming<SubmitRequest>>) -> Result<Response<Replies<proto::SubmitReply>>, Status> {
+        let replies = self.submit_session(request).await.map_err(unsettled_write_status)?;
+        Ok(replies.map(|replies| replies.map_err(unsettled_write_status).boxed()))
+    }
+
+    /// The first request fixes the session's database and requested writer epoch.
+    /// The serving writer compares retained receipts before admitting that epoch for fresh work.
+    async fn submit_session(&self, request: Request<Streaming<SubmitRequest>>) -> Result<Response<Replies<proto::SubmitReply>>, Status> {
         if rtdb_effects::buggify!("adapter_server.data.yield_before_submit", 100_000) {
             rtdb_effects::yield_now().await;
         }
-        self.require_keyed_write_features(request.metadata())?;
+        self.require_features(request.metadata())?;
         let admitted = Admitted::of(&request)?;
         let controls = self.admit_controls(request.metadata(), false)?;
         let deadline = controls.deadline;
@@ -2115,18 +2119,17 @@ impl DataService {
                     }
                     target => target,
                 };
-                match target.map_err(|error| status_from_anomaly(error.with_prior_use_unknown(), RefusalEffect::MayHaveApplied))? {
-                    WriterTarget::Local { catalog, hold } => self.attachment(&admitted, &catalog, Some(hold)).map_err(unsettled_write_status)?,
+                match target.map_err(pre)? {
+                    WriterTarget::Local { catalog, hold } => self.attachment(&admitted, &catalog, Some(hold))?,
                     WriterTarget::Peer(peer) => return self.relay_submit(admitted, peer, metadata, first, requests, deadline).await,
                 }
             }
-            None => self.attachment(&admitted, &name, None).map_err(unsettled_write_status)?,
+            None => self.attachment(&admitted, &name, None)?,
         };
         let mut call = self.unbound(&admitted, writer_epoch).bind(database, needed).map_err(pre)?;
         let fence_actor = self.fence_actor(&admitted);
         let first_digest = rtdb_adapter_api::evidence::member_read::message_digest(&first);
-        let binding = Ok(run(&admitted, call.bind_submit_writer(), RefusalEffect::MayHaveApplied).await?
-            .map_err(|error| status_from_anomaly(error.with_prior_use_unknown(), RefusalEffect::MayHaveApplied))?);
+        let binding = Ok(run(&admitted, call.bind_submit_writer(), RefusalEffect::MayHaveApplied).await?.map_err(pre)?);
         let database = Arc::clone(call.database());
         let mut session = verbs::SubmitSession::new(binding);
         let service = self.clone();
@@ -2191,7 +2194,7 @@ impl DataService {
         &self, admitted: Admitted, peer: CellChannel, metadata: MetadataMap, first: SubmitRequest,
         mut requests: Streaming<SubmitRequest>, deadline: Option<Tick>,
     ) -> Result<Response<Replies<proto::SubmitReply>>, Status> {
-        let mut client = relay_to_peer(peer).await.map_err(unsettled_write_status)?;
+        let mut client = relay_to_peer(peer).await?;
         let (input_failure, mut failed_input) = tokio::sync::oneshot::channel();
         let forwarded = async_stream::stream! {
             yield first;
@@ -2353,7 +2356,8 @@ crate::dispatch::http_service!(DataService);
 impl DataService {
     fn dispatch(&self, request: http::Request<Body>) -> crate::dispatch::HttpReply {
         if let Err(status) = rtdb_grpc::router::require_egress(request.extensions()) {
-            return Box::pin(async move { Ok(Self::refusal(status).into_http()) });
+            let refused = Self::refusal(request.uri().path(), status);
+            return Box::pin(async move { Ok(refused.into_http()) });
         }
         let service = self.clone();
         match request.uri().path() {
@@ -2380,11 +2384,11 @@ impl DataService {
                     proto::AdmitPublicationPartReply, CheckedRequestCodec::default())
             }
             data_paths::PUBLISH => {
-                unary_route!(service, request, publish, proto::PublishRequest, proto::SubmitReply, CheckedRequestCodec::default())
+                unary_route!(service, request, publish, proto::PublishRequest, proto::SubmitReply, KeyedRequestCodec::default())
             }
             data_paths::PUBLISH_PAGES => streaming_route!(
                 server_streaming, request, move |request: Request<proto::PublishRequest>| async move { service.publish_pages(request).await },
-                CheckedRequestCodec::default(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)
+                KeyedRequestCodec::default(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)
             ),
             data_paths::ABANDON => unary_route!(service, request, abandon, proto::AbandonRequest, proto::AbandonReply),
             data_paths::READ_INDEX => unary_route!(service, request, read_index, proto::ReadIndexRequest, proto::ReadIndexReply),
@@ -2715,6 +2719,36 @@ mod tests {
                 rtdb_wire::grpc::decode_status_anomaly(&unsettled).unwrap().effect(),
                 rtdb_value::error::OutcomeEffect::MayHaveApplied,
             );
+        }
+    }
+
+    #[test]
+    fn admission_leaves_only_a_keyed_write_unsettled_and_keeps_its_reason() {
+        use rtdb_value::error::{Overload, OutcomeEffect};
+        let refusals = [
+            rtdb_wire::grpc::anomaly(Anomaly::overloaded(Overload::Connections, "The concurrent-call limit is reached")),
+            Status::unavailable("The listener is stopping"),
+            Status::unauthenticated("Pool requests require their own credentials"),
+        ];
+        for error in refusals {
+            let reason = crate::protocol::status::decode_status_refusal(&status_from_external(error.clone(), RefusalEffect::NotApplied))
+                .unwrap().reason;
+            for (path, expected) in [
+                (data_paths::SUBMIT, proto::refusal::Effect::MayHaveApplied),
+                (data_paths::PUBLISH, proto::refusal::Effect::MayHaveApplied),
+                (data_paths::PUBLISH_PAGES, proto::refusal::Effect::MayHaveApplied),
+                (data_paths::ADMIT_PUBLICATION_PART, proto::refusal::Effect::NotApplied),
+                (data_paths::READ, proto::refusal::Effect::NotApplied),
+            ] {
+                let refused = DataService::refusal(path, error.clone());
+                assert_eq!(refused.code(), error.code(), "{path}");
+                let refusal = crate::protocol::status::decode_status_refusal(&refused).unwrap();
+                assert_eq!(refusal.effect(), expected, "{path}");
+                assert_eq!(refusal.reason, reason, "{path}");
+                if let Some(anomaly) = rtdb_wire::grpc::decode_status_anomaly(&refused) {
+                    assert_eq!(anomaly.effect() == OutcomeEffect::MayHaveApplied, expected == proto::refusal::Effect::MayHaveApplied, "{path}");
+                }
+            }
         }
     }
 

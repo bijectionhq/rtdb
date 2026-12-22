@@ -105,7 +105,7 @@ impl AdmittedRoutes for CellService {
         }
     }
 
-    fn refusal(status: Status) -> Status {
+    fn refusal(_path: &str, status: Status) -> Status {
         status_from_external(status, RefusalEffect::NotApplied)
     }
 }

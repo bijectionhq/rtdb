@@ -1,8 +1,16 @@
 //! Publication-part admission and publication delivery at the data service.
 
 use super::*;
-use crate::data::adapter::publish_route_failure;
 use crate::protocol::{decode_client_admission_tag, decode_generation_lease};
+use rtdb_typed::generation_floor::GenerationLease;
+use rtdb_value::admission::ClientAdmissionTag;
+
+/// A Publish or PublishPages admitted for routing, with the options its transport decodes.
+struct PublishCall {
+    request: UnaryRequest<proto::PublishRequest>,
+    tag: Option<ClientAdmissionTag>,
+    lease: Option<GenerationLease>,
+}
 
 impl DataService {
     async fn publication<R: Message, T, L, P>(
@@ -15,7 +23,7 @@ impl DataService {
         P: Future<Output = Result<Response<T>, Status>> + Send,
     {
         let wire_bytes = request.body.encoded_len();
-        let target = publication_target(target(&request.body))?;
+        let target = publication_target(target(&request.body)).map_err(|error| status_before_handoff(verb, error))?;
         let route = WriterRoute {
             name: target.name.clone(),
             epoch: if verb == Verb::Publish { None } else { target.writer_epoch },
@@ -42,11 +50,19 @@ impl DataService {
         ).await
     }
 
+    /// Admission precedes the writer's receipt comparison, so its refusals leave the publication's key unsettled.
+    fn admit_publish(&self, verb: Verb, request: Request<proto::PublishRequest>) -> Result<PublishCall, Status> {
+        let admit = || -> Result<PublishCall, Status> {
+            let request = self.unary_request(request, UnaryBudget::Message(32))?;
+            let tag = decode_client_admission_tag(request.body.client_admission_tag.as_ref())?;
+            let lease = decode_generation_lease(&request.body.generation_lease)?;
+            Ok(PublishCall { request, tag, lease })
+        };
+        admit().map_err(|error| status_before_handoff(verb, error))
+    }
+
     pub(super) async fn publish(&self, request: Request<proto::PublishRequest>) -> Result<Response<proto::SubmitReply>, Status> {
-        self.require_keyed_write_features(request.metadata())?;
-        let tag = decode_client_admission_tag(request.get_ref().client_admission_tag.as_ref())?;
-        let request = self.unary_request(request, UnaryBudget::Message(32))?;
-        let lease = decode_generation_lease(&request.body.generation_lease)?;
+        let PublishCall { request, tag, lease } = self.admit_publish(Verb::Publish, request)?;
         self.publication(Verb::Publish, request, |body| &body.target,
             move |call, target, body, _| async move { call.publish_parts(target, body, tag, lease).await },
             |mut client, request| async move { client.publish(request).await },
@@ -54,17 +70,14 @@ impl DataService {
     }
 
     pub(super) async fn publish_pages(&self, request: Request<proto::PublishRequest>) -> Result<Response<Replies<proto::PublicationReplyPage>>, Status> {
-        self.require_keyed_write_features(request.metadata())?;
-        let UnaryRequest { admitted, metadata, body, controls, .. } =
-            self.unary_request(request, UnaryBudget::Uncharged)?;
-        let tag = decode_client_admission_tag(body.client_admission_tag.as_ref())?;
-        let charged = charge(admitted.memory(), body.encoded_len(), 32)?;
-        let lease = decode_generation_lease(&body.generation_lease)?;
-        let target = publication_target(&body.target)?;
+        let PublishCall { request, tag, lease } = self.admit_publish(Verb::PublishPages, request)?;
+        let UnaryRequest { admitted, metadata, body, _charge: charged, controls } = request;
+        let before = |error| status_before_handoff(Verb::PublishPages, error);
+        let target = publication_target(&body.target).map_err(before)?;
         let effect = relay_effect(Verb::PublishPages);
         let deadline = controls.deadline;
         let pages: Replies<proto::PublicationReplyPage> =
-            match self.writer(&admitted, &target.name, None, Right::Write, WriterPurpose::Serving).await.map_err(publish_route_failure)? {
+            match self.writer(&admitted, &target.name, None, Right::Write, WriterPurpose::Serving).await.map_err(before)? {
                 Placed::Here(mut call, held) => {
                     let digest = rtdb_adapter_api::evidence::member_read::message_digest(&body);
                     call.descendant_reader = self.family_subjects()

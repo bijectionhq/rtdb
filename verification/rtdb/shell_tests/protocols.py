@@ -52,7 +52,7 @@ class ProtocolsShellTests(ShellCase):
             ("Data decodes the first tag before routing",
              "let first_decoded = DecodedSubmit::decode(&first, first_wire_bytes)?;", ""),
             ("Publish validates the tag before both entry points route",
-             "let tag = decode_client_admission_tag(body.client_admission_tag.as_ref())?;", "let tag = None;"),
+             "let tag = decode_client_admission_tag(request.body.client_admission_tag.as_ref())?;", "let tag = None;"),
             ("Publish compares the client's tag commitment before any fresh effect",
              "custody_edep, client_admission_tag.as_ref().map(ClientAdmissionTag::commitment),", "custody_edep, None,"),
             ("only the original tag permits a committed publication replay",

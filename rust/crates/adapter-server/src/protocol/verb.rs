@@ -117,6 +117,17 @@ verbs! {
 }
 
 impl Verb {
+    /// The verb of a gRPC path, by its method name.
+    pub(crate) fn from_path(path: &str) -> Option<Self> {
+        path.rsplit_once('/').and_then(|(_, method)| Self::from_method(method))
+    }
+
+    /// Whether this verb orders a write under the caller's retry key. The effect of its refusal covers every attempt
+    /// under that key, so only a writer that compared the key's receipt can answer NOT_APPLIED.
+    pub fn is_keyed_write(self) -> bool {
+        matches!(self, Self::Submit | Self::Publish | Self::PublishPages)
+    }
+
     /// Whether this verb can mutate durable state.
     pub fn is_mutating(self) -> bool {
         matches!(

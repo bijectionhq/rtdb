@@ -113,7 +113,7 @@ impl AdmittedRoutes for AdminService {
         }
     }
 
-    fn refusal(status: Status) -> Status {
+    fn refusal(_path: &str, status: Status) -> Status {
         status_from_external(status, RefusalEffect::NotApplied)
     }
 }

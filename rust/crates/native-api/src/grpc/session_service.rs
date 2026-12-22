@@ -442,7 +442,7 @@ impl AdmittedRoutes for NativeService {
         }
     }
 
-    fn refusal(status: Status) -> Status {
+    fn refusal(_path: &str, status: Status) -> Status {
         status::map_status(status)
     }
 }

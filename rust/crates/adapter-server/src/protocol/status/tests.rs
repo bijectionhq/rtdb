@@ -358,7 +358,8 @@ fn every_reason_and_verb_sets_a_non_unspecified_effect_and_round_trips_through_s
             let ended_submit = *verb == Verb::Submit && matches!(reason, Reason::GenerationEnded(_));
             let pre = Refusal::for_verb(*verb, reason.clone(), false);
             assert_eq!(pre.reason.as_ref(), Some(reason));
-            assert_eq!(pre.effect(), if ended_submit { Effect::MayHaveApplied } else { Effect::NotApplied });
+            // Nothing compared the key's receipt, so no reason settles an earlier attempt under it.
+            assert_eq!(pre.effect(), if verb.is_keyed_write() { Effect::MayHaveApplied } else { Effect::NotApplied });
 
             // After hand-off: read verbs stay NotApplied; mutating verbs mark ambiguous reasons MayHaveApplied.
             let post = Refusal::for_verb(*verb, reason.clone(), true);
