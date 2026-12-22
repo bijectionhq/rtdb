@@ -311,7 +311,7 @@ impl LifecyclePipeline for BasePipeline {
         let ForkRequest::Position { log, observed, version, .. } = request else {
             return Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED, "An aligned runtime cannot compose a certified fork"));
         };
-        let stream = aligned_fork_stream(log, &observed.head.value).await?;
+        let stream = aligned_fork_stream(log, observed).await?;
         stream.own_lsn(version)
     }
 
@@ -357,7 +357,8 @@ fn unreadable_stream() -> Anomaly {
     Anomaly::from_code(crate::errors::STREAM_COORDINATES, "The parent's stream map is unreadable; retry")
 }
 
-async fn aligned_fork_stream(log: &DatabaseLog, head: &Head) -> Result<FrameCoordinates> {
+async fn aligned_fork_stream(log: &DatabaseLog, observed: &HeadObservation) -> Result<FrameCoordinates> {
+    let head = &observed.head.value;
     let root = match head {
         Head::Cold(image) => Some(&image.root),
         Head::End { root, .. } => root.as_ref(),
@@ -370,13 +371,18 @@ async fn aligned_fork_stream(log: &DatabaseLog, head: &Head) -> Result<FrameCoor
             // A regional replacement's stream is aligned at its certified cut from its birth.
             ColdRoot::Imported(imported) => FrameCoordinates::aligned_at(Lsn(0), imported.birth_version())
                 .map_err(|_| unreadable_stream()),
-            ColdRoot::Fork(_) | ColdRoot::Empty { .. } => Ok(FrameCoordinates::default()),
+            ColdRoot::Fork(fork) => fork.line().map_err(|_| unreadable_stream()),
+            ColdRoot::Empty { .. } => Ok(FrameCoordinates::default()),
         };
     }
     let Some(segment) = head.segment() else { return Ok(FrameCoordinates::default()) };
     let newest = log.segments.query(&segment).await.map_err(log_error)?.commit;
     if newest < segment.genesis.base {
-        return Ok(FrameCoordinates::default());
+        // A writer that woke and committed nothing. The signed birth fixes the line of the database for good.
+        return match observed.birth(&log.db).map_err(log_error)? {
+            Some(birth) => birth.version_line(log.facts()),
+            None => Ok(FrameCoordinates::default()),
+        };
     }
     let page = log.segments.read(&segment, newest, 1).await.map_err(log_error)?;
     let proof = rtdb_log::segment_log::commitment::verify_opening(&segment, &page, newest, log.verifier.replication())?;

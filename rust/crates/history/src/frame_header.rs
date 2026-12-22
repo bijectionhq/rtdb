@@ -221,8 +221,8 @@ pub struct FrameAddress {
 }
 
 impl FrameAddress {
-    /// A fork child's birth frame at `at`. The child is born at N = 1 with its versions at its log positions
-    /// (SHARD-v1 §8), so its first frame is home's at version `at`.
+    /// Home's frame at `at` on a line whose versions are its log positions, as in a new database and every fork of one. A
+    /// child of a line that an import began starts above its log position, so a birth takes its address from its root.
     pub fn birth(at: Lsn) -> Self {
         FrameCoordinates::default().address(at).expect("A zero offset fits every log position")
     }

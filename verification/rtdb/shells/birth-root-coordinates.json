@@ -12,7 +12,89 @@
         "the placed birth refuses a cut beyond the line time at the root (\u00a75.0)": "cut\\.system_time > root\\.time\\)\\s*\\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::FORK_PAST_ROOT,",
         "a cut below the birth root in time and version order caps through the root version (\u00a75.0)": "let cap = cut\\s*\\.filter\\(\\|cut\\| \\(cut\\.system_time, cut\\.basis\\.version\\(\\)\\) < \\(root\\.time, root\\.version\\) \\|\\| valid_time\\.is_some\\(\\)\\)\\s*\\.map\\(\\|cut\\| ForkCap \\{\\s*at: root\\.version\\.0,\\s*position: cut\\.basis\\.position\\(\\),\\s*system_time: effective_cap\\.unwrap_or\\(cut\\.system_time\\),\\s*valid_time,?\\s*\\}\\)",
         "a single-root fork delegates with the aligned version and parent time (\u00a75.0)": "Self::fork_child_at_root\\(parent, parent_id, child, Lsn\\(at\\), BirthRoot \\{ version: Version\\(at\\), time: parent\\.head\\(\\)\\.system_time \\}, cut, None, edge, limits\\)",
-        "the child head advances at the physical position and root time (\u00a75.0a)": "meta\\.advance\\(Cut \\{ basis: Basis::new\\(child, at\\.0\\), system_time: root\\.time \\}\\)"
+        "the child head stands at the version of its root and the root's time (\u00a75.0a)": "meta\\.advance\\(Cut \\{ basis: Basis::new\\(child, root\\.version\\.0\\), system_time: root\\.time \\}\\)",
+        "a filtered birth holds its rows at the version of its root": "Some\\(edge\\)\\s*if\\s*self\\.filtered_birth_census\\(\\)\\.is_some\\(\\)\\s*=>\\s*edge\\.frontier,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/fork_child.rs"
+      ],
+      "require": {
+        "a fork's edge names the log position and the version of its root": "if\\s*\\(edge\\.through,\\s*edge\\.frontier\\)\\s*!=\\s*\\(at,\\s*root\\.version\\)\\s*\\{\\s*return\\s*Err\\(",
+        "a version below the root of a fork is told by the version of that root": "self\\.birth_root_version\\(\\)\\s*==\\s*Some\\(version\\)\\s*\\&\\&\\s*self\\.inherited_birth_version\\(\\)\\.is_some_and\\(\\|cut\\|\\s*cut\\s*<\\s*version\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/lineage.rs"
+      ],
+      "require": {
+        "materialization closes a birth edge at the version of its root": "self\\.caps\\.is_empty\\(\\)\\s*\\&\\&\\s*self\\.birth_edge\\(\\)\\.is_some_and\\(\\|edge\\|\\s*edge\\.frontier\\.0\\s*<=\\s*at\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/settlement.rs"
+      ],
+      "require": {
+        "a settlement drops a birth edge at the version of its root": "fn\\s*birth\\(\\&self\\)\\s*\\->\\s*Option<u64>\\s*\\{\\s*self\\.meta\\.fork_edge\\(\\)\\.map\\(\\|edge\\|\\s*edge\\.frontier\\.0\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/replay.rs"
+      ],
+      "require": {
+        "replay localizes a fork's pages once the version of its root is settled": "head\\.meta\\.fork_edge\\(\\)\\.is_some_and\\(\\|edge\\|\\s*edge\\.frontier\\s*<=\\s*materialized\\.at\\)",
+        "a fork genesis stands right after the version its root covers": "frontier:\\s*Version\\(frame_version\\.0\\.checked_sub\\(1\\)\\.ok_or_else\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/catalog/roots.rs"
+      ],
+      "require": {
+        "an inherited birth stands at the version of its registered root": "parent_head\\.catalog\\(\\)\\.reincarnate\\(database_id\\(database\\),\\s*publication\\.frontier\\)\\?[\\s\\S]*?let\\s*tx_id\\s*=\\s*publication\\.frontier\\.tx_id\\(\\)[\\s\\S]*?through:\\s*pin\\.root_lsn,\\s*frontier:\\s*publication\\.frontier,\\s*evidence:\\s*pin\\.root",
+        "a projected birth stands at the version its fork root names": "let\\s*tx_id\\s*=\\s*fork\\.frontier\\.tx_id\\(\\)[\\s\\S]*?meta\\.head\\(\\)\\.basis\\s*!=\\s*Basis::new\\(\\*owner\\.as_bytes\\(\\),\\s*fork\\.frontier\\.0\\)\\s*\\|\\|\\s*catalog\\.at\\(\\)\\s*!=\\s*fork\\.frontier"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/durable_roots.rs"
+      ],
+      "require": {
+        "the line of a child follows both coordinates of its root": "pub\\s*fn\\s*line\\(\\&self\\)\\s*\\->\\s*Result<rtdb_history::frame_header::FrameCoordinates>\\s*\\{\\s*rtdb_history::frame_header::FrameCoordinates::aligned_at\\(Lsn\\(self\\.at\\),\\s*self\\.frontier\\)",
+        "a birth is refused where its parent's root covers another version": "if\\s*fork\\.frontier\\s*!=\\s*frontier\\s*\\{\\s*return\\s*Err\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/runtime.rs"
+      ],
+      "require": {
+        "a parked fork's stream is the line of its birth": "ColdRoot::Fork\\(fork\\)\\s*=>\\s*fork\\.line\\(\\)\\.map_err\\(\\|_\\|\\s*unreadable_stream\\(\\)\\),",
+        "a fork's position is judged on the line that the parent's birth fixed while its new segment is empty": "if\\s*newest\\s*<\\s*segment\\.genesis\\.base\\s*\\{[\\s\\S]*?return\\s*match\\s*observed\\.birth\\(\\&log\\.db\\)\\.map_err\\(log_error\\)\\?\\s*\\{\\s*Some\\(birth\\)\\s*=>\\s*birth\\.version_line\\(log\\.facts\\(\\)\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/catalog/roots.rs",
+        "rust/crates/fold-persisted/src/durable_roots.rs",
+        "rust/crates/writer/src/pipeline/fork.rs",
+        "rust/crates/writer/src/runtime.rs",
+        "rust/crates/writer/src/record_protection.rs"
+      ],
+      "forbid": {
+        "no birth takes the log position of its root for a version": "Version\\((?:self|fork|point|publish|publication)\\.(?:at|through)(?:\\.0)?\\)|Version\\(pin\\.root_lsn\\.0\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/head_access.rs"
+      ],
+      "require": {
+        "the version line of an unborn fork is the line of its birth root": "ColdRoot::Fork\\(fork\\)\\s*=>\\s*fork\\.line\\(\\)\\?,"
       }
     }
   ]

@@ -56,7 +56,6 @@ pub const FLUSH_UNSETTLED: Code = Code::new("rtdb/flush-unsettled", Kind::Busy(B
 pub const FORK_BASIS: Code = Code::new("rtdb/fork-basis", Kind::Fault(FaultKind::Internal));
 pub const FORK_CAP_UNCUT: Code = Code::new("rtdb.writer/fork-cap-uncut", Kind::Fault(FaultKind::Internal));
 pub const FORK_CATALOG: Code = Code::new("rtdb/fork-catalog", Kind::Fault(FaultKind::Internal));
-pub const FORK_OFFSET_SOURCE: Code = Code::new("rtdb/fork-offset-source", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const FORK_PARENT: Code = Code::new("rtdb/fork-parent", Kind::Fault(FaultKind::Internal));
 pub const FORK_ROOT_BEHIND: Code = Code::new("rtdb/fork-root-behind", Kind::Fault(FaultKind::Internal));
 pub const FORK_UNCHECKED: Code = Code::new("rtdb/fork-unchecked", Kind::Conflict(ConflictKind::Conflict));

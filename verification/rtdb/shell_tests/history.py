@@ -1571,7 +1571,7 @@ class HistoryShellTests(ShellCase):
              "row_addresses.born(Version(census_cutoff))?", ("row_addresses.clone()",)),
             ("a replacement keeps the id each address was signed under",
              "row_addresses.continued_after(self.index.cut.basis.database_id(), self.index.cut.basis.version())?;\n", ("",)),
-            ("a filtered fork is signed from the first commit of its own log",
+            ("a filtered fork is signed from the first commit after the version of its root",
              "index.row_addresses = index.row_addresses.born(index.cut.basis.version()).unwrap_or_default();\n", ("",)),
             ("no typed row is erased whole, since such an erase signs no address",
              "if erases_typed_row_whole(effect) { return Err(crate::errors::invalid_record()); }", ("",)),
@@ -2238,9 +2238,9 @@ class HistoryShellTests(ShellCase):
             ("a single-root fork delegates with the aligned version and parent time (§5.0)",
              "BirthRoot { version: Version(at), time: parent.head().system_time }",
              "BirthRoot { version: Version(at + 1), time: parent.head().system_time }"),
-            ("the child head advances at the physical position and root time (§5.0a)",
-             "meta.advance(Cut { basis: Basis::new(child, at.0), system_time: root.time })",
-             "meta.advance(Cut { basis: Basis::new(child, at.0), system_time: head.system_time })"),
+            ("the child head stands at the version of its root and the root's time (§5.0a)",
+             "meta.advance(Cut { basis: Basis::new(child, root.version.0), system_time: root.time })",
+             "meta.advance(Cut { basis: Basis::new(child, at.0), system_time: root.time })"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

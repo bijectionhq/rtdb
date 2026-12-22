@@ -10,6 +10,7 @@ use rtdb_catalog::ForkCap;
 use super::{Definitions, Head, HostRegisters, IndexHead, Lineage, Retention};
 
 /// The version frontier and line time of the root a child is born on.
+#[derive(Clone, Copy)]
 pub struct BirthRoot {
     pub version: Version,
     pub time: Timestamp,
@@ -21,16 +22,21 @@ impl DbHead {
         self.birth_edge().map(|edge| edge.through)
     }
 
+    /// The version of the root this fork was born on. Its head stands there until its first commit, whatever the log position.
+    pub fn birth_root_version(&self) -> Option<Version> {
+        self.birth_edge().map(|edge| edge.frontier)
+    }
+
     /// The version selected on the immediate parent's history line when this database was born.
     pub fn inherited_birth_version(&self) -> Option<Version> {
         self.index.lineage.ancestors().first().map(|parent| Version(parent.forked_at))
     }
 
-    /// The last version of this line that its birth took from the parent, zero for a line of its own. A filtered birth numbers
-    /// its line from its own log.
+    /// The last version of this line that its birth took from the parent, zero for a line of its own. A filtered birth
+    /// holds its rows at the version of the root.
     pub fn inherited_through(&self) -> Version {
         match self.birth_edge() {
-            Some(edge) if self.filtered_birth_census().is_some() => Version(edge.through.0),
+            Some(edge) if self.filtered_birth_census().is_some() => edge.frontier,
             Some(_) => self.inherited_birth_version().unwrap_or(Version(0)),
             None => Version(0),
         }
@@ -39,7 +45,7 @@ impl DbHead {
     /// Whether `version` is that of the root this fork started from, while the fork reads only an earlier cut of its parent.
     /// The batch of that version is not in the fork's history, so its time is not the time of the version here.
     pub fn starts_below_root(&self, version: Version) -> bool {
-        self.birth_root_lsn() == Some(Lsn(version.0)) && self.inherited_birth_version().is_some_and(|cut| cut < version)
+        self.birth_root_version() == Some(version) && self.inherited_birth_version().is_some_and(|cut| cut < version)
     }
 
     /// Placed operations replay only this member's own line, starting at its authenticated birth cut.
@@ -126,9 +132,11 @@ impl DbHead {
         Ok(next)
     }
 
-    /// The first frame follows every inherited cut and cap, including on an offset parent.
+    /// The first frame follows the version of the root the child is born on, so no version of the child names a row of its
+    /// parent, also where the parent's versions run ahead of its log. It follows every inherited cut and cap too, which a
+    /// replacement keeps without an edge.
     pub fn fork_line_start(&self, first: Lsn) -> Result<Version> {
-        let inherited = self.inherited_birth_version().filter(|_| self.filtered_birth_census().is_none());
+        let inherited = self.inherited_birth_version().max(self.birth_root_version());
         // Materialization can release every file cap while inherited receipts still refer to the old line.
         let markers = self.index.lineage.inherited_undone.iter().map(|span| Version(span.marker));
         let capped = self.index.lineage.fork_caps().iter().map(|cap| Version(cap.at))
@@ -152,7 +160,7 @@ impl DbHead {
         next
     }
 
-    /// A fork child's fold metadata at the pinned position `at`, from `parent`'s at the pinned root, as of `cut`: the
+    /// A fork child's fold metadata at the pinned root, whose log position and version are both `at`, from `parent`'s at the pinned root, as of `cut`: the
     /// parent's cut the child forks at, at or below `at`, or the root itself when `None`.
     ///
     /// The child carries what describes the rows it inherits: (1) table definitions and custody groups as they stood
@@ -172,7 +180,8 @@ impl DbHead {
         Self::fork_child_at_root(parent, parent_id, child, Lsn(at), BirthRoot { version: Version(at), time: parent.head().system_time }, cut, None, edge, limits)
     }
 
-    /// Builds a fork child at the pinned log position and the root's line time, judging the source image and cut on the root's version line.
+    /// Builds a fork child on the root at log position `at`. Its head stands at the root's version and line time, on which the
+    /// source image and the cut are judged too, and its edge has to name both positions of that root.
     #[allow(clippy::too_many_arguments)]
     pub fn fork_child_at_root(
         parent: &DbHead, parent_id: [u8; 16], child: [u8; 16], at: Lsn, root: BirthRoot, cut: Option<Cut>, effective_cap: Option<Timestamp>, edge: ForkEdge,
@@ -181,7 +190,7 @@ impl DbHead {
         Self::fork_child_at_root_with_valid_time(parent, parent_id, child, at, root, cut, effective_cap, None, edge, limits)
     }
 
-    /// Builds a fork child at the pinned log position, root line time, and optional bitemporal `valid_time` cap.
+    /// [`Self::fork_child_at_root`] with an optional bitemporal `valid_time` cap.
     #[allow(clippy::too_many_arguments)]
     pub fn fork_child_at_root_with_valid_time(
         parent: &DbHead, parent_id: [u8; 16], child: [u8; 16], at: Lsn, root: BirthRoot, cut: Option<Cut>, effective_cap: Option<Timestamp>, valid_time: Option<Timestamp>, edge: ForkEdge,
@@ -253,6 +262,9 @@ impl DbHead {
         let frontier = Basis::new(parent_id, root.version.0);
         if child == parent_id || parent.ancestors().iter().any(|ancestor| ancestor.database_id == child) {
             return Err(Anomaly::from_code(crate::errors::FORK_PAST_ROOT, "A fork cannot reuse its source history"));
+        }
+        if (edge.through, edge.frontier) != (at, root.version) {
+            return Err(Anomaly::from_code(crate::errors::FORK_PAST_PIN, "A fork's edge must name the log position and the version of its root"));
         }
         if head.basis.order(frontier).is_none_or(std::cmp::Ordering::is_gt) {
             return Err(Anomaly::from_code(crate::errors::FORK_PAST_PIN, "The pinned fold must belong to the parent and be covered by its root"));
@@ -355,7 +367,7 @@ impl DbHead {
             fresh_reservations,
         );
         let meta = Head { index: Arc::new(index), rest }.with_limits(limits)?;
-        meta.advance(Cut { basis: Basis::new(child, at.0), system_time: root.time })
+        meta.advance(Cut { basis: Basis::new(child, root.version.0), system_time: root.time })
             .map(|child| child.with_generation_floors(&generation_floors.0))
             .and_then(|child| child.with_inherited_fence_floors([&fence_floors.0]))
             .and_then(|mut child| {
@@ -403,6 +415,11 @@ mod tests {
         ForkEdge { predecessor: SpaceId([1; 32]), through: Lsn(at), frontier: Version(at), evidence: [7; 32] }
     }
 
+    /// The edge to a root whose version runs ahead of its log position.
+    fn offset(at: u64, version: u64) -> ForkEdge {
+        ForkEdge { frontier: Version(version), ..lineage(at) }
+    }
+
     fn parent() -> Result<DbHead> {
         let table = TableRef::new("public", "docs");
         let inventory = crate::catalog::roots::base_inventory();
@@ -420,12 +437,27 @@ mod tests {
     }
 
     #[test]
-    fn birth_root_accepts_a_home_head_above_its_log_position() -> Result<()> {
+    fn a_child_of_an_offset_root_stands_at_its_version_and_goes_on_from_there() -> Result<()> {
         let parent = parent()?;
-        let root = BirthRoot { version: Version(3), time: Timestamp(300) };
-        let child = DbHead::fork_child_at_root(&parent, PARENT, CHILD, Lsn(2), root, None, None, lineage(2), HeadLimits::default())?;
-        assert_eq!(child.head().basis, Basis::new(CHILD, 2));
-        assert_eq!(child.lineage().edge(), Some(lineage(2)));
+        let root = || BirthRoot { version: Version(3), time: Timestamp(300) };
+        let fork = |cut, edge| DbHead::fork_child_at_root(&parent, PARENT, CHILD, Lsn(1), root(), cut, None, edge, HeadLimits::default());
+        let child = fork(None, offset(1, 3))?;
+        assert_eq!(child.head().basis, Basis::new(CHILD, 3), "the rows of version 3 are not hidden until its first commit");
+        assert_eq!((child.birth_root_lsn(), child.birth_root_version()), (Some(Lsn(1)), Some(Version(3))));
+        assert_eq!(child.lineage().edge(), Some(offset(1, 3)));
+        let filtered = |child: DbHead| child.with_filtered_birth_census(crate::census::FilteredBirthCensus {
+            position: 3, time: Timestamp(300), aggregate: parent.census_fold().aggregate().clone(),
+        });
+        for child in [child.clone(), filtered(child), fork(Some(timed(1, 100)), offset(1, 3))?.materialized_through(3)] {
+            assert_eq!(child.fork_line_start(Lsn(2))?, Version(4), "no version of the child names a row of its parent");
+        }
+        let earlier = fork(Some(timed(1, 100)), offset(1, 3))?;
+        assert!(earlier.starts_below_root(Version(3)) && !earlier.starts_below_root(Version(1)), "the batch of version 3 is not in its history");
+        assert_eq!(earlier.materialized_through(1).lineage().fork_depth(), 1, "a log position settles no version");
+        assert_eq!(earlier.materialized_through(3).lineage().fork_depth(), 0);
+        for wrong in [lineage(1), lineage(3), offset(1, 2), offset(1, 4), offset(2, 3)] {
+            assert_eq!(fork(None, wrong).unwrap_err().code, crate::errors::FORK_PAST_PIN);
+        }
         Ok(())
     }
 
@@ -433,7 +465,7 @@ mod tests {
     fn birth_root_caps_a_cut_above_the_log_position_at_the_root_version() -> Result<()> {
         let parent = parent()?;
         let root = BirthRoot { version: Version(5), time: Timestamp(300) };
-        let child = DbHead::fork_child_at_root(&parent, PARENT, CHILD, Lsn(3), root, Some(timed(4, 300)), None, lineage(3), HeadLimits::default())?;
+        let child = DbHead::fork_child_at_root(&parent, PARENT, CHILD, Lsn(3), root, Some(timed(4, 300)), None, offset(3, 5), HeadLimits::default())?;
         assert_eq!(child.check_birth_version(Version(3)).unwrap_err().code, crate::errors::CUT_RETIRED);
         child.check_birth_version(Version(4))?;
         assert_eq!(child.fork_caps(), [ForkCap { at: 5, position: 4, system_time: Timestamp(300), valid_time: None }]);
@@ -461,7 +493,7 @@ mod tests {
     fn birth_root_refuses_a_cut_above_its_version() -> Result<()> {
         let parent = parent()?;
         let root = BirthRoot { version: Version(5), time: Timestamp(300) };
-        let error = DbHead::fork_child_at_root(&parent, PARENT, CHILD, Lsn(3), root, Some(timed(6, 300)), None, lineage(3), HeadLimits::default())
+        let error = DbHead::fork_child_at_root(&parent, PARENT, CHILD, Lsn(3), root, Some(timed(6, 300)), None, offset(3, 5), HeadLimits::default())
             .unwrap_err();
         assert_eq!(error.code, crate::errors::FORK_PAST_ROOT);
         Ok(())
@@ -471,7 +503,7 @@ mod tests {
     fn birth_root_accepts_a_cut_newer_than_home_and_refuses_one_past_the_line_time() -> Result<()> {
         let parent = parent()?;
         let fork = |time| DbHead::fork_child_at_root(
-            &parent, PARENT, CHILD, Lsn(3), BirthRoot { version: Version(5), time: Timestamp(400) }, Some(timed(3, time)), None, lineage(3), HeadLimits::default(),
+            &parent, PARENT, CHILD, Lsn(3), BirthRoot { version: Version(5), time: Timestamp(400) }, Some(timed(3, time)), None, offset(3, 5), HeadLimits::default(),
         );
         assert_eq!(fork(400)?.fork_caps(), [ForkCap { at: 5, position: 3, system_time: Timestamp(400), valid_time: None }]);
         assert_eq!(fork(401).unwrap_err().code, crate::errors::FORK_PAST_ROOT);
@@ -482,7 +514,7 @@ mod tests {
     fn birth_root_refuses_a_home_head_above_its_version() -> Result<()> {
         let parent = parent()?;
         let root = BirthRoot { version: Version(2), time: Timestamp(300) };
-        let error = DbHead::fork_child_at_root(&parent, PARENT, CHILD, Lsn(3), root, None, None, lineage(3), HeadLimits::default()).unwrap_err();
+        let error = DbHead::fork_child_at_root(&parent, PARENT, CHILD, Lsn(2), root, None, None, lineage(2), HeadLimits::default()).unwrap_err();
         assert_eq!(error.code, crate::errors::FORK_PAST_PIN);
         Ok(())
     }
@@ -615,16 +647,17 @@ mod tests {
     }
 
     #[test]
-    fn a_filtered_fork_is_signed_from_the_first_commit_of_its_own_log() -> Result<()> {
+    fn a_filtered_fork_is_signed_from_the_first_commit_of_its_own() -> Result<()> {
         let parent = signed(&parent()?, 14)?;
         let root = BirthRoot { version: Version(14), time: Timestamp(1_400) };
-        let whole = DbHead::fork_child_at_root(&parent, PARENT, CHILD, Lsn(3), root, None, None, lineage(3), HeadLimits::default())?;
+        let whole = DbHead::fork_child_at_root(&parent, PARENT, CHILD, Lsn(3), root, None, None, offset(3, 14), HeadLimits::default())?;
         assert_eq!(whole.index().addresses_signed_from(), Some(Version(15)));
         let filtered = whole.with_filtered_birth_census(crate::census::FilteredBirthCensus {
             position: 14, time: Timestamp(1_400), aggregate: parent.census_fold().aggregate().clone(),
         });
-        assert_eq!(filtered.index().addresses_signed_from(), Some(Version(4)), "its line goes on from position 3");
-        assert_eq!(filtered.inherited_through(), Version(3));
+        assert_eq!(filtered.index().addresses_signed_from(), Some(Version(15)), "its line goes on from the version of its root");
+        assert_eq!(signatures(&filtered)?, (Some(15), vec![]));
+        assert_eq!(filtered.inherited_through(), Version(14));
         Ok(())
     }
 
@@ -699,7 +732,7 @@ mod tests {
         assert_eq!(parent.defined_at(&late), Some(parent.head().basis));
 
         let root = BirthRoot { version: Version(5), time: Timestamp(400) };
-        let child = DbHead::fork_child_at_root(&parent, PARENT, CHILD, Lsn(2), root, Some(timed(2, 300)), None, lineage(2), HeadLimits::default())?;
+        let child = DbHead::fork_child_at_root(&parent, PARENT, CHILD, Lsn(2), root, Some(timed(2, 300)), None, offset(2, 5), HeadLimits::default())?;
 
         assert_eq!(child.defined_at(&TableRef::new("public", "docs")), Some(Basis::new(CHILD, 2)));
         assert_eq!(child.defined_at(&late), None);

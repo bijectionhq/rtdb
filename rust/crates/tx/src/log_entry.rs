@@ -172,8 +172,8 @@ impl RecordLog for SegmentLog {
             }
         };
         let is_empty_loss = birth.forked().is_some_and(|fork| fork.point().is_none());
-        // A fork at an unfiltered point can start above its physical birth position.
-        let placed_at_point = birth.forked().is_some_and(|fork| fork.point().is_some_and(|point| point.filter.is_none()));
+        // A fork starts at the version after its root's, which can lie above the log position.
+        let placed_at_point = birth.forked().is_some_and(|fork| fork.point().is_some());
         let version = coordinates.version(lsn)?.0;
         let at_birth = version == lsn.0 || (placed_at_point && version > lsn.0);
         if !matches!(entry.record, Record::Beacon) || birth.database().0 != self.database.into_bytes()
@@ -892,8 +892,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn every_genesis_is_sealed_at_offset_zero() {
-        use rtdb_history::lineage::{FilterDigest, ForkOrigin, ForkPoint, ForkedBirth};
+    async fn only_a_fork_at_a_point_is_sealed_above_its_log_position() {
+        use rtdb_history::lineage::{FilterDigest, ForkOrigin, ForkPoint, ForkedBirth, fork_filter_digest};
         use rtdb_value::{coord::{Cut, TimedCut}, timestamp::Timestamp};
 
         let database = uuid::Uuid::from_u128(1);
@@ -905,18 +905,25 @@ mod tests {
         log.set_fork_birth(at_point(Some(FilterDigest([5; 32]))), None);
         let entry = || Entry { epoch: WriterEpoch(2), record: Record::Beacon, witnessed: Vec::new(), fork: None, sections: HistoryEntry::default(), coordinates: FrameCoordinates::default() };
         let forked = || GenesisAppend::Forked { catalog, opening: None };
-        // A filtered fork's genesis on a stream with a non-zero offset is refused: its filter is staged at the birth address.
-        for offset in [1, 7] {
+        // A filtered birth without its opening is refused at any offset, before the coordinates are looked at.
+        for offset in [0, 7] {
             let error = log.encode_genesis(Lsn(5), FrameCoordinates::aligned(offset), &mut entry(), &forked()).await.unwrap_err();
             assert_eq!(error.code.name, "rtdb.history/invalid-birth", "offset {offset}");
         }
-        // SHARD-v2 R60 P1 §4: an unfiltered fork child composed from a database of shards starts its line above its birth cap; its
-        // genesis above its log position passes the genesis checks and reaches sealing, which this unprotected log refuses for
-        // another reason.
+        // A child of a line that an import began starts above its log position, filtered or not. Its genesis passes the checks
+        // and reaches sealing, which this unprotected log refuses for another reason.
+        let opening = {
+            use rtdb_history::fork_filter::ForkFilter;
+            ForkFilterOpening { salt: [2; 32], filter: ForkFilter::family(rtdb_value::id::TableRef::new("app", "rows"), b"orders/").unwrap() }
+        };
+        log.set_fork_birth(at_point(Some(FilterDigest(fork_filter_digest(&opening.salt, &opening.filter).unwrap()))), None);
+        let filtered = GenesisAppend::Forked { catalog, opening: Some(opening) };
+        let error = log.encode_genesis(Lsn(5), FrameCoordinates::aligned(7), &mut entry(), &filtered).await.unwrap_err();
+        assert_ne!(error.code.name, "rtdb.log/plain-commitment", "a filtered child's line above its log position");
         log.set_fork_birth(at_point(None), None);
         let error = log.encode_genesis(Lsn(5), FrameCoordinates::aligned(7), &mut entry(), &forked()).await.unwrap_err();
-        assert_ne!(error.code.name, "rtdb.log/plain-commitment", "a composed child's line above its cap");
-        // So is a created one.
+        assert_ne!(error.code.name, "rtdb.log/plain-commitment", "a child's line above its log position");
+        // A created one is refused there.
         let error = log.encode_genesis(Lsn(1), FrameCoordinates::aligned(1), &mut entry(), &GenesisAppend::Created { class: rtdb_history::lineage::DatabaseClass::Data, terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed) }).await.unwrap_err();
         assert_eq!(error.code.name, "rtdb.log/plain-commitment");
         // A fork at offset 0, as every existing fork is made, passes the genesis checks and reaches sealing, which this
@@ -1041,7 +1048,7 @@ mod tests {
     }
 
     /// SHARD-v2 R60 RV2 (unrun): the genesis of the successor `D′` of a lost home of shards may lie above its log position, at `F′`
-    /// through the aligned offset its birth fixes; a filtered fork's, a smaller offset than zero, and any other genesis stay at offset 0.
+    /// through the aligned offset its birth fixes; a smaller offset than zero is refused, and any other genesis but a fork's or an import's stays at offset 0.
     #[tokio::test]
     async fn a_lost_homes_successor_seals_its_genesis_at_its_aligned_offset() {
         use rtdb_history::lineage::{ForkOrigin, ForkPoint, ForkedBirth, LossStart};

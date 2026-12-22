@@ -913,11 +913,11 @@ async fn a_replacement_imported_into_a_partner_domain_reads_equal_the_image_and_
     }).await, expected, "the partner's own root keeps the imported history at the cut");
 }
 
-/// An imported database's versions run ahead of its log positions, and a filtered child is born at a log position. The
-/// parent's erase stands above that position, and must neither refuse the birth nor reach the child's catalog.
+/// An imported database's versions run ahead of its log positions, and a filtered child is born at the version of its root.
+/// The parent's erase must neither refuse the birth nor reach the child's catalog, and its rows are gone from the child.
+/// The filter is staged under the unit of the birth record, which lies above its log position, so the first seat opens it.
 #[tokio::test]
-#[ignore = "an imported database has no child until births tell version and log position apart (rtdb/fork-offset-source)"]
-async fn a_filtered_fork_of_an_imported_parent_is_born_below_the_parents_last_erase() {
+async fn a_filtered_fork_of_an_imported_parent_is_born_at_the_version_of_its_root() {
     use rtdb_fold_persisted::{durable_roots::put_birth_root, persisted::history::ForkFrom};
     use rtdb_history::fork_filter::{ForkFilter, ForkFilterEntry};
     use rtdb_value::place::{Selector, row_key};
@@ -961,7 +961,8 @@ async fn a_filtered_fork_of_an_imported_parent_is_born_below_the_parents_last_er
     let birth = parked.forks()
         .filtered_birth(CHILD, &origin, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, &filter, cut, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed)).await.unwrap();
     let ColdRoot::Fork(fork) = birth.decode().unwrap() else { panic!("a fork birth") };
-    assert!(erased.0 > fork.at, "the erase at {} stands above the child's birth at {}", erased.0, fork.at);
+    assert!(fork.at < erased.0 && erased <= fork.frontier, "the erase at {} lies between the log position {} and the version {:?} of the root",
+        erased.0, fork.at, fork.frontier);
     put_birth_root(cell.store.as_ref(), CHILD, &birth, None).await.unwrap();
     cell.logs.observer(CHILD).adopt_fork(birth.root.clone(), birth.basis.clone()).await.unwrap();
 
@@ -969,8 +970,12 @@ async fn a_filtered_fork_of_an_imported_parent_is_born_below_the_parents_last_er
     assert_eq!(child.head().catalog().last_erase(&docs()), None);
     let rows = rows_at(&child, docs(), child.head().cut()).await;
     assert_eq!(rows.len(), 40, "every row but the erased one");
-    assert_eq!(child.head().meta.index().addresses_signed_from(), Some(rtdb_value::coord::Version(fork.at + 1)),
-        "its line goes on from its own log, below the version it inherits");
+    let first = rtdb_value::coord::Version(fork.frontier.0 + 1);
+    assert_eq!(child.head().meta.index().addresses_signed_from(), Some(first), "its line goes on from the version of its root");
+    let mut seated = cell.writer(CHILD, 1).await;
+    let own = seated.apply_transaction(&keyed(43, 43)).await.unwrap();
+    assert!(own.basis.version() >= first, "no version of the child names a row of its parent");
+    assert_eq!(rows_at(&seated, docs(), seated.head().cut()).await.len(), 41);
 }
 
 struct SealAdmission;
@@ -1246,7 +1251,6 @@ async fn recovered_boundary(owes: bool) -> (
 /// that replaced its own has no writer. The recovered root hides the unit and still owes the erase, and so does the
 /// declared-loss successor born on it. The control was born owing nothing.
 #[tokio::test]
-#[ignore = "an imported database has no child until births tell version and log position apart (rtdb/fork-offset-source)"]
 async fn a_boundary_recovery_hands_an_unresolved_imported_erase_to_the_loss_successor() {
     for owes in [true, false] {
         let (cell, log, recovered, owed) = recovered_boundary(owes).await;
@@ -1258,24 +1262,48 @@ async fn a_boundary_recovery_hands_an_unresolved_imported_erase_to_the_loss_succ
     }
 }
 
-/// A fork, a fork at a position and the successor of a loss are each refused, and before the edge to the child is written.
+/// A parked fork of a database whose versions run ahead of its log stands at the version of its root before its first
+/// commit, so a read at its head takes in every row of the parent, and its first commit follows that version.
 #[tokio::test]
-async fn an_imported_database_has_no_child_yet() {
-    use rtdb_fold_persisted::persisted::history::ForkFrom;
+async fn a_fork_of_an_imported_database_reads_every_inherited_row_before_and_after_its_first_commit() {
+    use rtdb_fold_persisted::{durable_roots::put_birth_root, persisted::history::ForkFrom};
+    use rtdb_value::coord::Version;
     use crate::test_support::CHILD;
 
-    let terms = || rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed);
-    let (cell, log, recovered, _) = recovered_boundary(true).await;
-    let mut parked = cell.storage.reader_state(REPLACEMENT).await.unwrap();
-    let mut refused = vec![
-        parked.forks().fork_cold(CHILD, ForkFrom::Head, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, terms()).await.err(),
-        parked.forks().fork_lost(&log, &recovered, SUCCESSOR, Timestamp(1_000), None, terms()).await.err(),
-    ];
-    refused.push(parked.forks().cold_fork_point(CHILD, ForkFrom::Position(1)).await.err());
-    for refusal in refused {
-        assert_eq!(refusal.expect("refused").code, crate::errors::FORK_OFFSET_SOURCE);
-    }
-    assert!(rtdb_lineage::lineage::descendants(cell.store.as_ref(), REPLACEMENT).await.unwrap().is_empty());
+    let (_source_cell, image, _) = source().await;
+    let cell = partner().await;
+    let cold = cell.storage.import_image(REPLACEMENT, &image, &image.binding([9; 32]), &replacement_realm()).await.unwrap();
+    cell.logs.bear(REPLACEMENT, &cold).await.unwrap();
+    let mut parent = cell.writer(REPLACEMENT, 1).await;
+    parent.apply_transaction(&put(4, 3, "own")).await.unwrap();
+    let last = parent.head().cut();
+    let expected = rows_at(&parent, docs(), last).await;
+    parent.flush_writer().park().await.unwrap();
+
+    let terms = rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed);
+    let (birth, basis) = cell.storage.reader_state(REPLACEMENT).await.unwrap().forks()
+        .fork_cold(CHILD, ForkFrom::Head, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, terms).await.unwrap();
+    let ColdRoot::Fork(fork) = birth.decode().unwrap() else { panic!("a fork birth") };
+    assert!(fork.frontier.0 > fork.at, "the versions of an import run ahead of its log");
+    assert!(fork.frontier >= last.basis.version());
+    let wrong = ColdImage::of(&ColdRoot::Fork(rtdb_fold_persisted::durable_roots::ForkRoot {
+        frontier: Version(fork.frontier.0 + 1), ..fork.clone()
+    }), basis.clone()).unwrap();
+    assert!(put_birth_root(cell.store.as_ref(), CHILD, &wrong, None).await.is_err(), "the root covers another version");
+    put_birth_root(cell.store.as_ref(), CHILD, &birth, None).await.unwrap();
+    cell.logs.observer(CHILD).adopt_fork(birth.root.clone(), birth.basis.clone()).await.unwrap();
+
+    let mut unseated = cell.storage.reader_state(CHILD).await.unwrap();
+    unseated.forks().load_birth_root().await.unwrap();
+    unseated.refresh().await.unwrap();
+    assert_eq!(unseated.head().cut().basis.version(), fork.frontier);
+    assert_eq!(rows_at(&unseated, docs(), unseated.head().cut()).await, expected, "before its first commit");
+
+    let mut child = cell.writer(CHILD, 1).await;
+    assert_eq!(rows_at(&child, docs(), child.head().cut()).await, expected);
+    let own = child.apply_transaction(&put(5, 4, "child")).await.unwrap();
+    assert!(own.basis.version() > fork.frontier, "no version of the child names a row of its parent");
+    assert_eq!(rows_at(&child, docs(), child.head().cut()).await.len(), expected.len() + 1);
 }
 
 async fn restore_unwoken_fork(
@@ -1345,11 +1373,11 @@ async fn restore_unwoken_fork(
 }
 
 /// P6-07 (unrun). A replacement acknowledges an erase and is lost before it flushes, and so is its successor. The erase
-/// hides the row from each successor before anything is rewritten. A fork of the last one is refused. Control: the same
+/// hides the row from each successor before anything is rewritten, and from a fork of the last one. Control: the same
 /// chain without the erase serves the row, and either way the row nobody erased stays.
 #[tokio::test]
-async fn an_erase_of_a_lost_replacement_reaches_every_unflushed_successor() {
-    use rtdb_fold_persisted::{durable_roots::put_unflushed_loss_successor, persisted::history::ForkFrom};
+async fn an_erase_of_a_lost_replacement_reaches_every_unflushed_successor_and_its_fork() {
+    use rtdb_fold_persisted::{durable_roots::{put_birth_root, put_unflushed_loss_successor}, persisted::history::ForkFrom};
     use rtdb_format::event::StoredOperation;
 
     async fn visible(database: &WriterCore) -> usize {
@@ -1390,8 +1418,14 @@ async fn an_erase_of_a_lost_replacement_reaches_every_unflushed_successor() {
         let mut writer = cell.writer(second, 1).await;
         writer.apply_transaction(&put(5, 3, "own")).await.unwrap();
         assert_eq!(visible(&writer).await, if erased { 2 } else { 3 });
-        let refused = writer.forks().fork_root(fork, ForkFrom::Head).await.err().expect("an imported line has no child yet");
-        assert_eq!(refused.code, crate::errors::FORK_OFFSET_SOURCE);
+        let picked = writer.forks().fork_root(fork, ForkFrom::Head).await.unwrap();
+        let birth = writer.forks().shared_birth(fork, &picked, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed)).await.unwrap();
+        put_birth_root(cell.store.as_ref(), fork, &birth, None).await.unwrap();
+        cell.logs.observer(fork).adopt_fork(birth.root.clone(), birth.basis.clone()).await.unwrap();
+        let mut forked = cell.writer(fork, 1).await;
+        forked.erasure_work().refresh_ledgers_now().await.unwrap();
+        assert_eq!(ancestry(&forked)[1..], chain[1..], "the fork reads the imported files through the same losses");
+        assert_eq!(visible(&forked).await, if erased { 2 } else { 3 });
     }
 }
 

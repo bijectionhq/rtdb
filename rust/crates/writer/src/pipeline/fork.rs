@@ -248,8 +248,9 @@ impl Forks<'_> {
         &mut self, child: Uuid, mut fork: ForkRoot, parent: &Checkpoint, parent_root: ColdImage, head: rtdb_fold_persisted::head::HeadState,
         filter: &ForkFilter, cut: Cut, staging: Option<&WritingForkStaging>,
     ) -> Result<ColdImage> {
-        // The freshly materialized files belong to the child's aligned birth line.
-        let birth_version = Version(fork.at);
+        // The freshly materialized files stand at the version of the root, which the child's own line follows. The batch
+        // times they hold keep the versions of the parent, all at or below it.
+        let birth_version = fork.frontier;
         let (units, tag) = self.birth_uploads(child, staging);
         let last_cap = head.meta.fork_caps().iter().map(|cap| cap.at).max().unwrap_or(0);
         let mut attempts = 0..super::flush::DROP_ATTEMPTS;
@@ -286,9 +287,7 @@ impl Forks<'_> {
             // An overtaken attempt leaves birth claims for collection even after staging closes.
             if self.database.erasure_work().masking_current(&masked_under).await? { break root; }
         };
-        let at = rtdb_log::segment_log::next(Lsn(fork.at))?;
-        let (filter_digest, sealed_filter) = self.database.options.record_keys
-            .stage_fork_filter(child, fork.parent, at, filter).await?;
+        let (filter_digest, sealed_filter) = self.database.options.record_keys.stage_fork_filter(child, &fork, filter).await?;
         fork.filtered = Some(FilteredFork {
             owner: child, digest: root.digest, position: cut.basis.position(), time: cut.system_time,
             filter_digest, sealed_filter, parent_root: parent_root.root,
@@ -671,7 +670,6 @@ impl Forks<'_> {
         &mut self, registered: RegisteredRetainedRoot, child: Uuid, from: ForkFrom, ceiling: Option<Version>,
     ) -> Result<PinnedFork> {
         let (_, source) = registered.image(self.database.store.as_ref()).await?;
-        require_aligned(&source.root_publish)?;
         let (owner, registered) = registered.pin_fork(self.database.store.as_ref(), child, self.database.options.wall.now().as_micros()).await?;
         // Once the edge is recorded, disposal will see it before removing a reachable page.
         // A disposal that already passed its last reachability check has written the tombstone.
@@ -774,16 +772,6 @@ pub struct PinnedRoot {
 /// The code of a fork whose inherited root carries no checkpoint. A child
 /// cannot be born on it.
 pub const FORK_UNCHECKPOINTED: &str = "rtdb/fork-unchecked";
-
-/// Refuses every child of a source whose versions run ahead of its log: a fork, a filtered fork and the successor of a loss.
-/// A filtered child would number its line from the log position, below the versions of its source, and an unfiltered one
-/// would hide the rows above that position until its first commit. Asked before the edge to the child is written.
-/// It goes away once births tell the version and the log position of their root apart (TRACE.md).
-fn require_aligned(source: &RootPublish) -> Result<()> {
-    if source.is_aligned() { return Ok(()); }
-    Err(Anomaly::from_code(crate::errors::FORK_OFFSET_SOURCE,
-        "A database recovered from another region cannot be forked or succeeded yet, because its versions run ahead of its log"))
-}
 
 fn unrooted() -> Anomaly {
     Anomaly::from_code(crate::errors::FORK_UNROOTED, "A database forks once it has a root of its own")

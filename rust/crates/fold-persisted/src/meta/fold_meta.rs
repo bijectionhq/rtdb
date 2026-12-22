@@ -426,8 +426,8 @@ impl DbHead {
         self.census().filtered_birth()
     }
 
-    /// Marks this fold a filtered birth. It carries none of its parent's receipts, and its line is numbered from its own
-    /// log, so it inherits no undone interval, and its writer signs every version after the cut it is born at.
+    /// Marks this fold a filtered birth. It carries none of its parent's receipts, so it inherits no undone interval, and its
+    /// writer signs every version after that of the root it is born on, where its head stands.
     pub fn with_filtered_birth_census(mut self, census: crate::census::FilteredBirthCensus) -> Self {
         let index = self.index_mut();
         index.lineage.inherited_undone.clear();

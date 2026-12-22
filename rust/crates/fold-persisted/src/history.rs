@@ -1038,9 +1038,9 @@ impl HostRegisters {
     ) -> Result<Self> {
         let (census,) = <(CensusHostRegister,) as RegisterSet<IndexHead>>::restore(snapshots, index)?;
         let reservations = ReservationRegister::restore(snapshots)?;
-        // No commit of the parent signed for this line. A filtered birth numbers its line from its own log.
+        // No commit of the parent signed for this line. A filtered birth signs only what follows the version of its root.
         if let Some(edge) = index.lineage.birth_edge() {
-            let born = if census.filtered_birth().is_some() { edge.through.0 } else { index.inherited_version().0 };
+            let born = if census.filtered_birth().is_some() { edge.frontier.0 } else { index.inherited_version().0 };
             if index.addresses_signed_from().is_some_and(|from| from.0 <= born) {
                 return Err(invalid("The row address checkpoint counts inherited commits as signed"));
             }

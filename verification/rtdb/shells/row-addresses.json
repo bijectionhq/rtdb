@@ -166,7 +166,7 @@
         "rust/crates/fold-persisted/src/meta/fold_meta.rs"
       ],
       "require": {
-        "a filtered fork is signed from the first commit of its own log": "index\\.row_addresses\\s*=\\s*index\\.row_addresses\\.born\\(index\\.cut\\.basis\\.version\\(\\)\\)\\.unwrap_or_default\\(\\);"
+        "a filtered fork is signed from the first commit after the version of its root": "index\\.row_addresses\\s*=\\s*index\\.row_addresses\\.born\\(index\\.cut\\.basis\\.version\\(\\)\\)\\.unwrap_or_default\\(\\);"
       }
     },
     {

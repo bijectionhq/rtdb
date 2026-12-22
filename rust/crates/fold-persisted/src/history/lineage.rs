@@ -114,7 +114,7 @@ impl Lineage {
 
     pub(crate) fn materialize(&mut self, at: u64) {
         self.clear_caps(at);
-        if self.caps.is_empty() && self.birth_edge().is_some_and(|edge| edge.through.0 <= at) {
+        if self.caps.is_empty() && self.birth_edge().is_some_and(|edge| edge.frontier.0 <= at) {
             self.depth = 0;
         }
     }

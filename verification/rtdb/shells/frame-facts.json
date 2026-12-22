@@ -29,10 +29,6 @@
       "paths": [
         "rust/crates/*/src/**/*.rs"
       ],
-      "exclude": [
-        "rust/crates/fold-persisted/src/catalog/roots.rs",
-        "rust/crates/fold-persisted/src/history/fork_child.rs"
-      ],
       "forbid": {
         "a version comes from a log position only through the frame coordinates": "\\bVersion\\((?:\\w+(?:\\(\\))?\\.)*(?:\\w*lsn|recorded\\(\\)|(?:seal|batch|genesis)\\.(?:last|commit|base)|predecessor_end\\(\\)|durable_end)\\.0\\)|\\b\\w*Lsn\\((?:\\w+(?:\\(\\))?\\.)*(?:\\w*version|\\w*frontier)(?:\\(\\))?\\.0\\)"
       }

@@ -1547,8 +1547,8 @@ invariant UndoneIntervalExcluded {
 }
 
 invariant AlignedBirth {
-    -- A created, empty-loss or filtered genesis is sealed at aligned offset 0.
-    -- A shared birth can seal at a positive offset fixed by its inherited version frontier or by the recorded start for a loss successor.
+    -- A created or empty-loss genesis is sealed at aligned offset 0.
+    -- A fork's birth, filtered or not, seals at the offset between the version and the log position of the root it is born on, which a loss successor's recorded start fixes too.
     for fold in HistoryFold:
         fold.origin.database == fold.database
         and fold.origin.position.value >= 0

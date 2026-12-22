@@ -739,7 +739,8 @@ impl HeadAccess {
         };
         Ok(Some(match ColdRoot::decode(root)? {
             ColdRoot::Imported(imported) => FrameCoordinates::aligned_at(Lsn(0), imported.birth_version())?,
-            ColdRoot::Empty { .. } | ColdRoot::Fork(_) => FrameCoordinates::default(),
+            ColdRoot::Fork(fork) => fork.line()?,
+            ColdRoot::Empty { .. } => FrameCoordinates::default(),
             // A flushed root follows a commit, whose writer put the birth into the head first.
             ColdRoot::Root(_) => return Err(keeper_refusal(Refusal::Unreachable)),
         }))

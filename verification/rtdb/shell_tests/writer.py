@@ -1006,8 +1006,10 @@ class WriterShellTests(ShellCase):
              "open_fork_birth(&birth, catalogs).await?", "open_fork_birth(&other, catalogs).await?"),
             ("registered-retained-roots", "replay rejects missing or substituted fork origins and catalogs",
              "if entry.fork.map(|fork| (fork.origin(), fork.catalog())) != self.pending_fork {", "if false {"),
-            ("r60-birth", "a fork child's own line starts above its highest birth cap, never inside what its cap judges (SHARD-v2 R60 P1 §4)",
+            ("r60-birth", "a fork child's own line starts above the version of its root and its highest birth cap, never inside what its cap judges (SHARD-v2 R60 P1 §4)",
              ".chain(inherited).chain(markers).max();", ".chain(markers).max();"),
+            ("r60-birth", "a fork child's own line starts above the version of its root and its highest birth cap, never inside what its cap judges (SHARD-v2 R60 P1 §4)",
+             "self.inherited_birth_version().max(self.birth_root_version())", "self.inherited_birth_version()"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
@@ -1034,13 +1036,40 @@ class WriterShellTests(ShellCase):
                 ('                        if position > at { return Err(malformed("outside the root")); }\n' + original,),
             )
 
-    def test_a_source_whose_versions_run_ahead_of_its_log_has_no_child(self):
-        law = "a source whose versions run ahead of its log has no child, and is refused before the edge is written"
-        for original, mutant in (
-            ("        require_aligned(&source.root_publish)?;\n", ""),
-            ("if source.is_aligned() { return Ok(()); }", "return Ok(());"),
+    def test_a_birth_tells_the_version_of_its_root_from_its_log_position(self):
+        shell = "birth-root-coordinates"
+        for law, original, mutant in (
+            ("a fork's edge names the log position and the version of its root",
+             "(edge.through, edge.frontier) != (at, root.version)", "edge.through != at"),
+            ("a version below the root of a fork is told by the version of that root",
+             "self.birth_root_version() == Some(version)", "self.birth_root_lsn() == Some(Lsn(version.0))"),
+            ("materialization closes a birth edge at the version of its root", "edge.frontier.0 <= at", "edge.through.0 <= at"),
+            ("a settlement drops a birth edge at the version of its root", "edge.frontier.0)", "edge.through.0)"),
+            ("replay localizes a fork's pages once the version of its root is settled",
+             "edge.frontier <= materialized.at", "edge.through.0 <= materialized.at.0"),
+            ("a fork genesis stands right after the version its root covers",
+             "frontier: Version(frame_version.0.checked_sub(1).ok_or_else(", "frontier: Version(Some(catalog.through.0).ok_or_else("),
+            ("an inherited birth stands at the version of its registered root",
+             "reincarnate(database_id(database), publication.frontier)?", "reincarnate(database_id(database), Version(pin.root_lsn.0))?"),
+            ("a projected birth stands at the version its fork root names",
+             "Basis::new(*owner.as_bytes(), fork.frontier.0)", "Basis::new(*owner.as_bytes(), fork.at)"),
+            ("the line of a child follows both coordinates of its root",
+             "aligned_at(Lsn(self.at), self.frontier)", "aligned_at(Lsn(self.at), Version(self.at))"),
+            ("a birth is refused where its parent's root covers another version", "if fork.frontier != frontier {", "if false {"),
+            ("a parked fork's stream is the line of its birth",
+             "ColdRoot::Fork(fork) => fork.line().map_err(|_| unreadable_stream()),", "ColdRoot::Fork(_) => Ok(FrameCoordinates::default()),"),
+            ("a fork's position is judged on the line that the parent's birth fixed while its new segment is empty",
+             "Some(birth) => birth.version_line(log.facts()),", "Some(_) => Ok(FrameCoordinates::default()),"),
+            ("the version line of an unborn fork is the line of its birth root",
+             "ColdRoot::Fork(fork) => fork.line()?,", "ColdRoot::Fork(_) => FrameCoordinates::default(),"),
+            ("a filtered birth holds its rows at the version of its root",
+             "self.filtered_birth_census().is_some() => edge.frontier,", "self.filtered_birth_census().is_some() => Version(edge.through.0),"),
         ):
-            self.check_rejected_replacements("registered-retained-roots", law, original, (mutant,))
+            self.check_rejected_replacements(shell, law, original, (mutant,))
+        self.check_forbidden_replacements(
+            shell, "no birth takes the log position of its root for a version",
+            "let birth_version = fork.frontier;", ("let birth_version = Version(fork.at);",),
+        )
 
     def test_a_timed_fork_and_awake_restore_check_the_registered_root_version(self):
         for law, original, mutant in (
@@ -2222,17 +2251,22 @@ class WriterShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
-    def test_every_genesis_is_sealed_at_offset_zero(self):
+    def test_a_staged_fork_filter_is_named_on_the_line_of_its_root(self):
+        self.check_rejected_replacements(
+            "frame-address", "a fork's filter is staged and opened at the address of its birth record, on the line of its root",
+            "fork.line()?.address(rtdb_log::segment_log::next(Lsn(fork.at))?)",
+            ("Ok(FrameAddress::birth(rtdb_log::segment_log::next(Lsn(fork.at))?))",),
+        )
+
+    def test_only_a_fork_at_a_point_is_sealed_above_its_log_position(self):
         shell = "frame-address"
-        law = "every genesis (created, forked or empty-loss) is sealed at offset 0, the birth address its filter is staged at, but a birth forked at an unfiltered point whose line its birth root places above its log position: a lost home's successor at F′ (SHARD-v2 R60 RV2), a fork child of a database of shards above its birth cap (R60 P1 §4)"
+        law = "every genesis is sealed at offset 0, but a fork's at a point, which its birth root can place above its log position, and an import's"
         for original, replacement in (
             ("            || !at_birth\n", "            || (!at_birth && fork.is_none())\n"),
             ("            || !at_birth\n", "            || (!at_birth && !is_empty_loss)\n"),
             ("let at_birth = version == lsn.0 || (placed_at_point && version > lsn.0);", "let at_birth = version <= lsn.0;"),
-            # A filtered fork, whose filter is staged at the birth address, may leave offset 0.
-            ("fork.point().is_some_and(|point| point.filter.is_none())", "fork.point().is_some()"),
             # An empty-loss successor, which no point fixes a line for.
-            ("fork.point().is_some_and(|point| point.filter.is_none())", "fork.point().is_none_or(|point| point.filter.is_none())"),
+            ("birth.forked().is_some_and(|fork| fork.point().is_some())", "birth.forked().is_some()"),
             # Below its log position.
             ("(placed_at_point && version > lsn.0)", "placed_at_point"),
         ):
@@ -2240,7 +2274,7 @@ class WriterShellTests(ShellCase):
 
     def test_a_fork_child_of_shards_caps_at_its_root_frontier_and_starts_its_line_above_it(self):
         """SHARD-v2 R60 P1 §4: a composed fork child's cap judges inherited files on the version line, and its own line starts above."""
-        line = "a fork child's own line starts above its highest birth cap, never inside what its cap judges (SHARD-v2 R60 P1 §4)"
+        line = "a fork child's own line starts above the version of its root and its highest birth cap, never inside what its cap judges (SHARD-v2 R60 P1 §4)"
         replay = "a fork child's replay fixes its line from its birth root's cap (SHARD-v2 R60 P1 §4)"
         for law, original, replacement in (
             (line, "Some(cap) if cap.0 >= first.0", "Some(cap) if cap.0 > first.0"),

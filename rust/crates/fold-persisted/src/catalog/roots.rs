@@ -211,6 +211,7 @@ pub async fn open(root: ObjectRef, root_publish: &RootPublish, catalogs: &Catalo
 
 /// A fork child's head: a registered parent root, read in place, checked against the pinned digest, and
 /// re-incarnated so the child's cuts name new pages under its own database id while unchanged pages keep the parent's.
+/// The child's head, catalog and live index stand at the version of that root, never at its log position.
 /// The child's fold metadata inherits the version chosen by History on the pinned parent root.
 /// History compares the selected data time and version to the root's own floors.
 /// Its history floor is the parent's once the pinned root's `RootPublish` is folded.
@@ -268,9 +269,9 @@ async fn open_inherited_catalog(
         return Err(Anomaly::from_code(crate::errors::FORK_PAST_ROOT, "The fork's cut disagrees with its registered history"));
     }
     let cut = Cut { basis: selected.cut(), system_time: recorded };
-    let catalog = parent_head.catalog().reincarnate(database_id(database), Version(pin.root_lsn.0))?
+    let catalog = parent_head.catalog().reincarnate(database_id(database), publication.frontier)?
         .with_published(parent_meta.head().system_time, parent_meta.retention().readable_window(), None);
-    let tx_id = Version(pin.root_lsn.0).tx_id().ok_or_else(|| refused(&"the fork position exceeds the transaction id range"))?;
+    let tx_id = publication.frontier.tx_id().ok_or_else(|| refused(&"the fork's version exceeds the transaction id range"))?;
     let edge = ForkEdge { predecessor: database_id(parent), through: pin.root_lsn, frontier: publication.frontier, evidence: pin.root };
     let root = BirthRoot { version: publication.frontier, time: publication.t_through };
     let mut meta = DbHead::fork_child_at_root_with_valid_time(parent_meta, *parent.as_bytes(), *database.as_bytes(), pin.root_lsn, root, Some(cut), pin.cap.or(selected.effective_cap()), valid_time, edge, catalogs.fold_meta_limits)
@@ -332,7 +333,7 @@ pub async fn open_fork_birth(registered: &RegisteredForkBirth, catalogs: &Catalo
 
 async fn open_projected_birth(database: Uuid, fork: &crate::durable_roots::ForkRoot, catalogs: &Catalogs) -> Result<HeadState> {
     let refused = |detail: &str| install_refused(detail);
-    let tx_id = Version(fork.at).tx_id().ok_or_else(|| refused("the fork position exceeds the transaction id range"))?;
+    let tx_id = fork.frontier.tx_id().ok_or_else(|| refused("the fork's version exceeds the transaction id range"))?;
     let owner = fork.catalog_owner();
     let mut catalog = BoundedCatalog::install(
         fork.catalog_root(), catalogs.store.clone(), catalogs.lineage_keys.object_names().clone(), Arc::clone(&catalogs.cache), catalogs.head_codec(),
@@ -342,8 +343,8 @@ async fn open_projected_birth(database: Uuid, fork: &crate::durable_roots::ForkR
     let depth = if fork.filtered.is_some() { 0 } else { fork.depth };
     if catalog.database_id() != database_id(owner)
         || meta.lineage().birth_edge() != Some(edge) || meta.lineage().fork_depth() != depth
-        || meta.head().basis != Basis::new(*owner.as_bytes(), fork.at)
-        || catalog.at() != Version(fork.at)
+        || meta.head().basis != Basis::new(*owner.as_bytes(), fork.frontier.0)
+        || catalog.at() != fork.frontier
     {
         return Err(refused("the catalog does not match the fork it belongs to"));
     }
@@ -374,7 +375,7 @@ async fn open_projected_birth(database: Uuid, fork: &crate::durable_roots::ForkR
             birth.aggregate = meta.census_fold().aggregate().clone();
             meta = meta.with_filtered_birth_census(birth);
         }
-        catalog = catalog.reincarnate(database_id(database), Version(fork.at))?;
+        catalog = catalog.reincarnate(database_id(database), fork.frontier)?;
     } else if meta.census_fold().moment_time() != fork.birth_time {
         return Err(refused("the fork root's census moment time does not match its birth time"));
     }
@@ -824,7 +825,8 @@ mod tests {
         let parent = parent_meta();
         let pin = pinned_at(&catalogs, &parent, Lsn(1)).await;
         let child = open_pinned_fork(pin, &catalogs).await.unwrap();
-        assert_eq!(child.meta.head().basis.version(), Version(1));
+        assert_eq!((child.meta.head().basis.version(), child.catalog().at()), (Version(2), Version(2)),
+            "a read at the head takes in the rows above the log position");
         assert_eq!(child.meta.inherited_birth_version(), Some(Version(2)));
         assert_eq!(child.meta.table(&table()).map(|definition| definition.generation), Some(2));
     }

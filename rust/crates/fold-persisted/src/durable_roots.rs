@@ -193,6 +193,11 @@ impl ForkRoot {
 
 
 impl ForkRoot {
+    /// The line of a child born on this root: its log follows `at` and its versions follow `frontier`.
+    pub fn line(&self) -> Result<rtdb_history::frame_header::FrameCoordinates> {
+        rtdb_history::frame_header::FrameCoordinates::aligned_at(Lsn(self.at), self.frontier)
+    }
+
     /// The parent system time the child reads its inherited root as of, within the cap its basis names.
     pub fn as_of(&self) -> Option<Timestamp> {
         match self.cut {

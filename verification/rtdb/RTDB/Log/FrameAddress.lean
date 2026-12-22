@@ -15,8 +15,9 @@ Source, bound in `shells/frame-address.json`:
   `record_object(self.database, address)` of the address they are given. The name is the unit's associated data.
 - `writer/src/record_protection.rs`: `LogRecordProtection::seal` takes `coordinates.address(at)` and builds the
   header with those `coordinates`; `open_payload` and `puncture` take `opening.header.address(at)`.
-- `writer/src/opener.rs`: a fork's filter is staged and opened at `FrameAddress::birth(at)`; `tx/src/log_entry.rs`
-  seals the genesis frame under `stream.require_aligned()` coordinates.
+- `writer/src/record_protection.rs` (`birth_address`): a fork's filter is staged and opened at the address of the first
+  frame on the line of its root (`ForkRoot::line`); `tx/src/log_entry.rs` seals the genesis frame under
+  `stream.require_aligned()` coordinates, which replay fixes from the same root.
 
 The shell binds the fixed-width hex formatting of `record_object`. Here a name is its fields.
 -/
@@ -220,8 +221,8 @@ theorem seal_open_and_puncture_name_one_unit (database : Database) (coordinates 
     (lsn : Nat) : openName database (sealHeader coordinates genesis) lsn = sealName database coordinates lsn :=
   rfl
 
-/-- A fork birth's staged filter, named at `FrameAddress::birth(at)`, and its birth record, sealed at `at` under the
-genesis frame's home coordinates, share one unit, so puncturing the record erases both. -/
+/-- On a line whose versions are its log positions, a fork birth's staged filter and its birth record share the unit
+`FrameAddress::birth(at)`, so puncturing the record erases both. `filtered_fork_names_staged_unit` has every line. -/
 theorem a_fork_birth_s_filter_and_record_share_a_unit (database : Database) (lsn : Nat)
     (valid : lsn < UInt64.size) :
     sealName database FrameCoordinates.home lsn = some (recordObject database (birth lsn)) := by
@@ -279,21 +280,21 @@ def requireAligned (coordinates : FrameCoordinates) : Option FrameCoordinates :=
 An imported root already attests a nonempty predecessor. -/
 inductive Genesis where
   | created
-  | forked (filtered : Bool)
+  | forked
   | emptyLoss
   | imported (predecessor : Nat)
 
 def Genesis.placed : Genesis → Bool
-  | .forked false | .imported _ => true
+  | .forked | .imported _ => true
   | _ => false
 
 def Genesis.starts : Genesis → Nat → Int → Bool
   | .created, p, _ | .emptyLoss, p, _ => p == 1
-  | .forked _, _, _ => true
+  | .forked, _, _ => true
   | .imported basis, p, offset => p == 1 && basis > 0 && offset == (basis : Int)
 
 /-- The coordinate checks of `encode_genesis` and `open_import`.
-Only an unfiltered point can be placed above its physical position. -/
+A fork at a point, filtered or not, and an import can be placed above the physical position. -/
 def acceptsGenesis (kind : Genesis) (stream : FrameCoordinates) (lsn : Nat) : Option FrameCoordinates := do
   let c ← requireAligned stream
   let v ← version c lsn
@@ -317,7 +318,7 @@ theorem genesis_coordinates {kind : Genesis} {stream c : FrameCoordinates} {lsn 
     · contradiction
   · contradiction
 
-/-- Every filtered fork, ordinary creation and empty loss starts at zero offset. -/
+/-- Every ordinary creation and empty loss starts at zero offset. -/
 theorem unplaced_home {kind : Genesis} {stream c : FrameCoordinates} {lsn : Nat}
     (accepted : acceptsGenesis kind stream lsn = some c) (unplaced : kind.placed = false) :
     c = FrameCoordinates.home ∧ lsn < UInt64.size := by
@@ -328,11 +329,24 @@ theorem unplaced_home {kind : Genesis} {stream c : FrameCoordinates} {lsn : Nat}
     exact ⟨shape, bound.1⟩
   · simp [unplaced] at placed
 
-theorem filtered_fork_names_staged_unit (database : Database) {stream c : FrameCoordinates} {lsn : Nat}
-    (accepted : acceptsGenesis (.forked true) stream lsn = some c) :
-    sealName database c lsn = some (recordObject database (birth lsn)) := by
-  obtain ⟨rfl, valid⟩ := unplaced_home accepted rfl
-  exact a_fork_birth_s_filter_and_record_share_a_unit database lsn valid
+/-- `ForkRoot::line`: the line of a child born on a root at log position `at` that covers version `frontier`. -/
+def rootLine (at_ frontier : Nat) : FrameCoordinates := aligned ((frontier : Int) - at_)
+
+/-- The filter is staged at the first frame of the root's line. A genesis right after the root in the log, whose
+version is right after the root's, seals its record under that same unit, whatever the offset of the line. So the
+puncture of the record erases both. -/
+theorem filtered_fork_names_staged_unit (database : Database) {stream c : FrameCoordinates} {at_ frontier : Nat}
+    (accepted : acceptsGenesis .forked stream (at_ + 1) = some c) (follows : version c (at_ + 1) = some (frontier + 1)) :
+    sealName database c (at_ + 1) = sealName database (rootLine at_ frontier) (at_ + 1) ∧
+      sealName database c (at_ + 1) = some (recordObject database (birth (frontier + 1))) := by
+  obtain ⟨_, shape, _⟩ := genesis_coordinates accepted
+  have bound := version_iff.mp follows
+  have offset : c.offset = (frontier : Int) - at_ := by omega
+  have line : c = rootLine at_ frontier := by rw [shape, offset]; rfl
+  refine ⟨by rw [line], ?_⟩
+  unfold sealName address
+  rw [follows, shape]
+  rfl
 
 /-- Import uses physical position one and preserves the surviving line. -/
 theorem imported_successor {basis lsn : Nat} {stream c : FrameCoordinates}
@@ -380,12 +394,12 @@ theorem imported_at_iff {basis lsn : Nat} {stream c : FrameCoordinates} :
   · rintro ⟨positive, bound, rfl, rfl, rfl⟩
     exact (import_iff basis).mpr ⟨positive, bound⟩
 
-/-- The filter is essential. The same offset is legal without a filter,
-and the record would name a different unit than a staged filter. -/
-theorem placement_distinguishes_filtered_forks :
-    acceptsGenesis (.forked false) (aligned 1) 5 = some (aligned 1) ∧
-    acceptsGenesis (.forked true) (aligned 1) 5 = none ∧
-    sealName () (aligned 1) 5 ≠ some (recordObject () (birth 5)) := by
+/-- Control: a filter staged at the log position names another unit than the record of a child whose root is ahead of
+its log, so a puncture of the record would leave the filter. The root's line names the record's unit. -/
+theorem staging_at_the_log_position_misses_the_record :
+    acceptsGenesis .forked (aligned 1) 5 = some (aligned 1) ∧
+    sealName () (aligned 1) 5 ≠ some (recordObject () (birth 5)) ∧
+    sealName () (aligned 1) 5 = sealName () (rootLine 4 5) 5 := by
   decide
 
 theorem translation_boundaries :

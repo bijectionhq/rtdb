@@ -46,7 +46,7 @@
         "rust/crates/writer/src/record_protection.rs"
       ],
       "require": {
-        "a fork's filter is staged and opened at the birth address": "\\.stage_fork_filter\\(rtdb_history::frame_header::FrameAddress::birth\\(at\\),\\s+filter\\)\\.await[\\s\\S]*?\\.open_staged_fork_filter\\(rtdb_history::frame_header::FrameAddress::birth\\(at\\),\\s+\\&image\\.sealed_filter\\)\\.await\\?;"
+        "a fork's filter is staged and opened at the address of its birth record, on the line of its root": "\\.stage_fork_filter\\(birth_address\\(fork\\)\\?,\\s+filter\\)\\.await[\\s\\S]*?\\.open_staged_fork_filter\\(birth_address\\(fork\\)\\?,\\s+\\&image\\.sealed_filter\\)\\.await\\?;[\\s\\S]*?fn\\s*birth_address\\(fork:\\s*\\&rtdb_fold_persisted::durable_roots::ForkRoot\\)\\s*\\->\\s*Result<FrameAddress>\\s*\\{\\s*fork\\.line\\(\\)\\?\\.address\\(rtdb_log::segment_log::next\\(Lsn\\(fork\\.at\\)\\)\\?\\)"
       }
     },
     {
@@ -54,7 +54,7 @@
         "rust/crates/tx/src/log_entry.rs"
       ],
       "require": {
-        "every genesis (created, forked or empty-loss) is sealed at offset 0, the birth address its filter is staged at, but a birth forked at an unfiltered point whose line its birth root places above its log position: a lost home's successor at F′ (SHARD-v2 R60 RV2), a fork child of a database of shards above its birth cap (R60 P1 §4)": "let\\s+placed_at_point\\s+=\\s+birth\\.forked\\(\\)\\.is_some_and\\(\\|fork\\|\\s+fork\\.point\\(\\)\\.is_some_and\\(\\|point\\|\\s+point\\.filter\\.is_none\\(\\)\\)\\);\\s+let\\s+version\\s+=\\s+coordinates\\.version\\(lsn\\)\\?\\.0;\\s+let\\s+at_birth\\s+=\\s+version\\s+==\\s+lsn\\.0\\s+\\|\\|\\s+\\(placed_at_point\\s+\\&\\&\\s+version\\s+>\\s+lsn\\.0\\);\\s+if\\s+!matches!\\(entry\\.record,\\s+Record::Beacon\\)[\\s\\S]*?checked_add\\(1\\)\\s+!=\\s+Some\\(lsn\\.0\\)\\)\\)\\s+\\|\\|\\s+!at_birth\\s+\\{\\s+return\\s+Err\\(invalid_genesis\\(\\)\\);\\s+\\}"
+        "every genesis is sealed at offset 0, but a fork's at a point, which its birth root can place above its log position, and an import's": "let\\s+placed_at_point\\s+=\\s+birth\\.forked\\(\\)\\.is_some_and\\(\\|fork\\|\\s+fork\\.point\\(\\)\\.is_some\\(\\)\\);\\s+let\\s+version\\s+=\\s+coordinates\\.version\\(lsn\\)\\?\\.0;\\s+let\\s+at_birth\\s+=\\s+version\\s+==\\s+lsn\\.0\\s+\\|\\|\\s+\\(placed_at_point\\s+\\&\\&\\s+version\\s+>\\s+lsn\\.0\\);\\s+if\\s+!matches!\\(entry\\.record,\\s+Record::Beacon\\)[\\s\\S]*?checked_add\\(1\\)\\s+!=\\s+Some\\(lsn\\.0\\)\\)\\)\\s+\\|\\|\\s+!at_birth\\s+\\{\\s+return\\s+Err\\(invalid_genesis\\(\\)\\);\\s+\\}"
       }
     },
     {

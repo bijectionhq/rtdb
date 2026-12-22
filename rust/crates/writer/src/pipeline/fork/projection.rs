@@ -85,8 +85,8 @@ impl<'a> Projection<'a> {
     /// records was neither written nor left out for a reason ([`AccountedRows`]). A filtered one starts from a head with
     /// nothing live, which the flush's own decision checks, since a live row that the filter leaves out cannot be told from
     /// one that was lost. A whole image stays on `head`'s version line, so each table keeps its latest erase. A filtered
-    /// birth starts the child's own line at a log position, where a version of the parent's line orders nothing, so it
-    /// takes no erase over.
+    /// birth takes no erase over: its rows were selected under every erase of the parent, and every version the child
+    /// commits lies above `birth_version`.
     pub(super) async fn rebuild(
         &self, head: &HeadState, mut selection: Selection<'_>, birth_version: Version, cut: Cut,
     ) -> Result<Rebuilt<'a>> {

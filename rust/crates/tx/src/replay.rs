@@ -1773,7 +1773,7 @@ impl Committed {
         {
             let materialized: rtdb_history::lineage::ForkMaterialized = section.decode()?;
             let head = self.transactions.head();
-            if head.meta.fork_edge().is_some_and(|edge| edge.through.0 <= materialized.at.0)
+            if head.meta.fork_edge().is_some_and(|edge| edge.frontier <= materialized.at)
                 && head.meta.fork_caps().iter().all(|cap| cap.at <= materialized.at.0)
             {
                 let localized = head.localize_fork_pages().await?;

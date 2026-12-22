@@ -39,12 +39,12 @@ impl DomainRecordKeys {
         LogRecordProtection { keys: self.log_record_keys(db, founder), incidents: Arc::clone(&self.incidents) }
     }
 
-    /// Stages `filter` for the fork child `database` of `parent`, born at `at`, under the parent's fork family.
+    /// Stages `filter` for the fork child `database` born on `fork`, under the parent's fork family.
     pub(crate) async fn stage_fork_filter(
-        &self, database: uuid::Uuid, parent: uuid::Uuid, at: Lsn, filter: &rtdb_history::fork_filter::ForkFilter,
+        &self, database: uuid::Uuid, fork: &rtdb_fold_persisted::durable_roots::ForkRoot, filter: &rtdb_history::fork_filter::ForkFilter,
     ) -> Result<([u8; 32], Bytes)> {
-        let founder = lineage_secrets::lineage_of(self.store.as_ref(), parent).await?;
-        self.log_record_keys(database, founder).stage_fork_filter(rtdb_history::frame_header::FrameAddress::birth(at), filter).await
+        let founder = lineage_secrets::lineage_of(self.store.as_ref(), fork.parent).await?;
+        self.log_record_keys(database, founder).stage_fork_filter(birth_address(fork)?, filter).await
     }
 
     /// The staged filter `fork` records for its filtered child `database`, checked against its digest; `None` when the
@@ -54,8 +54,7 @@ impl DomainRecordKeys {
     ) -> Result<Option<rtdb_history::lineage::ForkFilterOpening>> {
         let Some(image) = fork.filtered_child(fork.parent, database) else { return Ok(None); };
         let founder = lineage_secrets::lineage_of(self.store.as_ref(), database).await?;
-        let at = rtdb_log::segment_log::next(logkeeper_contract::Lsn(fork.at))?;
-        let opening = self.log_record_keys(database, founder).open_staged_fork_filter(rtdb_history::frame_header::FrameAddress::birth(at), &image.sealed_filter).await?;
+        let opening = self.log_record_keys(database, founder).open_staged_fork_filter(birth_address(fork)?, &image.sealed_filter).await?;
         let Some(opening) = opening else { return Ok(None); };
         if !opening.verifies(image.filter_digest.into())? {
             return Err(rtdb_log::seal_pack::malformed());
@@ -80,6 +79,12 @@ impl DomainRecordKeys {
         else { return Ok(None); };
         Ok(opening)
     }
+}
+
+/// Where the birth record of a child born on `fork` is sealed: at the version after the root's, also where the log position
+/// is another. Its filter is staged under the same unit, so the puncture of the record erases both.
+fn birth_address(fork: &rtdb_fold_persisted::durable_roots::ForkRoot) -> Result<FrameAddress> {
+    fork.line()?.address(rtdb_log::segment_log::next(Lsn(fork.at))?)
 }
 
 pub struct LogRecordProtection {

@@ -265,7 +265,7 @@ Keeper byte removal is best effort.
 Until collection reaches the admitted raise, the signed answer reports the last certified boundary.
 A raise is monotone and never passes a cut something still reads: it is clamped to the lowest of a live hold's cursor, a scoped hold's floor, a pinned read, a pending fork's pin and a linked fork child's birth cut, and its answer, sealed by the pool signer under `rtdb.data.v1/raised-floor/v1`, names the holder.
 The adapter checks that the returned floor names the admitted database and that the reply echoes the requested cut.
-Created, empty-loss and filtered births have aligned offset zero, while a shared ordinary fork or a declared-loss successor can begin above its physical position.
+Created and empty-loss births have aligned offset zero, while a fork, filtered or not, begins at the version after that of the root it is born on, which can lie above its physical position.
 A fork filter's canonical form is the compact JSON of its sorted (table, place selector, optional id range) entries, committed in the signed birth as `SHA-256("rtdb/fork-filter/v3\0" || salt_f || canonical_filter)`; the domain moved to v3 when byte-range filters were removed.
 
 ## Feed history pins

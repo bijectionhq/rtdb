@@ -28,7 +28,7 @@ impl Settled {
 impl HeadState {
     fn caps(&self) -> Vec<u64> { self.meta.fork_caps().iter().map(|cap| cap.at).collect() }
 
-    fn birth(&self) -> Option<u64> { self.meta.fork_edge().map(|edge| edge.through.0) }
+    fn birth(&self) -> Option<u64> { self.meta.fork_edge().map(|edge| edge.frontier.0) }
 
     /// An archived run or manifest that reaches `through`. It is the parent's while it ends at or below the birth version.
     fn archived(&self, through: Version) -> Held {
