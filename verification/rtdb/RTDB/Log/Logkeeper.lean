@@ -1128,15 +1128,324 @@ theorem Prefix.voteSync {a : Sys Nat W R X} (prior : Prefix H d0 key a)
     expected.segment v.gen x.keeper x.accepted v.hasGen lower bound
   exact ⟨t, by rw [chain]; exact sync⟩
 
+/-- The keeper encryption writes one ciphertext per input, at its own position. -/
+private theorem encryptedLength (f : Nat → M → R) (first : Nat) :
+    ∀ xs : List (_root_.Logkeeper.Plain.Input M C),
+      (_root_.Logkeeper.Plain.encrypt f first xs).length = xs.length
+  | [] => rfl
+  | _ :: rest => congrArg Nat.succ (encryptedLength f (first + 1) rest)
+
+private theorem encryptedAt (f : Nat → M → R) :
+    ∀ (first : Nat) (xs : List (_root_.Logkeeper.Plain.Input M C)) (n : Nat)
+      (stored : n < (_root_.Logkeeper.Plain.encrypt f first xs).length) (h : n < xs.length),
+      ((_root_.Logkeeper.Plain.encrypt f first xs)[n]'stored).bytes = f (first + n) (xs[n]'h).message
+  | _, [], _, _, h => absurd h (Nat.not_lt_zero _)
+  | _, _ :: _, 0, _, _ => rfl
+  | first, _ :: rest, n + 1, stored, h => by
+    have tail := encryptedAt f (first + 1) rest n
+      (Nat.lt_of_succ_lt_succ stored) (Nat.lt_of_succ_lt_succ h)
+    rw [show first + 1 + n = first + (n + 1) by omega] at tail
+    exact tail
+
+/-- The signed chain step fixes the predecessor and each stored byte string. -/
+private theorem chainedBytes (inj : ChainInjective H) (log : Nat → R) :
+    ∀ (xs : List (_root_.Logkeeper.Plain.Stored R C)) (previous : D) (start : Nat),
+      xs.foldl (fun digest record => H digest record.bytes) previous =
+        chainTo H d0 log (start + xs.length) →
+      previous = chainTo H d0 log start ∧
+        ∀ n (h : n < xs.length), log (start + 1 + n) = (xs[n]'h).bytes
+  | [], _, _, tip => ⟨tip, fun _ h => absurd h (Nat.not_lt_zero _)⟩
+  | x :: xs, previous, start, tip => by
+    rw [show start + (x :: xs).length = start + 1 + xs.length by
+      simp only [List.length_cons]; omega] at tip
+    obtain ⟨head, rest⟩ := chainedBytes inj log xs (H previous x.bytes) (start + 1) tip
+    change H previous x.bytes = H (chainTo H d0 log start) (log (start + 1)) at head
+    obtain ⟨same, bytes⟩ := inj _ _ _ _ head
+    refine ⟨same, ?_⟩
+    intro n h
+    cases n with
+    | zero => exact bytes.symm
+    | succ n =>
+      have next := rest n (Nat.lt_of_succ_lt_succ h)
+      rw [show start + 1 + 1 + n = start + 1 + (n + 1) by omega] at next
+      exact next
+
+/-- The record half of a verified packet comes from the ciphertext chain.
+The plaintext tree is not consulted, so no premise about its digest is needed. -/
+theorem evidenceRecord {a : Sys Nat W R X} {tenure : WriterFaithfulTenure a}
+    {sync : AppendOp D → Nat → Option Nat} {clock : Nat → Int}
+    {links : List (BatchSeal D)} {acks : List (SignedAcceptance D)} {fact : Fact Nat}
+    (ev : VerifiedAppendEvidence H d0 plainHash sealPayload authentic a tenure sync clock
+      expected inputs batch links acks fact)
+    {p : Nat} (lo : expected.atPos ≤ p) (hi : p ≤ expected.lastPos) :
+    ∃ h : p - expected.atPos < inputs.length,
+      a.log expected.segment p = sealPayload p (inputs[p - expected.atPos]'h).message := by
+  have size := ev.nonempty
+  have span := ev.lastEq
+  have h : p - expected.atPos < inputs.length := by omega
+  have stored : p - expected.atPos <
+      (_root_.Logkeeper.Plain.encrypt sealPayload expected.atPos inputs).length := by
+    rw [encryptedLength]
+    exact h
+  have bytes := ev.logMatchesEncrypted (p - expected.atPos) stored
+  have sealed := encryptedAt sealPayload expected.atPos inputs (p - expected.atPos) stored h
+  rw [Nat.add_sub_of_le lo] at bytes sealed
+  exact ⟨h, bytes.trans sealed⟩
+
+/-- Each counted voter synced every position of the packet before the fact. -/
+theorem evidenceVoter (inj : ChainInjective H)
+    {a : Sys Nat W R X} {tenure : WriterFaithfulTenure a}
+    {sync : AppendOp D → Nat → Option Nat} {clock : Nat → Int}
+    {links : List (BatchSeal D)} {acks : List (SignedAcceptance D)} {fact : Fact Nat}
+    (ev : VerifiedAppendEvidence H d0 plainHash sealPayload authentic a tenure sync clock
+      expected inputs batch links acks fact)
+    {x : SignedAcceptance D} (hx : x ∈ acks)
+    {p : Nat} (lo : expected.atPos ≤ p) (hi : p ≤ expected.lastPos) :
+    x.keeper ∈ ev.gen.members ∧ ∃ time,
+      sync ⟨expected.segment, p, chainTo H d0 (a.log expected.segment) p⟩ x.keeper = some time ∧
+        time < fact.time := by
+  have member := (ev.acceptancesValid x hx).1
+  have counted : fact.A x.keeper = true := by
+    rw [ev.factMatchesAcceptances x.keeper member]
+    exact decide_eq_true (List.mem_map.mpr ⟨x, hx, rfl⟩)
+  obtain ⟨time, ticket, before⟩ := (ev.trace.invariant inj).fact_synced_before
+    fact ev.factRecorded ev.gen (by rw [ev.factSeg]; exact ev.hasGen) p
+    (Nat.le_trans ev.atInRange lo) (Nat.le_trans hi (Nat.le_of_eq ev.factEnd))
+    x.keeper member counted
+  rw [ev.factSeg] at ticket
+  exact ⟨member, time, ticket, before⟩
+
+/-- An installed packet fixes its records without its acceptances, again by
+the ciphertext chain alone. -/
+theorem installedRecord (inj : ChainInjective H) {a : Sys Nat W R X}
+    (packet : InstalledPacket H d0 plainHash sealPayload authentic a expected inputs batch sr g)
+    {p : Nat} (lo : expected.atPos ≤ p) (hi : p ≤ expected.lastPos) :
+    ∃ h : p - expected.atPos < inputs.length,
+      a.log expected.segment p = sealPayload p (inputs[p - expected.atPos]'h).message := by
+  obtain ⟨_, _, tip⟩ := packet.accepted
+  have size := packet.size
+  have first := packet.first
+  have last := packet.last
+  have h : p - expected.atPos < inputs.length := by omega
+  have length := encryptedLength sealPayload expected.atPos inputs
+  have stored : p - expected.atPos <
+      (_root_.Logkeeper.Plain.encrypt sealPayload expected.atPos inputs).length := by
+    rw [length]
+    exact h
+  have whole := packet.writer.symm.trans tip
+  rw [show batch.last = batch.previousLast +
+    (_root_.Logkeeper.Plain.encrypt sealPayload expected.atPos inputs).length by
+      rw [length]; omega] at whole
+  have bytes := (chainedBytes inj (a.log expected.segment) _ _ _ whole).2 _ stored
+  have sealed := encryptedAt sealPayload expected.atPos inputs (p - expected.atPos) stored h
+  rw [first, Nat.add_sub_of_le lo] at bytes
+  rw [Nat.add_sub_of_le lo] at sealed
+  exact ⟨h, bytes.trans sealed⟩
+
+theorem Timeline.installedRecord (line : Timeline H d0 key states)
+    (inj : ChainInjective H) {i j : Nat} (le : i ≤ j)
+    (packet : InstalledPacket H d0 plainHash sealPayload authentic (states i) expected inputs batch sr g)
+    {p : Nat} (lo : expected.atPos ≤ p) (hi : p ≤ expected.lastPos) :
+    ∃ h : p - expected.atPos < inputs.length,
+      history (states j) p = sealPayload p (inputs[p - expected.atPos]'h).message := by
+  obtain ⟨h, bytes⟩ := Logkeeper.installedRecord inj packet lo hi
+  have first := packet.first
+  have kept := ((line.interval le).installed_prefix inj
+    (line.prefixAt i).rooted.syncTrace.reachable packet.hs (p := p) (by omega)
+    (Nat.le_trans hi packet.inCut)).2
+  exact ⟨h, kept.trans bytes⟩
+
+/-- The leaf digests of an ordered commitment list, starting at `first`. -/
+abbrev plainLeaves (hash : _root_.Logkeeper.Plain.HashInput C D → D) (first : Nat)
+    (commits : List C) : List D :=
+  (_root_.Logkeeper.Plain.atPositions first commits).map (fun e => hash (.leaf e.1 e.2))
+
+private theorem plainLeaves_length (hash : _root_.Logkeeper.Plain.HashInput C D → D) (first : Nat) :
+    ∀ commits : List C, (plainLeaves hash first commits).length = commits.length
+  | [] => rfl
+  | _ :: rest => congrArg Nat.succ (plainLeaves_length hash (first + 1) rest)
+
+private theorem plainLeaves_at (hash : _root_.Logkeeper.Plain.HashInput C D → D) :
+    ∀ (first : Nat) (commits : List C) (n : Nat) (h : n < commits.length),
+      (plainLeaves hash first commits)[n]? = some (hash (.leaf (first + n) (commits[n]'h)))
+  | _, [], _, h => absurd h (Nat.not_lt_zero _)
+  | _, _ :: _, 0, _ => rfl
+  | first, _ :: rest, n + 1, h => by
+    have tail := plainLeaves_at hash (first + 1) rest n (Nat.lt_of_succ_lt_succ h)
+    rw [show first + 1 + n = first + (n + 1) by omega] at tail
+    exact tail
+
+/-- A signed root always has a verifying path to each of its commitments.
+Only the converse, that no other commitment verifies, needs a digest premise. -/
+theorem packetPath {commits : List C} {start : Nat}
+    {header : _root_.Logkeeper.Plain.Path.PublicHeader W}
+    (first : batch.previousLast + 1 = start) (span : batch.SpanValid header.base)
+    (signed : authentic header.key header.segment batch)
+    (size : commits.length = batch.last - batch.previousLast)
+    (limit : batch.last - batch.previousLast ≤ 4096)
+    (root : _root_.Logkeeper.Plain.merkle plainHash
+      ((_root_.Logkeeper.Plain.atPositions start commits).map
+        (fun e => plainHash (.leaf e.1 e.2))) = batch.plainRoot)
+    {p : Nat} (lo : start ≤ p) (hi : p ≤ batch.last) :
+    ∃ (h : p - start < commits.length) (path : _root_.Logkeeper.Plain.Path.Witness D),
+      _root_.Logkeeper.Plain.Path.Verifies plainHash authentic header batch p
+        (commits[p - start]'h) path := by
+  subst first
+  have h : p - (batch.previousLast + 1) < commits.length := by omega
+  have leaf := plainLeaves_at plainHash (batch.previousLast + 1) commits _ h
+  rw [Nat.add_sub_of_le lo] at leaf
+  obtain ⟨inside, digest⟩ := List.getElem?_eq_some_iff.mp leaf
+  have folded := _root_.Logkeeper.Plain.Path.fold_buildSiblings plainHash
+    (plainLeaves plainHash (batch.previousLast + 1) commits) (p - (batch.previousLast + 1)) inside
+  rw [digest, plainLeaves_length, size, root] at folded
+  exact ⟨h, ⟨p - (batch.previousLast + 1), _root_.Logkeeper.Plain.Path.buildSiblings plainHash
+    (plainLeaves plainHash (batch.previousLast + 1) commits) (p - (batch.previousLast + 1))⟩,
+    span, signed, lo, hi, limit, rfl, folded⟩
+
+/-- The inner nodes hashed for the root of these leaves. -/
+inductive NodeInput (hash : _root_.Logkeeper.Plain.HashInput C D → D) :
+    List D → _root_.Logkeeper.Plain.HashInput C D → Prop where
+  | root {leaves : List D} (large : 1 < leaves.length) :
+      NodeInput hash leaves (.node
+        (_root_.Logkeeper.Plain.merkle hash (leaves.take (_root_.Logkeeper.Plain.split leaves.length)))
+        (_root_.Logkeeper.Plain.merkle hash (leaves.drop (_root_.Logkeeper.Plain.split leaves.length))))
+  | left {leaves : List D} {x : _root_.Logkeeper.Plain.HashInput C D} (large : 1 < leaves.length)
+      (inner : NodeInput hash (leaves.take (_root_.Logkeeper.Plain.split leaves.length)) x) :
+      NodeInput hash leaves x
+  | right {leaves : List D} {x : _root_.Logkeeper.Plain.HashInput C D} (large : 1 < leaves.length)
+      (inner : NodeInput hash (leaves.drop (_root_.Logkeeper.Plain.split leaves.length)) x) :
+      NodeInput hash leaves x
+
+/-- Everything hashed for one plaintext root: at most one input per leaf and
+fewer nodes than leaves. A fixed-width digest can be injective here. -/
+def TreeInput (hash : _root_.Logkeeper.Plain.HashInput C D → D) (first : Nat) (commits : List C)
+    (x : _root_.Logkeeper.Plain.HashInput C D) : Prop :=
+  (∃ e ∈ _root_.Logkeeper.Plain.atPositions first commits, x = .leaf e.1 e.2) ∨
+    NodeInput hash (plainLeaves hash first commits) x
+
+/-- Control: injectivity over every input is a premise no fixed-width digest
+meets. Here the digest is one bit, and two of three nodes already collide. -/
+theorem plain_digest_collides (hash : _root_.Logkeeper.Plain.HashInput C Bool → Bool) :
+    ¬ ∀ x y, hash x = hash y → x = y := by
+  intro free
+  have a := free (.node false false) (.node false true)
+  have b := free (.node false false) (.node true false)
+  have c := free (.node false true) (.node true false)
+  cases one : hash (.node false false) <;> cases two : hash (.node false true) <;>
+    cases three : hash (.node true false) <;> simp [one, two, three] at a b c
+
+private theorem merkle_node (hash : _root_.Logkeeper.Plain.HashInput C D → D) :
+    ∀ {leaves : List D}, 1 < leaves.length →
+      _root_.Logkeeper.Plain.merkle hash leaves = hash (.node
+        (_root_.Logkeeper.Plain.merkle hash (leaves.take (_root_.Logkeeper.Plain.split leaves.length)))
+        (_root_.Logkeeper.Plain.merkle hash (leaves.drop (_root_.Logkeeper.Plain.split leaves.length))))
+  | [], large => absurd large (Nat.not_lt_zero _)
+  | [_], large => absurd large (Nat.lt_irrefl _)
+  | _ :: _ :: _, _ => by
+    conv => lhs; rw [_root_.Logkeeper.Plain.merkle]
+
+private theorem roots_bind {hash : _root_.Logkeeper.Plain.HashInput C D → D}
+    {used : _root_.Logkeeper.Plain.HashInput C D → Prop}
+    (free : ∀ x y, used x → used y → hash x = hash y → x = y) (n : Nat) :
+    ∀ left right : List D, left.length = n → left.length = right.length →
+      (∀ x, NodeInput hash left x → used x) → (∀ x, NodeInput hash right x → used x) →
+      _root_.Logkeeper.Plain.merkle hash left = _root_.Logkeeper.Plain.merkle hash right →
+      left = right := by
+  induction n using Nat.strongRecOn with
+  | ind n ih =>
+    intro left right size same ours theirs root
+    by_cases large : 1 < left.length
+    · have wide : 1 < right.length := by omega
+      have cut := _root_.Logkeeper.Plain.split_bounds large
+      rw [merkle_node hash large, merkle_node hash wide] at root
+      have pair := free _ _ (ours _ (.root large)) (theirs _ (.root wide)) root
+      obtain ⟨front, back⟩ := _root_.Logkeeper.Plain.HashInput.node.inj pair
+      have heads := ih (_root_.Logkeeper.Plain.split left.length) (by omega) _ _
+        (by rw [List.length_take]; omega)
+        (by rw [List.length_take, List.length_take, same])
+        (fun x inner => ours x (.left large inner)) (fun x inner => theirs x (.left wide inner)) front
+      have tails := ih (left.length - _root_.Logkeeper.Plain.split left.length) (by omega) _ _
+        List.length_drop (by rw [List.length_drop, List.length_drop, same])
+        (fun x inner => ours x (.right large inner)) (fun x inner => theirs x (.right wide inner)) back
+      calc
+        left = left.take (_root_.Logkeeper.Plain.split left.length) ++
+            left.drop (_root_.Logkeeper.Plain.split left.length) := (List.take_append_drop _ _).symm
+        _ = right.take (_root_.Logkeeper.Plain.split right.length) ++
+            right.drop (_root_.Logkeeper.Plain.split right.length) := by rw [heads, tails]
+        _ = right := List.take_append_drop _ _
+    · cases left with
+      | nil =>
+        cases right with
+        | nil => rfl
+        | cons => simp at same
+      | cons _ left =>
+        cases left with
+        | nil =>
+          cases right with
+          | nil => simp at same
+          | cons _ right =>
+            cases right with
+            | nil =>
+              simp only [_root_.Logkeeper.Plain.merkle] at root
+              rw [root]
+            | cons => simp at same
+        | cons => exact absurd (by simp) large
+
+private theorem leaves_bind {hash : _root_.Logkeeper.Plain.HashInput C D → D}
+    {used : _root_.Logkeeper.Plain.HashInput C D → Prop}
+    (free : ∀ x y, used x → used y → hash x = hash y → x = y) :
+    ∀ (first : Nat) (left right : List C),
+      (∀ e ∈ _root_.Logkeeper.Plain.atPositions first left, used (.leaf e.1 e.2)) →
+      (∀ e ∈ _root_.Logkeeper.Plain.atPositions first right, used (.leaf e.1 e.2)) →
+      plainLeaves hash first left = plainLeaves hash first right → left = right
+  | _, [], [], _, _, _ => rfl
+  | _, [], _ :: _, _, _, same => by
+    have size := congrArg List.length same
+    rw [plainLeaves_length, plainLeaves_length] at size
+    simp at size
+  | _, _ :: _, [], _, _, same => by
+    have size := congrArg List.length same
+    rw [plainLeaves_length, plainLeaves_length] at size
+    simp at size
+  | first, c :: left, d :: right, ours, theirs, same => by
+    change hash (.leaf first c) :: plainLeaves hash (first + 1) left =
+      hash (.leaf first d) :: plainLeaves hash (first + 1) right at same
+    obtain ⟨head, tail⟩ := List.cons.inj same
+    have leaf : (_root_.Logkeeper.Plain.HashInput.leaf first c : _root_.Logkeeper.Plain.HashInput C D) =
+        .leaf first d :=
+      free _ _ (ours (first, c) List.mem_cons_self) (theirs (first, d) List.mem_cons_self) head
+    rw [(_root_.Logkeeper.Plain.HashInput.leaf.inj leaf).2, leaves_bind free (first + 1) left right
+      (fun e member => ours e (List.mem_cons_of_mem _ member))
+      (fun e member => theirs e (List.mem_cons_of_mem _ member)) tail]
+
+/-- Equal roots of equally long packets carry equal ordered commitments,
+provided the two trees themselves contain no collision. -/
+theorem commitments_bind {hash : _root_.Logkeeper.Plain.HashInput C D → D} {first : Nat}
+    {left right : List C}
+    (free : ∀ x y, TreeInput hash first left x ∨ TreeInput hash first right x →
+      TreeInput hash first left y ∨ TreeInput hash first right y → hash x = hash y → x = y)
+    (size : left.length = right.length)
+    (root : _root_.Logkeeper.Plain.merkle hash (plainLeaves hash first left) =
+      _root_.Logkeeper.Plain.merkle hash (plainLeaves hash first right)) : left = right :=
+  leaves_bind (used := fun x => TreeInput hash first left x ∨ TreeInput hash first right x)
+    free first left right
+    (fun e member => Or.inl (Or.inl ⟨e, member, rfl⟩))
+    (fun e member => Or.inr (Or.inl ⟨e, member, rfl⟩))
+    (roots_bind (used := fun x => TreeInput hash first left x ∨ TreeInput hash first right x)
+      free _ _ _ rfl (by rw [plainLeaves_length, plainLeaves_length, size])
+      (fun _ inner => Or.inl (Or.inr inner)) (fun _ inner => Or.inr (Or.inr inner)) root)
+
 open _root_.Logkeeper.Keeper.DoubleBuffer in
 /-- Export the advance at the sending prefix, before any observer polls
 the result. The selected report determines the detached cut on each lane.
 Candidates are authenticated lane observations for
 the original extending pushes, before the worker outcome is projected.
 X-3 maps a barriered Accepted body to the accepted prefix and chain.
-The rooted trace supplies its time. Certified loss can split a packet. -/
+The rooted trace supplies its time. Certified loss can split a packet.
+Only the comparison with a prepared vector needs the plaintext digest, and
+only among the inputs of the two trees compared (X-1). -/
 theorem Prefix.recordVerified {a : Sys Nat W R X} (prior : Prefix H d0 key a)
-    (inj : ChainInjective H) (collisionFree : ∀ x y, plainHash x = plainHash y → x = y)
+    (inj : ChainInjective H)
     {links : List (BatchSeal D)} {acks : List (SignedAcceptance D)}
     {clock : Nat → Int}
     (v : VerifiedBatch H plainHash sealPayload authentic a.gen expected inputs batch links acks)
@@ -1178,6 +1487,12 @@ theorem Prefix.recordVerified {a : Sys Nat W R X} (prior : Prefix H d0 key a)
               inputs batch cut v.gen) ∧
       (∀ (prepared : List (_root_.Logkeeper.Plain.Input M C)) (F : D → M → D) (seed : D),
         ChainInjective F → expected.atPos + prepared.length - 1 = batch.last →
+        (∀ x y,
+          TreeInput plainHash expected.atPos (prepared.map _root_.Logkeeper.Plain.Input.commitment) x ∨
+            TreeInput plainHash expected.atPos (inputs.map _root_.Logkeeper.Plain.Input.commitment) x →
+          TreeInput plainHash expected.atPos (prepared.map _root_.Logkeeper.Plain.Input.commitment) y ∨
+            TreeInput plainHash expected.atPos (inputs.map _root_.Logkeeper.Plain.Input.commitment) y →
+          plainHash x = plainHash y → x = y) →
         _root_.Logkeeper.Plain.merkle plainHash
           ((_root_.Logkeeper.Plain.atPositions expected.atPos
             (prepared.map _root_.Logkeeper.Plain.Input.commitment)).map
@@ -1219,21 +1534,19 @@ theorem Prefix.recordVerified {a : Sys Nat W R X} (prior : Prefix H d0 key a)
     have genesis : ev.gen = v.gen := Option.some.inj (ev.hasGen.symm.trans v.hasGen)
     rw [genesis] at packet
     exact ⟨same.trans epoch, cut, frontier, packet⟩
-  · intro prepared F seed binding endAt root folded
-    have span : expected.atPos + prepared.length = batch.last + 1 := by
-      have := ev.receipt_bound.first
-      omega
-    have claims := ((v.prepared_iff collisionFree expected.segment expected.atPos
-      (prepared.map _root_.Logkeeper.Plain.Input.commitment) expected.maxWallUs).mp
-      ⟨rfl, rfl, by simpa only [List.length_map] using span, rfl, root⟩).2.2.2
+  · intro prepared F seed binding endAt free root folded
+    have started := ev.receipt_bound.first
+    have ended := ev.sealLast
+    have claims := commitments_bind free (by rw [List.length_map, List.length_map]; omega)
+      (root.trans (v.sealPlainRoot.trans v.expectedPlainRoot))
     exact (preparedInputs binding prepared inputs seed seed claims folded).2
   intro p lo hi
-  obtain ⟨committed, digest, ⟨h, bytes⟩, _, _, synced, _⟩ :=
-    ev.interior_record_and_commitment inj collisionFree lo hi
+  have committed : Committed (recordBatch a expected acks) expected.segment p :=
+    (ev.toOperationAckBinding p lo hi).committed inj
+  obtain ⟨h, bytes⟩ := evidenceRecord ev lo hi
   refine ⟨h, ?_, ?_⟩
   · intro x hx
-    obtain ⟨_, time, _, ticket, _, before⟩ := synced x hx p p lo (Nat.le_refl _) hi
-    rw [digest] at ticket
+    obtain ⟨_, time, ticket, before⟩ := evidenceVoter inj ev hx lo hi
     exact ⟨(v.acceptancesValid x hx).1, time, ticket, before⟩
   intro b path
   have positive := (ev.toOperationAckBinding p lo hi).pos_pos
@@ -1296,7 +1609,6 @@ not the installation, log or accepted prefixes used below. Only a declared
 loss removes such a position from the journal, independently of access. -/
 theorem Timeline.packet_journal (line : Timeline H d0 key states)
     (inj : ChainInjective H) {i j : Nat} (le : i ≤ j)
-    (collisionFree : ∀ x y, plainHash x = plainHash y → x = y)
     {links : List (BatchSeal D)} {acks : List (SignedAcceptance D)} {clock : Nat → Int}
     (next : Prefix H d0 key (recordBatch (states i) expected acks))
     (ev : VerifiedAppendEvidence H d0 plainHash sealPayload authentic
@@ -1323,9 +1635,8 @@ theorem Timeline.packet_journal (line : Timeline H d0 key states)
   obtain ⟨t, installed⟩ := ack.installed inj
   have sent : (states i).installed expected.segment = some t := installed
   have positive : 0 < p := ack.pos_pos
-  obtain ⟨committed, _, ⟨h, bytes⟩, _⟩ :=
-    ev.interior_record_and_commitment inj collisionFree lo hi
-  have effective : Committed (states i) expected.segment p := committed
+  obtain ⟨h, bytes⟩ := evidenceRecord ev lo hi
+  have effective : Committed (states i) expected.segment p := ack.committed inj
   refine ⟨h, ?_⟩
   rcases replacement_outcome inj reach sent effective positive run with
     ⟨same, bound⟩ | ⟨loss, lost, short, _⟩
@@ -1352,7 +1663,6 @@ X-3 binds each released body to its own authenticated accepted prefix.
 No sync timestamp, writer step or successful recovery is an input. -/
 theorem Timeline.serviced_packet (line : Timeline H d0 key states)
     (inj : ChainInjective H) {i j : Nat} (le : i ≤ j)
-    (collisionFree : ∀ x y, plainHash x = plainHash y → x = y)
     {links : List (BatchSeal D)} {acks : List (SignedAcceptance D)} {clock : Nat → Int}
     (v : VerifiedBatch H plainHash sealPayload authentic (states i).gen expected inputs batch links acks)
     (mono : ∀ a b, a ≤ b → clock a ≤ clock b)
@@ -1395,7 +1705,7 @@ theorem Timeline.serviced_packet (line : Timeline H d0 key states)
   let run := (HistoryRunSteps.refl prior.tenure prior.sync).tail step
   let next : Prefix H d0 key (recordBatch (states i) expected acks) :=
     ⟨wf, prior.sync, prior.rooted.extend run⟩
-  obtain ⟨recorded, slots⟩ := line.packet_journal inj le collisionFree next ev
+  obtain ⟨recorded, slots⟩ := line.packet_journal inj le next ev
   refine ⟨(line.interval le).steps.keeps_genesis v.hasGen,
     acceptingSet_quorum v.uniqueKeepers (fun x hx => (v.acceptancesValid x hx).1) v.quorumCount,
     recorded, ?_⟩
@@ -1424,7 +1734,7 @@ sync quorum, even if a subsequent declaration cuts the packet in two.
 Physical access additionally requires the live failure bound. -/
 theorem Prefix.storage {a b : Sys Nat W R X} (origin : Prefix H d0 key a)
     (later : Prefix H d0 key b) (path : origin.Extends later)
-    (inj : ChainInjective H) (collisionFree : ∀ x y, plainHash x = plainHash y → x = y)
+    (inj : ChainInjective H)
     {links : List (BatchSeal D)} {acks : List (SignedAcceptance D)}
     {clock : Nat → Int} {fact : Fact Nat}
     (ev : VerifiedAppendEvidence H d0 plainHash sealPayload authentic a
@@ -1453,8 +1763,9 @@ theorem Prefix.storage {a b : Sys Nat W R X} (origin : Prefix H d0 key a)
     ⟨fact, recorded, ev.factWriter, ev.factSeg, ev.factEnd.symm, rfl⟩, ?_⟩
   intro p lo hi
   let ack := ev.toOperationAckBinding p lo hi
-  obtain ⟨committed, digest, ⟨h, bytes⟩, _⟩ :=
-    ev.interior_record_and_commitment inj collisionFree lo hi
+  have committed : Committed a expected.segment p := ack.committed inj
+  have digest := ev.batchDigestAt_eq_chainTo lo hi
+  obtain ⟨h, bytes⟩ := evidenceRecord ev lo hi
   refine ⟨h, ((ack.liftContinuation inj run).acknowledged inj).durable, ?_, ?_⟩
   · intro kept few
     exact (acknowledged_range_readable inj ack (sent := a.log expected.segment)
@@ -1471,7 +1782,6 @@ completed head covers the writer fact, but even its logical view can only
 be used for the surviving part of the packet. -/
 theorem Timeline.storage (line : Timeline H d0 key states)
     (inj : ChainInjective H) {i j : Nat} (le : i ≤ j)
-    (collisionFree : ∀ x y, plainHash x = plainHash y → x = y)
     {links : List (BatchSeal D)} {acks : List (SignedAcceptance D)} {clock : Nat → Int}
     {fact : Fact Nat}
     (ev : VerifiedAppendEvidence H d0 plainHash sealPayload authentic (states i)
@@ -1502,7 +1812,7 @@ theorem Timeline.storage (line : Timeline H d0 key states)
              Settle.retainedRelease true installed ((line.prefixAt i).tenure.epochOf expected.segment)
                current loss.through expected.atPos expected.lastPos verdict through = false) := by
   obtain ⟨gen, quorum, acked, slots⟩ := (line.prefixAt i).storage (line.prefixAt j)
-    (line.interval le) inj collisionFree ev
+    (line.interval le) inj ev
   refine ⟨gen, quorum, acked, ?_, ?_⟩
   · intro current end_ installed through
     simp [Settle.retainedRelease, Settle.readVerdict, Settle.releases,
@@ -1674,7 +1984,7 @@ theorem Timeline.packetThrough {i : Nat}
 /-- The packet domain is the signed interval, independently of response
 delivery. Identify the same input in every later installed history. -/
 theorem Timeline.indexedPacket (line : Timeline H d0 key states)
-    (inj : ChainInjective H) (collisionFree : ∀ a b, plainHash a = plainHash b → a = b)
+    (inj : ChainInjective H)
     {i j : Nat} (le : i ≤ j)
     (packet : InstalledPacket H d0 plainHash sealPayload authentic (states i) expected inputs batch sr g)
     {p : Nat} (lo : batch.previousLast < p) (hi : p ≤ batch.last) :
@@ -1684,8 +1994,7 @@ theorem Timeline.indexedPacket (line : Timeline H d0 key states)
   obtain ⟨item, member, unique⟩ := (packet.indexed p).mp ⟨lo, hi⟩
   have first := packet.first
   have last := packet.last
-  obtain ⟨_, h, bytes, _⟩ := (line.interval le).authenticated_position inj
-    (line.prefixAt i).rooted.syncTrace.reachable collisionFree packet (pos := p) (by omega) (by omega)
+  obtain ⟨h, bytes⟩ := line.installedRecord inj le packet (p := p) (by omega) (by omega)
   have atPos := (List.mem_zipIdx_iff_le_and_getElem?_sub.mp member).2
   rw [first, List.getElem?_eq_getElem h] at atPos
   exact ⟨item, member, bytes.trans (congrArg (fun input : _root_.Logkeeper.Plain.Input M C =>
@@ -1695,7 +2004,6 @@ theorem Timeline.indexedPacket (line : Timeline H d0 key states)
     exclusion here, without fabricating a reader or a sync deadline. -/
 theorem Timeline.observedPosition (line : Timeline H d0 key states)
     (inj : ChainInjective H) {i j : Nat} (le : i ≤ j)
-    (collisionFree : ∀ a b, plainHash a = plainHash b → a = b)
     {links : List (BatchSeal D)} {acks : List (SignedAcceptance D)}
     {stepTime : Nat → Int} {fact : Fact Nat}
     (ev : VerifiedAppendEvidence H d0 plainHash sealPayload authentic (states i)
@@ -1705,7 +2013,7 @@ theorem Timeline.observedPosition (line : Timeline H d0 key states)
     ev.gen.base ≤ p ∧ expected.lastPos = expected.atPos + inputs.length - 1 ∧
     ∃ h : p - expected.atPos < inputs.length,
       history (states j) p = sealPayload p (inputs[p - expected.atPos]'h).message := by
-  obtain ⟨_, _, _, _, slots⟩ := line.storage inj le collisionFree ev
+  obtain ⟨_, _, _, _, slots⟩ := line.storage inj le ev
   obtain ⟨h, _, outcome⟩ := slots p lo hi
   refine ⟨Nat.le_trans ev.atInRange lo, ev.lastEq, h, ?_⟩
   rcases outcome with ⟨_, same, _⟩ | ⟨_, loss, _⟩
@@ -2134,7 +2442,7 @@ end Physical
 before the last packet cannot be opened by that packet's writer fact.
 The original voter tickets and the replacement opening use one position. -/
 theorem Timeline.replacedMember (line : Timeline H d0 key states)
-    (inj : ChainInjective H) (free : ∀ a b, plainHash a = plainHash b → a = b)
+    (inj : ChainInjective H)
     {i j k T p remaining : Nat} {links : List (BatchSeal D)} {votes : List (SignedAcceptance D)}
     {clock : Nat → Int} {fact : Fact Nat}
     (ev : VerifiedAppendEvidence H d0 plainHash sealPayload authentic (states i)
@@ -2162,14 +2470,27 @@ theorem Timeline.replacedMember (line : Timeline H d0 key states)
     have position : expected.atPos + index.val = p := by
       dsimp [index]
       omega
-    obtain ⟨cut, sealed, retained, _, last, covered, frontier, bytes, voters, path⟩ :=
-      ev.replaced_input inj free (line.interval before) hot changed (line.interval later) index
-    rw [position] at bytes voters path
-    refine ⟨index, position, fun other same => Fin.ext (by omega), last,
-      ⟨cut, sealed, retained, covered, frontier⟩, bytes, ?_, path⟩
-    intro a ha
-    obtain ⟨member, _, synced⟩ := voters a ha
-    exact ⟨member, synced⟩
+    have lo : expected.atPos ≤ p := by omega
+    have hi : p ≤ expected.lastPos := by omega
+    have ended := ev.sealLast
+    have started := ev.sealPrevLast
+    have positive : 0 < expected.atPos :=
+      (ev.toOperationAckBinding expected.atPos (Nat.le_refl _) (Nat.le_trans lo hi)).pos_pos
+    obtain ⟨_, cut, frontier, packet⟩ := ev.installed_packet inj (line.interval before) hot changed
+    obtain ⟨_, bytes⟩ := Logkeeper.installedRecord inj packet lo hi
+    obtain ⟨retained, kept⟩ := (line.interval later).installed_prefix inj
+      (line.prefixAt j).rooted.syncTrace.reachable packet.hs (p := p) (by omega)
+      (Nat.le_trans hi packet.inCut)
+    obtain ⟨_, path, verified⟩ := packetPath (plainHash := plainHash) (authentic := authentic)
+      (header := ⟨ev.gen.writer, expected.segment, ev.gen.base⟩)
+      (commits := inputs.map _root_.Logkeeper.Plain.Input.commitment) (start := expected.atPos)
+      (by omega) ev.seal_span_valid ev.sealAuthentic (by rw [List.length_map]; omega)
+      (by have := ev.maxRecords; omega) (ev.expectedPlainRoot.symm.trans ev.sealPlainRoot.symm)
+      lo (Nat.le_trans hi (Nat.le_of_eq ended.symm))
+    rw [List.getElem_map] at verified
+    exact ⟨index, position, fun other same => Fin.ext (by omega), ev.factEnd.symm.trans ended.symm,
+      ⟨cut, packet.hs, retained, Nat.le_trans (Nat.le_of_eq ended) packet.inCut, frontier⟩,
+      kept.trans bytes, fun a ha => evidenceVoter inj ev ha lo hi, path, verified⟩
   · rintro ⟨index, position, _⟩
     have := index.isLt
     omega
@@ -2183,7 +2504,6 @@ theorem Timeline.openPagePosition (line : Timeline H d0 key states)
     (hs : (states i).sealed S = some sr) (hg : (states i).gen S = some g)
     (covered : batch.last ≤ sr.E) (accepted : batch.Accepted H d0 g.base ((states i).log S))
     (signed : authentic g.writer S batch)
-    (collisionFree : ∀ a b, plainHash a = plainHash b → a = b)
     (size : commits.length = batch.last - batch.previousLast)
     (limit : batch.last - batch.previousLast ≤ 4096)
     (root : _root_.Logkeeper.Plain.merkle plainHash
@@ -2200,11 +2520,14 @@ theorem Timeline.openPagePosition (line : Timeline H d0 key states)
         batch p (commits[n]'h) path ∧
       openAt S p page.records[k] (commits[n]'h) =
         openAt S p ((states i).log S p) (commits[n]'h) := by
-  obtain ⟨h, path, verified, _, same⟩ := (line.interval le).replay_position inj
-    (line.prefixAt i).rooted.syncTrace.reachable hs hg covered accepted signed collisionFree
-    size limit root lo hi openAt
+  intro p n
+  obtain ⟨h, path, verified⟩ := packetPath (plainHash := plainHash) (authentic := authentic)
+    (header := ⟨g.writer, S, g.base⟩) rfl accepted.1 signed size limit root lo hi
+  have same := ((line.interval le).installed_prefix inj
+    (line.prefixAt i).rooted.syncTrace.reachable hs (p := page.after + k + 1) (Nat.succ_pos _)
+    (Nat.le_trans hi covered)).2
   rw [(page_record_committed inj (line.prefixAt j).rooted.syncTrace.reachable page k inside).1] at same
-  exact ⟨h, path, verified, same⟩
+  exact ⟨h, path, verified, congrArg (fun bytes => openAt S p bytes (commits[n]'h)) same⟩
 
 end Packet
 

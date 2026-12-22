@@ -231,21 +231,18 @@ def appliedTx (basis : StreamBasis) (decode : Nat → B → Option (Core.Framed 
     packet. Both sides can fail to open. No original quorum is used. -/
 theorem repaired_slot (line : Log.Logkeeper.Timeline H d0 key states)
     (inj : ChainInjective H) {i j : Nat} (le : i ≤ j)
-    (collisionFree : ∀ a b, plainHash a = plainHash b → a = b)
     (packet : InstalledPacket H d0 plainHash sealPayload authentic (states i) expected inputs batch sr g)
     {pos : Nat} (lo : expected.atPos ≤ pos) (hi : pos ≤ expected.lastPos)
     (basis : StreamBasis) (decode : Nat → B → Option (Core.Framed V × Retained.Tx A)) :
     ∃ h : pos - expected.atPos < inputs.length,
       appliedTx basis decode pos (history (states j) pos) =
         appliedTx basis decode pos (sealPayload pos (inputs[pos - expected.atPos]'h).message) := by
-  obtain ⟨_, h, bytes, _⟩ := (line.interval le).authenticated_position inj
-    (line.prefixAt i).rooted.syncTrace.reachable collisionFree packet lo hi
+  obtain ⟨h, bytes⟩ := line.installedRecord inj le packet lo hi
   exact ⟨h, congrArg (appliedTx basis decode pos) bytes⟩
 
 /-- Observed and repaired traffic enter the identical decoder. -/
 theorem observed_slot (line : Log.Logkeeper.Timeline H d0 key states)
     (inj : ChainInjective H) {i j : Nat} (le : i ≤ j)
-    (collisionFree : ∀ a b, plainHash a = plainHash b → a = b)
     {links : List (BatchSeal D)} {acks : List (SignedAcceptance D)}
     {stepTime : Nat → Int} {fact : Fact Nat}
     (ev : VerifiedAppendEvidence H d0 plainHash sealPayload authentic (states i)
@@ -256,7 +253,7 @@ theorem observed_slot (line : Log.Logkeeper.Timeline H d0 key states)
     ∃ h : pos - expected.atPos < inputs.length,
       appliedTx basis decode pos (history (states j) pos) =
         appliedTx basis decode pos (sealPayload pos (inputs[pos - expected.atPos]'h).message) := by
-  obtain ⟨_, _, h, bytes⟩ := line.observedPosition inj le collisionFree ev kept lo hi
+  obtain ⟨_, _, h, bytes⟩ := line.observedPosition inj le ev kept lo hi
   exact ⟨h, congrArg (appliedTx basis decode pos) bytes⟩
 
 /-- Replaying one original decoded transaction through the actual owner
@@ -784,7 +781,6 @@ theorem certified_journal_page
     (hs : (timeline i).sealed S = some sr) (hg : (timeline i).gen S = some g)
     (covered : batch.last ≤ sr.E) (accepted : batch.Accepted chain d0 g.base ((timeline i).log S))
     (signed : authentic g.writer S batch)
-    (collisionFree : ∀ a b, hash a = hash b → a = b)
     (size : commits.length = batch.last - batch.previousLast)
     (limit : batch.last - batch.previousLast ≤ 4096)
     (root : _root_.Logkeeper.Plain.merkle hash
@@ -805,7 +801,7 @@ theorem certified_journal_page
         batch p (commits[n]'h) path ∧
       read S p page.records[k] (commits[n]'h) =
         read S p ((timeline i).log S p) (commits[n]'h) :=
-  line.openPagePosition inj le hs hg covered accepted signed collisionFree size limit root
+  line.openPagePosition inj le hs hg covered accepted signed size limit root
     page k inside lo hi (openJournalRecord hashes decrypt view agrees header splitRecord inflate parse)
 
 end Opening
@@ -973,7 +969,6 @@ theorem decodedPacket {a : Sys Nat W B X} (origin : Log.Logkeeper.Prefix H d0 ke
     installed_checkpoint, even if the physical page starts mid-packet. -/
 theorem repaired_page_event (line : Log.Logkeeper.Timeline H d0 key states)
     (inj : ChainInjective H) {i j : Nat} (le : i ≤ j)
-    (collisionFree : ∀ a b, plainHash a = plainHash b → a = b)
     (packet : InstalledPacket H d0 plainHash sealPayload authentic (states i) expected inputs batch sr g)
     (page : Log.Logkeeper.VerifiedPage H d0 (states j)) (k : Nat) (inside : k < page.records.length)
     {p : Nat} (atPos : page.after + k + 1 = p)
@@ -988,8 +983,7 @@ theorem repaired_page_event (line : Log.Logkeeper.Timeline H d0 key states)
       (sealPayload p (inputs[p - expected.atPos]'(Log.Logkeeper.Timeline.packetExtent (states := states) (i := i) packet lo hi).2.2.2).message) = some (frame, tx)) :
     frame ∈ frames ∧ Retained.Event.tx tx ∈ groups.flatten ∧
       frame.pos = p ∧ basis.version p = some tx.pos := by
-  obtain ⟨_, _, bytes, _⟩ := (line.interval le).authenticated_position inj
-    (line.prefixAt i).rooted.syncTrace.reachable collisionFree packet lo hi
+  obtain ⟨_, bytes⟩ := line.installedRecord inj le packet lo hi
   have actual := (Log.Logkeeper.page_record_committed inj (line.prefixAt j).rooted.syncTrace.reachable
     page k inside).1
   rw [atPos] at actual

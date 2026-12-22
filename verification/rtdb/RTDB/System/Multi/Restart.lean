@@ -2185,7 +2185,6 @@ theorem packet_reply (line : Log.Logkeeper.Timeline H d0 key states)
     {expected : AppendExpectationModel D} {inputs : List (_root_.Logkeeper.Plain.Input M C)}
     {batch : BatchSeal D} {links : List (BatchSeal D)} {acks : List (SignedAcceptance D)}
     {clock : Nat → Int} {fact : Fact Nat}
-    (collisionFree : ∀ a b, plainHash a = plainHash b → a = b)
     (ev : VerifiedAppendEvidence H d0 plainHash sealPayload authentic (states i)
       (line.prefixAt i).tenure (line.prefixAt i).sync clock expected inputs batch links acks fact)
     (kept : (states j).lost expected.segment = none)
@@ -2216,7 +2215,7 @@ theorem packet_reply (line : Log.Logkeeper.Timeline H d0 key states)
   have positive : 0 < expected.atPos := (ev.toOperationAckBinding expected.atPos (Nat.le_refl _) (Nat.le_trans lo hi)).pos_pos
   let group : RTDB.Writer.Outcome.Group := ⟨(line.prefixAt i).tenure.epochOf expected.segment,
     expected.atPos - 1, expected.lastPos, by omega⟩
-  obtain ⟨h, same⟩ := observed_slot line inj le collisionFree ev kept lo hi basis decode
+  obtain ⟨h, same⟩ := observed_slot line inj le ev kept lo hi basis decode
   refine ⟨group, h, rfl, by dsimp [group]; omega, rfl,
     RTDB.Writer.Outcome.installed_reply group claim.epoch applied, ?_, same, ?_⟩
   · intro later
@@ -2502,7 +2501,6 @@ theorem Run.packet_member (run : Run line src i n xs) (inj : ChainInjective H)
     {expected : AppendExpectationModel D} {inputs : List (_root_.Logkeeper.Plain.Input M C)}
     {batch : BatchSeal D} {links : List (BatchSeal D)} {acks : List (SignedAcceptance D)}
     {clock : Nat → Int} {fact : Fact Nat}
-    (collisionFree : ∀ a b, plainHash a = plainHash b → a = b)
     (ev : VerifiedAppendEvidence H d0 plainHash sealPayload authentic (states sent)
       (line.prefixAt sent).tenure (line.prefixAt sent).sync clock expected inputs batch links acks fact)
     (offset : Fin inputs.length) (covered : expected.atPos + offset.val ≤ n)
@@ -2539,14 +2537,14 @@ theorem Run.packet_member (run : Run line src i n xs) (inj : ChainInjective H)
       have done := ((reachable_inv inj (line.prefixAt stop).rooted.syncTrace.reachable).lost_ok _ _ h).1
       rw [hot] at done
       contradiction
-  obtain ⟨_, _, h, bytes⟩ := line.observedPosition inj later collisionFree ev kept lo hi
+  obtain ⟨_, _, h, bytes⟩ := line.observedPosition inj later ev kept lo hi
   have payload : history (states stop) p = sealPayload p (inputs[offset.val]'offset.isLt).message := by
     simpa [p] using bytes
   obtain ⟨frame, item, atSlot, pos, decoded, indexed, _, applied⟩ :=
     run.physical_member inj seen hot positive covered
   obtain ⟨claim, won, epoch⟩ := hot_claim line inj hot route guardAt
   obtain ⟨group, _, sender, first, last, gate, _⟩ :=
-    packet_reply line inj later collisionFree ev kept lo hi src.basis
+    packet_reply line inj later ev kept lo hi src.basis
       (transactionDecoder src.basis src.openFrame src.codec.events) route guardAt won n
   obtain ⟨opener, opens, changed⟩ := line.replacement_claim inj later ev route guardAt won
   rw [epoch] at gate opens changed
@@ -2682,7 +2680,6 @@ theorem Run.packet_members (run : Run line src i n xs) (inj : ChainInjective H)
     {expected : AppendExpectationModel D} {inputs : List (_root_.Logkeeper.Plain.Input M C)}
     {batch : BatchSeal D} {links : List (BatchSeal D)} {acks : List (SignedAcceptance D)}
     {clock : Nat → Int} {fact : Fact Nat}
-    (collisionFree : ∀ a b, plainHash a = plainHash b → a = b)
     (ev : VerifiedAppendEvidence H d0 plainHash sealPayload authentic (states sent)
       (line.prefixAt sent).tenure (line.prefixAt sent).sync clock expected inputs batch links acks fact)
     (covered : expected.lastPos ≤ n)
@@ -2727,7 +2724,7 @@ theorem Run.packet_members (run : Run line src i n xs) (inj : ChainInjective H)
     have lt := offset.isLt
     omega
   obtain ⟨_, frame, item, _, _, _, _, _, opened, pos, decoded, indexed, applied⟩ :=
-    run.packet_member inj later seen hot collisionFree ev offset bound route guardAt
+    run.packet_member inj later seen hot ev offset bound route guardAt
   have inDomain : offset.val < domain.length := by rw [size]; exact offset.isLt
   refine ⟨frame, item, ?_, opened, pos, decoded, ?_⟩
   · rw [List.getElem?_eq_getElem inDomain]

@@ -74,7 +74,6 @@ structure Packet {W R X : Type} (state : Sys Nat W R X) (segment position : Nat)
   prior : Sys Nat W R X
   origin : RTDB.Log.Logkeeper.Prefix hash seed key prior
   inj : ChainInjective hash
-  binding : ∀ a b, plain a = plain b → a = b
   expected : AppendExpectationModel D
   inputs : List (Logkeeper.Plain.Input M C)
   batch : BatchSeal D
@@ -121,8 +120,7 @@ theorem Packet.recorded {W R X : Type} {s : Sys Nat W R X} {segment position : N
       exact p.origin.voteSync p.inj p.verified a ha bound chain)
   have lower : p.expected.atPos ≤ position := by rw [p.first]; exact lo
   have upper : position ≤ p.expected.lastPos := by rw [p.last]; exact hi
-  obtain ⟨_, _, ⟨h, bytes⟩, _⟩ :=
-    ev.interior_record_and_commitment p.inj p.binding lower upper
+  obtain ⟨h, bytes⟩ := RTDB.Log.Logkeeper.evidenceRecord ev lower upper
   have hcomm : Committed (recordBatch p.prior p.expected p.votes) p.expected.segment p.expected.lastPos :=
     (ev.toOperationAckBinding _ (Nat.le_trans lower upper) (Nat.le_refl _)).committed p.inj
   have hdec := (congrArg decode bytes).trans (p.intent h)

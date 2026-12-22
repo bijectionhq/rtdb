@@ -3411,7 +3411,6 @@ theorem serial_packet {M C : Type}
     {batch : BatchSeal D} {links : List (BatchSeal D)} {acks : List (SignedAcceptance D)}
     {stepTime : Nat → Int} {fact : Fact Nat} {sent stop p : Nat}
     (line : Log.Logkeeper.Timeline H d0 key states) (inj : ChainInjective H) (le : sent ≤ stop)
-    (collisionFree : ∀ a b, plainHash a = plainHash b → a = b)
     (ev : VerifiedAppendEvidence H d0 plainHash sealPayload authentic (states sent)
       (line.prefixAt sent).tenure (line.prefixAt sent).sync stepTime expected inputs batch links acks fact)
     (lo : expected.atPos ≤ p + 1) (hi : p + 1 ≤ expected.lastPos) :
@@ -3435,7 +3434,7 @@ theorem serial_packet {M C : Type}
           ∀ q duration available caughtUp,
             (directory s.receipts).observe q duration available caughtUp =
               Retained.observe (Retained.project (events xs)) q duration available caughtUp) := by
-  obtain ⟨_, _, _, _, slots⟩ := line.storage inj le collisionFree ev
+  obtain ⟨_, _, _, _, slots⟩ := line.storage inj le ev
   obtain ⟨h, durable, disposition⟩ := slots (p + 1) lo hi
   refine ⟨durable, ?_⟩
   rcases disposition with ⟨bound, kept, _⟩ | ⟨loss, lost, below, terminal, frontier, _⟩
