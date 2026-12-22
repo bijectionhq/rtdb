@@ -1,0 +1,69 @@
+{
+  "summary": "The outer frame of a root object, the first bytes a recovery reads. Splitting a joined object gives back its root and basis bytes, joining what was split gives back the object, and any other bytes are refused.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/durable_roots.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::object_frame::join": "rust/crates/fold-persisted/src/durable_roots/object_frame.rs",
+    "proof::object_frame::number_of_word": "rust/crates/fold-persisted/src/durable_roots/object_frame.rs",
+    "proof::object_frame::one_reading": "rust/crates/fold-persisted/src/durable_roots/object_frame.rs",
+    "proof::object_frame::split": "rust/crates/fold-persisted/src/durable_roots/object_frame.rs",
+    "proof::object_frame::word_of_number": "rust/crates/fold-persisted/src/durable_roots/object_frame.rs"
+  },
+  "controls": {
+    "another_format_is_read": {
+      "defect": "An object of another format is read as this one.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/object_frame.rs",
+          "find": "    if bytes[0] != FORMAT { return Err(Unframed::Format(bytes[0])); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/object_frame.rs",
+          "function": "split",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_whole_object_is_refused": {
+      "defect": "An object whose basis is empty is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/object_frame.rs",
+          "find": "if rest.len() < n as usize {",
+          "replace": "if rest.len() <= n as usize {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/object_frame.rs",
+          "function": "split",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_basis_precedes_the_root": {
+      "defect": "The basis is written where the root belongs.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/object_frame.rs",
+          "find": "    bytes.extend_from_slice(root);\n    bytes.extend_from_slice(basis);\n",
+          "replace": "    bytes.extend_from_slice(basis);\n    bytes.extend_from_slice(root);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/object_frame.rs",
+          "function": "join",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

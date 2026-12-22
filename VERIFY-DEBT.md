@@ -2322,3 +2322,5 @@ Written, not run (no cargo, no terraform under the owner rule):
 - verify(format): page key bounds are built, joined and tested by functions under contract, and the files of a complete cut hold every row at or below it. Unexecuted.
   Owes the `primary_walk` area with controls `page_keeps_its_first_key_as_least`, `joined_page_keeps_one_leaf` and `range_misses_the_last_key`, the `root_cover` area with `inventory_whole`, and `cargo test -p rtdb-format key_bound statistics` and `-p rtdb-fold-persisted page_reader`.
   The bound comparisons now go byte by byte over at most 64 bytes per key; the flush cost is unmeasured.
+- verify(recovery): the frame of a root object has one reading (`durable_roots/object_frame.rs`). Unexecuted.
+  Owes the `root_frame` area with its three controls and `cargo test -p rtdb-fold-persisted durable_roots`. The bytes of the format are unchanged.

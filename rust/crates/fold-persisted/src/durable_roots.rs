@@ -22,10 +22,12 @@
 
 use rtdb_unit_store::unit_store::UnitStore;
 pub mod fetch;
+mod object_frame;
 pub mod publication;
 pub mod retained;
 pub use fetch::{ParentLogs, ParentRoots, StoredRoots};
 
+use object_frame::Unframed;
 use rtdb_store::ObjectRead;
 use std::collections::BTreeSet;
 use std::time::Duration;
@@ -57,9 +59,6 @@ use uuid::Uuid;
 /// An imported birth root is a kind of its own, so adding it changed no other kind's bytes.
 /// So is the prefix of a root or fork root whose database still owes family erases: a root that owes none keeps its bytes.
 const FORMAT: u8 = 21;
-
-/// The format of a root object: the root bytes and the basis beside them ([`RootObject`]).
-const OBJECT_FORMAT: u8 = 1;
 
 const EMPTY: u8 = 0;
 // Tag 1 lacked the certified root-history checkpoint.
@@ -408,32 +407,20 @@ pub struct RootObject {
 
 impl RootObject {
     pub fn encode(&self) -> Result<Bytes> {
-        let length = u32::try_from(self.root.len()).map_err(|_| malformed("a root exceeds the object range"))?;
-        let mut bytes = BytesMut::with_capacity(5 + self.root.len());
-        bytes.put_u8(OBJECT_FORMAT);
-        bytes.put_u32(length);
-        bytes.put_slice(&self.root);
         let mut basis = Vec::new();
         self.basis.put(&mut basis);
-        bytes.put_slice(&basis);
-        Ok(bytes.freeze())
+        object_frame::join(&self.root, &basis).map(Bytes::from).ok_or_else(|| malformed("a root exceeds the object range"))
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self> {
-        let mut rest = bytes;
-        match take_u8(&mut rest)? {
-            OBJECT_FORMAT => {}
-            format => return Err(Anomaly::from_code(crate::errors::ROOT_FORMAT, format!("Root object format {format} is not known to this node"))),
-        }
-        if rest.remaining() < 4 {
-            return Err(malformed("a root object is truncated"));
-        }
-        let length = rest.get_u32() as usize;
-        if rest.remaining() < length {
-            return Err(malformed("a root object is truncated"));
-        }
-        let root = Bytes::copy_from_slice(&rest[..length]);
-        let basis = RootBasis::decode(&rest[length..]).ok_or_else(|| malformed("a root object's basis does not decode"))?;
+        let (root, basis) = object_frame::split(bytes).map_err(|unframed| match unframed {
+            Unframed::Truncated => malformed("a root object is truncated"),
+            Unframed::Format(format) => Anomaly::from_code(
+                crate::errors::ROOT_FORMAT, format!("Root object format {format} is not known to this node"),
+            ),
+        })?;
+        let root = Bytes::copy_from_slice(root);
+        let basis = RootBasis::decode(basis).ok_or_else(|| malformed("a root object's basis does not decode"))?;
         Ok(Self { root, basis })
     }
 
