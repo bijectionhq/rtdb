@@ -2629,7 +2629,7 @@ Logkeeper's Verus area `owner_checkpoints` states part of this, at the revision 
 - `page_rules::journal_page` is the contract of a page of the owner's own journal. It does not cover this reader. `KeeperAdvanceSource::read` always sends the vector of what it was delivered, and `OwnerStream::read_page` answers a vector through `translate_vector`.
 - The contract of that translated page is `page_rules::translated_page`, from Logkeeper `c7ec742503`. The pin does not contain it, so the page this reader gets is matched by reading until the pin moves there.
 
-Both are Logkeeper's, and its own runs prove them. No RTDB area mounts them.
+These contracts are Logkeeper's. Their commits say that the proofs had not been run, and no RTDB area mounts them.
 What `KeeperAdvanceSource::read` needs of a page read after `cursor` over `interval`, with a limit above zero:
 
 - the entries are the owner's journal entries in `interval` after `cursor`, in order and without a gap, up to `next`;
