@@ -8,10 +8,15 @@ use crate::coord::Version;
 use crate::interval::{RestoreLink, UndoneSpan};
 use crate::timestamp::Timestamp;
 use vstd::prelude::*;
+use vstd::set_lib::{lemma_int_range, lemma_len_subset, lemma_map_size, set_int_range};
 
 verus! {
 
 type History = Seq<RestoreLink>;
+
+// The writer reserves both signed extrema. A prior at the last
+// addressable microsecond already has no admissible successor.
+const LAST: i64 = i64::MAX - 1;
 
 spec fn name(rows: History) -> Option<u64> {
     match prior(rows) { None => None, Some(last) => Some(last.marker.0) }
@@ -22,8 +27,10 @@ spec fn clock(rows: History) -> Option<Timestamp> {
 }
 
 spec fn terminal(rows: History) -> bool {
-    name(rows) == Some(u64::MAX) ||
-        (name(rows) is Some && (clock(rows) is None || clock(rows) == Some(Timestamp(i64::MAX))))
+    ||| name(rows) == Some(0)
+    ||| name(rows) == Some(u64::MAX)
+    ||| name(rows) is Some && clock(rows) is None
+    ||| clock(rows) matches Some(t) && t.0 >= LAST
 }
 
 spec fn same(rows: History, other: History) -> bool {
@@ -63,8 +70,10 @@ spec fn probe(rows: History, p: u64, time: i64) -> Named {
 proof fn observe(rows: History, p: u64, time: i64)
     requires !terminal(rows), p < u64::MAX,
     ensures
-        attempt(rows, probe(rows, p, i64::MAX)) == available(rows, p),
-        attempt(rows, probe(rows, 0, time)) == (clock(rows) matches Some(t) ==> t.0 < time),
+        attempt(rows, probe(rows, p, LAST)) == available(rows, p),
+        attempt(rows, probe(rows, 0, time)) == (
+            i64::MIN < time <= LAST && (clock(rows) matches Some(t) ==> t.0 < time)
+        ),
 {
     assert(available(rows, 0));
 }
@@ -74,8 +83,8 @@ proof fn distinguish(a: History, b: History)
     ensures same(a, b),
 {
     if !terminal(a) {
-        observe(a, 0, i64::MAX);
-        assert(attempt(b, probe(a, 0, i64::MAX)));
+        observe(a, 0, LAST);
+        assert(attempt(b, probe(a, 0, LAST)));
         assert(name(a) == name(b) && !terminal(b));
         if let Some(t) = clock(a) {
             let other = clock(b).unwrap();
@@ -89,14 +98,14 @@ proof fn distinguish(a: History, b: History)
         assert(clock(a) == clock(b));
         assert forall|p: u64| #[trigger] available(a, p) == available(b, p) by {
             if p < u64::MAX {
-                observe(a, p, i64::MAX);
-                observe(b, p, i64::MAX);
-                assert(attempt(a, probe(a, p, i64::MAX)) == attempt(b, probe(a, p, i64::MAX)));
+                observe(a, p, LAST);
+                observe(b, p, LAST);
+                assert(attempt(a, probe(a, p, LAST)) == attempt(b, probe(a, p, LAST)));
             }
         }
     } else if !terminal(b) {
-        observe(b, 0, i64::MAX);
-        assert(attempt(a, probe(b, 0, i64::MAX)));
+        observe(b, 0, LAST);
+        assert(attempt(a, probe(b, 0, LAST)));
     }
 }
 
@@ -292,6 +301,91 @@ proof fn exact_stack(a: Seq<Named>, b: Seq<Named>, x: Seq<UndoneSpan>, y: Seq<Un
             checkpoint(x, a, b, w);
         }
     }
+}
+
+
+spec fn instant(t: i64) -> bool {
+    i64::MIN < t < i64::MAX
+}
+
+spec fn adjacent(at: u64, t: i64) -> RestoreLink {
+    RestoreLink {
+        cap: Version((at - 1) as u64), marker: Version(at),
+        cap_time: None, marker_commit: Some(Timestamp(t)),
+    }
+}
+
+spec fn second(first: i64, next: i64) -> bool {
+    attempt(seq![adjacent(1, first)], (Some(1), adjacent(2, next)))
+}
+
+/// These histories have no hidden version, the same predecessor name
+/// and a single changing timestamp. Both candidates are valid records
+/// in isolation, including the final addressable microsecond.
+fn clock_probe(first: i64, next: i64) -> (out: bool)
+    requires instant(first), instant(next),
+    ensures out == second(first, next), out == (first < next),
+{
+    let a = RestoreLink {
+        cap: Version(0), cap_time: None, marker: Version(1), marker_commit: Some(Timestamp(first)),
+    };
+    let b = RestoreLink {
+        cap: Version(1), cap_time: None, marker: Version(2), marker_commit: Some(Timestamp(next)),
+    };
+    let starts = a.follows(None, None);
+    let valid = b.checked_time(Some(1));
+    let accepted = b.follows(Some(a), Some(1));
+    assert(starts && valid == Some(Timestamp(next)));
+    assert(available(seq![a], 1));
+    assert(terminal(seq![a]) == (first == LAST));
+    accepted
+}
+
+/// One future comparison requires 2^64 - 2 distinct states even when
+/// every version and predecessor field is fixed. The offset from the
+/// first usable microsecond also attains that count.
+proof fn clock_capacity(
+    count: int, encode: spec_fn(i64) -> int, reply: spec_fn(int, i64) -> bool,
+)
+    requires
+        0 <= count,
+        forall|a: i64| instant(a) ==> 0 <= #[trigger] encode(a) < count,
+        forall|a: i64, b: i64| instant(a) && instant(b)
+            ==> #[trigger] reply(encode(a), b) == second(a, b),
+    ensures
+        count >= 18446744073709551614int,
+        forall|a: i64| #[trigger] instant(a) ==> 0 <= (a as int - i64::MIN - 1) < 18446744073709551614int,
+        forall|a: i64, b: i64| instant(a) && instant(b) ==> #[trigger] second(a, b)
+            == (a as int - i64::MIN - 1 < b as int - i64::MIN - 1),
+{
+    let low = i64::MIN as int + 1;
+    let high = i64::MAX as int;
+    let usable = set_int_range(low, high);
+    let keys = set_int_range(0, count);
+    lemma_int_range(low, high);
+    lemma_int_range(0, count);
+    let f = |i: int| encode(i as i64);
+    assert forall|a: i64, b: i64| instant(a) && instant(b) implies
+        #[trigger] second(a, b) == (a < b) by {
+        assert(available(seq![adjacent(1, a)], 1));
+    }
+    assert forall|i: int, j: int| usable.to_iset().contains(i) && usable.to_iset().contains(j)
+        && #[trigger] f(i) == #[trigger] f(j) implies i == j by {
+        assert(usable.contains(i) && usable.contains(j));
+        let a = i as i64;
+        let b = j as i64;
+        assert(reply(encode(a), b) == reply(encode(b), b));
+        assert(reply(encode(a), a) == reply(encode(b), a));
+    }
+    assert(usable.injective_on(f));
+    lemma_map_size(usable, usable.map(f), f);
+    assert forall|k: int| #[trigger] usable.map(f).contains(k) implies keys.contains(k) by {
+        usable.lemma_map_contains(f, k);
+        let i = choose|i: int| usable.contains(i) && k == f(i);
+        assert(instant(i as i64));
+    }
+    assert(usable.map(f).subset_of(keys));
+    lemma_len_subset(usable.map(f), keys);
 }
 
 }

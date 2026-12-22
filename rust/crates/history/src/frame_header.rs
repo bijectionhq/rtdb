@@ -35,14 +35,18 @@ pub struct RestoredControlFields {
 const CANONICAL_RESTORE_VERSION: u8 = 3;
 
 impl RestoredControlFields {
+    pub fn link(&self) -> crate::basis::RestoreLink {
+        crate::basis::RestoreLink {
+            cap: self.cap_position,
+            cap_time: self.cap_time_micros.map(Timestamp),
+            marker: self.marker_version,
+            marker_commit: self.restore_time_micros.map(Timestamp),
+        }
+    }
+
     pub fn valid(&self) -> bool {
         self.marker_position > Lsn(0)
-            && self.cap_position < self.marker_version
-            && (self.cap_position > Version(0) || self.cap_time_micros.is_none())
-            && self.previous_marker.is_none_or(|prev| prev > Version(0) && prev < self.marker_version)
-            && self.restore_time_micros.is_some_and(|time| {
-                time < i64::MAX && self.cap_time_micros.is_none_or(|cap| cap < time)
-            })
+            && self.link().checked_time(self.previous_marker.map(|p| p.0)).is_some()
     }
 
     /// Closed canonical encoding of `{marker_position, marker_version, cap, previous_marker, restore_time}`: no other fields,
@@ -1298,6 +1302,14 @@ mod tests {
         assert!(!invalid.verifies_digest(digest).unwrap());
         for time in [None, Some(400), Some(i64::MAX)] {
             assert!(RestoredControlFields { restore_time_micros: time, ..fields }.encode_canonical().is_err());
+        }
+        assert!(RestoredControlFields { cap_time_micros: Some(i64::MIN), ..fields }.encode_canonical().is_err());
+        let untimed = RestoredControlFields { cap_time_micros: None, ..fields };
+        assert!(RestoredControlFields { restore_time_micros: Some(i64::MIN), ..untimed }.encode_canonical().is_err());
+        for time in [i64::MIN + 1, i64::MAX - 1] {
+            let at = RestoredControlFields { restore_time_micros: Some(time), ..untimed };
+            assert!(at.valid());
+            assert_eq!(at.link().mark().cap_time_micros(), None);
         }
         let different_commit = RestoredRecordOpening {
             fields: RestoredControlFields { restore_time_micros: Some(901), ..fields },

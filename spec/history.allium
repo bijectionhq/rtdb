@@ -440,9 +440,9 @@ value DerivedOpening {
     payload_digest: Bytes
 }
 
+-- The logical link omits the physical marker position authenticated by the signed opening.
 value RestoreLink {
     marker: Version
-    marker_lsn: LogPosition
     cap: Version
     predecessor: Version?
     cap_time_micros: Integer?
@@ -1082,6 +1082,9 @@ rule RecordInPlaceRestore {
     -- Snapshot opening checks the compact and whole records as one chain from birth and rejects a cap inside any earlier undone interval.
     -- A compact link's optional data instant must survive projection through its feed marker unchanged.
     -- Version zero carries no instant and an untimed cap encodes absence, never an explicit lower timestamp endpoint.
+    -- Signed openings and compact links admit the same logical fields.
+    -- The signed marker position must also be positive and belongs to the physical log.
+    -- Both signed timestamp endpoints are reserved for marker commits.
     -- RestoreChain admits a typed database and an optional positive starting marker.
     -- A page's signed entries, continuation and end are checked against that admitted chain start.
     -- An in-place restore records a RestoreLink chaining to the previous restore head so cuts strictly inside (cap, marker) are refused Undone.
@@ -1168,7 +1171,9 @@ rule RecordInPlaceRestore {
     -- An ancestral erase still applies above the cut.
     when: RestoreFolded(fold, marker, cap, cap_time, marker_commit)
     requires: cap.value < marker.value and marker.value > fold.head.version.value
-        and (cap_time == null or cap_time < marker_commit)
+        and marker_commit >= (0 - 9223372036854775807) and marker_commit < 9223372036854775807
+        and (cap_time == null or (cap.value > 0 and cap_time >= (0 - 9223372036854775807) and cap_time < marker_commit))
+        and (not fold.restores.non_empty or fold.restores.last.marker_commit_micros < marker_commit)
 
     let prev = if fold.restores.non_empty then fold.restores.last.marker else null
 

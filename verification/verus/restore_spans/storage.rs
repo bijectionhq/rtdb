@@ -75,7 +75,7 @@ proof fn isolate(i: int, timed: bool, reply: Option<RestoreMark>)
     assert(wins(spans, query(), 0));
 }
 
-/// (R as int)un the actual successor checks and compact lookup for every sample.
+/// Run the actual successor checks and compact lookup for every sample.
 fn probe(mark: RestoreMark, timed: bool, Ghost(i): Ghost<int>) -> (out: Option<RestoreMark>)
     requires 0 <= i < population(timed), mark == sample(i, timed),
     ensures out == Some(mark),

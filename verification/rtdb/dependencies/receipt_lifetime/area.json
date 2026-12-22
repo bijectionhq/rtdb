@@ -110,6 +110,7 @@
     "proof::interval::RestoreMark::link": "rust/crates/history/src/basis/interval.rs",
     "proof::interval::RestoreLink::span": "rust/crates/history/src/basis/interval.rs",
     "proof::interval::RestoreLink::mark": "rust/crates/history/src/basis/interval.rs",
+    "proof::interval::RestoreLink::checked_time": "rust/crates/history/src/basis/interval.rs",
     "proof::interval::RestoreLink::follows": "rust/crates/history/src/basis/interval.rs",
     "proof::chain::subsumed": "rust/crates/fold-persisted/src/history/restore/chain.rs",
     "proof::chain::extend": "rust/crates/fold-persisted/src/history/restore/chain.rs",

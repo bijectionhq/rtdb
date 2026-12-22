@@ -355,6 +355,22 @@ The installed catalog and fold must agree on their owner before the child inheri
 
 A compact restore retains the predecessor originally named by the marker.
 Snapshot opening checks compact records followed by whole records in chronological order, using the same predecessor and time rule as live folding.
+An opened frame and the fold share [the same record check](../../rust/crates/history/src/basis/interval.rs).
+The predecessor, when present, is positive and below the marker version.
+Only a positive cap can carry a data instant.
+A missing instant stays absent, so a present lower timestamp endpoint is invalid.
+The commit instant lies strictly between the two signed extrema and after any cap instant.
+The physical marker position stays in the signed opening and is checked separately from these logical coordinates.
+
+In the projected language of [restore admission](../../verification/verus/restore_spans/admission.rs), only the success bit of an attempt is observable.
+At `i64::MAX - 1` a marker has no later usable time, so further attempts cannot distinguish its history from another exhausted history.
+Away from exhaustion, fix a first marker at version one and a second attempt at version two.
+Both have untimed caps immediately preceding them and therefore no hidden versions.
+Choosing the second time to equal the later of two distinct first times accepts exactly the earlier history.
+This forces `2^64 - 2` distinct states across all permitted first times, including the exhausted one.
+Offsets from `i64::MIN + 1` attain the bound.
+This counts projected record fields. It makes no claim that a particular issuer can realize every time.
+
 Earlier undone intervals can be disjoint or nested.
 The opener drops subsumed intervals from its temporary stack and rejects a new cap strictly inside a surviving interval.
 The persisted links remain available for receipt and feed decisions after file reclaim.

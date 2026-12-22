@@ -1,5 +1,5 @@
 {
-  "summary": "Mount production restore marks, authenticated links, interval search, successor checks and cursor advancement. Compare a compact prefix and full suffix at every eviction boundary. Inherited intervals affect occupancy but cannot reach a child above their markers. The observable quotient for an isolated receipt mask differs from a named chain predecessor. Mount the production checkpoint stack validator on arbitrary projected compact and full records. Characterize acceptance by the live writer's successor and strict-cap tests at every prefix. Compact cap timestamps survive the live marker projection exactly. Stamp a scope carrying the sealed restore, explicit count and prior history, then prove byte identity at the authentication boundary and the exact lookup. The scoped head stores one mark in two or three words. Every counted marker body reopens exactly when it is ordered and satisfies the signed predecessor and cap boundary. Check the exact aggregate cost and reject every proper suffix loss or isolated count change. Strict endpoint order signals a following instant and decoding preserves an arbitrary suffix. Prove matching worst-case byte bounds for every encoding that answers the same fixed hidden-version query in the presence of two fixed successors. For the acceptance bit on arbitrary projected restore attempts, prove the exact equivalence class of every prefix and a one-command distinguisher for every inequivalent pair. The temporary validator stores a canonical vector of disjoint nonempty intervals and a single previous link. Every prefix retains at most one span per restore with a nonempty interior.",
+  "summary": "Mount production restore marks, authenticated links, interval search, successor checks and cursor advancement. Compare a compact prefix and full suffix at every eviction boundary. Inherited intervals affect occupancy but cannot reach a child above their markers. The observable quotient for an isolated receipt mask differs from a named chain predecessor. Mount the production checkpoint stack validator on arbitrary projected compact and full records. Characterize acceptance by the live writer's successor and strict-cap tests at every prefix. Compact cap timestamps survive the live marker projection exactly. Stamp a scope carrying the sealed restore, explicit count and prior history, then prove byte identity at the authentication boundary and the exact lookup. The scoped head stores one mark in two or three words. Every counted marker body reopens exactly when it is ordered and satisfies the signed predecessor and cap boundary. Check the exact aggregate cost and reject every proper suffix loss or isolated count change. Strict endpoint order signals a following instant and decoding preserves an arbitrary suffix. Prove matching worst-case byte bounds for every encoding that answers the same fixed hidden-version query in the presence of two fixed successors. For the acceptance bit on arbitrary projected restore attempts, prove the exact equivalence class of every prefix and a one-command distinguisher for every inequivalent pair. The temporary validator stores a canonical vector of disjoint nonempty intervals and a single previous link. Every prefix retains at most one span per restore with a nonempty interior. Addressable marker times alone require 2^64 - 2 states in the projected admission language.",
   "flags": [
     "--edition",
     "2024",
@@ -9,6 +9,7 @@
   ],
   "caller_sources": [
     "rust/crates/history/src/basis.rs",
+    "rust/crates/history/src/frame_header.rs",
     "rust/crates/history/src/lineage.rs",
     "rust/crates/fold-persisted/src/history/lineage.rs",
     "rust/crates/fold-persisted/src/history/restore.rs",
@@ -98,6 +99,7 @@
     "proof::interval::RestoreMark::link": "rust/crates/history/src/basis/interval.rs",
     "proof::interval::RestoreLink::span": "rust/crates/history/src/basis/interval.rs",
     "proof::interval::RestoreLink::mark": "rust/crates/history/src/basis/interval.rs",
+    "proof::interval::RestoreLink::checked_time": "rust/crates/history/src/basis/interval.rs",
     "proof::interval::RestoreLink::follows": "rust/crates/history/src/basis/interval.rs",
     "proof::chain::subsumed": "rust/crates/fold-persisted/src/history/restore/chain.rs",
     "proof::chain::extend": "rust/crates/fold-persisted/src/history/restore/chain.rs",
@@ -108,6 +110,8 @@
     "proof::install": "verification/verus/restore_spans/proof.rs",
     "proof::cap_round_trip": "verification/verus/restore_spans/proof.rs",
     "proof::impossible_genesis": "verification/verus/restore_spans/proof.rs",
+    "proof::admission::clock_probe": "verification/verus/restore_spans/admission.rs",
+    "proof::admission::clock_capacity": "verification/verus/restore_spans/admission.rs",
     "proof::admission::observe": "verification/verus/restore_spans/admission.rs",
     "proof::admission::distinguish": "verification/verus/restore_spans/admission.rs",
     "proof::admission::added": "verification/verus/restore_spans/admission.rs",
@@ -653,14 +657,82 @@
       "mutate": [
         {
           "file": "rust/crates/history/src/basis/interval.rs",
-          "find": "at == p.marker.0 && at < self.marker.0",
-          "replace": "at < self.marker.0"
+          "find": "at == p.marker.0 && start.0 < time.0",
+          "replace": "start.0 < time.0"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/history/src/basis/interval.rs",
           "function": "follows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "zero_predecessor": {
+      "defect": "Allow a named zero predecessor in the signed restore fields.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/basis/interval.rs",
+          "find": "if at == 0 || at >= self.marker.0 { return None; }",
+          "replace": "if at >= self.marker.0 { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/basis/interval.rs",
+          "function": "checked_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "late_predecessor": {
+      "defect": "Allow a restore to name itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/basis/interval.rs",
+          "find": "if at == 0 || at >= self.marker.0 { return None; }",
+          "replace": "if at == 0 || at > self.marker.0 { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/basis/interval.rs",
+          "function": "checked_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "marker_min": {
+      "defect": "Allow an untimed cap to carry a marker at the unavailable lower endpoint.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/basis/interval.rs",
+          "find": "if time.0 == i64::MIN || time.0 == i64::MAX { return None; }",
+          "replace": "if time.0 == i64::MAX { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/basis/interval.rs",
+          "function": "checked_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "marker_max": {
+      "defect": "Use a reserved commit after the last addressable microsecond.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/basis/interval.rs",
+          "find": "if time.0 == i64::MIN || time.0 == i64::MAX { return None; }",
+          "replace": "if time.0 == i64::MIN { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/basis/interval.rs",
+          "function": "checked_time",
           "category": "postcondition not satisfied"
         }
       ]
@@ -687,14 +759,14 @@
       "mutate": [
         {
           "file": "rust/crates/history/src/basis/interval.rs",
-          "find": "if self.cap.0 >= self.marker.0 { return false; }",
-          "replace": "if self.cap.0 > self.marker.0 { return false; }"
+          "find": "if self.cap.0 >= self.marker.0 { return None; }",
+          "replace": "if self.cap.0 > self.marker.0 { return None; }"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/history/src/basis/interval.rs",
-          "function": "follows",
+          "function": "checked_time",
           "category": "postcondition not satisfied"
         }
       ]
@@ -704,14 +776,14 @@
       "mutate": [
         {
           "file": "rust/crates/history/src/basis/interval.rs",
-          "find": "if cap.0 >= time.0 { return false; }",
-          "replace": "if cap.0 > time.0 { return false; }"
+          "find": "if cap.0 >= time.0 { return None; }",
+          "replace": "if cap.0 > time.0 { return None; }"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/history/src/basis/interval.rs",
-          "function": "follows",
+          "function": "checked_time",
           "category": "postcondition not satisfied"
         }
       ]
@@ -959,14 +1031,14 @@
       "mutate": [
         {
           "file": "rust/crates/history/src/basis/interval.rs",
-          "find": "if self.cap.0 == 0 || cap.0 == i64::MIN { return false; }",
-          "replace": "if cap.0 == i64::MIN { return false; }"
+          "find": "if self.cap.0 == 0 || cap.0 == i64::MIN { return None; }",
+          "replace": "if cap.0 == i64::MIN { return None; }"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/history/src/basis/interval.rs",
-          "function": "follows",
+          "function": "checked_time",
           "category": "postcondition not satisfied"
         }
       ]
@@ -976,14 +1048,14 @@
       "mutate": [
         {
           "file": "rust/crates/history/src/basis/interval.rs",
-          "find": "if self.cap.0 == 0 || cap.0 == i64::MIN { return false; }",
-          "replace": "if self.cap.0 == 0 { return false; }"
+          "find": "if self.cap.0 == 0 || cap.0 == i64::MIN { return None; }",
+          "replace": "if self.cap.0 == 0 { return None; }"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/history/src/basis/interval.rs",
-          "function": "follows",
+          "function": "checked_time",
           "category": "postcondition not satisfied"
         }
       ]
@@ -1051,6 +1123,62 @@
           "file": "verification/verus/restore_spans/admission.rs",
           "function": "exact_stack",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "last_addressable": {
+      "defect": "Wait for a reserved timestamp before classifying a history as unable to advance.",
+      "mutate": [
+        {
+          "file": "verification/verus/restore_spans/admission.rs",
+          "find": "clock(rows) matches Some(t) && t.0 >= LAST",
+          "replace": "clock(rows) matches Some(t) && t.0 > LAST"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restore_spans/admission.rs",
+          "function": "observe",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/restore_spans/admission.rs",
+          "function": "clock_probe",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "clock_probe": {
+      "defect": "Try to identify the prior instant with a self-named restore.",
+      "mutate": [
+        {
+          "file": "verification/verus/restore_spans/admission.rs",
+          "find": "let accepted = b.follows(Some(a), Some(1));",
+          "replace": "let accepted = b.follows(Some(a), Some(2));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restore_spans/admission.rs",
+          "function": "clock_probe",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "clock_overcount": {
+      "defect": "Require a distinct admission state for one extra signed endpoint.",
+      "mutate": [
+        {
+          "file": "verification/verus/restore_spans/admission.rs",
+          "find": "count >= 18446744073709551614int,",
+          "replace": "count >= 18446744073709551615int,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restore_spans/admission.rs",
+          "function": "clock_capacity",
+          "category": "postcondition not satisfied"
         }
       ]
     },

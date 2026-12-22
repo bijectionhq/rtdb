@@ -156,7 +156,7 @@
         "rust/crates/history/src/frame_header.rs"
       ],
       "require": {
-        "restore caps and predecessor versions are ordered against the marker version": "self\\.marker_position > Lsn\\(0\\)\\s*&& self\\.cap_position < self\\.marker_version\\s*&& \\(self\\.cap_position > Version\\(0\\) \\|\\| self\\.cap_time_micros\\.is_none\\(\\)\\)\\s*&& self\\.previous_marker\\.is_none_or\\(\\|prev\\| prev > Version\\(0\\) && prev < self\\.marker_version\\)\\s*&& self\\.restore_time_micros\\.is_some_and\\(\\|time\\| \\{\\s*time < i64::MAX && self\\.cap_time_micros\\.is_none_or\\(\\|cap\\| cap < time\\)"
+        "restore caps and predecessor versions are ordered against the marker version": "pub\\s+fn\\s+link\\(\\&self\\)\\s+\\->\\s+crate::basis::RestoreLink\\s+\\{\\s+crate::basis::RestoreLink\\s+\\{\\s+cap:\\s+self\\.cap_position,\\s+cap_time:\\s+self\\.cap_time_micros\\.map\\(Timestamp\\),\\s+marker:\\s+self\\.marker_version,\\s+marker_commit:\\s+self\\.restore_time_micros\\.map\\(Timestamp\\),\\s+\\}\\s+\\}\\s+pub\\s+fn\\s+valid\\(\\&self\\)\\s+\\->\\s+bool\\s+\\{\\s+self\\.marker_position\\s+>\\s+Lsn\\(0\\)\\s+\\&\\&\\s+self\\.link\\(\\)\\.checked_time\\(self\\.previous_marker\\.map\\(\\|p\\|\\s+p\\.0\\)\\)\\.is_some\\(\\)\\s+\\}"
       }
     },
     {

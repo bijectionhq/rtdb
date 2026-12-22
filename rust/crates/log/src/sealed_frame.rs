@@ -340,14 +340,7 @@ impl SealedRestore {
     pub fn restore_time_micros(&self) -> Option<i64> { self.opening.fields.restore_time_micros }
 
     pub fn mark(&self) -> RestoreMark {
-        RestoreMark {
-            position: self.cap_position().0,
-            cap: self.opening.fields.cap_time_micros.map_or(
-                rtdb_value::timestamp::Timestamp::MIN,
-                rtdb_value::timestamp::Timestamp,
-            ),
-            at: self.marker_version().0,
-        }
+        self.opening.fields.link().mark()
     }
 
     pub fn verify(&self, db: &logkeeper_contract::DbRef, facts: &dyn FrameFacts) -> Result<()> {

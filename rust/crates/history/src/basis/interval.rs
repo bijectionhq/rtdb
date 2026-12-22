@@ -67,16 +67,20 @@ impl RestoreLink {
         self.cap_time matches Some(cap) ==> self.cap.0 > 0 && cap.0 != i64::MIN
     }
 
+    pub open spec fn record(self, named: Option<u64>) -> bool {
+        &&& self.cap.0 < self.marker.0
+        &&& self.canonical()
+        &&& self.marker_commit matches Some(time) && i64::MIN < time.0 < i64::MAX
+        &&& self.cap_time matches Some(cap) ==> cap.0 < self.marker_commit.unwrap().0
+        &&& named matches Some(at) ==> 0 < at < self.marker.0
+    }
+
     pub open spec fn successor(prior: Option<RestoreLink>, named: Option<u64>, next: RestoreLink) -> bool {
-        &&& next.cap.0 < next.marker.0
-        &&& next.canonical()
-        &&& next.marker_commit is Some
-        &&& next.cap_time matches Some(cap) ==> cap.0 < next.marker_commit.unwrap().0
+        &&& next.record(named)
         &&& match prior {
             None => named is None,
             Some(p) => {
                 &&& named == Some(p.marker.0)
-                &&& p.marker.0 < next.marker.0
                 &&& p.marker_commit is Some
                 &&& p.marker_commit.unwrap().0 < next.marker_commit.unwrap().0
             },
@@ -242,24 +246,39 @@ impl RestoreLink {
         RestoreMark { position: self.cap.0, cap, at: self.marker.0 }
     }
 
+    /// The frame opening and the compacted history must represent the
+    /// same data instant. The marker itself needs an addressable commit
+    /// strictly after any cap, even when the cap has no recorded time.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out is Some <==> self.record(named),
+            out is Some ==> out == self.marker_commit,
+    ))]
+    pub fn checked_time(self, named: Option<u64>) -> Option<Timestamp> {
+        let time = self.marker_commit?;
+        if time.0 == i64::MIN || time.0 == i64::MAX { return None; }
+        if self.cap.0 >= self.marker.0 { return None; }
+        if let Some(cap) = self.cap_time {
+            if self.cap.0 == 0 || cap.0 == i64::MIN { return None; }
+            if cap.0 >= time.0 { return None; }
+        }
+        if let Some(at) = named {
+            if at == 0 || at >= self.marker.0 { return None; }
+        }
+        Some(time)
+    }
+
     /// Both online installation and checkpoint reopening check this edge.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures out == Self::successor(prior, named, self),
     ))]
     pub fn follows(self, prior: Option<Self>, named: Option<u64>) -> bool {
-        let Some(time) = self.marker_commit else { return false };
-        if self.cap.0 >= self.marker.0 { return false; }
-        if let Some(cap) = self.cap_time {
-            // The compact record must round-trip through the same mark
-            // as its full record. Neither sentinel carries a data instant.
-            if self.cap.0 == 0 || cap.0 == i64::MIN { return false; }
-            if cap.0 >= time.0 { return false; }
-        }
+        let Some(time) = self.checked_time(named) else { return false };
         match (prior, named) {
             (None, None) => true,
             (Some(p), Some(at)) => {
                 let Some(start) = p.marker_commit else { return false };
-                at == p.marker.0 && at < self.marker.0 && start.0 < time.0
+                at == p.marker.0 && start.0 < time.0
             }
             _ => false,
         }
@@ -269,6 +288,22 @@ impl RestoreLink {
 #[cfg(test)]
 mod tests {
     use super::{RestoreMark, Timestamp, UndoneSpan};
+
+    #[test]
+    fn only_addressable_commits_order_a_restore_after_its_predecessor() {
+        let marker = |at, time| RestoreMark {
+            position: at - 1, at, cap: Timestamp(i64::MIN),
+        }.link(Some(Timestamp(time)));
+        let first = marker(1, i64::MIN + 1);
+        assert!(first.follows(None, None));
+        assert!(!marker(1, i64::MIN).follows(None, None));
+        assert!(!marker(2, i64::MIN + 1).follows(Some(first), Some(1)));
+        let final_marker = marker(2, i64::MAX - 1);
+        assert!(final_marker.follows(Some(first), Some(1)));
+        assert!(!marker(3, i64::MAX).follows(Some(final_marker), Some(2)));
+        assert_eq!(final_marker.checked_time(Some(0)), None);
+        assert_eq!(final_marker.checked_time(Some(2)), None);
+    }
 
     #[test]
     fn retained_prefix_uses_open_intervals_at_both_sides_of_a_shared_endpoint() {

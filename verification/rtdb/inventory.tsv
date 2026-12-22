@@ -988,6 +988,7 @@ verification/verus/receipt_visibility/area.json	receipt_visibility	verus	keep	r-
 verification/verus/receipt_visibility/proof.rs	-	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active
 verification/verus/receipt_visibility/proof.rs	receipt_visibility	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active
 rust/crates/history/src/basis.rs	restore_spans	verus	keep	r-w1-core	Restore membership, inherited receipt status and chronology [N-T, A9]	design	active
+rust/crates/history/src/frame_header.rs	restore_spans	verus	keep	r-w1-core	Restore opening projection and addressable marker time [N-T, A9]	design	active
 rust/crates/history/src/lineage.rs	restore_spans	verus	keep	r-w1-core	Restore membership, inherited receipt status and chronology [N-T, A9]	design	active
 rust/crates/fold-persisted/src/history/lineage.rs	restore_spans	verus	keep	r-w1-core	Restore membership, inherited receipt status and chronology [N-T, A9]	design	active
 rust/crates/fold-persisted/src/history/restore.rs	restore_spans	verus	keep	r-w1-core	Restore membership, inherited receipt status and chronology [N-T, A9]	design	active
