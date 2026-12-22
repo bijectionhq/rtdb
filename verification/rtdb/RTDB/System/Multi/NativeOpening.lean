@@ -439,6 +439,57 @@ def Protected.ofColdImage {store : Store A D} {s : Image A} {ref : RootRef Nat D
   ⟨cp, verified, through, frontier, mapped, mask, admits.raised, admits.bounded, admits.park,
     emitted, canonical, encoded, registered⟩
 
+/-- What `durable_roots::ColdImage::of` checks of the reference an owned root is published under
+before it writes the root (`require_owner`, `check_reference`, `chain`): the checkpoint is of this
+database (`cp.db.db == db`), its cut and masking position are the image's (`cp.through ==
+self.through`, `cp.last_masking == self.last_masking`), the image's chain is the checkpoint's
+(`basis_chain` of `RootBasis::Checkpoint`), and the checkpoint names the root bytes it carries
+(`cp.names(&self.root)`), which are `ColdRoot::Root(own).encode()` with `own.through` the cut
+(checked), `own.last_masking` the root's own masking position `mask`, and the catalog digest,
+frontier and owed set of the image written. -/
+structure ColdImageReference (store : Store A D) (src : Source B V A)
+    (cp : _root_.Logkeeper.Ideal.Checkpoint D B) (s : Image A) (frontier mask : Nat)
+    (ref : RootRef Nat D) : Prop where
+  db : ref.db = src.db
+  through : ref.through = cp.through
+  chain : ref.chain = cp.chain
+  names : ref.root = store.hash (header store s cp.through frontier mask)
+
+/-- `Protected.emitted` is the writer's reference check: the reference a root is published under
+is the certificate of the header it wrote. -/
+theorem ColdImageReference.emitted {store : Store A D} {cp : _root_.Logkeeper.Ideal.Checkpoint D B}
+    {s : Image A} {frontier mask : Nat} {ref : RootRef Nat D}
+    (r : ColdImageReference store src cp s frontier mask ref) :
+    ref = certify store src.db cp s frontier mask ref.lastMasking := by
+  unfold certify
+  rw [← r.names, ← r.through, ← r.chain, ← r.db]
+
+/-- Fault control: a reference whose root digest is not the written header's is no
+`ColdImageReference`, so `names` is not vacuous. -/
+theorem ColdImageReference.other_root_refused {store : Store A D}
+    {cp : _root_.Logkeeper.Ideal.Checkpoint D B} {s : Image A} {frontier mask : Nat}
+    {ref : RootRef Nat D} (other : ref.root ≠ store.hash (header store s cp.through frontier mask)) :
+    ¬ ColdImageReference store src cp s frontier mask ref :=
+  fun r => other r.names
+
+/-- `Protected` with every field but the run's own checkpoint and its register protection taken
+from the writer: masking from `ColdImageAdmits`, the reference from `ColdImageReference`, header
+and page validity from the codecs (`Codecs.Reads`, resting on the trusted
+`CanonicalPages.RoundTrips` row alone, on its encodable domain). `registered` is the register's
+answer; on the publication path `RootPublication.published` derives it from the cycle's readback
+(`Publication.observed`), so no field of the cycle supplies it directly. -/
+def Protected.ofWriter {store : Store A D} {s : Image A} {ref : RootRef Nat D} {c : Codecs A D}
+    (cp : _root_.Logkeeper.Ideal.Checkpoint D B) (verified : cp.Verified H d0 (states i))
+    (through : cp.through = n) (frontier : Nat) (mapped : src.basis.version n = some frontier)
+    (mask : Nat) (admits : ColdImageAdmits cp mask ref.lastMasking n)
+    (written : ColdImageReference store src cp s frontier mask ref)
+    (reads : c.Reads store) (headerTrip : CanonicalPages.RoundTrips c.header)
+    (pagesTrip : CanonicalPages.RoundTrips c.pages)
+    (registered : (store.register src.db n).protects (store.digest (writePages s))) :
+    Protected line src store i n s ref :=
+  Protected.ofColdImage cp verified through frontier mapped mask admits written.emitted
+    (reads.validHeader headerTrip _) (reads.validPages pagesTrip _) registered
+
 end Recovery
 
 end RTDB.System.Multi.NativeOpening

@@ -2644,3 +2644,5 @@ Written, not run (no cargo, no terraform under the owner rule):
 - feat(evidence): a commit proof may carry the votes of the keeper quorum that held the batch (`CommitProof::held`, `CommitEvidence.held`).
   Owes `python3 verification/rtdb/run_area.py packet_cover` with the new controls `commit_other_votes` and `commit_votes_dropped`, `lake build RTDB.Log.CommitEvidence`, and `cargo test --locked -p rtdb-adapter-server a_batch_counts_as_committed`.
   Nothing was compiled, proved or run. `HeldVotes::check` is Logkeeper's: RTDB relies on it that the votes are a quorum's for the batch it is given.
+- verify(recovery): `Protected.emitted` is the theorem `ColdImageReference.emitted` (what `ColdImage::of` checks of the reference), and `Protected.ofWriter` takes canonical/encoded from the codecs; control `ColdImageReference.other_root_refused`.
+  Nothing was proved. Owes the Lean build of RTDB.System.Multi.NativeOpening (risk: the closing `rfl` of the `rw` chain needs structure eta on `RootRef`).
