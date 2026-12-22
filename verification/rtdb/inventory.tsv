@@ -885,7 +885,7 @@ verification/verus/membership_step/link_projection.rs	-	verus	keep	pass-C	RTDB.C
 verification/verus/membership_step/link_projection.rs	membership_step	verus	keep	pass-C	RTDB.Cell.Membership renew/install/fresh/lookup	design	active
 verification/verus/membership_step/proof.rs	-	verus	keep	pass-C	RTDB.Cell.Membership renew/install/fresh/lookup	design	active
 verification/verus/membership_step/proof.rs	membership_step	verus	keep	pass-C	RTDB.Cell.Membership renew/install/fresh/lookup	design	active
-verification/verus/native_acknowledgement/README.md	-	verus	merge	r-w2-fold	fold	design	active
+verification/verus/native_acknowledgement/README.md	-	verus	merge	r-w2-fold	fold	design	retired
 verification/verus/native_acknowledgement/area.json	-	verus	merge	r-w2-fold	fold	design	retired
 verification/verus/native_acknowledgement/area.json	native_acknowledgement	verus	merge	r-w2-fold	fold	design	retired
 verification/verus/native_acknowledgement/laws.rs	-	verus	merge	r-w2-fold	fold	design	retired

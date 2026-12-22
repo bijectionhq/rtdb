@@ -179,7 +179,7 @@
         "rust/crates/writer/src/pipeline/writer/submission.rs"
       ],
       "require": {
-        "a staged write publishes in one record with no terminal slot": "Ok\\(Planned::Append\\(write\\)\\)\\ =>\\ \\{\\s*if\\ let\\ Some\\(timing\\)\\ =\\ \\&mut\\ work\\.timing\\ \\{\\ timing\\.decide\\(database\\.options\\.monotonic\\.now\\(\\)\\);\\ \\}\\s*staged\\.push_back\\(Staged\\ \\{\\ work,\\ write\\ \\}\\);\\s*None\\s*\\}"
+        "a staged write publishes in one record with no terminal slot": "Ok\\(Planned::Append\\(write\\)\\)\\ =>\\ \\{\\s*if\\ let\\ Some\\(timing\\)\\ =\\ \\&mut\\ work\\.timing\\ \\{\\ timing\\.decide\\(database\\.options\\.monotonic\\.now\\(\\)\\);\\ \\}\\s*if\\ database\\.leased_receipts\\(\\)\\.is_none\\(\\)\\ \\{\\ joined\\.unleased\\.insert\\(work\\.key\\(\\)\\);\\ \\}\\s*staged\\.push_back\\(Staged\\ \\{\\ work,\\ write\\ \\}\\);\\s*None\\s*\\}"
       }
     },
     {
