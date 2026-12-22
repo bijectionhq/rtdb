@@ -902,7 +902,9 @@ theorem sorted_ascending {α : Type} (nullsFirst : Bool) (order : α → α → 
 
 A decimal is `coefficient * 10^-scale`. Two decimals order as their coefficients do once both are written at the
 larger scale (`decimalOrder`), so a spelling with more trailing zeros orders as the same value
-(`decimalOrder_rescale`), while the unscaled coefficients would misorder (`coefficients_misorder`). Rust refinement:
+(`decimalOrder_rescale`), it is the order of the values (`decimalOrder_value`, `decimalOrder_eq_iff`), while the
+unscaled coefficients would misorder (`coefficients_misorder`) and a double key ties distinct values
+(`grid_key_ties`). Rust refinement:
 `rtdb_value::decimal_order::decimals` (Verus area `decimal_order`, link area `decimal_order`), called by
 `order.rs` `compare_decimals`. -/
 
@@ -948,6 +950,64 @@ theorem decimalOrder_rescale (left leftScale right rightScale : Int) (k : Nat) :
         congr 1
         omega
       rw [split, Int.mul_assoc]
+
+/-- Shifting both scales by the same amount leaves the order: a common power of ten scales both values. -/
+theorem decimalOrder_shift (left leftScale right rightScale d : Int) :
+    decimalOrder left (leftScale + d) right (rightScale + d) = decimalOrder left leftScale right rightScale := by
+  unfold decimalOrder
+  have e1 : leftScale + d - (rightScale + d) = leftScale - rightScale := by omega
+  have e2 : rightScale + d - (leftScale + d) = rightScale - leftScale := by omega
+  rw [e1, e2]
+  by_cases h : rightScale ≤ leftScale
+  · rw [ite_eq_left (show rightScale + d ≤ leftScale + d by omega), ite_eq_left h]
+  · rw [ite_eq_right (show ¬ rightScale + d ≤ leftScale + d by omega), ite_eq_right h]
+
+/-- The sort order of decimals is their value order: `left / 10^leftScale` against `right / 10^rightScale` is
+`left * 10^rightScale` against `right * 10^leftScale` (both denominators are positive). Negative scales reduce to
+these by `decimalOrder_shift`. SQL `ORDER BY` sorts a decimal by itself (`sql_order_key` adds no key), compared by
+`OrderKey::cmp` through `compare_decimals`. -/
+theorem decimalOrder_value (left right : Int) (leftScale rightScale : Nat) :
+    decimalOrder left leftScale right rightScale = byValue (left * 10 ^ rightScale) (right * 10 ^ leftScale) := by
+  have ten : ∀ n : Nat, (0 : Int) < 10 ^ n := fun _ => Int.pow_pos (by decide)
+  unfold decimalOrder
+  by_cases h : (rightScale : Int) ≤ leftScale
+  · rw [ite_eq_left h]
+    have split : (10 : Int) ^ leftScale = 10 ^ ((leftScale : Int) - rightScale).toNat * 10 ^ rightScale := by
+      rw [← Int.pow_add]
+      congr 1
+      omega
+    rw [split, ← Int.mul_assoc, byValue_mul_pos _ _ _ (ten rightScale)]
+  · rw [ite_eq_right h]
+    have split : (10 : Int) ^ rightScale = 10 ^ ((rightScale : Int) - leftScale).toNat * 10 ^ leftScale := by
+      rw [← Int.pow_add]
+      congr 1
+      omega
+    rw [split, ← Int.mul_assoc, byValue_mul_pos _ _ _ (ten leftScale)]
+
+theorem byValue_eq_iff (a b : Int) : byValue a b = .eq ↔ a = b := by
+  unfold byValue
+  by_cases ab : a < b
+  · simp [ab] <;> omega
+  · by_cases ba : b < a
+    · simp [ab, ba] <;> omega
+    · simp [ab, ba] <;> omega
+
+/-- Two decimals tie exactly when they are the same value. -/
+theorem decimalOrder_eq_iff (left right : Int) (leftScale rightScale : Nat) :
+    decimalOrder left leftScale right rightScale = .eq ↔ left * 10 ^ rightScale = right * 10 ^ leftScale := by
+  rw [decimalOrder_value, byValue_eq_iff]
+
+/-- Lower bound for a double sort key. Between `2^53` and `2^54` binary64 holds exactly the even integers, so a key
+that is exact on that grid, monotone and lands on it (the F64 cast the SQL binder used to apply to decimal sort keys)
+ties `2^53 + 1` with a neighbour, while `decimalOrder` separates both pairs. -/
+theorem grid_key_ties (key : Int → Int)
+    (exact : key 9007199254740992 = 9007199254740992 ∧ key 9007199254740994 = 9007199254740994)
+    (monotone : key 9007199254740992 ≤ key 9007199254740993 ∧ key 9007199254740993 ≤ key 9007199254740994)
+    (onGrid : key 9007199254740993 % 2 = 0) :
+    (key 9007199254740992 = key 9007199254740993 ∨ key 9007199254740993 = key 9007199254740994) ∧
+      decimalOrder 9007199254740992 0 9007199254740993 0 = .lt ∧
+      decimalOrder 9007199254740993 0 9007199254740994 0 = .lt :=
+  ⟨by omega, by decide, by decide⟩
 
 /-- Control: unscaled, the coefficients misorder. `1.0` (coefficient 10, scale 1) lies below `2`, yet `10 > 2`. -/
 theorem coefficients_misorder : decimalOrder 10 1 2 0 = .lt ∧ byValue (10 : Int) 2 = .gt := by

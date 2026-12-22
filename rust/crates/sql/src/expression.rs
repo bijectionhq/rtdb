@@ -1207,23 +1207,14 @@ fn uri_component(id: B) -> bool {
     matches!(id, B::UriScheme | B::UriUserInfo | B::UriHost | B::UriPort | B::UriPath | B::UriQuery | B::UriFragment)
 }
 
-// SQL projects numeric sort keys separately from the values returned by the query.
+// SQL sorts a float by its total-order key (`FloatSortKey`, signed zeros apart); every other value, decimals included,
+// is its own sort key, compared by `OrderKey::cmp` (decimals by verified `decimal_order::decimals`, Lean
+// `Relational.decimalOrder_value`), so decimals equal as doubles but distinct as decimals sort apart.
 pub(crate) fn sql_order_key(expr: Expr) -> Result<Expr> {
     let legs = expr.data_type().legs();
     let present = || legs.iter().filter(|ty| **ty != LogicalType::Null);
     if present().next().is_some() && present().all(|ty| matches!(ty, LogicalType::Scalar(ScalarType::F32 | ScalarType::F64))) {
         return Expr::call(B::FloatSortKey, vec![expr]);
-    }
-    decimal_order_key(expr)
-}
-
-pub(crate) fn decimal_order_key(expr: Expr) -> Result<Expr> {
-    let legs = expr.data_type().legs();
-    let present = || legs.iter().filter(|ty| **ty != LogicalType::Null);
-    if present().any(|ty| matches!(ty, LogicalType::Scalar(ScalarType::Decimal { .. })))
-        && present().all(|ty| matches!(ty, LogicalType::Scalar(scalar) if rtdb_lang::types::is_numeric_scalar(scalar)))
-    {
-        return Expr::cast(expr, CastTarget::fixed(LogicalType::Scalar(ScalarType::F64)));
     }
     Ok(expr)
 }
