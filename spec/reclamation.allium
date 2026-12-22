@@ -737,6 +737,7 @@ rule EraseImageRetirement {
     -- Release a disposing-child marker only on the exact child's settled disposal.
     -- A parent visit attempts completion for every listed child and retries markers left after interruption.
     -- Missing preparation, remaining tombstones, final retirement, registered or listed roots and pending segments prevent fresh completion.
+    -- A birth attempt that outlived the sweep can write the birth record and the birth root again. Once completion is prepared and no tombstone is left, completion removes both, so they hold neither the receipt nor an erase of the family.
     -- A lost publication reply keeps the marker until a retry observes the receipt.
     -- With no pending segment, first raise permanent DisposalReady to cover every deadline in the observed lease row.
     -- Only then create the empty seal at an absent lease key or replace that exact tagged row with it.

@@ -1307,12 +1307,14 @@ impl Reclamation<'_> {
         Ok(())
     }
 
-    /// Settles what a stopped birth attempt left on `owner`'s lineage manifest: finishes its link or unlink, and prunes
-    /// expired `BirthAttempt` edges using a keeper-witnessed lower bound.
+    /// Settles what a stopped birth attempt left on `owner`'s lineage: finishes its link or unlink, removes the index
+    /// entry it wrote for a child that has ended, and prunes expired `BirthAttempt` edges using a keeper-witnessed lower
+    /// bound.
     /// Does not invoke a keeper round when no `BirthAttempt` edge is present.
     pub(crate) async fn settle_birth_attempts(&self, owner: Uuid) -> Result<()> {
         let store = self.storage.store().as_ref();
         lineage::settle_child_edit(store, owner).await?;
+        lineage::forget_ended_children(store, owner).await?;
         let has_birth_attempt = lineage::lineage(store, owner)
             .await?
             .edges

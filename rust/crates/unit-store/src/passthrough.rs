@@ -25,6 +25,9 @@ impl Register {
     }
 }
 
+/// The name of a birth root under `db/<database>/roots`, below every root a writer can name.
+pub const BIRTH_ROOT_NAME: &str = "00000000000000000000/00000000000000000000";
+
 /// One write to a plaintext family.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Passthrough {
@@ -36,6 +39,9 @@ impl Passthrough {
     pub fn root_object(database: Uuid, name: &str) -> Result<Self> {
         Self::publication(format!("db/{database}/roots/{}", segment(name)?))
     }
+
+    /// The one root object a database is born with, written before any writer of it exists.
+    pub fn birth_root(database: Uuid) -> Result<Self> { Self::root_object(database, BIRTH_ROOT_NAME) }
 
     /// `<register>/<name>`: one register object, replaced only by tag-CAS, or an index entry written once.
     pub fn register_entry(register: Register, name: &str) -> Result<Self> {

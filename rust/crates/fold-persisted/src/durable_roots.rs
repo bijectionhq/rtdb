@@ -1188,11 +1188,9 @@ pub fn roots_prefix_key(db: Uuid) -> Result<ObjectKey> {
     Ok(ObjectKey::new(roots_prefix(db))?)
 }
 
-const BIRTH_NAME: &str = "00000000000000000000/00000000000000000000";
-
 /// Birth is a single assignment before any writer exists, including for retries of a database creation.
 pub fn birth_object_path(db: Uuid) -> Result<Passthrough> {
-    Ok(Passthrough::root_object(db, BIRTH_NAME)?)
+    Ok(Passthrough::birth_root(db)?)
 }
 
 pub fn root_key(db: Uuid, through: Lsn, publisher: u64, catalog: [u8; 32], bytes: &[u8]) -> Result<ObjectKey> {
@@ -1248,7 +1246,7 @@ pub fn root_key_identity(db: Uuid, key: &ObjectKey) -> Option<rtdb_reclaim_ledge
 
 fn named_root(db: Uuid, key: &ObjectKey) -> Option<(Lsn, Option<[u8; 32]>)> {
     let rest = key.as_str().strip_prefix(&roots_prefix(db))?.strip_prefix('/')?;
-    if rest == BIRTH_NAME {
+    if rest == rtdb_unit_store::passthrough::BIRTH_ROOT_NAME {
         return Some((Lsn(0), None));
     }
     let (position, suffix) = rest.split_once('/')?;
@@ -1656,6 +1654,8 @@ pub fn malformed(detail: &str) -> Anomaly {
 /// when the reference became durable, then its parent in its own manifest. The manifest is one register, so a birth is
 /// either admitted or refused for good ([`rtdb_lineage::lineage::refuse_birth`]), and the birth object follows admission.
 /// A repeat with the same bytes is a completed retry.
+/// An attempt can stop through the whole life and disposal of `child`, which another attempt bore. Its writes then
+/// follow the last sweep, so it reads the manifest once more after them and takes them back.
 pub async fn put_birth_root(
     store: &UnitStore, child: Uuid, cold: &ColdImage,
     witnessed: Option<Witnessed>,
@@ -1663,7 +1663,7 @@ pub async fn put_birth_root(
     let root = cold.decode()?;
     let (object, bytes) = cold.named_object(child, None)?;
     let parent = root.lost().or(match &root { ColdRoot::Fork(fork) => Some(fork.parent), _ => None });
-    rtdb_lineage::lineage::require_birth_open(store, child, parent).await?;
+    require_birth_open(store, child, parent).await?;
     let settled = birth_object(store, child).await?.is_some_and(|birth| birth.object() == cold.object());
     let source = match &root {
         // The birth object is published only after the selected version is written to the child's manifest.
@@ -1722,10 +1722,20 @@ pub async fn put_birth_root(
         return Err(error);
     }
     object.write(store, bytes).await?;
+    require_birth_open(store, child, parent).await?;
     // §2.10-H.19 G7: the child is registered before its first slot read, and births are never refused by a fence
     // instance. An eraser's post-create scan finds it, or its first slot read follows the create and gates it by its
     // ancestry; its inherited versions lie at or below its parent's settled cut.
     Ok(())
+}
+
+/// [`rtdb_lineage::lineage::require_birth_open`], which also takes back what an attempt wrote after `child` was disposed.
+async fn require_birth_open(store: &UnitStore, child: Uuid, parent: Option<Uuid>) -> Result<()> {
+    let open = rtdb_lineage::lineage::require_birth_open(store, child, parent).await;
+    if let Err(refused) = &open && refused.code == rtdb_lineage::errors::LINEAGE_UNLINKED {
+        rtdb_reclaim_ledger::collection::CollectionRecords::new(store).withdraw_late_birth(child).await?;
+    }
+    open
 }
 
 /// The catalog of another database that `child`, born on `root`, reads until it publishes a root of its own, as its owner,
@@ -3138,6 +3148,32 @@ pub(crate) mod tests {
         for refused in [off_version, off_time, off_position, own_source] {
             assert_eq!(ColdRoot::Imported(refused).encode().unwrap_err().code, crate::errors::ROOT_MALFORMED);
         }
+    }
+
+    /// Unrun. A create attempt that slept through the disposal of its id is refused and takes back what it wrote. A crash
+    /// before that leaves it for the attempt's retry.
+    #[tokio::test]
+    async fn a_create_attempt_after_the_disposal_is_refused_and_leaves_nothing() {
+        use rtdb_reclaim_ledger::collection::{CollectionRecords, DisposalEnd};
+
+        let store = rtdb_unit_store::memory::units();
+        let records = CollectionRecords::new(&store);
+        let db = Uuid::from_u128(1);
+        let cold = ColdImage::empty(crate::meta::DEFAULT_HISTORY_WINDOW, statement()).unwrap();
+        put_birth_root(&store, db, &cold, None).await.unwrap();
+        records.write_tombstone(db, None, DisposalEnd::DeclaredLoss).await.unwrap();
+        assert!(rtdb_lineage::lineage::spend(&store, db).await.unwrap());
+        let late = async || put_birth_root(&store, db, &cold, None).await.unwrap_err().code;
+        assert_eq!(late().await, rtdb_lineage::errors::LINEAGE_UNLINKED);
+        assert!(birth_object(&store, db).await.unwrap().is_some(), "the disposal still reads the birth under its tombstone");
+
+        records.prepare_declared_loss_completion(db, 7, rtdb_log::WitnessedDeadline::from_micros(20)).await.unwrap();
+        rtdb_lineage::lineage::remove(&store, db).await.unwrap();
+        records.forget_tombstones(records.tombstones(db).await.unwrap()).await.unwrap();
+        // The birth object and the record stand for what the late attempt wrote before it stopped.
+        assert_eq!(late().await, rtdb_lineage::errors::LINEAGE_UNLINKED);
+        assert!(birth_object(&store, db).await.unwrap().is_none());
+        assert!(!rtdb_lineage::lineage_secrets::has_birth(&store, db).await.unwrap());
     }
 
     #[tokio::test]

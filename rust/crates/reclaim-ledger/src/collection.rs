@@ -2457,9 +2457,9 @@ impl<'a> CollectionRecords<'a> {
         let Some(record) = self.read_disposal_completion(CollectionKey::DisposalReady { database }).await? else {
             return Ok(None);
         };
-        if self.is_disposed(database).await?
-            || self.has_final_retirement(database).await?
+        if self.has_final_retirement(database).await?
             || self.read_root_register(database).await?.is_some()
+            || !self.withdraw_late_birth(database).await?
             || !self.store.list(Some(&ObjectKey::new(format!("db/{database}/roots"))?)).await?.is_empty()
         {
             return Ok(None);
@@ -2474,6 +2474,22 @@ impl<'a> CollectionRecords<'a> {
             .ok_or_else(malformed_disposal)?;
         self.write_disposal_settled(drops, record).await?;
         Ok(Some(record))
+    }
+
+    /// Removes the birth record and the birth root a birth attempt wrote after `database` was swept, and answers whether
+    /// its disposal is far enough for that. The attempt can have stopped through the whole life of the database, and what
+    /// it writes would hold the receipt, and every erase of the family with it, for ever.
+    /// Only a prepared completion without a tombstone allows it. Before that the disposal still reads both, and the
+    /// sweep removes them itself.
+    pub async fn withdraw_late_birth(&self, database: Uuid) -> Result<bool> {
+        if self.is_disposed(database).await?
+            || self.read_disposal_completion(CollectionKey::DisposalReady { database }).await?.is_none()
+        {
+            return Ok(false);
+        }
+        delete_missing_ok(self.store, Passthrough::birth_root(database)?.key()).await?;
+        lineage_secrets::forget_birth(self.store, database).await?;
+        Ok(true)
     }
 
     /// Forgets the ended database for good. It takes the proof that its keys and then its keepers gave up everything.
@@ -3170,6 +3186,38 @@ mod tests {
         assert!(reopened.finish_disposal(db).await.unwrap().is_some());
         assert!(reopened.fork_staging_closed(db).await.unwrap());
         assert!(!reopened.fork_staging_closed(Uuid::from_u128(2)).await.unwrap());
+    }
+
+    /// Unrun. A create attempt that stopped through the whole life of its database writes the birth again after the sweep.
+    /// Negative control: without the withdrawal the listing under `roots` holds the receipt for ever.
+    #[tokio::test]
+    async fn a_birth_written_after_the_sweep_does_not_hold_the_receipt() {
+        let store = rtdb_unit_store::memory::units();
+        let records = CollectionRecords::new(&store);
+        let db = Uuid::from_u128(1);
+        let late = async || {
+            Passthrough::birth_root(db).unwrap().write(&store, Bytes::from_static(b"late")).await.unwrap();
+            lineage_secrets::write_birth(&store, db, db).await.unwrap();
+        };
+        let born = async || (
+            !store.list(Some(&ObjectKey::new(format!("db/{db}/roots")).unwrap())).await.unwrap().is_empty(),
+            lineage_secrets::has_birth(&store, db).await.unwrap(),
+        );
+        records.write_tombstone(db, None, DisposalEnd::DeclaredLoss).await.unwrap();
+        records.prepare_declared_loss_completion(db, 7, rtdb_log::WitnessedDeadline::from_micros(20)).await.unwrap();
+        late().await;
+        assert!(records.finish_disposal(db).await.unwrap().is_none());
+        assert_eq!(born().await, (true, true), "the disposal still reads both under its tombstone");
+
+        records.forget_tombstones(records.tombstones(db).await.unwrap()).await.unwrap();
+        let receipt = records.finish_disposal(db).await.unwrap();
+        assert!(receipt.is_some());
+        assert_eq!(born().await, (false, false));
+
+        // An attempt that is later still takes its own writes back.
+        late().await;
+        assert!(records.withdraw_late_birth(db).await.unwrap());
+        assert_eq!((born().await, records.finish_disposal(db).await.unwrap()), ((false, false), receipt));
     }
 
     #[tokio::test]

@@ -970,6 +970,20 @@ pub async fn settle_child_edit(store: &UnitStore, parent: Uuid) -> Result<()> {
     Ok(())
 }
 
+/// Removes the index entries that name an ended child of `parent`. A helper of a link writes the entry and only then
+/// reads the child again, so one that stopped in between leaves an entry after the unlink that removed it. No count holds
+/// that entry, and an ended child joins no parent again, so it can go at any time.
+pub async fn forget_ended_children(store: &UnitStore, parent: Uuid) -> Result<()> {
+    for index in [LOSSES, CHILDREN] {
+        for child in indexed(store, parent, index).await? {
+            if lineage(store, child).await?.unlinked {
+                rtdb_unit_store::passthrough::delete_missing_ok(store, child_entry(parent, index, child)?.key()).await?;
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Links or unlinks `child`. Answers false only for an unlink that was refused because something holds `child`.
 async fn change_child(store: &UnitStore, parent: Uuid, child: Uuid, change: ChildChange) -> Result<bool> {
     let register = manifest(parent);
@@ -1654,6 +1668,26 @@ mod tests {
             assert_eq!((recorded.live_children, recorded.child_edit), (expected, None), "next {next}");
             assert!(!has_child(&store, parent, ended).await.unwrap(), "next {next}");
         }
+    }
+
+    /// Unrun. A helper of a link read the child, stopped while another helper finished the link and the child was disposed,
+    /// wrote the index entry and crashed. Nothing on the manifest names the entry, so only the listing finds it.
+    #[tokio::test]
+    async fn an_entry_a_stopped_helper_left_for_an_ended_child_is_removed_and_a_live_childs_stays() {
+        let store = rtdb_unit_store::memory::units();
+        let [parent, ended, live] = [1, 2, 3].map(Uuid::from_u128);
+        for child in [ended, live] { record_loss(&store, parent, child, 7, None).await.unwrap(); }
+        assert!(forget_child(&store, parent, ended).await.unwrap());
+        remove(&store, ended).await.unwrap();
+        for index in [LOSSES, CHILDREN] {
+            child_entry(parent, index, ended).unwrap().write(&store, framed(FORMAT, b"")).await.unwrap();
+        }
+
+        for _ in 0..2 { forget_ended_children(&store, parent).await.unwrap(); }
+        for index in [LOSSES, CHILDREN] {
+            assert_eq!(indexed(&store, parent, index).await.unwrap(), BTreeSet::from([live]), "{index}");
+        }
+        assert_eq!(lineage(&store, parent).await.unwrap().live_children, 1, "the count never held the entry");
     }
 
     /// Unrun. A disposal decides on one read of the register and spends the id later, so a link may land in between.
