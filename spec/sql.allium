@@ -104,6 +104,7 @@
 -- An ordering between two kinds of value follows the order of kinds, so a page holding another kind stays eligible.
 -- Two dates, two local timestamps, or a date and a local timestamp compare as stored, in filters, sorts, extremes, groups and joins alike.
 -- Only a date or local timestamp beside a zoned one is placed in the session zone, and for that pair page bounds are wide enough for every zone offset.
+-- A list and a fixed-size list are equal when their elements are, in filters, joins, membership tests and set operations alike; a set never equals a list.
 -- A sort of a column that mixes them puts a local time that the zone skipped just before the transition that skipped it, so that local times stay in order.
 -- One instant recorded in two units may round to two bounds, and that difference excludes nothing.
 -- Text, keywords, binary values and UUIDs compare with each other as signed bytes, for which no page bound exists.

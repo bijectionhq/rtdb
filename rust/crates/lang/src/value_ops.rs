@@ -442,7 +442,9 @@ pub(crate) fn sql_eq_values(left: &Value, right: &Value, zone: rtdb_value::zone:
         left_unit.rescale_ticks(*left, unit)?;
         right_unit.rescale_ticks(*right, unit)?;
     }
-    if let (Some(left), Some(right)) = (left.list_view(), right.list_view()) {
+    // A list and a fixed-size list hold their elements alike. A set has no element order, so it never equals a list.
+    if let (Value::List(left) | Value::FixedSizeList(left), Value::List(right) | Value::FixedSizeList(right)) = (left, right) {
+        let (left, right) = (left.view(), right.view());
         if left.len() != right.len() { return Ok(Some(false)); }
         let mut unknown = false;
         for (left, right) in left.iter().zip(right.iter()) {

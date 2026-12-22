@@ -89,7 +89,11 @@
         "a direct reader hashes a date-time as its value does": "Self::Timestamp\\(key\\)\\ =>\\ hashing\\.placed\\(\\|zone\\|\\ key\\.placed\\(zone\\)\\),\\s*Self::Date\\(days\\)\\ =>\\ hashing\\.placed\\(\\|zone\\|\\ OrderKey::from_day\\(days,\\ zone\\)\\),",
         "a membership index keys by the join hash": "Self::with_hash\\(context,\\ KeyHash::Join\\(JoinHash::in_zone\\(context\\.timezone\\(\\)\\)\\)\\)",
         "two dates or two local timestamps are equal as stored": "\\(Self::Date\\(left\\),\\ Self::Date\\(right\\)\\)\\ =>\\ Some\\(Some\\(left\\ ==\\ right\\)\\),(?s:.*?)if\\ left\\.unit\\ ==\\ right\\.unit\\ \\&\\&\\ left\\.zoned\\ ==\\ right\\.zoned\\ =>\\s*Some\\(Some\\(left\\.value\\ ==\\ right\\.value\\)\\),",
-        "DISTINCT and set operations hash a date-time as a join does": "Self::Timestamp\\(_\\)\\ \\|\\ Self::Date\\(_\\)\\ =>\\ self\\.join_hash\\(JoinHash::in_zone\\(timezone\\)\\),"
+        "DISTINCT and set operations hash a date-time as a join does": "Self::Timestamp\\(_\\)\\ \\|\\ Self::Date\\(_\\)\\ =>\\ self\\.join_hash\\(JoinHash::in_zone\\(timezone\\)\\),",
+        "a list equals a fixed-size list of the same elements": "if\\ self\\.rows\\.len\\(\\)\\ !=\\ right\\.len\\(\\)\\ \\{\\s*return\\ Some\\(Some\\(false\\)\\);",
+        "two float lists compare only their elements": "\\(Self::FloatList\\(left\\),\\ Self::FloatList\\(right\\)\\)\\ =>\\ \\{\\s*if\\ left\\.range\\.len\\(\\)\\ !=\\ right\\.range\\.len\\(\\)\\ \\{",
+        "a float list compares with a list value of either type": "Value::List\\(list\\)\\ \\|\\ Value::FixedSizeList\\(list\\)\\ =>\\ list,",
+        "a float list compares elements as SQL equality does": "OrderKey::Float\\(TotalF64::new\\(left\\?\\)\\)\\.sql_eq\\(\\&right\\)\\ !=\\ Some\\(true\\)"
       }
     },
     {
@@ -131,6 +135,14 @@
       "require": {
         "two dates or local timestamps order by their stored readings": "\\(Self::Day\\(a\\),\\ Self::Day\\(b\\)\\)\\ =>\\ a\\.cmp\\(b\\),\\s*\\(Self::Local\\(a\\),\\ Self::Local\\(b\\)\\)\\ =>\\ a\\.reading\\.cmp\\(\\&b\\.reading\\),\\s*\\(Self::Day\\(day\\),\\ Self::Local\\(local\\)\\)\\ =>\\ compare_day_instant\\(\\*day,\\ local\\.reading\\),\\s*\\(Self::Local\\(local\\),\\ Self::Day\\(day\\)\\)\\ =>\\ compare_day_instant\\(\\*day,\\ local\\.reading\\)\\.reverse\\(\\),",
         "only a zoned timestamp meets a local one at an instant": "\\(Self::Local\\(local\\),\\ Self::Instant\\(instant\\)\\)\\ \\|\\ \\(Self::Instant\\(instant\\),\\ Self::Local\\(local\\)\\)\\ =>\\s*Some\\(local\\.instant\\ ==\\ \\*instant\\),(?s:.*?)\\(Self::Local\\(local\\),\\ Self::Instant\\(instant\\)\\)\\ =>\\ Ok\\(local\\.instant\\.cmp\\(instant\\)\\),\\s*\\(Self::Instant\\(instant\\),\\ Self::Local\\(local\\)\\)\\ =>\\ Ok\\(instant\\.cmp\\(\\&local\\.instant\\)\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/lang/src/value_ops.rs"
+      ],
+      "require": {
+        "SQL equality of lists ignores the list type and refuses a set": "if\\ let\\ \\(Value::List\\(left\\)\\ \\|\\ Value::FixedSizeList\\(left\\),\\ Value::List\\(right\\)\\ \\|\\ Value::FixedSizeList\\(right\\)\\)\\ =\\ \\(left,\\ right\\)\\ \\{"
       }
     }
   ]

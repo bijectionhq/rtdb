@@ -7,7 +7,7 @@ use arrow_schema::DataType;
 use rtdb_columnar::ArrowCell;
 use {
     rtdb_budget::{allocation::AllocationScope, memory::{MemoryBudget, MemoryReservation}},
-    rtdb_value::{logical::{ListKind, LogicalType, ScalarType, TimeUnit}, error::Result, id::StatsSeed, order::OrderKey, value::Value, zone::ZoneId},
+    rtdb_value::{logical::{ListKind, LogicalType, ScalarType, TimeUnit}, error::Result, id::StatsSeed, order::{OrderKey, TotalF64}, value::Value, zone::ZoneId},
 };
 
 use rtdb_columnar::{Column, ColumnBatch, FloatVector, nonnull};
@@ -182,7 +182,6 @@ pub(crate) enum KeyHash {
 
 #[derive(Clone)]
 struct PlainListKey<'a> {
-    fixed: bool,
     children: ScalarColumn<'a>,
     rows: Range<usize>,
 }
@@ -212,7 +211,7 @@ impl<'a> PlainListKey<'a> {
         if matches!(children, ScalarColumn::Null | ScalarColumn::F32(_) | ScalarColumn::F64(_)) {
             return None;
         }
-        Some(Self { fixed: matches!(kind, ListKind::FixedSizeList(_)), children, rows })
+        Some(Self { children, rows })
     }
 
     fn hash(&self, hash_member: impl Fn(ScalarKey<'_>) -> u32) -> u32 {
@@ -225,11 +224,12 @@ impl<'a> PlainListKey<'a> {
     }
 
     fn equal(&self, right: &Self) -> Option<Option<bool>> {
-        self.equal_children(right.fixed, right.rows.clone().map(|row| right.children.read(row)))
+        self.equal_children(right.rows.clone().map(|row| right.children.read(row)))
     }
 
-    fn equal_children(&self, fixed: bool, right: impl ExactSizeIterator<Item = ScalarKey<'a>>) -> Option<Option<bool>> {
-        if self.fixed != fixed || self.rows.len() != right.len() {
+    /// Equality of the elements. The two list types hold the same values, so the type a list has separates nothing.
+    fn equal_children(&self, right: impl ExactSizeIterator<Item = ScalarKey<'a>>) -> Option<Option<bool>> {
+        if self.rows.len() != right.len() {
             return Some(Some(false));
         }
         let mut unknown = false;
@@ -351,7 +351,7 @@ impl<'a> DirectKey<'a> {
             (Self::Scalar(left), Self::Scalar(right)) => left.equal(right).map(Some),
             (Self::ScalarList(left), Self::ScalarList(right)) => left.equal(&right),
             (Self::ScalarList(list), Self::FloatList(vector)) | (Self::FloatList(vector), Self::ScalarList(list)) =>
-                list.equal_children(vector.width.is_some(), vector.range.clone().map(|row| {
+                list.equal_children(vector.range.clone().map(|row| {
                     vector.float_component(row).map_or(ScalarKey::Null, ScalarKey::Float)
                 })),
             (Self::ScalarList(_), _) | (_, Self::ScalarList(_)) => None,
@@ -362,7 +362,7 @@ impl<'a> DirectKey<'a> {
             (Self::Timestamp(_), Self::FloatList(_)) | (Self::FloatList(_), Self::Timestamp(_)) => Some(Some(false)),
             (Self::Timestamp(_), _) | (_, Self::Timestamp(_)) => None,
             (Self::FloatList(left), Self::FloatList(right)) => {
-                if left.width.is_some() != right.width.is_some() || left.range.len() != right.range.len() {
+                if left.range.len() != right.range.len() {
                     return Some(Some(false));
                 }
                 let mut unknown = false;
@@ -382,8 +382,7 @@ impl<'a> DirectKey<'a> {
     fn equal_value(&self, value: &Value, nulls: NullEquality) -> Option<Option<bool>> {
         let Self::FloatList(vector) = self else { return None; };
         let list = match value {
-            Value::List(list) if vector.width.is_none() => list,
-            Value::FixedSizeList(list) if vector.width.is_some() => list,
+            Value::List(list) | Value::FixedSizeList(list) => list,
             Value::Null | Value::Undefined => return Some((nulls == NullEquality::Equal).then_some(false)),
             _ => return Some(Some(false)),
         };
@@ -393,8 +392,10 @@ impl<'a> DirectKey<'a> {
             let left = vector.float_component(index);
             if left.is_none() || matches!(value.as_ref(), Value::Null | Value::Undefined) {
                 unknown = true;
-            } else if left != rtdb_value::numeric::number(value.as_ref()) {
-                return Some(Some(false));
+            } else {
+                // The general comparison reports an element that has no order key.
+                let right = OrderKey::from_value(value.as_ref(), ZoneId::utc()).ok()?;
+                if OrderKey::Float(TotalF64::new(left?)).sql_eq(&right) != Some(true) { return Some(Some(false)); }
             }
         }
         Some((!unknown).then_some(true))
@@ -1733,6 +1734,57 @@ mod tests {
             let cell = ArrowCell { array: &array, field: &field, row: 0 };
             assert!(PlainListKey::arrow(cell, logical.as_ref().unwrap()).is_none());
         }
+    }
+
+    /// A column of each list type holds the same elements, with the other side read from its column and as a value.
+    #[test]
+    fn a_list_equals_a_fixed_size_list_of_the_same_elements() {
+        let context = context();
+        let page = |value: &Value| {
+            let logical = value.logical_type();
+            let array = rtdb_columnar::copy_array(&logical, std::slice::from_ref(value)).unwrap();
+            let field = Arc::new(rtdb_columnar::to_field("key", &logical).unwrap());
+            ColumnBatch::settled(vec![Column::Arrow { array, field, logical: Some(logical) }], 1, context.memory.reserve(4096).unwrap()).unwrap()
+        };
+        let scope = AllocationScope::new(&context.memory).unwrap();
+        let float = |value| Value::F64(value);
+        let past = 1_i64 << 53;
+        for (left, right, expected) in [
+            (vec![float(1.0), float(2.5)], vec![float(1.0), float(2.5)], Some(true)),
+            (vec![float(1.0), float(2.5)], vec![float(1.0), float(2.0)], Some(false)),
+            (vec![float(1.0), Value::Null], vec![float(1.0), float(2.5)], None),
+            (vec![Value::I64(1), Value::I64(2)], vec![Value::I64(1), Value::I64(2)], Some(true)),
+            (vec![float(1.0), float(2.0)], vec![Value::I64(1), Value::I64(2)], Some(true)),
+            (vec![float(past as f64)], vec![Value::I64(past + 1)], Some(false)),
+            (vec![Value::Utf8("a".into())], vec![Value::Utf8("a".into())], Some(true)),
+        ] {
+            for (left, right) in [
+                (Value::list(left.clone()), Value::FixedSizeList(right.clone().into())),
+                (Value::FixedSizeList(left.clone().into()), Value::list(right.clone())),
+                (Value::list(left.clone()), Value::list(right.clone())),
+            ] {
+                assert_eq!(rtdb_lang::sql_eq_in_timezone(&left, &right, context.timezone, &scope).unwrap(), expected, "{left:?} = {right:?}");
+                let (build, probe) = (page(&left), page(&right));
+                if let Some(direct) = direct_key_equal(&build.columns[0], 0, &probe.columns[0], 0, NullEquality::Unknown) {
+                    assert_eq!(direct, expected, "columns {left:?} = {right:?}");
+                }
+                for (vector, value) in [(&left, &right), (&right, &left)] {
+                    let Some(vector) = FloatVector::value(vector) else { continue; };
+                    if let Some(direct) = DirectKey::FloatList(vector).equal_value(value, NullEquality::Unknown) {
+                        assert_eq!(direct, expected, "a vector and a value {left:?} = {right:?}");
+                    }
+                }
+                let hashing = JoinHash::in_zone(context.timezone);
+                if expected == Some(true) { assert_eq!(hashing.value(&left).unwrap(), hashing.value(&right).unwrap()); }
+                let mut index = BatchKeyIndex::new(&context).unwrap();
+                index.build(build, BatchShape::Native, &context).unwrap();
+                assert_eq!(index.matches(&probe, 0, BatchShape::Native, false, &context).unwrap(), expected == Some(true), "membership {left:?} = {right:?}");
+            }
+        }
+        let vector = [Value::list(vec![float(1.5)])];
+        let set = Value::Set(vec![float(1.5)]);
+        assert_eq!(DirectKey::from_value(&vector[0]).unwrap().equal_value(&set, NullEquality::Unknown), Some(Some(false)));
+        assert_eq!(rtdb_lang::sql_eq_in_timezone(&vector[0], &set, context.timezone, &scope).unwrap(), Some(false));
     }
 
     #[test]
