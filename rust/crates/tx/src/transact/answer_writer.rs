@@ -51,6 +51,33 @@ fn header(out: &mut Vec<u8>, tag: u8, len: usize) {
     proof! { assert(out@ =~= old(out)@ + (seq![tag] + varint::bytes(len as u64))); }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.is_some() == (recorded::number(8, code as u64).len() + framed(len as int) <= usize::MAX),
+    out matches Some(n) ==> n == recorded::number(8, code as u64).len() + framed(len as int),
+))]
+fn refusal_size(code: i32, len: usize) -> Option<usize> {
+    let code_size = 1 + varint::encoded_len(code as u64);
+    code_size.checked_add(size(len)?)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(ok =>
+    requires answer::decision_bytes(Decision::Refused { error: (code, details@) }).len() <= usize::MAX,
+    ensures
+        ok.is_some(),
+        final(out)@ == old(out)@ + answer::decision_bytes(Decision::Refused { error: (code, details@) }),
+))]
+fn append_refusal(out: &mut Vec<u8>, code: i32, details: &[u8]) -> Option<()> {
+    header(out, 34, refusal_size(code, details.len())?);
+    out.push(8);
+    varint::append(out, code as u64);
+    submessage::append(out, 18, details);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(out@ =~= old(out)@ + answer::decision_bytes(Decision::Refused { error: (code, details@) }));
+    }
+    Some(())
+}
+
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<'a> Decision<Vec<u8>, Packed<'a>> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -66,8 +93,7 @@ impl<'a> Decision<Vec<u8>, Packed<'a>> {
             Self::Otherwise { failed } => size(size(failed.len())?),
             Self::Refused { error: (code, details) } => {
                 if *code <= 0 { return None; }
-                let code_size = 1 + varint::encoded_len(*code as u64);
-                size(code_size.checked_add(size(details.len())?)?)
+                size(refusal_size(*code, details.len())?)
             }
         }
     }
@@ -91,14 +117,7 @@ impl<'a> Decision<Vec<u8>, Packed<'a>> {
                 header(out, 10, failed.len());
                 failed.append(out);
             }
-            Self::Refused { error: (code, details) } => {
-                let code_size = 1 + varint::encoded_len(*code as u64);
-                let body_size = code_size.checked_add(size(details.len())?)?;
-                header(out, 34, body_size);
-                out.push(8);
-                varint::append(out, *code as u64);
-                submessage::append(out, 18, details.as_slice());
-            }
+            Self::Refused { error: (code, details) } => append_refusal(out, *code, details.as_slice())?,
         }
         #[cfg(verus_keep_ghost)]
         proof! { assert(out@ =~= old(out)@ + submessage::bytes(34, answer::decision_bytes(self.value()))); }
