@@ -196,6 +196,35 @@ Root collection grants keys through the ranking of the [root retention model](..
   The chosen root, files, keys, masks and suffix still need authentic surviving reads.
   No progress bound follows without delivery, scheduling and storage assumptions.
 
+### What a deletion on a live database must leave
+
+Every object that a live database deletes goes through one of these decisions.
+The table names who may still need the object and what keeps it for them.
+A disposed database is under [Whole-log disposal](#whole-log-disposal).
+
+| Object | Who may still need it | What keeps it | Decision, contract and Lean statement |
+| --- | --- | --- | --- |
+| Log records and the key of a segment | A recovery, and a writer that takes over with a held batch | A covered root at or beyond the segment's end. Every later register keeps one. A held batch that a quorum took lies at or before the sealed end. | `CollectionRecords::trim_basis` (`TrimCut`, area `segment_collection`), `System.PublishedPoint.published_point` |
+| The same records | A receipt, a retry, a certificate or an export that reads the frame itself | A pack in the seal archive. The drop takes a `KeptRecords` that covers the whole segment. | `KeptRecords::of` and `covers` (area `segment_collection`), `System.DroppedRecord.nothing_lost` |
+| A pack of the archive | A read at or above the restorable floor, and a retry within 24 hours of its decision | The floor, then the keepers' lower bound on now | `Archive::evidence_bound`, `Serve.RestorableFloor.{a_retired_pack_is_strictly_below_its_own_committed_floor,a_pack_let_go_answers_no_live_retry}` |
+| A root object | A recovery and its fallback | The newest published root and the one before it | `rank_roots` (`root_may_retire`, area `reclaim_kernel_step`), `Reclaim.RootRetention.{newest_kept,previous_kept}` |
+| The same root | A restore point, a pin or backup pin, a scoped hold, a reader's lease | The newest root at or below the floor of all of them, and every root above that floor | The same function, `anchor_kept`, `uncovered_kept` |
+| The same root | A fork, a fork's birth, a registered root, a pending upload | Four holds, any one of which is enough | The same function, `independent_kept`, `fork_kept` |
+| A page, a file or a catalog object | Any reader that opens a kept root, a fork that shares the object, a pending upload | Reach from every kept root of every sharing database, and the claim of the upload. Unknown generations keep everything. | `removal_step` and `reach_step` (area `reclaim_kernel_step`), `Reclaim.Safety.reach_disjoint_granted`, `Reclaim.SharedReach` |
+
+An explicit floor raise is the one case in which the fallback root and the anchor go: the pruned root must then be the checked recovery basis, and the floor's seal must be archived.
+A root alone does not let a log record go, because it holds rows and no frame.
+Before the archive check, only the order of the callers kept the packs ahead of the drop.
+The archive reads its index for the account and opens no pack, so the account says that a pack was stored and not that it can still be read.
+If the archive lacks a record, the segment stays, the drop pass of the writer reports it with `rtdb/park-tail-retained`, and a writer that takes over still opens. A restore over a parked segment is refused, because it must drop that segment first.
+A writer that opens over a parked segment reads the index, so an outage of the data bucket refuses that opening. It read the same bucket for the root before.
+
+Three things are still read from the source and not proved:
+
+- The inputs of `rank_roots` and `removal_step`: that the listing of roots, pins, holds, claims and fork edges is complete and was read after the candidate was probed.
+- That the packs of the archive leave no gap in the order in which collection takes them (`whole` of `DroppedRecord.Filed`).
+- The key sweep before a barrier (`authorize_pre_barrier_retirement`). It takes the trim basis and reads no account of the archive.
+
 ### Collection and custody
 
 Collection groups recorded seals, settled punctures and upload claims by keyring in a passive `RetirementBatch`.
@@ -390,6 +419,7 @@ Its result is the only value those steps accept.
 It requires the root register to select the checkpoint, by published catalog or by a park's exact seal, and its object to open as this database's root.
 Then `DatabaseLog::name_checkpoint` asks Logkeeper to verify the evidence and the stored root and to find the cut on the chain of the public head.
 The `TrimBasis` holds the `NamedCheckpoint` that this returns, so one value carries both decisions into every puncture, drop and key sweep.
+A drop and its punctures also need the archive's account of the whole segment (`KeptRecords`), as [the table](#what-a-deletion-on-a-live-database-must-leave) says.
 Lean `System.PublishedPoint` carries the register's decision into the log's execution: when the key of an installed segment goes, a covered root that was never released still answers for every record the segment had acknowledged.
 It lives in the log crate, whose `puncture_frame`, `drop_covered_segment` and `authorize_pre_barrier_retirement` take it and refuse a segment or position it does not cover.
 Source rules, not the crate boundary, keep `TrimCut::held` and `DatabaseLog::confirm_trim` to the ledger's decision.

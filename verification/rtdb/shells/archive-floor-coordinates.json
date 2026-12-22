@@ -42,10 +42,18 @@
     },
     {
       "paths": [
+        "rust/crates/reclaim-ledger/src/seal_archive/kept.rs"
+      ],
+      "require": {
+        "pack ranges carry physical coordinates": "pub struct SegmentRange \\{\\s+pub first: Lsn,\\s+pub last: Lsn,"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/reclaim-ledger/src/seal_archive.rs"
       ],
       "require": {
-        "pack ranges carry physical coordinates through archive callers": "pub struct SegmentRange \\{\\s+pub first: Lsn,\\s+pub last: Lsn,[\\s\\S]*?pub async fn first_unarchived\\(&self, range: SegmentRange\\) -> Result<Option<Lsn>>",
+        "the archive answers a range in physical coordinates": "pub async fn first_unarchived\\(&self, range: SegmentRange\\) -> Result<Option<Lsn>>",
         "archive paging carries physical endpoints": "pub async fn seals_after\\(&self, mut after: Lsn, through: Lsn, max: usize\\) -> Result<Vec<SealedFrames>>"
       }
     },

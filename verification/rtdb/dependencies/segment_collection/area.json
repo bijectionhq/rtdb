@@ -485,6 +485,9 @@
     "proof::trim_cut::TrimCut::checkpoint": "rust/crates/log/src/trim_cut.rs",
     "proof::trim_cut::TrimCut::covers": "rust/crates/log/src/trim_cut.rs",
     "proof::trim_cut::TrimCut::limit": "rust/crates/log/src/trim_cut.rs",
+    "proof::kept::first_missing": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
+    "proof::kept::KeptRecords::of": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
+    "proof::kept::KeptRecords::covers": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
     "proof::register::RootRegister::selects_seal": "rust/crates/reclaim-ledger/src/collection/register.rs",
     "proof::register::RootRegister::seal_covers": "rust/crates/reclaim-ledger/src/collection/register.rs",
     "proof::boundary::newest_decides": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
@@ -514,6 +517,74 @@
     "proof::annex_step::installs": "rust/crates/log/src/scoped_head/annex_step.rs"
   },
   "controls": {
+    "a_later_pack_hides_a_gap": {
+      "defect": "A pack past the next position counts, so a gap before it is dropped with the segment.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
+          "find": "pack.first.0 <= next && next <= pack.last.0",
+          "replace": "next <= pack.last.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
+          "function": "first_missing",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "another_segments_pack_accounts": {
+      "defect": "The pack of another segment counts for the same positions.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
+          "find": "if pack.segment == range.segment && pack.first.0 <= next",
+          "replace": "if pack.first.0 <= next"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
+          "function": "first_missing",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_account_ignores_the_missing_record": {
+      "defect": "The account is given although the index misses a record.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
+          "find": "        if first_missing(packs, retired, range).is_some() { return None; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
+          "function": "of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_account_covers_past_its_end": {
+      "defect": "An account answers for records past the range that was read.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
+          "find": "self.range.first.0 <= range.first.0 && range.last.0 <= self.range.last.0",
+          "replace": "self.range.first.0 <= range.first.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
+          "function": "covers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "replay_answers_without_its_coverage": {
       "defect": "A finished replay no longer says that its newest covered cut reaches the coverage records it visited, so a takeover may be refused for a root the log covers.",
       "mutate": [
@@ -6782,6 +6853,7 @@
     "rust/crates/erasure/src/passes/erasure/plan.rs",
     "rust/crates/writer/src/pipeline/fork.rs",
     "rust/crates/reclaim-ledger/src/collection/trim.rs",
+    "rust/crates/reclaim-ledger/src/seal_archive.rs",
     "rust/crates/log/src/trim_basis.rs",
     "rust/crates/log/src/segment_log.rs",
     "rust/crates/writer/src/pipeline/flush.rs",

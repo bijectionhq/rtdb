@@ -13,6 +13,7 @@ import RTDB.System.Compose
 import RTDB.System.Compose.Installation
 import RTDB.System.Controls
 import RTDB.System.Discharge.Trace
+import RTDB.System.DroppedRecord
 import RTDB.System.Execution
 import RTDB.System.Execution.ByteRange
 import RTDB.System.Execution.CatalogReceipts

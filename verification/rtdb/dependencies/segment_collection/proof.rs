@@ -132,6 +132,9 @@ mod winners;
 #[path = "../../../../rust/crates/fold-persisted/src/durable_roots/retained/selection.rs"]
 mod selection;
 
+#[path = "../../../../rust/crates/reclaim-ledger/src/seal_archive/kept.rs"]
+mod kept;
+
 #[path = "../../../../rust/crates/reclaim-ledger/src/root_history/publication.rs"]
 mod publication;
 

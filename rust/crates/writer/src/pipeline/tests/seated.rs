@@ -1688,7 +1688,7 @@ async fn collector_resume_cannot_delete_a_key_while_writer_drop_is_refused_as_ne
     let roots = cell.storage.parent_roots();
     let basis = writer.write_view().trim_basis(&log, rtdb_reclaim_ledger::collection::TrimEvidence::Parked(coverage.clone())).await.unwrap();
     let send = records.drop_journalled_segment(
-        &writing, &segment, coverage.through, &basis, roots.as_ref(), || async { Ok(()) },
+        &writing, &segment, coverage.through, &basis, roots.as_ref(), || archived(&cell, &log, &segment, coverage.through),
     );
     let collect = async {
         gate.entered.notified().await;
@@ -2159,7 +2159,7 @@ async fn a_covered_resume_refused_as_not_found_keeps_a_live_segment_pending() {
     assert_eq!(records.segment_drop(DATABASE, id, extent).await.unwrap(), Some(SegmentRetirementState::Pending));
     faults.inject(LogCall::DropSegment, WriteError::Definite(Refusal::NotFound));
     assert!(matches!(records.drop_journalled_segment(
-        &log, &segment, coverage.through, &basis, roots.as_ref(), || async { Ok(()) },
+        &log, &segment, coverage.through, &basis, roots.as_ref(), || archived(&cell, &log, &segment, coverage.through),
     ).await, Ok(DropDisposition::Pending)));
     assert!(matches!(records.segment_drop(DATABASE, id, extent).await.unwrap(), Some(SegmentRetirementState::First(_))));
 
@@ -2582,6 +2582,46 @@ async fn a_loss_successor_keeps_its_inherited_floor_after_prefix_disposal_and_re
     assert!(archive.birth().await.unwrap().is_none());
     let refused = second.fork_history().restore_floor(&successor_log, &observed).await.unwrap_err();
     assert_eq!(refused.code.name, crate::BIRTH_EVIDENCE_MISSING);
+}
+
+/// The archive's account of a segment that its park or roll archived.
+async fn archived(
+    cell: &Cell, log: &DatabaseLog, segment: &SegmentRef, through: Lsn,
+) -> rtdb_value::error::Result<rtdb_reclaim_ledger::seal_archive::KeptRecords> {
+    use rtdb_reclaim_ledger::seal_archive::{Archive, SegmentRange};
+
+    let units = cell.units();
+    let range = SegmentRange { first: segment.genesis.base, last: through, segment: segment.id.0 };
+    Archive::new(units.as_ref(), "test", log.database(), log.verifier.replication())
+        .kept(range).await?.ok_or_else(rtdb_log::no_writer)
+}
+
+/// The root of the park answers a recovery. The frames answer everyone else, so they stay while the archive lacks them.
+#[tokio::test]
+async fn a_parked_segment_stays_while_the_archive_lacks_its_records() {
+    let cell = Cell::new();
+    let world = Mem::new();
+    let (log, cold) = born(&cell, &world).await;
+    let mut writer = wake(&cell, &log, cold).await;
+    writer.apply_transaction(&put(1, 1, "first")).await.unwrap();
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    let cold = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+
+    // The second segment holds no birth, so only the archive's account can refuse.
+    let mut writer = wake(&cell, &log, cold).await;
+    writer.apply_transaction(&put(2, 2, "second")).await.unwrap();
+    let segment = writer.db_log.seat().unwrap().segment();
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    let cold = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+    let coverage = cold.value.checkpoint().unwrap();
+    assert!(archived(&cell, &log, &segment, coverage.through).await.is_ok());
+
+    let manifest = rtdb_blob::key::ObjectKey::new(format!("{}/manifest", rtdb_reclaim_ledger::receipt_seals::prefix("test", DATABASE))).unwrap();
+    cell.lose(&manifest).await;
+    let refused = writer.write_view().drop_parked_history(&log, &segment, coverage).await.unwrap_err();
+    assert_eq!(refused.code, crate::errors::PARK_TAIL_RETAINED);
+    assert!(world.holds_key(segment.id));
+    assert_eq!(log.segments.read(&segment, segment.genesis.base, 1).await.unwrap().records.len(), 1);
 }
 
 #[tokio::test]
@@ -6569,7 +6609,7 @@ async fn live_s1_behind_purged_s2_retires_durably_without_collecting_reachable_h
             s2_end,
             &basis,
             roots.as_ref(),
-            || async { Ok(()) },
+            || archived(&cell, &handle, &s2, s2_end),
         )
         .await,
         Ok(rtdb_log::segment_log::DropDisposition::StillNeeded)

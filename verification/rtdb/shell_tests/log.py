@@ -1075,10 +1075,23 @@ class LogShellTests(ShellCase):
              "self.database.db_log.puncture_fixture(&page, at, segment).await?;"),
             ("only the log's covered puncture reaches the record protection", frame,
              "protection.puncture(at, &opening, sealed, facts).await?;"),
+            ("only the archive's index accounts for kept records",
+             ".kept(archive_range(segment, through)).await\n",
+             ".kept(archive_range(segment, through)).await.map(|_| KeptRecords::of(&[], through, archive_range(segment, through)))\n"),
             ("the puncture behind the basis stays private",
              "    async fn puncture_accepted(", "    pub async fn puncture_accepted("),
         ):
             self.check_forbidden_replacements("restorable-floor", law, original, (replacement,))
+
+    def test_no_record_goes_before_the_archive_accounts_for_its_segment(self):
+        for law, original, replacement in (
+            ("a still-needed refusal withdraws only an attempt with no competing sender",
+             "if !kept.covers(SegmentRange { first: segment.genesis.base, last: end, segment: segment.id.0 }) {",
+             "if false {"),
+            ("a segment's records are punctured only once the archive accounts for all of them",
+             "        let kept = self.kept_records(log, segment, through).await?;\n", ""),
+        ):
+            self.check_rejected_replacements("restorable-floor", law, original, (replacement,))
 
     def test_owner_segments_register_after_the_cas_under_the_current_epoch(self):
         """R79 §3.2 (S1, S2, S3, CR9): owner segment registration, home's acceptance, supersession and the S3 exemption."""

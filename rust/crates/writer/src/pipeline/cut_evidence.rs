@@ -1,6 +1,6 @@
 use rtdb_unit_store::unit_store::UnitStore;
 use logkeeper_contract::{BatchSeal, HeldVotes, Lsn, Refusal, SegmentGenesis, SegmentRef};
-use rtdb_reclaim_ledger::{collection::{TrimEvidence, TrimRefusal}, seal_archive::Archive, seal_archive::SegmentRange};
+use rtdb_reclaim_ledger::{collection::{TrimEvidence, TrimRefusal}, seal_archive::{Archive, KeptRecords, SegmentRange}};
 use rtdb_log::seal_pack::{self, malformed as invalid_evidence};
 use rtdb_log::{DatabaseLog, TrimBasis, log_error, segment_log::{commitment::StoredFrame, next}};
 use rtdb_log::{sealed_frame::SealedFrame, writer_seal::WriterSeal};
@@ -516,13 +516,29 @@ impl WriteView<'_> {
         }
     }
 
-    /// Punctures `segment` through `through`, all below `basis`. A parked segment reads under `basis` when that is its own
-    /// seal.
+    /// The archive's account of `segment` through `through`. The writer that appended the segment kept its packs before it
+    /// sealed a park or rolled, so a missing one means lost evidence, and the records stay.
+    async fn kept_records(&self, log: &DatabaseLog, segment: &SegmentRef, through: Lsn) -> Result<KeptRecords> {
+        self.archive_account(log, segment, through).await?.ok_or_else(|| Anomaly::from_code(crate::errors::PARK_TAIL_RETAINED,
+                "The archive does not hold every record of this segment"))
+    }
+
+    pub(super) async fn archive_account(
+        &self, log: &DatabaseLog, segment: &SegmentRef, through: Lsn,
+    ) -> Result<Option<KeptRecords>> {
+        let options = &self.database.options;
+        Archive::new(self.database.store.as_ref(), &options.domain, options.database, log.verifier.replication())
+            .kept(archive_range(segment, through)).await
+    }
+
+    /// Punctures `segment` through `through`, all below `basis` and all accounted for by the archive, and returns that
+    /// account. A parked segment reads under `basis` when that is its own seal.
     pub(super) async fn puncture_segment_records(
         &self, log: &DatabaseLog, segment: &SegmentRef, through: Lsn, basis: &TrimBasis,
-    ) -> Result<()> {
-        if segment.genesis.base > through { return Ok(()); }
+    ) -> Result<KeptRecords> {
+        if segment.genesis.base > through { return self.kept_records(log, segment, through).await; }
         self.require_durable_birth(log, segment).await?;
+        let kept = self.kept_records(log, segment, through).await?;
         if log.database() != self.database.options.database || !basis.covers(&log.db, through) { return Err(invalid_evidence()); }
         let sealed = if basis.checkpoint().genesis().id() == segment.id {
             Some(log.named_read_basis(segment, basis.named(), self.database.options.parent_roots.as_ref()).await.map_err(log_error)?)
@@ -542,7 +558,7 @@ impl WriteView<'_> {
                 next = rtdb_log::segment_log::next(at)?;
             }
         }
-        Ok(())
+        Ok(kept)
     }
 
 }

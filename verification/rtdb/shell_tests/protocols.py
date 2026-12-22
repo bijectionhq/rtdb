@@ -1146,9 +1146,9 @@ class ProtocolsShellTests(ShellCase):
 
     def test_archive_ports_use_lsns_for_pack_ranges_and_paging(self):
         for law, original, mutant in (
-            ("pack ranges carry physical coordinates through archive callers",
+            ("pack ranges carry physical coordinates",
              "pub struct SegmentRange {\n    pub first: Lsn,", "pub struct SegmentRange {\n    pub first: u64,"),
-            ("pack ranges carry physical coordinates through archive callers",
+            ("the archive answers a range in physical coordinates",
              "first_unarchived(&self, range: SegmentRange) -> Result<Option<Lsn>>",
              "first_unarchived(&self, range: SegmentRange) -> Result<Option<u64>>"),
             ("archive paging carries physical endpoints",

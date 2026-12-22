@@ -1084,10 +1084,12 @@ impl SeatLifecycle<'_> {
                         // A park that stopped between its seal and its register write left this root pending.
                         self.database.flush_read().register_roots(writer_epoch, None).await?;
                         records.read_root_register(log.database()).await?.is_some_and(|register| register.selects_seal(checkpoint))
+                            && self.database.write_view().archive_account(&log, &segment, checkpoint.through).await?.is_some()
                     };
                     if !current {
                         // An older segment goes first. Once the register has moved past the park's own seal, the segment
-                        // goes under the newest root in this writer's own drop pass, so it never keeps a successor out.
+                        // goes under the newest root in this writer's own drop pass, so it never keeps a successor out. Nor does a
+                        // record that the archive lacks: the segment then stays and the drop pass reports it.
                         let extent = rtdb_reclaim_ledger::collection::SegmentExtent::fenced(&segment.genesis, checkpoint.through);
                         records.record_outstanding_segment_drop(log.database(), Uuid::from_u128(segment.id.0), extent).await?;
                     } else {

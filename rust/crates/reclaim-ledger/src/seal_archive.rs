@@ -17,18 +17,15 @@ use uuid::Uuid;
 
 use super::receipt_seals;
 
+mod kept;
+pub use kept::{KeptRecords, SegmentRange};
+use kept::{Entry, first_missing};
+
 pub struct Archive<'a> {
     store: &'a UnitStore,
     domain: &'a str,
     database: Uuid,
     replication: Replication,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SegmentRange {
-    pub first: Lsn,
-    pub last: Lsn,
-    pub segment: u128,
 }
 
 impl SegmentRange {
@@ -46,14 +43,6 @@ impl SegmentRange {
         };
         (range.name() == name && range.first > Lsn(0) && range.first <= range.last).then_some(range)
     }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Entry {
-    range: SegmentRange,
-    birth: bool,
-    /// The pack's length. The archive's stock is a sum of these, so no reader lists or opens a pack to measure it.
-    bytes: u64,
 }
 
 /// The packs a collection pass may retire, from [`Archive::evidence_bound`].
@@ -185,14 +174,14 @@ impl<'a> Archive<'a> {
 
     pub async fn first_unarchived(&self, range: SegmentRange) -> Result<Option<Lsn>> {
         let (manifest, _) = self.manifest().await?;
-        let at = manifest.seek(range.last);
-        let covered = manifest.packs.get(at).is_some_and(|pack| {
-            pack.range.segment == range.segment && pack.range.first <= range.last
-        });
-        if covered || range.last <= manifest.retired_through { return Ok(None); }
-        let previous = manifest.packs[..at].last().filter(|pack| pack.range.segment == range.segment)
-            .map_or(manifest.retired_through, |pack| pack.range.last);
-        Ok(Some(range.first.max(Lsn(previous.0 + 1))))
+        Ok(first_missing(&manifest.packs, manifest.retired_through, range))
+    }
+
+    /// The account that lets the log records of `range` go, or `None` while the index misses one of them. It reads the
+    /// index and opens no pack: a pack is indexed only after its object is stored.
+    pub async fn kept(&self, range: SegmentRange) -> Result<Option<KeptRecords>> {
+        let (manifest, _) = self.manifest().await?;
+        Ok(KeptRecords::of(&manifest.packs, manifest.retired_through, range))
     }
 
     /// Keeps `bytes` as the pack of `range`, or answers the pack an interrupted attempt already kept for it. A batch signed

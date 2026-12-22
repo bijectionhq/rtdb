@@ -69,6 +69,7 @@ pub use basis::TrimEvidence;
 pub use edit::ParkAdmission;
 pub use parked::ParkedObject;
 use edit::{Edited, Refused, RootEdit};
+use crate::seal_archive::{KeptRecords, SegmentRange};
 pub use trim::TrimRefusal;
 
 /// Lowercase hex encoding helper used for fixed-width storage key segments.
@@ -1438,13 +1439,14 @@ impl<'a> CollectionRecords<'a> {
     /// Recheck a prepared send or admit and prepare fresh work, always below `basis`, which the caller decided for this
     /// attempt. A prepared send names no checkpoint of its own, so it goes out again under the root registered now.
     /// The preparation callback runs only after predecessor and keeper admission and must complete before sender
-    /// authority is installed.
+    /// authority is installed. It answers with the archive's account of the segment, which must cover all of it: the basis
+    /// answers a recovery, and the archive answers whoever still asks for a frame.
     pub async fn drop_journalled_segment<Prepare>(
         &self, log: &DatabaseLog, segment: &SegmentRef, end: Lsn, basis: &TrimBasis, roots: &dyn RootFetch,
         prepare: impl FnOnce() -> Prepare + Send,
     ) -> std::result::Result<DropDisposition, DropCoveredError>
     where
-        Prepare: std::future::Future<Output = Result<()>> + Send,
+        Prepare: std::future::Future<Output = Result<KeptRecords>> + Send,
     {
         let segment_id = Uuid::from_u128(segment.id.0);
         let extent = SegmentExtent::fenced(&segment.genesis, end);
@@ -1476,7 +1478,10 @@ impl<'a> CollectionRecords<'a> {
             Err(Refusal::Needed { .. }) => return Ok(DropDisposition::StillNeeded),
             Err(error) => return Err(DropCoveredError::Log(rtdb_log::segment_log::log_error(error))),
         }
-        prepare().await.map_err(DropCoveredError::Evidence)?;
+        let kept = prepare().await.map_err(DropCoveredError::Evidence)?;
+        if !kept.covers(SegmentRange { first: segment.genesis.base, last: end, segment: segment.id.0 }) {
+            return Err(DropCoveredError::Evidence(malformed_retirement()));
+        }
         self.send_segment_drop(log, segment, extent, basis, LiveDrop::Prepared).await
     }
 
