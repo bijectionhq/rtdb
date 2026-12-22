@@ -13,6 +13,16 @@ namespace RTDB.Core.Encoding
 
 variable {X Y A : Type} {n width : Nat}
 
+theorem bits_order (i j : Nat) : 2 ^ i ≤ 2 ^ j ↔ i ≤ j := by
+  refine ⟨?_, Nat.pow_le_pow_right (by decide)⟩
+  intro le
+  apply Nat.le_of_not_gt
+  intro gt
+  have larger : 2 ^ (j + 1) ≤ 2 ^ i := Nat.pow_le_pow_right (by decide) gt
+  have positive : 0 < 2 ^ j := Nat.pow_pos (by decide)
+  rw [Nat.pow_succ] at larger
+  omega
+
 def Fits (legal : X → Prop) (observe : X → A) (width : Nat) : Prop :=
   ∃ (store : X → Fin width) (read : Fin width → A),
     ∀ x, legal x → read (store x) = observe x

@@ -1637,6 +1637,7 @@ A `Ranking` explicitly enumerates the legal states without holes, giving a total
 This includes function-valued observations that answer arbitrarily chosen continuations.
 `Ranking.transport` reuses both bounds through inverse constructions, without assuming a lower bound for the new domain.
 The [durable admission probes](RTDB/Core/AdmissionBits.lean) use the same finite injection bound.
+`bits_order` converts inequalities between binary code spaces into exact bit budgets for both replay accounting and admission.
 The replay charge vectors and register interleavings share a single ranking.
 
 [Register placement](RTDB/Recovery/RegisterPlacement.lean) asks what ordering information survives a checkpoint with top and schema registers.

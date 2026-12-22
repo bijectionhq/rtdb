@@ -221,11 +221,10 @@ theorem bit_capacity (A : Type) (n bits : Nat) :
       (fun code j => answer code (fun _ => some (admissionTurn A (ticket j.val) (n+1) 0))
         [.tx (admissionProbe A (ticket j.val) (n+1) 0)])
       (fun w _ => correct w _ _)
-    exact Nat.le_of_not_gt fun lt =>
-      Nat.not_lt_of_ge many (Nat.pow_lt_pow_right (by decide) lt)
+    exact (Core.Encoding.bits_order n bits).mp many
   · intro enough
     let write := fun (es : List (Event A)) =>
-      (encode n (project es)).castLE (Nat.pow_le_pow_right (by decide) enough)
+      (encode n (project es)).castLE ((Core.Encoding.bits_order n bits).mpr enough)
     let read := fun (code : Fin (2^bits)) =>
       (⟨code.val % (2^n), Nat.mod_lt _ (Nat.pow_pos (by decide))⟩ : Fin (2^n))
     refine ⟨write, fun code orders es =>

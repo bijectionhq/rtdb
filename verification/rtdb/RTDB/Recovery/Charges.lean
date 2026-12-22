@@ -611,23 +611,13 @@ theorem one_byte (b : Nat) : queues 0 b = 2 ^ b := by
     rw [queues, ite_eq_left (Nat.zero_le b), Nat.sub_zero, ih, Nat.pow_succ]
     omega
 
-private theorem bits_order (i j : Nat) : 2 ^ i ≤ 2 ^ j ↔ i ≤ j := by
-  refine ⟨?_, Nat.pow_le_pow_right (by decide)⟩
-  intro le
-  apply Nat.le_of_not_gt
-  intro gt
-  have larger : 2 ^ (j + 1) ≤ 2 ^ i := Nat.pow_le_pow_right (by decide) gt
-  have positive : 0 < 2 ^ j := Nat.pow_pos (by decide)
-  rw [Nat.pow_succ] at larger
-  omega
-
 /-- With every positive charge permitted, a budget of b bytes requires
 and suffices for b bits of initial state, even without a frame count. -/
 theorem positive_budget (b bits : Nat) :
     (RepresentsWhen (Above 0) b (2 ^ bits) ↔ b ≤ bits) ∧
     (SuffixCode (Above 0) b (2 ^ bits) ↔ b ≤ bits) := by
   rw [(minimum_codes _ _ _).1, (minimum_codes _ _ _).2, one_byte,
-    bits_order]
+    Core.Encoding.bits_order]
   exact ⟨Iff.rfl, Iff.rfl⟩
 
 /-- The recovered charge list is indexed by the authenticated physical
