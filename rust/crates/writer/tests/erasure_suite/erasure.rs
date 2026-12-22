@@ -1662,15 +1662,17 @@ async fn a_pass_that_crashes_before_or_after_its_fold_leaves_every_view_as_it_wa
         let writer = cell.writer(DATABASE, 1).await;
         writer.transact(put_many(1, 1..=100)).await.unwrap();
         writer.retained_root(None).await.unwrap();
-        let metadata = published_metadata(&writer).await;
+        let (metadata, data) = (published_metadata(&writer).await, published_data(&writer).await.remove(0));
         cell.at(2_000);
         erase_each(&cell, &writer, DATABASE, 1..=32).await;
         assert_eq!(first_links(&cell, &metadata).await, 1, "a chain of 32 links is not folded before the next erase");
 
         writer.transact(erase_alone(33)).await.unwrap();
         writer.retained_root(None).await.unwrap();
-        // The erase itself links from the end of the chain, so the first write to this keyring is the fold.
+        // The erase itself links from the end of the chain, so the first write to this keyring is the fold. A flush seals the
+        // data and the metadata of a file under one keyring, so that write folds both.
         let ring = ring_name(&metadata);
+        assert_eq!(ring, ring_name(&data));
         *crash.lock().unwrap() = if landed { Crash::After(ring) } else { Crash::Before(ring) };
         Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.expect_err("the pass stops at its fold");
         assert_eq!(first_links(&cell, &metadata).await, if landed { 2 } else { 1 });

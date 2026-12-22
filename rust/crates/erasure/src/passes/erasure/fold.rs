@@ -390,9 +390,11 @@ mod tests {
     }
 
     /// `links` after a fold of `m0`.
-    fn after(links: &Links, next: &BTreeSet<Successor>) -> Links {
+    fn after(links: &Links, next: &BTreeSet<Successor>) -> Links { after_at(links, "m0", next) }
+
+    fn after_at(links: &Links, first: &str, next: &BTreeSet<Successor>) -> Links {
         let mut folded = Links(links.0.clone());
-        folded.0.insert(leaf("m0"), next.iter().map(|successor| Link {
+        folded.0.insert(leaf(first), next.iter().map(|successor| Link {
             successor: successor.clone(), to: leaf(successor.patch.strip_prefix("patch-").unwrap()),
         }).collect());
         folded
@@ -453,6 +455,38 @@ mod tests {
         let again = folded(&once, &leaf("m0"), &[reader(&once, &parent, true)]).unwrap().unwrap();
         assert_eq!(again.len(), 2, "one link to the end and the first one");
         assert_eq!(after(&once, &again).end(&leaf("m0"), &parent).unwrap(), leaf("m39"));
+    }
+
+    /// The two folds are one write where the data and the metadata share a keyring, and two writes otherwise.
+    #[test]
+    fn a_crash_between_the_folds_of_the_data_and_of_the_metadata_moves_no_reader_and_the_rest_folds_later() {
+        let mut links = in_turn(8);
+        for at in 0..20 { link(&mut links, &format!("d{at}"), PARENT, &format!("d{}", at + 1)); }
+        let (parent, child, born_later) = ([PARENT], [CHILD, PARENT], [LATER, CHILD, PARENT]);
+        let fold = |links: &Links, first: &str| {
+            let readers = [&parent[..], &child].map(|follows| Reader {
+                follows, installs: true, ends: links.path(&leaf(first), follows).unwrap().last().map(|link| (*link).clone()),
+            });
+            folded(links, &leaf(first), &readers).unwrap().unwrap()
+        };
+        let pages = fold(&links, "d0");
+        let crashed = after_at(&links, "d0", &pages);
+        for follows in [&parent[..], &child, &born_later] {
+            for first in ["d0", "m0"] {
+                assert_eq!(crashed.end(&leaf(first), follows).unwrap(), links.end(&leaf(first), follows).unwrap());
+            }
+            assert_eq!(crashed.path(&leaf("d0"), follows).unwrap().len(), 1);
+            assert_eq!(crashed.path(&leaf("m0"), follows).unwrap().len(), links.path(&leaf("m0"), follows).unwrap().len());
+        }
+
+        assert_eq!(fold(&crashed, "d0"), pages, "the data is not folded twice");
+        let whole = after(&crashed, &fold(&crashed, "m0"));
+        for follows in [&parent[..], &child, &born_later] {
+            for first in ["d0", "m0"] {
+                assert_eq!(whole.end(&leaf(first), follows).unwrap(), links.end(&leaf(first), follows).unwrap());
+                assert_eq!(whole.path(&leaf(first), follows).unwrap().len(), 1);
+            }
+        }
     }
 
     #[test]
