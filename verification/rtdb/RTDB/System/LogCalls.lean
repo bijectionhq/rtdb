@@ -10,7 +10,8 @@ set_option autoImplicit false
 that from what its code checks (`NativeMoves.Performs`), if nothing else changes the database. This file
 states RTDB's half. `Call` lists every way in which RTDB reaches a head, a segment, a key or a keeper, and
 `Performed.hands` says that each event was made by one of them, by a keeper that restarted, or by a device
-that lost a store. `replacement_of_calls` is the writer replacement from there.
+that lost a store. A keeper that restarts can take a whole packet, one that it had synced and never showed.
+No call made that event, and the writer never heard an answer to it. That is the packet of `LostReply`. `replacement_of_calls` is the writer replacement from there.
 
 ## Why the list is complete
 
@@ -37,6 +38,7 @@ operation of Logkeeper.
 | --- | --- | --- |
 | `Performed.hands` | RTDB | The table above. That no other principal writes the head bucket, the key home or a keeper is the deployment's (X-27). |
 | `Performed.events` | Logkeeper | Each operation makes only events that `Act` describes. Logkeeper's CONTRACT 9.5 lists them for each operation, read from its code. |
+| The commit in a recovered packet (`PacketTaken`) | Logkeeper | It is one that the writer had counted (`KeeperSlots.signed_noted`). |
 | `Backed` | As `NativeMoves` says: Logkeeper, the register and key home, cryptography, and `PresentedImage.Folded.folds` for `images` | |
 | `recovered` of `contract_of_calls` | Logkeeper | Verus `held_recovery`: each row of the certificate stands at the held batch. |
 
@@ -136,6 +138,13 @@ def StoreLost (s u : Sys Nat W R X) : Prop :=
     u = { s with
       gone := fun k' T => if k' = k ∧ T = S then true else s.gone k' T, now := s.now + 1 }
 
+/-- A keeper took one packet of the writer whole. The clauses are those of Logkeeper's `Moved.packet`. `m` records
+are new to the slot, `e` is the end that the packet signs, and `note` is the commit of the slot afterwards. -/
+def PacketTaken (c : CallsAt Nat Nat W R D X) (n : Nat) (s u : Sys Nat W R X) : Prop :=
+  ∃ k S e m note, s.created k S = true ∧ c.runs n k S ∧ s.fenced k S = false ∧ c.sealedTo n S e ∧ 0 < m ∧
+    s.acc k S + m ≤ e ∧ note ≤ max (s.cseen k S) (s.wcommit S) ∧
+    u = _root_.Logkeeper.KeeperPacket.took s k S m note
+
 /-- Event `n` has an author. `Produces op n` says that operation `op` of Logkeeper made it. -/
 inductive Made (t : Execution W R X) (c : CallsAt Nat Nat W R D X) (Produces : Operation → Nat → Prop)
     (n : Nat) : Prop
@@ -143,6 +152,10 @@ inductive Made (t : Execution W R X) (c : CallsAt Nat Nat W R D X) (Produces : O
   /-- A keeper that restarts, with nobody asking. -/
   | keeper (event : t.event n = .move) (still : (t.state (n + 1)).sealed = (t.state n).sealed)
       (change : KeeperMovesAt c n (t.state n) (t.state (n + 1)))
+  /-- A keeper that restarts and serves a whole packet which it had synced and never published, with nobody
+  asking. A packet that a running keeper takes is an event of `append`. -/
+  | recovered (event : t.event n = .move) (still : (t.state (n + 1)).sealed = (t.state n).sealed)
+      (change : PacketTaken c n (t.state n) (t.state (n + 1)))
   | device (event : t.event n = .move) (still : (t.state (n + 1)).sealed = (t.state n).sealed)
       (change : StoreLost (t.state n) (t.state (n + 1)))
 
@@ -166,6 +179,10 @@ theorem StoreLost.moved {s u : Sys Nat W R X} (lost : StoreLost s u) : Moved pol
   obtain ⟨k, S, g, body, after⟩ := lost
   exact .wiped k S g body after
 
+theorem PacketTaken.moved {s u : Sys Nat W R X} (taken : PacketTaken c n s u) : Moved policy H d0 c n s u := by
+  obtain ⟨k, S, e, m, note, slot, store, unfenced, signed, some_, grows, counted, after⟩ := taken
+  exact .packet k S e m note slot store unfenced signed some_ grows counted after
+
 theorem act_of_move (event : t.event n = .move)
     (still : (t.state (n + 1)).sealed = (t.state n).sealed)
     (moved : Moved policy H d0 c n (t.state n) (t.state (n + 1))) : Act policy H d0 t c n := by
@@ -185,6 +202,7 @@ theorem Performed.performs (performed : Performed policy H d0 t c Produces) :
     cases performed.hands n inside with
     | operation call op sent event => exact performed.events op n event
     | keeper event still change => exact act_of_move event still (.keeper change)
+    | recovered event still change => exact act_of_move event still change.moved
     | device event still change => exact act_of_move event still change.moved
 
 theorem Performed.native (performed : Performed policy H d0 t c Produces) (back : Backed H d0 t c) :

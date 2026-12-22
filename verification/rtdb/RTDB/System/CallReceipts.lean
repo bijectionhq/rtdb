@@ -33,7 +33,7 @@ except the one of `Writer::reseal`, which runs the same seal. `VerifiedPending` 
 | `AppendCall.sent`, `ack` | Logkeeper | As `AppendCalls` says. The votes are answers of keepers, and the packet is written from the writer's cursor. |
 | `AppendCall.whole` | Logkeeper | The writer adds the whole packet to its log before it asks a member. |
 | One holder of the segment key | Logkeeper | Assumed there. A stolen key signs a second line. |
-| A keeper takes a packet whole | Logkeeper | Assumed there. The model counts positions, so it does not say this. |
+| A keeper takes a packet whole | Logkeeper | One event (`NativeMoves.Moved.packet`), equal to its records in order (`KeeperPacket.steps`). `PacketStops` lists each place where a keeper can stop, read from the code. |
 | The rest | As `LogCalls` and `CommitStep` say | |
 
 Two calls are not covered. A roll goes through `Writer::reseal`, and its receipt is a `ReplaceCall` only
