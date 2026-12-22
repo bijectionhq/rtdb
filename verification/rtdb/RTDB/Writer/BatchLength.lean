@@ -16,8 +16,7 @@ an input. This module computes `r` for an application batch from the lengths of 
 * `wire::encode` of the owner sections followed by the batch section (`body`), rust/crates/history/src/entry/wire.rs.
 
 The leaves stay inputs: the key, the canonical request, the submit frame, the generated effect and unit messages and
-the owner sections, by length, and the position and times by their encoded `u64`. A record with a critical extension
-prefix (`extension::attach`) is not covered.
+the owner sections, by length, and the position and times by their encoded `u64`.
 
 `body_floor` and `body_ceiling` bound the body by its leaves, and `body` itself is exact. One more leaf byte can cost
 more than one body byte, because a length prefix can widen (`widens`).

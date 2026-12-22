@@ -156,7 +156,7 @@ impl Branch {
         for (pos, bytes) in &self.journal {
             let entry = Entry::try_decode(bytes).unwrap();
             let Some(EntryBatch::Application(tx)) =
-                EntryBatch::read(&entry, recovered.record_facts()).unwrap()
+                EntryBatch::read(&entry).unwrap()
             else {
                 panic!("missing application batch at {pos}")
             };
@@ -252,7 +252,7 @@ impl Branch {
         let mut admission = Admission::read(&media.memory).unwrap();
         let reads = prefetch(head, &media.buffers, &keys, head.cut(), &mut admission).await.unwrap();
         let Dispatched::Decided(prepared) =
-            dispatch_request(head, &media.memory, &reads, &req, ctx, self.state.record_facts()).unwrap()
+            dispatch_request(head, &media.memory, &reads, &req, ctx).unwrap()
         else {
             panic!("undecided {edit:?} at {step}")
         };

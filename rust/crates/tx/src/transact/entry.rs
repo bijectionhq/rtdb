@@ -24,7 +24,6 @@ use rtdb_fold_persisted::{
 };
 use rtdb_history::{Entry, Section};
 use rtdb_format::event::{DecisionBinding, EventAdmission};
-use rtdb_format::log_record::{RecordFacts};
 use rtdb_typed::generation_floor::GenerationFloors;
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
 
@@ -633,8 +632,8 @@ impl TransactionRecord {
         Ok(rtdb_format::log_record::TransactionPayload { payload: payload.to_vec(), sections })
     }
 
-    pub(crate) fn from_share(share: rtdb_format::log_record::TransactionPayloadRef<'_>, facts: &dyn RecordFacts) -> Result<Self> {
-        let Self::Tx(mut tx) = Self::decode(share.payload, facts).map_err(|error| {
+    pub(crate) fn from_share(share: rtdb_format::log_record::TransactionPayloadRef<'_>) -> Result<Self> {
+        let Self::Tx(mut tx) = Self::decode(share.payload).map_err(|error| {
             if error.code == rtdb_format::errors::RECORD_EXTENSION_UNSUPPORTED {
                 return error;
             }
@@ -703,12 +702,12 @@ pub enum EntryBatch {
 
 impl EntryBatch {
     /// Reads the batch, preserving application metadata from the owner sections for replay's staging check.
-    pub fn read(entry: &Entry, facts: &dyn RecordFacts) -> Result<Option<Self>> {
-        Self::read_with_trust_admission(entry, facts, || Ok(()))
+    pub fn read(entry: &Entry) -> Result<Option<Self>> {
+        Self::read_with_trust_admission(entry, || Ok(()))
     }
 
     pub(crate) fn read_with_trust_admission(
-        entry: &Entry, facts: &dyn RecordFacts, admit_trust: impl FnOnce() -> Result<()>,
+        entry: &Entry, admit_trust: impl FnOnce() -> Result<()>,
     ) -> Result<Option<Self>> {
         if entry.section(GenerationFloorSection::NAME).is_some() { return Err(invalid_record()); }
         if entry.section("rtdb.fold.AnchorAttempts").is_some() {
@@ -732,7 +731,7 @@ impl EntryBatch {
             admit_trust()?;
             return Ok(Some(Self::Trust(open_trust_batch(entry, &batch)?)));
         }
-        let TransactionRecord::Tx(mut tx) = TransactionRecord::decode(&batch.payload, facts)?;
+        let TransactionRecord::Tx(mut tx) = TransactionRecord::decode(&batch.payload)?;
         if tx.metadata.has_stored_edits() {
             return Err(invalid_record());
         }

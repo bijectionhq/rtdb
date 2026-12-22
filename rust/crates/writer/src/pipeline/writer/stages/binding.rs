@@ -82,7 +82,7 @@ fn the_recorded_request_must_be_original_and_keep_its_admission() {
         system_time: rtdb_value::timestamp::Timestamp(17),
         outcome: rtdb_tx::transaction_api::settlement::Outcome::Then,
         replayed: false,
-        erasure: None, adapter: None, reservation_guard: None, extension: None,
+        erasure: None, adapter: None, reservation_guard: None,
         cancelled_deadlines: Vec::new(), admission: None,
     };
     let replayed = Receipt { replayed: true, ..original.clone() };

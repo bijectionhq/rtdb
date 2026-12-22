@@ -39,11 +39,6 @@ mod answer;
 #[path = "../../../rust/crates/tx/src/transact/answer_writer.rs"]
 mod answer_writer;
 
-#[path = "../../../rust/crates/tx/src/transact/extension.rs"]
-mod extension;
-
-mod framing;
-
 mod storage;
 
 #[path = "../../../rust/crates/value/src/id/place.rs"]

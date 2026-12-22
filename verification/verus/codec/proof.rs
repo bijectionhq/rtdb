@@ -50,9 +50,6 @@ pub mod schema;
 #[path = "../../../rust/crates/history/src/entry/wire.rs"]
 mod wire;
 
-#[path = "../../../rust/crates/tx/src/transact/extension.rs"]
-mod extension;
-
 #[path = "../../../rust/crates/tx/src/transact/recorded.rs"]
 mod recorded;
 

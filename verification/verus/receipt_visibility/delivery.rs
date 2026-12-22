@@ -190,10 +190,7 @@ impl<'a> Scope<'a> {
         if !retained::same_row(self.anchor, key, self.namespace, place, body.column_key.as_slice(), body.column_namespace) {
             return None;
         }
-        // The aligned owner refuses all critical extensions.
-        proof { body::first_tag(body.wire@); }
-        let ordinary = framing::aligned(body.wire.as_slice())?;
-        let (payload, fields) = body::decode(ordinary)?;
+        let (payload, fields) = body::decode(body.wire.as_slice())?;
         let (origin, answer) = recorded::Origin::split(payload)?;
         let decoded = answer::split(answer)?;
         assert(answer@.len() == answer.len());

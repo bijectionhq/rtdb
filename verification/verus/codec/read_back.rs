@@ -2,14 +2,15 @@
 //!
 //! `a_record_is_read_back` calls the production functions in the order of an append and then in the order of a replay:
 //!
-//! - `outcome.rs` `encode_tx`: `recorded::encode_record`, then `extension::attach`.
+//! - `outcome.rs` `encode_tx`: `recorded::encode_record`.
 //! - `entry.rs` `encode_tx_entry` and `encode_continuing`: the batch is one section beside the owner sections, `wire::encode`.
+//!   An entry that ends a reservation has the reservation's edit after the batch.
 //! - `PreparedPlain::new`: `record_frame::encode`, raw or compressed.
 //! - `unframe_payload`, `HistoryEntry::try_decode`, `TransactionRecord::decode`: the same steps backwards.
 //!
 //! Contracts at the boundary, stated and not proved here:
-//! - `pack` and `unpack`: the generated protobuf codec of `TxBatch` gives back the record bytes that it was given. Its record
-//!   field is kept field for field (`sections/rows.rs`).
+//! - `pack` and `unpack`: the generated protobuf codec of `TxBatch` gives back the one record that the writer encoded here. It
+//!   keeps a record field for field (`sections/rows.rs`) and refuses bytes that are no message, so nothing is asked for them.
 //! - `compress` and `inflate`: zstd gives back what it compressed. `text` is UTF-8.
 //! - The bytes under the seal are the bytes that were sealed. The reader checks them against the plaintext commitment, so
 //!   this rests on the hash and not on the cipher.
@@ -21,7 +22,7 @@
 use crate::laws::entry_round_trip;
 use crate::record_frame::{self as entry, MAX_DECODED_RECORD_BYTES, Witness};
 use crate::schema::{Framed, SchemaId};
-use crate::{extension, recorded, submessage, wire};
+use crate::{recorded, submessage, wire};
 use vstd::prelude::*;
 
 verus! {
@@ -63,15 +64,15 @@ fn sections_open<F: Fn(&[u8]) -> Option<String>>(frames: &[Framed], bytes: &[u8]
     decoded
 }
 
-/// The fingerprint, the receipt and the tail that a replay opens are the ones that the writer encoded, whatever owner
-/// sections and witnesses stand beside them and whether or not the entry was compressed.
+/// The fingerprint, the receipt and the tail that a replay opens are the ones that the writer encoded, whatever sections
+/// stand before and after the batch, whatever witnesses stand beside the entry and whether or not the entry was compressed.
 #[verifier::spinoff_prover]
 fn a_record_is_read_back<
     P: Fn(&[u8]) -> Vec<u8>, U: Fn(&[u8]) -> Option<Vec<u8>>, T: Fn(&[u8]) -> Option<String>,
     C: Fn(&[u8]) -> Option<Vec<u8>>, I: Fn(&[u8], usize) -> Option<Vec<u8>>,
 >(
     fp: [u8; 32], receipt: &[u8], tail: &[u8],
-    owners: Vec<Framed>, family: String, schema: SchemaId, pack: P, unpack: U, text: T,
+    owners: Vec<Framed>, after: Vec<Framed>, family: String, schema: SchemaId, pack: P, unpack: U, text: T,
     epoch: u64, witnesses: &[Witness], compress: C, inflate: I, Ghost(expand): Ghost<entry::Inflate>,
 )
     requires
@@ -80,7 +81,7 @@ fn a_record_is_read_back<
         forall|bytes: &[u8]| #[trigger] unpack.requires((bytes,)),
         forall|bytes: &[u8], packed: Vec<u8>, read: &[u8], out: Option<Vec<u8>>|
             #[trigger] pack.ensures((bytes,), packed) && #[trigger] unpack.ensures((read,), out) && read@ == packed@
-                ==> (out matches Some(kept) && kept@ == bytes@),
+                && bytes@ == recorded::record(fp, receipt@, tail@) ==> (out matches Some(kept) && kept@ == bytes@),
         forall|bytes: &[u8]| #[trigger] compress.requires((bytes,)),
         forall|bytes: &[u8], out: Option<Vec<u8>>| #[trigger] compress.ensures((bytes,), out) ==>
             (out matches Some(body) ==> (expand(body@, bytes@.len() as usize) matches Some(opened) && opened@ == bytes@)),
@@ -91,7 +92,7 @@ fn a_record_is_read_back<
         16 + 24 * witnesses@.len() + MAX_DECODED_RECORD_BYTES <= isize::MAX,
         entry::can_store::<Witness>(witnesses@.len() as int),
         forall|i: int| 0 <= i < witnesses@.len() ==> (#[trigger] witnesses@[i]).1 <= witnesses@[i].2,
-        owners@.len() < usize::MAX,
+        owners@.len() + after@.len() < usize::MAX,
 {
     let first = |v: Vec<u8>| -> (out: Option<Vec<u8>>)
         requires v@ == recorded::lead(fp, receipt@.len() as u64), v@.len() + receipt@.len() <= isize::MAX,
@@ -118,20 +119,18 @@ fn a_record_is_read_back<
     // The writer refuses a record that no vector holds, before its append.
     let Some(body) = encoded else { return };
     let ghost record = body@;
-    proof {
-        recorded::recover_record(fp, receipt@, tail@);
-        assert(record[0] == 10);
-    }
-    let Some(plain) = extension::attach(None, body) else { assert(false); return };
-    assert(plain@ == record);
+    assert(record == recorded::record(fp, receipt@, tail@));
+    proof { recorded::recover_record(fp, receipt@, tail@); }
 
-    let batch = pack(plain.as_slice());
+    let batch = pack(body.as_slice());
     let ghost packed = batch@;
     let at = owners.len();
     let mut sections = owners;
     let own = Framed::from_parts(family, schema, batch);
     let ghost placed = own;
     sections.push(own);
+    let mut after = after;
+    sections.append(&mut after);
     let raw = wire::encode(sections.as_slice());
     // `PreparedPlain::new` refuses a longer entry.
     if raw.len() > MAX_DECODED_RECORD_BYTES { return; }
@@ -149,10 +148,7 @@ fn a_record_is_read_back<
     assert(kept is Some);
     let Some(bytes) = kept else { return };
     assert(bytes@ == record);
-    let deny = || -> (out: Result<(), ()>) ensures out == Err(()), { Err(()) };
-    let Ok(Some((extra, rest))) = extension::split(bytes.as_slice(), deny) else { assert(false); return };
-    assert(extra is None && rest@ == record);
-    let Some((Some(read), Some(answer), last)) = recorded::split_record(rest) else { assert(false); return };
+    let Some((Some(read), Some(answer), last)) = recorded::split_record(bytes.as_slice()) else { assert(false); return };
     assert(read@ == fp@);
     assert(answer@ == receipt@);
     assert(last@ == tail@);

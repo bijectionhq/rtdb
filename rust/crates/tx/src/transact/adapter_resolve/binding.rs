@@ -35,7 +35,7 @@ pub async fn probe_single_log_descendant_bindings(
     let table = binding::table().table_ref();
     let def = Defined::fresh(binding::definition());
     let (results, _) = super::super::read_until(head, buffers, admission, BTreeSet::new(), |reads| {
-        super::super::receipts::lookup_view(reads, head, &rtdb_format::log_record::AlignedRecordFacts, |view| {
+        super::super::receipts::lookup_view(reads, head, |view| {
             if view.meta().table(&table).is_none() {
                 return Ok(vec![DescendantBindingProbe::NotLive; bindings.len()]);
             }

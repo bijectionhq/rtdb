@@ -55,7 +55,7 @@
         "rust/crates/database/src/adapter.rs"
       ],
       "require": {
-        "the fresh answer and an exact retry project a sources-retired refusal": "(?s)fn adapter_answer\\(receipt: Receipt\\) -> AdapterReceipt \\{\\s*let receipt = receipt\\.into_answer\\(\\);\\s*AdapterReceipt \\{\\s*basis: receipt\\.basis, system_time: receipt\\.system_time, adapter: receipt\\.adapter, reservation_guard: receipt\\.reservation_guard,\\s*extension: receipt\\.extension, admission: receipt\\.admission\\.map\\(\\|admission\\| admission\\.encoded\\(\\)\\.to_vec\\(\\)\\),.*?self\\.writes\\.adapter_submit_with_fences\\(.*?Ok\\(\\(adapter_answer\\(receipt\\), seal\\)\\).*?self\\.writes\\.publish_publication_with_edep\\(.*?Ok\\(\\(adapter_answer\\(receipt\\), seal\\)\\)"
+        "the fresh answer and an exact retry project a sources-retired refusal": "(?s)fn adapter_answer\\(receipt: Receipt\\) -> AdapterReceipt \\{\\s*let receipt = receipt\\.into_answer\\(\\);\\s*AdapterReceipt \\{\\s*basis: receipt\\.basis, system_time: receipt\\.system_time, adapter: receipt\\.adapter, reservation_guard: receipt\\.reservation_guard,\\s*admission: receipt\\.admission\\.map\\(\\|admission\\| admission\\.encoded\\(\\)\\.to_vec\\(\\)\\),.*?self\\.writes\\.adapter_submit_with_fences\\(.*?Ok\\(\\(adapter_answer\\(receipt\\), seal\\)\\).*?self\\.writes\\.publish_publication_with_edep\\(.*?Ok\\(\\(adapter_answer\\(receipt\\), seal\\)\\)"
       },
       "forbid": {}
     },

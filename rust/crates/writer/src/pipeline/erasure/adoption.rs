@@ -203,7 +203,7 @@ mod tests {
                 branch: Branch::Primary,
             })),
             reservation_guard: None,
-            extension: None, admission: None,
+            admission: None,
             cancelled_deadlines: Vec::new(),
         }
     }

@@ -79,10 +79,8 @@
 -- The recorded adapter head comes from the original receipt database, version and time for either outcome.
 -- The transaction carries the direct answer in its submit frame, whereas the retained body embeds adapter evidence.
 -- A retired-sources refusal is recognizable without a frame.
--- A comparable body needs its own fingerprint and any installed receipt extension must validate at its recorded position.
--- Transaction records and retained rows use the same critical extension. A leading zero introduces one minimal
--- unsigned length and exactly that many bytes before a nonempty protobuf message starting with a nonzero tag.
--- An interpreter may refuse the exact opening at the receipt basis. It cannot change where the message starts.
+-- A comparable body needs its own fingerprint.
+-- A transaction record and a retained row start with the nonzero tag of their first field. A leading zero refuses.
 -- StoredReceipt admits a single ordered outer encoding. The length of its embedded Receipt is minimal.
 -- A required 32-byte fingerprint precedes the optional 32-byte namespace and optional 32-byte publication intent.
 -- Repetitions, unknown fields and incomplete fields invalidate the whole body before any comparison.
@@ -190,7 +188,6 @@
 -- Dated unit mint evidence opens only in the database and aligned version named by its authenticated Home frame.
 -- Its mint stamp equals that frame's ordered system time and replay keeps the originally recorded expiry.
 -- A restore marker and a transaction batch cannot occupy the same frame.
--- Retired critical receipt openings refuse with RECORD_EXTENSION_UNSUPPORTED.
 -- The database's runtime judges receipt ownership on the single local route.
 -- Replay rechecks the binding predecessor before staging a binding creation.
 -- A record of an acknowledged group is checked against the state the record before it left, never against the state before the group.

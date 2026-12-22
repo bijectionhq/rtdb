@@ -166,7 +166,7 @@ pub async fn indexed_guard_part(
 
     let mut admission = rtdb_catalog::Admission::read(buffers.read_memory())?;
     let (part, _) = super::read_until(head, buffers, &mut admission, BTreeSet::from([whole_table(&cells::definitions())]), |set| {
-        super::receipts::lookup_view(set, head, &rtdb_format::log_record::AlignedRecordFacts, |view| {
+        super::receipts::lookup_view(set, head, |view| {
             if let Some(since) = since {
                 if let Some(floor) = view.meta().raised_floor().filter(|floor| since.0 < floor.position) {
                     return Ok(Err(History(ChangeError::Retired { floor: Version(floor.position) })));
@@ -782,7 +782,7 @@ pub async fn witness_part_for_tables(
 ) -> Result<WitnessPart> {
     let mut admission = rtdb_catalog::Admission::read(buffers.read_memory())?;
     let (part, _) = super::read_until(head, buffers, &mut admission, BTreeSet::from([whole_table(&cells::definitions())]), |set| {
-        super::receipts::lookup_view(set, head, &rtdb_format::log_record::AlignedRecordFacts, |view| {
+        super::receipts::lookup_view(set, head, |view| {
             witness_part_at(view, &definitions(view)?, witness, scope, use_as, Some(owns), None)
         })
     }).await?;
@@ -883,7 +883,7 @@ pub async fn live_witness(
 ) -> Result<super::LiveWitness> {
     let mut admission = rtdb_catalog::Admission::read(buffers.read_memory())?;
     let (part, _) = super::read_until(head, buffers, &mut admission, BTreeSet::from([whole_table(&cells::definitions())]), |set| {
-        super::receipts::lookup_view(set, head, &rtdb_format::log_record::AlignedRecordFacts, |view| {
+        super::receipts::lookup_view(set, head, |view| {
             witness_part_at(view, &definitions(view)?, witness, scope, Use::Live, None, None)
         })
     }).await?;

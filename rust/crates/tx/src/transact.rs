@@ -49,7 +49,6 @@ pub use adapter_resolve::{
 pub use rtdb_index_witness::footprint::Use;
 mod candidate;
 mod fences;
-mod extension;
 mod failed_guards;
 mod answer;
 mod answer_writer;
@@ -374,7 +373,7 @@ impl ResolvedTransact {
             || request.window.not_before.is_some() || request.anchor != Place::Home
             || !request.otherwise.is_empty() || !request.then.catalog.is_empty()
             || !matches!(receipt.outcome, Outcome::Then) || receipt.replayed || receipt.erasure.is_some()
-            || receipt.adapter.is_some() || receipt.reservation_guard.is_some() || receipt.extension.is_some()
+            || receipt.adapter.is_some() || receipt.reservation_guard.is_some()
             || !receipt.cancelled_deadlines.is_empty()
             || !self.metadata.is_empty() || !self.dated_units.is_empty() || self.reaction_retirements.is_some()
             || self.adapter_frame.is_some()
@@ -608,11 +607,6 @@ impl ResolvedTransact {
     }
 
     pub fn erases(&self) -> bool { self.effects.iter().any(Effect::is_erase) }
-
-    pub fn with_extension(mut self, extension: Option<Vec<u8>>) -> Self {
-        self.receipt.extension = extension;
-        self
-    }
 
     pub fn receipt(&self) -> &Receipt { &self.receipt }
 

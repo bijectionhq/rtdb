@@ -1550,12 +1550,12 @@ pub fn record_min_census_moment(
     record: &Record, sections: &rtdb_history::Entry, facts: &dyn rtdb_format::log_record::RecordFacts,
 ) -> Result<Option<Timestamp>> {
     let projection = rtdb_format::log_record::record_projection(record, facts)?;
-    if let Some(EntryBatch::Application(tx)) = EntryBatch::read(sections, facts)? {
+    if let Some(EntryBatch::Application(tx)) = EntryBatch::read(sections)? {
         return Ok(Some(tx.census_moment()));
     }
     let mut earliest = None;
     for transaction in projection.transactions() {
-        let TransactionRecord::Tx(tx) = rtdb_tx::log_entry::share_transaction(transaction.as_ref(), facts)?;
+        let TransactionRecord::Tx(tx) = rtdb_tx::log_entry::share_transaction(transaction.as_ref())?;
         let moment = tx.census_moment();
         earliest = Some(earliest.map_or(moment, |held: Timestamp| held.min(moment)));
     }

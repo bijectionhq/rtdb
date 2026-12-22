@@ -5,7 +5,6 @@
 //! A session write's fingerprint is the digest of the operations its client sent, so that a resend resolved afresh
 //! is answered the decided attempt's outcome; the canonical request leaves it out, and so must not travel alone.
 
-use rtdb_format::log_record::RecordFacts;
 use prost::Message;
 use rtdb_value::error::{Anomaly, Result};
 

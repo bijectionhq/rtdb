@@ -110,7 +110,6 @@ impl ResolverContext {
 /// Passive: the speculative head as the writer last published it, shared by typed reads and callers prefetching writes.
 /// Both read on the caller's task.
 pub(crate) struct DecisionSnapshot {
-    record_facts: &'static dyn rtdb_format::log_record::RecordFacts,
     pub(crate) mark: SnapshotMark,
     head: HeadState,
     durable: HeadState,
@@ -189,7 +188,7 @@ impl DecisionSnapshot {
             let frame = Frame::at(Version(self.mark.position + 1)).with_census_moment(moment);
             let context = DecisionContext::for_write(frame, cut.system_time, write)
                 .with_committed_fence_head(&self.durable.meta);
-            let dispatched = match dispatch_request(&self.head, &self.memory, &reads, &kernel, context, self.record_facts) {
+            let dispatched = match dispatch_request(&self.head, &self.memory, &reads, &kernel, context) {
                 // An erase is stamped at its real grant's witness ceiling only (`rtdb_tx::time_window::erase_stamp`): it
                 // is decided there, never pre-resolved on a snapshot that has no witness.
                 Err(error) if error.code == rtdb_tx::errors::ERASE_UNWITNESSED
@@ -361,7 +360,6 @@ impl SpeculativeHead {
     /// The head as a caller may prefetch at it: the speculative head, its position and generation.
     pub(crate) fn decision_snapshot(&self) -> Result<DecisionSnapshot> {
         Ok(DecisionSnapshot {
-            record_facts: self.durable.record_facts(),
             mark: SnapshotMark { generation: self.conflicts.generation(), position: self.predecessor().basis.position() },
             head: self.speculative()?,
             durable: self.durable.head().clone(),
@@ -680,7 +678,7 @@ impl SpeculativeHead {
 
         if let Request::Publication(_) = request {
             let head = self.durable_read()?;
-            return match dispatch_request(&head, self.durable.memory(), reads, request, context, self.durable.record_facts())? {
+            return match dispatch_request(&head, self.durable.memory(), reads, request, context)? {
                 Dispatched::Publication(decision) => Ok(SpeculationDecision::Publication(decision)),
                 _ => Err(order_error("Publication dispatch produced a transaction")),
             };
@@ -705,7 +703,7 @@ impl SpeculativeHead {
             let position = self.durable.cut().frontier(self.durable.head().applied_version());
             context.frame = Frame::at(position);
             let head = self.durable_read()?;
-            return match dispatch_request(&head, self.durable.memory(), reads, request, context, self.durable.record_facts())? {
+            return match dispatch_request(&head, self.durable.memory(), reads, request, context)? {
                 Dispatched::Answered(receipt) => Ok(SpeculationDecision::Answer(receipt)),
                 Dispatched::NotYet { retry_after } => Ok(SpeculationDecision::NotYet { retry_after }),
                 Dispatched::NeedReads(keys) => Ok(SpeculationDecision::NeedReads(keys)),
@@ -723,7 +721,7 @@ impl SpeculativeHead {
             None => self.speculative()?,
         };
         let context = context.with_committed_fence_head(&self.durable.head().meta);
-        let prepared = match dispatch_request(&head, self.durable.memory(), reads, request, context, self.durable.record_facts())? {
+        let prepared = match dispatch_request(&head, self.durable.memory(), reads, request, context)? {
             Dispatched::Answered(receipt) => return Ok(SpeculationDecision::Answer(receipt)),
             Dispatched::NotYet { retry_after } => return Ok(SpeculationDecision::NotYet { retry_after }),
             Dispatched::NeedReads(keys) => return Ok(SpeculationDecision::NeedReads(keys)),
@@ -1427,7 +1425,7 @@ mod tests {
         let mut replayed = receipts.clone();
         replayed[1].replayed = true;
         let mut changed = receipts.clone();
-        changed[1].extension = Some(vec![1]);
+        changed[1].erasure = Some(Timestamp(1));
         let mut reversed = receipts.clone();
         reversed.reverse();
         for invalid in [replayed, changed, reversed, receipts[..1].to_vec(), Vec::new()] {

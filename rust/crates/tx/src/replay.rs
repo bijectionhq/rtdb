@@ -419,7 +419,7 @@ impl FrameSegment {
 impl CheckedEntry {
     fn open(
         due: standing::Due, entry: &Entry<Record>, predecessor: Option<&AdmittedSchemas>, inventory: &SchemaInventory,
-        facts: &dyn rtdb_format::log_record::RecordFacts, cell: Option<&str>,
+        cell: Option<&str>,
     ) -> Result<Self> {
         use rtdb_fold_persisted::{history::{FencesEnrolled, PrincipalRevocationCheckpoint, StagingRootEdit}, sections::TxBatch};
         use rtdb_value::schema::Schema;
@@ -439,7 +439,7 @@ impl CheckedEntry {
             if entry.sections.decode_section::<StagingRootEdit>()?.is_some_and(|edit| edit.decision_time().is_some()) {
                 return Err(invalid("A transaction cannot carry a separately timed Stage decision"));
             }
-            EntryBatch::read_with_trust_admission(&entry.sections, facts, || {
+            EntryBatch::read_with_trust_admission(&entry.sections, || {
                 let predecessor = predecessor.ok_or_else(no_retained_admission_basis)?;
                 predecessor.require::<TxBatch>()?;
                 predecessor.require::<PrincipalRevocationCheckpoint>()
@@ -1994,7 +1994,7 @@ impl Committed {
     ) -> Result<CheckedEntry> {
         let due = self.standing.due(lsn.0, entry.epoch.0)
             .ok_or_else(|| invalid("The log records are out of order"))?;
-        CheckedEntry::open(due, entry, predecessor, &self.readable_schemas, self.transactions.record_facts(), cell)
+        CheckedEntry::open(due, entry, predecessor, &self.readable_schemas, cell)
     }
 
     async fn apply_checked(
@@ -2585,10 +2585,9 @@ mod schema_admission_tests {
             record: Record::Beacon, epoch: WriterEpoch(2), coordinates: FrameCoordinates::aligned(17),
             sections: rtdb_history::Entry::single(&record)?, fork: None, witnessed: Vec::new(),
         };
-        let facts = &rtdb_format::log_record::AlignedRecordFacts;
-        assert!(CheckedEntry::open(standing::Standing::opened(rtdb_value::coord::DatabaseId([1; 16]), 0, 0, 0).unwrap().due(1, 1).unwrap(), &entry, Some(&schemas), &inventory, facts, None).is_err());
+        assert!(CheckedEntry::open(standing::Standing::opened(rtdb_value::coord::DatabaseId([1; 16]), 0, 0, 0).unwrap().due(1, 1).unwrap(), &entry, Some(&schemas), &inventory, None).is_err());
         entry.epoch = WriterEpoch(1);
-        CheckedEntry::open(standing::Standing::opened(rtdb_value::coord::DatabaseId([1; 16]), 0, 0, 0).unwrap().due(1, 1).unwrap(), &entry, Some(&schemas), &inventory, facts, None)?;
+        CheckedEntry::open(standing::Standing::opened(rtdb_value::coord::DatabaseId([1; 16]), 0, 0, 0).unwrap().due(1, 1).unwrap(), &entry, Some(&schemas), &inventory, None)?;
         Ok(())
     }
 

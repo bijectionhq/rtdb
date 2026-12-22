@@ -94,11 +94,6 @@ pub(super) closed spec fn parse(input: Seq<u8>) -> Option<(Seq<u8>, Fields)> {
     }
 }
 
-pub(super) proof fn first_tag(input: Seq<u8>)
-    ensures parse(input) is Some ==> input.len() > 0 && input[0] == 10,
-{
-}
-
 proof fn prepend_field(tag: u8, value: [u8; 32], rest: Seq<u8>)
     ensures take(field(tag, value) + rest, tag) == Some((value, rest)),
 {

@@ -96,8 +96,25 @@
       "mutate": [
         {
           "file": "verification/verus/codec/read_back.rs",
-          "find": "        forall|bytes: &[u8], packed: Vec<u8>, read: &[u8], out: Option<Vec<u8>>|\n            #[trigger] pack.ensures((bytes,), packed) && #[trigger] unpack.ensures((read,), out) && read@ == packed@\n                ==> (out matches Some(kept) && kept@ == bytes@),\n",
+          "find": "        forall|bytes: &[u8], packed: Vec<u8>, read: &[u8], out: Option<Vec<u8>>|\n            #[trigger] pack.ensures((bytes,), packed) && #[trigger] unpack.ensures((read,), out) && read@ == packed@\n                && bytes@ == recorded::record(fp, receipt@, tail@) ==> (out matches Some(kept) && kept@ == bytes@),\n",
           "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/codec/read_back.rs",
+          "function": "a_record_is_read_back",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_last_section_is_taken_for_the_batch": {
+      "defect": "The opening takes the last section of an entry that ends a reservation.",
+      "mutate": [
+        {
+          "file": "verification/verus/codec/read_back.rs",
+          "find": "let section = &opened[at];",
+          "replace": "let section = &opened[opened.len() - 1];"
         }
       ],
       "expect": [

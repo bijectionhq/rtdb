@@ -1,7 +1,6 @@
 //! Receipts as rows of `rtdb$receipts` (`dev/doc/bounded-writer-cutover.md` §2.6): written in
 //! the same staged write as their transaction, read back through the decision's read set.
 
-use rtdb_format::log_record::RecordFacts;
 use rtdb_catalog::Admission;
 use rtdb_fold_persisted::persisted::prefetch;
 use rtdb_unit_store::cache::BufferPool;
@@ -75,9 +74,8 @@ impl<R: std::borrow::Borrow<Receipt>> StoredReceipt<R> {
         };
         if !fields.admits(receipt.adapter.is_some()) { return Err(invalid_record()); }
         let (length, write) = super::outcome::receipt_writer(receipt, true)?;
-        let encoded = fields.encode(length, write)
-            .ok_or_else(|| Anomaly::from_code(crate::errors::RECORD_ENCODING, "Cannot encode the stored receipt at its declared length"))?;
-        super::outcome::with_extension(receipt, encoded)
+        fields.encode(length, write)
+            .ok_or_else(|| Anomaly::from_code(crate::errors::RECORD_ENCODING, "Cannot encode the stored receipt at its declared length"))
     }
 
     /// The receipt's row under its encoded namespace, at the anchor place its request named, attached to the erasure `units` its
@@ -100,10 +98,9 @@ impl StoredReceipt {
     }
 
     /// The receipt a row's body holds. The row identity supplies its anchor.
-    pub(crate) fn decode(bytes: &[u8], anchor: Place, facts: &dyn RecordFacts) -> Result<Self> {
-        let (extension, bytes) = super::outcome::split_extension(bytes, facts)?;
+    pub(crate) fn decode(bytes: &[u8], anchor: Place) -> Result<Self> {
         let (payload, fields) = body::decode(bytes).ok_or_else(invalid_record)?;
-        let receipt = super::outcome::receipt_of(payload, extension, facts)?;
+        let receipt = super::outcome::receipt_of(payload)?;
         if !fields.admits(receipt.adapter.is_some()) { return Err(invalid_record().with_prior_use_unknown()); }
         Ok(Self {
             receipt,
@@ -170,7 +167,7 @@ fn receipt_row_at(reads: &Reads<'_>, anchor: Place, key: &RetryIdentity, namespa
         "Receipt lookup requires the selected predecessor's read set").with_prior_use_unknown();
     let read = || reads.receipt_at(anchor, namespace, key);
     retained::selected_row(reads.cut() == reads.head().cut(), lagging, read, |((body, admission, decision), position, system_time)| {
-        let mut stored = StoredReceipt::decode(body, anchor, reads.record_facts())?;
+        let mut stored = StoredReceipt::decode(body, anchor)?;
         // The row holds the admission its decision committed beside the body: what an exact retry and `TxStatus` disclose.
         stored.receipt.admission = admission.map(rtdb_format::event::EventAdmission::from_encoded).transpose()?;
         stored.receipt.decision = decision;
@@ -279,16 +276,16 @@ pub async fn read_until<T>(
     }
 }
 
-fn lookup<T>(set: &rtdb_fold_persisted::persisted::ReadSet, head: &HeadState, facts: &dyn RecordFacts, read: impl FnOnce(&Reads<'_>) -> Result<T>) -> Result<Lookup<T>> {
-    let reads = Reads::new(set, head, facts);
+fn lookup<T>(set: &rtdb_fold_persisted::persisted::ReadSet, head: &HeadState, read: impl FnOnce(&Reads<'_>) -> Result<T>) -> Result<Lookup<T>> {
+    let reads = Reads::new(set, head);
     let result = read(&reads);
     query::answer(result, reads.into_misses())
 }
 
 pub(crate) fn lookup_view<T>(
-    set: &ReadSet, head: &HeadState, facts: &dyn RecordFacts, read: impl FnOnce(&super::state::View<'_>) -> Result<T>,
+    set: &ReadSet, head: &HeadState, read: impl FnOnce(&super::state::View<'_>) -> Result<T>,
 ) -> Result<Lookup<T>> {
-    lookup(set, head, facts, |reads| read(&super::state::View { head, cut: head.cut(), reads }))
+    lookup(set, head, |reads| read(&super::state::View { head, cut: head.cut(), reads }))
 }
 
 pub fn require_retained_staging_release(
@@ -312,14 +309,14 @@ fn expired_publication() -> Anomaly {
 impl TransactState {
     /// A retry still goes through the typed judge, but its decision needs no new family cut.
     pub fn has_adapter_receipt(&self, set: &ReadSet, request: &GuardedWrite) -> Result<Lookup<bool>> {
-        lookup(set, self.head(), self.record_facts(), |reads| {
+        lookup(set, self.head(), |reads| {
             Ok(find_receipt_at(reads, request.anchor, &request.key, None)?.is_some())
         })
     }
 
     /// Any recorded outcome under a publication-domain key prevents Stage from changing its manifest.
     pub fn require_open_publication(&self, set: &ReadSet, key: &RetryIdentity) -> Result<Lookup<()>> {
-        lookup(set, self.head(), self.record_facts(), |reads| {
+        lookup(set, self.head(), |reads| {
             match find_receipt(reads, key, None)? {
                 None => Ok(()),
                 Some(Retained::Expired { horizon }) => Err(crate::ledger::expired_key(horizon)),
@@ -330,7 +327,7 @@ impl TransactState {
 
     /// Abandon may release held stock behind a recorded refusal, while an applied Publish already consumed the key.
     pub fn require_unconsumed_publication(&self, set: &ReadSet, key: &RetryIdentity) -> Result<Lookup<()>> {
-        lookup(set, self.head(), self.record_facts(), |reads| {
+        lookup(set, self.head(), |reads| {
             let Some(retained) = find_receipt(reads, key, None)? else { return Ok(()); };
             // A redacted row hides whether it recorded a refusal, so it never releases held stock.
             let stored = retained.body()?;
@@ -348,7 +345,7 @@ impl TransactState {
         use super::adapter_resolve::{adapter_receipt_retention, answer};
         use rtdb_typed::submit::{Evidence, Refusal};
 
-        lookup(set, self.head(), self.record_facts(), |reads| {
+        lookup(set, self.head(), |reads| {
             let retained = find_receipt(reads, key, None)?;
             let meta = &self.head().meta;
             let retention = adapter_receipt_retention(self.adapter_receipt_retention(), meta.readable_window());
@@ -385,7 +382,7 @@ impl TransactState {
     pub fn original_receipt(
         &self, set: &ReadSet, key: &RetryIdentity, namespace: [u8; 32], anchor: Place,
     ) -> Result<Lookup<Option<Receipt>>> {
-        lookup(set, self.head(), self.record_facts(), |reads| {
+        lookup(set, self.head(), |reads| {
             find_receipt_at(reads, anchor, key, Some(namespace))?.map(|retained| Ok(retained.body()?.receipt.into_replay())).transpose()
         })
     }
@@ -400,7 +397,7 @@ impl TransactState {
     pub fn anchored_tx_status(
         &self, set: &ReadSet, key: &RetryIdentity, namespace: Option<[u8; 32]>, anchor: Place, wanted: ReceiptMatch,
     ) -> Result<Lookup<Receipt>> {
-        lookup(set, self.head(), self.record_facts(), |reads| {
+        lookup(set, self.head(), |reads| {
             let retained = find_receipt_at(reads, anchor, key, namespace)?.ok_or_else(unknown_receipt)?;
             let stored = match wanted {
                 ReceiptMatch::Key => retained.body()?,
@@ -420,7 +417,7 @@ impl TransactState {
 
     /// The durable receipt of a family erase resolution, where the member resolved the erase already.
     pub fn resolution_retry(&self, set: &ReadSet, resolution: &crate::request::FamilyResolution) -> Result<Lookup<Option<Receipt>>> {
-        lookup_view(set, self.head(), self.record_facts(), |view| super::decide::resolve::retry_receipt(view, resolution))
+        lookup_view(set, self.head(), |view| super::decide::resolve::retry_receipt(view, resolution))
     }
 
     /// The receipt read key for any closed kernel request that records a receipt in `rtdb$receipts`.
@@ -470,11 +467,11 @@ impl TransactState {
             Request::Publication(_) => Ok(Lookup::Found(None)),
             Request::Router(router) => {
                 let key = router.retry()?;
-                lookup_view(set, self.head(), self.record_facts(), |view| super::decide::router::retry_receipt(view, &key))
+                lookup_view(set, self.head(), |view| super::decide::router::retry_receipt(view, &key))
             }
             Request::RouterCalibration(router) => {
                 let key = router.retry()?;
-                lookup_view(set, self.head(), self.record_facts(), |view| super::decide::router::retry_receipt(view, &key))
+                lookup_view(set, self.head(), |view| super::decide::router::retry_receipt(view, &key))
             }
         }
     }
@@ -490,7 +487,7 @@ impl TransactState {
     pub fn retry_receipt_at(
         &self, set: &ReadSet, request: &GuardedWrite, namespace: Option<[u8; 32]>, anchor: Place,
     ) -> Result<Lookup<Option<RetryVerdict>>> {
-        lookup(set, self.head(), self.record_facts(), |reads| {
+        lookup(set, self.head(), |reads| {
             let Some(retained) = find_receipt_at(reads, anchor, &request.key, namespace)? else {
                 return Ok(None);
             };
@@ -527,7 +524,7 @@ impl Receipt {
     pub fn same_recorded_decision(&self, other: &Self) -> bool {
         self.key == other.key && self.basis == other.basis && self.system_time == other.system_time
             && self.outcome == other.outcome && self.adapter == other.adapter
-            && self.erasure == other.erasure && self.extension == other.extension
+            && self.erasure == other.erasure
             && self.cancelled_deadlines == other.cancelled_deadlines && self.decision == other.decision
     }
 }

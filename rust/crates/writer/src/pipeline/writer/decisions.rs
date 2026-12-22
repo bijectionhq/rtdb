@@ -2168,7 +2168,7 @@ pub(super) mod tests {
             assert_eq!(write.at, Lsn(next.0 + offset));
             if offset == 1 {
                 let Some(EntryBatch::Application(tx)) = EntryBatch::read(
-                    &write.entry.sections, &rtdb_format::log_record::AlignedRecordFacts,
+                    &write.entry.sections,
                 ).unwrap() else { panic!("expected a transaction") };
                 assert_eq!(tx.receipt().outcome, rtdb_tx::transaction_api::settlement::Outcome::Otherwise { failed: vec![0] });
             }

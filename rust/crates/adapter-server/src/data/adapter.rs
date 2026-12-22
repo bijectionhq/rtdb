@@ -1421,17 +1421,9 @@ impl WriteCall {
         &self, database: DatabaseId, receipt: &rtdb_typed::submit::AdapterReceipt,
         exact: Option<rtdb_log::sealed_frame::SealedFrame>,
     ) -> Outcome<SubmitResult> {
-        let require_plain_cut = || match receipt.extension {
-            Some(_) => Err(refusal_of(&Anomaly::from_code(
-                rtdb_adapter_api::evidence::certificate::UNSUPPORTED_CUT_EXTENSION,
-                "The cut requires an installed cut verifier",
-            ))),
-            None => Ok(()),
-        };
         match receipt_submit(database, receipt)? {
             SubmitResult::Applied(applied) => {
                 let cut = applied.cut.clone().ok_or(Reason::Unavailable(proto::Empty {}))?;
-                require_plain_cut()?;
                 let (sealed, frame, commit) = frame_sealed_exactly(exact, &cut)?;
                 Ok(SubmitResult::Applied(proto::Applied { sealed: Some(sealed), frame: Some(frame), commit, ..applied }))
             }
@@ -1440,7 +1432,6 @@ impl WriteCall {
                 exact.and_then(|exact| erased_evidence(database, &answer, exact)).unwrap_or(answer),
             )),
             SubmitResult::Refused { recorded_at: Some(cut), reason, site, effect, evidence: _, appended_nothing: _ } => {
-                require_plain_cut()?;
                 // A decision of an in-process caller signed no commitment, and its refusal stays unproved.
                 let evidence = match receipt.decision {
                     Some(binding) => {

@@ -10,7 +10,7 @@ impl TransactState {
         &self, reads: &rtdb_fold_persisted::persisted::ReadSet, part: &crate::publication::Part,
     ) -> Result<Lookup<Option<rtdb_fold_persisted::history::StagedUnchangedPrefix>>> {
         use rtdb_fold_persisted::history::StagedUnchangedPrefix;
-        crate::transact::receipts::lookup_view(reads, self.head(), self.record_facts(), |view| {
+        crate::transact::receipts::lookup_view(reads, self.head(), |view| {
             let through = view.cut.basis.position();
             let definitions = definitions(view)?;
             let mut guards = BTreeSet::new();
@@ -65,7 +65,7 @@ impl TransactState {
         family: &std::sync::Arc<rtdb_fold_core::erasure::LineageErasures>,
     ) -> Result<Lookup<()>> {
         let head = self.head().with_lineage_erasures(std::sync::Arc::clone(family));
-        crate::transact::receipts::lookup_view(reads, &head, self.record_facts(), |view| {
+        crate::transact::receipts::lookup_view(reads, &head, |view| {
             for unit in units.units() {
                 if erased_unit(view, unit)? { return Err(Anomaly::erased(unit.clone())); }
             }

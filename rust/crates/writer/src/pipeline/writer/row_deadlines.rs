@@ -64,7 +64,7 @@ pub struct OwnerLaneEdit {
 impl DeadlineEdits {
     /// Every transaction's removals count, however it was decided: a typed or SQL delete, erase or drop, the expired-row
     /// sweep, or an erase resolution ([`rtdb_tx::transact::db_writer::row_removals`]).
-    fn from_append(write: &Append, restore: u64, reactions: Option<&OwnerReactions>, has_index: bool, facts: &dyn rtdb_format::log_record::RecordFacts) -> Result<Option<Self>> {
+    fn from_append(write: &Append, restore: u64, reactions: Option<&OwnerReactions>, has_index: bool) -> Result<Option<Self>> {
         if write.skip_deadline_decode
             && !write.reaction_edits
             && write.automatic_expiries.is_empty()
@@ -77,7 +77,7 @@ impl DeadlineEdits {
         let tx: &rtdb_tx::transact::ResolvedTransact = if let Some(staged) = write.transaction() {
             staged
         } else {
-            let Some(EntryBatch::Application(tx)) = EntryBatch::read(&write.entry.sections, facts)? else {
+            let Some(EntryBatch::Application(tx)) = EntryBatch::read(&write.entry.sections)? else {
                 let restores = write.entry.sections.section(<rtdb_history::lineage::Restored as rtdb_value::schema::Schema>::NAME).is_some();
                 let rewind = write.rewind.clone();
                 if has_index && restores != rewind.is_some() { return Err(invalid_frame()); }
@@ -163,7 +163,7 @@ impl DeadlineEdits {
         facts: &dyn rtdb_format::log_record::RecordFacts,
     ) -> Result<Option<Self>> {
         let projection = rtdb_format::log_record::record_projection(record, facts)?;
-        let Some(tx) = rtdb_tx::log_entry::frame_transaction(&projection, sections, facts)? else { return Ok(None) };
+        let Some(tx) = rtdb_tx::log_entry::frame_transaction(&projection, sections)? else { return Ok(None) };
         Self::of_frame_transaction(&tx, staged)
     }
 
@@ -364,9 +364,8 @@ impl DeadlineBatch {
 
     pub(super) fn from_writes(
         frames: &mut [Frame<Append>], objects: Option<&RegisterStore>, restore: u64, reactions: Option<&OwnerReactions>,
-        facts: &dyn rtdb_format::log_record::RecordFacts,
     ) -> Result<Option<Self>> {
-        let edits = frames.iter().map(|frame| DeadlineEdits::from_append(&frame.write, restore, reactions, objects.is_some(), facts)).collect::<Result<Vec<_>>>()?;
+        let edits = frames.iter().map(|frame| DeadlineEdits::from_append(&frame.write, restore, reactions, objects.is_some())).collect::<Result<Vec<_>>>()?;
         if objects.is_none() {
             if edits.iter().flatten().any(|edits| !edits.edits.is_empty() || !edits.automatic.entries.is_empty()
                 || edits.reactions.is_some() || edits.keyed.is_some() || !edits.lanes.is_empty())

@@ -420,7 +420,6 @@ impl PreparedAppend {
             || receipt.erasure.is_some()
             || !matches!(receipt.adapter, Some(rtdb_typed::submit::Evidence::Applied { .. }))
             || receipt.reservation_guard.is_some()
-            || receipt.extension.is_some()
             || !receipt.cancelled_deadlines.is_empty()
             || !tx.metadata.is_empty()
             || !tx.dated_units.is_empty()
@@ -574,7 +573,7 @@ impl PreparedAppend {
 
         // Read typed definitions from the prefetched ReadSet and verify every referenced table is non-temporal,
         // non-expiring, unplaced, has no staged/text/vector/spatial/_written indexes, and no SQL constraints.
-        let view_reads = Reads::new(reads, head, &rtdb_format::log_record::AlignedRecordFacts);
+        let view_reads = Reads::new(reads, head);
         let view = View { head, cut: head.cut(), reads: &view_reads };
         let Ok(definitions) = super::adapter_resolve::definitions_arc(&view) else { return Ok(None) };
         let old_pos = receipt.basis.position();
@@ -1414,7 +1413,6 @@ pub struct ReceiptRoute {
 }
 
 pub trait ReceiptReplay: Send + Sync {
-    fn record_facts(&self) -> &'static dyn rtdb_format::log_record::RecordFacts;
     fn route(&self, head: &HeadState, receipt: &Receipt, anchor: Place) -> Result<ReceiptRoute>;
     /// Whether this receipt carries a copied decision that must recheck the binding predecessor.
     fn rechecks_binding_predecessor(&self, receipt: &Receipt) -> Result<bool>;
@@ -1425,21 +1423,14 @@ pub trait ReceiptReplay: Send + Sync {
 pub struct AlignedReceiptReplay;
 
 impl ReceiptReplay for AlignedReceiptReplay {
-    fn record_facts(&self) -> &'static dyn rtdb_format::log_record::RecordFacts { &rtdb_format::log_record::AlignedRecordFacts }
-
-    fn route(&self, head: &HeadState, receipt: &Receipt, _: Place) -> Result<ReceiptRoute> {
-        if head.meta.placed() || receipt.extension.is_some() {
+    fn route(&self, head: &HeadState, _: &Receipt, _: Place) -> Result<ReceiptRoute> {
+        if head.meta.placed() {
             return Err(rtdb_format::log_record::extension_unsupported());
         }
         Ok(ReceiptRoute { anchor_owner: HOME_OWNER, coordinator: None })
     }
 
-    fn rechecks_binding_predecessor(&self, receipt: &Receipt) -> Result<bool> {
-        if receipt.extension.is_some() {
-            return Err(rtdb_format::log_record::extension_unsupported());
-        }
-        Ok(false)
-    }
+    fn rechecks_binding_predecessor(&self, _: &Receipt) -> Result<bool> { Ok(false) }
 
     fn owner(&self, _: &HeadState, _: rtdb_value::cell::Cell) -> u32 { HOME_OWNER }
     fn block_holder(&self, _: &HeadState, _: u32) -> u32 { HOME_OWNER }
@@ -1611,7 +1602,6 @@ impl TransactState {
         }
     }
 
-    pub fn record_facts(&self) -> &'static dyn rtdb_format::log_record::RecordFacts { self.receipt_replay.record_facts() }
 
     pub(crate) fn set_receipt_replay(&mut self, replay: &'static dyn ReceiptReplay) {
         self.receipt_replay = replay;
@@ -1960,7 +1950,7 @@ impl TransactState {
         // `now` is the caller's keeper sample taken as a point witness: its upper bound is the ceiling an erase decided
         // here is stamped at.
         let input = Input { request, position, time: None, census_moment: None, witnessed_lower: None, witnessed_upper: Some(now), now, features, claims, authority, visibility: visibility.as_ref(), typed_places: crate::typed::placer::declared_place, counter_epoch: None, legal_erasure_bound: self.legal_erasure_bound, answer_replays: None, committed_fence_head: Some(&self.head().meta), firing: None };
-        resolve(&self.head, &self.memory, self.adapter_receipt_retention, reads, input, self.record_facts())
+        resolve(&self.head, &self.memory, self.adapter_receipt_retention, reads, input)
     }
 
     pub fn apply(&mut self, position: u64, record: TransactionRecord) -> Result<Option<Receipt>> {
@@ -2064,7 +2054,7 @@ impl TransactState {
         let head_at = self.head.cut();
         let reads = self.index_reads.take().filter(|reads| reads.cut() == head_at).unwrap_or_else(|| ReadSet::empty(head_at));
         if self.receipt_replay.rechecks_binding_predecessor(receipt)? {
-            let reads = Reads::new(&reads, &self.head, self.record_facts());
+            let reads = Reads::new(&reads, &self.head);
             let view = View { head: &self.head, cut: head_at, reads: &reads };
             super::adapter_resolve::check_binding_copy(&view, effects, receipt.system_time)?;
         }
@@ -2268,9 +2258,9 @@ pub(crate) struct Input<'a> {
 /// key it missed instead of its outcome, whatever that outcome would have been.
 pub(super) fn resolve(
     head: &HeadState, memory: &Arc<MemoryBudget>, adapter_receipt_retention: std::time::Duration, set: &ReadSet,
-    input: Input<'_>, facts: &dyn rtdb_format::log_record::RecordFacts,
+    input: Input<'_>,
 ) -> Result<Resolved> {
-    prepare(head, memory, set, input.request.adapter_submit().map(|(_, submit)| submit), facts, |view| {
+    prepare(head, memory, set, input.request.adapter_submit().map(|(_, submit)| submit), |view| {
         let mut decision = super::decide::decide_request(view, input, adapter_receipt_retention)?;
         record_admission(&mut decision, input.request)?;
         Ok(decision)
@@ -2292,10 +2282,10 @@ pub(crate) fn record_admission(decision: &mut super::decide::Decision, request: 
 
 pub(crate) fn prepare(
     head: &HeadState, memory: &Arc<MemoryBudget>, set: &ReadSet,
-    submit: Option<&rtdb_typed::submit::Submit>, facts: &dyn rtdb_format::log_record::RecordFacts,
+    submit: Option<&rtdb_typed::submit::Submit>,
     decide: impl FnOnce(&View<'_>) -> Result<super::decide::Decision>,
 ) -> Result<Resolved> {
-    let reads = Reads::new(set, head, facts);
+    let reads = Reads::new(set, head);
     let view = View { head, cut: head_cut(head), reads: &reads };
     let result = decide(&view);
     let misses = reads.misses();

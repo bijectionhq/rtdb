@@ -97,7 +97,6 @@ pub struct AdapterReceipt {
     pub adapter: Option<Evidence>,
     /// The common guard judged in an unrecorded caller conflict.
     pub reservation_guard: Option<Guard>,
-    pub extension: Option<Vec<u8>>,
     /// The encoded `rtdb.admission.v1.WriteAdmission` the writer committed with this decision's events, present only
     /// on the reply of the decision that committed them.
     pub admission: Option<Vec<u8>>,

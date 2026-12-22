@@ -831,7 +831,7 @@ fn adapter_head_follows_the_applied_control_frontier() {
     let database_id = head.cut().basis.database_id();
     let empty_applied = head.clone().with_applied_version(Version(3));
     let empty_reads = ReadSet::empty(head.cut());
-    let empty_view_reads = db_writer::Reads::new(&empty_reads, &empty_applied, &rtdb_format::log_record::AlignedRecordFacts);
+    let empty_view_reads = db_writer::Reads::new(&empty_reads, &empty_applied);
     let empty_view = View { head: &empty_applied, cut: head.cut(), reads: &empty_view_reads };
     let empty_adapter_head = predecessor::head(&empty_view);
     assert_eq!(empty_adapter_head.cut.through, Version(3));
@@ -842,7 +842,7 @@ fn adapter_head_follows_the_applied_control_frontier() {
     head = HeadState::from_parts((**head.catalog()).clone(), meta, head.live().clone(), head.snapshot().lineage_keys().clone()).unwrap();
     let applied = head.clone().with_applied_version(Version(11));
     let reads = ReadSet::empty(batch_cut);
-    let view_reads = db_writer::Reads::new(&reads, &applied, &rtdb_format::log_record::AlignedRecordFacts);
+    let view_reads = db_writer::Reads::new(&reads, &applied);
     let view = View { head: &applied, cut: batch_cut, reads: &view_reads };
     let adapter_head = predecessor::head(&view);
     assert_eq!(adapter_head.cut.through, Version(11));
@@ -980,7 +980,7 @@ async fn staged_present_keeps_guard_answers_and_receipt_coverage_in_both_orders(
         let seek = predecessor::sought_keys(&predicate, None).pop().unwrap();
         let mut retried = false;
         let (result, reads) = read_until(head, &buffers, &mut read_admission(4 << 20)?, first, |reads| {
-            let lookup = receipts::lookup_view(reads, head, &rtdb_format::log_record::AlignedRecordFacts, |view| {
+            let lookup = receipts::lookup_view(reads, head, |view| {
                 let assigned = Timestamp(time);
                 let mut pred = ViewPredecessor::read(view, request.key.clone(), adapter, Some(assigned),
                     crate::typed::placer::declared_place, None, None)?;

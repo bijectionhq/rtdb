@@ -556,7 +556,7 @@ verification/rtdb/shells/persisted-carrier-freeze.json	-	shell	keep	r-w2-fold	A 
 verification/rtdb/shells/plaintext-egress.json	-	shell	keep	r-w3-reclaim	Logs, spans and panic output carry no text that can quote a row [rtdb-host, rtdb-writer, rtdb-cell, rtdb-pgwire, rtdb-query]	design	active
 verification/rtdb/shells/public-health.json	-	shell	keep	eg-multi-serve	The public health listener receives only its probe shutdown scope [rtdb-host]	design	active
 verification/rtdb/shells/reaction-debt.json	-	shell	keep	r-w6-tenure	Reaction debt is the exact projection of slots under one deadline root [rtdb-typed, rtdb-row-deadlines]	design	active
-verification/rtdb/shells/receipt-extension.json	-	shell	keep	r-w1-log-link	Retained Submit framing preserves exact receipt extension bytes [rtdb-tx]	design	active
+verification/rtdb/shells/receipt-extension.json	-	shell	keep	r-w1-log-link	A transaction record and its retained row carry one receipt, written and opened by the same codec [rtdb-tx]	design	active
 verification/rtdb/shells/receipt-namespace-encoding.json	-	shell	keep	eg-w8-access	Exact receipt namespaces frame the original birth key [rtdb-trust]	design	active
 verification/rtdb/shells/record-extension.json	-	shell	keep	r-w1-log-link	The sectioned frame preserves its operation identity and carrier bytes [rtdb-format, rtdb-tx]	design	active
 verification/rtdb/shells/recorded-request.json	-	shell	keep	r-w7-erase	a frame keeps only the part of a request its answer judged, and a commitment to the rest [spec/erasure.allium RecordKeepsWhatItsAnswerJudged; rtdb-tx, rtdb-typed]	design	active
@@ -728,7 +728,6 @@ rust/crates/value/src/varint.rs	codec	verus	keep	r-w2-fold	Bijection Acknowledge
 rust/crates/value/src/submessage.rs	codec	verus	keep	r-w2-fold	Bijection AcknowledgedSurvives Named and RTDB.System.Multi.DurableOutcome record_roundtrip: a_record_is_read_back, the fingerprint, receipt and remaining fields that a replay opens from an entry are the ones that the writer encoded	design	active
 rust/crates/value/src/schema/frame.rs	codec	verus	keep	r-w2-fold	Bijection AcknowledgedSurvives Named and RTDB.System.Multi.DurableOutcome record_roundtrip: a_record_is_read_back, the fingerprint, receipt and remaining fields that a replay opens from an entry are the ones that the writer encoded	design	active
 rust/crates/history/src/entry/wire.rs	codec	verus	keep	r-w2-fold	Bijection AcknowledgedSurvives Named and RTDB.System.Multi.DurableOutcome record_roundtrip: a_record_is_read_back, the fingerprint, receipt and remaining fields that a replay opens from an entry are the ones that the writer encoded	design	active
-rust/crates/tx/src/transact/extension.rs	codec	verus	keep	r-w2-fold	Bijection AcknowledgedSurvives Named and RTDB.System.Multi.DurableOutcome record_roundtrip: a_record_is_read_back, the fingerprint, receipt and remaining fields that a replay opens from an entry are the ones that the writer encoded	design	active
 rust/crates/tx/src/transact/recorded.rs	codec	verus	keep	r-w2-fold	Bijection AcknowledgedSurvives Named and RTDB.System.Multi.DurableOutcome record_roundtrip: a_record_is_read_back, the fingerprint, receipt and remaining fields that a replay opens from an entry are the ones that the writer encoded	design	active
 verification/verus/compaction_heap/area.json	-	verus	keep	r-w5-compaction	RTDB.Repr	design	active
 verification/verus/compaction_heap/area.json	compaction_heap	verus	keep	r-w5-compaction	RTDB.Repr	design	active
@@ -1133,8 +1132,6 @@ verification/verus/receipt_visibility/storage.rs	receipt_visibility	verus	keep	r
 rust/crates/value/src/submessage.rs	receipt_visibility	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active
 rust/crates/format/src/log_record.rs	receipt_visibility	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active
 rust/crates/tx/src/transact.rs	receipt_visibility	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active
-rust/crates/tx/src/transact/extension.rs	receipt_visibility	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active
-verification/verus/receipt_visibility/framing.rs	receipt_visibility	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active
 rust/crates/tx/src/transact/recorded.rs	receipt_visibility	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active
 rust/crates/tx/src/transact/answer.rs	receipt_visibility	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active
 rust/crates/tx/src/transact/decide.rs	receipt_visibility	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active
@@ -1185,7 +1182,6 @@ rust/crates/tx/src/transact/receipts.rs	receipt_visibility	verus	keep	r-w1-core	
 rust/crates/tx/src/transact/db_writer.rs	receipt_visibility	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active
 verification/verus/receipt_visibility/round.rs	-	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active
 verification/verus/receipt_visibility/storage.rs	-	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active
-verification/verus/receipt_visibility/framing.rs	-	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active
 verification/verus/receipt_visibility/delivery.rs	-	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active
 rust/crates/fold-core/src/ancestry.rs	receipt_visibility	verus	keep	r-w1-core	Shared receipt and erase origins on inherited histories [N-T, P7-05]	design	active
 rust/crates/value/src/cut_selection.rs	receipt_visibility	verus	keep	r-w1-core	Shared receipt and erase origins on inherited histories [N-T, P7-05]	design	active
@@ -2179,8 +2175,6 @@ verification/verus/receipt_visibility/storage.rs	receipt_lifetime	verus	keep	r-w
 rust/crates/value/src/submessage.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
 rust/crates/format/src/log_record.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
 rust/crates/tx/src/transact.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
-rust/crates/tx/src/transact/extension.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
-verification/verus/receipt_visibility/framing.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
 rust/crates/tx/src/transact/recorded.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
 rust/crates/tx/src/transact/answer.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
 rust/crates/tx/src/transact/decide.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active

@@ -703,7 +703,6 @@ mod tests {
             erasure: None,
             adapter: None,
             reservation_guard: None,
-            extension: None,
             cancelled_deadlines: Vec::new(),
             admission: None, decision: None,
         };

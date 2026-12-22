@@ -28,9 +28,6 @@ pub struct Receipt {
     /// Request-local evidence of the common guard that refused an adapter submission.
     #[cfg_attr(not(verus_keep_ghost), serde(skip))]
     pub reservation_guard: Option<rtdb_typed::submit::Guard>,
-    /// An opaque critical extension carried by the receipt and its retained copies.
-    #[cfg_attr(not(verus_keep_ghost), serde(skip))]
-    pub extension: Option<Vec<u8>>,
     /// The deadlines ended by this ordinary or internal transaction's removal effects.
     #[cfg_attr(not(verus_keep_ghost), serde(default))]
     pub cancelled_deadlines: Vec<rtdb_typed::submit::CancelledDeadline>,

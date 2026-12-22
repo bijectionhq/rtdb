@@ -485,7 +485,7 @@ impl Authority {
         }
         reactions.map_err(AttemptError::BeforeAppend)?;
         let row_deadlines = row_deadlines::DeadlineBatch::from_writes(
-            &mut frames, self.row_deadline_store.as_ref(), self.restore, self.owner_reactions.as_ref(), self.db_log.record_facts(),
+            &mut frames, self.row_deadline_store.as_ref(), self.restore, self.owner_reactions.as_ref(),
         ).map_err(AttemptError::BeforeAppend)?;
         if has_reaction_edits {
             self.owner_reactions = None;

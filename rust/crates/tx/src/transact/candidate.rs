@@ -1302,7 +1302,7 @@ mod registration_tests {
         let head = head();
         let unit = BoundUnit::new_dated(0x0102_0304_0000_0005, 0, [8; 10]).unwrap();
         let set = rtdb_fold_persisted::persisted::ReadSet::empty(head.cut());
-        let reads = Reads::new(&set, &head, &rtdb_format::log_record::AlignedRecordFacts);
+        let reads = Reads::new(&set, &head);
         let view = View { head: &head, cut: head.cut(), reads: &reads };
         let mut candidate = Candidate::new(&view, head.cut(), None).unwrap();
         assert!(candidate.is_erased(&unit.bytes()).is_err());

@@ -1572,8 +1572,8 @@ class WriterShellTests(ShellCase):
             ("false, self.settled_prefix().is_ok(),", "self.erasure_reader.current().has_unresolved(), true,"))
         self.check_rejected_replacements(
             "group-commit", "an entry whose census moment cannot be read is refused",
-            "if let Some(EntryBatch::Application(tx)) = EntryBatch::read(sections, facts)? {",
-            ("if let Some(EntryBatch::Application(tx)) = EntryBatch::read(sections, facts).ok().flatten() {",),
+            "if let Some(EntryBatch::Application(tx)) = EntryBatch::read(sections)? {",
+            ("if let Some(EntryBatch::Application(tx)) = EntryBatch::read(sections).ok().flatten() {",),
         )
         self.check_rejected_replacements(
             "group-commit", "a burst that drained resolves the family erase it met",

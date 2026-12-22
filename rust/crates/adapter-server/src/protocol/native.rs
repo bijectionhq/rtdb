@@ -1144,7 +1144,7 @@ mod tests {
             };
             let mut receipt = tx::AdapterReceipt {
                 basis: rtdb_value::coord::Cut::new(database.0, 2), system_time: Timestamp(200),
-                adapter: Some(recorded.into()), reservation_guard: None, extension: None, admission: None, decision: None, replayed: false,
+                adapter: Some(recorded.into()), reservation_guard: None, admission: None, decision: None, replayed: false,
             };
             let Ok(SubmitResult::Applied(applied)) = receipt_submit(database, &receipt) else { panic!("expected an applied receipt") };
             receipt.replayed = true;

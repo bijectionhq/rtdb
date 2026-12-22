@@ -229,7 +229,6 @@ struct PlacedRow {
 /// A decision's reads include every key it asked for that the set lacks.
 /// A receipt lookup returns its own missing key. Other reads check first.
 pub(crate) struct Reads<'a> {
-    record_facts: &'a dyn rtdb_format::log_record::RecordFacts,
     set: &'a ReadSet,
     head: &'a HeadState,
     lineage_keys: LineageKeys,
@@ -257,12 +256,10 @@ impl RowHistories for Reads<'_> {
 }
 
 impl<'a> Reads<'a> {
-    pub(crate) fn record_facts(&self) -> &dyn rtdb_format::log_record::RecordFacts { self.record_facts }
-
     /// `head` is the head `set` was prefetched for, whose database keys every point read.
-    pub(crate) fn new(set: &'a ReadSet, head: &'a HeadState, record_facts: &'a dyn rtdb_format::log_record::RecordFacts) -> Self {
+    pub(crate) fn new(set: &'a ReadSet, head: &'a HeadState) -> Self {
         Self {
-            set, head, record_facts, lineage_keys: head.snapshot().lineage_keys().clone(), catalog: Arc::clone(head.snapshot().shared_table_catalog()),
+            set, head, lineage_keys: head.snapshot().lineage_keys().clone(), catalog: Arc::clone(head.snapshot().shared_table_catalog()),
             placed: RefCell::default(), misses: RefCell::default(),
         }
     }

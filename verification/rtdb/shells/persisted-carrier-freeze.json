@@ -13,7 +13,7 @@
         "rust/crates/tx/src/transact/tests.rs"
       ],
       "require": {
-        "receipt freeze compares the stored bytes and checks redacted key occupancy": "fn\\s*frozen_stored_receipt_bytes_always_carry_their_fingerprint\\(\\)[\\s\\S]*?assert_eq!\\(original\\.encode\\(\\)\\?,\\s*frozen\\);\\s*assert_eq!\\(StoredReceipt::decode\\(&frozen,\\s*original\\.anchor,\\s*&AlignedRecordFacts\\)\\?\\.receipt,\\s*original\\.receipt\\);[\\s\\S]*?assert_eq!\\(StoredReceipt::decode\\(&fingerprintless,\\s*original\\.anchor,\\s*&AlignedRecordFacts\\)\\.unwrap_err\\(\\)\\.code,\\s*invalid_record\\(\\)\\.code,[\\s\\S]*?assert_eq!\\(redacted\\.body\\(\\)\\.unwrap_err\\(\\)\\.code,\\s*crate::ledger::retry_unverifiable\\(3\\)\\.code,"
+        "receipt freeze compares the stored bytes and checks redacted key occupancy": "fn\\s*frozen_stored_receipt_bytes_always_carry_their_fingerprint\\(\\)[\\s\\S]*?assert_eq!\\(original\\.encode\\(\\)\\?,\\s*frozen\\);\\s*assert_eq!\\(StoredReceipt::decode\\(&frozen,\\s*original\\.anchor\\)\\?\\.receipt,\\s*original\\.receipt\\);[\\s\\S]*?assert_eq!\\(StoredReceipt::decode\\(&fingerprintless,\\s*original\\.anchor\\)\\.unwrap_err\\(\\)\\.code,\\s*invalid_record\\(\\)\\.code,[\\s\\S]*?assert_eq!\\(redacted\\.body\\(\\)\\.unwrap_err\\(\\)\\.code,\\s*crate::ledger::retry_unverifiable\\(3\\)\\.code,"
       }
     }
   ]

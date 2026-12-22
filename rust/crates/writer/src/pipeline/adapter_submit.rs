@@ -273,8 +273,7 @@ impl WriteView<'_> {
 /// Whether the frame at the receipt's cut is evidence of its outcome: an applied batch, or a recorded refusal whose header
 /// signs a commitment to it. A validation and an unrecorded refusal have no frame.
 fn opens_frame(receipt: &Receipt) -> bool {
-    receipt.extension.is_none()
-        && (receipt.decision.is_some() || matches!(receipt.adapter, Some(adapter::Evidence::Applied { .. })))
+    receipt.decision.is_some() || matches!(receipt.adapter, Some(adapter::Evidence::Applied { .. }))
 }
 
 /// Passive: what an erase act reads of the database it runs in.

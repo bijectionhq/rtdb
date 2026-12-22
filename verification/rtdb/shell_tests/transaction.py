@@ -125,7 +125,7 @@ class TransactionShellTests(ShellCase):
              "assert_eq!(meta.publication_order_time(), Timestamp(40));",
              "assert_eq!(meta.publication_order_time(), Timestamp::MIN);"),
             ("receipt freeze compares the stored bytes and checks redacted key occupancy",
-             "assert_eq!(StoredReceipt::decode(&frozen, original.anchor, &AlignedRecordFacts)?.receipt, original.receipt);",
+             "assert_eq!(StoredReceipt::decode(&frozen, original.anchor)?.receipt, original.receipt);",
              ""),
         ):
             self.check_rejected_replacements("persisted-carrier-freeze", law, original, (mutant,))
@@ -2444,8 +2444,8 @@ class TransactionShellTests(ShellCase):
     def test_adapter_retries_use_the_recorded_receipt_anchor(self):
         for law, original, mutants in (
             ("retained decoding borrows the body at the checked slot",
-             "StoredReceipt::decode(body, anchor, reads.record_facts())",
-             ("StoredReceipt::decode(body, Place::Home, reads.record_facts())",)),
+             "StoredReceipt::decode(body, anchor)",
+             ("StoredReceipt::decode(body, Place::Home)",)),
         ):
             self.check_rejected_replacements("anchored-receipts", law, original, mutants)
 
@@ -3190,10 +3190,10 @@ class TransactionShellTests(ShellCase):
     def test_a_deadline_settlement_opens_only_the_transaction_from_its_own_frame(self):
         for law, original, replacement in (
             ("a participant's copy and a coordinator's Xact settle the share they carry, which holds the rows their shard owns alone (SHARD-v2 R12)",
-             "    let TransactionRecord::Tx(tx) = share_transaction(share, facts)?;\n    Ok(Some(tx))",
-             "    let TransactionRecord::Tx(tx) = share_transaction(&[], facts)?;\n    Ok(Some(tx))"),
+             "    let TransactionRecord::Tx(tx) = share_transaction(share)?;\n    Ok(Some(tx))",
+             "    let TransactionRecord::Tx(tx) = share_transaction(&[])?;\n    Ok(Some(tx))"),
             ("Home deadline settlement uses the transaction from its own frame",
-             "let Some(tx) = rtdb_tx::log_entry::frame_transaction(&projection, sections, facts)? else { return Ok(None) };\n        Self::of_frame_transaction(&tx, staged)",
+             "let Some(tx) = rtdb_tx::log_entry::frame_transaction(&projection, sections)? else { return Ok(None) };\n        Self::of_frame_transaction(&tx, staged)",
              "return Ok(None);"),
         ):
             self.check_rejected_replacements("row-settle", law, original, (replacement,))
@@ -3589,8 +3589,7 @@ class TransactionShellTests(ShellCase):
              ("self.writes.anchored_receipt(key, None, anchor, rtdb_tx::transact::ReceiptMatch::Key)",)),
             ("anchored status carries the recorded coordinator opening into and out of the database port",
              "self.writes.reopen_adapter_frame(receipt).await",
-             ("self.writes.reopen_adapter_frame(Receipt { extension: None, ..receipt }).await",
-              "self.writes.reopen_adapter_frame(Receipt { admission: None, ..receipt }).await",
+             ("self.writes.reopen_adapter_frame(Receipt { admission: None, ..receipt }).await",
               "self.writes.reopen_adapter_frame(Receipt { reservation_guard: None, ..receipt }).await")),
         ):
             self.check_rejected_replacements("anchored-receipts", law, original, mutants)
@@ -3864,10 +3863,10 @@ class TransactionShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
-    def test_receipt_extension_keeps_the_wire_and_runtime_route(self):
+    def test_a_recorded_receipt_keeps_the_wire_and_runtime_route(self):
         for law, original, mutant in (
-            ("transaction records and stored receipts frame the same extension bytes",
-             "extension::attach(receipt.extension.as_deref(), encoded)", "extension::attach(None, encoded)"),
+            ("a transaction record is the encoded record and nothing before it",
+             "receipt_writer(&tx.receipt, false)?", "receipt_writer(&tx.receipt, true)?"),
             ("both durable writers append the answer at its canonical origin",
              "let length = answer.receipt_len(origin)", "let length = origin.len(0)"),
             ("both durable writers append the answer at its canonical origin",
@@ -3880,23 +3879,21 @@ class TransactionShellTests(ShellCase):
              "self.encode_raw(out);", "let _ = out;"),
             ("base replay asks the installed runtime for the receipt route and counter owner",
              "route.coordinator.unwrap_or(route.anchor_owner)", "route.coordinator.unwrap_or(ShardId::HOME)"),
-            ("the installed interpreter can deny the extension before the record opens",
-             "extension::split(bytes, || facts.require_extension())", "extension::split(bytes, || Ok(()))"),
-            ("the interpreter validates the exact opening at the receipt basis for both callers",
-             "extension::admit(opening, basis.position(),", "extension::admit(opening, 0,"),
-            ("the interpreter validates the exact opening at the receipt basis for both callers",
+            ("a record opens at its first byte and states its fingerprint and receipt once",
+             "recorded::split_record(bytes)", "recorded::split_record(&bytes[1..])"),
+            ("both callers open one receipt at the origin that its bytes state",
              "Basis::new(origin.database, origin.position)", "Basis::new(origin.database, 0)"),
-            ("the interpreter validates the exact opening at the receipt basis for both callers",
+            ("both callers open one receipt at the origin that its bytes state",
              "let receipt = answer::split(answer)", "let receipt = answer::split(bytes)"),
-            ("the interpreter validates the exact opening at the receipt basis for both callers",
+            ("both callers open one receipt at the origin that its bytes state",
              "outcome: outcome_of(receipt.outcome)?,", "outcome: Outcome::Then,"),
-            ("the interpreter validates the exact opening at the receipt basis for both callers",
+            ("both callers open one receipt at the origin that its bytes state",
              "replayed: false,\n        erasure: receipt.erasure.map(Timestamp),", "replayed: true,\n        erasure: receipt.erasure.map(Timestamp),"),
             ("replaying an original derives the response flag and preserves its fields",
              "self.replayed = true;", "self.replayed = false;"),
             ("the original receipt schema reserves field five and the replay name",
              'reserved 5;\n  reserved "replayed";', 'optional bool replayed = 5;'),
-            ("the interpreter validates the exact opening at the receipt basis for both callers",
+            ("both callers open one receipt at the origin that its bytes state",
              "check_adapter_receipt(&decoded)?;", "let _ = &decoded;"),
             ("both refusal paths use the same declaration and the complete kind with prior-use certainty",
              "error.code.name == error.kind.name()", "true"),
@@ -3926,11 +3923,11 @@ class TransactionShellTests(ShellCase):
              "applied.matches_recorded_head(evidence_head(receipt.timed_cut()))", "true"),
             ("the ordered decision pairs evidence before checking the applied head or the refused cause",
              "error.code.kind == error.kind && error.code == adapter_resolve::recorded_refusal(cause).code", "true"),
-            ("the installed interpreter can deny the extension before the record opens",
+            ("a record opens at its first byte and states its fingerprint and receipt once",
              "message.fingerprint.is_some() || message.receipt.is_some()", "false"),
-            ("stored rows use the same opening and receipt decoder as transaction records",
-             "super::outcome::receipt_of(payload, extension, facts)",
-             "super::outcome::receipt_of(payload, None, facts)"),
+            ("stored rows use the same receipt writer and decoder as transaction records",
+             "super::outcome::receipt_of(payload)",
+             "super::outcome::receipt_of(bytes)"),
         ):
             self.check_rejected_replacements("receipt-extension", law, original, (mutant,))
 

@@ -25,7 +25,7 @@ fn receipt(key: &[u8]) -> Receipt {
     Receipt {
         key: test_key(key), basis: Basis::new([7; 16], 3), system_time: Timestamp(30), outcome: Outcome::Then,
         replayed: false, erasure: rtdb_history::erasure_time::legal_erase_by(Timestamp(30)),
-        adapter: None, reservation_guard: None, extension: None, admission: None, decision: None, cancelled_deadlines: Vec::new(),
+        adapter: None, reservation_guard: None, admission: None, decision: None, cancelled_deadlines: Vec::new(),
     }
 }
 
@@ -73,7 +73,6 @@ fn applied_row(key: &[u8]) -> StoredReceipt {
 
 #[test]
 fn terminal_publication_intent_requires_recorded_adapter_evidence() -> Result<()> {
-    use rtdb_format::log_record::AlignedRecordFacts;
 
     let mut native = stored(&[4; 16]);
     native.receipt_namespace = None;
@@ -83,7 +82,7 @@ fn terminal_publication_intent_requires_recorded_adapter_evidence() -> Result<()
         native.publication_intent = Some(intent);
         assert!(native.encode().is_err());
         message.publication_intent = Some(intent.to_vec());
-        let error = StoredReceipt::decode(&message.encode_to_vec(), native.anchor, &AlignedRecordFacts).unwrap_err();
+        let error = StoredReceipt::decode(&message.encode_to_vec(), native.anchor).unwrap_err();
         assert_eq!(error.code, invalid_record().code);
         assert!(error.prior_use_unknown());
     }
@@ -93,7 +92,7 @@ fn terminal_publication_intent_requires_recorded_adapter_evidence() -> Result<()
 #[test]
 fn a_stored_receipt_survives_its_row_encoding() {
     let original = stored(&[4; 16]);
-    let decoded = StoredReceipt::decode(&original.encode().unwrap(), original.anchor, &rtdb_format::log_record::AlignedRecordFacts).unwrap();
+    let decoded = StoredReceipt::decode(&original.encode().unwrap(), original.anchor).unwrap();
     assert_eq!(decoded.receipt, original.receipt);
     assert!(decoded.fingerprint == [9; 32]);
     assert_eq!(decoded.receipt_namespace, Some([1; 32]));
@@ -126,7 +125,6 @@ fn request_local_answers_never_enter_a_record_or_a_retained_row() {
 
 #[test]
 fn receipt_origins_have_one_encoding_and_cannot_be_replaced() -> Result<()> {
-    use rtdb_format::log_record::AlignedRecordFacts;
 
     let mut row = stored(&[4; 16]);
     for (position, micros) in [(0, i64::MIN), (127, -1), (128, 0), (u64::MAX, i64::MAX)] {
@@ -143,12 +141,12 @@ fn receipt_origins_have_one_encoding_and_cannot_be_replaced() -> Result<()> {
         for n in 0..expected.len() - answer.len() {
             assert!(super::recorded::Origin::split(&expected[..n]).is_none());
         }
-        let reopened = StoredReceipt::decode(&row.encode()?, row.anchor, &AlignedRecordFacts)?;
+        let reopened = StoredReceipt::decode(&row.encode()?, row.anchor)?;
         assert_eq!(reopened.receipt, row.receipt);
         for extra in [[10, 0], [18, 0], [24, 0], [34, 0], [40, 0], [48, 0], [74, 1]] {
             let mut repeated = expected.clone();
             repeated.extend_from_slice(&extra);
-            assert!(super::outcome::receipt_of(&repeated, None, &AlignedRecordFacts).is_err());
+            assert!(super::outcome::receipt_of(&repeated).is_err());
         }
         let (_, after) = rtdb_value::submessage::split(answer, 34).unwrap();
         assert_eq!(after[0], 48);
@@ -157,20 +155,19 @@ fn receipt_origins_have_one_encoding_and_cannot_be_replaced() -> Result<()> {
             let boundary = expected.len() - after.len();
             flagged.insert(boundary, 40);
             flagged.insert(boundary + 1, marker);
-            assert!(super::outcome::receipt_of(&flagged, None, &AlignedRecordFacts).is_err());
+            assert!(super::outcome::receipt_of(&flagged).is_err());
         }
         let mut redundant = expected;
         assert!(redundant[1] < 128);
         redundant[1] |= 128;
         redundant.insert(2, 0);
-        assert!(super::outcome::receipt_of(&redundant, None, &AlignedRecordFacts).is_err());
+        assert!(super::outcome::receipt_of(&redundant).is_err());
     }
     Ok(())
 }
 
 #[test]
 fn each_receipt_body_has_the_single_outer_encoding_written_by_its_schema() -> Result<()> {
-    use rtdb_format::log_record::AlignedRecordFacts;
 
     let mut original = applied_row(&[4; 16]);
     for namespace in [None, Some([5; 32])] {
@@ -185,7 +182,7 @@ fn each_receipt_body_has_the_single_outer_encoding_written_by_its_schema() -> Re
             };
             let bytes = original.encode()?;
             assert_eq!(bytes, schema.encode_to_vec());
-            let reopened = StoredReceipt::decode(&bytes, original.anchor, &AlignedRecordFacts)?;
+            let reopened = StoredReceipt::decode(&bytes, original.anchor)?;
             assert_eq!(reopened.receipt, original.receipt);
             assert_eq!(reopened.fingerprint, original.fingerprint);
             assert_eq!(reopened.receipt_namespace, namespace);
@@ -194,7 +191,7 @@ fn each_receipt_body_has_the_single_outer_encoding_written_by_its_schema() -> Re
                 let mut repeated_or_unknown = bytes.clone();
                 repeated_or_unknown.extend_from_slice(suffix);
                 repeated_or_unknown.extend_from_slice(&[0; 32]);
-                assert!(StoredReceipt::decode(&repeated_or_unknown, original.anchor, &AlignedRecordFacts).is_err());
+                assert!(StoredReceipt::decode(&repeated_or_unknown, original.anchor).is_err());
             }
         }
     }
@@ -236,7 +233,7 @@ async fn ordered_admission_bytes_stay_with_application_events_after_replay() -> 
     request = request.with_client_admission_tag(Some(tag)).with_permit_provenance(Some(provenance.clone()))?;
     assert_eq!(request.write_admission.as_ref(), Some(&admission));
     let unattached = rtdb_history::Entry::single(&admission)?;
-    assert!(EntryBatch::read(&unattached, &rtdb_format::log_record::AlignedRecordFacts).is_err());
+    assert!(EntryBatch::read(&unattached).is_err());
     let authority = WriteAuthority { receipt_namespace: [9; 32], labels: None };
     let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
     let predecessor = state.cut();
@@ -258,23 +255,22 @@ async fn ordered_admission_bytes_stay_with_application_events_after_replay() -> 
     let entry = append.entry()?;
     let stripped = entry.sections().iter().filter(|section| section.family() != EventAdmission::NAME);
     let missing = rtdb_history::Entry::new(stripped.clone().cloned().collect())?;
-    let facts = &rtdb_format::log_record::AlignedRecordFacts;
-    assert!(EntryBatch::read(&missing, facts).is_err());
+    assert!(EntryBatch::read(&missing).is_err());
     for substituted in [encoded(None)?, encoded(Some(ClientAdmissionTag::from_versioned(1, &[])?))?] {
         let changed = rtdb_history::Entry::new(stripped.clone().cloned()
             .chain(std::iter::once(Framed::encode(&substituted)?)).collect())?;
-        assert!(EntryBatch::read(&changed, facts).is_err());
+        assert!(EntryBatch::read(&changed).is_err());
     }
-    let Some(EntryBatch::Application(record)) = EntryBatch::read(&entry, &rtdb_format::log_record::AlignedRecordFacts)? else {
+    let Some(EntryBatch::Application(record)) = EntryBatch::read(&entry)? else {
         panic!("expected the committed application record");
     };
     let basis = record.receipt().basis;
     assert!(record.dated_units().is_empty());
     assert_eq!(crate::log_entry::tx_continuing_hints(&record, basis)?.time,
-        crate::log_entry::sections_facts(&entry, facts, basis)?.0);
+        crate::log_entry::sections_facts(&entry, basis)?.0);
     for other in [Basis::new([5; 16], basis.position()), Basis::new(basis.database_id(), basis.position() + 1)] {
         assert!(crate::log_entry::tx_continuing_hints(&record, other).is_err());
-        assert!(crate::log_entry::sections_facts(&entry, facts, other).is_err());
+        assert!(crate::log_entry::sections_facts(&entry, other).is_err());
     }
     let staged = state.apply_staged(1, TransactionRecord::Tx(record))?.staged.unwrap();
     assert_eq!(staged.tables()[&table].batch().unwrap().view().read_event(0)?.admission.as_ref(), Some(&admission));
@@ -284,7 +280,6 @@ async fn ordered_admission_bytes_stay_with_application_events_after_replay() -> 
 
 #[test]
 fn frozen_stored_receipt_bytes_always_carry_their_fingerprint() -> Result<()> {
-    use rtdb_format::log_record::AlignedRecordFacts;
 
     let mut original = stored(&[4; 16]);
     original.receipt.erasure = None;
@@ -295,7 +290,7 @@ fn frozen_stored_receipt_bytes_always_carry_their_fingerprint() -> Result<()> {
         "1a200101010101010101010101010101010101010101010101010101010101010101",
     ));
     assert_eq!(original.encode()?, frozen);
-    assert_eq!(StoredReceipt::decode(&frozen, original.anchor, &AlignedRecordFacts)?.receipt, original.receipt);
+    assert_eq!(StoredReceipt::decode(&frozen, original.anchor)?.receipt, original.receipt);
     let mut message = crate::family::proto::StoredReceipt::decode(frozen.as_slice()).unwrap();
     assert_eq!(message.receipt.as_ref().unwrap().key.as_deref(), Some(original.receipt.key.as_bytes()));
     assert_eq!(message.encode_to_vec(), frozen);
@@ -305,19 +300,19 @@ fn frozen_stored_receipt_bytes_always_carry_their_fingerprint() -> Result<()> {
         flagged[1] += 2;
         flagged.insert(end, 40);
         flagged.insert(end + 1, marker);
-        assert!(StoredReceipt::decode(&flagged, original.anchor, &AlignedRecordFacts).is_err());
+        assert!(StoredReceipt::decode(&flagged, original.anchor).is_err());
     }
     let mut overlong = frozen.clone();
     overlong[1] |= 0x80;
     overlong.insert(2, 0);
-    assert!(StoredReceipt::decode(&overlong, original.anchor, &AlignedRecordFacts).is_err());
+    assert!(StoredReceipt::decode(&overlong, original.anchor).is_err());
     let mut reversed = frozen.clone();
     let fields = reversed.len() - 2 * 34;
     reversed[fields..].rotate_left(34);
-    assert!(StoredReceipt::decode(&reversed, original.anchor, &AlignedRecordFacts).is_err());
+    assert!(StoredReceipt::decode(&reversed, original.anchor).is_err());
     message.fingerprint = None;
     let fingerprintless = message.encode_to_vec();
-    assert_eq!(StoredReceipt::decode(&fingerprintless, original.anchor, &AlignedRecordFacts).unwrap_err().code, invalid_record().code,
+    assert_eq!(StoredReceipt::decode(&fingerprintless, original.anchor).unwrap_err().code, invalid_record().code,
         "a body always carries its fingerprint: erasure redacts a receipt row whole, never a body's fingerprint alone");
     let redacted = super::receipts::Retained::<StoredReceipt>::Redacted { position: 3, system_time: Timestamp(30) };
     assert_eq!(redacted.body().unwrap_err().code, crate::ledger::retry_unverifiable(3).code,
@@ -360,7 +355,7 @@ fn retry_compares_every_byte_in_the_requested_domain() {
         let mut intent = row.fingerprint;
         intent[index] = 1;
         row.publication_intent = Some(intent);
-        let row = StoredReceipt::decode(&row.encode().unwrap(), row.anchor, &rtdb_format::log_record::AlignedRecordFacts).unwrap();
+        let row = StoredReceipt::decode(&row.encode().unwrap(), row.anchor).unwrap();
         assert!(!row.compare(intent));
         assert_eq!(publication_step(Some(Retained::Body(row.clone())), row.fingerprint), ReceiptStep::KeyConflict);
         assert_eq!(publication_step(Some(Retained::Body(row.clone())), intent), ReceiptStep::Replay(row.receipt));
@@ -445,7 +440,7 @@ fn the_receipt_body_and_lookup_id_share_one_namespace() -> Result<()> {
     for namespace in [None, Some([1; 32]), Some([2; 32])] {
         body.receipt_namespace = namespace;
         let row = body.row(&BTreeSet::new())?;
-        let decoded = StoredReceipt::decode(&row.encoded, row.anchor, &rtdb_format::log_record::AlignedRecordFacts)?;
+        let decoded = StoredReceipt::decode(&row.encoded, row.anchor)?;
         assert_eq!(row.namespace, decoded.receipt_namespace);
         assert_eq!(row.id(), receipt_id(namespace, body.receipt.key.as_bytes()));
     }
@@ -542,13 +537,13 @@ fn transaction_entries_use_one_schema_and_refuse_a_retired_descriptor() -> Resul
         assert_eq!(entry.encode()?, plain.encode()?);
         let [batch] = entry.sections() else { panic!("expected exactly one batch") };
         assert_eq!((batch.family(), batch.schema()), (TxBatch::NAME, TxBatch::ID));
-        let Some(EntryBatch::Application(decoded)) = EntryBatch::read(&entry, &rtdb_format::log_record::AlignedRecordFacts)? else {
+        let Some(EntryBatch::Application(decoded)) = EntryBatch::read(&entry)? else {
             panic!("expected an application batch");
         };
         assert_eq!(decoded.effects(), effects.as_slice());
 
         let old_entry = Entry::new(vec![Framed::from_parts(batch.family().into(), retired, batch.bytes().to_vec())])?;
-        assert_eq!(EntryBatch::read(&old_entry, &rtdb_format::log_record::AlignedRecordFacts).unwrap_err().code, rtdb_value::errors::BEHIND_SCHEMA);
+        assert_eq!(EntryBatch::read(&old_entry).unwrap_err().code, rtdb_value::errors::BEHIND_SCHEMA);
     }
     Ok(())
 }
@@ -557,7 +552,6 @@ fn transaction_entries_use_one_schema_and_refuse_a_retired_descriptor() -> Resul
 fn a_trust_batch_opens_its_exact_singleton_bytes_as_an_untimed_observation() -> Result<()> {
     use rtdb_fold_persisted::history::TrustRevocations;
     use rtdb_fold_persisted::sections::TxBatch;
-    use rtdb_format::log_record::AlignedRecordFacts;
     use rtdb_history::{Entry, frame_header::ContinuingTime};
     use rtdb_value::{schema::Schema};
     use rtdb_domain::{principal_revocation::TerminalPrincipalRevocation};
@@ -576,14 +570,14 @@ fn a_trust_batch_opens_its_exact_singleton_bytes_as_an_untimed_observation() -> 
     let wrong = Entry::new(vec![rtdb_value::schema::Framed::from_parts(
         TxBatch::NAME.into(), wrong_id, section.bytes().to_vec(),
     )])?;
-    assert_eq!(EntryBatch::read(&wrong, &AlignedRecordFacts).unwrap_err().code, rtdb_value::errors::BEHIND_SCHEMA);
-    assert!(matches!(EntryBatch::read(&entry, &AlignedRecordFacts)?, Some(EntryBatch::Trust(observed)) if observed == edit));
+    assert_eq!(EntryBatch::read(&wrong).unwrap_err().code, rtdb_value::errors::BEHIND_SCHEMA);
+    assert!(matches!(EntryBatch::read(&entry)?, Some(EntryBatch::Trust(observed)) if observed == edit));
     assert!(is_trust_only_entry(&entry)?);
-    assert!(matches!(crate::log_entry::sections_facts(&entry, &AlignedRecordFacts, Basis::new([1; 16], 1))?.0, ContinuingTime::Untimed));
+    assert!(matches!(crate::log_entry::sections_facts(&entry, Basis::new([1; 16], 1))?.0, ContinuingTime::Untimed));
 
     let extra = Entry::single(&rtdb_fold_persisted::sections::HistoryWindow { micros: 1 })?;
     let mixed = Entry::new(entry.sections().iter().chain(extra.sections()).cloned().collect())?;
-    assert_eq!(EntryBatch::read(&mixed, &AlignedRecordFacts).unwrap_err().code, invalid_record().code);
+    assert_eq!(EntryBatch::read(&mixed).unwrap_err().code, invalid_record().code);
     assert_eq!(is_trust_only_entry(&mixed).unwrap_err().code, invalid_record().code);
     Ok(())
 }
@@ -988,7 +982,7 @@ async fn a_sql_claim_detects_later_writes_and_erases_at_its_system_time() -> Res
     let storage = Arc::new(rtdb_unit_store::cache::BufferPool::new(store, 1 << 20, rtdb_effects::system::monotonic()));
     let mut admission = rtdb_catalog::Admission::read(&budget)?;
     let prefetched = rtdb_fold_persisted::persisted::prefetch(&head, &storage, &keys, cut(2), &mut admission).await?;
-    let reads = db_writer::Reads::new(&prefetched, &head, &rtdb_format::log_record::AlignedRecordFacts);
+    let reads = db_writer::Reads::new(&prefetched, &head);
     let view = state::View { head: &head, cut: cut(2), reads: &reads };
     for iid in iids {
         let claim = |version| ClaimEvidence {
@@ -1055,7 +1049,7 @@ async fn assert_claims_over_one_row(expires: Option<i64>, valid: Interval, cases
     let storage = Arc::new(rtdb_unit_store::cache::BufferPool::new(store, 1 << 20, rtdb_effects::system::monotonic()));
     let mut admission = rtdb_catalog::Admission::read(&budget)?;
     let prefetched = rtdb_fold_persisted::persisted::prefetch(&head, &storage, &keys, at, &mut admission).await?;
-    let reads = db_writer::Reads::new(&prefetched, &head, &rtdb_format::log_record::AlignedRecordFacts);
+    let reads = db_writer::Reads::new(&prefetched, &head);
     let view = state::View { head: &head, cut: at, reads: &reads };
     for footprint in [
         ClaimFootprint::from_regions([ClaimRegion::Row { table: table.clone(), iid }]),
@@ -1245,7 +1239,7 @@ async fn a_claim_basis_above_the_head_needs_reads_across_shards_below_the_decisi
     let cut = head.cut();
     let applied = head.clone().with_applied_version(rtdb_value::coord::Version(11));
     let reads = ReadSet::empty(cut);
-    let prefix = db_writer::Reads::new(&reads, &applied, &rtdb_format::log_record::AlignedRecordFacts);
+    let prefix = db_writer::Reads::new(&reads, &applied);
     assert_eq!(state::claim_cut(&head.meta, &prefix, cut, basis(10))?, Cut { basis: basis(10), system_time: cut.system_time });
     assert_eq!(state::claim_cut(&head.meta, &prefix, cut, basis(12)).unwrap_err().code.name, "rtdb/unknown-basis");
     let future = [10, 12, u64::MAX];
@@ -1256,7 +1250,7 @@ async fn a_claim_basis_above_the_head_needs_reads_across_shards_below_the_decisi
     let mut prefetched = rtdb_fold_persisted::persisted::prefetch(&head, &storage, &keys, cut, &mut admission).await?;
     {
         // N = 1: one shard's reads. The lookup answers every future position with the head's time; no claim takes it.
-        let reads = db_writer::Reads::new(&prefetched, &head, &rtdb_format::log_record::AlignedRecordFacts);
+        let reads = db_writer::Reads::new(&prefetched, &head);
         assert_eq!(reads.batch_time(u64::MAX)?, Some(Timestamp(20)));
         for position in future {
             assert_eq!(state::claim_cut(&head.meta, &reads, cut, basis(position)).unwrap_err().code.name, "rtdb/unknown-basis", "{position}");
@@ -1267,7 +1261,7 @@ async fn a_claim_basis_above_the_head_needs_reads_across_shards_below_the_decisi
     // Read across shards for a decision at 12: a basis at 10 is below it, at the newest batch time of every shard
     // read; 12 and above are not yet decided.
     prefetched.read_across(11);
-    let reads = db_writer::Reads::new(&prefetched, &head, &rtdb_format::log_record::AlignedRecordFacts);
+    let reads = db_writer::Reads::new(&prefetched, &head);
     assert_eq!(state::claim_cut(&head.meta, &reads, cut, basis(10))?, Cut { basis: basis(10), system_time: Timestamp(20) });
     for position in [12, u64::MAX] {
         assert_eq!(state::claim_cut(&head.meta, &reads, cut, basis(position)).unwrap_err().code.name, "rtdb/unknown-basis", "{position}");
@@ -1667,7 +1661,7 @@ fn ordered_erase_replay(
         admitted_at: erase.system_time, census_moment: erase.system_time, request: Some(request(idempotency_key)), adapter_frame: None,
         write_admission: None, reaction_retirements: None, kept_owner: None, opened: Default::default(), appended: None,
     };
-    let resolved = super::state::prepare(&head, &memory, &ReadSet::empty(before), None, &rtdb_format::log_record::AlignedRecordFacts, |_| {
+    let resolved = super::state::prepare(&head, &memory, &ReadSet::empty(before), None, |_| {
         let author = super::decide::author::ClearedArm::of(&Effects::default())?.author();
         Ok(super::decide::Decision::Append { tx: record, typed: None, author })
     })?;
@@ -1675,7 +1669,7 @@ fn ordered_erase_replay(
     let encoded = append.entry()?;
     let evidence = encoded.decode_section::<TextEraseCorrections>()?.unwrap();
     assert_eq!(evidence.source_transitions()[&(key.clone(), place.clone())].retired, BTreeSet::from([source]));
-    let Some(EntryBatch::Application(decoded)) = EntryBatch::read(&encoded, &rtdb_format::log_record::AlignedRecordFacts)? else {
+    let Some(EntryBatch::Application(decoded)) = EntryBatch::read(&encoded)? else {
         panic!("expected an application batch");
     };
     let record = TransactionRecord::Tx(decoded);
@@ -1764,7 +1758,7 @@ fn an_ordered_erase_replays_text_corrections_without_the_masked_versions() -> Re
         census_moment: Timestamp(30), request: Some(request(idempotency_key)), adapter_frame: None, write_admission: None, reaction_retirements: None,
         kept_owner: None, opened: Default::default(), appended: None,
     });
-    let Some(EntryBatch::Application(decoded)) = EntryBatch::read(&record.entry(&sections)?, &rtdb_format::log_record::AlignedRecordFacts)? else {
+    let Some(EntryBatch::Application(decoded)) = EntryBatch::read(&record.entry(&sections)?)? else {
         panic!("expected an application batch");
     };
     let decoded = TransactionRecord::Tx(decoded);
@@ -2123,7 +2117,7 @@ fn r123_xact_cover_folds_at_the_logical_cut_on_coordinator_and_terminal_replay()
     });
     let holder = 1;
     let payload = tx.carried_payload()?;
-    assert_eq!(TransactionRecord::from_share(payload.as_ref(), &rtdb_format::log_record::AlignedRecordFacts)?.carried_payload()?, payload);
+    assert_eq!(TransactionRecord::from_share(payload.as_ref())?.carried_payload()?, payload);
 
     let at = |version| TimedCut { basis: Cut::new([1; 16], version), system_time: Timestamp(10 * version as i64) };
     let base = head.meta.advance(at(1))?.with_custody_edep(&CustodyEdep(first.clone()))?;
@@ -2132,7 +2126,7 @@ fn r123_xact_cover_folds_at_the_logical_cut_on_coordinator_and_terminal_replay()
         let version = 3;
         let share = payload.as_ref();
         assert!(share.sections.iter().any(|entry| entry.family() == CustodyEdep::NAME));
-        let TransactionRecord::Tx(resolved) = crate::log_entry::share_transaction(share, &rtdb_format::log_record::AlignedRecordFacts)?;
+        let TransactionRecord::Tx(resolved) = crate::log_entry::share_transaction(share)?;
         let installed = resolved.metadata().fold(&base.advance(at(version))?, Timestamp::MIN, &head.snapshot().addresses(), owner)?;
         assert_eq!(installed.index().edep_at(Version(2)), Some(first));
         assert_eq!(installed.index().edep_at(Version(version)), Some(expected));
@@ -2347,7 +2341,7 @@ impl BoundedSeats {
 
     /// The author installs the rows its decision staged, and the follower those it stages from the decoded entry.
     async fn adopt_and_replay_prepared(&mut self, append: PreparedAppend, position: u64) -> Result<Receipt> {
-        let Some(EntryBatch::Application(record)) = EntryBatch::read(&append.entry()?, &rtdb_format::log_record::AlignedRecordFacts)?
+        let Some(EntryBatch::Application(record)) = EntryBatch::read(&append.entry()?)?
             else { panic!("expected an application entry at {position}") };
         let adopted = self.author.adopt_prepared(&append)?;
         let replayed = self.follower.apply_prefetched_staged(&self.buffers, position, TransactionRecord::Tx(record)).await?;
@@ -2372,7 +2366,7 @@ impl BoundedSeats {
         let mut budget = read_admission(4 << 20)?;
         loop {
             let context = DecisionContext::for_kernel(frame, now, Timestamp::MIN, &claims);
-            match dispatch_request(head, self.author.memory(), &reads, &request, context, self.author.record_facts())? {
+            match dispatch_request(head, self.author.memory(), &reads, &request, context)? {
                 Dispatched::NeedReads(keys) => reads.merge(prefetch(head, &self.buffers, &keys, head.cut(), &mut budget).await?)?,
                 decided => return Ok(decided),
             }
@@ -2664,20 +2658,19 @@ async fn entry_and_share_rebuild_generation_raises_from_the_same_ordered_erase()
     let request = BoundedSeats::request(2, vec![erase], DecisionVisibility::unrestricted());
     let append = prepare_typed(&seats.author, &seats.buffers, &request, 2, None).await?;
     let entry = append.entry()?;
-    let facts = &rtdb_format::log_record::AlignedRecordFacts;
     assert!(entry.section(GenerationFloorSection::NAME).is_none());
     assert!(entry.section(rtdb_fold_persisted::history::InstantSeriesDelta::NAME).is_none());
-    let Some(EntryBatch::Application(decoded)) = EntryBatch::read(&entry, facts)?
+    let Some(EntryBatch::Application(decoded)) = EntryBatch::read(&entry)?
         else { panic!("expected an application batch") };
     let share = append.record().carried_payload()?;
-    let TransactionRecord::Tx(shared) = crate::log_entry::share_transaction(share.as_ref(), facts)?;
+    let TransactionRecord::Tx(shared) = crate::log_entry::share_transaction(share.as_ref())?;
     let floors = decoded.metadata().generation_floors().unwrap();
     assert_eq!(shared.metadata().generation_floors(), Some(floors));
     assert_eq!(floors.get(&[7; 32]), GenerationFloor::AtLeast(5));
     assert_eq!(floors.get(&[8; 32]), GenerationFloor::Exhausted);
     let mut mixed = entry.sections().to_vec();
     mixed.push(Framed::encode(&GenerationFloorSection(floors.clone()))?);
-    assert!(EntryBatch::read(&rtdb_history::Entry::new(mixed)?, facts).is_err());
+    assert!(EntryBatch::read(&rtdb_history::Entry::new(mixed)?).is_err());
     seats.follower.apply_prefetched(&seats.buffers, 2, TransactionRecord::Tx(shared)).await?;
     assert_eq!(seats.follower.head().meta.generation_floors(), floors);
     Ok(())
@@ -2696,7 +2689,7 @@ async fn one_selected_write_at_five_survives_replay_and_a_rival_at_seven() -> Re
     let request = put(5, 42);
     let append = prepare_typed(&seats.author, &seats.buffers, &request, 5, None).await?;
     let entry = append.entry()?;
-    let Some(EntryBatch::Application(record)) = EntryBatch::read(&entry, &rtdb_format::log_record::AlignedRecordFacts)?
+    let Some(EntryBatch::Application(record)) = EntryBatch::read(&entry)?
         else { panic!("expected application at five") };
     let TransactionRecord::Tx(tx) = append.record();
     assert_eq!(record.admission(), tx.admission());
@@ -2814,7 +2807,7 @@ async fn refusal_time_exact_transition_is_adopted_and_replayed() -> Result<()> {
     let entry = append.entry()?;
     assert!(entry.section(EventAdmission::NAME).is_none());
     let adopted = seats.author.adopt_prepared(&append)?;
-    let Some(EntryBatch::Application(record)) = EntryBatch::read(&entry, &rtdb_format::log_record::AlignedRecordFacts)?
+    let Some(EntryBatch::Application(record)) = EntryBatch::read(&entry)?
         else { panic!("a capacity refusal is an application receipt") };
     let replayed = seats.follower.apply_prefetched(&seats.buffers, 3, TransactionRecord::Tx(record)).await?.unwrap();
     assert_eq!(replayed, adopted);
@@ -2984,10 +2977,9 @@ fn a_reaction_retirement_rides_only_the_frameless_sources_retired_refusal() -> R
         request: Some(request(b"key")), adapter_frame: frame, write_admission: None,
         reaction_retirements: Some(retirements.clone()), kept_owner: None, opened: Default::default(), appended: None,
     };
-    let facts = &rtdb_format::log_record::AlignedRecordFacts;
     let refused = TransactionRecord::Tx(record(Outcome::Refused { error: retired.clone() }, None));
     let entry = refused.entry(&MetadataSections::default())?;
-    let Some(EntryBatch::Application(read)) = EntryBatch::read(&entry, facts)? else { panic!("a refused application record") };
+    let Some(EntryBatch::Application(read)) = EntryBatch::read(&entry)? else { panic!("a refused application record") };
     assert_eq!(read.reaction_retirements(), Some(&retirements));
     let other = Anomaly::from_code(Kind::Conflict(rtdb_value::error::ConflictKind::Conflict).code(), "other");
     for invalid in [
@@ -2998,7 +2990,7 @@ fn a_reaction_retirement_rides_only_the_frameless_sources_retired_refusal() -> R
         assert!(TransactionRecord::Tx(invalid).entry(&MetadataSections::default()).is_err());
     }
     let unattached = rtdb_history::Entry::single(&retirements)?;
-    assert!(EntryBatch::read(&unattached, facts).is_err(), "a retirement requires its refused batch");
+    assert!(EntryBatch::read(&unattached).is_err(), "a retirement requires its refused batch");
     Ok(())
 }
 
@@ -3065,7 +3057,7 @@ async fn empty_selected_arm_records_a_receipt_while_guard_only_validation_does_n
             _ => panic!("the selected empty fallback must decide the ticket"),
         }
     };
-    let Some(EntryBatch::Application(record)) = EntryBatch::read(&append.entry()?, &rtdb_format::log_record::AlignedRecordFacts)? else {
+    let Some(EntryBatch::Application(record)) = EntryBatch::read(&append.entry()?)? else {
         panic!("missing keyed fallback record");
     };
     assert!(record.effects().is_empty());
@@ -3167,7 +3159,6 @@ async fn anchored_tx_status_distinguishes_expired_adapter_receipts_from_absence(
                 erasure: None,
                 adapter: None,
                 reservation_guard: None,
-                extension: None,
                 admission: None, decision: None,
                 cancelled_deadlines: Vec::new(),
             },
@@ -3449,7 +3440,7 @@ async fn series_and_rows_replay_one_decision_and_refuse_together() -> Result<()>
     ]);
     let append = prepare_typed(&seats.author, &seats.buffers, &next, 3, None).await?;
     assert_eq!(append.write().tables()[&BoundedSeats::table().table_ref()].batch().unwrap().len(), 1);
-    let Some(EntryBatch::Application(record)) = EntryBatch::read(&append.entry()?, &rtdb_format::log_record::AlignedRecordFacts)?
+    let Some(EntryBatch::Application(record)) = EntryBatch::read(&append.entry()?)?
         else { panic!("missing mixed decision") };
     let receipt = seats.author.adopt_prepared(&append)?;
     let replayed = seats.follower.apply_prefetched(&seats.buffers, 3, TransactionRecord::Tx(record)).await?;

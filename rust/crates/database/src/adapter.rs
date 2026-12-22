@@ -21,7 +21,7 @@ fn adapter_answer(receipt: Receipt) -> AdapterReceipt {
     let receipt = receipt.into_answer();
     AdapterReceipt {
         basis: receipt.basis, system_time: receipt.system_time, adapter: receipt.adapter, reservation_guard: receipt.reservation_guard,
-        extension: receipt.extension, admission: receipt.admission.map(|admission| admission.encoded().to_vec()),
+        admission: receipt.admission.map(|admission| admission.encoded().to_vec()),
         decision: receipt.decision, replayed: receipt.replayed,
     }
 }
