@@ -4,9 +4,8 @@
 //! erase only when the ledger holds its entry, a reader takes the entries through the mark and no other, an erase is
 //! reported only once the mark reached it, and a root is published only over erases that it reached. An entry is written
 //! only once the mark reached every erase before it, so a mark at no position over more than one entry was lost.
-//! A reader keeps
-//! the ledger that it holds only while that reaches the mark. `verification/verus/erase_mark` mounts this file. Its laws are
-//! `RTDB.System.Compose.EraseMark` and `RTDB.Erase.HeldLedger`.
+//! A reader keeps the ledger that it holds only while that reaches the mark.
+//! `verification/verus/erase_mark` mounts this file. Its laws are `RTDB.System.Compose.EraseMark` and `RTDB.Erase.HeldLedger`.
 
 #![allow(unexpected_cfgs)]
 

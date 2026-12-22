@@ -1425,6 +1425,24 @@ class ControlPlaneShellTests(ShellCase):
             "&& let Some(held) = self.census_names_erased(", ("&& let Some(held) = self.no_census(",),
         )
         self.check_rejected_replacements(
+            "deadline-copies", "a member retires its images only once no kept root holds a turn from before the erase",
+            "if kept.is_some() && let Some(held) = self.turns_before(member, reflected_at).await? {",
+            ("if kept.is_some() && let Some(held) = self.turns_before(member, position).await? {",),
+        )
+        self.check_rejected_replacements(
+            "deadline-copies", "a root that cannot be read counts as one that holds a turn",
+            ".is_none_or(|image| image.reservation_register().holds_turn_from(reflected_at));",
+            (".is_some_and(|image| image.reservation_register().holds_turn_from(reflected_at));",),
+        )
+        self.check_rejected_replacements(
+            "deadline-copies", "the turns of every kept root are read, not only those of the newest",
+            "            if holds { held = Some(ImagesHeld::Turns { current }); }\n", ("",),
+        )
+        self.check_rejected_replacements(
+            "deadline-copies", "a turn from before an erase is one whose sequence is at or below it",
+            "self.reservations.range(..=through).next().is_some()", ("self.reservations.range(..through).next().is_some()",),
+        )
+        self.check_rejected_replacements(
             "deadline-copies", "a review held by a census declaration says which entries to drop",
             "CensusKey { entries: named }", ("CensusKey { entries: BTreeSet::new() }",),
         )

@@ -655,6 +655,91 @@ async fn the_lost_erases_of_a_database_are_read_from_the_records_its_disposed_re
     assert_eq!(read(other).await, LostErases::default(), "no record flags the other database");
 }
 
+/// The due of an erase by unit fires `NodePoolDueWork::destroy_frames`. It asks to come back while the member's open segment,
+/// a root from before the erase or a key lease can still show the unit, and it is done exactly when the erase records that
+/// the frames and the images are gone. It wakes nothing.
+#[tokio::test]
+async fn the_due_of_a_typed_erase_is_done_only_once_the_frames_and_images_of_its_member_are_gone() {
+    use rtdb_cell_due::{due::AfterErase, due_runner::FireOutcome};
+    use rtdb_erasure::{Collector, Reclamation, progress::EraseProgressRecords};
+    use rtdb_log::KeeperTime;
+    use rtdb_typed::{
+        model::{ColumnDef, ColumnType, TableDef, TableName, Value},
+        submit::{EraseUnits, Evidence, Mutation, PutRow, Submit, Term},
+    };
+
+    let registers = registers();
+    let storage = Arc::new(FakeStorage::default());
+    let shared = SharedLog::default();
+    let mut now = 1_000_000;
+    shared.set_time(now);
+    let x = node(&registers, &storage, vec![(pool("p"), shared.as_writer(key(1)))], "x", key(1));
+    let db = created(&registers, &x, "n").await;
+    assert_eq!(x.wake(db).await.expect("wake"), Outcome::Writing { db });
+
+    let table = TableName::new("app", "rows").unwrap();
+    let seat = x.seats.held(db).expect("the wake seated a writer");
+    let submit = async |retry: u8, ops: Vec<Mutation>| {
+        let epoch = seat.handle().adapter_writer().await.unwrap().epoch;
+        let (receipt, _) = seat.handle().adapter_submit(epoch, [7; 32], Submit {
+            fence_lineage: None, blinding: None,
+            database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId::from(db.0)).bytes(),
+            retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(),
+            guards: vec![], ops, alternative: None, within: None,
+        }, None, rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap();
+        assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "submit {retry} applies");
+    };
+    submit(1, vec![
+        Mutation::Define(TableDef {
+            table: table.clone(),
+            columns: vec![ColumnDef { name: "value".into(), ty: ColumnType::Binary, nullable: true, backfill: None }],
+            indexes: vec![], valid_mode: false.into(), expires: false, place_by: None, domain: None,
+        }),
+        Mutation::Put {
+            table,
+            row: PutRow {
+                bound_debits: Default::default(), id: vec![1], place: b"home".to_vec(), units: [b"unit/private".to_vec()].into(),
+                valid_from: None, valid_to: None, expires: None,
+                columns: [("value".into(), Term::Value(Value::Binary(b"personal".to_vec())))].into(),
+            },
+        },
+    ]).await;
+    seat.maintenance().retained_root(None).await.expect("a root from before the erase");
+    submit(2, vec![Mutation::Erase(EraseUnits { units: [b"unit/private".to_vec()].into(), permit: [8; 32], hold: None })]).await;
+    seat.maintenance().retained_root(None).await.expect("a root that reflects the erase");
+
+    let erasure = storage.erasure();
+    let log = x.log.database(db.0);
+    let outcomes = Collector::over(&erasure, KeeperTime::new(&log)).run_erasures(db.0).await.unwrap();
+    let (position, _) = outcomes.into_iter().next().expect("the erase has a ledger entry");
+    let due = DuePurpose::AfterErase(AfterErase::destroy_frames(db.0, position, db.0, rtdb_value::timestamp::Timestamp(now)));
+    let fire = async || {
+        let outcome = x.due_runner.fire_purpose(db, &due).await.unwrap();
+        let store = storage.unit_store();
+        let seen = EraseProgressRecords::new(store.as_ref(), "test").evidence(db.0, position).await.unwrap();
+        let gone = (seen.frames_destroyed(db.0), seen.images_retired(db.0));
+        assert!(matches!(outcome, FireOutcome::Done | FireOutcome::Later { .. }), "{outcome:?}");
+        assert_eq!(outcome == FireOutcome::Done, gone == (true, true), "the due says what the erase records: {gone:?}");
+        gone
+    };
+    assert_eq!(fire().await, (false, false), "the open segment and the older root still hold the unit");
+
+    drop(seat);
+    x.acts.park(db).await.expect("park");
+    let mut gone = (false, false);
+    for _ in 0..4 {
+        // Past the collection grace and every key lease, and far before the deadline of the erase.
+        now += 40_000_000_000;
+        shared.set_time(now);
+        Reclamation::over(&erasure, KeeperTime::new(&log)).collect_db(&log).await.unwrap();
+        gone = fire().await;
+        if gone == (true, true) { break; }
+    }
+    assert_eq!(gone, (true, true), "the segment is dropped and the older root is collected");
+    assert_eq!(fire().await, (true, true), "a repeated fire finds the record");
+    assert!(matches!(head(&x.log, db).await.value, Head::Cold(..)), "no fire woke the member");
+}
+
 /// A quarantined database has no writer that could drain its instance, so its Drop does not wait for it. The instance
 /// still stands after the End: only the disposal removes it, once the masking mark is closed.
 #[tokio::test]

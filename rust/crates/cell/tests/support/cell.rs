@@ -142,6 +142,12 @@ impl FakeStorage {
         Arc::clone(self.databases().opener.store())
     }
 
+    /// The domain's passes, as the node's due work builds them.
+    pub fn erasure(&self) -> rtdb_erasure::ErasureStorage {
+        let databases = self.databases();
+        databases.collection.erasure(&databases.opener)
+    }
+
     /// The storage domain's databases: an opener and collection over a [`MemoryBlobStore`] leaf opened through
     /// [`UnitStore::open_provider`], opened at the first call.
     fn databases(&self) -> Arc<TestDatabases> {

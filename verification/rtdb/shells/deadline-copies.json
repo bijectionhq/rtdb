@@ -43,7 +43,8 @@
         "an erase whose rows nothing records can have ended one at any place": "None\\s+if\\s+self\\.shares_erase\\(member,\\s+issuer,\\s+position\\)\\.await\\?\\s+=>\\s+\\{\\}\\s+None\\s+=>\\s+return\\s+Ok\\(None\\),[\\s\\S]*?let\\s+Some\\(entries\\)\\s+=\\s+entries\\s+else\\s+\\{\\s+return\\s+Ok\\(ErasedPlaces::unrecorded\\(keys\\)\\)\\s+\\};",
         "an erase by unit is proven on another history only past a resolution that lies in it": "(?s)\\.filter\\(\\|&\\(database, &at\\)\\| image\\.contains_origin\\(Basis::new\\(\\*database\\.as_bytes\\(\\), at\\)\\)\\)\\s*\\.map\\(\\|\\(_, &at\\)\\| at\\)\\.min\\(\\);\\s*super::frame_bound::ordered\\(shared, self\\.position, mask, self\\.entries\\.is_some\\(\\), resolution\\).*?pub\\(super\\) fn resolved\\(.*?super::frame_bound::reflected\\(image\\.head\\(\\)\\.basis\\.version\\(\\)\\.0, resolutions\\.order\\(image\\)\\);",
         "every review of an erase reads its resolutions from the ledgers of the whole chain": "for database in self\\.ancestors\\(member\\)\\.await\\?\\.into_iter\\(\\)\\.chain\\(\\[member\\]\\)\\.filter\\(\\|database\\| \\*database != issuer\\) \\{\\s*if let Some\\(at\\) = erase_ledger::resolution\\(store, domain, database, issuer, position\\)\\.await\\? \\{ entries\\.insert\\(database, at\\); \\}",
-        "the rows a member inherited from a fork are named by that fork's resolution": "for\\s+ancestor\\s+in\\s+self\\.ancestors\\(member\\)\\.await\\?\\.into_iter\\(\\)\\.filter\\(\\|ancestor\\|\\s+\\*ancestor\\s+!=\\s+issuer\\)\\s+\\{\\s+if\\s+let\\s+Some\\(at\\)\\s+=\\s+erase_ledger::resolution\\(store,\\s+domain,\\s+ancestor,\\s+issuer,\\s+position\\)\\.await\\?\\s+\\{\\s+entries\\.push\\(\\(ancestor,\\s+at\\)\\);\\s+\\}\\s+\\}"
+        "the rows a member inherited from a fork are named by that fork's resolution": "for\\s+ancestor\\s+in\\s+self\\.ancestors\\(member\\)\\.await\\?\\.into_iter\\(\\)\\.filter\\(\\|ancestor\\|\\s+\\*ancestor\\s+!=\\s+issuer\\)\\s+\\{\\s+if\\s+let\\s+Some\\(at\\)\\s+=\\s+erase_ledger::resolution\\(store,\\s+domain,\\s+ancestor,\\s+issuer,\\s+position\\)\\.await\\?\\s+\\{\\s+entries\\.push\\(\\(ancestor,\\s+at\\)\\);\\s+\\}\\s+\\}",
+        "the turns of every kept root are read, not only those of the newest": "for &\\(owner, at, digest\\) in &cut\\.live \\{\\s*let current = newest\\.is_none_or\\([^\\n]*\\);\\s*let holds = self\\.root_image\\(owner, at, digest, &cache\\)\\.await\\?[\\s\\S]*?if holds && current \\{ return Ok\\(Some\\(ImagesHeld::Turns \\{ current \\}\\)\\); \\}\\s*if holds \\{ held = Some\\(ImagesHeld::Turns \\{ current \\}\\); \\}"
       }
     },
     {
@@ -202,6 +203,14 @@
       ],
       "require": {
         "a head whose floor rises compacts below it": "if floor > self\\.catalog\\(\\)\\.fold\\(\\)\\.read_floor\\(\\) \\{\\s*Arc::new\\(self\\.meta\\.compact_below\\(floor\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/reservation.rs"
+      ],
+      "require": {
+        "a turn from before an erase is one whose sequence is at or below it": "pub fn holds_turn_from\\(&self, through: u64\\) -> bool \\{ self\\.reservations\\.range\\(\\.\\.=through\\)\\.next\\(\\)\\.is_some\\(\\) \\}"
       }
     }
   ]

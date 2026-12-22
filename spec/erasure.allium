@@ -1104,7 +1104,7 @@ rule PurgeWaitsForTurns {
     -- Every commit that would change the original footprint changes the widened one, so every commit that would yield still yields (RTDB.Writer.WidenedTurn).
     -- A census interval is the only dependency of its footprint. One combined with another is refused where it is built and where it is decoded.
     -- The holder keeps its turn. Other writers of those tables yield to it until it ends or lapses, at most one attempt lease.
-    -- So neither the log frame of that redemption nor a later root names an erased key, and the review need not wait for it.
+    -- So neither the log frame of that redemption nor a later root names an erased key, and the review need not wait for it (RTDB.Erase.HeldTurns.a_retired_member_names_nothing_from_before).
     when: MemberImagesRetired(member, erase)
     ensures:
         (for root in member.kept_roots: (for turn in root.dedicated_turns: turn.sequence > member.reflects_from(erase)))
