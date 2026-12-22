@@ -4,7 +4,8 @@
 //! refusing a cut whose record another writer tenure wrote than the barrier names, and
 //! this Cell's Control birth record supplies the database's immutable birth facts, and this Cell's signed founder
 //! entry for the family supplies the stale-work bound a partner Cell re-establishes for the inherited family.
-//! The witness supplies the family revision, live bucket, issuer marks and retirement effects the base closure reflects.
+//! The witness supplies the family revision, live bucket and retirement effects. The capture claims no issuer mark: the
+//! export reads its files under no mask, so every closure of the family ships as owed.
 
 use std::{num::NonZeroU64, sync::Arc};
 
@@ -20,7 +21,7 @@ use rtdb_keys::{
     family_head::{
         FamilyAddress, FamilyHead, HeadIdentity,
         recovery::{
-            Bucket, IssuerMark,
+            Bucket,
             cell::{BarrierDatabase, LiveBucket},
             family_state::FamilyHeads,
             image::{FounderBound, ImageAccess, ImageBase, ImageBirth, ImageCapture, ImageClass},
@@ -53,7 +54,6 @@ struct CaptureAuthority {
     bucket: Bucket,
     bucket_time: Timestamp,
     certified: HeadIdentity,
-    issuer_marks: Vec<IssuerMark>,
     retired_effects: Vec<[u8; 32]>,
 }
 
@@ -156,14 +156,13 @@ impl WriterImageSource {
         &self, writer_epoch: NonZeroU64, history: ExportedHistory, authority: CaptureAuthority, writer: Arc<dyn Signer>,
     ) -> Result<SourceCapture> {
         let ExportedHistory { base, suffix } = history;
-        let CaptureAuthority { family, bucket, bucket_time, certified, issuer_marks, retired_effects } = authority;
+        let CaptureAuthority { family, bucket, bucket_time, certified, retired_effects } = authority;
         let birth = self.birth(bucket.database).await?;
         let founder = self.founder(bucket.founder).await?;
         let base = ImageBase {
             database: bucket.database,
             position: base.position,
             cut: base.cut,
-            issuer_marks,
             retired_effects,
             catalog_root: base.catalog_root,
             root_publish: base.root_publish,
@@ -176,7 +175,7 @@ impl WriterImageSource {
     }
 }
 
-/// Binds the founder's family head, live bucket, issuer marks and retirement effects to a capture.
+/// Binds the founder's family head, live bucket and retirement effects to a capture.
 /// A serving capture uses the committed record time. A park uses witness time since its final position can be new
 /// while its last logical write time predates that bucket.
 pub struct WitnessCaptureBinding {
@@ -212,7 +211,6 @@ impl WitnessCaptureBinding {
             bucket,
             bucket_time,
             certified: header.identity(),
-            issuer_marks: state.issuer_marks,
             retired_effects: state.retired_effects,
         })
     }

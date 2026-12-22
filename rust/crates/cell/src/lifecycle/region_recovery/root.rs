@@ -151,7 +151,6 @@ mod tests {
             database: SOURCE,
             position: exported.base.position,
             cut: exported.base.cut,
-            issuer_marks: Vec::new(),
             retired_effects: Vec::new(),
             catalog_root: exported.base.catalog_root,
             root_publish: exported.base.root_publish.clone(),

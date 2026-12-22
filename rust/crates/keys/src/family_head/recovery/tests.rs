@@ -76,7 +76,7 @@ fn exact_inventory_covers_one_bucket_and_rejects_a_gap_or_expiry_change() {
     let mut body = CertificateBody {
         bucket: bucket(), writer_epoch: NonZeroU64::MIN, through: 7, through_version: 45, through_time: Timestamp(19),
         bucket_time: Timestamp(19),
-        base: object("recovery/family/window/base", 2, 2, b"base"), base_marks: vec![],
+        base: object("recovery/family/window/base", 2, 2, b"base"),
         suffix: vec![object("recovery/family/window/first", 3, 5, b"first"), object("recovery/family/window/second", 6, 7, b"second")],
         certified: HeadIdentity { revision: 3, digest: [3; 32] },
     };
@@ -102,7 +102,6 @@ async fn recovery_image_requires_the_exact_log_cut_and_retirement_coverage_at_th
 
     impl RecoveryImage for Image {
         fn cut(&self) -> (Lsn, TimedCut) { (self.physical, self.logical) }
-        fn base_issuer_marks(&self) -> &[IssuerMark] { &[] }
         fn apply_closure(&mut self, _: Uuid, _: u64, _: &[u8]) -> Result<()> { unreachable!() }
         fn certified_basis_covers_retirement(&self, effect: [u8; 32]) -> Result<bool> {
             Ok(self.has_retirement && effect == [5; 32])
@@ -142,7 +141,6 @@ async fn recovery_image_requires_the_exact_log_cut_and_retirement_coverage_at_th
         through_time: Timestamp(19),
         bucket_time: Timestamp(19),
         base: object("recovery/family/window/base", 7, 7, b"base"),
-        base_marks: vec![],
         suffix: vec![],
         certified: revision.identity(),
     };
@@ -171,7 +169,7 @@ fn recovery_inventory_rejects_objects_outside_its_readable_prefix() {
     let mut body = CertificateBody {
         bucket: bucket(), writer_epoch: NonZeroU64::MIN, through: 3, through_version: 45, through_time: Timestamp(19),
         bucket_time: Timestamp(19),
-        base: object("recovery/family/window/base", 2, 2, b"base"), base_marks: vec![],
+        base: object("recovery/family/window/base", 2, 2, b"base"),
         suffix: vec![object("recovery/family/window/chunks/first", 3, 3, b"first")],
         certified: HeadIdentity { revision: 3, digest: [3; 32] },
     };
@@ -283,7 +281,7 @@ async fn certificate_retry_reseals_the_first_regions_signed_winner_under_the_par
     let body = CertificateBody {
         bucket, writer_epoch: NonZeroU64::MIN, through: 7, through_version: 45, through_time: Timestamp(18),
         bucket_time: Timestamp(18),
-        base: object(PUBLISHED_BASE, 7, 7, b"base"), base_marks: vec![], suffix: vec![], certified: header.identity(),
+        base: object(PUBLISHED_BASE, 7, 7, b"base"), suffix: vec![], certified: header.identity(),
     };
     fn candidate<'a>(body: CertificateBody, writer: &TestWriter, custody: &'a Custody) -> CertifiedShipment<'a> {
         let certificate = Signed::sign(&body, writer).unwrap();
@@ -431,7 +429,6 @@ async fn check_read_of_shipped_certificate(
     struct Image(TimedCut);
     impl RecoveryImage for Image {
         fn cut(&self) -> (Lsn, TimedCut) { (Lsn(7), self.0) }
-        fn base_issuer_marks(&self) -> &[IssuerMark] { &[] }
         fn apply_closure(&mut self, _: Uuid, _: u64, _: &[u8]) -> Result<()> { unreachable!() }
         fn certified_basis_covers_retirement(&self, _: [u8; 32]) -> Result<bool> { unreachable!() }
     }
@@ -525,7 +522,7 @@ fn keeper_tenure_covers_only_its_database_domain_and_half_open_cut() {
     let mut body = CertificateBody {
         writer_epoch: NonZeroU64::MIN, through: 7, through_version: 45, through_time: Timestamp(19),
         bucket_time: Timestamp(19),
-        base: object("base", 7, 7, b"base"), base_marks: vec![], suffix: vec![],
+        base: object("base", 7, 7, b"base"), suffix: vec![],
         certified: HeadIdentity { revision: 3, digest: [3; 32] }, bucket,
     };
     let mut tenure = Tenure {
@@ -562,7 +559,6 @@ fn a_sealed_certificate_checks_cose_signer_tenure_and_inventory() {
         bucket: bucket.clone(), writer_epoch: NonZeroU64::MIN, through: 3, through_version: 45, through_time: bucket.start,
         bucket_time: bucket.start,
         base: object("recovery/family/window/base", 2, 2, b"base"),
-        base_marks: vec![IssuerMark { issuer: Uuid::from_u128(42), position: 2, chain: [7; 32] }],
         suffix: vec![object("recovery/family/window/frames", 3, 3, b"frames")],
         certified: HeadIdentity { revision: 3, digest: [3; 32] },
     };
@@ -615,7 +611,6 @@ fn a_certificate_opens_only_as_the_segment_keys_tenure_statement() {
         bucket: bucket.clone(), writer_epoch: NonZeroU64::MIN, through: 3, through_version: 45, through_time: bucket.start,
         bucket_time: bucket.start,
         base: object("recovery/family/window/base", 2, 2, b"base"),
-        base_marks: vec![],
         suffix: vec![object("recovery/family/window/frames", 3, 3, b"frames")],
         certified: HeadIdentity { revision: 3, digest: [3; 32] },
     };
@@ -714,22 +709,6 @@ fn the_issuer_target_requires_the_entire_committed_chain_after_the_base() {
     assert!(verify_issuer_interval(base, target, &[second]).is_err());
     let different = ClosureLink { effect: [21; 32], ..first };
     assert!(verify_issuer_interval(base, target, &[different, second]).is_err());
-}
-
-#[test]
-fn the_checked_base_must_reproduce_every_certified_issuer_mark() {
-    let first = IssuerMark { issuer: Uuid::from_u128(42), position: 100, chain: [7; 32] };
-    let second = IssuerMark { issuer: Uuid::from_u128(43), position: 200, chain: [8; 32] };
-    let body = CertificateBody {
-        bucket: bucket(), writer_epoch: NonZeroU64::MIN, through: 7, through_version: 45, through_time: Timestamp(19),
-        bucket_time: Timestamp(19),
-        base: object("recovery/family/window/base", 7, 7, b"base"), base_marks: vec![first, second], suffix: vec![],
-        certified: HeadIdentity { revision: 3, digest: [3; 32] },
-    };
-    assert_eq!(body.open_base_marks(&[first, second]).unwrap(), BTreeMap::from([(first.issuer, first), (second.issuer, second)]));
-    assert!(body.open_base_marks(&[first]).is_err());
-    assert!(body.open_base_marks(&[first, IssuerMark { chain: [9; 32], ..second }]).is_err());
-    assert!(body.open_base_marks(&[first, IssuerMark { position: 201, ..second }]).is_err());
 }
 
 #[test]

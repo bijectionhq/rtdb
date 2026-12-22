@@ -388,5 +388,11 @@ class StorageShellTests(ShellCase):
              "logical.basis.database_id() != *self.bucket.database.as_bytes()"),
             ("checked image admission verifies every committed issuer state and later retirement",
              "for header in chain {", "for header in chain.iter().skip(1) {"),
+            ("closure replay starts at each issuer's first closure, since an image claims no mark",
+             "let mut marks = BTreeMap::new();\n    for header in chain {", "let mut marks = claimed;\n    for header in chain {"),
+            ("a replacement writes its files under every closure its birth owes",
+             ".admit_lineage_erasures(&masks);", ";"),
+            ("a replacement writes its files under every closure its birth owes",
+             "owed, custody_edep:", "owed: Vec::new(), custody_edep:"),
         ):
             self.check_rejected_replacements("recovery-certificate", law, original, (mutant,))

@@ -234,7 +234,8 @@ The Cell manifest records the digest of the signed certificate, which both regio
 A witness barrier selects the complete database census and a dependency-closed vector of cuts.
 The Cell manifest binds that barrier, the region pair and a common grant prefix with one certificate locator and digest per database.
 The manifest link and its successor chain reach a fresh key-home issuer mark.
-The checked recovery builder supplies the base image's own applied issuer marks, and admission matches them against the certificate before applying closure intervals.
+An image claims no issuer mark, since its export reads the files under no erase, so admission replays every issuer's closures from its first.
+`import_image` writes the replacement's files under all of them, and the birth root owes each.
 The independent view supplies the current generation journal, restorable floors and witnessed time.
 A missing or destroyed generation or an expired bucket refuses the entire manifest.
 
@@ -450,7 +451,7 @@ Before signing, `ResidentTenures` (`rtdb-cell` `region_recovery/source.rs`) chec
 `KeeperTenures` is the reading half: it verifies the recorded evidence under the source Cell's trust anchors and replication policy on every read and returns the segment's key with the interval from its base to the highest position a quorum of its members signed, so a partner checks the certificate from its surviving witness replica alone.
 A cut whose writer already rolled to a later segment gets no signer; the next barrier certifies a cut of the current segment.
 Bucketed recovery prepares a certificate from the exact family revision, checked base and ordered suffix.
-The image format has one owner, `rtdb-keys` `family_head/recovery/image.rs`: a base of the plaintext catalog closure at one applied keeper position, with its logical cut, issuer marks and reflected retirement effects, and suffix objects of committed batches over contiguous keeper positions, all canonical CBOR under the bucket's outer AEAD.
+The image format has one owner, `rtdb-keys` `family_head/recovery/image.rs`: a base of the plaintext catalog closure at one applied keeper position, with its logical cut and reflected retirement effects, and suffix objects of committed batches over contiguous keeper positions, all canonical CBOR under the bucket's outer AEAD.
 The base also carries the framed catalog publication its root names and the source's birth facts (`ImageBirth`: class and tenant access with its `ExplicitCeilings`), authenticated by the base digest in the signed inventory.
 A replacement inherits them only from the checked image: `ImageBirth::rebased` renames each stable assigned key into the replacement Cell's realm with exactly its rights, while a source local account keeps its realm and admits no one in the new Cell.
 `prepare_image_shipment` seals one capture under a fresh attempt scope and prepares its certificate through `prepare_shipment`.
@@ -503,10 +504,10 @@ The host adds this Cell's unit store, fork families' key home and `ImportedRoots
 Control dials the node over the authenticated peer channel (`peer::Request::PartnerRecovery`), which a node admits only from its own Cell's Control: the node reads and verifies the surviving certificate and returns its report, and bears a replacement by opening the source, admitting the restore and running `ReplacementPlane` (lineage adoption, `inherit_birth`, `ReplacementRoot::bear`).
 Control keeps what only it may write: the loss fence, the `RegionImports` claims, the `ImportedHistory` birth record and inherited founder entry, the signed birth receipt and the admission.
 `ReplicaRecoveryKeys` is the partner's `RecoveryKeys` for a lost source domain: `RegionalGenerations` reads the bucket generations from the recovery region's key bucket under the domain key's regional replica, and `ReplicaLineageKeys` reads the source lineage key through Logkeeper's `keyhome::RecoveryReplica`, which opens the key-home replica bucket alone and refuses an acknowledged retirement, so neither needs the lost primary bucket.
-`WriterImageSource` (`region_recovery/source.rs`) is the production `ImageSource`: it takes the closure and suffix from the writer's durable `export_image` and the birth facts from this Cell's Control birth record, and the witness-backed `CaptureBinding` port supplies the family revision, live bucket, writer tenure signer, issuer marks and retirement effects.
+`WriterImageSource` (`region_recovery/source.rs`) is the production `ImageSource`: it takes the closure and suffix from the writer's durable `export_image` and the birth facts from this Cell's Control birth record, and the witness-backed `CaptureBinding` port supplies the family revision, live bucket, writer tenure signer and retirement effects.
 The certificate's object prefix contains its full signed inventory for that database cut.
 Preparation and opening check the same prefix before the objects can be copied or restored.
-Both verify the checked image's database, keeper position and cut time, then open its independently authenticated issuer marks and compare the committed closure intervals.
+Both verify the checked image's database, keeper position and cut time, then replay the committed closure intervals from the first of each issuer.
 The checked image supplies the logical history version independently of the keeper position.
 A retirement at any checked revision requires coverage in the original certified basis.
 Each listed object has create-only readback in both registered regions, each opening under its own region's generation to the inventoried plaintext, and the certificate is written last.

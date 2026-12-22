@@ -10,9 +10,11 @@
 //! the replacement's own publication and upload tag.
 //! Its catalog is written at position zero, named for the replacement, and published as the replacement's `Imported`
 //! birth root on `RootBasis::Empty`, whose stream continues the source's versions from the cut.
-//! The family erases the image applied above its base are not projected away: the root carries them as owed from birth,
-//! so the replacement's reads admit them under the family mask and its writer resolves each in its own history, through
-//! the same `FamilyResolution` every member of a fork family owes an erase by unit, before its first root of its own.
+//! The image brings every family erase through the certified head and claims that its files reflect none of them. The
+//! projection reads under all of them, archived runs included, so no erased cell or sample reaches a new file. The root
+//! also carries them as owed from birth, so the replacement's reads admit them under the family mask and its writer
+//! resolves each in its own history, through the same `FamilyResolution` every member of a fork family owes an erase by
+//! unit, before its first root of its own.
 //! The base closure holds every page and file the suffix's catalog publications name as well as the base root's, so the
 //! suffix fold reads them back from the staged copy.
 
@@ -126,9 +128,12 @@ impl WriterCore {
         let catalog = Arc::new(head.catalog().reincarnate(database_id(replacement), version)?);
         // The projection reads the source's files under the source's caps, so a row a restore undid stays undone. The files
         // it writes are the replacement's own, and the recorded fold caps none of them.
-        let head = head.with_catalog(catalog).with_meta(Arc::new(meta.clone()));
-        // The cold runs' rows are in those files as well. Kept without the caps, the archive would show what a restore undid.
-        let meta = meta.with_cold_index(Default::default()).materialized_through(version.0);
+        let owed = image.birth_closures();
+        let masks = Arc::new(rtdb_erase_ledger::erase_ledger::birth_masks(&owed)?);
+        let head = head.with_catalog(catalog).with_meta(Arc::new(meta.clone())).admit_lineage_erasures(&masks);
+        let closed = masks.closed_units().map(rtdb_value::unit_digest::UnitDigest).collect();
+        let series = meta.instant_series().rewrite_excluding(&closed)?;
+        let meta = meta.with_instant_series(series).materialized_through(version.0);
 
         // Every row and version at the cut, in the replacement's own files and catalog.
         let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::new(
@@ -154,7 +159,7 @@ impl WriterCore {
             writer_history_floor: source_publish.writer_history_floor,
         };
         let imported = ImportedRoot {
-            owner: replacement, lost: None, binding: *binding, root_publish, owed: image.birth_closures(), custody_edep: None,
+            owner: replacement, lost: None, binding: *binding, root_publish, owed, custody_edep: None,
             witnessed_floor: state.transactions.head().meta.witnessed_lo(),
         };
         ColdImage::of(&ColdRoot::Imported(imported), RootBasis::Empty)

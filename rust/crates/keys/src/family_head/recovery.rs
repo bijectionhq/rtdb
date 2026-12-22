@@ -202,7 +202,6 @@ pub struct CertificateBody {
     /// Witnessed capture time that selects the encryption bucket.
     pub bucket_time: Timestamp,
     pub base: Object,
-    pub base_marks: Vec<IssuerMark>,
     pub suffix: Vec<Object>,
     pub certified: HeadIdentity,
 }
@@ -213,9 +212,7 @@ impl CertificateBody {
         if self.through_time > self.bucket_time {
             return Err(fault("A recovery cut is later than its bucket admission time"));
         }
-        if self.base.first != self.base.last || self.certified.revision == 0
-            || !self.base_marks.windows(2).all(|pair| pair[0].issuer < pair[1].issuer)
-        {
+        if self.base.first != self.base.last || self.certified.revision == 0 {
             return Err(fault("Recovery certificate has an invalid base or family identity"));
         }
         let (prefix, _) = certificate_locator.rsplit_once('/')
@@ -248,13 +245,6 @@ impl CertificateBody {
             return Err(fault("Recovery inventory does not reach the certified cut"));
         }
         Ok(())
-    }
-
-    fn open_base_marks(&self, applied: &[IssuerMark]) -> Result<BTreeMap<Uuid, IssuerMark>> {
-        if applied != self.base_marks.as_slice() {
-            return Err(fault("The checked recovery base disagrees with the certified issuer marks"));
-        }
-        Ok(applied.iter().map(|mark| (mark.issuer, *mark)).collect())
     }
 
     fn check_image_cut(&self, physical: Lsn, logical: TimedCut) -> Result<()> {
@@ -758,8 +748,8 @@ pub struct ClosureReplay {
 pub trait RecoveryImage: Send {
     /// Exact keeper position and logical history cut opened from this image's authenticated frames.
     fn cut(&self) -> (Lsn, TimedCut);
-    /// Applied issuer marks authenticated by the base image, sorted by issuer before any suffix replay.
-    fn base_issuer_marks(&self) -> &[IssuerMark];
+    /// Takes over one closure of the family. Every closure through the committed head arrives here, from each issuer's
+    /// first: an export reads its files under no mask, so nothing shows that they reflect any of them.
     fn apply_closure(&mut self, issuer: Uuid, position: u64, bytes: &[u8]) -> Result<()>;
     /// Coverage of the original authenticated basis, independent of any later applied changes.
     fn certified_basis_covers_retirement(&self, effect: [u8; 32]) -> Result<bool>;
@@ -1090,7 +1080,7 @@ async fn check_recovery_image<B: RecoveryImageBuilder>(
     let mut image = builder.build(&body.bucket, &body.base, &body.suffix, objects).await?;
     let (physical, logical) = image.cut();
     body.check_image_cut(physical, logical)?;
-    let mut marks = body.open_base_marks(image.base_issuer_marks())?;
+    let mut marks = BTreeMap::new();
     for header in chain {
         let state = authority.committed_state(header).await?;
         for effect in &state.retired_effects {

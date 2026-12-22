@@ -779,6 +779,23 @@ pub struct EraseLedger {
     marks: Option<MaskingMarks>,
 }
 
+/// What the family erases `owed` from birth hide: every unit they close, until a member resolves each in its own history.
+pub fn birth_masks(owed: &[AppliedClosure]) -> Result<LineageErasures> {
+    let mut masks = LineageErasures::default();
+    for closure in owed {
+        let erase = &closure.erase;
+        if erase.units.is_empty() {
+            return Err(corrupt("A family erase owed from birth closes no unit"));
+        }
+        let deadline = EraseInflight::recorded(Duration::from_micros(erase.inflight_micros))?.deadline(erase.t_e);
+        masks.record_inflight_until(erase.t_e, deadline);
+        masks.close_units(erase.units.iter().copied(), deadline);
+        masks.due_units(erase.units.iter().copied(), erase.erase_by);
+        masks.issue_family(closure.issuer.into_bytes(), closure.position, erase.units.iter().copied());
+    }
+    Ok(masks)
+}
+
 impl EraseLedger {
     pub fn new(
         store: Arc<UnitStore>, units: rtdb_unit_store::unit_store::UnitStore, domain: String, database: Uuid,
@@ -928,18 +945,7 @@ impl ErasureReader {
     /// the merged capture. The cache holds no independent sequence of jobs.
     /// Only the root can answer which original closures a boundary must carry forward.
     pub fn owe_from_birth(&self, owed: &[AppliedClosure]) -> Result<()> {
-        let mut masks = LineageErasures::default();
-        for closure in owed {
-            let erase = &closure.erase;
-            if erase.units.is_empty() {
-                return Err(corrupt("A family erase owed from birth closes no unit"));
-            }
-            let deadline = EraseInflight::recorded(Duration::from_micros(erase.inflight_micros))?.deadline(erase.t_e);
-            masks.record_inflight_until(erase.t_e, deadline);
-            masks.close_units(erase.units.iter().copied(), deadline);
-            masks.due_units(erase.units.iter().copied(), erase.erase_by);
-            masks.issue_family(closure.issuer.into_bytes(), closure.position, erase.units.iter().copied());
-        }
+        let masks = birth_masks(owed)?;
         let mut cache = self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if cache.birth_masks != masks {
             cache.birth_masks = masks;

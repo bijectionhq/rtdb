@@ -15,7 +15,7 @@ use super::{
 type Cbor = Encoder<Vec<u8>>;
 
 impl Signable for CertificateBody {
-    const DOMAIN: &'static str = "rtdb/recovery/database-certificate/v5";
+    const DOMAIN: &'static str = "rtdb/recovery/database-certificate/v6";
     const MAX_PAYLOAD_BYTES: usize = 16 * 1024 * 1024;
 
     fn encode_cbor(&self) -> Vec<u8> {
@@ -26,7 +26,7 @@ impl Signable for CertificateBody {
 
     fn decode_cbor(bytes: &[u8]) -> Option<Self> {
         let mut input = Decoder::new(bytes);
-        array(&mut input, 10)?;
+        array(&mut input, 9)?;
         let decoded = Self {
             bucket: decode_bucket(&mut input)?,
             writer_epoch: nonzero(&mut input)?,
@@ -35,7 +35,6 @@ impl Signable for CertificateBody {
             through_time: Timestamp(input.i64().ok()?),
             bucket_time: Timestamp(input.i64().ok()?),
             base: decode_object(&mut input)?,
-            base_marks: list(&mut input, decode_mark)?,
             suffix: list(&mut input, decode_object)?,
             certified: {
                 array(&mut input, 2)?;
@@ -51,7 +50,7 @@ impl Signable for CertificateBody {
 
 impl CertificateBody {
     fn encode(&self, out: &mut Cbor) -> Result<(), Error<Infallible>> {
-        out.array(10)?;
+        out.array(9)?;
         encode_bucket(out, &self.bucket)?;
         out.u64(self.writer_epoch.get())?
             .u64(self.through)?
@@ -59,13 +58,6 @@ impl CertificateBody {
             .i64(self.through_time.0)?
             .i64(self.bucket_time.0)?;
         encode_object(out, &self.base)?;
-        out.array(self.base_marks.len() as u64)?;
-        for mark in &self.base_marks {
-            out.array(3)?
-                .bytes(mark.issuer.as_bytes())?
-                .u64(mark.position)?
-                .bytes(&mark.chain)?;
-        }
         out.array(self.suffix.len() as u64)?;
         for object in &self.suffix {
             encode_object(out, object)?;

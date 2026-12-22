@@ -93,7 +93,8 @@
 -- A bucket opening refuses an absent witness, a witness before bucket start, and a witness at or after the fixed expiry.
 -- Preparation and restore open the exact checked image and match its authenticated database, physical log position and ordered time against the certificate.
 -- The checked image supplies the logical version on that database's own history line at the verified physical prefix.
--- Preparation and restore open the applied issuer marks from the checked base image and require the exact signed set before replaying closure intervals.
+-- Preparation and restore replay every issuer's closures from its first through the committed head, since an image claims no mark: its files were read under no erase, archived runs included.
+-- The replacement masks what it writes under all of them and owes each from birth.
 -- Certificate preparation verifies the image and committed issuer intervals before registering shipment, and reopens eligibility after both object readbacks before signing.
 -- Every retirement in the checked witness chain, including at the certified revision, requires coverage in the original certified basis.
 -- The restore verifies each issuer chain interval and applies its closures before the exact family revision registers exposure.
@@ -546,7 +547,7 @@ entity PublicationReceipt {
 -- Losing the holding during tenure registration withholds the signer.
 -- A takeover during publication can leave regional objects without a cut the coordinator can use.
 -- The certified recovery image has one format: a base object and a contiguous suffix of log objects, each canonical CBOR tagged with its format domain and sealed under the bucket's outer AEAD.
--- The base holds the database's plaintext catalog closure at one applied keeper position with its logical cut, its issuer marks and the retirement effects it already reflects, and every file a catalog publication of the suffix names.
+-- The base holds the database's plaintext catalog closure at one applied keeper position with its logical cut and the retirement effects it already reflects, and every file a catalog publication of the suffix names.
 -- Each unit binds the digest of the source ciphertext from which its plaintext was opened.
 -- A replacement stages the units under temporary memory keys, requiring a catalog's sealed reference to match the certified source digest before checking the staged ciphertext.
 -- The base also holds the catalog publication its root names and the source database's immutable birth facts: its class and tenant access with the explicit Erase and Export ceilings.

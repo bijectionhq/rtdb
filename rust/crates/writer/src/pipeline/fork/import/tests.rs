@@ -73,7 +73,6 @@ async fn image_objects(
         database: DATABASE,
         position: exported.base.position,
         cut: exported.base.cut,
-        issuer_marks: Vec::new(),
         retired_effects: Vec::new(),
         catalog_root: exported.base.catalog_root,
         root_publish: exported.base.root_publish.clone(),
@@ -112,7 +111,7 @@ async fn image_objects(
         bucket, writer_epoch: NonZeroU64::new(at.writer_epoch.0).unwrap(),
         through: at.position.0, through_version, through_time: at.recorded_time,
         bucket_time: at.recorded_time,
-        base: base_entry, base_marks: vec![], suffix: entries, certified,
+        base: base_entry, suffix: entries, certified,
     }, objects)
 }
 
@@ -912,6 +911,52 @@ async fn a_certified_image_replays_a_sealed_ledger_erase_and_its_replacement_owe
     let reopened = cell.reader(REPLACEMENT).await;
     let after = reopened.erasure_reader.current();
     assert!(after.closes(&unit) && after.unresolved().is_empty());
+}
+
+/// P4-1 (unrun). The source flushed one row of a unit and holds another in its suffix, and nothing purged the erase of the
+/// unit. Read under no mask at all, the replacement's own files hold neither row's cells. Control: without the erase they
+/// hold both.
+#[tokio::test]
+async fn a_replacement_writes_no_cell_that_an_unpurged_erase_closed() {
+    use rtdb_fold_core::erasure::LineageErasures;
+    use rtdb_format::event::EventOp;
+
+    let raw = b"unit/unpurged".to_vec();
+    let attached = |key: u8, id: i64| {
+        let mut write = put(key, id, "secret");
+        let RowEffect::Put { rows, .. } = &mut write.then.rows[0] else { unreachable!() };
+        rows[0].cells = StructFields::from([
+            ("text".into(), TxCell::Value(Value::Utf8("secret".into()))),
+            ("_units".into(), TxCell::Value(Value::List(vec![Value::Binary(raw.clone())].into()))),
+        ]);
+        write
+    };
+    for erased in [true, false] {
+        let source = Cell::new();
+        source.create(DATABASE).await;
+        let mut writer = source.writer(DATABASE, 1).await;
+        writer.apply_transaction(&attached(1, 1)).await.unwrap();
+        writer.apply_transaction(&put(2, 2, "kept")).await.unwrap();
+        writer.flush_writer().flush().await.unwrap().expect("live rows are due");
+        writer.apply_transaction(&attached(3, 3)).await.unwrap();
+        let mut image = certified(&source, committed_cut(&source).await).await;
+        if erased {
+            let units = [rtdb_value::unit_digest::UnitDigest::of(&raw).0].into();
+            let erase = FamilyEraseEffect { t_e: Timestamp(5), erase_by: Timestamp(50), inflight_micros: 3_600_000_000, units };
+            image.apply_closure(DATABASE, 7, &erase.encode().unwrap()).unwrap();
+        }
+
+        let cell = partner().await;
+        let cold = cell.storage.import_image(REPLACEMENT, &image, &image.binding([9; 32])).await.unwrap();
+        cell.logs.bear(REPLACEMENT, &cold).await.unwrap();
+        let replacement = cell.reader(REPLACEMENT).await;
+        let head = replacement.head().with_lineage_erasures(LineageErasures::none());
+        let (cut, memory) = (head.cut(), rtdb_budget::memory::MemoryBudget::new(64 << 20));
+        let rows = rtdb_fold_persisted::persisted::whole_rows_at_cut(
+            &head, &replacement.buffers, &memory, &docs(), cut.basis.position(), cut.system_time).await.unwrap();
+        let puts = rows.batches().flat_map(|batch| batch.headers()).filter(|row| row.op == EventOp::Put).count();
+        assert_eq!(puts, if erased { 1 } else { 3 }, "erased: {erased}");
+    }
 }
 
 #[tokio::test]

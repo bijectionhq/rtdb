@@ -438,7 +438,7 @@ async fn replica_settlement_requires_the_committed_frozen_inventory_and_its_exac
     let mut body = CertificateBody {
         bucket: bucket.clone(), writer_epoch: NonZeroU64::MIN, through: 7, through_version: 7,
         through_time: Timestamp(10), bucket_time: Timestamp(10),
-        base: Object::describe("p/base".into(), 7, 7, b"old snapshot").unwrap(), base_marks: vec![],
+        base: Object::describe("p/base".into(), 7, 7, b"old snapshot").unwrap(),
         suffix: vec![], certified: start.identity(),
     };
     // One retained registration in the actual pair, with no certificate.

@@ -26,7 +26,6 @@ fn base() -> ImageBase {
         database: DATABASE,
         position: 4,
         cut: TimedCut { basis: Cut::new(*DATABASE.as_bytes(), 9), system_time: Timestamp(12) },
-        issuer_marks: vec![IssuerMark { issuer: Uuid::from_u128(5), position: 2, chain: [5; 32] }],
         retired_effects: vec![[1; 32], [7; 32]],
         catalog_root: [3; 32],
         units: vec![
@@ -174,7 +173,6 @@ async fn the_builder_opens_the_exact_certified_cut_from_the_base_and_contiguous_
         .await
         .unwrap();
     assert_eq!(image.cut(), (Lsn(6), TimedCut { basis: Cut::new(*DATABASE.as_bytes(), 11), system_time: Timestamp(14) }));
-    assert_eq!(image.base_issuer_marks(), base().issuer_marks.as_slice());
     assert!(image.certified_basis_covers_retirement([7; 32]).unwrap());
     assert!(!image.certified_basis_covers_retirement([8; 32]).unwrap());
     assert!(image.check_certified(&certified_cut(6, 14)).is_ok());
@@ -258,19 +256,19 @@ async fn the_certified_image_binds_its_certificate_inventoried_base_and_cut() {
 }
 
 #[tokio::test]
-async fn closures_apply_only_in_advancing_issuer_order_above_the_base_marks() {
+async fn closures_apply_from_each_issuers_first_and_only_in_advancing_order() {
     let base_bytes = base().encode().unwrap();
     let base_entry = entry("recovery/cell/scope/base", 4, 4, &base_bytes);
     let mut image = CertifiedImageBuilder.build(&bucket(), &base_entry, &[], vec![base_bytes]).await.unwrap();
     let issuer = Uuid::from_u128(5);
     let effect = erase([4; 32]).encode().unwrap();
-    assert!(image.apply_closure(issuer, 2, &effect).is_err());
+    image.apply_closure(issuer, 1, &effect).unwrap();
     image.apply_closure(issuer, 3, &effect).unwrap();
     assert!(image.apply_closure(issuer, 3, &effect).is_err());
     image.apply_closure(Uuid::from_u128(6), 1, &erase([6; 32]).encode().unwrap()).unwrap();
     assert!(image.apply_closure(Uuid::nil(), 1, &effect).is_err());
     assert_eq!(image.closures().iter().map(|closure| (closure.issuer, closure.position)).collect::<Vec<_>>(),
-        vec![(issuer, 3), (Uuid::from_u128(6), 1)]);
+        vec![(issuer, 1), (issuer, 3), (Uuid::from_u128(6), 1)]);
     assert_eq!(image.closures()[0].erase, erase([4; 32]));
 }
 

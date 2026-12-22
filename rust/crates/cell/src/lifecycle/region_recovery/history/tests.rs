@@ -71,7 +71,6 @@ async fn image_of(class: ImageClass, access: ImageAccess, catalog_root: [u8; 32]
         database: SOURCE,
         position: 4,
         cut: TimedCut { basis: Cut::new(*SOURCE.as_bytes(), 9), system_time: Timestamp(12) },
-        issuer_marks: Vec::new(),
         retired_effects: Vec::new(),
         catalog_root,
         root_publish: b"publish".to_vec(),

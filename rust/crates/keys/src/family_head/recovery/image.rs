@@ -37,15 +37,15 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use super::{
-    Bucket, CertificateBody, CertifiedShipment, HeadIdentity, IssuerMark, Object, RecoveryActivation, RecoveryAuthority,
+    Bucket, CertificateBody, CertifiedShipment, HeadIdentity, Object, RecoveryActivation, RecoveryAuthority,
     RecoveryCustody, RecoveryImage, RecoveryImageBuilder, cell::DatabaseCut,
-    cose::{array, decode_mark, fixed, list, uuid},
+    cose::{array, fixed, list, uuid},
     fault, prepare_shipment,
 };
 use super::family_state::FamilyEraseEffect;
 use crate::family_head::FamilyHead;
 
-const BASE_DOMAIN: &str = "rtdb/recovery/image-base/v4";
+const BASE_DOMAIN: &str = "rtdb/recovery/image-base/v5";
 const SUFFIX_DOMAIN: &str = "rtdb/recovery/image-suffix/v1";
 const BINDING_DOMAIN: &str = "rtdb/recovery/image-binding/v1";
 
@@ -118,8 +118,6 @@ pub struct ImageBase {
     pub position: u64,
     /// The logical history cut of the closure, in the source database's own version space.
     pub cut: TimedCut,
-    /// Strictly ordered by issuer.
-    pub issuer_marks: Vec<IssuerMark>,
     /// Strictly ordered retirement effects the closure already reflects.
     pub retired_effects: Vec<[u8; 32]>,
     pub catalog_root: [u8; 32],
@@ -207,8 +205,6 @@ impl ImageBase {
             || self.position == 0
             || self.cut.basis.database_id() != *self.database.as_bytes()
             || self.cut.system_time == Timestamp::MIN
-            || !self.issuer_marks.windows(2).all(|pair| pair[0].issuer < pair[1].issuer)
-            || self.issuer_marks.iter().any(|mark| mark.issuer.is_nil())
             || !self.retired_effects.windows(2).all(|pair| pair[0] < pair[1])
             || !self.units.windows(2).all(|pair| pair[0].name < pair[1].name)
             || self.units.iter().any(|unit| unit.name.is_empty())
@@ -221,15 +217,11 @@ impl ImageBase {
     }
 
     fn write(&self, out: &mut Cbor) -> std::result::Result<(), Error<Infallible>> {
-        out.array(11)?
+        out.array(10)?
             .str(BASE_DOMAIN)?
             .bytes(self.database.as_bytes())?
             .u64(self.position)?;
         write_cut(out, self.cut)?;
-        out.array(self.issuer_marks.len() as u64)?;
-        for mark in &self.issuer_marks {
-            out.array(3)?.bytes(mark.issuer.as_bytes())?.u64(mark.position)?.bytes(&mark.chain)?;
-        }
         out.array(self.retired_effects.len() as u64)?;
         for effect in &self.retired_effects {
             out.bytes(effect)?;
@@ -243,13 +235,12 @@ impl ImageBase {
     }
 
     fn read(input: &mut Decoder<'_>) -> Option<Self> {
-        array(input, 11)?;
+        array(input, 10)?;
         (input.str().ok()? == BASE_DOMAIN).then_some(())?;
         Some(Self {
             database: uuid(input)?,
             position: input.u64().ok()?,
             cut: read_cut(input)?,
-            issuer_marks: list(input, decode_mark)?,
             retired_effects: list(input, fixed::<32>)?,
             catalog_root: fixed(input)?,
             root_publish: input.bytes().ok()?.to_vec(),
@@ -560,14 +551,9 @@ impl RecoveryImage for CertifiedImage {
         (self.physical, self.logical)
     }
 
-    fn base_issuer_marks(&self) -> &[IssuerMark] {
-        &self.base.issuer_marks
-    }
-
     fn apply_closure(&mut self, issuer: Uuid, position: u64, bytes: &[u8]) -> Result<()> {
         let previous = self.closures.iter().rev().find(|closure| closure.issuer == issuer).map(|closure| closure.position);
-        let base = self.base.issuer_marks.iter().find(|mark| mark.issuer == issuer).map(|mark| mark.position);
-        if issuer.is_nil() || previous.or(base).is_some_and(|after| position <= after) {
+        if issuer.is_nil() || previous.is_some_and(|after| position <= after) {
             return Err(fault("A recovery closure does not advance its issuer on the image"));
         }
         let erase = FamilyEraseEffect::decode(bytes)?;
@@ -718,7 +704,6 @@ pub async fn prepare_image_shipment<'a>(
         through_time,
         bucket_time,
         base: base_object,
-        base_marks: base.issuer_marks.clone(),
         suffix: suffix_objects,
         certified,
     };

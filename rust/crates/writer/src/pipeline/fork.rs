@@ -227,10 +227,8 @@ impl Forks<'_> {
             let masked_under = self.database.erasure_reader.mark();
             let head = self.database.erasure().masked(&head);
             let memory = &self.database.catalogs.memory;
-            // The projection writes the selected rows of the parent's cold runs into the child's own files. Keeping the
-            // parent's archive would show the child every row the filter left out.
-            let meta = head.meta.with_cold_index(Default::default())
-                .materialized_through(last_cap.max(birth_version.0)).truncate_census_registers(cut.basis.position());
+            let meta = head.meta.materialized_through(last_cap.max(birth_version.0))
+                .truncate_census_registers(cut.basis.position());
             let mut birth_census = census::MaterializedCensus::new(&meta, cut);
             let projection = Projection { buffers: &self.database.buffers, memory, units: &units, tag: &tag };
             let rebuilt = projection.rebuild(&head, Selection::Filter(filter, &mut birth_census), birth_version, cut).await?;

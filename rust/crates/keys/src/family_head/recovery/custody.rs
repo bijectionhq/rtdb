@@ -113,7 +113,6 @@ mod tests {
             through_time: Timestamp(5),
             bucket_time: Timestamp(5),
             base: Object::describe("p/c/1/base".into(), through, through, b"base").unwrap(),
-            base_marks: vec![],
             suffix: vec![],
             certified: HeadIdentity { revision: 1, digest: [1; 32] },
         }
