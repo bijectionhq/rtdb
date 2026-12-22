@@ -114,7 +114,9 @@ class LogkeeperShellTests(ShellCase):
             ("the derived segment id must agree before reading its predecessor",
              "before, g.last_allowed, &seed, request, check", "before, Lsn(u64::MAX), &seed, request, check"),
             ("only a checked fence with an available recovery source yields its cut",
-             "end.recovery_source().ok_or(Refusal::InvalidFence)?", "end.source.ok_or(Refusal::InvalidFence)?"),
+             "SelectedCut::of(segment.id, end)", "SelectedCut::of(request.id, end)"),
+            ("a cut is selected only from the recovery source of its own fence end",
+             "match end.recovery_source() {", "match end.source {"),
             ("the derived segment id must agree before reading its predecessor",
              "self.id.0 != derived.0 || ", ""),
             ("the fence authenticates every fenced position before selecting its original quorum",
@@ -281,7 +283,7 @@ class LogkeeperShellTests(ShellCase):
             ("a position is answered from the live slot under its own writer key",
              "proof.verifies(id, &genesis.segment_key)", "true"),
             ("only the head this process's own CAS installed is an election",
-             "if installs(true, after.install) { Some(Elected(record)) } else { None }", "Some(Elected(record))"),
+             "if installs(true, after.install) { Some(Elected(sent.into_record())) } else { None }", "Some(Elected(sent.into_record()))"),
             ("a writer sends only when its election names its segment",
              "if writer_epoch(&elected.record().head) != Some(id) || key.segment() != id {",
              "if writer_epoch(&elected.record().head) != Some(id) {"),
@@ -299,10 +301,10 @@ class LogkeeperShellTests(ShellCase):
     def test_logkeeper_cannot_prepare_the_key_after_the_cas(self):
         if self.logkeeper is None:
             self.skipTest("Pass --logkeeper-root to exercise the pinned dependency")
-        prepare = ("let (segment, signer, data_key) = self\n"
+        prepare = ("let (segment, key, data_key, stored) = self\n"
                    "                    .prepare(&target, &current.feed_key, current.version, base, last_allowed, *predecessor, masking)\n"
                    "                    .await?;")
-        cas = "self.heads.put_head(HeadPut::Seal(&put), Some(envelope)).await;"
+        cas = "self.heads.put_head(HeadPut::Seal(&departed), Some(envelope)).await;"
         self.check_rejected_replacements(
             "logkeeper-seat-roll", "the hot seal prepares its fresh segment and key before the register CAS",
             prepare, (f"{cas}\n                {prepare}",), source=self.logkeeper, manifest=LOGKEEPER_ROLL,
@@ -311,7 +313,7 @@ class LogkeeperShellTests(ShellCase):
     def test_logkeeper_competing_seals_must_use_the_expected_tag(self):
         if self.logkeeper is None:
             self.skipTest("Pass --logkeeper-root to exercise the pinned dependency")
-        over = "Replacement::over(current, tag, record, installed)"
+        over = "Replacement::over(current, tag, record, standing, closed, keyed, &given, replication.quorum())"
         self.check_rejected_replacements(
             "logkeeper-seat-roll", "the hot seal prepares its fresh segment and key before the register CAS",
             over, (over.replace("tag", "other"),),

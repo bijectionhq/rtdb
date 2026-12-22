@@ -2116,14 +2116,15 @@ impl DatabaseLog {
         use std::borrow::Cow;
         match &checkpoint.evidence {
             CheckpointEvidence::Sealed { .. } => Ok(Cow::Borrowed(checkpoint)),
-            CheckpointEvidence::Committed { genesis, .. } => {
+            CheckpointEvidence::Committed { genesis, batch_seal } => {
                 if *genesis != segment.genesis.header() { return Err(Refusal::InvalidBasis); }
                 checkpoint.verify_evidence(self.verifier.as_ref()).map_err(|_| Refusal::InvalidBasis)?;
                 let Some((certificate, end, chain)) = self.checked_quorum_fence(segment).await? else {
                     return Err(Refusal::NotFenced);
                 };
                 if end != checkpoint.through || chain != checkpoint.chain { return Err(Refusal::InvalidBasis); }
-                Ok(Cow::Owned(Checkpoint::sealed(segment, end, chain, checkpoint.root, checkpoint.last_masking, certificate)))
+                Ok(Cow::Owned(Checkpoint::sealed(segment, end, chain, checkpoint.root, checkpoint.last_masking, certificate,
+                    Some(*batch_seal))))
             }
         }
     }

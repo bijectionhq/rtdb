@@ -1,20 +1,26 @@
 {
   "checks": [
     {
-      "paths": ["contract/src/genesis.rs"],
+      "paths": [
+        "contract/src/genesis.rs"
+      ],
       "require": {
         "wake and handover references require a real root in the same database at the admitted cut": "(?s)Predecessor::Checkpoint\\(cp\\)\\s+=>\\s+\\{\\s+cp\\.has_root\\(\\)\\s+&&\\s+cp\\.db\\.same_database\\(&self\\.db\\)\\s+&&\\s+cp\\.last_masking\\s+==\\s+self\\.masking_base\\s+&&\\s+cp\\.through\\.0\\.checked_add\\(1\\)\\s+==\\s+Some\\(self\\.base\\.0\\)\\s+\\}.*?checkpoint\\s+\\.as_ref\\(\\)\\s+\\.is_none_or\\(\\|c\\|\\s+c\\.has_root\\(\\)\\s+&&\\s+c\\.db\\.same_database\\(&self\\.db\\)\\s+&&\\s+c\\.through\\s+<=\\s+\\*end\\)\\s+&&\\s+end\\.0\\.checked_add\\(1\\)\\s+==\\s+Some\\(self\\.base\\.0\\)\\s+&&\\s+base\\.0\\s+>=\\s+1\\s+&&\\s+base\\.0\\s+-\\s+1\\s+<=\\s+end\\.0.*?self\\.header\\(\\)\\.well_formed_with_replication\\(replication\\)\\s+&&\\s+continues"
       }
     },
     {
-      "paths": ["contract/src/verify.rs"],
+      "paths": [
+        "contract/src/verify.rs"
+      ],
       "require": {
         "fence recovery checks identities under the predecessor segment and returns the certified quorum": "let end = self\\.inspect\\(\\s+id, members, verifier\\.replication\\(\\), predecessor_end, Lsn\\(u64::MAX\\), &chain_base\\(id\\),\\s+None, &crate::identity::check_identity\\(verifier\\),\\s+\\)\\.ok_or\\(Refusal::InvalidFence\\)\\?;\\s+Ok\\(\\(Lsn\\(end\\.end\\), end\\.chain, end\\.quorum\\)\\)",
         "a certificate checks its quorum against the requested end and chain": "self\\.inspect\\(\\s+id, members, verifier\\.replication\\(\\), predecessor_end, end, &chain_base\\(id\\),\\s+Some\\(\\(end, chain\\)\\), &crate::identity::check_identity\\(verifier\\),\\s+\\)\\.map\\(\\|_\\| \\(\\)\\)\\.ok_or\\(Refusal::InvalidFence\\)"
       }
     },
     {
-      "paths": ["law/src/acceptance.rs"],
+      "paths": [
+        "law/src/acceptance.rs"
+      ],
       "require": {
         "the recovered chain agrees at the end and the recovered replies meet the quorum": "(?s)let found = fence_source\\(n, end, &chain, &read, #\\[cfg\\(verus_keep_ghost\\)\\] replies\\)\\?;\\s+Some\\(found\\)\\s+\\};\\s+Some\\(FenceEnd \\{ end, chain, quorum: n >= quorum, source \\}\\).*?if reply\\.accepted == end \\{\\s+if !digest_eq\\(&reply\\.chain, chain\\) \\{\\s+return None;\\s+\\}\\s+if source\\.is_none\\(\\) \\{\\s+source = Some\\(i\\);\\s+\\}\\s+holders \\+= 1;",
         "a sealed certificate requires a quorum at the requested end and chain": "pub fn certificate_admits\\(\\s*quorum: bool,\\s*end: u64,\\s*max: u64,\\s*chain_matches: bool,\\s*\\) -> bool \\{\\s*quorum && end == max && chain_matches\\s*\\}",
@@ -55,41 +61,53 @@
       }
     },
     {
-      "paths": ["contract/src/verify.rs"],
+      "paths": [
+        "contract/src/verify.rs"
+      ],
       "require": {
         "a full fence uses the segment identity, cutoff, genesis roster and its own chain seed": "(?s)pub fn check\\([^{]+\\{\\s+let end = self\\.inspect_segment\\(segment, None, verifier\\)\\?;\\s+Ok\\(\\(Lsn\\(end\\.end\\), end\\.chain, end\\.quorum\\)\\).*?fn inspect_segment\\([^{]+\\{\\s+segment\\.checked_fence\\(\\s+self, verifier\\.replication\\(\\), request, SegmentGenesis::id, chain_base,\\s+&crate::identity::check_identity\\(verifier\\),\\s+\\)\\.ok_or\\(Refusal::InvalidFence\\)",
-        "only a checked fence with an available recovery source yields its cut": "pub fn check_recovery\\([^{]+\\{\\s+let end = self\\.inspect_segment\\(segment, None, verifier\\)\\?;\\s+let source = end\\.recovery_source\\(\\)\\.ok_or\\(Refusal::InvalidFence\\)\\?;\\s+Ok\\(\\(Lsn\\(end\\.end\\), end\\.chain, source\\)\\)"
+        "only a checked fence with an available recovery source yields its cut": "pub fn check_recovery\\([^{]+\\{\\s+let end = self\\.inspect_segment\\(segment, None, verifier\\)\\?;\\s+SelectedCut::of\\(segment\\.id, end\\)\\.ok_or\\(Refusal::InvalidFence\\)"
       }
     },
     {
-      "paths": ["contract/src/installation.rs"],
+      "paths": [
+        "contract/src/installation.rs"
+      ],
       "require": {
         "the derived segment id must agree before reading its predecessor": "let derived = identify\\(&self\\.genesis\\);\\s+if self\\.id\\.0 != derived\\.0 \\|\\| self\\.genesis\\.base\\.0 == 0 \\{\\s+return None;\\s+\\}\\s+let g = &self\\.genesis;\\s+let before = Lsn\\(g\\.base\\.0 - 1\\);\\s+let seed = initial\\(self\\.id\\);\\s+let cut = fence\\.inspect\\(self\\.id, &g\\.members, policy, before, g\\.last_allowed, &seed, request, check\\)\\?;"
       }
     },
     {
-      "paths": ["contract/src/fence_check.rs"],
+      "paths": [
+        "contract/src/fence_check.rs"
+      ],
       "require": {
         "the fence authenticates every fenced position before selecting its original quorum": "(?s)if before\\.0 == u64::MAX \\|\\| before\\.0 > cutoff\\.0 \\|\\| self\\.replies\\.len\\(\\) > members\\.len\\(\\)\\s+\\|\\| !policy\\.accepts_members\\(members\\)\\s+\\{\\s+return false;\\s+\\}\\s+let base = Lsn\\(before\\.0 \\+ 1\\);.*?while i < self\\.replies\\.len\\(\\) \\{\\s+let stamp = &self\\.replies\\[i\\];\\s+if !matches!\\(stamp\\.state, PositionState::Fenced\\)\\s+\\|\\| !stamp\\.certified_member\\(segment, members, base, cutoff, None, check\\).*?return false;\\s+\\}\\s+i \\+= 1;.*?let stamp = &self\\.replies\\[i\\];\\s+FenceReply \\{ keeper: stamp\\.keeper\\.0, accepted: stamp\\.accepted\\.0, chain: stamp\\.chain \\}.*?let cut = fence_end\\(\\s+self\\.replies\\.len\\(\\), before\\.0, seed, policy\\.quorum\\(\\), read,.*?if !self\\.authenticate\\(segment, members, policy, before, cutoff, check\\) \\{\\s+return None;\\s+\\}\\s+let cut = self\\.select\\(before, seed, policy\\)\\?;",
         "certificate admission binds the inspected cut to both requested fields": "(?s)let cut = self\\.select\\(before, seed, policy\\)\\?;\\s+let Some\\(\\(end, chain\\)\\) = request else \\{\\s+return Some\\(cut\\);\\s+\\};.*?if logkeeper_law::certificate_admits\\(\\s+cut\\.quorum, end\\.0, cut\\.end, logkeeper_law::digest_eq\\(chain, &cut\\.chain\\),\\s+\\) \\{ Some\\(cut\\) \\} else \\{ None \\}"
       }
     },
     {
-      "paths": ["contract/src/member_votes.rs"],
+      "paths": [
+        "contract/src/member_votes.rs"
+      ],
       "require": {
         "every fenced signer names the same keeper, store and certified zone within bounds": "(?s)if member\\.keeper\\.0 == self\\.keeper\\.0 && store_answer_counts\\(member\\.store\\.0, self\\.store\\.0\\) \\{\\s+return Some\\(member\\);.*?if base\\.0 == 0 \\|\\| self\\.accepted\\.0 < base\\.0 - 1 \\|\\| self\\.accepted\\.0 > cutoff\\.0 \\{\\s+return false;.*?let Some\\(member\\) = self\\.member_of\\(members\\) else \\{ return false; \\};\\s+let Some\\(zone\\) = self\\.checked_zone\\(id, check\\) else \\{ return false; \\};\\s+member\\.zone\\.same\\(&zone\\)"
       }
     },
     {
-      "paths": ["law/src/acceptance.rs"],
+      "paths": [
+        "law/src/acceptance.rs"
+      ],
       "require": {
         "no recovery source can be selected from a minority": "pub fn recovery_source\\(self\\) -> Option<FenceSource> \\{\\s+if self\\.quorum \\{ self\\.source \\} else \\{ None \\}"
       }
     },
     {
-      "paths": ["contract/src/checkpoint_check.rs"],
+      "paths": [
+        "contract/src/checkpoint_check.rs"
+      ],
       "require": {
-        "sealed checkpoint evidence admits the exact end and chain under its own genesis quorum": "(?s)CheckpointEvidence::Sealed\\s+\\{\\s+fence_certificate,\\s+\\.\\.\\s+\\}\\s+=>\\s+\\{\\s+let\\s+seed\\s+=\\s+initial\\(id\\);.*?if\\s+fence_certificate\\.chosen\\(\\s+id,\\s+policy,\\s+&h\\.members,\\s+h\\.predecessor_end\\(\\),\\s+&seed,\\s+self\\.through,\\s+&self\\.chain,.*?\\)\\s+\\{\\s+Ok\\(\\(\\)\\)\\s+\\}\\s+else\\s+\\{\\s+Err\\(CheckpointError::BadQuorum\\)\\s+\\}"
+        "sealed checkpoint evidence admits the exact end and chain under its own genesis quorum": "(?s)CheckpointEvidence::Sealed\\s+\\{\\s+fence_certificate,\\s+tip,\\s+\\.\\.\\s+\\}\\s+=>\\s+\\{\\s+let\\s+seed\\s+=\\s+initial\\(id\\);.*?if\\s+!fence_certificate\\.chosen\\(\\s+id,\\s+policy,\\s+&h\\.members,\\s+h\\.predecessor_end\\(\\),\\s+&seed,\\s+self\\.through,\\s+&self\\.chain,.*?\\)\\s+\\{\\s+Err\\(CheckpointError::BadQuorum\\)\\s+\\}\\s+else\\s+if\\s+let\\s+Some\\(seal\\)\\s+=\\s+tip\\s+\\{\\s+let\\s+own\\s+=\\s+authentic_tip\\([\\s\\S]*?if\\s+own\\s+\\{\\s+Ok\\(\\(\\)\\)\\s+\\}\\s+else\\s+\\{\\s+Err\\(CheckpointError::SealMismatch\\)\\s+\\}\\s+\\}\\s+else\\s+\\{\\s+Ok\\(\\(\\)\\)\\s+\\}"
       }
     },
     {
@@ -98,6 +116,14 @@
       ],
       "require": {
         "checkpoint evidence supplies the real segment identity, chain seed and verifiers": "self\\.checked_evidence\\(\\s+verifier\\.replication\\(\\),\\s+SegmentHeader::id,\\s+crate::chain_base,\\s+crate::sign::verify_signature,\\s+&crate::identity::check_identity\\(verifier\\),\\s+\\)"
+      }
+    },
+    {
+      "paths": [
+        "contract/src/selected_cut.rs"
+      ],
+      "require": {
+        "a cut is selected only from the recovery source of its own fence end": "match end\\.recovery_source\\(\\) \\{\\s*Some\\(source\\) => Some\\(Self \\{ segment, through: Lsn\\(end\\.end\\), chain: end\\.chain, source \\}\\),\\s*None => None,"
       }
     }
   ]

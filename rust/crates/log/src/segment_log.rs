@@ -2451,6 +2451,8 @@ pub fn log_error(error: Refusal) -> SegmentLogError {
         | Refusal::Needed { .. }
         | Refusal::Busy
         | Refusal::EndMismatch { .. }
+        // It says nothing about the append, as an unknown outcome does.
+        | Refusal::EndUnrecorded
         | Refusal::CursorExpired { .. }
         | Refusal::Exhausted
         | Refusal::Uncommitted { .. }

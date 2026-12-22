@@ -23,7 +23,7 @@ The key is the deciding event. A keeper drops records only after it reads that t
 | --- | --- |
 | `Rested`, field `trim` | `TrimBasis` has private fields and one maker, `DatabaseLog::confirm_trim`. It takes a `TrimCut`, which only `Selected::basis` makes, from the register's own selection. `DatabaseLog::drop_covered_segment` and `authorize_pre_barrier_retirement` take the `TrimBasis`. So the checkpoint that Logkeeper gets is the one that the register selected. |
 | `Rested`, field `cut` | `TrimCut::held` (Verus): the stored object holds exactly the checkpoint's cut. |
-| `Rested`, field `reach` | Logkeeper's admission. `reach_of_dead` derives it from `Dead`, which is what `admit_retirement` checks. |
+| `Rested`, field `reach` | Logkeeper's admission. `reach_of_dead` derives it from `Dead`, which is what `admit_retirement` checks, and `reach_of_ceiling` from `UnderCeiling`, which is what `admit_covered_keys` checks before a barrier. |
 | `Kept` | The contract of `RootRegister::edited` for each edit (`RegisteredDrop.Move`), over the run of the register beside the log. |
 | `Performed`, `Backed` | As `LogCalls` says. |
 
@@ -32,10 +32,9 @@ record `HistoryGivenUp`, which is written only after nothing holds the database.
 
 ## What this does not cover
 
-* **The sweep before a barrier.** `admit_covered_keys` compares the versions that keys expect. It reads no end
-  for a single segment, so it does not have the form of `Dead`, and `reach` is a premise for it.
-* **The deletion after a final `End`.** `admit_ended_keys` takes no checkpoint, and no move of
-  `NativeMoves.Act` describes it. An execution that contains one is outside `Performed.events`.
+* **The deletion after a final `End`.** `admit_ended_keys` takes no checkpoint. Its events are `finished` and
+  `closed` of Logkeeper's `ReclaimMovesAt`. Nothing here says that the records are kept anywhere after one.
+  `Owed` leaves it out by `givenUp`, because `EndedLog` authorizes the delete.
 * **A puncture.** The model has no step for `SegmentLog::puncture_frame`. It takes a `TrimBasis` and checks its
   position against it, so `Rested.answered` applies to its cut, but no event of the execution is linked to it.
 * **The other two uses in LK-16.** The checkpoint that a reseal hands over is
@@ -54,7 +53,7 @@ namespace RTDB.System.PublishedPoint
 open _root_.Logkeeper.Ideal
 open _root_.Logkeeper.NativeRun (Built one_ideal_run matched)
 open _root_.Logkeeper.NativeMoves (Backed runCalls Since.here dead_in_run verified_later)
-open _root_.Logkeeper.ReplacedWriter (CallsAt Dead inRun)
+open _root_.Logkeeper.ReplacedWriter (CallsAt Dead UnderCeiling inRun)
 open _root_.Logkeeper.RegisterElection (keepsPast)
 open _root_.Logkeeper.Licence (Later)
 open _root_.Logkeeper.Composition (RootRef)
@@ -210,11 +209,24 @@ theorem reach_of_dead (performed : Performed policy H d0 t c Produces) (back : B
       have clash : (none : Option Nat) = some time' := never.symm.trans still
       cases clash
 
+/-- The admission of the keys below a ceiling supplies `reach` too, although it reads no end of the segment. -/
+theorem reach_of_ceiling (performed : Performed policy H d0 t c Produces) (back : Backed H d0 t c)
+    (inside : n ≤ t.length) {point : Checkpoint D R} {named read sent : Nat} (order : sent ≤ n)
+    (shown : c.presented point) (name : c.confirmed named sent point)
+    (under : UnderCeiling c read sent S point) (made : (t.state sent).keys S ≠ .absent)
+    (installed : ∃ time, (t.state n).installed S = some time) :
+    ∃ sr, (t.state n).sealed S = some sr ∧ sr.E ≤ point.through :=
+  reach_of_dead performed back inside order shown name
+    (under.dead fun a b one other => Option.some.inj
+      ((back.homes.expects sent S a one).symm.trans (back.homes.expects sent S b other)))
+    made installed
+
 end
 
 #print axioms Rested.answered
 #print axioms published_point
 #print axioms published_record
 #print axioms reach_of_dead
+#print axioms reach_of_ceiling
 
 end RTDB.System.PublishedPoint

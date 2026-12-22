@@ -311,6 +311,7 @@ mod tests {
         assert!(!judged(Some(signed(1, 1, 8, DropState::Dropped, issued_ms))), "another segment");
         for owing in [
             SegRefusal::KeyNotRetired, SegRefusal::Erasing, SegRefusal::NotFenced, SegRefusal::NotInScope, SegRefusal::NotFound,
+            SegRefusal::Holds,
         ] {
             assert!(!judged(Some(SegReply::Refused(owing))));
         }

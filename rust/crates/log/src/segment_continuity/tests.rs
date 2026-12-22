@@ -286,7 +286,7 @@ fn segment_continuity_checks_a_parked_predecessors_fenced_checkpoint() {
     let mut roll = Roll::new();
     let end = BatchEnd { segment: roll.prior.id(), last: roll.held.last, chain: roll.held.chain };
     let segment = SegmentRef::new(roll.prior.clone());
-    let checkpoint = Checkpoint::sealed(&segment, end.last, end.chain, [5; 32], Lsn(0), fence(&roll.identities, &roll.prior, end));
+    let checkpoint = Checkpoint::sealed(&segment, end.last, end.chain, [5; 32], Lsn(0), fence(&roll.identities, &roll.prior, end), Some(roll.held));
     roll.next.predecessor = Predecessor::Checkpoint(Box::new(checkpoint));
     assert_eq!(roll.check(), Ok(end));
 
@@ -302,7 +302,7 @@ fn a_bare_fence_is_neither_a_wake_nor_a_handover_checkpoint() {
     let mut roll = Roll::new();
     let end = BatchEnd { segment: roll.prior.id(), last: roll.held.last, chain: roll.held.chain };
     let bare = Checkpoint::sealed(&SegmentRef::new(roll.prior.clone()), end.last, end.chain,
-        logkeeper_contract::NO_ROOT, Lsn(0), fence(&roll.identities, &roll.prior, end));
+        logkeeper_contract::NO_ROOT, Lsn(0), fence(&roll.identities, &roll.prior, end), Some(roll.held));
     bare.verify_evidence(&roll.identities).unwrap();
 
     let Predecessor::Segment { checkpoint, .. } = &mut roll.next.predecessor else { unreachable!() };

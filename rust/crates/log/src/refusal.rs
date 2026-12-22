@@ -118,6 +118,8 @@ pub fn log_error(error: Refusal) -> Anomaly {
         Refusal::FormatUnsupported | Refusal::Corrupted | Refusal::ChainMismatch { .. }
         | Refusal::ForkParent | Refusal::Equivocated { .. } => crate::errors::REFUSED_FAULT,
         Refusal::Exhausted => crate::errors::LOG_EXHAUSTED,
+        // The end of the claim's segment is gone from the installed history. Nobody can say whether the append was admitted.
+        Refusal::EndUnrecorded => crate::errors::LOG_UNKNOWN,
         // The writer sent nothing and keeps its segment. `Writer::ready` asks the key home again.
         Refusal::KeyUnavailable => crate::errors::REFUSED_UNAVAILABLE,
         Refusal::Unreachable | Refusal::Uncommitted { .. } | Refusal::RootUnavailable => crate::errors::REFUSED_UNAVAILABLE,
@@ -194,7 +196,7 @@ pub fn log_anomaly(error: Refusal) -> Anomaly {
         // A decided keeper-only lease end of an empty segment that no checkpoint covers: the chain is broken there.
         Refusal::Lapsed => Anomaly::from_code(crate::errors::HISTORY_LOST, "The keepers' lease on an empty segment ended with no checkpoint covering it"),
         Refusal::CursorExpired { .. } => Anomaly::from_code(crate::errors::CURSOR_EXPIRED, "The log feed cursor is below the retained floor"),
-        Refusal::MemoTooLarge { .. } | Refusal::SegmentKeyConflict | Refusal::InvalidSegmentKey => crate::log_error(error),
+        Refusal::MemoTooLarge { .. } | Refusal::SegmentKeyConflict | Refusal::InvalidSegmentKey | Refusal::EndUnrecorded => crate::log_error(error),
         Refusal::JudgeRefused { code, detail } => judge_anomaly(&code, detail),
         Refusal::Gap { .. } | Refusal::Full | Refusal::TooLarge { .. } | Refusal::Unreachable
         | Refusal::KeyUnavailable | Refusal::Uncommitted { .. } => {

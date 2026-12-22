@@ -712,6 +712,7 @@ mod seal_terminal_tests {
             db: segment.db.clone(), through: at, chain, root: [0; 32], last_masking: Lsn(0),
             evidence: CheckpointEvidence::Sealed {
                 genesis: segment.header(), fence_certificate: FenceCertificate { replies: vec![reply(KeeperId(1), &first), reply(KeeperId(2), &second)] },
+                tip: None,
             },
         };
         let fence = |checkpoint: &Checkpoint| proto::FenceBacked { writer_epoch: 7, checkpoint: checkpoint.bytes().into() };

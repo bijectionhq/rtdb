@@ -1220,14 +1220,18 @@ theorem acknowledged_epoch_before_reopening
   rw [original]
   exact installed_before_opening injective reached run current installed fresh opens
 
+/-- A dropped segment is covered by a verified checkpoint, or the database is final. In the second case no
+seal recorded an end of the segment, and its key went before its bytes. -/
 theorem dropped_segment_covered [DecidableEq K]
     (injective : ChainInjective H) (reachable : Reachable H d0 s)
     {next : Sys K W R X} (step : Step H d0 s next) {segment : Nat}
     (kept : s.dropped segment = false) (dropped : next.dropped segment = true) :
-    ∃ checkpoint : Checkpoint D R, checkpoint.Verified H d0 s ∧
+    (∃ checkpoint : Checkpoint D R, checkpoint.Verified H d0 s ∧
       ∀ position, 0 < position → Committed s segment position →
-        position ≤ checkpoint.through ∧ checkpoint.root position = s.log segment position := by
-  obtain ⟨checkpoint, record, sealed, verified, covers⟩ := drop_requires_cover step kept dropped
+        position ≤ checkpoint.through ∧ checkpoint.root position = s.log segment position) ∨
+    (s.keys segment = .deleted ∧ s.head = .done ∧ s.sealed segment = none) := by
+  refine (drop_requires_cover step kept dropped).imp_left ?_
+  intro ⟨checkpoint, _, sealed, verified, covers⟩
   exact ⟨checkpoint, verified, fun _ positive committed =>
     drop_safe injective reachable sealed verified covers committed positive⟩
 

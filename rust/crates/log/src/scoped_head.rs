@@ -1421,7 +1421,7 @@ impl ScopedHeadRegisters {
                 root: None, basis: RootBasis::Checkpoint(checkpoint), chain, .. }, Some((current, _, cut, _))) => {
                 let log = log.upgrade().ok_or_else(malformed)?;
                 let segment = current.head.segment().ok_or_else(malformed)?;
-                let CheckpointEvidence::Sealed { genesis, fence_certificate } = &checkpoint.evidence
+                let CheckpointEvidence::Sealed { genesis, fence_certificate, .. } = &checkpoint.evidence
                     else { return Err(malformed()); };
                 if *genesis != segment.genesis.header() || checkpoint.through != at || checkpoint.chain != *chain {
                     return Err(malformed());

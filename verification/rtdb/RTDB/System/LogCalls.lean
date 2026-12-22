@@ -41,11 +41,10 @@ lives. If the key was retired meanwhile, it drops the records (`EmptyAsked`).
 
 ## What this does not cover
 
-* **Annex writes.** `HeadActs::set_annex` and the control writes of `log/src/scoped_head.rs` raise the
-  register's version and change neither the segment nor the end that the head names. The model has no step
-  for them, so `Performed.annex` says that they make no event, and a version here counts replacements only.
-  One comparison is then lost: a key is dead as soon as the register has passed the version that the key
-  expects, also when only an annex write passed it. An execution that deletes such a key is not covered.
+* **RTDB's own annex writes.** `HeadActs::set_annex` is Logkeeper's operation, and its event is `annexed`: the
+  head keeps its value and takes the next version. The control writes of `log/src/scoped_head.rs` do the same
+  to the register, but Logkeeper does not make them. That each of them is an `annexed` event is read from
+  the code.
 * **A private restore.** `log/src/scoped_head.rs` stages a working head that only the restore sees, and
   either exposes it or drops it. The register that the model has is the public one. An execution in which a
   restore replaced its private head and was then cancelled is not covered.
@@ -165,8 +164,6 @@ structure Performed (policy : _root_.Logkeeper.QuorumMeet.Policy) (H : ChainHash
   hands : ∀ n, n < t.length → Made t c Produces n
   /-- Logkeeper's half: what an operation makes, `Act` describes. -/
   events : ∀ op n, Produces op n → Act policy H d0 t c n
-  /-- An annex write is no event. -/
-  annex : ∀ n, ¬ Produces .annex n
 
 section
 variable {policy : _root_.Logkeeper.QuorumMeet.Policy} {t : Execution W R X}
