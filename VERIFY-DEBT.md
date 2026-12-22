@@ -3367,3 +3367,6 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(typed): every unit and write label of an arm is judged before the arm is denied, those of its bindings included. A closed binding now wins over a full bound, a fit that fails and a taken unique tuple. Nothing was compiled, elaborated, proved or run.
   Owes the build and tests of `rtdb-typed`, `rtdb-tx` (new: `a_full_bound_denies_no_arm_before_its_bindings_are_judged`) and `rtdb-typed-memory` (new: `a_closed_binding_wins_over_a_full_bound_whatever_chooses_the_alternative`), the Lean build of `RTDB.Erase.FrameBound` and `RTDB` with a new census,
   and the shell gates `erased-units`, `unit-binding-retirement`, `unit-lineage-attach` and `recorded-request` (one new law, nine new mutants). No test reaches the exit of a scoped tuple.
+- docs(cell): premise X-29 names the time of a declared loss outside its two waits, and the standalone keeper fleet bounds `quiet_ms` as the cell does. Nothing was elaborated, planned or measured.
+  Owes the Lean build of `RTDB.System.Multi.Succession` (`a_declared_loss_answers_its_call`, `two_slow_register_operations_do_not_fit`) and the Terraform validation of `rtdb-cell/keeper-fleet`.
+  Open: the owner has not accepted X-29. No measurement of a whole DeclareLoss call exists.

@@ -388,6 +388,7 @@ The evidence separates four distinct states and keeps its limits explicit:
   The key of a log segment has the same wait, counted from its retirement in both regions (`WitnessedDeadline::after_segment_key`).
   A copy is unusable after 30 s, and gone from memory by 35 s where the task that clears it runs.
   A suspended host or a stalled task keeps the bytes until it runs again, which no wait covers. It uses none of them then.
+  These times are about the 32-byte key. The cipher states that a seal or an open derives from it are freed after use and not overwritten, so a trace of them can stay in the freed memory of the process, which X-6 covers.
   Every process that has a segment key, a replaced writer that is cut off included, uses it for at most `L_KEY` after a proof that it was live ([law](../../verification/rtdb/RTDB/Erase/SegmentKeyCopies.lean)).
 - **Rewritten/deleted live surfaces** (`Pages`, `Derived`, `IndexSections`, `IndexRouters` settling as `Deleted`) replace the live files; superseded copies are accounted for under `Objects` as `Punctured` plus best-effort object deletion.
 - **Provider limits** (provider object versions on data buckets, provider backups, keeper-local ciphertext retention, and unconfirmed physical media destruction) remain outside store evidence.

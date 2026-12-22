@@ -153,8 +153,8 @@ is stored, so a call that ends inside them leaves nothing for the next one to co
 
 /-- **A declared loss has room to answer.** `real` is the true time of both waits, on a node clock that runs slow by at most
 5000 parts per million, the largest rate any policy admits. `counted` is what the control process counts meanwhile, on a
-clock that runs fast by as much. 49 hundredths of the call are left for the fences, the birth and the head write. How long
-those take is not bounded here. -/
+clock that runs fast by as much. 49 hundredths of the call are left for the fences, the birth and the head write. That
+those fit is a premise (`RestFits`). -/
 theorem the_loss_waits_leave_the_call_room {wait real counted : Nat}
     (fits : lossWaitsFit wait Serve.Lease.defaultDeadline = true)
     (slept : real * (Serve.Lease.scale - 5000) ≤ 2 * (wait + 2) * Serve.Lease.scale)
@@ -162,6 +162,28 @@ theorem the_loss_waits_leave_the_call_room {wait real counted : Nat}
     100 * counted ≤ 51 * Serve.Lease.defaultDeadline := by
   simp only [lossWaitsFit, decide_eq_true_eq, Serve.Lease.defaultDeadline, Serve.Lease.scale] at *
   omega
+
+/-- **The other half of the call** (premise X-29). `rest` is what the control process counts for everything but the two
+waits: the reads and the hold before them, the recovery of a boundary, the successor's birth, the fences and the head write. -/
+def RestFits (rest : Nat) : Prop := 100 * rest ≤ 49 * Serve.Lease.defaultDeadline
+
+/-- **A declared loss answers its call**, given `RestFits`. Without it a call can end first. That costs time and not
+safety: a call under the same retry key continues with the same successor. -/
+theorem a_declared_loss_answers_its_call {wait real counted rest : Nat}
+    (fits : lossWaitsFit wait Serve.Lease.defaultDeadline = true)
+    (slept : real * (Serve.Lease.scale - 5000) ≤ 2 * (wait + 2) * Serve.Lease.scale)
+    (clock : counted * Serve.Lease.scale ≤ real * (Serve.Lease.scale + 5000) + 2 * Serve.Lease.scale)
+    (premise : RestFits rest) :
+    counted + rest ≤ Serve.Lease.defaultDeadline := by
+  have waits := the_loss_waits_leave_the_call_room fits slept clock
+  unfold RestFits at premise
+  omega
+
+/-- **Control.** The limits of the single steps do not give `RestFits`. Two register operations that each take their whole
+limit of 45 s (Logkeeper `net/src/s3_objects.rs`, `OPERATION_LIMIT`) already break it. -/
+theorem two_slow_register_operations_do_not_fit : ¬ RestFits (2 * 45_000_000) := by
+  unfold RestFits
+  decide
 
 /-- **Control.** With a quiet window of 60 s one wait fits the call and two do not. The admitted relation refuses it. -/
 theorem one_wait_fits_where_two_do_not :

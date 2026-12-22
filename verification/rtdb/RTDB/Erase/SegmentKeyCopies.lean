@@ -30,6 +30,10 @@ The lease cache of `rtdb_keys`, which holds page keyrings, keeps the same two bo
 A checkpoint, a compaction and a cold object hold rows under RTDB's own page keys, never under this key. `Key32` has no
 serializer and is zeroed when dropped, and the key home stores only its wrapped form.
 
+A copy here is the 32-byte key. The cipher and HMAC states that one seal or one open derives from it end with that use, but
+their memory is freed and not overwritten. No theorem below is about those traces. That nobody else reads the memory of
+the process is premise X-6.
+
 ## What the bound is
 
 One bound holds for every kind, so a writer that is cut off and never learns that it was replaced costs nothing extra:

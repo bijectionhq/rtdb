@@ -128,7 +128,7 @@ variable "timings" {
   description = <<-EOT
     Keeper time limits and live segment capacity.
     - `quiet_ms`: the cell's writer silence `q`. Must equal the nodes' `q`
-      (the RTDB cell's `keepers.q_ms` output).
+      (the RTDB cell's `keepers.q_ms` output). At most 29849.
     - `segment_expiry_secs`: an empty segment with no append for this long
       becomes a tombstone. At least 60 × q; default 6 h. RTDB publishes this value as
       `keepers.segment_expiry_secs`.
@@ -151,6 +151,12 @@ variable "timings" {
       var.timings.capacity > 0
     )
     error_message = "Use quiet_ms > 0, segment_expiry_secs ≥ 60 × quiet_ms / 1000, hint_ttl_secs ≥ 3 and capacity > 0."
+  }
+
+  # The bound of the cell's `keepers.q_ms`. A node refuses the same value when it reads its deployment.
+  validation {
+    condition     = floor(var.timings.quiet_ms) == var.timings.quiet_ms && var.timings.quiet_ms <= 29849
+    error_message = "Give timings.quiet_ms as whole milliseconds, at most 29849: a declared loss waits it out twice within its 120 s call."
   }
 }
 
