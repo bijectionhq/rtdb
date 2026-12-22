@@ -190,7 +190,7 @@ theorem select_conj (p q : Row → Truth) (rows : List Row) :
   | nil => rfl
   | cons r rest ih =>
     have split := admits_conj (p r) (q r)
-    cases hp : admits (p r) <;> cases hq : admits (q r) <;> simp_all [select, List.filter_cons]
+    cases hp : admits (p r) <;> cases hq : admits (q r) <;> simp_all [select]
 
 theorem select_disj (p q : Row → Truth) (rows : List Row) :
     select (fun r => disj (p r) (q r)) rows = rows.filter fun r => admits (p r) || admits (q r) := by
@@ -209,8 +209,8 @@ theorem select_partition (p : Row → Truth) (rows : List Row) :
   | cons r rest ih =>
     simp only [select, List.filter_cons] at ih ⊢
     cases h : p r with
-    | none => simp [h, admits, neg]; omega
-    | some b => cases b <;> simp [h, admits, neg] <;> omega
+    | none => simp [admits, neg] at ih ⊢; omega
+    | some b => cases b <;> simp [admits, neg] at ih ⊢ <;> omega
 
 /-- A row with an unknown predicate is in neither `WHERE p` nor `WHERE NOT p`. -/
 theorem unknown_row_is_lost : select (fun t : Truth => t) [none] ++ select neg [none] = [] := rfl
@@ -387,7 +387,7 @@ resolve to (`shared_instant_is_no_order`). -/
 def via {α β : Type} (key : α → β) (order : β → β → Ordering) (a b : α) : Ordering := order (key a) (key b)
 
 /-- Through an order that ties exactly equal keys, two values are `=` exactly when their keys agree. -/
-theorem via_eq {α β : Type} (key : α → β) (order : β → β → Ordering)
+theorem via_eq {α β : Type} [DecidableEq β] (key : α → β) (order : β → β → Ordering)
     (exact : ∀ x y, order x y = .eq ↔ x = y) (a b : α) :
     compared (via key order) .eq (some a) (some b) = some (decide (key a = key b)) := by
   show some (Comparison.holds .eq (order (key a) (key b))) = some (decide (key a = key b))
@@ -732,6 +732,7 @@ theorem index_scan_exact_mirrored (antisymm : ∀ a b, order b a = (order a b).s
   unfold select
   congr 1
   funext r
+  dsimp only
   rw [RangeComparison.mirror_toComparison, compared_mirror order antisymm]
 
 end Compare
@@ -907,7 +908,7 @@ theorem select_cross (p : L → Truth) (left : List L) (right : List R) :
   | cons l rest ih =>
     simp only [cross, select_append, select_pairs, ih]
     simp only [select, List.filter_cons]
-    cases admits (p l) <;> simp [cross, select]
+    cases admits (p l) <;> simp [cross]
 
 /-- A conjunct on the left operand moves below an inner join. -/
 theorem select_pushes_into_join (p : L → Truth) (on : L × R → Truth) (left : List L) (right : List R) :
