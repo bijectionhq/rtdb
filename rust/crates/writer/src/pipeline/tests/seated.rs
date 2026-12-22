@@ -4528,6 +4528,27 @@ async fn an_append_every_member_refused_is_answered_as_not_applied_and_the_write
     assert_eq!(visible_docs(&writer).await, 2);
 }
 
+/// The writer let its segment key go while it was idle, and the key home does not answer. The write is refused as not
+/// applied, the writer keeps its seat and its segment, and the retry lands there.
+#[tokio::test]
+async fn a_write_that_finds_the_key_home_out_is_not_applied_and_costs_the_writer_no_recovery() {
+    let cell = Cell::new();
+    let (faults, mut writer) = faulted(&cell).await;
+    writer.apply_transaction(&put(1, 1, "before")).await.unwrap();
+    let before = writer.db_log.seat().unwrap().segment().id;
+
+    faults.inject(LogCall::Append, WriteError::Definite(Refusal::KeyUnavailable));
+    let refused = writer.apply_transaction(&put(2, 2, "refused")).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_log::errors::SEGMENT_KEY_UNAVAILABLE);
+    assert_eq!(refused.effect(), rtdb_value::error::OutcomeEffect::NotApplied);
+    assert!(!writer.seat.phase.recovering() && writer.seat.phase.serving().is_some());
+
+    let retried = writer.apply_transaction(&put(2, 2, "refused")).await.unwrap();
+    assert!(!retried.replayed, "nothing of the refused send was applied");
+    assert_eq!(writer.db_log.seat().unwrap().segment().id, before, "the retry needs no roll");
+    assert_eq!(visible_docs(&writer).await, 2);
+}
+
 #[tokio::test]
 async fn a_burst_batch_refused_before_anything_was_sent_is_sent_again_at_its_positions_and_every_write_commits() {
     let cell = Cell::new();

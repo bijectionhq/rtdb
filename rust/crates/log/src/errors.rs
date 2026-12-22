@@ -78,6 +78,9 @@ pub const APPEND_REFUSED: Code = Code::new("rtdb/append-refused", Kind::Busy(Bus
 /// A write the log refused, appending nothing, because its segment reached its lifetime: the writer rolls at once, and a
 /// retry lands on the fresh segment.
 pub const SEGMENT_EXPIRED: Code = Code::new("rtdb/segment-expired", Kind::Unavailable(UnavailableKind::SegmentExpired));
+/// A write the log refused before it sent anything, because the writer was idle and the key home does not give its segment
+/// key back. The writer keeps its segment, and the next write asks the key home again.
+pub const SEGMENT_KEY_UNAVAILABLE: Code = Code::new("rtdb/segment-key-unavailable", Kind::Busy(BusyKind::Busy));
 pub const SEGMENT_NEEDED: Code = Code::new("rtdb/segment-needed", Kind::Conflict(ConflictKind::Conflict));
 pub const TAIL_BEYOND_ROOT: Code = Code::new("rtdb/tail-beyond-root", Kind::Conflict(ConflictKind::Conflict));
 pub const UNKNOWN_DATABASE: Code = Code::new("rtdb/unknown-database", Kind::NotFound(NotFoundKind::NotFound));

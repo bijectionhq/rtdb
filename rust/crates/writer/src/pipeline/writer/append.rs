@@ -597,7 +597,7 @@ impl Authority {
                 return Sending::Sent(Sent { holds: true, landed: Box::pin(landed) });
             }
             Err(error) => {
-                if matches!(error, SegmentLogError::Expired | SegmentLogError::PastEnd { .. } | SegmentLogError::TooLarge { .. } | SegmentLogError::Full) {
+                if matches!(error, SegmentLogError::Expired | SegmentLogError::PastEnd { .. } | SegmentLogError::TooLarge { .. } | SegmentLogError::Full | SegmentLogError::KeyUnavailable) {
                     if let Some(ticket) = ticket { ticket.unsent(); }
                 }
                 return Sending::Refused(AttemptError::SegmentLog(error), batch);

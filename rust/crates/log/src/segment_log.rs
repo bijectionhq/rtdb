@@ -137,6 +137,10 @@ pub enum SegmentLogError {
     /// Definite: every member refused the sent batch and none can hold it. The writer signed the batch, so it rolls onto a
     /// fresh segment before it appends again, and is never withdrawn.
     Refused,
+    /// Definite: nothing was claimed or sent, because the writer let its segment key go while it was idle and the key home
+    /// did not give it back. The writer keeps its segment. [`SegmentLog::ready`] asks the key home once more, so the next
+    /// send needs no roll, which would need the key home too.
+    KeyUnavailable,
     /// No keeper accepted the proposed ceiling.
     WallAhead { wall_us: i64 },
     Conflict { head: Lsn },
@@ -2456,8 +2460,8 @@ pub fn log_error(error: Refusal) -> SegmentLogError {
         | Refusal::CursorExpired { .. }
         | Refusal::Exhausted
         | Refusal::Uncommitted { .. }
-        | Refusal::KeyUnavailable
         | Refusal::Unreachable => SegmentLogError::Unavailable,
+        Refusal::KeyUnavailable => SegmentLogError::KeyUnavailable,
     }
 }
 
@@ -2565,6 +2569,7 @@ pub fn segment_log_error(error: SegmentLogError) -> Anomaly {
         SegmentLogError::WallAhead { .. } | SegmentLogError::PastEnd { .. } => crate::errors::REFUSED_CONFLICT,
         SegmentLogError::Expired => crate::errors::SEGMENT_EXPIRED,
         SegmentLogError::Refused => crate::errors::APPEND_REFUSED,
+        SegmentLogError::KeyUnavailable => crate::errors::SEGMENT_KEY_UNAVAILABLE,
         SegmentLogError::Ended { split: true, .. } => return Anomaly::ended(),
         SegmentLogError::Ended { split: false, .. } => crate::errors::DATABASE_ENDED,
         SegmentLogError::Conflict { .. } => crate::errors::LOG_CONFLICT,
@@ -2610,6 +2615,15 @@ mod tests {
         assert_eq!(error.code, crate::errors::APPEND_REFUSED);
         assert_eq!(error.effect(), rtdb_value::error::OutcomeEffect::NotApplied);
         assert_eq!(AppendFailure::of(WriteError::Definite(Refusal::Busy)), AppendFailure::Definite(SegmentLogError::Unavailable));
+    }
+
+    #[test]
+    fn a_send_that_waits_for_the_segment_key_is_definite_and_names_no_lost_write() {
+        let refused = AppendFailure::of(WriteError::Definite(Refusal::KeyUnavailable));
+        assert_eq!(refused, AppendFailure::Definite(SegmentLogError::KeyUnavailable));
+        let error = segment_log_error(SegmentLogError::KeyUnavailable);
+        assert_eq!(error.code, crate::errors::SEGMENT_KEY_UNAVAILABLE);
+        assert_eq!(error.effect(), rtdb_value::error::OutcomeEffect::NotApplied);
     }
 
     #[derive(Default)]

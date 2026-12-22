@@ -58,7 +58,8 @@ pub(in crate::pipeline) async fn claim_head(
 impl AttemptFailureKind {
     fn of(error: &AttemptError) -> Self {
         match error {
-            AttemptError::BeforeAppend(_) => Self::Unsent,
+            // The writer waits for its segment key and keeps its seat. A recovery could roll, which needs the key home too.
+            AttemptError::BeforeAppend(_) | AttemptError::SegmentLog(SegmentLogError::KeyUnavailable) => Self::Unsent,
             // Logkeeper's contract: "Expired: nothing of this batch was appended; retry on a new segment at the same
             // position." A batch every member refused leaves the same: its writer signed that position and must reseal.
             AttemptError::SegmentLog(SegmentLogError::Expired | SegmentLogError::Refused) => Self::Expired,
@@ -732,6 +733,7 @@ mod tests {
             SegmentLogError::Fenced,
             SegmentLogError::Expired,
             SegmentLogError::Refused,
+            SegmentLogError::KeyUnavailable,
             SegmentLogError::PastEnd { last_allowed: Lsn(9), end: None },
             SegmentLogError::Unauthorized,
             SegmentLogError::Ended { size: Lsn(9), split: true },
