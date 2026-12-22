@@ -62,16 +62,14 @@ impl DisposalRunner {
                 let bytes = scope.read_control_record(&log.db, &head.annex, rtdb_log::head_annex::ControlKind::Terminal)
                     .await.map_err(log_error)?;
                 let (selected, held) = crate::lifecycle::pool_heads::decode_drop_envelope(&log.db, &head, &bytes)?;
+                use crate::lifecycle::{acts::DropEvidence, desk::DropScope};
+                // The End of an empty disputed segment names its incident too, and holds no batch.
+                if let DropEvidence::Named { scope: DropScope::Quarantined { evidence_digest, .. }, .. } = &selected {
+                    selected_incident = Some(*evidence_digest);
+                }
                 if let Some(batch) = held {
-                    use crate::lifecycle::{acts::DropEvidence, desk::DropScope};
                     let record = match &selected {
-                        DropEvidence::Named { record, scope, .. } => {
-                            if let DropScope::Quarantined { evidence_digest, .. } = scope {
-                                selected_incident = Some(*evidence_digest);
-                            }
-                            Some(record)
-                        }
-                        DropEvidence::Unbound { record } => Some(record),
+                        DropEvidence::Named { record, .. } | DropEvidence::Unbound { record } => Some(record),
                         DropEvidence::ForkDiscard { .. } => None,
                     };
                     let opener = self.databases.opener();

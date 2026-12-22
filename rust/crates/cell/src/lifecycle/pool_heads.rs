@@ -19,7 +19,7 @@ use std::sync::Arc;
 use bytes::Bytes;
 use logkeeper_contract::{
     BatchSeal, DbId, DbRef, EndCause, Ending, FeedKey, Head, HeadVersion, Lsn, Next, Refusal, RetireUnborn,
-    RetireUnbornOutcome, SealSends, SealSettlement, Sealed, SegmentRef, Versioned, WriteError,
+    RetireUnbornOutcome, SealSends, SealSettlement, Sealed, SegmentGenesis, SegmentRef, Versioned, WriteError,
 };
 use rtdb_cell_records::standing::errors::STANDING_STATE;
 use rtdb_log::terminal_memo::TerminalMemo;
@@ -143,9 +143,10 @@ pub(super) enum PreparedTerminal {
     Successor { predecessor: u64, evidence: rtdb_cell_records::records::TerminalSealEvidenceRecord },
     Drop { predecessor: u64, database: Db, cut: u64, evidence: super::acts::DropEvidence },
     HeldDrop { predecessor: u64, held: Vec<u8>, sent: Vec<u8>, evidence: DropEvidence },
-    /// An undisputed Drop sealed straight from `Hot` ([`only_ends`]). `held` is the last segment's final batch, or
-    /// `None` if nothing was appended to it.
-    HotDrop { predecessor: u64, database: Db, cut: u64, held: Option<Vec<u8>>, evidence: DropEvidence },
+    /// A Drop sealed straight from `Hot` at the end a keeper fence recovered: an undisputed one ([`only_ends`]), or one
+    /// of an incident that records no held batch, whose conflicting send is then `sent`. `held` is the last segment's
+    /// final batch, or `None` if nothing was appended to it. It never says which history of an incident was honest.
+    HotDrop { predecessor: u64, database: Db, cut: u64, held: Option<Vec<u8>>, sent: Option<Vec<u8>>, evidence: DropEvidence },
     Loss {
         predecessor: u64,
         database: Db,
@@ -189,10 +190,20 @@ pub(crate) fn decode_drop_envelope(address: &DbRef, head: &Versioned<Head>, byte
             }
             Ok((evidence, Some(batch)))
         }
-        (PreparedTerminal::HotDrop { predecessor, database, cut, held, evidence }, None, Some(last))
-            if database == db && predecessor.checked_add(1) == Some(head.version.0) && cut == end.0
-                && !matches!(&evidence, DropEvidence::Named { scope: DropScope::Quarantined { .. }, .. }) =>
+        (PreparedTerminal::HotDrop { predecessor, database, cut, held, sent, evidence }, None, Some(last))
+            if database == db && predecessor.checked_add(1) == Some(head.version.0) && cut == end.0 =>
         {
+            let selected_incident = match (&evidence, sent) {
+                (DropEvidence::Named { scope: DropScope::Quarantined { version, evidence_digest }, .. }, Some(sent)) => {
+                    let incident = rtdb_cell_records::records::QuarantineEvidenceRecord {
+                        database: db, genesis: last.bytes(), held: None, sent,
+                    };
+                    *version == predecessor && incident.digest() == *evidence_digest
+                }
+                (DropEvidence::Named { scope: DropScope::Quarantined { .. }, .. }, None) => false,
+                (_, sent) => sent.is_none(),
+            };
+            if !selected_incident { return Err(terminal_unsettled()); }
             let Some(held) = held else {
                 return if selected.is_none() && last.db == *address && *end == last.predecessor_end() {
                     Ok((evidence, None))
@@ -269,6 +280,12 @@ async fn fenced_tail(log: &DatabaseLog, db: Db, segment: &SegmentRef) -> Result<
         .filter(|batch| batch.last == end && batch.chain == chain)
         .ok_or_else(|| log_error(Refusal::Busy))?;
     Ok((end, Some(batch)))
+}
+
+fn seal_bytes(batch: BatchSeal) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    batch.put(&mut bytes);
+    bytes
 }
 
 fn terminal_unsettled() -> Anomaly {
@@ -463,7 +480,8 @@ impl PoolHeads {
         Ok(self.read(db).await?.is_some_and(|committed| committed.version() == version && only_ends(&committed.head)))
     }
 
-    /// Seals `db`'s Drop over its parked head. A quarantined head, and one that [`only_ends`], ends straight from `Hot`.
+    /// Seals `db`'s Drop over its parked head. A quarantined head, and one that [`only_ends`], ends straight from `Hot`:
+    /// at the incident's held batch, or at the end the keepers' fence recovers.
     pub(super) async fn drop_selected(&self, db: Db, version: u64, evidence: super::acts::DropEvidence) -> Result<SealOutcome> {
         let committed = self.expect(db, version).await?;
         let selected = DropScope::observed(version, &committed.standing);
@@ -483,11 +501,13 @@ impl PoolHeads {
                 if matches!(&evidence, DropEvidence::Named { .. }) =>
             {
                 let incident = self.records.read_quarantine_evidence(&self.cell, db, &evidence_digest).await?;
-                let held = incident.held.ok_or_else(|| rtdb_cell_records::standing::quarantined(db))?;
-                let batch = BatchSeal::decode(&held).ok_or_else(terminal_unsettled)?;
                 if genesis.db != log.db || genesis.bytes() != incident.genesis {
-                    return Err(head_moved(db, "the held segment is no longer current"));
+                    return Err(head_moved(db, "the disputed segment is no longer current"));
                 }
+                let Some(held) = incident.held else {
+                    return self.drop_disputed(db, &committed, genesis, incident.sent, evidence).await;
+                };
+                let batch = BatchSeal::decode(&held).ok_or_else(terminal_unsettled)?;
                 let segment = SegmentRef::new(genesis.clone());
                 let verified = log.segments.recovery_bound(&segment, &batch).await.map_err(log_error)?;
                 if verified != batch { return Err(terminal_unsettled()); }
@@ -495,18 +515,65 @@ impl PoolHeads {
             }
             (Head::Hot { genesis, .. }, DropScope::Ordinary) if only_ends(&committed.head) => {
                 let (through, batch) = fenced_tail(&log, db, &SegmentRef::new(genesis.clone())).await?;
-                let held = batch.map(|batch| {
-                    let mut bytes = Vec::new();
-                    batch.put(&mut bytes);
-                    bytes
-                });
-                (through, PreparedTerminal::HotDrop { predecessor: version, database: db, cut: through.0, held, evidence }, batch)
+                let held = batch.map(seal_bytes);
+                (through, PreparedTerminal::HotDrop { predecessor: version, database: db, cut: through.0, held, sent: None, evidence }, batch)
             }
             _ => return Err(not_parked(db)),
         };
         let envelope = encode_terminal(&prepared)?;
         let ended = self.seal(db, committed.head.version, rtdb_log::terminal::drop_seal(through), envelope, bound).await?;
         Ok(SealOutcome::Sealed { version: ended.version.0, lsn: through.0, writer_epoch: committed.writer_epoch })
+    }
+
+    /// Drops the current segment of an incident that records no held batch. The keepers fence it first, so nothing more
+    /// commits. The End then names the empty segment, or a batch that a quorum of fenced keepers holds as its last.
+    ///
+    /// The batches tried here are only guesses: Logkeeper counts the fenced keepers itself and refuses `InvalidFence`
+    /// before the head changes ([`DatabaseLog::seal_held_terminal_at`]). At any time at most one batch has that
+    /// quorum, and it follows every acknowledged record: two quorums share a keeper, and no keeper replaces a record.
+    /// Without one the Drop is refused and can be retried. No record is opened, and no root is built from this history.
+    async fn drop_disputed(
+        &self, db: Db, committed: &Committed, genesis: &SegmentGenesis, sent: Vec<u8>, evidence: DropEvidence,
+    ) -> Result<SealOutcome> {
+        let log = self.log(db);
+        let segment = SegmentRef::new(genesis.clone());
+        let empty = match log.maintenance.fence(&segment).await {
+            Ok(certificate) => {
+                rtdb_log::fenced_end(log.verifier.as_ref(), &segment, certificate)?.0 == genesis.predecessor_end()
+            }
+            // The keepers disagree about the last position, or one of them cannot take the longest history. A quorum
+            // may still hold one batch.
+            Err(WriteError::Unknown(_) | WriteError::Definite(Refusal::InvalidFence | Refusal::Equivocated { .. })) => false,
+            Err(WriteError::Definite(refusal)) => return Err(super::seats::seat_refused(db, refusal)),
+        };
+        let tails: Vec<Option<BatchSeal>> = if empty {
+            vec![None]
+        } else {
+            let latest = log.segments.latest_seal(&segment).await.ok().flatten();
+            let disputed = BatchSeal::decode(&sent)
+                .filter(|batch| batch.previous_last < batch.last && segment.signed(batch) && latest != Some(*batch));
+            [latest, disputed].into_iter().flatten().map(Some).collect()
+        };
+        for batch in tails {
+            let through = batch.map_or(genesis.predecessor_end(), |batch| batch.last);
+            let envelope = encode_terminal(&PreparedTerminal::HotDrop {
+                predecessor: committed.version(), database: db, cut: through.0,
+                held: batch.map(seal_bytes), sent: Some(sent.clone()), evidence: evidence.clone(),
+            })?;
+            let next = rtdb_log::terminal::drop_seal(through);
+            match seal_end(&log, db, committed.head.version, next, envelope, batch).await? {
+                Ok(ended) => {
+                    return Ok(SealOutcome::Sealed { version: ended.version.0, lsn: through.0, writer_epoch: committed.writer_epoch });
+                }
+                Err(Refusal::InvalidFence) if batch.is_some() => {}
+                Err(Refusal::HeadMoved { .. }) => {
+                    return Err(head_moved(db, "another seal won, or the predecessor no longer admits the End"));
+                }
+                Err(refusal) => return Err(log_error(refusal)),
+            }
+        }
+        Err(Anomaly::from_code(rtdb_log::errors::REFUSED_UNAVAILABLE,
+            format!("{db}: no quorum of fenced keepers was seen to hold one last batch of its disputed segment; the Drop can be retried")))
     }
 
     /// `(version, position, standing)` of `db`'s committed head; an unborn database answers the
@@ -1042,34 +1109,80 @@ mod tests {
         }
     }
 
+    /// The system's entropy, keeping every 32-byte draw. A segment's writer key is one of them, so a test can sign as
+    /// its second holder.
+    #[derive(Default)]
+    struct RecordedDraws(std::sync::Mutex<Vec<[u8; 32]>>);
+
+    impl logkeeper_contract::effects::Entropy for RecordedDraws {
+        fn fill_bytes(&self, dest: &mut [u8]) -> std::result::Result<(), logkeeper_contract::effects::EntropyFailed> {
+            rtdb_effects::system::effects().entropy().fill_bytes(dest)?;
+            if let Ok(draw) = <[u8; 32]>::try_from(&*dest) { self.0.lock().unwrap().push(draw); }
+            Ok(())
+        }
+    }
+
+    /// One pool's three keepers and its registers, which several nodes open.
+    struct World {
+        cell: logkeeper_contract::CellId,
+        pool: logkeeper_contract::PoolId,
+        keepers: logkeeper_testkit::MemoryKeepers,
+        store: Arc<DelayedPut>,
+        keys: Arc<logkeeper_testkit::MemorySegmentKeys>,
+        draws: Arc<RecordedDraws>,
+    }
+
+    impl World {
+        fn new() -> Self {
+            let cell = logkeeper_contract::CellId::new("cell").unwrap();
+            Self {
+                keepers: logkeeper_testkit::MemoryKeepers::new(3, 3, 1_000).in_cell(cell.clone()).unwrap(),
+                cell,
+                pool: logkeeper_testkit::test_pool("pool"),
+                store: Arc::new(DelayedPut {
+                    inner: logkeeper::MemoryRegisters::new(), armed: Default::default(), held: Default::default(),
+                    lose_after_apply: Default::default(),
+                }),
+                keys: Arc::new(logkeeper_testkit::MemorySegmentKeys::new()),
+                draws: Arc::default(),
+            }
+        }
+
+        /// The pool's log as `node` opens it.
+        fn log(&self, node: u8) -> PoolLog {
+            use logkeeper_contract::{NoRoots, NodeId, Scope};
+            use rtdb_log::keeper::{KeeperBoundary, LogTier, Placement};
+
+            let port = self.keepers.port([node; 32], NodeId(node.into()), self.cell.clone(), self.pool.clone());
+            let mut ports = rtdb_log::keeper::node_ports(&rtdb_effects::system::effects());
+            ports.entropy = self.draws.clone();
+            let tier = LogTier::new(
+                KeeperBoundary::standard(port, Placement::Static(self.keepers.members())),
+                self.store.clone(), self.cell.clone(), self.pool.clone(), 1_000,
+                logkeeper::LogConfig::new(std::time::Duration::from_secs(1)), self.keepers.identities(),
+                self.keys.clone(), Arc::new(NoRoots), ports,
+            ).unwrap();
+            let scope = Scope { cell: self.cell.clone(), pool: self.pool.clone() };
+            PoolLog::new(tier.log().unwrap(), self.keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, scope)
+                .with_scoped_heads(tier.scoped_heads())
+        }
+
+        /// The writer key of `segment`, as whoever stole it would hold it.
+        fn writer_key(&self, segment: &SegmentRef) -> Arc<logkeeper_contract::Signer> {
+            self.draws.0.lock().unwrap().iter().map(logkeeper_contract::Signer::from_seed)
+                .find(|signer| signer.public_key() == segment.genesis.segment_key)
+                .map(Arc::new).expect("the segment's writer key was drawn here")
+        }
+    }
+
     /// A born, parked database over a [`DelayedPut`] store, with its next head put armed.
     async fn delayed_end() -> (Arc<DelayedPut>, Db, DatabaseLog, HeadVersion, Arc<logkeeper_testkit::MemorySegmentKeys>) {
-        use logkeeper_contract::{CellId, NoRoots, NodeId, Scope};
-        use logkeeper_testkit::{MemoryKeepers, MemorySegmentKeys};
-        use rtdb_log::keeper::{KeeperBoundary, LogTier, Placement};
-
-        let cell = CellId::new("cell").unwrap();
-        let pool = logkeeper_testkit::test_pool("pool");
-        let keepers = MemoryKeepers::new(3, 3, 1_000).in_cell(cell.clone()).unwrap();
-        let store = Arc::new(DelayedPut {
-            inner: logkeeper::MemoryRegisters::new(), armed: Default::default(), held: Default::default(),
-            lose_after_apply: Default::default(),
-        });
-        let keys = Arc::new(MemorySegmentKeys::new());
-        let tier = LogTier::new(
-            KeeperBoundary::standard(keepers.port([1; 32], NodeId(1), cell.clone(), pool.clone()), Placement::Static(keepers.members())),
-            store.clone(), cell.clone(), pool.clone(), 1_000,
-            logkeeper::LogConfig::new(std::time::Duration::from_secs(1)), keepers.identities(),
-            keys.clone(), Arc::new(NoRoots),
-            rtdb_log::keeper::node_ports(&rtdb_effects::system::effects()),
-        ).unwrap();
+        let world = World::new();
         let db = Db(uuid::Uuid::from_u128(21));
-        let log = PoolLog::new(tier.log().unwrap(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, Scope { cell, pool })
-            .with_scoped_heads(tier.scoped_heads())
-            .database(db.0);
+        let log = world.log(1).database(db.0);
         let born = log.create(Bytes::new()).await.unwrap();
-        *store.armed.lock().unwrap() = Some(logkeeper::head_key(&log.db));
-        (store, db, log, born.version, keys)
+        *world.store.armed.lock().unwrap() = Some(logkeeper::head_key(&log.db));
+        (world.store, db, log, born.version, world.keys)
     }
 
     #[tokio::test(start_paused = true)]
@@ -1089,23 +1202,26 @@ mod tests {
         async fn of(&self, _: &Pool) -> Result<PoolLog> { Ok(self.0.clone()) }
     }
 
-    /// Commits one frame at each of positions 1 and 2, and answers the two batch seals.
-    async fn commit_two_frames(writer: &dyn logkeeper_contract::Writer) -> Vec<Vec<u8>> {
-        use logkeeper_contract::Record;
+    fn frame(writer: &dyn logkeeper_contract::Writer, position: u64) -> logkeeper_contract::Record {
         use rtdb_history::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening};
         use rtdb_log::segment_log::commitment::StoredFrame;
         use rtdb_value::timestamp::Timestamp;
 
+        let header = FrameHeader::Continuing(ContinuingHeader {
+            segment: writer.segment().id, idle_rounds: Vec::new(), time: ContinuingTime::Committed(Timestamp(position as i64)),
+            coordinates: FrameCoordinates::aligned(0), digest: [3; 32], commitment: None,
+        });
+        let opening = FrameOpening { header, record_leaf: [7; 32] };
+        let commit = opening.commitment().unwrap();
+        let stored = StoredFrame { opening, ciphertext: b"record" }.encode().unwrap();
+        logkeeper_contract::Record::plain(stored, commit)
+    }
+
+    /// Commits one frame at each of positions 1 and 2, and answers the two batch seals.
+    async fn commit_two_frames(writer: &dyn logkeeper_contract::Writer) -> Vec<Vec<u8>> {
         let mut seals = Vec::new();
         for position in 1..=2 {
-            let header = FrameHeader::Continuing(ContinuingHeader {
-                segment: writer.segment().id, idle_rounds: Vec::new(), time: ContinuingTime::Committed(Timestamp(position as i64)),
-                coordinates: FrameCoordinates::aligned(0), digest: [3; 32], commitment: None,
-            });
-            let opening = FrameOpening { header, record_leaf: [7; 32] };
-            let commit = opening.commitment().unwrap();
-            let stored = StoredFrame { opening, ciphertext: b"record" }.encode().unwrap();
-            writer.send(Lsn(position), vec![Record::plain(stored, commit)]).unwrap().await.unwrap();
+            writer.send(Lsn(position), vec![frame(writer, position)]).unwrap().await.unwrap();
             let mut bytes = Vec::new();
             writer.committed_seal(Lsn(position)).unwrap().put(&mut bytes);
             seals.push(bytes);
@@ -1264,6 +1380,270 @@ mod tests {
                 .await.unwrap().unwrap();
             assert_eq!(ended.certified_from(), Some(Lsn(1)));
         }
+    }
+
+    /// A database quarantined by an incident that records no held batch, as `node` 1 sees it.
+    struct Disputed {
+        world: World,
+        db: Db,
+        log: DatabaseLog,
+        records: rtdb_cell_records::records::ControlRecords,
+        segment: SegmentRef,
+        incident: rtdb_cell_records::records::QuarantineEvidenceRecord,
+        version: u64,
+    }
+
+    /// A database with a hot segment and its writer.
+    async fn hot() -> (World, Db, DatabaseLog, Box<dyn logkeeper_contract::Writer>) {
+        let world = World::new();
+        let db = Db(uuid::Uuid::from_u128(21));
+        let log = world.log(1).database(db.0);
+        let born = log.create(Bytes::new()).await.unwrap();
+        let Sealed::Hot { writer, .. } = log.seal_hot_at(born.version).await.unwrap() else { panic!() };
+        (world, db, log, writer)
+    }
+
+    impl Disputed {
+        async fn record(world: World, db: Db, log: DatabaseLog, segment: SegmentRef, sent: Vec<u8>) -> Self {
+            let records = rtdb_cell_records::registers::Registers::in_memory().control_records();
+            let incident = rtdb_cell_records::records::QuarantineEvidenceRecord {
+                database: db, genesis: segment.genesis.bytes(), held: None, sent,
+            };
+            let evidence_digest = incident.digest();
+            let key = records.quarantine_evidence_key(&Cell::new("cell"), db, &evidence_digest).unwrap();
+            records.quarantine_evidence().create(&key, &incident).await.unwrap().applied().unwrap();
+            let mut disputed = Self { world, db, log, records, segment, incident, version: 0 };
+            let heads = disputed.heads(1);
+            heads.record_quarantine(db, rtdb_cell_records::standing::Quarantine { evidence_digest, verified_through: None })
+                .await.unwrap();
+            disputed.version = heads.read(db).await.unwrap().unwrap().version();
+            disputed
+        }
+
+        fn heads(&self, node: u8) -> PoolHeads {
+            let log = self.world.log(node);
+            PoolHeads::new(Cell::new("cell"), Pool::new("pool"), log.clone(), Arc::new(Local(log)), self.records.clone())
+        }
+
+        fn drop_record(unreadable_by_micros: i64) -> rtdb_cell_records::records::DropRecord {
+            rtdb_cell_records::records::DropRecord { unreadable_by_micros, origin: Default::default() }
+        }
+
+        fn evidence(&self, record: rtdb_cell_records::records::DropRecord) -> DropEvidence {
+            DropEvidence::Named {
+                name: rtdb_cell_records::name::DatabaseName::parse("orders").unwrap(), record,
+                scope: DropScope::Quarantined { version: self.version, evidence_digest: self.incident.digest() },
+            }
+        }
+
+        /// Longer than the keepers wait for a silent writer.
+        async fn silence() { tokio::time::sleep(std::time::Duration::from_secs(3)).await; }
+
+        async fn head_version(&self) -> u64 { self.log.head().await.unwrap().version.0 }
+
+        /// The committed End, its stored envelope and the final batch it names.
+        async fn selected(&self) -> (Versioned<Head>, Bytes, Option<BatchSeal>) {
+            let head = self.log.head().await.unwrap();
+            assert_eq!(head.version.0, self.version + 1);
+            let bytes = self.log.scoped_heads.as_ref().unwrap().read_control_record(
+                &self.log.db, &head.annex, rtdb_log::head_annex::ControlKind::Terminal,
+            ).await.unwrap();
+            let (_, batch) = decode_drop_envelope(&self.log.db, &head, &bytes).unwrap();
+            (head, bytes, batch)
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_drop_without_a_held_batch_ends_at_the_fenced_tail_and_binds_its_incident() {
+        use rtdb_log::ended::{EndWitness, LogEnded};
+
+        for reply in ["arrives", "is lost after the End applied", "is lost before a delayed End applied"] {
+            let (world, db, log, writer) = hot().await;
+            let segment = writer.segment().clone();
+            let seals = commit_two_frames(writer.as_ref()).await;
+            drop(writer);
+            let disputed = Disputed::record(world, db, log, segment, seals[0].clone()).await;
+            let record = Disputed::drop_record(77);
+            let evidence = disputed.evidence(record.clone());
+            Disputed::silence().await;
+            let key = Some(logkeeper::head_key(&disputed.log.db));
+            match reply {
+                "arrives" => {}
+                "is lost after the End applied" => *disputed.world.store.lose_after_apply.lock().unwrap() = key,
+                _ => *disputed.world.store.armed.lock().unwrap() = key,
+            }
+            let heads = disputed.heads(1);
+            heads.drop_selected(db, disputed.version, evidence.clone()).await.unwrap();
+            assert!(disputed.world.store.held.lock().unwrap().is_none(), "the reply {reply}");
+
+            let (head, bytes, batch) = disputed.selected().await;
+            assert_eq!(heads.selected_drop(db, head.version.0).await.unwrap(), evidence);
+            assert!(matches!(&head.value, Head::End { root: None, .. }), "no root is built from the disputed history");
+            let batch = batch.unwrap();
+            assert!(batch.reseals(&BatchSeal::decode(&seals[1]).unwrap()));
+
+            for tamper in ["sent", "no sent", "held", "digest", "version"] {
+                let mut replaced: PreparedTerminal = serde_json::from_slice(&bytes).unwrap();
+                let PreparedTerminal::HotDrop { sent, held, evidence, .. } = &mut replaced else { panic!() };
+                let DropEvidence::Named { scope: DropScope::Quarantined { version, evidence_digest }, .. } = evidence
+                    else { panic!() };
+                match tamper {
+                    "sent" => *sent = Some(seals[1].clone()),
+                    "no sent" => *sent = None,
+                    "held" => *held = Some(seals[0].clone()),
+                    "digest" => *evidence_digest = [9; 32],
+                    _ => *version -= 1,
+                }
+                let replaced = encode_terminal(&replaced).unwrap();
+                assert!(decode_drop_envelope(&disputed.log.db, &head, &replaced).is_err(), "{tamper}");
+            }
+
+            disputed.records.record_drop(&Pool::new("pool"), db, &record).await.unwrap();
+            let ended = LogEnded::checked(db.0, EndWitness::Drop(&head.value)).unwrap();
+            let ended = crate::disposal::published_held_tail(
+                &disputed.records, &Pool::new("pool"), Some(&record), ended, &disputed.log, &head, &batch,
+            ).await.unwrap().unwrap();
+            assert_eq!(ended.certified_from(), Some(Lsn(1)));
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_drop_without_a_held_batch_ends_an_empty_disputed_segment() {
+        let (world, db, log, writer) = hot().await;
+        let segment = writer.segment().clone();
+        drop(writer);
+        let disputed = Disputed::record(world, db, log, segment, vec![3]).await;
+        Disputed::silence().await;
+        disputed.heads(1).drop_selected(db, disputed.version, disputed.evidence(Disputed::drop_record(77))).await.unwrap();
+        let (head, _, batch) = disputed.selected().await;
+        assert_eq!((head.value.recorded(), batch), (disputed.segment.genesis.predecessor_end(), None));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn another_node_finishes_a_disputed_drop_that_stopped_after_its_fence() {
+        let (world, db, log, writer) = hot().await;
+        let segment = writer.segment().clone();
+        let seals = commit_two_frames(writer.as_ref()).await;
+        drop(writer);
+        let disputed = Disputed::record(world, db, log, segment, seals[0].clone()).await;
+        Disputed::silence().await;
+        disputed.log.maintenance.fence(&disputed.segment).await.unwrap();
+        assert_eq!(disputed.head_version().await, disputed.version, "a fence alone ends nothing");
+
+        disputed.heads(2).drop_selected(db, disputed.version, disputed.evidence(Disputed::drop_record(77))).await.unwrap();
+        assert_eq!(disputed.selected().await.2.unwrap().last, Lsn(2));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn two_concurrent_disputed_drops_commit_one_end() {
+        let (world, db, log, writer) = hot().await;
+        let segment = writer.segment().clone();
+        let seals = commit_two_frames(writer.as_ref()).await;
+        drop(writer);
+        let disputed = Disputed::record(world, db, log, segment, seals[0].clone()).await;
+        Disputed::silence().await;
+        let (first, second) = (disputed.heads(1), disputed.heads(2));
+        let orders = [77, 78].map(|micros| disputed.evidence(Disputed::drop_record(micros)));
+        let (one, two) = tokio::join!(
+            first.drop_selected(db, disputed.version, orders[0].clone()),
+            second.drop_selected(db, disputed.version, orders[1].clone()),
+        );
+        let (winner, refused) = match (one, two) {
+            (Ok(_), Err(refused)) => (&orders[0], refused),
+            (Err(refused), Ok(_)) => (&orders[1], refused),
+            _ => panic!("exactly one Drop commits"),
+        };
+        assert_eq!(refused.code, rtdb_log::errors::HEAD_MOVED);
+        let (head, ..) = disputed.selected().await;
+        assert_eq!(first.selected_drop(db, head.version.0).await.unwrap(), *winner);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_disputed_drop_refuses_a_live_writer_and_any_other_incident_version_or_epoch() {
+        let (world, db, log, writer) = hot().await;
+        let segment = writer.segment().clone();
+        let seals = commit_two_frames(writer.as_ref()).await;
+        let disputed = Disputed::record(world, db, log, segment, seals[0].clone()).await;
+        let heads = disputed.heads(2);
+        let evidence = disputed.evidence(Disputed::drop_record(77));
+
+        let live = heads.drop_selected(db, disputed.version, evidence.clone()).await.unwrap_err();
+        assert_eq!(live.code, rtdb_cell_records::errors::WRITER_NOT_SILENT);
+        assert_eq!(disputed.head_version().await, disputed.version);
+        drop(writer);
+        Disputed::silence().await;
+
+        let mut other = evidence.clone();
+        let DropEvidence::Named { scope: DropScope::Quarantined { evidence_digest, .. }, .. } = &mut other else { panic!() };
+        *evidence_digest = [9; 32];
+        let refused = heads.drop_selected(db, disputed.version, other).await.unwrap_err();
+        assert_eq!(refused.code.name, rtdb_value::error::WRITER_QUARANTINED);
+
+        let stale = heads.drop_selected(db, disputed.version - 1, evidence.clone()).await.unwrap_err();
+        assert_eq!(stale.code, rtdb_log::errors::HEAD_MOVED);
+
+        let mut retired = Disputed::drop_record(77);
+        retired.origin.scope_epoch = Some(heads.read(db).await.unwrap().unwrap().writer_epoch + 1);
+        let retired = heads.drop_selected(db, disputed.version, disputed.evidence(retired)).await.unwrap_err();
+        assert_eq!(retired.code, rtdb_log::errors::HEAD_MOVED);
+        assert_eq!(disputed.head_version().await, disputed.version);
+
+        heads.drop_selected(db, disputed.version, evidence).await.unwrap();
+    }
+
+    /// Keeper 1 holds the stolen key's batch and keepers 2 and 3 the writer's, over the same two records. While keeper 3
+    /// is down no batch has a quorum, so nothing says where the log ends.
+    #[tokio::test(start_paused = true)]
+    async fn a_disputed_drop_waits_until_one_batch_has_a_fenced_quorum() {
+        use logkeeper_contract::KeeperId;
+
+        let (world, db, log, writer) = hot().await;
+        let segment = writer.segment().clone();
+        world.keepers.forge_appends(segment.id, world.writer_key(&segment), &[KeeperId(1)]);
+        writer.send(Lsn(1), vec![frame(writer.as_ref(), 1), frame(writer.as_ref(), 2)]).unwrap().await.unwrap();
+        let honest = writer.committed_seal(Lsn(2)).unwrap();
+        drop(writer);
+        let disputed = Disputed::record(world, db, log, segment, seal_bytes(honest)).await;
+        Disputed::silence().await;
+        let heads = disputed.heads(1);
+        let evidence = disputed.evidence(Disputed::drop_record(77));
+
+        disputed.world.keepers.stop(KeeperId(3));
+        let split = heads.drop_selected(db, disputed.version, evidence.clone()).await.unwrap_err();
+        assert_eq!(split.code, rtdb_log::errors::REFUSED_UNAVAILABLE);
+        assert_eq!(disputed.head_version().await, disputed.version);
+
+        disputed.world.keepers.restart(KeeperId(3));
+        Disputed::silence().await;
+        heads.drop_selected(db, disputed.version, evidence).await.unwrap();
+        assert!(disputed.selected().await.2.unwrap().reseals(&honest));
+    }
+
+    /// The stolen key's batch reached the quorum. The End names it, and the incident still names the writer's send.
+    #[tokio::test(start_paused = true)]
+    async fn a_disputed_drop_ends_at_the_quorum_batch_even_when_the_writer_did_not_send_it() {
+        use logkeeper_contract::{KeeperId, UnknownCause};
+
+        let (world, db, log, writer) = hot().await;
+        let segment = writer.segment().clone();
+        world.keepers.forge_appends(segment.id, world.writer_key(&segment), &[KeeperId(1), KeeperId(2)]);
+        let refused = writer.send(Lsn(1), vec![frame(writer.as_ref(), 1), frame(writer.as_ref(), 2)]).unwrap().await.unwrap_err();
+        let sent = match refused {
+            WriteError::Definite(Refusal::Equivocated { sent, .. }) => *sent,
+            WriteError::Unknown(unknown) => match unknown.cause {
+                UnknownCause::Equivocated { sent, .. } => *sent,
+                cause => panic!("expected an equivocation, got {cause:?}"),
+            },
+            other => panic!("expected an equivocation, got {other:?}"),
+        };
+        drop(writer);
+        let disputed = Disputed::record(world, db, log, segment, seal_bytes(sent)).await;
+        disputed.world.keepers.stop(KeeperId(3));
+        Disputed::silence().await;
+        disputed.heads(1).drop_selected(db, disputed.version, disputed.evidence(Disputed::drop_record(77))).await.unwrap();
+        let batch = disputed.selected().await.2.unwrap();
+        assert_eq!((batch.previous_last, batch.last), (Lsn(1), Lsn(2)));
+        assert!(!batch.reseals(&sent));
     }
 
     fn act(expected: HeadVersion, name: &str) -> Bytes {

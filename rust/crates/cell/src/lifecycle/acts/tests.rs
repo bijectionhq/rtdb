@@ -1013,6 +1013,21 @@ async fn accepting_a_quarantine_verifies_the_held_bound_installs_its_successor_t
     assert!(trace.events.lock().is_empty(), "a retry after the clearance replays it");
 }
 
+/// An incident without a held batch can be dropped. No seal clears it, not even the send it records.
+#[tokio::test]
+async fn no_seal_clears_an_incident_that_records_no_held_batch() {
+    let db = Db(Uuid::from_u128(58));
+    let evidence = QuarantineEvidenceRecord { held: None, ..quarantine_evidence(db) };
+    let (trace, acts, _) = quarantined_harness(&evidence).await;
+    *trace.verified_bound.lock() = Some(10);
+    for seal in [Vec::new(), vec![2], evidence.sent.clone()] {
+        let refused = acts.act(LifecycleAct::ClearQuarantine { name: name("orders"), db, seal }).await.unwrap_err();
+        assert_eq!(refused.code.name, rtdb_value::error::WRITER_QUARANTINED);
+    }
+    assert!(trace.events.lock().is_empty());
+    assert!(trace.standing.lock().2.is_quarantined());
+}
+
 #[tokio::test]
 async fn lost_roll_reply_reopens_the_installed_revision_before_clearance() {
     let db = Db(Uuid::from_u128(57));

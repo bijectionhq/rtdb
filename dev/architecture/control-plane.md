@@ -1377,6 +1377,12 @@ A lost reply leaves quarantine in force until a fresh observation authenticates 
 Clearance spends only the checked successor revision with unchanged standing.
 A second replacement, even with identical standing, invalidates that decision.
 Drop has its own selected envelope over a parked predecessor.
+An incident can record no held seal, because no keeper returned one.
+Such an incident cannot be cleared, and it can be dropped.
+`PoolHeads::drop_disputed` fences the segment, then asks Logkeeper to end it empty or at a batch that a fenced quorum holds as its last.
+Logkeeper counts those keepers itself, so a wrong guess is refused before the head changes.
+No record is opened and no root is built from the disputed history.
+If no batch has that quorum the Drop is refused and can be retried.
 A rootless Hot end authorizes disposal only through a `HeldDrop` or `HotDrop` envelope that matches it.
 Incident records remain until storage disposal and are enumerated once under the database prefix before deletion.
 
@@ -1389,7 +1395,7 @@ No larger reserve helps, because the segment installed by the last admitted roll
 Drop therefore ends that head directly.
 `NodeHeads` tries the Park first, so a head that can park still ends with its root.
 `PoolHeads::drop_selected` then fences the segment, reads the batch that ends at the recovered cut and selects a `HotDrop` envelope in the same End CAS.
-Only a head version that admits no Hot install allows this.
+For an undisputed database, only a head version that admits no Hot install allows this.
 A writer that this node still holds keeps the head for another Park, unless its Park was refused `rtdb/log-exhausted` because the roll it needs does not fit.
 A Park that fails after it released its writer leaves no writer that could be seated again, so the same Drop then ends the head directly.
 A segment without a fence quorum still needs a declared loss.

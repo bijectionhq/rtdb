@@ -1183,6 +1183,7 @@ rule EquivocationQuarantinesDatabase {
     -- A distinct quorum fenced on that batch supplies the certificate without repairing any minority suffix.
     -- A quorum containing the batch only as an earlier prefix cannot certify its retirement at that position.
     -- Keeper equivocation withdraws the writer and durably quarantines the database until resolved through a verified held seal chain or explicit drop.
+    -- An incident without a held seal is resolved only by an explicit drop, at the empty segment or at a batch a fenced quorum holds as its last.
     when: EquivocationDetected(log, seat)
     requires: seat.segment == log.active_segment.segment
 

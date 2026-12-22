@@ -31,7 +31,11 @@ Every push to `main` is preceded by a manual `dev/check-static.sh` run.
   RTDB records the keeper-verified held chain, quarantines the database before ordinary recovery, and can accept an exact fenced end or terminally drop the database without replay.
   The bounded Hot seal selects only an exact fenced quorum and refuses a prefix-only quorum or an intervening replacement.
   The rootless Drop source selects the exact incident with a keeper-fenced terminal cut and checks the published Drop before fresh admission.
-  No authority is produced for absent held evidence, insufficient matching keepers, unreadable openings or a gap before that segment.
+  Absent held evidence gives authority to delete and none to clear.
+  That Drop fences the segment and ends it empty, or at a batch that a fenced quorum holds as its last.
+  No authority is produced for insufficient matching keepers, unreadable openings or a gap before that segment.
+  Two keepers that hold different last batches at the same position, with the third below it, leave no such batch.
+  That Drop is refused on every retry, because Logkeeper repairs no lagging keeper toward a chosen batch.
   Qualify the selected-CAS and publication interruption cuts, replay-free generation coverage, journal restart after key loss and disagreement between key homes.
   The incident does not identify which writer was honest or prove physical deletion.
   Exercise distinct incident digests, conflicting tips, signed higher commits, lost installation replies and repeated replacement before qualification.
@@ -1903,6 +1907,17 @@ Written, not run (no cargo, no terraform under the owner rule):
   `a_drop_ends_a_hot_head_that_no_node_can_seat_or_park` and the two `held_drop_reopens_*` tests, and the shell gate with
   `terminal-successor`, `standing`, `drop-deadline` and `seal-evidence`.
   No test covers a temporary Park error at the last versions.
+
+- fix(cell): a Drop ends a quarantined database whose incident records no held batch.
+  Unbuilt and unrun. `HotDrop` gains `sent`, a hard cutover.
+  Owes `cargo test --locked -p rtdb-cell`, including `a_drop_without_a_held_batch_ends_at_the_fenced_tail_and_binds_its_incident`,
+  `a_drop_without_a_held_batch_ends_an_empty_disputed_segment`, `another_node_finishes_a_disputed_drop_that_stopped_after_its_fence`,
+  `two_concurrent_disputed_drops_commit_one_end`, `a_disputed_drop_refuses_a_live_writer_and_any_other_incident_version_or_epoch`,
+  `a_disputed_drop_waits_until_one_batch_has_a_fenced_quorum`, `a_disputed_drop_ends_at_the_quorum_batch_even_when_the_writer_did_not_send_it`,
+  `no_seal_clears_an_incident_that_records_no_held_batch`, `a_quarantined_drop_waits_while_an_instance_its_database_issued_stands`
+  and the existing `held_drop_reopens_*` tests, whose fixture changed.
+  Owes the shell gate with `terminal-successor`, `standing`, `drop-deadline` and `seal-evidence`.
+  No test covers disposal of an empty disputed segment, or keepers that hold different chains at one position.
 
 - verify(lean): the Logkeeper-backed backend consumes one exact request per served step and serves above RTDB's checkpoint floor.
   Owes: Lean `RTDB.System.Compose.LogkeeperJournal` (Serves/Moves case patterns, `journal_step` omega over `min`, `reachable`/`floor_mono` through `Next.log_project`, `headFresh` via `t2i_fresh_read_covers_acks`) and `RTDB.Log.Logkeeper.journal_eq_view`; Bijection's port onto the new `Service` state and `Act` labels.

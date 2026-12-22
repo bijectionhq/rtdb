@@ -1515,7 +1515,7 @@ rule DropAndLossSelectOriginalEvidence {
     -- Its envelope binds the predecessor, database, cut and the last segment's final batch, or no batch when that segment is empty.
     -- Any other failed Park that leaves its writer held returns its error for a retry, and another node's writer that the keepers still hear keeps the Drop for its own node.
     -- The direct End carries no root, so disposal certifies the last segment from that batch and needs stored coverage for every earlier generation.
-    -- Without a fence quorum the head has no Drop, and only a declared loss can end it.
+    -- Without a fence quorum such an undisputed head has no Drop, and only a declared loss can end it.
     -- Suspend, Restore, Move, a successor seal and a split need the parked root and stay refused on such a head.
     -- A Drop that finds its End already selected completes its post-seal steps under the same held database turn.
     -- A declared loss selects the admitted operator evidence and original successor birth in the exact End CAS after the keeper's quorum-loss decision.
@@ -1573,12 +1573,19 @@ rule ClearQuarantineRollsDirectlyWithoutWriter {
     -- The verified revision selects a fresh Hot CAS or an already installed direct continuation after reply loss.
     -- Any other revision at selection or a later roll before the clearance reread refuses even with identical standing.
     -- Clearance requires both the installed revision and the full verified standing.
+    -- An incident that records no held batch is never cleared: no submitted seal matches it.
     -- Clearance and a recovery roll alone never authorize disposal.
     -- A parked Drop retains its root and binds its predecessor.
     -- A quarantined operator Drop fixes the observed revision and incident digest in its authenticated plan.
     -- From Hot it opens that database's immutable evidence and requires the current genesis and exact held batch corroborated by keepers.
+    -- When the incident records no held batch, that Drop first fences the current segment.
+    -- It then ends the segment empty, or at a batch that a quorum of fenced keepers holds as its last.
+    -- At any time at most one batch has that quorum, and it follows every acknowledged record, because keepers replace no record.
+    -- That End says where the log ends and never which writer was honest.
+    -- Without such a batch, or while the keepers still hear a writer, the Drop is refused and the head is unchanged.
+    -- Its envelope binds the predecessor, database, cut, final batch and conflicting send, and reopens only the incident without a held batch.
     -- The empty-memo End selects the incident bytes and original Drop in its exact predecessor CAS without seating, parking or replay.
-    -- Reopen the incident from the selected last genesis, database, held and sent bytes.
+    -- Reopen the incident from the selected last genesis, database, sent bytes and any held bytes it recorded.
     -- Require the complete held seal in the installed End and the signed terminal fence at its chain.
     -- The pool watch carries that seal as Exact with the genesis, and carries a genesis alone as Covering.
     -- A cursor cannot supply the private incident or authorize disposal.

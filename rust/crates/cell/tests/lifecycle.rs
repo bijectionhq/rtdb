@@ -293,6 +293,42 @@ async fn a_drop_waits_while_an_instance_its_database_issued_stands() {
     assert!(matches!(outcome, LifecycleOutcome::Dropped { database, .. } if database == db));
 }
 
+/// The hold refuses the Drop of a quarantined database before anything of it is fenced or sealed.
+#[tokio::test]
+async fn a_quarantined_drop_waits_while_an_instance_its_database_issued_stands() {
+    use rtdb_cell::lifecycle::acts::SealOp;
+    use rtdb_cell_records::{records::QuarantineEvidenceRecord, standing::Quarantine};
+    use rtdb_format::log_record::scope::FreezeAttempt;
+    use rtdb_lineage::{lineage::hold_fence::HoldFence, lineage::hold_fence::HoldOpen};
+
+    let registers = registers();
+    let storage = Arc::new(FakeStorage::default());
+    let p = pool("p");
+    let x = ScopedLogs::new().node(&registers, &storage, vec![p.clone()], "x", key(1));
+    let db = created(&registers, &x, "n").await;
+    assert_eq!(x.wake(db).await.expect("wake"), Outcome::Writing { db });
+    let store = storage.unit_store();
+    let attempt = FreezeAttempt { coordinator: HOME_OWNER, epoch: 1, h: 0 };
+    let hold = HoldFence::hold(db.0, db.0, [2; 32], attempt, Default::default());
+    let HoldOpen::Opened(_) = hold.open_hold(&store, Vec::new(), None, None, || 0).await.unwrap() else { panic!("the instance opens") };
+
+    let Head::Hot { genesis, .. } = head(&x.log, db).await.value else { panic!("a writing database is hot") };
+    let incident = QuarantineEvidenceRecord { database: db, genesis: genesis.bytes(), held: None, sent: vec![3] };
+    let evidence_digest = incident.digest();
+    let records = x.acts.records();
+    let at = records.quarantine_evidence_key(x.acts.cell(), db, &evidence_digest).unwrap();
+    records.quarantine_evidence().create(&at, &incident).await.unwrap();
+    let mark = Quarantine { evidence_digest, verified_through: None };
+    x.acts.heads().apply_seal(db, SealOp::RecordQuarantine { mark }).await.expect("quarantine");
+    let quarantined = head(&x.log, db).await;
+
+    let record = DropRecord { unreadable_by_micros: wall_millis() * 1_000 + 60_000_000, origin: Default::default() };
+    let scope = DropScope::Quarantined { version: quarantined.version.0, evidence_digest };
+    let refused = x.acts.drop_database(db, &DatabaseName::parse("n").unwrap(), record, scope).await.expect_err("End with a live instance");
+    assert!(refused.message.as_deref().is_some_and(|message| message.starts_with("hold-draining")), "{refused:?}");
+    assert_eq!(head(&x.log, db).await, quarantined);
+}
+
 // -------------------------------------------------------------------------------------------------
 // Gate 5: a stale ring redirects to the writer
 

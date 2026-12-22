@@ -149,8 +149,8 @@ impl HeadAuthority for NodeHeads {
                 let successor = version.checked_add(1).ok_or_else(|| rtdb_log::log_error(logkeeper_contract::Refusal::Exhausted))?;
                 self.seats.report_due(db, ReportPosition::cover(successor), &due).await?;
                 match self.heads.drop_selected(db, version, evidence).await {
-                    // The keepers still hear that writer, and it can park.
-                    Err(error) if error.code == rtdb_cell_records::errors::WRITER_NOT_SILENT
+                    // The keepers still hear that writer, and it can park. A quarantined one never parks: retry until it is silent.
+                    Err(error) if error.code == rtdb_cell_records::errors::WRITER_NOT_SILENT && !standing.is_quarantined()
                         && matches!(place, Some(Place::Writer(_))) => Err(written_elsewhere(db)),
                     sealed => sealed,
                 }
