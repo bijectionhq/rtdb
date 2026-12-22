@@ -57,6 +57,7 @@ mod evidence;
 mod frame_index;
 mod quiet;
 mod roots;
+mod rows_below;
 mod staged;
 mod standing;
 mod visit;
@@ -1491,7 +1492,7 @@ impl Committed {
 
     /// Drops the records a trim below `floor` removed.
     fn trim_to(&mut self, floor: Lsn) {
-        let removed = usize::try_from(floor.0.saturating_sub(self.floor.0)).unwrap_or(usize::MAX).min(self.records.len());
+        let removed = rows_below::rows_below(self.floor.0, floor.0, self.records.len());
         self.records.drain(..removed);
         self.entry_sections.drain(..removed);
         self.root_history.trim(floor.0);
@@ -1529,7 +1530,7 @@ impl Committed {
     /// The part of [`Self::retained_bytes`] held below `base`: the sealed segments under a segment that starts there. It
     /// visits each record below `base`, so a caller keeps the answer while `base` and the log floor stay.
     pub fn retained_below(&self, base: Lsn) -> u64 {
-        self.charges.leading(usize::try_from(base.0.saturating_sub(self.floor.0)).unwrap_or(usize::MAX))
+        self.charges.leading(rows_below::rows_below(self.floor.0, base.0, self.charges.len()))
     }
 
     /// Whether a record from `base` up is anything but upkeep: a publication, a cut or a bare Beacon, which every segment

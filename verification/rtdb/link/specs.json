@@ -1039,5 +1039,15 @@
         "ScopeVerdict"
       ]
     }
+  },
+  "retained_rows": {
+    "rust/crates/tx/src/replay/rows_below.rs": {
+      "removed": "RTDB.Writer.RetainedRelease.Prefix.removed"
+    }
+  },
+  "readable_window": {
+    "rust/crates/fold-persisted/src/history/retention/readable_window.rs": {
+      "readable": "RTDB.Core.FoldMetaLaws.readableWindow"
+    }
   }
 }

@@ -1,0 +1,9 @@
+[
+  {
+    "name": "an_unset_window_reads_as_zero",
+    "file": "rust/crates/fold-persisted/src/history/retention/readable_window.rs",
+    "find": "-> u64 { if window == 0 { unset } else { window } }",
+    "replace": "-> u64 { if window == 0 { 0 } else { window } }",
+    "theorem": "link_readable"
+  }
+]

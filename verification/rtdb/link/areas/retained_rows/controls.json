@@ -1,0 +1,9 @@
+[
+  {
+    "name": "a_trim_past_the_head_keeps_every_row",
+    "file": "rust/crates/tx/src/replay/rows_below.rs",
+    "find": "else { rows as int }",
+    "replace": "else { 0 }",
+    "theorem": "link_removed"
+  }
+]

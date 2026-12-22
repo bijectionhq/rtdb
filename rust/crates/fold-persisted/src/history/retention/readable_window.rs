@@ -12,9 +12,15 @@ use vstd::prelude::*;
 /// The default history window, seven days, in microseconds ([`crate::meta::DEFAULT_HISTORY_WINDOW`]).
 pub(crate) const DEFAULT_WINDOW_MICROS: u64 = 7 * 24 * 60 * 60 * 1_000_000;
 
+#[cfg(verus_keep_ghost)]
+verus! {
+    /// The folded window, or `unset` while none is set (link area `readable_window`).
+    pub open spec fn readable(window: u64, unset: u64) -> u64 { if window == 0 { unset } else { window } }
+}
+
 /// The readable window for a folded `window_micros`: that window, or the default while none is set.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (if window_micros == 0 { DEFAULT_WINDOW_MICROS } else { window_micros }),
+    out == readable(window_micros, DEFAULT_WINDOW_MICROS),
     out > 0,
 ))]
 pub(crate) fn readable_window_micros(window_micros: u64) -> u64 {

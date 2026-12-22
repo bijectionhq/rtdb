@@ -38,7 +38,7 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/history/retention/readable_window.rs",
-          "find": "    out == (if window_micros == 0 { DEFAULT_WINDOW_MICROS } else { window_micros }),\n    out > 0,",
+          "find": "    out == readable(window_micros, DEFAULT_WINDOW_MICROS),\n    out > 0,",
           "replace": "    true,"
         }
       ],

@@ -1,0 +1,51 @@
+{
+  "summary": "How many retained records a floor leaves behind: rows_below counts the records below a new floor, at most all of them, so a trim removes exactly the records below it and two trims in order remove what the later one alone would. Link area retained_rows proves the count equal to Lean RTDB.Writer.RetainedRelease.Prefix.removed.",
+  "caller_sources": [
+    "rust/crates/tx/src/replay.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::rows_below::rows_below": "rust/crates/tx/src/replay/rows_below.rs",
+    "proof::laws::a_trim_removes_exactly_the_records_below": "verification/verus/retained_rows/laws.rs",
+    "proof::laws::trims_compose": "verification/verus/retained_rows/laws.rs",
+    "proof::laws::a_floor_that_stays_removes_nothing": "verification/verus/retained_rows/laws.rs"
+  },
+  "controls": {
+    "a_trim_takes_the_record_at_the_floor": {
+      "defect": "A trim also removes the first record it should keep.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/rows_below.rs",
+          "find": "let below = base - floor;",
+          "replace": "let below = (base - floor).saturating_add(1);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/rows_below.rs",
+          "function": "rows_below",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_trim_past_the_head_removes_nothing": {
+      "defect": "A floor above every record removes none of them.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/rows_below.rs",
+          "find": "{ below as usize } else { rows }",
+          "replace": "{ below as usize } else { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/rows_below.rs",
+          "function": "rows_below",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
