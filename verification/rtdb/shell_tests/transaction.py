@@ -21,11 +21,12 @@ class TransactionShellTests(ShellCase):
             (posting, "index::put_entries(table, row, position)", "index::put_entries(table, row, 0)"),
             (posting, "index::removal_entries(table, key, position, false, units)", "None"),
             (posting, "index::removal_entries(table, key, position, true, units)", "None"),
-            (edges, "changes.images.push((at, edge));", ""),
-            (edges, "upper = start;", "break;"),
+            (edges, "Source::Basis(index) => basis[index],", "Source::Basis(_) => return None,"),
+            (edges, "puts: put.is_some()", "puts: true"),
             (basis, "None if event.system_from < basis.system_time", "None if event.system_from <= basis.system_time"),
             (basis, "if at < previous", "if false"),
             (basis, "before.retain(|row| row.live_at(after.0));", ""),
+            (basis, "erased_since.is_some(), superseded)", "erased_since.is_some(), true)"),
         ):
             self.check_rejected_replacements("adapter-judge-step", law, original, (mutant,))
 

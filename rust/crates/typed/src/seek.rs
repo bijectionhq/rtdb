@@ -78,27 +78,10 @@ impl Index {
 pub const ROW_CELL: &str = "row";
 
 /// The keys of a typed table's rows at `place`.
-pub fn place_rows(place: &[u8]) -> KeyRange {
-    let prefix = row_key(place, &[]);
-    let end = successor(&prefix);
-    (prefix, end)
-}
+pub fn place_rows(place: &[u8]) -> KeyRange { prefixed(row_key(place, &[])) }
 
 /// The keys of an index led by the ordered form of `place`.
-pub fn place_entries(place: &[u8]) -> KeyRange {
-    let prefix = ordered_place(place);
-    let end = successor(&prefix);
-    (prefix, end)
-}
-
-/// The keys of an index led by the ordered form of any member of `family`, the family's own place included.
-pub fn family_entries(family: &[u8]) -> KeyRange {
-    let mut lo = family.to_vec();
-    lo.push(0);
-    let mut hi = family.to_vec();
-    hi.push(1);
-    (lo, hi)
-}
+pub fn place_entries(place: &[u8]) -> KeyRange { prefixed(ordered_place(place)) }
 
 /// The `places` entry of `place`.
 pub fn places_key(place: &[u8]) -> Vec<u8> { ordered_place(place) }
@@ -116,11 +99,7 @@ pub fn unit_entries(unit: &[u8]) -> KeyRange { digest_entries(&UnitDigest::of(un
 
 /// The `units` entries of the unit whose digest is `digest`: what a database seeks for a unit an erase ledger entry
 /// names, holding no plaintext unit.
-pub fn digest_entries(digest: &[u8; 32]) -> KeyRange {
-    let prefix = digest.to_vec();
-    let end = successor(&prefix);
-    (prefix, end)
-}
+pub fn digest_entries(digest: &[u8; 32]) -> KeyRange { prefixed(digest.to_vec()) }
 
 /// The storage key of the row a `units` entry names: the key after the entry's unit digest.
 pub fn unit_row(entry: &[u8]) -> Option<Vec<u8>> {
@@ -186,15 +165,10 @@ pub fn expiring_at(place: &[u8], from: Option<i64>, to: Option<i64>) -> KeyRange
 }
 
 mod posting;
+mod reach;
 pub use posting::changes_key;
-
-/// The `changes` entries at `place` of the batches after `since`.
-pub fn changed_after(place: &[u8], since: u64) -> KeyRange {
-    let prefix = ordered_place(place);
-    let lo = [prefix.as_slice(), &since.saturating_add(1).to_be_bytes()].concat();
-    let end = successor(&prefix);
-    (lo, end)
-}
+pub use reach::{changed_after, family_entries};
+use reach::prefixed;
 
 /// The place, the batch position and the row id a `changes` entry names.
 pub fn split_changes_key(key: &[u8]) -> Option<(Vec<u8>, u64, &[u8])> {

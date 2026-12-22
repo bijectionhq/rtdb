@@ -633,6 +633,21 @@ pub fn fold_guards(checks: &[GuardCheck]) -> Result<(), GuardRefusal> {
     }
 }
 
+/// Whether a row the change index names after the basis is judged by its images: `edited` where an event after the basis
+/// changed it, `erased` where an erase after the basis reaches one of its versions. `Some(false)` drops it, and only a
+/// version from before the table's current generation, which no read shows, explains that. `None` means nothing read
+/// explains the entry, so its change is unknown and the guard refuses.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == Some(true) <==> edited || erased,
+        out == Some(false) <==> !edited && !erased && superseded,
+))]
+pub fn explained(edited: bool, erased: bool, superseded: bool) -> Option<bool> {
+    if edited || erased { Some(true) }
+    else if superseded { Some(false) }
+    else { None }
+}
+
 /// Whether an `Unchanged` guard's basis `since` (at history time `time_at_since`) has retired
 /// outside `window` relative to `head_time`.
 ///

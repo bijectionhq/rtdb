@@ -2692,3 +2692,7 @@ Written, not run (no cargo, no terraform under the owner rule):
 - refactor(reclaim)!: a root register goes, and a log is given up, only with a `StoredEnding` or a `Tombstone` read back from the store. A released loss also needs its record to name a declared loss.
   Owes `cargo test --locked -p rtdb-log -p rtdb-reclaim-ledger -p rtdb-cell -p rtdb-erasure -p rtdb-writer` and the shell gate `restorable-floor` with its mutants. Nothing was compiled, proved or run.
 - verify(recovery): check_reference decides the owned root's reference with the verified reference_agrees. Owes: cargo check -p rtdb-fold-persisted (+ cargo test durable_roots); Verus fold + reference_drops_the_root_cut; link run.py --area cold_image_reference (3 controls); Lean NativeOpening.
+- verify(typed,index,tx): a guard's predecessor returns every change at its places, and a condition's guards pass through the guard fold. Nothing was compiled, proved or run.
+  Owes Verus `change_images`, `change_reach`, `change_posting`, `ordered_selection` and `adapter_submit_judge` with their controls, the generated census, and the `adapter-judge-step` shell gate with its mutants.
+  Owes `cargo test --locked -p rtdb-index moves`, `-p rtdb-typed seek`, `-p rtdb-typed judge` and `-p rtdb-tx adapter_resolve`.
+  Watch for a valid guard now refused as unavailable evidence: a named row whose events show no change was passed over before.

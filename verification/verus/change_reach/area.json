@@ -1,0 +1,73 @@
+{
+  "summary": "The key ranges a guard's reads seek: every change entry of a batch after the basis at a place, every entry of a family's members, and every key a prefix begins.",
+  "caller_sources": [
+    "rust/crates/typed/src/seek.rs",
+    "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--rlimit",
+    "90"
+  ],
+  "required_functions": {
+    "proof::reach::prefixed": "rust/crates/typed/src/seek/reach.rs",
+    "proof::reach::changed_after": "rust/crates/typed/src/seek/reach.rs",
+    "proof::reach::family_entries": "rust/crates/typed/src/seek/reach.rs",
+    "proof::reach::stamps_sort": "rust/crates/typed/src/seek/reach.rs",
+    "proof::reach::member_begins": "rust/crates/typed/src/seek/reach.rs",
+    "proof::laws::a_guards_ranges_hold_every_later_change": "verification/verus/change_reach/laws.rs"
+  },
+  "controls": {
+    "the_next_batch_is_skipped": {
+      "defect": "The first batch after the basis is outside the range.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/seek/reach.rs",
+          "find": "    let from = since.saturating_add(1);\n",
+          "replace": "    let from = since.saturating_add(2);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/seek/reach.rs",
+          "function": "changed_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_family_loses_its_members": {
+      "defect": "The range ends at the family's own place.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/seek/reach.rs",
+          "find": "    hi.push(1);\n",
+          "replace": "    hi.push(0);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/seek/reach.rs",
+          "function": "family_entries",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_prefix_ends_early": {
+      "defect": "The range of a prefix holds nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/seek/reach.rs",
+          "find": "    (prefix, end)\n",
+          "replace": "    (end, prefix)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/seek/reach.rs",
+          "function": "prefixed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

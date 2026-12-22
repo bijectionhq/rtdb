@@ -1,0 +1,75 @@
+{
+  "summary": "The images an unchanged guard is judged from: every slice of a row that is shown at only one of the basis and the head, with its exact bounds, at the position of an edit after the basis.",
+  "caller_sources": [
+    "rust/crates/tx/src/transact/adapter_resolve/rows.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::moves::record": "rust/crates/index/src/derive/moves.rs",
+    "proof::moves::apply": "rust/crates/index/src/derive/moves.rs",
+    "proof::moves::moved": "rust/crates/index/src/derive/moves.rs",
+    "proof::moves::run_is_held": "rust/crates/index/src/derive/moves.rs",
+    "proof::moves::unmet_shows": "rust/crates/index/src/derive/moves.rs",
+    "proof::laws::shows_inside": "verification/verus/change_images/laws.rs",
+    "proof::laws::an_unmet_slice_stays": "verification/verus/change_images/laws.rs",
+    "proof::laws::a_filter_that_selects_no_image_did_not_change": "verification/verus/change_images/laws.rs",
+    "proof::laws::an_image_has_its_edits_position": "verification/verus/change_images/laws.rs"
+  },
+  "controls": {
+    "a_removed_slice_is_forgotten": {
+      "defect": "A slice of the basis that an edit removes leaves no image, so a guard on it passes.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/derive/moves.rs",
+          "find": "            if !held.moved { record(out, slice, index); }\n",
+          "replace": "            if held.moved { record(out, slice, index); }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/derive/moves.rs",
+          "function": "apply",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_exposed_edge_is_forgotten": {
+      "defect": "The part of a slice that outlives an edit leaves no image, although its start moved.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/derive/moves.rs",
+          "find": "                record(out, edge, index);\n                after.push(Held { slice: edge, moved: true });\n",
+          "replace": "                after.push(Held { slice: edge, moved: true });\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/derive/moves.rs",
+          "function": "apply",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_put_is_forgotten": {
+      "defect": "A new version leaves no image, so a guard on its absence passes.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/derive/moves.rs",
+          "find": "        record(out, put, index);\n        view.push",
+          "replace": "        view.push"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/derive/moves.rs",
+          "function": "apply",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    }
+  }
+}

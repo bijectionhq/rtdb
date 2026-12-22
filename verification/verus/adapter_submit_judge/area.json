@@ -44,6 +44,7 @@
     "proof::production::earliest_conflict": "rust/crates/typed/src/judge/judge_step.rs",
     "proof::production::fold_guards": "rust/crates/typed/src/judge/judge_step.rs",
     "proof::production::retired_basis": "rust/crates/typed/src/judge/judge_step.rs",
+    "proof::production::explained": "rust/crates/typed/src/judge/judge_step.rs",
     "proof::laws::no_window_admits_every_time": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::laws::a_time_below_not_before_is_early": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::laws::a_time_at_or_past_before_is_late": "verification/verus/adapter_submit_judge/laws.rs",
@@ -552,6 +553,23 @@
           "file": "verification/verus/adapter_submit_judge/laws.rs",
           "function": "an_inverted_window_would_admit_no_time",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "an_unexplained_change_is_dropped": {
+      "defect": "A row the change index names, whose events show no change, passes an unchanged guard.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/judge_step.rs",
+          "find": "    else if superseded { Some(false) }\n    else { None }\n",
+          "replace": "    else { Some(false) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/judge_step.rs",
+          "function": "explained",
+          "category": "postcondition not satisfied"
         }
       ]
     },

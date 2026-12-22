@@ -558,11 +558,11 @@ fn conditional_adds<V: Predecessor>(view: &AtCommit<'_, V>, group: &crate::submi
 fn conditional_assertions<V: Predecessor>(
     view: &AtCommit<'_, V>, head: Head, assertions: &[Guard], first_index: usize, written: &WrittenKeys,
 ) -> Result<Option<Vec<Write>>, Refusal> {
-    let mut passed = true;
-    for (offset, assertion) in assertions.iter().enumerate() {
-        passed &= guard_conflict(view, head, assertion, first_index + offset, written)?.is_none();
+    match require_guards(view, head, first_index, assertions, written) {
+        Ok(()) => Ok(Some(vec![])),
+        Err(Refusal::AssertFailed { .. }) => Ok(None),
+        Err(refused) => Err(refused),
     }
-    Ok(passed.then(Vec::new))
 }
 
 fn require_guards<'guard, V: Predecessor>(

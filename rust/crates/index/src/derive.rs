@@ -9,6 +9,7 @@ use crate::{
 };
 
 mod coverage;
+pub mod moves;
 mod timeline;
 
 pub use coverage::ValidCoverage;

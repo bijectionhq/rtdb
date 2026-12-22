@@ -188,7 +188,8 @@ pub proof fn split_orders(a: Seq<u8>, b: Seq<u8>, i: int, less: bool)
     assert(none + b + none =~= b);
 }
 
-proof fn words_split(a: u64, b: u64) -> (i: int)
+/// Two words differ first at a byte that orders them.
+pub proof fn words_split(a: u64, b: u64) -> (i: int)
     requires a != b,
     ensures splits(big_endian::bytes(a), big_endian::bytes(b), i, a < b),
 {
