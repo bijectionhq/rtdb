@@ -2,6 +2,7 @@ use rtdb_catalog::{Decision, PublicationRequest, PublishRecord, account::Grants}
 use rtdb_fold_core::{erasure::LedgerMark, temporal::time_map::is_receipts_table};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
 use crate::{catalog::BoundedCatalog, history::DbHead};
+use super::publication_step::{Bounds, bounds};
 
 /// The catalog and the limits that must hold at the ordering point.
 pub struct PublicationView<'a> {
@@ -43,17 +44,19 @@ fn check_bounds(
     record: &PublishRecord, compaction_horizon: Timestamp, last_restore: Option<Version>, retry_floor: Option<Timestamp>,
 ) -> Result<()> {
     let publication = record.publication();
-    if publication.horizon.is_some_and(|horizon| horizon > compaction_horizon) {
-        return Err(Anomaly::from_code(crate::errors::HORIZON_ABOVE_HOLDS,
-            "The publication drops versions a hold or the history floor still keeps"));
+    match bounds(
+        publication.horizon.map(|first| first.0), compaction_horizon.0, !publication.inputs.is_empty(), publication.base.0,
+        last_restore.map(|at| at.0),
+    ) {
+        Bounds::Kept => {}
+        Bounds::AboveHolds => return Err(Anomaly::from_code(crate::errors::HORIZON_ABOVE_HOLDS,
+            "The publication drops versions a hold or the history floor still keeps")),
+        Bounds::BeforeRestore => return Err(Anomaly::from_code(crate::errors::PUBLISH_BEFORE_RESTORE,
+            "The job was planned before a restore, so it read the restored files uncapped")),
     }
     if record.retry_floor().is_some_and(|floor| retry_floor.is_none_or(|witnessed| floor > witnessed)) {
         return Err(Anomaly::from_code(crate::errors::HORIZON_ABOVE_HOLDS,
             "The publication drops receipts whose retries this database has not witnessed to be over"));
-    }
-    if !publication.inputs.is_empty() && last_restore.is_some_and(|at| publication.base.0 < at.0) {
-        return Err(Anomaly::from_code(crate::errors::PUBLISH_BEFORE_RESTORE,
-            "The job was planned before a restore, so it read the restored files uncapped"));
     }
     Ok(())
 }

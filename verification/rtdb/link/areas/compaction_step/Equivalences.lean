@@ -1,4 +1,5 @@
 import RTDB.Link.Generated
+import RTDB.Read.MaintenanceStep
 import RTDB.Repr.Account
 import RTDB.Repr.Exec.MergeStream
 import RTDB.Repr.Merge
@@ -115,6 +116,14 @@ theorem a_rewrite_loses_nothing {fates : List RTDB.Repr.Account.Fate} {written :
 #print axioms link_in_merge_order
 #print axioms link_kept_count
 #print axioms a_rewrite_loses_nothing
+
+/-- `publication_step::bounds_hold`, which `bounds` decides, is `MaintenanceStep.admits`. -/
+theorem link_bounds_hold (horizon : Option Int) (kept : Int) (rewrites : Bool) (base : Nat) (restore : Option Nat) :
+    bounds_hold horizon kept rewrites base restore ↔
+      RTDB.Read.MaintenanceStep.admits horizon kept rewrites base restore = true := by
+  cases horizon <;> cases rewrites <;> cases restore <;> simp [bounds_hold, RTDB.Read.MaintenanceStep.admits]
+
+#print axioms link_bounds_hold
 #print axioms link_earlier
 #print axioms link_balanced
 #print axioms link_below_erase_position

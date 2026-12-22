@@ -581,7 +581,8 @@ pub fn cold_manifest_ref(summary: &ColdManifestSummary) -> ColdManifestRef {
 
 /// Selects aged historical (`r<date>`, level > 0) hot runs from `tries` eligible to offload out of
 /// the active `CatalogTrie` into an immutable [`rtdb_catalog::ColdManifest`] (capped at
-/// [`MAX_COLD_MANIFEST_RUNS`] runs per manifest). A run carrying index sections stays hot.
+/// [`MAX_COLD_MANIFEST_RUNS`] runs per manifest). A run takes its index sections with it on its descriptor
+/// (S1 in `spec/index.allium`), and the caller withholds a run that still owes one.
 pub fn select_offloadable_cold_runs(
     tries: &[&CatalogTrie],
     policy: &ColdTierPolicy,
@@ -595,8 +596,7 @@ pub fn select_offloadable_cold_runs(
         if entries.len() >= MAX_COLD_MANIFEST_RUNS {
             break;
         }
-        // Index readers enumerate the hot catalog only: a run carrying signed index sections stays there.
-        if trie.key.level() <= 0 || !trie.index_sections().sections.is_empty() {
+        if trie.key.level() <= 0 {
             continue;
         }
         let Some(date) = trie.key.recency() else {
@@ -1100,7 +1100,7 @@ mod tests {
     }
 
     #[test]
-    fn an_aged_historical_run_carrying_index_sections_is_never_offloaded() {
+    fn an_aged_historical_run_is_offloaded_with_the_index_sections_it_carries() {
         use rtdb_catalog::proto::publication;
         use rtdb_value::object::PhysicalObjectName;
 
@@ -1128,7 +1128,7 @@ mod tests {
         let selected = select_offloadable_cold_runs(
             &[&plain, &sectioned], &ColdTierPolicy::default(), Timestamp(100 * DAY_MICROS), &BTreeMap::new(), Version(0),
         ).unwrap();
-        assert_eq!(selected.iter().map(|entry| entry.trie_key.clone()).collect::<Vec<_>>(), vec![plain_key]);
+        assert_eq!(selected.iter().map(|entry| entry.trie_key.clone()).collect::<Vec<_>>(), vec![plain_key, sectioned_key]);
     }
 
     #[test]

@@ -265,6 +265,9 @@
     }
   },
   "compaction_step": {
+    "rust/crates/fold-persisted/src/catalog/pages/publication_step.rs": {
+      "bounds_hold": "RTDB.Read.MaintenanceStep.admits"
+    },
     "rust/crates/catalog/src/account.rs": {
       "balanced": "RTDB.Repr.Account.balanced"
     },

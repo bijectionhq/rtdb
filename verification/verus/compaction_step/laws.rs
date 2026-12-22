@@ -7,6 +7,7 @@ use crate::mask_step::{Slot, grown, reads};
 use crate::page_statement::{defined_by, keeps_newest, newest};
 use crate::row_fate::{Fate, Found, added, excuses, judge, keeps};
 use crate::same_time_step::{PartsSeen, some_part_stays};
+use crate::publication_step::{Bounds, bounds};
 use crate::time::EventOp;
 use vstd::prelude::*;
 
@@ -38,6 +39,22 @@ pub proof fn a_closed_cell_is_never_read(lower: int, upper: int, system_to: int,
     ensures !(lower <= valid < upper && system < system_to),
 {
 }
+
+/// A publication that passes its bounds drops no cell a read may still find current: `kept` is at or below the time of every
+/// read, hold and pin, and the merge closed its cells before the horizon (`RTDB.Read.MaintenanceStep`).
+fn an_admitted_publication_drops_nothing_readable(horizon: i64, kept: i64, base: u64, restore: Option<u64>) {
+    let out = bounds(Some(horizon), kept, true, base, restore);
+    if let Bounds::Kept = out {
+        let ghost last = horizon as int - 1;
+        assert forall|lower: int, upper: int, system_to: int, valid: int, system: int|
+            #[trigger] cell_closed_by_horizon(lower, upper, system_to, last) && lower <= valid < upper && kept <= system
+            implies !#[trigger] within(valid, system, system_to) by {}
+        assert(restore matches Some(at) ==> at <= base);
+    }
+}
+
+/// A cell that covers `valid` is current at `system` until it closes.
+pub open spec fn within(valid: int, system: int, system_to: int) -> bool { system < system_to }
 
 /// A rewrite of the receipt register settles only when it dropped no receipt for an erase. What is left out is past a
 /// recorded floor, hidden by a birth's cut, read from another file, or replaced by a later receipt of the same key.

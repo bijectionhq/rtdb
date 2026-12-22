@@ -53,6 +53,7 @@ use rtdb_domain::cell::CellMask;
 use rtdb_fold_core::publish::{accepts_erase_position, covers_cut};
 use rtdb_catalog::{SketchDrop, SketchGeneration, TableCatalog};
 
+mod publication_step;
 pub mod publication_view;
 pub mod read;
 mod root;

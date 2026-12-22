@@ -47,5 +47,12 @@
     "find": "1 + kept_count(kept.drop_first())",
     "replace": "2 + kept_count(kept.drop_first())",
     "theorem": "link_kept_count"
+  },
+  {
+    "name": "a_restore_at_the_plan_is_ignored",
+    "file": "rust/crates/fold-persisted/src/catalog/pages/publication_step.rs",
+    "find": "Some(at) => at <= base",
+    "replace": "Some(at) => true",
+    "theorem": "link_bounds_hold"
   }
 ]

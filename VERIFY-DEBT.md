@@ -3498,3 +3498,6 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(erasure): `run_erasures` reports each owed erase near its deadline under its own reason (`PassState::Blocked` carries the code), and an erase that already raised its incident no longer silences the others of the same pass. Nothing was compiled or run.
   Owes the build and tests of `rtdb-erasure` (changed: `an_interruption_keeps_each_blocked_current_and_unread_position_once`) and `writer/tests/erasure_suite`, and the shell rules `page-successors`, `erase-retirement` and `owner-mask-fence` with their rejected replacements in `shell_tests/reclamation.py` and `read.py`.
   Open: no test runs a pass with one erase of lost pages and a second erase near its deadline.
+- fix(maintenance), proof(read): an indexed table's aged runs go to the cold archive with their sections, and the bounds of a maintenance publication are one contracted step. Nothing was compiled, elaborated, proved or run.
+  Owes the build and tests of `rtdb-fold-persisted` and `rtdb-maintenance` (changed: `an_aged_historical_run_is_offloaded_with_the_index_sections_it_carries`), Lean `RTDB.Read.MaintenanceStep`, Verus area `compaction_step` with 2 new controls, and its link `link_bounds_hold`.
+  No test archives a run of an indexed table through a whole job and then reads the index.

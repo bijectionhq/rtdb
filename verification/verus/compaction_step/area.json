@@ -1,5 +1,5 @@
 {
-  "summary": "The ordered compaction predicates reject duplicate and inverted keys, elide erase markers only through an admitted bound, and send retained erase markers to the current file. A row keeps its source's date only from a source no cap covers. A rewrite settles an input only when every row it read is kept or left out for a granted reason, and a publication retires a file, or the tail of a flush, only from the evidence that its files record every row kept. A record closes only when each source does and its files record what was kept, so where the catalog's own counts agree with it, the files record the rows the catalog held, those a split added and none left out. A merge leaves a version out only when no read from the horizon on finds it current, keeps the newest version of every instant, and dates a kept one by a time that passes all its cells. A version behind an erase is left out and the erase stays. A row of one time loses an instant only to a newer row of that time. One function decides the fate of a row at each step of a rewrite and counts it, so the counts are those of the fates, and a row goes only for a reason that was found of it. Over all the questions of a merge, every row is written in merge order or left out for a reason that one of its own answers gives, and outputs of as many rows as were kept hold each of them. A masked version reads alike under every later mask, and a rewrite publishes only where the ledgers count exactly what it applied.",
+  "summary": "The ordered compaction predicates reject duplicate and inverted keys, elide erase markers only through an admitted bound, and send retained erase markers to the current file. A row keeps its source's date only from a source no cap covers. A rewrite settles an input only when every row it read is kept or left out for a granted reason, and a publication retires a file, or the tail of a flush, only from the evidence that its files record every row kept. A record closes only when each source does and its files record what was kept, so where the catalog's own counts agree with it, the files record the rows the catalog held, those a split added and none left out. A merge leaves a version out only when no read from the horizon on finds it current, keeps the newest version of every instant, and dates a kept one by a time that passes all its cells. A version behind an erase is left out and the erase stays. A row of one time loses an instant only to a newer row of that time. One function decides the fate of a row at each step of a rewrite and counts it, so the counts are those of the fates, and a row goes only for a reason that was found of it. Over all the questions of a merge, every row is written in merge order or left out for a reason that one of its own answers gives, and outputs of as many rows as were kept hold each of them. A masked version reads alike under every later mask, and a rewrite publishes only where the ledgers count exactly what it applied. A publication takes its place only where its horizon is at or below every time still read and it was planned after the last restore.",
   "flags": [
     "--no-external-by-default",
     "--verify-module",
@@ -22,6 +22,8 @@
     "mask_step",
     "--verify-module",
     "merge_order",
+    "--verify-module",
+    "publication_step",
     "--rlimit",
     "40"
   ],
@@ -92,7 +94,9 @@
     "proof::mask_step::admits": "rust/crates/fold-core/src/erasure/mask_step.rs",
     "proof::laws::a_merge_loses_only_what_an_erase_hides": "verification/verus/compaction_step/laws.rs",
     "proof::laws::a_same_time_row_goes_only_where_a_newer_one_decides": "verification/verus/compaction_step/laws.rs",
-    "proof::laws::a_masked_version_never_comes_back": "verification/verus/compaction_step/laws.rs"
+    "proof::laws::a_masked_version_never_comes_back": "verification/verus/compaction_step/laws.rs",
+    "proof::publication_step::bounds": "rust/crates/fold-persisted/src/catalog/pages/publication_step.rs",
+    "proof::laws::an_admitted_publication_drops_nothing_readable": "verification/verus/compaction_step/laws.rs"
   },
   "controls": {
     "copy_a_capped_date": {
@@ -703,6 +707,40 @@
         {
           "file": "verification/verus/compaction_step/laws.rs",
           "function": "a_masked_version_never_comes_back",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_horizon_passes_a_hold": {
+      "defect": "A merge drops versions that a hold, a pin or a running read still keeps.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/publication_step.rs",
+          "find": "        if first > kept { return Bounds::AboveHolds; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/publication_step.rs",
+          "function": "bounds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_merge_from_before_a_restore_lands": {
+      "defect": "A merge planned before a restore publishes the undone rows as rows of a new file.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/publication_step.rs",
+          "find": "rewrites && base < at",
+          "replace": "rewrites && false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/publication_step.rs",
+          "function": "bounds",
           "category": "postcondition not satisfied"
         }
       ]
