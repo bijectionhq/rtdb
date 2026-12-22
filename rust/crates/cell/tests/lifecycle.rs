@@ -354,6 +354,47 @@ async fn a_drop_waits_while_an_instance_its_database_issued_stands() {
     assert!(matches!(outcome, LifecycleOutcome::Dropped { database, .. } if database == db));
 }
 
+/// The records that disposed relatives left are read as they stand, by the database that carries the flag and no other.
+#[tokio::test]
+async fn the_lost_erases_of_a_database_are_read_from_the_records_its_disposed_relatives_left() {
+    use rtdb_cell::lifecycle::desk::LostErases;
+    use rtdb_lineage::lineage::{
+        owed_erase::{NamedErase, OwedErase},
+        unread::{DisposedUnread, UnreadableProof, UnreadableRange},
+    };
+    use std::collections::{BTreeMap, BTreeSet};
+
+    let registers = registers();
+    let storage = Arc::new(FakeStorage::default());
+    let x = ScopedLogs::new().node(&registers, &storage, vec![pool("p")], "x", key(1));
+    let (db, other) = (created(&registers, &x, "n").await, created(&registers, &x, "m").await);
+    let read = async |db| match x.acts.read(LifecycleRead::LostErases { db }).await.unwrap() {
+        LifecycleReadAnswer::LostErases(lost) => lost,
+        _ => panic!("a read of lost erases answers with them"),
+    };
+    assert_eq!(read(db).await, LostErases::default());
+
+    let (first, second) = (uuid::Uuid::from_u128(0xd1), uuid::Uuid::from_u128(0xd2));
+    let lost = UnreadableRange { from: 4, through: 9, proof: UnreadableProof::KeyRetired { segment: uuid::Uuid::from_u128(5) } };
+    let owed = OwedErase {
+        database: first, end: 9, erased_through: Some(2), last_masking: 7, unreadable: vec![lost.clone()],
+        named: vec![NamedErase {
+            position: 5, erase_ids: vec!["05".into()], rows: BTreeMap::from([("public.docs".into(), BTreeSet::from(["07".into()]))]),
+            units: Vec::new(),
+        }],
+        refusal: "refused".into(), relatives: BTreeSet::from([db.0]),
+    };
+    let unread = DisposedUnread {
+        database: second, end: 9, uncertified: vec![(4, 9)], not_asked: Vec::new(), unreadable: vec![lost],
+        holds: "none stands".into(), erased_through: None, last_masking: 7, relatives: BTreeSet::from([db.0]),
+    };
+    let store = storage.unit_store();
+    owed.record(&store).await.unwrap();
+    unread.record(&store).await.unwrap();
+    assert_eq!(read(db).await, LostErases { owed: vec![owed], unread: vec![unread] });
+    assert_eq!(read(other).await, LostErases::default(), "no record flags the other database");
+}
+
 /// A quarantined database has no writer that could drain its instance, so its Drop does not wait for it. The instance
 /// still stands after the End: only the disposal removes it, once the masking mark is closed.
 #[tokio::test]

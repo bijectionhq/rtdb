@@ -1742,7 +1742,7 @@ fn aws_date_to_timestamp(dt: &AwsDateTime) -> Option<Timestamp> {
 mod minio_contract;
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     struct ForkTestCredentials;
@@ -1772,7 +1772,7 @@ mod tests {
     ];
 
     /// An in-memory HTTPS origin for `https://s3.example`, and a client granted only that origin.
-    async fn fixture_origin() -> (Box<dyn rtdb_net::BoundListener>, rtdb_net::Acceptance, AwsHttpClient, String) {
+    pub(crate) async fn fixture_origin() -> (Box<dyn rtdb_net::BoundListener>, rtdb_net::Acceptance, AwsHttpClient, String) {
         use rcgen::{BasicConstraints, CertificateParams, IsCa, Issuer, KeyPair};
         use rtdb_net::{Acceptance, MemoryNetwork, NetAddress, Network};
         use rtdb_outbound::{HttpClient, Infrastructure, InfrastructureEndpoint, NonZeroTimeout, TrustAnchors};

@@ -3156,15 +3156,12 @@ impl rtdb_erasure::OwedErases for OpenerPublisher<'_> {
     }
 }
 
-/// A parent commits an erase, its writer stops before the mark rises, and the parent is dropped while a fork lives. The
-/// disposal keeps the mark open until somebody publishes the erase. Then the fork loses the row and the mark closes.
+/// A parent commits an erase, its writer stops before the mark rises, and the parent is dropped while a fork lives.
 ///
 /// `quarantined` ends the log as the drop of a quarantined database does: nobody installs a segment first, and the End names
 /// the held batch of the last one, which is the batch of the erase.
-async fn dropped_with_an_owed_erase(quarantined: bool) {
+async fn dropped_with_an_owed_erase(quarantined: bool) -> (Cell, rtdb_log::DatabaseLog, rtdb_log::ended::LogEnded) {
     use logkeeper_contract::{Ending, Next, SealEnvelope};
-    use rtdb_erasure::DropOrder;
-    use rtdb_erase_ledger::masking_mark::MarkStanding;
 
     let cell = Cell::new();
     cell.at(1_000);
@@ -3176,7 +3173,6 @@ async fn dropped_with_an_owed_erase(quarantined: bool) {
     parent.fork_at(rtdb_value::coord::DatabaseId::from(CHILD), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
     assert_eq!(visible_docs(&cell.reader(CHILD).await).await, 1);
-    let marks = cell.storage.masking_marks().cloned().unwrap();
     cell.marks.failing.store(true, Ordering::SeqCst);
     cell.at(2_000);
     parent.transact(erase(2, 1)).await.unwrap_err();
@@ -3200,6 +3196,16 @@ async fn dropped_with_an_owed_erase(quarantined: bool) {
     };
     let ended = rtdb_log::ended::LogEnded::checked(DATABASE, rtdb_log::ended::EndWitness::Drop(&dropped.value)).unwrap();
 
+    (cell, log, ended)
+}
+
+/// The disposal keeps the mark open until somebody publishes the erase. Then the fork loses the row and the mark closes.
+async fn the_owed_erase_is_published_before_the_mark_closes(quarantined: bool) {
+    use rtdb_erasure::DropOrder;
+    use rtdb_erase_ledger::masking_mark::MarkStanding;
+
+    let (cell, log, ended) = dropped_with_an_owed_erase(quarantined).await;
+    let marks = cell.storage.masking_marks().cloned().unwrap();
     let storage = cell.erasure();
     let collector = Collector::over(&storage, cell.keeper_time(DATABASE));
     let kept = collector.dispose_ordered(&log, ended, DropOrder::unknown()).await.unwrap_err();
@@ -3218,12 +3224,157 @@ async fn dropped_with_an_owed_erase(quarantined: bool) {
 
 #[tokio::test]
 async fn a_dropped_parent_publishes_its_owed_erase_to_a_living_fork_before_its_mark_closes() {
-    dropped_with_an_owed_erase(false).await;
+    the_owed_erase_is_published_before_the_mark_closes(false).await;
 }
 
 #[tokio::test]
 async fn a_quarantined_drop_publishes_the_owed_erase_of_its_held_batch_before_its_mark_closes() {
-    dropped_with_an_owed_erase(true).await;
+    the_owed_erase_is_published_before_the_mark_closes(true).await;
+}
+
+/// Refuses every publication, with a code that calls a retry useless.
+struct RefusingPublisher;
+
+impl rtdb_erasure::OwedErases for RefusingPublisher {
+    fn publish<'a>(&'a self, _: &'a rtdb_log::DatabaseLog, _: rtdb_log::ended::LogEnded)
+        -> logkeeper_contract::BoxFuture<'a, rtdb_value::error::Result<()>>
+    {
+        Box::pin(async { Err(Anomaly::gone("This member cannot open the database")) })
+    }
+}
+
+/// An operator's statement about every keeper store that does not answer for itself.
+struct EveryStoreDestroyed;
+
+impl rtdb_log::unread::DestroyedStores for EveryStoreDestroyed {
+    fn statement<'a>(&'a self, _: &'a logkeeper_contract::Member)
+        -> logkeeper_contract::BoxFuture<'a, rtdb_value::error::Result<Option<String>>>
+    {
+        Box::pin(async { Ok(Some("shredded".to_owned())) })
+    }
+}
+
+/// A refusal over a log that opens whole proves no loss, whatever its code says about a retry. The mark stays open, no
+/// erase is recorded as lost, and a later pass that can publish still does.
+#[tokio::test]
+async fn a_refused_publication_over_a_whole_log_only_makes_the_disposal_wait() {
+    use rtdb_erasure::{DropOrder, incidents::{DISPOSAL_WAITS_TOTAL, OWED_ERASE_TOTAL}};
+    use rtdb_erase_ledger::masking_mark::MarkStanding;
+    use rtdb_lineage::lineage::owed_erase::OwedErase;
+
+    let (cell, log, ended) = dropped_with_an_owed_erase(false).await;
+    let (store, storage) = (cell.store.as_ref(), cell.erasure());
+    let collector = Collector::over(&storage, cell.keeper_time(DATABASE));
+    let marks = cell.storage.masking_marks().cloned().unwrap();
+    for pass in 1..=2 {
+        // The statement about the keepers changes nothing while they answer and the log opens.
+        let order = DropOrder { owed: &RefusingPublisher, destroyed: &EveryStoreDestroyed, ..DropOrder::unknown() };
+        let kept = collector.dispose_ordered(&log, ended, order).await.unwrap_err();
+        assert_eq!(kept.code, rtdb_erasure::errors::UNCERTIFIED_COVERAGE);
+        assert!(matches!(marks.standing(store, ended).await.unwrap(), MarkStanding::Open(mark) if mark.erase.is_none()));
+        assert_eq!(OwedErase::of(store, DATABASE).await.unwrap(), None);
+        assert!(OwedErase::flagged(store, CHILD).await.unwrap().is_empty());
+        assert_eq!((cell.incidents.count(DISPOSAL_WAITS_TOTAL), cell.incidents.count(OWED_ERASE_TOTAL)), (pass, 0));
+    }
+
+    let publisher = OpenerPublisher(&cell.storage);
+    let _uncertified = collector.dispose_ordered(&log, ended, DropOrder { owed: &publisher, ..DropOrder::unknown() }).await;
+    assert!(matches!(marks.standing(store, ended).await.unwrap(), MarkStanding::Closed(mark) if mark.erase().is_some()));
+}
+
+/// Every keeper lost the segment of the owed erase, which lies above the newest stored root. Without a statement about the
+/// stores the disposal waits. With one, the fork is flagged with the lost range and with the erase as its ledger entry
+/// describes it, and only then does the mark close.
+#[tokio::test]
+async fn an_owed_erase_in_a_lost_range_above_the_root_is_named_on_the_living_fork() {
+    use rtdb_erasure::{DropOrder, incidents::OWED_ERASE_TOTAL};
+    use rtdb_erase_ledger::{erase_ledger, masking_mark::MarkStanding};
+    use rtdb_fold_persisted::durable_roots::{self, ColdRoot};
+    use rtdb_lineage::lineage::{owed_erase::OwedErase, unread::UnreadableProof};
+    use rtdb_value::{coord::Version, ordered_hex::hex_bytes};
+
+    let (cell, log, ended) = dropped_with_an_owed_erase(false).await;
+    let (store, storage) = (cell.store.as_ref(), cell.erasure());
+    let collector = Collector::over(&storage, cell.keeper_time(DATABASE));
+    let marks = cell.storage.masking_marks().cloned().unwrap();
+    let rooted = durable_roots::root_objects(store, DATABASE).await.unwrap().into_iter()
+        .filter_map(|(_, root)| match root { ColdRoot::Root(root) => Some(root.through.0), _ => None })
+        .max().expect("the root the fork was cut from");
+    let position = *erase_ledger::listed(store, "test", DATABASE).await.unwrap().last().expect("the entry precedes the mark");
+    assert!(position > rooted, "the owed erase stands above the root");
+    cell.logs.replace_keepers(2_000);
+
+    let publisher = OpenerPublisher(&cell.storage);
+    let kept = collector.dispose_ordered(&log, ended, DropOrder { owed: &publisher, ..DropOrder::unknown() }).await.unwrap_err();
+    assert_eq!(kept.code, rtdb_erasure::errors::UNCERTIFIED_COVERAGE);
+    assert!(matches!(marks.standing(store, ended).await.unwrap(), MarkStanding::Open(_)), "a store that may return proves no loss");
+    assert_eq!(OwedErase::of(store, DATABASE).await.unwrap(), None);
+
+    let order = DropOrder { owed: &publisher, destroyed: &EveryStoreDestroyed, ..DropOrder::unknown() };
+    // The order says nothing about legal holds, so the disposal goes no further than the mark.
+    let _uncertified = collector.dispose_ordered(&log, ended, order).await;
+    let owed = OwedErase::of(store, DATABASE).await.unwrap().expect("the erase can never be published");
+    assert_eq!(OwedErase::flagged(store, CHILD).await.unwrap(), std::slice::from_ref(&owed));
+    assert_eq!((owed.end, owed.erased_through, &owed.relatives), (ended.end().0, None, &BTreeSet::from([CHILD])));
+    let lost = owed.unreadable.first().expect("the lost range is named");
+    assert_eq!(lost.from, rooted + 1, "everything above the root was asked for");
+    assert!(owed.unreadable.iter().any(|range| (range.from..=range.through).contains(&position)));
+    assert!(matches!(&lost.proof, UnreadableProof::StoredNowhere { destroyed, .. }
+        if !destroyed.is_empty() && destroyed.iter().all(|store| store.statement == "shredded")));
+    let [named] = owed.named.as_slice() else { panic!("one erase is owed: {:?}", owed.named) };
+    assert_eq!(named.position, position);
+    assert_eq!(named.erase_ids, [hex_bytes(&rtdb_typed::submit::erasure_id(Version(position), 0))], "the id its caller would have got");
+    let (_, subjects) = erase_ledger::subjects(store, "test", DATABASE, position).await.unwrap();
+    let iids: BTreeSet<String> = subjects.tables[&table()].keys().map(|iid| hex_bytes(&iid.0)).collect();
+    assert_eq!(iids.len(), 1, "the erase names one row");
+    assert_eq!(named.rows, std::collections::BTreeMap::from([(format!("{}.{}", table().schema, table().table), iids)]));
+    assert_eq!(cell.incidents.count(OWED_ERASE_TOTAL), 1);
+    let MarkStanding::Closed(mark) = marks.standing(store, ended).await.unwrap() else { panic!("the fork is flagged, so the mark closes") };
+    assert_eq!(mark.erase(), None, "the mark claims no erase that nobody published");
+}
+
+/// While one pass publishes, another pass publishes first and closes the mark, and then the log goes. What the first pass
+/// reads after that is a refusal over a lost range, which on its own means a lost erase.
+struct RacedPublisher<'a> {
+    collector: &'a Collector,
+    winner: OpenerPublisher<'a>,
+    logs: &'a cell_logs::CellLogs,
+}
+
+impl rtdb_erasure::OwedErases for RacedPublisher<'_> {
+    fn publish<'a>(&'a self, log: &'a rtdb_log::DatabaseLog, ended: rtdb_log::ended::LogEnded)
+        -> logkeeper_contract::BoxFuture<'a, rtdb_value::error::Result<()>>
+    {
+        Box::pin(async move {
+            let order = rtdb_erasure::DropOrder { owed: &self.winner, ..rtdb_erasure::DropOrder::unknown() };
+            let _uncertified = self.collector.dispose_ordered(log, ended, order).await;
+            self.logs.replace_keepers(2_000);
+            Err(Anomaly::gone("The log is gone"))
+        })
+    }
+}
+
+#[tokio::test]
+async fn a_pass_that_loses_the_race_for_the_mark_records_no_lost_erase() {
+    use rtdb_erasure::{DropOrder, incidents::OWED_ERASE_TOTAL};
+    use rtdb_erase_ledger::masking_mark::MarkStanding;
+    use rtdb_lineage::lineage::owed_erase::OwedErase;
+
+    let (cell, log, ended) = dropped_with_an_owed_erase(false).await;
+    let (store, storage) = (cell.store.as_ref(), cell.erasure());
+    let collector = Collector::over(&storage, cell.keeper_time(DATABASE));
+    let raced = RacedPublisher { collector: &collector, winner: OpenerPublisher(&cell.storage), logs: &cell.logs };
+    let order = DropOrder { owed: &raced, destroyed: &EveryStoreDestroyed, ..DropOrder::unknown() };
+    let kept = collector.dispose_ordered(&log, ended, order).await.unwrap_err();
+    assert_eq!(kept.code, rtdb_erasure::errors::UNCERTIFIED_COVERAGE);
+    assert!(kept.message.as_deref().is_some_and(|message| message.contains("Another disposal pass closed it meanwhile")), "{kept:?}");
+
+    let marks = cell.storage.masking_marks().cloned().unwrap();
+    let MarkStanding::Closed(mark) = marks.standing(store, ended).await.unwrap() else { panic!("the winner closed the mark") };
+    assert!(mark.erase().is_some(), "the winner published the erase");
+    assert_eq!(OwedErase::of(store, DATABASE).await.unwrap(), None);
+    assert!(OwedErase::flagged(store, CHILD).await.unwrap().is_empty());
+    assert_eq!(cell.incidents.count(OWED_ERASE_TOTAL), 0);
 }
 
 #[tokio::test]
