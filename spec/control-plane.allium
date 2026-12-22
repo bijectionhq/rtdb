@@ -249,8 +249,11 @@
 -- It releases the admission only after the new lineage register exists.
 -- The operator supplies a rebuild identity on the authenticated operator listener, and a retry observes or resumes the same rebuild and answers the same census.
 -- The census and its receipts are readable by rebuild identity at any time after the binding, in ascending database order, and the read changes nothing.
--- A member of a frozen census is disposed once: the first disposal binds its caller label, and every retry with that label replays the same lifecycle Drop receipt key, fixed by the rebuild, the database and the first issuance time.
--- A routed or unrouted member, or an unborn member observed born, is dropped at its census writer epoch in the pool that routes it.
+-- A member of a frozen census is disposed once: the first disposal binds its caller label, and every retry with that label replays the same lifecycle Drop receipt key, fixed by the rebuild, the database and the issuance time of the order.
+-- A routed or unrouted member, or an unborn member observed born, is disposed in two calls in the pool that routes it. The first suspends the head as it is then, and the census reports the member frozen with the suspended epoch. The holds are read after that.
+-- The second carries the hold decision and that epoch, and drops the member at it. A decision that names no freeze, or another one, orders nothing.
+-- A resume in between moves the epoch: the Drop is refused, and the member is frozen and its holds are read again. Then the Drop is a new order.
+-- A frozen member waits for its decision alone. Every other member is disposed meanwhile.
 -- An ended member records already-ended, and only its head says that it ended: a member whose Drop is refused as gone while its head is live is refused unsettled.
 -- A reservation retired before birth records retired-unborn, and an unborn member whose birth has not settled is refused unsettled.
 -- The first disposal receipt is durable and retained with the census for the life of the Cell, terminal disposal of the database never removes it, a retry with another caller label is refused rebuild-conflict, and a database outside the census is refused rebuild-unknown.
@@ -1388,7 +1391,7 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- An admitted Drop decodes its serving scope and checks its retry key and caller label length before lifecycle dispatch.
 -- RTDB keeps no record of the legal holds in force, so every order that drops a named or census database carries what the owner of the holds decided: none stands at a position of the database that records them, a signed statement released them, the database belongs to no installation, or it is a branch whose parent recorded its end before the order.
 -- An order without a hold decision is refused before it reads or changes the database: the scoped Drop, DeleteInstallation, the operator's drop and the disposal of a fence rebuild member.
--- An order also names the writer epoch that was suspended before the holds were read, and one without it is refused in the same places. The drop is refused unless the epoch is the one that the suspension names or the one of the parked or quarantined head.
+-- An order also names the writer epoch that was suspended before the holds were read, and one without it is refused in the same places. The drop is refused unless the epoch is the one that the suspension names. Only a quarantined head, and one without a version left for a park, may be named by its own epoch: nothing can suspend them.
 -- That refusal is WriterEpochStale with the suspended scope, or the head's scope if nothing suspends it.
 -- The holds of a quarantined installation are read from its custody ledger, and an owner that cannot read them orders no Drop.
 -- A retry may carry a later hold decision and keeps the one the first order recorded.
@@ -1795,12 +1798,17 @@ rule DeclareLostWaitsQuietWindowAndCleansUpOnNotLost {
 rule SuspendDatabase {
     -- Amendment 8: suspending parks the database under a fresh SuspensionId, releases its idle seat, and defers pending row deadlines without dropping them.
     -- Adapter suspension requests name an installed writer epoch and carry a 16 to 64 byte retry key.
-    -- The exact Hot-to-Cold Park seal publishes suspended standing, retires the serving epoch and names the checked cut.
-    -- An annex-only standing update can carry suspended standing only with the suspension identity and fence already selected by Park.
+    -- The epoch is the head's, or an older one that no resume retired: a park and a wake move the head's epoch, and the caller learns that only from a refusal. An epoch above the head's is refused Fenced, and a retired one is Gone.
+    -- Whatever epoch is named, the head is frozen as it is now. A serving one parks: the exact Hot-to-Cold Park seal publishes suspended standing, retires the serving epoch and names the checked cut.
+    -- A parked one keeps its cut, its writer epoch and its last seal, and takes the suspended standing by one compare of the head. A wake that wins that race moves the head, and the suspension is refused HeadMoved.
+    -- A restore that another caller left pending is settled first.
+    -- A database born over the history of another one that no writer has opened is seated once, so that its birth record gives the fence an exact seal.
+    -- Any other annex-only standing update can carry suspended standing only with the suspension identity and fence already selected.
+    -- A resume retires the named epoch and every epoch up to the head's, so no late suspension freezes the resumed writer.
     -- Suspending is transient planning state and cannot be published by an annex update.
     -- Receipt recovery uses the original fence, which erasure, flooring and movement preserve.
-    -- The standing keeps the exact seal of the batch holding the fence, taken before the Park seal. Every receipt and the selected Resume carry it.
-    -- A fence above position zero without an exact seal refuses the suspension before the head parks.
+    -- The standing keeps the exact seal of the batch holding the fence, taken before the suspension is published. For a head that parked earlier the archive has it. Every receipt and the selected Resume carry it.
+    -- A fence above position zero without an exact seal refuses the suspension before the head changes.
     -- Scoped head evidence, pending row deadlines and census use the standing selected by the same head observation.
     -- Census compares register revisions without interpreting them as writer epochs.
     when: DatabaseSuspended(db, suspension_id)

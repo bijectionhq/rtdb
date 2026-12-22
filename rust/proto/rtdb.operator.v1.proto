@@ -396,7 +396,7 @@ message FenceCensusMember {
   FenceMemberStanding standing = 2;
   // The pool of the member's head at the cut; empty for an unborn member.
   string pool = 3;
-  // The writer epoch of a routed or unrouted member at the cut, the scope its disposal drops; 0 otherwise.
+  // The writer epoch of a routed or unrouted member at the cut; 0 otherwise. Its disposal freezes the epoch of the head then.
   uint64 writer_epoch = 4;
   // The 16-byte ledger ids of the lineage the member is enrolled under or inherited, ascending.
   repeated bytes ledger_ids = 5;
@@ -404,6 +404,15 @@ message FenceCensusMember {
   FenceDisposalReceipt disposal = 6;
   // True once a disposal bound its caller label but has not settled; a retry with the same label completes it.
   bool disposal_pending = 7;
+  // Present while the member is suspended and waits for the decision of the owner of its legal holds. No other member
+  // waits for it.
+  FrozenFenceMember frozen = 8;
+}
+
+message FrozenFenceMember {
+  // The epoch that the suspension names. The hold decision names it, and so does the Drop.
+  uint64 writer_epoch = 1;
+  int64 frozen_at_millis = 2;
 }
 
 enum FenceMemberStanding {
@@ -438,7 +447,10 @@ message FenceDisposalReceipt {
 }
 
 // DisposeFenceRebuildMember, served only on the same-cell operator listener: disposes one member of a frozen census.
-// A routed, unrouted or since-born member is dropped at its census writer epoch; an ended one records ALREADY_ENDED;
+// It takes two calls for a routed, unrouted or since-born member. The one without holds suspends the member as it is and
+// answers it frozen. Then the owner of the legal holds looks at them, and the one with holds drops the member at the frozen
+// epoch. If a resume moved that epoch, the Drop is refused, and both calls are made again. A member that keeps a hold stays
+// suspended until somebody resumes it. An ended one records ALREADY_ENDED;
 // a retired reservation records RETIRED_UNBORN; an unborn member whose birth has not settled is refused
 // rtdb/fence-census-unsettled. The first receipt is durable and retained with the census for the life of the Cell.
 // A retry with the same rebuild_id, database_id and caller_label returns it; another caller_label is refused
@@ -448,8 +460,10 @@ message DisposeFenceRebuildMemberRequest {
   bytes database_id = 2;
   // Opaque caller label, 1 to 256 bytes, echoed by the receipt.
   bytes caller_label = 3;
-  // Required. The Drop records it, and a retry keeps the decision the first call recorded.
+  // Absent in the call that freezes the member. The Drop records it, and a retry keeps the decision the first one recorded.
   rtdb.admission.v1.HoldDecision holds = 4;
+  // The epoch of `frozen` in the member's answer. It comes with holds, and never without.
+  uint64 frozen_writer_epoch = 5;
 }
 
 message FenceRebuildDisposal {

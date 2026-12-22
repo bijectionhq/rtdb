@@ -1372,8 +1372,13 @@ Each member records its standing at the cut: `Routed` or `Unrouted` with pool an
 The census freezes before the namespace directory is restored from it and before the lineage is published; a frozen census never takes again, and each take writes its members under its own take number so a losing or interrupted take cannot overwrite the take that froze.
 
 `Operator.ReadFenceRebuild` pages a census and its receipts by rebuild UUID in ascending database order, and an unknown UUID is refused `rtdb/fence-rebuild-unknown` (`NotFound(FenceRebuildUnknown)`).
-`Operator.DisposeFenceRebuildMember` disposes one frozen member: its first call binds the caller label and issuance time (`Disposing`), and every retry replays the scoped lifecycle Drop under the receipt key fixed by the rebuild, the database and that issuance.
-A routed, unrouted or since-born member is dropped at its census writer epoch in the pool that routes it; an ended member records `AlreadyEnded`, also after a Drop refused as gone, but only when its head is ended; a reservation retired before birth records `RetiredUnborn`; an unborn member whose birth has not settled is refused unsettled.
+`Operator.DisposeFenceRebuildMember` disposes one frozen member: its first call binds the caller label (`Disposing`), suspends a born member at the epoch its head has then and records it `Frozen` with that epoch.
+The owner of the legal holds reads them after that, because the live writer could commit one before.
+The second call carries the decision and the frozen epoch, and every retry replays the scoped lifecycle Drop under the receipt key fixed by the rebuild, the database and the issuance of that order.
+A frozen member waits for its decision alone and `ReadFenceRebuild` shows it; the other members go on.
+If somebody resumes the member, the Drop is refused `WriterEpochStale`, and both calls are made again.
+A member that keeps a hold stays suspended until somebody resumes it.
+A routed, unrouted or since-born member is dropped at its frozen writer epoch in the pool that routes it; an ended member records `AlreadyEnded`, also after a Drop refused as gone, but only when its head is ended; a reservation retired before birth records `RetiredUnborn`; an unborn member whose birth has not settled is refused unsettled.
 The first receipt (`Disposed`) is retained with the census for the life of the Cell, and terminal disposal of the database removes only its directory entries.
 A retry with another caller label is refused rebuild-conflict, and a database outside the census is refused rebuild-unknown.
 The census includes every enrolled database of the lineage, including a client's serving original; a client that keeps its original excludes it itself.

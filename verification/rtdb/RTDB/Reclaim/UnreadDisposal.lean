@@ -212,109 +212,140 @@ inductive Service where
   | parked
   | suspended (frozen : Nat)
 
-/-- The original of an installation as its orders meet it. `epoch` is the writer epoch of its head. -/
+/-- The original of an installation as its orders meet it. `epoch` is the writer epoch of its head, and `retired` the highest
+one that a resume retired. -/
 structure Original where
   epoch : Nat
+  retired : Nat
   service : Service
   standing : List Nat
 
-/-- What can happen between the read of the holds and the drop. -/
+/-- What can happen between the read of the holds and the drop. A suspension names the epoch that its caller knew. -/
 inductive Between where
   | hold (id : Nat)
   | takeover
   | park
   | wake
-  | suspend
+  | suspend (named : Nat)
   | erase
   | resume
 
-/-- Every seal moves the epoch of the head, also the one that parks or suspends it. Only a serving writer commits a hold. An
-erase seats a suspended original again and parks it, so it moves the epoch and commits no hold. -/
+/-- Every seal moves the epoch of the head, also the one that parks it. A suspension parks a serving head, and changes only the
+standing of a parked one. Only a serving writer commits a hold. An erase seats a suspended original again and parks it, so it
+moves the epoch and commits no hold. A resume retires every epoch up to the head's. -/
 def between (o : Original) (step : Between) : Original :=
   match o.service, step with
-  | .serving, .hold id => ⟨o.epoch, .serving, id :: o.standing⟩
-  | .serving, .takeover => ⟨o.epoch + 1, .serving, o.standing⟩
-  | .serving, .park => ⟨o.epoch + 1, .parked, o.standing⟩
-  | .serving, .suspend => ⟨o.epoch + 1, .suspended o.epoch, o.standing⟩
-  | .parked, .wake => ⟨o.epoch + 1, .serving, o.standing⟩
-  | .suspended frozen, .erase => ⟨o.epoch + 1, .suspended frozen, o.standing⟩
-  | .suspended _, .resume => ⟨o.epoch + 1, .serving, o.standing⟩
+  | .serving, .hold id => ⟨o.epoch, o.retired, .serving, id :: o.standing⟩
+  | .serving, .takeover => ⟨o.epoch + 1, o.retired, .serving, o.standing⟩
+  | .serving, .park => ⟨o.epoch + 1, o.retired, .parked, o.standing⟩
+  | .serving, .suspend named =>
+    if Kernel.suspendWriter named o.epoch o.retired = .frozen then ⟨o.epoch + 1, o.retired, .suspended named, o.standing⟩ else o
+  | .parked, .wake => ⟨o.epoch + 1, o.retired, .serving, o.standing⟩
+  | .parked, .suspend named =>
+    if Kernel.suspendWriter named o.epoch o.retired = .frozen then ⟨o.epoch, o.retired, .suspended named, o.standing⟩ else o
+  | .suspended frozen, .erase => ⟨o.epoch + 1, o.retired, .suspended frozen, o.standing⟩
+  | .suspended _, .resume => ⟨o.epoch + 1, max o.retired o.epoch, .serving, o.standing⟩
   | _, _ => o
 
 def frozenEpoch : Service → Option Nat
   | .suspended frozen => some frozen
   | _ => none
 
-/-- `drop_selected` over the head that the drop ends. -/
-def accepts (named : Nat) (o : Original) : Bool := Kernel.dropWriter named o.epoch (frozenEpoch o.service)
+/-- `drop_selected` over a head that a suspension could freeze. A quarantined head, and one without room for a park, may name
+their own epoch (`barred`). Nothing here covers those two, only the premise about the owner. -/
+def accepts (named : Nat) (o : Original) : Bool := Kernel.dropWriter named o.epoch (frozenEpoch o.service) false
 
-/-- The drop arrives. A serving writer is parked first. A quarantined head and one without room for a park are not: they are
-judged by `accepts` as they stand, and only the premise about the owner covers them. -/
+/-- The drop arrives. A serving writer is parked first. -/
 def arrives (named : Nat) (o : Original) : Bool := accepts named (between o .park)
 
-/-- What stays true after an order named `named` over a halted original: either nothing was served since and the holds are the
-ones that were read, or the named epoch is gone for good. -/
-structure Halted (named : Nat) (read : List Nat) (o : Original) : Prop where
-  reached : named ≤ o.epoch
-  inside : ∀ frozen, o.service = .suspended frozen → frozen < o.epoch
-  kept : (o.service ≠ .serving ∧ o.standing = read) ∨
-    (named < o.epoch ∧ ∀ frozen, o.service = .suspended frozen → named ≠ frozen)
+/-- What stays true after an order that names a frozen epoch: either the suspension stands and the holds are the ones that were
+read, or a resume retired the epoch and no later suspension names it. -/
+def Halted (named : Nat) (read : List Nat) (o : Original) : Prop :=
+  (o.service = .suspended named ∧ o.standing = read ∧ named ≤ o.epoch) ∨
+    (named ≤ o.retired ∧ o.service ≠ .suspended named)
 
-theorem serves_past {named epoch : Nat} {read standing : List Nat} (past : named < epoch) :
-    Halted named read ⟨epoch, .serving, standing⟩ :=
-  ⟨Nat.le_of_lt past, (fun frozen (same : Service.serving = .suspended frozen) => nomatch same),
-    .inr ⟨past, fun frozen (same : Service.serving = .suspended frozen) => nomatch same⟩⟩
+theorem frozen_is_unretired {named current retired : Nat} (frozen : Kernel.suspendWriter named current retired = .frozen) :
+    retired < named ∧ named ≤ current := by
+  unfold Kernel.suspendWriter at frozen
+  by_cases gone : named ≤ retired
+  · rw [ite_eq_left gone] at frozen
+    cases frozen
+  · rw [ite_eq_right gone] at frozen
+    by_cases ahead : current < named
+    · rw [ite_eq_left ahead] at frozen
+      cases frozen
+    · exact ⟨Nat.lt_of_not_le gone, Nat.le_of_not_lt ahead⟩
+
+theorem names_another {named other current retired : Nat} (gone : named ≤ retired)
+    (frozen : Kernel.suspendWriter other current retired = .frozen) : Service.suspended other ≠ .suspended named := by
+  intro same
+  cases same
+  exact absurd (frozen_is_unretired frozen).1 (Nat.not_lt_of_le gone)
 
 theorem halted_step {named : Nat} {read : List Nat} {o : Original} (now : Halted named read o) (step : Between) :
     Halted named read (between o step) := by
-  obtain ⟨epoch, service, standing⟩ := o
-  have reached : named ≤ epoch := now.reached
-  cases service with
-  | serving =>
-    have past : named < epoch := by
-      rcases now.kept with ⟨halted, _⟩ | ⟨past, _⟩
-      · exact (halted rfl).elim
-      · exact past
-    have grown : named < epoch + 1 := Nat.lt_succ_of_lt past
+  obtain ⟨epoch, retired, service, standing⟩ := o
+  rcases now with ⟨same, kept, reached⟩ | ⟨gone, other⟩
+  · have same : service = .suspended named := same
+    subst same
     cases step with
-    | hold id => exact serves_past past
-    | takeover => exact serves_past grown
-    | park =>
-      exact ⟨Nat.le_of_lt grown, (fun frozen (same : Service.parked = .suspended frozen) => nomatch same),
-        .inr ⟨grown, fun frozen (same : Service.parked = .suspended frozen) => nomatch same⟩⟩
-    | suspend =>
-      refine ⟨Nat.le_of_lt grown, fun frozen (same : Service.suspended epoch = .suspended frozen) => ?_,
-        .inr ⟨grown, fun frozen (same : Service.suspended epoch = .suspended frozen) => ?_⟩⟩
-      · cases same
-        exact Nat.lt_succ_self _
-      · cases same
-        exact Nat.ne_of_lt past
-    | wake => exact now
-    | erase => exact now
-    | resume => exact now
-  | parked =>
-    cases step with
-    | wake => exact serves_past (Nat.lt_succ_of_le reached)
-    | hold id => exact now
-    | takeover => exact now
-    | park => exact now
-    | suspend => exact now
-    | erase => exact now
-    | resume => exact now
-  | suspended frozen =>
-    cases step with
-    | resume => exact serves_past (Nat.lt_succ_of_le reached)
-    | erase =>
-      have inside : ∀ other, Service.suspended frozen = .suspended other → other < epoch + 1 :=
-        fun other same => Nat.lt_succ_of_lt (now.inside other same)
-      rcases now.kept with left | ⟨past, others⟩
-      · exact ⟨Nat.le_succ_of_le reached, inside, .inl left⟩
-      · exact ⟨Nat.le_succ_of_le reached, inside, .inr ⟨Nat.lt_succ_of_lt past, others⟩⟩
-    | hold id => exact now
-    | takeover => exact now
-    | park => exact now
-    | wake => exact now
-    | suspend => exact now
+    | erase => exact .inl ⟨rfl, kept, Nat.le_succ_of_le reached⟩
+    | resume =>
+      exact .inr ⟨Nat.le_trans reached (Nat.le_max_right retired epoch), fun (s : Service.serving = .suspended named) => nomatch s⟩
+    | hold id => exact .inl ⟨rfl, kept, reached⟩
+    | takeover => exact .inl ⟨rfl, kept, reached⟩
+    | park => exact .inl ⟨rfl, kept, reached⟩
+    | wake => exact .inl ⟨rfl, kept, reached⟩
+    | suspend again => exact .inl ⟨rfl, kept, reached⟩
+  · have gone : named ≤ retired := gone
+    have other : service ≠ .suspended named := other
+    cases service with
+    | serving =>
+      cases step with
+      | park => exact .inr ⟨gone, fun (s : Service.parked = .suspended named) => nomatch s⟩
+      | suspend again =>
+        by_cases frozen : Kernel.suspendWriter again epoch retired = .frozen
+        · have moved : between ⟨epoch, retired, .serving, standing⟩ (.suspend again) =
+              ⟨epoch + 1, retired, .suspended again, standing⟩ := ite_eq_left frozen
+          rw [moved]
+          exact .inr ⟨gone, names_another gone frozen⟩
+        · have stays : between ⟨epoch, retired, .serving, standing⟩ (.suspend again) = ⟨epoch, retired, .serving, standing⟩ :=
+            ite_eq_right frozen
+          rw [stays]
+          exact .inr ⟨gone, other⟩
+      | hold id => exact .inr ⟨gone, other⟩
+      | takeover => exact .inr ⟨gone, other⟩
+      | wake => exact .inr ⟨gone, other⟩
+      | erase => exact .inr ⟨gone, other⟩
+      | resume => exact .inr ⟨gone, other⟩
+    | parked =>
+      cases step with
+      | wake => exact .inr ⟨gone, fun (s : Service.serving = .suspended named) => nomatch s⟩
+      | suspend again =>
+        by_cases frozen : Kernel.suspendWriter again epoch retired = .frozen
+        · have moved : between ⟨epoch, retired, .parked, standing⟩ (.suspend again) =
+              ⟨epoch, retired, .suspended again, standing⟩ := ite_eq_left frozen
+          rw [moved]
+          exact .inr ⟨gone, names_another gone frozen⟩
+        · have stays : between ⟨epoch, retired, .parked, standing⟩ (.suspend again) = ⟨epoch, retired, .parked, standing⟩ :=
+            ite_eq_right frozen
+          rw [stays]
+          exact .inr ⟨gone, other⟩
+      | hold id => exact .inr ⟨gone, other⟩
+      | takeover => exact .inr ⟨gone, other⟩
+      | park => exact .inr ⟨gone, other⟩
+      | erase => exact .inr ⟨gone, other⟩
+      | resume => exact .inr ⟨gone, other⟩
+    | suspended frozen =>
+      cases step with
+      | resume =>
+        exact .inr ⟨Nat.le_trans gone (Nat.le_max_left retired epoch), fun (s : Service.serving = .suspended named) => nomatch s⟩
+      | erase => exact .inr ⟨gone, other⟩
+      | hold id => exact .inr ⟨gone, other⟩
+      | takeover => exact .inr ⟨gone, other⟩
+      | park => exact .inr ⟨gone, other⟩
+      | wake => exact .inr ⟨gone, other⟩
+      | suspend again => exact .inr ⟨gone, other⟩
 
 theorem halted_run (later : List Between) {named : Nat} {read : List Nat} {o : Original} (now : Halted named read o) :
     Halted named read (later.foldl between o) := by
@@ -322,71 +353,99 @@ theorem halted_run (later : List Between) {named : Nat} {read : List Nat} {o : O
   | nil => exact now
   | cons step rest ih => exact ih (halted_step now step)
 
+/-- The drop is accepted only under a suspension that names its epoch. -/
+theorem an_accepted_order_names_the_suspension {named : Nat} {o : Original} (accepted : accepts named o = true) :
+    o.service = .suspended named := by
+  obtain ⟨epoch, retired, service, standing⟩ := o
+  cases service with
+  | serving => simp [accepts, frozenEpoch, Kernel.dropWriter] at accepted
+  | parked => simp [accepts, frozenEpoch, Kernel.dropWriter] at accepted
+  | suspended frozen =>
+    have same : frozen = named := by simpa [accepts, frozenEpoch, Kernel.dropWriter] using accepted
+    exact congrArg Service.suspended same
+
 theorem an_accepted_order_kept_the_holds {named : Nat} {read : List Nat} {o : Original} (now : Halted named read o)
     (accepted : accepts named o = true) : o.standing = read := by
-  obtain ⟨epoch, service, standing⟩ := o
-  rcases now.kept with ⟨_, kept⟩ | ⟨past, others⟩
+  rcases now with ⟨_, kept, _⟩ | ⟨_, other⟩
   · exact kept
-  · have past : named < epoch := past
-    cases service with
-    | serving =>
-      have same : (named == epoch) = true := accepted
-      exact absurd (eq_of_beq same) (Nat.ne_of_lt past)
-    | parked =>
-      have same : (named == epoch) = true := accepted
-      exact absurd (eq_of_beq same) (Nat.ne_of_lt past)
-    | suspended frozen =>
-      have either : (named == epoch || named == frozen) = true := accepted
-      have other : named ≠ frozen := others frozen rfl
-      simp only [Bool.or_eq_true, beq_iff_eq] at either
-      omega
+  · exact absurd (an_accepted_order_names_the_suspension accepted) other
 
 theorem park_keeps_the_holds (o : Original) : (between o .park).standing = o.standing := by
-  obtain ⟨epoch, service, standing⟩ := o
+  obtain ⟨epoch, retired, service, standing⟩ := o
   cases service <;> rfl
 
-/-- How a frozen writer meets the premise of `ClosedBeforeOrder`. The original is suspended or parked when the holds are read,
-and the order names the epoch it was suspended at, or the one of its head. Then the drop is accepted only while no hold
-followed the read, whatever erases came between. That the writer was frozen before the read is the owner's word, and nothing
-in RTDB checks it. -/
+/-- How a frozen writer meets the premise of `ClosedBeforeOrder`. The original is suspended when the holds are read, and the
+order names the epoch that the suspension names. Then the drop is accepted only while no hold followed the read, whatever came
+between. That the writer was frozen before the read is the owner's word, and nothing in RTDB checks it. -/
 theorem no_hold_follows_a_frozen_writer_that_the_order_names (later : List Between) {o : Original} {named : Nat}
-    (halted : o.service ≠ .serving) (inside : ∀ frozen, o.service = .suspended frozen → frozen < o.epoch)
-    (names : accepts named o = true) (arrived : arrives named (later.foldl between o) = true) :
-    (later.foldl between o).standing = o.standing := by
-  have reached : named ≤ o.epoch := by
-    obtain ⟨epoch, service, standing⟩ := o
-    cases service with
-    | serving => exact (halted rfl).elim
-    | parked =>
-      have same : (named == epoch) = true := names
-      exact Nat.le_of_eq (eq_of_beq same)
-    | suspended frozen =>
-      have either : (named == epoch || named == frozen) = true := names
-      have older : frozen < epoch := inside frozen rfl
-      simp only [Bool.or_eq_true, beq_iff_eq] at either
-      show named ≤ epoch
-      omega
-  have start : Halted named o.standing o := ⟨reached, inside, .inl ⟨halted, rfl⟩⟩
+    (halted : o.service = .suspended named) (reached : named ≤ o.epoch)
+    (arrived : arrives named (later.foldl between o) = true) : (later.foldl between o).standing = o.standing := by
+  have start : Halted named o.standing o := .inl ⟨halted, rfl, reached⟩
   have last : Halted named o.standing (between (later.foldl between o) .park) := halted_step (halted_run later start) .park
   exact (park_keeps_the_holds (later.foldl between o)).symm.trans (an_accepted_order_kept_the_holds last arrived)
 
+/-- A suspension freezes a serving original and a parked one alike, under each epoch that no resume retired. So the two facts
+that the theorem above asks for hold after it, and it commits no hold. -/
+theorem a_suspension_freezes_whatever_head_it_finds {o : Original} {named : Nat} (runs : ∀ frozen, o.service ≠ .suspended frozen)
+    (frozen : Kernel.suspendWriter named o.epoch o.retired = .frozen) :
+    (between o (.suspend named)).service = .suspended named ∧ named ≤ (between o (.suspend named)).epoch ∧
+      (between o (.suspend named)).standing = o.standing := by
+  obtain ⟨epoch, retired, service, standing⟩ := o
+  have reached : named ≤ epoch := (frozen_is_unretired frozen).2
+  cases service with
+  | serving =>
+    have moved : between ⟨epoch, retired, .serving, standing⟩ (.suspend named) =
+        ⟨epoch + 1, retired, .suspended named, standing⟩ := ite_eq_left frozen
+    rw [moved]
+    exact ⟨rfl, Nat.le_succ_of_le reached, rfl⟩
+  | parked =>
+    have moved : between ⟨epoch, retired, .parked, standing⟩ (.suspend named) =
+        ⟨epoch, retired, .suspended named, standing⟩ := ite_eq_left frozen
+    rw [moved]
+    exact ⟨rfl, reached, rfl⟩
+  | suspended other => exact absurd rfl (runs other)
+
 /-- The order of an operator from the suspension to the drop: suspend at epoch 1, read that no hold stands, drop with epoch 1.
-It is accepted, also after an erase. A resume in between refuses it, and so does a second suspension.
-**Control.** The rule before compared only the epoch of the head, which the suspension itself had moved. It refused each such
-order, so no frozen original could be dropped. -/
+It is accepted, also after an erase. A resume in between refuses it, and then epoch 1 suspends nothing any more.
+**Control.** A rule that compared only the epoch of the head, which the suspension itself had moved, refused each such order, so
+no frozen original could be dropped. -/
 theorem a_suspended_original_is_dropped_with_the_epoch_it_was_frozen_at :
-    let frozen := [Between.suspend].foldl between ⟨1, .serving, []⟩
+    let frozen := [Between.suspend 1].foldl between ⟨1, 0, .serving, []⟩
     let erased := [Between.erase].foldl between frozen
     let resumed := [Between.resume, .hold 7].foldl between frozen
     arrives 1 frozen = true ∧ arrives 1 erased = true ∧ arrives 1 resumed = false ∧
-      arrives 1 (between resumed .suspend) = false ∧ (1 == frozen.epoch) = false := by
+      arrives 1 (between resumed (.suspend 1)) = false ∧ (1 == frozen.epoch) = false := by
+  decide
+
+/-- The owner knows epoch 1. An idle park moved the head, and maybe a wake did too. The suspension that names epoch 1 freezes
+either head, and the drop with epoch 1 is accepted. -/
+theorem an_original_that_parked_is_dropped_with_the_epoch_its_owner_knew :
+    arrives 1 ([Between.park, .suspend 1].foldl between ⟨1, 0, .serving, []⟩) = true ∧
+      arrives 1 ([Between.park, .wake, .suspend 1].foldl between ⟨1, 0, .serving, []⟩) = true := by
+  decide
+
+/-- **Control.** The head parked at epoch 2, and the holds are read without a suspension. A wake then commits hold 7, and a
+later suspension that names epoch 2 lets an order with that epoch through. So a parked head does not count as frozen, and an
+order that names it is refused. -/
+theorem a_parked_head_is_no_frozen_writer :
+    let parked := [Between.park].foldl between ⟨1, 0, .serving, []⟩
+    let later := [Between.wake, .hold 7, .suspend 2].foldl between parked
+    arrives 2 parked = false ∧ arrives 2 later = true ∧ 7 ∈ later.standing := by
+  decide
+
+/-- **Control.** The original parked at epoch 2 and was suspended under epoch 1. A resume that retired only epoch 1 would let a
+late suspension under epoch 2 freeze the writer that the resume seated. It retires the epoch of the head too. -/
+theorem a_resume_retires_the_epoch_of_the_head :
+    let resumed := [Between.park, .suspend 1, .resume].foldl between ⟨1, 0, .serving, []⟩
+    resumed.retired = 2 ∧ Kernel.suspendWriter 2 resumed.epoch resumed.retired = .retired ∧
+      Kernel.suspendWriter 2 resumed.epoch 1 = .frozen := by
   decide
 
 /-- **Control.** The owner reads that no hold stands, and the live original commits hold 7. An order that names no writer says
 nothing about that, so it leaves a later hold possible, and RTDB no longer takes one (`DropRecord::require_writer`). An
 order that names the serving writer is refused. -/
 theorem an_order_that_names_no_writer_arrives_after_a_hold :
-    let live := [Between.hold 7].foldl between ⟨1, .serving, []⟩
+    let live := [Between.hold 7].foldl between ⟨1, 0, .serving, []⟩
     7 ∈ live.standing ∧ arrives 1 live = false ∧
       laterHolds ⟨1, some 1, none, none, none⟩ = .possible ∧
       laterHolds ⟨1, some 1, none, none, some 1⟩ = .closedBeforeOrder := by
@@ -395,7 +454,7 @@ theorem an_order_that_names_no_writer_arrives_after_a_hold :
 /-- **Control.** The holds are read before the writer is frozen, and hold 7 commits in between. The drop names the frozen epoch
 and is accepted. So the epoch alone does not show that the decision is still true: the premise about the owner stays. -/
 theorem a_writer_frozen_after_the_read_has_taken_a_hold :
-    let live := [Between.hold 7, .suspend].foldl between ⟨1, .serving, []⟩
+    let live := [Between.hold 7, .suspend 1].foldl between ⟨1, 0, .serving, []⟩
     arrives 1 live = true ∧ 7 ∈ live.standing := by
   decide
 

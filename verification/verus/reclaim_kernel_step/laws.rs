@@ -12,7 +12,7 @@ use crate::production::{
     hold_until, witness_passed, is_visited, live_through_of, loss_live_through, lost_step, project_step,
     index_map, published_roots, pushed_ids, queued, reach_step, reach_stepped, removal_step, retention_hold_step, skips_coverage,
     skips_coverage_step, coverage_settled, unread_of, unread_step, FamilyReaders, OwedFacts, OwedStep, owed_step,
-    HoldOrigin, LaterHolds, drop_writer_step, later_holds_step,
+    HoldOrigin, LaterHolds, drop_writer_step, later_holds_step, SuspendWriter, suspend_writer_step,
 };
 use crate::{coord::DatabaseId, unneeded::Unneeded, ObjectKey, Observed, ReadSince};
 use vstd::prelude::*;
@@ -508,16 +508,38 @@ pub fn an_order_that_names_neither_a_writer_nor_an_end_is_never_final(origin: Ho
 /// A suspension and the erases during it move the epoch of the head, and the frozen writer stays the one an order names. Once
 /// that writer was resumed or replaced, the order is refused.
 pub fn a_drop_names_the_frozen_writer_until_it_moves(named: u64, current: u64, suspended: Option<u64>) {
-    let accepted = drop_writer_step(named, current, suspended);
+    let accepted = drop_writer_step(named, current, suspended, false);
     let frozen = match suspended {
         Some(epoch) => epoch == named,
         None => false,
     };
     if frozen {
         assert(accepted);
-    } else if named != current {
+    } else {
         assert(!accepted);
     }
+}
+
+/// Nothing can suspend a quarantined head or one without room for a park. The order names the epoch of the head then.
+pub fn a_drop_of_a_barred_head_names_its_own_epoch(named: u64, current: u64)
+    requires
+        named != current,
+{
+    let own = drop_writer_step(current, current, None, true);
+    let other = drop_writer_step(named, current, None, true);
+    assert(own && !other);
+}
+
+/// A park and a wake move the head's epoch, and a suspension that names the older one still freezes the head. A resume retires
+/// every epoch up to the head's, and after it none of them suspends anything.
+pub fn a_suspension_names_a_writer_until_a_resume_retires_it(named: u64, current: u64, retired: u64, resumed: u64)
+    requires
+        retired < named <= current < resumed,
+{
+    let before = suspend_writer_step(named, current, retired);
+    let after = suspend_writer_step(named, resumed, current);
+    assert(before is Frozen);
+    assert(after is Retired);
 }
 
 pub fn an_end_settles_only_the_branch_and_the_parent_it_names(origin: HoldOrigin)

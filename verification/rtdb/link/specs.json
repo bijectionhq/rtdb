@@ -339,7 +339,8 @@
       "unread_code": "RTDB.Reclaim.Kernel.unreadStep",
       "owed_code": "RTDB.Reclaim.Kernel.owedStep",
       "later_code": "RTDB.Reclaim.Kernel.laterHolds",
-      "writer_code": "RTDB.Reclaim.Kernel.dropWriter"
+      "writer_code": "RTDB.Reclaim.Kernel.dropWriter",
+      "suspend_code": "RTDB.Reclaim.Kernel.suspendWriter"
     }
   },
   "cut_view": {

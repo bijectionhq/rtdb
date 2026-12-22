@@ -1,13 +1,14 @@
-// Projections of `removal_step`, `skips_coverage_step`, `lost_step`, `unread_step`, `owed_step`, `later_holds_step` and
-// `drop_writer_step` onto
-// `RTDB.Reclaim.Kernel.{decideRemoval, endingSkipsCoverage, Ending.lost, unreadStep, owedStep, laterHolds, dropWriter}` for
+// Projections of `removal_step`, `skips_coverage_step`, `lost_step`, `unread_step`, `owed_step`, `later_holds_step`,
+// `drop_writer_step` and `suspend_writer_step` onto
+// `RTDB.Reclaim.Kernel.{decideRemoval, endingSkipsCoverage, Ending.lost, unreadStep, owedStep, laterHolds, dropWriter, suspendWriter}` for
 // `verification/rtdb/link`
 // (`areas/reclaim_kernel_step`). `projects_known`, `compacts_through` and `hold_until` link directly from the
 // production contracts. A reader and a successor are projected to naturals, an ending to its kind code (0 dropped,
 // 1 lost, 2 unborn, 3 unsealed fork), its end position and its inherited cut.
 use crate::production::{
     DisposalFacts, EndedBranch, EndingStep, FamilyReaders, HoldOrigin, LaterHolds, OwedFacts, OwedStep, Removal, UnreadFacts,
-    UnreadStep, drop_writer_step, later_holds_step, lost_step, owed_step, removal_step, skips_coverage_step, unread_step,
+    SuspendWriter, UnreadStep, drop_writer_step, later_holds_step, lost_step, owed_step, removal_step, skips_coverage_step, suspend_writer_step,
+    unread_step,
 };
 use vstd::prelude::*;
 
@@ -79,18 +80,33 @@ pub fn owed_projects_to_the_link(
 }
 
 /// `dropWriter` coded: 1 if the order's writer epoch still stands.
-pub open spec fn writer_code(named: nat, current: nat, suspended: Option<nat>) -> int {
+pub open spec fn writer_code(named: nat, current: nat, suspended: Option<nat>, barred: bool) -> int {
     match suspended {
-        Some(epoch) => if named == current || named == epoch { 1 } else { 0 },
-        None => if named == current { 1 } else { 0 },
+        Some(epoch) => if named == epoch || (barred && named == current) { 1 } else { 0 },
+        None => if barred && named == current { 1 } else { 0 },
     }
 }
 
-pub fn drop_writer_projects_to_the_link(named: u64, current: u64, suspended: Option<u64>) {
-    let accepted = drop_writer_step(named, current, suspended);
+pub fn drop_writer_projects_to_the_link(named: u64, current: u64, suspended: Option<u64>, barred: bool) {
+    let accepted = drop_writer_step(named, current, suspended, barred);
     let ghost observed = if accepted { 1int } else { 0int };
     let ghost frozen: Option<nat> = match suspended { Some(epoch) => Some(epoch as nat), None => None };
-    assert(observed == writer_code(named as nat, current as nat, frozen));
+    assert(observed == writer_code(named as nat, current as nat, frozen, barred));
+}
+
+/// `suspendWriter` coded: 0 frozen, 1 newer, 2 retired.
+pub open spec fn suspend_code(named: nat, current: nat, retired: nat) -> int {
+    if named <= retired { 2 } else if current < named { 1 } else { 0 }
+}
+
+pub fn suspend_writer_projects_to_the_link(named: u64, current: u64, retired: u64) {
+    let step = suspend_writer_step(named, current, retired);
+    let ghost observed = match step {
+        SuspendWriter::Frozen => 0int,
+        SuspendWriter::Newer => 1int,
+        SuspendWriter::Retired => 2int,
+    };
+    assert(observed == suspend_code(named as nat, current as nat, retired as nat));
 }
 
 /// `laterHolds` coded: 0 possible, 1 closed before the order, 2 the branch ended first. `branch` and `original` count only

@@ -760,8 +760,8 @@ class WriterShellTests(ShellCase):
              "expected_head: ExpectedHead { position: view.position, version: view.version },",
              "expected_head: ExpectedHead { position: view.position, version: view.version.saturating_sub(1) },"),
             ("a resume checks the requested cut and observed head, retires the suspension epoch, and seats the successor before completing",
-             "retire_through: retired_through.max(identity.writer_epoch),",
-             "retire_through: retired_through,"),
+             "retire_through: retired_through.max(identity.writer_epoch).max(view.writer_epoch),",
+             "retire_through: retired_through.max(identity.writer_epoch),"),
             ("a resume checks the requested cut and observed head, retires the suspension epoch, and seats the successor before completing",
              "let successor_epoch = began.checked_add(1).ok_or_else(exhausted)?;",
              "let successor_epoch = began;"),
@@ -3043,8 +3043,17 @@ class WriterShellTests(ShellCase):
     def test_suspension_requires_verified_parks_and_fresh_resume_epochs(self):
         for law, original, replacement in (
             ("one keeper Park seal installs the selected suspension at its parked cut",
-             "let standing = standing.suspend_at(identity, cut, fence_sealed)?;",
-             "let standing = standing.clone();"),
+             "let standing = standing.suspend_at(identity, cut, fence_sealed)?;\n                    Ok(Some(",
+             "let standing = standing.clone();\n                    Ok(Some("),
+            ("suspension is admitted only over its observed serving predecessor under an epoch that the verified step accepts",
+             "SuspendWriter::Retired => return Err(", "SuspendWriter::Retired => drop("),
+            ("a parked head takes the suspension at its own cut with the exact seal and by one compare",
+             "let fence_sealed = self.suspension_seal(db, before, at, None).await?;", "let fence_sealed = None;"),
+            ("suspend returns the original fence selected by the Park seal",
+             "        self.heads.settle_standing_restore(db).await?;\n        let (version, _, current) = self.heads.read_standing(db).await?;\n"
+             "        if let Standing::Live { service: Service::Suspended { identity: held, fence: cut,",
+             "        let (version, _, current) = self.heads.read_standing(db).await?;\n"
+             "        if let Standing::Live { service: Service::Suspended { identity: held, fence: cut,"),
             ("the selected suspension begins and completes at the same parked cut",
              "suspending.step(StandingEvent::CompleteSuspend { identity, cut, fence_sealed }).map_err(StandingRefusal::into_anomaly)",
              "Ok(suspending)"),

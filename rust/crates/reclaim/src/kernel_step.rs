@@ -295,11 +295,20 @@ pub open spec fn skips_coverage<S>(ending: EndingStep<S>) -> bool {
     }
 }
 
-/// `dropWriter`: the order names the current writer epoch of the head, or the one that its suspension froze.
-pub open spec fn drop_writer_of(named: u64, current: u64, suspended: Option<u64>) -> bool {
-    match suspended {
-        Some(epoch) => named == current || named == epoch,
-        None => named == current,
+/// `dropWriter`: the order names the writer epoch that the suspension froze. Only over a head that nothing can suspend may it
+/// name the head's own.
+pub open spec fn drop_writer_of(named: u64, current: u64, suspended: Option<u64>, barred: bool) -> bool {
+    suspended == Some(named) || (barred && named == current)
+}
+
+/// `suspendWriter`: an epoch is frozen unless a resume retired it or no writer has had it yet.
+pub open spec fn suspend_writer_of(named: u64, current: u64, retired: u64) -> SuspendWriter {
+    if named <= retired {
+        SuspendWriter::Retired
+    } else if current < named {
+        SuspendWriter::Newer
+    } else {
+        SuspendWriter::Frozen
     }
 }
 
@@ -1121,16 +1130,48 @@ pub fn later_holds_step(origin: &HoldOrigin) -> LaterHolds {
 /// Whether the writer epoch that a drop's order names is still the last one that could commit. `current` is the epoch of the
 /// head the drop ends, and `suspended` the one its suspension froze. A suspension parks the head, and each erase during it
 /// seats a writer again. Both move the head's epoch and admit no other commit, so the frozen epoch stays good until a resume.
+///
+/// A head that is only parked is not frozen: a wake seats a writer again, that writer commits a hold, and a later suspension
+/// may name the older epoch ([`suspend_writer_step`]). So the epoch of the head counts only if `barred`, when nothing can
+/// suspend it: it is quarantined, or it has no version left for a park.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == drop_writer_of(named, current, suspended),
+    ensures out == drop_writer_of(named, current, suspended, barred),
 ))]
-pub fn drop_writer_step(named: u64, current: u64, suspended: Option<u64>) -> bool {
-    if named == current {
+pub fn drop_writer_step(named: u64, current: u64, suspended: Option<u64>, barred: bool) -> bool {
+    if barred && named == current {
         return true;
     }
     match suspended {
         Some(epoch) => epoch == named,
         None => false,
+    }
+}
+
+/// What a suspension that names a writer epoch does.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+pub enum SuspendWriter {
+    /// It freezes the head as it is now, whichever writer sealed it last.
+    Frozen,
+    /// No writer of this database has had the epoch yet.
+    Newer,
+    /// A resume retired the epoch, and with it every suspension that names it.
+    Retired,
+}
+
+/// Whether a suspension may name `named` over a head whose writer epoch is `current`. `retired` is the highest epoch that a
+/// resume retired. A park and a wake move the head's epoch, and whoever suspends learns that only from a refusal, so an older
+/// epoch is good until a resume retires it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == suspend_writer_of(named, current, retired),
+))]
+pub fn suspend_writer_step(named: u64, current: u64, retired: u64) -> SuspendWriter {
+    if named <= retired {
+        SuspendWriter::Retired
+    } else if current < named {
+        SuspendWriter::Newer
+    } else {
+        SuspendWriter::Frozen
     }
 }
 
@@ -1342,13 +1383,24 @@ mod tests {
         UnreadFacts { recorded: true, no_hold: true, hold_current: true, readers: FamilyReaders::Living, accounted: true };
 
     #[test]
-    fn a_drop_names_the_current_writer_or_the_one_that_the_suspension_froze() {
-        assert!(drop_writer_step(4, 4, None));
-        assert!(!drop_writer_step(4, 5, None), "another writer took over, or the head was parked");
-        assert!(drop_writer_step(4, 5, Some(4)), "the suspension parked the head");
-        assert!(drop_writer_step(4, 9, Some(4)), "erases seated the suspended database again");
-        assert!(drop_writer_step(9, 9, Some(4)), "the parked head itself is named");
-        assert!(!drop_writer_step(4, 12, Some(10)), "it was resumed and suspended again");
+    fn a_drop_names_the_writer_that_the_suspension_froze() {
+        assert!(!drop_writer_step(4, 4, None, false), "a parked head can be seated again");
+        assert!(drop_writer_step(4, 5, Some(4), false), "the suspension parked the head");
+        assert!(drop_writer_step(4, 9, Some(4), false), "erases seated the suspended database again");
+        assert!(!drop_writer_step(9, 9, Some(4), false), "nobody froze the epoch of an erase");
+        assert!(!drop_writer_step(4, 12, Some(10), false), "it was resumed and suspended again");
+        assert!(drop_writer_step(4, 4, None, true), "nothing can suspend a quarantined head");
+        assert!(drop_writer_step(4, 9, Some(4), true), "it was quarantined while suspended");
+        assert!(!drop_writer_step(4, 5, None, true));
+    }
+
+    #[test]
+    fn a_suspension_names_any_writer_that_no_resume_retired() {
+        assert_eq!(suspend_writer_step(4, 4, 0), SuspendWriter::Frozen);
+        assert_eq!(suspend_writer_step(4, 9, 3), SuspendWriter::Frozen, "it was parked and woken since");
+        assert_eq!(suspend_writer_step(5, 4, 0), SuspendWriter::Newer);
+        assert_eq!(suspend_writer_step(4, 9, 4), SuspendWriter::Retired);
+        assert_eq!(suspend_writer_step(0, 9, 0), SuspendWriter::Retired, "no writer has epoch zero");
     }
 
     #[test]

@@ -231,10 +231,21 @@ def laterHolds (o : HoldOrigin) : LaterHolds :=
   | _, _, _, _ => .possible
 
 /-- `drop_writer_step`: whether the writer epoch that a drop's order names still stands. `current` is the epoch of the head, and
-the last argument the one that its suspension froze. -/
-def dropWriter (named current : Nat) : Option Nat → Bool
-  | some epoch => named == current || named == epoch
-  | none => named == current
+`suspended` the one that its suspension froze. `barred` says that nothing can suspend the head. -/
+def dropWriter (named current : Nat) (suspended : Option Nat) (barred : Bool) : Bool :=
+  suspended == some named || (barred && named == current)
+
+/-- `kernel_step::SuspendWriter`. -/
+inductive SuspendWriter where
+  | frozen
+  | newer
+  | retired
+  deriving DecidableEq
+
+/-- `suspend_writer_step`: whether a suspension may name an epoch over a head at `current`, after a resume retired every epoch
+through `retired`. -/
+def suspendWriter (named current retired : Nat) : SuspendWriter :=
+  if named ≤ retired then .retired else if current < named then .newer else .frozen
 
 /-- `kernel_step::UnreadFacts`: what was established about a range that nothing certifies. -/
 structure Unread where

@@ -511,7 +511,8 @@ impl PoolHeads {
                 WriterAdmission::Suspended { scope, .. } => Some(scope.writer_epoch),
                 WriterAdmission::Serving { .. } => None,
             };
-            if record.origin.scope_epoch.is_some_and(|named| !drop_writer_step(named, committed.writer_epoch, suspended)) {
+            let barred = committed.standing.is_quarantined() || only_ends(&committed.head);
+            if record.origin.scope_epoch.is_some_and(|named| !drop_writer_step(named, committed.writer_epoch, suspended, barred)) {
                 return Err(rtdb_writer::errors::writer_epoch_stale(
                     &self.log(db).db, suspended.unwrap_or(committed.writer_epoch),
                     format!("The drop of {db} names a writer epoch that is not frozen, or that has moved. Suspend the database, look at \
@@ -1769,6 +1770,25 @@ mod tests {
     }
 
     /// A suspension parks the head, which moves its epoch. The drop names the epoch that was frozen.
+    /// A wake of a parked database can commit a legal hold, so its epoch is not frozen.
+    #[tokio::test]
+    async fn a_drop_that_names_a_parked_head_is_refused() {
+        let world = World::new();
+        let db = Db(uuid::Uuid::from_u128(23));
+        let log = world.log(1).database(db.0);
+        log.create(Bytes::new()).await.unwrap();
+        let records = rtdb_cell_records::registers::Registers::in_memory().control_records();
+        let heads = PoolHeads::new(Cell::new("cell"), Pool::new("pool"), log.pool(), Arc::new(Local(log.pool())), records);
+        let parked = heads.read(db).await.unwrap().unwrap();
+        let mut record = Disputed::drop_record(77);
+        record.origin.scope_epoch = Some(parked.writer_epoch);
+        let refused = heads.drop_selected(db, parked.version(), DropEvidence::Named {
+            name: rtdb_cell_records::name::DatabaseName::parse("orders").unwrap(), record, scope: DropScope::Ordinary,
+        }).await.unwrap_err();
+        assert_eq!(refused.code, rtdb_writer::errors::WRITER_EPOCH_STALE);
+        assert_eq!(refused.context["writer-epoch"], parked.writer_epoch, "the refusal names the epoch to suspend");
+    }
+
     #[tokio::test]
     async fn a_drop_names_the_writer_that_the_suspension_froze() {
         let world = World::new();
@@ -1794,6 +1814,8 @@ mod tests {
         assert_eq!(moved.code, rtdb_writer::errors::WRITER_EPOCH_STALE);
         assert_eq!(moved.context["writer-epoch"], 0, "the refusal names the suspended scope");
         assert_eq!((&moved.context["pool"], &moved.context["cell"]), (&log.db.pool.name.as_str().into(), &log.db.cell.as_str().into()));
+        let unfrozen = heads.drop_selected(db, parked.version(), order(parked.writer_epoch)).await.unwrap_err();
+        assert_eq!(unfrozen.code, rtdb_writer::errors::WRITER_EPOCH_STALE, "the suspension froze another epoch than the head's");
         heads.drop_selected(db, parked.version(), order(0)).await.unwrap();
         assert_eq!(heads.selected_drop(db, parked.version() + 1).await.unwrap(), order(0));
     }

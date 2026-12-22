@@ -313,6 +313,10 @@ impl HeadAuthority for NodeHeads {
         self.seats.fork_birth(child).await
     }
 
+    async fn is_unopened(&self, db: Db) -> Result<bool> {
+        self.seats.is_unopened(db).await
+    }
+
     async fn birth_evidence(&self, db: Db) -> Result<Option<Vec<u8>>> {
         self.seats.birth_evidence(db).await
     }

@@ -6,8 +6,8 @@ Pass D kernel step (`rust/crates/reclaim/src/kernel_step.rs`, b3217c23bf) linked
 
 `projects_known`, `compacts_through` and `hold_until` are the production contracts of `project_step`,
 `compact_through` and `retention_hold_step`. `removal_code`, `skips_code`, `lost_code`, `unread_code`, `owed_code`,
-`later_code` and `writer_code` are the coded projections of `removal_step`, `skips_coverage_step`, `lost_step`, `unread_step`,
-`owed_step`, `later_holds_step` and `drop_writer_step` in `verification/verus/reclaim_kernel_step/link_projection.rs`.
+`later_code`, `writer_code` and `suspend_code` are the coded projections of `removal_step`, `skips_coverage_step`, `lost_step`, `unread_step`,
+`owed_step`, `later_holds_step`, `drop_writer_step` and `suspend_writer_step` in `verification/verus/reclaim_kernel_step/link_projection.rs`.
 `disposal_step` is not linked: `verdictWith` decides over the whole `Evidence` (the ending's database, the keeper
 witness, the lineage's parent), which the kernel step receives already judged as `held` and booleans; its Verus
 contract `disposal_of` restates `verdictWith` clause for clause.
@@ -201,12 +201,24 @@ theorem link_later_code_with_an_end (database : Nat) (founder parent writer : Op
       simp [later_code, RTDB.Reclaim.Kernel.laterHolds, laterCode, named, recorded]
 
 /-- `drop_writer_step` is `dropWriter`. -/
-theorem link_writer_code (named current : Nat) (suspended : Option Nat) :
-    writer_code named current suspended = if RTDB.Reclaim.Kernel.dropWriter named current suspended then 1 else 0 := by
+theorem link_writer_code (named current : Nat) (suspended : Option Nat) (barred : Bool) :
+    writer_code named current suspended barred =
+      if RTDB.Reclaim.Kernel.dropWriter named current suspended barred then 1 else 0 := by
   cases suspended with
-  | none => by_cases same : named = current <;> simp [writer_code, RTDB.Reclaim.Kernel.dropWriter, same]
+  | none => cases barred <;> by_cases same : named = current <;> simp [writer_code, RTDB.Reclaim.Kernel.dropWriter, same]
   | some epoch =>
-    by_cases same : named = current <;> by_cases frozen : named = epoch <;>
-      simp_all [writer_code, RTDB.Reclaim.Kernel.dropWriter]
+    cases barred <;> by_cases same : named = current <;> by_cases frozen : epoch = named <;>
+      simp_all [writer_code, RTDB.Reclaim.Kernel.dropWriter, eq_comm]
+
+private def suspendCode : RTDB.Reclaim.Kernel.SuspendWriter → Int
+  | .frozen => 0
+  | .newer => 1
+  | .retired => 2
+
+/-- `suspend_writer_step` is `suspendWriter`. -/
+theorem link_suspend_code (named current retired : Nat) :
+    suspend_code named current retired = suspendCode (RTDB.Reclaim.Kernel.suspendWriter named current retired) := by
+  by_cases gone : named ≤ retired <;> by_cases ahead : current < named <;>
+    simp [suspend_code, RTDB.Reclaim.Kernel.suspendWriter, suspendCode, gone, ahead]
 
 end RTDB.Link.reclaim_kernel_step

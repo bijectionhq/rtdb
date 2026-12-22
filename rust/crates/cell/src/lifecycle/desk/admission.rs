@@ -58,9 +58,7 @@ impl LifecycleDesk {
             Some(plan) if plan.database == database => (plan.name, DropRecord { origin, ..plan.record }),
             Some(_) => return Err(Anomaly::from_code(rtdb_cell_records::errors::RETRY_CONFLICT, "The original Drop names another database")),
             None => {
-                let name = self.records.binding(&self.cell, database).await?
-                    .and_then(|binding| binding.birth.name).unwrap_or_else(|| database.to_string());
-                let name = DatabaseName::parse(&name)?;
+                let name = self.recorded_name(database).await?;
                 if !self.authorizer.admits(caller.principal(), LifecycleTarget::Name(&name), LifecycleVerb::Drop).await? {
                     return Err(Anomaly::from_code(rtdb_cell_records::errors::ACCESS_DENIED, "Caller is not authorized to Drop this database"));
                 }
@@ -72,6 +70,35 @@ impl LifecycleDesk {
         self.admit_until(caller, receipt_key, now_millis, LifecycleRequest::Drop {
             name, pool, db: database, record, scope: DropScope::Ordinary,
         }, budget).await
+    }
+
+    async fn recorded_name(&self, database: Db) -> Result<DatabaseName> {
+        let name = self.records.binding(&self.cell, database).await?
+            .and_then(|binding| binding.birth.name).unwrap_or_else(|| database.to_string());
+        DatabaseName::parse(&name)
+    }
+
+    /// Suspends `identity`'s database before the owner of its legal holds looks at them, and answers the writer epoch that
+    /// the Drop must name. A database that another caller has suspended is frozen already, and its suspension's epoch is
+    /// answered: if that caller resumes it, the Drop is refused.
+    pub(crate) async fn freeze_for_drop(
+        &self, caller: &CallerScope, receipt_key: &ReceiptKey, now_millis: i64, pool: Pool,
+        identity: rtdb_cell_records::standing::SuspensionId,
+    ) -> Result<u64> {
+        let db = Db(identity.database_id);
+        let name = self.recorded_name(db).await?;
+        let budget = &DispatchBudget::standard(&self.monotonic);
+        match self.admit_until(caller, receipt_key, now_millis, LifecycleRequest::Suspend { name, pool, db, identity }, budget).await {
+            Ok(LifecycleOutcome::Suspended { identity, .. }) => Ok(identity.writer_epoch),
+            Ok(_) => Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "The pool did not answer the suspension")),
+            // The refusal carries the fence only once the suspension is decided. Before that nothing is frozen.
+            Err(error) if error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Suspended))
+                && error.context.contains_key("fence-position") =>
+            {
+                error.context.get("writer-epoch").and_then(serde_json::Value::as_u64).ok_or(error)
+            }
+            Err(error) => Err(error),
+        }
     }
 
     /// Refuses a drop whose hold decision names the end of a branch that another database than its parent recorded. A retry

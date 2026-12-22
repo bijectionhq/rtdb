@@ -2,6 +2,7 @@
 //! Each call carries the named operator its admitted mTLS handshake proved; Control authorizes the exact lineage.
 
 use rtdb_adapter_api::{operator::v1 as proto, status::invalid_request_status, typed::fences};
+use rtdb_cell::control::CensusDrop;
 use rtdb_cell_records::fences::census::{
     CensusMember, CensusPage, CensusState, DisposalKind, FenceRebuildIdentity, MAX_CENSUS_PAGE, MemberDisposal, MemberStanding,
 };
@@ -48,13 +49,26 @@ impl CellOperatorService {
         if body.caller_label.is_empty() || body.caller_label.len() > MAX_CALLER_LABEL {
             return Err(invalid_request_status("A census disposal names a caller label of 1 to 256 bytes"));
         }
-        let holds = crate::protocol::decode::cell::hold_decision(body.holds)?;
-        let (_, member) = plane.dispose_fence_rebuild_member(operator, rebuild, database, body.caller_label.to_vec(), holds).await
+        let order = census_drop(body.frozen_writer_epoch, body.holds)?;
+        let (_, member) = plane.dispose_fence_rebuild_member(operator, rebuild, database, body.caller_label.to_vec(), order).await
             .map_err(edit_refusal)?;
         Ok(proto::FenceRebuildDisposal { rebuild_id: body.rebuild_id, member: Some(census_member(&member)) })
     }
 }
 
+
+/// A call without a hold decision freezes the member. A decision names the epoch that the census reported frozen.
+fn census_drop(
+    frozen_writer_epoch: u64, holds: Option<rtdb_wire::admission::v1::HoldDecision>,
+) -> Result<Option<CensusDrop>, Status> {
+    match (std::num::NonZeroU64::new(frozen_writer_epoch), holds) {
+        (None, None) => Ok(None),
+        (Some(writer_epoch), Some(holds)) => {
+            Ok(Some(CensusDrop { writer_epoch, holds: crate::protocol::decode::cell::hold_decision(Some(holds))? }))
+        }
+        _ => Err(invalid_request_status("A hold decision and the frozen writer epoch it was taken over come together")),
+    }
+}
 
 fn rebuild_id(wire: &[u8]) -> Result<uuid::Uuid, Status> {
     uuid::Uuid::from_slice(wire).ok().filter(|id| !id.is_nil())
@@ -99,9 +113,15 @@ fn census_member(member: &CensusMember) -> proto::FenceCensusMember {
         MemberStanding::Unborn => (Standing::Unborn, String::new(), 0),
         MemberStanding::Ended { pool } => (Standing::Ended, pool.as_str().to_owned(), 0),
     };
+    let frozen = match &member.disposal {
+        MemberDisposal::Frozen(frozen) => Some(proto::FrozenFenceMember {
+            writer_epoch: frozen.writer_epoch, frozen_at_millis: frozen.frozen_at_millis,
+        }),
+        _ => None,
+    };
     let (disposal, disposal_pending) = match &member.disposal {
         MemberDisposal::Pending => (None, false),
-        MemberDisposal::Disposing { .. } => (None, true),
+        MemberDisposal::Disposing { .. } | MemberDisposal::Frozen(_) => (None, true),
         MemberDisposal::Disposed(receipt) => (Some(proto::FenceDisposalReceipt {
             kind: match receipt.kind {
                 DisposalKind::Dropped => proto::FenceDisposalKind::Dropped,
@@ -121,6 +141,7 @@ fn census_member(member: &CensusMember) -> proto::FenceCensusMember {
         ledger_ids: member.ledgers.iter().map(|ledger| ledger.0.to_vec()).collect(),
         disposal,
         disposal_pending,
+        frozen,
     }
 }
 
@@ -128,7 +149,7 @@ fn census_member(member: &CensusMember) -> proto::FenceCensusMember {
 mod tests {
     use std::collections::BTreeSet;
 
-    use rtdb_cell_records::fences::census::DisposalReceipt;
+    use rtdb_cell_records::fences::census::{DisposalReceipt, FrozenMember};
     use rtdb_store::register::Pool;
     use rtdb_typed::fence::FenceLineageName;
 
@@ -143,6 +164,9 @@ mod tests {
         assert_eq!(page_limit(0).unwrap(), MAX_CENSUS_PAGE);
         assert_eq!(page_limit(7).unwrap(), 7);
         assert!(page_limit(1025).is_err());
+        assert!(census_drop(0, None).unwrap().is_none(), "the call without a decision freezes");
+        assert!(census_drop(4, None).is_err());
+        assert!(census_drop(0, Some(Default::default())).is_err(), "a decision names the freeze it was taken over");
     }
 
     #[test]
@@ -158,6 +182,15 @@ mod tests {
             ..CensusMember::pending(DatabaseId([2; 16]), MemberStanding::Routed { pool: Pool::new("blue"), writer_epoch: 3 }, ledgers.clone())
         };
         let unborn = CensusMember::pending(DatabaseId([4; 16]), MemberStanding::Unborn, ledgers);
+        let waiting = CensusMember {
+            disposal: MemberDisposal::Frozen(FrozenMember {
+                caller_label: b"label".to_vec(), writer_epoch: 7, frozen_at_millis: 5, drop_issued_at_millis: None,
+            }),
+            ..unborn.clone()
+        };
+        let waiting = census_member(&waiting);
+        assert_eq!(waiting.frozen.as_ref().map(|frozen| (frozen.writer_epoch, frozen.frozen_at_millis)), Some((7, 5)));
+        assert!(waiting.disposal.is_none() && waiting.disposal_pending, "it waits for the hold decision");
         let page = CensusPage {
             identity: identity.clone(), state: CensusState::Frozen { members: 3, taken_at_millis: 11 },
             members: vec![disposed, unborn], next_after: Some(DatabaseId([4; 16])),

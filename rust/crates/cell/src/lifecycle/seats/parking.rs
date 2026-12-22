@@ -2,6 +2,7 @@
 
 use super::*;
 
+use rtdb_erasure::{SuspendWriter, suspend_writer_step};
 use rtdb_value::error::{BusyKind, Kind, Retry};
 
 use crate::lifecycle::pool_heads::only_ends;
@@ -17,7 +18,9 @@ impl Seats {
     /// (Logkeeper refuses an expired segment's appends before the tick rolls it), then storage stops, flushes,
     /// fences and cuts a root exact at the recovered end and seals it. Once the `Cold` head is confirmed the
     /// parker keeps the exact seal of its cut and drops the segment the `Hot` head named. The writer is released
-    /// after the fence. A recovery refusal before the fence leaves the writer available for a retry.
+    /// after the fence. A recovery refusal before the fence leaves the writer available for a retry. It is the only failure
+    /// that keeps the writer, for every [`ParkPurpose`]: as in [`FencedForMove`](rtdb_writer::FencedForMove), a writer goes
+    /// on only when no fence was sent.
     /// A failed fence or seal leaves the head `Hot{me}` for the next wake to seal onward. At the terminal reserve no wake
     /// fits, so there a seal that failed for a moment is retried with the root already cut before the writer is released.
     pub async fn park(&self, db: Db) -> Result<Versioned<Head>> {
@@ -38,21 +41,56 @@ impl Seats {
         self.park(db).await
     }
 
+    /// Suspends the head as it is now under `identity`, whichever writer sealed it last. The identity names the epoch the
+    /// caller knew ([`suspend_writer_step`]). A serving head parks under the suspension. A parked one keeps its cut and takes
+    /// the suspension by one compare, so a wake either loses to it or moves the head, and then this is refused.
     pub(in crate::lifecycle) async fn park_suspended(&self, db: Db, expected_version: u64, identity: SuspensionId) -> Result<Versioned<Head>> {
         let log = self.log(db);
         let before = self.observe(db).await?.ok_or_else(no_head)?;
-        if before.head.version.0 != expected_version || before.writer_epoch != identity.writer_epoch
-            || before.head.pool != log.db.pool || identity.database_id != db.0
-        {
-            return Err(head_moved(db, "the writer to suspend has changed"));
+        if before.head.version.0 != expected_version || before.head.pool != log.db.pool || identity.database_id != db.0 {
+            return Err(head_moved(db, "the head to suspend has changed"));
         }
         if log.scoped_heads.is_none() { return Err(log_error(Refusal::InvalidBasis)); }
+        log.require_not_moving(&before.head).await.map_err(log_error)?;
         let standing = Standing::read_live(&log, &before.head).await?;
         standing.require_unquarantined(db)?;
-        if !matches!(&standing, Standing::Live { service: Service::Serving { .. }, .. }) {
+        let Standing::Live { service: Service::Serving { retired_through, .. }, .. } = &standing else {
             return Err(Anomaly::from_code(STANDING_STATE, "The selected writer is not serving"));
+        };
+        match suspend_writer_step(identity.writer_epoch, before.writer_epoch, *retired_through) {
+            SuspendWriter::Frozen => {}
+            SuspendWriter::Newer => return Err(Anomaly::from_code(rtdb_writer::errors::FENCED,
+                format!("The suspension of {db} names writer epoch {}, and its head is at {}", identity.writer_epoch, before.writer_epoch))),
+            SuspendWriter::Retired => return Err(Anomaly::gone("A resume retired the writer epoch that the suspension names")),
         }
-        self.park_for(db, ParkPurpose::Suspend { identity, standing }).await
+        if matches!(&before.head.value, Head::Cold(_)) {
+            return self.suspend_parked(db, &log, &before, identity, standing).await;
+        }
+        self.park_for(db, ParkPurpose::Suspend { identity, writer_epoch: before.writer_epoch, standing }).await
+    }
+
+    async fn suspend_parked(
+        &self, db: Db, log: &DatabaseLog, before: &HeadObservation, identity: SuspensionId, standing: Standing,
+    ) -> Result<Versioned<Head>> {
+        let at = before.head.value.recorded().0;
+        let successor = before.head.version.0.checked_add(1).ok_or_else(|| log_error(Refusal::Exhausted))?;
+        let recorded = if at == 0 { Default::default() } else { before.cut };
+        let cut = SuspensionCut {
+            head_position: at, head_version: successor,
+            time_micros: recorded.time_micros, frame_digest: recorded.frame_digest,
+        };
+        let fence_sealed = self.suspension_seal(db, before, at, None).await?;
+        let standing = standing.suspend_at(identity, cut, fence_sealed)?;
+        log.suspend_parked(before, standing.encode()?).await.map_err(write_error)
+    }
+
+    /// Whether `db` was born over the history of another database and no writer has opened it yet. No batch of its own holds
+    /// its position then. Its first writer signs one, the birth record.
+    pub(in crate::lifecycle) async fn is_unopened(&self, db: Db) -> Result<bool> {
+        Ok(self.observe(db).await?.is_some_and(|observed| {
+            matches!(&observed.head.value, Head::Cold(_)) && observed.head.value.recorded().0 > 0
+                && observed.head.value.checkpoint().is_none()
+        }))
     }
 
     pub(super) async fn park_for(&self, db: Db, purpose: ParkPurpose) -> Result<Versioned<Head>> {
@@ -84,8 +122,8 @@ impl Seats {
             };
             let authority = match &purpose {
                 ParkPurpose::Idle => None,
-                ParkPurpose::Suspend { identity, standing } => Some((identity.writer_epoch, standing)),
-                ParkPurpose::Erase { writer_epoch, standing } | ParkPurpose::Move { writer_epoch, standing, .. } => {
+                ParkPurpose::Suspend { writer_epoch, standing, .. } | ParkPurpose::Erase { writer_epoch, standing }
+                | ParkPurpose::Move { writer_epoch, standing, .. } => {
                     Some((*writer_epoch, standing))
                 }
             };
@@ -259,8 +297,8 @@ impl Seats {
                     }).map_err(StandingRefusal::into_anomaly)?;
                     Ok(Some(rtdb_writer::ParkControl::Suspension { expected: current.head.version, standing: standing.encode()? }))
                 }
-                ParkPurpose::Suspend { identity, standing } => {
-                    if !tenure::authorizes(standing_decision(identity.writer_epoch, &standing)?, self.standing_now(db, &current).await?) {
+                ParkPurpose::Suspend { identity, writer_epoch, standing } => {
+                    if !tenure::authorizes(standing_decision(writer_epoch, &standing)?, self.standing_now(db, &current).await?) {
                         return Err(head_moved(db, "the writer changed while preparing suspension"));
                     }
                     let fence_sealed = self.suspension_seal(db, &current, cut.head_position, settled.as_ref()).await?;

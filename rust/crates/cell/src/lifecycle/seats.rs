@@ -92,7 +92,8 @@ struct MoveMembership {
 enum ParkPurpose {
     Idle,
     Erase { writer_epoch: u64, standing: Standing },
-    Suspend { identity: SuspensionId, standing: Standing },
+    /// `writer_epoch` is the head's own. The identity may name an older one.
+    Suspend { identity: SuspensionId, writer_epoch: u64, standing: Standing },
     Move { destination: Pool, authority: MoveAuthority, writer_epoch: u64, standing: Standing },
 }
 

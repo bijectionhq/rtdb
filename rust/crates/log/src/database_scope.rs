@@ -1781,6 +1781,16 @@ impl DatabaseLog {
         registers.commit_exact_control(&self.db, observed, ControlBasis::Unfenced, next).await
     }
 
+    /// Selects a suspended Standing over the parked head `observed`. The head keeps its cut, its writer epoch and its last
+    /// seal, and its version advances. A wake that seals first moves the head, and then nothing is suspended.
+    pub async fn suspend_parked(&self, observed: &HeadObservation, standing: Bytes) -> WriteResult<Versioned<Head>> {
+        let registers = self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
+        if !matches!(&observed.head.value, Head::Cold(_)) { return Err(Refusal::InvalidBasis.into()); }
+        let next = registers.prepare_control(&self.db, ControlKind::Standing, standing)
+            .await.map_err(crate::scoped_head::read_error)?;
+        registers.commit_exact_control(&self.db, observed, ControlBasis::Unfenced, next).await
+    }
+
     pub async fn complete_resume(&self, observed: &HeadObservation, standing: Bytes) -> WriteResult<Versioned<Head>> {
         let registers = self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
         if !matches!(&observed.head.value, Head::Hot { .. }) { return Err(Refusal::InvalidBasis.into()); }

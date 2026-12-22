@@ -14,7 +14,8 @@ use serde::Serialize;
 use rtdb_cell_records::fences::{FenceEnrollment, FenceEnrollments, FenceLineages, invalid_record, registers_unavailable};
 use rtdb_cell_records::records::HoldStatement;
 use rtdb_cell_records::fences::census::{
-    CensusMember, CensusPage, DisposalKind, DisposalReceipt, DisposalStep, FenceCensus, FenceRebuildIdentity, MemberStanding,
+    CensusMember, CensusPage, DisposalKind, DisposalReceipt, DisposalStep, FenceCensus, FenceRebuildIdentity, MemberDisposal,
+    MemberStanding,
     census_unsettled,
 };
 use crate::fence_rebuild::{FenceHome, FenceHomePresence, FenceLedgerListing, FenceRebuildOutcome, FenceRebuildPools, FenceRebuilder};
@@ -31,7 +32,7 @@ const RECOVERY_HEAD_READS: usize = 32;
 enum OperatorFenceRequest<'a> {
     Rebuild { identity: &'a FenceRebuildIdentity, limit: usize },
     Read { rebuild: Uuid, after: Option<DatabaseId>, limit: usize },
-    Dispose { rebuild: Uuid, database: DatabaseId, caller_label: &'a [u8], holds: &'a HoldStatement },
+    Dispose { rebuild: Uuid, database: DatabaseId, caller_label: &'a [u8], order: Option<&'a CensusDrop> },
 }
 
 fn fence_operation(identity: &FenceRebuildIdentity, request: &OperatorFenceRequest<'_>) -> OperatorOperation {
@@ -47,9 +48,17 @@ fn fence_operation(identity: &FenceRebuildIdentity, request: &OperatorFenceReque
     }
 }
 
-/// How an unborn census member's reservation has settled since the cut.
+/// The order that drops a frozen census member. `writer_epoch` is the epoch at which the census reports it frozen, so the
+/// owner of the legal holds looked at them after the freeze.
+#[derive(Clone, Debug, Serialize)]
+pub struct CensusDrop {
+    pub writer_epoch: std::num::NonZeroU64,
+    pub holds: HoldStatement,
+}
+
+/// How a census member has settled since the cut.
 enum UnbornSettlement {
-    Born { pool: Pool, writer_epoch: u64 },
+    Born { writer_epoch: u64 },
     Ended,
     Retired,
 }
@@ -105,19 +114,22 @@ impl ControlPlane {
         self.release_fence_operator(&permit, answer).await
     }
 
-    /// Disposes one member of a frozen census and records its first receipt.
-    /// An identical retry under the same rebuild, database and caller label returns that receipt; another label is
-    /// refused. The Drop of a born member records `holds`, what the owner of the legal holds decided. The lost ledger may
-    /// have been the only place that recorded a hold, so the owner orders nothing until it has read its holds again.
+    /// Disposes one member of a frozen census in two calls and records its first receipt.
+    /// The call without an `order` suspends a born member as it is now and records it frozen. The lost ledger may have been
+    /// the only place that recorded a hold, so the owner of the holds reads them again then. The call with an `order` drops
+    /// the member at that epoch and records what the owner decided. The census reports a member that waits for the decision,
+    /// and no other member waits for it.
+    /// An identical retry under the same rebuild, database and caller label returns the first receipt; another label is
+    /// refused.
     pub async fn dispose_fence_rebuild_member(
-        &self, operator: OperatorActor, rebuild: Uuid, database: DatabaseId, caller_label: Vec<u8>, holds: HoldStatement,
+        &self, operator: OperatorActor, rebuild: Uuid, database: DatabaseId, caller_label: Vec<u8>, order: Option<CensusDrop>,
     ) -> Result<(FenceRebuildIdentity, CensusMember)> {
-        holds.require_dropped(Db(database.uuid()))?;
+        if let Some(order) = &order { order.holds.require_dropped(Db(database.uuid()))?; }
         let census = self.fence_census();
         let identity = census.identity(rebuild).await?;
-        let request = OperatorFenceRequest::Dispose { rebuild, database, caller_label: &caller_label, holds: &holds };
+        let request = OperatorFenceRequest::Dispose { rebuild, database, caller_label: &caller_label, order: order.as_ref() };
         let permit = self.admit_fence_operator(operator, fence_operation(&identity, &request)).await?;
-        let answer = self.dispose_member(&census, rebuild, database, &caller_label, &holds).await;
+        let answer = self.dispose_member(&census, rebuild, database, &caller_label, order.as_ref()).await;
         self.release_fence_operator(&permit, answer.map(|member| (identity, member))).await
     }
 
@@ -135,42 +147,74 @@ impl ControlPlane {
     }
 
     async fn dispose_member(
-        &self, census: &FenceCensus, rebuild: Uuid, database: DatabaseId, caller_label: &[u8], holds: &HoldStatement,
+        &self, census: &FenceCensus, rebuild: Uuid, database: DatabaseId, caller_label: &[u8], order: Option<&CensusDrop>,
     ) -> Result<CensusMember> {
         let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
-        let (member, issued_at_millis) = match census.begin_disposal(rebuild, database, caller_label, now).await? {
+        let member = match census.begin_disposal(rebuild, database, caller_label).await? {
             DisposalStep::Settled(member) => return Ok(member),
-            DisposalStep::Run { member, issued_at_millis } => (member, issued_at_millis),
+            DisposalStep::Run(member) => member,
         };
-        let drop_member = |pool, writer_epoch| self.drop_census_member(
-            rebuild, database, pool, writer_epoch, caller_label, issued_at_millis, holds,
-        );
-        let (kind, unreadable_by_micros) = match member.standing {
-            MemberStanding::Ended { .. } => (DisposalKind::AlreadyEnded, None),
-            MemberStanding::Routed { pool, writer_epoch } | MemberStanding::Unrouted { pool, writer_epoch } =>
-                drop_member(pool, writer_epoch).await?,
-            MemberStanding::Unborn => match self.unborn_settlement(database).await? {
-                UnbornSettlement::Born { pool, writer_epoch } => drop_member(pool, writer_epoch).await?,
+        let ordered = matches!(&member.disposal, MemberDisposal::Frozen(frozen) if frozen.drop_issued_at_millis.is_some());
+        let (pool, settled) = match member.standing {
+            MemberStanding::Ended { pool } => (pool, UnbornSettlement::Ended),
+            MemberStanding::Routed { pool, .. } | MemberStanding::Unrouted { pool, .. } => {
+                let pool = self.desk.records().read_route(self.desk.cell(), Db(database.uuid())).await?
+                    .map_or(pool, |route| route.value.pool);
+                (pool.clone(), self.member_settlement(database, pool).await?)
+            }
+            MemberStanding::Unborn => {
+                let pool = self.unborn_pool(database).await?;
+                (pool.clone(), self.member_settlement(database, pool).await?)
+            }
+        };
+        let (kind, unreadable_by_micros) = if let Some(order) = order
+            && (ordered || matches!(&settled, UnbornSettlement::Born { .. }))
+        {
+            // An ended head may be this disposal's own Drop, whose answer was lost. The Drop's receipt says so.
+            let issued = census.order_drop(rebuild, database, caller_label, order.writer_epoch.get(), now).await?;
+            self.drop_census_member(rebuild, database, pool, order, caller_label, issued).await?
+        } else {
+            match settled {
+                UnbornSettlement::Born { writer_epoch } => {
+                    let frozen = self.freeze_census_member(rebuild, database, pool, writer_epoch, now).await?;
+                    return census.record_frozen(rebuild, database, caller_label, frozen, now).await;
+                }
+                UnbornSettlement::Ended if ordered => {
+                    return Err(census_unsettled("The member's Drop was ordered. Repeat it with its order"));
+                }
                 UnbornSettlement::Ended => (DisposalKind::AlreadyEnded, None),
                 UnbornSettlement::Retired => (DisposalKind::RetiredUnborn, None),
-            },
+            }
         };
         census.settle_disposal(rebuild, database, DisposalReceipt {
             kind, unreadable_by_micros, caller_label: caller_label.to_vec(), disposed_at_millis: now,
         }).await
     }
 
-    /// Drops a born member at the writer epoch it held at the cut, in the pool that routes it now.
+    /// Suspends a born member at the writer epoch its head has now, and answers the frozen epoch. A wake that moves the head
+    /// meanwhile does not matter, because a suspension freezes the head as it finds it. A repeat finds the suspension.
+    async fn freeze_census_member(
+        &self, rebuild: Uuid, database: DatabaseId, pool: Pool, writer_epoch: u64, now_millis: i64,
+    ) -> Result<u64> {
+        let principal = format!("control.fence-rebuild.{}", rebuild.simple());
+        let caller = CallerScope::Control { principal: principal.clone() };
+        let key = ReceiptKey {
+            issued_at_millis: now_millis, principal, key: format!("freeze-{}-{writer_epoch}", database.hex()),
+        };
+        self.desk.freeze_for_drop(&caller, &key, now_millis, pool, rtdb_cell_records::standing::SuspensionId {
+            database_id: database.uuid(), writer_epoch, retry_key: rebuild.as_bytes().to_vec(),
+        }).await
+    }
+
+    /// Drops a member at the writer epoch it is frozen at. The Drop is refused if a resume moved that epoch, and then the
+    /// member is frozen again and its holds are read again.
     /// The lifecycle receipt key is fixed by the rebuild, database and first issuance, so any control member's retry
     /// replays the same Drop.
-    #[allow(clippy::too_many_arguments)]
     async fn drop_census_member(
-        &self, rebuild: Uuid, database: DatabaseId, census_pool: Pool, writer_epoch: u64, caller_label: &[u8],
-        issued_at_millis: i64, holds: &HoldStatement,
+        &self, rebuild: Uuid, database: DatabaseId, pool: Pool, order: &CensusDrop, caller_label: &[u8], issued_at_millis: i64,
     ) -> Result<(DisposalKind, Option<i64>)> {
         let db = Db(database.uuid());
-        let pool = self.desk.records().read_route(self.desk.cell(), db).await?
-            .map_or(census_pool, |route| route.value.pool);
+        let (writer_epoch, holds) = (order.writer_epoch.get(), &order.holds);
         let principal = format!("control.fence-rebuild.{}", rebuild.simple());
         let caller = CallerScope::Control { principal: principal.clone() };
         let key = ReceiptKey { issued_at_millis, principal, key: format!("dispose-{}", database.hex()) };
@@ -188,16 +232,15 @@ impl ControlPlane {
         }
     }
 
-    /// Reads an unborn member's head in the pool that routes or reserves it.
-    async fn unborn_settlement(&self, database: DatabaseId) -> Result<UnbornSettlement> {
+    /// The pool that routes or reserves an unborn member.
+    async fn unborn_pool(&self, database: DatabaseId) -> Result<Pool> {
         let (records, cell) = (self.desk.records(), self.desk.cell());
         let db = Db(database.uuid());
-        let pool = match records.read_route(cell, db).await? {
-            Some(route) => route.value.pool,
+        match records.read_route(cell, db).await? {
+            Some(route) => Ok(route.value.pool),
             None => records.named(cell, db).await?.and_then(|named| named.value.fork_reservation_pool)
-                .ok_or_else(|| census_unsettled("The unborn member names no routed or reserved pool yet"))?,
-        };
-        self.member_settlement(database, pool).await
+                .ok_or_else(|| census_unsettled("The unborn member names no routed or reserved pool yet")),
+        }
     }
 
     /// What the head of a member says. `pool` only addresses the read: the head is keyed by its domain and database.
@@ -207,7 +250,7 @@ impl ControlPlane {
         let address = DbRef { cell: cell_id, pool: records.log_pool(&pool).await?, db: DbId(database.uuid().as_u128()) };
         match self.heads.read(&address).await {
             Ok(observed) => Ok(match observed.head.value {
-                Head::Hot { .. } | Head::Cold(_) => UnbornSettlement::Born { pool, writer_epoch: observed.writer_epoch },
+                Head::Hot { .. } | Head::Cold(_) => UnbornSettlement::Born { writer_epoch: observed.writer_epoch },
                 Head::End { .. } => UnbornSettlement::Ended,
             }),
             Err(Refusal::RetiredUnborn { .. }) => Ok(UnbornSettlement::Retired),

@@ -6252,7 +6252,7 @@ The rebuild freezes a complete member census before publication, and `Operator.D
 | `tenure-fences` · the census reads every born head the route does not place elsewhere, routed or not | **ADDED** | Mutant: skip unrouted heads. |
 | `tenure-fences` · every operator fence call is authorized for its exact lineage before any effect and re-advanced before release | **ADDED** | Mutant: release a disposal answer without advancing the permit. |
 | `tenure-fences` · an operator fence operation targets the named lineage and only a census read is a read | **ADDED** | Mutant: classify a disposal as a read. |
-| `tenure-fences` · a census disposal drops at the census writer epoch under a receipt key fixed by the rebuild and database | **ADDED** | Mutant: a fresh random receipt key per retry. |
+| `tenure-fences` · a census disposal drops at the frozen writer epoch under a receipt key fixed by the rebuild and database | **ADDED** | Mutant: a fresh random receipt key per retry. |
 | `tenure-fences` · an unborn member settles only from its head: born drops, retired records, absent refuses | **ADDED** | Mutant: an absent head settles as retired. |
 | `tenure-fences` · an ordinary enrollment rechecks the rebuild admission after writing its directory entries | **ADDED** | Mutant: drop the recheck. |
 | `tenure-fences` · a draining lineage refuses ordinary enrollment | **ADDED** | Mutant: admit enrollment while draining. |

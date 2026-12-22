@@ -7,6 +7,7 @@
 mod balancer;
 pub(crate) mod administration;
 mod fence_recovery;
+pub use fence_recovery::CensusDrop;
 mod partner_node;
 mod reclamation;
 mod store_admission;

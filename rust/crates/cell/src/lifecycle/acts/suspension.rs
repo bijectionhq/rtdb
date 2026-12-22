@@ -1,11 +1,17 @@
 //! Suspends and resumes a database at the selected writer epoch.
 
+use rtdb_cell_membership::outcome::Outcome;
+
 use super::*;
+use crate::seat::SeatKind;
 
 impl LifecycleActs {
     /// Amendment 8 suspension act: transitions `Standing` -> `Suspending` -> `Suspended`, releases
     /// any held seat/writer so the suspended database holds NO idle seat, and brackets the park
     /// seal with cover and exact reports.
+    ///
+    /// It freezes a serving database and a parked one. A restore that another caller left is settled first. A database that
+    /// no writer has opened yet is seated once, because its suspension keeps the seal of a batch and it has none.
     pub async fn suspend(
         &self,
         db: Db,
@@ -14,14 +20,31 @@ impl LifecycleActs {
     ) -> Result<LifecycleOutcome> {
         let tenancy = self.residency.tenancy(db);
         let _turn = tenancy.lock_turn().await;
+        self.heads.settle_standing_restore(db).await?;
         let (version, _, current) = self.heads.read_standing(db).await?;
         if let Standing::Live { service: Service::Suspended { identity: held, fence: cut, fence_sealed, .. }, .. } = &current
             && held == &identity
         {
             return Ok(LifecycleOutcome::Suspended { identity, cut: *cut, sealed: fence_sealed.clone() });
         }
+        if let Standing::Live { service: Service::Suspended { identity: held, fence, retired_through, .. }, .. } = &current {
+            return Err(if identity.writer_epoch <= *retired_through {
+                Anomaly::gone("A resume retired the writer epoch that the suspension names")
+            } else {
+                Anomaly::suspended(*held.database_id.as_bytes(), held.writer_epoch, Some((fence.head_position, fence.time_micros)))
+            });
+        }
         current.require_not_resuming()?;
         self.retain_completed_resume(db, &current).await?;
+        let version = if self.heads.is_unopened(db).await? {
+            let _permit = self.residency.admit_wake(db)?;
+            if !matches!(self.wake_locked(db, &tenancy, &super::WakeBasis::Ordinary, SeatKind::Serving, None).await?, Outcome::Writing { .. }) {
+                return Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_OUTCOME, "The database is waiting for its first writer; retry the suspension"));
+            }
+            self.heads.read_standing(db).await?.0
+        } else {
+            version
+        };
         let successor = version.checked_add(1).ok_or_else(|| rtdb_log::log_error(logkeeper_contract::Refusal::Exhausted))?;
         let plan = SealPlan::for_park(
             parked_set,
@@ -86,7 +109,8 @@ impl LifecycleActs {
                 });
                 let resuming = current.step(StandingEvent::BeginResume {
                     expected_head: ExpectedHead { position: view.position, version: view.version },
-                    retire_through: retired_through.max(identity.writer_epoch),
+                    // Every epoch up to the head's, so that no late suspension under one of them freezes the resumed writer.
+                    retire_through: retired_through.max(identity.writer_epoch).max(view.writer_epoch),
                     selected,
                 }).map_err(rtdb_cell_records::standing::StandingRefusal::into_anomaly)?;
                 match self.heads.apply_seal(db, SealOp::BeginResume {

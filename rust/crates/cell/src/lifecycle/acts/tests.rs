@@ -550,7 +550,12 @@ async fn resume_keeps_its_order_across_a_seat_failure_and_a_lost_completion() {
     let (trace, acts, _, _) = harness((20, 10, Standing::default()));
     let db = Db(Uuid::from_u128(2));
     let id = SuspensionId { database_id: db.0, writer_epoch: 12, retry_key: b"suspension".to_vec() };
+    *trace.epoch.lock() = 20;
     acts.suspend(db, id.clone(), DueSet::empty()).await.unwrap();
+    let other = SuspensionId { retry_key: b"another caller".to_vec(), ..id.clone() };
+    let refused = acts.suspend(db, other, DueSet::empty()).await.unwrap_err();
+    assert_eq!((refused.code.name, refused.context["writer-epoch"].as_u64()), (rtdb_value::error::SUSPENDED, Some(id.writer_epoch)));
+    assert!(refused.context.contains_key("fence-position"));
     trace.events.lock().clear();
 
     let cut = TerminalCut { position: 10, time_micros: None };
@@ -560,8 +565,8 @@ async fn resume_keeps_its_order_across_a_seat_failure_and_a_lost_completion() {
     assert_eq!(error.category(), AnomalyCategory::Unavailable);
     assert!(matches!(
         trace.standing.lock().2,
-        Standing::Live { service: Service::Resuming { retired_through: 12, .. }, quarantine: None }
-    ));
+        Standing::Live { service: Service::Resuming { retired_through: 20, .. }, quarantine: None }
+    ), "the resume retires the head's epoch, not only the older one that the suspension names");
     assert_eq!(*trace.events.lock(), vec!["seal:v22", "seat-failed:e23"]);
     let competing = acts.resume(db, 12, cut, test_resume_order(2), DueSet::empty()).await.unwrap_err();
     assert_eq!(competing.code, rtdb_log::errors::RESUMING);

@@ -3,7 +3,7 @@
 //! A passive register directory keyed by the operator's rebuild identity.
 //! The census head binds the identity to one fence actor and lineage name, and each take writes its members under its
 //! own take number, so a racing or interrupted take can never overwrite the members of the take that froze.
-//! A frozen census is immutable apart from each member's disposal, which advances Pending, Disposing, Disposed by CAS
+//! A frozen census is immutable apart from each member's disposal, which advances Pending, Disposing, Frozen, Disposed by CAS
 //! and keeps the first receipt for the life of the Cell.
 //! Terminal disposal of a database removes its enrollment directory entries and never touches a census.
 
@@ -86,13 +86,28 @@ pub struct DisposalReceipt {
     pub disposed_at_millis: i64,
 }
 
+/// A member whose writer was suspended. No hold can be committed to it until a resume, so the owner of the holds looks at
+/// them now, and its decision names `writer_epoch`.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FrozenMember {
+    pub caller_label: Vec<u8>,
+    /// The epoch that the suspension names, and that the Drop names.
+    pub writer_epoch: u64,
+    pub frozen_at_millis: i64,
+    /// The first order of the Drop bound this issuance time. Every retry replays the same lifecycle receipt key.
+    pub drop_issued_at_millis: Option<i64>,
+}
+
 /// One member's disposal progress.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum MemberDisposal {
     Pending,
-    /// The first disposal bound its caller label and issuance time; every retry replays the same lifecycle receipt key.
-    Disposing { caller_label: Vec<u8>, issued_at_millis: i64 },
+    /// The first disposal bound its caller label. The member's writer is not known to be frozen yet.
+    Disposing { caller_label: Vec<u8> },
+    /// The member is suspended and waits for the decision of the owner of its legal holds.
+    Frozen(FrozenMember),
     Disposed(DisposalReceipt),
 }
 
@@ -123,12 +138,12 @@ pub struct CensusPage {
 }
 
 /// The next step of one member's disposal.
-#[derive(Debug)]
+#[derive(Debug, Eq, PartialEq)]
 pub enum DisposalStep {
     /// The first receipt, returned unchanged.
     Settled(CensusMember),
-    /// The disposal is bound to this caller label; run or replay its effect with this issuance time.
-    Run { member: CensusMember, issued_at_millis: i64 },
+    /// The disposal is bound to this caller label and has not settled.
+    Run(CensusMember),
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -282,7 +297,7 @@ impl FenceCensus {
     /// Binds a member's disposal to `caller_label` once, or returns the bound step for an identical retry.
     /// A retry under another label is refused and changes nothing.
     pub async fn begin_disposal(
-        &self, rebuild: Uuid, database: DatabaseId, caller_label: &[u8], now_millis: i64,
+        &self, rebuild: Uuid, database: DatabaseId, caller_label: &[u8],
     ) -> Result<DisposalStep> {
         loop {
             let (key, held) = self.frozen_member(rebuild, database).await?;
@@ -290,20 +305,80 @@ impl FenceCensus {
                 MemberDisposal::Disposed(receipt) if receipt.caller_label == caller_label => {
                     return Ok(DisposalStep::Settled(held.value));
                 }
-                MemberDisposal::Disposing { caller_label: bound, issued_at_millis } if bound == caller_label => {
-                    let issued_at_millis = *issued_at_millis;
-                    return Ok(DisposalStep::Run { member: held.value, issued_at_millis });
+                MemberDisposal::Disposing { caller_label: bound } | MemberDisposal::Frozen(FrozenMember { caller_label: bound, .. })
+                    if bound == caller_label =>
+                {
+                    return Ok(DisposalStep::Run(held.value));
                 }
-                MemberDisposal::Disposed(_) | MemberDisposal::Disposing { .. } => {
+                MemberDisposal::Disposed(_) | MemberDisposal::Disposing { .. } | MemberDisposal::Frozen(_) => {
                     return Err(rebuild_conflict("The member's disposal is bound to another caller label"));
                 }
                 MemberDisposal::Pending => {
-                    let bound = MemberDisposal::Disposing { caller_label: caller_label.to_vec(), issued_at_millis: now_millis };
+                    let bound = MemberDisposal::Disposing { caller_label: caller_label.to_vec() };
                     let member = CensusMember { disposal: bound, ..held.value.clone() };
                     if let CasOutcome::Applied(_) = self.members.cas(&key, Some(&held.tag), &member).await.map_err(register_error)? {
-                        return Ok(DisposalStep::Run { member, issued_at_millis: now_millis });
+                        return Ok(DisposalStep::Run(member));
                     }
                 }
+            }
+        }
+    }
+
+    /// Records that the member is suspended at `writer_epoch`. A member frozen again at the same epoch keeps the time of the
+    /// first freeze. The next Drop is a new order with a receipt of its own, so a Drop that a resume refused for good does not
+    /// stand in the way.
+    pub async fn record_frozen(
+        &self, rebuild: Uuid, database: DatabaseId, caller_label: &[u8], writer_epoch: u64, now_millis: i64,
+    ) -> Result<CensusMember> {
+        loop {
+            let (key, held) = self.frozen_member(rebuild, database).await?;
+            let frozen_at_millis = match &held.value.disposal {
+                MemberDisposal::Disposed(first) if first.caller_label == caller_label => return Ok(held.value),
+                MemberDisposal::Disposing { caller_label: bound } if bound == caller_label => now_millis,
+                MemberDisposal::Frozen(frozen) if frozen.caller_label == caller_label => {
+                    if frozen.writer_epoch == writer_epoch { frozen.frozen_at_millis } else { now_millis }
+                }
+                MemberDisposal::Pending | MemberDisposal::Disposing { .. } | MemberDisposal::Frozen(_) | MemberDisposal::Disposed(_) => {
+                    return Err(rebuild_conflict("The member's disposal is bound to another caller label"));
+                }
+            };
+            let member = CensusMember {
+                disposal: MemberDisposal::Frozen(FrozenMember {
+                    caller_label: caller_label.to_vec(), writer_epoch, frozen_at_millis, drop_issued_at_millis: None,
+                }),
+                ..held.value.clone()
+            };
+            if member == held.value { return Ok(member); }
+            if let CasOutcome::Applied(_) = self.members.cas(&key, Some(&held.tag), &member).await.map_err(register_error)? {
+                return Ok(member);
+            }
+        }
+    }
+
+    /// Orders the Drop of a frozen member once and answers its issuance time. `writer_epoch` is the frozen epoch that the
+    /// hold decision was taken over. A decision from before the freeze cannot name it.
+    pub async fn order_drop(
+        &self, rebuild: Uuid, database: DatabaseId, caller_label: &[u8], writer_epoch: u64, now_millis: i64,
+    ) -> Result<i64> {
+        loop {
+            let (key, held) = self.frozen_member(rebuild, database).await?;
+            let frozen = match &held.value.disposal {
+                MemberDisposal::Frozen(frozen) if frozen.caller_label == caller_label => frozen,
+                MemberDisposal::Pending | MemberDisposal::Disposing { .. } => {
+                    return Err(census_unsettled("The member is not frozen yet. Freeze it without a hold decision, and then look at its holds"));
+                }
+                MemberDisposal::Frozen(_) | MemberDisposal::Disposed(_) => {
+                    return Err(rebuild_conflict("The member's disposal is bound to another caller label"));
+                }
+            };
+            if frozen.writer_epoch != writer_epoch {
+                return Err(rebuild_conflict("The hold decision names another writer epoch than the one that is frozen"));
+            }
+            if let Some(issued) = frozen.drop_issued_at_millis { return Ok(issued); }
+            let ordered = FrozenMember { drop_issued_at_millis: Some(now_millis), ..frozen.clone() };
+            let member = CensusMember { disposal: MemberDisposal::Frozen(ordered), ..held.value.clone() };
+            if let CasOutcome::Applied(_) = self.members.cas(&key, Some(&held.tag), &member).await.map_err(register_error)? {
+                return Ok(now_millis);
             }
         }
     }
@@ -314,13 +389,15 @@ impl FenceCensus {
             let (key, held) = self.frozen_member(rebuild, database).await?;
             match &held.value.disposal {
                 MemberDisposal::Disposed(first) if first.caller_label == receipt.caller_label => return Ok(held.value),
-                MemberDisposal::Disposing { caller_label, .. } if *caller_label == receipt.caller_label => {
+                MemberDisposal::Disposing { caller_label } | MemberDisposal::Frozen(FrozenMember { caller_label, .. })
+                    if *caller_label == receipt.caller_label =>
+                {
                     let member = CensusMember { disposal: MemberDisposal::Disposed(receipt.clone()), ..held.value.clone() };
                     if let CasOutcome::Applied(_) = self.members.cas(&key, Some(&held.tag), &member).await.map_err(register_error)? {
                         return Ok(member);
                     }
                 }
-                MemberDisposal::Pending | MemberDisposal::Disposing { .. } | MemberDisposal::Disposed(_) => {
+                MemberDisposal::Pending | MemberDisposal::Disposing { .. } | MemberDisposal::Frozen(_) | MemberDisposal::Disposed(_) => {
                     return Err(rebuild_conflict("The member's disposal is bound to another caller label"));
                 }
             }
@@ -405,7 +482,7 @@ mod tests {
         census.bind(&id).await.unwrap();
         assert!(census.freeze(&id, vec![member(3, routed()), member(2, routed())], 1).await.is_err());
         let mut disposed = member(4, routed());
-        disposed.disposal = MemberDisposal::Disposing { caller_label: vec![1], issued_at_millis: 1 };
+        disposed.disposal = MemberDisposal::Disposing { caller_label: vec![1] };
         assert!(census.freeze(&id, vec![disposed], 1).await.is_err());
         assert_eq!(census.freeze(&id, vec![member(5, routed())], 2).await.unwrap(),
             CensusState::Frozen { members: 1, taken_at_millis: 2 });
@@ -414,22 +491,46 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_drop_is_ordered_only_over_the_epoch_that_the_member_is_frozen_at() {
+        let census = FenceCensus::new(RegisterStore::in_memory(), Cell::new("cell"));
+        let id = identity(1, "installation-a");
+        census.bind(&id).await.unwrap();
+        census.freeze(&id, vec![member(2, routed()), member(3, routed())], 1).await.unwrap();
+        let (database, conflict) = (DatabaseId([2; 16]), Kind::Conflict(ConflictKind::FenceRebuildConflict));
+        census.begin_disposal(id.rebuild, database, b"label").await.unwrap();
+        assert_eq!(census.order_drop(id.rebuild, database, b"label", 4, 5).await.unwrap_err().kind,
+            Kind::Busy(BusyKind::FenceCensusUnsettled), "a decision from before the freeze orders nothing");
+
+        let frozen = census.record_frozen(id.rebuild, database, b"label", 4, 6).await.unwrap();
+        assert_eq!(census.record_frozen(id.rebuild, database, b"label", 4, 7).await.unwrap(), frozen, "a retry keeps the first freeze");
+        assert_eq!(census.page(id.rebuild, None, 10).await.unwrap().members, vec![frozen, member(3, routed())],
+            "an operator reads which member waits, and the others go on");
+        assert_eq!(census.order_drop(id.rebuild, database, b"label", 3, 8).await.unwrap_err().kind, conflict);
+        assert_eq!(census.order_drop(id.rebuild, database, b"other", 4, 8).await.unwrap_err().kind, conflict);
+        assert_eq!(census.order_drop(id.rebuild, database, b"label", 4, 8).await.unwrap(), 8);
+        assert_eq!(census.order_drop(id.rebuild, database, b"label", 4, 9).await.unwrap(), 8, "a retry replays the first issuance time");
+
+        // It was resumed, and frozen again at a newer epoch.
+        census.record_frozen(id.rebuild, database, b"label", 9, 20).await.unwrap();
+        assert_eq!(census.order_drop(id.rebuild, database, b"label", 4, 21).await.unwrap_err().kind, conflict,
+            "the decision over the first freeze is stale");
+        assert_eq!(census.order_drop(id.rebuild, database, b"label", 9, 22).await.unwrap(), 22);
+    }
+
+    #[tokio::test]
     async fn a_disposal_keeps_its_first_receipt_and_refuses_another_label() {
         let census = FenceCensus::new(RegisterStore::in_memory(), Cell::new("cell"));
         let id = identity(1, "installation-a");
         census.bind(&id).await.unwrap();
         let database = DatabaseId([2; 16]);
-        assert_eq!(census.begin_disposal(id.rebuild, database, b"label", 5).await.unwrap_err().kind,
+        assert_eq!(census.begin_disposal(id.rebuild, database, b"label").await.unwrap_err().kind,
             Kind::Busy(BusyKind::FenceCensusUnsettled), "no disposal before the census freezes");
         census.freeze(&id, vec![member(2, routed())], 1).await.unwrap();
 
-        let DisposalStep::Run { issued_at_millis, .. } = census.begin_disposal(id.rebuild, database, b"label", 5).await.unwrap()
+        let DisposalStep::Run(bound) = census.begin_disposal(id.rebuild, database, b"label").await.unwrap()
         else { panic!("a pending member runs its disposal") };
-        assert_eq!(issued_at_millis, 5);
-        let DisposalStep::Run { issued_at_millis: replayed, .. } = census.begin_disposal(id.rebuild, database, b"label", 9).await.unwrap()
-        else { panic!("a bound disposal replays") };
-        assert_eq!(replayed, 5, "a retry replays the first issuance time");
-        assert_eq!(census.begin_disposal(id.rebuild, database, b"other", 9).await.unwrap_err().kind,
+        assert_eq!(census.begin_disposal(id.rebuild, database, b"label").await.unwrap(), DisposalStep::Run(bound));
+        assert_eq!(census.begin_disposal(id.rebuild, database, b"other").await.unwrap_err().kind,
             Kind::Conflict(ConflictKind::FenceRebuildConflict));
 
         let receipt = DisposalReceipt {
@@ -440,12 +541,12 @@ mod tests {
         let later = DisposalReceipt { disposed_at_millis: 99, ..receipt.clone() };
         assert_eq!(census.settle_disposal(id.rebuild, database, later).await.unwrap().disposal,
             MemberDisposal::Disposed(receipt.clone()), "the first receipt is kept");
-        let DisposalStep::Settled(again) = census.begin_disposal(id.rebuild, database, b"label", 100).await.unwrap()
+        let DisposalStep::Settled(again) = census.begin_disposal(id.rebuild, database, b"label").await.unwrap()
         else { panic!("a settled disposal answers its receipt") };
         assert_eq!(again.disposal, MemberDisposal::Disposed(receipt));
         assert_eq!(census.page(id.rebuild, None, 10).await.unwrap().members, vec![again]);
 
-        assert_eq!(census.begin_disposal(id.rebuild, DatabaseId([8; 16]), b"label", 1).await.unwrap_err().kind,
+        assert_eq!(census.begin_disposal(id.rebuild, DatabaseId([8; 16]), b"label").await.unwrap_err().kind,
             Kind::NotFound(NotFoundKind::FenceRebuildUnknown), "a database outside the census is unknown");
     }
 }

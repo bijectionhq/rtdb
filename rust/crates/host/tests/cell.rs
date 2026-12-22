@@ -3636,6 +3636,36 @@ async fn a_suspended_parent_replays_a_prepared_fork_and_refuses_a_fresh_fork() {
     node.kill().await;
 }
 
+/// An idle park moves the epoch of the head. The caller still names the epoch it knew, and its suspension freezes the parked head
+/// without waking it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_parked_database_is_suspended_with_the_epoch_it_was_served_at() {
+    let cell = Cell::new();
+    let node = cell.start_node().await.unwrap();
+    let db = cell.create("idle", &node).await.unwrap();
+    let (position, _) = node.put_recorded(db, &[(1, "kept")]).await.unwrap();
+    let served = node.serving_scope(db).await.unwrap().r#ref.writer_epoch;
+    node.park(db).await.unwrap();
+    let parked = node.seats().observe(db).await.unwrap().unwrap();
+    assert!(parked.writer_epoch > served, "the park sealed an epoch of its own");
+
+    let newer = SuspensionId { database_id: db.0, writer_epoch: parked.writer_epoch + 1, retry_key: vec![6; 16] };
+    assert_eq!(node.suspend(db, newer).await.unwrap_err().code, rtdb_writer::errors::FENCED);
+
+    let identity = SuspensionId { database_id: db.0, writer_epoch: served, retry_key: vec![7; 16] };
+    let suspended = node.suspend(db, identity.clone()).await.unwrap();
+    let LifecycleOutcome::Suspended { cut, sealed, .. } = &suspended else { panic!("expected a suspension") };
+    assert!(cut.head_position >= position);
+    assert!(sealed.is_some(), "the fence has its exact seal");
+    let frozen = node.seats().observe(db).await.unwrap().unwrap();
+    assert_eq!((frozen.writer_epoch, &frozen.head.value), (parked.writer_epoch, &parked.head.value), "no writer was seated");
+    assert_eq!(frozen.head.version.0, cut.head_version);
+    assert!(frozen.head.version.0 > parked.head.version.0);
+    assert!(node.session(db).await.is_err(), "nothing serves it");
+    assert_eq!(node.suspend(db, identity).await.unwrap(), suspended, "a retry has the same receipt");
+    node.kill().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_family_erase_purges_idle_members_without_waking_or_resolving_them() {
     use rtdb_database::DatabaseHandle;

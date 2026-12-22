@@ -489,10 +489,12 @@ It needs all of these:
   Bijection does so when an installation retires, and an operator's `Drop` and `DeleteInstallation` need the same.
   `drop_selected` refuses the drop if that epoch has moved (`kernel_step::drop_writer_step`).
   A suspension parks the head, and an erase seats it again for a moment, so the head's own epoch moves while the writer stays frozen.
-  The drop therefore compares its epoch with the one the suspension names, and with the head's own epoch for a database that is only parked.
+  The drop therefore compares its epoch with the one the suspension names.
+  A database that is only parked is not frozen, because a wake can commit a hold, so a drop that names its head's epoch is refused.
+  A suspension may name an older epoch than the head's until a resume retires it, and it freezes the head as it is then, serving or parked (`kernel_step::suspend_writer_step`).
   A drop parks a serving database before it compares, so an order that names a serving writer is refused.
   After a resume the frozen epoch is gone, and the holds have to be looked at again.
-  A quarantined database has no writer to suspend, and its order names the epoch of its head.
+  A quarantined database has no writer to suspend, and its order names the epoch of its head. So does the order for a head that has no version left for a park.
   The epoch does not show the premise: a hold can commit after the read and before the suspension, and RTDB cannot see that order of events.
   A branch needs more, because a hold placed on its original can cover it.
   Its order must carry `HoldDecision::BranchRetired`: the original recorded the end of the branch before the drop was sent, and a hold placed after that record does not cover the branch.

@@ -351,6 +351,9 @@ pub trait HeadAuthority: Send + Sync {
     async fn verify_fork_log_cut(&self, parent: Db, cut: TerminalCut, seal: &[u8]) -> Result<()>;
 
     async fn fork_birth(&self, child: Db) -> Result<Option<Vec<u8>>>;
+    /// Whether `db` was born over another database's history and no writer has opened it yet, so no batch of its own seals
+    /// its position.
+    async fn is_unopened(&self, _db: Db) -> Result<bool> { Ok(false) }
     async fn birth_evidence(&self, _db: Db) -> Result<Option<Vec<u8>>> { Ok(None) }
     /// The keepers' witnessed time, checked, carrying exact `policy_floor` and `effective_bounds`.
     async fn fork_time(&self, minimum: rtdb_cell_records::timing::ValidatedClockBounds) -> Result<rtdb_cell_records::timing::ForkTimeWitness>;

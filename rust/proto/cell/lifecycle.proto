@@ -576,7 +576,8 @@ message SealTerminalReply {
 // A suspend of a database already suspended under another retry key or scope
 // is refused Suspended.
 // The scope names the current writer epoch, the parked head's epoch, or an epoch the database ran under before it parked.
-// A newer epoch is refused Fenced.
+// A newer epoch is refused Fenced, and one that a resume retired is Gone.
+// Whatever epoch is named, the suspension freezes the database as it is now, serving or parked.
 
 message SuspendRequest {
   rtdb.data.v1.ScopeRef scope = 1;
