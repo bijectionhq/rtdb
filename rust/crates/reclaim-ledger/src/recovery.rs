@@ -16,6 +16,10 @@ impl RecoveryCopies for RecoveryArchive {
         self.0.ship(key, sealed).await
     }
 
+    async fn read(&self, key: &ObjectKey) -> Result<Option<Bytes>> {
+        self.0.read(key).await
+    }
+
     async fn retire(&self, key: &ObjectKey) -> Result<()> {
         self.0.retire(key).await
     }

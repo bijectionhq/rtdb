@@ -69,6 +69,15 @@ impl RecoveryHistory {
         }
     }
 
+    /// The shipped bytes of `key`, where a copy stands. A tombstone is refused, because its name takes no object again.
+    pub async fn read(&self, key: &ObjectKey) -> Result<Option<Bytes>> {
+        self.require_unversioned(key).await?;
+        match self.bucket.get(key.as_str()).await.map_err(|error| unavailable(key, &error))? {
+            Some((current, _)) if current.is_empty() => Err(Error::ErasedUnderView),
+            found => Ok(found.map(|(current, _)| current)),
+        }
+    }
+
     /// Replaces the live object with a payload-free tombstone. An absent key is tombstoned too,
     /// so a delayed create can never resurrect a copy after the retirement returned.
     pub async fn retire(&self, key: &ObjectKey) -> Result<()> {

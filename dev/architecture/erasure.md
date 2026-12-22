@@ -605,10 +605,11 @@ A writer stores the pages of an erase first, then its entry, and then raises the
 The next writer finishes what a stopped one left, before it opens:
 
 - Pages without an entry belong to nobody. If this program forms the same pages it takes them. Otherwise it stores its own under the next set of names (`Entry::page_set`) and leaves the others, which go when the erase is retired.
-- A lost page of an entry that stands is put back from the log, if this program forms the pages as the entry's writer did.
+- An entry or a page that was sent to the recovery bucket and then lost here is put back from that copy, with the same bytes. A new seal gives other bytes, and the copy refuses them.
+- A lost page without such a copy is put back from the log, if this program forms the pages as the entry's writer did.
 - An entry that stands is compared with the log by what it says, never by its bytes. The mark rises only if they agree.
 
-What is left is refused with `rtdb.multi/erase-ledger`: a damaged entry or page, one that says something else than the log, an entry with a field that this program does not know, or a lost page that this program would form in another way.
+What is left is refused with `rtdb.multi/erase-ledger` or with the code of the object's own fault: a recovery copy with other bytes or without its key, a damaged entry or page, one that says something else than the log, an entry with a field that this program does not know, or a lost page that this program would form in another way.
 Then no writer opens the database, and each attempt counts `rtdb_owed_erase_refused_total`. The alert is `RtdbOwedEraseRefused`, and the log line names the database, the position and the fault.
 No row comes back meanwhile: the mark stands below the erase, so the erase is not acknowledged, and no reader takes its entry.
 
@@ -619,6 +620,7 @@ An operator does this, as read in the code and not tried:
 3. Otherwise suspend the attempts, so that no node opens the database, and read its masking mark. **If the mark is at the position of the erase or above it, stop here:** readers use the entry, and the next section applies.
    If it is below, no reader has used the entry. Keep a copy of the object `data/<domain>/erase-ledger/<database>/<position>`, with the position in 16 hexadecimal digits, and remove that object. Leave its pages.
    Then let a node with an empty read cache open the database. It writes the entry again from the log.
+   If the recovery bucket has a copy of the entry, the node puts that copy back instead. A copy is sent only after its writer compared it with the log, so a program that refuses it is older than that writer, and step 1 applies.
 
 Report the fault in each case but the first: no step of RTDB writes an entry that differs from the log.
 

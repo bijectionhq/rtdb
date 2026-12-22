@@ -1190,13 +1190,32 @@ class WriterShellTests(ShellCase):
     def test_a_page_without_an_entry_never_stops_an_erase(self):
         law = "a page that no entry names never stops an erase, and the entry names the set that holds its own pages"
         for original, replacement in (
-            ("Err(Error::ConflictingObject(_) | Error::CorruptUnit { .. }) => {", "Err(Error::CorruptUnit { .. }) => {"),
+            ("Err(error) if holds_another_page(sealing, &key, &error).await? => {", "Err(Error::CorruptUnit { .. }) => {"),
+            ("Error::KeyPunctured { .. } | Error::UnitKeyMissing { .. } => match store.header_of(key).await {",
+             "Error::KeyPunctured { .. } => match store.header_of(key).await {"),
             ("continue 'sets;", "continue;"),
-            ("page_key(domain, issuer, position, set, *table, *page)?, bytes.clone()", "page_key(domain, issuer, position, 0, *table, *page)?, bytes.clone()"),
+            ("let key = page_key(domain, issuer, position, set, *table, *page)?;", "let key = page_key(domain, issuer, position, 0, *table, *page)?;"),
             ("let page_set = store_pages(sealing, domain, issuer, position, &pages).await?;",
              "store_pages(sealing, domain, issuer, position, &pages).await?;\n    let page_set = 0;"),
         ):
             self.check_rejected_replacements("placed-erase-receipt", law, original, (replacement,))
+
+    def test_a_shipped_object_of_an_owed_erase_comes_back_with_its_shipped_bytes(self):
+        law = "an entry or a page that was shipped and then lost comes back from its copy before anything is sealed anew"
+        for original, replacement in (
+            ("\n            || self.store.restore_from_recovery(&entry_key(&self.domain, self.database, position)?).await?", ""),
+            ("let back = self.store.restore_from_recovery(&key).await.map_err(unopened_page)?;", "let back = false;"),
+        ):
+            self.check_rejected_replacements("placed-erase-receipt", law, original, (replacement,))
+        self.check_rejected_replacements(
+            "placed-erase-receipt", "a unit of the erase ledger is put back with the shipped bytes, and only after they open",
+            "let Some(sealed) = history.read(key).await? else { return Ok(false) };\n        self.open_sealed(key, &sealed).await?;",
+            ("let Some(sealed) = history.read(key).await? else { return Ok(false) };",),
+        )
+        self.check_rejected_replacements(
+            "placed-erase-receipt", "each standing refusal of an owed erase is counted, also one by the recovery copy",
+            "rtdb_erase_ledger::errors::ERASE_LEDGER, IMMUTABLE_OBJECT_CONFLICT, CORRUPT_UNIT,", ("rtdb_erase_ledger::errors::ERASE_LEDGER, CORRUPT_UNIT,",),
+        )
 
     def test_a_racing_erase_record_write_adopts_the_winner(self):
         law = "an erase's sealed ledger entry is create only and preserves a racing winner"

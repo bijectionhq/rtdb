@@ -524,10 +524,14 @@ impl ErasureView<'_> {
         self.arm_after_erase(position).await
     }
 
-    /// Tells an operator of each attempt to publish the erase at `position` that its own ledger refused. A retry does not end
-    /// such a refusal by itself, and until it ends no writer of the database opens.
+    /// Tells an operator of each attempt to publish the erase at `position` that its ledger, or an object of it or its recovery
+    /// copy, refused. A retry does not end such a refusal by itself, and until it ends no writer of the database opens.
     fn report_refused<T>(&self, position: u64, published: Result<T>) -> Result<T> {
-        if let Err(refused) = &published && refused.code == rtdb_erase_ledger::errors::ERASE_LEDGER {
+        use rtdb_blob::error::{CORRUPT_UNIT, ERASED_UNDER_VIEW, IMMUTABLE_OBJECT_CONFLICT, UNIT_KEY_MISSING, UNIT_UNREADABLE};
+        const STANDING: [rtdb_value::error::Code; 6] = [
+            rtdb_erase_ledger::errors::ERASE_LEDGER, IMMUTABLE_OBJECT_CONFLICT, CORRUPT_UNIT, UNIT_UNREADABLE, UNIT_KEY_MISSING, ERASED_UNDER_VIEW,
+        ];
+        if let Err(refused) = &published && STANDING.contains(&refused.code) {
             self.database.options.incidents.record(rtdb_observe::Incident::new(
                 crate::incidents::OWED_ERASE_REFUSED_TOTAL, refused.code.name,
                 format!("The committed erase at {position} cannot be published, and no writer opens the database until it is: {refused}. The \

@@ -211,6 +211,8 @@ pub trait RecoveryCopies: Send + Sync {
     /// This name must identify one immutable, never-versioned bucket across remounts.
     fn bucket_name(&self) -> &str;
     async fn ship(&self, key: &ObjectKey, sealed: Bytes) -> Result<()>;
+    /// The shipped bytes of `key`, where a copy stands.
+    async fn read(&self, key: &ObjectKey) -> Result<Option<Bytes>>;
     async fn retire(&self, key: &ObjectKey) -> Result<()>;
 }
 
@@ -635,6 +637,23 @@ impl UnitStore {
             units.push((key, seal));
         }
         self.keys.cover(&units).await
+    }
+
+    /// Puts the erase ledger's unit `key`, which this store lost, back from its recovery copy with the bytes that were shipped.
+    /// Answers whether there was a copy. Sealed anew, the unit would have other bytes than its copy, and
+    /// [`Self::publish_erase_closure`] would refuse it for good.
+    pub async fn restore_from_recovery(&self, key: &ObjectKey) -> Result<bool> {
+        if KeyFamily::of(key)? != KeyFamily::EraseLedger {
+            return Err(Error::InvalidKey(key.to_string()));
+        }
+        let Some(history) = &self.recovery_history else { return Ok(false) };
+        if !self.transfer_registered(key, history.bucket_name()).await? { return Ok(false); }
+        let Some(sealed) = history.read(key).await? else { return Ok(false) };
+        self.open_sealed(key, &sealed).await?;
+        let pending = self.begin_create(key).await?;
+        let written = self.inner.put_sealed(key, sealed, UploadStaging::Plain, self.keys.entropy().as_ref()).await;
+        pending.answer(written.as_ref().err()).await?;
+        written.map(|()| true)
     }
 
     /// `range` of `view`: each page its overlay names read from the patch page in its place, every other page from
@@ -2001,6 +2020,14 @@ mod tests {
                 return Err(Error::Remote { key: key.to_string(), message: "Recovery transfer reply lost".into() });
             }
             Ok(())
+        }
+
+        async fn read(&self, key: &ObjectKey) -> Result<Option<Bytes>> {
+            self.check_available(key)?;
+            match self.copies.lock().get(key) {
+                Some(copy) if copy.is_empty() => Err(Error::ErasedUnderView),
+                copy => Ok(copy.cloned()),
+            }
         }
 
         async fn retire(&self, key: &ObjectKey) -> Result<()> {

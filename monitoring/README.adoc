@@ -263,7 +263,7 @@ A sparse checkout can hide `monitoring/`, so a search of the working tree finds 
 |`RtdbMaskingMarkLost`
 
 |`rtdb_owed_erase_refused_total`
-|The ledger refused to publish a committed erase, because its stored entry or a page is lost, damaged or differs from the log. Counted at each attempt. The section "An owed erase that its ledger refuses" of `dev/architecture/erasure.md` says what to do.
+|The ledger refused to publish a committed erase, because its stored entry or a page is lost, damaged or differs from the log or from its recovery copy. Counted at each attempt. The section "An owed erase that its ledger refuses" of `dev/architecture/erasure.md` says what to do.
 |`RtdbOwedEraseRefused`
 |===
 

@@ -1110,9 +1110,10 @@ async fn store_pages(sealing: &UnitStore, domain: &str, issuer: Uuid, position: 
     let mut set = 0u32;
     'sets: loop {
         for (table, page, bytes) in pages {
-            match put_unit(sealing, page_key(domain, issuer, position, set, *table, *page)?, bytes.clone()).await {
+            let key = page_key(domain, issuer, position, set, *table, *page)?;
+            match put_unit(sealing, key.clone(), bytes.clone()).await {
                 Ok(()) => {}
-                Err(Error::ConflictingObject(_) | Error::CorruptUnit { .. }) => {
+                Err(error) if holds_another_page(sealing, &key, &error).await? => {
                     set = set.checked_add(1).ok_or_else(|| corrupt("The erase has no free set of page names"))?;
                     continue 'sets;
                 }
@@ -1120,6 +1121,22 @@ async fn store_pages(sealing: &UnitStore, domain: &str, issuer: Uuid, position: 
             }
         }
         return Ok(set);
+    }
+}
+
+/// Whether storing a page at `key` failed with `error` because the name holds a page that says something else or does not
+/// open. A missing key can also be this writer's own, so the name must hold an object.
+async fn holds_another_page(store: &UnitStore, key: &ObjectKey, error: &rtdb_blob::error::Error) -> Result<bool> {
+    use rtdb_blob::error::Error;
+
+    match error {
+        Error::ConflictingObject(_) | Error::CorruptUnit { .. } => Ok(true),
+        Error::KeyPunctured { .. } | Error::UnitKeyMissing { .. } => match store.header_of(key).await {
+            Ok(_) | Err(Error::CorruptUnit { .. }) => Ok(true),
+            Err(Error::MissingObject(_)) => Ok(false),
+            Err(error) => Err(error.into()),
+        },
+        _ => Ok(false),
     }
 }
 
@@ -1238,7 +1255,10 @@ impl EraseLedger {
     /// scope, even when the create reply was lost before key publication.
     /// The caller still owes publication and must hold the committed notice.
     pub async fn scope_to_seal(&self, position: u64) -> Result<Option<Vec<Uuid>>> {
-        if written_entry(&self.store, &self.domain, self.database, position).await?.is_some() {
+        // An entry that was shipped before it was lost comes back as it was, because its copy refuses any other bytes.
+        if written_entry(&self.store, &self.domain, self.database, position).await?.is_some()
+            || self.store.restore_from_recovery(&entry_key(&self.domain, self.database, position)?).await?
+        {
             return Ok(None);
         }
         let descendants = rtdb_lineage::lineage::descendants(&self.store, self.database).await?;
@@ -1279,10 +1299,27 @@ impl EraseLedger {
     }
 
     /// Puts back each page that the standing entry at `position` names and the store lost, while the erase still owes its mark
-    /// and its record is at hand. Only where this program forms the pages as the entry's writer did: another page in the
-    /// place of the lost one would stand in the way of its own copy.
+    /// and its record is at hand. A page that was shipped comes back from its recovery copy, whose bytes no new seal repeats.
+    /// Any other is sealed anew from the record, and only where this program forms the pages as the entry's writer did: another
+    /// page in the place of the lost one would stand in the way of its own copy.
     pub async fn put_lost_pages_back(&self, sealing: &UnitStore, position: u64, rows: Rows<'_>) -> Result<()> {
         let standing = entry(&self.store, &self.domain, self.database, position).await?;
+        let mut without_copy = false;
+        for (table, (_, pages)) in standing.tables.iter().enumerate() {
+            for page in 0..*pages {
+                let key = page_key(&self.domain, self.database, position, standing.page_set, table, page)?;
+                match self.store.read_object(&key, ObjectRead::Fresh).await {
+                    Ok(_) => {}
+                    Err(rtdb_blob::error::Error::MissingObject(_)) => {
+                        let back = self.store.restore_from_recovery(&key).await.map_err(unopened_page)?;
+                        if back { tracing::warn!(database = %self.database, position, page = %key, "A page of an erase that is not marked yet was lost and came back from its recovery copy"); }
+                        without_copy |= !back;
+                    }
+                    Err(error) => return Err(unopened_page(error)),
+                }
+            }
+        }
+        if !without_copy { return Ok(()); }
         let formed = form_pages(rows)?;
         if formed.tables != standing.tables { return Ok(()); }
         let mut lost = Vec::new();
@@ -2077,6 +2114,59 @@ mod tests {
         assert_eq!(ledger.publish_and_mark(9, None, issued).await.unwrap_err().code, crate::errors::ERASE_LEDGER,
             "a writer that forms other pages puts nothing in the place of the lost one");
         ledger.put_lost_pages_back(sealing.as_ref(), 9, rows).await.unwrap();
+        assert_eq!(ledger.publish_and_mark(9, None, issued).await.unwrap(), 9);
+    }
+
+    #[derive(Clone, Default)]
+    struct Copies(Arc<std::sync::Mutex<BTreeMap<ObjectKey, Bytes>>>);
+
+    #[async_trait::async_trait]
+    impl rtdb_unit_store::unit_store::RecoveryCopies for Copies {
+        fn bucket_name(&self) -> &str { "copies" }
+
+        async fn ship(&self, key: &ObjectKey, sealed: Bytes) -> rtdb_blob::error::Result<()> {
+            if *self.0.lock().unwrap().entry(key.clone()).or_insert_with(|| sealed.clone()) == sealed { return Ok(()); }
+            Err(rtdb_blob::error::Error::ConflictingObject(key.to_string()))
+        }
+
+        async fn read(&self, key: &ObjectKey) -> rtdb_blob::error::Result<Option<Bytes>> { Ok(self.0.lock().unwrap().get(key).cloned()) }
+
+        async fn retire(&self, key: &ObjectKey) -> rtdb_blob::error::Result<()> {
+            self.0.lock().unwrap().remove(key);
+            Ok(())
+        }
+    }
+
+    /// A writer shipped the entry and its pages and stopped before the mark. What the store then loses comes back with the
+    /// shipped bytes, whatever pages the next writer's program forms.
+    #[tokio::test]
+    async fn what_was_shipped_before_the_mark_comes_back_from_its_copy() {
+        let (raw, units) = sealed_store().await;
+        let copies = Copies::default();
+        let units = Arc::new(units.as_ref().clone().with_recovery_history(copies.clone()));
+        let issuer = Uuid::from_u128(117);
+        let docs = TableRef::new("public", "docs");
+        let erased = [(docs.clone(), Iid([1; 16]), 0)];
+        let places = BTreeSet::from([(docs.clone(), Iid([4; 16]))]);
+        let rows = Rows { erased: &erased, versions: &[], places: &places };
+        let issued = Issued { time: Timestamp(60), ordinals: &BTreeSet::new(), units: &[], resolves: &[], rows };
+        let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
+        let ledger = EraseLedger::new(Arc::clone(&units) as Arc<UnitStore>, units.as_ref().clone(), "test".into(), issuer, Some(marks));
+        let (_, sealing) = sealing_handle(&units, issuer).await;
+        ledger.write(sealing.as_ref(), OwedEntry {
+            after: None, erase_ordinals: BTreeSet::new(), position: 9, t_e: Timestamp(60), erase_by: Timestamp(95), erased: &erased, versions: &[], places: &places,
+            units: &[], resolves: &[], scope: vec![issuer], inflight: EraseInflight::DEFAULT,
+        }).await.unwrap();
+        publish_entry_keys(units.as_ref(), "test", issuer, 9, issued).await.unwrap();
+
+        let page = page_key("test", issuer, 9, 0, 0, 1).unwrap();
+        let entry = entry_key("test", issuer, 9).unwrap();
+        for lost in [&page, &entry] { raw.remove(lost).await; }
+        assert!(ledger.scope_to_seal(9).await.unwrap().is_none(), "the entry came back, so none is written");
+        let further = [(docs.clone(), Iid([1; 16]), 0), (docs, Iid([3; 16]), 0)];
+        let (_, sealing) = sealing_handle(&units, issuer).await;
+        ledger.put_lost_pages_back(sealing.as_ref(), 9, Rows { erased: &further, ..rows }).await.unwrap();
+        for back in [&page, &entry] { assert_eq!(raw.read(back).await, copies.0.lock().unwrap()[back]); }
         assert_eq!(ledger.publish_and_mark(9, None, issued).await.unwrap(), 9);
     }
 

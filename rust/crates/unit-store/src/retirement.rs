@@ -367,6 +367,13 @@ impl UnitStore {
         self.change_admission(object, Change::Ship(bucket)).await
     }
 
+    /// Whether a transfer of `object` to `bucket` was registered. Every transfer registers before it sends, so without one the
+    /// bucket holds no copy.
+    pub(crate) async fn transfer_registered(&self, object: &ObjectKey, bucket: &str) -> StorageResult<bool> {
+        let sample = Admission::read(self, &admission_key(object)?).await?;
+        Ok(matches!(sample, Some((Admission::Open { target: RecoveryTarget::Bucket(held), .. }, _)) if held == bucket))
+    }
+
     pub(crate) async fn require_local_history(&self, object: &ObjectKey) -> StorageResult<()> {
         match Admission::read(self, &admission_key(object)?).await? {
             None | Some((Admission::Open { target: RecoveryTarget::Local, .. }, _)) => Ok(()),
