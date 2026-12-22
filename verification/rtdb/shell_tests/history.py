@@ -1626,7 +1626,7 @@ class HistoryShellTests(ShellCase):
              "event_order::precedence(self.system_from, position, self.commit_position)",
              "event_order::precedence(self.system_from, position, 0)"),
             ("settled histories use full event precedence",
-             "header.precedence() > last.header().precedence()", "header.system_from > last.header().system_from"),
+             "order: (system.0, order), lo", "order: (system.0, (0, order.1)), lo"),
             ("retained event reads order by full event precedence",
              "fn newest_first(events: &mut [StoredEvent]) {\n    events.sort_by_key(|event| std::cmp::Reverse(event.header().precedence()));",
              "fn newest_first(events: &mut [StoredEvent]) {\n    events.sort_by_key(|event| std::cmp::Reverse(event.system_from));"),

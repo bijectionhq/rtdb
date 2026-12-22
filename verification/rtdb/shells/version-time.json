@@ -244,7 +244,7 @@
     {
       "paths": ["rust/crates/fold-persisted/src/persisted/visible.rs"],
       "require": {
-        "settled histories use full event precedence": "(?s)header\\.precedence\\(\\) > last\\.header\\(\\)\\.precedence\\(\\).*?let order = event\\.header\\(\\)\\.precedence\\(\\);\\s*let at = self\\.events\\.partition_point\\(\\|held\\| held\\.header\\(\\)\\.precedence\\(\\) >= order\\)"
+        "settled histories use full event precedence": "(?s)gather::wanted\\(self\\.settled,\\s+self\\.events\\.last\\(\\)\\.map\\(offer_of\\),\\s+offered\\(\\*header\\)\\).*?self\\.settled\\s+=\\s+gather::gather\\(\\&mut\\s+self\\.events,\\s+event,\\s+from,\\s+to,\\s+offer_of\\);.*?let\\s+\\(system,\\s+order\\)\\s+=\\s+header\\.precedence\\(\\);\\s+gather::Offer\\s+\\{\\s+order:\\s+\\(system\\.0,\\s+order\\),\\s+lo:\\s+header\\.valid_time\\.lower\\(\\)\\.0,\\s+hi:\\s+header\\.valid_time\\.upper\\(\\)\\.0,\\s+erases:\\s+header\\.op\\s+==\\s+EventOp::Erase,"
       }
     },
     {

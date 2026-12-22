@@ -1,5 +1,5 @@
 {
-  "summary": "What a read shows of one row: each valid instant from the newest version that defines it, when a history may stop, and which archived runs may stay closed without moving a row's start.",
+  "summary": "What a read shows of one row: each valid instant from the newest version that defines it, when a history may stop, and which archived runs may stay closed without moving a row's start. A history gathered from its sources in any order holds the newest version of every instant asked for.",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -34,7 +34,18 @@
     "proof::laws::the_first_definer_wins": "verification/verus/visible_slices/laws.rs",
     "proof::laws::a_row_shows_its_winners": "verification/verus/visible_slices/laws.rs",
     "proof::laws::an_insertion_keeps_the_newest_first": "verification/verus/visible_slices/laws.rs",
-    "proof::laws::a_sort_key_ranks_its_header": "verification/verus/visible_slices/laws.rs"
+    "proof::laws::a_sort_key_ranks_its_header": "verification/verus/visible_slices/laws.rs",
+    "proof::gather::newer": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
+    "proof::gather::wanted": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
+    "proof::gather::page_may_add": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
+    "proof::gather::place": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
+    "proof::gather::settles": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
+    "proof::gather::gather": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
+    "proof::gather::joined": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
+    "proof::gather::shortened": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
+    "proof::laws::a_gathered_version_loses_none": "verification/verus/visible_slices/laws.rs",
+    "proof::laws::a_version_left_out_is_spare": "verification/verus/visible_slices/laws.rs",
+    "proof::laws::a_gathered_history_keeps_the_newest": "verification/verus/visible_slices/laws.rs"
   },
   "controls": {
     "a_delete_covers_nothing": {
@@ -254,6 +265,74 @@
         {
           "file": "verification/verus/visible_slices/laws.rs",
           "function": "an_insertion_keeps_the_newest_first",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_settled_history_takes_no_newer_version": {
+      "defect": "A settled history refuses a newer version that another source offers later, so the read shows a replaced row.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
+          "find": "Some(last) => !settled || newer(offer, last),",
+          "replace": "Some(_) => !settled,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
+          "function": "wanted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_at_the_last_time_is_skipped": {
+      "defect": "A page whose newest version has the system time of the last one held stays unread, though that version can be the newer of the two.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
+          "find": "(Some(last), Some(newest)) => newest >= last,",
+          "replace": "(Some(last), Some(newest)) => newest > last,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
+          "function": "page_may_add",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_version_goes_before_newer_ones": {
+      "defect": "A version offered late is placed first, so it hides the newer ones.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
+          "find": "if newer(offer, held) { high = middle; } else { low = middle + 1; }",
+          "replace": "if newer(offer, held) { low = middle + 1; } else { high = middle; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
+          "function": "place",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_settling_version_is_dropped": {
+      "defect": "The version that settles the window is dropped with the ones after it.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
+          "find": "events.truncate(count);",
+          "replace": "events.truncate(count - 1);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
+          "function": "gather",
           "category": "assertion failed"
         }
       ]

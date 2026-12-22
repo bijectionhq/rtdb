@@ -2291,7 +2291,9 @@ It serves the completeness half of `ReferenceAnswer` for a point read and a prim
 
 `a_walk_misses_nothing` takes the source's report as its premise.
 `a_stopped_seek_reports_its_prefix`, `a_drained_seek_reports_its_range` and `a_point_misses_nothing` give that report.
-The three moves of a seek are stated in `steps`, and [the loop](../../rust/crates/fold-persisted/src/persisted/read_set/reader.rs) is matched to them by reading.
+The three moves of a seek are stated in `steps`. In production they are the methods of [`RangeWalk`](../../rust/crates/fold-persisted/src/persisted/read_set/walk.rs), which alone holds the live runs, the unread pages and the waiting keys, so both loops of the reader can make no other move.
+The shell `primary-row-page` holds the text of the methods. That their text is the moves is by reading.
+Of a page they leave to the reader which keys its rows nominate (`nominee_of_row`).
 `exhausted` also requires that no page, live key or candidate is left.
 Three facts about the page inventory remain premises: `fold` visits every present cell of the column, a merge writes every version of its inputs that it does not elide, and `TrieKey::may_hold_at` skips a dated file only when none of its versions is current at the floor.
 `RTDB.Read.VisibleWindow.primary_at_closure` and `RTDB.Query.RangeObservation.continuation_eq` state the matching facts about resolved histories and continuations in Lean. No mechanized link connects them to these laws.
@@ -2357,7 +2359,16 @@ It is the per-key half of a point read and a row page.
 
 `RTDB.Read.VisibleWindow` states the same fold (`show_`), stop rule (`stop_sound`) and closure (`closure_sound`) in Lean.
 Both kinds of read conclude `keeps_newest`, which the link area `served_page` translates to `PageLaws.KeepsNewest`, and `kept_reads` is `closure_sound` for versions chosen by their place.
-The caller must offer the versions newest first.
+A history gathers its versions in whatever order the live segments and the pages offer them:
+
+| Law | Statement | Production |
+| --- | --- | --- |
+| `a_gathered_version_loses_none` | Taking a version keeps each version offered before it, or finds it spare: the window is settled, and the version is no newer than the last one held. | `visible/gather.rs` `gather`, in `VisibleHistory::insert` |
+| `a_version_left_out_is_spare` | So is a version the history does not want, and each version of a page it leaves unread. | `gather::wanted`, `gather::page_may_add`, in `wants` and `needs_history_page` |
+| `a_gathered_history_keeps_the_newest` | Once every version the cut admits was offered, the history holds the newest version of each instant asked for. | `VisibleHistory::into_events` |
+
+Their premises: versions of a key that share a rank (`EventHeader::precedence`) define no common instant, as the pieces of one write do not, the bound a page records for its system times holds (`max_system_from`), and every version was offered.
+A closure read must have its versions newest first, and sorts them.
 The hosted reader answers an index's three questions with verified scans (`window_step::{meeting, latest_end, earliest_start}`).
 The embedded store answers them from its own index, which a test compares with those scans.
 `WindowEdge::may_improve` proves that a page left unread holds no nearer bound; that the reader stops only when no page may improve one is by reading.
@@ -2377,7 +2388,7 @@ Bijection's `A-rtdb` stands for the running program realizing the modelled run, 
 | Which files and live rows | `inventory_whole`, `may_stand` | Verus `root_cover`, `visible_slices` | A merge keeps every version it does not elide. The date in a file's key passes its rows (see `dated_file`). |
 | Which keys | `key_walk`, `key_bound`, `primary_order` | Verus `primary_walk` | The shell does what each step says. A zone map skips only pages without a wanted key. A block of entity ids does so by Verus `iid_block`. |
 | Which versions of a key | `window_step`, `HistoryWindow`, `read_starts` | Verus `visible_slices`, link `served_page`, Lean `kept_reads` | The reader stops looking for a bound only when no page may improve it. |
-| Which row an instant shows | `Timeline::take`, `EventHeader::precedence`, `VisibleHistory::insert` | Verus `visible_slices` (`a_row_shows_its_winners`, `an_insertion_keeps_the_newest_first`), link `slice_winner`, `shells/version-time.json` | The version of the greatest recorded time, then transaction, then ordinal. The standard sort and the order of a Rust tuple do what they say. The transaction's own folds sort their versions or keep the order of a read. |
+| Which row an instant shows | `Timeline::take`, `EventHeader::precedence`, `gather` | Verus `visible_slices` (`a_row_shows_its_winners`, `an_insertion_keeps_the_newest_first`, `a_gathered_history_keeps_the_newest`), link `slice_winner`, `shells/version-time.json` | The version of the greatest recorded time, then transaction, then ordinal. The standard sort and the order of a Rust tuple do what they say. The transaction's own folds sort their versions or keep the order of a read. |
 | A receipt by key | `selection::select`, `selected_receipt`, `recorded` | Verus `receipt_visibility` | The receipt's stored key names its row. The history is the key's whole one, since a receipt holds over all valid time. |
 | An index page | `ordered_merge`, `page` | Verus `ordered_selection` | The index holds an entry for each visible slice. Hydration is one function of the cut and the candidate. |
 | Bytes to rows | `PageDirectory::verify` over `frame_is`, `legs::leg`, `Legs::place`, `position_bytes` | Lean `read_is_written_or_refused`, `a_page_reads_its_values`, Verus `event_page`, `value_columns` | Arrow's file decoder returns the cells RTDB's own writer encoded (`Keeps`). See below. |
@@ -2443,7 +2454,7 @@ The laws conclude statements of `verification/verus/primary_walk/page_statement.
 | `selects` | `reports_only` | `a_page_reports_its_keys`, `a_point_page_reports_its_key` |
 | `misses_nothing` | `reports_every` | the same two |
 | `misses_nothing` | `stores_every` | `every_written_key_is_stored` |
-| `resolves` | `keeps_newest` | `a_settled_read_keeps_the_newest`, `a_closure_keeps_the_newest` |
+| `resolves` | `keeps_newest` | `a_gathered_history_keeps_the_newest`, `a_settled_read_keeps_the_newest`, `a_closure_keeps_the_newest` |
 
 `PageLaws.Seen` states what is still read off the code: a page's keys are the ones its walk reported, each key resolves to the versions its reader kept, and the versions a store still holds show what the log shows at the cut.
 The last is the law of the merges, and `merged_is_readable` gives it from `keeps_newest`.

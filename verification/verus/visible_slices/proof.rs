@@ -1,13 +1,20 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_index;
+
 #[path = "../../../rust/crates/index/src/derive/coverage.rs"]
 pub mod coverage;
 
 #[path = "../../../rust/crates/index/src/derive/timeline.rs"]
 pub mod timeline;
 
+pub mod derive { pub use crate::timeline::{Edit, Timeline}; }
+
 #[path = "../../../rust/crates/fold-persisted/src/persisted/visible/start.rs"]
 pub mod start;
+
+#[path = "../../../rust/crates/fold-persisted/src/persisted/visible/gather.rs"]
+pub mod gather;
 
 #[path = "../../../rust/crates/catalog/src/cold_manifest/standing.rs"]
 pub mod standing;

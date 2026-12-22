@@ -2,6 +2,7 @@
 
 use super::coverage::held;
 use super::event_order;
+use super::gather::{covers, defined, descends, gathers, page_may_add, spare, wanted, Offer};
 use super::page_statement::{defined_by, keeps_newest, newest};
 use super::standing::{may_stand, recorded, stands, Standing};
 use super::start::undecided;
@@ -356,6 +357,122 @@ fn a_sort_key_ranks_its_header(system: super::timestamp::Timestamp, position: Op
         None => (system.0, 0nat, commit as nat),
         Some((transaction, ordinal)) => (system.0, (transaction - i64::MIN + 1) as nat, ordinal as nat),
     });
+}
+
+/// What a history holds of the versions its sources have offered so far, in whatever order.
+pub(crate) open spec fn holds_of(offered: spec_fn(Offer) -> bool, held: Seq<Offer>, settled: bool, from: int, to: int) -> bool {
+    &&& descends(held)
+    &&& settled ==> held.len() > 0 && covers(held, from, to)
+    &&& forall|seen: Offer| #[trigger] held.contains(seen) ==> offered(seen)
+    &&& forall|seen: Offer| #[trigger] offered(seen) ==> held.contains(seen) || spare(held, settled, seen)
+}
+
+/// VISIBLE-SLICES-11: taking the next version keeps that, whichever version it is.
+proof fn a_gathered_version_loses_none(
+    offered: spec_fn(Offer) -> bool, held: Seq<Offer>, settled: bool, offer: Offer, next: Seq<Offer>, now: bool, from: int, to: int,
+)
+    requires holds_of(offered, held, settled, from, to), !spare(held, settled, offer), gathers(held, offer, next, now, from, to),
+    ensures holds_of(|seen: Offer| seen == offer || offered(seen), next, now, from, to),
+{
+    assert(held.contains(offer) || !held.contains(offer));
+    assert(next.contains(offer) || spare(next, now, offer));
+    if next.contains(offer) {
+        let i = choose|i: int| 0 <= i < next.len() && next[i] == offer;
+        assert(next.len() > 0);
+    }
+    assert forall|seen: Offer| seen == offer || #[trigger] offered(seen) implies next.contains(seen) || spare(next, now, seen) by {
+        if seen != offer && !held.contains(seen) {
+            // The history was settled, so it still is, and its last version is no older than before.
+            let last = held.last();
+            assert(spare(held, settled, seen));
+            assert(held[held.len() - 1] == last && held.contains(last));
+            if !now {
+                assert forall|at: int| from <= at < to implies #[trigger] defined(next, next.len() as int, at) by {
+                    assert(defined(held, held.len() as int, at));
+                    let i = choose|i: int| 0 <= i < held.len() && (#[trigger] held[i]).defines(at);
+                    assert(held.contains(held[i]));
+                    let j = choose|j: int| 0 <= j < next.len() && next[j] == held[i];
+                    assert(next[j].defines(at));
+                }
+                assert(covers(next, from, to));
+            }
+            let end = next.last();
+            assert(next[next.len() - 1] == end && next.contains(end));
+            if end != offer {
+                let i = choose|i: int| 0 <= i < held.len() && held[i] == end;
+                if i < held.len() - 1 { assert(!held[held.len() - 1].newer(held[i])); }
+            }
+            assert(!last.newer(end));
+            assert(!seen.newer(end));
+        }
+    }
+}
+
+/// VISIBLE-SLICES-12: so does leaving out a version the history does not want, or every version of a page it leaves
+/// unread. `newest` bounds the system times of the page.
+fn a_version_left_out_is_spare(
+    Ghost(offered): Ghost<spec_fn(Offer) -> bool>, Ghost(held): Ghost<Seq<Offer>>, last: Option<Offer>, settled: bool,
+    offer: Offer, newest: Option<i64>, from: i64, to: i64,
+) -> (out: (bool, bool))
+    requires
+        holds_of(offered, held, settled, from as int, to as int),
+        last == (if held.len() > 0 { Some(held.last()) } else { None }),
+        newest matches Some(newest) ==> offer.order.0 <= newest,
+    ensures
+        !out.0 || !out.1 ==> holds_of(|seen: Offer| seen == offer || offered(seen), held, settled, from as int, to as int),
+{
+    let takes = wanted(settled, last, offer);
+    let bound = match last { Some(last) => if settled { Some(last.order.0) } else { None }, None => None };
+    let reads = page_may_add(bound, newest);
+    proof {
+        if !reads { assert(held.len() > 0 && settled && !offer.newer(held.last())); }
+        if !takes || !reads { assert(spare(held, settled, offer)); }
+    }
+    (takes, reads)
+}
+
+/// The versions that the cut admits, as the history orders them.
+pub(crate) open spec fn admitted(versions: Seq<(i64, i64, bool, u64)>, offers: Seq<Offer>, cut: u64) -> spec_fn(Offer) -> bool {
+    |seen: Offer| exists|i: int| 0 <= i < offers.len() && versions[i].3 <= cut && #[trigger] offers[i] == seen
+}
+
+/// VISIBLE-SLICES-13: when every version of the key that the cut admits was offered, the history holds the newest version
+/// of every instant of the window, as a page says it. `offers` are the versions as the history orders them. Versions
+/// that share a rank, the pieces of one write, define no common instant.
+proof fn a_gathered_history_keeps_the_newest(
+    versions: Seq<(i64, i64, bool, u64)>, offers: Seq<Offer>, cut: u64, held: Seq<Offer>, settled: bool, from: int, to: int,
+)
+    requires
+        offers.len() == versions.len(),
+        forall|i: int| 0 <= i < versions.len() ==> (#[trigger] offers[i]).lo == versions[i].0 && offers[i].hi == versions[i].1
+            && offers[i].erases == versions[i].2,
+        forall|i: int, j: int| 0 <= i < j < offers.len() ==> !(#[trigger] offers[j]).newer(#[trigger] offers[i])
+            && (offers[i].newer(offers[j]) || forall|at: int| !(#[trigger] offers[i].defines(at) && offers[j].defines(at))),
+        holds_of(admitted(versions, offers, cut), held, settled, from, to),
+    ensures keeps_newest(versions, cut, |i: int| held.contains(offers[i]), from, to),
+{
+    let offered = admitted(versions, offers, cut);
+    assert forall|index: int, at: int| from <= at && at < to && #[trigger] newest(versions, cut, index, at)
+        implies held.contains(offers[index]) by {
+        assert(offered(offers[index]));
+        if !held.contains(offers[index]) {
+            assert(spare(held, settled, offers[index]));
+            assert(defined(held, held.len() as int, at));
+            let h = choose|h: int| 0 <= h < held.len() && (#[trigger] held[h]).defines(at);
+            assert(held.contains(held[h]));
+            assert(offered(held[h]));
+            let j = choose|j: int| 0 <= j < offers.len() && versions[j].3 <= cut && #[trigger] offers[j] == held[h];
+            assert(defined_by(versions[j], at));
+            if j < index {
+                assert(!defined_by(versions[j], at));
+            } else if index < j {
+                assert(offers[index].defines(at) && offers[j].defines(at));
+                assert(offers[index].newer(offers[j]));
+                if h < held.len() - 1 { assert(!held[held.len() - 1].newer(held[h])); }
+                assert(offers[index].newer(held.last()));
+            }
+        }
+    }
 }
 
 }

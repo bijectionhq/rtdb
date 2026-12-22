@@ -5,6 +5,7 @@
     "rust/crates/typed/src/seek.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/seek.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/reader.rs",
+    "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
     "rust/crates/format/src/statistics.rs",
     "rust/crates/fold-persisted/src/persisted/page_reader.rs",
     "rust/crates/typed/src/read.rs"

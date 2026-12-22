@@ -4773,12 +4773,18 @@ class TransactionShellTests(ShellCase):
         window = "a Rows window cannot materialize beyond the limit plus one block"
         reader = "a Rows window's reader charges every row, retained version and history header to its allowance"
         page = "a persisted page is charged to the row window before it is decoded"
+        moves = ("a seek moves only as its law steps: a live key joins the waiting ones, a page leaves after each of its "
+                 "rows was asked, and the settled keys leave together")
         for law, original, replacement in (
+            (moves, "if !self.seek.settled(&handle, following, None) { break; }", ""),
+            (moves, "                self.live[run].next();\n", ""),
+            (moves, "                self.waiting.insert((key, iid));\n", ""),
+            (moves, "(0..settled)", "(0..room)"),
             (window, "unread: rows,", "unread: usize::MAX,"),
             (window, "unread_persisted: persisted_rows,", "unread_persisted: usize::MAX,"),
             (window, "unexamined_history: rows,", "unexamined_history: usize::MAX,"),
-            (reader, "allowance.read(1)?; }\n                        live_runs[run].next();", "}\n                        live_runs[run].next();"),
-            (reader, "event_page(*page, &self.memory, Some(&identity), window)", "event_page(*page, &self.memory, Some(&identity), None)"),
+            (reader, "{ allowance.read(1)?; }", "{ let _ = allowance; }"),
+            (reader, "event_page(page, &self.memory, Some(&identity), window)", "event_page(page, &self.memory, Some(&identity), None)"),
             (reader, "keyed.event_page_with_order(page, &self.memory, None, window)", "keyed.event_page_with_order(page, &self.memory, None, None)"),
             (reader, "keyed[trie].event_page_with_order(page, &self.memory, None, window)", "keyed[trie].event_page_with_order(page, &self.memory, None, None)"),
             (page, "window.read_persisted(opened.file.page_rows(page)?)?;", ""),

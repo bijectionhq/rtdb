@@ -13,7 +13,8 @@ source generates, and states `served_by_the_laws` over the generated ones. The l
 
 * `ReportsOnly` and `ReportsEvery`: Verus `a_page_reports_its_keys` and `a_point_page_reports_its_key`.
 * `StoresEvery`: Verus `every_written_key_is_stored`.
-* `KeepsNewest`: Verus `a_settled_read_keeps_the_newest` and `a_closure_keeps_the_newest`.
+* `KeepsNewest`: Verus `a_gathered_history_keeps_the_newest`, for the versions of a key in whatever order its sources
+  offer them, `a_settled_read_keeps_the_newest` and `a_closure_keeps_the_newest`.
 
 What remains by reading is the fit of the running program to those laws, and `Seen.readable`: the versions the store
 still holds show what the whole log shows at the page's cut. That is the law of the merges.

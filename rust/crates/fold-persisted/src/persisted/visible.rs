@@ -12,12 +12,14 @@ use rtdb_format::event::StoredEvent;
 use rtdb_value::time::{EventHeader, EventOp, Interval};
 use rtdb_value::timestamp::Timestamp;
 
+mod gather;
 mod receipt;
 mod selection;
 mod start;
 
 pub use receipt::ReceiptVersion;
 pub(super) use receipt::selected_receipt;
+pub(super) use gather::page_may_add;
 
 /// Select the newest event covering the requested valid time before
 /// the first erase at this system cut. Omit the system bound for a
@@ -113,39 +115,30 @@ impl<E: HistoryEvent> VisibleHistory<E> {
     /// after, only one newer than the version that settled it. A closure read takes no version offered by recency.
     pub(super) fn wants(&self, header: &EventHeader) -> bool {
         if self.closure { return false; }
-        !self.settled || self.events.last().is_none_or(|last| header.precedence() > last.header().precedence())
+        gather::wanted(self.settled, self.events.last().map(offer_of), offered(*header))
     }
 
-    /// Places `event`, which [`Self::wants`], among the held versions, and drops every version it leaves superseded.
+    /// Places `event`, which [`Self::wants`], among the held versions, and drops every version it leaves superseded: those
+    /// after the first that settles the key for the read's window, an erase or the version whose valid time, with the
+    /// newer versions', covers the window.
     pub(super) fn insert(&mut self, event: E) {
-        let order = event.header().precedence();
-        let at = self.events.partition_point(|held| held.header().precedence() >= order);
-        self.events.insert(at, event);
-        self.settle();
+        let (from, to) = self.window.bounds();
+        self.settled = gather::gather(&mut self.events, event, from, to, offer_of);
     }
 
     pub(super) fn into_events(self) -> Vec<E> {
         self.events
     }
+}
 
-    /// Truncates the held versions after the first that settles the key for the read's window: an erase, or the
-    /// version whose valid time, with the newer versions', covers the window.
-    fn settle(&mut self) {
-        let edits = self.events.iter().map(|event| {
-            let header = event.header();
-            (valid_time(header.valid_time), header.op == EventOp::Erase)
-        });
-        let mut window = self.window.clone();
-        let mut needed = 0;
-        for (valid, erases) in edits {
-            needed += 1;
-            if window.take(valid, erases) {
-                self.events.truncate(needed);
-                self.settled = true;
-                return;
-            }
-        }
-        self.settled = false;
+fn offer_of<E: HistoryEvent>(event: &E) -> gather::Offer { offered(event.header()) }
+
+/// A version as [`gather`] orders it.
+fn offered(header: EventHeader) -> gather::Offer {
+    let (system, order) = header.precedence();
+    gather::Offer {
+        order: (system.0, order), lo: header.valid_time.lower().0, hi: header.valid_time.upper().0,
+        erases: header.op == EventOp::Erase,
     }
 }
 
