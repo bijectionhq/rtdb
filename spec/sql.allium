@@ -110,7 +110,7 @@
 -- A filter, a join or a membership test on such a column still compares instants in the session zone.
 -- A sort places a local and a zoned value by instant as well, so a mixed pair at one instant are peers, and later keys or the input order decide between them.
 -- MIN and MAX refuse a column that mixes the kinds when the statement is bound.
--- Filters, joins and membership tests find 0.0 and -0.0 equal, while groups and set operations keep them apart and a sort puts -0.0 first.
+-- 0.0 and -0.0 are one number: filters, joins, membership tests, groups, set operations and sorts find them equal, and MIN and MAX may return either.
 -- Every table of keys is hashed so that two values its equality puts together share a hash.
 
 ---- Page exclusion

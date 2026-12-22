@@ -1,57 +1,129 @@
 {
-  "summary": "The order within each scalar family: integers by value, booleans with false first, and pairs lexicographically.",
+  "summary": "The order within each scalar family: integers by value, booleans with false first, pairs lexicographically, and binary64 under its two relations, the key order and the IEEE predicate order, related by predicate_coarsens_key.",
   "caller_sources": [
-    "rust/crates/value/src/order.rs"
+    "rust/crates/value/src/order.rs",
+    "rust/crates/value/src/float_order.rs",
+    "rust/crates/query-operators/src/keys/equality.rs"
   ],
   "flags": [
     "--no-external-by-default",
     "--verify-module",
-    "production"
+    "production",
+    "--verify-module",
+    "float_bits"
   ],
   "required_functions": {
     "proof::production::integers": "rust/crates/value/src/scalar_order.rs",
     "proof::production::bools": "rust/crates/value/src/scalar_order.rs",
-    "proof::production::then": "rust/crates/value/src/scalar_order.rs"
+    "proof::production::then": "rust/crates/value/src/scalar_order.rs",
+    "proof::production::floats": "rust/crates/value/src/scalar_order.rs",
+    "proof::production::ieee": "rust/crates/value/src/scalar_order.rs",
+    "proof::production::predicate_coarsens_key": "rust/crates/value/src/scalar_order.rs",
+    "proof::float_bits::numeric": "rust/crates/value/src/float_bits.rs",
+    "proof::float_bits::numeric_key": "rust/crates/value/src/float_bits.rs"
   },
   "controls": {
     "integer_ties_ordered": {
       "defect": "Two equal integers order as if the left were greater, so an integer never equals itself.",
-      "mutate": [{
-        "file": "rust/crates/value/src/scalar_order.rs",
-        "find": "    } else if left > right {\n        Order::Greater",
-        "replace": "    } else if left >= right {\n        Order::Greater"
-      }],
-      "expect": [{
-        "file": "rust/crates/value/src/scalar_order.rs",
-        "function": "integers",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/scalar_order.rs",
+          "find": "    } else if left > right {\n        Order::Greater",
+          "replace": "    } else if left >= right {\n        Order::Greater"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/scalar_order.rs",
+          "function": "integers",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "true_first": {
       "defect": "True sorts before false.",
-      "mutate": [{
-        "file": "rust/crates/value/src/scalar_order.rs",
-        "find": "    if !left && right {\n        Order::Less",
-        "replace": "    if !left && right {\n        Order::Greater"
-      }],
-      "expect": [{
-        "file": "rust/crates/value/src/scalar_order.rs",
-        "function": "bools",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/scalar_order.rs",
+          "find": "    if !left && right {\n        Order::Less",
+          "replace": "    if !left && right {\n        Order::Greater"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/scalar_order.rs",
+          "function": "bools",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "second_overrides_first": {
       "defect": "A pair whose first parts differ is ordered by its second part.",
-      "mutate": [{
-        "file": "rust/crates/value/src/scalar_order.rs",
-        "find": "        Order::Less => Order::Less,\n        Order::Greater => Order::Greater,",
-        "replace": "        Order::Less => second,\n        Order::Greater => Order::Greater,"
-      }],
-      "expect": [{
-        "file": "rust/crates/value/src/scalar_order.rs",
-        "function": "then",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/scalar_order.rs",
+          "find": "        Order::Less => Order::Less,\n        Order::Greater => Order::Greater,",
+          "replace": "        Order::Less => second,\n        Order::Greater => Order::Greater,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/scalar_order.rs",
+          "function": "then",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "nan_ordered": {
+      "defect": "A NaN operand is ordered as the greatest value, so `x = NaN` holds as a predicate.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/scalar_order.rs",
+          "find": "    if float_bits::is_nan(left) || float_bits::is_nan(right) {\n        None",
+          "replace": "    if false {\n        None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/scalar_order.rs",
+          "function": "ieee",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "negative_zero_kept": {
+      "defect": "Negative zero keeps its own numeric value, so the predicate relation finds -0 < +0.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/float_bits.rs",
+          "find": "{ QUIET_NAN } else if bits == SIGN { 0 } else { bits }",
+          "replace": "{ QUIET_NAN } else { bits }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/float_bits.rs",
+          "function": "numeric",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "floats_by_bits": {
+      "defect": "Floats order by their raw bits, so every negative sorts after every positive.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/scalar_order.rs",
+          "find": "    integers(float_bits::key(left) as i128, float_bits::key(right) as i128)",
+          "replace": "    integers(left as i128, right as i128)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/scalar_order.rs",
+          "function": "floats",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

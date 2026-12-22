@@ -1,4 +1,4 @@
-use rtdb_value::{error::{Anomaly, Result}, order::OrderKey, uri::UriParts, value::Value, zone::ZoneId};
+use rtdb_value::{error::{Anomaly, Result}, float_bits, order::OrderKey, uri::UriParts, value::Value, zone::ZoneId};
 
 use crate::{ScalarKey, keys::NullEquality};
 #[cfg(test)]
@@ -60,8 +60,7 @@ impl KeyHash {
     /// hashes as its other spellings do: groups and joins put together what `=` equates.
     pub fn scalar(self, key: ScalarKey<'_>) -> u32 {
         match key {
-            ScalarKey::Float(value) if value.is_nan() => ScalarKey::Float(f64::NAN).hash(),
-            ScalarKey::Float(value) if value == 0.0 => ScalarKey::Float(0.0).hash(),
+            ScalarKey::Float(value) => ScalarKey::Float(f64::from_bits(float_bits::numeric(value.to_bits()))).hash(),
             ScalarKey::Uri(text) => UriParts::parse(text).map_or(0, |uri| uri.java_hash_code() as u32),
             key => key.hash(),
         }

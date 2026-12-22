@@ -37,13 +37,7 @@ pub struct TotalF64(f64);
 impl TotalF64 {
     /// Canonicalizes `-0.0` to `+0.0` and any `NaN` to canonical `f64::NAN`.
     pub fn new(value: f64) -> Self {
-        if value.is_nan() {
-            Self(f64::NAN)
-        } else if value == 0.0 {
-            Self(0.0)
-        } else {
-            Self(value)
-        }
+        Self(f64::from_bits(crate::float_bits::numeric(value.to_bits())))
     }
 
     pub const fn get(self) -> f64 {
@@ -85,13 +79,7 @@ impl Ord for TotalF64 {
 
 impl Hash for TotalF64 {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        if self.0.is_nan() {
-            0x7ff8_0000_0000_0000_u64.hash(state);
-        } else if self.0 == 0.0 {
-            0u64.hash(state);
-        } else {
-            self.0.to_bits().hash(state);
-        }
+        crate::float_bits::numeric(self.0.to_bits()).hash(state);
     }
 }
 

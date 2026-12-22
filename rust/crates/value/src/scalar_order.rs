@@ -6,6 +6,14 @@
 //! UUIDs order by their bytes through the verified byte order (`crate::lex::compare`, whose contract
 //! `crate::lex_native::compare` carries for the vectorized comparison).
 //!
+//! Binary64 has two relations (spec `read.allium`, `sql.allium`). The key relation (`floats`) is the total order of the
+//! order words (`crate::float_bits::key`): negative zero before positive zero, every NaN one greatest value. Typed keys,
+//! groups, orders and extrema use it, and SQL uses it over numeric values (`crate::float_bits::numeric`), where the zeros
+//! tie. The predicate relation (`ieee`) is IEEE 754: a NaN leaves its operands unordered and the zeros are equal.
+//! Wherever it orders two values strictly, the key relation orders them the same way (`predicate_coarsens_key`), and a
+//! key tie of numbers is a predicate tie. Lean `Relational.keyRelation`, `predicateRelation` and
+//! `predicate_coarsens_key` state the same over an abstract binary64.
+//!
 //! Lean `RTDB.Query.Relational` states these orders (`byValue`, `boolOrder`, `Ordering.then`) and proves each
 //! reflexive and antisymmetric (`byValue_refl`, `byValue_swap`, `then_refl`, `then_swap`, and for bytes
 //! `contracted_refl`, `contracted_swap` from the byte order's contract). Those are the premises under which SQL
@@ -14,6 +22,7 @@
 
 #![allow(unexpected_cfgs)]
 
+use crate::float_bits;
 use crate::truth::Order;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -40,6 +49,33 @@ pub open spec fn then_order(first: Order, second: Order) -> Order {
         Order::Equal => second,
         _ => first,
     }
+}
+
+/// The key relation of two binary64 values: the order of their order words.
+pub open spec fn key_order(left: u64, right: u64) -> Order {
+    int_order(float_bits::key_of(left) as int, float_bits::key_of(right) as int)
+}
+
+/// The predicate relation of two binary64 values: unordered beside a NaN, else the key order of their numeric values.
+pub open spec fn ieee_order(left: u64, right: u64) -> Option<Order> {
+    if float_bits::nan(left) || float_bits::nan(right) {
+        None
+    } else {
+        Some(key_order(float_bits::numeric_of(left), float_bits::numeric_of(right)))
+    }
+}
+
+/// The law relating the two relations: a strict predicate decision is the key relation's, and two numbers that tie
+/// as keys tie as predicates.
+pub proof fn predicate_coarsens_key(left: u64, right: u64)
+    ensures
+        ieee_order(left, right) == Some(Order::Less) ==> key_order(left, right) == Order::Less,
+        ieee_order(left, right) == Some(Order::Greater) ==> key_order(left, right) == Order::Greater,
+        !float_bits::nan(left) && key_order(left, right) == Order::Equal ==> ieee_order(left, right) == Some(Order::Equal),
+{
+    float_bits::numeric_key(left);
+    float_bits::numeric_key(right);
+    float_bits::classes(left, right);
 }
 
 }
@@ -81,6 +117,26 @@ pub fn then(first: Order, second: Order) -> Order {
         Order::Equal => second,
         Order::Less => Order::Less,
         Order::Greater => Order::Greater,
+    }
+}
+
+/// The key relation of two binary64 values, given as bits.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == key_order(left, right),
+))]
+pub fn floats(left: u64, right: u64) -> Order {
+    integers(float_bits::key(left) as i128, float_bits::key(right) as i128)
+}
+
+/// The predicate relation of two binary64 values, given as bits: `None` when a NaN leaves them unordered.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ieee_order(left, right),
+))]
+pub fn ieee(left: u64, right: u64) -> Option<Order> {
+    if float_bits::is_nan(left) || float_bits::is_nan(right) {
+        None
+    } else {
+        Some(floats(float_bits::numeric(left), float_bits::numeric(right)))
     }
 }
 
