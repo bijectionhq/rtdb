@@ -883,17 +883,26 @@ PREDICATE = re.compile(r"\s*((?:[A-Za-z_][A-Za-z0-9_]*\s*::\s*)*)([A-Za-z_][A-Za
 # A std::sync lock guard: `.lock()`, `.read()` or `.write()` with no argument, then
 # `.unwrap()`, `.expect("...")` or `?` on the poison result. Taking the guard is a
 # trusted library call (assumptions: lock semantics). The shape is std's: tokio's
-# guards need `.await`, I/O read/write take arguments. A file that names a lock crate
-# whose guard is not a poison result (parking_lot, spin, lock_api) is left out, since
-# there `.unwrap()` would apply to the guarded value.
+# guards need `.await`, I/O read/write take arguments.
+# A parking_lot guard (22 Dec coordinator ruling) is the bare call: parking_lot locks
+# do not poison, so nothing follows it, and in a file that names parking_lot an
+# `.unwrap()`, `.expect(...)` or `?` after the call applies to the guarded value and
+# decides. A file that names spin or lock_api (custom lock implementations) takes no
+# trusted guard.
 STD_LOCK_GUARD = re.compile(
     r"\.\s*(?:lock|read|write)\s*\(\s*\)\s*(?:\.\s*unwrap\s*\(\s*\)|\.\s*expect\s*\(\s*\"[^\"]*\"\s*\)|\?)")
-OTHER_LOCKS = re.compile(r"\b(?:parking_lot|spin|lock_api)\b")
+PARKING_LOT_GUARD = re.compile(
+    r"\.\s*(?:lock|read|write)\s*\(\s*\)(?!\s*(?:\.\s*(?:unwrap|expect)\b|\?))")
+PARKING_LOT = re.compile(r"\bparking_lot\b")
+OTHER_LOCKS = re.compile(r"\b(?:spin|lock_api)\b")
 
 
-def std_locks(code: str) -> bool:
-    """Whether the lock guards a file takes are std::sync's (see STD_LOCK_GUARD)."""
-    return not OTHER_LOCKS.search(code)
+def std_locks(code: str):
+    """The lock guard shape a file takes as trusted: STD_LOCK_GUARD, PARKING_LOT_GUARD
+    in a file that names parking_lot, or None in a file that names spin or lock_api."""
+    if OTHER_LOCKS.search(code):
+        return None
+    return PARKING_LOT_GUARD if PARKING_LOT.search(code) else STD_LOCK_GUARD
 
 
 def library_imports(code: str, is_local) -> set[str]:
@@ -920,15 +929,16 @@ def receiver(inner: str, dot: int) -> str | None:
 
 
 def glue_calls(item: dict, config: dict, imported: set[str] = frozenset(), is_local=lambda root: False,
-               locks: bool = False):
+               locks=None):
     """The calls of a branch-free body as (qualifier, name), or None if the body decides.
-    With `locks`, taking a std::sync lock guard is a trusted library call."""
+    With `locks` (a guard pattern, see std_locks), taking that lock guard is a trusted
+    library call."""
     body, sig = item["body"], item["sig"]
     if not body or item["kind"] != "fn" or item.get("divergent"):
         return None
     inner = body[1:-1]
-    if locks:
-        inner = STD_LOCK_GUARD.sub(lambda m: " " * len(m.group(0)), inner)
+    if locks is not None:
+        inner = locks.sub(lambda m: " " * len(m.group(0)), inner)
     if "#[cfg" in inner.replace(" ", "") or GLUE_KEYWORDS.search(inner):
         return None
     if inner.strip() == "None":
@@ -1018,7 +1028,7 @@ def mechanical_glue(rows, config: dict, repo: "Repo") -> None:
     def is_local(name: str) -> bool:
         return name in own or name.startswith(prefixes)
     imports: dict[str, set[str]] = {}
-    locked: dict[str, bool] = {}
+    locked: dict[str, object] = {}
     for r in rows:
         if r["kind"] == "fn" and r["tier"] not in ("test", "out-of-scope") and r["status"] != "out-of-scope":
             if not (r["tier"] == "trusted" and r["status"] == "trusted"):  # library side: see trusted lists
