@@ -1313,9 +1313,10 @@ impl Seat {
             let timer = logkeeper_contract::effects::RoundTimer::start(log.monotonic.as_ref()).map_err(crate::time::unwitnessed);
             let settled = writer.settle_live().await;
             match settled {
-                Ok(LiveSettlement::Resumed { through }) => {
+                Ok(LiveSettlement::Resumed { held: quorum }) => {
+                    let through = quorum.last();
                     self.require_live_authority(log, stand, &stand.segment, epoch).await?;
-                    if !settlement_agrees(log, stand, claims, RecoveryEvidence::Live(through)).await? {
+                    if quorum.segment() != stand.segment.id || !settlement_agrees(log, stand, claims, RecoveryEvidence::Live(through)).await? {
                         held.take();
                         self.stand().mark_fenced();
                         self.withdrawn.store(true, Ordering::Release);
@@ -4057,10 +4058,10 @@ mod tests {
     }
 
     /// A capability whose live settlement answers as scripted: `Undecided` over a real round of its segment, or a
-    /// `Resumed` through `resume` that the seat must check against its own authority.
+    /// replay of the first real `Resumed`, which the seat must check against its own authority.
     struct ScriptedSettlement {
         inner: Box<dyn Writer>,
-        resume: Option<Lsn>,
+        replay: Option<Mutex<Option<logkeeper_contract::HeldRound>>>,
     }
 
     impl Writer for ScriptedSettlement {
@@ -4069,10 +4070,18 @@ mod tests {
         fn stamps(&self) -> BoxFuture<'_, ReadResult<logkeeper_contract::Stamps>> { self.inner.stamps() }
         fn settle_live(&self) -> BoxFuture<'_, WriteResult<LiveSettlement>> {
             Box::pin(async move {
-                match self.resume {
-                    Some(through) => Ok(LiveSettlement::Resumed { through }),
-                    None => Ok(LiveSettlement::Undecided { round: self.inner.stamps().await? }),
+                let Some(replay) = &self.replay else {
+                    return Ok(LiveSettlement::Undecided { round: self.inner.stamps().await? });
+                };
+                let first = lock(replay).clone();
+                if let Some(held) = first {
+                    return Ok(LiveSettlement::Resumed { held });
                 }
+                let settled = self.inner.settle_live().await?;
+                if let LiveSettlement::Resumed { held } = &settled {
+                    *lock(replay) = Some(held.clone());
+                }
+                Ok(settled)
             })
         }
         fn append_with_ceiling(&self, at: Lsn, records: Vec<Record>, max_wall_us: Option<i64>) -> WriteResult<Pending> {
@@ -4103,7 +4112,7 @@ mod tests {
         let (world, handle, capability) = hot_writer().await;
         let verifier = identities(&world);
         let log = database_log(&world, handle, &capability.segment().db().clone());
-        let seat = Seat::new(Box::new(ScriptedSettlement { inner: capability, resume: None }), Vec::new(), std::time::Instant::now);
+        let seat = Seat::new(Box::new(ScriptedSettlement { inner: capability, replay: None }), Vec::new(), std::time::Instant::now);
         let s1 = seat.segment();
         let first = seat.append(s1.genesis.base, record(), AppendKind::Other, verifier).await.unwrap().end();
         world.lock().unwrap().set_time(1_800_000_000_000_000);
@@ -4135,9 +4144,13 @@ mod tests {
         let log = database_log(&world, handle, &db);
         let old = capability.segment().clone();
         let seat = Seat::new(
-            Box::new(ScriptedSettlement { inner: capability, resume: Some(old.genesis.base) }), Vec::new(), std::time::Instant::now,
+            Box::new(ScriptedSettlement { inner: capability, replay: Some(Mutex::default()) }), Vec::new(), std::time::Instant::now,
         );
         seat.append(old.genesis.base, record(), AppendKind::Other, verifier).await.unwrap();
+        let Ok(LiveSettlement::Resumed { held }) = seat.held.write().await.as_ref().unwrap().settle_live().await else {
+            panic!("a quorum holds the append before the seat is displaced");
+        };
+        assert_eq!((held.segment(), held.last()), (old.id, old.genesis.base));
         let fencer = MemoryLog::handle(&world, [2; 32], NodeId(2), db.cell.clone(), db.pool.clone(), Arc::new(NoRoots));
         world.lock().unwrap().silence([1; 32]);
         let head = logkeeper_contract::HeadReads::head(&fencer, &db).await.unwrap().expect("a head");

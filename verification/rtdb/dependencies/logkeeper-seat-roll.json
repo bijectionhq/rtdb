@@ -16,7 +16,7 @@
       "require": {
         "the hot seal prepares its fresh segment and key before the register CAS": "(?s)let \\(current, tag\\) = self\\.heads\\.read_head_for\\(db, Some\\(envelope\\)\\)\\.await\\?\\.ok_or\\(Refusal::NotFound\\)\\?;\\s*let basis = self\\.heads\\.scope\\(\\)\\.predecessor\\(&current, envelope\\)\\?;\\s*if let Some\\(sealed\\) = self\\.seal_attempt\\(&current, tag, basis, envelope, sent\\)\\.await\\?.*?async fn seal_attempt\\b.*?Planned::Install \\{ base, last_allowed, predecessor, masking \\} => \\{(?:(?!\\.(?:put_head|cas_head)).)*?self\\s*\\.prepare\\(&target, &current\\.feed_key, current\\.version, base, last_allowed, \\*predecessor, masking\\)\\s*\\.await\\?;(?:(?!\\.(?:put_head|cas_head)).)*?self\\.heads\\.put_head\\(&record, Condition::Matches\\(tag\\), Some\\(envelope\\)\\)\\.await",
         "a successful writer install follows the won CAS": "(?s)let Some\\(elected\\) = settled\\.elected else \\{ return Ok\\(None\\) \\};.*?if let Some\\(\\(segment, signer, data_key\\)\\) = prepared \\{.*?let \\(writer, head\\) = self\\.install\\(segment, signer, data_key, predecessors, elected\\);",
-        "the losing CAS keeps the prepared key and returns head moved": "(?s)let basis = self\\.heads\\.scope\\(\\)\\.predecessor\\(&current, envelope\\)\\?;\\s*if let Some\\(sealed\\) = self\\.seal_attempt\\(&current, tag, basis, envelope, sent\\)\\.await\\? \\{\\s*return Ok\\(sealed\\);\\s*\\}.*?match self\\.heads\\.read_head_for\\(db, Some\\(envelope\\)\\)\\.await \\{\\s*Ok\\(Some\\(\\(now, _\\)\\)\\) => Err\\(lost_to\\(envelope\\.expected\\(\\), envelope\\.next\\(\\), now\\)\\.into\\(\\)\\),\\s*Ok\\(None\\) \\| Err\\(Refusal::Unreachable\\) => Err\\(WriteError::unknown\\(UnknownCause::Register\\)\\),.*?let settled = settle\\(reply, record\\);\\s*if let Some\\(\\(segment, signer, _\\)\\) = &prepared\\s*&& settled\\.fence_unused\\s*\\{\\s*self\\.fence_unused\\(segment, signer\\)\\.await;\\s*\\}.*?if let Some\\(error\\) = settled\\.error \\{\\s*return Err\\(error\\);\\s*\\}\\s*let Some\\(elected\\) = settled\\.elected else \\{ return Ok\\(None\\) \\};",
+        "the losing CAS keeps the prepared key and returns head moved": "(?s)let basis = self\\.heads\\.scope\\(\\)\\.predecessor\\(&current, envelope\\)\\?;\\s*if let Some\\(sealed\\) = self\\.seal_attempt\\(&current, tag, basis, envelope, sent\\)\\.await\\? \\{\\s*return Ok\\(sealed\\);\\s*\\}.*?match self\\.heads\\.read_head_for\\(db, Some\\(envelope\\)\\)\\.await \\{\\s*Ok\\(Some\\(\\(now, _\\)\\)\\) => Err\\(lost_to\\(envelope\\.expected\\(\\), envelope\\.next\\(\\), now\\)\\.into\\(\\)\\),\\s*Ok\\(None\\) \\| Err\\(Refusal::Unreachable\\) => Err\\(WriteError::unknown\\(UnknownCause::Register\\)\\),.*?let settled = settle\\(reply, record, WriteError::unknown\\(UnknownCause::Register\\)\\);\\s*if let Some\\(\\(segment, signer, _\\)\\) = &prepared\\s*&& settled\\.fence_unused\\s*\\{\\s*self\\.fence_unused\\(segment, signer\\)\\.await;\\s*\\}.*?if let Some\\(error\\) = settled\\.error \\{\\s*return Err\\(error\\);\\s*\\}\\s*let Some\\(elected\\) = settled\\.elected else \\{ return Ok\\(None\\) \\};",
         "seal checks scope before reading and validates the recorded pool again on retry": "(?s)let db = envelope\\.db\\(\\);.*?self\\.heads\\.scope\\(\\)\\.before_read\\(envelope\\)\\?;\\s*let view = self\\.heads\\.view_of\\(db\\);\\s*if !law::seal_register_input_admits\\(view\\.is_some\\(\\), envelope\\.register_input\\(\\) == view\\) \\{\\s*return Err\\(Refusal::InvalidBasis\\.into\\(\\)\\);\\s*\\}\\s*(?://[^\\n]*\\n\\s*)*let \\(current, tag\\) = self\\.heads\\.read_head_for\\(db, Some\\(envelope\\)\\)\\.await\\?\\.ok_or\\(Refusal::NotFound\\)\\?;\\s*let basis = self\\.heads\\.scope\\(\\)\\.predecessor\\(&current, envelope\\)\\?;"
       }
     },
@@ -78,7 +78,7 @@
         "src/writer/pipeline.rs"
       ],
       "require": {
-        "an append acknowledges only after a quorum has accepted its batch": "(?s)let\\s+policy\\s+=\\s+self\\.verifier\\.replication\\(\\);\\s+let\\s+candidate\\s+=\\s+if\\s+failed\\.is_none\\(\\)\\s+\\{\\s+queue::candidate\\(entries,\\s+self\\.segment\\.id,\\s+policy\\)\\s+\\}\\s+else\\s+\\{\\s+None\\s+\\};.*?let\\s+Some\\(candidate\\)\\s+=\\s+candidate\\s+else\\s+\\{.*?if\\s+let\\s+Ok\\(verified\\)\\s+=\\s+candidate\\.verify\\(&self\\.segment,\\s+&front\\.expected,\\s+self\\.verifier\\.as_ref\\(\\)\\)\\s+\\{.*?\\*commit\\s+=\\s+\\(\\*commit\\)\\.max\\(front\\.expected\\.last\\(\\)\\);\\s+Ok\\(verified\\.into_reply\\(\\)\\)"
+        "an append acknowledges only after a quorum has accepted its batch": "(?s)let\\s+policy\\s+=\\s+self\\.verifier\\.replication\\(\\);\\s+let\\s+candidate\\s+=\\s+if\\s+failed\\.is_none\\(\\)\\s+\\{\\s+queue::candidate\\(entries,\\s+self\\.segment\\.id,\\s+policy\\)\\s+\\}\\s+else\\s+\\{\\s+None\\s+\\};.*?let\\s+Some\\(candidate\\)\\s+=\\s+candidate\\s+else\\s+\\{.*?if\\s+let\\s+Ok\\(verified\\)\\s+=\\s+candidate\\.verify\\(&self\\.segment,\\s+&front\\.expected,\\s+self\\.verifier\\.as_ref\\(\\)\\)\\s+\\{.*?Ok\\(commit\\.acknowledge\\(verified\\)\\)"
       }
     },
     {
@@ -221,10 +221,10 @@
     },
     {
       "paths": [
-        "src/log/heads/elected.rs"
+        "src/log/heads/settlement.rs"
       ],
       "require": {
-        "only the head this process's own CAS installed is an election": "(?s)pub\\(in crate::log\\) struct Elected\\(HeadRecord\\);.*?elected: logkeeper_law::installs\\(true, after\\.install\\)\\.then_some\\(Elected\\(record\\)\\)"
+        "only the head this process's own CAS installed is an election": "(?s)pub\\(crate\\) struct Elected<R>\\(R\\);.*?let elected = if installs\\(true, after\\.install\\) \\{ Some\\(Elected\\(record\\)\\) \\} else \\{ None \\};"
       }
     },
     {
@@ -232,7 +232,7 @@
         "src/log/genesis.rs"
       ],
       "require": {
-        "a writer sends only when its election names its segment": "(?s)let named = writer_epoch\\(elected\\.head\\(\\)\\) == Some\\(id\\);\\s*if !named \\|\\| !self\\.segments\\.local\\.lock\\(\\)\\.install\\(id, &writer\\) \\{\\s*writer\\.mark\\(Refusal::Fenced\\);\\s*writer\\.halt\\(\\);\\s*\\}"
+        "a writer sends only when its election names its segment": "(?s)let named = writer_epoch\\(&elected\\.record\\(\\)\\.head\\) == Some\\(id\\);\\s*if !named \\|\\| !self\\.segments\\.local\\.lock\\(\\)\\.install\\(id, &writer\\) \\{\\s*writer\\.mark\\(Refusal::Fenced\\);\\s*writer\\.halt\\(\\);\\s*\\}"
       }
     }
   ]

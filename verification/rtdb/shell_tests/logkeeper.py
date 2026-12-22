@@ -277,7 +277,7 @@ class LogkeeperShellTests(ShellCase):
             ("a position is answered from the live slot under its own writer key",
              "proof.verifies(id, &genesis.segment_key)", "true"),
             ("only the head this process's own CAS installed is an election",
-             "logkeeper_law::installs(true, after.install).then_some(Elected(record))", "Some(Elected(record))"),
+             "if installs(true, after.install) { Some(Elected(record)) } else { None }", "Some(Elected(record))"),
             ("a writer sends only when its election names its segment",
              "if !named || !self.segments.local.lock().install(id, &writer) {",
              "if !self.segments.local.lock().install(id, &writer) {"),
