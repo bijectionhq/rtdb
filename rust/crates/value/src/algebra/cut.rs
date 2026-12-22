@@ -7,6 +7,9 @@
 //! fails. On items that [`descends`] admits there is one boundary (`one_cut`), and that is the whole answer. A reader of
 //! untrusted bytes can therefore search first and check the one interval it found.
 //!
+//! Rows that no slice holds are searched by place: [`partition_places`] cuts the places `from..to` themselves, and the
+//! owner's test reads what stands at each.
+//!
 //! Lean `RTDB.Algebra.Cut` states the same laws.
 
 #![allow(unexpected_cfgs)]
@@ -37,6 +40,11 @@ pub open spec fn cut<T>(items: Seq<T>, passes: Test<T>, from: int, at: int, to: 
     &&& from <= at <= to
     &&& forall|i: int| from <= i < at ==> passes(#[trigger] items[i])
     &&& forall|i: int| at <= i < to ==> !passes(#[trigger] items[i])
+}
+
+/// The places before `to`, as the items of a search by place.
+pub open spec fn places(to: int) -> Seq<usize> {
+    Seq::new(to as nat, |i: int| i as usize)
 }
 
 /// On ordered items a boundary is the cut.
@@ -203,6 +211,92 @@ pub fn try_partition_point<T, E, P: Fn(&T) -> Result<bool, E>>(items: &[T], test
     Ok(low)
 }
 
+/// The boundary of `test` in the places `from..to`: the first place at which it fails, on places that [`descends`] admits.
+#[inline]
+#[cfg_attr(verus_keep_ghost, verus_spec(at =>
+    with Ghost(passes): Ghost<Test<usize>>
+    requires
+        from <= to,
+        forall|place: usize| from <= place < to ==> #[trigger] call_requires(test, (place,)),
+        forall|place: usize, held: bool| #[trigger] call_ensures(test, (place,), held) ==> held == passes(place),
+    ensures
+        boundary(places(to as int), passes, from as int, at as int, to as int),
+        descends(places(to as int), passes, from as int, to as int)
+            ==> cut(places(to as int), passes, from as int, at as int, to as int),
+))]
+pub fn partition_places<P: Fn(usize) -> bool>(from: usize, to: usize, test: P) -> usize {
+    let mut low = from;
+    let mut high = to;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            from <= low <= high <= to,
+            forall|place: usize| from <= place < to ==> #[trigger] call_requires(test, (place,)),
+            forall|place: usize, held: bool| #[trigger] call_ensures(test, (place,), held) ==> held == passes(place),
+            from < low ==> passes((low - 1) as usize),
+            high < to ==> !passes(high),
+        decreases high - low,
+    ))]
+    while low < high {
+        let place = low + (high - low) / 2;
+        if test(place) { low = place + 1; } else { high = place; }
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        let all = places(to as int);
+        if from < low { assert(all[low - 1] == (low - 1) as usize); }
+        if low < to { assert(all[low as int] == low); }
+        if descends(all, passes, from as int, to as int) {
+            boundary_cuts(all, passes, from as int, low as int, to as int);
+        }
+    }
+    low
+}
+
+/// [`partition_places`] of a test that can fail to read a place. The first failure ends the search.
+#[inline]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    with Ghost(passes): Ghost<Test<usize>>
+    requires
+        from <= to,
+        forall|place: usize| from <= place < to ==> #[trigger] call_requires(test, (place,)),
+        forall|place: usize, held: Result<bool, E>| #[trigger] call_ensures(test, (place,), held) && held is Ok
+            ==> held->Ok_0 == passes(place),
+    ensures out matches Ok(at) ==> {
+        &&& boundary(places(to as int), passes, from as int, at as int, to as int)
+        &&& descends(places(to as int), passes, from as int, to as int)
+            ==> cut(places(to as int), passes, from as int, at as int, to as int)
+    },
+))]
+pub fn try_partition_places<E, P: Fn(usize) -> Result<bool, E>>(from: usize, to: usize, test: P) -> Result<usize, E> {
+    let mut low = from;
+    let mut high = to;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            from <= low <= high <= to,
+            forall|place: usize| from <= place < to ==> #[trigger] call_requires(test, (place,)),
+            forall|place: usize, held: Result<bool, E>| #[trigger] call_ensures(test, (place,), held) && held is Ok
+                ==> held->Ok_0 == passes(place),
+            from < low ==> passes((low - 1) as usize),
+            high < to ==> !passes(high),
+        decreases high - low,
+    ))]
+    while low < high {
+        let place = low + (high - low) / 2;
+        let below = match test(place) { Ok(below) => below, Err(error) => return Err(error) };
+        if below { low = place + 1; } else { high = place; }
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        let all = places(to as int);
+        if from < low { assert(all[low - 1] == (low - 1) as usize); }
+        if low < to { assert(all[low as int] == low); }
+        if descends(all, passes, from as int, to as int) {
+            boundary_cuts(all, passes, from as int, low as int, to as int);
+        }
+    }
+    Ok(low)
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
@@ -220,6 +314,21 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_search_by_place_reads_only_the_places_it_is_given() {
+        for to in 0..9usize {
+            for from in 0..=to {
+                for stop in 0..10usize {
+                    let expected = stop.clamp(from, to);
+                    let test = |place: usize| { assert!((from..to).contains(&place)); place < stop };
+                    assert_eq!(partition_places(from, to, test), expected);
+                    assert_eq!(try_partition_places(from, to, |place| Ok::<_, ()>(test(place))), Ok(expected));
+                }
+            }
+        }
+        assert_eq!(try_partition_places(0, 3, |_| Err::<bool, _>("unread")), Err("unread"));
     }
 
     #[test]

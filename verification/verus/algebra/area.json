@@ -1,5 +1,5 @@
 {
-  "summary": "One bisection finds where a test stops passing along a slice. It ends beside a boundary on any items, and on items ordered for the test that boundary is the one cut. One heap holds the heads of ordered runs: arranging keeps every head, the root is a least one, and a step leaves the others and the successor.",
+  "summary": "One bisection finds where a test stops passing along a slice, or along the places that an owner reads itself. It ends beside a boundary on any items, and on items ordered for the test that boundary is the one cut. One heap holds the heads of ordered runs: arranging keeps every head, the root is a least one, and a step leaves the others and the successor.",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -14,6 +14,8 @@
     "proof::cut::partition_within": "rust/crates/value/src/algebra/cut.rs",
     "proof::cut::partition_point": "rust/crates/value/src/algebra/cut.rs",
     "proof::cut::try_partition_point": "rust/crates/value/src/algebra/cut.rs",
+    "proof::cut::partition_places": "rust/crates/value/src/algebra/cut.rs",
+    "proof::cut::try_partition_places": "rust/crates/value/src/algebra/cut.rs",
     "proof::heap::comparable": "rust/crates/value/src/algebra/heap.rs",
     "proof::heap::chained": "rust/crates/value/src/algebra/heap.rs",
     "proof::heap::swap_keeps_occurrences": "rust/crates/value/src/algebra/heap.rs",
@@ -60,13 +62,47 @@
         }
       ]
     },
+    "a_search_by_place_takes_the_wrong_half": {
+      "defect": "The search by place moves toward the places that fail.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/algebra/cut.rs",
+          "find": "if test(place) { low = place + 1; } else { high = place; }",
+          "replace": "if test(place) { high = place; } else { low = place + 1; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/algebra/cut.rs",
+          "function": "partition_places",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_fallible_search_by_place_takes_the_wrong_half": {
+      "defect": "The search by place over a fallible read moves toward the places that fail.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/algebra/cut.rs",
+          "find": "if below { low = place + 1; } else { high = place; }",
+          "replace": "if below { high = place; } else { low = place + 1; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/algebra/cut.rs",
+          "function": "try_partition_places",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
     "the_search_answers_its_start": {
       "defect": "The search answers where it began.",
       "mutate": [
         {
           "file": "rust/crates/value/src/algebra/cut.rs",
-          "find": "    low\n}",
-          "replace": "    from\n}"
+          "find": "    low\n}\n\n/// [`partition_within`] the whole slice.",
+          "replace": "    from\n}\n\n/// [`partition_within`] the whole slice."
         }
       ],
       "expect": [

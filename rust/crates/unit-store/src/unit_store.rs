@@ -43,6 +43,7 @@ use crate::{
     object_store::{ScanRange, ScanRead},
 };
 use rtdb_read_tiers::ReadTiers;
+use rtdb_value::algebra::cut;
 
 /// A unit sealed under a publication keyring leased for it, ready to store. Only a [`Sealer`] builds one, and
 /// [`UnitStore`] writes a unit's family to its inner store from nothing else.
@@ -1452,15 +1453,14 @@ impl ForkUploadSettler for UnitStore {
 
 /// The page of `header` that holds byte `offset` of its plaintext.
 fn page_at(header: &UnitHeader, key: &ObjectKey, offset: u64) -> Result<u32> {
-    let (mut low, mut high) = (0, header.page_count());
-    while low < high {
-        let middle = low + (high - low) / 2;
-        if page_range(header, key, middle)?.end <= offset { low = middle + 1 } else { high = middle }
-    }
-    if low == header.page_count() {
+    let pages = header.page_count();
+    let page = cut::try_partition_places(0, pages as usize, |page| {
+        page_range(header, key, page as u32).map(|range| range.end <= offset)
+    })? as u32;
+    if page == pages {
         return Err(Error::InvalidRange { key: key.to_string(), start: offset, end: offset.saturating_add(1), length: header.plaintext_length() });
     }
-    Ok(low)
+    Ok(page)
 }
 
 fn page_range(header: &UnitHeader, key: &ObjectKey, page: u32) -> Result<Range<u64>> {

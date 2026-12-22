@@ -19,6 +19,7 @@ use rtdb_value::cell::{Cell};
 use rtdb_unit_store::cache::{BufferPool, CacheLease};
 use rtdb_plan::{Expr, Field, Scan, Schema};
 use rtdb_columnar::{BatchCursor, BatchWork, Column, ColumnBatch, PredicateSelection};
+use rtdb_value::algebra::cut;
 use rtdb_value::{time::{EventHeader, EventOp, TemporalBounds}, error::{Anomaly, Result}, id::{Iid, StatsSeed}, labels::ReadVisibility, timestamp::Timestamp, value::Value, zone::ZoneId};
 use rtdb_format::table_keys::TrieKey;
 
@@ -297,14 +298,9 @@ impl ActiveRows {
         Ok((header.iid <= upper).then_some(Head { header, ordinal: low, ..head }))
     }
 
-    fn seek(&self, mut low: usize, before: impl Fn(EventHeader) -> bool) -> Result<usize> {
-        let mut high = self.len();
-        while low < high {
-            let middle = (low + high) / 2;
-            if before(self.header(middle)?) { low = middle + 1; }
-            else { high = middle; }
-        }
-        Ok(low)
+    /// The first row from `start` on that is not `before`.
+    fn seek(&self, start: usize, before: impl Fn(EventHeader) -> bool) -> Result<usize> {
+        cut::try_partition_places(start, self.len(), |row| self.header(row).map(&before))
     }
 }
 fn absent_row() -> Anomaly { invalid(crate::errors::ABSENT_PAGE, "A page the read law reads as absent holds no row") }

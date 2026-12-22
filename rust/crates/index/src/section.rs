@@ -16,6 +16,7 @@ use std::{
 };
 
 use arrow_buffer::i256;
+use rtdb_value::algebra::cut;
 use rtdb_value::index_key::{KeyRange, skip_ordered_place};
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
 use sha2::{Digest, Sha256};
@@ -882,12 +883,8 @@ impl<'a> Restarts<'a> {
     /// The last restart whose key lies strictly below `lo`, or the first. Every entry before it has a key at or
     /// below its key, so none of them can lie in a range starting at `lo`.
     fn seek(&self, bytes: &'a [u8], lo: &[u8]) -> Result<usize> {
-        let (mut below, mut above) = (0, self.len());
-        while above - below > 1 {
-            let middle = below + (above - below) / 2;
-            if self.key(bytes, middle)? < lo { below = middle; } else { above = middle; }
-        }
-        Ok(below)
+        let past = cut::try_partition_places(1, self.len().max(1), |slot| self.key(bytes, slot).map(|key| key < lo))?;
+        Ok(past - 1)
     }
 }
 

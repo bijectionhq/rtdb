@@ -14,6 +14,7 @@
 
 use crate::read::Admission;
 use crate::workspace::{checked_add_bytes, checked_mul_bytes, entry_bytes};
+use rtdb_value::algebra::cut;
 use rtdb_value::error::{Anomaly, BusyKind, IncorrectKind, Kind, Result};
 use std::collections::BTreeMap;
 use std::mem::size_of;
@@ -112,12 +113,7 @@ impl Frame {
 
     /// The samples before `at`.
     fn before(&self, at: i64) -> usize {
-        let (mut low, mut high) = (0, self.samples);
-        while low < high {
-            let middle = low + (high - low) / 2;
-            if self.instant(middle) < at { low = middle + 1 } else { high = middle }
-        }
-        low
+        cut::partition_places(0, self.samples, |sample| self.instant(sample) < at)
     }
 }
 
