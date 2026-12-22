@@ -5,7 +5,7 @@
         "rust/crates/lineage/src/lineage/hold_fence/gate.rs"
       ],
       "require": {
-        "H.15.10 a renewal that fails refuses gated sends Busy until one succeeds; no gated send is admitted on a stale view (\u00a72.10-H.15.10)": "if self\\.current\\(&state\\) \\{\\s*frames\\.check_gating\\(&state\\.gating\\(\\)\\)\\?;[\\s\\S]*?self\\.renew\\(\\)\\.await\\.map_err\\(gate_error\\)\\?;[\\s\\S]*?fn current\\(&self, state: &GateState\\) -> bool \\{\\s*state\\.read_at\\.is_some_and\\(\\|read_at\\| self\\.monotonic\\.now\\(\\) - read_at < self\\.interval\\)\\s*&& state\\.lease\\.as_ref\\(\\)\\.is_some_and\\(\\|\\(lease, _\\)\\| matches!\\(lease\\.state, HoldLeaseState::Open \\{ \\.\\. \\}\\)\\)"
+        "H.15.10 a renewal that fails refuses gated sends Busy until one succeeds; no gated send is admitted on a stale view (\u00a72.10-H.15.10)": "if self\\.current\\(&state\\) \\{\\s*frames\\.check_gating\\(&state\\.gating\\(\\)\\)\\?;[\\s\\S]*?self\\.renew\\(\\)\\.await\\.map_err\\(gate_error\\)\\?;[\\s\\S]*?fn current\\(&self, state: &GateState\\) -> bool \\{\\s*state\\.read_at\\.is_some_and\\(\\|read_at\\| self\\.monotonic\\.now\\(\\) - read_at < self\\.interval\\)\\s*&& state\\.lease\\.held\\(\\)\\.is_some_and\\(\\|\\(lease, _\\)\\| matches!\\(lease\\.state, HoldLeaseState::Open \\{ \\.\\. \\}\\)\\)"
       }
     }
   ]

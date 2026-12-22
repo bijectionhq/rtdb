@@ -882,6 +882,7 @@ invariant ReplacedRegionIsOutstanding {
 -- A ticket raises the sent extent to its group's last reserved LSN before its guard is released, and a send re-driven after recovery is a new gated send.
 -- An unknown append recovers the keeper's installed end and republishes that sent extent.
 -- An idle lease ends after its sent extent settles and recovery is complete.
+-- A lease write that failed or was dropped has no answer, and the stream sends nothing gated until a later write under a new sequence settles which lease is stored.
 -- A renewal that cannot read the slot or the marks, or cannot write the lease, refuses gated sends Busy until one succeeds.
 -- A lease opens over a lower epoch's lease in any state and never over a newer tenure's.
 -- A renewal drops a removed hold instance's units at once, and keeps every unit gated after a removed publication until its issuer's refreshed mark reaches the published one.

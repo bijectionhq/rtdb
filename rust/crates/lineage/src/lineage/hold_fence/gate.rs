@@ -58,7 +58,27 @@ struct GateState {
     draining: BTreeMap<Uuid, u64>,
     masks: BTreeMap<Uuid, AncestorMask>,
     read_at: Option<Tick>,
-    lease: Option<(HoldLease, Tag)>,
+    lease: LeaseStand,
+}
+
+/// What the gate knows of its stream's stored lease.
+enum LeaseStand {
+    /// No lease that this gate may write over: it wrote none, or a CAS found another record in its place.
+    Absent,
+    /// The stored lease, under the tag of this gate's last answered write.
+    Held(HoldLease, Tag),
+    /// A write was sent and has no answer, because it failed or its future was dropped. It may have landed, and may
+    /// still land, so only a further CAS says which lease is stored.
+    Unanswered,
+}
+
+impl LeaseStand {
+    fn held(&self) -> Option<(&HoldLease, &Tag)> {
+        match self {
+            Self::Held(lease, tag) => Some((lease, tag)),
+            Self::Absent | Self::Unanswered => None,
+        }
+    }
 }
 
 impl GateState {
@@ -133,7 +153,7 @@ impl HoldGate {
         (member != family && !ancestors.is_empty()).then(|| Arc::new(Self {
             store, family, ancestors, stream, epoch, interval, marks,
             state: Arc::new(RwLock::new(GateState {
-                view: SlotView::default(), draining: BTreeMap::new(), masks: BTreeMap::new(), read_at: None, lease: None,
+                view: SlotView::default(), draining: BTreeMap::new(), masks: BTreeMap::new(), read_at: None, lease: LeaseStand::Absent,
             })),
             settled: watch::channel(head).0,
             recovery_due: watch::channel(false).0,
@@ -149,11 +169,16 @@ impl HoldGate {
         GatedFrames::classify(frames)
     }
 
-    /// When the open lease may end: once its sent extent has settled and the stream sent no gated frame for L.
+    /// When the open lease may end: once its sent extent has settled and the stream sent no gated frame for L. A lease
+    /// whose last write has no answer may be open, so it is due like an open one.
     pub async fn idle_deadline(&self) -> Option<Tick> {
         let state = self.state.read().await;
-        let (lease, _) = state.lease.as_ref()?;
-        if matches!(lease.state, HoldLeaseState::Ended { .. }) || self.has_unsettled_tail() {
+        let ended = match &state.lease {
+            LeaseStand::Absent => true,
+            LeaseStand::Held(lease, _) => matches!(lease.state, HoldLeaseState::Ended { .. }),
+            LeaseStand::Unanswered => false,
+        };
+        if ended || self.has_unsettled_tail() {
             return None;
         }
         Some(*self.last_gated.lock().unwrap_or_else(std::sync::PoisonError::into_inner) + self.interval)
@@ -216,7 +241,7 @@ impl HoldGate {
 
     fn current(&self, state: &GateState) -> bool {
         state.read_at.is_some_and(|read_at| self.monotonic.now() - read_at < self.interval)
-            && state.lease.as_ref().is_some_and(|(lease, _)| matches!(lease.state, HoldLeaseState::Open { .. }))
+            && state.lease.held().is_some_and(|(lease, _)| matches!(lease.state, HoldLeaseState::Open { .. }))
     }
 
     pub fn has_unsettled_tail(&self) -> bool {
@@ -242,15 +267,14 @@ impl HoldGate {
     /// above it landed or will land under this tenure. Republishes the lease's sent extent as that end (H.15.1).
     pub async fn settle_recovered(&self, through: KeeperLsn) -> Result<()> {
         let mut state = self.state.write().await;
-        if let Some((lease, tag)) = &state.lease {
+        if let Some(lease) = self.answered_lease(&mut state).await? {
             let recovered = match lease.state {
                 HoldLeaseState::Open { fence_seen, .. } => Some(HoldLeaseState::Open { fence_seen, sent_through: Lsn(through.0) }),
                 HoldLeaseState::Opening { .. } => Some(HoldLeaseState::Opening { sent_through: Lsn(through.0) }),
                 HoldLeaseState::Ended { .. } => None,
             };
-            if let Some(recovered) = recovered.map(|state| HoldLease { state, ..*lease }).filter(|recovered| recovered != lease) {
-                let tag = recovered.write(&self.store, self.family, self.stream, Some(tag)).await?.ok_or_else(fenced)?;
-                state.lease = Some((recovered, tag));
+            if let Some(recovered) = recovered.map(|state| HoldLease { state, ..lease }).filter(|recovered| *recovered != lease) {
+                self.replace_lease(&mut state, recovered).await?;
             }
         }
         self.sent_through.store(through.0, Ordering::Release);
@@ -263,11 +287,32 @@ impl HoldGate {
         KeeperLsn(self.sent_through.load(Ordering::Acquire))
     }
 
+    /// The lease this gate holds. One whose last write has no answer is opened again first: that CAS takes a new `seq`, so
+    /// the unanswered write can no longer land, which a read of the store alone would not show.
+    async fn answered_lease(&self, state: &mut GateState) -> Result<Option<HoldLease>> {
+        if matches!(state.lease, LeaseStand::Unanswered) {
+            self.open_lease(state).await?;
+        }
+        Ok(state.lease.held().map(|(lease, _)| *lease))
+    }
+
+    /// Writes `next` over the held lease. The stand is `Unanswered` before the write is sent, so neither an error nor a
+    /// dropped future leaves the gate holding a lease that the store no longer has.
+    async fn replace_lease(&self, state: &mut GateState, next: HoldLease) -> Result<()> {
+        let LeaseStand::Held(_, tag) = std::mem::replace(&mut state.lease, LeaseStand::Unanswered) else { return Err(fenced()) };
+        let Some(tag) = next.write(&self.store, self.family, self.stream, Some(&tag)).await? else {
+            state.lease = LeaseStand::Absent;
+            return Err(fenced());
+        };
+        state.lease = LeaseStand::Held(next, tag);
+        Ok(())
+    }
+
     /// Publishing a lease never waits on the stream (H.15.1): it records the sent extent every released ticket raised.
     async fn renew(&self) -> Result<()> {
         let mut state = self.state.write().await;
         if self.current(&state) { return Ok(()); }
-        if !state.lease.as_ref().is_some_and(|(lease, _)| matches!(lease.state, HoldLeaseState::Opening { .. } | HoldLeaseState::Open { .. })) {
+        if !state.lease.held().is_some_and(|(lease, _)| matches!(lease.state, HoldLeaseState::Opening { .. } | HoldLeaseState::Open { .. })) {
             self.open_lease(&mut state).await?;
         }
         // H.19 G5: the slot first, then each ancestor's mark, in order and never in parallel.
@@ -300,7 +345,7 @@ impl HoldGate {
         draining.retain(|issuer, mark| masks.get(issuer).and_then(|mask| mask.mark) < Some(*mark));
         let unseen = view.applicable.iter()
             .any(|(identity, _, _)| !state.view.applicable.iter().any(|(seen, _, _)| seen == identity));
-        let (lease, tag) = state.lease.as_ref().ok_or_else(fenced)?;
+        let (lease, _) = state.lease.held().ok_or_else(fenced)?;
         let open = match lease.state {
             HoldLeaseState::Open { fence_seen, .. } if fence_seen == view.gating_gen => None,
             HoldLeaseState::Open { .. } | HoldLeaseState::Opening { .. } => Some(HoldLease {
@@ -309,11 +354,7 @@ impl HoldGate {
             HoldLeaseState::Ended { .. } => return Err(fenced()),
         };
         if let Some(open) = open {
-            let Some(tag) = open.write(&self.store, self.family, self.stream, Some(tag)).await? else {
-                state.lease = None;
-                return Err(fenced());
-            };
-            state.lease = Some((open, tag));
+            self.replace_lease(&mut state, open).await?;
         }
         if unseen && self.has_unsettled_tail() {
             self.recovery_due.send_replace(true);
@@ -329,7 +370,10 @@ impl HoldGate {
     /// absent or `Ended` at its own epoch, and over its own epoch's lease, there being one writer per epoch (H.19 U2).
     async fn open_lease(&self, state: &mut GateState) -> Result<()> {
         let opening = |seq| HoldLease { epoch: self.epoch, seq, state: HoldLeaseState::Opening { sent_through: Lsn(self.sent_through().0) } };
-        let mut previous = state.lease.take();
+        let mut previous = match std::mem::replace(&mut state.lease, LeaseStand::Unanswered) {
+            LeaseStand::Held(lease, tag) => Some((lease, tag)),
+            LeaseStand::Absent | LeaseStand::Unanswered => None,
+        };
         let mut backoff = self.store.cas_backoff();
         loop {
             backoff.wait().await;
@@ -342,7 +386,7 @@ impl HoldGate {
                 None => (opening(1), None),
             };
             if let Some(tag) = next.write(&self.store, self.family, self.stream, expected).await? {
-                state.lease = Some((next, tag));
+                state.lease = LeaseStand::Held(next, tag);
                 return Ok(());
             }
             previous = None;
@@ -357,18 +401,14 @@ impl HoldGate {
         if self.monotonic.now() - last_gated < self.interval {
             return Ok(());
         }
-        let Some((lease, tag)) = &state.lease else { return Ok(()); };
+        let Some(lease) = self.answered_lease(&mut state).await? else { return Ok(()); };
         if matches!(lease.state, HoldLeaseState::Ended { .. }) { return Ok(()); }
         let last = self.sent_through();
         if *self.settled.borrow() < last || *self.recovery_due.borrow() {
             return Ok(());
         }
-        let ended = HoldLease { state: HoldLeaseState::Ended { last: Lsn(last.0) }, ..*lease };
-        let Some(tag) = ended.write(&self.store, self.family, self.stream, Some(tag)).await? else {
-            state.lease = None;
-            return Err(fenced());
-        };
-        state.lease = Some((ended, tag));
+        let ended = HoldLease { state: HoldLeaseState::Ended { last: Lsn(last.0) }, ..lease };
+        self.replace_lease(&mut state, ended).await?;
         state.read_at = None;
         Ok(())
     }
@@ -388,6 +428,80 @@ fn gate_error(error: Anomaly) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const FAMILY: Uuid = Uuid::from_u128(1);
+    const STREAM: Uuid = Uuid::from_u128(3);
+
+    struct Unmarked;
+
+    #[async_trait::async_trait]
+    impl HoldMarks for Unmarked {
+        async fn mark(&self, _: Uuid) -> Result<Option<u64>> { Ok(None) }
+        async fn closes(&self, _: Uuid, _: Option<u64>) -> Result<Closes> { Ok(Arc::new(|_| false)) }
+        fn unit_erased(&self) -> Anomaly { fenced() }
+    }
+
+    fn gate(interval: Duration) -> Arc<HoldGate> {
+        HoldGate::descendant(
+            Arc::new(rtdb_unit_store::memory::units()), FAMILY, Uuid::from_u128(2), vec![FAMILY], STREAM, 1, KeeperLsn(0),
+            interval, Arc::new(Unmarked), rtdb_effects::system::monotonic(),
+        ).unwrap()
+    }
+
+    async fn stored(gate: &HoldGate) -> HoldLease {
+        HoldLease::read(&gate.store, FAMILY, STREAM).await.unwrap().unwrap().0
+    }
+
+    /// Stores `Ended` over the held lease and forgets the answer, as a failed or dropped `end_idle` leaves the gate.
+    async fn end_unanswered(gate: &HoldGate) {
+        let mut state = gate.state.write().await;
+        let LeaseStand::Held(lease, tag) = std::mem::replace(&mut state.lease, LeaseStand::Unanswered) else { panic!("no held lease") };
+        HoldLease { state: HoldLeaseState::Ended { last: Lsn(0) }, ..lease }
+            .write(&gate.store, FAMILY, STREAM, Some(&tag)).await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn an_unanswered_end_admits_nothing_until_the_lease_is_open_again() {
+        let gate = gate(Duration::from_secs(3600));
+        gate.renew().await.unwrap();
+        assert!(gate.current(&*gate.state.read().await));
+        let before = stored(&gate).await;
+
+        end_unanswered(&gate).await;
+        assert!(!gate.current(&*gate.state.read().await));
+
+        gate.renew().await.unwrap();
+        assert!(gate.current(&*gate.state.read().await));
+        let after = stored(&gate).await;
+        assert!(matches!(after.state, HoldLeaseState::Open { .. }));
+        assert!(after.seq > before.seq);
+    }
+
+    #[tokio::test]
+    async fn an_unanswered_end_is_due_and_ended_again_under_a_new_sequence() {
+        let gate = gate(Duration::ZERO);
+        gate.renew().await.unwrap();
+        let before = stored(&gate).await;
+        end_unanswered(&gate).await;
+        assert!(gate.idle_deadline().await.is_some());
+
+        gate.end_idle().await.unwrap();
+        let after = stored(&gate).await;
+        assert!(matches!(after.state, HoldLeaseState::Ended { last: Lsn(0) }));
+        assert!(after.seq > before.seq);
+        assert!(gate.idle_deadline().await.is_none());
+    }
+
+    #[tokio::test]
+    async fn a_recovery_over_an_unanswered_end_leaves_a_lease_to_renew() {
+        let gate = gate(Duration::from_secs(3600));
+        gate.renew().await.unwrap();
+        end_unanswered(&gate).await;
+
+        gate.settle_recovered(KeeperLsn(4)).await.unwrap();
+        assert!(matches!(stored(&gate).await.state, HoldLeaseState::Opening { sent_through: Lsn(4) }));
+        assert!(!gate.current(&*gate.state.read().await));
+    }
 
     #[test]
     fn renewal_preserves_definite_refusals() {

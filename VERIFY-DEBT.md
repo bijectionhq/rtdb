@@ -829,6 +829,9 @@ Bisect skip list for the final pass: these commits do not compile on their own.
   Run one Lean module and one Link area with `verify_changed.py`, and check on another machine that `debt.py` reports both as passed.
   Read the diff of the first `debt.py --write` before it lands.
   TLA+ suites, crate tests, shell rules and dependency areas leave no record that it reads.
+- fix(lineage): keep a hold lease unknown until its last write is answered.
+  Run `cargo test --locked -p rtdb-lineage hold_fence`, `cargo test --locked -p rtdb-writer pipeline::tests`, `python3 verification/rtdb/census.py` (`census.tsv` counts the functions of `hold_fence/gate.rs` and was not regenerated) and shell `hold-gate-store-down`, whose pattern now names `lease.held()`, with its mutants.
+  No test drops a lease write in flight; the tests store the write and discard its answer.
 - fix(link): rename the seven spec functions whose name a method repeats, so that their areas can be translated.
   The translator refuses a source that declares a registered name twice. `needs`, `ended`, `bears`, `opens`, `admits`, `leaves` and `timed` now end in `_spec` in the contracts, laws, controls and equivalences. The methods keep their names.
   Run `python3 verification/rtdb/link/run.py --no-cache --area cap_settlement --area lineage_membership --area root_cover`, the Verus areas `cap_settlement`, `lineage_membership` and `root_cover` with their controls, and `cargo test --locked -p rtdb-fold-persisted -p rtdb-lineage`.
