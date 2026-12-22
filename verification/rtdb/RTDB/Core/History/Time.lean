@@ -1,4 +1,5 @@
 import RTDB.Core.History
+import RTDB.Core.Encoding
 
 namespace RTDB.Core.History.Time
 
@@ -307,5 +308,159 @@ theorem retry_clock_covers_predecessor : previous ≤ retryClock previous observ
 theorem observing_expiry_is_irreversible (expired : cutoff ≤ previous) :
     cutoff ≤ retryClock previous observed :=
   Int.le_trans expired retry_clock_covers_predecessor
+
+/-- Earliest available tick. The open endpoint also represents exhaustion.
+    This is the observation at the lowest possible clock sample, before
+    projecting a failed assignment to its refusal. -/
+def earliest (previous : Option Int) : Int :=
+  min tMax (stepPast previous tMin)
+
+theorem earliest_range (previous : Option Int) :
+    tMin ≤ earliest previous ∧ earliest previous ≤ tMax := by
+  cases previous <;> simp [earliest, stepPast, Option.elim, Int.max_def, Int.min_def, tMin, tMax] <;> grind
+
+theorem finish_injective {a b : Int} (ha : tMin ≤ a ∧ a ≤ tMax) (hb : tMin ≤ b ∧ b ≤ tMax) :
+    finish a = finish b ↔ a = b := by
+  unfold finish
+  grind
+
+/-- Observations and clamped hints use the same threshold. -/
+theorem finish_step {floor : Int} (low : tMin ≤ floor) (previous : Option Int) :
+    finish (stepPast previous floor) = finish (max floor (earliest previous)) := by
+  cases previous <;>
+    simp [stepPast, earliest, Option.elim, finish, Int.max_def, Int.min_def, tMin, tMax] at * <;> grind
+
+theorem earliest_max (p q : Option Int) :
+    earliest (max p q) = max (earliest p) (earliest q) := by
+  cases p <;> cases q <;>
+    simp [earliest, stepPast, Option.elim, max, Option.max, Int.min_def, tMin, tMax] <;> grind
+
+/-- The signed observations and hints accepted by the native assignment
+    interface. Explicit client timestamps belong to the general model only. -/
+def TimeReq.native : TimeReq → Prop
+  | .observed o => tMin ≤ o ∧ o ≤ tMax
+  | .hint h o => tMin ≤ h ∧ h ≤ tMax ∧ tMin ≤ o ∧ o ≤ tMax
+  | .explicit _ _ => False
+
+theorem assign_of_earliest {a b : Option Int} (same : earliest a = earliest b)
+    {r : TimeReq} (allowed : r.native) (lead : Option Nat) : assign lead a r = assign lead b r := by
+  cases r with
+  | explicit => exact False.elim allowed
+  | observed o =>
+    simp only [assign, finish_step (show tMin ≤ o from allowed.1), same]
+  | hint h o =>
+    have low : tMin ≤ min h (bound lead o) := by
+      cases lead <;> simp [TimeReq.native, bound, Option.elim, Int.min_def, tMin, tMax] at * <;> grind
+    simp only [assign, finish_step low, same]
+
+theorem assign_iff {a b : Option Int} :
+    (∀ lead r, r.native → assign lead a r = assign lead b r) ↔ earliest a = earliest b := by
+  constructor
+  · intro same
+    have observed := same none (.observed tMin) (by simp [TimeReq.native, tMin, tMax])
+    have ra := earliest_range a
+    have rb := earliest_range b
+    simpa only [assign, finish_step (Int.le_refl tMin), Int.max_eq_right ra.1, Int.max_eq_right rb.1,
+      finish_injective ra rb] using observed
+  · exact fun same lead _ req => assign_of_earliest same req lead
+
+/-- All finite clock traces with native requests have the same quotient as
+    one observation at the minimum tick. Replay and hints need no extra bit. -/
+theorem native_trace_iff {a b : Option Int} :
+    (∀ lead requests, (∀ r ∈ requests, r.native) → trace lead a requests = trace lead b requests) ↔
+      earliest a = earliest b := by
+  constructor
+  · intro same
+    have observed := same none [.observed tMin] (by simp [TimeReq.native, tMin, tMax])
+    have ra := earliest_range a
+    have rb := earliest_range b
+    simp only [trace, select, assign, finish_step (Int.le_refl tMin), Int.max_eq_right ra.1,
+      Int.max_eq_right rb.1] at observed
+    unfold finish at observed
+    grind
+  · intro same lead requests legal
+    cases requests with
+    | nil => rfl
+    | cons r rs =>
+      have chosen : select lead a r = select lead b r := by
+        have native := legal r (by simp)
+        have eq := assign_of_earliest same native lead
+        cases r with
+        | explicit => exact False.elim native
+        | observed | hint => simp only [select, eq]
+      rw [trace, trace, chosen]
+
+/-- Index zero is the absent predecessor. Every other code has a
+    representative on the signed clock itself. -/
+def representative (i : Nat) : Option Int :=
+  if i = 0 then none else some (tMin + i - 1)
+
+theorem earliest_representative {i : Nat} (room : i < 2 ^ 64) :
+    earliest (representative i) = tMin + i := by
+  by_cases zero : i = 0 <;>
+    simp [representative, zero, earliest, stepPast, Option.elim, Int.max_def, Int.min_def,
+      tMin, tMax] <;> grind
+
+/-- A reader can choose the lead and all future native requests *after*
+    the previous clock was encoded. -/
+def nativeAnswers (p : Option Int) (lead : Option Nat)
+    (rs : {rs : List TimeReq // ∀ r ∈ rs, r.native}) : List Int :=
+  trace lead p rs.val
+
+theorem native_answers_iff {p q : Option Int} :
+    nativeAnswers p = nativeAnswers q ↔ earliest p = earliest q := by
+  rw [← native_trace_iff]
+  constructor
+  · intro eq lead rs ok
+    exact congrFun (congrFun eq lead) ⟨rs, ok⟩
+  · intro same
+    funext lead rs
+    exact same lead rs.val rs.property
+
+/-- There are exactly 2^64 observable states. The two exhausted signed
+    predecessors have the same answers, leaving room for the absent one. -/
+theorem native_capacity_iff (width : Nat) :
+    Encoding.Fits (fun p => ∀ t, p = some t → tMin ≤ t ∧ t ≤ tMax) nativeAnswers width ↔
+      2 ^ 64 ≤ width := by
+  constructor
+  · rintro ⟨write, read, correct⟩
+    refine Encoding.fit_codes (fun i : Fin (2 ^ 64) => write (representative i.val)) ?_
+    have legal (i : Fin (2 ^ 64)) (t : Int) (h : representative i.val = some t) :
+        tMin ≤ t ∧ t ≤ tMax := by
+      have := i.isLt
+      simp [representative, tMin, tMax] at *
+      grind
+    intro i j same
+    have eq := (correct _ (legal i)).symm.trans ((congrArg read same).trans (correct _ (legal j)))
+    rw [native_answers_iff, earliest_representative i.isLt, earliest_representative j.isLt] at eq
+    exact Fin.ext (by omega)
+  · intro range
+    have fits (p : Option Int) : (earliest p - tMin).toNat < 2 ^ 64 := by
+      have h := earliest_range p
+      simp [tMin, tMax] at *
+      grind
+    refine ⟨fun p => ⟨_, Nat.lt_of_lt_of_le (fits p) range⟩,
+      fun i => nativeAnswers (representative i.val), ?_⟩
+    intro p _
+    change nativeAnswers (representative (earliest p - tMin).toNat) = nativeAnswers p
+    rw [native_answers_iff, earliest_representative (fits p)]
+    have := earliest_range p
+    grind
+
+/-- The extra observation in a committed adapter frame is the exact
+    ordering predecessor. A successful assignment rules out the collision
+    at the two exhausted predecessors, so the very same code recovers it. -/
+theorem recover_assigned_predecessor {p : Option Int} {r : TimeReq} {lead : Option Nat} {t : Int}
+    (signed : ∀ s, p = some s → tMin ≤ s) (assigned : assign lead p r = .ok t) :
+    representative (earliest p - tMin).toNat = p := by
+  have room := never_open assigned
+  cases p with
+  | none => simp [earliest, stepPast, Option.elim, representative, tMin, tMax, Int.min_def]
+  | some s =>
+    have below := assign_strict assigned
+    have low := signed s rfl
+    simp [Addressable, earliest, stepPast, Option.elim, representative, Int.min_def, Int.max_def,
+      tMin, tMax] at *
+    grind
 
 end RTDB.Core.History.Time

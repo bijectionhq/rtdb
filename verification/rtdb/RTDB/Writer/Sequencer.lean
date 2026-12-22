@@ -20,8 +20,9 @@ Source, bound step by step in `shells/funded-clock-range.json`:
   `begin_write_recovery`, and `install_writer`'s `sequencer::home` at the selected version. `decide_terminal`'s `Refuse`
   was an instance until the two-record timed protocol was deleted (Pass E, 9d2d9492d5); no live caller frees versions
   by a `Refuse` any more.
-- `writer/src/speculation.rs`: `SpeculativeHead::{predecessor, speculative, durable_read}`, which the task names
-  `TransactPipeline::predecessor` and `head_cut(speculative())`.
+- `writer/src/speculation.rs`: `SpeculativeHead::grant_predecessor_time` combines the selected
+  speculative cut with the durable witness and restore times. `granted_cut_iff` gives the exact
+  condition for equivalence to a decision over the cut alone at the same floor.
 - `tx/src/transact/decide.rs`: `decide_request`'s `match time` over `Input::time`, which `tx/src/decide.rs` takes from
   the decision context's `Frame::time`; with no grant it observes `now` (the funded receiver time and the workload and
   funded resolvers were retired with 3006f24173).
@@ -917,25 +918,6 @@ structure Cut where
 def previousOf (cut : Cut) : Option Int :=
   if 0 < cut.position then some cut.time else none
 
-/-- The writer's speculative head: the durable head's cut, whether decisions are staged, and the head of the
-metadata the staged decisions leave (`FoldMeta::head`). -/
-structure Pipeline where
-  durable : Cut
-  staged : Bool
-  suffixHead : Cut
-
-/-- `SpeculativeHead::predecessor`, which `Writer::grant` passes. -/
-def Pipeline.predecessor (pipeline : Pipeline) : Cut :=
-  if pipeline.staged then pipeline.suffixHead else pipeline.durable
-
-/-- `head_cut(speculative())`, the `view.cut` an appending decision reads: `durable_read` reads the root, whose cut is
-the durable head's, while nothing is staged; otherwise `read` over the suffix takes the suffix's metadata, and
-`HeadState::cut` is its head. -/
-def Pipeline.viewCut (pipeline : Pipeline) : Cut :=
-  if pipeline.staged then pipeline.suffixHead else pipeline.durable
-
-theorem the_predecessor_is_the_view_cut (pipeline : Pipeline) : pipeline.predecessor = pipeline.viewCut := rfl
-
 /-- `decide_request`'s cut for an appending decision at `receipt_position`, over `Input::time`. -/
 def decidedCut (head : Cut) (receiptPosition : Nat) (time : Option (Except TimeRefusal Int)) (now : Int) :
     Except TimeRefusal Cut :=
@@ -943,13 +925,50 @@ def decidedCut (head : Cut) (receiptPosition : Nat) (time : Option (Except TimeR
   | some granted => granted.map fun t => ⟨receiptPosition, t⟩
   | none => (assign none (previousOf head) (.observed now)).map fun t => ⟨receiptPosition, t⟩
 
-/-- `decide_request` with `Some(granted)` stages the cut it staged with `None`: the grant followed
-`SpeculativeHead::predecessor`, which is `view.cut`, at the floor `now`. -/
-theorem a_granted_decision_stages_the_cut_it_staged_alone (pipeline : Pipeline) (coordinates : StreamBasis)
-    (nextLsn receiptPosition : Nat) (now : Int) (terminal : Bool) :
-    decidedCut pipeline.viewCut receiptPosition
-        (some (reservation coordinates ⟨nextLsn, previousOf pipeline.predecessor⟩ now terminal).time) now =
-      decidedCut pipeline.viewCut receiptPosition none now :=
-  rfl
+open RTDB.Core
+
+/-- Durable evidence survives both staging and a loss of speculative work.
+    A genesis cut has no assigned predecessor. Its witness and restore
+    marker still contribute independently. -/
+def grantPredecessor (head : Cut) (witnessedLo lastRestore : Option Int) : Option Int :=
+  max (max (previousOf head) witnessedLo) lastRestore
+
+private theorem finish_cut_iff {x y : Int} (position : Nat)
+    (hx : tMin ≤ x ∧ x ≤ tMax) (hy : tMin ≤ y ∧ y ≤ tMax) :
+    (finish x).map (fun t => Cut.mk position t) = (finish y).map (fun t => Cut.mk position t) ↔ x = y := by
+  unfold finish
+  simp only [Except.map]
+  grind
+
+/-- Compare the actual grant with the ungranted decision at the same
+    observation. The two coincide exactly when neither durable bound
+    forces a later tick or changes a successful assignment to exhaustion. -/
+theorem granted_cut_iff (head : Cut) (witnessedLo lastRestore : Option Int)
+    (coordinates : StreamBasis) (nextLsn receiptPosition : Nat) (now : Int)
+    (signed : tMin ≤ now ∧ now ≤ tMax) :
+    decidedCut head receiptPosition
+        (some (reservation coordinates ⟨nextLsn, grantPredecessor head witnessedLo lastRestore⟩ now false).time) now =
+      decidedCut head receiptPosition none now ↔
+    max (earliest witnessedLo) (earliest lastRestore) ≤ max now (earliest (previousOf head)) := by
+  have room (p : Option Int) : tMin ≤ max now (earliest p) ∧ max now (earliest p) ≤ tMax := by
+    have := earliest_range p
+    grind
+  simp only [decidedCut, reservation, assign, finish_step signed.1]
+  rw [finish_cut_iff _ (room _) (room _), grantPredecessor, earliest_max, earliest_max]
+  grind
+
+/-- A grant can differ even when the ordinary time has room. Either
+    durable bound advances it, and a final marker exhausts the clock. -/
+theorem durable_clocks_matter :
+    let basis : StreamBasis := ⟨0, by decide⟩
+    let head : Cut := ⟨7, 10⟩
+    let granted := fun lo marker =>
+      decidedCut head 8
+        (some (reservation basis ⟨8, grantPredecessor head lo marker⟩ 25 false).time) 25
+    decidedCut head 8 none 25 = .ok ⟨8, 25⟩ ∧
+    granted (some 30) none = .ok ⟨8, 31⟩ ∧
+    granted none (some 30) = .ok ⟨8, 31⟩ ∧
+    granted none (some (tMax - 1)) = .error .exhausted := by
+  exact ⟨rfl, rfl, rfl, rfl⟩
 
 end RTDB.Writer.Sequencer
