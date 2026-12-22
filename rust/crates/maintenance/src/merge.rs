@@ -343,7 +343,7 @@ impl SegmentCompactor {
             Some(OutputProjections { maintained: projections, keys, retained, archived })
         });
         loop {
-            let mut initial = MergeOutput::pending(spill.clone(), initial_recency, &job.part, initial_schema.clone());
+            let mut initial = MergeOutput::pending(spill.clone(), initial_recency, job.output.part(), initial_schema.clone());
             initial.label_column = label_column.map(str::to_owned);
             initial.unit_salt = Some(fresh_unit_salt(&self.store)?);
             if let Some(projections) = &rebuild {
@@ -530,7 +530,7 @@ impl SegmentCompactor {
                         }
                         let index = outputs.len();
                         let schema = outputs[0].schema.clone().with_recency_layout(Some(date));
-                        let mut output = MergeOutput::pending(outputs[0].spill.clone(), Some(date), &job.part, schema);
+                        let mut output = MergeOutput::pending(outputs[0].spill.clone(), Some(date), job.output.part(), schema);
                         output.label_column = outputs[0].label_column.clone();
                         output.unit_salt = outputs[0].unit_salt.map(|_| fresh_unit_salt(&self.store)).transpose()?;
                         if outputs[0].written.is_some() {

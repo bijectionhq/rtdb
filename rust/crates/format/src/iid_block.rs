@@ -69,6 +69,7 @@ pub proof fn trails(a: Seq<u8>, b: Seq<u8>, c: Seq<u8>)
 
 }
 
+#[inline]
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == lex::before(left@, right@)))]
 fn less(left: &[u8; 16], right: &[u8; 16]) -> bool {
     iid_native::before(left, right)
@@ -160,6 +161,7 @@ fn seek(keys: &[[u8; 16]], from: usize, key: &[u8; 16]) -> usize {
 }
 
 /// [`seek`] in a selection.
+#[inline]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires selected(probes@), from <= probes@.len(),
     ensures
@@ -314,6 +316,7 @@ pub fn intersects(keys: &[[u8; 16]], probes: &[Iid]) -> bool {
 }
 
 /// Whether a selected id lies between `first` and `last`, both included.
+#[inline]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires selected(probes@),
     ensures out == exists|i: int| 0 <= i < probes@.len()
@@ -337,6 +340,7 @@ pub fn selection_meets(probes: &[Iid], first: &Iid, last: &Iid) -> bool {
 }
 
 /// Whether one of the intervals `spans` holds an id between `first` and `last`, both included.
+#[inline]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires disjoint(spans@),
     ensures out == exists|i: int| 0 <= i < spans@.len()

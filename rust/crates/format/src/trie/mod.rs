@@ -5,7 +5,7 @@ mod leaf_find_step;
 mod leaf_merge_step;
 mod leaf_sort_step;
 mod leaf_split_step;
-mod partition_step;
+pub(crate) mod partition_step;
 mod memory;
 mod event_row;
 mod metadata;

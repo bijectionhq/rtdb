@@ -1,0 +1,164 @@
+{
+  "summary": "The bounds of a file, a branch and a page enclose the ids of their rows. What a file records encloses every row of every page added to it. The ends of a path enclose every id whose digits begin with it, and those of a branch enclose the ends of every path below it. page_placed accepts a page only when each row stands under its file's partition and between the ends of the page's path. So a read that skips a file, a branch or a page by its bounds skips no row it wants. Whether the ids given are those of the page's rows is read off the builder. iid_native::before is a trusted library specification.",
+  "caller_sources": [
+    "rust/crates/format/src/metadata.rs",
+    "rust/crates/format/src/metadata/iid_path.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "iid_bounds",
+    "--verify-module",
+    "laws",
+    "--rlimit",
+    "40"
+  ],
+  "required_functions": {
+    "proof::iid_bounds::IidPrefixRange::bounds": "rust/crates/format/src/iid_bounds.rs",
+    "proof::iid_bounds::IidPrefixRange::covering": "rust/crates/format/src/iid_bounds.rs",
+    "proof::iid_bounds::IidPrefixRange::join": "rust/crates/format/src/iid_bounds.rs",
+    "proof::iid_bounds::IidPrefixRange::joined": "rust/crates/format/src/iid_bounds.rs",
+    "proof::iid_bounds::IidPrefixRange::may_hold": "rust/crates/format/src/iid_bounds.rs",
+    "proof::iid_bounds::IidPrefixRange::of": "rust/crates/format/src/iid_bounds.rs",
+    "proof::iid_bounds::a_branch_encloses": "rust/crates/format/src/iid_bounds.rs",
+    "proof::iid_bounds::a_path_encloses": "rust/crates/format/src/iid_bounds.rs",
+    "proof::iid_bounds::chained": "rust/crates/format/src/iid_bounds.rs",
+    "proof::iid_bounds::digits_make": "rust/crates/format/src/iid_bounds.rs",
+    "proof::iid_bounds::digits_order": "rust/crates/format/src/iid_bounds.rs",
+    "proof::iid_bounds::in_lane": "rust/crates/format/src/iid_bounds.rs",
+    "proof::iid_bounds::in_path": "rust/crates/format/src/iid_bounds.rs",
+    "proof::iid_bounds::nowhere_above": "rust/crates/format/src/iid_bounds.rs",
+    "proof::iid_bounds::one_padding": "rust/crates/format/src/iid_bounds.rs",
+    "proof::iid_bounds::padded": "rust/crates/format/src/iid_bounds.rs",
+    "proof::iid_bounds::page_placed": "rust/crates/format/src/iid_bounds.rs",
+    "proof::iid_bounds::path_bounds": "rust/crates/format/src/iid_bounds.rs",
+    "proof::iid_bounds::prefix_of": "rust/crates/format/src/iid_bounds.rs",
+    "proof::iid_bounds::with_bucket": "rust/crates/format/src/iid_bounds.rs",
+    "proof::iid_bounds::with_digit": "rust/crates/format/src/iid_bounds.rs",
+    "proof::laws::a_branch_hides_no_row": "verification/verus/iid_bounds/laws.rs",
+    "proof::laws::a_file_records_every_row": "verification/verus/iid_bounds/laws.rs",
+    "proof::laws::a_partition_hides_no_row": "verification/verus/iid_bounds/laws.rs",
+    "proof::laws::a_recorded_range_hides_no_row": "verification/verus/iid_bounds/laws.rs"
+  },
+  "controls": {
+    "a_highest_row_is_not_counted": {
+      "defect": "The range of a page ends at its first row.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "find": "            if iid_native::before(&highest, &id) { highest = id; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "function": "of",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_path_ends_at_its_least_id": {
+      "defect": "The upper end of a path has no digit after it.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "find": "    let mut upper = [255u8; 16];\n",
+          "replace": "    let mut upper = [0u8; 16];\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "function": "path_bounds",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_row_above_its_page_is_accepted": {
+      "defect": "A page is accepted with a row after the end of its path.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "find": " || iid_native::before(&upper, id) || ",
+          "replace": " || "
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "function": "page_placed",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_row_of_another_partition_is_accepted": {
+      "defect": "A page is accepted with a row outside the partition of its file.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "find": " || !in_path(id, part) { return false; }",
+          "replace": " { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "function": "page_placed",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_joined_range_keeps_its_own_end": {
+      "defect": "A joined range ends where the first of the two did.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "find": "        let last = if iid_native::before(&here.1.0, &there.1.0) { other.last } else { self.last };\n",
+          "replace": "        let last = self.last;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "function": "join",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_recorded_end_is_cut_down": {
+      "defect": "The upper bound of a file is the least id of its last prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "find": "        let upper = padded(self.last, 255);\n",
+          "replace": "        let upper = padded(self.last, 0);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "function": "bounds",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_first_page_is_forgotten": {
+      "defect": "The first page of a file is not recorded.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "find": "            (None, page) => page,\n",
+          "replace": "            (None, _) => None,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "function": "joined",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

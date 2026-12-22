@@ -428,6 +428,7 @@ fn normalize_to_files(input: &MergeOutput, table: &TableRef, target: ColdTarget,
     let data = output.data.finish()?.finish().map_err(crate::invalid)?;
     let indexed = IndexedZoneMaps::from_indexed(output.zone_map_salt, output.zone_maps)?;
     let zone_maps = indexed.maps().clone();
+    output.metadata.require_placed(&input.part)?;
     let iids = output.metadata.iid_prefixes();
     let (metadata, run_index, mut details) = match format {
         DataFormat::ArrowIpc => {

@@ -44,6 +44,7 @@ mod dated_file;
 pub mod key_bound;
 pub use statistics::columns_for_event_page;
 mod iid_block;
+mod iid_bounds;
 mod iid_native;
 mod iid_prefix;
 
@@ -52,7 +53,8 @@ pub mod generated {
 }
 
 pub use iid_block::{intersects as intersects_iids, intervals_meet, selection_meets};
-pub use iid_prefix::{IID_PREFIX_BYTES, IidPrefixRange, matching_iid_rows};
+pub use iid_bounds::{IID_PREFIX_BYTES, IidPrefixRange};
+pub use iid_prefix::matching_iid_rows;
 pub mod log_record;
 
 pub mod trie;

@@ -2645,6 +2645,31 @@ class HistoryShellTests(ShellCase):
         ):
             self.check_forbidden_replacements("sealed-changes", law, original, (replacement,))
 
+    def test_no_bound_hides_a_row(self):
+        for law, original, replacement in (
+            ("a page is measured by the id of each of its rows",
+             "physical.push(iids.get(row)?.0); }\n        physical.sort_unstable();\n        let iids = crate::IidPrefixRange::of(&physical);",
+             "physical.push(iids.get(row)?.0); }\n        physical.sort_unstable();\n        let iids = crate::IidPrefixRange::of(&physical[1..]);"),
+            ("a file records the ids of each page added to it",
+             "self.iids = crate::IidPrefixRange::joined(self.iids, page.iids);", "self.iids = page.iids;"),
+            ("a file is refused when a page is out of its place or out of the tree",
+             "if !crate::iid_bounds::page_placed(part, &path, columns.physical_iids()?) {", "if false {"),
+            ("a file is refused when a page is out of its place or out of the tree",
+             "if reached != self.page_count { return Err(", "if false { return Err("),
+            ("a flush refuses a file with a row out of its place", "    metadata.require_placed(trie.part())?;\n", ""),
+            ("a merge refuses a file with a row out of its place", "    output.metadata.require_placed(&input.part)?;\n", ""),
+            ("an output is checked against the partition that names its file",
+             "Some(date), job.output.part(), schema)", "Some(date), &[], schema)"),
+            ("the bounds of a path are the verified ones", "iid_bounds::path_bounds(path)", "iid_bounds::path_bounds(&path[1..])"),
+            ("a partition holds the ids that the verified test says", "iid_bounds::in_path(&iid.0, part)", "true"),
+        ):
+            self.check_rejected_replacements("sealed-changes", law, original, (replacement,))
+        for law, original, replacement in (
+            ("an output takes no partition but the one that names its file",
+             "Some(date), job.output.part(), schema)", "Some(date), &job.part, schema)"),
+        ):
+            self.check_forbidden_replacements("sealed-changes", law, original, (replacement,))
+
     def test_durable_cursor_pin_generation_progress_and_expiry(self):
         law = "a durable cursor pin moves a live generation forward without changing its deadline"
         for original, replacement in (

@@ -12,7 +12,7 @@ use arrow_data::ArrayData;
 use arrow_schema::{DataType, Field, Fields, Schema, SchemaRef, TimeUnit as ArrowTimeUnit, UnionFields, UnionMode};
 use rtdb_columnar::{ArrowCell, copy_nullable_cells, copy_selected_cells};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_value::{error::{Anomaly, Result}, id::{Iid, StatsSeed}, time::Interval, logical::{LogicalType, TimeUnit}, timestamp::Timestamp, value::Value};
+use rtdb_value::{error::{Anomaly, Result}, id::StatsSeed, time::Interval, logical::{LogicalType, TimeUnit}, timestamp::Timestamp, value::Value};
 
 use crate::{
     held::Held,
@@ -549,7 +549,7 @@ impl MetadataBuilder {
         self.page_count += 1;
         self.row_count = row_count;
         self.temporal = merge_temporal(&self.temporal, &page.temporal);
-        self.iids = match (self.iids, page.iids) { (Some(left), Some(right)) => Some(left.join(right)), (left, right) => left.or(right) };
+        self.iids = crate::IidPrefixRange::joined(self.iids, page.iids);
         Ok(index)
     }
 
@@ -602,6 +602,30 @@ impl MetadataBuilder {
     /// The `iid` prefixes of every leaf written so far, `None` before any row: what the file's summary records.
     pub fn iid_prefixes(&self) -> Option<crate::IidPrefixRange> { self.iids }
 
+    /// Refuses a file that would hide a row from its readers. They look for a row under `part`, the partition that names the
+    /// file, and between the ends of its page's path, and they reach a page through the tree alone.
+    pub fn require_placed(&self, part: &[u8]) -> Result<()> {
+        let mut reached = 0usize;
+        let mut pending: Vec<_> = self.nodes.len().checked_sub(1).map(|root| (root, Vec::new())).into_iter().collect();
+        while let Some((node, path)) = pending.pop() {
+            match &self.nodes[node] {
+                MetadataNode::Nil => {}
+                MetadataNode::Leaf { columns, .. } => {
+                    if !crate::iid_bounds::page_placed(part, &path, columns.physical_iids()?) {
+                        return Err(invalid("A page holds a row outside its place in the file"));
+                    }
+                    reached += 1;
+                }
+                MetadataNode::IidBranch(children) => for (bucket, child) in children.iter().enumerate() {
+                    if let Some(child) = child { pending.push((*child, [path.as_slice(), &[bucket as u8]].concat())); }
+                },
+                MetadataNode::RecencyBranch(children) => for (_, child) in children { pending.push((*child, path.clone())); },
+            }
+        }
+        if reached != self.page_count { return Err(invalid("A page of the file is not reached once from its root")); }
+        Ok(())
+    }
+
     pub fn finish(self, valid_time_grain_micros: i64) -> Result<(MetadataFile, crate::trie::proto::TrieMetadata)> {
         if valid_time_grain_micros <= 0 {
             return Err(invalid("Valid-time grain must be positive"));
@@ -635,8 +659,7 @@ impl LeafMetadata {
         let mut physical = Vec::with_capacity(events.len());
         for row in 0..events.len() { physical.push(iids.get(row)?.0); }
         physical.sort_unstable();
-        let iids = physical.first().zip(physical.last())
-            .map(|(&lowest, &highest)| crate::IidPrefixRange::covering(Iid(lowest), Iid(highest)));
+        let iids = crate::IidPrefixRange::of(&physical);
         let times = |name: &str| -> Result<&[i64]> {
             let index = batch.schema().index_of(name).map_err(invalid)?;
             batch.column(index).as_any().downcast_ref::<TimestampMicrosecondArray>()
@@ -1501,6 +1524,30 @@ mod metadata_wave_tests {
         builder.write_leaf(&page(&[[1; 16], [3; 16]])).unwrap();
         builder.write_leaf(&page(&[[6; 16]])).unwrap();
         assert_eq!(builder.iid_prefixes(), Some(crate::IidPrefixRange::covering(Iid([1; 16]), Iid([7; 16]))));
+    }
+
+    #[test]
+    fn a_file_with_a_row_that_no_reader_would_find_is_refused() {
+        let page = |iids: &[[u8; 16]]| {
+            let events: Vec<_> = iids.iter().map(|iid| StoredEvent {
+                admission: None,
+                position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid(*iid),
+                system_from: Timestamp(10), valid_time: Interval::ALL, operation: StoredOperation::DELETE, recency: None,
+            }).collect();
+            crate::batch::build_event_batch(&events, None, None).unwrap()
+        };
+        let file = |children: fn(usize, usize) -> [Option<usize>; 4]| {
+            let mut builder = MetadataBuilder::new(false, true, rtdb_value::id::StatsSeed::from_subkey(&[0x5a; 32]));
+            let low = builder.write_leaf(&page(&[[0x01; 16], [0x3f; 16]])).unwrap();
+            let high = builder.write_leaf(&page(&[[0x40; 16]])).unwrap();
+            builder.write_iid_branch(children(low, high)).unwrap();
+            builder
+        };
+        file(|low, high| [Some(low), Some(high), None, None]).require_placed(&[]).unwrap();
+        assert!(file(|low, high| [Some(high), Some(low), None, None]).require_placed(&[]).is_err(), "two pages changed places");
+        assert!(file(|low, _| [Some(low), None, None, None]).require_placed(&[]).is_err(), "a page is not in the tree");
+        assert!(file(|low, high| [Some(low), Some(high), None, None]).require_placed(&[0]).is_err(), "a row is not in the partition");
+        MetadataBuilder::new(false, true, rtdb_value::id::StatsSeed::from_subkey(&[0x5a; 32])).require_placed(&[]).unwrap();
     }
 
     #[test]

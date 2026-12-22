@@ -2368,23 +2368,26 @@ pub(crate) async fn trie_predecessor(
 ) -> Result<Option<super::StoredEvent>> {
     let routed = route_pages(storage, memory, || if cancellation.is_cancelled() { Err(point_cancelled()) } else { Ok(()) }, slug, trie, |first, _| first <= target).await?;
     let RoutedPages { mut file, pages, .. } = routed;
-    let mut pages: Vec<_> = pages.into_iter().map(|(page, ((lower, _), _))| (lower, page)).collect();
+    let mut pages: Vec<_> = pages.into_iter().map(|(page, ((lower, upper), _))| (lower, upper, page)).collect();
     pages.sort_unstable_by(|left, right| right.cmp(left));
     if pages.is_empty() { return Ok(None); }
     file.open(memory).await?;
-    for (_, page) in pages {
+    // Two pages of one path, which hold rows of other dates, may both hold a row below the target.
+    let mut best: Option<super::StoredEvent> = None;
+    for (_, upper, page) in pages {
+        if best.as_ref().is_some_and(|best| best.iid >= upper) { continue; }
         if cancellation.is_cancelled() { return Err(point_cancelled()); }
         let (batch, _charge) = file.decode_event_page(page, memory, DataProjection::Full, true).await?;
         let events = EventBatch::new(batch)?;
         let iids = events.iids()?;
-        let mut best: Option<(Iid, usize)> = None;
+        let mut found: Option<(Iid, usize)> = None;
         for row in 0..events.len() {
             let iid = iids.get(row)?;
-            if iid <= target && best.is_none_or(|(found, _)| iid > found) { best = Some((iid, row)); }
+            if iid <= target && found.is_none_or(|(found, _)| iid > found) { found = Some((iid, row)); }
         }
-        if let Some((_, row)) = best { return events.read_event(row).map(Some); }
+        if let Some((iid, row)) = found && best.as_ref().is_none_or(|best| iid > best.iid) { best = Some(events.read_event(row)?); }
     }
-    Ok(None)
+    Ok(best)
 }
 
 

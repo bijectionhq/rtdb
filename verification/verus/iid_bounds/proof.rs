@@ -1,0 +1,32 @@
+#![feature(proc_macro_hygiene)]
+
+// Mounted sources name the crate that owns the byte order.
+extern crate self as rtdb_value;
+
+pub mod id {
+    pub struct Iid(pub [u8; 16]);
+}
+
+#[path = "../../../rust/crates/value/src/lex.rs"]
+pub mod lex;
+
+#[path = "../../../rust/crates/format/src/iid_native.rs"]
+mod iid_native;
+
+#[path = "../../../rust/crates/format/src/iid_block.rs"]
+pub mod iid_block;
+
+#[path = "../../../rust/crates/format/src/trie/partition_step.rs"]
+mod partition_step;
+
+// The production source names the digits by the module that owns the trie.
+mod trie {
+    pub(crate) use crate::partition_step;
+}
+
+#[path = "../../../rust/crates/format/src/iid_bounds.rs"]
+pub mod iid_bounds;
+
+mod laws;
+
+fn main() {}

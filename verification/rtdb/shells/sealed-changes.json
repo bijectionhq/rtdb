@@ -132,7 +132,7 @@
         "rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs"
       ],
       "require": {
-        "SHARD-v2 §9 a retained owner page is certified through the checked archive before its wire proof is emitted": "let mut archive = self\\.heads\\.access\\.open_owner_archive\\(reader, pool, id\\)\\.await[\\s\\S]*?archive\\.certify\\([\\s\\S]*?wire::encode_single_log\\(version, opening_proof.frame\\)"
+        "SHARD-v2 \u00a79 a retained owner page is certified through the checked archive before its wire proof is emitted": "let mut archive = self\\.heads\\.access\\.open_owner_archive\\(reader, pool, id\\)\\.await[\\s\\S]*?archive\\.certify\\([\\s\\S]*?wire::encode_single_log\\(version, opening_proof.frame\\)"
       }
     },
     {
@@ -240,6 +240,52 @@
       "require": {
         "a view holds a table only when it lists its live files": "pub fn holds\\(&self, table: &TableRef\\) -> bool \\{ self\\.tables\\.get\\(table\\)\\.is_some_and\\(\\|state\\| state\\.listed\\) \\}[\\s\\S]*?let mut state = TableTries \\{ cold: existing_cold, listed: true, \\.\\.TableTries::default\\(\\) \\};",
         "a view refuses a second file at one position": "Entry::Occupied\\(_\\) => return Err\\(invalid\\(format!\\(\"Two live files share the trie position of \\{\\}\", trie\\.key\\)\\)\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/format/src/metadata.rs"
+      ],
+      "require": {
+        "a page is measured by the id of each of its rows": "let iids = events\\.iids\\(\\)\\?;[\\s\\S]{0,220}?for row in 0\\.\\.events\\.len\\(\\) \\{ physical\\.push\\(iids\\.get\\(row\\)\\?\\.0\\); \\}\\n        physical\\.sort_unstable\\(\\);\\n        let iids = crate::IidPrefixRange::of\\(&physical\\);",
+        "a file records the ids of each page added to it": "self\\.iids = crate::IidPrefixRange::joined\\(self\\.iids, page\\.iids\\);",
+        "a file is refused when a page is out of its place or out of the tree": "(?s)if !crate::iid_bounds::page_placed\\(part, &path, columns\\.physical_iids\\(\\)\\?\\) \\{\\n\\s*return Err\\([^\\n]*\\n\\s*\\}\\s*reached \\+= 1;(?:(?!\\n    \\}).)*?if reached != self\\.page_count \\{ return Err\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/flush_cut.rs"
+      ],
+      "require": {
+        "a flush refuses a file with a row out of its place": "metadata\\.require_placed\\(trie\\.part\\(\\)\\)\\?;\\n    let iids = metadata\\.iid_prefixes\\(\\);\\n\\s*let \\(metadata_file, mut summary\\) = metadata\\.finish\\([\\s\\S]*?trie_key: Some\\(trie\\.to_string\\(\\)\\),[\\s\\S]*?\\.with_iid_prefixes\\(iids\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/maintenance/src/merge/layout.rs"
+      ],
+      "require": {
+        "a merge refuses a file with a row out of its place": "output\\.metadata\\.require_placed\\(&input\\.part\\)\\?;\\n    let iids = output\\.metadata\\.iid_prefixes\\(\\);\\n[\\s\\S]*?\\.with_iid_prefixes\\(iids\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/maintenance/src/merge.rs"
+      ],
+      "require": {
+        "an output is checked against the partition that names its file": "MergeOutput::pending\\([^;\\n]*initial_recency, job\\.output\\.part\\(\\),[\\s\\S]*?MergeOutput::pending\\([^;\\n]*Some\\(date\\), job\\.output\\.part\\(\\),"
+      },
+      "forbid": {
+        "an output takes no partition but the one that names its file": "MergeOutput::pending\\([^;\\n]*job\\.part"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/format/src/metadata/iid_path.rs"
+      ],
+      "require": {
+        "the bounds of a path are the verified ones": "iid_bounds::path_bounds\\(path\\)\\.map\\(\\|\\(lower, upper\\)\\| \\(Iid\\(lower\\), Iid\\(upper\\)\\)\\)",
+        "a partition holds the ids that the verified test says": "iid_bounds::in_path\\(&iid\\.0, part\\)"
       }
     }
   ]

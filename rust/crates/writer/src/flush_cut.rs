@@ -248,6 +248,7 @@ pub(crate) async fn write_l0(
     let data = objects.put(store, reserved.data, Output::Arrow(&file)).await?;
 
     let _serialization = memory.reserve(metadata_serialization_bound(&metadata, &directory)?)?;
+    metadata.require_placed(trie.part())?;
     let iids = metadata.iid_prefixes();
     let (metadata_file, mut summary) = metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS)?;
     let (bytes, run_index) = metadata_file.write_run_index(&directory, Vec::new())?;
