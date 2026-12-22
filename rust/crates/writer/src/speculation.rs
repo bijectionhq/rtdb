@@ -31,7 +31,7 @@ use rtdb_tx::{
 };
 use rtdb_value::{
     coord::{Cut as Basis, SpeculativeGeneration, TimedCut as Cut, Version},
-    error::{Anomaly, Result},
+    error::{Anomaly, Kind, Result},
     timestamp::Timestamp,
 };
 
@@ -905,12 +905,19 @@ fn invalid_record() -> Anomaly {
     Anomaly::from_code(rtdb_tx::errors::INVALID_RESOLVED_TRANSACTION, "The record cannot be applied at the committed position")
 }
 
-/// `rtdb/transaction-pending`: the key is still being decided.
+/// `rtdb/transaction-pending`: the key is still being decided. The log may already hold its record while the
+/// acknowledgement is on its way, so the answer never says that the write was not applied.
 pub(crate) fn pending_error() -> Anomaly {
     Anomaly::from_code(
         crate::errors::TRANSACTION_PENDING,
         "The timed transaction is waiting for a terminal record",
-    )
+    ).with_prior_use_unknown()
+}
+
+/// The failure of a status whose lookup did not end. A refusal that the key's row decided keeps its meaning. One that
+/// stopped the lookup, such as a full memory budget, says nothing about the key's write, which may stand.
+pub(crate) fn unread_status(error: Anomaly) -> Anomaly {
+    if matches!(error.kind, Kind::Busy(_) | Kind::Interrupted(_) | Kind::Route(_)) { error.with_prior_use_unknown() } else { error }
 }
 
 #[cfg(test)]

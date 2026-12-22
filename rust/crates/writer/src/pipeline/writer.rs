@@ -76,7 +76,7 @@ use rtdb_tx::log_entry::RecordLog;
 use rtdb_tx::request::{FamilyResolution, Request, RequestKind};
 use rtdb_index::generation::{RouterGenerationState, RouterRetirement};
 use rtdb_tx::typed::routers::{RouterCalibrationCommit, RouterChange, RouterCommit, decode_generation, router_generations_table, router_models_table, router_row_id};
-use crate::speculation::{DecisionSnapshot, PreResolved, SnapshotMark, SpeculationDecision, SpeculativeHead, UnpublishedDecision};
+use crate::speculation::{DecisionSnapshot, PreResolved, SnapshotMark, SpeculationDecision, SpeculativeHead, UnpublishedDecision, unread_status};
 use crate::publication::PublicationAdmission;
 use rtdb_typed::submit::Decided;
 use super::adapter_submit::not_seat;
@@ -3218,7 +3218,7 @@ impl Writes<'_> {
         let found = self.database.write_view()
             .durable_lookup(BTreeSet::new(), |state, set| state.anchored_tx_status(set, key, namespace, anchor, wanted)).await
             .map(|(receipt, _)| receipt);
-        let receipt = Recorded::at(applied, found).answer(&current)??;
+        let receipt = Recorded::at(applied, found).answer(&current)?.map_err(unread_status)?;
         self.tell(receipt).await
     }
 
@@ -3247,9 +3247,11 @@ impl Writes<'_> {
         scope: Option<WriteAuthority<'_>>,
     ) -> Result<Receipt> {
         let current = self.database.refresh_receipts().await?;
-        let receipt = self.database.write_view().current_tx_status(key, scope).await?.answer(&current)??;
+        let receipt = self.database.write_view().current_tx_status(key, scope).await?.answer(&current)?.map_err(unread_status)?;
         let receipt = self.tell(receipt).await?;
-        self.database.write_view().project_receipt(receipt, scope).await.map(rtdb_tx::ledger::ProjectedReceipt::into_receipt)
+        // The write stands, whatever stops its projection.
+        self.database.write_view().project_receipt(receipt, scope).await
+            .map(rtdb_tx::ledger::ProjectedReceipt::into_receipt).map_err(Anomaly::with_prior_use_unknown)
     }
 
     pub(super) fn note_flush_pressure(&mut self) {

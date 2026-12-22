@@ -1788,6 +1788,7 @@ async fn every_status_reports_a_key_still_being_decided_as_pending() {
     for wanted in queries() {
         let error = db.writes().anchored_receipt(&request.key, None, Place::Home, wanted).await.unwrap_err();
         assert_eq!(error.code, crate::errors::TRANSACTION_PENDING);
+        assert_eq!(error.effect(), rtdb_value::error::OutcomeEffect::MayHaveApplied, "its row may already be stored");
     }
     db.writes().commit_one(epoch, write).await.unwrap();
     for wanted in queries() {
