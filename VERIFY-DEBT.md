@@ -2594,3 +2594,9 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes `cargo test --locked -p rtdb-log no_roll_or_park_passes_a_quarantined_hot_head`, `-p rtdb-writer a_roll_for_space_of_a_quarantined_head` and `-p rtdb-cell-records standing`, and the full suites of those crates and `rtdb-cell`.
   The register check is enforced by the code and its tests only: no Lean or Verus law states it. A Cold quarantined head is refused by the wake's Standing check, not by the register.
   Nothing was compiled, proved or run.
+- refactor(tx)!: a decision and the rows staged from it are one value from staging to promotion.
+  Nothing was compiled or run. Owes a workspace build with warnings denied and `cargo test --locked -p rtdb-tx -p rtdb-writer`, first every user of `adopt_and_replay` in `transact::tests`,
+  which now replays the decoded entry and compares all staged tables, `adoption_rejects_a_time_or_metadata_from_a_competing_grant`, `judged::tests` and the rebinding comparisons in `speculation::tests`.
+  Owes Verus `retained_watch_ack` (baseline and all controls, 4 of them new; risks: the `uninterp` relation `staged_from`, field writes under the type invariant in `Judged::settle`, `FnOnce` contracts over `Result` and `Option`),
+  and the shell gate with `authz-ordered-admission`, `binding-copy-vacancy`, `funded-clock-range`, `group-commit`, `multi-replay`, `native-decisions`, `receipt-handoff`, `retained-trust-predecessor`, `window-pending` and `xact-grouped`.
+  The refusal of a settled decision whose folded head stands at another cut has no test. The census is not regenerated.

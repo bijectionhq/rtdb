@@ -13,7 +13,7 @@
         "rust/crates/writer/src/speculation.rs"
       ],
       "require": {
-        "the anchored prefix uses each ordered write and the transaction's receipt namespace": "pub fn acknowledge\\(&mut self, through: u64\\) -> Result<Vec<Receipt>> \\{\\s*let released = adoption::apply\\(\\s*&mut self\\.in_flight, through, &mut self\\.durable,\\s*\\|mut candidate, entry\\| \\{\\s*let tx = entry\\.batch\\.transaction\\(\\);\\s*let receipt = candidate\\.adopt_staged\\(tx, &entry\\.write, Arc::clone\\(&entry\\.meta\\), entry\\.cut\\(\\)\\)\\?;\\s*Ok\\(\\(candidate, receipt, entry\\.write\\.tx_key\\(\\), tx\\.receipt_namespace\\(\\)\\)\\)\\s*\\},\\s*invalid_record,\\s*\\)\\?;\\s*if !released\\.is_empty\\(\\) \\{\\s*self\\.invalidate_speculative_cache\\(\\);\\s*\\}\\s*Ok\\(released\\)\\s*\\}"
+        "the anchored prefix uses each ordered write and the transaction's receipt namespace": "pub fn acknowledge\\(&mut self, through: u64\\) -> Result<Vec<Receipt>> \\{\\s*let released = adoption::apply\\(\\s*&mut self\\.in_flight, through, &mut self\\.durable,\\s*\\|mut candidate, entry\\| \\{\\s*let tx = entry\\.batch\\.transaction\\(\\);\\s*let receipt = candidate\\.adopt_staged\\(&entry\\.batch, Arc::clone\\(&entry\\.meta\\), entry\\.cut\\(\\)\\)\\?;\\s*Ok\\(\\(candidate, receipt, entry\\.write\\(\\)\\.tx_key\\(\\), tx\\.receipt_namespace\\(\\)\\)\\)\\s*\\},\\s*invalid_record,\\s*\\)\\?;\\s*if !released\\.is_empty\\(\\) \\{\\s*self\\.invalidate_speculative_cache\\(\\);\\s*\\}\\s*Ok\\(released\\)\\s*\\}"
       }
     }
   ]

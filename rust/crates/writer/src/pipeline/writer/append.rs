@@ -781,9 +781,14 @@ impl Publication {
             Self::Anchored { anchors, folded } => {
                 let version = stream.version(through)?;
                 for anchor in anchors { anchor.apply(pipeline)?; }
+                let holds_rows = pipeline.holds_rows_through(version.0);
                 let receipts = pipeline.acknowledge(version.0)?;
+                // The folded head holds the rows replay staged from the entries. A decision whose receipt was settled after
+                // its rows were staged has no others, so it is never served without that head.
                 if pipeline.durable().cut() == folded.cut() {
                     pipeline.rebase_acknowledged(folded)?;
+                } else if !holds_rows {
+                    return Err(order_error("A settled decision is served only from the rows its entry replays to"));
                 }
                 receipts
             }

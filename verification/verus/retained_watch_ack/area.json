@@ -1,5 +1,5 @@
 {
-  "summary": "The pending deque stays strictly ordered across arbitrary staging, withheld applications, retirement and withdrawal. The queue owns a retry index equal to precisely its distinct pending namespace and ledger-word pairs. Duplicate refusal precedes non-advancing order. Batch and metadata edits preserve the complete slot sequence, cuts and writes. One indexed boundary lookup selects exactly the eligible prefix. Its timed cut determines the conflict position, signed live-index key and physical receipt origin. Grouped promotion reads the timed cut from the receipt after comparing staged metadata and both predecessor projections. Under pending ownership this recovers the discarded cut and signed live-index key exactly. Each confirmed frame binds the complete request and retry slot to its waiter. Replays, reservation guards and transient adapter answers are excluded from staging and original-frame release. Directly check the native Receipt, typed Evidence variants and original-at-cut test. Payloads copied through without inspection have separate opaque carriers. A lookup consumes its original receipt and sets the replay flag while preserving every other field. Distinct originals stay distinct, repeated replay is idempotent and no replay is eligible at any new cut. A deterministic retirement projection commutes with replay and preserves request locality. Serial and sparse dispatch inspect the typed receipt directly. They agree after any earlier requests on a valid batch. Malformed batches and exhausted cursors withhold every reply. A sparse cursor consists of the pending receipt sequence and the gap before its first member. This state is the exact quotient for all finite key probes. A fixed one-row family needs one code per possible gap, with a 64-bit worst case on the standalone selector's signed input range. The applied writer checks every pending predecessor and owner against the returned receipts, with exact first-failure attribution. The same replacement supplies the observed endpoint and becomes the entire durable state on success. Any failure leaves both the durable state and the pending queue intact. Typed projections of the heads, staged write and batch, and equality of nested receipt values are parameters. Retry slots are ordered by namespace presence, then namespace bytes, then the complete ledger word. The native PartialEq, PartialOrd and Ord implementations induce exactly slot equality and satisfy the ordered collection laws. Anchored serial adoption passes each original pending entry and preceding result to the next callback. It checks every returned receipt at its slot and cut before any retirement. Success installs the last result and frees exactly the eligible prefix. A failed callback or mismatched owner preserves the entire durable state and queue. The original state copy follows the supplied Clone contract. The transaction fold is a callback. For one successful-empty-reply observation at every requested version the optional front position is the exact quotient. After a successful anchored acknowledgement precisely the later slots remain pending. A second acknowledgement returns an empty success exactly when no original position lies above the first bound and at or below the second one. Repeating an earlier bound leaves the queue and state unchanged. An applied answer has one maker. It takes the released group, which only the log's settlement of the records sealed from the judged entries, the ordered publication stages and the writer's own acknowledged end form. A decision that appended nothing is answered only at or below that end. A promoted group installs, for every frame and not only the last one, the staged rows of the decision whose exact sections that acknowledged frame carries.",
+  "summary": "The pending deque stays strictly ordered across arbitrary staging, withheld applications, retirement and withdrawal. The queue owns a retry index equal to precisely its distinct pending namespace and ledger-word pairs. Duplicate refusal precedes non-advancing order. Batch and metadata edits preserve the complete slot sequence and cuts. Each decision holds its record and the rows staged from it as one value, formed only by the staging call, and a settlement that rewrites the receipt ends those rows. One indexed boundary lookup selects exactly the eligible prefix. Its timed cut determines the conflict position, signed live-index key and physical receipt origin. Grouped promotion reads the timed cut from the receipt after comparing staged metadata and both predecessor projections. Under pending ownership this recovers the discarded cut and signed live-index key exactly. Each confirmed frame binds the complete request and retry slot to its waiter. Replays, reservation guards and transient adapter answers are excluded from staging and original-frame release. Directly check the native Receipt, typed Evidence variants and original-at-cut test. Payloads copied through without inspection have separate opaque carriers. A lookup consumes its original receipt and sets the replay flag while preserving every other field. Distinct originals stay distinct, repeated replay is idempotent and no replay is eligible at any new cut. A deterministic retirement projection commutes with replay and preserves request locality. Serial and sparse dispatch inspect the typed receipt directly. They agree after any earlier requests on a valid batch. Malformed batches and exhausted cursors withhold every reply. A sparse cursor consists of the pending receipt sequence and the gap before its first member. This state is the exact quotient for all finite key probes. A fixed one-row family needs one code per possible gap, with a 64-bit worst case on the standalone selector's signed input range. The applied writer checks every pending predecessor and owner against the returned receipts, with exact first-failure attribution. The same replacement supplies the observed endpoint and becomes the entire durable state on success. Any failure leaves both the durable state and the pending queue intact. Typed projections of the heads, staged write and batch, and equality of nested receipt values are parameters. Retry slots are ordered by namespace presence, then namespace bytes, then the complete ledger word. The native PartialEq, PartialOrd and Ord implementations induce exactly slot equality and satisfy the ordered collection laws. Anchored serial adoption passes each original pending entry and preceding result to the next callback. It checks every returned receipt at its slot and cut before any retirement. Success installs the last result and frees exactly the eligible prefix. A failed callback or mismatched owner preserves the entire durable state and queue. The original state copy follows the supplied Clone contract. The transaction fold is a callback. For one successful-empty-reply observation at every requested version the optional front position is the exact quotient. After a successful anchored acknowledgement precisely the later slots remain pending. A second acknowledgement returns an empty success exactly when no original position lies above the first bound and at or below the second one. Repeating an earlier bound leaves the queue and state unchanged. An applied answer has one maker. It takes the released group, which only the log's settlement of the records sealed from the judged entries, the ordered publication stages and the writer's own acknowledged end form. A decision that appended nothing is answered only at or below that end. A promoted group installs, for every frame and not only the last one, the staged rows of the decision whose exact sections that acknowledged frame carries.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/writer/append.rs",
     "rust/crates/writer/src/pipeline/writer/row_deadlines.rs",
@@ -80,6 +80,19 @@
     "proof::answer::Answer::projected": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
     "proof::answer::Answer::into_receipt": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
     "proof::answer::AcknowledgedEnd::reaches": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
+    "proof::judged::Judged::stage": "rust/crates/tx/src/transact/judged.rs",
+    "proof::judged::Judged::rebind": "rust/crates/tx/src/transact/judged.rs",
+    "proof::judged::Judged::held": "rust/crates/tx/src/transact/judged.rs",
+    "proof::judged::Judged::settle": "rust/crates/tx/src/transact/judged.rs",
+    "proof::judged::Judged::record": "rust/crates/tx/src/transact/judged.rs",
+    "proof::judged::Judged::rows": "rust/crates/tx/src/transact/judged.rs",
+    "proof::judged::Judged::installable": "rust/crates/tx/src/transact/judged.rs",
+    "proof::judged::Judged::into_parts": "rust/crates/tx/src/transact/judged.rs",
+    "proof::batch::StagedBatch::new": "rust/crates/tx/src/replay/batch.rs",
+    "proof::batch::StagedBatch::shared": "rust/crates/tx/src/replay/batch.rs",
+    "proof::batch::StagedBatch::write": "rust/crates/tx/src/replay/batch.rs",
+    "proof::batch::StagedBatch::installable": "rust/crates/tx/src/replay/batch.rs",
+    "proof::batch::StagedBatch::settle": "rust/crates/tx/src/replay/batch.rs",
     "proof::staged::bound": "rust/crates/tx/src/replay/staged.rs",
     "proof::staged::BoundRows::as_slice": "rust/crates/tx/src/replay/staged.rs",
     "proof::installed_is_acknowledged": "verification/verus/retained_watch_ack/proof.rs",
@@ -1595,8 +1608,8 @@
     "pending_overwrite_time": {
       "mutate": [{
         "file": "rust/crates/writer/src/speculation/order.rs",
-        "find": "Self { cut, key, batch, write, meta }",
-        "replace": "Self { cut: TimedCut { system_time: crate::timestamp::Timestamp(0), ..cut }, key, batch, write, meta }"
+        "find": "Self { cut, key, batch, meta }",
+        "replace": "Self { cut: TimedCut { system_time: crate::timestamp::Timestamp(0), ..cut }, key, batch, meta }"
       }],
       "expect": [{
         "file": "rust/crates/writer/src/speculation/order.rs",
@@ -2937,7 +2950,7 @@
       "defect": "Report the wrong batch after an edit.",
       "mutate": [{
         "file": "verification/verus/retained_watch_ack/proof.rs",
-        "find": "(before[i as int].parts().0, batch, before[i as int].parts().2, meta)",
+        "find": "(before[i as int].parts().0, batch, meta)",
         "replace": "before[i as int].parts()"
       }],
       "expect": [{
@@ -3334,8 +3347,8 @@
     "promotion_charge": {
       "mutate": [{
         "file": "rust/crates/writer/src/speculation/promotion.rs",
-        "find": "charge: frame.charge, batch, write, meta",
-        "replace": "charge: 0, batch, write, meta"
+        "find": "charge: frame.charge, batch, meta",
+        "replace": "charge: 0, batch, meta"
       }],
       "expect": [{
         "file": "rust/crates/writer/src/speculation/promotion.rs",
@@ -3346,8 +3359,8 @@
     "promotion_batch": {
       "mutate": [{
         "file": "rust/crates/writer/src/speculation/promotion.rs",
-        "find": "let (batch, write, meta) = pending.contents();",
-        "replace": "let (_, write, meta) = pending.contents();\n        let (batch, _, _) = q.entries()[0].contents();"
+        "find": "let (batch, meta) = pending.contents();",
+        "replace": "let (_, meta) = pending.contents();\n        let (batch, _) = q.entries()[0].contents();"
       }],
       "expect": [{
         "file": "rust/crates/writer/src/speculation/promotion.rs",
@@ -4205,6 +4218,84 @@
         }
       ]
     },
+    "drop_rows_a_settlement_kept": {
+      "defect": "A settlement that left the receipt alone ends the rows, so its group is never promoted.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/judged.rs",
+          "find": "let own = self.own && kept;",
+          "replace": "let own = false;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/judged.rs",
+          "function": "settle",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lend_rows_a_settlement_ended": {
+      "defect": "The batch lends its staged rows after its record stopped matching them.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/judged.rs",
+          "find": "if self.own { Some(&self.rows) } else { None }",
+          "replace": "Some(&self.rows)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/judged.rs",
+          "function": "installable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "move_a_record_whose_rows_ended": {
+      "defect": "A decision moves to another position with rows that are not its own.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/judged.rs",
+          "find": "        if !self.own { return Ok(None); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/judged.rs",
+          "function": "rebind",
+          "category": "constructed value may fail to meet its declared type invariant"
+        },
+        {
+          "file": "rust/crates/tx/src/transact/judged.rs",
+          "function": "rebind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "promote_rows_of_a_settled_batch": {
+      "defect": "The batch forgets that a settlement rewrote its receipt.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/batch.rs",
+          "find": "self.judged.settle(record, kept);",
+          "replace": "self.judged.settle(record, true);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/batch.rs",
+          "function": "settle",
+          "category": "precondition not satisfied"
+        },
+        {
+          "file": "rust/crates/tx/src/replay/batch.rs",
+          "function": "settle",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "promote_a_frame_of_another_decision": {
       "mutate": [
         {
@@ -4225,8 +4316,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/replay/staged.rs",
-          "find": "writes.push(frame.write);",
-          "replace": "writes.push(frames[0].write);"
+          "find": "let Some(write) = frame.batch.installable() else",
+          "replace": "let Some(write) = frames[0].batch.installable() else"
         }
       ],
       "expect": [

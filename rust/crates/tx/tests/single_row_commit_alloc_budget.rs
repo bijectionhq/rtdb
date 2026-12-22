@@ -143,7 +143,7 @@ async fn single_row_commit_stays_within_allocation_budgets() {
         let keys = read_keys(head, &req, None).unwrap();
         let mut admission = Admission::read(&memory).unwrap();
         let reads = prefetch(head, &buffers, &keys, head.cut(), &mut admission).await.unwrap();
-        let Dispatched::Decided(prepared, _) =
+        let Dispatched::Decided(prepared) =
             dispatch_request(head, &memory, &reads, &req, ctx, state.record_facts()).unwrap()
         else {
             panic!("warmup write must decide");
@@ -174,7 +174,7 @@ async fn single_row_commit_stays_within_allocation_budgets() {
         let mut admission = Admission::read(&memory).unwrap();
         let reads = prefetch(head, &buffers, &keys, head.cut(), &mut admission).await.unwrap();
         let t1 = snap();
-        let Dispatched::Decided(prepared, _staged) =
+        let Dispatched::Decided(prepared) =
             dispatch_request(head, &memory, &reads, &req, ctx, state.record_facts()).unwrap()
         else {
             panic!("write must decide");

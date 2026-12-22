@@ -826,6 +826,9 @@ rule GroupCommitQueuedWrites {
     -- The settled records are compared with the frames of the decided entries, in order, by position and plaintext commitment. An acknowledgement of other bytes at the same positions is an unknown outcome.
     -- A decision that appends nothing, a refusal or a validation, names the version it was judged at. It is answered only with evidence (`AcknowledgedEnd`) that the applied prefix reaches that version.
     -- Promotion installs one staged write per frame, for every position of the group. It forms (`staged::bound`) only when each acknowledged entry carries exactly the sections of the decision whose rows it installs.
+    -- A decision and the rows staged from it are one value, formed by staging and moved to another position as a whole.
+    -- A settlement that rewrites the receipt after staging ends those rows. They are installed for no group, and the writer serves the decision only from the rows its entry replays to.
+    -- Promotion and replay stage a record through one function over the same predecessor, so both install the same rows.
     -- Two boundaries stay outside that proof: staging derives a decision's rows from its effects, and sealing encodes the entry it was given.
     -- Inside a burst a refusal judged on a staged write waits for that write's acknowledgement. If the write is withdrawn, decided again or unknown, the refused request is withdrawn too: it wrote nothing and may be sent again.
     -- An append the log may hold, and any failure after its acknowledgement, is answered as an unknown outcome whatever refusal the diagnostic names, log flush pressure included.

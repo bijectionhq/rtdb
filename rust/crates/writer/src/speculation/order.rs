@@ -26,39 +26,39 @@ pub(crate) fn candidate_position(cut: TimedCut, issued: Version, footprint: Opti
     Some(position)
 }
 
+/// The batch owns the rows staged from its record, so an entry has no rows of its own to disagree with it.
 /// The timed cut is fixed for the lifetime of a staged decision. Rebinding
 /// erasure metadata and applying a witness cannot change its order.
-pub(super) struct Pending<B, W, M> {
+pub(super) struct Pending<B, M> {
     cut: TimedCut,
     pub(super) key: TxKey,
     pub(super) batch: B,
-    pub(super) write: W,
     pub(super) meta: M,
 }
 
 #[cfg(verus_keep_ghost)]
 verus! {
-    impl<B, W, M> Pending<B, W, M> {
+    impl<B, M> Pending<B, M> {
         pub(super) closed spec fn cut_value(&self) -> TimedCut { self.cut }
-        pub(super) closed spec fn parts(&self) -> (TxKey, B, W, M) {
-            (self.key, self.batch, self.write, self.meta)
+        pub(super) closed spec fn parts(&self) -> (TxKey, B, M) {
+            (self.key, self.batch, self.meta)
         }
     }
 
-    pub(super) open spec fn ordered<B, W, M>(q: Seq<Pending<B, W, M>>) -> bool {
+    pub(super) open spec fn ordered<B, M>(q: Seq<Pending<B, M>>) -> bool {
         forall|i: int, j: int| 0 <= i < j < q.len() ==>
             (#[trigger] q[i]).cut_value().basis.version.0 < (#[trigger] q[j]).cut_value().basis.version.0
     }
 
-    pub(super) open spec fn exact<B, W, M>(q: Seq<Pending<B, W, M>>, n: int, through: Version) -> bool {
+    pub(super) open spec fn exact<B, M>(q: Seq<Pending<B, M>>, n: int, through: Version) -> bool {
         &&& 0 < n <= q.len()
         &&& q[n - 1].cut_value().basis.version == through
         &&& forall|i: int| 0 <= i < q.len() ==>
             ((i < n) == ((#[trigger] q[i]).cut_value().basis.version.0 <= through.0))
     }
 
-    pub(super) open spec fn withdrawn<B, W, M>(
-        before: Seq<Pending<B, W, M>>, kept: nat, keys: Seq<TxKey>, position: u64,
+    pub(super) open spec fn withdrawn<B, M>(
+        before: Seq<Pending<B, M>>, kept: nat, keys: Seq<TxKey>, position: u64,
     ) -> bool {
         forall|i: int| 0 <= i < keys.len() ==> {
             &&& #[trigger] keys[i] == before[kept + i].parts().0
@@ -68,22 +68,22 @@ verus! {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-impl<B, W, M> Pending<B, W, M> {
+impl<B, M> Pending<B, M> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out.cut_value() == cut, out.parts() == (key, batch, write, meta),
+        out.cut_value() == cut, out.parts() == (key, batch, meta),
     ))]
-    pub(super) fn new(cut: TimedCut, key: TxKey, batch: B, write: W, meta: M) -> Self {
-        Self { cut, key, batch, write, meta }
+    pub(super) fn new(cut: TimedCut, key: TxKey, batch: B, meta: M) -> Self {
+        Self { cut, key, batch, meta }
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.cut_value()))]
     pub(super) fn cut(&self) -> TimedCut { self.cut }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        *out.0 == self.parts().1, *out.1 == self.parts().2, *out.2 == self.parts().3,
+        *out.0 == self.parts().1, *out.1 == self.parts().2,
     ))]
-    pub(super) fn contents(&self) -> (&B, &W, &M) {
-        (&self.batch, &self.write, &self.meta)
+    pub(super) fn contents(&self) -> (&B, &M) {
+        (&self.batch, &self.meta)
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.cut_value().basis.version.0))]
@@ -99,8 +99,8 @@ impl<B, W, M> Pending<B, W, M> {
 
 /// The deque owns each staged decision. The tree is only its retry lookup
 /// index. Structural edits below update both before exposing the new queue.
-pub(super) struct Queue<B, W, M> {
-    entries: VecDeque<Pending<B, W, M>>,
+pub(super) struct Queue<B, M> {
+    entries: VecDeque<Pending<B, M>>,
     slots: BTreeSet<TxKey>,
 }
 
@@ -108,16 +108,16 @@ pub(super) struct Queue<B, W, M> {
 verus! {
     pub(super) type Slot = (Option<[u8; 32]>, Seq<u8>);
 
-    pub(super) open spec fn names<B, W, M>(q: Seq<Pending<B, W, M>>) -> Seq<Slot> {
-        q.map_values(|p: Pending<B, W, M>| p.parts().0.deep_view())
+    pub(super) open spec fn names<B, M>(q: Seq<Pending<B, M>>) -> Seq<Slot> {
+        q.map_values(|p: Pending<B, M>| p.parts().0.deep_view())
     }
 
-    impl<B, W, M> View for Queue<B, W, M> {
-        type V = Seq<Pending<B, W, M>>;
+    impl<B, M> View for Queue<B, M> {
+        type V = Seq<Pending<B, M>>;
         closed spec fn view(&self) -> Self::V { self.entries@ }
     }
 
-    impl<B, W, M> Queue<B, W, M> {
+    impl<B, M> Queue<B, M> {
         pub(super) closed spec fn represented(&self) -> bool {
             btree_set_inv(&self.slots) && self.slots.deep_view() == names(self@).to_set()
         }
@@ -154,9 +154,9 @@ verus! {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-impl<B, W, M> Queue<B, W, M> {
+impl<B, M> Queue<B, M> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out@ == Seq::<Pending<B, W, M>>::empty(), out.indexed(),
+        out@ == Seq::<Pending<B, M>>::empty(), out.indexed(),
     ))]
     pub(super) fn new() -> Self {
         let empty = Self { entries: VecDeque::new(), slots: BTreeSet::new() };
@@ -169,7 +169,7 @@ impl<B, W, M> Queue<B, W, M> {
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self@))]
-    pub(super) fn entries(&self) -> &VecDeque<Pending<B, W, M>> {
+    pub(super) fn entries(&self) -> &VecDeque<Pending<B, M>> {
         &self.entries
     }
 
@@ -211,9 +211,9 @@ impl<B, W, M> Queue<B, W, M> {
             old(self).indexed() ==> final(self).indexed(),
             ordered(old(self)@) ==> ordered(final(self)@),
             names(final(self)@) == names(old(self)@),
-            *out.0 == old(self)@[i as int].parts().1 && *out.1 == old(self)@[i as int].parts().3,
+            *out.0 == old(self)@[i as int].parts().1 && *out.1 == old(self)@[i as int].parts().2,
             final(self)@[i as int].parts() == (
-                old(self)@[i as int].parts().0, *final(out.0), old(self)@[i as int].parts().2, *final(out.1),
+                old(self)@[i as int].parts().0, *final(out.0), *final(out.1),
             ),
             forall|j: int| 0 <= j < old(self)@.len() && i != j ==>
                 #[trigger] final(self)@[j] == old(self)@[j],
@@ -224,7 +224,7 @@ impl<B, W, M> Queue<B, W, M> {
         #[cfg(verus_keep_ghost)]
         proof! {
             let q = self@;
-            assert forall|p: Pending<B, W, M>|
+            assert forall|p: Pending<B, M>|
                 p.key == q[i as int].key && p.cut == q[i as int].cut
                 implies names(#[trigger] q.update(i as int, p)) == names(q) by {
                 assert(names(q.update(i as int, p)) =~= names(q));
@@ -255,9 +255,9 @@ pub(super) enum Refused {
         out.is_err() ==> *final(q) == *old(q),
         ordered(old(q)@) ==> ordered(final(q)@),
 ))]
-pub(super) fn stage<B, W, M>(
-    q: &mut Queue<B, W, M>, decision: Pending<B, W, M>,
-) -> Result<&Pending<B, W, M>, Refused> {
+pub(super) fn stage<B, M>(
+    q: &mut Queue<B, M>, decision: Pending<B, M>,
+) -> Result<&Pending<B, M>, Refused> {
     if q.is_deciding(&decision.key) { return Err(Refused::Occupied); }
     let n = q.entries.len();
     if n != 0 && q.entries[n - 1].position() >= decision.position() { return Err(Refused::Regressed); }
@@ -299,8 +299,8 @@ pub(super) fn stage<B, W, M>(
     } else { None },
     ordered(q@) ==> (out.is_some() == exact(q@, count as int, through)),
 ))]
-pub(super) fn prefix<B, W, M>(
-    q: &Queue<B, W, M>, count: usize, through: Version,
+pub(super) fn prefix<B, M>(
+    q: &Queue<B, M>, count: usize, through: Version,
 ) -> Option<TimedCut> {
     if count == 0 || count > q.entries.len() { return None; }
     let cut = q.entries[count - 1].cut();
@@ -317,7 +317,7 @@ pub(super) fn prefix<B, W, M>(
 
 #[cfg(verus_keep_ghost)]
 verus! {
-    proof fn subrange_order<B, W, M>(q: Seq<Pending<B, W, M>>, lo: int, hi: int)
+    proof fn subrange_order<B, M>(q: Seq<Pending<B, M>>, lo: int, hi: int)
         requires ordered(q), 0 <= lo <= hi <= q.len(),
         ensures ordered(q.subrange(lo, hi)),
     {
@@ -343,7 +343,7 @@ pub(super) enum End { First, Last }
     ordered(old(q)@) ==> ordered(final(q)@),
     old(q).indexed() ==> final(q).indexed(),
 ))]
-pub(super) fn pop<B, W, M>(q: &mut Queue<B, W, M>, end: End) -> Option<Pending<B, W, M>> {
+pub(super) fn pop<B, M>(q: &mut Queue<B, M>, end: End) -> Option<Pending<B, M>> {
     let entry = match end {
         End::First => q.entries.pop_front()?,
         End::Last => q.entries.pop_back()?,
@@ -381,9 +381,9 @@ pub(super) fn pop<B, W, M>(q: &mut Queue<B, W, M>, end: End) -> Option<Pending<B
         final(q)@ == old(q)@.skip(count as int),
         ordered(old(q)@) ==> ordered(final(q)@) && ordered(out@),
 ))]
-pub(super) fn retire<B, W, M>(
-    q: &mut Queue<B, W, M>, count: usize,
-) -> Vec<Pending<B, W, M>> {
+pub(super) fn retire<B, M>(
+    q: &mut Queue<B, M>, count: usize,
+) -> Vec<Pending<B, M>> {
     let mut retired = Vec::with_capacity(count);
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
@@ -421,8 +421,8 @@ pub(super) fn retire<B, W, M>(
     ordered(old(q)@) ==> ordered(final(q)@) && forall|i: int| 0 <= i < final(q)@.len() ==>
         (#[trigger] final(q)@[i]).cut_value().basis.version.0 < position,
 ))]
-pub(super) fn withdraw_from<B, W, M>(
-    q: &mut Queue<B, W, M>, position: u64,
+pub(super) fn withdraw_from<B, M>(
+    q: &mut Queue<B, M>, position: u64,
 ) -> Vec<TxKey> {
     let mut dropped = Vec::new();
     #[cfg_attr(verus_keep_ghost, verus_spec(
@@ -490,7 +490,7 @@ fn the_prefix_endpoint_is_exact_across_gaps_and_mixed_retirements() {
         namespace: None,
         key: rtdb_value::retry_identity::RetryIdentity::perpetual([n; 16]).unwrap(),
     };
-    let offer = |v, n| Pending::new(at(v), key(n), n, (), ());
+    let offer = |v, n| Pending::new(at(v), key(n), n, ());
     let mut q = Queue::new();
     assert!(prefix(&q, 0, Version(0)).is_none());
     for (v, n) in [(2, 1), (5, 2), (6, 3), (10, 4)] {

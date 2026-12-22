@@ -923,9 +923,8 @@ async fn staged_present_keeps_guard_answers_and_receipt_coverage_in_both_orders(
             database_id: LogId::of(DATABASE).bytes(), retry_key: RetryIdentity::perpetual([at as u8; 16]).unwrap(),
             guards: vec![], ops, alternative: None, fence_lineage: None, within: None,
         }, DecisionVisibility::unrestricted());
-        let (append, staged) = crate::transact::tests::prepare_typed(state, buffers, &request, at, None).await?;
-        let TransactionRecord::Tx(tx) = append.record();
-        let receipt = state.adopt_staged(tx, &staged, Arc::clone(append.meta()), append.cut())?;
+        let append = crate::transact::tests::prepare_typed(state, buffers, &request, at, None).await?;
+        let receipt = state.adopt_prepared(&append)?;
         assert_eq!(receipt.outcome, Outcome::Then);
         Ok(())
     }
@@ -1078,16 +1077,15 @@ async fn staged_present_keeps_guard_answers_and_receipt_coverage_in_both_orders(
         let intent = request.retained_publication_intent().unwrap();
         let mut writer = TransactState::new(opened.clone(), Arc::clone(&memory));
         let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
-        let ((append, write), _) = read_until(writer.head(), &buffers, &mut read_admission(4 << 20)?,
+        let (append, _) = read_until(writer.head(), &buffers, &mut read_admission(4 << 20)?,
             writer.read_keys(&request, None), |reads| {
                 Ok(match writer.resolve(&request, reads, 4, Timestamp(80), &[], &claims)? {
                     Resolved::NeedReads(keys) => Lookup::NeedReads(keys),
-                    Resolved::Decided(append, write) => Lookup::Found((append, write)),
+                    Resolved::Decided(append) => Lookup::Found(append),
                     Resolved::Answered(_) | Resolved::NotYet { .. } => panic!("expected publication"),
                 })
             }).await?;
-        let TransactionRecord::Tx(tx) = append.record();
-        let original = writer.adopt_staged(tx, &write, Arc::clone(append.meta()), append.cut())?;
+        let original = writer.adopt_prepared(&append)?;
         assert_eq!(original.outcome, Outcome::Then);
         assert_eq!(writer.head().meta.staging_root(), &StagingRoot::EMPTY);
         let retry = async |reader: &TransactState, requested| -> Result<Receipt> {

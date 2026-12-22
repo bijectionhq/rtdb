@@ -196,11 +196,11 @@ impl DecisionSnapshot {
             };
             let more = match dispatched {
                 Dispatched::NeedReads(more) => more,
-                Dispatched::Decided(prepared, staged) => {
+                Dispatched::Decided(prepared) => {
                     let resolved = if let Some(epoch) = epoch
                         && !needed_armings
                         && reads.reaction_keys().is_none_or(|keys| keys.is_empty())
-                        && let Some(append) = prepared.into_rebindable(staged, request, &self.head, &reads)?
+                        && let Some(append) = prepared.into_rebindable(request, &self.head, &reads)?
                     {
                         Some(PreResolved {
                             mark: self.mark, keys, append: Box::new(append),
@@ -264,14 +264,16 @@ impl DeadlineReader {
     }
 }
 
-type PendingQueue = order::Queue<StagedBatch, Arc<StagedWrite>, Arc<DbHead>>;
-type InFlight = order::Pending<StagedBatch, Arc<StagedWrite>, Arc<DbHead>>;
+type PendingQueue = order::Queue<StagedBatch, Arc<DbHead>>;
+type InFlight = order::Pending<StagedBatch, Arc<DbHead>>;
 
 impl InFlight {
     fn opening(&self) -> applied::Opening<'_> {
-        let tx = self.batch.transaction();
-        (self.write.predecessor(), self.write.tx_key(), tx.receipt(), tx.receipt_namespace())
+        let (tx, write) = (self.batch.transaction(), self.write());
+        (write.predecessor(), write.tx_key(), tx.receipt(), tx.receipt_namespace())
     }
+
+    fn write(&self) -> &Arc<StagedWrite> { self.batch.write() }
 }
 
 /// A decision still private to the ordering call, with all the state needed for its installation.
@@ -286,7 +288,7 @@ pub(crate) struct UnpublishedDecision {
 impl UnpublishedDecision {
     pub(crate) fn cut(&self) -> Cut { self.pending.cut() }
 
-    pub(crate) fn write(&self) -> &StagedWrite { &self.pending.write }
+    pub(crate) fn write(&self) -> &StagedWrite { self.pending.write() }
 }
 
 /// The writer actor's transient speculative head over the durable [`TransactState`].
@@ -496,7 +498,7 @@ impl SpeculativeHead {
             Some((p, head)) => (*p, head.clone()),
             None => (0, self.root()),
         };
-        let staged = self.in_flight.entries().range(start..).map(|decision| Arc::clone(&decision.write)).collect::<Vec<_>>();
+        let staged = self.in_flight.entries().range(start..).map(|decision| Arc::clone(decision.write())).collect::<Vec<_>>();
         let suffix = rtdb_fold_persisted::read::Suffix { writes: &staged, meta: &last.meta };
         let head = rtdb_fold_persisted::read::read(&root, Some(suffix), root.cut())?.into_head()
             .with_applied_version(root.applied_version());
@@ -525,7 +527,7 @@ impl SpeculativeHead {
 
     /// The transaction key of the newest staged write, or the durable head's while nothing is staged.
     pub(crate) fn tx_basis(&self) -> Option<rtdb_value::position::TransactionKey> {
-        self.in_flight.entries().back().map(|last| last.write.tx_key())
+        self.in_flight.entries().back().map(|last| last.write().tx_key())
             .or_else(|| self.durable.head().snapshot().tx_basis())
     }
 
@@ -602,8 +604,8 @@ impl SpeculativeHead {
     ) -> Result<UnpublishedDecision> {
         self.require_append_room()?;
         self.require_after_decided(frame.position.0)?;
-        let (prepared, write, footprint) = payload.finish_meta(self.meta())?;
-        self.unpublished(identity, frame, prepared, write, Some(footprint), Some(request))
+        let (prepared, footprint) = payload.finish_meta(self.meta())?;
+        self.unpublished(identity, frame, prepared, Some(footprint), Some(request))
     }
 
     /// Validate every dependency against the retained suffix before consuming the provisional append.
@@ -648,13 +650,13 @@ impl SpeculativeHead {
         }
         self.require_append_room()?;
         self.require_after_decided(context.frame.position.0)?;
-        let Some((prepared, write, footprint)) = append.rebind_order(
+        let Some((prepared, footprint)) = append.rebind_order(
             request, request_matched, reads, context.frame, context.now, predecessor, meta, self.tx_basis(),
             context.write.claims, self.durable.memory(),
         )?
             else { return Ok(None) };
-        if write.retained_batch_bytes() > staging_room { return Ok(None); }
-        self.unpublished(identity, context.frame, prepared, write, Some(footprint), Some(request)).map(Some)
+        if prepared.write().retained_batch_bytes() > staging_room { return Ok(None); }
+        self.unpublished(identity, context.frame, prepared, Some(footprint), Some(request)).map(Some)
     }
 
     /// Dispatches any closed [`Request`] and prepares transaction decisions without advancing the head.
@@ -719,24 +721,24 @@ impl SpeculativeHead {
             None => self.speculative()?,
         };
         let context = context.with_committed_fence_head(&self.durable.head().meta);
-        let (prepared, write) = match dispatch_request(&head, self.durable.memory(), reads, request, context, self.durable.record_facts())? {
+        let prepared = match dispatch_request(&head, self.durable.memory(), reads, request, context, self.durable.record_facts())? {
             Dispatched::Answered(receipt) => return Ok(SpeculationDecision::Answer(receipt)),
             Dispatched::NotYet { retry_after } => return Ok(SpeculationDecision::NotYet { retry_after }),
             Dispatched::NeedReads(keys) => return Ok(SpeculationDecision::NeedReads(keys)),
-            Dispatched::Decided(prepared, write) => (prepared, write),
+            Dispatched::Decided(prepared) => prepared,
             Dispatched::Publication(_) => return Err(order_error("Transaction dispatch produced a publication")),
         };
-        if write.retained_batch_bytes() > staging_room {
+        if prepared.write().retained_batch_bytes() > staging_room {
             return Err(rtdb_catalog::WritePressure::UnpublishedBytes.into_anomaly());
         }
         let caller = match request { Request::Write(write) => Some(&**write), _ => None };
-        self.unpublished(identity, frame, prepared, write, None, caller).map(SpeculationDecision::Append)
+        self.unpublished(identity, frame, prepared, None, caller).map(SpeculationDecision::Append)
     }
 
     /// The only constructor of an append candidate. It marks the `request` it orders before the candidate exists, so an
     /// exchange whose mark is unset has appended nothing. A candidate no exchange waits on names no request.
     fn unpublished(
-        &self, identity: TxKey, frame: Frame, prepared: PreparedAppend, write: Arc<StagedWrite>, footprint: Option<ReadFootprint>,
+        &self, identity: TxKey, frame: Frame, prepared: PreparedAppend, footprint: Option<ReadFootprint>,
         request: Option<&GuardedWrite>,
     ) -> Result<UnpublishedDecision> {
         if let Some(request) = request { request.decide_append(); }
@@ -745,11 +747,11 @@ impl SpeculativeHead {
             .ok_or_else(|| order_error("The prepared cut and conflict footprint must match the candidate's decision version"))?;
         let footprint = match footprint {
             Some(existing) => existing,
-            None => ReadFootprint::of(position, &write)?,
+            None => ReadFootprint::of(position, prepared.write())?,
         };
         let meta = Arc::clone(prepared.meta());
         let (batch, decision) = StagedBatch::from_decision(prepared)?;
-        let pending = InFlight::new(cut, identity, batch, write, meta);
+        let pending = InFlight::new(cut, identity, batch, meta);
         Ok(UnpublishedDecision {
             generation: self.generation(),
             predecessor: Arc::clone(self.predecessor_meta()),
@@ -772,7 +774,7 @@ impl SpeculativeHead {
         let UnpublishedDecision { generation, predecessor, pending, footprint, decision } = candidate;
         // A witness can move the retry floor even at the same timed cut.
         if generation != self.generation() || !Arc::ptr_eq(&predecessor, self.predecessor_meta())
-            || pending.write.predecessor() != self.tx_basis()
+            || pending.write().predecessor() != self.tx_basis()
             || !pending.owns_original(InFlight::opening)
         {
             return Err(order_error("The decision no longer matches its ordered predecessor or receipt"));
@@ -781,7 +783,7 @@ impl SpeculativeHead {
             order::Refused::Occupied => pending_error(),
             order::Refused::Regressed => order_error("A staged decision must follow every pending position"),
         })?;
-        self.conflicts.record_written(footprint, Arc::clone(&pending.write));
+        self.conflicts.record_written(footprint, Arc::clone(pending.write()));
         Ok(decision)
     }
 
@@ -864,8 +866,8 @@ impl SpeculativeHead {
             &mut self.in_flight, through, &mut self.durable,
             |mut candidate, entry| {
                 let tx = entry.batch.transaction();
-                let receipt = candidate.adopt_staged(tx, &entry.write, Arc::clone(&entry.meta), entry.cut())?;
-                Ok((candidate, receipt, entry.write.tx_key(), tx.receipt_namespace()))
+                let receipt = candidate.adopt_staged(&entry.batch, Arc::clone(&entry.meta), entry.cut())?;
+                Ok((candidate, receipt, entry.write().tx_key(), tx.receipt_namespace()))
             },
             invalid_record,
         )?;
@@ -873,6 +875,13 @@ impl SpeculativeHead {
             self.invalidate_speculative_cache();
         }
         Ok(released)
+    }
+
+    /// Whether every decision through `through` still holds the rows staged from its record. Once a settlement rewrote a
+    /// receipt, only the fold of the record's own entry has its rows.
+    pub(crate) fn holds_rows_through(&self, through: u64) -> bool {
+        self.in_flight.entries().iter().take_while(|entry| entry.position() <= through)
+            .all(|entry| entry.batch.installable().is_some())
     }
 
     /// Drops every unacknowledged decision and returns their keys.
@@ -1391,7 +1400,7 @@ mod tests {
         let mut applied = head.durable().clone();
         let mut receipts = Vec::new();
         for entry in head.in_flight.entries().iter().take(2) {
-            receipts.push(applied.adopt_staged(entry.batch.transaction(), &entry.write, Arc::clone(&entry.meta), entry.cut())?);
+            receipts.push(applied.adopt_staged(&entry.batch, Arc::clone(&entry.meta), entry.cut())?);
         }
         applied.fold_control(|meta| Ok(meta.witnessed(Timestamp(2000))))?;
         let folded = applied.head().clone();
@@ -1475,7 +1484,7 @@ mod tests {
         let original = head.durable().cut();
         let pending = order::pop(&mut head.in_flight, order::End::First).unwrap();
         let key = pending.key.clone();
-        let stale = InFlight::new(original, pending.key, pending.batch, pending.write, pending.meta);
+        let stale = InFlight::new(original, pending.key, pending.batch, pending.meta);
         assert!(order::stage(&mut head.in_flight, stale).is_ok());
         assert!(head.acknowledge(5).is_err());
         assert_eq!(head.in_flight(), 1);
@@ -1503,7 +1512,7 @@ mod tests {
             } else {
                 cut.basis.version = Version(3);
             }
-            let bad = InFlight::new(cut, key.clone(), second.batch, second.write, second.meta);
+            let bad = InFlight::new(cut, key.clone(), second.batch, second.meta);
             assert!(order::stage(&mut head.in_flight, bad).is_ok());
             let prior = head.durable().cut();
             assert!(head.acknowledge(3).is_err());
@@ -1656,7 +1665,7 @@ mod tests {
             let current = head.speculative()?;
             assert_eq!(current.cut().basis.position(), base + n);
             assert_eq!(current.snapshot().max_layers(), n.count_ones() as usize);
-            assert_eq!(current.snapshot().tx_basis(), Some(head.in_flight.entries().back().unwrap().write.tx_key()));
+            assert_eq!(current.snapshot().tx_basis(), Some(head.in_flight.entries().back().unwrap().write().tx_key()));
         }
         assert_eq!(head.acknowledge(base + 17)?.len(), 17);
         assert_eq!(head.speculative()?.cut().basis.position(), base + 32);

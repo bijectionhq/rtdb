@@ -9,11 +9,11 @@ verus! {
 /// The batch, initial durable state, replacement and returning receipts
 /// may disagree at any position.
 #[verifier::rlimit(30)]
-fn installed<B, W, M, F, E, D, H>(
-    q: &mut order::Queue<B, W, M>, receipts: &[Receipt], through: Version,
+fn installed<B, M, F, E, D, H>(
+    q: &mut order::Queue<B, M>, receipts: &[Receipt], through: Version,
     durable: &mut D, next: D, view: H, inspect: F, same: E, obs: Ghost<applied::Observation<D>>,
 )
-    where F: Fn(&order::Pending<B, W, M>) -> applied::Opening<'_>, E: Fn(&Receipt, &Receipt) -> bool,
+    where F: Fn(&order::Pending<B, M>) -> applied::Opening<'_>, E: Fn(&Receipt, &Receipt) -> bool,
         H: Fn(&D) -> applied::Head,
     requires order::ordered(old(q)@), obs@.describes(old(q)@, inspect, same, view),
     ensures order::ordered(final(q)@), old(q).indexed() ==> final(q).indexed(),
@@ -67,12 +67,12 @@ fn installed<B, W, M, F, E, D, H>(
 
 /// The observation is exactly a successful answer with zero receipts.
 /// A failed callback and a nonempty answer both fail that observation.
-fn empty_probe<B, W, M, D: Clone, E, F, G>(
-    q: &mut order::Queue<B, W, M>, through: u64, durable: &mut D, step: F, invalid: G,
+fn empty_probe<B, M, D: Clone, E, F, G>(
+    q: &mut order::Queue<B, M>, through: u64, durable: &mut D, step: F, invalid: G,
 ) -> (quiet: bool)
-    where F: Fn(D, &order::Pending<B, W, M>) -> Result<adoption::Adopted<D>, E>, G: Fn() -> E,
+    where F: Fn(D, &order::Pending<B, M>) -> Result<adoption::Adopted<D>, E>, G: Fn() -> E,
     requires
-        forall|state: D, p: order::Pending<B, W, M>| #[trigger] call_requires(step, (state, &p)),
+        forall|state: D, p: order::Pending<B, M>| #[trigger] call_requires(step, (state, &p)),
         call_requires(invalid, ()),
     ensures
         quiet == adoption::quiet(old(q)@, through),
@@ -89,8 +89,8 @@ fn empty_probe<B, W, M, D: Clone, E, F, G>(
 /// For probes on the input queue the optional first position is sufficient
 /// and necessary. The first occupied position of either input distinguishes
 /// an empty queue, including when that position is u64::MAX.
-proof fn quiet_iff<B, W, M, C, V, N>(
-    xs: Seq<order::Pending<B, W, M>>, ys: Seq<order::Pending<C, V, N>>,
+proof fn quiet_iff<B, M, C, N>(
+    xs: Seq<order::Pending<B, M>>, ys: Seq<order::Pending<C, N>>,
 )
     ensures
         (forall|u: u64| #![trigger adoption::quiet(xs, u)] #![trigger adoption::quiet(ys, u)]
@@ -108,15 +108,15 @@ proof fn quiet_iff<B, W, M, C, V, N>(
 
 /// Exactly the later pending slots remain occupied. Retrying any earlier
 /// acknowledgement immediately afterwards cannot release the same slot twice.
-pub(super) fn anchored<B, W, M, D: Clone, E, F, G>(
-    q: &mut order::Queue<B, W, M>, through: u64, repeat: u64, probe: &TxKey,
+pub(super) fn anchored<B, M, D: Clone, E, F, G>(
+    q: &mut order::Queue<B, M>, through: u64, repeat: u64, probe: &TxKey,
     durable: &mut D, step: F, invalid: G, again: F, failure: G,
 )
-    where F: Fn(D, &order::Pending<B, W, M>) -> Result<adoption::Adopted<D>, E>, G: Fn() -> E,
+    where F: Fn(D, &order::Pending<B, M>) -> Result<adoption::Adopted<D>, E>, G: Fn() -> E,
     requires
         old(q).indexed(), order::ordered(old(q)@),
-        forall|state: D, p: order::Pending<B, W, M>| #[trigger] call_requires(step, (state, &p)),
-        forall|state: D, p: order::Pending<B, W, M>| #[trigger] call_requires(again, (state, &p)),
+        forall|state: D, p: order::Pending<B, M>| #[trigger] call_requires(step, (state, &p)),
+        forall|state: D, p: order::Pending<B, M>| #[trigger] call_requires(again, (state, &p)),
         call_requires(invalid, ()), call_requires(failure, ()),
     ensures final(q).indexed(), order::ordered(final(q)@),
 {

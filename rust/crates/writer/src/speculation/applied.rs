@@ -18,7 +18,7 @@ pub(super) type Head = (Version, TimedCut, Option<TransactionKey>);
 
 pub(super) type Opening<'a> = (Option<TransactionKey>, TransactionKey, &'a Receipt, Option<[u8; 32]>);
 
-impl<B, W, M> Pending<B, W, M> {
+impl<B, M> Pending<B, M> {
     /// Before application the original receipt is still inside the batch.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires call_requires(inspect, (self,)),
@@ -44,10 +44,10 @@ verus! {
     }
 
     impl<D> Observation<D> {
-        pub(super) open spec fn describes<B, W, M, F, E, H>(
-            self, q: Seq<Pending<B, W, M>>, inspect: F, same: E, view: H,
+        pub(super) open spec fn describes<B, M, F, E, H>(
+            self, q: Seq<Pending<B, M>>, inspect: F, same: E, view: H,
         ) -> bool
-            where F: Fn(&Pending<B, W, M>) -> Opening<'_>, E: Fn(&Receipt, &Receipt) -> bool, H: Fn(&D) -> Head,
+            where F: Fn(&Pending<B, M>) -> Opening<'_>, E: Fn(&Receipt, &Receipt) -> bool, H: Fn(&D) -> Head,
         {
             &&& forall|d: D| #[trigger] call_requires(view, (&d,))
             &&& forall|d: D, h: Head| #[trigger] call_ensures(view, (&d,), h) ==> h == (self.head)(d)
@@ -64,8 +64,8 @@ verus! {
             if i == 0 { before } else { Some(self.rows[i - 1].1) }
         }
 
-        pub(super) open spec fn matched<B, W, M>(
-            self, q: Seq<Pending<B, W, M>>, receipts: Seq<Receipt>, before: Option<TransactionKey>, n: int,
+        pub(super) open spec fn matched<B, M>(
+            self, q: Seq<Pending<B, M>>, receipts: Seq<Receipt>, before: Option<TransactionKey>, n: int,
         ) -> bool {
             forall|i: int| #![trigger q[i]] #![trigger self.rows[i]] 0 <= i < n ==> {
                 &&& self.rows[i].0 == self.source(before, i)
@@ -74,8 +74,8 @@ verus! {
             }
         }
 
-        pub(super) open spec fn accepts<B, W, M>(
-            self, q: Seq<Pending<B, W, M>>, receipts: Seq<Receipt>, through: Version, applied: Version,
+        pub(super) open spec fn accepts<B, M>(
+            self, q: Seq<Pending<B, M>>, receipts: Seq<Receipt>, through: Version, applied: Version,
             folded: TimedCut, before: Option<TransactionKey>, after: Option<TransactionKey>,
         ) -> bool {
             &&& ready(q, receipts.len() as int, through, applied, folded)
@@ -83,8 +83,8 @@ verus! {
             &&& self.source(before, receipts.len() as int) == after
         }
 
-        pub(super) open spec fn stale_at<B, W, M>(
-            self, q: Seq<Pending<B, W, M>>, receipts: Seq<Receipt>, before: Option<TransactionKey>, i: int,
+        pub(super) open spec fn stale_at<B, M>(
+            self, q: Seq<Pending<B, M>>, receipts: Seq<Receipt>, before: Option<TransactionKey>, i: int,
         ) -> bool {
             &&& 0 <= i < receipts.len()
             &&& self.matched(q, receipts, before, i)
@@ -92,8 +92,8 @@ verus! {
         }
     }
 
-    pub(super) open spec fn ready<B, W, M>(
-        q: Seq<Pending<B, W, M>>, n: int, through: Version, applied: Version, folded: TimedCut,
+    pub(super) open spec fn ready<B, M>(
+        q: Seq<Pending<B, M>>, n: int, through: Version, applied: Version, folded: TimedCut,
     ) -> bool {
         &&& 0 < n <= q.len()
         &&& q[n - 1].cut_value() == folded
@@ -108,8 +108,8 @@ verus! {
     out == ready(q@, count as int, through, applied, folded),
     out && order::ordered(q@) ==> order::exact(q@, count as int, through),
 ))]
-fn at_head<B, W, M>(
-    q: &order::Queue<B, W, M>, count: usize, through: Version, applied: Version, folded: TimedCut,
+fn at_head<B, M>(
+    q: &order::Queue<B, M>, count: usize, through: Version, applied: Version, folded: TimedCut,
 ) -> bool {
     if applied.0 != through.0 { return false; }
     let Some(last) = prefix(q, count, through) else { return false; };
@@ -143,13 +143,13 @@ fn at_head<B, W, M>(
                 && order::ordered(drained@) && order::exact(old(q)@, receipts@.len() as int, through)
         },
 ))]
-pub(super) fn commit<B, W, M, F, E, D, H>(
-    q: &mut order::Queue<B, W, M>, receipts: &[Receipt], through: Version,
+pub(super) fn commit<B, M, F, E, D, H>(
+    q: &mut order::Queue<B, M>, receipts: &[Receipt], through: Version,
     durable: &mut D, next: D, view: H, inspect: F, same: E,
     #[cfg(verus_keep_ghost)] obs: Ghost<Observation<D>>,
-) -> Result<Vec<Pending<B, W, M>>, Failure>
+) -> Result<Vec<Pending<B, M>>, Failure>
 where
-    F: Fn(&Pending<B, W, M>) -> Opening<'_>,
+    F: Fn(&Pending<B, M>) -> Opening<'_>,
     E: Fn(&Receipt, &Receipt) -> bool,
     H: Fn(&D) -> Head,
 {

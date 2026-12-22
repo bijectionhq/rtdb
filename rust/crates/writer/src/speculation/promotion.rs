@@ -40,8 +40,7 @@ verus! {
             &&& *row.entry == entry
             &&& row.charge == frame.charge
             &&& *row.batch == p.parts().1
-            &&& *row.write == *p.parts().2
-            &&& *row.meta == p.parts().3
+            &&& *row.meta == p.parts().2
         }
         #[verifier::prophetic]
         pub(super) open spec fn bound(self, p: InFlight, before: Frame<Append>, after: Frame<Append>, row: StagedFrame) -> bool {
@@ -148,8 +147,8 @@ where
             }
             return None;
         }
-        let (batch, write, meta) = pending.contents();
-        rows.push(StagedFrame { at, entry, charge: frame.charge, batch, write, meta });
+        let (batch, meta) = pending.contents();
+        rows.push(StagedFrame { at, entry, charge: frame.charge, batch, meta });
         #[cfg(verus_keep_ghost)]
         proof! {
             assert(obs@.paired(q@[i], prior, rows@[i]));

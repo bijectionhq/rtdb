@@ -251,14 +251,13 @@ impl Branch {
         let keys = read_keys(head, &req, None).unwrap();
         let mut admission = Admission::read(&media.memory).unwrap();
         let reads = prefetch(head, &media.buffers, &keys, head.cut(), &mut admission).await.unwrap();
-        let Dispatched::Decided(prepared, staged) =
+        let Dispatched::Decided(prepared) =
             dispatch_request(head, &media.memory, &reads, &req, ctx, self.state.record_facts()).unwrap()
         else {
             panic!("undecided {edit:?} at {step}")
         };
         self.journal.push((pos, prepared.entry().unwrap().encode().unwrap()));
-        let TransactionRecord::Tx(tx) = prepared.record();
-        let receipt = self.state.adopt_staged(tx, &staged, prepared.meta().clone(), prepared.cut()).unwrap();
+        let receipt = self.state.adopt_prepared(&prepared).unwrap();
         assert_eq!(receipt.outcome, Outcome::Then, "{edit:?} at {step}");
         assert_eq!(self.state.cut().system_time, now);
         let mut image = self.truth.last().unwrap().1;

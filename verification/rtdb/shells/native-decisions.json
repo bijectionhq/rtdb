@@ -122,7 +122,7 @@
     {
       "paths": ["rust/crates/tx/src/transact/state.rs"],
       "require": {
-        "the publication row carries the bound units": "tx\\.bind_receipt_units\\(set\\)\\?;\\s*let stored = StoredReceipt::new\\(&tx, typed\\.and_then\\(\\|typed\\| typed\\.publication_intent\\)\\);\\s*let row = stored\\.row\\(tx\\.receipt_units\\(\\)\\)\\?;"
+        "the publication row carries the bound units": "(?s)tx\\.bind_receipt_units\\(set\\)\\?;.*?publication_intent: typed\\.and_then\\(\\|typed\\| typed\\.publication_intent\\),.*?stage_record\\(head, &tx, route,.*?StoredReceipt::new\\(tx, publication_intent\\),.*?let row = stored\\.row\\(tx\\.receipt_units\\(\\)\\)\\?;"
       }
     },
     {

@@ -29,8 +29,8 @@
         "rust/crates/tx/src/transact/state.rs"
       ],
       "require": {
-        "record installation derives the mandatory row from the retained receipt and units": "(?s)fn install_record\\(.*?let stored = StoredReceipt::of\\(tx\\)\\?;\\s*let row = stored\\.row\\(tx\\.receipt_units\\(\\)\\)\\?;.*?stage\\(&self\\.head, cut, tx\\.census_moment, record, row, floor,",
-        "resolution passes its bound receipt row to the same staging path": "(?s)tx\\.bind_receipt_units\\(set\\)\\?;\\s*let stored = StoredReceipt::new\\(&tx, typed\\.and_then\\(\\|typed\\| typed\\.publication_intent\\)\\);\\s*let row = stored\\.row\\(tx\\.receipt_units\\(\\)\\)\\?;.*?let staged = stage\\(head, cut, tx\\.census_moment, record, row, floor,"
+        "record installation derives the mandatory row from the retained receipt and units": "(?s)fn install_record\\(.*?stage_record\\(&self\\.head, tx, Route::Replay,.*?fn stage_record\\(.*?Route::Replay => \\(\\s*StoredReceipt::of\\(tx\\)\\?,.*?let row = stored\\.row\\(tx\\.receipt_units\\(\\)\\)\\?;.*?stage\\(\\s*base, tx\\.receipt\\.timed_cut\\(\\), tx\\.census_moment, record, row, floor,",
+        "resolution passes its bound receipt row to the same staging path": "(?s)tx\\.bind_receipt_units\\(set\\)\\?;.*?stage_record\\(head, &tx, route,.*?fn stage_record\\(.*?Route::Author \\{ typed_puts, publication_intent, receipt_keys \\} => \\(\\s*StoredReceipt::new\\(tx, publication_intent\\),.*?let row = stored\\.row\\(tx\\.receipt_units\\(\\)\\)\\?;.*?stage\\(\\s*base, tx\\.receipt\\.timed_cut\\(\\), tx\\.census_moment, record, row, floor,"
       }
     },
     {

@@ -8,10 +8,7 @@ use rtdb_unit_store::unit_store::UnitStore;
 use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_fold_persisted::{
-    live::StagedWrite,
-    persisted::{ReadKey, ReadSet},
-};
+use rtdb_fold_persisted::persisted::{ReadKey, ReadSet};
 use rtdb_keys::claims::ClaimVerifier;
 use rtdb_value::{
     coord::{Cut as Basis, Version},
@@ -141,8 +138,8 @@ pub enum Dispatched {
     NotYet { retry_after: Duration },
     /// Prefetch these keys at the decision head and call [`dispatch_request`] again.
     NeedReads(BTreeSet<ReadKey>),
-    /// Append the prepared record; `StagedWrite` is what it adds to the live index.
-    Decided(PreparedAppend, Arc<StagedWrite>),
+    /// Append the prepared record, whose staged rows are what it adds to the live index.
+    Decided(PreparedAppend),
     /// The trie-catalog decision for a [`Request::Publication`].
     Publication(PublicationDecision),
 }
@@ -212,7 +209,7 @@ pub fn dispatch_request(
         Resolved::Answered(receipt) => Dispatched::Answered(receipt),
         Resolved::NotYet { retry_after } => Dispatched::NotYet { retry_after },
         Resolved::NeedReads(keys) => Dispatched::NeedReads(keys),
-        Resolved::Decided(prepared, write) => Dispatched::Decided(prepared, write),
+        Resolved::Decided(prepared) => Dispatched::Decided(prepared),
     })
 }
 
@@ -394,7 +391,7 @@ mod tests {
         let put_req = Request::Write(Box::new(put_doc(1, 42)));
         assert_eq!(put_req.kind(), RequestKind::Write);
         let frame1 = Frame::at(Version(1)).granted(crate::transact::GrantedTime { predecessor: None, request: crate::system_time::TimeReq::Observed(10), lead: None }).with_census_moment(Timestamp(10));
-        let Dispatched::Decided(prepared, _) =
+        let Dispatched::Decided(prepared) =
             decide_all(&state, &buffers, &memory, &put_req, DecisionContext::for_write(frame1, Timestamp(10), WriteContext::new(&[], &claims, None)))
                 .await
                 .unwrap()
@@ -457,7 +454,7 @@ mod tests {
 
         // Once lo reaches 1_000 with hi = 1_300, the write commits with t = 1_300 >= hi >= lo >= not_before.
         let ready_frame = Frame::at(Version(1)).granted(crate::transact::GrantedTime { predecessor: None, request: crate::system_time::TimeReq::Observed(1_300), lead: None }).with_census_moment(Timestamp(1_300));
-        let Dispatched::Decided(prepared, _) = decide_all(
+        let Dispatched::Decided(prepared) = decide_all(
             &state,
             &buffers,
             &memory,
@@ -527,7 +524,7 @@ mod tests {
         write.then.catalog.push(CatalogEffect::Declare { table: other.clone(), change: Declaration::Erasable });
         let request = Request::Write(Box::new(write));
         let frame = Frame::at(Version(1)).granted(crate::transact::GrantedTime { predecessor: None, request: crate::system_time::TimeReq::Observed(10), lead: None }).with_census_moment(Timestamp(10));
-        let Dispatched::Decided(prepared, _) =
+        let Dispatched::Decided(prepared) =
             decide_all(&state, &buffers, &memory, &request, DecisionContext::for_write(frame, Timestamp(10), WriteContext::new(&[], &claims, None)))
                 .await
                 .unwrap()
@@ -581,7 +578,7 @@ mod tests {
     ) -> crate::transact::Receipt {
         let claims = NoClaims;
         let frame = Frame::at(Version(position)).granted(crate::transact::GrantedTime { predecessor: state.cut().predecessor_time(), request: crate::system_time::TimeReq::Observed(time), lead: None }).with_census_moment(Timestamp(time)).with_witnessed_upper(Timestamp(time));
-        let Dispatched::Decided(prepared, _) = decide_all(
+        let Dispatched::Decided(prepared) = decide_all(
             state, buffers, memory, &Request::Write(Box::new(write)),
             DecisionContext::for_write(frame, Timestamp(time), WriteContext::new(&[], &claims, None)),
         ).await.unwrap() else {
@@ -636,7 +633,7 @@ mod tests {
         let claims = NoClaims;
         for (position, time, write) in [(1u64, 10i64, first), (2, 20, erase_doc(33, 42))] {
             let frame = Frame::at(Version(position)).granted(crate::transact::GrantedTime { predecessor: leader.cut().predecessor_time(), request: crate::system_time::TimeReq::Observed(time), lead: None }).with_census_moment(Timestamp(time)).with_witnessed_upper(Timestamp(time));
-            let Dispatched::Decided(prepared, _) = decide_all(
+            let Dispatched::Decided(prepared) = decide_all(
                 &leader, &buffers, &memory, &Request::Write(Box::new(write)),
                 DecisionContext::for_write(frame, Timestamp(time), WriteContext::new(&[], &claims, None)),
             ).await.unwrap() else {

@@ -1,10 +1,11 @@
 //! The frames of one acknowledged group beside the decisions they were sealed from, and the rows the group may install.
+//! A decision carries the rows staged from it, so no frame names rows of its own.
 
 #![allow(unexpected_cfgs)]
 
 use super::{Arc, DbHead, Entry, Lsn, Record, StagedBatch, StagedWrite};
 #[cfg(verus_keep_ghost)]
-use vstd::prelude::*;
+use {crate::transact::judged::staged_from, vstd::prelude::*};
 
 /// A writer's staged application and the acknowledged frame it proposes to promote.
 pub struct StagedFrame<'a> {
@@ -12,12 +13,12 @@ pub struct StagedFrame<'a> {
     pub entry: &'a mut Entry<Record>,
     pub charge: u64,
     pub batch: &'a StagedBatch,
-    pub write: &'a StagedWrite,
     pub meta: &'a Arc<DbHead>,
 }
 
 /// The staged rows a group installs: one write for each frame, in frame order. Only [`bound`] forms it, so every frame of
-/// the group, not only its last one, carries exactly the sections its own decision emitted.
+/// the group, not only its last one, carries exactly the sections its own decision emitted, and each write was staged from
+/// that decision.
 pub(crate) struct BoundRows<'a> {
     writes: Vec<&'a StagedWrite>,
 }
@@ -35,8 +36,8 @@ impl<'a> BoundRows<'a> {
     pub(crate) fn as_slice(&self) -> &[&'a StagedWrite] { self.writes.as_slice() }
 }
 
-/// Lends each frame's own staged rows when every frame's entry matches the decision beside it. `matches` compares the
-/// entry's exact sections with those the decision emitted.
+/// Lends each frame's own staged rows when every frame's entry matches the decision beside it and that decision still holds
+/// the rows staged from it. `matches` compares the entry's exact sections with those the decision emitted.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     with Ghost(model): Ghost<spec_fn(StagedBatch, Entry<Record>) -> bool>
     requires
@@ -46,9 +47,10 @@ impl<'a> BoundRows<'a> {
             ==> same == model(*frames@[i].batch, *frames@[i].entry),
     ensures
         out.is_some() == forall|i: int| 0 <= i < frames@.len() ==>
-            model(*(#[trigger] frames@[i]).batch, *frames@[i].entry),
+            (#[trigger] frames@[i]).batch.current() && model(*frames@[i].batch, *frames@[i].entry),
         out matches Some(bound) ==> bound.rows().len() == frames@.len()
-            && forall|i: int| 0 <= i < frames@.len() ==> *(#[trigger] bound.rows()[i]) == *frames@[i].write,
+            && forall|i: int| 0 <= i < frames@.len() ==> *(#[trigger] bound.rows()[i]) == *frames@[i].batch.staged()
+                && staged_from(frames@[i].batch.record(), frames@[i].batch.staged()),
 ))]
 pub(super) fn bound<'a, Matches: Fn(&StagedFrame<'a>) -> bool>(
     frames: &[StagedFrame<'a>], matches: Matches,
@@ -63,8 +65,10 @@ pub(super) fn bound<'a, Matches: Fn(&StagedFrame<'a>) -> bool>(
             forall|j: int, same: bool| 0 <= j < frames@.len()
                 && #[trigger] call_ensures(matches, (&frames@[j],), same)
                 ==> same == model(*frames@[j].batch, *frames@[j].entry),
-            forall|j: int| 0 <= j < i ==> model(*(#[trigger] frames@[j]).batch, *frames@[j].entry),
-            forall|j: int| 0 <= j < i ==> *(#[trigger] writes@[j]) == *frames@[j].write,
+            forall|j: int| 0 <= j < i ==>
+                (#[trigger] frames@[j]).batch.current() && model(*frames@[j].batch, *frames@[j].entry),
+            forall|j: int| 0 <= j < i ==> *(#[trigger] writes@[j]) == *frames@[j].batch.staged()
+                && staged_from(frames@[j].batch.record(), frames@[j].batch.staged()),
         decreases frames@.len() - i,
     ))]
     while i < frames.len() {
@@ -76,7 +80,9 @@ pub(super) fn bound<'a, Matches: Fn(&StagedFrame<'a>) -> bool>(
             assert(same == model(*frames@[i as int].batch, *frames@[i as int].entry));
         }
         if !same { return None; }
-        writes.push(frame.write);
+        let Some(write) = frame.batch.installable() else { return None; };
+        let write: &StagedWrite = write;
+        writes.push(write);
         i += 1;
     }
     Some(BoundRows { writes })

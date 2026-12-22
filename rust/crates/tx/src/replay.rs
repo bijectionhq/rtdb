@@ -45,6 +45,7 @@ use crate::log_entry::{DecodedEntry, RecordLog};
 use rtdb_log::segment_log::{SegmentLog, ScanError, segment_log_error, log_head_regressed, log_record_regressed, log_regressed, next, replay_order};
 
 mod anchor;
+mod batch;
 mod birth;
 mod checkpoint;
 mod charges;
@@ -55,6 +56,7 @@ mod frame_index;
 mod roots;
 mod staged;
 mod visit;
+pub use batch::StagedBatch;
 pub use staged::StagedFrame;
 pub(crate) use staged::BoundRows;
 pub use visit::Replayed;
@@ -186,10 +188,22 @@ pub struct Committed {
     resident_frames: frame_index::Index,
 }
 
-/// An application decision bound to the exact sections it emitted, without retaining a second batch payload.
-pub struct StagedBatch {
-    tx: Arc<ResolvedTransact>,
-    digest: Arc<std::sync::OnceLock<Option<[u8; 32]>>>,
+/// The digest of the exact sections a decision emitted, set once they are encoded. `None` binds it to no entry.
+#[derive(Clone, Default)]
+struct Binding(Arc<std::sync::OnceLock<Option<[u8; 32]>>>);
+
+impl Binding {
+    fn of(digest: Option<[u8; 32]>) -> Self {
+        let binding = Self::default();
+        binding.set(digest);
+        binding
+    }
+
+    fn set(&self, digest: Option<[u8; 32]>) { let _ = self.0.set(digest); }
+
+    fn matches(&self, entry: &rtdb_history::Entry) -> bool {
+        self.0.get().copied().flatten().is_some_and(|digest| Some(digest) == StagedBatch::digest(entry))
+    }
 }
 
 /// A recorded decision with the body its frame carries, made only where a decision is staged or settled.
@@ -198,7 +212,7 @@ pub struct StagedBatch {
 /// encoding and its binding digest may be left to that call, which runs off the writer actor.
 pub struct RecordedDecision {
     held: decided::Decided<Arc<ResolvedTransact>, crate::transact::MetadataSections, rtdb_history::Entry>,
-    digest: Arc<std::sync::OnceLock<Option<[u8; 32]>>>,
+    binding: Binding,
 }
 
 impl RecordedDecision {
@@ -211,29 +225,29 @@ impl RecordedDecision {
 
     /// Encodes a deferred body and publishes its digest for `StagedBatch::matches`, before the frame is sealed.
     pub fn materialize(self) -> Result<Self> {
-        let Self { held, digest } = self;
+        let Self { held, binding } = self;
         let deferred = held.is_deferred();
         let held = held.materialized(
             |tx: &Arc<ResolvedTransact>, sections: &crate::transact::MetadataSections|
                 crate::transact::entry::encode_tx_entry(tx, sections),
         )?;
         if deferred && let Some(body) = held.current() {
-            let _ = digest.set(StagedBatch::digest(body));
+            binding.set(StagedBatch::digest(body));
         }
-        Ok(Self { held, digest })
+        Ok(Self { held, binding })
     }
 
     /// Gives out the body once, with what `state` says of the decision it records.
     pub(crate) fn seal<F>(
         self, state: impl FnOnce(&ResolvedTransact) -> Result<F>,
     ) -> Result<(Self, Option<(F, rtdb_history::Entry)>)> {
-        let Self { held, digest } = self;
+        let Self { held, binding } = self;
         let (sealed, held) = held.seal(|tx: &Arc<ResolvedTransact>| state(tx));
         let sealed = match sealed {
             Some((stated, body)) => Some((stated?, body)),
             None => None,
         };
-        Ok((Self { held, digest }, sealed))
+        Ok((Self { held, binding }, sealed))
     }
 }
 
@@ -242,22 +256,23 @@ impl StagedBatch {
     /// metadata or retirement record is encoded here.
     pub fn from_decision(prepared: PreparedAppend) -> Result<(Self, RecordedDecision)> {
         let defers = prepared.can_defer_entry();
-        let (TransactionRecord::Tx(tx), sections) = prepared.into_parts();
-        let tx = Arc::new(tx);
-        let digest = Arc::new(std::sync::OnceLock::new());
+        let (judged, sections) = prepared.into_parts();
+        let judged = judged.held(|TransactionRecord::Tx(tx)| Arc::new(tx));
+        let tx = Arc::clone(judged.record());
+        let binding = Binding::default();
         let held = if defers {
-            decided::Decided::later(Arc::clone(&tx), sections)
+            decided::Decided::later(tx, sections)
         } else {
             let held = decided::Decided::encoded(
-                Arc::clone(&tx), |tx: &Arc<ResolvedTransact>| crate::transact::entry::encode_tx_entry(tx, &sections),
+                tx, |tx: &Arc<ResolvedTransact>| crate::transact::entry::encode_tx_entry(tx, &sections),
             )?;
-            let _ = digest.set(held.current().and_then(Self::digest));
+            binding.set(held.current().and_then(Self::digest));
             held
         };
-        Ok((Self { tx, digest: Arc::clone(&digest) }, RecordedDecision { held, digest }))
+        Ok((Self::new(judged, binding.clone()), RecordedDecision { held, binding }))
     }
 
-    pub fn transaction(&self) -> &ResolvedTransact { &self.tx }
+    pub fn transaction(&self) -> &ResolvedTransact { self.shared() }
 
     /// Settles the staging this decision's erase releases. Returns the settled decision with the body that records it.
     pub fn settle_erased_staging(
@@ -265,24 +280,23 @@ impl StagedBatch {
     ) -> Result<RecordedDecision> {
         let decision = decision.materialize()?;
         let Some(entry) = decision.body() else { return Err(crate::errors::invalid_record()) };
-        if !Arc::ptr_eq(&self.tx, decision.held.of()) { return Err(crate::errors::invalid_record()); }
-        let mut tx = ResolvedTransact::clone(&self.tx);
+        if !Arc::ptr_eq(self.shared(), decision.held.of()) { return Err(crate::errors::invalid_record()); }
+        let mut tx = ResolvedTransact::clone(self.transaction());
         let metadata = tx.settle_erased_staging(entry, edit)?;
         // An adapter settlement can rewrite receipt evidence after its row was staged.
-        // Only a settlement that preserves that row can renew the binding.
-        let renews = self.matches(entry) && tx.receipt() == self.tx.receipt();
+        // Only a settlement that preserves that row keeps the staged rows and can renew the binding.
+        let kept = tx.receipt() == self.transaction().receipt();
+        let renews = kept && self.matches(entry);
         let held = decided::Decided::encoded(
             Arc::new(tx), |tx: &Arc<ResolvedTransact>| tx.settled_entry(&metadata, entry),
         )?;
-        let digest = Arc::new(std::sync::OnceLock::new());
-        let _ = digest.set(if renews { held.current().and_then(Self::digest) } else { None });
-        self.tx = Arc::clone(held.of());
-        self.digest = Arc::clone(&digest);
-        Ok(RecordedDecision { held, digest })
+        let binding = Binding::of(if renews { held.current().and_then(Self::digest) } else { None });
+        self.settle(Arc::clone(held.of()), kept, binding.clone());
+        Ok(RecordedDecision { held, binding })
     }
 
     fn matches(&self, entry: &rtdb_history::Entry) -> bool {
-        self.digest.get().copied().flatten().is_some_and(|digest| Some(digest) == Self::digest(entry))
+        self.binding().matches(entry)
     }
 
     fn digest(entry: &rtdb_history::Entry) -> Option<[u8; 32]> {
@@ -1707,7 +1721,7 @@ impl Committed {
         for frame in frames.iter() {
             let entry = &*frame.entry;
             let tx = frame.batch.transaction();
-            let Some(version) = tx.receipt().promotion_version(frame.meta.head(), frame.write.predecessor(), predecessor)
+            let Some(version) = tx.receipt().promotion_version(frame.meta.head(), frame.batch.write().predecessor(), predecessor)
                 else { return Ok(None); };
             if let Some(edit) = tx.staging_settlement() {
                 if edit.decision_time().is_some() || &edit.predecessor != staging || edit.next == edit.predecessor {
@@ -1726,7 +1740,7 @@ impl Committed {
             {
                 return Ok(None);
             }
-            predecessor = Some(frame.write.tx_key());
+            predecessor = Some(frame.batch.write().tx_key());
             visited = step;
         }
         let Some(rows) = staged::bound(frames, |frame| frame.batch.matches(&frame.entry.sections)) else { return Ok(None); };

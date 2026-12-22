@@ -45,7 +45,8 @@ mod receipt;
 #[path = "../../../rust/crates/tx/src/family/request/canonical.rs"]
 mod canonical;
 mod transact {
-    pub use crate::{canonical::CanonicalRequest, receipt::Receipt};
+    pub use crate::{canonical::CanonicalRequest, judged, receipt::Receipt};
+    pub type ResolvedTransact = crate::Payload<24>;
 }
 
 #[path = "../../../rust/crates/writer/src/pipeline/writer/stages/binding.rs"]
@@ -115,7 +116,14 @@ mod acknowledged;
 // The paired payloads below are borrowed without inspecting their internals.
 use std::sync::Arc;
 use line::Version;
-type StagedBatch = Payload<12>;
+type Binding = Payload<12>;
+use transact::ResolvedTransact;
+// The one value that holds a record with the rows staged from it, and the batch the pending queue keeps of it.
+#[path = "../../../rust/crates/tx/src/transact/judged.rs"]
+pub mod judged;
+#[path = "../../../rust/crates/tx/src/replay/batch.rs"]
+mod batch;
+use batch::StagedBatch;
 type StagedWrite = Payload<13>;
 type DbHead = Payload<14>;
 type Record = Payload<16>;
@@ -162,8 +170,8 @@ use phase::{SeatEvent, SeatModel, seat_fresh, seat_step};
 mod pipeline;
 use pipeline::{Append, bind_settled};
 
-type InFlight = order::Pending<StagedBatch, Arc<StagedWrite>, Arc<DbHead>>;
-type PendingQueue = order::Queue<StagedBatch, Arc<StagedWrite>, Arc<DbHead>>;
+type InFlight = order::Pending<StagedBatch, Arc<DbHead>>;
+type PendingQueue = order::Queue<StagedBatch, Arc<DbHead>>;
 #[path = "../../../rust/crates/tx/src/replay/staged.rs"]
 mod staged;
 use staged::StagedFrame;
@@ -366,8 +374,8 @@ fn staged_origin<F: Fn() -> Option<canonical::CanonicalRequest>>(
 
 /// Structural actions on the pending deque. A caller that stops before
 /// releasing a checked prefix can leave the queue untouched at that turn.
-enum Turn<B, W, M> {
-    Stage(cut::TimedCut, TxKey, B, W, M),
+enum Turn<B, M> {
+    Stage(cut::TimedCut, TxKey, B, M),
     Probe(TxKey),
     Edit(usize, B, M),
     Checked(usize, line::Version, bool),
@@ -377,28 +385,28 @@ enum Turn<B, W, M> {
 
 /// Exercise the production deque operations over arbitrary finite histories.
 /// No premises on order, cardinality, gaps, or uniqueness of offered cuts.
-fn pending_history<B, W, M, D: Clone, E, F, G>(
-    mut turns: std::collections::VecDeque<Turn<B, W, M>>, mut durable: D, step: F, invalid: G,
+fn pending_history<B, M, D: Clone, E, F, G>(
+    mut turns: std::collections::VecDeque<Turn<B, M>>, mut durable: D, step: F, invalid: G,
 )
-    where F: Fn(D, &order::Pending<B, W, M>) -> Result<adoption::Adopted<D>, E> + Copy,
+    where F: Fn(D, &order::Pending<B, M>) -> Result<adoption::Adopted<D>, E> + Copy,
         G: Fn() -> E + Copy,
     requires
-        forall|state: D, p: order::Pending<B, W, M>| #[trigger] call_requires(step, (state, &p)),
+        forall|state: D, p: order::Pending<B, M>| #[trigger] call_requires(step, (state, &p)),
         call_requires(invalid, ()),
 {
-    let mut q = order::Queue::<B, W, M>::new();
+    let mut q = order::Queue::<B, M>::new();
     while turns.len() > 0
         invariant
             order::ordered(q@), q.indexed(),
-            forall|state: D, p: order::Pending<B, W, M>| #[trigger] call_requires(step, (state, &p)),
+            forall|state: D, p: order::Pending<B, M>| #[trigger] call_requires(step, (state, &p)),
             call_requires(invalid, ()),
         decreases turns.len(),
     {
         let ghost before = q@;
         match turns.pop_front().unwrap() {
-            Turn::Stage(cut, key, batch, write, meta) => {
+            Turn::Stage(cut, key, batch, meta) => {
                 let occupied = q.is_deciding(&key);
-                let next = order::Pending::new(cut, key, batch, write, meta);
+                let next = order::Pending::new(cut, key, batch, meta);
                 let result = order::stage(&mut q, next);
                 assert((result == Err(order::Refused::Occupied)) == occupied);
                 let staged = result.is_ok();
@@ -417,7 +425,7 @@ fn pending_history<B, W, M, D: Clone, E, F, G>(
                     }
                 }
                 assert(!staged ==> q@ == before);
-                assert(staged ==> q@.last().parts() == (key, batch, write, meta));
+                assert(staged ==> q@.last().parts() == (key, batch, meta));
             },
             Turn::Probe(key) => {
                 let found = q.is_deciding(&key);
@@ -436,7 +444,7 @@ fn pending_history<B, W, M, D: Clone, E, F, G>(
                     *b = batch;
                     *m = meta;
                     assert(q@[i as int].parts() ==
-                        (before[i as int].parts().0, batch, before[i as int].parts().2, meta));
+                        (before[i as int].parts().0, batch, meta));
                 }
                 assert(order::names(q@) == order::names(before));
             },
@@ -835,14 +843,16 @@ fn staged_publication<R, Read: Fn(&R) -> (u64, [u8; 32]), I: Fn(&InFlight) -> ap
 
 /// For each write inside a group, not only for its last one, the rows promotion installs at position `p` are the rows of
 /// the record the log acknowledged at `p`. `sealed` relates an entry to the commitment of the record sealed from it,
-/// which `encode_one_captured` supplies. `rows_of` relates staged rows to the decision they were staged from, which the
-/// transaction crate's `stage` supplies. Everything between those two boundaries is decided by the functions called here.
+/// which `encode_one_captured` supplies: its body is `log_entry::encode_continuing` over the entry codec, whose decoding is
+/// `entry::reopen` and `codec::laws::entry_round_trip`. `staged_from` is the contract of the transaction crate's `stage`,
+/// which every decision carries from its construction. Everything between those two boundaries is decided by the functions
+/// called here.
 fn installed_is_acknowledged<R, Read, I, Matches>(
     cut: Cut, observed: u64, frames: Vec<Frame<Append>>, tail: [u8; 32],
     settled: &[R], read: Read, model: Ghost<spec_fn(R) -> (u64, [u8; 32])>,
     q: &PendingQueue, inspect: I, obs: Ghost<promotion::Observation>,
     matches: Matches, same: Ghost<spec_fn(StagedBatch, Entry<Record>) -> bool>,
-    sealed: Ghost<spec_fn(Entry<Record>, [u8; 32]) -> bool>, rows_of: Ghost<spec_fn(StagedWrite, StagedBatch) -> bool>,
+    sealed: Ghost<spec_fn(Entry<Record>, [u8; 32]) -> bool>,
 )
     where
         Read: Fn(&R) -> (u64, [u8; 32]), I: Fn(&InFlight) -> applied::Opening<'_> + Copy,
@@ -853,7 +863,6 @@ fn installed_is_acknowledged<R, Read, I, Matches>(
         forall|row: StagedFrame, yes: bool| #[trigger] call_ensures(matches, (&row,), yes)
             ==> yes == (same@)(*row.batch, *row.entry),
         forall|i: int| 0 <= i < frames@.len() ==> (sealed@)((#[trigger] frames@[i]).write.opened().2, frames@[i].commit),
-        forall|i: int| 0 <= i < q@.len() ==> (rows_of@)(*(#[trigger] q@[i]).parts().2, q@[i].parts().1),
 {
     let acknowledged = #[verus_spec(with model)] bind_settled(cut, Lsn(observed), frames, tail, settled, read);
     let Some(batch) = acknowledged else { return; };
@@ -870,11 +879,12 @@ fn installed_is_acknowledged<R, Read, I, Matches>(
         &&& row.at.0 == record.0
         &&& (sealed@)(*row.entry, record.1)
         &&& (same@)(*row.batch, *row.entry)
-        &&& (rows_of@)(*(#[trigger] writes@[i]), *row.batch)
+        &&& *(#[trigger] writes@[i]) == *row.batch.staged()
+        &&& judged::staged_from(row.batch.record(), row.batch.staged())
     } by {
         assert(obs@.paired(q@[i], frames@[i], rows@[i]));
         assert((model@)(settled@[i]) == (frames@[i].write.opened().0.0, frames@[i].commit));
-        assert(*writes@[i] == *rows@[i].write);
+        assert(*writes@[i] == *rows@[i].batch.staged());
     }
 }
 
