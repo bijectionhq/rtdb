@@ -1611,16 +1611,15 @@ impl Spec {
     }
 
     fn equal_keys(&self, build: &Key<'_>, probe: &Key<'_>, equality: Option<&rtdb_budget::allocation::AllocationScope>) -> Result<bool> {
-        let mut unknown = false;
+        let mut equal = Some(true);
         for (index, build_first) in self.order.iter().enumerate() {
             let (left, right) = if *build_first { (build, probe) } else { (probe, build) };
-            match left.equal_at(right, index, self.key_null_equality(), self.work.as_ref(), equality)? {
-                None => unknown = true,
-                Some(false) => return Ok(false),
-                Some(true) => {}
+            equal = rtdb_value::truth::and(equal, left.equal_at(right, index, self.key_null_equality(), self.work.as_ref(), equality)?);
+            if equal == Some(false) {
+                break;
             }
         }
-        Ok(!unknown)
+        Ok(equal == Some(true))
     }
 }
 

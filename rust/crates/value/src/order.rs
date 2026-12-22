@@ -423,32 +423,30 @@ impl<'a> OrderKey<'a> {
                 if a.len() != b.len() {
                     return Some(false);
                 }
-                let mut unknown = false;
+                let mut equal = Some(true);
                 for (x, y) in a.iter().zip(b.iter()) {
-                    match x.sql_eq(y) {
-                        Some(false) => return Some(false),
-                        None => unknown = true,
-                        Some(true) => {}
+                    equal = crate::truth::and(equal, x.sql_eq(y));
+                    if equal == Some(false) {
+                        return equal;
                     }
                 }
-                if unknown { None } else { Some(true) }
+                equal
             }
             (Self::Struct(a), Self::Struct(b)) => {
                 if a.len() != b.len() {
                     return Some(false);
                 }
-                let mut unknown = false;
+                let mut equal = Some(true);
                 for ((ka, va), (kb, vb)) in a.iter().zip(b.iter()) {
                     if ka != kb {
                         return Some(false);
                     }
-                    match va.sql_eq(vb) {
-                        Some(false) => return Some(false),
-                        None => unknown = true,
-                        Some(true) => {}
+                    equal = crate::truth::and(equal, va.sql_eq(vb));
+                    if equal == Some(false) {
+                        return equal;
                     }
                 }
-                if unknown { None } else { Some(true) }
+                equal
             }
             (Self::Local(local), Self::Instant(instant)) | (Self::Instant(instant), Self::Local(local)) =>
                 Some(local.instant == *instant),

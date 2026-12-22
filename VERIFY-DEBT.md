@@ -2224,3 +2224,5 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(sql-ident): parse a qualified name as the inverse of quote_ident, and delete the unused lexicon predicates.
   Owes `cargo test --locked -p rtdb-sql-ident` (`a_quoted_qualified_name_parses_back_to_its_parts`) and `-p rtdb-lang`. Nothing was compiled or run.
   The round trip is tested on cases, not proved.
+- refactor(query): fold nested SQL equality and `= ANY` through rtdb_value::truth.
+  Owes `cargo test --locked -p rtdb-value order -p rtdb-lang -p rtdb-query-operators batch_join`. Nothing was compiled or run.

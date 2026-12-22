@@ -446,15 +446,14 @@ pub(crate) fn sql_eq_values(left: &Value, right: &Value, zone: rtdb_value::zone:
     if let (Value::List(left) | Value::FixedSizeList(left), Value::List(right) | Value::FixedSizeList(right)) = (left, right) {
         let (left, right) = (left.view(), right.view());
         if left.len() != right.len() { return Ok(Some(false)); }
-        let mut unknown = false;
+        let mut equal = Some(true);
         for (left, right) in left.iter().zip(right.iter()) {
-            match sql_eq_values(left.as_ref(), right.as_ref(), zone)? {
-                Some(false) => return Ok(Some(false)),
-                None => unknown = true,
-                Some(true) => {},
+            equal = rtdb_value::truth::and(equal, sql_eq_values(left.as_ref(), right.as_ref(), zone)?);
+            if equal == Some(false) {
+                break;
             }
         }
-        return Ok((!unknown).then_some(true));
+        return Ok(equal);
     }
     let ka = OrderKey::from_value(left, zone)?;
     let kb = OrderKey::from_value(right, zone)?;

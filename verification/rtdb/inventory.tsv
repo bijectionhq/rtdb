@@ -9,6 +9,9 @@ rust/crates/database/src/feeds/adapter_read.rs	ordered_selection	verus	keep	r-w4
 rust/crates/eval/src/run.rs	three_valued	verus	keep	r-w4-query	RTDB.Query.Relational conj/disj/neg (link three_valued)	design	active
 rust/crates/fold-persisted/src/index/sql.rs	ordered_selection	verus	keep	r-w4-query	caller of the ordered_selection contracts (RTDB.Repr.Heap; RTDB.Query.Relational index_scan_exact)	design	active
 rust/crates/format/src/ordered_index_key.rs	ordered_selection	verus	keep	r-w4-query	caller of the ordered_selection contracts (RTDB.Repr.Heap; RTDB.Query.Relational index_scan_exact)	design	active
+rust/crates/lang/src/functions/comparison.rs	three_valued	verus	keep	r-w4-query	RTDB.Query.Relational conj/disj/neg (link three_valued)	design	active
+rust/crates/lang/src/value_ops.rs	three_valued	verus	keep	r-w4-query	RTDB.Query.Relational conj/disj/neg (link three_valued)	design	active
+rust/crates/query-operators/src/batch_join.rs	three_valued	verus	keep	r-w4-query	RTDB.Query.Relational conj/disj/neg (link three_valued)	design	active
 rust/crates/query-operators/src/vectorized_filter.rs	three_valued	verus	keep	r-w4-query	RTDB.Query.Relational conj/disj/neg (link three_valued)	design	active
 rust/crates/sql-indexes/src/ordered.rs	ordered_selection	verus	keep	r-w4-query	caller of the ordered_selection contracts (RTDB.Repr.Heap; RTDB.Query.Relational index_scan_exact)	design	active
 rust/crates/trust/src/authorization/decision.rs	capability_admission	verus	keep	eg-w8-access	Exact birth, rights and monotone grant observation [rtdb-trust]	design	active
@@ -18,6 +21,7 @@ rust/crates/typed/src/read.rs	ordered_selection	verus	keep	r-w4-query	caller of 
 rust/crates/typed/src/recorded_answer.rs	ordered_selection	verus	keep	r-w4-query	caller of the ordered_selection contracts (RTDB.Repr.Heap; RTDB.Query.Relational index_scan_exact)	design	active
 rust/crates/typed/src/seek.rs	ordered_selection	verus	keep	r-w4-query	caller of the ordered_selection contracts (RTDB.Repr.Heap; RTDB.Query.Relational index_scan_exact)	design	active
 rust/crates/value/src/index_key.rs	ordered_selection	verus	keep	r-w4-query	caller of the ordered_selection contracts (RTDB.Repr.Heap; RTDB.Query.Relational index_scan_exact)	design	active
+rust/crates/value/src/order.rs	three_valued	verus	keep	r-w4-query	RTDB.Query.Relational conj/disj/neg (link three_valued)	design	active
 rust/crates/value/src/truth.rs	three_valued	verus	keep	r-w4-query	RTDB.Query.Relational conj/disj/neg (link three_valued)	design	active
 verification/rtdb/RTDB/Cell/Membership.lean	-	lean	keep	pass-C	Membership lookup preserves verified positives and requires fresh complete coverage for absence; control registration replaces an expired lease under an absent tag	design	active
 rust/crates/crypt/src/aad.rs	retained_watch_journal	verus	retire	r-w7-erase	commissioned record envelope removed with commissioning at cb96929919 with no successor; last baseline at 58340013f4	design	retired

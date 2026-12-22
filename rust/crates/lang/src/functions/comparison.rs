@@ -505,19 +505,19 @@ pub fn defs() -> Vec<FunctionDef> {
                     if items.is_empty() { return Ok(Value::Bool(false)); }
                     if is_null(needle) { return Ok(Value::Null); }
                     let key = OrderKey::from_value(needle, ctx.timezone)?;
-                    let mut saw_unknown = false;
+                    let mut found = Some(false);
                     for item in items.iter() {
-                        if is_null(&item) {
-                            saw_unknown = true;
-                            continue;
-                        }
-                        match key.sql_eq(&OrderKey::from_value(&item, ctx.timezone)?) {
-                            Some(true) => return Ok(Value::Bool(true)),
-                            Some(false) => {},
-                            None => saw_unknown = true,
+                        let equal = if is_null(&item) {
+                            None
+                        } else {
+                            key.sql_eq(&OrderKey::from_value(&item, ctx.timezone)?)
+                        };
+                        found = rtdb_value::truth::or(found, equal);
+                        if found == Some(true) {
+                            break;
                         }
                     }
-                    Ok(if saw_unknown { Value::Null } else { Value::Bool(false) })
+                    Ok(found.map_or(Value::Null, Value::Bool))
                 }),
                 volatility: Volatility::Immutable,
             }]),
