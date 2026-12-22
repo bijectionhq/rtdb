@@ -1800,6 +1800,9 @@ guarantee BoundedResources {
 -- When each log action determines its own required requests, any two legal deployments with the same preceding action prefix agree on node states, pending requests and the proposal counter (Compose.Run.process_prefix).
 -- A certified checkpoint inside the retained interval and a clean forward replay through a bounded head suffice. Each is necessary.
 -- The new boot appends exactly one inquiry after all outstanding requests. Other nodes, the log, the store and the proposal counter remain unchanged.
+-- On the served keeper a sample consumes one matching pending head request, including the seen epoch (Reacquisition.sample_iff).
+-- At a fixed keeper epoch and head, silence or the issuing session, applied position and invocation determine exactly the head observations (ControlReplay.head_equivalence).
+-- Every head reply in a run traces back to that boot's replica inquiry and an intervening keeper sample (Reacquisition.head_source). The sample alone conveys no linearizable read.
 -- A successful inquiry can target an earlier head. Installation.current_afterBoot exposes its snapshot on this node only for the new session at the journal head.
 -- Installation.load_afterRestart and resume_atCursor return the same checkpoint and replay states on a supplied opening and an exactly sized, decodable page for that boot.
 -- The caller still owes the certificate and the correspondence of delivered records to the selected suffix. ControlReplay.served_boot_iff discharges replay admissibility at the elected keeper's current head.

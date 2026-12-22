@@ -11,15 +11,20 @@ RG-469, RG-920, RG-923.
 Recovery to live admission on one served keeper.
 The storage backend is the keeper itself.
 Its log steps are the keeper's own `Steps`, which keep every served record
-below the served head, or the answer to exactly one outstanding claim request.
+below the served head, or the answer to one outstanding head or claim request.
 The journal is `ControlReplay.journal` of the current keeper state.
-Its observations are derived, never supplied: a head reply reports the
-keeper's register epoch and served head (`ControlReplay.headReplies`), and a
+A head reply reports the keeper's register epoch and served head (`ControlReplay.headReplies`), and a
 claim reply exists exactly when `SuccessorClaim.replyAt` routes the leased
 seat back to the issuing session.
 
-From a restarted follower at the served head the path is fixed:
-observe the head, claim the next epoch with the head as handoff, let the
+The keeper consumes the head inquiry before the replica observes its
+reply. The issuing boot, applied position and invocation come from that
+call. The sample can be lost. An unchanged head and version can repeat a
+sample, but cannot attribute it to another call. These are observations
+for writer acquisition. Certifying a linearizable read needs stronger evidence.
+
+From a restarted follower at the served head, sample the head, observe
+the reply, claim the next epoch with the head as handoff, let the
 keeper open the fenced successor (`SuccessorClaim.next_issued`) and consume
 the claim, accept the routed reply, install the epoch in the ledger by CAS
 and apply the installation.
@@ -48,6 +53,7 @@ open _root_.Logkeeper.Ideal (Steps Agree history Reachable ChainInjective)
 open _root_.Logkeeper.Ideal.Export (WriterFaithfulTenure)
 open _root_.Logkeeper.HotPublication (nextState Opened)
 open Database (Journal Observation Replica Command)
+open ControlReplay (HeadCall)
 
 variable {V W X D : Type}
 
@@ -120,7 +126,8 @@ theorem carries {b c : Backend V} {s : State b} {log : c.State} {db : DatabaseId
 /-! ## The keeper as storage backend -/
 
 /-- A served keeper. The floor and head bound the served journal; the route
-and seat are the authenticated register scope of the last answered claim. -/
+and seat are the authenticated register scope of the last answered claim.
+A head sample is local to this database and its current version and head. -/
 structure Served (V W X : Type) where
   keeper : ControlReplay.Keeper V W X
   floor : Nat
@@ -128,6 +135,7 @@ structure Served (V W X : Type) where
   le : floor ≤ head
   routed : Nat → W → Option Request
   seat : Option ((Nat × W) × Nat)
+  sample : Option HeadCall
 
 variable [DecidableEq W]
 
@@ -136,7 +144,7 @@ def observed (s : Served V W X) (db : DatabaseId) : SessionId → Observation �
   | id, .claimed e cover p =>
       ∃ guard, SuccessorClaim.replyAt s.keeper s.routed s.seat = some (db, id, guard, .claimed e cover p)
   | id, .head e position atRequest linearizable invocation =>
-      ControlReplay.headReplies s.keeper.ver s.head id
+      ControlReplay.headReplies s.keeper.ver s.head s.sample id
         (.head e position atRequest linearizable invocation)
   | _, .readBack .. => False
 
@@ -157,26 +165,32 @@ theorem journal_self_eq (s : Served V W X) (db : DatabaseId) (recovery : Nat) :
 inductive Move where
   /-- Keeper progress that answers no request. -/
   | keeper
-  /-- The keeper opens a seat for exactly this outstanding claim. -/
+  /-- Sample the head or open a seat for exactly this pending call. -/
   | answer (request : Request)
 
-inductive Moves (H : D → Database.Slot V → D) (d0 : D) :
+inductive Moves (H : D → Database.Slot V → D) (d0 : D) (db : DatabaseId) :
     Served V W X → Move → Served V W X → Prop where
   | keeper {s t : Served V W X} :
       Steps H d0 s.keeper t.keeper → s.floor ≤ t.floor → s.head ≤ t.head →
       Agree (history t.keeper) (history s.keeper) s.head →
-      t.routed = s.routed → t.seat = s.seat → Moves H d0 s .keeper t
+      t.routed = s.routed → t.seat = s.seat →
+      (t.sample = none ∨ t.sample = s.sample ∧ t.keeper.ver = s.keeper.ver ∧ t.head = s.head) →
+      Moves H d0 db s .keeper t
+  | sample (s : Served V W X) (id : SessionId) (seen applied invocation : Nat) :
+      Moves H d0 db s (.answer ⟨db, id, .head seen applied invocation⟩)
+        { s with sample := some ⟨id, applied, invocation⟩ }
   | answer {s t : Served V W X} {request : Request} {turn : SuccessorClaim.Turn}
       {delivery : SuccessorClaim.Delivery} {T key epoch cover proposal : Nat} {writer : W}
       {guard : Writer.Guard} :
       Steps H d0 s.keeper t.keeper →
+      request.database = db → t.sample = none →
       SuccessorClaim.Won t.keeper turn delivery [request] T key writer request.database
         request.issuer guard epoch cover proposal →
       t.routed = SuccessorClaim.routedCall delivery turn.nonce key [request] writer →
       t.seat = turn.seat T writer (SuccessorClaim.recipient delivery turn.nonce key [request] T) →
       t.floor = s.floor → t.head = s.head →
       Agree (history t.keeper) (history s.keeper) s.head →
-      Moves H d0 s (.answer request) t
+      Moves H d0 db s (.answer request) t
 
 /-- The served keeper after answering one claim: the keeper is the opened
 successor, the bounds are unchanged and the route and seat are the scoped
@@ -185,15 +199,16 @@ abbrev answered (s : Served V W X) (u : ControlReplay.Keeper V W X) (turn : Succ
     (delivery : SuccessorClaim.Delivery) (key : Nat) (writer : W) (T : Nat) (request : Request) :
     Served V W X :=
   ⟨u, s.floor, s.head, s.le, SuccessorClaim.routedCall delivery turn.nonce key [request] writer,
-    turn.seat T writer (SuccessorClaim.recipient delivery turn.nonce key [request] T)⟩
+    turn.seat T writer (SuccessorClaim.recipient delivery turn.nonce key [request] T), none⟩
 
 def backend (W X : Type) [DecidableEq W] (H : D → Database.Slot V → D) (d0 : D)
     (db : DatabaseId) (recovery : Nat) : Backend V where
   State := Served V W X
   Action := Move
-  machine := ⟨fun s => Reachable H d0 s.keeper ∧ s.seat = none, Moves H d0⟩
+  machine := ⟨fun s => Reachable H d0 s.keeper ∧ s.seat = none ∧ s.sample = none, Moves H d0 db⟩
   idle := Move.keeper
   stutter := fun _ => Moves.keeper Steps.refl (Nat.le_refl _) (Nat.le_refl _) (fun _ _ _ => rfl) rfl rfl
+    (.inr ⟨rfl, rfl, rfl⟩)
   requires := fun _ move _ => match move with
     | Move.keeper => []
     | Move.answer request => [request]
@@ -211,8 +226,119 @@ theorem keeper_next {s : State (backend W X H d0 db recovery)} {t : Served V W X
     (steps : Steps H d0 s.log.keeper t.keeper) (floor : s.log.floor ≤ t.floor)
     (head : s.log.head ≤ t.head) (agree : Agree (history t.keeper) (history s.log.keeper) s.log.head)
     (routed : t.routed = s.log.routed) (seat : t.seat = s.log.seat) :
-    Next s (.log Move.keeper) { s with log := t } :=
-  .log (Moves.keeper steps floor head agree routed seat) rfl
+    Next s (.log Move.keeper) { s with log := { t with sample := none } } :=
+  .log (Moves.keeper steps floor head agree routed seat (.inl rfl)) rfl
+
+/-- Consume one exact pending inquiry and project away its seen
+epoch. This is a keeper step, separate from the replica's observation.
+A later sample may supersede this one before it is heard. -/
+def sampled (s : State (backend W X H d0 db recovery)) (c : HeadCall) (seen : Nat) :
+    State (backend W X H d0 db recovery) :=
+  { s with log := { s.log with sample := some c }, pending := s.pending.erase (c.request db seen) }
+
+theorem sample_iff {s t : State (backend W X H d0 db recovery)} (c : HeadCall) (seen : Nat) :
+    Next s (.log (Move.answer (c.request db seen))) t ↔
+      c.request db seen ∈ s.pending ∧ t = sampled s c seen := by
+  constructor
+  · intro step
+    have present : c.request db seen ∈ s.pending :=
+      step.required_pending (List.mem_singleton_self _)
+    refine ⟨present, ?_⟩
+    cases step with
+    | log move consumed =>
+      change Moves H d0 db s.log (.answer (c.request db seen)) _ at move
+      simp [backend, Request.consume, present] at consumed
+      cases consumed
+      cases move with
+      | sample => rfl
+      | answer _ _ _ won _ _ _ _ _ =>
+        have impossible := List.singleton_inj.mp won.issued
+        cases impossible
+  · rintro ⟨present, rfl⟩
+    refine .log (Moves.sample _ _ _ _ _) ?_
+    change Request.consume s.pending [c.request db seen] = some (s.pending.erase (c.request db seen))
+    simp [Request.consume, present]
+
+/-- A step may keep a sample only with its original version and head,
+or obtain a new one by consuming the exact inquiry. -/
+theorem sample_source {s t : State (backend W X H d0 db recovery)}
+    {a : Action (backend W X H d0 db recovery)} {c : HeadCall}
+    (step : Next s a t) (got : t.log.sample = some c) :
+    (s.log.sample = some c ∧ t.log.keeper.ver = s.log.keeper.ver ∧ t.log.head = s.log.head) ∨
+    ∃ seen, a = .log (Move.answer (c.request db seen)) ∧ c.request db seen ∈ s.pending ∧
+      t = sampled s c seen := by
+  have original := step
+  cases step with
+  | @log act log pending move consumed =>
+    change Moves H d0 db s.log act log at move
+    change log.sample = some c at got
+    cases move with
+    | keeper _ _ _ _ _ _ keeps =>
+      rcases keeps with none | ⟨prior, epoch, head⟩
+      · rw [none] at got; cases got
+      · exact .inl ⟨prior.symm.trans got, epoch, head⟩
+    | answer _ _ cleared _ _ _ _ _ _ =>
+      rw [cleared] at got
+      cases got
+    | sample _ seen _ _ =>
+      have key := Option.some.inj got
+      subst c
+      exact .inr ⟨seen, rfl, (sample_iff _ seen).mp original⟩
+  | _ => exact .inl ⟨got, rfl, rfl⟩
+
+/-- A sample in a running deployment is preceded by both a replica
+emission and a keeper action. The reported epoch and head still match
+that action, even across arbitrary intervening steps. -/
+theorem sampled_earlier (run : Run (machine (backend W X H d0 db recovery)))
+    {time : Nat} {c : HeadCall} (got : (run.state time).log.sample = some c) :
+    ∃ served < time, ∃ seen,
+      run.action served = .log (Move.answer (c.request db seen)) ∧
+      (run.state time).log.keeper.ver = (run.state served).log.keeper.ver ∧
+      (run.state time).log.head = (run.state served).log.head ∧
+      ∃ sent < served, c.request db seen ∈ emitted (run.state sent) (run.action sent) := by
+  induction time with
+  | zero =>
+    have empty : (run.state 0).log.sample = none := run.initial.1.2.2
+    rw [empty] at got
+    cases got
+  | succ time ih =>
+    rcases sample_source (run.next time) got with ⟨same, epoch, head⟩ | ⟨seen, action, pending, eq⟩
+    · obtain ⟨j, before, previous, label, oldEpoch, oldHead, sent⟩ := ih same
+      exact ⟨j, Nat.lt_succ_of_lt before, previous, label, epoch.trans oldEpoch,
+        head.trans oldHead, sent⟩
+    · refine ⟨time, Nat.lt_succ_self _, seen, action, ?_, ?_,
+        pending_previously_emitted run pending⟩ <;> rw [eq] <;> rfl
+
+/-- For any accepted head reply recover the matching running session,
+emission time and keeper sample. A stale boot or a different applied
+position cannot substitute its request. -/
+theorem head_source (run : Run (machine (backend W X H d0 db recovery)))
+    {time n epoch position applied invocation : Nat} {linearizable : Bool}
+    (label : run.action time = .replica db n
+      (.reply (.head epoch position applied linearizable invocation))) :
+    linearizable = false ∧
+    ∃ k rs, (run.state time).nodes n = .running k rs ∧ invocation < (rs db).nextHead ∧
+      ∃ served < time, ∃ seen,
+        let request : Request := ⟨db, ⟨n, k⟩, .head seen applied invocation⟩
+        run.action served = .log (Move.answer request) ∧
+        epoch = (run.state served).log.keeper.ver ∧ position = (run.state served).log.head ∧
+        ∃ sent < served, run.action sent = .replica db n .head ∧
+          ∃ source, (run.state sent).nodes n = .running k source ∧
+            seen = (source db).writer.seen ∧ applied = (source db).writer.applied ∧
+            invocation = (source db).nextHead := by
+  have step := run.next time
+  rw [label] at step
+  generalize run.state (time + 1) = t at step
+  cases step with
+  | replica running ok _ =>
+    have confirmed := ok.2
+    rw [observed_backend (H := H) (d0 := d0) (db := db) (recovery := recovery)
+      (run.state time).log] at confirmed
+    obtain ⟨epoch, position, weak, sampled⟩ := confirmed
+    obtain ⟨i, earlier, seen, action, before, head, issued⟩ := sampled_earlier run sampled
+    obtain ⟨sent, beforeSample, sentCall⟩ := issued
+    exact ⟨weak, _, _, running, ok.1, i, earlier, seen, action, epoch.trans before,
+      position.trans head, sent, beforeSample, emitted_head_iff.mp sentCall⟩
 
 /-! ## The replica along the reacquisition -/
 
@@ -317,12 +443,12 @@ theorem stale_boot (s : Served V W X) (db : DatabaseId) (recovery : Nat) {db' : 
 
 /-! ## Reacquisition -/
 
-/-- From a restarted follower at the served head `E`, the six actual
+/-- From a restarted follower at the served head `E`, the seven actual
 deployment steps that reacquire a writable seat. The keeper's register epoch
 is read from the head reply, the claim is the replica's own emission, the
 keeper answers it with the fenced successor of `SuccessorClaim.next_issued`,
 the reply is routed to this boot by the delivered key, and the ledger CAS
-installs the epoch. Every outstanding request other than the claim is kept.
+installs the epoch. Only the exact head inquiry and the new claim are consumed.
 
 Premises that remain explicit: the keeper's fence input, a fresh segment
 and key, register room (which is also the writer's epoch bound,
@@ -334,6 +460,7 @@ theorem reacquire {s : State (backend W X H d0 db recovery)} {n k : Nat}
     {rs : DatabaseId → Replica} {S q T E capacity : Nat} {writer : W} {key : X}
     {guard : Writer.Guard} {cur : Ledger} {ep : Option Nat} {image : Reclaim.State}
     (live : s.nodes n = .running k rs) (ready : rs db = follower E) (ends : s.log.head = E)
+    (asked : Request.mk db ⟨n, k⟩ (.head 0 E 0) ∈ s.pending)
     (inj : ChainInjective H) (h : _root_.Logkeeper.Ideal.RepeatedFence.Input H d0 s.log.keeper S q E)
     (fresh : s.log.keeper.gen T = none) (absent : s.log.keeper.keys T = .absent)
     (draw : key ∉ s.log.keeper.drawn) (room : s.log.keeper.ver < _root_.Logkeeper.HeadAnnex.lastVersion)
@@ -348,8 +475,9 @@ theorem reacquire {s : State (backend W X H d0 db recovery)} {n k : Nat}
     (ledger : s.store.ledgers db = some cur)
     (installs : Reclaim.apply cur.image ep (.install (s.log.keeper.ver + 1)) = .ok image)
     (confirmed : Reclaim.Installed image (s.log.keeper.ver + 1)) :
-    ∃ s1 s2 s3 s4 s5 t,
-      Next s (.replica db n (.reply (.head s.log.keeper.ver E E false 0))) s1 ∧
+    ∃ v s1 s2 s3 s4 s5 t,
+      Next s (.log (Move.answer ⟨db, ⟨n, k⟩, .head 0 E 0⟩)) v ∧
+      Next v (.replica db n (.reply (.head s.log.keeper.ver E E false 0))) s1 ∧
       Next s1 (.replica db n (.claim guard (some E))) s2 ∧
       emitted s1 (.replica db n (.claim guard (some E))) =
         [⟨db, ⟨n, k⟩, .claim (s.log.keeper.ver + 1) guard s.nextProposal⟩] ∧
@@ -363,26 +491,33 @@ theorem reacquire {s : State (backend W X H d0 db recovery)} {n k : Nat}
       SuccessorClaim.Won t.log.keeper turn delivery
         [⟨db, ⟨n, k⟩, .claim (s.log.keeper.ver + 1) guard s.nextProposal⟩] T (wf.writerKey writer)
         writer db ⟨n, k⟩ guard (s.log.keeper.ver + 1) E s.nextProposal ∧
-      t.log.head = E ∧ t.pending = s.pending ∧ t.nextProposal = s.nextProposal + 1 ∧
+      t.log.head = E ∧ t.pending = s.pending.erase ⟨db, ⟨n, k⟩, .head 0 E 0⟩ ∧
+      t.nextProposal = s.nextProposal + 1 ∧
       t.store.ledgers db = some ⟨cur.version + 1, image⟩ ∧
       ∃ rs', t.nodes n = .running k rs' ∧ rs' db = seated s.log.keeper.ver E s.nextProposal := by
-  -- 1. The head reply, derived from the served keeper.
+  -- 1. Sample exactly the follower's pending request.
+  let call : HeadCall := ⟨⟨n, k⟩, E, 0⟩
+  let v := sampled s call 0
+  have next0 : Next s (.log (Move.answer (call.request db 0))) v :=
+    (sample_iff call 0).mpr ⟨asked, rfl⟩
+  have live' : v.nodes n = .running k rs := live
+  -- 2. Observe the sampled reply.
   have ok1 : (Command.reply (.head s.log.keeper.ver E E false 0)).allows
-      ((backend W X H d0 db recovery).journal s.log db) (s.store.ledgers db) ⟨n, k⟩ (rs db) := by
+      ((backend W X H d0 db recovery).journal v.log db) (v.store.ledgers db) ⟨n, k⟩ (rs db) := by
     rw [ready]
     refine ⟨Nat.zero_lt_one, ?_⟩
-    rw [observed_backend (H := H) (d0 := d0) (db := db) (recovery := recovery) s.log]
-    exact ⟨rfl, ends.symm⟩
+    rw [observed_backend (H := H) (d0 := d0) (db := db) (recovery := recovery) v.log]
+    exact ⟨rfl, ends.symm, rfl, rfl⟩
   have step1 : (Command.reply (.head s.log.keeper.ver E E false 0)).step (rs db) s.nextProposal =
       (informed s.log.keeper.ver E, []) := by
     rw [ready]
     exact observe_step s.log.keeper.ver E s.nextProposal
   obtain ⟨s1, next1, nodes1, pending1, proposal1, log1, store1⟩ :=
-    replica_next live ok1 step1 (by simp)
+    replica_next live' ok1 step1 (by simp)
   have p1 : s1.nextProposal = s.nextProposal := by
     rw [proposal1]
-    simp
-  -- 2. The replica's own claim at the next epoch, with the head as handoff.
+    simp [v, sampled]
+  -- 3. The replica's own claim at the next epoch, with the head as handoff.
   have step2 : (Command.claim guard (some E)).step (update rs db (informed s.log.keeper.ver E) db)
       s1.nextProposal = (claiming s.log.keeper.ver E s.nextProposal,
         [.claim (s.log.keeper.ver + 1) guard s.nextProposal]) := by
@@ -396,33 +531,33 @@ theorem reacquire {s : State (backend W X H d0 db recovery)} {n k : Nat}
     simp only [emitted, nodes1]
     rw [step2]
     rfl
-  -- 3. The keeper opens the fenced successor and consumes exactly this claim.
+  -- 4. The keeper opens the fenced successor and consumes exactly this claim.
   obtain ⟨steps, opened, won⟩ := SuccessorClaim.next_issued capacity writer key inj h fresh absent
     draw room wf current issued turn delivery seen delivered
   rw [issued] at won
-  have move : Moves H d0 s2.log
+  have move : Moves H d0 db s2.log
       (Move.answer ⟨db, ⟨n, k⟩, .claim (s.log.keeper.ver + 1) guard s.nextProposal⟩)
       (answered s.log (nextState s.log.keeper S q T E capacity writer key) turn delivery
         (wf.writerKey writer) writer T ⟨db, ⟨n, k⟩, .claim (s.log.keeper.ver + 1) guard s.nextProposal⟩) := by
     rw [log2, log1]
-    exact Moves.answer steps won rfl rfl rfl rfl keeps
+    exact Moves.answer steps rfl rfl won rfl rfl rfl rfl keeps
   have consumed : Request.consume s2.pending
-      [⟨db, ⟨n, k⟩, .claim (s.log.keeper.ver + 1) guard s.nextProposal⟩] = some s.pending := by
+      [⟨db, ⟨n, k⟩, .claim (s.log.keeper.ver + 1) guard s.nextProposal⟩] = some v.pending := by
     have queue : s2.pending =
-        s.pending ++ [⟨db, ⟨n, k⟩, .claim (s.log.keeper.ver + 1) guard s.nextProposal⟩] := by
+        v.pending ++ [⟨db, ⟨n, k⟩, .claim (s.log.keeper.ver + 1) guard s.nextProposal⟩] := by
       rw [pending2, pending1]
       simp
     rw [queue]
-    exact Request.consume_fresh s.pending _ unique
+    exact Request.consume_fresh v.pending _ (fun h => unique (List.erase_subset h))
   obtain ⟨s3, next3, log3, nodes3, store3, pending3, proposal3⟩ :
       ∃ s3 : State (backend W X H d0 db recovery),
         Next s2 (.log (Move.answer ⟨db, ⟨n, k⟩, .claim (s.log.keeper.ver + 1) guard s.nextProposal⟩)) s3 ∧
         s3.log = answered s.log (nextState s.log.keeper S q T E capacity writer key) turn delivery
           (wf.writerKey writer) writer T ⟨db, ⟨n, k⟩, .claim (s.log.keeper.ver + 1) guard s.nextProposal⟩ ∧
-        s3.nodes = s2.nodes ∧ s3.store = s2.store ∧ s3.pending = s.pending ∧
+        s3.nodes = s2.nodes ∧ s3.store = s2.store ∧ s3.pending = v.pending ∧
         s3.nextProposal = s2.nextProposal :=
     ⟨_, .log move consumed, rfl, rfl, rfl, rfl, rfl⟩
-  -- 4. The routed reply reaches this boot and matches its ballot.
+  -- 5. The routed reply reaches this boot and matches its ballot.
   have nodes3' : s3.nodes n = .running k (update (update rs db (informed s.log.keeper.ver E)) db
       (claiming s.log.keeper.ver E s.nextProposal)) := by
     rw [nodes3]
@@ -443,7 +578,7 @@ theorem reacquire {s : State (backend W X H d0 db recovery)} {n k : Nat}
     exact claimed_step s.log.keeper.ver E s.nextProposal _
   obtain ⟨s4, next4, nodes4, pending4, proposal4, log4, store4⟩ :=
     replica_next nodes3' ok4 step4 (by simp)
-  -- 5. The ledger CAS installs the epoch.
+  -- 6. The ledger CAS installs the epoch.
   have l4 : s4.store.ledgers db = some cur := by
     rw [store4, store3, store2, store1]
     exact ledger
@@ -464,7 +599,7 @@ theorem reacquire {s : State (backend W X H d0 db recovery)} {n k : Nat}
         s5.nodes = s4.nodes ∧ s5.store.ledgers db = some ⟨cur.version + 1, image⟩ ∧
         s5.log = s4.log ∧ s5.pending = s4.pending ∧ s5.nextProposal = s4.nextProposal :=
     ⟨_, Next.ledger nodes4 allowed5 cas, rfl, by simp [Store.updateLedger], rfl, rfl, rfl⟩
-  -- 6. Applying the installation makes the seat writable at the head.
+  -- 7. Applying the installation makes the seat writable at the head.
   have nodes5' : s5.nodes n = .running k (update (update (update rs db (informed s.log.keeper.ver E))
       db (claiming s.log.keeper.ver E s.nextProposal)) db
       (installing s.log.keeper.ver E s.nextProposal)) := by
@@ -487,12 +622,12 @@ theorem reacquire {s : State (backend W X H d0 db recovery)} {n k : Nat}
     replica_next nodes5' ok6 step6 (by simp)
   have keeper : t.log.keeper = nextState s.log.keeper S q T E capacity writer key := by
     rw [log6, log5, log4, log3]
-  refine ⟨s1, s2, s3, s4, s5, t, next1, next2, issued, next3, next4, next5, next6,
+  refine ⟨v, s1, s2, s3, s4, s5, t, next0, next1, next2, issued, next3, next4, next5, next6,
     keeper ▸ steps, keeper, keeper ▸ opened, keeper ▸ won, ?_, ?_, ?_, ?_, _, nodes6, update_at _ _ _⟩
   · rw [log6, log5, log4, log3]
     exact ends
   · rw [pending6, pending5, pending4, pending3]
-    simp
+    simp [v, sampled, call, HeadCall.request]
   · rw [proposal6, proposal5, proposal4, proposal3, proposal2, p1]
     simp [Request.Kind.opens, Request.Kind.ticket]
   · rw [store6]
@@ -581,6 +716,10 @@ theorem unconfirmed {j : Journal V} {l : Option Ledger} {id : SessionId} {ver he
   · intro e c phase
     simp [installing] at phase
 
+#print axioms sample_source
+#print axioms sampled_earlier
+#print axioms head_source
+#print axioms sample_iff
 #print axioms reacquire
 #print axioms boot
 #print axioms carry_after_crash

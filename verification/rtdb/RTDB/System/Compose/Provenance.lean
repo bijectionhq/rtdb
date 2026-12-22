@@ -77,6 +77,43 @@ theorem required_previously_emitted {Value : Type} {backend : Backend Value} (ru
   rw [label] at step
   exact pending_previously_emitted run (step.required_pending required)
 
+/-- A head inquiry carries values read from the issuing replica in
+that very step. No other command or projected writer effect emits one. -/
+theorem emitted_head_iff {Value : Type} {b : Backend Value} {s : State b} {a : Action b}
+    {db : DatabaseId} {id : SessionId} {seen applied invocation : Nat} :
+    Request.mk db id (.head seen applied invocation) ∈ emitted s a ↔
+      a = .replica db id.node .head ∧ ∃ rs, s.nodes id.node = .running id.boot rs ∧
+        seen = (rs db).writer.seen ∧ applied = (rs db).writer.applied ∧
+        invocation = (rs db).nextHead := by
+  rcases id with ⟨node, boot⟩
+  constructor
+  · intro issued
+    cases a with
+    | replica database n command =>
+      cases on : s.nodes n with
+      | stopped => simp [emitted, on] at issued
+      | running k rs =>
+        simp only [emitted, on, List.mem_map, Request.mk.injEq, SessionId.mk.injEq] at issued
+        obtain ⟨kind, has, rfl, ⟨rfl, rfl⟩, rfl⟩ := issued
+        cases input : command.event with
+        | none =>
+          have : command = .head := by cases command <;> simp_all [Database.Command.event]
+          subst command
+          simp [Database.Command.step, Database.Command.event] at has
+          exact ⟨rfl, rs, on, has⟩
+        | some event =>
+          simp only [Database.Command.step, input, List.mem_filterMap] at has
+          obtain ⟨effect, _, projected⟩ := has
+          cases effect with
+          | append epoch position =>
+            cases command <;> simp [Database.Command.logRequest, Option.bind_eq_some_iff] at projected
+          | _ => simp [Database.Command.logRequest] at projected
+    | _ => simp [emitted] at issued
+  · rintro ⟨rfl, rs, running, rfl, rfl, rfl⟩
+    simp [emitted, running, Database.Command.step, Database.Command.event]
+
+#print axioms emitted_head_iff
+
 private theorem Database.Command.claim_source {command : Database.Command} {replica : Database.Replica}
     {allocated epoch proposal : Nat} {guard : Writer.Guard}
     (issued : Request.Kind.claim epoch guard proposal ∈ (command.step replica allocated).2) :

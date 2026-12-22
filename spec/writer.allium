@@ -1150,7 +1150,9 @@ rule ReactionToSegmentFenced {
 -- A later application append requires reacquisition and a cleared boundary obligation.
 -- A deployment moved onto the served keeper carries only its store, outstanding requests and proposal counter; every node is stopped and boots afresh, opening the checkpoint, replaying the served controls through the head and asking for the head (RTDB.System.Compose.Reacquisition.boot).
 -- A claim reply routed to an earlier boot is never observable by the restarted boot.
--- Reacquisition from a restarted follower at the served head takes six deployment steps in order: a head reply carrying the keeper's register epoch, a claim for the next epoch with that head as handoff, the keeper's answer opening the fenced successor for exactly that request, the routed claim reply, the ledger installation CAS, and the applied installation (RTDB.System.Compose.Reacquisition.reacquire).
+-- Reacquisition from a restarted follower at the served head takes seven deployment steps (RTDB.System.Compose.Reacquisition.reacquire).
+-- The keeper samples the pending head request. The follower observes the sampled epoch and head, then claims the next epoch with that head as handoff.
+-- The keeper opens the fenced successor for that claim. The follower receives the routed claim reply, installs the ledger by CAS and applies the installation.
 -- Head and claim replies are derived from the served keeper and its scoped delivery, never supplied; a lost delivery, a competitor's register write or a self-seal leaves no observable claim reply.
 -- A claim made without the head reply names epoch one and cannot match the keeper's answer at any positive register epoch.
 -- Until the ledger confirms the epoch, the installation is refused and a submit emits nothing.

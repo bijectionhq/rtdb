@@ -77,14 +77,42 @@ theorem lineage (s : Keeper V W X) {W' X' : Type}
     slot_at u (Nat.lt_of_lt_of_le inside within'), Nat.sub_add_cancel pos] at read
   exact Option.some.inj read
 
-/-- A head reply is observable exactly when it reports the keeper's register
-epoch and the served head. No session is chosen here; the replica's own
-outstanding inquiry (`invocation < nextHead`) selects who may consume it.
-Claim and read-back replies belong to a writer seat and are not head replies. -/
-def headReplies (epoch head : Nat) : SessionId → Observation → Prop
-  | _, .head e position _ _ _ => e = epoch ∧ position = head
-  | _, .claimed .. => False
-  | _, .readBack .. => False
+/-- Exactly the coordinates needed to deliver an already sampled head.
+The caller's previously seen epoch does not enter the reply. -/
+structure HeadCall where
+  issuer : SessionId
+  applied : Nat
+  invocation : Nat
+  deriving DecidableEq
+
+def HeadCall.request (c : HeadCall) (db : DatabaseId) (seen : Nat) : Request :=
+  ⟨db, c.issuer, .head seen c.applied c.invocation⟩
+
+/-- A keeper sample authenticates the served version and head under
+the original request coordinates. This observation alone supplies no
+lease or fresh-round certificate for a linearizable read. -/
+def headReplies (epoch head : Nat) (sample : Option HeadCall)
+    (id : SessionId) : Observation → Prop
+  | .head e position applied linearizable invocation =>
+      e = epoch ∧ position = head ∧ linearizable = false ∧
+        sample = some ⟨id, applied, invocation⟩
+  | .claimed .. | .readBack .. => False
+
+/-- At fixed keeper coordinates these samples are the precise quotient
+for the head observation language, including silence. -/
+theorem head_equivalence (epoch head : Nat) (x y : Option HeadCall) :
+    (∀ id reply, headReplies epoch head x id reply ↔
+      headReplies epoch head y id reply) ↔ x = y := by
+  refine ⟨fun h => ?_, by rintro rfl; exact fun _ _ => Iff.rfl⟩
+  have probe : ∀ c : HeadCall, x = some c ↔ y = some c := by
+    rintro ⟨id, applied, invocation⟩
+    simpa [headReplies] using h id (.head epoch head applied false invocation)
+  cases x with
+  | some c => exact ((probe c).mp rfl).symm
+  | none =>
+    cases y with
+    | none => rfl
+    | some c => exact (probe c).mpr rfl
 
 def view (s : Keeper V W X) (floor head : Nat) (le : floor ≤ head) : Log.View (Slot V) :=
   ⟨slots s head, floor, by rw [slots_length]; exact le⟩
@@ -191,6 +219,7 @@ theorem replay_bounded (s : Keeper V W X) {floor head : Nat} (le : floor ≤ hea
   rw [served_head s le recovery observed] at bound
   omega
 
+#print axioms head_equivalence
 #print axioms served_boot_iff
 
 end RTDB.System.Compose.ControlReplay
