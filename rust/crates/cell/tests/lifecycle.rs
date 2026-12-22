@@ -262,8 +262,11 @@ async fn a_move_that_can_still_be_made_is_not_refused() {
     assert!(cleared.refuse().await.is_err());
     cleared.fence().await.unwrap();
     assert!(cleared.refuse().await.is_err());
+    let closes = || async { cleared.registers.control_records().retire_route_pool(cleared.x.acts.cell(), &cleared.b).await };
+    assert_eq!(closes().await.unwrap_err().code, rtdb_cell_records::errors::POOL_NOT_EMPTY);
     cleared.adopt().await.unwrap();
     assert!(cleared.refuse().await.is_err());
+    assert_eq!(closes().await.unwrap_err().code, rtdb_cell_records::errors::POOL_NOT_EMPTY, "the head is in this pool");
 }
 
 /// The state that a release without a refusal left behind: the route names the source, and the head selects the dead move.

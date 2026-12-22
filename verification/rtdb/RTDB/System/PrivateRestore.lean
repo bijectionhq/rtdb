@@ -24,6 +24,22 @@ one is in the parked image. An append that reaches the private segment after the
 | The view presents no checkpoint and deletes no key | Logkeeper refuses both on a handle with a register input (`InvalidBasis`), and RTDB's restore handle always has one (`DatabaseLog::for_restore`). |
 | A move of the restore touches only its own segments | Read from the code, field `outside` of `Rested.restore`. The private writer draws its segment, and the restore's fence and the eraser's fence name that segment. No type says it. |
 
+## A restore that is given up
+
+If the working segment lost its keepers, no fence can show it empty. A declared loss can then put the base back without
+one (`RestoreClaim::give_up`). The segment can hold the restore's record, and a quorum can even have committed it. So the
+claim is weaker than for a cancel. `given_up_restore_keeps` says that every other committed record is in the parked image.
+`given_up_restore_keeps_answers` adds the premise that nobody was told of a record of the working segment.
+
+| Premise | What supplies it |
+| --- | --- |
+| No caller was answered that the restore was done (`unanswered`) | Read from the code. `restore_held` answers only after `expose_restore` has replaced the mark, and `give_up` writes over the marked object that it judged. A restore whose receipt is stored is refused before that. An error after the append says that the restore may have been applied. |
+| The restore cannot finish later | Read from the code. The word that it was given up takes the restore's receipt key, which is written once, before the mark goes. The writer stores its receipt before it publishes evidence by position and before it parks. Without the mark, its handle can neither seal nor expose. |
+| The record does not come back with its keepers | A reader follows the public head and its predecessors, and no public head ever named the working segment. The next segment has another id, and the archive names a pack by its segment. |
+| The keepers are lost | An operator who may declare a loss says so. `DatabaseLog::hidden_restore` requires that word: `LossCertificate::verify` wants enough named members, a fence from every other one, and silence from the named ones. The theorem does not need the premise. If the word is wrong, only the restore is undone. |
+
+A restore whose receipt is stored and whose head is not parked is not given up. It waits for its keepers.
+
 ## A restore that publishes
 
 Its execution has the working head as its register, from the claim on. The publication changes nothing in that
@@ -40,7 +56,7 @@ open _root_.Logkeeper.Ideal
 open _root_.Logkeeper.NativeRun (Ledger Built)
 open _root_.Logkeeper.NativeMoves (Backed runCalls)
 open _root_.Logkeeper.ReplacedWriter (CallsAt Chosen Vote Grounds)
-open _root_.Logkeeper.PrivateView (SameSegment publicly rest_of_private Cancelled)
+open _root_.Logkeeper.PrivateView (SameSegment publicly rest_of_private Cancelled history_kept)
 
 variable {W R D X : Type} {H : ChainHash D R} {d0 : D}
 
@@ -48,8 +64,8 @@ variable {W R D X : Type} {H : ChainHash D R} {d0 : D}
 inductive Rested (s u : Sys Nat W R X) : Prop
   /-- `publish_birth` and `publish_last_restore`: evidence beside the same head at the same version. -/
   | evidence (same : u = s)
-  /-- The claim, a private seal, a move of the private segments' keepers, writer or keys, and the cancel. `v` is the
-  state that the restore sees, and `mine` are its segments. -/
+  /-- The claim, a private seal, a move of the private segments' keepers, writer or keys, the cancel, and the
+  release after a declared loss. `v` is the state that the restore sees, and `mine` are its segments. -/
   | restore (mine : Nat → Bool) (v : Sys Nat W R X) (outside : ∀ S, mine S = false → SameSegment s v S)
       (after : u = publicly mine s v)
 
@@ -111,6 +127,86 @@ theorem cancelled_restore_keeps {policy : _root_.Logkeeper.QuorumMeet.Policy}
     (positive : 0 < q) : q ≤ through ∧ root q = (v.state e).log T q :=
   admitted.cancelled.keeps back b ground later installed committed positive
 
+/-! ## The release after a declared loss -/
+
+/-- The instant at which a declared loss gave a restore up. `S` with genesis `g` is the working segment. There is no fence. -/
+structure GivenUp (v : _root_.Logkeeper.NativeRun.Trace Nat W R X) (claim release through : Nat) (root : Nat → R)
+    (S : Nat) (g : Genesis Nat W) : Prop where
+  order : claim ≤ release
+  parked : (v.state claim).head = .cold through root
+  hot : (v.state release).head = .hot S
+  gen : (v.state release).gen S = some g
+  starts : g.base = through + 1
+
+theorem release_keeps (hash : ChainInjective H) {a s u : Sys Nat W R X} (reach : Reachable H d0 a)
+    {through S : Nat} {root : Nat → R} (parked : a.head = .cold through root) (view : Steps H d0 a s)
+    (hot : s.head = .hot S) {g : Genesis Nat W} (gen : s.gen S = some g) (starts : g.base = through + 1)
+    (late : Steps H d0 s u) {T time q : Nat} (installed : s.installed T = some time) (committed : Committed u T q)
+    (positive : 0 < q) : (q ≤ through ∧ root q = u.log T q) ∨ (T = S ∧ g.base ≤ q) := by
+  have first := (reachable_inv hash reach).head_ok
+  unfold HeadOk at first
+  rw [parked] at first
+  obtain ⟨start, image, _⟩ := first
+  have began : history a = a.hist := by unfold history; rw [parked]
+  have reached := view.reachable reach
+  have inv := reachable_inv hash reached
+  have held : ∀ p, 0 < p → p ≤ through → root p = history s p := by
+    intro p pos low
+    rw [(history_kept hash reach view).2 p pos (by omega), began]
+    exact image p pos low
+  rcases inv.current_or_sealed installed with here | ⟨sr, closed⟩ | ⟨L, lost⟩
+  · rw [hot] at here
+    cases here
+    by_cases low : q ≤ through
+    · have now : history s = s.log S := by unfold history; rw [hot]
+      have floor := inv.wlen_base S g gen
+      refine .inl ⟨low, ?_⟩
+      rw [held q positive low, now]
+      exact (late.keeps_written gen (by omega)).1.symm
+    · exact .inr ⟨rfl, by omega⟩
+  · have ok := inv.head_ok
+    unfold HeadOk at ok
+    rw [hot] at ok
+    obtain ⟨_, _, ⟨g', gen', base⟩, _⟩ := ok
+    rw [gen] at gen'
+    cases gen'
+    obtain ⟨still, same, _⟩ := sealed_prefix_is_history hash reached closed late
+    have within := (reachable_inv hash (late.reachable reached)).committed_le_E still committed
+    obtain ⟨agrees, front⟩ := inv.history_agree closed
+    have low : q ≤ through := by omega
+    exact .inl ⟨low, (held q positive low).trans ((agrees q positive within).trans (same q positive within).symm)⟩
+  · have final : s.head = .done := (inv.lost_ok T L lost).1
+    rw [hot] at final
+    cases final
+
+/-- **A restore that is given up loses at most its own record.** Every committed record is in the parked image, or lies in
+the working segment above it. `e` is the release or any later instant, so this covers keepers that come back. -/
+theorem given_up_restore_keeps {v : _root_.Logkeeper.NativeRun.Trace Nat W R X} {c : CallsAt Nat Nat W R D X}
+    {G : Nat → Ledger Nat R X} {claim release through S e : Nat} {root : Nat → R} {g : Genesis Nat W}
+    (given : GivenUp v claim release through root S g) (back : Backed H d0 v c) (b : Built H d0 v e G)
+    (later : release ≤ e) {T q : Nat} (installed : ∃ time, (v.state release).installed T = some time)
+    (committed : Committed (v.state e) T q) (positive : 0 < q) :
+    (q ≤ through ∧ root q = (v.state e).log T q) ∨ (T = S ∧ g.base ≤ q) := by
+  obtain ⟨time, was⟩ := installed
+  obtain ⟨time', there⟩ := (b.fits release later).is_installed was
+  exact release_keeps (a := _root_.Logkeeper.NativeRun.dress (v.state claim) (G claim))
+    (s := _root_.Logkeeper.NativeRun.dress (v.state release) (G release))
+    (u := _root_.Logkeeper.NativeRun.dress (v.state e) (G e)) back.hash
+    (b.reachable (Nat.le_trans given.order later)) given.parked (b.between given.order later) given.hot given.gen
+    given.starts (b.between later (Nat.le_refl e)) there committed positive
+
+/-- **No answered record is lost.** `answered T q` says that a caller was told of the record at `q` of `T`. -/
+theorem given_up_restore_keeps_answers {v : _root_.Logkeeper.NativeRun.Trace Nat W R X} {c : CallsAt Nat Nat W R D X}
+    {G : Nat → Ledger Nat R X} {claim release through S e : Nat} {root : Nat → R} {g : Genesis Nat W}
+    (given : GivenUp v claim release through root S g) (back : Backed H d0 v c) (b : Built H d0 v e G)
+    (later : release ≤ e) (answered : Nat → Nat → Prop) (unanswered : ∀ q, g.base ≤ q → ¬ answered S q) {T q : Nat}
+    (told : answered T q) (installed : ∃ time, (v.state release).installed T = some time)
+    (committed : Committed (v.state e) T q) (positive : 0 < q) : q ≤ through ∧ root q = (v.state e).log T q := by
+  rcases given_up_restore_keeps given back b later installed committed positive with kept | ⟨same, above⟩
+  · exact kept
+  · rw [same] at told
+    exact absurd told (unanswered q above)
+
 /-- Negative control: a fence of another private segment at the same base admits no cancel. -/
 example : cancels (7, 5) (8, 5) 4 true true = false := by decide
 
@@ -120,5 +216,7 @@ example : cancels (7, 5) (7, 5) 5 true true = false := by decide
 #print axioms Rested.same
 #print axioms Admitted.cancelled
 #print axioms cancelled_restore_keeps
+#print axioms given_up_restore_keeps
+#print axioms given_up_restore_keeps_answers
 
 end RTDB.System.PrivateRestore

@@ -7672,13 +7672,16 @@ async fn a_restore_that_was_given_up_is_never_finished_from_its_record() {
     restorer.forks().restore_cold_cut(&log, to, base.version, scope([7; 32]), None, None).await.unwrap_err();
     assert!(log.head().await.is_err(), "the record is committed and the mark stands");
 
-    let word = crate::pipeline::restore::GivenUpRestore { database: DATABASE.into_bytes(), retry: [7; 32], segment: 1 };
-    let publication = restorer.flush_read()
-        .publications_under(crate::pipeline::AppendAuthority::succeeding(&base).unwrap()).unwrap().publication();
-    rtdb_reclaim_ledger::receipt_seals::record_restore(
-        publication.store.as_ref(), &restorer.options.domain, DATABASE, &[7; 32], word.encode().unwrap(),
-    ).await.unwrap();
-    publication.keys.publish().await.unwrap();
+    let word = crate::pipeline::restore::GivenUpRestore { database: DATABASE.into_bytes(), retry: [7; 32] };
+    // A second call for the same restore stores the same word, whatever segment the mark names by then.
+    for _ in 0..2 {
+        let publication = restorer.flush_read()
+            .publications_under(crate::pipeline::AppendAuthority::succeeding(&base).unwrap()).unwrap().publication();
+        rtdb_reclaim_ledger::receipt_seals::record_restore(
+            publication.store.as_ref(), &restorer.options.domain, DATABASE, &[7; 32], word.encode().unwrap(),
+        ).await.unwrap();
+        publication.keys.publish().await.unwrap();
+    }
     drop(restorer);
 
     let mut later = cell.storage.reader_state(DATABASE).await.unwrap();

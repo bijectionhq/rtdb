@@ -696,6 +696,9 @@ impl ControlRecords {
         Err(conflict(pool.as_str()))
     }
 
+    /// A pool closes only once no route names it. An admitted move names its destination until the route releases it, and that
+    /// needs the publication or the source's own refusal, which no adopted head can give. So no pool closes over a head that a
+    /// move brought there and that its route does not follow.
     async fn retire_route_pool_at(
         &self, cell: &Cell, pool: &Pool, observed: Option<&Tagged<RouteJournalBounds>>, tenure: Option<Uuid>,
     ) -> Result<Option<RoutePosition>> {

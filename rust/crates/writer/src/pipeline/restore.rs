@@ -753,7 +753,7 @@ impl Forks<'_> {
         let epoch = AppendAuthority::succeeding(&lost.base).ok_or_else(invalid_restore)?;
         let publication = self.database.flush_read().publications_under(epoch)?.publication();
         let options = &self.database.options;
-        let word = GivenUpRestore { database: *log.database().as_bytes(), retry: lost.retry, segment: lost.segment.id.0 };
+        let word = GivenUpRestore { database: *log.database().as_bytes(), retry: lost.retry };
         // A repeat writes the same bytes, which the store accepts, and so publishes what an interrupted call left out.
         let stored = receipt_seals::record_restore(
             publication.store.as_ref(), &options.domain, options.database, &lost.retry, word.encode()?,
@@ -1651,13 +1651,12 @@ const STAMPED_HEAD_FORMAT: &[u8] = b"RTDB-STAMPED-HEAD\x01";
 
 const GIVEN_UP_FORMAT: &[u8] = b"RTDB-RESTORE-GIVEN-UP\x01";
 
-/// What stands in place of a restore's receipt once a declared loss gave the restore up. It follows from the pending restore
-/// alone, so every call that gives the same one up writes the same bytes.
+/// What stands in place of a restore's receipt once a declared loss gave the restore up. It names no segment: a writer of the
+/// restore that still runs can reserve another one after this word, and a later call must be able to give that one up too.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct GivenUpRestore {
     pub(super) database: [u8; 16],
     pub(super) retry: [u8; 32],
-    pub(super) segment: u128,
 }
 
 impl GivenUpRestore {
