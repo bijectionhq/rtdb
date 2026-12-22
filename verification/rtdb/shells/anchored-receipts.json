@@ -53,7 +53,7 @@
       ],
       "require": {
         "a retry extends the selected read set at its own cut": "Lookup::NeedReads\\(more\\) => reads = prefetch\\(head, buffers, &more, reads, admission\\)\\.await\\?",
-        "a stored receipt takes its transaction's anchor and builds its row there": "Ok\\(ReceiptRow\\s+\\{\\s+namespace:\\s+self\\.receipt_namespace,\\s+key:\\s+self\\.receipt\\.key\\.clone\\(\\),\\s+encoded:\\s+self\\.encode\\(\\)\\?,\\s+anchor:\\s+self\\.anchor,"
+        "a stored receipt takes its transaction's anchor and builds its row there": "let receipt: &Receipt = self\\.receipt\\.borrow\\(\\);\\s*Ok\\(ReceiptRow\\s+\\{\\s+namespace:\\s+self\\.receipt_namespace,\\s+key:\\s+receipt\\.key\\.clone\\(\\),\\s+encoded:\\s+self\\.encode\\(\\)\\?,\\s+anchor:\\s+self\\.anchor,"
       }
     },
     {

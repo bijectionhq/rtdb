@@ -1056,11 +1056,11 @@ mod tests {
         assert_eq!(TransactionRecord::decode(&nonminimal, &InstalledFacts).unwrap_err().code, invalid_record().code);
 
         use super::super::receipts::StoredReceipt;
-        let mut retained = StoredReceipt::of(tx.receipt.clone(), &tx).unwrap();
-        let row = retained.encode().unwrap();
+        let row = StoredReceipt::of(&tx).unwrap().encode().unwrap();
         assert_eq!(StoredReceipt::decode(&row, tx.anchor(), &AlignedRecordFacts).unwrap_err().code,
             rtdb_format::errors::RECORD_EXTENSION_UNSUPPORTED);
-        assert_eq!(StoredReceipt::decode(&row, tx.anchor(), &InstalledFacts).unwrap().receipt.extension, tx.receipt.extension);
+        let mut retained = StoredReceipt::decode(&row, tx.anchor(), &InstalledFacts).unwrap();
+        assert_eq!(retained.receipt.extension, tx.receipt.extension);
         assert!(StoredReceipt::decode(&[&row[..2 + OPENING.len()], &row].concat(), tx.anchor(), &InstalledFacts).is_err());
         retained.receipt.basis = Basis::new([7; 16], 4);
         assert_eq!(StoredReceipt::decode(&retained.encode().unwrap(), tx.anchor(), &InstalledFacts).unwrap_err().code, invalid_record().code);
@@ -1082,7 +1082,7 @@ mod tests {
             let bytes = TransactionRecord::Tx(tx).encode()?;
             let TransactionRecord::Tx(decoded) = TransactionRecord::decode(&bytes, &AlignedRecordFacts)?;
             assert_eq!(decoded.admitted_at, sample);
-            let row = StoredReceipt::of(decoded.receipt.clone(), &decoded)?.encode()?;
+            let row = StoredReceipt::of(&decoded)?.encode()?;
             Ok((bytes, row))
         };
         let (early, first) = encode(Timestamp(90))?;
@@ -1104,7 +1104,7 @@ mod tests {
             let bytes = TransactionRecord::Tx(tx).encode()?;
             let TransactionRecord::Tx(decoded) = TransactionRecord::decode(&bytes, &AlignedRecordFacts)?;
             assert_eq!(decoded.effects(), effects.as_slice());
-            let row = StoredReceipt::of(decoded.receipt.clone(), &decoded)?.encode()?;
+            let row = StoredReceipt::of(&decoded)?.encode()?;
             Ok((bytes, row))
         };
         let put = |id| Effect::Put {

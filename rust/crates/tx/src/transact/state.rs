@@ -971,7 +971,7 @@ impl RebindableAppend {
                     .any(|(resolved, row)| *resolved != row.valid_time);
                 let updated_valids = any_valid_changed.then_some(resolved_valids.as_slice());
                 tx.rebind_order(cut, now, census_moment, updated_valids);
-                let receipt_encoded = StoredReceipt::new(tx.receipt.clone(), tx, None).encode()?;
+                let receipt_encoded = StoredReceipt::new(tx, None).encode()?;
                 let is_put = match tx.effects.first() {
                     Some(Effect::Put { .. }) => true,
                     Some(Effect::Delete { .. }) => false,
@@ -1143,7 +1143,7 @@ impl RebindableAppend {
             cut, now, census_moment, encoded_frame, from_commit,
             &changes_effect_offsets, &index_effect_indices,
         );
-        let receipt_encoded = StoredReceipt::new(tx.receipt.clone(), tx, None).encode()?;
+        let receipt_encoded = StoredReceipt::new(tx, None).encode()?;
         let mut data_tables = Vec::new();
         let mut index_tables = Vec::new();
         let mut changes_tables = Vec::new();
@@ -2073,7 +2073,7 @@ impl TransactState {
         let receipt = &tx.receipt;
         let effects = &tx.effects;
         let cut = receipt.timed_cut();
-        let stored = StoredReceipt::of(receipt.clone(), tx)?;
+        let stored = StoredReceipt::of(tx)?;
         let row = stored.row(tx.receipt_units())?;
         // A record read from an entry stages under the history floor its definitions were decided over, and must build
         // the metadata sections that entry carries: the same definitions and hold address.
@@ -2295,7 +2295,7 @@ pub(crate) fn prepare(
             // The receipt depends on every row it writes and every row its decision read: an erase covering any of them
             // redacts its body (`spec/erasure.allium` ReceiptsRedactWhatErasureCovers).
             tx.bind_receipt_units(set)?;
-            let stored = StoredReceipt::new(tx.receipt.clone(), &tx, typed.and_then(|typed| typed.publication_intent));
+            let stored = StoredReceipt::new(&tx, typed.and_then(|typed| typed.publication_intent));
             let row = stored.row(tx.receipt_units())?;
             let floor = head.catalog().fold().read_floor();
             let mut keys = set.reaction_keys().cloned().unwrap_or_default();

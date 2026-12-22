@@ -5,6 +5,7 @@
 The former `retaining_places` filter was the only source of a missing receipt row or excluded deadline edits.
 `receipt-handoff` now requires both resolution and replay to stage a receipt with its units. The writer takes a mandatory row and appends it before finalizing the buffer.
 The controls suppress the row in either caller or in the writer, omit the submitted frame or restore an obsolete filter.
+The receipt, fingerprint, namespace and anchor come from the same borrowed transaction. A control replaces its fingerprint during construction.
 `typed-place` checks application of every carried row deadline. The mutation skips an edit.
 `staged-publication` binds both native receipt paths to the verified intent check. The controls assume evidence at either boundary or substitute the receipt fingerprint for the retained intent.
 

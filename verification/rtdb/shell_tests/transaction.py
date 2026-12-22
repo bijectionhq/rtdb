@@ -2013,6 +2013,8 @@ class TransactionShellTests(ShellCase):
     def test_resolve_and_replay_always_stage_the_receipt(self):
         shell = "receipt-handoff"
         for law, original, replacement in (
+            ("the staged receipt borrows its decision and commitment from the same transaction",
+             "receipt: &tx.receipt, fingerprint: tx.fingerprint,", "receipt: &tx.receipt, fingerprint: [0; 32],"),
             ("replay restores the canonical request and submitted frame from the record",
              "adapter_frame: message.adapter_frame,", "adapter_frame: None,"),
             ("record installation derives the mandatory row from the retained receipt and units",
@@ -2340,8 +2342,8 @@ class TransactionShellTests(ShellCase):
     def test_every_recorded_publication_outcome_closes_the_key(self):
         shell = "staged-publication"
         for actual, replacement in (
-            ("fields.admits(self.receipt.adapter.is_some())", "fields.admits(true)"),
-            ("fields.admits(receipt.adapter.is_some())", "fields.admits(true)"),
+            ("if !fields.admits(receipt.adapter.is_some()) { return Err(invalid_record()); }", ""),
+            ("if !fields.admits(receipt.adapter.is_some()) { return Err(invalid_record().with_prior_use_unknown()); }", ""),
             ("publication_intent: fields.intent,", "publication_intent: Some(fields.fingerprint),"),
         ):
             self.check_rejected_replacements(
@@ -2350,11 +2352,11 @@ class TransactionShellTests(ShellCase):
             )
         self.check_rejected_replacements(
             shell, "every recorded adapter outcome takes publication intent from its canonical request",
-            "let publication_intent = if receipt.adapter.is_some() {",
+            "let publication_intent = if tx.receipt.adapter.is_some() {",
             (
                 "let publication_intent = if tx.metadata.staging().is_some() {",
-                "let publication_intent = if receipt.adapter.is_some() && !matches!(&receipt.adapter, Some(Evidence::Refused(Refusal::OutsideWindow(_)))) {",
-                "let publication_intent = if receipt.adapter.is_some() && !matches!(&receipt.adapter, Some(Evidence::Refused(Refusal::Fence(_)))) {",
+                "let publication_intent = if tx.receipt.adapter.is_some() && !matches!(&tx.receipt.adapter, Some(Evidence::Refused(Refusal::OutsideWindow(_)))) {",
+                "let publication_intent = if tx.receipt.adapter.is_some() && !matches!(&tx.receipt.adapter, Some(Evidence::Refused(Refusal::Fence(_)))) {",
             ),
         )
         self.check_rejected_replacements(

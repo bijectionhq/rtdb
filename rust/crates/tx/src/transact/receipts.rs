@@ -36,9 +36,10 @@ pub fn optional_receipt<T>(result: Result<T>) -> Result<Option<T>> {
 
 /// A receipt as its row of `rtdb$receipts` stores it: its body is the tx outcome family's `rtdb.tx.StoredReceipt`.
 /// A body always carries its fingerprint: erasure removes a receipt's body whole, leaving [`Retained::Redacted`].
+/// A writer borrows the transaction's answer. A reader owns the decoded answer.
 #[derive(Clone, Debug)]
-pub(crate) struct StoredReceipt {
-    pub(crate) receipt: Receipt,
+pub(crate) struct StoredReceipt<R = Receipt> {
+    pub(crate) receipt: R,
     pub(super) fingerprint: [u8; 32],
     pub(super) receipt_namespace: Option<[u8; 32]>,
     pub(super) publication_intent: Option<[u8; 32]>,
@@ -46,40 +47,55 @@ pub(crate) struct StoredReceipt {
     pub(super) anchor: Place,
 }
 
-impl StoredReceipt {
-    /// Abandon still needs the exact held manifest. This answers only
-    /// whether the recorded decision could have consumed that stock.
-    pub(super) fn consumed_publication(&self) -> bool {
-        self.publication_intent.is_some() && !matches!(&self.receipt.outcome, Outcome::Refused { .. })
-    }
-
+impl<'a> StoredReceipt<&'a Receipt> {
     /// The row a replayed record writes, its publication intent derived from the record's canonical request.
-    pub(super) fn of(receipt: Receipt, tx: &ResolvedTransact) -> Result<Self> {
-        let publication_intent = if receipt.adapter.is_some() {
+    pub(super) fn of(tx: &'a ResolvedTransact) -> Result<Self> {
+        let publication_intent = if tx.receipt.adapter.is_some() {
             let request = tx.canonical_request().ok_or_else(invalid_record)?.decode()?;
             request.adapter.as_ref().ok_or_else(invalid_record)?;
             request.retained_publication_intent()
         } else {
             None
         };
-        Ok(Self::new(receipt, tx, publication_intent))
+        Ok(Self::new(tx, publication_intent))
     }
 
     /// The row a record writes whose retained publication intent its decision already holds.
-    pub(super) fn new(receipt: Receipt, tx: &ResolvedTransact, publication_intent: Option<[u8; 32]>) -> Self {
-        Self { receipt, fingerprint: tx.fingerprint, receipt_namespace: tx.receipt_namespace, publication_intent, anchor: tx.anchor() }
+    pub(super) fn new(tx: &'a ResolvedTransact, publication_intent: Option<[u8; 32]>) -> Self {
+        Self { receipt: &tx.receipt, fingerprint: tx.fingerprint, receipt_namespace: tx.receipt_namespace, publication_intent, anchor: tx.anchor() }
     }
+}
 
+impl<R: std::borrow::Borrow<Receipt>> StoredReceipt<R> {
     /// The row's body: its receipt, adapter evidence included, its fingerprint and its namespace.
     pub(super) fn encode(&self) -> Result<Vec<u8>> {
+        let receipt: &Receipt = self.receipt.borrow();
         let fields = body::Fields {
             fingerprint: self.fingerprint, namespace: self.receipt_namespace, intent: self.publication_intent,
         };
-        if !fields.admits(self.receipt.adapter.is_some()) { return Err(invalid_record()); }
-        let (length, write) = super::outcome::receipt_writer(&self.receipt, true)?;
+        if !fields.admits(receipt.adapter.is_some()) { return Err(invalid_record()); }
+        let (length, write) = super::outcome::receipt_writer(receipt, true)?;
         let encoded = fields.encode(length, write)
             .ok_or_else(|| Anomaly::from_code(crate::errors::RECORD_ENCODING, "Cannot encode the stored receipt at its declared length"))?;
-        super::outcome::with_extension(&self.receipt, encoded)
+        super::outcome::with_extension(receipt, encoded)
+    }
+
+    /// The receipt's row under its encoded namespace, at the anchor place its request named, attached to the erasure `units` its
+    /// transaction depends on ([`ResolvedTransact::receipt_units`]).
+    pub(super) fn row(&self, units: &BTreeSet<Vec<u8>>) -> Result<ReceiptRow> {
+        let receipt: &Receipt = self.receipt.borrow();
+        Ok(ReceiptRow {
+            namespace: self.receipt_namespace, key: receipt.key.clone(), encoded: self.encode()?,
+            anchor: self.anchor, units: units.clone(),
+        })
+    }
+}
+
+impl StoredReceipt {
+    /// Abandon still needs the exact held manifest. This answers only
+    /// whether the recorded decision could have consumed that stock.
+    pub(super) fn consumed_publication(&self) -> bool {
+        self.publication_intent.is_some() && !matches!(&self.receipt.outcome, Outcome::Refused { .. })
     }
 
     /// The receipt a row's body holds. The row identity supplies its anchor.
@@ -95,12 +111,6 @@ impl StoredReceipt {
             publication_intent: fields.intent,
             anchor,
         })
-    }
-
-    /// The receipt's row under its encoded namespace, at the anchor place its request named, attached to the erasure `units` its
-    /// transaction depends on ([`ResolvedTransact::receipt_units`]).
-    pub(super) fn row(&self, units: &BTreeSet<Vec<u8>>) -> Result<ReceiptRow> {
-        Ok(ReceiptRow { namespace: self.receipt_namespace, key: self.receipt.key.clone(), encoded: self.encode()?, anchor: self.anchor, units: units.clone() })
     }
 
     /// Compare only a body that survived the caller's retention policy.
