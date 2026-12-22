@@ -1,5 +1,5 @@
 {
-  "summary": "When an owed erase pages and when it is reviewed next. A visit at or past the start of paging pages, and so does one that could not read the clock or the deadline. No review is armed past the start of paging.",
+  "summary": "When an owed erase pages and when it is reviewed next. A visit at or past the start of paging pages, and so does one that could not read the clock or the deadline. No review is armed past the start of paging, nor past the start of a member's own work before that work is driven.",
   "flags": [
     "--no-external-by-default"
   ],
@@ -10,7 +10,9 @@
   "required_functions": {
     "proof::production::pages": "rust/crates/erasure/src/passes/erasure/deadline.rs",
     "proof::production::next_review": "rust/crates/erasure/src/passes/erasure/deadline.rs",
-    "proof::a_review_served_in_the_margin_pages": "verification/verus/erase_deadline/proof.rs"
+    "proof::production::next_stop": "rust/crates/erasure/src/passes/erasure/deadline.rs",
+    "proof::a_review_served_in_the_margin_pages": "verification/verus/erase_deadline/proof.rs",
+    "proof::a_review_stops_at_the_work_and_then_at_the_page": "verification/verus/erase_deadline/proof.rs"
   },
   "controls": {
     "stay_silent_without_a_witness": {
@@ -25,6 +27,22 @@
         {
           "file": "rust/crates/erasure/src/passes/erasure/deadline.rs",
           "function": "pages",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wait_for_the_page_before_any_work": {
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/deadline.rs",
+          "find": "    if driven { from } else { start }\n}",
+          "replace": "    from\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/deadline.rs",
+          "function": "next_stop",
           "category": "postcondition not satisfied"
         }
       ]

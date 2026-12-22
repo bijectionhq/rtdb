@@ -1345,6 +1345,10 @@ class ControlPlaneShellTests(ShellCase):
             "if log.scoped_heads.is_none() && self.database.options.due_reporter.is_some() {", ("if false {",),
         )
         self.check_rejected_replacements(
+            "deadline-copies", "the work a member still owes an erase starts before the incident",
+            "if (lapsed || due)", ("if lapsed",),
+        )
+        self.check_rejected_replacements(
             "deadline-copies", "a listed timer is cleared only at the write it was listed at",
             "if index.tag != listed.tag { return Ok(false); }", ("",),
         )

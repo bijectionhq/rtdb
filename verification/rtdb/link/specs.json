@@ -509,7 +509,8 @@
       "starts_clean": "RTDB.Erase.ForkScope.startsClean"
     },
     "rust/crates/erasure/src/passes/erasure/deadline.rs": {
-      "pages": "RTDB.Erase.Deadline.pages"
+      "pages": "RTDB.Erase.Deadline.pages",
+      "next_stop": "RTDB.Erase.Deadline.nextStop"
     },
     "rust/crates/erasure/src/receipt/window.rs": {
       "dischargeable": "RTDB.Erase.Review.Entry.Discharged"

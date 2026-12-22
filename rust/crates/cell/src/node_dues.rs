@@ -234,6 +234,8 @@ impl NodePoolDueWork {
         if let Some(pool) = member_pool(&self.registers, &self.cell, &self.pool, member).await? {
             return arm_member_drops(&self.registers, &pool, member, &[DueKind::Collect, DueKind::Maintenance]).await;
         }
+        // A restore that was not finished hides the head from the reads below.
+        self.acts.settle_hidden_restore(member).await?;
         self.collect(member).await?;
         let head = match self.log.database(member.0).head().await {
             Ok(head) => head,
@@ -464,11 +466,14 @@ impl PoolDueWork for NodePoolDueWork {
         };
         if !late {
             // Nothing else makes a quiet member publish past a turn that lapsed, and its root names the turn's keys until then.
-            if matches!(images, Standing::Owed { held: rtdb_erasure::ImagesHeld::Turns { current: true }, .. })
+            let lapsed = matches!(images, Standing::Owed { held: rtdb_erasure::ImagesHeld::Turns { current: true }, .. });
+            // The same work starts a day before the incident, so that what a wake can finish raises none.
+            let due = matches!(frames, Standing::Owed { drive: true, .. }) || matches!(images, Standing::Owed { drive: true, .. });
+            if (lapsed || due)
                 && let Err(error) = self.drive_frame_drops(member).await
             {
                 tracing::warn!(%issuer, position, %member, code = %error.code.name,
-                    "The root that holds a turn from before an erase was not replaced; the next review retries it");
+                    "The work that a member still owes an erase did not finish; the next review retries it");
             }
             return Ok(FireOutcome::Later { at: rtdb_cell_due::due_queue::pacing_millis(review_at.0) });
         }

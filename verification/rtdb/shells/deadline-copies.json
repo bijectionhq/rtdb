@@ -134,7 +134,8 @@
         "rust/crates/cell/src/node_dues.rs"
       ],
       "require": {
-        "a quiet member is driven past a lapsed turn before the deadline margin": "if\\s+!late\\s+\\{\\s+(?://[^\\n]*\\s+)*if\\s+matches!\\(images,\\s+Standing::Owed\\s+\\{\\s+held:\\s+rtdb_erasure::ImagesHeld::Turns\\s+\\{\\s+current:\\s+true\\s+\\},\\s+\\.\\.\\s+\\}\\)\\s+\\&\\&\\s+let\\s+Err\\(error\\)\\s+=\\s+self\\.drive_frame_drops\\(member\\)\\.await"
+        "a quiet member is driven past a lapsed turn before the deadline margin": "if\\s+!late\\s+\\{\\s+(?://[^\\n]*\\s+)*let\\s+lapsed\\s+=\\s+matches!\\(images,\\s+Standing::Owed\\s+\\{\\s+held:\\s+rtdb_erasure::ImagesHeld::Turns\\s+\\{\\s+current:\\s+true\\s+\\},\\s+\\.\\.\\s+\\}\\);[\\s\\S]*?if\\s+\\(lapsed\\s+\\|\\|\\s+due\\)\\s+\\&\\&\\s+let\\s+Err\\(error\\)\\s+=\\s+self\\.drive_frame_drops\\(member\\)\\.await",
+        "the work a member still owes an erase starts before the incident": "if\\s+!late\\s+\\{[\\s\\S]*?let\\s+due\\s+=\\s+matches!\\(frames,\\s+Standing::Owed\\s+\\{\\s+drive:\\s+true,\\s+\\.\\.\\s+\\}\\)\\s+\\|\\|\\s+matches!\\(images,\\s+Standing::Owed\\s+\\{\\s+drive:\\s+true,\\s+\\.\\.\\s+\\}\\);\\s+if\\s+\\(lapsed\\s+\\|\\|\\s+due\\)\\s+\\&\\&\\s+let\\s+Err\\(error\\)\\s+=\\s+self\\.drive_frame_drops\\(member\\)\\.await"
       }
     },
     {

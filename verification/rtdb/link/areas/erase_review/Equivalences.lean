@@ -36,6 +36,10 @@ theorem link_pages (start upper : Option Int) :
     pages start upper ↔ Deadline.pages start upper = true := by
   cases start <;> cases upper <;> simp [pages, Deadline.pages]
 
+theorem link_next_stop (driven : Bool) (start paging : Int) :
+    next_stop driven start paging = Deadline.nextStop driven start paging := by
+  cases driven <;> simp [next_stop, Deadline.nextStop]
+
 /-- The model's entry has no staging flag: it only names what an undischarged database owes. -/
 def modelEntry (member : Member) : Review.Entry := ⟨member.retired, member.claimed, member.disposed⟩
 
@@ -51,6 +55,7 @@ theorem link_dischargeable (member : Member) :
 #print axioms link_retired_after
 #print axioms link_starts_clean
 #print axioms link_pages
+#print axioms link_next_stop
 #print axioms link_dischargeable
 
 end RTDB.Link.erase_review

@@ -42,6 +42,13 @@
     "theorem": "link_pages"
   },
   {
+    "name": "stops_at_the_page_alone",
+    "file": "rust/crates/erasure/src/passes/erasure/deadline.rs",
+    "find": "ensures out == (if driven { from } else { start }),",
+    "replace": "ensures out == from,",
+    "theorem": "link_next_stop"
+  },
+  {
     "name": "claims_a_retired_database",
     "file": "rust/crates/erasure/src/receipt/window.rs",
     "find": "        member.disposed || (member.claimed && !member.retired)",

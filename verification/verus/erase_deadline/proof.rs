@@ -18,6 +18,18 @@ fn a_review_served_in_the_margin_pages(regular: Option<i64>, from: i64, Ghost(no
     assert(paged);
 }
 
+/// Where the work starts before the paging, the review stops at that start until the work is driven, and never after the
+/// start of paging.
+fn a_review_stops_at_the_work_and_then_at_the_page(regular: Option<i64>, start: i64, from: i64, upper: i64)
+    requires
+        start <= from,
+{
+    let driven = production::pages(Some(start), Some(upper));
+    let review = production::next_review(regular, production::next_stop(driven, start, from));
+    assert(review <= from);
+    assert(upper < start ==> !driven && review <= start);
+}
+
 }
 
 fn main() {}

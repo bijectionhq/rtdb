@@ -2067,9 +2067,20 @@ async fn frames_still_held_at_the_deadline_margin_raise_an_incident_and_stay_owe
     let (position, _) = collector.run_erasures(DATABASE).await.unwrap().into_iter().next().unwrap();
     let entry = rtdb_erase_ledger::erase_ledger::entry(cell.store.as_ref(), "test", DATABASE, position).await.unwrap();
     let margin = entry.erase_by.0 - rtdb_erasure::DEADLINE_MARGIN.as_micros() as i64;
+    let log = cell.logs.observer(DATABASE);
+    // The work starts a day before the incident, and a review waits past neither.
+    let start = margin - 24 * 60 * 60 * 1_000_000;
+    for (now, driven, stop) in [(start - 2_000_000, false, start), (start, true, margin), (margin - 2_000_000, true, margin)] {
+        cell.set_keeper_interval(now, now + 1);
+        let FrameStanding::Owed { drive, late: false, review, .. } =
+            collector.review_frames(&log, DATABASE, position).await.unwrap()
+        else {
+            panic!("the open segment holds the frames, and nothing is late yet");
+        };
+        assert!(drive == driven && review.0 <= stop, "at {now}: {drive}, {review:?}");
+    }
     cell.set_keeper_interval(margin, margin + 1);
 
-    let log = cell.logs.observer(DATABASE);
     let FrameStanding::Owed { held: FramesHeld::OpenSegment, late: true, erase_by, .. } =
         collector.review_frames(&log, DATABASE, position).await.unwrap()
     else {

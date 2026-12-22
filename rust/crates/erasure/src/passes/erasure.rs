@@ -679,6 +679,10 @@ struct ClaimWindow {
 /// [`ErasureIncident::PassContended`] and [`ErasureIncident::PassFailedNearDeadline`].
 pub const DEADLINE_MARGIN: std::time::Duration = std::time::Duration::from_secs(7 * 24 * 60 * 60);
 
+/// How long before [`DEADLINE_MARGIN`] a review starts the work that a quiet member still owes. Without it the first
+/// visit that wakes the member would also be the first that raises the incident.
+const DRIVE_LEAD: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
+
 impl ErasureIncident {
     /// Counts the incident and logs it, once, where it is found.
     pub(crate) fn raise(&self, incidents: &dyn rtdb_observe::IncidentSink) {
@@ -854,6 +858,11 @@ pub(super) async fn within_margin(time: &KeeperTime, erase_by: Timestamp) -> boo
 /// When work still owed to an erase due at `erase_by` starts to raise incidents.
 fn paging_from(erase_by: Timestamp) -> Timestamp {
     Timestamp(erase_by.0.saturating_sub(i64::try_from(DEADLINE_MARGIN.as_micros()).unwrap_or(i64::MAX)))
+}
+
+/// When a review of an erase due at `erase_by` starts the work that a member still owes.
+fn driving_from(erase_by: Timestamp) -> Timestamp {
+    Timestamp(paging_from(erase_by).0.saturating_sub(i64::try_from(DRIVE_LEAD.as_micros()).unwrap_or(i64::MAX)))
 }
 
 /// Raises [`ErasureIncident::SuspendedSegmentUnread`] where the suspended `database`'s segment ending at `end`, still

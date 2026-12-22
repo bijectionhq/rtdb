@@ -392,7 +392,8 @@ It records the fact only when all of these hold:
 - No stored catalog page lacks a root, a claim and a retirement record.
 
 The review runs with the frame review, from the same follow-up, and deletes nothing.
-Inside the deadline margin the follow-up collects, wakes a cold member that must publish, and raises `rtdb_erasure_images_held_late_total` for what is still held.
+From a day before the deadline margin the follow-up collects and wakes a cold member that must publish.
+Inside the margin it does the same, and raises `rtdb_erasure_images_held_late_total` for what is still held.
 The issuer's follow-up also reviews the regions that the family was lost from ([storage](storage.md)), and stays armed until each has a recorded destruction.
 
 A drop ends the retention of the dropped database itself.

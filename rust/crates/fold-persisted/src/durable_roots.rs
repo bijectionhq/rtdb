@@ -1684,6 +1684,12 @@ pub fn malformed(detail: &str) -> Anomaly {
 /// A repeat with the same bytes is a completed retry.
 /// An attempt can stop through the whole life and disposal of `child`, which another attempt bore. Its writes then
 /// follow the last sweep, so it reads the manifest once more after them and takes them back.
+///
+/// Open hole: success does not yet say that the files of a borrowed catalog are still there. After admission and before
+/// the birth object is stored, only the parent's fork edge keeps them, because the child has no root to count. An attempt
+/// that stalls there past the deadline of its edge can find the edge pruned and the files collected, and still store its
+/// birth object. The attempt cannot repair this by a last look of its own: another attempt may have borne the same child
+/// meanwhile, whose edge was closed as it should be. The parent's pass has to settle the birth before it drops the edge.
 pub async fn put_birth_root(
     store: &UnitStore, child: Uuid, cold: &ColdImage,
     witnessed: Option<Witnessed>,

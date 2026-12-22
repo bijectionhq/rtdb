@@ -15,7 +15,8 @@ use crate::progress::{EraseEvidence, EraseProgress, EraseProgressRecords};
 use crate::settlement::lost_regions::LostRegions;
 use rtdb_lineage::lineage_secrets::ReplacedRegion;
 
-/// How often what is still held is reviewed before the erase's deadline margin. A review wakes no database.
+/// How often what is still held is reviewed before the erase's deadline margin. A review itself wakes no
+/// database.
 const REVIEW: std::time::Duration = std::time::Duration::from_secs(60 * 60);
 
 pub use rtdb_typed::purge::FramesHeld;
@@ -25,18 +26,21 @@ pub use rtdb_typed::purge::FramesHeld;
 pub enum Standing<H> {
     /// The destruction is recorded, or the erase's entry retired on a receipt that required it.
     Settled,
-    Owed { held: H, erase_by: Timestamp, review: Timestamp, late: bool },
+    /// `drive` says that the work of the member is due now, which is some time before `late`.
+    Owed { held: H, erase_by: Timestamp, review: Timestamp, drive: bool, late: bool },
 }
 
 pub type FrameStanding = Standing<FramesHeld>;
 
 impl<H> Standing<H> {
     pub(super) fn owed(held: H, erase_by: Timestamp, now: Witnessed) -> Self {
-        let paging = paging_from(erase_by);
-        // The next review is armed by the one rule; refused past the timestamp range, the paging deadline is the review.
+        let (start, paging) = (driving_from(erase_by), paging_from(erase_by));
+        let drive = deadline::pages(Some(start.0), Some(now.upper().0));
+        // The next review is armed by the one rule; refused past the timestamp range, the review
+        // is where the work or the paging starts.
         let regular = rtdb_value::lapse::arm(now.upper(), REVIEW).map(|next| next.0);
         Self::Owed {
-            held, erase_by, review: Timestamp(deadline::next_review(regular, paging.0)),
+            held, erase_by, review: Timestamp(deadline::next_review(regular, deadline::next_stop(drive, start.0, paging.0))), drive,
             late: deadline::pages(Some(paging.0), Some(now.upper().0)),
         }
     }
