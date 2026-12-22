@@ -1138,6 +1138,7 @@ impl SeatLifecycle<'_> {
         let version = state.stream.version(state.head)?;
         self.database.open_automatic_expiry().await?;
         self.database.bound_reclaim.restart();
+        self.database.bound_seed.restart();
         self.database.seat.writer_opening = opening;
         Ok(version)
     }

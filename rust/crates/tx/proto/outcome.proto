@@ -1350,6 +1350,15 @@ message Mutation {
     }
     repeated Row rows = 1;
   }
+  message SeedBound {
+    optional TypedTable table = 1;
+    optional string index = 2;
+    optional uint64 generation = 3;
+    optional uint64 basis = 4;
+    optional bytes after = 5;
+    optional bytes through = 6;
+    repeated bytes keys = 7;
+  }
   message ExpireIndexStage {
     optional TypedTable table = 1;
     optional string name = 2;
@@ -1424,6 +1433,7 @@ message Mutation {
     rtdb.fold.OwnerCounterSettlement settle_owner_counter = 22;
     rtdb.fold.InstantSeriesEdit instant_series = 24;
     ReclaimBounds reclaim_bounds = 26;
+    SeedBound seed_bound = 27;
   }
   repeated BoundDebit bound_debits = 23;
 }
@@ -1828,6 +1838,8 @@ message Lineage {
       repeated TypedColumnDef added_columns = 2;
       optional bool target_expires = 3;
       optional TypedStageLease lease = 4;
+      // The generation the stage began for a bound the definition does not declare yet.
+      optional uint64 seed = 5;
     }
     repeated Added added = 1;
     repeated string adds = 2;

@@ -72,6 +72,13 @@ pub(in crate::transact) fn check_record(
     ) {
         return Err(invalid_record());
     }
+    if submit.names_bound_seed().is_some() && (
+        *principal != adapter::SWEEP_PRINCIPAL
+        || !matches!((submit.bound_seed(), frame.outcome()), (Some(page), BatchOutcome::Writes { branch: adapter::Branch::Primary, writes, .. })
+            if seeds_only(page, writes))
+    ) {
+        return Err(invalid_record());
+    }
     if submit.names_index_expiry().is_some() && (
         *principal != adapter::SWEEP_PRINCIPAL
         || !submit.index_stage_expiry().is_some_and(|expiry| {
@@ -80,7 +87,8 @@ pub(in crate::transact) fn check_record(
         || !matches!(frame.outcome(), BatchOutcome::Writes { branch: adapter::Branch::Primary, writes, .. }
             if matches!(writes.as_slice(), [adapter::Write::Define {
                 def, lineage: adapter::Lineage::Evolves { adds, staged, .. }, visibility: None, ..
-            }] if adds.is_empty() && submit.index_stage_expiry().is_some_and(|expiry|
+            }, ends @ ..] if adds.is_empty() && ends.iter().all(|write| matches!(write, adapter::Write::Put { table, .. }
+                if *table == rtdb_typed::bound::bound_ends_table().table)) && submit.index_stage_expiry().is_some_and(|expiry|
                 expiry.table == def.table && staged.iter().all(|stage| stage.index.name != expiry.name))))
     ) {
         return Err(invalid_record());
@@ -606,6 +614,18 @@ fn check_bound_reclaim(rows: &[adapter::LedgerRow], writes: &[adapter::Write]) -
         adapter::Write::Delete { table, key, valid: adapter::DeleteValidTime::All, units }
             if units.is_empty() && nominated.any(|row| row.table == *table && row.key == *key)));
     if exact { Ok(()) } else { Err(invalid_record()) }
+}
+
+/// A seeding page advances its own seed to where it read and otherwise moves only the ledger.
+fn seeds_only(page: &adapter::BoundSeedPage, writes: &[adapter::Write]) -> bool {
+    use rtdb_typed::bound::{SeedRow, bound_seeds_table, is_bound_table};
+    let seeds = bound_seeds_table().table;
+    let [adapter::Write::Put { table, row }, moved @ ..] = writes else { return false };
+    *table == seeds
+        && SeedRow::read(row).is_some_and(|seed| seed.table == page.table && seed.index == page.index && seed.generation == page.generation
+            && seed.whole == page.through.is_none() && seed.reached == page.through.clone().or_else(|| page.after.clone()))
+        && moved.iter().all(|write| matches!(write, adapter::Write::Put { table, .. } | adapter::Write::Delete { table, .. }
+            if is_bound_table(table) && *table != seeds))
 }
 
 fn check_bound_crossing(

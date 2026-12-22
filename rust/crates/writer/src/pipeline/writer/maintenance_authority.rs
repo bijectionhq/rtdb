@@ -1,6 +1,6 @@
 use rtdb_typed::{
     model::IndexStageExpiry,
-    submit::{ExpiryEntry, LedgerRow, SWEEP_PRINCIPAL, Submit},
+    submit::{BoundSeedPage, ExpiryEntry, LedgerRow, SWEEP_PRINCIPAL, Submit},
 };
 use rtdb_value::{
     coord::{DatabaseId, LogId},
@@ -68,10 +68,18 @@ impl WriterCore {
             |log| Submit::reclaim_bounds(log, basis, rows));
         permit.execute(self).await
     }
+
+    /// Orders the page this writer read for a bound begun on a table with rows.
+    pub(in crate::pipeline) async fn order_bound_seed(&mut self, page: BoundSeedPage) -> Result<Receipt> {
+        let permit = MaintenancePermit::mint(self.database_id(), self.authority()?.epoch.0, |log| Submit::seed_bound(log, page));
+        permit.execute(self).await
+    }
 }
 
 pub(super) fn require_public_submit(submit: &Submit) -> Result<()> {
-    if submit.names_sweep().is_some() || submit.names_index_expiry().is_some() || submit.names_bound_reclaim().is_some() {
+    if submit.names_sweep().is_some() || submit.names_index_expiry().is_some() || submit.names_bound_reclaim().is_some()
+        || submit.names_bound_seed().is_some()
+    {
         return Err(maintenance_required());
     }
     Ok(())

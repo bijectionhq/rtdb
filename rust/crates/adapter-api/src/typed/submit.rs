@@ -353,7 +353,7 @@ fn mutations_to_wire<'a>(
                 };
                 Op::Retract(proto::Retract { row: Some(row_id(table, place, id)), from: from.map(bound), to: to.map(bound), units: units_to_wire(units) })
             }
-            Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::ExpireIndexStage(_) => return Err(invalid("a maintenance operation requires the writer's maintenance port")),
+            Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_) | Mutation::ExpireIndexStage(_) => return Err(invalid("a maintenance operation requires the writer's maintenance port")),
             Mutation::SetGlobal { key, value_digest } => Op::SetGlobal(proto::SetGlobal {
                 key: global_key(key)?.into(), value_digest: Bytes::copy_from_slice(value_digest),
             }),

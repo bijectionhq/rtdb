@@ -79,6 +79,7 @@ use super::receipt_evidence::{CurrentReceipts, Recorded};
 use rtdb_tx::adapter::{AdapterSubmitOptions, SubmitScope};
 
 use super::log_pressure::{Relief, ReliefSchedule};
+use super::bound_seed;
 use super::flush::{CheckpointOwner, CutWork, DROP_ATTEMPTS, PreparedCut, PreparedPublication, PreparedRoot, PreparedTables, PublicationBasis, SegmentEvidence, UploadedCut};
 use super::{
     Entry, LogAppend, LogBudget, AppendAuthority, WriterCore, Parked, Role,
@@ -1888,6 +1889,8 @@ impl Writer {
         let mut recovery_schedule = RecoveryShipSchedule::default();
         let mut writer_recovery_schedule = WriterRecoverySchedule::default();
         let mut relief_schedule = ReliefSchedule::default();
+        // When a seeding page next goes ahead of fresh writes.
+        let mut seed_turn = database.monotonic().now();
         // An idle hold lease that failed to end is retried a lease later, while the writer goes on serving.
         let mut hold_retry: Option<Tick> = None;
         #[cfg(test)]
@@ -1903,6 +1906,7 @@ impl Writer {
             };
             let expiry_delay = database.row_expiry_delay();
             let reclaim_delay = database.bound_reclaim_delay();
+            let seed_delay = database.bound_seed_delay();
             let monotonic = database.monotonic();
             let writer_recovery_due = writer_recovery_schedule.sync(database.seat.phase.recovering(), monotonic.now());
             let recovery = database.db_log.seat().and_then(|seat| recovery_schedule.plan_next(seat, monotonic.now()));
@@ -1953,6 +1957,13 @@ impl Writer {
                         let mark = relief.expect("armed log relief");
                         *upload = relieve_log(&mut database, mark.step).await;
                         relief_schedule.ran(mark, monotonic.now());
+                        status.publish(&database);
+                        continue;
+                    }
+                    // One page per turn ahead of fresh writes, so a busy writer still finishes a bound's seeding.
+                    () = async { monotonic.sleep_until(seed_turn).await }, if seed_delay.is_some_and(|delay| delay.is_zero()) && !pressure => {
+                        Box::pin(seed_bound(&mut database, upload)).await;
+                        seed_turn = monotonic.now().saturating_add(bound_seed::TURN);
                         status.publish(&database);
                         continue;
                     }
@@ -2058,6 +2069,11 @@ impl Writer {
                                 database.defer_row_expiry();
                             }
                         }
+                        status.publish(&database);
+                        continue;
+                    }
+                    () = async { monotonic.sleep(seed_delay.expect("armed bound seeding")).await }, if seed_delay.is_some() && !pressure => {
+                        Box::pin(seed_bound(&mut database, upload)).await;
                         status.publish(&database);
                         continue;
                     }
@@ -2350,6 +2366,18 @@ async fn relieve_log(database: &mut WriterCore, step: Relief) -> Option<CutTask>
         Box::pin(database.writes().recover_after_failure()).await;
     }
     None
+}
+
+/// Runs one page of a bound's seeding, and begins a cut where the page appended and none is uploading.
+async fn seed_bound(database: &mut WriterCore, upload: &mut Option<CutTask>) {
+    match Box::pin(database.seed_bound_page()).await {
+        Ok(true) if upload.is_none() => *upload = start_cut(database).await,
+        Ok(_) => {}
+        Err(error) => {
+            tracing::warn!(code = %error.code.name, "The seeding of a bound will retry");
+            database.defer_bound_seed();
+        }
+    }
 }
 
 async fn start_cut_for(database: &mut WriterCore, trigger: super::flush::Trigger) -> Option<CutTask> {

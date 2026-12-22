@@ -1033,7 +1033,7 @@ fn by_owner(columns: &[&str]) -> rtdb_typed::model::IndexDef {
 fn staged_owner(columns: &[&str]) -> StagedIndex {
     StagedIndex {
         index: by_owner(columns), added_columns: Vec::new(), target_expires: false,
-        owner: b"first".to_vec(), expires_at_micros: 200,
+        owner: b"first".to_vec(), expires_at_micros: 200, seed: None,
     }
 }
 

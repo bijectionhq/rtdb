@@ -566,6 +566,14 @@ pub struct IndexDef {
 }
 
 impl IndexDef {
+    /// The bound of a bounded total.
+    pub fn bound(&self) -> Option<&TotalBound> {
+        match &self.kind {
+            IndexKind::Total { bound, .. } => bound.as_ref(),
+            _ => None,
+        }
+    }
+
     /// Whether this index orders by the version filled at commit ([`WRITTEN_COLUMN`]).
     pub fn reads_written(&self) -> bool {
         matches!(&self.kind, IndexKind::Ordered { columns } if columns.iter().any(|column| column == WRITTEN_COLUMN))
@@ -593,6 +601,10 @@ pub struct StagedIndex {
     pub target_expires: bool,
     pub owner: Vec<u8>,
     pub expires_at_micros: i64,
+    /// The generation this stage began for a bound the table does not yet declare: the log position of the stage. Its ledger counts
+    /// the table's rows while the stage stands, whether or not the lease is live ([`crate::bound::SeedRow`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seed: Option<u64>,
 }
 
 /// A one-shot expiry nomination. Its stamp binds the full staged projection and its lease.
@@ -605,6 +617,8 @@ pub struct IndexStageExpiry {
 }
 
 impl StagedIndex {
+    pub fn bound(&self) -> Option<&TotalBound> { self.index.bound() }
+
     pub fn expiry(&self, table: &TableName) -> rtdb_value::error::Result<IndexStageExpiry> {
         use sha2::{Digest, Sha256};
 
@@ -767,9 +781,11 @@ impl TableDef {
                 return Err(format!("Index {} of {table} cannot change the sum or the scope of its bound", index.name));
             }
         }
-        // A bound counts every stored row of its table, and its ledger holds only the changes made since the bound began.
-        if let Some((index, _)) = crate::bound::bounded(self).find(|(index, _)| !crate::bound::bounded(current).any(|(held, _)| held == *index)) {
-            return Err(format!("Index {index} of {table} cannot begin a bound over rows it has not counted"));
+        // A bound begun over rows is seeded by counting the stored ones. A total that keeps erased rows also counts rows no longer stored.
+        if let Some((index, _)) = crate::bound::beginning(self, current)
+            .find(|(index, _)| matches!(index.kind, IndexKind::Total { keeps_erased: true, .. }))
+        {
+            return Err(format!("Index {} of {table} cannot begin a bound that counts rows erased before it", index.name));
         }
         let mut evolved = self.clone();
         for column in &mut evolved.columns {
@@ -911,6 +927,11 @@ impl Defined {
     pub fn kept_bounds(&self, next: &TableDef) -> BTreeMap<String, u64> {
         let kept: BTreeSet<&str> = crate::bound::bounded(next).map(|(index, _)| index).collect();
         self.bounds.iter().filter(|(index, _)| kept.contains(index.as_str())).map(|(index, at)| (index.clone(), *at)).collect()
+    }
+
+    /// The generation a stage has begun for `bound` on `index`. Its ledger holds the sum over each scope group, whatever the maximum.
+    pub fn seeded(&self, index: &str, bound: &TotalBound) -> Option<u64> {
+        self.staged.iter().find(|stage| stage.index.name == index && stage.bound().is_some_and(|held| held.evolves_to(bound)))?.seed
     }
 
     /// Whether a version written at log position `written` predates `column`; a version without its written position
@@ -1328,8 +1349,13 @@ mod tests {
         assert!(bounded(&["count"], bound("", 100, &["count"])).evolution(&current).is_err(), "the sum is fixed");
         assert!(bounded(&["count"], bound("count", 100, &[])).evolution(&current).is_err(), "the scope is fixed");
         assert!(bounded(&["count"], None).evolution(&current).is_ok(), "a bound may be lifted");
-        assert!(current.evolution(&bounded(&["count"], None)).is_err(), "a bound cannot begin over rows it has not counted");
-        assert!(current.evolution(&backfilled(None)).is_err(), "nor with its total");
+        assert!(current.evolution(&bounded(&["count"], None)).is_ok(), "a bound may begin on a table with rows, once seeded");
+        assert!(current.evolution(&backfilled(None)).is_ok(), "or with its total");
+        let mut kept = bounded(&[], bound("", 100, &[]));
+        if let IndexKind::Total { sums, keeps_erased, .. } = &mut kept.indexes[0].kind { (*sums, *keeps_erased) = (Vec::new(), true); }
+        let mut unbounded = kept.clone();
+        if let IndexKind::Total { bound, .. } = &mut unbounded.indexes[0].kind { *bound = None; }
+        assert!(kept.evolution(&unbounded).is_err(), "erased rows are no longer there to count");
     }
 
     #[test]

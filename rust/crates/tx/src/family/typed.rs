@@ -1096,6 +1096,10 @@ pub(crate) fn mutation(mutation: &Mutation) -> proto::Mutation {
                 table: Some(table(&row.table)), key: Some(row.key.clone()),
             }).collect(),
         }),
+        Mutation::SeedBound(page) => Kind::SeedBound(proto::mutation::SeedBound {
+            table: Some(table(&page.table)), index: Some(page.index.clone()), generation: Some(page.generation), basis: Some(page.basis),
+            after: page.after.clone(), through: page.through.clone(), keys: page.keys.clone(),
+        }),
         Mutation::RequireUnique(condition) => Kind::RequireUnique(unique(condition)),
         Mutation::AddOwnerCounter(add) => Kind::AddOwnerCounter(rtdb_fold_persisted::history::encode_owner_counter_add(add)),
         Mutation::SettleOwnerCounter(settlement) => Kind::SettleOwnerCounter(
@@ -1198,6 +1202,11 @@ pub(crate) fn mutation_of(mutation: proto::Mutation) -> Result<Mutation> {
         Kind::ReclaimBounds(page) => Mutation::ReclaimBounds(page.rows.into_iter().map(|row| {
             Ok(rtdb_typed::submit::LedgerRow { table: table_name_of(row.table)?, key: required(row.key, "a bound row's key")? })
         }).collect::<Result<_>>()?),
+        Kind::SeedBound(page) => Mutation::SeedBound(rtdb_typed::submit::BoundSeedPage {
+            table: table_name_of(page.table)?, index: required(page.index, "a seeded bound's index")?,
+            generation: required(page.generation, "a seeded bound's generation")?, basis: required(page.basis, "a seeding page's basis")?,
+            after: page.after, through: page.through, keys: page.keys,
+        }),
         Kind::SweepExpired(sweep) => Mutation::SweepExpired(sweep.entries.into_iter().map(|entry| {
             Ok(rtdb_typed::submit::ExpiryEntry {
                 table: table_name_of(entry.table)?, key: required(entry.key, "an expiry's key")?,
@@ -1597,6 +1606,7 @@ fn lineage(lineage: &Lineage) -> proto::Lineage {
                     added_columns: stage.added_columns.iter().map(column_def).collect(),
                     target_expires: Some(stage.target_expires),
                     lease: Some(stage_lease(&stage.owner, stage.expires_at_micros)),
+                    seed: stage.seed,
                 }).collect(),
                 bounds: bounds.iter().map(|(index, position)| evolves::Bound { index: Some(index.clone()), position: Some(*position) }).collect(),
             }),
@@ -1627,7 +1637,7 @@ fn lineage_of(lineage: Option<proto::Lineage>) -> Result<Lineage> {
                     index: index_def_of(required(stage.index, "a staged index's declaration")?)?,
                     added_columns: stage.added_columns.into_iter().map(column_def_of).collect::<Result<_>>()?,
                     target_expires: required(stage.target_expires, "a staged index's target expiry mode")?,
-                    owner, expires_at_micros,
+                    owner, expires_at_micros, seed: stage.seed,
                 })
             }).collect::<Result<Vec<_>>>()?;
             if staged.iter().enumerate().any(|(at, stage)| staged[..at].iter().any(|earlier| earlier.index.name == stage.index.name)) {

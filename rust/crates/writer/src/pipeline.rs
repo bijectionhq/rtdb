@@ -35,6 +35,7 @@ pub use grant::{Drained, EquivocationReport, Narrowing, ScopeRef, SeatGrant, Wri
 mod lineage_masks;
 pub mod erasure;
 mod bound_reclaim;
+mod bound_seed;
 pub mod expiry;
 pub use adapter_submit::EraseSite;
 pub(crate) mod fork;
@@ -358,6 +359,7 @@ pub struct WriterCore {
     unnamed_root: Option<Lsn>,
     row_expiry: expiry::OwnerExpiry,
     bound_reclaim: bound_reclaim::BoundReclaim,
+    bound_seed: bound_seed::BoundSeeding,
     recent_frames: recent_frames::RecentFrames,
     /// Fails the next acknowledged entry's apply.
     #[cfg(test)]
@@ -453,6 +455,7 @@ impl WriterCore {
             unnamed_root: None,
             row_expiry: expiry::OwnerExpiry::default(),
             bound_reclaim: bound_reclaim::BoundReclaim::default(),
+            bound_seed: bound_seed::BoundSeeding::default(),
             recent_frames: recent_frames::RecentFrames::default(),
             #[cfg(test)]
             apply_fault: None,

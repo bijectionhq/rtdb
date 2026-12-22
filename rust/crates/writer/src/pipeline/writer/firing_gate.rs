@@ -16,6 +16,7 @@ use rtdb_value::{
 pub enum OwnerOrder {
     ExpirySweep,
     BoundReclaim,
+    BoundSeed,
     IndexStageExpiry,
     FamilyEraseResolution,
 }

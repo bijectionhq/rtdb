@@ -540,7 +540,8 @@ rule CommitTransaction {
 -- The ledger of a Period bound holds S exactly as the net change at each instant where S moves, in a radix tree over time whose shape is a function of S alone.
 -- A commit on a Period bound reads and writes at most eleven nodes for each end of a changed interval, besides the leaves a split or a merge moves, and one node while the group has at most 64 change points.
 -- No timeline node names an owner, so a later division of a group by period would assign time prefixes to owners beside the tree and rewrite no node.
--- A bound cannot begin on a table that already exists, whose rows its ledger has not counted.
+-- A bound begins on a table that already exists only through a stage, whose ledger SeedBound fills before a define may declare it.
+-- A total that keeps erased rows cannot begin a bound on such a table, because the erased rows are no longer stored to be counted.
 -- A conflicting opening or an initial group exposure outside Int64 is unavailable even if a replacement would repair it.
 -- Within a generation an intervening delete leaves an explicit absence and cannot refund its opening again.
 -- Clock expiry alone retains the charge until removal, and an out-of-interval edit leaves the current contribution unchanged.
@@ -584,7 +585,7 @@ rule CommitTransaction {
 -- The canonical retry request binds the fit groups and per-operation debit dispositions.
 -- A denied Publish retains its staged parts for Abandon, and an exact retry returns the recorded denial even after those parts are released.
 -- A bound row the judge has not read re-plans the batch at the same view, so a commit-time refusal is the serial one.
--- The bound rows (sys.bounds, sys.bound_blocks, sys.bound_times, sys.bound_ends) are written by the commit judge alone.
+-- The bound rows (sys.bounds, sys.bound_blocks, sys.bound_times, sys.bound_ends, sys.bound_seeds) are written by the commit judge alone.
 -- The judge derives these rows from the submitted operation and its predecessor.
 -- The retired transaction arm for standalone runtime bound movement is reserved and cannot supply a mutation kind.
 -- R95 orders any independently permitted native Exact transition with the refusal or selected alternative.
@@ -618,7 +619,7 @@ rule CommitTransaction {
 -- A debt lapses the lease of every block at its cut, so a refund's headroom is spent only once re-lent, and the lend pays the debt first: a later cleared spend is refused until the bounded quantity is back under the maximum, as after a lowering.
 -- A bound lives exactly as long as the definition that declares it.
 -- A batch that drops a bounded table, or redefines it without a bound it declared (the bound lifted, its index dropped, or the table defined anew), records the end of that bound's generation in its own commit and deletes none of its rows.
--- A bound's generation is the log position of the define that began it, the table's definition retains it, and the identity of every ledger row contains it.
+-- A bound's generation is the log position of the define that began it, or of the stage that did on a table with rows, the table's definition retains it, and the identity of every ledger row contains it.
 -- The rows of an ended generation are read by no later judgement, and ReclaimEndedBound deletes them.
 -- A table the batch drops or defines anew spends against every bound unlent and reads no bound row of its earlier generation, so a drop and a fresh definition never inherit a bound.
 -- A redefine that moves only a bound's maximum rewrites no row: the next movement of the bound sets the maximum, lowering owes debt that folds pay first, and headroom lent under a higher maximum is unspendable at once.
@@ -1704,6 +1705,48 @@ rule ReclaimEndedBound {
         page.deleted_live_rows = 0
 }
 
+entity BoundSeed {
+    -- One page of the writer's count of the rows a bound began on, submitted as ExpirySweep is.
+    from_writer: Boolean
+    alone: Boolean
+    -- The predecessor is the decision the page's rows were read at.
+    at_read_cut: Boolean
+    -- The seed stands where the page starts, and its stage is still in the table's definition.
+    at_seed: Boolean
+    -- After the page, the ledger holds exactly S over the stored rows up to the seed's key, or over every row once it is whole.
+    exact: Boolean
+    applied: Boolean
+}
+
+rule SeedBound {
+    -- PrepareIndex of a bound the table does not declare begins its generation and one sys.bound_seeds row that has counted no row.
+    -- The bound's columns must already be in the committed definition, or the stage is refused IncompatibleDefinition.
+    -- The writer reads the table's keys in storage key order in pages of at most 256, retired keys included, and each page's commit charges its rows and moves the seed past them.
+    -- A write to a row at or below the seed's key moves the ledger in its own commit, and a write past it moves nothing until the page that reaches it.
+    -- Nothing is refused for a seeded bound, whatever its maximum and whatever disposition a debit names.
+    -- A page whose predecessor is not the decision it was read at, or whose start is not where the seed stands, writes nothing.
+    -- Define declares the bound under the seeded generation only when the seed is whole, and otherwise refuses IndexBuilding and writes nothing.
+    -- The first define is therefore enforced from S, and an S already past the maximum refuses only what raises it.
+    -- A lapsed lease does not stop the count while the stage stays in the definition, and a renewal keeps the generation.
+    -- A stage that is withdrawn, expired or cleared without its bound being declared ends its generation, which ReclaimEndedBound deletes.
+    -- The walk's place is the seed row, so an opened writer, a recovered one and a finished restore continue it.
+    -- A page goes ahead of fresh writes at most once every 20 ms, and otherwise runs while nothing else but reclamation is ready.
+    -- A follower and a replay apply the recorded rows and trust the page's list of keys to be complete.
+    when: BoundSeedJudged(page)
+    requires: page.from_writer and page.alone
+    ensures:
+        page.applied = (page.at_read_cut and page.at_seed)
+        page.exact = true
+}
+
+rule RefuseBoundSeedOutsideTheWriter {
+    -- A seeding page from any principal but the writer's, or beside any guard, alternative, window or other mutation, refuses the batch InvalidMutation naming it and records nothing.
+    when: BoundSeedJudged(page)
+    requires: not page.from_writer or not page.alone
+    ensures:
+        page.applied = false
+}
+
 rule RefuseBoundReclaimOutsideTheWriter {
     -- A reclamation from any principal but the writer's, or beside any guard, alternative, window or other mutation, refuses the batch InvalidMutation naming it and records nothing.
     when: BoundReclaimJudged(page)
@@ -1872,7 +1915,7 @@ rule DefineTypedTable {
     -- PrepareIndex takes its table identity from the supplied definition.
     -- PrepareIndex is an applied mutation with an ordinary receipt.
     -- When its evolved target equals the active definition it removes only stages matching the supplied lease owner.
-    -- Define refuses IndexBuilding without writing when a needed stage is missing, expired or uncovered.
+    -- Define refuses IndexBuilding without writing when a needed stage is missing, expired or uncovered, or a bound it begins has uncounted rows.
     -- A replay of an applied PrepareIndex answers its original receipt and does not renew the lease.
     -- Restaging uses a new submission, and Define is a separate submission.
     -- The batch can contain at most one Define or PrepareIndex of each table across its mutation arms, including a governed definition.

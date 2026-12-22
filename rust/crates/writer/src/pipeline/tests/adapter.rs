@@ -2917,12 +2917,12 @@ async fn an_ended_bound_is_reclaimed_in_pages_and_a_successor_finishes_the_walk(
     let write = submission(&cell, &writer, 1, vec![], ops);
     assert!(matches!(submit(&mut writer, epoch, write).await.adapter, Some(Evidence::Applied { .. })));
     while writer.bound_reclaim_delay().is_some() { writer.reclaim_bound_page().await.unwrap(); }
-    assert_eq!(ledger(&writer).await, [groups, groups, 0, 0], "a live bound keeps its rows");
+    assert_eq!(ledger(&writer).await, [groups, groups, 0, 0, 0], "a live bound keeps its rows");
 
     cell.at(2_000);
     let drop = submission(&cell, &writer, 2, vec![], vec![adapter::Mutation::DropTable { table: adapter_table(), permit: [7; 32] }]);
     assert!(matches!(submit(&mut writer, epoch, drop).await.adapter, Some(Evidence::Applied { .. })));
-    assert_eq!(ledger(&writer).await, [groups, groups, 0, 1]);
+    assert_eq!(ledger(&writer).await, [groups, groups, 0, 1, 0]);
     assert!(writer.bound_reclaim_delay().is_some(), "the commit that ends a bound arms its reclamation");
     while !writer.reclaim_bound_page().await.unwrap() {}
     assert_eq!(ledger(&writer).await.iter().sum::<usize>(), 2 * groups + 1 - (groups - 1), "one page deletes at most its keys");
@@ -2935,7 +2935,77 @@ async fn an_ended_bound_is_reclaimed_in_pages_and_a_successor_finishes_the_walk(
         pages += 1;
         assert!(pages < 20, "the walk ends");
     }
-    assert_eq!(ledger(&successor).await, [0, 0, 0, 0]);
+    assert_eq!(ledger(&successor).await, [0, 0, 0, 0, 0]);
+}
+
+#[tokio::test]
+async fn a_bound_begun_on_a_table_with_rows_is_seeded_in_pages_and_a_successor_finishes_the_walk() {
+    use rtdb_typed::{bound, model::{IndexDef, IndexKind, TotalBound}};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+    let count = adapter::SEED_PAGE_SIZE + 10;
+    let counted = |bound: Option<TotalBound>| {
+        let mut definition = adapter_definition();
+        definition.indexes.push(IndexDef { name: "seat_count".into(), kind: IndexKind::Total {
+            group_by: Vec::new(), sums: Vec::new(), keeps_erased: false, overflow: Default::default(), on_expire: Default::default(), bound,
+        } });
+        definition
+    };
+    let bounded = counted(Some(TotalBound::new(String::new(), count as u64, Vec::new())));
+    let debit = adapter::BoundDebit {
+        group: adapter::BoundGroup { table: adapter_table(), index: "seat_count".into(), scope: Vec::new() },
+        disposition: adapter::BoundDisposition::Refuse,
+    };
+    let seat = |id: usize, debited: bool| {
+        let adapter::Mutation::Put { table, mut row } = put_value(&(id as u16).to_be_bytes(), b"seat") else { unreachable!() };
+        if debited { row.bound_debits = adapter::BoundDebits::new(vec![debit.clone()]).unwrap(); }
+        adapter::Mutation::Put { table, row }
+    };
+    let mut attempt = 1;
+    cell.at(1_000);
+    let define = submission(&cell, &writer, attempt, vec![], vec![adapter::Mutation::Define(counted(None))]);
+    assert!(matches!(submit(&mut writer, epoch, define).await.adapter, Some(Evidence::Applied { .. })));
+    let ids: Vec<_> = (0..count).collect();
+    for ids in ids.chunks(64) {
+        attempt += 1;
+        let page = submission(&cell, &writer, attempt, vec![], ids.iter().map(|id| seat(*id, false)).collect());
+        assert!(matches!(submit(&mut writer, epoch, page).await.adapter, Some(Evidence::Applied { .. })));
+    }
+    while writer.bound_seed_delay().is_some() { writer.seed_bound_page().await.unwrap(); }
+
+    cell.at(2_000);
+    let stage = submission(&cell, &writer, attempt + 1, vec![], vec![adapter::Mutation::PrepareIndex {
+        def: bounded.clone(), lease: rtdb_index::lifecycle::StageLease { owner: b"writer-test".to_vec(), expires_at_micros: 10_000_000 },
+    }]);
+    assert!(matches!(submit(&mut writer, epoch, stage).await.adapter, Some(Evidence::Applied { .. })));
+    assert!(writer.bound_seed_delay().is_some(), "the commit that begins a seed arms its walk");
+    assert!(writer.seed_bound_page().await.unwrap());
+    let early = submission(&cell, &writer, attempt + 2, vec![], vec![adapter::Mutation::Define(bounded.clone())]);
+    assert!(matches!(submit(&mut writer, epoch, early).await.adapter, Some(Evidence::Refused(Refusal::IndexBuilding { .. }))));
+
+    writer.seat_lifecycle().adapter_handoff(Some(epoch)).await.unwrap();
+    let mut successor = cell.writer(DATABASE, 2).await;
+    let epoch = successor.writes().adapter_writer().await.unwrap().epoch;
+    let mut pages = 0;
+    while successor.bound_seed_delay().is_some() {
+        successor.seed_bound_page().await.unwrap();
+        pages += 1;
+        assert!(pages < 20, "the walk ends");
+    }
+    let seeds = bound::bound_seeds_table().table.table_ref();
+    assert_eq!(stored_table_rows_at(&successor, seeds, successor.head().cut()).await.len(), 1, "the seed row stays with its generation");
+
+    cell.at(3_000);
+    let define = submission(&cell, &successor, attempt + 3, vec![], vec![adapter::Mutation::Define(bounded)]);
+    assert!(matches!(submit(&mut successor, epoch, define).await.adapter, Some(Evidence::Applied { .. })));
+    let full = submission(&cell, &successor, attempt + 4, vec![], vec![seat(count, true)]);
+    assert!(matches!(submit(&mut successor, epoch, full).await.adapter, Some(Evidence::Refused(Refusal::CapacityExceeded(_)))),
+        "every row stored before the bound is counted once");
+    let replaced = submission(&cell, &successor, attempt + 5, vec![], vec![seat(0, true)]);
+    assert!(matches!(submit(&mut successor, epoch, replaced).await.adapter, Some(Evidence::Applied { .. })));
 }
 
 #[tokio::test]

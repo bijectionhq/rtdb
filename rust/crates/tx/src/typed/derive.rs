@@ -1102,7 +1102,7 @@ mod tests {
         let mut held = unattached.clone();
         held.staged.push(rtdb_typed::model::StagedIndex {
             index, added_columns: Vec::new(), target_expires: false, owner: b"first".to_vec(),
-            expires_at_micros: 10,
+            expires_at_micros: 10, seed: None,
         });
         let history = std::slice::from_ref(&held);
         let (_, _, key) = section_keys(&active.def, 0).next().unwrap();
@@ -1907,7 +1907,7 @@ mod tests {
         let index = IndexDef { name: "by_written".into(), kind: IndexKind::Ordered { columns: vec![WRITTEN_COLUMN.into()] } };
         staged.staged.push(StagedIndex {
             index: index.clone(), added_columns: vec![], target_expires: false,
-            owner: b"builder".to_vec(), expires_at_micros: 50,
+            owner: b"builder".to_vec(), expires_at_micros: 50, seed: None,
         });
         let identity = projection(&staged.def, &index, &[]).unwrap().identity();
         let key = SectionKey { table: staged.def.table.table_ref(), identity, generation: 0 };
@@ -1940,7 +1940,7 @@ mod tests {
             name: "embedding".into(), ty: ColumnType::Vector { dims: 2 }, nullable: false,
             backfill: Some(Value::Vector(vec![F32(1.0), F32(0.0)])),
         };
-        staged.staged.push(StagedIndex { index: index.clone(), added_columns: vec![column.clone()], target_expires: false, owner: vec![1], expires_at_micros: 11 });
+        staged.staged.push(StagedIndex { index: index.clone(), added_columns: vec![column.clone()], target_expires: false, owner: vec![1], expires_at_micros: 11, seed: None });
         let mut active = staged.clone();
         active.staged.clear();
         active.added.insert(column.name.clone(), 2);

@@ -410,7 +410,18 @@ A page reads at most 63 keys and runs only while nothing else is ready for the w
 The judge deletes a nominated row only while the end of its generation is stored, and the end row goes with the last page.
 The walk is in memory, so an opened writer reads `sys.bound_ends` once from the start.
 An embedded database keeps the rows of ended generations.
-A redefine that would begin a bound on an existing table is refused as incompatible, because the ledger has not counted the table's rows.
+A bound begins on an existing table through `PrepareIndex` (transaction.allium `SeedBound`).
+The stage begins the generation, retained as `StagedIndex.seed`, and writes one `sys.bound_seeds` row that has counted no row.
+The writer counts the stored rows in storage key order, 256 keys a page (`writer/src/pipeline/bound_seed.rs`, `Mutation::SeedBound`), and each page's commit moves the seed row past the rows it charged.
+A write to a row at or below the seed's key charges the ledger in its own commit, so the ledger always equals the quantity of the rows up to that key.
+The judge applies a page only at the decision it was read at, so no row enters or leaves the page's range between the read and the charge.
+A seeded bound refuses nothing.
+`Define` declares it under the seeded generation once the seed row is whole, and is refused `IndexBuilding` before that.
+A stage that ends without the define ends the generation, and reclamation deletes its rows, the seed row included.
+A busy writer runs one page every 20 ms ahead of fresh writes, and an idle one runs them back to back.
+Seeding pauses under flush pressure.
+An embedded database runs no walk, so there the define stays refused.
+A total that keeps erased rows cannot begin a bound on an existing table, because the erased rows are no longer stored.
 In `typed::judge::bounds`, the passive arm plan opens each bounded address of a table without valid time once per table generation and retains its opening and current stored row at that instant.
 Only a covering put, covering delete or matching erase moves this point.
 An expired row remains charged until removal, and the declaration determines whether an erase retains its contribution.

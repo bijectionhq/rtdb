@@ -441,6 +441,8 @@ pub enum Mutation {
     SweepExpired(Vec<ExpiryEntry>),
     /// A page of the writer's reclamation of ended bound generations (transaction.allium `ReclaimEndedBound`).
     ReclaimBounds(Vec<LedgerRow>),
+    /// A page of the writer's seeding of a bound begun on a table with rows (transaction.allium `SeedBound`).
+    SeedBound(BoundSeedPage),
     /// Retract the visible slices of a row in a valid-time interval resolved at ordering.
     /// Each ended slice depends on every one of `units`, judged as a delete's are.
     Retract { table: TableName, place: Vec<u8>, id: Vec<u8>, from: Option<Instant>, to: Option<Instant>, units: BTreeSet<Vec<u8>> },
@@ -666,6 +668,34 @@ pub const SWEEP_PAGE_SIZE: usize = 64;
 pub struct LedgerRow {
     pub table: TableName,
     pub key: Vec<u8>,
+}
+
+/// Bounds the rows one page of a bound's seeding counts.
+pub const SEED_PAGE_SIZE: usize = 256;
+
+/// The next rows of a table a seeded bound counts. The page is judged only at the decision it was read at, so `keys` are every row
+/// stored after `after`, up to `through` or to the table's end without one.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct BoundSeedPage {
+    pub table: TableName,
+    pub index: String,
+    pub generation: u64,
+    /// The log position of the predecessor the rows were read at.
+    pub basis: u64,
+    pub after: Option<Vec<u8>>,
+    pub through: Option<Vec<u8>>,
+    pub keys: Vec<Vec<u8>>,
+}
+
+impl BoundSeedPage {
+    fn valid(&self) -> bool {
+        self.keys.len() <= SEED_PAGE_SIZE
+            && [&self.after, &self.through].into_iter().flatten().all(|key| !key.is_empty())
+            && self.after.iter().chain(&self.keys).is_sorted_by(|a, b| a < b)
+            && self.through.as_ref().is_none_or(|through| {
+                self.keys.last().is_none_or(|last| last <= through) && self.after.as_ref().is_none_or(|after| after < through)
+            })
+    }
 }
 
 /// An expiry-index entry nominated by the writer, identified by its table, storage key and absolute expiry.
@@ -944,6 +974,10 @@ pub fn row_addresses<'a>(
                 rows.insert((table.clone(), key.clone()));
                 rows.extend(crate::bound::end_key(table, key).map(|end| (crate::bound::bound_ends_table().table, end)));
             },
+            Mutation::SeedBound(page) => {
+                rows.insert((crate::bound::bound_seeds_table().table, crate::bound::seed_key(&page.table, &page.index, page.generation)));
+                rows.extend(page.keys.iter().map(|key| (page.table.clone(), key.clone())));
+            }
             Mutation::Delta(d) => { rows.insert((d.table.clone(), row_key(&d.place, &d.id))); }
             Mutation::Add(add) => { rows.insert((add.table.clone(), row_key(&add.place, &add.id))); }
             Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. } | Mutation::ExpireIndexStage(_) | Mutation::DropTable { .. } | Mutation::Erase(_)
@@ -1190,6 +1224,7 @@ impl Submit {
                     tables.insert(crate::bound::bound_ends_table().table);
                     tables.extend(rows.iter().map(|row| row.table.clone()));
                 }
+                Mutation::SeedBound(page) => tables.extend([page.table.clone(), crate::bound::bound_seeds_table().table]),
                 Mutation::ExpireIndexStage(expiry) => { tables.insert(expiry.table.clone()); }
                 Mutation::RowDeadline(edit) => tables.extend(edit.address.key.typed_table()),
                 Mutation::Reaction(reaction::ReactionMutation::Enroll(interest)) => { tables.insert(interest.table.clone()); }
@@ -1265,7 +1300,7 @@ impl Submit {
             Mutation::InstantSeries(_) => None,
             Mutation::DropTable { table, .. } => Some((table.clone(), None)),
             Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. } | Mutation::Put { .. } | Mutation::PutBound { .. } | Mutation::Delta(_) | Mutation::Add(_) | Mutation::Erase(_)
-            | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::ExpireIndexStage(_) | Mutation::RequireUnique(_) | Mutation::Reaction(_)
+            | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_) | Mutation::ExpireIndexStage(_) | Mutation::RequireUnique(_) | Mutation::Reaction(_)
             | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) | Mutation::Observe(_) => None,
         }).chain(self.sweep_entries().into_iter().flatten().map(|entry| (entry.table.clone(), Some(entry.key.clone()))))
             .collect()
@@ -1352,6 +1387,39 @@ impl Submit {
     /// The ordinal of an operation of either branch that reclaims bound rows, which only the writer's page carries, alone.
     pub fn names_bound_reclaim(&self) -> Option<usize> {
         self.all_ops().position(|op| matches!(op, Mutation::ReclaimBounds(_)))
+    }
+
+    /// A seeding page. Repeating it at its cut keeps its retry key.
+    pub fn seed_bound(database_id: [u8; 32], page: BoundSeedPage) -> Self {
+        let mut digest = Sha256::new();
+        digest.update(b"rtdb.typed.v1/bound-seed\0");
+        digest.update(database_id);
+        digest.update(crate::bound::seed_key(&page.table, &page.index, page.generation));
+        digest.update(page.basis.to_be_bytes());
+        for part in [&page.after, &page.through].into_iter().map(|key| key.as_deref().unwrap_or_default())
+            .chain(page.keys.iter().map(Vec::as_slice))
+        {
+            digest.update((part.len() as u64).to_be_bytes());
+            digest.update(part);
+        }
+        Self {
+            fence_lineage: None,
+            database_id,
+            retry_key: RetryIdentity::perpetual_digest(digest.finalize().into()).expect("SHA-256 digest is non-zero"),
+            guards: Vec::new(),
+            ops: vec![Mutation::SeedBound(page)], alternative: None, within: None,
+        }
+    }
+
+    /// The canonical seeding page of a submission that carries nothing else.
+    pub fn bound_seed(&self) -> Option<&BoundSeedPage> {
+        let [Mutation::SeedBound(page)] = self.ops.as_slice() else { return None };
+        (self.guards.is_empty() && self.alternative.is_none() && self.within.is_none() && page.valid()).then_some(page)
+    }
+
+    /// The ordinal of an operation of either branch that seeds a bound, which only the writer's page carries, alone.
+    pub fn names_bound_seed(&self) -> Option<usize> {
+        self.all_ops().position(|op| matches!(op, Mutation::SeedBound(_)))
     }
 
     pub fn expire_index_stage(database_id: [u8; 32], expiry: crate::model::IndexStageExpiry, attempt: [u8; 32]) -> Self {

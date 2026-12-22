@@ -447,6 +447,7 @@ impl PreparedAppend {
             || submit.sets_global()
             || submit.names_sweep().is_some()
             || submit.names_bound_reclaim().is_some()
+            || submit.names_bound_seed().is_some()
             || submit.names_index_expiry().is_some()
         {
             return Ok(None);

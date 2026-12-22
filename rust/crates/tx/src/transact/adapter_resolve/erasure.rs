@@ -207,7 +207,9 @@ pub(in crate::transact) fn resolution_ops(view: &View<'_>, units: &BTreeSet<[u8;
         let mut expired = Vec::new();
         let defined = &definitions[&table];
         // A timeline is charged for every slice of the erased versions that is still visible, whatever instant it holds at.
-        let slices: Option<Vec<typed::Row>> = if defined.def.valid_time() && rtdb_typed::bound::bounded(&defined.def).next().is_some() {
+        let slices: Option<Vec<typed::Row>> = if defined.def.valid_time()
+            && (rtdb_typed::bound::bounded(&defined.def).next().is_some() || defined.staged.iter().any(|stage| stage.seed.is_some()))
+        {
             Some(cells::visible_versions(defined, &key, events.iter().map(Cow::as_ref), |_| true)?.into_iter()
                 .filter(|(event, _)| versions.contains(&VersionAt { system_from: event.system_from, version: event.header().version().transaction_version().0, ordinal: event.header().ordinal() }))
                 .map(|(_, row)| row).collect())

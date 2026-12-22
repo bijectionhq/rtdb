@@ -654,6 +654,7 @@ mod tests {
             target_expires: false,
             owner: b"builder".to_vec(),
             expires_at_micros: 300,
+            seed: Some(7),
         }];
         let writes = vec![Write::Define { def, lineage: Lineage::Evolves { added: Default::default(), adds: Default::default(), staged, bounds: Default::default() }, visibility: None, uncovered_fields: Default::default() }];
         let bytes = applied(writes.clone(), Vec::new()).encode_to_vec();

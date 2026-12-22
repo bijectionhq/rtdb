@@ -847,6 +847,7 @@ impl Writes<'_> {
         let through = Lsn(cut.through);
         let armed_expiry = frames.iter().filter_map(|frame| frame.write.armed_expiry_micros).min();
         let ends_bound = frames.iter().any(|frame| frame.write.staged_tx.as_deref().is_some_and(crate::pipeline::bound_reclaim::ends_bound));
+        let begins_seed = frames.iter().any(|frame| frame.write.staged_tx.as_deref().is_some_and(crate::pipeline::bound_seed::begins_seed));
         if self.database.seat.phase.prefix().is_none() {
             Box::pin(self.database.catch_up(through)).await?;
         }
@@ -948,6 +949,7 @@ impl Writes<'_> {
             self.database.row_expiry.arm(deadline);
         }
         if ends_bound { self.database.bound_reclaim.arm(); }
+        if begins_seed { self.database.bound_seed.arm(); }
         let segment_base = self.database.db_log.seat().ok_or_else(no_writer)?.segment().genesis.predecessor_end().0;
         let due = authorized.due(before, segment_base);
         // Rolled-segment evidence stays synchronous (spec/writer.allium): `keep_rolled_evidence`

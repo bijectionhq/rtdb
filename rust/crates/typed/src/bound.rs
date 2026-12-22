@@ -22,6 +22,12 @@
 //! `sys.bound_ends` naming the ended generation and deletes nothing. The writer later deletes the generation's rows in pages
 //! ([`crate::submit::Mutation::ReclaimBounds`]), its end row with the last of them. A block row exists exactly while its
 //! parent lists its owner (the judge deletes a block it empties), so the parent names every block there is.
+//!
+//! A bound that begins on a table with rows is **seeded** first. The stage that prepares its index begins the generation and one row
+//! of `sys.bound_seeds`, which records how far, in storage key order, the ledger counts the table's rows ([`SeedRow`]). The writer
+//! counts the rest in pages ([`crate::submit::Mutation::SeedBound`]), and a write to a row already counted moves the ledger in its
+//! own commit. The ledger therefore holds exactly the quantity of the rows up to that key. It refuses nothing until a define declares
+//! the bound, and that define is refused while any row is uncounted.
 
 pub(crate) mod exposure;
 pub mod ledger;
@@ -36,7 +42,7 @@ use rtdb_value::place::row_key;
 use sha2::{Digest as _, Sha256};
 
 use crate::{
-    model::{ColumnDef, ColumnType, IndexKind, PLACE, PlaceBy, Row, TableDef, TableName, TotalBound, ValidTime, Value},
+    model::{ColumnDef, ColumnType, IndexDef, IndexKind, PLACE, PlaceBy, Row, StagedIndex, TableDef, TableName, TotalBound, ValidTime, Value},
     submit::{BoundGroup, Mutation, Predecessor, Refusal, Submit, SubmitSite},
 };
 
@@ -47,6 +53,7 @@ const PARENTS: &str = "bounds";
 const BLOCKS: &str = "bound_blocks";
 const TIMES: &str = "bound_times";
 const ENDS: &str = "bound_ends";
+const SEEDS: &str = "bound_seeds";
 
 fn table(name: &str) -> TableName { TableName { schema: "sys".to_owned(), name: name.to_owned() } }
 
@@ -105,12 +112,26 @@ pub fn bound_ends_table() -> TableDef {
     ])
 }
 
+/// How far each generation begun on a table with rows has counted them.
+pub fn bound_seeds_table() -> TableDef {
+    def(SEEDS, vec![
+        column("bound", ColumnType::Id),
+        column("table", ColumnType::Utf8),
+        column("index", ColumnType::Utf8),
+        column("generation", ColumnType::Int64),
+        column("reached", ColumnType::Binary),
+        column("whole", ColumnType::Int64),
+    ])
+}
+
 /// The intrinsic tables bounds are held in.
-pub fn ledger_tables() -> [TableDef; 4] { [bounds_table(), bound_blocks_table(), bound_times_table(), bound_ends_table()] }
+pub fn ledger_tables() -> [TableDef; 5] {
+    [bounds_table(), bound_blocks_table(), bound_times_table(), bound_ends_table(), bound_seeds_table()]
+}
 
 /// Whether `table` holds bounds, which only the commit judge writes.
 pub fn is_bound_table(table: &TableName) -> bool {
-    table.schema == "sys" && matches!(table.name.as_str(), PARENTS | BLOCKS | TIMES | ENDS)
+    table.schema == "sys" && matches!(table.name.as_str(), PARENTS | BLOCKS | TIMES | ENDS | SEEDS)
 }
 
 /// How many leading bytes of a bound's identity name its table ([`table_prefix`]).
@@ -138,12 +159,25 @@ pub fn bounded(def: &TableDef) -> impl Iterator<Item = (&str, &TotalBound)> {
 
 /// Validates the exact ordered group tuple against its declaring total.
 pub(crate) fn valid_group(def: &TableDef, group: &BoundGroup) -> bool {
-    def.table == group.table && bounded(def).any(|(name, bound)| {
-        name == group.index && group.scope.len() == bound.scope.len()
-            && bound.scope.iter().zip(&group.scope).all(|(name, value)| {
-                def.column(name).is_some_and(|column| column.ty.admits(value) || column.nullable && value.is_null())
-            })
+    def.table == group.table && bounded(def).any(|(name, bound)| name == group.index && scopes(def, bound, group))
+}
+
+/// Whether `group` lies in the bound `stage` is seeding on `def`. A writer may name it before the define that enforces it.
+pub(crate) fn valid_seeded_group(def: &TableDef, stage: &StagedIndex, group: &BoundGroup) -> bool {
+    def.table == group.table && stage.seed.is_some() && stage.index.name == group.index
+        && stage.bound().is_some_and(|bound| scopes(def, bound, group))
+}
+
+fn scopes(def: &TableDef, bound: &TotalBound, group: &BoundGroup) -> bool {
+    group.scope.len() == bound.scope.len() && bound.scope.iter().zip(&group.scope).all(|(name, value)| {
+        def.column(name).is_some_and(|column| column.ty.admits(value) || column.nullable && value.is_null())
     })
+}
+
+/// The indexes of `next` that bound a total `current` does not.
+pub fn beginning<'d>(next: &'d TableDef, current: &TableDef) -> impl Iterator<Item = (&'d IndexDef, &'d TotalBound)> {
+    next.indexes.iter().filter_map(|index| index.bound().map(|bound| (index, bound)))
+        .filter(move |(index, _)| !bounded(current).any(|(held, _)| held == index.name))
 }
 
 /// Fit groups must exist at the authenticated predecessor and survive the selected primary candidate unchanged.
@@ -438,6 +472,55 @@ pub fn end_row(table: &TableName, index: &str, generation: u64) -> Option<Row> {
         ("index", Value::Utf8(index.to_owned())),
         ("generation", int(generation)?),
     ]))
+}
+
+/// How far a generation begun on a table with rows has counted them: every stored row whose storage key is at most `reached`, or
+/// every row of the table once `whole`.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SeedRow {
+    pub table: TableName,
+    pub index: String,
+    pub generation: u64,
+    pub reached: Option<Vec<u8>>,
+    pub whole: bool,
+}
+
+impl SeedRow {
+    /// Whether the ledger counts the row at storage key `key`.
+    pub fn counts(&self, key: &[u8]) -> bool { self.whole || self.reached.as_deref().is_some_and(|reached| key <= reached) }
+
+    pub fn key(&self) -> Vec<u8> { seed_key(&self.table, &self.index, self.generation) }
+
+    /// `None` for a generation no row can name.
+    pub fn row(&self) -> Option<Row> {
+        let prefix = generation_prefix(&self.table, &self.index, self.generation).to_vec();
+        Some(row(BOUND_PLACE, prefix.clone(), vec![
+            ("bound", Value::Id(prefix)),
+            ("table", Value::Utf8(self.table.to_string())),
+            ("index", Value::Utf8(self.index.clone())),
+            ("generation", int(self.generation)?),
+            // No storage key is empty.
+            ("reached", Value::Binary(self.reached.clone().unwrap_or_default())),
+            ("whole", Value::Int64(self.whole.into())),
+        ]))
+    }
+
+    /// The seed a stored row holds, `None` for a row that is not one.
+    pub fn read(row: &Row) -> Option<Self> {
+        let (Some(Value::Utf8(table)), Some(Value::Utf8(index)), Some(Value::Binary(reached))) =
+            (row.columns.get("table"), row.columns.get("index"), row.columns.get("reached")) else { return None };
+        let seed = Self {
+            table: TableName::try_from(table.clone()).ok()?, index: index.clone(), generation: read_int(row, "generation")?,
+            reached: (!reached.is_empty()).then(|| reached.clone()),
+            whole: match read_int(row, "whole")? { 0 => false, 1 => true, _ => return None },
+        };
+        (row.key() == seed.key()).then_some(seed)
+    }
+}
+
+/// The storage key of the seed row of `table`'s bound `index` begun at `generation`.
+pub fn seed_key(table: &TableName, index: &str, generation: u64) -> Vec<u8> {
+    row_key(BOUND_PLACE, &generation_prefix(table, index, generation))
 }
 
 /// `owner`'s block row of `key` holding `block`.

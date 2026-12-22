@@ -34,6 +34,9 @@
 //! A row the judge needs and the predecessor has not read answers [`Refusal::BoundUnread`]: the resolver reads it and judges the
 //! whole batch again at the same cut, so the outcome is the one serial execution gives. A refund or a credit is never refused.
 //!
+//! A bound a stage is seeding ([`crate::bound::SeedRow`]) is charged for the rows its ledger counts and refuses nothing. Its page adds
+//! the rows it reaches at the page's own commit ([`seed`]), so the ledger is always exact for the rows it counts.
+//!
 //! What a block has spent is what its owner's stored rows hold of the quantity, expired or not: an expired row's quantity is refunded
 //! when the sweep removes it, and an erase refunds nothing from a total that keeps what is erased.
 
@@ -50,11 +53,11 @@ use rtdb_value::{coord::{HOME_OWNER, Version}, labels::BoundAuthority};
 
 use super::{AtCommit, Overlay};
 use crate::{
-    bound::{self, exposure::{self, Listed}, timeline::{At, Fault, Timeline, span}, BoundKey, LedgerKey},
-    model::{Defined, IndexKind, Row, TableDef, TableName, TotalBound},
+    bound::{self, exposure::{self, Listed}, timeline::{At, Fault, Timeline, span}, BoundKey, LedgerKey, SeedRow},
+    model::{Defined, IndexKind, Row, StagedIndex, TableDef, TableName, TotalBound},
     submit::{
-        AdmittedBoundFit, BoundContributors, BoundCrossing, BoundDebits, BoundDisposition, BoundGroup, BoundedAdd,
-        Branch, Capacity, DeleteValidTime, LedgerRow, Lineage, Mutation, Predecessor, Refusal, SubmitSite, Write,
+        AdmittedBoundFit, BoundContributors, BoundCrossing, BoundDebits, BoundDisposition, BoundGroup, BoundSeedPage, BoundedAdd,
+        Branch, Capacity, DeleteValidTime, Head, LedgerRow, Lineage, Mutation, Predecessor, Refusal, SubmitSite, Write,
     },
 };
 
@@ -64,11 +67,34 @@ struct Bounded<'d> {
     bound: &'d TotalBound,
     /// An erase keeps the row's contribution in the total.
     keeps_erased: bool,
+    /// The generation of a bound a stage is seeding, which no definition declares yet.
+    seed: Option<u64>,
+}
+
+/// The bounds stages are seeding whose ledger counts the row of `table` at storage key `key`.
+fn seeding<'d, S: StoredRows>(view: &S, table: &TableName, key: &[u8], staged: &'d [StagedIndex]) -> Result<Vec<Bounded<'d>>, Refusal> {
+    let mut counting = Vec::new();
+    for stage in staged {
+        let (Some(generation), Some(bound)) = (stage.seed, stage.bound()) else { continue };
+        if seed_row(view, table, &stage.index.name, generation)?.counts(key) {
+            counting.push(Bounded { index: &stage.index.name, bound, keeps_erased: false, seed: Some(generation) });
+        }
+    }
+    Ok(counting)
+}
+
+/// How far the bound `index` of `table` begun at `generation` has counted the table's rows.
+pub(super) fn seed_row<S: StoredRows>(view: &S, table: &TableName, index: &str, generation: u64) -> Result<SeedRow, Refusal> {
+    let (seeds, key) = (bound::bound_seeds_table().table, bound::seed_key(table, index, generation));
+    match read(view, &seeds, &key)? {
+        Read::Row(row) => row.as_ref().and_then(SeedRow::read).ok_or(Refusal::EvidenceUnavailable),
+        Read::Unread => Err(Refusal::BoundUnread { keys: vec![(seeds, key)] }),
+    }
 }
 
 fn bounded(def: &TableDef) -> Vec<Bounded<'_>> {
     def.indexes.iter().filter_map(|index| match &index.kind {
-        IndexKind::Total { bound: Some(bound), keeps_erased, .. } => Some(Bounded { index: &index.name, bound, keeps_erased: *keeps_erased }),
+        IndexKind::Total { bound: Some(bound), keeps_erased, .. } => Some(Bounded { index: &index.name, bound, keeps_erased: *keeps_erased, seed: None }),
         _ => None,
     }).collect()
 }
@@ -248,6 +274,8 @@ pub(super) struct OrderedWrites<'a> {
     pub(super) condition: &'a [BoundedAdd],
     pub(super) branch: Branch,
     pub(super) position: Version,
+    /// The page whose one write advances its seed. It counts the page's rows.
+    pub(super) seed: Option<&'a BoundSeedPage>,
 }
 
 /// Where the submit made one debit, and its place in the judged order.
@@ -400,9 +428,11 @@ impl Charges {
     fn group(&mut self, of: &Subject<'_>, total: &Bounded<'_>, row: &Row) -> Result<usize, Refusal> {
         let key = BoundKey::of(of.table, total.index, total.bound, row).ok_or(Refusal::EvidenceUnavailable)?;
         if let Some(group) = self.active.find(&key) { return Ok(group); }
-        let (generation, fresh) = match &of.generations {
-            Generations::Begun(position) => (*position, true),
-            Generations::Stored(bounds) => (*bounds.get(total.index).ok_or(Refusal::EvidenceUnavailable)?, false),
+        let (generation, fresh) = if let Some(generation) = total.seed { (generation, false) } else {
+            match &of.generations {
+                Generations::Begun(position) => (*position, true),
+                Generations::Stored(bounds) => (*bounds.get(total.index).ok_or(Refusal::EvidenceUnavailable)?, false),
+            }
         };
         let history = self.histories.open();
         self.active.enter(key.clone(), history);
@@ -438,20 +468,41 @@ impl Charges {
         Ok(moves.flat.replace(max, lost, gained))
     }
 
+    /// Records changes no maximum refuses, as one operation.
+    fn admit(&mut self, moves: Moves) -> Result<(), Refusal> {
+        let at = DebitSite { order: 0, site: SubmitSite::Primary, ordinal: 0 };
+        let debits = moves.flat.debits();
+        self.histories.record(&debits, &vec![false; debits.len()], at).ok_or(Refusal::EvidenceUnavailable)?;
+        for (group, (max, mut changes)) in moves.timed {
+            changes.retain(|_, change| *change != 0);
+            let steps = self.groups[group].timed.as_mut().ok_or(Refusal::EvidenceUnavailable)?;
+            steps.push(TimedStep { max, refuses: false, changes, at });
+        }
+        Ok(())
+    }
+
     /// Each surviving bound with its net change over the whole batch, under the maximum the batch leaves it.
-    fn spends(&self, definition: impl Fn(&TableName) -> Result<Option<TableDef>, Refusal>) -> Result<BTreeMap<LedgerKey, Held>, Refusal> {
+    fn spends(&self, maximum: impl Fn(&BoundKey) -> Result<Option<u64>, Refusal>) -> Result<BTreeMap<LedgerKey, Held>, Refusal> {
         let mut held = BTreeMap::new();
         for group in self.groups.iter().filter(|group| self.active.find(&group.key) == Some(group.history)) {
             let spend = self.histories.settled(group.history).ok_or(Refusal::EvidenceUnavailable)?;
             if spend == 0 { continue; }
-            let def = definition(&group.key.table)?.ok_or(Refusal::EvidenceUnavailable)?;
-            let max = bound::bounded(&def).find(|(index, _)| *index == group.key.index.as_str())
-                .map(|(_, bound)| bound.max).ok_or(Refusal::EvidenceUnavailable)?;
+            let max = maximum(&group.key)?.ok_or(Refusal::EvidenceUnavailable)?;
             held.insert(group.ledger.clone(), Held { spend, ..Held::new(max, group.fresh) });
         }
         Ok(held)
     }
 }
+
+/// The maximum of the bound `index` that `def` declares or `staged` is seeding.
+fn maximum(def: Option<&TableDef>, staged: &[StagedIndex], index: &str) -> Option<u64> {
+    def.and_then(|def| bound::bounded(def).find(|(held, _)| *held == index)).map(|(_, bound)| bound)
+        .or_else(|| staged.iter().find(|stage| stage.seed.is_some() && stage.index.name == index)?.bound())
+        .map(|bound| bound.max)
+}
+
+/// The stages and the bound generations a definition of the batch leaves its table.
+type Evolved = (Vec<StagedIndex>, BTreeMap<String, u64>);
 
 struct Plan<'v, V> {
     overlay: Overlay<'v, V>,
@@ -459,12 +510,46 @@ struct Plan<'v, V> {
     addresses: BTreeMap<(TableName, Vec<u8>), Option<Row>>,
     /// The batch's own log position, the generation of every bound it begins.
     position: u64,
+    /// Every table the batch has evolved.
+    evolved: BTreeMap<TableName, Evolved>,
     charges: Charges,
     fit_keys: BTreeMap<BoundKey, usize>,
     authority: BoundAuthority,
 }
 
 impl<'v, V: Predecessor> Plan<'v, V> {
+    /// The stages `table` has at this point of the batch.
+    fn staged(&self, table: &TableName) -> Result<&[StagedIndex], Refusal> {
+        if self.overlay.fresh.contains(table) { return Ok(&[]); }
+        if let Some((staged, _)) = self.evolved.get(table) { return Ok(staged); }
+        Ok(self.overlay.view.definition(table)?.map_or(&[][..], |defined| &defined.staged))
+    }
+
+    /// Counts the rows a seeding page reaches. Every one is stored at the predecessor, and the page is alone in its batch.
+    fn seed(&mut self, page: &BoundSeedPage) -> Result<(), Refusal> {
+        let view = self.overlay.view;
+        let defined = view.definition(&page.table)?.ok_or(Refusal::EvidenceUnavailable)?;
+        let stage = defined.staged.iter().find(|stage| stage.index.name == page.index && stage.seed == Some(page.generation))
+            .ok_or(Refusal::EvidenceUnavailable)?;
+        let total = Bounded {
+            index: &stage.index.name, bound: stage.bound().ok_or(Refusal::EvidenceUnavailable)?, keeps_erased: false, seed: stage.seed,
+        };
+        let subject = Subject { table: &page.table, period: defined.def.valid_time(), generations: Generations::Stored(&defined.bounds) };
+        let mut moves = Moves::new();
+        for key in &page.keys {
+            let rows = if subject.period { view.view.versions(&page.table, key)?.into_owned() } else {
+                match read(view, &page.table, key)? {
+                    Read::Row(row) => row.into_iter().collect(),
+                    Read::Unread => return Err(Refusal::EvidenceUnavailable),
+                }
+            };
+            for row in &rows {
+                self.charges.replace(&mut moves, &subject, &total, &[], Some(row))?.ok_or(Refusal::EvidenceUnavailable)?;
+            }
+        }
+        self.charges.admit(moves)
+    }
+
     fn record(
         &mut self, writes: &[Write], table: Option<&TableName>, debits: &BoundDebits,
         site: SubmitSite, ordinal: usize, order: usize,
@@ -478,19 +563,25 @@ impl<'v, V: Predecessor> Plan<'v, V> {
         for debit in entries {
             if table != Some(&debit.group.table) { return Err(invalid()); }
             let def = self.overlay.defined(&debit.group.table).map_err(|_| invalid())?;
-            if !bound::valid_group(&def, &debit.group) { return Err(invalid()); }
+            if !bound::valid_group(&def, &debit.group)
+                && !self.staged(&debit.group.table)?.iter().any(|stage| bound::valid_seeded_group(&def, stage, &debit.group))
+            { return Err(invalid()); }
             dispositions.insert(debit.group.bound_key().ok_or_else(invalid)?, debit.disposition);
         }
         let mut moves = Moves::new();
+        // The bounds this operation charges and never refuses for.
+        let mut unenforced: Vec<(TableName, String)> = Vec::new();
         for write in writes {
             match write {
                 Write::Define { def, lineage, .. } => {
                     self.definition(&def.table, (!matches!(lineage, Lineage::Fresh)).then_some(def))?;
+                    self.evolve(&def.table, lineage)?;
                     self.overlay.record(write)?;
                     continue;
                 }
                 Write::Drop(table) => {
                     self.definition(table, None)?;
+                    self.evolve(table, &Lineage::Fresh)?;
                     self.overlay.record(write)?;
                     continue;
                 }
@@ -499,14 +590,26 @@ impl<'v, V: Predecessor> Plan<'v, V> {
             let Some((changed, row_key)) = write.row_key() else { continue };
             if bound::is_bound_table(changed) { continue; }
             let Some(def) = self.overlay.definition(changed)? else { continue };
-            let totals = bounded(&def);
-            if totals.is_empty() { continue; }
             let view = self.overlay.view;
+            // A seed this batch begins counts no row yet.
+            let staged: Vec<StagedIndex> = self.staged(changed)?.iter()
+                .filter(|stage| stage.seed.is_some_and(|generation| generation != self.position)).cloned().collect();
+            let mut totals = bounded(&def);
+            totals.extend(seeding(view, changed, &row_key, &staged)?);
+            if totals.is_empty() { continue; }
+            for total in totals.iter().filter(|total| total.seed.is_some()) {
+                if !unenforced.iter().any(|(table, index)| table == changed && index == total.index) {
+                    unenforced.push((changed.clone(), total.index.to_owned()));
+                }
+            }
             let fresh = self.overlay.fresh.contains(changed);
             let subject = Subject {
                 table: changed, period: def.valid_time(),
                 generations: if fresh { Generations::Begun(self.position) } else {
-                    Generations::Stored(&view.definition(changed)?.ok_or(Refusal::EvidenceUnavailable)?.bounds)
+                    Generations::Stored(match self.evolved.get(changed) {
+                        Some((_, bounds)) => bounds,
+                        None => &view.definition(changed)?.ok_or(Refusal::EvidenceUnavailable)?.bounds,
+                    })
                 },
             };
             let erase = matches!(write, Write::Erase { .. });
@@ -546,10 +649,16 @@ impl<'v, V: Predecessor> Plan<'v, V> {
         }
         let Moves { flat: changes, timed } = moves;
         let ordinal = u32::try_from(ordinal).map_err(|_| invalid())?;
+        let unenforced = |key: &BoundKey| unenforced.iter().any(|(table, index)| *table == key.table && *index == key.index);
         for (group, (max, mut changes)) in timed {
             changes.retain(|_, change| *change != 0);
             if changes.is_empty() { continue; }
             let group = &mut self.charges.groups[group];
+            if unenforced(&group.key) {
+                let steps = group.timed.as_mut().ok_or(Refusal::EvidenceUnavailable)?;
+                steps.push(TimedStep { max, refuses: false, changes, at: DebitSite { order, site, ordinal } });
+                continue;
+            }
             let tested = self.fit_keys.contains_key(&group.key);
             let rise = rises(&changes).ok_or_else(invalid)?.into_iter().map(|(_, _, rise)| rise).max().unwrap_or(0);
             let refuses = debits::rule(
@@ -566,6 +675,10 @@ impl<'v, V: Predecessor> Plan<'v, V> {
         let mut refuses = Vec::with_capacity(debits.len());
         for debit in &debits {
             let group = &mut self.charges.groups[debit.group];
+            if unenforced(&group.key) {
+                refuses.push(false);
+                continue;
+            }
             let tested = self.fit_keys.contains_key(&group.key);
             // Removing a negative cell increases exposure even without a Put or Add.
             refuses.push(debits::rule(
@@ -597,6 +710,20 @@ impl<'v, V: Predecessor> Plan<'v, V> {
         Ok(slices.iter().filter_map(|row| row.valid.intersection(valid).map(|valid| Row { valid, ..row.clone() })).collect())
     }
 
+    /// Takes the stages and generations a definition leaves `table`, and ends the seeds it neither keeps staged nor declares.
+    fn evolve(&mut self, table: &TableName, lineage: &Lineage) -> Result<(), Refusal> {
+        let next: Evolved = match lineage {
+            Lineage::Fresh => Evolved::default(),
+            Lineage::Evolves { staged, bounds, .. } => (staged.clone(), bounds.clone()),
+        };
+        let ended: Vec<String> = abandoned(self.staged(table)?, &next).map(|(index, _)| index.to_owned()).collect();
+        for group in self.charges.groups.iter().filter(|group| group.key.table == *table && ended.contains(&group.key.index)) {
+            self.charges.active.end(&group.key);
+        }
+        self.evolved.insert(table.clone(), next);
+        Ok(())
+    }
+
     /// Ends the bounds `next` no longer declares. A definition that does not evolve the table drops what the batch holds of it.
     fn definition(&mut self, table: &TableName, next: Option<&TableDef>) -> Result<(), Refusal> {
         if next.is_none() { self.addresses.retain(|(name, _), _| name != table); }
@@ -619,12 +746,14 @@ impl OrderedWrites<'_> {
             None => BTreeMap::new(),
         };
         let mut plan = Plan {
-            overlay: Overlay::new(view), addresses: BTreeMap::new(), charges: Charges::new(), position: self.position.0, fit_keys, authority,
+            overlay: Overlay::new(view), addresses: BTreeMap::new(), evolved: BTreeMap::new(), charges: Charges::new(),
+            position: self.position.0, fit_keys, authority,
         };
         let first = self.mutation_starts.first().map_or(self.writes.len(), |entry| entry.1);
         let initial = self.writes.get(..first).ok_or(Refusal::EvidenceUnavailable)?;
         if self.condition.is_empty() {
             plan.record(initial, None, &empty, SubmitSite::Primary, 0, 0)?;
+            if let Some(page) = self.seed.filter(|_| !initial.is_empty()) { plan.seed(page)?; }
         } else {
             if initial.len() != self.condition.len() { return Err(Refusal::EvidenceUnavailable); }
             for (i, (write, add)) in initial.iter().zip(self.condition).enumerate() {
@@ -712,8 +841,9 @@ pub(super) fn spend<V: Predecessor>(
     view: &AtCommit<'_, V>, ordered: &OrderedWrites<'_>,
     fit: Option<&AdmittedBoundFit>, reclaims: &mut Reclaims,
 ) -> Result<Spend, Refusal> {
-    let Plan { overlay, charges, fit_keys: named, .. } = ordered.plan(view, fit, view.visibility.bound_authority())?;
-    let held = charges.spends(|table| overlay.definition(table))?;
+    let plan = ordered.plan(view, fit, view.visibility.bound_authority())?;
+    let held = plan.charges.spends(|key| Ok(maximum(plan.overlay.definition(&key.table)?.as_ref(), plan.staged(&key.table)?, &key.index)))?;
+    let Plan { charges, fit_keys: named, .. } = plan;
     let Charges { groups: plan, histories, active } = charges;
     let mut failed = Vec::new();
     let mut unread = Vec::new();
@@ -830,21 +960,17 @@ pub fn settle_erased<'r, S: StoredRows>(
     let mut definitions = BTreeMap::new();
     for (defined, row) in ended {
         let def = &defined.def;
-        definitions.insert(&def.table, def);
+        definitions.insert(&def.table, defined);
         let subject = Subject { table: &def.table, period: def.valid_time(), generations: Generations::Stored(&defined.bounds) };
-        for total in bounded(def).iter().filter(|total| !total.keeps_erased) {
+        let mut totals = bounded(def);
+        totals.extend(seeding(stored, &def.table, &row.key(), &defined.staged)?);
+        for total in totals.iter().filter(|total| !total.keeps_erased) {
             charges.replace(&mut moves, &subject, total, std::slice::from_ref(row), None)?.ok_or(Refusal::EvidenceUnavailable)?;
         }
     }
-    let debits = moves.flat.debits();
-    let at = DebitSite { order: 0, site: SubmitSite::Primary, ordinal: 0 };
-    charges.histories.record(&debits, &vec![false; debits.len()], at).ok_or(Refusal::EvidenceUnavailable)?;
-    for (group, (max, mut changes)) in moves.timed {
-        changes.retain(|_, change| *change != 0);
-        let steps = charges.groups[group].timed.as_mut().ok_or(Refusal::EvidenceUnavailable)?;
-        steps.push(TimedStep { max, refuses: false, changes, at });
-    }
-    let held = charges.spends(|table| Ok(definitions.get(table).map(|def| (*def).clone())))?;
+    charges.admit(moves)?;
+    let held = charges.spends(|key| Ok(definitions.get(&key.table)
+        .and_then(|defined| maximum(Some(&defined.def), &defined.staged, &key.index))))?;
     let mut writes = settle(stored, held, &Reclaims::default())?;
     writes.extend(timelines(stored, &charges.groups, &charges.active)?);
     Ok(writes)
@@ -860,10 +986,11 @@ fn ledger_write_key(write: &Write) -> (TableName, Vec<u8>) {
 
 fn delete(table: TableName, key: Vec<u8>) -> Write { Write::Delete { table, key, valid: DeleteValidTime::FromCommit, units: BTreeSet::new() } }
 
-/// The ends of the bound generations the batch's definitions end (SHARD-v2 R59): for each table it drops or defines anew, every bound
-/// of its committed definition, and for each table it redefines, every bound the new definition no longer declares
-/// ([`bound::ending`]). An end is one row naming the generation. The generation's own rows stay as they are: a bound begun later has
-/// another generation in its keys, so no judge reads them again.
+/// The ends of the bound generations the batch's definitions end (SHARD-v2 R59), and the seeds its stages begin. For each table it
+/// drops or defines anew, every bound of its committed definition ends, and for each table it redefines, every bound the new
+/// definition no longer declares ([`bound::ending`]). A seeded generation ends once it is neither staged nor declared. An end is one
+/// row naming the generation. The generation's own rows stay as they are: a bound begun later has another generation in its keys, so
+/// no judge reads them again.
 pub(super) fn ended<V: Predecessor>(view: &AtCommit<'_, V>, overlay: &Overlay<'_, V>, writes: &[Write]) -> Result<Vec<Write>, Refusal> {
     let defined: BTreeSet<&TableName> = writes.iter().filter_map(|write| match write {
         Write::Define { def, .. } => Some(&def.table),
@@ -879,8 +1006,43 @@ pub(super) fn ended<V: Predecessor>(view: &AtCommit<'_, V>, overlay: &Overlay<'_
             let row = bound::end_row(table, index, generation).ok_or(Refusal::EvidenceUnavailable)?;
             ends.push(Write::Put { table: bound::bound_ends_table().table, row });
         }
+        let evolved: Evolved = writes.iter().rev().find_map(|write| match write {
+            Write::Define { def, lineage: Lineage::Evolves { staged, bounds, .. }, .. } if def.table == *table => Some((staged.clone(), bounds.clone())),
+            _ => None,
+        }).unwrap_or_default();
+        for (index, generation) in abandoned(&committed.staged, &evolved) {
+            let row = bound::end_row(table, index, generation).ok_or(Refusal::EvidenceUnavailable)?;
+            ends.push(Write::Put { table: bound::bound_ends_table().table, row });
+        }
+        // A seed begun here has counted no row.
+        for (index, generation) in evolved.0.iter().filter_map(|stage| Some((&stage.index.name, stage.seed?))) {
+            if committed.staged.iter().any(|stage| stage.index.name == *index && stage.seed == Some(generation)) { continue; }
+            let seed = SeedRow { table: table.clone(), index: index.clone(), generation, reached: None, whole: false };
+            ends.push(Write::Put { table: bound::bound_seeds_table().table, row: seed.row().ok_or(Refusal::EvidenceUnavailable)? });
+        }
     }
     Ok(ends)
+}
+
+/// The seeded generations of `staged` that a definition leaving `next` neither keeps staged nor declares.
+fn abandoned<'d>(staged: &'d [StagedIndex], next: &Evolved) -> impl Iterator<Item = (&'d str, u64)> {
+    staged.iter().filter_map(|stage| Some((stage.index.name.as_str(), stage.seed?))).filter(move |(index, generation)| {
+        next.1.get(*index) != Some(generation)
+            && !next.0.iter().any(|kept| kept.index.name == *index && kept.seed == Some(*generation))
+    })
+}
+
+/// The advance of a seeding page, or nothing where it no longer applies: another decision followed the read, the stage is gone, or
+/// the seed stands elsewhere. No row can then be missed or counted twice, because every write to a counted row moves the ledger
+/// itself and one to a later row is read by the page that reaches it.
+pub(super) fn seed<V: Predecessor>(view: &AtCommit<'_, V>, head: Head, page: &BoundSeedPage) -> Result<Vec<Write>, Refusal> {
+    if head.cut.through.0 != page.basis { return Ok(Vec::new()); }
+    let Some(defined) = view.definition(&page.table)? else { return Ok(Vec::new()) };
+    if !defined.staged.iter().any(|stage| stage.index.name == page.index && stage.seed == Some(page.generation)) { return Ok(Vec::new()); }
+    let held = seed_row(view, &page.table, &page.index, page.generation)?;
+    if held.whole || held.reached != page.after { return Ok(Vec::new()); }
+    let next = SeedRow { whole: page.through.is_none(), reached: page.through.clone().or(held.reached.clone()), ..held };
+    Ok(vec![Write::Put { table: bound::bound_seeds_table().table, row: next.row().ok_or(Refusal::EvidenceUnavailable)? }])
 }
 
 /// The deletes of a reclamation page (SHARD-v2 R59): each nominated row that is stored and whose generation has ended. No judge reads

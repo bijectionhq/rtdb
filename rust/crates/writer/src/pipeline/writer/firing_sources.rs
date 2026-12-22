@@ -299,6 +299,8 @@ fn owner_order(tx: &ResolvedTransact) -> Result<Option<OwnerOrder>> {
         Some(OwnerOrder::ExpirySweep)
     } else if submit.names_bound_reclaim().is_some() {
         Some(OwnerOrder::BoundReclaim)
+    } else if submit.names_bound_seed().is_some() {
+        Some(OwnerOrder::BoundSeed)
     } else if submit.names_index_expiry().is_some() {
         Some(OwnerOrder::IndexStageExpiry)
     } else {

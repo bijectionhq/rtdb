@@ -515,6 +515,7 @@ impl Writes<'_> {
         self.database.settle_last_restore(writer_epoch).await?;
         self.database.open_automatic_expiry().await?;
         self.database.bound_reclaim.restart();
+        self.database.bound_seed.restart();
         self.database.write_view().keep_rolled_evidence(writer_epoch).await?;
         self.database.write_view().keep_full_evidence_packs(writer_epoch, head).await?;
         let state = self.database.seat.phase.prefix().ok_or_else(no_writer)?;

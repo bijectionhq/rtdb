@@ -7,7 +7,7 @@ use {rtdb_value::hash::Digest, rtdb_value::coord::Version};
 use rtdb_value::{labels::{DecisionSupport, DecisionVisibility}, timestamp::Timestamp};
 use crate::submit::{erasure_id, AddResult, Alternative, BoundedAdd, Branch, ChangeError, Condition, Guard, Head, Instant, Key, Lineage, Mutation, Predecessor, PutRow, Recorded, Refusal, RetainedReceipt, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, SubmitSite, TableChanges, Term, VersionAt, Write, DeleteValidTime, ExpiryEntry, SWEEP_PRINCIPAL};
 use crate::generation_floor::{GenerationFloors, LiveGenerations};
-use rtdb_index::{lifecycle::{Preparation, StageLease, stage_live_at}, total::Overflow};
+use rtdb_index::{lifecycle::{Preparation, SectionCoverage, StageLease, stage_live_at}, total::Overflow};
 use crate::submit::{ExpiredEvent, ScopedHolder, ScopedHolderRead, ScopedUnique, SubmitWork, UniqueCondition, UniqueRead};
 use crate::{erase::{HELD_IMAGE, HOLD_ID, held_image, hold_unit, valid_held_attachments}, filter::{Predicate, ValidSelect}, model::{expiry_live_at, legal_hold_definition, ColumnType, Defined, Row, StagedIndex, TableDef, TableName, ValidTime, Value}};
 use rtdb_value::place::{row_key, with_row_key};
@@ -657,7 +657,7 @@ fn require_observed_arm<V: Predecessor>(
 }
 
 // Only a primary candidate can carry successful condition writes.
-// A sweep or a bound reclamation has already expanded its one operation into maintenance writes.
+// A sweep, a bound reclamation or a bound's seeding has already expanded its one operation into maintenance writes.
 enum Candidate {
     Primary(Vec<Write>),
     Alternative,
@@ -672,6 +672,9 @@ fn selected<V: Predecessor>(view: &AtCommit<'_, V>, head: Head, submit: &Submit)
     }
     if let Some(rows) = submit.bound_reclaim() {
         return bounds::reclaim(view, rows).map(Candidate::Sweep);
+    }
+    if let Some(page) = submit.bound_seed() {
+        return bounds::seed(view, head, page).map(Candidate::Sweep);
     }
     let Some(alternative) = &submit.alternative else {
         return Ok(Candidate::Primary(Vec::new()));
@@ -965,7 +968,7 @@ pub fn held_copy(
 
 /// Updates the stage registry without changing the table's committed definition.
 fn stage(
-    committed: &Defined, target: &TableDef, lease: &StageLease, time: i64, mutation: usize,
+    committed: &Defined, target: &TableDef, lease: &StageLease, time: i64, position: Version, mutation: usize,
 ) -> Result<Write, Refusal> {
     let mut staged = committed.staged.clone();
     // Preparing exactly the active definition withdraws this owner's work.
@@ -974,7 +977,9 @@ fn stage(
         staged.retain(|held| held.owner != lease.owner);
     }
     let mut names = BTreeSet::new();
-    for (index, _) in crate::index_projection::unmaintained(target, &committed.def) {
+    let begun = || crate::bound::beginning(target, &committed.def).map(|(index, _)| index);
+    // A bound begun on a maintained total stages no projection, only the count of its rows.
+    for index in crate::index_projection::unmaintained(target, &committed.def).map(|(index, _)| index).chain(begun()) {
         if !names.insert(&index.name) { continue; }
         if let Some(held) = committed.live_staged(time).find(|held| held.index.name == index.name)
             && held.owner != lease.owner
@@ -989,9 +994,17 @@ fn stage(
         let added_columns = target.columns.iter().filter(|column| {
             fields.contains(column.name.as_str()) && committed.def.column(&column.name).is_none()
         }).cloned().collect();
+        let seed = match index.bound().filter(|_| begun().any(|begun| begun.name == index.name)) {
+            // The rows are counted by their stored columns, so the define that adds the bound's columns comes first.
+            Some(bound) if bound.scope.iter().chain((!bound.sum.is_empty()).then_some(&bound.sum))
+                .any(|column| committed.def.column(column).is_none()) =>
+                return Err(Refusal::IncompatibleDefinition { mutation, table: target.table.clone() }),
+            Some(bound) => Some(committed.seeded(&index.name, bound).unwrap_or(position.0)),
+            None => None,
+        };
         let renewed = StagedIndex {
             index: index.clone(), added_columns, target_expires: target.expires,
-            owner: lease.owner.clone(), expires_at_micros: lease.expires_at_micros,
+            owner: lease.owner.clone(), expires_at_micros: lease.expires_at_micros, seed,
         };
         match staged.iter_mut().find(|held| held.index.name == index.name) {
             Some(held) => *held = renewed,
@@ -1011,7 +1024,7 @@ fn writes_bounds(op: &Mutation) -> bool {
         Mutation::InstantSeries(edit) => &edit.table,
         Mutation::Delta(d) => &d.table,
         Mutation::Add(add) => &add.table,
-        Mutation::Erase(_) | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::ExpireIndexStage(_) | Mutation::RequireUnique(_) | Mutation::Observe(_) | Mutation::Reaction(_)
+        Mutation::Erase(_) | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_) | Mutation::ExpireIndexStage(_) | Mutation::RequireUnique(_) | Mutation::Observe(_) | Mutation::Reaction(_)
         | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) => return false,
     };
     crate::bound::is_bound_table(table)
@@ -1145,7 +1158,7 @@ fn scoped_candidate_edit(op: &Mutation, tables: &BTreeSet<&TableName>) -> bool {
         Mutation::Add(add) => tables.contains(&&add.table),
         Mutation::Erase(_) | Mutation::RequireUnique(_) => true,
         Mutation::ExpireIndexStage(_) | Mutation::RowDeadline(_) | Mutation::Reaction(_)
-        | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::Fence(_) | Mutation::SetGlobal { .. }
+        | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_) | Mutation::Fence(_) | Mutation::SetGlobal { .. }
         | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) | Mutation::Observe(_) => false,
     }
 }
@@ -1447,7 +1460,7 @@ fn materialize<'v, V: Predecessor>(
                         if !lease.valid_at(identity.time.0) { return Err(invalid()); }
                         let committed = committed.ok_or_else(|| Refusal::UnknownTable { table: def.table.clone() })?;
                         let target = def.evolution(&committed.def).map_err(|_| incompatible())?;
-                        emitted.push(stage(committed, &target, lease, identity.time.0, mutation)?);
+                        emitted.push(stage(committed, &target, lease, identity.time.0, identity.position, mutation)?);
                     }
                     (_, Some(committed)) => {
                         let current = &committed.def;
@@ -1476,7 +1489,15 @@ fn materialize<'v, V: Predecessor>(
                                 .filter(|column| current.column(&column.name).is_none()).map(|column| column.name.clone()).collect();
                             // The put and the column addition would have the same written position.
                             if !adds.is_empty() && overlay.put.contains(&def.table) { return Err(incompatible()); }
-                            let bounds = committed.kept_bounds(&next);
+                            let mut bounds = committed.kept_bounds(&next);
+                            // A bound is enforced only over a ledger that counts every stored row.
+                            for (index, bound) in crate::bound::beginning(&next, current) {
+                                let seeded = match committed.seeded(&index.name, bound) {
+                                    Some(generation) if bounds::seed_row(judged, &def.table, &index.name, generation)?.whole => generation,
+                                    _ => return Err(Refusal::IndexBuilding { mutation, coverage: SectionCoverage { held: 0, missing: 1, owners: 1 } }),
+                                };
+                                bounds.insert(index.name.clone(), seeded);
+                            }
                             let lineage = Lineage::Evolves { added: committed.added.clone(), adds, staged: Vec::new(), bounds };
                             emitted.push(Write::Define { def: next, lineage, visibility, uncovered_fields });
                         }
@@ -1736,7 +1757,7 @@ fn materialize<'v, V: Predecessor>(
                 emitted.push(Write::SetGlobal { key: key.clone(), value_digest: *value_digest });
             }
             Mutation::RequireUnique(_) | Mutation::Observe(_) | Mutation::Fence(_) => {}
-            Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) =>
+            Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_) =>
                 return Err(Refusal::InvalidMutation { mutation }),
         }
         for write in emitted {
@@ -1818,6 +1839,7 @@ fn materialize<'v, V: Predecessor>(
     // Judge the affected totals at the commit and append their bound rows with the batch.
     let ordered = bounds::OrderedWrites {
         writes: &writes[..arm_end], mutation_starts: &mutation_starts, condition, branch, position: identity.position,
+        seed: submit.bound_seed(),
     };
     let fit = submit.fit_condition().filter(|_| branch == Branch::Primary);
     let bounded = match bounds::spend(judged, &ordered, fit, reclaims) {
@@ -2165,6 +2187,11 @@ impl SubmitJudge {
         {
             return Err(Refusal::InvalidMutation { mutation });
         }
+        if let Some(mutation) = submit.names_bound_seed()
+            && (principal != SWEEP_PRINCIPAL || submit.bound_seed().is_none())
+        {
+            return Err(Refusal::InvalidMutation { mutation });
+        }
         if let Some(mutation) = submit.names_index_expiry()
             && (principal != SWEEP_PRINCIPAL || submit.index_stage_expiry().is_none())
         {
@@ -2249,6 +2276,7 @@ impl SubmitJudge {
             | Mutation::RowDeadline(_)
             | Mutation::SweepExpired(_)
             | Mutation::ReclaimBounds(_)
+            | Mutation::SeedBound(_)
             | Mutation::ExpireIndexStage(_)
             | Mutation::Retract { .. }
             | Mutation::RequireUnique(_) | Mutation::Observe(_) => true,

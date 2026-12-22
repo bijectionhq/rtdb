@@ -146,6 +146,7 @@ impl super::WriterCore {
             self.arm_recovered_reaction_conversions(&seat.log).await?;
         }
         self.bound_reclaim.restart();
+        self.bound_seed.restart();
         self.open_automatic_expiry().await
     }
 

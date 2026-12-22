@@ -2294,3 +2294,7 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes `cargo test --locked -p rtdb-host --test session_serving a_batch_never_prunes_what_a_recorded_answer_depends_on` and `cargo test --locked -p rtdb-format zone_map`.
   Check that the host test fails with the membership loop of `populate_table_zone_maps` removed, and with `&fallback_queries` in place of `queries`: it proves nothing if its compaction writes no page summaries.
   Nothing was compiled or run.
+
+- feat(typed): seed a bound begun on a table with rows before a define may declare it.
+  Owes `cargo test --locked -p rtdb-typed -p rtdb-tx -p rtdb-writer -p rtdb-conformance` and the `bound-judge` and `generation-floor` shell gates with their mutants.
+  A passing run does not show that a page's key list is complete: replay trusts the writer's scan, and no law states that the ledger equals S over the rows up to the seed.

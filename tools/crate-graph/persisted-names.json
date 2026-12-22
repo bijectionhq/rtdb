@@ -1740,6 +1740,7 @@
    "rtdb.vector/unknown-option",
    "rtdb.vector/zero-norm",
    "rtdb.writer/bound-reclaim",
+   "rtdb.writer/bound-seed",
    "rtdb.writer/cut-not-applied",
    "rtdb.writer/expiry-sweep",
    "rtdb.writer/firing-authority",

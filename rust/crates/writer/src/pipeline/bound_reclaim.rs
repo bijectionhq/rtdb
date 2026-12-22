@@ -33,11 +33,12 @@ struct Walk {
 }
 
 /// The tables a generation's rows lie in, each with the logical place of its rows. Every block lies at `Home`.
-fn ledgers() -> [(TableName, Vec<u8>); 3] {
+fn ledgers() -> [(TableName, Vec<u8>); 4] {
     [
         (bound::bound_times_table().table, BOUND_PLACE.to_vec()),
         (bound::bound_blocks_table().table, u64::from(HOME_OWNER).to_be_bytes().to_vec()),
         (bound::bounds_table().table, BOUND_PLACE.to_vec()),
+        (bound::bound_seeds_table().table, BOUND_PLACE.to_vec()),
     ]
 }
 
@@ -53,7 +54,7 @@ impl BoundReclaim {
     pub(super) fn restart(&mut self) { *self = Self { armed: true, ..Self::default() }; }
 }
 
-fn after(key: &[u8]) -> Vec<u8> { [key, &[0]].concat() }
+pub(super) fn after(key: &[u8]) -> Vec<u8> { [key, &[0]].concat() }
 
 impl WriterCore {
     pub(in crate::pipeline) fn bound_reclaim_delay(&self) -> Option<Duration> {
@@ -127,9 +128,10 @@ impl WriterCore {
         Ok(())
     }
 
-    async fn ledger_keys(&self, table: &TableName, from: &[u8], to: &[u8], wanted: usize) -> Result<Vec<(Vec<u8>, bool)>> {
+    pub(super) async fn ledger_keys(&self, table: &TableName, from: &[u8], to: &[u8], wanted: usize) -> Result<Vec<(Vec<u8>, bool)>> {
         let (head, table) = (self.head(), table.table_ref());
-        if !head.snapshot().contains_table(&table) { return Ok(Vec::new()); }
+        // A flushed table may lie only in the catalog. A seed that read it as empty would leave its rows uncounted.
+        if !head.snapshot().contains_table(&table) && head.catalog().flushed(&table).is_none() { return Ok(Vec::new()); }
         let resident = head.make_resident(std::slice::from_ref(&table)).await?;
         expiry_keys(&resident, &self.buffers, &self.options.memory, &table, head.cut(), from, to, wanted).await
     }
