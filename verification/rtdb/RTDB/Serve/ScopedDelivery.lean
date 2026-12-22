@@ -12,6 +12,7 @@ def nanosPerMillisecond : Nat := 1000000
 
 open Logkeeper.ProtocolBasis (coarsestTickNs headLeaseHoldsNs headLeaseHoldsUs headLeaseHoldsUs_iff rate_composition)
 
+set_option maxRecDepth 4096 in
 /-- The production lease decision keeps one millisecond of the quiet window, in nanoseconds, after both clocks' rates and
 one tick of rounding at each of their four readings. The keeper's own millisecond counter spends less than that
 millisecond. `ClockBounds` admits at most 5000 parts per million on each side. -/
@@ -32,10 +33,12 @@ theorem held_lease_leaves_a_millisecond {elapsed quietUs holderRate keeperRate r
     have parts := Nat.div_add_mod (m * 1000000 + d - 1) d
     have small := Nat.mod_lt (m * 1000000 + d - 1) positive
     rw [ceiling, Nat.mul_comm d c] at parts
+    generalize (m * 1000000 + d - 1) % d = r at parts small
+    clear holderClock keeperClock before rounded ceiling denominator room held
     omega
   have shared : (silence - 2) * d ≤ (elapsed + 2) * 1000000 :=
     rate_composition (S := 1000000) (a := holderRate) (b := keeperRate) (t := real)
-      (by omega) (by decide) holderClock
+      (by omega) (by omega) holderClock
       (by rw [Nat.sub_mul]; exact Nat.sub_le_iff_le_add.mpr keeperClock)
   have spent : (silence - 2) * d ≤ (c * 1000 + 200) * d := by
     rw [Nat.add_mul, Nat.mul_right_comm c 1000 d]
@@ -260,6 +263,7 @@ example : headLeaseHoldsNs (98 * nanosPerMillisecond) (100 * nanosPerMillisecond
     headLeaseHoldsNs (99 * nanosPerMillisecond) (100 * nanosPerMillisecond) 1000 1000 = false := by
   decide
 
+set_option maxRecDepth 4096 in
 /-- A host that waits the inflated length on its own clock has waited the length in true time, however fast that clock
 runs within its bound and however its two readings round. Lengths and waits are in microseconds, readings in
 nanoseconds. -/
@@ -269,11 +273,11 @@ theorem an_inflated_wait_outlasts_its_length {length rate waited real : Nat} (va
   have covers := inflatedWait_covers (length := length) valid
   have counted : (waited - 2) * (scale - rate) ≤ real * scale :=
     rate_composition (S := scale) (a := 0) (b := rate) (t := real)
-      (by omega) (by decide) (Nat.le_refl _)
+      (by omega) (by omega) (Nat.le_refl _)
       (by rw [Nat.sub_mul]; exact Nat.sub_le_iff_le_add.mpr clock)
   have reached := Nat.le_trans (Nat.mul_le_mul_right (scale - rate) (Nat.sub_le_sub_right slept 2)) counted
   rw [Nat.sub_mul, Nat.mul_right_comm (inflatedWait length rate) 1000 (scale - rate)] at reached
-  refine Nat.le_of_mul_le_mul_right ?_ (by decide : 0 < scale)
+  refine Nat.le_of_mul_le_mul_right ?_ (by unfold scale; omega : 0 < scale)
   rw [Nat.mul_right_comm length 1000 scale]
   omega
 
