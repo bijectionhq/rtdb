@@ -9,7 +9,7 @@ use rtdb_format::{
     SystemColumn,
     bloom::{BLOOM_K, BloomFilter},
     held::Held,
-    metadata::{BYTE_BOUND_PREFIX, ColumnStatistics, LeafStatistics, byte_bound_prefix},
+    metadata::{BYTE_BOUND_PREFIX, ColumnStatistics, LeafStatistics, byte_bound_prefix, byte_bounds_contain},
     trie::TemporalSummary,
     zone_map::{FLAG_HAS_UNLABELED_OR_CONTROL, FLAG_PLACE_LABELS, PageZoneMap, label_bit},
 };
@@ -346,10 +346,15 @@ impl PageTest {
     }
 }
 
-/// Whether the column may hold a value of these bytes: its prefix bounds and its Bloom filter must both admit them.
+/// Whether the column may hold a value of these bytes: its prefix bounds (the verified
+/// [`byte_bounds_contain`]) and its Bloom filter must both admit them.
 fn may_hold_bytes(column: ColumnStatistics<'_>, bytes: &[u8], positions: &[u32; BLOOM_K as usize]) -> Result<bool> {
-    let prefix = byte_bound_prefix(bytes);
-    if !column.bytes().may_meet(Bound::Included(prefix), Bound::Included(prefix)) { return Ok(false); }
+    let bounded = match column.bytes() {
+        Held::Absent => false,
+        Held::Unbounded => true,
+        Held::Within(least, greatest) => byte_bounds_contain((least, greatest), bytes),
+    };
+    if !bounded { return Ok(false); }
     column.bloom().map_or(Ok(true), |bloom| BloomFilter::contains_serialized_positions(bloom, positions))
 }
 
