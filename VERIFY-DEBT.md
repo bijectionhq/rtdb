@@ -2617,3 +2617,6 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(verification): pin Logkeeper 2c26ad79 in Lean, and restate the source laws whose Logkeeper text moved. Nothing was compiled, proved or run.
   Owes `lake build RTDB` in `verification/rtdb`, `python3 dev/check-logkeeper-pin.py`, and the `logkeeper-frame-commitment`, `logkeeper-seat-roll` and `logkeeper-restorable-floor` dependency gates with their mutants against that Logkeeper source.
   The patterns and mutants were only matched as text against that revision. No RTDB Lean law changed for the pin: by diff, the Logkeeper modules it imports gained theorems and comments, and one stronger constructor that RTDB does not use.
+
+- fix(lineage): a finished disposal leaves the database's lineage manifest as a permanent tombstone, and a birth asks whether a disposal was ever admitted, not whether its temporary tombstone is still there.
+  Unrun: `an_id_whose_disposal_finished_is_never_born_again`, the `placed-ever` shell and its mutants in `shell_tests/storage.py`.

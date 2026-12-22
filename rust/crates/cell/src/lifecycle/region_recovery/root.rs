@@ -68,7 +68,7 @@ impl ReplacementRoot for ImportedRoots {
         let cold = match self.published(*replacement, binding, image).await? {
             Some(published) => published,
             None => {
-                if storage.disposed(*replacement).await? {
+                if storage.disposal_admitted(*replacement).await? {
                     return Err(Anomaly::from_code(rtdb_cell_records::errors::PLANNED_ENDED, format!("{replacement} is disposed")));
                 }
                 let cold = storage.import_image(*replacement, image, binding).await?;

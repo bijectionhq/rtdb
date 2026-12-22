@@ -151,12 +151,13 @@ impl Lineage {
     /// The family founder has admitted a first placement attempt.
     pub fn placed_ever(&self) -> bool { self.placed_ever }
 
-    fn is_placed_tombstone(&self) -> bool { self.placed_ever && self.unlinked }
+    /// All that is left of a refused birth or of a finished disposal ([`remove`]): the id, spent for good.
+    fn is_tombstone(&self) -> bool { self.unlinked && self.born_of.is_none() }
 
     /// No attempt can bear this database any more: its birth was refused before any parent was recorded
-    /// ([`refuse_birth`]), or its certified disposal unlinked it from its parent. Nothing reads through its birth
-    /// reference in either state. A placed founder's tombstone is told apart by its flag.
-    pub fn birth_refused(&self) -> bool { self.unlinked && !self.placed_ever }
+    /// ([`refuse_birth`]), its certified disposal unlinked it from its parent, or its disposal finished ([`remove`]).
+    /// Nothing reads through its birth reference in any of these states.
+    pub fn birth_refused(&self) -> bool { self.unlinked }
 
     /// Some attempt may have borne this database or may still bear it, so its birth reference must stay.
     pub fn birth_admitted(&self) -> bool { self.born_of.is_some() && !self.unlinked }
@@ -215,29 +216,25 @@ impl Manifest {
         Ok(self.read(store).await?.tag == observed.tag)
     }
 
+    /// Leaves only the tombstone, also where no manifest was ever written: a birth decides in this register, so an id
+    /// whose register were deleted could be born again by an attempt that outlived its disposal.
     async fn remove(&self, store: &UnitStore) -> Result<()> {
-        let key = self.key()?;
         let mut backoff = store.cas_backoff();
         loop {
             backoff.wait().await;
             let observed = self.read(store).await?;
-            let Some(tag) = observed.tag.as_ref() else { return Ok(()) };
             let lineage = decode(observed.bytes.as_ref())?;
-            if lineage.placed_ever() {
-                if lineage.is_placed_tombstone() { return Ok(()); }
-                if let Some(pending) = lineage.child_edit {
-                    finish_child_edit(store, self.database, pending).await?;
-                    continue;
-                }
-                if lineage.has_live_children() || !lineage.edges.is_empty() {
-                    return Err(Anomaly::from_code(crate::errors::LINEAGE_MANIFEST,
-                        "A placed founder still has children or open fork edges"));
-                }
-                let tombstone = Lineage { placed_ever: true, unlinked: true, ..Lineage::default() };
-                if self.swap(store, &observed, encode(store.keys().entropy().as_ref(), &tombstone)?).await? { return Ok(()); }
+            if lineage.is_tombstone() { return Ok(()); }
+            if let Some(pending) = lineage.child_edit {
+                finish_child_edit(store, self.database, pending).await?;
                 continue;
             }
-            if store.delete_tagged(&key, tag).await?.is_absent() { return Ok(()); }
+            if lineage.has_live_children() || !lineage.edges.is_empty() {
+                return Err(Anomaly::from_code(crate::errors::LINEAGE_MANIFEST,
+                    "A database still has children or open fork edges"));
+            }
+            let tombstone = Lineage { placed_ever: lineage.placed_ever, unlinked: true, ..Lineage::default() };
+            if self.swap(store, &observed, encode(store.keys().entropy().as_ref(), &tombstone)?).await? { return Ok(()); }
         }
     }
 }
@@ -298,7 +295,7 @@ pub async fn open_edge(
 ) -> Result<()> {
     let child = edge_key(child);
     edit(store, parent, |lineage| {
-        if lineage.is_placed_tombstone() { return Err(unlinked()); }
+        if lineage.is_tombstone() { return Err(unlinked()); }
         if let Some(existing) = lineage.edges.get_mut(&child) {
             if existing.owner == EdgeOwner::LogPin { return Ok(false); }
             existing.owner = EdgeOwner::LogPin;
@@ -319,7 +316,7 @@ pub async fn open_birth_edge(
     let child = edge_key(child);
     let owner = EdgeOwner::BirthAttempt { attempt, expires_at };
     edit(store, parent, |lineage| {
-        if lineage.is_placed_tombstone() { return Err(unlinked()); }
+        if lineage.is_tombstone() { return Err(unlinked()); }
         if let Some(existing) = lineage.edges.get_mut(&child) {
             match existing.owner {
                 EdgeOwner::LogPin => return Ok(false),
@@ -433,7 +430,7 @@ pub async fn begin_fork_root_pin(
     let fallback_attempt = fresh_uuid(store.keys().entropy().as_ref())?;
     let fallback_expires = now.saturating_add(DEFAULT_BIRTH_EDGE_MICROS);
     edit(store, parent, |lineage| {
-        if lineage.is_placed_tombstone() { return Err(unlinked()); }
+        if lineage.is_tombstone() { return Err(unlinked()); }
         let edge = lineage.edges.entry(child.clone()).or_insert_with(|| ForkEdge {
             opened: now,
             newest: None,
@@ -918,7 +915,7 @@ async fn change_child(store: &UnitStore, parent: Uuid, child: Uuid, change: Chil
         backoff.wait().await;
         let observed = register.read(store).await?;
         let mut current = decode(observed.bytes.as_ref())?;
-        if current.is_placed_tombstone() {
+        if current.is_tombstone() {
             return match change {
                 ChildChange::Link(_) => Err(unlinked()),
                 ChildChange::Unlink => Ok(()),
@@ -1052,10 +1049,10 @@ pub async fn lineage(store: &UnitStore, database: Uuid) -> Result<Lineage> {
     decode(manifest(database).read(store).await?.bytes.as_ref())
 }
 
-/// Whether `database` still has a lineage manifest for active collection.
+/// Whether `database` still has a lineage manifest for active collection. A tombstone is none.
 pub async fn exists(store: &UnitStore, database: Uuid) -> Result<bool> {
     let observed = manifest(database).read(store).await?;
-    Ok(observed.bytes.is_some() && !decode(observed.bytes.as_ref())?.is_placed_tombstone())
+    Ok(observed.bytes.is_some() && !decode(observed.bytes.as_ref())?.is_tombstone())
 }
 
 /// The writer and worker both need every historical route, even through a removed parent.
@@ -1128,7 +1125,7 @@ pub async fn edges(store: &UnitStore, parent: Uuid) -> Result<ForkEdges> {
     Ok(lineage(store, parent).await?.edges)
 }
 
-/// Removes `database`'s active lineage, retaining any founder placement flag.
+/// Ends `database`'s lineage. Its register keeps the spent id and any founder placement flag for good.
 pub async fn remove(store: &UnitStore, database: Uuid) -> Result<()> {
     manifest(database).remove(store).await?;
     for index in [CHILDREN, LOSSES, BIRTH_ROOTS] {
@@ -1299,6 +1296,36 @@ mod tests {
             assert_eq!(late.unwrap_err().code, crate::errors::LINEAGE_UNLINKED);
         }
         assert!(!has_child(&store, parent, unborn).await.unwrap());
+    }
+
+    /// (unrun): a finished disposal spends the id in the register every birth decides in, so an attempt that outlived the
+    /// disposal can neither bear the id again nor leave its parent a child that no disposal would ever remove.
+    #[tokio::test]
+    async fn an_id_whose_disposal_finished_is_never_born_again() {
+        let store = rtdb_unit_store::memory::units();
+        let [parent, child, founder] = [1, 2, 3].map(Uuid::from_u128);
+        record_child(&store, parent, child, FORK, None).await.unwrap();
+        forget_child(&store, parent, child).await.unwrap();
+        remove(&store, child).await.unwrap();
+        // The founder never forked, so it never had a manifest.
+        remove(&store, founder).await.unwrap();
+
+        for (spent, other) in [(child, 4), (founder, 5)].map(|(spent, other)| (spent, Uuid::from_u128(other))) {
+            assert!(!exists(&store, spent).await.unwrap());
+            for late in [
+                require_birth_open(&store, spent, None).await,
+                require_birth_open(&store, spent, Some(parent)).await,
+                record_child(&store, parent, spent, FORK, None).await,
+                record_loss(&store, parent, spent, 7, None).await,
+                record_child(&store, spent, other, FORK, None).await,
+                open_edge(&store, spent, other, 1, None).await,
+                open_birth_edge(&store, spent, other, 1, Uuid::from_u128(9), 2, None).await,
+            ] {
+                assert_eq!(late.unwrap_err().code, crate::errors::LINEAGE_UNLINKED);
+            }
+        }
+        assert!(!lineage(&store, parent).await.unwrap().has_live_children());
+        remove(&store, parent).await.unwrap();
     }
 
     /// P6-07 (unrun): a settlement that stopped after its refusal, or a stalled attempt that wrote its reference again,

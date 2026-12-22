@@ -549,6 +549,12 @@ impl DatabaseOpener {
         rtdb_reclaim_ledger::collection::CollectionRecords::new(self.store.as_ref()).is_disposed(db_id).await
     }
 
+    /// Whether `db_id` was ever admitted for disposal. Unlike [`Self::disposed`] it stays true once the disposal has
+    /// finished and removed its tombstone, so a birth asks this one: a spent id is never born again.
+    pub async fn disposal_admitted(&self, db_id: Uuid) -> Result<bool> {
+        rtdb_reclaim_ledger::collection::CollectionRecords::new(self.store.as_ref()).disposal_admitted(db_id).await
+    }
+
     /// Builds a standalone parked-floor reader backed by this opener's domain stores and settings,
     /// decoupled from writer construction.
     pub fn parked_floor(&self) -> ParkedFloor {

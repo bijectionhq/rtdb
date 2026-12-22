@@ -236,11 +236,14 @@ class StorageShellTests(ShellCase):
              "edit(store, founder, |lineage| {", "edit(store, member, |lineage| {"),
             ("unflagged lineage bytes omit the placement flag",
              ', skip_serializing_if = "std::ops::Not::not")', ')'),
-            ("founder disposal preserves the placement flag before removing active lineage",
-             "if store.delete_tagged(&key, tag).await?.is_absent()", "if !store.delete_tagged(&key, tag).await?.is_absent()"),
-            ("founder disposal preserves the placement flag before removing active lineage",
-             "let tombstone = Lineage { placed_ever: true, unlinked: true, ..Lineage::default() };",
+            ("disposal leaves the spent id and its placement flag in the register",
+             "let tombstone = Lineage { placed_ever: lineage.placed_ever, unlinked: true, ..Lineage::default() };",
              "let tombstone = Lineage { unlinked: true, ..Lineage::default() };"),
+            ("disposal leaves the spent id and its placement flag in the register",
+             "if lineage.has_live_children() || !lineage.edges.is_empty() {", "if lineage.has_live_children() {"),
+            ("a birth is refused for a spent id",
+             "pub fn birth_refused(&self) -> bool { self.unlinked }",
+             "pub fn birth_refused(&self) -> bool { self.unlinked && !self.placed_ever }"),
         ):
             self.check_rejected_replacements("placed-ever", law, original, (mutant,))
 

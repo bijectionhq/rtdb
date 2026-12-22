@@ -272,6 +272,8 @@
 -- A lost birth released before then refuses the successor as retired.
 -- Every birth on another database's catalog is admitted in one order: its reference, a check that the catalog is still kept by something else, its parent in its own lineage manifest, and then its birth object.
 -- The child's manifest is the one register that admits or refuses a birth, and a refused child id is never born.
+-- A finished disposal leaves that manifest as a permanent tombstone, for a database that never had one too, so an attempt that outlived the disposal cannot bear the id again.
+-- A database with children or open edges keeps its manifest, and a tombstone takes neither.
 -- An attempt that fails, however late, never drops the reference of a child whose manifest records its parent.
 -- A losing parent whose child was admitted under a different lineage owner releases only its own stale reverse birth reference and never touches the winning child's manifest or birth secret.
 -- An edge opened for a birth carries a durable birth-attempt identity and keeper-witnessed expiry, and has an attempt-scoped due item armed before it so it closes only for its own attempt or after keeper-witnessed expiry whether or not the birth is retried.

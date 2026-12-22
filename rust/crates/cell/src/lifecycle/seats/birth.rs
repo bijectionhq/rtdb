@@ -30,11 +30,11 @@ impl Seats {
         })
     }
 
-    /// Rejects a disposal tombstone or an existing birth root during a fresh claim.
+    /// Rejects an id whose disposal was ever admitted, or an existing birth root, during a fresh claim.
     pub async fn require_unused_media(&self, db: Db) -> Result<()> {
         let name = db.to_string();
         let storage = self.databases.opener();
-        if storage.disposed(db.0).await? {
+        if storage.disposal_admitted(db.0).await? {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::PLANNED_ENDED, format!("{name} is disposed")));
         }
         if storage.newest_root(db.0).await?.is_some() {
@@ -53,7 +53,7 @@ impl Seats {
         }
         if admission == BirthAdmission::Fresh {
             self.require_unused_media(db).await?;
-        } else if self.databases.opener().disposed(db.0).await? {
+        } else if self.databases.opener().disposal_admitted(db.0).await? {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::PLANNED_ENDED, format!("{db} is disposed")));
         }
         let edge = match plan {
