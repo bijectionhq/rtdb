@@ -1266,7 +1266,7 @@ async fn restore_and_prepare_fork_reuse_the_durable_plan_after_an_unsettled_disp
     let child = Db(Uuid::from_u128(71));
     records.create_named(&Cell::new("c1"), parent, &rtdb_cell_records::records::NamedRecord::new("parent", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
     let fork = LifecycleRequest::PrepareFork {
-        custody_edep: None, statement: None, audience: None, parent: None, parent_db: parent, child, pool: pool.clone(),
+        purpose: rtdb_history::lineage::ForkPurpose::Branch, custody_edep: None, statement: None, audience: None, parent: None, parent_db: parent, child, pool: pool.clone(),
         cut: TerminalCut { position: 15, time_micros: None },
         evidence: vec![2], filter: None, feed_key: vec![3],
         history_window: None,

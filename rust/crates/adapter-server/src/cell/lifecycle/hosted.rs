@@ -290,6 +290,7 @@ impl LifecycleApi {
                     custody_edep: req.custody_edep,
                     statement: req.statement,
                     audience: req.audience,
+                    purpose: req.purpose,
                 };
                 match self.desk.admit(caller, &key, now, cell_req).await {
                     Ok(outcome) => self.render_outcome(&outcome).await.unwrap_or_else(|e| Err(refusal(&e))),

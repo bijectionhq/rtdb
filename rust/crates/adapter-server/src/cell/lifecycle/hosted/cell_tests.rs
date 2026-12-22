@@ -381,7 +381,7 @@ async fn confined_copy_checks_the_parent_even_when_both_births_name_the_same_exp
     assert!(bound.admit(Verb::Drop).is_err());
     api.authorize_copy_parent(&capability, &actor, source).await.unwrap();
     let replay = |parent, child| crate::protocol::decode::cell::DecodedFork {
-        custody_edep: None, statement: None, child, parent, cut: TerminalCut { position: 7, time_micros: None },
+        custody_edep: None, statement: None, audience: None, purpose: rtdb_history::lineage::ForkPurpose::Branch, child, parent, cut: TerminalCut { position: 7, time_micros: None },
         filter: None, mode: Some(proto::LifecycleMode::ReplayOnly), feed_key: vec![9],
         retry_key: rtdb_cell_records::records::ForkRetryKey::from_wire(&[0; 32]).unwrap(), evidence: vec![],
     };

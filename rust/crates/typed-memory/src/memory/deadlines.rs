@@ -3,11 +3,10 @@
 use std::{collections::{BTreeMap, BTreeSet}, ops::Deref, sync::Arc};
 
 use rtdb_format::event::{ChangeEventOrder, change_event_key, is_writer_change_key};
-use rtdb_history::fork_filter::ForkFilter;
 use rtdb_index::read_token::TokenSealer;
-use rtdb_history::row_deadline::{DEFAULT_FIRED_PAGE_SIZE, FiredKey, FiredRow, MAX_FIRED_PAGE_SIZE, REACTION_PURPOSE, RowAddress, RowRange, Slot, Slots, armings::snapshot_armings, reconcile_restored_slots};
+use rtdb_history::row_deadline::{DEFAULT_FIRED_PAGE_SIZE, FiredKey, FiredRow, MAX_FIRED_PAGE_SIZE, REACTION_PURPOSE, RowAddress, RowRange, Slot, Slots, armings::snapshot_armings, continued_slots, reconcile_restored_slots};
 use rtdb_value::{
-    coord::Version,
+    coord::{DatabaseId, Version},
     error::{Anomaly, IncorrectKind, Kind},
     hash::Digest,
     timestamp::Timestamp,
@@ -528,23 +527,35 @@ impl State {
         Ok(())
     }
 
-    pub(super) fn inherit_reactions(&mut self, filter: Option<&ForkFilter>, birth: [u8; 32], at: Version) -> Result<()> {
-        let selected = self.reactions.enrollments()
-            .filter(|entry| filter.is_none_or(|filter| entry.interest.intersects(filter)))
-            .cloned().map(|mut entry| {
-                entry.reopen(at);
-                entry
-            });
-        self.reactions = Arc::new(ReactionRegistry::from_enrollments(selected)?);
+    /// A branch has no deadline and no reaction until it writes one.
+    pub(super) fn end_deadlines(&mut self) {
+        self.reactions = Arc::default();
+        self.reaction_lane_origin = LaneOrigin::default();
+        self.reaction_progress.clear();
+        self.deadlines = DeadlineSlots::default();
+    }
+
+    /// Makes every deadline and reaction live in this state the own one of `child`, under events of the child.
+    pub(super) fn continue_deadlines(
+        &mut self, child: DatabaseId, birth: [u8; 32], at: Version, masked: &BTreeSet<Uuid>,
+    ) -> Result<()> {
+        let enrollments = self.reactions.enrollments().cloned().map(|mut entry| {
+            entry.reopen(at);
+            entry
+        });
+        self.reactions = Arc::new(ReactionRegistry::from_enrollments(enrollments)?);
         self.reaction_lane_origin = LaneOrigin::at_birth(at);
         self.reaction_progress.clear();
-        self.deadlines.retain(|row, slots| {
-            if ReactionAddress::lane_parts(&row.row_key).is_some() { return false; }
-            let Some((place, _)) = ReactionAddress::parts(&row.row_key) else { return true; };
-            if !filter.is_none_or(|filter| ReactionAddress::place_selected(filter, &row.table, place)) { return false; }
-            *slots = slots.fork_reaction(birth);
-            !slots.is_empty()
-        });
+        let is_reaction = |row: &RowAddress| ReactionAddress::parts(&row.row_key).is_some();
+        let rows = self.deadlines.iter().filter(|(row, _)| !is_reaction(row));
+        let live = snapshot_armings(rows, |armed| !masked.contains(&armed.event_id));
+        let mut slots = continued_slots(live, Uuid::from_bytes(child.0), birth, at.0);
+        // No parent receipt can be delivered on the child's keyed receipt line, so a lane's wake stays behind.
+        slots.extend(self.deadlines.iter()
+            .filter(|(row, _)| is_reaction(row) && ReactionAddress::lane_parts(&row.row_key).is_none())
+            .map(|(row, slots)| (row.clone(), slots.fork_reaction(birth)))
+            .filter(|(_, slots)| !slots.is_empty()));
+        self.deadlines = DeadlineSlots::from_rows(slots);
         Ok(())
     }
 

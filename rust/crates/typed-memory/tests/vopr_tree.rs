@@ -15,7 +15,7 @@ use rtdb_typed::{
     query::{Answer, Projection, Query, Shape},
     submit::{EraseUnits, Evidence, Instant, Mutation, PutRow, Refusal, Submit, Term},
 };
-use rtdb_typed_memory::memory::{MemoryDatabase, ReadOptions};
+use rtdb_typed_memory::memory::{ForkShare, MemoryDatabase, ReadOptions};
 use rtdb_value::{
     coord::{DatabaseId, LogId, Version},
     labels::{DecisionVisibility, ReaderScope},
@@ -1719,7 +1719,7 @@ impl Universe {
             let cut = cut.clamp(parent_slot.oracle.floor.max(1), parent_slot.oracle.head);
             let child_db = parent_slot
                 .db
-                .fork(child_id, cut, [8; 32], None)
+                .fork(child_id, cut, [8; 32], ForkShare::Branch(None))
                 .expect("fork at retained cut must succeed");
             assert_eq!(child_db.cut().basis.position(), cut);
 

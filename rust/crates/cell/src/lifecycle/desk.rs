@@ -188,6 +188,7 @@ pub enum LifecycleRequest {
         statement: Option<rtdb_history::lineage::BirthStatement>,
         /// The digest of the audience and explicit ceilings Attach will bind. `None` is for the parent's.
         audience: Option<rtdb_history::lineage::AudienceDigest>,
+        purpose: rtdb_history::lineage::ForkPurpose,
     },
     /// Second phase of a two-phase fork: binds `name` to a prepared `child` once its `reservation_receipt`
     /// admits attaching it, claiming `ForkDisposition::Attaching -> Attached`.
@@ -507,7 +508,7 @@ impl LifecycleRequest {
                     h.update(bytes);
                 }
             }
-            Self::PrepareFork { parent_db, child, cut, evidence, filter, feed_key, history_window, statement, audience, .. } => {
+            Self::PrepareFork { parent_db, child, cut, evidence, filter, feed_key, history_window, statement, audience, purpose, .. } => {
                 h.update(parent_db.0.as_bytes());
                 h.update(child.0.as_bytes());
                 json(&mut h, cut)?;
@@ -520,6 +521,7 @@ impl LifecycleRequest {
                 window(&mut h, *history_window);
                 json(&mut h, statement)?;
                 json(&mut h, audience)?;
+                json(&mut h, purpose)?;
             }
             Self::Attach { child, reservation_receipt, audience, ceilings, .. } => {
                 h.update(child.0.as_bytes());
@@ -594,6 +596,7 @@ pub enum LifecycleAct {
         window: Duration,
         expires_at: Millis,
         terms: rtdb_history::lineage::BirthTerms,
+        purpose: rtdb_history::lineage::ForkPurpose,
     },
     Attach { name: Option<DatabaseName>, db: Db },
     DiscardFork { child: Db, order: ForkDiscard, target: ForkDiscardTarget },

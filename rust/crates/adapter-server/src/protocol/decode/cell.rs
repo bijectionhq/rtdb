@@ -6,7 +6,7 @@ use bytes::Bytes;
 use prost::Message as _;
 use rtdb_cell::lifecycle::placement::PlacedCreate;
 use rtdb_cell_records::{name::DatabaseName, pool_class::PoolClass, records::{ForkRetryKey, HoldDecision, HoldStatement}};
-use rtdb_history::lineage::{AudienceDigest, BirthStatement, DatabaseClass};
+use rtdb_history::lineage::{AudienceDigest, BirthStatement, DatabaseClass, ForkPurpose};
 use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_cell_records::{
     records::{Cell, Db, MAX_CURSOR_FIELD_BYTES, Pool, RoutePosition, ScopeRef, TerminalSealEvidenceRecord},
@@ -719,6 +719,7 @@ pub struct DecodedFork {
     pub statement: Option<BirthStatement>,
     /// `None` is for the parent's audience.
     pub audience: Option<AudienceDigest>,
+    pub purpose: ForkPurpose,
 }
 
 impl DecodedFork {
@@ -739,6 +740,13 @@ impl DecodedFork {
         require(parent != child, "adapter fork requires a distinct child")?;
         require(cut.position > 0 && cut.time_micros.is_some(), "adapter fork requires an exact timed parent cut")?;
         let filter = decode_fork_filter(&request.filter)?;
+        let purpose = match proto::ForkPurpose::try_from(request.purpose) {
+            Ok(proto::ForkPurpose::Continue) => ForkPurpose::Continue,
+            Ok(proto::ForkPurpose::Branch) => ForkPurpose::Branch,
+            Ok(proto::ForkPurpose::Unspecified) | Err(_) =>
+                return Err(invalid_request_status("adapter fork requires a purpose: continue the database or branch from it")),
+        };
+        require(purpose == ForkPurpose::Branch || filter.is_none(), "a fork that continues its parent takes no filter")?;
         let invalid = || invalid_request_status("adapter fork requires the parent's committed Exact seal with inline genesis");
         let seal = request.parent_seal.as_ref()
             .ok_or_else(|| invalid_request_status("adapter fork requires exactly one parent cut proof"))?;
@@ -766,6 +774,7 @@ impl DecodedFork {
             evidence,
             statement,
             audience,
+            purpose,
         })
     }
 }
@@ -1238,6 +1247,7 @@ mod tests {
         let chain = chain_base(genesis.id());
         let batch = seal(&signer, &genesis, 0, 3, chain, chain, 3);
         let mut request = proto::ForkRequest {
+            purpose: proto::ForkPurpose::Branch.into(),
             custody_edep: None,
             child_database_id: Bytes::copy_from_slice(&12_u128.to_be_bytes()),
             parent_cut: Some(proto::Cut {
@@ -1273,6 +1283,13 @@ mod tests {
         assert_eq!(stated(Bytes::from_static(&[0x5b; 32])).unwrap().statement.unwrap().bytes(), [0x5b; 32]);
         for sent in [Bytes::new(), Bytes::from_static(&[0; 32]), Bytes::from_static(&[0x5b; 31])] {
             assert!(stated(sent).is_err_and(|error| error.code() == tonic::Code::InvalidArgument), "a malformed statement never reads as absent");
+        }
+        assert_eq!(decoded.purpose, ForkPurpose::Branch);
+        let born = |purpose, filter| DecodedFork::decode(&proto::ForkRequest { purpose, filter, ..request.clone() });
+        let whole = proto::ForkPurpose::Continue.into();
+        assert_eq!(born(whole, Vec::new()).unwrap().purpose, ForkPurpose::Continue);
+        for (purpose, filter) in [(whole, request.filter.clone()), (0, Vec::new()), (3, Vec::new())] {
+            assert!(born(purpose, filter).is_err_and(|error| error.code() == tonic::Code::InvalidArgument), "no purpose is assumed");
         }
         assert_eq!(decoded.filter.unwrap().entries().len(), 1);
         let seal = decoded.evidence;

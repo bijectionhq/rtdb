@@ -167,6 +167,7 @@ pub struct PreparedFork {
     pub terms: rtdb_history::lineage::BirthTerms,
     pub window: Duration,
     pub expires_at: rtdb_store::register::Millis,
+    pub purpose: ForkPurpose,
 }
 
 /// What a birth seals: the database is born `Cold` with no writer.

@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_history::{fork_filter::ForkFilter, row_deadline::{Armed, REACTION_PURPOSE, RowAddress, Slot, Slots}};
+use rtdb_history::row_deadline::{Armed, REACTION_PURPOSE, RowAddress, Slot, Slots};
 use rtdb_value::{
     coord::Version,
     id::TableRef,
@@ -233,12 +233,6 @@ impl ReactionInterest {
         }
         Ok(())
     }
-
-    pub fn intersects(&self, filter: &ForkFilter) -> bool {
-        let table = self.table.table_ref();
-        filter.entries().iter().any(|selected| selected.table == table
-            && self.members.as_ref().is_none_or(|members| members.overlaps(&selected.selector)))
-    }
 }
 
 /// Decodes the nonzero UUID shared by reaction enrollment and custody addresses.
@@ -318,10 +312,6 @@ impl ReactionAddress {
     }
 
     pub fn row(&self) -> &RowAddress { &self.0 }
-
-    pub fn place_selected(filter: &ForkFilter, table: &TableRef, place: &[u8]) -> bool {
-        filter.entries().iter().any(|selected| selected.table == *table && selected.selector.admits(place))
-    }
 }
 
 /// One enrollment and exact member place, independent of lane and layout generation.

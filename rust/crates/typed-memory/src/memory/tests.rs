@@ -301,7 +301,7 @@ fn embedded_binding_enforces_the_inherited_proposal_horizon_and_witnessed_lower_
     apply(&mut parent, 1, vec![definition(), Mutation::DefineGoverned {
         def: binding::definition(), visibility: Visibility { column: "_place".into() },
     }]);
-    let mut db = parent.fork([2; 16], parent.head, [8; 32], None).unwrap();
+    let mut db = parent.fork([2; 16], parent.head, [8; 32], ForkShare::Branch(None)).unwrap();
     let place = b"point".to_vec();
     let subject = [7; 32];
     let cell = db.binding_cell(&place, &subject);
@@ -355,7 +355,7 @@ fn embedded_family_subject_hits_keep_the_members_exact_labels_and_ceiling() {
     let inherited_place = b"family\0inherited";
     let own_place = b"family\0own";
     let inherited = issue(&mut parent, 2, inherited_place);
-    let mut child = parent.fork([2; 16], parent.head, [8; 32], None).unwrap();
+    let mut child = parent.fork([2; 16], parent.head, [8; 32], ForkShare::Branch(None)).unwrap();
     let own = issue(&mut child, 3, own_place);
     let routes = Predicate {
         table: binding::table(), places: BTreeSet::new(), families: [b"family".to_vec()].into(),
@@ -415,7 +415,7 @@ fn lineage_attach_journals_child_units_and_adoption_replaces_only_its_attachment
     let governed = |def| Mutation::DefineGoverned { def, visibility: Visibility { column: "_place".into() } };
     apply(&mut parent, 1, vec![definition(), governed(binding::definition()), governed(binding::attachment_definition())]);
     let birth = parent.cut().basis.position();
-    let mut child = parent.fork([2; 16], birth, [8; 32], None).unwrap();
+    let mut child = parent.fork([2; 16], birth, [8; 32], ForkShare::Branch(None)).unwrap();
     child.witness_time(Timestamp(0));
     let descendant = DatabaseId(child.id);
     let subject = [7; 32];
@@ -636,7 +636,7 @@ fn reclamation_and_expiry_are_irreversible_across_restore_and_historical_fork_wh
     assert_eq!(database.submit(&submit([1; 16], perpetual_key.clone(), 2), principal, &scope, Timestamp(110)).unwrap(), perpetual_res);
 
     // H4: A fork at the older cut before the key was ever used still refuses the expired bounded key.
-    let mut child = database.fork([9; 16], before_use.basis.position(), [4; 32], None).unwrap();
+    let mut child = database.fork([9; 16], before_use.basis.position(), [4; 32], ForkShare::Branch(None)).unwrap();
     assert_eq!(child.submit(&submit([9; 16], bounded_key.clone(), 9), principal, &scope, Timestamp(110)), Err(Refusal::KeyExpired));
 
     // H5: Restoring to before the key was used after expiry & reclamation still refuses the expired bounded key
@@ -953,7 +953,7 @@ fn first_expiry_follows_the_stored_row_past_renewal_erasure_and_fork() {
     apply(&mut db, 1, vec![Mutation::Define(def)]);
     apply(&mut db, 2, vec![expiring_at(b"one", b"a", Some(50))]);
     let held = db.head;
-    let mut child = db.fork([2; 16], db.head, [8; 32], None).unwrap();
+    let mut child = db.fork([2; 16], db.head, [8; 32], ForkShare::Branch(None)).unwrap();
     let first = |db: &MemoryDatabase, at| {
         first_expiry(db, at, &ReaderScope::Unrestricted, first_expiry_query(&[b"one"], &[], 3, None))
     };
@@ -1176,7 +1176,7 @@ fn a_member_settling_an_ancestor_erase_retires_the_basis_only_at_the_erased_plac
     let mut parent = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut parent, 1, vec![definition()]);
     apply(&mut parent, 2, vec![census_put(b"p1", 1, b"unit/ada"), census_put(b"p2", 2, b"unit/other")]);
-    let mut child = parent.fork([2; 16], parent.head, [8; 32], None).unwrap();
+    let mut child = parent.fork([2; 16], parent.head, [8; 32], ForkShare::Branch(None)).unwrap();
     apply(&mut child, 3, vec![census_put(b"p3", 3, b"unit/child")]);
     let since = child.head;
     let local = child.structural_epochs().erasure;
@@ -1222,7 +1222,7 @@ fn a_write_settles_a_pending_ancestor_erase_before_it_judges_its_guards() {
     let mut parent = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut parent, 1, vec![definition()]);
     apply(&mut parent, 2, vec![put(1, "fox", b"unit/ada"), put(2, "fox", b"unit/other"), census_put(b"p2", 3, b"unit/other")]);
-    let mut child = parent.fork([2; 16], parent.head, [8; 32], None).unwrap();
+    let mut child = parent.fork([2; 16], parent.head, [8; 32], ForkShare::Branch(None)).unwrap();
     let birth = child.head;
     apply(&mut child, 3, vec![census_put(b"p3", 4, b"unit/child")]);
     let since = child.head;
@@ -1291,7 +1291,7 @@ fn a_member_purge_refunds_the_bound_of_its_own_rows_alone() {
         let mut parent = MemoryDatabase::create([1; 16], [9; 32]);
         apply(&mut parent, 1, vec![bounded()]);
         if inherited { apply(&mut parent, 2, vec![seat(1, b"unit/ada")]); }
-        let mut child = parent.fork([2; 16], parent.head, [8; 32], None).unwrap();
+        let mut child = parent.fork([2; 16], parent.head, [8; 32], ForkShare::Branch(None)).unwrap();
         if !inherited { apply(&mut child, 3, vec![seat(1, b"unit/ada")]); }
         assert!(take(&mut child, 4, 2).is_err(), "the bound is full");
         apply(&mut parent, 5, vec![erase_unit(b"unit/ada")]);
@@ -1302,7 +1302,7 @@ fn a_member_purge_refunds_the_bound_of_its_own_rows_alone() {
     // A write over the erased row itself settles the erase first, so the row it ends is refunded and the bound holds one.
     let mut parent = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut parent, 1, vec![bounded()]);
-    let mut child = parent.fork([2; 16], parent.head, [8; 32], None).unwrap();
+    let mut child = parent.fork([2; 16], parent.head, [8; 32], ForkShare::Branch(None)).unwrap();
     apply(&mut child, 3, vec![seat(1, b"unit/ada")]);
     apply(&mut parent, 5, vec![erase_unit(b"unit/ada")]);
     assert!(take(&mut child, 7, 1).is_ok());
@@ -1611,7 +1611,7 @@ fn embedded_place_census_on_a_fork_includes_its_inherited_cap_and_own_history() 
     let filter = ForkFilter::new(vec![ForkFilterEntry::new(
         table().table_ref(), Selector::Places([b"a".to_vec()].into()), None,
     ).unwrap()]).unwrap();
-    let mut child = parent.fork([2; 16], cap, [8; 32], Some(&filter)).unwrap();
+    let mut child = parent.fork([2; 16], cap, [8; 32], ForkShare::Branch(Some(&filter))).unwrap();
     apply(&mut child, 5, vec![census_put(b"c", 4, b"unit/other")]);
     assert_eq!(census_page(&child, Start::At(cap), 8).unwrap().places, vec![b"a".to_vec()]);
     assert_eq!(census_page(&child, Start::Head, 8).unwrap().places, vec![b"a".to_vec(), b"c".to_vec()]);
@@ -1832,7 +1832,7 @@ fn exact_generation_purge_reaches_held_images_in_a_fork_without_removing_a_succe
         erase(b"old-subject".to_vec(), hold(b"old-hold")),
         erase(b"new-subject".to_vec(), hold(b"new-hold")),
     ]);
-    let mut child = db.fork([2; 16], db.head, [8; 32], None).unwrap();
+    let mut child = db.fork([2; 16], db.head, [8; 32], ForkShare::Branch(None)).unwrap();
 
     let inherited = child.head;
     apply(&mut child, 5, vec![put(3, "unrelated", b"unrelated")]);
@@ -1992,11 +1992,11 @@ fn a_held_erase_captures_distinct_fork_versions_and_a_dropped_tables_retained_ve
     let mut issuer = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut issuer, 1, vec![definition()]);
     apply(&mut issuer, 2, vec![put(1, "inherited", b"unit/subject")]);
-    let mut left = issuer.fork([2; 16], issuer.head, [8; 32], None).unwrap();
-    let mut right = issuer.fork([3; 16], issuer.head, [7; 32], None).unwrap();
+    let mut left = issuer.fork([2; 16], issuer.head, [8; 32], ForkShare::Branch(None)).unwrap();
+    let mut right = issuer.fork([3; 16], issuer.head, [7; 32], ForkShare::Branch(None)).unwrap();
     apply(&mut left, 3, vec![put(2, "left", b"unit/subject")]);
     apply(&mut right, 3, vec![put(2, "right", b"unit/subject")]);
-    let left_birth = left.fork([4; 16], left.head, [6; 32], None).unwrap();
+    let left_birth = left.fork([4; 16], left.head, [6; 32], ForkShare::Branch(None)).unwrap();
     apply(&mut left, 4, vec![put(3, "dropped", b"unit/subject")]);
     let before_drop = left.head;
     let images = [&issuer, &left, &right].into_iter().zip([issuer.head, before_drop, right.head])
@@ -2062,7 +2062,7 @@ fn a_held_erase_checks_a_fork_versions_source_label_before_closing_the_unit() {
     use rtdb_value::labels::LabelScope;
 
     let mut issuer = MemoryDatabase::create([1; 16], [9; 32]);
-    let mut child = issuer.fork([2; 16], issuer.head, [8; 32], None).unwrap();
+    let mut child = issuer.fork([2; 16], issuer.head, [8; 32], ForkShare::Branch(None)).unwrap();
     let Mutation::Define(def) = definition() else { unreachable!() };
     apply(&mut child, 1, vec![
         Mutation::DefineGoverned { def, visibility: Visibility { column: rtdb_typed::model::PLACE.into() } },
@@ -2097,7 +2097,7 @@ fn generation_purge_exhausts_protection_in_a_live_fork() {
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition()]);
-    let mut child = db.fork([2; 16], db.head, [8; 32], None).unwrap();
+    let mut child = db.fork([2; 16], db.head, [8; 32], ForkShare::Branch(None)).unwrap();
     let last = GenerationUnit { protection: [5; 32], generation: u64::MAX };
     apply(&mut db, 2, vec![Mutation::Erase(EraseUnits { units: [last.to_unit()].into(), permit: [1; 32], hold: None })]);
     let request = Submit { fence_lineage: None, database_id: LogId::of(DatabaseId(child.id)).bytes(), retry_key: perpetual_key(3), guards: vec![],
@@ -2120,7 +2120,7 @@ fn generation_floor_joins_exact_purges_and_spares_held_images() {
     // An exact purge of a later generation closes the protection through it.
     let purged = GenerationUnit { generation: 6, ..old };
     apply(&mut db, 3, vec![Mutation::Erase(EraseUnits { units: [purged.to_unit()].into(), permit: [3; 32], hold: None })]);
-    let mut child = db.fork([2; 16], original, [8; 32], None).unwrap();
+    let mut child = db.fork([2; 16], original, [8; 32], ForkShare::Branch(None)).unwrap();
     assert_eq!(child.state.generation_floors.get(&old.protection), GenerationFloor::AtLeast(7));
     apply(&mut db, 4, vec![Mutation::Erase(EraseUnits {
         units: [b"unit/subject".to_vec()].into(), permit: [1; 32],
@@ -2162,7 +2162,7 @@ fn a_held_copy_survives_the_subject_erase_that_creates_it_and_disappears_on_hold
         hold: Some(Hold { id: b"legal".to_vec(), at: HoldAt::Source }),
     })]);
     assert_eq!(held_count(&db), Answer::Count(1));
-    let mut child = db.fork([2; 16], db.head, [8; 32], None).unwrap();
+    let mut child = db.fork([2; 16], db.head, [8; 32], ForkShare::Branch(None)).unwrap();
     db.purge(Timestamp(4)).unwrap();
     assert_eq!(held_count(&db), Answer::Count(1));
     apply(&mut db, 5, vec![Mutation::Erase(EraseUnits {
@@ -3218,7 +3218,7 @@ fn report_work_counts_distinct_admitted_place_set_roots_without_matching_rows() 
         shape: Shape::Count, staged: Default::default(), section_after: None,
     };
     let scope = ReaderScope::scoped(LabelScope { read: BTreeSet::from([b"clear".to_vec()]), write: BTreeSet::new() });
-    let fork = root.fork([2; 16], root.cut().basis.position(), [8; 32], None).unwrap();
+    let fork = root.fork([2; 16], root.cut().basis.position(), [8; 32], ForkShare::Branch(None)).unwrap();
     let at = Some(fork.cut().basis.position());
     let tick = std::time::Instant::now();
     let clock = || tick;
@@ -3718,7 +3718,7 @@ fn x13_4_erased_ranked_document_stays_absent_across_erase_restore_and_fork() {
         doc(3, "fox valley", [0.6, 0.8], 2.0, b"unit/kept"),
     ]);
     let pre_erase_cap = db.cut().basis.position();
-    let fork_before = db.fork([2; 16], pre_erase_cap, [8; 32], None).unwrap();
+    let fork_before = db.fork([2; 16], pre_erase_cap, [8; 32], ForkShare::Branch(None)).unwrap();
 
     // Additional write undone later by restore, followed by erasing unit/erased.
     apply(&mut db, 3, vec![doc(4, "other", [0.0, 1.0], 5.0, b"unit/kept")]);
@@ -3755,7 +3755,7 @@ fn x13_4_erased_ranked_document_stays_absent_across_erase_restore_and_fork() {
 
     // Erase unit/erased: row 1 vanishes from text, vector, and spatial top-2 and row 3 refills slot 2.
     apply(&mut db, 4, vec![erase_unit(b"unit/erased")]);
-    let fork_after = db.fork([3; 16], db.cut().basis.position(), [7; 32], None).unwrap();
+    let fork_after = db.fork([3; 16], db.cut().basis.position(), [7; 32], ForkShare::Branch(None)).unwrap();
 
     // Restore primary back to pre_erase_cap (before the erase): closed unit must stay erased.
     db.restore(pre_erase_cap, Timestamp(5)).unwrap();
@@ -6101,8 +6101,8 @@ fn a_custody_duty_fires_and_completes_after_its_source_closes_and_its_payload_er
         let mut family = MemoryDatabase::create([1; 16], [9; 32]);
         apply(&mut family, 1, vec![definition(), Mutation::Define(duty::definition(table.clone()))]);
         let birth = family.cut().basis.position();
-        let mut source = family.fork([2; 16], birth, [8; 32], None).unwrap();
-        let mut custody = family.fork([3; 16], birth, [7; 32], None).unwrap();
+        let mut source = family.fork([2; 16], birth, [8; 32], ForkShare::Branch(None)).unwrap();
+        let mut custody = family.fork([3; 16], birth, [7; 32], ForkShare::Branch(None)).unwrap();
         apply(&mut source, 2, vec![put(1, "source", &unit)]);
         let enrollment = address.enrollment(b"private work".to_vec(), [unit.clone()].into(), 5).unwrap();
         let mut ops = enrollment.rows.into_iter().map(|row| Mutation::Put { table: table.clone(), row: PutRow {
@@ -6217,6 +6217,56 @@ fn memory_fired_deadlines_keep_their_id_until_acknowledged_and_rekey_on_restore(
         Err(Refusal::RowDeadline { mutation: 0 }));
     assert_eq!(db.cut(), marker);
     assert_eq!(db.fired_deadlines(rows, None, 0).unwrap(), rekeyed);
+}
+
+#[test]
+fn a_continuing_fork_owns_the_deadlines_live_at_the_cut_and_a_branch_owns_none() {
+    use bytes::Bytes;
+    use rtdb_history::row_deadline::{Edit, RowRange};
+    use rtdb_typed::submit::{Key, RowDeadlineAddress, RowDeadlineEdit};
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![definition()]);
+    let table_ref = table().table_ref();
+    let key = |id| rtdb_value::place::row_key(b"one", &[id]);
+    let edit = |id, edit| Mutation::RowDeadline(RowDeadlineEdit {
+        address: RowDeadlineAddress { key: Key { table: table_ref.clone(), bytes: Bytes::from(key(id)) }, role: "due".into() },
+        edit,
+    });
+    let [armed, fired, handled, cancelled, removed] = [1, 2, 3, 4, 5];
+    let Evidence::Applied { row_deadlines, .. } = apply(&mut db, 2, [armed, fired, handled, cancelled, removed].into_iter().flat_map(|id| {
+        let at_micros = if id == armed { 50 } else { 4 };
+        [put(id, "fox", b"unit/one"), edit(id, Edit::Set { at_micros })]
+    }).collect()) else { panic!("armed") };
+    let events = row_deadlines.iter().map(|change| change.armed.unwrap().event_id).collect::<Vec<_>>();
+    apply(&mut db, 3, vec![
+        edit(cancelled, Edit::Cancel { event_id: events[3] }),
+        Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![removed], units: Default::default() },
+    ]);
+    db.fire_due_deadlines(Timestamp(5)).unwrap();
+    apply(&mut db, 6, vec![edit(handled, Edit::Cancel { event_id: events[2] })]);
+    let cut = db.cut().basis.position();
+
+    let rows = RowRange { table: Some(&table_ref), start: &[], end: None };
+    let due = |db: &MemoryDatabase| db.fired_deadlines(rows, None, 0).unwrap().into_iter()
+        .map(|fired| (fired.row.row_key, fired.slot.armed.event_id)).collect::<Vec<_>>();
+    assert_eq!(due(&db), [(key(fired), events[1])]);
+
+    let mut child = db.fork([2; 16], cut, [8; 32], ForkShare::Continue).unwrap();
+    assert!(due(&child).is_empty());
+    child.fire_due_deadlines(Timestamp(7)).unwrap();
+    let first = due(&child);
+    assert_eq!(first.iter().map(|(row, _)| row.clone()).collect::<Vec<_>>(), [key(fired)]);
+    assert!(!events.contains(&first[0].1), "the child fires under an event of its own");
+    child.fire_due_deadlines(Timestamp(60)).unwrap();
+    assert_eq!(due(&child).into_iter().map(|(row, _)| row).collect::<BTreeSet<_>>(), BTreeSet::from([key(armed), key(fired)]));
+
+    let mut branch = db.fork([3; 16], cut, [7; 32], ForkShare::Branch(None)).unwrap();
+    apply(&mut branch, 61, vec![put(6, "own", b"unit/one"), edit(6, Edit::Set { at_micros: 62 })]);
+    let written = branch.cut().basis.position();
+    branch.restore(written, Timestamp(63)).unwrap();
+    branch.fire_due_deadlines(Timestamp(64)).unwrap();
+    assert_eq!(due(&branch).into_iter().map(|(row, _)| row).collect::<Vec<_>>(), [key(6)], "no restore of a branch brings back a deadline of its parent");
 }
 
 #[test]
@@ -6345,7 +6395,10 @@ fn memory_reaction_edits_share_the_decision_and_deadline_slots() {
     assert!(db.fired_deadlines(rows, None, 0).unwrap().is_empty());
     db.restore(before.basis.position(), Timestamp(6)).unwrap();
     assert_eq!(db.fired_deadlines(rows, None, 0).unwrap(), fired);
-    let mut child = db.fork([2; 16], db.cut().basis.position(), [8; 32], None).unwrap();
+    let mut branch = db.fork([3; 16], db.cut().basis.position(), [7; 32], ForkShare::Branch(None)).unwrap();
+    branch.fire_due_deadlines(Timestamp(6)).unwrap();
+    assert!(branch.fired_deadlines(rows, None, 0).unwrap().is_empty(), "nothing consumes a branch's wake for the parent");
+    let mut child = db.fork([2; 16], db.cut().basis.position(), [8; 32], ForkShare::Continue).unwrap();
     child.fire_due_deadlines(Timestamp(6)).unwrap();
     let inherited = child.fired_deadlines(rows, None, 0).unwrap();
     assert_eq!(inherited.len(), 1);
@@ -6369,7 +6422,7 @@ fn memory_selective_fork_materializes_rows_and_sections_with_their_origins() {
         table().table_ref(), Selector::Places([b"one".to_vec()].into()),
         Some(ForkIdRange::new(vec![1], Some(vec![2])).unwrap()),
     ).unwrap()]).unwrap();
-    let child = parent.fork([2; 16], cap, [8; 32], Some(&filter)).unwrap();
+    let child = parent.fork([2; 16], cap, [8; 32], ForkShare::Branch(Some(&filter))).unwrap();
 
     assert_eq!(hits(&child, None), hits(&control, None));
     let answer = complete(child.read(&[text()], None, &ReaderScope::Unrestricted, 1 << 20, Timestamp(20), None)).unwrap();
@@ -6673,7 +6726,7 @@ fn an_embedded_erase_puts_every_surviving_slice_of_a_row_again() {
         row.valid_to = Some(Instant::At(to));
         apply(&mut db, time, vec![Mutation::Put { table: written, row }]);
     }
-    let mut fork = db.fork([2; 16], 4, [8; 32], None).unwrap();
+    let mut fork = db.fork([2; 16], 4, [8; 32], ForkShare::Branch(None)).unwrap();
     let selection = Selection { table: table(), places: BTreeSet::new(), families: BTreeSet::new(), filter: None, projection: rtdb_typed::interest::ChangeProjection::Full };
     let check = |db: &MemoryDatabase, after: u64| {
         let Changes::Page { groups, .. } = db.changes(
@@ -6716,7 +6769,7 @@ fn memory_delete_before_images_use_the_same_receipt_after_family_mask_and_purge(
     apply(&mut root, 1, vec![Mutation::DefineGoverned { def, visibility: Visibility { column: rtdb_typed::model::PLACE.into() } }]);
     apply(&mut root, 2, vec![put(1, "older", b"unit/keep")]);
     apply(&mut root, 3, vec![put(1, "last", b"unit/erase")]);
-    let mut db = root.fork([2; 16], 3, [8; 32], None).unwrap();
+    let mut db = root.fork([2; 16], 3, [8; 32], ForkShare::Branch(None)).unwrap();
     apply(&mut db, 4, vec![Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![1], units: Default::default() }]);
 
     let coordinate = db.row_iids.row_coordinate(&table().table_ref(), &rtdb_value::place::row_key(b"one", &[1]));
@@ -6829,7 +6882,7 @@ fn embedded_fixed_fanout_checks_exact_firings_and_reopens_the_restored_generatio
         Kind::Conflict(ConflictKind::ReactionFiringNotPending));
     assert!(dues(&db).is_empty());
 
-    let child = db.fork([2; 16], 4, [8; 32], None).unwrap();
+    let child = db.fork([2; 16], 4, [8; 32], ForkShare::Continue).unwrap();
     let child_guard = LaneGuard { layout_generation: Version(4), revised_at: Version(4), ..guard };
     assert_eq!(child.open_reaction_lane([4; 32], reaction, &selection, child_guard).unwrap().retained_after(),
         ChangeCursor::Commit(Version(4)));
@@ -7565,7 +7618,7 @@ fn embedded_fork_and_restore_refuse_an_unregistered_cut() {
     apply(&mut db, 1, vec![definition()]);
     let head = db.cut();
     let missing = head.basis.position() + 1;
-    let refused = db.fork([2; 16], missing, [8; 32], None);
+    let refused = db.fork([2; 16], missing, [8; 32], ForkShare::Branch(None));
     assert!(matches!(refused, Err(error) if error.is(&Kind::Busy(BusyKind::BasisAhead))));
     assert!(db.restore(missing, Timestamp(2)).unwrap_err().is(&Kind::Busy(BusyKind::BasisAhead)));
     assert_eq!(db.cut(), head);
@@ -7589,10 +7642,10 @@ fn embedded_basis_fork_and_restore_agree_on_surviving_restore_endpoints() {
     assert_eq!(db.open_retained(BasisSelector::Head).unwrap().cut(), marker.basis);
     let kind = Kind::Conflict(ConflictKind::CutUndone);
     assert_eq!(open(&db, undone).unwrap_err().kind, kind);
-    assert!(matches!(db.fork([2; 16], undone.0, [8; 32], None), Err(error) if error.kind == kind));
+    assert!(matches!(db.fork([2; 16], undone.0, [8; 32], ForkShare::Branch(None)), Err(error) if error.kind == kind));
     assert_eq!(db.restore(undone.0, Timestamp(4)).unwrap_err().kind, kind);
     assert_eq!(db.cut(), marker);
-    assert_eq!(db.fork([2; 16], cap.0, [8; 32], None).unwrap().cut().basis.version(), cap);
+    assert_eq!(db.fork([2; 16], cap.0, [8; 32], ForkShare::Branch(None)).unwrap().cut().basis.version(), cap);
 }
 
 #[test]
@@ -7604,7 +7657,7 @@ fn memory_reclaim_honors_witnessed_expiry_and_linked_fork_birth() {
     let after = db.cut();
     apply(&mut db, 2, vec![put(1, "fox", b"unit/one")]);
     let birth = db.cut();
-    let child = db.fork([2; 16], birth.basis.position(), [8; 32], None).unwrap();
+    let child = db.fork([2; 16], birth.basis.position(), [8; 32], ForkShare::Branch(None)).unwrap();
     db.pin_feed(FeedPinRequest { database: DatabaseId(db.id), client_id: 7, after: Version(after.basis.position()), until: Timestamp(4), class: rtdb_history::history_pin::PinClass::Read },
         b"reader", rtdb_history::history_pin::PinTerms::default(), Timestamp(3)).unwrap();
     let head = db.cut();
@@ -7623,10 +7676,10 @@ fn memory_fork_can_erase_after_its_last_open_ancestor_ends() {
     apply(&mut root, 1, vec![definition()]);
     apply(&mut root, 2, vec![put(1, "fox", b"unit/subject")]);
     let at = root.cut().basis.position();
-    let mut parent = root.fork([2; 16], at, [8; 32], None).unwrap();
-    let mut promoted = parent.fork([3; 16], at, [7; 32], None).unwrap();
-    let mut sibling = root.fork([4; 16], at, [6; 32], None).unwrap();
-    let mut descendant = promoted.fork([5; 16], at, [5; 32], None).unwrap();
+    let mut parent = root.fork([2; 16], at, [8; 32], ForkShare::Branch(None)).unwrap();
+    let mut promoted = parent.fork([3; 16], at, [7; 32], ForkShare::Branch(None)).unwrap();
+    let mut sibling = root.fork([4; 16], at, [6; 32], ForkShare::Branch(None)).unwrap();
+    let mut descendant = promoted.fork([5; 16], at, [5; 32], ForkShare::Branch(None)).unwrap();
     parent.seal().unwrap();
 
     let erase = Mutation::Erase(EraseUnits {
@@ -7664,7 +7717,7 @@ fn memory_linked_purge_publishes_one_ordered_invalidation() {
     let mut root = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut root, 1, vec![definition()]);
     apply(&mut root, 2, vec![put(1, "fox", b"unit/subject")]);
-    let mut fork = root.fork([2; 16], root.cut().basis.position(), [8; 32], None).unwrap();
+    let mut fork = root.fork([2; 16], root.cut().basis.position(), [8; 32], ForkShare::Branch(None)).unwrap();
     let birth = fork.cut().basis.position();
     apply(&mut fork, 3, vec![put(2, "owl", b"unit/other")]);
     let read = complete(fork.read(&[text()], None, &scope, 1 << 20, Timestamp(3), None)).unwrap();
@@ -7704,7 +7757,7 @@ fn memory_purge_waits_for_each_fork_and_removes_retained_change_images() {
     let start = root.cut().basis.position();
     apply(&mut root, 2, vec![put(1, "secret fox", b"unit/subject")]);
     let original = root.cut().basis.position();
-    let mut fork = root.fork([2; 16], original, [8; 32], None).unwrap();
+    let mut fork = root.fork([2; 16], original, [8; 32], ForkShare::Branch(None)).unwrap();
     apply(&mut root, 3, vec![put(1, "new fox", b"unit/other")]);
     let Evidence::Applied { erasures, .. } = apply(&mut root, 4, vec![Mutation::Erase(EraseUnits {
         units: BTreeSet::from([b"unit/subject".to_vec()]), permit: [9; 32], hold: None,
@@ -8694,7 +8747,7 @@ fn inherited_grouped_carries_use_the_ancestor_clock_and_survive_purge() {
     apply(&mut root, 1, vec![Mutation::DefineWithCoverage {
         def, visibility: None, uncovered_fields: ["body".into(), "amount".into()].into(),
     }]);
-    let mut member = root.fork([2; 16], root.head, [8; 32], None).unwrap();
+    let mut member = root.fork([2; 16], root.head, [8; 32], ForkShare::Branch(None)).unwrap();
     let row = |id, group, amount, deadline, unit: &[u8]| {
         let Mutation::Put { table, mut row } = put(id, group, unit) else { unreachable!() };
         row.expires = Some(Instant::At(deadline));
@@ -8733,14 +8786,14 @@ fn inherited_grouped_carries_use_the_ancestor_clock_and_survive_purge() {
         guards: vec![guard], ops: Vec::new(), alternative: None, within: None,
     };
     assert!(matches!(member.submit(&request, [4; 32], &scope.for_decision(), Timestamp(12)), Ok(Evidence::Validated { .. })));
-    let early_fork = member.fork([3; 16], older, [7; 32], None).unwrap();
+    let early_fork = member.fork([3; 16], older, [7; 32], ForkShare::Branch(None)).unwrap();
     assert_eq!(totals(&early_fork, None), zero);
 
     member.purge(Timestamp(14)).unwrap();
     assert_eq!(totals(&member, None), expected);
     assert_eq!(totals(&member, Some(captured)), expected);
     assert!(member.state.events().filter(|event| event.row().is_some()).all(|event| !event.erased(&[UnitDigest::of(b"unit/unit")].into())));
-    let descendant = member.fork([4; 16], member.head, [6; 32], None).unwrap();
+    let descendant = member.fork([4; 16], member.head, [6; 32], ForkShare::Branch(None)).unwrap();
     assert_eq!(totals(&descendant, None), expected);
     member.purge(Timestamp(15)).unwrap();
     assert_eq!(totals(&member, None), expected);
@@ -8758,7 +8811,7 @@ fn an_inherited_mask_does_not_repeat_a_group_already_transferred_by_a_sweep() {
         overflow: Default::default(), bound: None,
     } }];
     apply(&mut root, 1, vec![Mutation::DefineWithCoverage { def, visibility: None, uncovered_fields: ["body".into()].into() }]);
-    let mut member = root.fork([2; 16], root.head, [8; 32], None).unwrap();
+    let mut member = root.fork([2; 16], root.head, [8; 32], ForkShare::Branch(None)).unwrap();
     let Mutation::Put { table, mut row } = put(1, "x", b"unit/subject") else { unreachable!() };
     row.expires = Some(Instant::At(6));
     apply(&mut member, 2, vec![Mutation::Put { table, row }]);
@@ -9336,7 +9389,7 @@ mod structural_epochs {
         apply(&mut db, 1, vec![define("rules", Some(domain("control", None)))]);
         apply(&mut db, 2, vec![put_in("rules", 1, "a")]);
         apply(&mut db, 3, vec![put_in("rules", 1, "b")]);
-        let child = db.fork([2; 16], 1, [8; 32], None).unwrap();
+        let child = db.fork([2; 16], 1, [8; 32], ForkShare::Branch(None)).unwrap();
         assert_eq!(observe(&child, None, &[("control", None)]).domains, vec![Some(4)], "above the parent's head, not its birth cut");
         assert_eq!(observe(&child, None, &[("control", None)]).erasure, None, "an ancestor's erase masks it without a commit");
         let erasure = EpochExpectation::new(None, Some(1), Vec::new()).unwrap();
@@ -9760,7 +9813,7 @@ fn read_guards_match_across_unchanged_modified_erased_and_expiring_tables() {
     ));
 
     // Fork before erasing so we test both local erase and inherited erase settled via child.purge().
-    let mut child = db.fork([2; 16], db.head, [8; 32], None).unwrap();
+    let mut child = db.fork([2; 16], db.head, [8; 32], ForkShare::Branch(None)).unwrap();
     let child_since = child.cut().basis.position();
 
     // Erasing the watched row's unit conflicts with the Unchanged guard AND redacts the earlier guarded receipt.
@@ -10795,7 +10848,7 @@ fn series_hold_distinguishes_retained_edits_and_fork_writers_but_counts_inherite
         accepted_micros: None, expires_micros: None, expires_after_micros: None,
     }));
     apply(&mut parent, 2, vec![put(1), put(1), put(2), put(3), edit(Op::Point(3))]);
-    let mut child = parent.fork([2; 16], parent.head, [8; 32], None).unwrap();
+    let mut child = parent.fork([2; 16], parent.head, [8; 32], ForkShare::Branch(None)).unwrap();
     apply(&mut parent, 3, vec![put(1)]);
     apply(&mut child, 3, vec![put(1)]);
     let cap = parent.head;
@@ -10829,7 +10882,7 @@ fn series_purge_scrubs_retained_cuts_and_a_child_born_before_closure() {
     });
     apply(&mut parent, 2, vec![sample(1, b"unit/kept"), sample(2, b"unit/closed")]);
     let cap = parent.cut().basis.position();
-    let mut child = parent.fork([2; 16], cap, [8; 32], None).unwrap();
+    let mut child = parent.fork([2; 16], cap, [8; 32], ForkShare::Branch(None)).unwrap();
     assert_eq!(child.state.instant_series[&key].len(), 2);
     apply(&mut parent, 3, vec![erase_unit(b"unit/closed")]);
     child.purge(Timestamp(4)).unwrap();
@@ -11113,7 +11166,7 @@ fn aligned_page_borrows_the_selected_answer() {
             assert_eq!(*origin, AdapterOrigin::Committed { database: None, position: u64::from_le_bytes(*view.epoch) });
         }
         let delayed = page.frame().row(0).unwrap();
-        let mut fork = db.fork([2; 16], db.head, [8; 32], None).unwrap();
+        let mut fork = db.fork([2; 16], db.head, [8; 32], ForkShare::Branch(None)).unwrap();
         apply(&mut fork, 3, vec![put(1, "fork replacement", b"unit/aaa")]);
         drop(fork);
         apply(&mut db, 3, vec![put(1, "replacement", b"unit/aaa")]);
@@ -11329,7 +11382,7 @@ fn materialized_snapshot_authenticates_the_complete_frame_before_decode() {
         damaged[offset] ^= 1;
         assert!(MemoryDatabase::from_snapshot_bytes([9; 32], &damaged).is_err());
     }
-    let child = db.fork([2; 16], 0, [8; 32], None).unwrap();
+    let child = db.fork([2; 16], 0, [8; 32], ForkShare::Branch(None)).unwrap();
     assert!(child.export_snapshot_bytes().is_err());
     assert!(db.export_snapshot_bytes().is_err());
 }
@@ -11432,7 +11485,7 @@ fn fork_snapshot_isolates_writes_erasures_unpinned_history_and_branches() {
     assert!(!mem.answers.lock().unwrap().is_empty());
 
     // Create a logical branch before forking snapshots.
-    let pre_branch = mem.fork([2; 16], 3, [8; 32], None).unwrap();
+    let pre_branch = mem.fork([2; 16], 3, [8; 32], ForkShare::Branch(None)).unwrap();
 
     // Capture full pre-fork ground truth across ALL unpinned cuts (1..=4).
     let expected_notes: Vec<_> = (1..=4).map(|cut| read_table(&mem, &table(), Some(cut), ValidSelect::All)).collect();
@@ -11472,7 +11525,7 @@ fn fork_snapshot_isolates_writes_erasures_unpinned_history_and_branches() {
             erase_unit(b"unit/bitemp"),
         ]) else { panic!("fork erase") };
         // 3. Logical branch off the fork, write on branch, then drop branch and compact floor.
-        let mut branch = fork.fork([3; 16], fork.cut().basis.position(), [7; 32], None).unwrap();
+        let mut branch = fork.fork([3; 16], fork.cut().basis.position(), [7; 32], ForkShare::Branch(None)).unwrap();
         apply(&mut branch, 7, vec![put(9, "fox branch only", b"unit/branch")]);
         assert!(hits(&branch, None).iter().any(|(id, _)| id == &[9]));
         assert!(!hits(fork, None).iter().any(|(id, _)| id == &[9]));
@@ -11872,7 +11925,7 @@ fn full_snapshot_matches_fork_snapshot_across_unpinned_history_events_pins_and_c
     assert_eq!(db.state.tables[&ledger].rows.get(&key10).unwrap().len(), 5);
 
     // Also attach a forked logical branch to prove full snapshot works with linked family lineage just like fork_snapshot().
-    let _logical_child = db.fork([2; 16], 4, [8; 32], None).unwrap();
+    let _logical_child = db.fork([2; 16], 4, [8; 32], ForkShare::Branch(None)).unwrap();
 
     let full_bytes = db.export_full_snapshot_bytes().unwrap();
     assert!(!full_bytes.windows(10).any(|w| w == b"fox secret"));
@@ -12031,10 +12084,10 @@ fn full_snapshot_rejects_materialized_frames_wrong_key_and_tampering() {
 
     // Forked child with a distinct token key refuses standalone full export, while a child sharing
     // the lineage token key roundtrips cleanly including an awaiting ancestral erase.
-    let distinct_child = db.fork([2; 16], 1, [8; 32], None).unwrap();
+    let distinct_child = db.fork([2; 16], 1, [8; 32], ForkShare::Branch(None)).unwrap();
     assert!(distinct_child.export_full_snapshot_bytes().is_err());
 
-    let shared_child = db.fork([3; 16], 1, [9; 32], None).unwrap();
+    let shared_child = db.fork([3; 16], 1, [9; 32], ForkShare::Branch(None)).unwrap();
     apply(&mut db, 2, vec![erase_unit(b"unit/one")]);
     let child_bytes = shared_child.export_full_snapshot_bytes().unwrap();
     let mut child_forked = shared_child.fork_snapshot();

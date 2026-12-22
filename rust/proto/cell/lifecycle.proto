@@ -272,6 +272,19 @@ message ForkRequest {
   // parent's ceilings for the identities it names, and the digest covers those.
   // rust/crates/history/src/lineage/audience.rs defines the digest.
   optional bytes audience = 18;
+  // Why the child is born. Required, and fixed for the life of the child.
+  ForkPurpose purpose = 19;
+}
+
+// Which database owns the row deadlines and reactions that the parent held at the cut. An unknown purpose is refused.
+enum ForkPurpose {
+  FORK_PURPOSE_UNSPECIFIED = 0;
+  // The child takes the parent's place: it owns every row deadline and reaction live at the cut, under events of its own.
+  // Refused with a filter, since a child continues the whole database or none of it.
+  // The caller stops the parent. RTDB does not check that it did, and a parent that still runs fires the same duties.
+  FORK_PURPOSE_CONTINUE = 1;
+  // The parent keeps its duties: the child has no row deadline and no reaction until it writes one.
+  FORK_PURPOSE_BRANCH = 2;
 }
 
 // The rows of one table at the places a selector admits, with ids in an

@@ -176,6 +176,15 @@ enum OrderedDecision {
     Deferred { until: Timestamp },
 }
 
+/// What a child takes from its parent. Only a child that takes the whole database can continue it.
+#[derive(Clone, Copy, Debug)]
+pub enum ForkShare<'a> {
+    /// The child continues the database: every row and every deadline and reaction live at the cut.
+    Continue,
+    /// The child branches from the database: the rows the filter selects, or all, and no deadline or reaction.
+    Branch(Option<&'a ForkFilter>),
+}
+
 /// A snapshot of one embedded database's passive plane.
 ///
 /// The caller supplies database identity, time and private token key material.
@@ -1065,7 +1074,7 @@ impl MemoryDatabase {
     }
 
     /// Create a child at the retained cut, materializing only the selected inheritance before publishing its birth.
-    pub fn fork(&self, id: [u8; 16], at: u64, token_key: [u8; 32], inherit: Option<&ForkFilter>) -> Result<Self> {
+    pub fn fork(&self, id: [u8; 16], at: u64, token_key: [u8; 32], share: ForkShare<'_>) -> Result<Self> {
         let basis = self.open_retained(BasisSelector::Exact(Version(at)))?;
         let at = basis.cut().position();
         let retained = basis.into_coverage();
@@ -1084,14 +1093,20 @@ impl MemoryDatabase {
             let state = Arc::make_mut(&mut state);
             Arc::make_mut(&mut state.carries).cap(through);
         }
-        if let Some(filter) = inherit {
+        if let ForkShare::Branch(Some(filter)) = share {
             admit_fork_filter(filter)?;
             Arc::make_mut(&mut state).inherit(filter)?;
         }
-        if !state.reactions.is_empty() {
-            let birth = Sha256::new_with_prefix(b"rtdb/embedded-reaction-birth/v1\0")
-                .chain_update(self.id).chain_update(id).chain_update(at.to_be_bytes()).finalize().into();
-            Arc::make_mut(&mut state).inherit_reactions(inherit, birth, Version(at))?;
+        if !state.reactions.is_empty() || !state.deadlines.is_empty() {
+            let state = Arc::make_mut(&mut state);
+            match share {
+                ForkShare::Branch(_) => state.end_deadlines(),
+                ForkShare::Continue => {
+                    let birth = Sha256::new_with_prefix(b"rtdb/embedded-deadline-birth/v1\0")
+                        .chain_update(self.id).chain_update(id).chain_update(at.to_be_bytes()).finalize().into();
+                    state.continue_deadlines(DatabaseId(id), birth, Version(at), &self.masked_armings)?;
+                }
+            }
         }
         let member = family.join(DatabaseId(id), Some((DatabaseId(self.id), Version(at))))?;
         let mut child = Self::born(id, token_key, Arc::clone(&self.row_iids), at, state, Arc::clone(&self.erasures), member);

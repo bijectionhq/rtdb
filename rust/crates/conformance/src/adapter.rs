@@ -771,6 +771,7 @@ impl Runner for Adapter {
         key.extend_from_slice(&[0; 8]);
         let key = Bytes::from(key);
         let request = self.request(cell::ForkRequest {
+            purpose: cell::ForkPurpose::Branch.into(),
             custody_edep: None,
             statement: None,
             audience: None,

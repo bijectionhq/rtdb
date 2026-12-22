@@ -450,6 +450,7 @@ async fn two_phase_fork_prepares_without_name_and_attach_binds_and_records_dispo
 
     // Filtered prepare without an exact cut time is refused before dispatch.
     let bad_prepare = LifecycleRequest::PrepareFork {
+        purpose: rtdb_history::lineage::ForkPurpose::Branch,
         statement: None, audience: None,
         custody_edep: None,
         parent: Some(DatabaseName::parse("orders").unwrap()),
@@ -462,11 +463,21 @@ async fn two_phase_fork_prepares_without_name_and_attach_binds_and_records_dispo
         feed_key: b"feed-101".to_vec(),
         history_window: None,
     };
-    assert_eq!(desk.admit(&caller, &fork_key, 1_000, bad_prepare).await.unwrap_err().code.name, "rtdb.multi/fork-evidence");
+    assert_eq!(desk.admit(&caller, &fork_key, 1_000, bad_prepare.clone()).await.unwrap_err().code.name, "rtdb.multi/fork-evidence");
+    assert!(dispatcher.dispatches.lock().is_empty());
+
+    // A child that continues its parent takes the whole of it.
+    let LifecycleRequest::PrepareFork { cut, .. } = &bad_prepare else { unreachable!() };
+    let timed = TerminalCut { time_micros: Some(500), ..*cut };
+    let mut whole = bad_prepare.clone();
+    let LifecycleRequest::PrepareFork { cut, purpose, .. } = &mut whole else { unreachable!() };
+    (*cut, *purpose) = (timed, rtdb_history::lineage::ForkPurpose::Continue);
+    assert_eq!(desk.admit(&caller, &fork_key, 1_000, whole).await.unwrap_err().code, rtdb_cell_records::errors::FORK);
     assert!(dispatcher.dispatches.lock().is_empty());
 
     // Valid filtered prepare succeeds, creates NamedRecord, and leaves pool name unbound.
     let prepare = LifecycleRequest::PrepareFork {
+        purpose: rtdb_history::lineage::ForkPurpose::Branch,
         statement: None, audience: None,
         custody_edep: None,
         parent: Some(DatabaseName::parse("orders").unwrap()),
@@ -571,6 +582,7 @@ async fn unnamed_attach_publishes_one_id_route_and_replays_the_same_reservation(
         rtdb_domain::names::CellName::try_from("c1".to_owned()).unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]),
     ).unwrap();
     let request = LifecycleRequest::PrepareFork {
+        purpose: rtdb_history::lineage::ForkPurpose::Branch,
         // The attached audience is narrower than the parent's, so the fork states its digest and its own statement.
         statement: rtdb_history::lineage::BirthStatement::new([0x5b; 32]),
         audience: Some(alice.audience().digest()),
@@ -668,6 +680,7 @@ async fn a_fork_signs_its_audience_at_preparation_and_attach_binds_no_other() {
         heads.insert_live(parent, 3, 12, 1);
         let reservation = ReceiptKey { issued_at_millis: 1_000, principal: "alice".into(), key: format!("fork-{at}") };
         let prepared = desk.admit(&caller, &reservation, 1_000, LifecycleRequest::PrepareFork {
+            purpose: rtdb_history::lineage::ForkPurpose::Branch,
             statement, audience, custody_edep: None, parent: None, parent_db: parent, child, pool: pool.clone(),
             cut: TerminalCut { position: 12, time_micros: Some(500) }, evidence: b"seal".to_vec(),
             filter: None, feed_key: Vec::new(), history_window: None,
@@ -709,6 +722,7 @@ async fn prepare_fork_refuses_ledger_and_discarded_child_and_attach_unbinds_if_c
     let caller = CallerScope::Pool { principal: "alice".into(), pool: Pool::new("p1") };
     let key = ReceiptKey { issued_at_millis: 2_000, principal: "alice".into(), key: "led-fork".into() };
     let req = LifecycleRequest::PrepareFork {
+        purpose: rtdb_history::lineage::ForkPurpose::Branch,
         statement: None, audience: None,
         custody_edep: None,
         parent: Some(DatabaseName::parse("led").unwrap()),
@@ -1042,6 +1056,7 @@ async fn discard_fork_checks_parent_cut_filter_feed_key_and_handles_born_child()
         &prep_key,
         5_000,
         LifecycleRequest::PrepareFork {
+            purpose: rtdb_history::lineage::ForkPurpose::Branch,
             statement: None, audience: None,
             custody_edep: None,
             parent: Some(DatabaseName::parse("orders").unwrap()),

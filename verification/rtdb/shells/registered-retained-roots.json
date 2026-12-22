@@ -203,7 +203,7 @@
         "rust/crates/cell/src/lifecycle/seats/fork.rs"
       ],
       "require": {
-        "normal and retried cell fork adoption use the registered birth image": "(?s)let registered = self\\.registered_fork_image\\(child, &root, &basis\\)\\.await\\?;.*?let folded = self\\.fold_fork_birth\\(&registered\\)\\.await\\?;.*?self\\.birth_deadline_roots\\(&registered, &folded, ForkPurpose::Branch\\)\\.await\\?;.*?let image = registered\\.image\\(\\);\\s*let occupied = match log\\.adopt_fork_with_feed_key\\(image\\.root\\.clone\\(\\), image\\.basis\\.clone\\(\\), roots, feed_key\\)\\.await"
+        "normal and retried cell fork adoption use the registered birth image": "(?s)let registered = self\\.registered_fork_image\\(child, &root, &basis\\)\\.await\\?;.*?let folded = self\\.fold_fork_birth\\(&registered\\)\\.await\\?;.*?self\\.birth_deadline_roots\\(&registered, &folded, fork\\.purpose\\)\\.await\\?;.*?let image = registered\\.image\\(\\);\\s*let occupied = match log\\.adopt_fork_with_feed_key\\(image\\.root\\.clone\\(\\), image\\.basis\\.clone\\(\\), roots, feed_key\\)\\.await"
       }
     },
     {

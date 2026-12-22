@@ -26,7 +26,9 @@
       ],
       "require": {
         "only a child that continues the database reads its parent's deadlines": "if purpose == ForkPurpose::Branch \\{ return target\\.stage_branch_birth\\(position\\)\\.await; \\}[\\s\\S]*?ForkCut::DeclaredLoss \\{ lost, \\.\\. \\} => lost,",
-        "a birth reads the parent's slots at the inherited cut and the armings of its own registered image": "let parent_log = self\\.log\\(parent\\);\\s*let observed = parent_log\\.head\\(\\)\\.await\\.map_err\\(log_error\\)\\?;\\s*let slots = parent_log\\.retained_deadline_slots_at\\(&observed, logkeeper_contract::Lsn\\(fork\\.at\\)\\)\\.await\\.map_err\\(log_error\\)\\?;\\s*let armings = storage\\.reader_state\\(registered\\.database\\(\\)\\)\\.await\\?\\.folded_birth_deadlines\\(registered\\)\\.await\\?;"
+        "a birth reads the parent's slots at the inherited cut and the armings of its own registered image": "let parent_log = self\\.log\\(parent\\);\\s*let observed = parent_log\\.head\\(\\)\\.await\\.map_err\\(log_error\\)\\?;\\s*let slots = parent_log\\.retained_deadline_slots_at\\(&observed, logkeeper_contract::Lsn\\(fork\\.at\\)\\)\\.await\\.map_err\\(log_error\\)\\?;\\s*let armings = storage\\.reader_state\\(registered\\.database\\(\\)\\)\\.await\\?\\.folded_birth_deadlines\\(registered\\)\\.await\\?;",
+        "a prepared fork is born for the purpose it names, and a replay under another is refused": "let roots = self\\.birth_deadline_roots\\(&registered, &folded, fork\\.purpose\\)\\.await\\?;[\\s\\S]*?if occupied && !\\(self\\.matches_existing_fork\\([^;]*?\\.await\\?\\s*&& self\\.born_for\\(child, &observed, fork\\.purpose\\)\\.await\\?\\)",
+        "a child that continues its parent takes no filter": "if fork\\.purpose == ForkPurpose::Continue && fork\\.filter\\.is_some\\(\\) \\{\\s*return Err\\("
       }
     },
     {
@@ -43,6 +45,14 @@
       ],
       "require": {
         "only a loss successor continues its parent by plan": "Self::LossSuccessor \\{ \\.\\. \\} => ForkPurpose::Continue,\\s*Self::Created \\{ \\.\\. \\} \\| Self::Forked \\{ \\.\\. \\} => ForkPurpose::Branch,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/decode/cell.rs"
+      ],
+      "require": {
+        "a fork request that names no known purpose is refused": "Ok\\(proto::ForkPurpose::Unspecified\\) \\| Err\\(_\\) =>\\s*return Err\\(invalid_request_status\\("
       }
     }
   ]

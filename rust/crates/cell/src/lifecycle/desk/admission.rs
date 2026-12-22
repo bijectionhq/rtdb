@@ -158,12 +158,15 @@ impl LifecycleDesk {
         let planned = request.plan_receipt(self.entropy())?;
         let pool_ref = &pool;
         if let LifecycleRequest::PrepareFork {
-            parent_db, child, cut, evidence, filter, feed_key, history_window, custody_edep, statement, audience, ..
+            parent_db, child, cut, evidence, filter, feed_key, history_window, custody_edep, statement, audience, purpose, ..
         } = &request {
             if parent_db == child {
                 return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK, "A fork requires a distinct child database"));
             }
             if let Some(filter) = filter {
+                if *purpose == rtdb_history::lineage::ForkPurpose::Continue {
+                    return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK, "A fork that continues its parent takes no filter"));
+                }
                 rtdb_history::fork_filter::admit_fork_filter(filter)?;
                 if cut.time_micros.is_none() {
                     return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_EVIDENCE, "A filtered fork requires an exact cut time"));
@@ -192,6 +195,7 @@ impl LifecycleDesk {
                         window,
                         expires_at,
                         terms,
+                        purpose: *purpose,
                     }, budget).await
                 },
             ).await;

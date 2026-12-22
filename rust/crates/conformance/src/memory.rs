@@ -1,6 +1,6 @@
 use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroUsize};
 
-use rtdb_typed_memory::memory::{CursorPin, IndexedSealedChanges, MemoryDatabase, SubmitOrder, WitnessChanges};
+use rtdb_typed_memory::memory::{CursorPin, ForkShare, IndexedSealedChanges, MemoryDatabase, SubmitOrder, WitnessChanges};
 use rtdb_history::{history_pin::{FeedPinRequest, feed_pin_name}, row_deadline::RowRange};
 use rtdb_typed::{
     changes::{ChangeCursor, ChangeLimits, Changes, lanes::LaneCount},
@@ -447,7 +447,7 @@ impl Runner for Memory {
     }
 
     async fn fork(&mut self, at: u64) -> Result<()> {
-        self.fork = Some(self.parent.fork([2; 16], at, [8; 32], None)?);
+        self.fork = Some(self.parent.fork([2; 16], at, [8; 32], ForkShare::Branch(None))?);
         Ok(())
     }
 }

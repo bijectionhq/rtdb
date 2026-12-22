@@ -1957,6 +1957,15 @@ class HistoryShellTests(ShellCase):
              "Slot::Armed(Armed { event_id, ..armed }), born);", "Slot::Armed(armed), born);"),
             ("only a loss successor continues its parent by plan",
              "Self::LossSuccessor { .. } => ForkPurpose::Continue,", "Self::LossSuccessor { .. } => ForkPurpose::Branch,"),
+            ("a prepared fork is born for the purpose it names, and a replay under another is refused",
+             "self.birth_deadline_roots(&registered, &folded, fork.purpose)", "self.birth_deadline_roots(&registered, &folded, ForkPurpose::Branch)"),
+            ("a prepared fork is born for the purpose it names, and a replay under another is refused",
+             "\n            && self.born_for(child, &observed, fork.purpose).await?)", ")"),
+            ("a child that continues its parent takes no filter",
+             "fork.purpose == ForkPurpose::Continue && fork.filter.is_some()", "false"),
+            ("a fork request that names no known purpose is refused",
+             "Ok(proto::ForkPurpose::Unspecified) | Err(_) =>\n                return Err(invalid_request_status(\"adapter fork requires a purpose: continue the database or branch from it\")),",
+             "Ok(proto::ForkPurpose::Unspecified) | Err(_) => ForkPurpose::Branch,"),
         ):
             self.check_rejected_replacements("birth-deadlines", law, original, (replacement,))
 

@@ -78,6 +78,9 @@ impl Seats {
         if parent == child {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK, "A fork requires a distinct child database"));
         }
+        if fork.purpose == ForkPurpose::Continue && fork.filter.is_some() {
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK, "A fork that continues its parent takes no filter"));
+        }
         let feed_key = FeedKey::new(rtdb_log::feed_key::at_birth(&fork.feed_key, child.0))
             .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::FORK, "The fork feed key is invalid"))?;
         let version = Version(fork.cut.position);
@@ -281,7 +284,7 @@ impl Seats {
         let log = self.log(child);
         let folded = self.fold_fork_birth(&registered).await?;
         self.arm_filtered_birth_erasures(&registered, &folded).await?;
-        let roots = self.birth_deadline_roots(&registered, &folded, ForkPurpose::Branch).await?;
+        let roots = self.birth_deadline_roots(&registered, &folded, fork.purpose).await?;
         let image = registered.image();
         let occupied = match log.adopt_fork_with_feed_key(image.root.clone(), image.basis.clone(), roots, feed_key).await {
             Ok(_) => false,
@@ -293,7 +296,7 @@ impl Seats {
             return Err(decide::claim_refused(&child.to_string(), child, &observed.head.value));
         }
         if occupied && !(self.matches_existing_fork(fork.parent, child, fork.cut, selection, fork.terms, &observed.head.value).await?
-            && self.born_for(child, &observed, ForkPurpose::Branch).await?)
+            && self.born_for(child, &observed, fork.purpose).await?)
         {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_TAKEN, "The child id already belongs to another birth"));
         }

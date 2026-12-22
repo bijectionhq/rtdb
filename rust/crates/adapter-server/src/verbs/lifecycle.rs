@@ -603,6 +603,7 @@ mod seal_terminal_tests {
         assert!(terminal_sealed(&proto::TerminalSealed { evidence: Some(Evidence::Exact(other_batch.clone())), ..sealed }, &asked).is_err());
 
         let fork = |position, parent_seal| proto::ForkRequest {
+            purpose: proto::ForkPurpose::Branch.into(),
             child_database_id: vec![3; 16].into(),
             parent_cut: Some(proto::Cut { database_id: segment.db.db.0.to_be_bytes().to_vec().into(), position, time_micros: Some(10) }),
             parent_seal: Some(parent_seal),
@@ -866,6 +867,7 @@ mod suspension_tests {
         let writer = Signer::generate().unwrap();
         let parent_seal = exact(&writer, 0, 4);
         let base = |filter| proto::ForkRequest {
+            purpose: proto::ForkPurpose::Branch.into(),
             custody_edep: None,
             statement: None, audience: None,
             retry_key: [1_i64.to_be_bytes().as_slice(), &[9; 24]].concat().into(),

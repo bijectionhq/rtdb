@@ -1980,6 +1980,9 @@ rule AttachPublishesAReservedFork {
     -- Before the child seals a birth, DiscardFork binds the registered birth image to the checked head and compares the requested version with the ancestry opened from that image.
     -- Its EndedBeforeBirthSeal fence requires the child's checked drop to end at the physical position of that registered birth image.
     -- A child is born to continue its database or to branch from it, and the birth fixes which.
+    -- The fork request names the purpose. A request that names none is refused, a replay under another purpose does not reopen the birth, and a child that continues its parent takes no filter.
+    -- A named fork and the undone history a restore keeps are branches, and a loss successor continues.
+    -- A caller that asks for a continuing child stops the parent itself. RTDB does not check that it did.
     -- A child that branches inherits no row deadline and no reaction. Its parent keeps every duty accepted at the cut, and no event of a branch is delivered to the parent's consumers.
     -- The ordered history of a branch still holds the parent's armings, so its birth records the version that ends them, and no restore of the branch and no successor of it arms one.
     -- A child that continues the database, as a loss successor does, owns each row deadline live at the inherited cut, armed at its instant under an event of the child.

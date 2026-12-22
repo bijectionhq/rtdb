@@ -327,6 +327,7 @@ impl ForkDesk {
             feed_key: fork.feed_key,
             history_window: Some(fork.window),
             custody_edep: fork.custody_edep,
+            purpose: fork.purpose,
         }).await?;
         Ok((outcome, order))
     }
