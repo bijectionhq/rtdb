@@ -125,13 +125,13 @@ Host CPU is unavailable on systems without Linux `/proc/stat`.
 |Failed attempts to finish or take back a restore whose own due is more than an hour old, about one a minute for each database. The database does not open while it lasts. The log line names the database, the minutes and the error code. `RtdbRestoreUnfinished` alerts on it, and the link:../dev/architecture/control-plane.md[control plane guide] says what can hold a restore.
 
 |`rtdb_due_failures_total`
-|Failed attempts of due work, by `kind` and `phase`. The phase is `overdue` from one hour after the first failure since the last success on, `capped` from the tenth failure in a row on, and else `backoff`. No series names a database. `RtdbDueOverdue` alerts on `overdue`, and the next section says what to do.
+|Failed attempts of due work, by `kind` and `phase`. The phase is `overdue` from one hour after the first failure since the last success on (for `unbound` once after a day and then once a week), `capped` from the tenth failure in a row on, and else `backoff`. No series names a database. `RtdbDueOverdue` alerts on `overdue`, and the next section says what to do.
 |===
 
 == Due work that keeps failing
 
 A due is work that the nodes of a pool owe at a time, and a failed one comes again after at most a minute.
-`RtdbDueOverdue` names the kind once a due of it has failed for an hour without a success in between.
+`RtdbDueOverdue` names the kind once a due of it has failed for an hour without a success in between. `unbound` can wait lawfully, so it tells once after a day and then once a week.
 Then look in the logs of the pool's nodes for the warning `A due item escalated` with `overdue=true`. It names the due with its database, how many minutes it fails and the code of the last error.
 A due that only waits has not failed, but its waits between two failures count in the hour, so the time can be too high, never too low.
 The alert ends within 15 minutes of the last failure. Do not delete a due: the work would stay owed and nothing would do it.
@@ -199,13 +199,16 @@ The alert ends within 15 minutes of the last failure. Do not delete a due: the w
 |`scope_job`
 |The close of a legal hold does not reach the writer of its database.
 |The hold still stands where it was not closed, so nothing is lost. Check that the database opens and that nodes reach each other.
+
+|`unbound`
+|A database that no name uses is not ended. Mostly it is the successor of a loss that was declared and refused, or not finished.
+|Nothing is lost by the wait. Look in the logs for the warning `The successor of a declared loss waits`. In it `lost` names the database that was declared lost. If that database serves, nothing is to do: the successor ends once the database parks or gets a new writer. If it does not open, bring its keepers back. If they are gone for good, declare the loss again under a new key that names them. Without that warning the error code says what fails, mostly the control store or the keepers.
 |===
 
-Four kinds never count as `overdue`:
+Three kinds never count as `overdue`:
 
 * `restore` has its own alert, `RtdbRestoreUnfinished`.
 * `erasure` and `after_erase` answer an error while the erase waits for a reader, a legal hold, a fork or a recovery copy, which can lawfully take days. `RtdbErasureNearDeadline` and `RtdbErasureImagesHeldLate` tell from seven days before the deadline on.
-* `unbound` ends a database that no name uses. After a refused declaration of loss it waits until the head of the lost database moves on, which has no bound. Nothing alerts on it. Its failures count as `capped`.
 
 == Writer incidents
 

@@ -208,14 +208,14 @@ The due of an earlier restore can still wait when a new one begins. The new rest
 A fire that waits for the turn of its database has not failed and raises nothing.
 For the other kinds of due the queue records when the first failure since the last success was settled (`MarkerBody::failing_since`), because a recurring due keeps the time it was armed for through every success.
 The one place that settles a failure (`DueRunner::fire_work`) counts it as `overdue` from one hour after that time on. `rtdb_due_failures_total` exports the count by kind, and `RtdbDueOverdue` alerts on it.
-`DueKind::tells_long_failure` leaves out the kinds whose long wait is lawful, and the [monitoring guide](../../monitoring/README.adoc) says what to do for each other kind.
+`DueKind::told` says when each kind tells. An erase and a restore have alerts of their own. An unbound database can wait lawfully without a bound, so it tells after a day and then once a week. The [monitoring guide](../../monitoring/README.adoc) says what to do for each kind.
 An operator's restore of a serving database checks no suspension and tells nobody. So it is forbidden for a database of a hosted installation, which would lose commits and holds and then stop without a receipt. The service that runs the installation suspends it first. RTDB cannot tell such a database from another one, so it takes a `no_installation` that is false for it, and only the help of the command forbids it.
 An operator's restore carries no retry key, so each one is a new order. After a lost answer the operator reads `restore_points` first: at the same `last_commit` nothing was undone, and an order with a newer one undoes what was committed since.
 If the restore's own segment lost its keepers, no act can end it, and an erase that needs the head stays owed and says so.
 A declared loss whose evidence names those keepers gives the restore up (`HeadAuthority::give_up_lost_restore`), answers `rtdb.multi/loss-refuted` because no database was lost, and leaves the database as it was before the restore.
 The operator finds those keepers in the refusal of a declaration that names others.
 One state has no way on: the restore stored its receipt, and its keepers were lost before the head was parked. The receipt decides the restore, so the declaration is refused `rtdb/restore-evidence`. The park needs a fresh fence by a quorum of those keepers, so nothing finishes it from the bucket either. The database does not open, and every erase that needs its head stays owed, until a quorum of the keepers is back with their disks.
-The successor ends as unbound only once no seal to it can land (`loss_can_land`), so a rejected declaration can leave it until the lost head moves on.
+The successor ends as unbound only once no seal to it can land (`loss_can_land`), so a rejected declaration can leave it until the lost head moves on. Until then each try writes a warning with both databases, and an operator is told after a day.
 Declared Hot loss uses Logkeeper's quorum judgment at the exact predecessor.
 Disposal collects other staged evidence for the database and preserves the selected record.
 The historical terminal register port opens records for retained reads and forgets them during proven disposal.

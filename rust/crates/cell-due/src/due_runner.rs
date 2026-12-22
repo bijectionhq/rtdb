@@ -86,11 +86,11 @@ pub fn disposal_marker(pool: &Pool, db: Db) -> crate::due_queue::DueMarker {
 /// The shortest wait the writer tick schedules, so failing chores never spin.
 pub const MIN_TICK: Duration = Duration::from_millis(100);
 
-/// How long a due fails, from its first failure since its last success, before an operator is told.
+/// How long a due of most kinds fails, from its first failure since its last success, before an operator is told.
 pub const FAILING_AFTER: Millis = 3_600_000;
 
 /// The phases of a failing due. Each failure counts in one of them: `overdue` when an operator has to be told
-/// ([`FAILING_AFTER`]), else `capped` from the tenth failure in a row on, else `backoff`.
+/// (`DueKind::told`), else `capped` from the tenth failure in a row on, else `backoff`.
 const FAILURE_BUCKETS: [&str; 3] = ["backoff", "capped", "overdue"];
 pub const TIMER_FAILURE_SERIES: usize = crate::due_queue::DueKind::ALL.len() * FAILURE_BUCKETS.len();
 

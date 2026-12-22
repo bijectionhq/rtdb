@@ -1060,6 +1060,41 @@ async fn a_due_that_fails_for_an_hour_without_a_success_counts_as_overdue() {
     }
 }
 
+/// An unbound database can wait lawfully, so it tells after a day and then once a week, although it fails each minute.
+#[tokio::test]
+async fn an_unbound_database_that_cannot_end_tells_after_a_day_and_then_once_a_week() {
+    let (minute, day) = (60_000, 24 * FAILING_AFTER);
+    let exec = Arc::new(MockExecutor::default());
+    let registers = DueStore::in_memory();
+    let start = 10 * day;
+    let wall = Arc::new(SetWall(std::sync::atomic::AtomicI64::new(start)));
+    let runner = DueRunner::new(DueRunnerParts {
+        pool: Pool::new("p"), node: NodeId::new("n"), registers: registers.clone(),
+        monotonic: rtdb_effects::system::monotonic(), wall: wall.clone(),
+        config: DueRunnerConfig::standard(logkeeper_contract::ClockBounds::DEFAULT).unwrap(),
+        executor: exec.clone(), ownership: Arc::new(Owner(Mutex::new(true))),
+    });
+    *exec.outcome.lock() = FireOutcome::Failed { error: "outage".into() };
+    let mut marker = DueMarker::of_db(Pool::new("p"), start, DueKind::Unbound, Db(Uuid::from_u128(99)));
+    registers.timers().arm(&marker, "n").await.unwrap();
+    for _ in 0..5 {
+        wall.0.store(marker.at, Ordering::SeqCst);
+        marker = fired_once(&registers, &runner, &marker).await;
+    }
+    let count = || runner.failures().totals().find(|(kind, phase, _)| (*kind, *phase) == ("unbound", "overdue")).unwrap().2;
+    let mut told = Vec::new();
+    for n in 1..=15 {
+        // The last failure before the day is full, the one that fills it, and the next.
+        for at in [n * day - minute, n * day, n * day + minute] {
+            let before = count();
+            wall.0.store(start + at, Ordering::SeqCst);
+            marker = fired_once(&registers, &runner, &marker).await;
+            if count() != before { told.push(at); }
+        }
+    }
+    assert_eq!(told, [day, 8 * day, 15 * day]);
+}
+
 #[tokio::test]
 async fn a_register_disposal_the_control_process_routes_to_another_owner_is_re_routed_without_counting_a_failure() {
     let exec = Arc::new(MockExecutor::default());

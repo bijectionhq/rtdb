@@ -585,6 +585,9 @@ impl LifecycleActs {
             } else {
                 false
             };
+            if seal_pending && let Some(lost) = loss_predecessor {
+                tracing::warn!(%db, %lost, "The successor of a declared loss waits, because the loss of the first database can still be sealed");
+            }
             let view = match self.heads.head_view(db).await {
                 Ok(Some(view)) => view,
                 // A retry under the same key still births this id.

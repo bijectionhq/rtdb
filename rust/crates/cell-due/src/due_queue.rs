@@ -162,19 +162,22 @@ impl DueKind {
         }
     }
 
-    /// Whether an operator is told once a due of this kind has failed for [`crate::due_runner::FAILING_AFTER`].
-    pub(crate) fn tells_long_failure(self) -> bool {
+    /// When an operator is told that a due of this kind keeps failing. `None` for a kind that has alerts of its own.
+    pub(crate) fn told(self) -> Option<Told> {
+        use crate::due_runner::FAILING_AFTER;
+        const DAY: Millis = 24 * FAILING_AFTER;
         match self {
             // An erase waits lawfully for days, for a reader, a hold, a fork or a recovery copy, and answers an error each
             // time. Its own incidents tell from one margin before its deadline on.
-            Self::Erasure | Self::AfterErase => false,
-            // The successor of a refused loss waits until the head of the lost database moves on, which has no bound.
-            Self::Unbound => false,
-            // It has an alert of its own, which also says that the database does not open.
-            Self::Restore => false,
+            Self::Erasure | Self::AfterErase => None,
+            // Its alert also says that the database does not open.
+            Self::Restore => None,
+            // The successor of a refused loss waits until the head of the lost database moves on. That can be lawful, has no
+            // bound, and can need a person.
+            Self::Unbound => Some(Told { after: DAY, every: Some(7 * DAY) }),
             Self::Awake | Self::Fork | Self::ForkStaging | Self::ForkEdge | Self::Dispose | Self::Collect
             | Self::Maintenance | Self::IndexExpiry | Self::Sweep | Self::PinExpiry | Self::RegisterDisposal
-            | Self::RowDeadline | Self::ReactionConversion | Self::RowExpiry | Self::ScopeJob => true,
+            | Self::RowDeadline | Self::ReactionConversion | Self::RowExpiry | Self::ScopeJob => Some(Told { after: FAILING_AFTER, every: None }),
         }
     }
 
@@ -182,6 +185,22 @@ impl DueKind {
     fn keeps_id_when_retimed(self) -> bool {
         matches!(self, Self::ForkStaging | Self::ForkEdge | Self::RegisterDisposal | Self::RowDeadline | Self::ReactionConversion
             | Self::AfterErase | Self::ScopeJob | Self::Maintenance | Self::IndexExpiry)
+    }
+}
+
+/// How long a due fails before an operator is told, and how much later again. Without `every`, each later failure tells.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Told {
+    after: Millis,
+    every: Option<Millis>,
+}
+
+impl Told {
+    /// Whether a failure tells that is settled `failing` after the first one. The attempt before it was settled `before`
+    /// after the first one, and told what was to tell by then.
+    pub(crate) fn tells(self, before: Millis, failing: Millis) -> bool {
+        failing >= self.after
+            && self.every.is_none_or(|every| before < self.after || (before - self.after) / every < (failing - self.after) / every)
     }
 }
 

@@ -221,7 +221,9 @@ impl DueRunner {
                 let escalated = crate::backoff::escalated(attempts, self.config.max_attempts);
                 let retried = timers.retime_fire(&claim.work, now, now.saturating_add(millis(delay)), Attempt::Retry { now }).await?;
                 let failing = retried.as_ref().and_then(|retried| retried.failing_since).map_or(0, |since| now.saturating_sub(since));
-                let overdue = escalated && failing >= FAILING_AFTER && work.marker.kind.tells_long_failure();
+                // The attempt before this one was settled one wait before the time this one was due at.
+                let before = failing - now.saturating_sub(work.marker.at.saturating_sub(millis(self.retry_delay(claim.failures.into()))));
+                let overdue = escalated && work.marker.kind.told().is_some_and(|told| told.tells(before, failing));
                 if let Some(retried) = retried {
                     self.failures.record(work.marker.kind, retried.failures, overdue);
                 }
