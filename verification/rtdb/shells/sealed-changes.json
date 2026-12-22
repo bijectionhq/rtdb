@@ -133,6 +133,14 @@
       "require": {
         "SHARD-v2 §9 a retained owner page is certified through the checked archive before its wire proof is emitted": "let mut archive = self\\.heads\\.access\\.open_owner_archive\\(reader, pool, id\\)\\.await[\\s\\S]*?archive\\.certify\\([\\s\\S]*?wire::encode_single_log\\(version, opening_proof.frame\\)"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/feeds/adapter_changes.rs"
+      ],
+      "require": {
+        "a row history gives one touch for each version its page keeps": "(?s)for \\(index, event\\) in events\\.iter\\(\\)\\.enumerate\\(\\) \\{(?:(?!continue|break|return).)*if !in_window \\{ continue; \\}(?:(?!continue|break|return).)*if !request\\.retains_event\\(at, receipt\\) \\{ continue; \\}\\s*if !within_frontier\\(at, receipt\\) \\{ continue; \\}(?:(?!continue|break|return).)*changes\\.push\\(\\(index, event, at, receipt, disclose_redaction, source_redacted, change\\)\\);\\s*\\}.*?in changes\\.into_iter\\(\\)\\.rev\\(\\) \\{(?:(?!continue|break|return).|return Err\\(cursor_expired\\(\\)\\);|let Some\\(cells\\) = image else \\{ continue; \\};)*?touches\\.push\\(AdapterTouch \\{\\s*at, event_key: receipt, key: key\\.to_vec\\(\\), change,(?:(?!continue|break|return).)*?\\}\\);\\s*\\}\\s*Ok\\(latest_erasure\\)"
+      }
     }
   ]
 }

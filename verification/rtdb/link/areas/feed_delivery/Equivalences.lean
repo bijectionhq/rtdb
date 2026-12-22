@@ -14,11 +14,16 @@ theorem link_is_owed (position after : Nat) (past : Option Bool) :
   | none => simp [is_owed, FeedPage.owed]
   | some later => cases later <;> simp [is_owed, FeedPage.owed]
 
+theorem link_is_within (position after through : Nat) (resumes : Bool) :
+    is_within position after through resumes ↔ FeedPage.within position after through resumes := by
+  cases resumes <;> simp [is_within, FeedPage.within]
+
 theorem link_stays_clear (after through cap marker : Nat) :
     stays_clear after through cap marker ↔ FeedPage.clear after through cap marker := by
   constructor <;> intro held <;> simpa [stays_clear, FeedPage.clear] using held
 
 #print axioms link_is_owed
+#print axioms link_is_within
 #print axioms link_stays_clear
 
 end RTDB.Link.feed_delivery

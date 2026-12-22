@@ -14,18 +14,37 @@
   ],
   "required_functions": {
     "proof::delivery::owed": "rust/crates/typed/src/changes/delivery.rs",
+    "proof::delivery::within": "rust/crates/typed/src/changes/delivery.rs",
     "proof::delivery::examined": "rust/crates/typed/src/changes/delivery.rs",
     "proof::delivery::restore_step": "rust/crates/typed/src/changes/delivery.rs",
     "proof::laws::some_page_gives_each_delivery": "verification/verus/feed_delivery/laws.rs",
     "proof::laws::no_two_pages_give_a_delivery": "verification/verus/feed_delivery/laws.rs",
     "proof::laws::pages_are_in_order": "verification/verus/feed_delivery/laws.rs",
     "proof::laws::production_decides_the_order": "verification/verus/feed_delivery/laws.rs",
+    "proof::laws::the_scan_reads_every_owed_version": "verification/verus/feed_delivery/laws.rs",
     "proof::laws::a_resumed_page_advances": "verification/verus/feed_delivery/laws.rs",
     "proof::laws::a_page_holds_no_undone_version": "verification/verus/feed_delivery/laws.rs",
     "proof::laws::a_lower_end_stays_clear": "verification/verus/feed_delivery/laws.rs",
     "proof::laws::an_undone_cursor_reads_no_page": "verification/verus/feed_delivery/laws.rs"
   },
   "controls": {
+    "the_scan_skips_the_resumed_version": {
+      "defect": "A scan that resumes inside a commit skips the commit.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "find": "if resumes { after <= at } else { after < at }",
+          "replace": "if resumes { after < at } else { after < at }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "function": "within",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_cursor_is_given_again": {
       "defect": "A page that resumes after a whole commit gives the commit again.",
       "mutate": [

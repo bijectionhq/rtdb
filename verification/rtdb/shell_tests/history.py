@@ -1707,11 +1707,11 @@ class HistoryShellTests(ShellCase):
             ("event_visible(head, &write.table, batch.cut.system_time, event, &self.labels)",),
         )
         law = "a feed window over a version that records its position is a window over positions"
-        window = "(after < position || (request.after_event.is_some() && after == position)) && position <= through;"
+        window = "rtdb_typed::changes::within(position, after, through, request.after_event.is_some());"
         self.check_rejected_replacements(shell, law, window, (
-            window.replace("after < position", "after <= position"),
-            window.replace("position <= through", "position < through"),
-            window.replace("request.after_event.is_some() && ", ""),
+            window.replace("position, after, through", "position, 0, through"),
+            window.replace("position, after, through", "position, after, u64::MAX"),
+            window.replace("request.after_event.is_some()", "false"),
         ))
         self.check_rejected_replacements(
             shell, law, "Some(position) => includes(position),",
@@ -2436,6 +2436,17 @@ class HistoryShellTests(ShellCase):
             "fold-meta", "admission refuses a family whose signed identity differs from its current one",
             "if !self.reads(family, schema) {", ("if false {",),
         )
+
+    def test_a_row_history_gives_one_touch_for_each_kept_version(self):
+        for original, replacement in (
+            ('if !in_window { continue; }',
+             'if !in_window || hidden_before { continue; }'),
+            ('        if !within_frontier(at, receipt) { continue; }\n        let disclose_redaction',
+             '        if !within_frontier(at, receipt) || erasures.hides(event) { continue; }\n        let disclose_redaction'),
+            ('        let admission = admission.cloned();\n',
+             '        let admission = admission.cloned();\n        if !visible { continue; }\n'),
+        ):
+            self.check_rejected_replacements("sealed-changes", 'a row history gives one touch for each version its page keeps', original, (replacement,))
 
     def test_durable_cursor_pin_generation_progress_and_expiry(self):
         law = "a durable cursor pin moves a live generation forward without changing its deadline"

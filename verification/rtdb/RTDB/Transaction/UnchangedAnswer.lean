@@ -34,6 +34,17 @@ variable {R : Type}
 def answer (shown : R → Prop) (holds dead : Int → R → Prop) (t : Int) (row : R) : Prop :=
   shown row ∧ holds t row ∧ ¬ dead t row
 
+/-- A slice shown at only one of two cuts is among the images. Verus `every_moved_slice_is_an_image` concludes it
+(link `link_only_images_moved`). -/
+def OnlyImagesMoved (before after image : R → Prop) : Prop :=
+  (∀ row, before row → ¬ after row → image row) ∧ (∀ row, after row → ¬ before row → image row)
+
+def NoneAfter (at_ : Option Nat) (since : Nat) : Prop := ∀ change, at_ = some change → change ≤ since
+
+/-- The judge reports no conflict (`Observed::first_conflict`, link `link_saw_nothing`). -/
+def SawNothing (registry wholesale redacted image : Option Nat) (expired moved : Bool) (since : Nat) : Prop :=
+  registry = none ∧ image = none ∧ NoneAfter wholesale since ∧ NoneAfter redacted since ∧ expired = false ∧ moved = false
+
 structure Unchanged (before after changed : R → Prop) (holds dead : Int → R → Prop) (read commit : Int) : Prop where
   leaves : ∀ row, before row → ¬ after row → changed row
   enters : ∀ row, after row → ¬ before row → changed row

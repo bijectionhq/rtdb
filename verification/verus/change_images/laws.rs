@@ -1,6 +1,7 @@
 //! An unchanged guard is judged from the images of the slices a row's edits moved.
 
 use super::moves::{basis_slice, disjoint, met, meets, moved, recorded, shows, whole_run, unmet_shows, Change, Moved, Slice, Source};
+use super::statement::only_images_moved;
 use vstd::prelude::*;
 
 verus! {
@@ -67,6 +68,40 @@ fn a_filter_that_selects_no_image_did_not_change(
                 assert(!recorded(out@, basis_slice(basis@, i), count));
                 if met(basis@[i], edits@, count) { assert(recorded(out@, basis_slice(basis@, i), count)); }
                 an_unmet_slice_stays(basis@, edits@, i);
+            }
+        }
+    }
+    out
+}
+
+spec fn shown_before(basis: Seq<(i64, i64)>, slice: Slice) -> bool {
+    exists|i: int| 0 <= i < basis.len() && slice == #[trigger] basis_slice(basis, i)
+}
+
+/// CHANGE-IMAGES-3: a slice shown at only one of the basis and the head is an image.
+fn every_moved_slice_is_an_image(basis: &[(i64, i64)], edits: &[Change]) -> (out: Vec<Moved>)
+    requires disjoint(basis@),
+    ensures only_images_moved(
+        |slice: Slice| shown_before(basis@, slice),
+        |slice: Slice| whole_run(basis@, edits@, slice),
+        |slice: Slice| recorded(out@, slice, edits@.len() as int),
+    ),
+{
+    let out = moved(basis, edits);
+    let all = basis.len();
+    proof {
+        let count = edits@.len() as int;
+        assert forall|slice: Slice| shown_before(basis@, slice) && !#[trigger] whole_run(basis@, edits@, slice)
+            implies recorded(out@, slice, count) by {
+            let i = choose|i: int| 0 <= i < basis@.len() && slice == #[trigger] basis_slice(basis@, i);
+            assert(basis@.len() == all);
+            if !met(basis@[i], edits@, count) { an_unmet_slice_stays(basis@, edits@, i); }
+        }
+        assert forall|slice: Slice| #[trigger] whole_run(basis@, edits@, slice) && !shown_before(basis@, slice)
+            implies recorded(out@, slice, count) by {
+            if !recorded(out@, slice, count) {
+                let i = slice.source->Basis_0 as int;
+                assert(slice == basis_slice(basis@, i));
             }
         }
     }

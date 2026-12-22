@@ -1,4 +1,5 @@
 import RTDB.Read.Changes
+import RTDB.Read.KeyLog
 import RTDB.Read.WholeAnswer
 
 set_option autoImplicit false
@@ -18,9 +19,11 @@ construction (`slots_length`), and its positions are versions, never the physica
   page's end, grouped by version.
 * `a_feed_is_changes`: the pages of one cursor, wherever they end between two whole versions, give those same
   deliveries, once and in order.
+* `a_page_gives_each_stored_version`: a page gathered row by row is the stored versions of all its rows that lie in the
+  page, each once.
 * `an_undone_version_is_on_no_page`: the ends that `restore_step` leaves keep every undone version out.
 
-`owed` and `clear` are the rules of `rtdb_typed::changes::delivery`, linked by the area `feed_delivery`.
+`owed`, `within` and `clear` are the rules of `rtdb_typed::changes::delivery`, linked by the area `feed_delivery`.
 
 What the feed may give beyond `changes`: a change whose image was erased reaches a reader of the whole table as the
 address of its receipt, without the row. `without_withholding` elides it. So `shows` is false of such a delivery where
@@ -33,6 +36,44 @@ open RTDB.Read.Changes RTDB.Read.WholeAnswer
 
 /-- A delivery at `at_` lies after the cursor. `past` compares it with the delivery the cursor names, if any. -/
 def owed (at_ after : Nat) (past : Option Bool) : Prop := after < at_ ∨ (at_ = after ∧ past = some true)
+
+/-- A scan reads the version, before its receipt is known. -/
+def within (at_ after through : Nat) (resumes : Bool) : Prop :=
+  (after < at_ ∨ (resumes = true ∧ at_ = after)) ∧ at_ ≤ through
+
+/-- The scan skips no version that is owed. -/
+theorem owed_is_within {at_ after through : Nat} {past : Option Bool} (lies : owed at_ after past)
+    (ends : at_ ≤ through) : within at_ after through past.isSome := by
+  refine ⟨?_, ends⟩
+  rcases lies with later | ⟨same, rest⟩
+  · exact Or.inl later
+  · exact Or.inr ⟨by rw [rest]; rfl, same⟩
+
+/-- One page gives each stored version of its rows once, in the order of the feed.
+`histories` holds the versions of each selected row. The scan of one row keeps what the window, the cursor and the
+frontier of the page keep, and makes one delivery of each (`gathered`, `project_row_touches`). `whole` is every stored
+version in the order of the feed. The order is strict because two versions never share a version and a receipt. -/
+theorem a_page_gives_each_stored_version {D : Type} {earlier : D → D → Prop} (strict : ∀ a b, earlier a b → ¬ earlier b a)
+    {histories : List (List D)} {whole served : List D} {window owes ends reaches : D → Bool}
+    (wide : ∀ d, owes d = true → ends d = true → window d = true) (narrow : ∀ d, window d = true → ends d = true)
+    (sorted : whole.Pairwise earlier) (stored : ∀ d, d ∈ whole ↔ ∃ h, h ∈ histories ∧ d ∈ h)
+    (ordered : served.Pairwise earlier)
+    (gathered : ∀ d, d ∈ served ↔ ∃ h, h ∈ histories ∧ d ∈ ((h.filter window).filter owes).filter reaches) :
+    served = whole.filter fun d => (owes d && ends d) && reaches d := by
+  refine RTDB.Read.KeyLog.sorted_same strict served _ ordered (sorted.filter _) fun d => ?_
+  rw [gathered d, List.mem_filter]
+  constructor
+  · intro ⟨h, member, taken⟩
+    simp only [List.mem_filter] at taken
+    obtain ⟨⟨⟨inside, scanned⟩, lies⟩, reached⟩ := taken
+    exact ⟨(stored d).mpr ⟨h, member, inside⟩, by simp [lies, narrow d scanned, reached]⟩
+  · intro ⟨member, taken⟩
+    obtain ⟨h, held, inside⟩ := (stored d).mp member
+    simp only [Bool.and_eq_true] at taken
+    obtain ⟨⟨lies, ended⟩, reached⟩ := taken
+    refine ⟨h, held, ?_⟩
+    simp only [List.mem_filter]
+    exact ⟨⟨⟨inside, wide d lies ended⟩, lies⟩, reached⟩
 
 /-- A page from `after` through `through` leaves the restore of `[cap, marker)` for a later page. -/
 def clear (after through cap marker : Nat) : Prop :=
@@ -259,6 +300,7 @@ theorem physical_positions_miss_a_change :
 
 #print axioms a_served_page_is_changes
 #print axioms a_feed_is_changes
+#print axioms a_page_gives_each_stored_version
 #print axioms an_undone_version_is_on_no_page
 
 end RTDB.Read.FeedPage

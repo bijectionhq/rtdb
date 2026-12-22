@@ -136,9 +136,19 @@
       "supported_codec": "RTDB.Recovery.Image.supported"
     }
   },
+  "unchanged_guard": {
+    "verification/verus/change_images/statement.rs": {
+      "only_images_moved": "RTDB.Transaction.UnchangedAnswer.OnlyImagesMoved"
+    },
+    "rust/crates/typed/src/judge/judge_step.rs": {
+      "none_after": "RTDB.Transaction.UnchangedAnswer.NoneAfter",
+      "saw_nothing": "RTDB.Transaction.UnchangedAnswer.SawNothing"
+    }
+  },
   "feed_delivery": {
     "rust/crates/typed/src/changes/delivery.rs": {
       "is_owed": "RTDB.Read.FeedPage.owed",
+      "is_within": "RTDB.Read.FeedPage.within",
       "stays_clear": "RTDB.Read.FeedPage.clear"
     }
   },

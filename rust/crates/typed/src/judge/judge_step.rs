@@ -500,13 +500,23 @@ pub struct Observed {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-pub open spec fn none_after(at: Option<u64>, since: u64) -> bool { at matches Some(at) ==> at <= since }
+pub open spec fn none_after(at: Option<u64>, since: u64) -> bool { at matches Some(change) ==> change <= since }
+
+/// Nothing the guard names changed after `since`.
+pub open spec fn saw_nothing(
+    registry: Option<u64>, wholesale: Option<u64>, redacted: Option<u64>, image: Option<u64>, expired: bool, moved: bool, since: u64,
+) -> bool {
+    &&& registry is None
+    &&& image is None
+    &&& none_after(wholesale, since)
+    &&& none_after(redacted, since)
+    &&& !expired
+    &&& !moved
+}
 
 impl Observed {
     pub open spec fn holds(self, since: u64) -> bool {
-        &&& self.registry is None && self.image is None
-        &&& none_after(self.wholesale, since) && none_after(self.redacted, since)
-        &&& !self.expired && !self.moved
+        saw_nothing(self.registry, self.wholesale, self.redacted, self.image, self.expired, self.moved, since)
     }
 }
 

@@ -837,7 +837,7 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
     cells: Option<rtdb_domain::cell::CellRange>,
 ) -> Result<Vec<AdapterTouch>> {
     let AdapterChangesRequest { table, ranges, scope, .. } = request;
-    let includes = |position| (after < position || (request.after_event.is_some() && after == position)) && position <= through;
+    let includes = |position| rtdb_typed::changes::within(position, after, through, request.after_event.is_some());
     let includes_time = |time| (after_time < time || (request.after_event.is_some() && after_time == time)) && time <= through_time;
     let within_frontier = |at, key| nomination.frontier.is_none_or(|end| (EventPosition { at: Version(at), key }) <= end);
     let current = head.cut();

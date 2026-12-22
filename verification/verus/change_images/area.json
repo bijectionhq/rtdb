@@ -17,6 +17,7 @@
     "proof::laws::shows_inside": "verification/verus/change_images/laws.rs",
     "proof::laws::an_unmet_slice_stays": "verification/verus/change_images/laws.rs",
     "proof::laws::a_filter_that_selects_no_image_did_not_change": "verification/verus/change_images/laws.rs",
+    "proof::laws::every_moved_slice_is_an_image": "verification/verus/change_images/laws.rs",
     "proof::laws::an_image_has_its_edits_position": "verification/verus/change_images/laws.rs"
   },
   "controls": {

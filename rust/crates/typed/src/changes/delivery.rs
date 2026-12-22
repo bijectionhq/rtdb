@@ -16,6 +16,11 @@ pub open spec fn is_owed(at: u64, after: u64, past: Option<bool>) -> bool {
     at > after || (at == after && past == Some(true))
 }
 
+/// A scan reads the version. With `resumes` it reads the cursor's own version again, for the deliveries left in it.
+pub open spec fn is_within(at: u64, after: u64, through: u64, resumes: bool) -> bool {
+    (at > after || (resumes && at == after)) && at <= through
+}
+
 /// The page end leaves the restore for a later page: neither the cursor nor a version of the page is one it undid.
 pub open spec fn stays_clear(after: u64, through: u64, cap: u64, marker: u64) -> bool {
     &&& !(cap <= after < marker)
@@ -30,6 +35,12 @@ pub fn owed(at: u64, after: u64, past: Option<bool>) -> bool {
         Some(true) => at >= after,
         _ => at > after,
     }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == is_within(at, after, through, resumes)))]
+pub fn within(at: u64, after: u64, through: u64, resumes: bool) -> bool {
+    let started = if resumes { after <= at } else { after < at };
+    started && at <= through
 }
 
 /// The receipts a page examines to deliver up to `limit`. A page that resumes inside a commit reads its cursor's receipt

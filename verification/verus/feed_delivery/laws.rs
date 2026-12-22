@@ -1,7 +1,7 @@
 // What the pages of one feed give together. `rtdb_typed::changes::owed` decides both ends of a page: the page builder
 // (`adapter-server/src/protocol/pages.rs`), the scan (`AdapterChangesRequest::retains_event`) and the check of each reply
 // (`fields::change_groups`) use it.
-use crate::delivery::{RestoreStep, examined, is_owed, owed, restore_step, stays_clear};
+use crate::delivery::{RestoreStep, examined, is_owed, is_within, owed, restore_step, stays_clear};
 use vstd::prelude::*;
 
 verus! {
@@ -88,6 +88,12 @@ pub fn production_decides_the_order(at: u64, rank: u64, after: u64, event: Optio
     let out = owed(at, after, past);
     assert(out == lies_after((at, rank as int), (after, match event { Some(event) => Some(event as int), None => None })));
 }
+
+/// The scan skips a stored version by its position alone, before its receipt is known. It skips none that is owed.
+pub proof fn the_scan_reads_every_owed_version(at: u64, after: u64, through: u64, past: Option<bool>)
+    requires is_owed(at, after, past), at <= through,
+    ensures is_within(at, after, through, past is Some),
+{}
 
 /// A page that resumes at a receipt it has already given still reaches a new one.
 pub fn a_resumed_page_advances(limit: usize) {

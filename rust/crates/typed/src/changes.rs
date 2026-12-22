@@ -20,7 +20,7 @@ pub use erase_notice::{EraseNotice, ErasedRow, erase_notice};
 mod declared_key;
 pub use declared_key::DeclaredReactionKey;
 mod delivery;
-pub use delivery::{examined, owed};
+pub use delivery::{examined, owed, within};
 pub mod events;
 pub mod lanes;
 

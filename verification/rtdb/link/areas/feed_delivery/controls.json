@@ -12,5 +12,12 @@
     "find": "after < cap ==> through <= cap",
     "replace": "after < cap ==> through <= marker",
     "theorem": "link_stays_clear"
+  },
+  {
+    "name": "the_scan_passes_the_end",
+    "file": "rust/crates/typed/src/changes/delivery.rs",
+    "find": "(at > after || (resumes && at == after)) && at <= through",
+    "replace": "(at > after || (resumes && at == after)) && at < through",
+    "theorem": "link_is_within"
   }
 ]

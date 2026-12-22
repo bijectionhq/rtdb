@@ -1,0 +1,23 @@
+[
+  {
+    "name": "an_entering_slice_needs_no_image",
+    "file": "verification/verus/change_images/statement.rs",
+    "find": "#[trigger] after(slice) && !before(slice) ==> image(slice)",
+    "replace": "#[trigger] after(slice) && !before(slice) ==> after(slice)",
+    "theorem": "link_only_images_moved"
+  },
+  {
+    "name": "an_expired_row_is_no_change",
+    "file": "rust/crates/typed/src/judge/judge_step.rs",
+    "find": "    &&& !expired\n    &&& !moved\n",
+    "replace": "    &&& !moved\n",
+    "theorem": "link_saw_nothing"
+  },
+  {
+    "name": "a_change_at_the_next_version_is_passed",
+    "file": "rust/crates/typed/src/judge/judge_step.rs",
+    "find": "at matches Some(change) ==> change <= since",
+    "replace": "at matches Some(change) ==> change <= since + 1",
+    "theorem": "link_none_after"
+  }
+]
