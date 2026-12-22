@@ -154,8 +154,8 @@ class ReadShellTests(ShellCase):
             ("the bounded range guard tests earliest retained occupancy and includes one lookahead beyond a full page (R81)",
              "if extent?.first > since", ("if extent?.last > since",)),
             ("each held hosted continuation takes the confirmed head (R81)",
-             "if request.hold.is_some() {\n                            self.handle.confirm_head_read().await?;\n                            None",
-             ("if request.hold.is_some() {\n                            Some(cursor.cut.basis.position())",)),
+             "(None, Some(self.handle.confirm_head_read_captured().await?))",
+             ("(Some(cursor.cut.basis.position()), None)",)),
             ("opened hosted occupancy runs fill the frontier of the held window without an inventory stamp (R81)",
              "census.held_window(resume.as_ref(), hold, limit)?",
              ("census.window(resume.as_ref(), floor, inventory.finalize().into(), limit)?",)),
@@ -393,9 +393,9 @@ class ReadShellTests(ShellCase):
         shell = "owner-mask-fence"
         for law, original, mutants in (
             ("the issuer alone skips a claim only if no earlier claim named a family window",
-             "let has_claim = !alone || !earlier.is_empty();", ("let has_claim = !alone;",)),
+             "let has_claim = !earlier.is_empty() || members.iter().any(|member| member.database != issuer);", ("let has_claim = members.iter().any(|member| member.database != issuer);",)),
             ("the issuer alone skips a claim only if no earlier claim named a family window",
-             "let alone = members.iter().all(|member| member.database == issuer)", ("let alone = members.iter().any(|member| member.database == issuer)",)),
+             "let has_claim = !earlier.is_empty() || members.iter().any(|member| member.database != issuer);", ("let has_claim = !earlier.is_empty() || members.iter().all(|member| member.database != issuer);",)),
             ("the family window classifies each member's retained roots and carries forward departed members",
              "if self.retained_may_hold_units(&plan, member, units).await? {", ("if false {",)),
             ("the family window classifies each member's retained roots and carries forward departed members",
@@ -534,8 +534,12 @@ class ReadShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "view-cache", "the database crate constructs the adapter lifecycle port, and the underlying lifecycle verbs stay private",
-            "    async fn pin_feed(&self,",
-            ("    pub async fn pin_feed(&self,",),
+            ("\n"
+             "    async fn pin_feed(\n"
+             "        &self, name: String,"),
+            (("\n"
+              "    pub async fn pin_feed(\n"
+              "        &self, name: String,"),),
         )
         self.check_rejected_replacements(
             "view-cache", "the database crate constructs the adapter lifecycle port, and the underlying lifecycle verbs stay private",
@@ -661,12 +665,6 @@ class ReadShellTests(ShellCase):
         )
 
     def test_sealed_changes_enforce_hold_floor_masking_and_exact_seals(self):
-        sealed = (
-            ").await?;\n        database.hold_birth_erases(&root)?;\n"
-            "        database.seat.opening_root = Some(OpeningRoot { root, last_masking: image.last_masking });\n"
-            "        database.install_committed(state);\n"
-            "        database.erasure_work().refresh_ledgers_now().await?;"
-        )
         for law, original, replacement in (
             ("sealed hold confirmation checks quarantine, disposal, retained end root, settled terminal decision, keeper-witnessed hold deadline, and frozen restorable floor",
              "if rtdb_value::lapse::lapsed(retain_until, Some(now.lower())) {", "if rtdb_value::lapse::lapsed(retain_until, Some(now.upper())) {"),
@@ -674,9 +672,13 @@ class ReadShellTests(ShellCase):
              "let hold = self.confirm_sealed_hold(reader, pool, database).await?;\n        let log = self.logs.of(reader.views.pool()).await?",
              "let hold = self.confirm_sealed_hold(reader, pool, database).await.ok().unwrap();\n        let log = self.logs.of(reader.views.pool()).await?"),
             ("opening a sealed reader refreshes erase and custody ledgers afresh",
-             sealed, sealed.replace("image.last_masking", "Lsn(0)")),
+             ("database.seat.opening_root = Some(opening);\n"
+              "        database.seat.register"), ("database.seat.opening_root = Some(OpeningRoot { root: opening.root, last_masking: Lsn(0) });\n"
+                      "        database.seat.register")),
             ("opening a sealed reader refreshes erase and custody ledgers afresh",
-             sealed, sealed.replace("refresh_ledgers_now()", "refresh_ledgers()")),
+             ("database.install_committed(state, observed).await?;\n"
+              "        database.erasure_work().refresh_ledgers_now().await?;"), ("database.install_committed(state, observed).await?;\n"
+                      "        database.erasure_work().refresh_ledgers().await?;")),
             ("cursors strictly below the pinned floor expire before reading history",
              "if after < min_floor {\n        return expired_floor(&history, floor().await?, &time).await.map(ChangeWindow::Stopped);",
              "if after > 0 && after < min_floor {\n        return expired_floor(&history, floor().await?, &time).await.map(ChangeWindow::Stopped);"),
@@ -941,7 +943,7 @@ class ReadShellTests(ShellCase):
             ("the stream cursor takes the applied version and its restore incarnation (SHARD-v2 R60, R94)",
              "marker: Version(self.incarnation_at(through.0)),", "marker: Version(self.incarnation_at(self.head().basis.position())),"),
             ("the Home restore fold removes the undone generations (SHARD-v2 R60, R94)",
-             "index.global_generations.rewind(rtdb_value::coord::Version(position));", ""),
+             "global_generations.rewind(rtdb_value::coord::Version(position));", ""),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
@@ -969,3 +971,51 @@ class ReadShellTests(ShellCase):
              "observe (firstRoot ++ overflow ++ division) = observe (firstRoot ++ division ++ overflow)"),
         ):
             self.check_rejected_replacements("scalar-trace", law, original, (mutant,))
+
+    def test_a_certified_join_plan_applies_and_selects_its_exact_cut(self):
+        for law, original, mutants in (
+            ("a certified replica read admits the live floor and family closure and must apply and select its exact cut",
+             ("self.serve(async {\n"
+              "            cancellation.run_until_cancelled(async {\n"
+              "                let (admission, captured_head) = match at {\n"
+              "                    TypedCut::Head => {\n"
+              "                        let head = self.handle.confirm_head_read_captured().await?;\n"
+              "                        let admission = self.handle.admit_replica_read(None).await?;\n"
+              "                        (admission, Some(head))\n"
+              "                    }\n"
+              "                    TypedCut::Exact(position) => (self.handle.admit_replica_read(Some(position)).await?, None),\n"
+              "                    TypedCut::AtLeast(min_cut) | TypedCut::ExactApplied(min_cut) | TypedCut::CertifiedApplied(min_cut) => {\n"
+              "                        let admission = self.handle.admit_replica_read(Some(min_cut.position)).await?;"),
+             (("self.serve(async {\n"
+               "            cancellation.run_until_cancelled(async {\n"
+               "                let (admission, captured_head) = match at {\n"
+               "                    TypedCut::Head => {\n"
+               "                        let head = self.handle.confirm_head_read_captured().await?;\n"
+               "                        let admission = self.handle.admit_replica_read(None).await?;\n"
+               "                        (admission, Some(head))\n"
+               "                    }\n"
+               "                    TypedCut::Exact(position) => (self.handle.admit_replica_read(Some(position)).await?, None),\n"
+               "                    TypedCut::AtLeast(min_cut) | TypedCut::ExactApplied(min_cut) | TypedCut::CertifiedApplied(min_cut) => {\n"
+               "                        let admission = unchecked;"),)),
+            ("a certified replica read admits the live floor and family closure and must apply and select its exact cut",
+             ("| TypedCut::ExactApplied(MinCut { position, .. })\n"
+              "                            | TypedCut::CertifiedApplied(MinCut { position, .. }) => Some(position),"),
+             (("| TypedCut::ExactApplied(MinCut { position, .. })\n"
+               "                            | TypedCut::CertifiedApplied(MinCut { position, .. }) => None,"),)),
+            ("a certified replica read admits the live floor and family closure and must apply and select its exact cut",
+             ("\"The read index belongs to another database\",\n"
+              "                    ));\n"
+              "                }\n"
+              "                self.handle.push_certified(basis.position())?;"),
+             (("\"The read index belongs to another database\",\n"
+               "                    ));\n"
+               "                }"),)),
+            ("the certified read is bound to the peer basis before it is opened",
+             ("\"The certified follower did not admit the join plan\", RefusalEffect::NotApplied));\n"
+              "        };\n"
+              "        crate::protocol::database::admit(DatabaseId(attachment.database_id()), &basis.database_id()).map_err(read_index_refusal)?;"),
+             (("\"The certified follower did not admit the join plan\", RefusalEffect::NotApplied));\n"
+               "        };\n"
+               "        "),)),
+        ):
+            self.check_rejected_replacements("certified-read-index", law, original, mutants)

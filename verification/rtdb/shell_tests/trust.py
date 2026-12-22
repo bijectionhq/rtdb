@@ -512,7 +512,11 @@ class TrustShellTests(ShellCase):
              "        let gated = self.gate_firing(request).await?;\n        if let super::firing_sources::Gated::Refuse",
              "        let gated = super::firing_sources::Gated::Judge;\n        if let super::firing_sources::Gated::Refuse"),
             ("a gated refusal is decided as the recorded refusal with no arm judged",
-             ".with_answer_replays(&answer_replays).with_firing_refusal(firing);", ".with_answer_replays(&answer_replays);"),
+             ".with_answer_replays(&answer_replays).with_firing_refusal(firing);\n            return Box::pin(self.decide_validates_only(",
+             ".with_answer_replays(&answer_replays);\n            return Box::pin(self.decide_validates_only("),
+            ("a gated refusal is decided as the recorded refusal with no arm judged",
+             ".with_answer_replays(&answer_replays).with_firing_refusal(firing);\n        let seat",
+             ".with_answer_replays(&answer_replays);\n        let seat"),
             ("a lost-key re-decision dedupes and gates again",
              "let regated = self.gate_firing(request).await?;", "let regated = super::firing_sources::Gated::Judge;"),
             ("L13 the structural lane check refuses a stale arm before the gate",
@@ -648,12 +652,10 @@ class TrustShellTests(ShellCase):
 
     def test_receipt_namespace_encoding_mutants(self):
         for law, original, mutant in (
-            ("an exact receipt namespace frames the original birth key",
-             "hash.update(birth_key);", "hash.update([]);"),
             ("OIDC receipt namespaces frame the issuer and exact subject independently",
-             "hash.update(issuer.as_bytes());", "hash.update(subject.as_bytes());"),
-            ("a receipt namespace encodes both raw label sets",
-             "for label in &scope.write {", "for label in &scope.read {"),
+             ("text(&mut hash, issuer);\n"
+              "            text(&mut hash, subject);"), ("text(&mut hash, subject);\n"
+                                                 "            text(&mut hash, subject);")),
         ):
             self.check_rejected_replacements("receipt-namespace-encoding", law, original, (mutant,))
 

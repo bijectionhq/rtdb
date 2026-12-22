@@ -87,7 +87,7 @@
         "rust/crates/erasure/src/passes/erasure/audit.rs"
       ],
       "require": {
-        "the data and section audits cache content under the authenticated source cut": "let\\s*erased\\s*=\\s*source\\.subjects\\(self\\.subjects\\);[\\s\\S]*?let\\s*name\\s*=\\s*source\\.audit_name\\(table,\\s*&key\\);[\\s\\S]*?let\\s*name\\s*=\\s*format!\\(\"section:\\{\\}\",\\s*source\\.audit_name\\(table,\\s*&key\\)\\);[\\s\\S]*?let\\s*subjects\\s*=\\s*source\\.subjects\\(erased\\.subjects\\);"
+        "the data and section audits cache content under the authenticated source cut": "let\\s*erased\\s*=\\s*source\\.subjects\\(self\\.subjects\\);[\\s\\S]*?let\\s*name\\s*=\\s*source\\.audit_name\\(table,\\s*&key\\);[\\s\\S]*?let\\s*name\\s*=\\s*format!\\(\"section:\\{\\}\",\\s*source\\.audit_name\\(table,\\s*&key\\)\\);[\\s\\S]*?let\\s+subjects\\s+=\\s+source\\.subjects\\(erased\\.subjects\\);\\s+if\\s+content\\.index_sections\\(self\\.storage\\.store\\(\\)\\.as_ref\\(\\),\\s+table,\\s+descriptor,\\s+source,\\s+&subjects\\)\\.await\\?\\s+==\\s+Read::Holds\\s+\\{"
       }
     }
   ]

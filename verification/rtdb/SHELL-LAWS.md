@@ -4290,7 +4290,7 @@ No shared descriptor source changed in S3E.
 - `shard-lifecycle-guard`
   - an awake restore of a running database of shards goes through the shard runtime's restore before it reads the head (SHARD-v2 R60 §4)
   - a declared-loss successor of a database whose shard runtime runs here is refused RESTORE_AWAKE before any read: a home declared lost runs nowhere (SHARD-v2 R60 §2 H1)
-  - a loss successor's placement decides its path: the shard runtime composes D′ where the lost root or its log places a cell, and a refusal closes the opened edge (SHARD-v2 R60 §2 H3, S5)
+  - a loss successor's placement decides its path: the shard runtime composes D′ where the lost root or its log places a cell, and a refusal leaves the shared edge to the attempt that opened it (SHARD-v2 R60 §2 H3, S5)
 - `shard-remote-run`
   - a writer opened by the node carries the node's front
   - a seated node starts exactly the shards placement seats on it by the one start rule

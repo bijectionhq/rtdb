@@ -145,7 +145,7 @@ class LogShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "append-witness", "the placed append updates the witness at the acknowledged end and checks that end",
-            "self.step(inflight, first, last, outcome).await?;", ("drop(outcome);",),
+            "self.require_sending_authority(packets, self.stand())?;", ("",),
         )
         self.check_rejected_replacements(
             "seat-roll", "client totals count overlapping claims and elapsed acknowledgement time before excluding zero time from feedback",
@@ -464,7 +464,9 @@ class LogShellTests(ShellCase):
     def test_loss_release_retry_cannot_collect_before_deregistration(self):
         self.check_rejected_replacements(
             "lost-roots", "an interrupted marked release finishes deregistration before collecting",
-            "records.delete_root_register(database).await?;", ("",),
+            ("if !self.fork_uploads_in_flight(database).await? {\n"
+             "            self.delete_root_register_with_leases(database).await?;"), (("if !self.fork_uploads_in_flight(database).await? {\n"
+                                                                "            "),),
         )
 
     def test_a_fork_childs_objects_stay_claimed_until_it_publishes_its_own_roots(self):
@@ -825,7 +827,7 @@ class LogShellTests(ShellCase):
         parked = "a parked floor raise is judged at the log position of the floor's signed home frame (engine audit A9)"
         for law, original, replacement in (
             ("the awake floor is resolved under the observed writer",
-             "observed.writer_epoch != writer_epoch.epoch.0", "false"),
+             "if seat.epoch != writer_epoch.epoch || !seat.matches_observed(&observed) {", "if seat.epoch != writer_epoch.epoch {"),
             ("the awake floor is resolved under the observed writer",
              "raise_restorable_floor(observed, floor, at)", "raise_restorable_floor(observed, floor, Lsn(floor.position))"),
             (phys, "if through < at) {", "if through < Lsn(floor.position)) {"),
@@ -861,8 +863,8 @@ class LogShellTests(ShellCase):
              "let archive_floor = head.map_or(Lsn(0), |head| head.value.recorded());"),
             ("the writer passes the same log and head into reclamation", "self.reclaim.collect(&self.parked_floor(), log, head).await",
              "self.reclaim.collect(&self.parked_floor(), log, &log. head().await.map_err(rtdb_log::log_error)?).await"),
-            ("the cell collection bridge forwards the same log and head", "self.reach.collect(&self.erasure(opener), log, head).await",
-             "self.reach.collect(&self.erasure(opener), log, &log.head().await.map_err(rtdb_log::log_error)?).await"),
+            ("the cell collection bridge forwards the same log and head", "self.reach.collect(&self.erasure_for(floor), log, head).await",
+             "self.reach.collect(&self.erasure_for(floor), log, &log.head().await.map_err(rtdb_log::log_error)?).await"),
             ("the collection seam forwards the same log and head",
              "Reclamation::over(storage, KeeperTime::new(log)).with_retirement_opt(self.retirement.as_ref()).collect_confirmed(log, head)",
              "Reclamation::over(storage, KeeperTime::new(log)).with_retirement_opt(self.retirement.as_ref()).collect_confirmed(log, &log.head().await.map_err(rtdb_log::log_error)?)"),
@@ -909,8 +911,8 @@ class LogShellTests(ShellCase):
              "Some(control) if control.kind == ControlKind::Resume => ControlBasis::Resuming,",
              "Some(control) if control.kind == ControlKind::Resume => ControlBasis::Unfenced,"),
             ("a control write uses the selected basis and retains the matched tag and evidence",
-             "Condition::Matches(register.tag.clone())",
-             "Condition::Absent"),
+             "self.commit_head(&register.key, Some((&register.stored, &register.tag)), bytes).await",
+             "self.commit_head(&register.key, None, bytes).await"),
             ("an annex only cas reuses the cut epoch and last seal without an event",
              "if !control::admitted(proposed.control_digest.map(|d| d.kind), false, false, false) {",
              "if false {"),
@@ -1001,11 +1003,11 @@ class LogShellTests(ShellCase):
             ("only settled extents can prepare a whole-log disposal receipt",
              "terminal.as_u128(), end, retirements,", "terminal.as_u128(), end, &[],"),
             ("reconciliation follows only an exact observed tombstone to both regions",
-             "Err(keyhome::Error::Punctured))", "Ok(None))"),
+             "Ok(false) | Err(_) => KeyTombstone::Pending,", "Ok(false) | Err(_) => KeyTombstone::Retired,"),
             ("reconciliation follows only an exact observed tombstone to both regions",
-             "self.0.commit(&path, keyhome::Change::Keep)", "self.0.commit(&path, keyhome::Change::Retire)"),
+             "match self.0.follow_retirement(&path).await {", "match self.0.retire(&path).await {"),
             ("reconciliation follows only an exact observed tombstone to both regions",
-             "Ok(settled) if matches!(settled.held, keyhome::Held::Retired)", "Ok(_)"),
+             "Ok(true) => KeyTombstone::Retired,", "Ok(_) => KeyTombstone::Retired,"),
             ("the writer propagates the pending retry disposition",
              "Some(SegmentRetirementState::Withdrawn(u128::MAX)) => return Ok(DropDisposition::StillNeeded),", ""),
             ("the writer propagates the pending retry disposition", "state => state.is_some_and(|state| state.prepared()),", "state => state.is_some(),"),
@@ -1025,8 +1027,8 @@ class LogShellTests(ShellCase):
             ("the terminal entry checks its ending and the identity of each local predecessor",
              "older.id == *id && older.genesis.base == *base && older.members() == members.as_slice()", "true"),
             ("raw key deletion requires a checked terminal segment",
-             "self.segment_keys.delete(&self.db, id).await.map_err",
-             "Ok(()).map_err"),
+             "self.delete_segment_key(id).await?;",
+             ""),
         ):
             self.check_rejected_replacements("restorable-floor", law, original, (replacement,))
 
@@ -1034,8 +1036,8 @@ class LogShellTests(ShellCase):
         """R79 §3.2 (S1, S2, S3, CR9): owner segment registration, home's acceptance, supersession and the S3 exemption."""
         for law, original, mutants in (
             ("an owner's seat sends no frame to a segment home has not registered (R79 §3.2, CR9)",
-             "if self.registration.is_some() && !records.is_empty() && self.acknowledged_registration().is_none() {",
-             ("if self.registration.is_some() && !records.is_empty() && false {", "if false {")),
+             "if self.registration.is_some() && self.acknowledged_registration().is_none() {",
+             ("if self.registration.is_some() && false {", "if false {",)),
             ("an owner's seat sends no frame to a segment home has not registered (R79 §3.2, CR9)",
              ".acknowledged.filter(|(registered, _)| *registered == segment)",
              (".acknowledged",)),
@@ -1046,14 +1048,19 @@ class LogShellTests(ShellCase):
              "registrar.register(SegmentOpening::from(segment)).await?;",
              ("let _ = registrar.register(SegmentOpening::from(segment)).await;",)),
             ("the first registration acknowledges the installed segment under the registrar binding only after durability (R79 §3.2, S2)",
-             "if self.acknowledged_registration() == Some(binding) {",
-             ("if self.acknowledged_registration().is_some() {",)),
+             "if state.acknowledged == Some((segment.id, binding)) {",
+             ("if state.acknowledged.is_some() {",)),
             ("a roll in place registers its fresh segment after the head CAS and before the seat appends there, and a refused registration withdraws the seat (R79 §3.2, S2)",
              "if registrar.register(SegmentOpening::from(&segment)).await.is_err() {",
              ("if Ok::<(), Anomaly>(drop(registrar)).is_err() {",)),
             ("a roll in place registers its fresh segment after the head CAS and before the seat appends there, and a refused registration withdraws the seat (R79 §3.2, S2)",
-             "                    stand.mark_fenced();\n                    return Err(Refusal::Fenced.into());\n                }\n                lock(registration)",
-             ("                    stand.mark_fenced();\n                }\n                lock(registration)",)),
+             ("if registrar.register(SegmentOpening::from(&segment)).await.is_err() {\n"
+              "                    stand.mark_fenced();\n"
+              "                    self.withdrawn.store(true, Ordering::Release);\n"
+              "                    return Err(Refusal::Fenced.into());"),
+             (("if registrar.register(SegmentOpening::from(&segment)).await.is_err() {\n"
+               "                    stand.mark_fenced();\n"
+               "                    self.withdrawn.store(true, Ordering::Release);"),)),
         ):
             self.check_rejected_replacements("owner-segments", law, original, mutants)
 
@@ -1163,10 +1170,9 @@ class LogShellTests(ShellCase):
         )
 
     def test_terminal_disposal_cannot_unlink_a_childs_reachable_pages(self):
-        reach = "match family.decide(db_id, &key, None, &no_claims, true, ReachReaders::Any).await? {"
         self.check_rejected_replacements(
             "reclaim-wiring", "the disposal sweep deletes only on the kernel Delete",
-            reach, ("match RemovalDecision::Delete {",),
+            "let decision = match family.decide(db_id, &key, None, &no_claims, true, ReachReaders::Any).await {", ("let decision = match Ok::<_, rtdb_value::error::Anomaly>(RemovalDecision::Delete) {",),
         )
         self.check_rejected_replacements(
             "reclaim-wiring", "retirement settlement refreshes the roots and deletes only on the kernel Delete, with every reader but a finally retired owner",
@@ -1240,11 +1246,13 @@ class LogShellTests(ShellCase):
         )
 
     def test_roll_cannot_swap_the_capability_under_a_read_lock(self):
-        write = ("pub async fn roll(&self, from: SegmentId, checkpoint: Option<Checkpoint>) -> WriteResult<Lsn> {\n"
-                 "        let mut held = self.held.write().await;")
         self.check_rejected_replacements(
             "seat-roll", "roll takes the exclusive capability and reseals before using the fresh segment",
-            write, (write.replace(".write()", ".read()"),),
+            ("rtdb_effects::yield_now().await;\n"
+             "        }\n"
+             "        let mut held = self.held.write().await;"), (("rtdb_effects::yield_now().await;\n"
+                     "        }\n"
+                     "        let mut held = self.held.read().await;"),),
         )
 
     def test_seat_append_retries_only_definite_expiry_once_at_the_same_position(self):
@@ -1261,7 +1269,7 @@ class LogShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "the seat rejects sealed frames bound to another segment before sending",
-            "if segment != writer.segment().id {", ("if false {",),
+            "if segment != sent_segment.id {", ("if false {",),
         )
         self.check_rejected_replacements(
             shell, law, "Ok(pending) => pending.outcome.await,", ("Ok(pending) => return pending.outcome.await,",), occurrences=2,
@@ -1299,7 +1307,7 @@ class LogShellTests(ShellCase):
         for original, mutants in (
             ("Err(WriteError::Definite(Refusal::Fenced | Refusal::HeadMoved { .. } | Refusal::Equivocated { .. })",
              ("Err(WriteError::Definite(Refusal::Fenced)", "Err(WriteError::Definite(Refusal::HeadMoved { .. } | Refusal::Equivocated { .. })")),
-            ("Err(WriteError::Unknown(_)) => stand.unknown_seen.store(true, Ordering::Release),", ("Err(WriteError::Unknown(_)) => stand.mark_fenced(),",)),
+            ("Err(WriteError::Unknown(_)) => stand.mark_unknown(),", ("Err(WriteError::Unknown(_)) => stand.mark_fenced(),",)),
         ):
             self.check_rejected_replacements(
                 "seat-roll", "capability observations separate an unknown append from authority loss (R87 SL′)", original, mutants,
@@ -1338,3 +1346,29 @@ class LogShellTests(ShellCase):
             "Ok(DropDisposition::StillNeeded | DropDisposition::Pending) => break,",
             ("Ok(DropDisposition::StillNeeded | DropDisposition::Pending) => dropped.push(segment.id),",),
         )
+
+    def test_a_terminal_seal_checks_its_predecessor_and_keeps_the_held_bound(self):
+        for law, original, mutants in (
+            ("a successor or split End never rebases the exact evidence predecessor",
+             ("let observed = registers.read(&self.db, None).await?;\n"
+              "        check_seal_predecessor(&observed.head, version)?;"),
+             ("let observed = registers.read(&self.db, None).await?;",)),
+            ("a successor or split End never rebases the exact evidence predecessor",
+             "self.heads.seal(envelope.recovering(held)).await",
+             ("self.heads.seal(envelope).await",)),
+            ("a successor or split End never rebases the exact evidence predecessor",
+             "let envelope = self.prepare_terminal_at(version, crate::terminal::drop_seal(held.last), evidence).await?;",
+             ("let envelope = self.prepare_terminal_at(version, crate::terminal::drop_seal(crate::Lsn(0)), evidence).await?;",)),
+        ):
+            self.check_rejected_replacements("seal-evidence", law, original, mutants)
+
+    def test_a_terminal_seal_freezes_the_decided_deadline_roots(self):
+        for law, original, mutants in (
+            ("the frozen row deadline root is written by the terminal head CAS",
+             "annex.retained_deadline_slots = roots.slots;",
+             ("",)),
+            ("the frozen row deadline root is written by the terminal head CAS",
+             "annex.row_deadlines = RowDeadlineRoots { slots: None, fired: roots.fired };",
+             ("annex.row_deadlines = RowDeadlineRoots { slots: None, fired: None };", "",)),
+        ):
+            self.check_rejected_replacements("row-deadline-head", law, original, mutants)

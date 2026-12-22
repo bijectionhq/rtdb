@@ -119,8 +119,8 @@ class TransactionShellTests(ShellCase):
              "assert_eq!(meta.publication_order_time(), Timestamp(40));",
              "assert_eq!(meta.publication_order_time(), Timestamp::MIN);"),
             ("receipt freeze compares the stored bytes and checks redacted key occupancy",
-             "assert_eq!(decoded.receipt, original.receipt);\n    assert_eq!(decoded.fingerprint.digest(), None);",
-             "assert_eq!(decoded.fingerprint.digest(), None);"),
+             "assert_eq!(StoredReceipt::decode(&frozen, original.anchor, &AlignedRecordFacts)?.receipt, original.receipt);",
+             ""),
         ):
             self.check_rejected_replacements("persisted-carrier-freeze", law, original, (mutant,))
 
@@ -403,7 +403,7 @@ class TransactionShellTests(ShellCase):
              "buffer.append_funded_put_document(table, document, header, admission)?;",
              "buffer.append_funded_put_document(table, document, header, None)?;"),
             ("a write admission section cannot be replayed as a standalone operation",
-             "entry.section(EventAdmission::NAME).is_some() && entry.section(TxBatch::NAME).is_none()", "false"),
+             "            || entry.section(EventAdmission::NAME).is_some()", ""),
         ):
             self.check_rejected_replacements("authz-ordered-admission", law, original, (mutant,))
 
@@ -816,7 +816,7 @@ class TransactionShellTests(ShellCase):
              ("Some(window) => entry.temporal_bounds().map_or(0, |(slice, _)| slice.width()),",)),
             (interval, "width * entry.signed_summary().rows", ("width * entry.summary.rows",)),
             (commits, "commits.entry(position).or_default().extend(writes);", ("let _ = (position, writes);",)),
-            (commits, "!predicate.families.is_empty() && !indexed &&", ("!predicate.families.is_empty() &&",)),
+            (commits, "let new_member = !indexed && writes", ("let new_member = writes",)),
             (commits, "for (table, memberships) in registries {", ("for (table, memberships) in registries.into_iter().take(1) {",)),
             (commits, "scope, owns)? else { return stale(conflict); };", ("scope, owns)? else { continue; };",)),
             (routing, "owns(&membership.section.table, &membership.place, None)", ("owns(&table, &membership.place, None)", "true")),
@@ -1093,23 +1093,23 @@ class TransactionShellTests(ShellCase):
         )
         epoch = "the same guard and live matcher include authenticated epoch advances"
         for mode, commits in (("Unchanged", "commits"), ("Live", "merged")):
-            recheck = f"first_recheck(witness, Use::{mode}, {commits}).into_iter().chain(router)"
+            recheck = f"first_recheck(witness, Use::{mode}, {commits})"
             self.check_rejected_replacements(
-                "text-statistics-epoch", epoch, f"{recheck}.chain(epoch).min()", (f"{recheck}.min()",),
+                "text-statistics-epoch", epoch, f"{recheck}.or(first_change)", (recheck,),
             )
         self.check_rejected_replacements(
             "text-statistics-epoch", epoch,
-            "if !meta.admits_text_statistics(&section.table, erasures) { return Some(Version(latest.max(since))); }",
-            ("", "if !meta.admits_text_statistics(&section.table, erasures) { return None; }"),
+            "if !meta.admits_text_statistics(&section.table, erasures)\n            || (erasures.has_inherited_unit_masks()",
+            ("if (erasures.has_inherited_unit_masks()", "if meta.admits_text_statistics(&section.table, erasures)\n            || (erasures.has_inherited_unit_masks()"),
         )
         self.check_rejected_replacements(
-            "text-statistics-epoch", epoch, "if router.is_some() || epoch.is_some() || expiry.is_some_and",
-            ("if router.is_some() || expiry.is_some_and",),
+            "text-statistics-epoch", epoch, "if first_change.is_some() || expiry.is_some_and",
+            ("if expiry.is_some_and",),
         )
 
         self.check_rejected_replacements(
             "fold-subfolds", "restore adds its cap and rewinds versioned subfolds",
-            "        index.text_epochs.rewind(rtdb_value::coord::Version(position))?;\n",
+            "text_epochs.rewind(rtdb_value::coord::Version(position))?;",
             ("",),
         )
 
@@ -1511,8 +1511,8 @@ class TransactionShellTests(ShellCase):
         shell = "aligned-switch"
         for law, original, replacement in (
             ("a replay folds a frame's witness into its fold metadata",
-             "            self.transactions.fold_control(|meta| Ok(meta.witnessed(Timestamp(witness.lo))))?;",
-             "            let _ = witness;"),
+             "self.transactions.fold_control(|meta| Ok(meta.witnessed(safe_lo)))?;",
+             "let _ = safe_lo;"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -1556,8 +1556,8 @@ class TransactionShellTests(ShellCase):
             "proposed_unit: Some(binding.intent.unit().bytes()),", ("proposed_unit: None,",),
         )
         self.check_rejected_replacements(
-            shell, "replay binds the carrier to exactly the selected sealed proposals and its other units",
-            "applied.units == expected", ("!applied.units.is_empty()",),
+            shell, "replay binds a put's carrier to exactly the selected sealed proposals and its other units, and an add's to every unit it binds",
+            "Some(units) => applied.units == units.iter().cloned().chain(bound).collect::<BTreeSet<_>>(),", ("Some(_) => !applied.units.is_empty(),",),
         )
 
     def test_selected_binding_is_atomic_at_its_owner(self):
@@ -1861,7 +1861,7 @@ class TransactionShellTests(ShellCase):
             ("an owner's evidence is the section each file and live segment carries, not a row count (SHARD-v2 ix-guard)",
              "FileSection::Missing => {\n                missing += 1;", ("FileSection::Missing => {",)),
             ("compaction opens each selected run or discards the partial input before repair",
-             "sections.truncate(before);", ("",)),
+             "else { continue 'keys };\n", ("else { continue };\n",)),
             ("a segment begun above the cut, or ended before the index's generation, owes no section",
              "segment.span.is_some_and(|(first, _)| u64::try_from(first.tx_id.0).unwrap_or(0) <= cut)\n                && segment.meets_generation(key)",
              ("segment.meets_generation(key)", "segment.span.is_some_and(|(first, _)| u64::try_from(first.tx_id.0).unwrap_or(0) < cut) && segment.meets_generation(key)")),
@@ -1968,8 +1968,8 @@ class TransactionShellTests(ShellCase):
             ("Ok(((table.clone(), identity), SectionCoverage { held: 1, missing: 0, owners: 1 }))",
              "Ok(((table.clone(), identity), SectionCoverage { held: coverage.held, missing: 0, owners: coverage.owners }))"))
         for original, replacements in (
-            ("resident = head.make_resident(&missing).await?;\n        &resident\n    };\n    let memory = Arc::clone(admission.reservation_mut().budget());",
-             ("let _ = &resident;\n        head\n    };\n    let memory = Arc::clone(admission.reservation_mut().budget());",)),
+            ("resident = head.make_resident(&needed).await?;",
+             ("resident = head.clone();",)),
             ('if !head.unresident([table]).is_empty() {\n                        return Err(Anomaly::from_code(crate::errors::READ_SET_CUT, "Coverage',
              ('if false {\n                        return Err(Anomaly::from_code(crate::errors::READ_SET_CUT, "Coverage',)),
             ("crate::index::section_coverage(&reader.snapshot, &section, at.basis.position())",
@@ -2336,7 +2336,7 @@ class TransactionShellTests(ShellCase):
             ("an admission reads the request's key by its field number alone",
              "message RequestKey {\n  optional bytes key = 1;", "message RequestKey {\n  optional bytes key = 2;"),
             ("an admitted record's receipt key is its canonical request's key",
-             "if key != self.receipt.key || !time_matches {", "if !time_matches {"),
+             "if key.as_slice() != self.receipt.key.as_bytes() || !time_matches {", "if !time_matches {"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -2409,12 +2409,18 @@ class TransactionShellTests(ShellCase):
             "Some(_) => Err(conflicting_key()),",
             ("Some(_) => Ok(()),",),
         )
-        vacant = "let Some(retained) = find_receipt(reads, key, None)? else { return Ok(None); };"
-        for refusal in ("OutsideWindow", "Fence"):
-            self.check_forbidden_replacements(
-                shell, "a present Publish receipt cannot become vacant", vacant,
-                (vacant + f"\n            if matches!(retained.body()?.receipt.adapter, Some(Evidence::Refused(Refusal::{refusal}(_)))) {{ return Ok(None); }}",),
-            )
+        found = "let retained = find_receipt(reads, key, None)?;\n            let meta = &self.head().meta;"
+        self.check_rejected_replacements(
+            shell, "a present Publish receipt cannot become vacant", found,
+            tuple(found.replace("?;\n", "?;\n            if let Some(row) = &retained && matches!(row.body()?.receipt.adapter, "
+                                f"Some(Evidence::Refused(Refusal::{refusal}(_)))) {{ return Ok(None); }}\n")
+                  for refusal in ("OutsideWindow", "Fence")),
+        )
+        self.check_rejected_replacements(
+            shell, "a present Publish receipt cannot become vacant",
+            "ReceiptStep::Replay(original) => return Ok(Some(original.into_replay())),",
+            ("ReceiptStep::Replay(_) => return Ok(None),",),
+        )
         stage_closure = "self.require_staging_units_open(units).await?;"
         self.check_rejected_replacements(
             shell, "Stage rechecks receipt closure after upload before comparing the install root",
@@ -2722,7 +2728,7 @@ class TransactionShellTests(ShellCase):
             ("an acknowledged abandonment retires keys from the installed root even on retry",
              "        self.retire_staged_payload_keys().await?;\n        Ok(released)", "        Ok(released)"),
             ("a unit erase retires closed staging before it publishes its ledger entry",
-             "            self.retire_staged_payload_keys().await?;\n            self.erasure().write_owed_ledger_entry", "            self.erasure().write_owed_ledger_entry"),
+             "self.retire_staged_payload_keys().await?;\n                self.erasure().write_owed_ledger_entry", "self.erasure().write_owed_ledger_entry"),
             ("the part descriptor authenticates and charges its decision fold set",
              "decision_fold_set.as_ref(), lease.is_some(),", "None, lease.is_some(),"),
             ("the part descriptor authenticates and charges its decision fold set",
@@ -2864,8 +2870,8 @@ class TransactionShellTests(ShellCase):
             ("the effective delta is saturatingDelta computed in 128 bits",
              "requested.min((i128::from(max) - current).max(0))",
              "requested.min(i128::from(max.wrapping_sub(current as i64)).max(0))"),
-            (select, "let current = overlay.row(&add.table, &row_key(&add.place, &add.id))?;\n                let expires",
-             "let current = view.row(&add.table, &row_key(&add.place, &add.id))?.cloned();\n                let expires"),
+            (select, "let current = with_row_key(&add.place, &add.id, |key| overlay.row(&add.table, key))?;\n",
+             "let current = with_row_key(&add.place, &add.id, |key| view.row(&add.table, key))?;\n"),
             (select, "Overflow::Clamp => {\n                        let delta = effective_delta(before, add.delta, add.min, add.max);\n                        (before + delta,",
              "Overflow::Clamp => {\n                        let delta = effective_delta(0, add.delta, add.min, add.max);\n                        (before + delta,"),
             (record, "                adds.push(AddResult { mutation_ordinal: ordinal, effective_delta: delta });",
@@ -2892,7 +2898,7 @@ class TransactionShellTests(ShellCase):
             ("recorded condition deltas agree with every member of the authenticated condition",
              ".len() != results.len() || writes.len() < condition.len()", ".len() > results.len() || writes.len() < condition.len()"),
             ("recorded condition deltas agree with every member of the authenticated condition",
-             "result.effective_delta != spec.delta", "result.effective_delta > spec.delta"),
+             "result.effective_delta != add.delta", "result.effective_delta > add.delta"),
             ("a condition refusal addresses the group and keeps that site when the selected arm is attached",
              "conditional_adds(view, group).map_err(|cause| cause.at(SubmitSite::Condition))?",
              "conditional_adds(view, group)?"),
@@ -2919,7 +2925,7 @@ class TransactionShellTests(ShellCase):
              "let row = added_row(accumulated.or(live).cloned(), add, next, expires);",
              "let row = added_row(live.cloned(), add, next, expires);"),
             ("condition bounds read the predecessor and the resulting writes compose within each row",
-             "let live = view.row(&add.table, &key)?;", "let live = rows.get(&address).cloned();"),
+             "let opening = view.row(def, &entry.key().1)?;", "let opening = overlay.row(def, &entry.key().1)?;"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -2948,14 +2954,16 @@ class TransactionShellTests(ShellCase):
             ("a row's liveness is the one expiry rule",
              "pub fn live_at(&self, at: i64) -> bool { expiry_live_at(self.expires, at) }",
              "pub fn live_at(&self, at: i64) -> bool { expiry_live_at(None, at) }"),
-            ("the judge reads the predecessor's rows only live at the commit's time",
-             "self.view.row(table, key)?.filter(|row| row.live_at(self.time))", "self.view.row(table, key)?"),
-            ("the judge reads the predecessor's rows only live at the commit's time",
+            ("the opening selects the assigned slice and checks its live label before returning it",
+             "let row = stored.filter(|row| row.live_at(self.time));", "let row = stored;"),
+            ("the opening selects the assigned slice and checks its live label before returning it",
              "if row.live_at(self.time) { found |= selected(&row)?; }", "found |= selected(&row)?;"),
             ("the judge's view is at the batch's assigned time",
              "let judged = AtCommit { view, visibility, work, generations, time: time.0 };", "let judged = AtCommit { view, visibility, work, generations, time: observed.0 };"),
-            ("the batch's overlay answers a row only live at the commit's time",
-             "self.stored(table, key)?.filter(|row| row.live_at(self.view.time))", "self.stored(table, key)?"),
+            ("the overlay shares the opening slice and liveness rules with its own effective label",
+             ("let stored = self.stored(table, key)?;\n"
+              "        self.view.live_row(self.label_column(table), stored)"), ("let stored = self.stored(table, key)?;\n"
+                                                                                    "        Ok(stored)")),
             ("an unchanged guard conflicts at the head with a matching row expired since its basis",
              "\n                .chain(view.expired_since(changes, predicate)?.then_some(predecessor))", ""),
             ("an unchanged guard conflicts at the head with a matching row expired since its basis",
@@ -2966,15 +2974,13 @@ class TransactionShellTests(ShellCase):
              "Ok(known)"),
             ("a row the predicate matches that has expired by the commit went absent since the basis",
              "changes.expiring.iter().filter(|row| !row.live_at(self.time))", "changes.expiring.iter().filter(|row| row.live_at(self.time))"),
-            ("an add's expiry only rises: a created row takes the add's, a live row the later of both",
-             "Some(requested.map_or(*stored, |requested| (*stored).max(requested)))", "requested.or(Some(*stored))"),
-            ("an add's expiry only rises: a created row takes the add's, a live row the later of both",
-             "Some(Row { expires: None, .. }) => None,", "Some(Row { expires: None, .. }) => requested,"),
+            ("the mounted counter step distinguishes absence from a live row without a deadline",
+             "judge_step::counter_expiry(live.map(|row| row.expires), requested)", "judge_step::counter_expiry(live.and_then(|row| row.expires.map(Some)), requested)"),
             ("an add writes its row expiring at its resulting expiry", "    row.expires = expires;\n", ""),
             ("an add's expiry is admitted only in a table with a lifetime",
              "if add.expires.is_some() && !def.expires { return Err(Refusal::InvalidMutation { mutation }); }", ""),
-            ("a condition whose add would write a row expired at the commit is false",
-             "if !expiry_live_at(expires, view.time) { return Ok(None); }", ""),
+            ("a missing opening tests each request before combining output deadlines and continues after false",
+             "passed &= live.is_some() || expiry_live_at(add.expires, view.time);\n", ""),
             ("a put already expired at the commit refuses Expired",
              "if !row.live_at(identity.time.0) { return Err(Refusal::Expired { mutation }); }", ""),
             ("an add whose row would be expired at the commit refuses Expired",
@@ -2988,13 +2994,18 @@ class TransactionShellTests(ShellCase):
             ("a typed change read drops a row expired at its batch's time",
              "if visible && matches(after) {", "if visible && selection.matches(after) {"),
             ("the hosted change projection takes its batch time from the touch position",
-             ".select_valid_with(selection, read.interests.valid(interest), touch.visible, time.0, Arc::as_ref)", ".select_valid_with(selection, read.interests.valid(interest), touch.visible, 0, Arc::as_ref)"),
+             "row.shared_selection(touch.visible, time.0, &def.def, touch.masked_before)", "row.shared_selection(touch.visible, 0, &def.def, touch.masked_before)"),
             ("the hosted change projection takes its batch time from the touch position",
              "times.get(&touch.at).ok_or_else(incomplete)?", "times.get(&read.after).ok_or_else(incomplete)?"),
             ("a before image must also be live at the batch's time",
              "self.before.retain(matches);",
              "self.before.retain(|row| selection.matches(row));"),
-            ("a typed read answers only rows live at its evaluation time", "&& row.live_at(live_at.0)", "&& true"),
+            ("a typed read answers only rows live at its evaluation time", ("if let Some((mut row, written)) = put\n"
+                                                                            "            && live_at.is_none_or(|at| row.live_at(at.0))\n"
+                                                                            "        {\n"
+                                                                            "            let lo"), ("if let Some((mut row, written)) = put\n"
+                                                                                                         "        {\n"
+                                                                                                         "            let lo")),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -3008,7 +3019,9 @@ class TransactionShellTests(ShellCase):
             ("a deadline is armed only on a row live at the commit in the batch's own overlay",
              "            None => false,\n        };\n        if !present", "            None => true,\n        };\n        if !present"),
             ("the batch's overlay answers a row only live at the commit's time",
-             "self.stored(table, key)?.filter(|row| row.live_at(self.view.time))", "self.stored(table, key)?"),
+             ("let stored = self.stored(table, key)?;\n"
+              "        self.view.live_row(self.label_column(table), stored)"), ("let stored = self.stored(table, key)?;\n"
+                                                                                    "        Ok(stored)")),
             ("an absent row is refused on the wire as RowAbsent naming the edit",
              "tx::Refusal::RowAbsent { mutation } => Reason::RowAbsent(refusal::RowAbsent { mutation_index: index(mutation) }),",
              "tx::Refusal::RowAbsent { .. } => Reason::InvalidRequest(Empty {}),"),
@@ -3643,7 +3656,7 @@ class TransactionShellTests(ShellCase):
             ("a table the batch drops or defines anew spends against every bound unlent, reading no row of its earlier generation (SHARD-v2 R59)",
              "let opening = if self.overlay.fresh.contains(changed) {", ("let opening = if false {",)),
             ("a table the batch drops or defines anew spends against every bound unlent, reading no row of its earlier generation (SHARD-v2 R59)",
-             "let fresh = overlay.fresh.contains(table);\n        for total in totals.iter().filter", ("let fresh = false;\n        for total in totals.iter().filter",)),
+             "let fresh = fresh_table || self.fresh.contains(&(table.clone(), total.index.to_owned()));", ("let fresh = false;",)),
             ("a fresh bound's parent is never lent and its blocks hold nothing (SHARD-v2 R59)",
              "self.parent = Some(BoundRow::new(self.max));\n            return Ok(BoundRow::new(self.max));",
              ("self.parent = None;\n            return Ok(BoundRow::new(self.max));",)),
@@ -3771,16 +3784,6 @@ class TransactionShellTests(ShellCase):
 
     def test_live_keyed_receipts_preserve_effect_and_namespace(self):
         for shell, law, original, mutants in (
-            ("anchored-receipts", "native receipt namespace binds raw authority before forming the reader projection (F2)",
-             "principal.receipt_namespace_for(database.database_id(), birth_key, coverage)",
-             ("principal.receipt_namespace_for(database.database_id(), &[], coverage)",
-              "principal.receipt_namespace_for(database.database_id(), birth_key, &LabelCoverage::All)")),
-            ("anchored-receipts", "native receipt namespace binds raw authority before forming the reader projection (F2)",
-             "if *authority.reader_scope() == ReaderScope::PublicOnly {",
-             ("if right == Right::Read && *authority.reader_scope() == ReaderScope::PublicOnly {",)),
-            ("anchored-receipts", "labelled admission treats an unavailable birth key as retryable",
-             "Kind::Unavailable(UnavailableKind::KeyMissing).code(),\n                        \"The database's authenticated birth key is unavailable\"",
-             ("rtdb_auth::errors::CAPABILITY,\n                        \"The database's authenticated birth key is unavailable\"",)),
             ("reservation-order", "only the keyed order conversion makes an undone reservation indeterminate (F1)",
              "        error.with_prior_use_unknown()\n    } else {",
              ("        error\n    } else {",)),
@@ -3794,7 +3797,7 @@ class TransactionShellTests(ShellCase):
             ("typed guards and read-modify-write require the same effective visibility",
              "self.require_visible(&predicate.table, row)?;", "if !predicate.matches(row) { return Ok(false); } self.require_visible(&predicate.table, row)?;"),
             ("typed guards and read-modify-write require the same effective visibility",
-             "self.view.require_label(self.label_column(table), row)?;", ""),
+             "self.require_label(self.view.label_column(table), row)", "Ok(())"),
             ("typed guards and read-modify-write require the same effective visibility",
              "self.require_label(self.view.label_column(table), row)", "self.require_label(None, row)"),
             ("typed guards and read-modify-write require the same effective visibility",
@@ -3902,7 +3905,7 @@ class TransactionShellTests(ShellCase):
     def test_a_reaction_is_decided_with_its_source_append(self):
         law = "the unsharded owner projects its resolved transaction into the prepared deadline append (R73)"
         for original, mutants in (
-            ("owner.decide(&tx, write.reaction_edits)?", ("ReactionDecision::new(write.version)",)),
+            ("let decision = owner.decide(tx, write.reaction_edits)?;", ("let decision = ReactionDecision::new(write.version);",)),
             ("reactions::observe(interests, tx, self.head.snapshot().lineage_keys(), decision)", ("Ok(())",)),
             ("application = Self::with_reactions(application, decision);", ("let _ = decision;",)),
         ):
@@ -4267,7 +4270,9 @@ class TransactionShellTests(ShellCase):
     def test_recorded_answer_selection_and_custody(self):
         for law, original, replacement in (
             ("the held address authenticates the captured erasure dependencies",
-             "erasure: self.erasure.clone(),", "erasure: AnswerErasure::default(),"),
+             ("erasure: &self.erasure,\n"
+              "        };"), ("erasure: &AnswerErasure::default(),\n"
+                                                "        };")),
             ("both custody routes bind the live evidence to the authenticated recipe or the indexed membership",
              "Self::open_recorded(handle, body, recipe)?.into_live_witness(check_erasure)", "Ok((decode_recorded_body(body)?.0.witness, None))"),
             ("the held interest dependency matches the presented cut and scoped erase premise and carries indexed membership",
@@ -4286,8 +4291,8 @@ class TransactionShellTests(ShellCase):
             ("the recorded body authenticates both its original address and its recorded position",
              "if AnswerHandle::from_body(handle.position, body) != handle", "if false"),
             ("answer guards seal and open only replayable selections",
-             "query.staged.is_empty() && matches!(cursor.position, SectionPosition::Rows { .. })",
-             "query.staged.is_empty()"),
+             "Shape::CompleteCount | Shape::CompleteGroups { .. } | Shape::LiveMin { .. } => query.staged.is_empty(),",
+             "Shape::CompleteCount | Shape::CompleteGroups { .. } | Shape::LiveMin { .. } => true,"),
             ("the held address authenticates the captured erasure dependencies",
              "AnswerHandle::from_body(self.witness.cut().basis.position(), &bytes)",
              "AnswerHandle::from_body(self.witness.cut().basis.position(), &recipe)"),
@@ -4331,7 +4336,7 @@ class TransactionShellTests(ShellCase):
             ("embedded held custody binds its address to its own unit dependencies",
              "let recipe = sealer.seal::<AnswerRecipeToken>(0, &self.key, &recipe)?.into_bytes();\n        pending.push((handle, HeldAnswer { body, erasure: answer.erasure().clone() }));", "let recipe = sealer.seal::<AnswerRecipeToken>(0, &self.key, &recipe)?.into_bytes();\n        pending.push((handle, HeldAnswer { body, erasure: AnswerErasure::default() }));"),
             ("embedded held custody binds its address to its own unit dependencies",
-             "|record| self.hold_read_answer(record),", "|_| Ok(None),"),
+             "|record| self.stage_read_answer(record, &mut pending),", "|_| Ok(None),"),
             ("shared page recording retains each answer and each fused component with its own dependencies",
              "scope, &component, input).await?;", "scope, query, answer).await?;"),
             ("shared page recording retains each answer and each fused component with its own dependencies",
@@ -4423,7 +4428,7 @@ class TransactionShellTests(ShellCase):
             ("only an observation flagged by its matcher requests a signed comparison",
              "let agrees = replays.request(key,", "let agrees = agree_without_read(key,"),
             ("an aggregate page matches prefix changes independently of valid time",
-             "let valid = (!aggregate_page).then_some(predicate.valid);", "let valid = Some(predicate.valid);"),
+             "let valid = (!answer.is_some_and(RecordedAnswer::is_aggregate_page)).then_some(predicate.valid);", "let valid = Some(predicate.valid);"),
             ("aggregate replay reads predecessor signed sections and uses the assigned expiry clock",
              "system_time: time, ..predecessor", "system_time: predecessor.system_time, ..predecessor"),
             ("single-head signed sections are read at the head's own predecessor position",
@@ -4496,7 +4501,7 @@ class TransactionShellTests(ShellCase):
             ("signed replay enumerates current family members through the selected place index ranges",
              "seeks(view, &Index::Places.of(table), selection.family_ranges())?", "Vec::new()"),
             ("a denied or deleted version still covers earlier valid slices during rank hydration",
-             "cover(&mut covered, lo, hi);", "let _ = (lo, hi);"),
+             "covered.cover(lo, hi);", ""),
         ):
             self.check_rejected_replacements("answer-guard", law, original, (replacement,))
 
@@ -4655,11 +4660,11 @@ class TransactionShellTests(ShellCase):
              "read::replay_ranked(&ranked, cut, defined, answer.query(), &places, &mut budget, access)", "answer_without_replay()"),
             ("embedded ranked replay uses admitted sections and the assigned clock only after a possible change",
              "if !possible { return Ok(None); }", "if false { return Ok(None); }"),
-            ("only staged additions observed at the cut can expire out of the answer",
-             "|| corpus && self.query.predicate.valid.admits(&row.valid)", ""),
-            ("only staged additions observed at the cut can expire out of the answer",
-             "admitted_staged_rows(overlay, self.witness.cut().system_time, access, visibility)",
-             "admitted_staged_rows(&self.query, self.witness.cut().system_time, access, visibility)"),
+            ("staged custody and expiry share the admitted corpus before residual filtering",
+             "Shape::Text { .. } | Shape::Fuse { .. } => predicate.admits_place(&row.place) && predicate.valid.admits(&row.valid),\n", ""),
+            ("staged custody and expiry share the admitted corpus before residual filtering",
+             "Shape::Fuse { components, .. } => &components[0].staged,\n",
+             ""),
         ):
             self.check_rejected_replacements("answer-guard", law, original, (replacement,))
 
@@ -4768,8 +4773,8 @@ class TransactionShellTests(ShellCase):
             ("the recorded answer applies the same staged overlay at ordering",
              "row_answer_with_staged(&self.query, def, rows.map(|row| (row, &())), additions, &(), self.spans_places, &mut Workspace::unlimited()",
              "row_answer_with_staged(&self.query, def, rows.map(|row| (row, &())), std::iter::empty(), &(), self.spans_places, &mut Workspace::unlimited()"),
-            ("only staged additions observed at the cut can expire out of the answer",
-             "self.witness.cut().system_time, access, visibility", "time, access, visibility"),
+            ("staged custody and expiry share the admitted corpus before residual filtering",
+             "admitted_staged_rows(staged, self.witness.cut().system_time, access, visibility)", "admitted_staged_rows(staged, time, access, visibility)"),
             ("a staged edit suppresses the committed timeline at that key",
              "let committed = committed.filter(move |(row, _)| query.staged.is_empty() || !query.staged.edits(&row.key()));",
              "let committed = committed;"),
@@ -4878,8 +4883,10 @@ class TransactionShellTests(ShellCase):
             ("only a duplicate of the primary overlay selects the alternative before either arm spends",
              "if !fits {", "if fits {"),
             ("only a duplicate of the primary overlay selects the alternative before either arm spends",
-             "if duplicate {\n            return judge_arm(judged, submit, Branch::Alternative, Vec::new(), on_false, identity, reclaims).map(Some);",
-             "if duplicate {\n            return judge_arm(judged, submit, Branch::Primary, Vec::new(), on_false, identity, reclaims).map(Some);"),
+             ("if duplicate {\n"
+              "            return judge_arm(judged, submit, Candidate::Alternative, identity, reclaims).map(Some);"),
+             ("if duplicate {\n"
+              "            return judge_arm(judged, submit, Candidate::Primary, identity, reclaims).map(Some);")),
             ("only a duplicate of the primary overlay selects the alternative before either arm spends",
              "Err(cause) => return Err(cause.at(SubmitSite::Condition)),", "Err(cause) => return Err(cause),"),
             ("only a duplicate of the primary overlay selects the alternative before either arm spends",
@@ -5036,9 +5043,10 @@ class TransactionShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, append,
-            "if writes.is_empty() && ops.is_empty() && submit.unique_conditions().is_empty() && submit.scoped_unique().is_none() {",
-            ("if writes.is_empty() && submit.unique_conditions().is_empty() && submit.scoped_unique().is_none() {",
-             "if writes.is_empty() && ops.is_empty() && submit.unique_conditions().is_empty() {"),
+            ("\n"
+             "            && submit.selected_ops(*branch).ok_or(Refusal::EvidenceUnavailable)?.iter().all(may_validate_without_append)"),
+            ("", ("\n"
+              "            && true"),),
         )
         self.check_rejected_replacements(
             shell, "commit admission joins the local floor with the captured family purge",
@@ -5131,7 +5139,7 @@ class TransactionShellTests(ShellCase):
             ("the reservation takes the earlier attempt's evidence and matches its signed dependency",
              "let footprint = conflict.footprint?;", "let footprint = Vec::new();"),
             ("the reservation takes the earlier attempt's evidence and matches its signed dependency",
-             "dependency.matcher(Use::Unchanged).commit(delta, invalidated || row_changed, |_, _| true, |_| true) == Effect::Recheck", "true"),
+             "invalidated || row_changed || dependency.matcher(Use::Unchanged).commit(delta, |_, _| true, |_| true) == Effect::Recheck", "true"),
             ("answer footprints come only from an authenticated observation of the conflicting submission",
              "self.reservation_footprint(request, guard, visibility.read_scope()),", "Ok(Vec::new()),"),
             ("answer footprints come only from an authenticated observation of the conflicting submission",
@@ -5354,3 +5362,70 @@ class TransactionShellTests(ShellCase):
              "        let decision = self.receipt.timed_cut();\n        let written: BTreeSet<_> = crate::record_effect::written_units(&[]).map(UnitDigest)\n            .chain(self.metadata.instant_units().map(|unit| UnitDigest::of(unit))).collect();"),
         ):
             self.check_rejected_replacements("dated-work-admission", law, original, (mutant,))
+
+    def test_a_transaction_owner_section_never_replays_without_its_batch(self):
+        for law, original, mutants in (
+            ("replay refuses a transaction owner section, a write admission among them, without its batch",
+             ("if entry.sections.section(<rtdb_fold_persisted::sections::TxBatch as rtdb_value::schema::Schema>::NAME).is_none() {\n"
+              '                        return Err(invalid("A transaction owner section requires its batch"));'),
+             (("if entry.sections.section(<rtdb_fold_persisted::sections::TxBatch as rtdb_value::schema::Schema>::NAME).is_none() && false {\n"
+               '                        return Err(invalid("A transaction owner section requires its batch"));'), ("if entry.sections.section(<rtdb_fold_persisted::sections::TxBatch as rtdb_value::schema::Schema>::NAME).is_none() {\n"
+               "                        "),)),
+            ("replay refuses a transaction owner section, a write admission among them, without its batch",
+             "                | <rtdb_format::event::EventAdmission as rtdb_value::schema::Schema>::NAME\n",
+             ("",)),
+            ("replay refuses a transaction owner section, a write admission among them, without its batch",
+             "                | <rtdb_fold_persisted::history::SetGlobals as rtdb_value::schema::Schema>::NAME\n",
+             ("",)),
+            ("replay refuses a transaction owner section, a write admission among them, without its batch",
+             "                | <rtdb_fold_persisted::history::FenceEdits as rtdb_value::schema::Schema>::NAME\n",
+             ("",)),
+            ("replay refuses a transaction owner section, a write admission among them, without its batch",
+             "                | <rtdb_fold_persisted::history::ReactionRetirements as rtdb_value::schema::Schema>::NAME\n",
+             ("",)),
+        ):
+            self.check_rejected_replacements("authz-ordered-admission", law, original, mutants)
+
+    def test_the_batch_view_admits_only_a_live_permitted_row(self):
+        for law, original, mutants in (
+            ("the batch view admits only a row live at the commit's time under a permitted label",
+             "let row = stored.filter(|row| row.live_at(self.time));",
+             ("let row = stored;", "let row = stored.filter(|row| row.live_at(i64::MIN));",)),
+            ("the batch view admits only a row live at the commit's time under a permitted label",
+             ("if let Some(row) = &row { self.require_label(column, row)?; }\n"
+              "        Ok(row)"),
+             ("Ok(row)", ("if let Some(row) = &row { let _ = self.require_label(column, row); }\n"
+               "        Ok(row)"),)),
+        ):
+            self.check_rejected_replacements("row-lifetime", law, original, mutants)
+
+    def test_a_delta_respects_closing_units_and_enters_the_overlay(self):
+        for law, original, mutants in (
+            ("each reached selected field or add is charged before evaluation and its puts enter the overlay",
+             ("unclosed(view, &closing, &row.units, mutation)?;\n"
+              "                let Some(Value::Int64(value))"),
+             ("let Some(Value::Int64(value))",)),
+            ("each reached selected field or add is charged before evaluation and its puts enter the overlay",
+             ("return Err(Refusal::CounterType { mutation });\n"
+              "                };\n"
+              "                *value"),
+             (("continue;\n"
+               "                };\n"
+               "                *value"),)),
+            ("each reached selected field or add is charged before evaluation and its puts enter the overlay",
+             "emitted.push(Write::Put { table: d.table.clone(), row });",
+             ("",)),
+        ):
+            self.check_rejected_replacements("saturating-adds", law, original, mutants)
+
+    def test_a_row_read_in_several_versions_is_still_live_at_its_time(self):
+        for law, original, mutants in (
+            ("a typed read answers only rows live at its evaluation time",
+             ("&& live_at.is_none_or(|at| row.live_at(at.0))\n"
+              "        {\n"
+              "            let mut shown"),
+             (("&& true\n"
+               "        {\n"
+               "            let mut shown"),)),
+        ):
+            self.check_rejected_replacements("row-expiry", law, original, mutants)

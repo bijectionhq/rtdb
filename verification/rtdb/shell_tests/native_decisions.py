@@ -239,7 +239,7 @@ class NativeDecisions(ShellCase):
              "check_slot(cut, adapter, &request.key).and_then", "Ok(()).and_then"),
             ("receipt history includes sought rows", "self.ranges.iter().chain(&self.seeks)", "self.ranges.iter()"),
             ("unread receipt is a miss in the read set",
-             ".map(ReceiptRead::visible).ok_or_else(miss)", ".map(ReceiptRead::visible).or(Some(None)).ok_or_else(miss)"),
+             ".map_err(|(anchor, namespace, key)| ReadKey::Receipt { anchor, namespace, key })?;", ".unwrap_or_default();"),
             ("the publication row carries the bound units", "tx.bind_receipt_units(set)?;", ""),
             ("receipt closure uses the recorded position",
              "masks.closes_dependency(&unit.0, recorded)", "masks.closes_dependency(&unit.0, 0)"),

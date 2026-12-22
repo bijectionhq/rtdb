@@ -430,11 +430,6 @@ impl CatalogTrie {
         self.owned.as_ref().is_none_or(|owned| owned.holds(Cell::At(iid.cell())))
     }
 
-    /// Whether the file's published statistics answer for its rows (SHARD-v2 R60 P1 §5): not for a masked file, whose
-    /// page, leaf, `FileMeta` and descriptor statistics (row counts, min and max, temporal summaries, sketches, text
-    /// statistics) count rows outside its mask. They may still prune, since a bound over more rows bounds fewer.
-    pub fn answers_from_metadata(&self) -> bool { self.owned.is_none() }
-
     /// Whether the file may hold rows of a position in the nonempty interval `(after, upper]`.
     pub fn covers(&self, after: Version, upper: Version) -> bool {
         after < upper && self.key.through() > after && self.first.is_none_or(|first| first <= upper)

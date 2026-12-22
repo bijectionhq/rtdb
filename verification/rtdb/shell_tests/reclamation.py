@@ -138,9 +138,11 @@ class ReclamationShellTests(ShellCase):
         law = "the raw scan skips shared objects and the subtree scan checks each overlaid view"
         self.check_rejected_replacements(
             "page-successors", law,
-            "if !scope.may_puncture(&key) { continue; }\n                        let source = sources.bind(file.source_catalog)?;",
-            ("let source = sources.bind(file.source_catalog)?;",
-             "if !scope.may_puncture(&key) { continue; }\n                        let source = sources.bind(catalog.database_id())?;"),
+            ("if scope.may_puncture(&key) {\n"
+             "                            let source = sources.bind(file.source_catalog)?;"),
+            (("{\n"
+              "                            let source = sources.bind(file.source_catalog)?;"), ("if scope.may_puncture(&key) {\n"
+              "                            let source = sources.bind(catalog.database_id())?;"),),
         )
         self.check_rejected_replacements(
             "page-successors", law,
@@ -192,8 +194,8 @@ class ReclamationShellTests(ShellCase):
     def test_reverse_birth_catalogs_gate_collection_and_outside_reads(self):
         for law, original, replacement in (
             ("collection follows both directions only through a sharing birth catalog",
-             "if !self.seen.contains(&child) && edges.shares(root, wanted).await? {\n                self.pending.push(child);\n            }",
-             "if !self.seen.contains(&child) { self.pending.push(child); }"),
+             "if !self.seen.contains(&child) && shares_cached(edges, &mut probed, root, wanted).await? {",
+             "if !self.seen.contains(&child) {"),
             ("outside reach follows the same birth catalog tests for the original and its successors",
              "walk.follow(&mut probes, database, &candidates).await?;", ""),
             ("a sharing probe uses the birth catalog and historical erasure successors",
@@ -260,7 +262,7 @@ class ReclamationShellTests(ShellCase):
 
     def test_collection_requires_fresh_reach_before_deletion_or_puncture(self):
         retired = "match family.decide(db, &key, at, &no_claims, false, readers).await? {"
-        disposed = "match family.decide(db_id, &key, None, &no_claims, true, ReachReaders::Any).await? {"
+        disposed = "let decision = match family.decide(db_id, &key, None, &no_claims, true, ReachReaders::Any).await {"
         alias = "if family.reader(db, &named, ReachReaders::Any).await?.is_some() {"
         current = "if let Some(roots) = roots && evidence.roots_reach(roots, key)? {"
         for law, original, replacement in (
@@ -344,8 +346,8 @@ class ReclamationShellTests(ShellCase):
              "for catalog in self.retained_catalogs(&member).await? {", "for catalog in [Arc::clone(&member.catalog)] {"),
             ("the independent audit walks every member's retained catalogs",
              "for catalog in plan.retained_catalogs(member).await? {", "for catalog in [Arc::clone(&member.catalog)] {"),
-            ("the erase walk follows committed child edges once and opens each member catalog",
-             "pending.extend(page.children);", ""),
+            ("the erase walk follows historical edges and opens each unsettled member catalog",
+             "members.extend(member);", ""),
             ("a disposed member uses a checked protected image",
              "self.newest_protected_image(database).await?", "newest_cold(store.as_ref(), database).await?"),
             ("a disposed member uses a checked protected image",
@@ -383,9 +385,10 @@ class ReclamationShellTests(ShellCase):
 
     def test_catalog_membership_keeps_root_pages_files_and_successors_with_staging(self):
         self.check_rejected_replacements(
-            "reverse-birth", "catalog membership includes the pages files and successors of the named root",
-            "if !visit(ObjectKey::new(rtdb_value::object::published_object_key(name)?)?).await? { return Ok(false); }",
-            ("",),
+            "reverse-birth", "catalog membership includes the pages, cold archives, files and successors of the named root",
+            ("while let Some(key) = pages.next().await {\n"
+             "            if !visit(key?).await? { return Ok(false); }"),
+            ("while let Some(key) = pages.next().await {",),
         )
 
     def test_a_purge_receipt_settles_from_durable_records_alone_and_attributes_a_rewrite_once_per_covered_erase(self):
@@ -467,9 +470,8 @@ class ReclamationShellTests(ShellCase):
                 "    ResolveFamily { member: DatabaseId, issuer: DatabaseId, position: u64 },\n    /// The pool's due owner reports a superseded upstream lease that it released.",
             ))
         self.check_forbidden_replacements(shell, law,
-            "        self.arm_after_erase(position).await?;\n        self.publish_mask(&ledger, position).await?;", (
-                "        self.arm_family_resolution(position).await?;\n        self.arm_after_erase(position).await?;\n        self.publish_mask(&ledger, position).await?;",
-            ))
+            "            self.record_owed_entry(&ledger, self.seated_epoch()?, position).await?;\n", (("            self.arm_family_resolution(position).await?;\n"
+                                                                                                                      "            self.record_owed_entry(&ledger, self.seated_epoch()?, position).await?;\n"),))
         self.check_forbidden_replacements(shell, law,
             "    Erasure,\n    /// Collection of retired files (GC by reachability).\n    Collect,", (
                 "    Erasure,\n    ResolveFamily,\n    /// Collection of retired files (GC by reachability).\n    Collect,",
@@ -511,8 +513,8 @@ class ReclamationShellTests(ShellCase):
              ""),
             ("archive retirement applies to birth packs", retired,
              f"{retired}.filter(|pack| !pack.birth)"),
-            ("disposal sweeps the archive under the tombstone", "for key in listed {\n            family.refresh(db_id).await?;",
-             'for key in listed {\n            if ledger_kept && key.as_str().contains("/packs/") { continue; }\n            family.refresh(db_id).await?;'),
+            ("disposal sweeps the archive under the tombstone, after every leased swap claim of it is closed", "if outstanding.values().flatten().any(leased_swap_claim)",
+             "if false"),
             ("orphan collection uses the committed archive floor or disposal", "expired.contains(*key) || family.disposed ||",
              "family.disposed ||"),
             ("orphan collection uses the committed archive floor or disposal",
@@ -583,7 +585,9 @@ class ReclamationShellTests(ShellCase):
             ("metadata adopts the patched block digests without reusing sketches",
              sketches, (sketches.replace("&mut sink", "old_sketches"), sketches.replace("&bytes,", "&[],"))),
             ("metadata adopts the patched block digests without reusing sketches",
-             "let mut sink = rtdb_format::ipc::ArrowFileBuffer::new(memory)?;", ("let mut sink = old_sketches;",)),
+             ("let mut sink = rtdb_format::ipc::ArrowFileBuffer::new(memory)?;\n"
+              "    let digests"), (("let mut sink = previous_sketches;\n"
+                                                                                  "    let digests"),)),
             ("the patch rebuilds metadata over the same blocks and stores only the replacing file",
              "Replacement { file: replacement, overlay }", ("Replacement { file: unfollowed, overlay }",)),
             ("a view replaces metadata and run index from each metadata patch without a dropped list",
@@ -595,7 +599,7 @@ class ReclamationShellTests(ShellCase):
             ("the fresh metadata audit walks every link and checks catalog derived objects over the replaced view",
              "let Some((by, _position)) = condemned_by(&successor.patch) && by == issuer", ("true",)),
             ("the fresh metadata audit walks every link and checks catalog derived objects over the replaced view",
-             "pending.extend(sealed_object(patch.file.metadata.as_ref())?.map(|(key, seal, _)| (key, seal)));", ("",)),
+             "pending.extend(sealed_object(patch.file.metadata.as_ref())?.map(|(key, seal, _)| (key, seal, next.or_else(|| data.clone()), next_sections)));", ("",)),
         ):
             self.check_rejected_replacements("page-successors", law, original, replacements)
 
@@ -725,7 +729,9 @@ class ReclamationShellTests(ShellCase):
         law = "only successful confirmation counts and missing keyrings refuse"
         self.check_rejected_replacements("page-successors", law, "Self::closure_result(ring, result)?.is_some()", ("true",))
         self.check_rejected_replacements("page-successors", law,
-                                         "Err(keyhome::Error::NotFound(_)) => Err(Error::UnitKeyMissing", ("_ => Ok(None), _ => Err(Error::UnitKeyMissing",))
+                                         ("Err(keyhome::Error::Busy(_)) => Ok(None),\n"
+                                          "            Err(error) => Err(keyring_error(ring, error)),"), (("Err(keyhome::Error::Busy(_)) => Ok(None),\n"
+                                                                                                            "            Err(_) => Ok(None),"),))
         self.check_rejected_replacements("page-successors", "closing and confirmation bind the same keyring path and generation",
                                          "confirm_closure(&path(lineage, name), through.get(), closure)", ("confirm_closure(&other, 1, closure)",))
         for original, replacements in (
@@ -746,7 +752,7 @@ class ReclamationShellTests(ShellCase):
             ("a merged link publishes before its deferred puncture and consumes its record once",
              "puncture.take()", "puncture.clone()"),
             ("readback precedes registration and a serving only publisher must follow before retirement",
-             "self.require_ring_settled(*ring, true).await", "Ok(())"),
+             "&& let Err(error) = self.require_publisher(*ring).await", "&& let Err(error) = Ok::<(), rtdb_value::error::Anomaly>(())"),
             ("unknown sends retain even shared dependencies and stop the ordered walk",
              "landed_objects.difference(ambiguous_objects)", "landed_objects.iter()"),
             ("incomplete recovery withholds audit and settlement",
@@ -789,25 +795,12 @@ class ReclamationShellTests(ShellCase):
             )
         law = "puncture_retired aborts on unreadable keyring, claim or head evidence before retiring a keyring"
         for original, mutant in (
-            ("if objects.is_empty() && has_other_claims {", "if false {"),
+            ("if !recorded && has_other_claims {", "if false {"),
             ("collection.claims(db).await?.into_values().flatten()", "collection.claims(db).await.unwrap_or_default().into_values().flatten()"),
-            ("let Some(named) = keys.recorded_objects(ring).await? else {", "let Some(named) = None else {"),
+            ("let Some(inventory) = keys.inventory(ring).await? else {", "let Some(inventory) = None else {"),
             ("let Puncture::Recorded(seal) = puncture else { continue };", "continue;"),
         ):
             self.check_rejected_replacements("reverse-birth", law, original, (mutant,))
-        ordering = (
-            "let other_rings: BTreeSet<_> = if rings.is_empty() {\n"
-            "            BTreeSet::new()\n"
-            "        } else {\n"
-            "            collection.claims(db).await?.into_values().flatten()\n"
-            "                .filter(|claim| !releasing_claims.contains(&claim.key))\n"
-            "                .filter_map(|claim| claim.ring).collect()\n"
-            "        };\n"
-            "        for (ring, RingWork { scopes, objects }) in rings {\n"
-            "            let has_other_claims = other_rings.contains(&ring);\n"
-            "            let scopes: Vec<_> = scopes.into_iter().collect();\n"
-            "            let Some(named) = keys.recorded_objects(ring).await? else {"
-        )
         reversed_reads = (
             "for (ring, RingWork { scopes, objects }) in rings {\n"
             "            let names = keys.recorded_objects(ring).await?;\n"
@@ -816,7 +809,8 @@ class ReclamationShellTests(ShellCase):
             "            let scopes: Vec<_> = scopes.into_iter().collect();\n"
             "            let Some(named) = names else {"
         )
-        self.check_rejected_replacements("reverse-birth", law, ordering, (reversed_reads,))
+        self.check_rejected_replacements("reverse-birth", law, "let has_other_claims = other_rings.contains(&ring);", (("let has_other_claims = collection.claims(db).await?.into_values().flatten()\n"
+                                                                           "                .any(|claim| !releasing_claims.contains(&claim.key) && claim.ring == Some(ring));"),))
 
     def test_retirement_evidence_precedes_mutation_and_claim_release(self):
         self.check_rejected_replacements(
@@ -882,7 +876,7 @@ class ReclamationShellTests(ShellCase):
             ("terminal-split", "each split binds every child's fork lineage and signed birth to the selected source and filter",
              "Anomaly::from_code(rtdb_cell_records::errors::SPLIT_CHILD_WRONG_FILTER,",
              "Anomaly::from_code(rtdb_cell_records::errors::SPLIT_CHILD_NOT_RESERVED,"),
-            ("terminal-successor", "a local writer is parked before routing and an ended local head uses recovery",
+            ("terminal-successor", "a quarantined Drop preserves its observed revision and ordinary local writers park",
              "Some((_, Place::Writer(_))) => Err(Anomaly::from_code(rtdb_database::errors::DATABASE_NOT_HELD,",
              "Some((_, Place::Writer(_))) => Err(Anomaly::from_code(crate::errors::WRITER_MOVING,"),
             ("terminal-successor", "an unrecorded fork refuses retryably",
@@ -937,8 +931,11 @@ class ReclamationShellTests(ShellCase):
             ("admission and sweep evidence are read from storage",
              "keys.extend(store.unsettled_admissions(&directory).await?);", ""),
             ("every production removal decides through decide_object_removal over the projected coverage",
-             "Ok(decision) => return Ok(decision),\n                Err(missing) => self.supply(missing, key).await?,",
-             "Ok(decision) => return Ok(decision),\n                Err(_) => return Ok(RemovalDecision::Delete),"),
+             ("Ok(decision) => return Ok(decision),\n"
+              "                Err(missing) => match self.supply(missing, key).await {"),
+             ("Ok(decision) => return Ok(decision),\n"
+              "                Err(_) => return Ok(RemovalDecision::Delete),\n"
+              "                Err(missing) => match self.supply(missing, key).await {")),
             ("every production removal decides through decide_object_removal over the projected coverage",
              "                db, key, self.coverage, retirement_at,", "                db, key, Coverage::Known, retirement_at,"),
             ("missing evidence is read from storage and never decides a reach",
@@ -947,10 +944,15 @@ class ReclamationShellTests(ShellCase):
             ("missing evidence is read from storage and never decides a reach",
              "rtdb_reclaim::kept_covered_by_birth(&evidence, birth, batch)",
              "rtdb_reclaim::kept_covered_by_birth(&evidence, birth, &[])"),
-            ("retirement settlement deletes only on the kernel Delete",
-             "RemovalDecision::Keep(_) => {\n                    left = true;\n                    continue;\n                }",
-             "RemovalDecision::Keep(_) => {\n                    left = true;\n                }"),
-            ("retirement settlement deletes only on the kernel Delete",
+            ("retirement settlement refreshes the roots and deletes only on the kernel Delete, with every reader but a finally retired owner",
+             ("RemovalDecision::Keep(_) => {\n"
+              "                        left = true;\n"
+              "                        continue;\n"
+              "                    }"),
+             ("RemovalDecision::Keep(_) => {\n"
+              "                        left = true;\n"
+              "                    }")),
+            ("retirement settlement refreshes the roots and deletes only on the kernel Delete, with every reader but a finally retired owner",
              "RemovalDecision::Keep(KeepReason::UnsettledRetirement | KeepReason::UnknownCoverage) => {",
              "RemovalDecision::Keep(KeepReason::UnsettledRetirement) => {"),
             ("orphan collection deletes only on the kernel Delete",
@@ -970,7 +972,9 @@ class ReclamationShellTests(ShellCase):
              "self.evidence.incoming_birth.insert(member, BirthReference { database: owner, root: (owner, at, digest) });",
              "let _ = (owner, at, digest);"),
             ("birth sharing evidence reads the birth catalog with historical erasure successors",
-             "catalog_matches(root, true, |object| object == key).await?;", "catalog_matches(root, false, |object| object == key).await?;"),
+             ("let reached = self.probes.catalog_contains(root, true, key).await?;\n"
+              "                self.evidence.birth_historical_objects"), ("let reached = self.probes.catalog_contains(root, false, key).await?;\n"
+                                                                             "                self.evidence.birth_historical_objects")),
             ("a swept database forgets its lineage and key series only over certified stored generations",
              "DisposalVerdict::Gone(condemned) => condemned,", "DisposalVerdict::Gone(_) => todo!(),"),
             ("an ended head never raises its archive floor, so cert-compact stays pinned through any retention hold",
@@ -1057,18 +1061,13 @@ class ReclamationShellTests(ShellCase):
         ):
             self.check_rejected_replacements("reverse-birth", root_law, original, (replacement,))
 
-        head_match = (
-            "match self.storage.store().head_fresh(&ObjectKey::new(name)?).await {\n"
-            "                        Err(StorageError::MissingObject(_)) => {}\n"
-            "                        Ok(_) => { emptied = false; break; }\n"
-            "                        Err(error) => return Err(error.into()),\n"
-            "                    }"
-        )
         self.check_rejected_replacements(
             "reverse-birth",
             "puncture_retired aborts on unreadable keyring, claim or head evidence before retiring a keyring",
-            head_match,
-            (head_match.replace("Err(error) => return Err(error.into()),", "Err(_) => {}"),),
+            ("Ok(_) => { stored = true; break; }\n"
+             "                    Err(error) => return Err(error.into()),"),
+            (("Ok(_) => { stored = true; break; }\n"
+              "                    Err(error) => {},"),),
         )
 
         puncture_delete_match = (
@@ -1236,15 +1235,11 @@ class ReclamationShellTests(ShellCase):
             gone_arm,
             ("kernel_step::Disposal::Gone => DisposalVerdict::Sweep,",),
         )
-        sweep_arm = "kernel_step::Disposal::Sweep => match observed.admission {"
         self.check_forbidden_replacements(
             "disposal-tombstone",
             "CondemnedSeries has no second construction site in disposal",
-            sweep_arm,
-            (
-                "kernel_step::Disposal::Sweep => DisposalVerdict::Gone(CondemnedSeries::from_gone(db)),",
-                "kernel_step::Disposal::Sweep => DisposalVerdict::Gone(CondemnedSeries(SpaceId::catalog(db.into()))),",
-            ),
+            "kernel_step::Disposal::Sweep => DisposalVerdict::Sweep,",
+            ("kernel_step::Disposal::Sweep => DisposalVerdict::Gone(CondemnedSeries::from_gone(db)),", "kernel_step::Disposal::Sweep => DisposalVerdict::Gone(CondemnedSeries(SpaceId::catalog(db.into()))),",),
         )
 
     def test_pass_d_reclaim_kernel_laws_five_through_eight(self):
@@ -1491,7 +1486,7 @@ class ReclamationShellTests(ShellCase):
              "rtdb_fold_persisted::catalog::database_id(db_id), rtdb_value::coord::Lsn(self.through)",
              ("rtdb_fold_persisted::catalog::database_id(Uuid::nil()), rtdb_value::coord::Lsn(self.through)",)),
             ("a job pass plans at the newest Home root",
-             "replan = self.pass_at(db_id, &db_writer, root, cancellation).await?;", ("replan = false;",)),
+             "replan = self.pass_at(db_id, &db_writer, root, turns, cancellation).await?;", ("replan = false;",)),
             ("a built job is published against the root it was planned at (SHARD-v2 §2)",
              "db_writer.publish_job(&request.root, record", ("db_writer.publish_job(&root_of_home, record",)),
             ("a root's catalog is installed where its owner's flush wrote it (SHARD-v2 §2)",

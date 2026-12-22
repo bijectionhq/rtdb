@@ -19,7 +19,7 @@ class StorageShellTests(ShellCase):
             ('hold-lease-settle', 'HG3\u2032 the generation moves only when the instance set changes, and the slot is never deleted (\u00a72.10-H.19.0, G1)',
              'if after != before {', ('if true {',)),
             ('hold-lease-settle', 'HC2 every instance has a fresh nonce compared in full (\u00a72.10-H.12)',
-             'instance: *Uuid::new_v4().as_bytes() }', ('instance: [0; 16] }',)),
+             "let nonce = super::fresh_uuid(entropy)?.into_bytes();", ("let nonce = [0; 16];",)),
             ('hold-lease-settle', 'HG3 a renewal publishes the generation it read whenever it changed (\u00a72.10-H.19 G1)',
              'HoldLeaseState::Open { fence_seen, .. } if fence_seen == view.gating_gen => None,', ('HoldLeaseState::Open { .. } => None,',)),
             ('hold-lease-settle', 'HG5 a member is gated only by instances its strict ancestors issued (\u00a72.10-H.19 G2)',
@@ -64,8 +64,8 @@ class StorageShellTests(ShellCase):
              'self.record_keys.protection(member, family),',
              ('self.record_keys.protection(self.database, family),',)),
             ('hold-sibling-issuers', 'G3 a hold becomes its publication by its full identity, never by v alone (§2.10-H.19 G3, G4)',
-             'instance.identity == self.identity && from(&instance.phase)',
-             ('from(&instance.phase)',)),
+             "instance.identity == identity && from(&instance.phase)",
+             ("from(&instance.phase)",)),
             ('hold-sibling-issuers', 'U6 a hold of another issuer queues the request once, with no gating change (§2.10-H.19 U6)',
              'if foreign && !queued {',
              ('if false {',)),
@@ -88,8 +88,9 @@ class StorageShellTests(ShellCase):
              'filter(|instance| self.ancestors.contains(&instance.identity.issuer))',
              ('filter(|instance| true)',)),
             ('root-publication-exclusive', "H.19 G4 a committed hold becomes its mark's publication in one CAS: a fresh instance gating every unit (§2.10-H.19 G4, U5)",
-             'identity: fresh_identity(issuer, request, hold.identity.attempt), added_at: 0, phase: publishing,',
-             ('identity: hold.identity, added_at: 0, phase: publishing,',)),
+             ("instance: super::fresh_uuid(store.keys().entropy().as_ref())?.into_bytes(),\n"
+              "                    ..hold.identity"),
+             ("..hold.identity",)),
             ('root-publication-exclusive', "H.19 G4 a committed hold becomes its mark's publication in one CAS: a fresh instance gating every unit (§2.10-H.19 G4, U5)",
              'held: HeldUnits::All, subtree: hold.subtree, coordinator: None, ticket: None,',
              ('held: hold.held, subtree: hold.subtree, coordinator: None, ticket: None,',)),
@@ -217,9 +218,16 @@ class StorageShellTests(ShellCase):
         deadline = "let until = self.now() + L_KEY;"
         check = "\n            if self.now() < until {"
         self.check_rejected_replacements(
-            "keyring-lease", "a fresh assignment starts its lease before reading the same ring", f"{deadline}\n            {read}{check}",
-            (f"{deadline}\n            let keyring = self.lease(object, seal).await?.0;{check}", f"{read}\n            {deadline}{check}",
-             f"{deadline}\n            {read}\n            if true {{"),
+            "keyring-lease", "a fresh assignment starts its lease before reading the same ring", ("let until = self.now().saturating_add(L_KEY);\n"
+                                                                                                  "            let keyring = Arc::new(self.fresh(object, seal).await?);\n"
+                                                                                                  "            if self.now() < until {"),
+            (("let until = self.now().saturating_add(L_KEY);\n"
+              "            let keyring = self.lease(object, seal).await?.0;\n"
+              "            if self.now() < until {"), ("let keyring = Arc::new(self.fresh(object, seal).await?);\n"
+              "            let until = self.now().saturating_add(L_KEY);\n"
+              "            if self.now() < until {"), ("let until = self.now().saturating_add(L_KEY);\n"
+              "            let keyring = Arc::new(self.fresh(object, seal).await?);\n"
+              "            if true {"),),
         )
 
     def test_r104_prepare_requires_durable_family_placement(self):
@@ -261,7 +269,8 @@ class StorageShellTests(ShellCase):
              "if slot.store(held.clone(), until) {",
              ("if slot.store(held.clone(), self.now() + L_KEY) {", "if true {")),
             ("keyring-lease", "fresh lease starts before the key home read and rejects expiry",
-             "let until = self.now() + L_KEY;\n            let held = HeldRing {",
+             ("let until = self.now().saturating_add(L_KEY);\n"
+              "            let held = HeldRing {"),
              ("let held = HeldRing {",)),
             ("keyring-lease", "a lease slot refuses to store a lease that has already expired",
              "if now >= until {",

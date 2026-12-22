@@ -77,7 +77,9 @@ class HistoryShellTests(ShellCase):
 
         self.check_rejected_replacements(
             "registered-retained-roots", "declared loss verifies the registered checkpoint before inheriting the durable root",
-            "let registered = self.registered_root(root.root_publish.through, root.root_publish.root).await?;",
+            ("let registered = RegisteredRetainedRoot::require_published(\n"
+             "                self.database.store.as_ref(), self.database.options.database, durable.through, root.root_publish.root,\n"
+             "            ).await?;"),
             ("let registered = unverified_checkpoint;",),
         )
 
@@ -299,8 +301,10 @@ class HistoryShellTests(ShellCase):
              "timers.marker_name(claimed).await? else { return Ok(FireOutcome::NotYet) };",
              "timers.marker_name(claimed).await? else { return Ok(FireOutcome::Superseded) };"),
             ("a moved claim payload or stalled review keeps the item pending",
-             "self.monotonic.sleep(self.config.escalation_ceiling) => return Ok(FireOutcome::NotYet)",
-             "self.monotonic.sleep(self.config.escalation_ceiling) => return Ok(FireOutcome::Done)"),
+             ("() = self.monotonic.sleep(self.config.escalation_ceiling) => return Ok(FireOutcome::NotYet),\n"
+              "                        result = self.fire_purpose(db()?, &review) => return result,"),
+             ("() = self.monotonic.sleep(self.config.escalation_ceiling) => return Ok(FireOutcome::Done),\n"
+              "                        result = self.fire_purpose(db()?, &review) => return result,")),
             ("archived retries resume closure and review without another rebuild",
              "crate::progress::prioritize_review(&mut missing, turn);", ""),
             ("archived retries resume closure and review without another rebuild",
@@ -362,15 +366,15 @@ class HistoryShellTests(ShellCase):
              '*earliest = (*earliest).min(erase_by);',
              ('*earliest = (*earliest).max(erase_by);',)),
             ('a flushed file writes its exact unit set beside it (K11)',
-             'rtdb_catalog::put_unit_set(store, names.next(), &evidence.set).await?;',
-             ('None;',)),
+             "rtdb_catalog::put_unit_set(store, reserved.unit_set, &evidence.set).await?;",
+             ("None;",)),
             ('a flushed descriptor names its unit set (K11)',
              'unit_count: unit_set.as_ref().map(|_| evidence.set.len() as u64),\n        unit_set,',
              ('unit_count: unit_set.as_ref().map(|_| evidence.set.len() as u64),\n        unit_set: None,',
               'unit_count: None,\n        unit_set,')),
             ('a compaction output writes its exact unit set beside it (K11)',
-             'rtdb_catalog::put_unit_set(&self.store, names.next(), &unit_set).await?;',
-             ('None;',)),
+             "rtdb_catalog::put_unit_set(&self.store, reserved.unit_set, &unit_set).await?;",
+             ("None;",)),
             ('a compaction descriptor names its unit set (K11)',
              '                unit_set,\n                unit_count,',
              ('                unit_set: None,\n                unit_count,',)),
@@ -419,11 +423,13 @@ class HistoryShellTests(ShellCase):
              'if exclusive && jobs.iter().any(|job| job.purge.is_some()) {',
              ('if false && jobs.iter().any(|job| job.purge.is_some()) {', 'if jobs.iter().any(|job| job.purge.is_some()) {')),
             ('a tainted file is rewritten for its closed units only under the erase witness (K11)',
-             '(witness.is_some() || !file.tainted)',
-             ('true',)),
+             ".filter(|file| file.meta.level >= 1 && !taken.contains(&file.meta.object.name) && (witness.is_some() || !file.tainted))",
+             (".filter(|file| file.meta.level >= 1 && !taken.contains(&file.meta.object.name))",)),
             ("a file in a compaction job inherits that job's removal deadline instead of a rewrite of its own (K11)",
-             'let taken: BTreeSet<ObjectName> = jobs[planned..].iter().flat_map(CompactionJob::names).collect();',
-             ('let taken: BTreeSet<ObjectName> = BTreeSet::new();',)),
+             ("let taken: BTreeSet<ObjectName> = jobs[planned..].iter().flat_map(CompactionJob::names).collect();\n"
+              "            jobs.extend(plan_purge_jobs("),
+             (("let taken: BTreeSet<ObjectName> = BTreeSet::new();\n"
+               "            jobs.extend(plan_purge_jobs("),)),
             ('falling behind alerts and reprioritizes, and never throttles first (K11)',
              '(ErasureStage::OnTrack, false) => (ErasureStage::Reprioritized, ErasureStep::Alerted),',
              ('(ErasureStage::OnTrack, false) => (ErasureStage::Throttled, ErasureStep::Throttled),',)),
@@ -540,7 +546,7 @@ class HistoryShellTests(ShellCase):
             ('both event readers decode null positions as absent',
              '.filter(|positions| positions.is_valid(row))', ''),
             ('both event readers decode null positions as absent',
-             'if positions.is_null(row) { return Ok(None); }', ''),
+             "column.filter(|positions| positions.is_valid(row)).map(|positions| {", "column.map(|positions| {"),
             ('a mixed row with an absent position requires an origin on read and write',
              'positions.is_null(row) && origins.is_null(row)', 'false'),
             ('a mixed row with an absent position requires an origin on read and write',
@@ -597,8 +603,9 @@ class HistoryShellTests(ShellCase):
              'let wall = rtdb_effects::system::wall(); let clock = wall; let _ = clock.now();\n        let witnessed = time.witnessed_lower(database).await;'),
             ('let witnessed = time.witnessed_lower(database).await;',
              'let witnessed = Some(self.stage_clock.read());'),
-            ('fn window_of(&self, now: Timestamp) -> i64 {',
-             'fn window_of(&self, now: Timestamp) -> i64 {\n        let _ = std::time::SystemTime::now();'),
+            ("pub fn finish_within(&self, now: Timestamp, policy: &ErasurePolicy) -> bool {",
+             ("pub fn finish_within(&self, now: Timestamp, policy: &ErasurePolicy) -> bool {\n"
+              "        let _ = std::time::SystemTime::now();")),
             ('pub fn evaluate(&self, within: bool) -> ErasureStep {',
              'pub fn evaluate(&self, within: bool) -> ErasureStep {\n        let _ = std::time::Instant::now();'),
             ('pub fn throttled(&self) -> bool { self.behind.throttled() }',
@@ -615,9 +622,8 @@ class HistoryShellTests(ShellCase):
         shell = "captured-erasure"
         for law, original, mutants in (
             ("an erase is acknowledged only strictly before its deadline less the delivery margin",
-             "if self.acknowledge_by(t_e).is_some_and(|by| witnessed_upper < by) { return Ok(()); }",
-             ("if self.acknowledge_by(t_e).is_some_and(|by| witnessed_upper <= by) { return Ok(()); }",
-              "if self.acknowledge_by(t_e).is_none_or(|by| witnessed_upper < by) { return Ok(()); }")),
+             "if self.acknowledge_by(t_e).is_some_and(|by| lapse::before(by, witnessed_upper)) { return Ok(()); }",
+             ("if self.acknowledge_by(t_e).is_some_and(|by| witnessed_upper <= by) { return Ok(()); }", "if self.acknowledge_by(t_e).is_none_or(|by| lapse::before(by, witnessed_upper)) { return Ok(()); }",)),
             ("the acknowledgement check judges the recorded entry on a fresh keeper round",
              "entry.inflight()?.require_acknowledged(entry.t_e, now.upper())",
              ("entry.inflight()?.require_acknowledged(entry.t_e, now.lower())",)),
@@ -738,12 +744,28 @@ class HistoryShellTests(ShellCase):
             ("the retained batch feed keeps a masked delete as a payload-free delete",
              "rtdb_fold_persisted::erasure::masked_stored_event(erased, &table, event)", "Some(event)"),
             ("projected histories read needed unit attachments and return the requested projection",
-             "let source_columns = with_units.as_deref().or(put_columns);", "let source_columns = put_columns;"),
+             ("let source_columns = with_units.as_deref().or(put_columns);\n"
+              "        let materialized"), ("let source_columns = put_columns;\n"
+                                                                             "        let materialized")),
             ("projected histories read needed unit attachments and return the requested projection",
-             "let _ = cells.remove(*column);", ""),
+             ("for column in &extra { let _ = cells.remove(*column); }\n"
+              "                    }\n"
+              "                    visit(event)\n"
+              "                }\n"
+              "                _ => Ok(()),\n"
+              "            }\n"
+              "        };\n"
+              "        self.visit_source_rows("), ("for column in &extra {  }\n"
+                                                "                    }\n"
+                                                "                    visit(event)\n"
+                                                "                }\n"
+                                                "                _ => Ok(()),\n"
+                                                "            }\n"
+                                                "        };\n"
+                                                "        self.visit_source_rows(")),
             ("projected histories read needed unit attachments and return the requested projection",
-             "selected, source_columns, learning.as_mut(), &mut uncapped",
-             "selected, put_columns, learning.as_mut(), &mut uncapped"),
+             "admitted(row.batch.view().read_event_with_put_columns(row.row, source_columns)?)?;",
+             "admitted(row.batch.view().read_event_with_put_columns(row.row, put_columns)?)?;"),
             ("SQL fetches masked attachments and uses the shared operation before temporal resolution",
              "columns.push(column.to_owned());", ""),
             ("SQL fetches masked attachments and uses the shared operation before temporal resolution",
@@ -987,11 +1009,11 @@ class HistoryShellTests(ShellCase):
              "            _ => CONTINUING_FRAME_OVERHEAD_MAX,",
              ("            _ => FRAME_OVERHEAD_MAX,",)),
             ("no stored frame exceeds its ciphertext and FRAME_OVERHEAD_MAX",
-             "        if overhead > max_overhead {\n            return Err(invalid());\n        }",
-             ("",)),
+             "charge::pack(prefix, &opening, self.ciphertext, self.max_overhead())",
+             ("charge::pack(prefix, &opening, self.ciphertext, usize::MAX)",)),
             ("no stored frame exceeds its ciphertext and FRAME_OVERHEAD_MAX",
-             "let overhead = magic.len() + 4 + opening.len();",
-             ("let overhead = magic.len() + opening.len();",)),
+             "charge::pair(&opening, self.ciphertext, plain, self.max_overhead())",
+             ("charge::pair(&opening, self.ciphertext, plain, usize::MAX)",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
@@ -1209,8 +1231,8 @@ class HistoryShellTests(ShellCase):
              "if !head.catalog().image_complete(newest.root_publish.frontier) || !state.names_newest_root() {",
              "if !head.catalog().image_complete(Version(newest.root_publish.through.0)) || !state.names_newest_root() {"),
             ("a catalog publish judges the image against the newest root's frontier",
-             "if !head.catalog().image_complete(newest.root_publish.frontier) || state.names_newest_root() {",
-             "if !head.catalog().image_complete(Version(newest.root_publish.through.0)) || state.names_newest_root() {"),
+             "if !self.catalog_due(epoch)? { return Ok(None); }",
+             ""),
             ("compaction judges the image against the catalog's frontier",
              "catalog.image_complete(catalog.frontier())", "catalog.image_complete(Version(catalog.at().0))"),
         ):
@@ -1448,9 +1470,9 @@ class HistoryShellTests(ShellCase):
              "canonical_entity_iids)?;\n            read.confined = confined;", "canonical_entity_iids)?;"),
             ("only a database of one partition splits into fragments",
              "database_partitions.len() == 1 &&", "database_partitions.len() >= 1 &&"),
-            ("a confined scan admits only pages meeting its range", "upper < first || last < lower", "false"),
+            ("a confined scan admits only pages meeting its range", "let PageRange { lower, upper } = PageRange { lower, upper }.confined(self.read.confined);", ""),
             ("a confined scan clamps its task's rows to its range",
-             "(task.range.lower.max(first), task.range.upper.min(last))", "(task.range.lower, task.range.upper)"),
+             "let PageRange { lower: range_lower, upper: range_upper } = task.range.confined(self.read.confined);", "let PageRange { lower: range_lower, upper: range_upper } = task.range;"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -1701,13 +1723,14 @@ class HistoryShellTests(ShellCase):
         )
         for law, original, mutant in (
             ("a typed unchanged guard separates later writes and basis images by version",
-             "filter(|event| event_after(event, basis)).collect();", "filter(|event| event.system_from > after).collect();"),
+             "let Some(at) = at else {\n", "let Some(at) = at.filter(|at| at.0 > since.0 + 1) else {\n"),
             ("a typed unchanged guard separates later writes and basis images by version",
-             "events.iter().copied().filter(|event| !event_after(event, basis))",
-             "events.iter().copied().filter(|event| event.system_from <= after)"),
+             ("earlier.push(event);\n"
+              "                continue;"),
+             "continue;"),
             ("a typed unchanged guard checks definition writes after its version",
-             "let redefined = view.reads.point(&registry, iid)?.iter().any(|event| event_after(event, basis));",
-             "let redefined = view.reads.point(&registry, iid)?.iter().any(|event| event.system_from > after);"),
+             "for event in view.reads.point(&registry, iid)? {\n",
+             "for event in view.reads.point(&registry, iid)?.iter().take(1) {\n"),
             ("a typed witness emits commits after its cut by version",
              "let committed = |event: &StoredEvent| crate::record_effect::event_after(event, after);",
              "let committed = |event: &StoredEvent| event.system_from > after.system_time;"),
@@ -1831,8 +1854,6 @@ class HistoryShellTests(ShellCase):
             ("every read of a masked file skips each event at a cell outside its mask, erases included (SHARD-v2 R60 P1 §5)",
              "self.fork_cap.is_some_and(|cap| cap.hides(header)) || !self.owns(&header.iid)",
              "self.fork_cap.is_some_and(|cap| cap.hides(header)) || (header.op != rtdb_value::time::EventOp::Erase && !self.owns(&header.iid))"),
-            ("a masked file's statistics never answer (SHARD-v2 R60 P1 §5)",
-             "pub fn answers_from_metadata(&self) -> bool { self.owned.is_none() }", "pub fn answers_from_metadata(&self) -> bool { true }"),
             ("every scanned trie carries its catalog mask (SHARD-v2 R60 P1 §5)",
              ".with_owned(file.serving_cells.clone())", ".with_owned(None)"),
             ("every scanned trie carries its catalog mask (SHARD-v2 R60 P1 §5)",
@@ -1848,8 +1869,8 @@ class HistoryShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
-    def test_owned_masks_materialize_at_a_bounded_rate_and_never_answer_from_statistics(self):
-        """SHARD-v2 R60 P1 §5: the materialization job class, ForkMaterialized after it, and no answer from a masked file's statistics."""
+    def test_owned_masks_materialize_at_a_bounded_rate(self):
+        """SHARD-v2 R60 P1 §5: the materialization job class, and ForkMaterialized after it."""
         shell = "owned-mask"
         planned = "materialization rewrites each masked file above level 0 alone, read at its mask, at most MASK_REWRITES_PER_PLAN per plan (SHARD-v2 R60 P1 §5)"
         for law, original, replacement in (
@@ -2697,8 +2718,8 @@ class HistoryShellTests(ShellCase):
              ("self.sections.iter().filter(move |(held, _)| held.0 == key.0).map(|(_, object)| object)",
               "self.sections.iter().filter(move |(held, _)| held.1 == key.1).map(|(_, object)| object)")),
             ("the shared section reader verifies the stored digest before decoding",
-             "object.expected.as_ref().map_or(ObjectRead::Whole, ObjectRead::Sealed)",
-             ("ObjectRead::Whole",)),
+             "let bytes = match storage.object_store().read_object(&object.key, ObjectRead::Sealed(expected)).await {",
+             ("let bytes = match storage.object_store().read_object(&object.key, ObjectRead::Whole).await {",)),
             ("sealed section bytes match the catalog digest before they are opened",
              "if !matches(&sealed) { return Err(digest_mismatch(key)); }",
              ("",)),
@@ -2798,10 +2819,9 @@ class HistoryShellTests(ShellCase):
 
     def test_disposal_paging_uses_the_keeper_interval_upper_bound(self):
         law = "the disposal incident uses the keeper interval upper bound or pages unwitnessed"
-        comparison = "time.witness_scope().await.map_or(true, |now| now.upper() >= paging_from)"
         self.check_rejected_replacements(
-            "predicate-erasure", law, comparison,
-            (comparison.replace("now.upper()", "now.lower()"), comparison.replace("map_or(true", "map_or(false")),
+            "predicate-erasure", law, "!rtdb_value::lapse::before(paging_from(erase_by), now.upper())",
+            ("!rtdb_value::lapse::before(paging_from(erase_by), now.lower())", "rtdb_value::lapse::before(paging_from(erase_by), now.upper())",),
         )
 
     def test_inflight_deadline_controls(self):
@@ -2930,14 +2950,16 @@ class HistoryShellTests(ShellCase):
             "ForkCap {\n                at: root.version.0,\n                position: cut.basis.position(),\n                system_time: effective_cap.unwrap_or(cut.system_time),\n                valid_time,\n            }",
             ("ForkCap { at: root.version.0, position: root.version.0, system_time: root.time }",),
         )
+        for original, mutants in (
+            ("instant_series.rewind(rtdb_value::coord::Version(position))?;\n        Ok(())",
+             ("Ok(())", "instant_series.rewind(rtdb_value::coord::Version(position))?;\n        self.erasure = Default::default();\n        Ok(())")),
+            ("retention.end_undone_claims(database, position, cap);", ("",)),
+            ("structural_epochs.advance_all(rtdb_value::coord::Version(at));", ("",)),
+        ):
+            self.check_rejected_replacements(shell, "restore adds its cap and rewinds versioned subfolds", original, mutants)
         self.check_rejected_replacements(
             shell, "restore adds its cap and rewinds versioned subfolds",
-            ".restore(restore)?;\n        definitions.restore(position, changed);",
-            (".restore(restore)?;\n        definitions.restore(position, changed);\n        index.erasure = Default::default();",),
-        )
-        self.check_rejected_replacements(
-            shell, "restore adds its cap and rewinds versioned subfolds",
-            "        index.owner_counters.rewind(rtdb_value::coord::Version(position));\n",
+            "owner_counters.rewind(rtdb_value::coord::Version(position));",
             ("",),
         )
         self.check_rejected_replacements(
@@ -2992,8 +3014,10 @@ class HistoryShellTests(ShellCase):
              "encode_padded_page(schema.as_ref(), &redaction.batch, metadata_length, body_length + 8)"),
             ("the rebuilt page pads the new bytes with zeros", "block.resize(metadata_end + body_end, 0);",
              "block.extend_from_slice(&original_body);"),
-            ("patched run index metadata discards old sketches", "let mut sink = rtdb_format::ipc::ArrowFileBuffer::new(memory)?;",
-             "let mut sink = previous_sketches;"),
+            ("patched run index metadata discards old sketches", ("let mut sink = rtdb_format::ipc::ArrowFileBuffer::new(memory)?;\n"
+                                                                  "    let digests"),
+             ("let mut sink = previous_sketches;\n"
+              "    let digests")),
             ("patched run index metadata discards old sketches", "file.write_slot_overlay(&directory, &point.directory, &bytes, &mut sink)",
              "file.write_slot_overlay(&directory, &point.directory, &bytes, previous_sketches)"),
             ("patched run index metadata discards old sketches", "file.write_slot_overlay(&directory, &point.directory, &bytes, &mut sink)",
@@ -3283,8 +3307,8 @@ class HistoryShellTests(ShellCase):
              "let start = (section.clone(), prefix.to_vec(), (Timestamp::MIN, Version(0)), false, None);",
              ("let start = (section.clone(), prefix.to_vec(), (Timestamp::MIN, Version(0)), false, Some((0, 0)));",)),
             ("a placed database's grouped residue in an answer guard is every owner's partial at the pinned predecessor, never the deciding head's alone (SHARD-v2 R44, R57 §3.1)",
-             "Some(owners) => owners.grouped(section, &place, &prefix, view.cut, valid_until, width)?,",
-             ("Some(_) => view.meta().grouped_carries_at(section, &prefix, view.cut, valid_until, width)?.0,",)),
+             "places.into_iter().filter(|place| admits_carry(place)).try_fold(",
+             ("places.into_iter().take(1).filter(|place| admits_carry(place)).try_fold(",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
@@ -3363,8 +3387,8 @@ class HistoryShellTests(ShellCase):
              "raised.position, raised.time.0, meta.placed(), restorable.position, restorable.time_micros,",
              ("raised.position, raised.time.0, false, restorable.position, restorable.time_micros,",)),
             ("a retirement record never retires a key it adds (SHARD-v2 §2, K11)",
-             ".filter(|object| !object.as_ref().is_ok_and(|object| added.contains(object)))",
-             ("", ".filter(|object| object.as_ref().is_ok_and(|object| added.contains(object)))")),
+             "retired.retain(|object| !added.contains(object));",
+             ("", "retired.retain(|object| added.contains(object));",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         self.check_forbidden_replacements(
@@ -3408,7 +3432,7 @@ class HistoryShellTests(ShellCase):
             ("R103 a read uses the retained prefix at its cut",
              "self.0[..through].last()", "self.0.last()"),
             ("R103 restore rewinds the owner register to the data cap",
-             "index.custody_edep.rewind(rtdb_value::coord::Version(position));", ""),
+             "custody_edep.rewind(rtdb_value::coord::Version(position));", ""),
         ):
             self.check_rejected_replacements("owner-edep", law, original, (mutant,))
 
@@ -3551,7 +3575,7 @@ class HistoryShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "terminal-disposal", "keeper bounds used by disposal retain the greatest witnessed lower bound",
-            "*retained = Some((lower, policy));", ("",),
+            "let lower = retain_floor(retained, lo, policy_floor);", ("let lower = lo;",),
         )
         for law, original, mutant in (
             ("A reported idle time advances the HeadWitness and the current line time",
@@ -3668,3 +3692,100 @@ class HistoryShellTests(ShellCase):
             "floor-evidence", "verified floor search binds the archive to the same database and signed version",
             ".filter(|boundary| boundary.frame().witness.genesis.db.same_database(&log.db))", ("",),
         )
+
+    def test_a_confined_range_never_leaves_its_scope(self):
+        for law, original, mutants in (
+            ("a confined range is the intersection with its scope",
+             "let lower = self.lower.max(first);",
+             ("let lower = self.lower.min(first);", "let lower = first;", "let lower = self.lower;",)),
+            ("a confined range is the intersection with its scope",
+             "let upper = self.upper.min(last);",
+             ("let upper = self.upper.max(last);", "let upper = last;", "let upper = self.upper;",)),
+            ("a confined range is the intersection with its scope",
+             "let Some((first, last)) = scope else { return self };",
+             ("let Some((first, last)) = scope else { return Self { lower: Iid::MIN, upper: Iid::MIN } };",)),
+        ):
+            self.check_rejected_replacements("shard-shares", law, original, mutants)
+
+    def test_an_imported_root_opens_only_at_its_own_aligned_birth(self):
+        for law, original, mutants in (
+            ("an imported root is opened only from an aligned birth at the frame's own position",
+             ("require_aligned(header)?;\n"
+              "        Ok(header.birth())"),
+             ("Ok(header.birth())",)),
+            ("an imported root is opened only from an aligned birth at the frame's own position",
+             "Ok(birth.open_import(frame.at().0, frame.opening().header.coordinates()?))",
+             ("Ok(birth.open_import(1, frame.opening().header.coordinates()?))", "Ok(birth.open_import(frame.at().0, crate::frame_header::FrameCoordinates::default()))",)),
+            ("an imported root is opened only from an aligned birth at the frame's own position",
+             "self.birth(frame)?.and_then(crate::lineage::Birth::forked)",
+             ("frame.opening().header.birth().and_then(crate::lineage::Birth::forked)",)),
+            ("a birth that names an import cut is refused unless the interpreter opens it",
+             "&& facts.imported(&header).map_err(|error| frame_fact_error(error, SealRefused::Malformed))?.is_none()",
+             ("", " && false",)),
+        ):
+            self.check_rejected_replacements("frame-facts", law, original, mutants)
+
+    def test_the_section_audit_reads_the_subjects_of_its_source_cut(self):
+        for law, original, mutants in (
+            ("the data and section audits cache content under the authenticated source cut",
+             "content.index_sections(self.storage.store().as_ref(), table, descriptor, source, &subjects).await?",
+             ("content.index_sections(self.storage.store().as_ref(), table, descriptor, source, &erased.subjects).await?",)),
+        ):
+            self.check_rejected_replacements("segment-unit-filter", law, original, mutants)
+
+    def test_a_patched_leaf_is_reused_by_a_later_edit(self):
+        for law, original, mutants in (
+            ("the patch writes only the resolved leaf and reuses an existing edit to that leaf",
+             "leaves.insert(leaf.clone(), (source, values, digest, target));",
+             ("",)),
+        ):
+            self.check_rejected_replacements("page-successors", law, original, mutants)
+
+    def test_every_rewrite_planner_skips_tainted_and_taken_files(self):
+        for law, original, mutants in (
+            ("a tainted file is rewritten for its closed units only under the erase witness (K11)",
+             ("&& (witness.is_some() || !file.tainted)\n"
+              "                && rtdb_value::retry_identity::expired"),
+             ("&& rtdb_value::retry_identity::expired",)),
+            ("a tainted file is rewritten for its closed units only under the erase witness (K11)",
+             ("&& file.descriptor.run_index.is_some()\n"
+              "                && !taken.contains(&file.meta.object.name)\n"
+              "                && (witness.is_some() || !file.tainted)"),
+             (("&& file.descriptor.run_index.is_some()\n"
+               "                && !taken.contains(&file.meta.object.name)"),)),
+            ("a file in a compaction job inherits that job's removal deadline instead of a rewrite of its own (K11)",
+             ("let taken: BTreeSet<ObjectName> = jobs[planned..].iter().flat_map(CompactionJob::names).collect();\n"
+              "                jobs.extend(plan_receipt_reclamation_jobs("),
+             (("let taken: BTreeSet<ObjectName> = BTreeSet::new();\n"
+               "                jobs.extend(plan_receipt_reclamation_jobs("),)),
+            ("a file in a compaction job inherits that job's removal deadline instead of a rewrite of its own (K11)",
+             ("let taken: BTreeSet<ObjectName> = jobs[planned..].iter().flat_map(CompactionJob::names).collect();\n"
+              "            jobs.extend(plan_cold_graduation_jobs("),
+             (("let taken: BTreeSet<ObjectName> = BTreeSet::new();\n"
+               "            jobs.extend(plan_cold_graduation_jobs("),)),
+        ):
+            self.check_rejected_replacements("erasure-removal", law, original, mutants)
+
+    def test_every_projected_reader_loads_the_unit_columns_its_mask_needs(self):
+        for law, original, mutants in (
+            ("projected histories read needed unit attachments and return the requested projection",
+             ("let source_columns = with_units.as_deref().or(put_columns);\n"
+              "        let mut admitted"),
+             (("let source_columns = put_columns;\n"
+               "        let mut admitted"),)),
+            ("projected histories read needed unit attachments and return the requested projection",
+             ("let source_columns = with_units.as_deref().or(put_columns);\n"
+              "\n"
+              "        let cold_tries"),
+             (("let source_columns = put_columns;\n"
+               "\n"
+               "        let cold_tries"),)),
+            ("projected histories read needed unit attachments and return the requested projection",
+             ("iids,\n"
+              "            source_columns,\n"
+              "            &mut decoded,"),
+             (("iids,\n"
+               "            put_columns,\n"
+               "            &mut decoded,"),)),
+        ):
+            self.check_rejected_replacements("captured-erasure", law, original, mutants)

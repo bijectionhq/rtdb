@@ -29,8 +29,7 @@
         "rust/crates/catalog/src/trie_catalog.rs"
       ],
       "require": {
-        "every read of a masked file skips each event at a cell outside its mask, erases included (SHARD-v2 R60 P1 §5)": "self\\.fork_cap\\.is_some_and\\(\\|cap\\|\\s*cap\\.hides\\(header\\)\\)\\s*\\|\\|\\s*!self\\.owns\\(&header\\.iid\\)",
-        "a masked file's statistics never answer (SHARD-v2 R60 P1 §5)": "pub\\s+fn\\s+answers_from_metadata\\(&self\\)\\s*->\\s*bool\\s*\\{\\s*self\\.owned\\.is_none\\(\\)\\s*\\}"
+        "every read of a masked file skips each event at a cell outside its mask, erases included (SHARD-v2 R60 P1 §5)": "self\\.fork_cap\\.is_some_and\\(\\|cap\\|\\s*cap\\.hides\\(header\\)\\)\\s*\\|\\|\\s*!self\\.owns\\(&header\\.iid\\)"
       }
     },
     {

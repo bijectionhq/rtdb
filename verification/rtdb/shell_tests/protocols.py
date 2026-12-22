@@ -277,8 +277,8 @@ class ProtocolsShellTests(ShellCase):
     def test_feed_hold_renewal_cannot_ignore_the_requested_deadline(self):
         self.check_rejected_replacements(
             "change-feed", "a later feed hold deadline is passed to the pin append",
-            "self.pin_from(name, held.time, until, Some(after)).await?;",
-            ("self.pin_from(name, held.time, held.expires, Some(after)).await?;", ""),
+            "self.pin_from(name, held.time, expires, Some(after), class, terms).await?;",
+            ("self.pin_from(name, held.time, held.expires, Some(after), class, terms).await?;", "",),
         )
 
     def test_feed_renewal_must_select_the_later_requested_expiry(self):
@@ -353,10 +353,10 @@ class ProtocolsShellTests(ShellCase):
              "let outcome = if request.database == bound {\n        match status(request).await {",
              ("let outcome = if true {\n        match status(request).await {",)),
             ("erase status checks writer scope and reads the decoded erasure position",
-             "let position = request.position.ok_or(Reason::InvalidRequest(proto::Empty {}))?;",
-             ("let position = rtdb_value::coord::Version(1);",)),
+             "let (position, ordinal) = request.operation.ok_or(Reason::InvalidRequest(proto::Empty {}))?;",
+             ("let (position, ordinal) = (rtdb_value::coord::Version(1), 0);",)),
             ("erase status checks writer scope and reads the decoded erasure position",
-             "erasure: request.erasure, erased, observed, target, erase_by, evidence,",
+             "erasure: rtdb_typed::submit::erasure_id(position, ordinal), erased, observed, target, erase_by, evidence,",
              ("erasure: [0; 16], erased, observed, target, erase_by, evidence,",)),
             ("erase status checks writer scope and reads the decoded erasure position",
              "self.bound_scope().await?;\n        self.erase_status_bound(request).await",
@@ -808,13 +808,13 @@ class ProtocolsShellTests(ShellCase):
     def test_receipt_seals_follow_the_original_cut_until_its_pack_retires(self):
         for law, original, replacement in (
             ("hosted original evidence checks its nominated database and version",
-             "frame.require_home_cut(cut, at, self.database.db_log.facts())?;", ""),
+             "let opening = frame.require_home_cut(cut, at, facts)?;", "let opening = frame.opening(facts)?;"),
             ("a local frame cannot be substituted for a retained Xact opening",
              "    pub async fn adapter_exact_seal(&self, receipt: &Receipt) -> Result<Option<SealedFrame>> {\n        if receipt.extension.is_some() || !matches!(receipt.adapter, Some(adapter::Evidence::Applied { .. })) {\n            return Ok(None);",
              "    pub async fn adapter_exact_seal(&self, receipt: &Receipt) -> Result<Option<SealedFrame>> {\n        if !matches!(receipt.adapter, Some(adapter::Evidence::Applied { .. })) {\n            return Ok(None);"),
             ("exact submit retries use the original receipt position",
-             "let seal = self.original_home_frame(receipt.basis, self.cut_lsn(receipt.basis.version())?, lookup).await\n"
-             "            .map_err(Anomaly::with_prior_use_unknown)?;", "let seal = None;"),
+             ("let seal = self.original_home_frame(receipt.basis, at, lookup, head.time).await\n"
+              "            .map_err(Anomaly::with_prior_use_unknown)?;"), "let seal = None;"),
             ("exact submit retries use the original receipt position",
              "let lookup = if receipt.replayed { HomeFrameLookup::Retained } else { HomeFrameLookup::Acknowledged };",
              "let lookup = HomeFrameLookup::Retained;"),
@@ -1031,8 +1031,8 @@ class ProtocolsShellTests(ShellCase):
              "let segment = logkeeper_contract::SegmentRef::new(genesis);"),
             ("history links the next batch from the certified predecessor and held seal", history, history.replace("Some(before)", "None")),
             ("quarantine requires a direct roll continuing the exact held batch", quarantine, quarantine.replace("Some(&held)", "None")),
-            ("quarantine checks both a fresh roll and an installed successor before acceptance",
-             "head.value.segment().filter(continues)", "head.value.segment()"),
+            ("quarantine checks fresh and retained successors at the selected revision",
+             "installed.value.segment().filter(continues).ok_or_else(|| outside_bound(db, through))?;", "installed.value.segment().ok_or_else(|| outside_bound(db, through))?;"),
             ("a hot watch waits only behind a checked direct roll", "genesis.continuation_of(previous, held, Some(self.log.verifier.as_ref()))",
              "genesis.continuation_of(previous, None, Some(self.log.verifier.as_ref()))"),
             ("a hot watch waits only behind a checked direct roll", "Err(ContinuityRefusal::HeldBehind) => return Ok(false),",
@@ -1448,7 +1448,7 @@ class ProtocolsShellTests(ShellCase):
         law = "the single-owner writer admits cursor pins at a retained cut against fresh keeper time"
         for original, replacement in (
             ("after.0 < floor.position || after.0 > newest", "after.0 > newest"),
-            ("if window.warn_at <= witnessed.upper()", "if window.warn_at <= witnessed.lower()"),
+            ("let window = CursorPinWindow::starting_for(started, witnessed.upper(), time, witnessed.clock_bounds())?;", "let window = CursorPinWindow::starting_for(started, witnessed.lower(), time, witnessed.clock_bounds())?;"),
         ):
             self.check_rejected_replacements("change-feed", law, original, (replacement,))
 
@@ -1861,7 +1861,7 @@ class ProtocolsShellTests(ShellCase):
             ("both read RPCs use the byte-budgeted wire codec",
              "proto::SealedReadReply, ReadCodec::default()", ("proto::SealedReadReply, ProstCodec::default()",)),
             ("a read frame checks its length before decoding protobuf",
-             "require_read_frame_budget(bytes, M::resume_budget())?;", ("", "require_read_frame_budget(0, M::resume_budget())?;")),
+             "M::check_frame_budget(bytes)?;", ("", "M::check_frame_budget(0)?;",)),
             ("a read frame checks its length before decoding protobuf",
              "request.check_bytes(bytes)?;", ("request.check_bytes(request.encoded_len())?;",)),
             ("sealed read admits bytes before query decoding",
@@ -1948,26 +1948,67 @@ class ProtocolsShellTests(ShellCase):
              "(None, None) => Self::Linearizable,",
              ("(None, None) => Self::Bounded(ReplicaRead(ReplicaCut::AtLeast(0))),",)),
             ("a followed replica refuses a head read, which only the writer confirms",
-             "        if self.follows() {\n            return Err(Anomaly::from_code(",
-             ("        if false {\n            return Err(Anomaly::from_code(",)),
+             ("pub async fn confirm_head_read(&self) -> Result<()> {\n"
+              "        if !self.is_seat() {"),
+             (("pub async fn confirm_head_read(&self) -> Result<()> {\n"
+               "        if false {"),)),
             ("a followed replica refuses a head read, which only the writer confirms",
              "        }\n        self.confirm_linearizable().await\n    }",
              ("        }\n        Ok(())\n    }",)),
             ("a head read is captured only after the writer confirms it; a replica read only once its cut is applied",
-             "TypedCut::Head => {\n                        self.handle.confirm_head_read().await?;",
-             ("TypedCut::Head => {",)),
+             ("} else { None };\n"
+              "                let (admission, captured_head) = match at {\n"
+              "                    TypedCut::Head => {\n"
+              "                        let head = self.handle.confirm_head_read_captured().await?;"),
+             (("} else { None };\n"
+               "                let (admission, captured_head) = match at {\n"
+               "                    TypedCut::Head => {\n"
+               "                        let head = self.handle.current_head().await?;"),)),
             ("a head read is captured only after the writer confirms it; a replica read only once its cut is applied",
-             "self.handle.admit_replica_read(None).await?\n                    }",
-             ("unmasked_admission\n                    }",)),
+             ("} else { None };\n"
+              "                let (admission, captured_head) = match at {\n"
+              "                    TypedCut::Head => {\n"
+              "                        let head = self.handle.confirm_head_read_captured().await?;\n"
+              "                        let admission = self.handle.admit_replica_read(None).await?;"),
+             (("} else { None };\n"
+               "                let (admission, captured_head) = match at {\n"
+               "                    TypedCut::Head => {\n"
+               "                        let head = self.handle.confirm_head_read_captured().await?;\n"
+               "                        let admission = unmasked_admission;"),)),
             ("a head read is captured only after the writer confirms it; a replica read only once its cut is applied",
-             "TypedCut::AtLeast(min_cut) | TypedCut::ExactApplied(min_cut) => {",
-             ("TypedCut::AtLeast(min_cut) => {",)),
+             ("} else { None };\n"
+              "                let (admission, captured_head) = match at {\n"
+              "                    TypedCut::Head => {\n"
+              "                        let head = self.handle.confirm_head_read_captured().await?;\n"
+              "                        let admission = self.handle.admit_replica_read(None).await?;\n"
+              "                        (admission, Some(head))\n"
+              "                    }\n"
+              "                    TypedCut::Exact(position) => (self.handle.admit_replica_read(Some(position)).await?, None),\n"
+              "                    TypedCut::AtLeast(min_cut) | TypedCut::ExactApplied(min_cut) | TypedCut::CertifiedApplied(min_cut) => {"),
+             (("} else { None };\n"
+               "                let (admission, captured_head) = match at {\n"
+               "                    TypedCut::Head => {\n"
+               "                        let head = self.handle.confirm_head_read_captured().await?;\n"
+               "                        let admission = self.handle.admit_replica_read(None).await?;\n"
+               "                        (admission, Some(head))\n"
+               "                    }\n"
+               "                    TypedCut::Exact(position) => (self.handle.admit_replica_read(Some(position)).await?, None),\n"
+               "                    TypedCut::AtLeast(min_cut) => {"),)),
             ("a replica read answers at its own bound, never at the replica's head",
              "        let at = match read.cut() {\n            ReplicaCut::AtLeast(_) => TypedCut::AtLeast(min_cut),\n            ReplicaCut::Exact(_) => TypedCut::ExactApplied(min_cut),\n            ReplicaCut::Certified(basis) => {\n                if basis.database_id() != self.database_id() {\n                    return Err(Anomaly::from_code(rtdb_fold_persisted::errors::FOREIGN_BASIS, \"The read index belongs to another database\"));",
              ("        let at = match read.cut() {\n            ReplicaCut::AtLeast(_) => TypedCut::AtLeast(min_cut),\n            ReplicaCut::Exact(_) => TypedCut::Head,\n            ReplicaCut::Certified(basis) => {\n                if basis.database_id() != self.database_id() {\n                    return Err(Anomaly::from_code(rtdb_fold_persisted::errors::FOREIGN_BASIS, \"The read index belongs to another database\"));", "        let at = match read.cut() {\n            ReplicaCut::AtLeast(_) => TypedCut::AtLeast(min_cut),\n            ReplicaCut::Exact(position) => TypedCut::Exact(position),\n            ReplicaCut::Certified(basis) => {\n                if basis.database_id() != self.database_id() {\n                    return Err(Anomaly::from_code(rtdb_fold_persisted::errors::FOREIGN_BASIS, \"The read index belongs to another database\"));")),
             ("a replica read answers at its own bound, never at the replica's head",
-             "                TypedCut::ExactApplied(min_cut)\n            }",
-             ("                TypedCut::AtLeast(min_cut)\n            }", "                TypedCut::Head\n            }")),
+             ("\"The read index belongs to another database\"));\n"
+              "                }\n"
+              "                self.handle.push_certified(basis.position())?;\n"
+              "                TypedCut::CertifiedApplied(min_cut)"),
+             (("\"The read index belongs to another database\"));\n"
+               "                }\n"
+               "                self.handle.push_certified(basis.position())?;\n"
+               "                TypedCut::AtLeast(min_cut)"), ("\"The read index belongs to another database\"));\n"
+               "                }\n"
+               "                self.handle.push_certified(basis.position())?;\n"
+               "                TypedCut::Head"),)),
             ("a replica read answers at its own bound, never at the replica's head",
              "                if basis.database_id() != self.database_id() {\n                    return Err(Anomaly::from_code(rtdb_fold_persisted::errors::FOREIGN_BASIS, \"The read index belongs to another database\"));",
              ("                if false {\n                    return Err(Anomaly::from_code(rtdb_fold_persisted::errors::FOREIGN_BASIS, \"The read index belongs to another database\"));",)),
@@ -1978,8 +2019,10 @@ class ProtocolsShellTests(ShellCase):
              "ReadConsistency::of(request.writer_epoch, at.exact(), at.at_least()) else {",
              ("ReadConsistency::of(None, at.exact(), at.at_least()) else {",)),
             ("a replica-bound call answers only the bounded read it was bound to",
-             "attachment.adapter_read_replica(queries, *read, until, read_evidence, authority, &self.cancellation, request.work.clone()).await",
-             ("attachment.adapter_read(queries, request.at, read_evidence, authority, &self.cancellation, request.work.clone()).await",)),
+             ("attachment.adapter_read_replica_bounded(\n"
+              "                    queries, *read, until, read_evidence, authority, &self.cancellation,"),
+             (("attachment.adapter_read(\n"
+               "                    queries, request.at, read_evidence, authority, &self.cancellation,"),)),
             ("a followed handle is handed out only for a bounded read",
              "pub async fn reader(&self, db_id: DatabaseId, _read: &ReplicaRead) -> Result<Arc<DatabaseHandle>> {",
              ("pub async fn reader(&self, db_id: DatabaseId) -> Result<Arc<DatabaseHandle>> {",)),
@@ -2062,10 +2105,50 @@ class ProtocolsShellTests(ShellCase):
     def test_a_certified_replica_read_applies_admission_and_answers_at_its_exact_cut(self):
         law = "a certified replica read admits the live floor and family closure and must apply and select its exact cut"
         for original, replacements in (
-            ("let admission = self.handle.admit_replica_read(Some(min_cut.position)).await?;", ("let admission = unchecked;",)),
-            ("self.handle.admitted_head(min_cut.position, min_cut.until).await?;", ("",)),
-            ("TypedCut::Exact(position) | TypedCut::ExactApplied(MinCut { position, .. }) => Some(position),",
-             ("TypedCut::Exact(position) | TypedCut::ExactApplied(MinCut { position, .. }) => None,",)),
+            (("} else { None };\n"
+              "                let (admission, captured_head) = match at {\n"
+              "                    TypedCut::Head => {\n"
+              "                        let head = self.handle.confirm_head_read_captured().await?;\n"
+              "                        let admission = self.handle.admit_replica_read(None).await?;\n"
+              "                        (admission, Some(head))\n"
+              "                    }\n"
+              "                    TypedCut::Exact(position) => (self.handle.admit_replica_read(Some(position)).await?, None),\n"
+              "                    TypedCut::AtLeast(min_cut) | TypedCut::ExactApplied(min_cut) | TypedCut::CertifiedApplied(min_cut) => {\n"
+              "                        let admission = self.handle.admit_replica_read(Some(min_cut.position)).await?;"), (("} else { None };\n"
+                                                                                                 "                let (admission, captured_head) = match at {\n"
+                                                                                                 "                    TypedCut::Head => {\n"
+                                                                                                 "                        let head = self.handle.confirm_head_read_captured().await?;\n"
+                                                                                                 "                        let admission = self.handle.admit_replica_read(None).await?;\n"
+                                                                                                 "                        (admission, Some(head))\n"
+                                                                                                 "                    }\n"
+                                                                                                 "                    TypedCut::Exact(position) => (self.handle.admit_replica_read(Some(position)).await?, None),\n"
+                                                                                                 "                    TypedCut::AtLeast(min_cut) | TypedCut::ExactApplied(min_cut) | TypedCut::CertifiedApplied(min_cut) => {\n"
+                                                                                                 "                        let admission = unchecked;"),)),
+            (("} else { None };\n"
+              "                let (admission, captured_head) = match at {\n"
+              "                    TypedCut::Head => {\n"
+              "                        let head = self.handle.confirm_head_read_captured().await?;\n"
+              "                        let admission = self.handle.admit_replica_read(None).await?;\n"
+              "                        (admission, Some(head))\n"
+              "                    }\n"
+              "                    TypedCut::Exact(position) => (self.handle.admit_replica_read(Some(position)).await?, None),\n"
+              "                    TypedCut::AtLeast(min_cut) | TypedCut::ExactApplied(min_cut) | TypedCut::CertifiedApplied(min_cut) => {\n"
+              "                        let admission = self.handle.admit_replica_read(Some(min_cut.position)).await?;\n"
+              "                        let head = self.handle.admitted_head(min_cut.position, min_cut.until).await?;"), (("} else { None };\n"
+                                                                                     "                let (admission, captured_head) = match at {\n"
+                                                                                     "                    TypedCut::Head => {\n"
+                                                                                     "                        let head = self.handle.confirm_head_read_captured().await?;\n"
+                                                                                     "                        let admission = self.handle.admit_replica_read(None).await?;\n"
+                                                                                     "                        (admission, Some(head))\n"
+                                                                                     "                    }\n"
+                                                                                     "                    TypedCut::Exact(position) => (self.handle.admit_replica_read(Some(position)).await?, None),\n"
+                                                                                     "                    TypedCut::AtLeast(min_cut) | TypedCut::ExactApplied(min_cut) | TypedCut::CertifiedApplied(min_cut) => {\n"
+                                                                                     "                        let admission = self.handle.admit_replica_read(Some(min_cut.position)).await?;\n"
+                                                                                     "                        "),)),
+            (("TypedCut::Exact(position) | TypedCut::ExactApplied(MinCut { position, .. })\n"
+              "                        | TypedCut::CertifiedApplied(MinCut { position, .. }) => Some(position),"),
+             (("TypedCut::Exact(position) | TypedCut::ExactApplied(MinCut { position, .. })\n"
+               "                        | TypedCut::CertifiedApplied(MinCut { position, .. }) => None,"),)),
         ):
             self.check_rejected_replacements("certified-read-index", law, original, replacements)
 
@@ -2107,8 +2190,9 @@ class ProtocolsShellTests(ShellCase):
              "&chain, snapshot.erase_ledger_bytes,\n            rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh,",
              ("&chain, snapshot.erase_ledger_bytes,\n            rtdb_erase_ledger::erase_ledger::AncestorMarks::Leased,",)),
             ("speculative admission reads the live seat floor and fresh complete masking chain without joining the writer queue",
-             "Self::check_snapshot_scope(&snapshot, epoch, pool).await?;\n        if !snapshot.decision.is_live()",
-             ("if !snapshot.decision.is_live()",)),
+             ("self.check_snapshot_scope(&snapshot, epoch, pool).await?;\n"
+              "        Ok((floor, masks))"),
+             ("Ok((floor, masks))",)),
         ):
             self.check_rejected_replacements(shell, law, original, replacements)
 
@@ -2144,7 +2228,10 @@ class ProtocolsShellTests(ShellCase):
              "request.metadata_mut().insert_bin(READ_INDEX_HEADER, tonic::metadata::MetadataValue::from_bytes(&basis.to_bytes()));",
              ("",)),
             ("the follower relay carries the certified basis separately from the query",
-             "request.metadata_mut().insert_bin(READ_INDEX_COVERING_HEADER, tonic::metadata::MetadataValue::from_bytes(&seal.encode_to_vec()));",
+             ("request.metadata_mut().insert_bin(READ_INDEX_COVERING_HEADER, crate::protocol::decode::data::with_scratch(|bytes| {\n"
+              "                    seal.encode_raw(bytes);\n"
+              "                    tonic::metadata::MetadataValue::from_bytes(bytes)\n"
+              "                }));"),
              ("",)),
             ("a read-index RPC requires a peer and the local writer",
              "if !admitted.origin().relayed {",
@@ -2162,15 +2249,23 @@ class ProtocolsShellTests(ShellCase):
              "request.require_database(DatabaseId(cut.database_id())).map_err(read_index_refusal)?;",
              ("",)),
             ("the certified read is bound to the peer basis before it is opened",
-             "crate::protocol::database::admit(DatabaseId(attachment.database_id()), &basis.database_id()).map_err(read_index_refusal)?;",
-             ("",)),
+             ("\"The certified follower did not admit the read\", RefusalEffect::NotApplied));\n"
+              "        };\n"
+              "        crate::protocol::database::admit(DatabaseId(attachment.database_id()), &basis.database_id()).map_err(read_index_refusal)?;"),
+             (("\"The certified follower did not admit the read\", RefusalEffect::NotApplied));\n"
+               "        };\n"
+               "        "),)),
             ("certified reads count once after writer and attachment validation",
              "        let fanout = routing.count_certified(database, self.0.monotonic.now());",
              ("        routing.count_certified(database, self.0.monotonic.now());\n"
               "        let fanout = routing.count_certified(database, self.0.monotonic.now());",)),
             ("certified delivery checks live database access before handing off pages",
-             "                service.check_certified_delivery(&admitted, &database).await?;\n            }\n            if let Some(grant) = first_grant",
-             ("            }\n            if let Some(grant) = first_grant",)),
+             ("let _held = held;\n"
+              "            if first_grant.is_some() || !scoped {\n"
+              "                service.check_replica_delivery(&admitted, &database).await?;"),
+             (("let _held = held;\n"
+               "            if first_grant.is_some() || !scoped {\n"
+               "                "),)),
             ("the certifying call checks the caller and passes managed scope into its one round",
              "    pub(crate) async fn certify_read_index(&self) -> Outcome<rtdb_value::coord::Cut> {\n"
              "        self.check_reader_authority().await?;",
@@ -2185,8 +2280,10 @@ class ProtocolsShellTests(ShellCase):
              "view.followers(key, now, None).into_iter().take(width)",
              ("view.followers(key, now, None).into_iter()",)),
             ("the hosted node has a read-index route and refuses certified replica execution",
-             "self.agent().ok()?.mover().has_read_followers().then_some(self)",
-             ("Some(self)",)),
+             ("fn read_indexes(&self) -> Option<&dyn rtdb_adapter_server::data::adapter::ReadIndexRouting> {\n"
+              "        Some(self)"),
+             (("fn read_indexes(&self) -> Option<&dyn rtdb_adapter_server::data::adapter::ReadIndexRouting> {\n"
+               "        None"),)),
         ):
             self.check_rejected_replacements("certified-read-index", law, original, replacements)
 
@@ -2397,7 +2494,7 @@ class ProtocolsShellTests(ShellCase):
              "set_routed_client(request.headers_mut(), &target.pool, authorized_pool, key, remote);",
              "set_routed_client(request.headers_mut(), &target.pool, &target.pool, key, remote);"),
             ("each forwarded call's stream inherits the pool answer cutoff before returning the reply",
-             "self.admit_answer(&mut response, bounded, &channel.peer, &fence, after_handoff)?;", "let _ = fence;"),
+             "self.admit_answer(&mut response, bounded, &channel.peer, &fence, &anchor, after_handoff)?;", "let _ = fence;"),
             ("each forwarded call's stream inherits the pool answer cutoff before returning the reply",
              "Ok(rtdb_grpc::egress::fenced(response, fence))", "Ok(rtdb_grpc::egress::fenced(response, Arc::default()))"),
             ("each forwarded call's stream inherits the pool answer cutoff before returning the reply",

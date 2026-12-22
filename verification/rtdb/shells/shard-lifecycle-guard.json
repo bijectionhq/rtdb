@@ -13,7 +13,7 @@
         "rust/crates/writer/src/pipeline/fork.rs"
       ],
       "require": {
-        "a parked database's fork and loss successor are judged once its root is loaded, and a refusal closes the opened edge": "let\\s*\\(owner,\\s*registered\\)\\s*=\\s*registered\\.pin_fork\\(self\\.database\\.store\\.as_ref\\(\\),\\s*child,\\s*self\\.database\\.options\\.wall\\.now\\(\\)\\.as_micros\\(\\)\\)\\.await\\?;[\\s\\S]*?let\\s*\\(parent,\\s*owed\\)\\s*=\\s*self\\.root_checkpoint\\(&registered\\)\\.await\\?;\\s*let\\s*selection\\s*=\\s*self\\.fork_cut\\(registered\\.at_checkpoint\\(&parent\\)\\?,\\s*from,\\s*ceiling\\)\\.await\\?;\\s*Ok\\(PinnedFork\\s*\\{\\s*owner,\\s*parent,\\s*owed,\\s*selection\\s*\\}\\)"
+        "a parked database's fork and loss successor are judged once its root is loaded, and a refusal leaves the shared edge open": "let\\s+\\(owner,\\s+registered\\)\\s+=\\s+registered\\.pin_fork\\(self\\.database\\.store\\.as_ref\\(\\),\\s+child,\\s+self\\.database\\.options\\.wall\\.now\\(\\)\\.as_micros\\(\\)\\)\\.await\\?;\\s+(?://[^\\n]*\\s+)*let\\s+store\\s+=\\s+self\\.database\\.store\\.as_ref\\(\\);\\s+let\\s+parent\\s+=\\s+registered\\.database\\(\\);\\s+(?://[^\\n]*\\s+)*if\\s+rtdb_reclaim_ledger::collection::CollectionRecords::new\\(store\\)\\.is_disposed\\(parent\\)\\.await\\?\\s+\\|\\|\\s+!rtdb_lineage::lineage_secrets::has_birth\\(store,\\s+parent\\)\\.await\\?\\s+\\{\\s+return\\s+Err\\(Anomaly::gone\\(\"The\\s+fork\\s+parent\\s+has\\s+been\\s+disposed\"\\)\\);\\s+\\}\\s+let\\s+\\(parent,\\s+owed\\)\\s+=\\s+self\\.root_checkpoint\\(&registered\\)\\.await\\?;\\s+let\\s+selection\\s+=\\s+self\\.fork_cut\\(registered\\.at_checkpoint\\(&parent\\)\\?,\\s+from,\\s+ceiling\\)\\.await\\?;\\s+Ok\\(PinnedFork\\s+\\{\\s+owner,\\s+parent,\\s+owed,\\s+selection\\s+\\}\\)\\s+\\}"
       }
     },
     {
@@ -38,6 +38,14 @@
       ],
       "require": {
         "a loss successor without a checkpoint inherits the authenticated birth root": "(?s)DurablePoint::Fork\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*DurablePoint::Empty\\s*=>\\s*\\{\\s*let buffers = self\\.databases\\.opener\\(\\)\\.buffers\\(\\);\\s*rtdb_fold_persisted::durable_roots::put_unflushed_loss_successor\\(buffers\\.object_store\\(\\)\\.as_ref\\(\\), lost\\.0, successor\\.0, witnessed, custody_edep\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/seats/fork.rs"
+      ],
+      "require": {
+        "a failed birth closes only the edge its own attempt opened": "pub\\(super\\)\\s+async\\s+fn\\s+abort_fork_edge\\(&self,\\s+edge:\\s+&ArmedForkEdge\\)\\s+\\{\\s+let\\s+opener\\s+=\\s+self\\.databases\\.opener\\(\\);\\s+match\\s+rtdb_lineage::lineage::close_birth_edge\\(\\s+opener\\.buffers\\(\\)\\.object_store\\(\\)\\.as_ref\\(\\),\\s+edge\\.parent\\.0,\\s+edge\\.child\\.0,\\s+edge\\.attempt,\\s+\\)\\.await\\s+\\{\\s+Ok\\(_\\)\\s+=>\\s+\\{\\s+let\\s+_\\s+=\\s+self\\.registers\\.timers\\(\\)\\.clear\\(&edge\\.marker\\)\\.await;\\s+\\}"
       }
     }
   ]

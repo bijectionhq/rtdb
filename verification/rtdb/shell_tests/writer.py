@@ -34,8 +34,8 @@ class WriterShellTests(ShellCase):
         )
         self.check_forbidden_replacements(
             "exact-before-fence", "a decision cannot judge post-append position evidence",
-            "(witnessed.lower(), census.max(witnessed.upper()))\n                };",
-            ("(witnessed.lower(), stamps.durable_by(p).map(Timestamp).unwrap_or(census))\n                };",),
+            "census_moment: census.max(witnessed.upper()),",
+            ("census_moment: stamps.durable_by(p).map(Timestamp).unwrap_or(census),",),
         )
         self.check_forbidden_replacements(
             "exact-before-fence", "a decision cannot judge post-append position evidence",
@@ -153,8 +153,9 @@ class WriterShellTests(ShellCase):
             self.check_rejected_replacements(shell, law, original, mutants)
         for shell, law, original, mutants in (
             ('hold-issuer-handoff', 'G7 births are never refused by an instance: the edge a birth opens reads no fence slot (§2.10-H.19 G7)',
-             '        lineage.edges.insert(child.clone(), ForkEdge { opened: now, newest, roots: Vec::new() });',
-             ('        if hold_fence::SlotRecord::default().instances.iter().any(|i| i.phase == hold_fence::FencePhase::Captured) { return Err(unlinked()); }\n        lineage.edges.insert(child.clone(), ForkEdge { opened: now, newest, roots: Vec::new() });',)),
+             "lineage.edges.insert(child.clone(), ForkEdge { opened: now, newest, roots: Vec::new(), owner });",
+             (("if hold_fence::SlotRecord::default().instances.iter().any(|i| i.phase == hold_fence::FencePhase::Captured) { return Err(unlinked()); }\n"
+               "        lineage.edges.insert(child.clone(), ForkEdge { opened: now, newest, roots: Vec::new(), owner });"),)),
         ):
             self.check_forbidden_replacements(shell, law, original, mutants)
 
@@ -214,15 +215,17 @@ class WriterShellTests(ShellCase):
              ('SettledStream::PrivateRewind { base } => { let through = base.recorded(); self.read_settled_member(log, family, base, 0, through).await }',
               'SettledStream::PrivateRewind { .. } => Err(hold_fence::fenced()),')),
             ('hold-private-rewind', "G11 a pending private rewind is captured from its base's registered retained root, never waiting on exposure or the restorer (\u00a72.10-H.19 G11 step 3)",
-             'RegisteredRetainedRoot::require(\n                self.store.as_ref(), member, Lsn(root.root_publish.through.0), root.root_publish.root,\n            ).await?;',
-             ('',)),
+             "RegisteredRetainedRoot::parked(self.store.as_ref(), member, &image).await?;",
+             ("",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
     def test_scoped_erase_attempt_mutants(self):
         for shell, law, original, mutants in (
             ('k12-refreeze-after-clear', "E.9 K12 flush requires the member's resolution", 'erasure.resolve_family_erasures().await?;\n        erasure.require_family_resolved()', ('erasure.resolve_family_erasures().await?;\n        Ok(())',)),
-            ('k12-refreeze-after-clear', "E.9 a pending lineage mask does not substitute for the member's closure", 'self.closed.contains_key(unit) && !self.family.iter().any(|(key, erase)| {\n            !self.resolved.contains(key) && erase.units.contains(unit)\n        })', ('self.closed.contains_key(unit)', 'self.closes(unit)'),),
+            ('k12-refreeze-after-clear', "E.9 a pending lineage mask does not substitute for the member's closure", ("self.closed.contains_key(unit) && !self.family.iter().any(|(key, units)| {\n"
+                                                                                                                     "            !self.resolved.contains_key(key) && units.contains(unit)\n"
+                                                                                                                     "        })"), ("self.closed.contains_key(unit)", "self.closes(unit)",),),
             ('same-plan-other-coordinator-refused', 'E.9 only the same coordinator may replace its old attempt', 'self.coordinator == old.coordinator && self > old', ('self > old',)),
             ('attemptless-freeze-never-matches', 'E.9.2 a standing freeze requires a present matching attempt', 'erasing.plan == *plan && erasing.attempt == Some(attempt)', ('erasing.plan == *plan && erasing.attempt.unwrap_or(attempt) == attempt',)),
             ('cross-fold', 'the share decoder refuses an invalid payload with share-invalid', 'Anomaly::from_code(crate::errors::SHARE_INVALID, "A cross-shard share is one resolved transaction")', ('Anomaly::from_code(crate::errors::ENTRY_METADATA, "A cross-shard share is one resolved transaction")',)),
@@ -270,7 +273,7 @@ class WriterShellTests(ShellCase):
              "self.head = super::publication::apply_effects(head, taints,",
              "self.head = head.clone(); self.head = super::publication::apply_effects(head, taints,"),
             ("adoption binds staged transaction keys to the receipt cut",
-             "!db_writer::matches_staged_cut(frame.cut, tx.receipt.timed_cut(), frame.write.tx_key())?", "false"),
+             "!db_writer::matches_staged_cut(cut, tx.receipt.timed_cut(), write.tx_key())?", "false"),
             ("adoption binds staged transaction keys to the receipt cut",
              "meta.head() != cut || !db_writer::matches_staged_cut(cut, tx.receipt.timed_cut(), write.tx_key())?", "false"),
             ("staged adoption checks the ordered group before installing its writes",
@@ -312,7 +315,8 @@ class WriterShellTests(ShellCase):
             ("the public command rejects expiry in either branch",
              " || submit.names_index_expiry().is_some()", ""),
             ("checking a maintenance permit or rejecting a public command precedes lookup",
-             "TransactionOrder::Maintenance(permit) => permit.check(self, request)?,", "TransactionOrder::Maintenance(_) => (),"),
+             ("permit.check(self, request)?;\n"
+              "                self.settled_prefix()?;"), "self.settled_prefix()?;"),
             ("the fresh order rechecks the maintenance permit",
              "TransactionOrder::Maintenance(permit) => return permit.check(self, request),", "TransactionOrder::Maintenance(_) => return Ok(()),"),
             ("Cell nominates expiry through its held seat's maintenance port",
@@ -547,7 +551,6 @@ class WriterShellTests(ShellCase):
         decide = "decide_request reads the receipt ledger before the window and judges the window on its witnessed lower bound before any position"
         stored = "    let stored = view.receipt_at(request.anchor, receipt_namespace, &request.key)?;"
         one_now = "        let witnessed = witnessed.ok_or_else(no_writer)?;\n        let now = witnessed.lower();\n"
-        group_now = "(witnessed.lower(), census.max(witnessed.upper()))\n                };"
         one_grant = "        let grant = writer.grant_witnessed(stream, &witnessed, census_moment, rtdb_tx::time_window::TimeWindow::of(request))?;\n        let (head, keys) = writer.pipeline.read_keys_for(&kernel, scope)?;"
         one_retry = "        if let Some(receipt) = self.database.retry_transaction(request, order, premises, prefetched.as_ref()).await? {\n            return Ok(Planned::Answer(receipt));\n        }\n"
         group_retry = "                if let Some(receipt) = self.database.retry_transaction(request, order, premises, prefetched.as_ref()).await? {\n                    return Ok(Some(Planned::Answer(receipt)));\n                }\n"
@@ -589,7 +592,9 @@ class WriterShellTests(ShellCase):
             (one, one_retry, ""),
             (one, "self.database.require_fresh_premises(premises)?;\n        if let Some(turn)",
              "if let Some(turn)"),
-            (group, group_now, group_now.replace("witnessed.lower()", "(self.database.clock)()")),
+            (group, ("now: witnessed.lower(),\n"
+                     "            ceiling: Some(witnessed.upper()),"), ("now: (self.database.clock)(),\n"
+                                "            ceiling: Some(witnessed.upper()),")),
             (group, group_retry, ""),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
@@ -610,8 +615,8 @@ class WriterShellTests(ShellCase):
              "Cut { basis: Basis::new(head.basis.database_id(), position), system_time }",
              "Cut { basis: Basis::new(head.basis.database_id(), position + 1), system_time }"),
             ("a staged write publishes in one record with no terminal slot",
-             "Ok(Planned::Append(write)) => staged.push_back(Staged {\n            work,\n            write,\n        }),",
-             "Ok(Planned::Append(write)) => staged.push_back(Staged {\n            work,\n            write,\n            original_timed: true,\n        }),"),
+             "staged.push_back(Staged { work, write });",
+             "staged.push_back(Staged { work, write, original_timed: true });"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -630,10 +635,6 @@ class WriterShellTests(ShellCase):
         erase_cas = "\n                    if expected_head.position != cut.head_position || expected_head.version != cut.head_version {"
         moved = "cut: SuspensionCut { head_version: next_head_version, ..*cut },\n                            verified_through"
         release = "if releases_tenancy {\n            self.release_sealed_tenancy(tenancy).await;\n        }"
-        releases_tenancy = (
-            "let releases_tenancy = matches!(plan.seal, SealOp::Park { .. } | SealOp::Suspend { .. }"
-            " | SealOp::End { .. } | SealOp::Drop { .. } | SealOp::DeclareLost { .. });"
-        )
         for law, original, replacement in (
             ("an ended standing refuses every event with its decision before any event is read", ended,
              "let (service, quarantine) = match self {\n            Self::Live { service, quarantine } => (service, quarantine),\n"
@@ -665,11 +666,11 @@ class WriterShellTests(ShellCase):
             ("a successful suspension seal releases the tenancy before reporting and hygiene",
              release, "let _ = releases_tenancy;"),
             ("a successful suspension seal releases the tenancy before reporting and hygiene",
-             releases_tenancy, releases_tenancy.replace("SealOp::Park { .. } | ", "")),
+             "let releases_tenancy = matches!(plan.seal, SealOp::Park { .. } | SealOp::Suspend { .. } | SealOp::End { .. } | SealOp::Drop { .. } | SealOp::DeclareLost { .. } | SealOp::Restore { .. });", "let releases_tenancy = matches!(plan.seal, SealOp::Suspend { .. } | SealOp::End { .. } | SealOp::Drop { .. } | SealOp::DeclareLost { .. } | SealOp::Restore { .. });"),
             ("a successful suspension seal releases the tenancy before reporting and hygiene",
-             releases_tenancy, releases_tenancy.replace(" | SealOp::Suspend { .. }", "")),
+             "let releases_tenancy = matches!(plan.seal, SealOp::Park { .. } | SealOp::Suspend { .. } | SealOp::End { .. } | SealOp::Drop { .. } | SealOp::DeclareLost { .. } | SealOp::Restore { .. });", "let releases_tenancy = matches!(plan.seal, SealOp::Park { .. } | SealOp::End { .. } | SealOp::Drop { .. } | SealOp::DeclareLost { .. } | SealOp::Restore { .. });"),
             ("a successful suspension seal releases the tenancy before reporting and hygiene",
-             releases_tenancy, releases_tenancy.replace(" | SealOp::DeclareLost { .. }", "")),
+             "let releases_tenancy = matches!(plan.seal, SealOp::Park { .. } | SealOp::Suspend { .. } | SealOp::End { .. } | SealOp::Drop { .. } | SealOp::DeclareLost { .. } | SealOp::Restore { .. });", "let releases_tenancy = matches!(plan.seal, SealOp::Park { .. } | SealOp::Suspend { .. } | SealOp::End { .. } | SealOp::Drop { .. } | SealOp::Restore { .. });"),
             ("releasing the sealed tenancy closes any held writer before retiring its state",
              "self.heads.release(tenancy.db()).await;\n        }\n        tenancy.swap_state(TenancyState::Released);",
              "self.heads.release(tenancy.db()).await;\n        }"),
@@ -839,7 +840,7 @@ class WriterShellTests(ShellCase):
     def test_a_timed_fork_and_awake_restore_check_the_registered_root_version(self):
         for law, original, mutant in (
             ("timed fork and awake restore check the registered publication frontier",
-             "root_publish.covers_version(frontier)", "root_publish.through.0 >= frontier.0"),
+             ".filter(|publish| publish.covers_version(frontier) && state.root_history.covers((publish.through.0, publish.root)));", ".filter(|publish| publish.through.0 >= frontier.0 && state.root_history.covers((publish.through.0, publish.root)));"),
             ("timed fork and awake restore check the registered publication frontier",
              "self.open_pinned_fork(registered, child, from, Some(frontier)).await?",
              "self.open_pinned_fork(registered, child, from, None).await?"),
@@ -924,12 +925,12 @@ class WriterShellTests(ShellCase):
         ):
             self.check_rejected_replacements("placed-erase-receipt", law, original, (replacement,))
 
-        law = "coverage rejects conflicting objects and publishes only missing ordinals on the original ring"
+        law = "coverage groups the original seal ordinals and rejects conflicting names"
         for original, replacement in (
             ("rings.entry(seal.ring()).or_default().entry(seal.object)",
              "rings.entry(other_ring).or_default().entry(seal.object)"),
-            ("self.publish_names(ring, &names).await?;",
-             "self.publish_names(other_ring, &names).await?;"),
+            ("self.register(ring, Registration::Coverage(&names)).await?;",
+             "self.register(other_ring, Registration::Coverage(&names)).await?;"),
         ):
             self.check_rejected_replacements("placed-erase-receipt", law, original, (replacement,))
 
@@ -1223,7 +1224,7 @@ class WriterShellTests(ShellCase):
             self.check_rejected_replacements(shell, law, original, (replacement,))
         self.check_rejected_replacements(
             "seat-roll", "an append in flight shares the capability until its outcome returns, so a roll or withdrawal waits for it",
-            "stand.retain_verified(bound);", ("",),
+            "stand.retain_verified(guard.claim);", ("",),
         )
         self.check_rejected_replacements(
             "seat-roll", "an append in flight shares the capability until its outcome returns, so a roll or withdrawal waits for it",
@@ -1320,10 +1321,10 @@ class WriterShellTests(ShellCase):
         for law, original, replacement in (
             ("one closed group shares a fresh witness only in its writer epoch and opening, and never a consumed stamp",
              "(witnessed, None)", "(witnessed, Some(witnessed))"),
-            ("one closed group shares a fresh witness only in its writer epoch",
-             "reads.mark.generation == writer.pipeline.generation()", "true"),
+            ("one closed group shares a fresh witness only in its writer epoch and opening, and never a consumed stamp",
+             "*generation == writer.pipeline.generation()", "true"),
             ("prepared time is checked against its live stand and retained clock",
-             "!Arc::ptr_eq(&stand, &sample.stand.upgrade()?)", "false"),
+             "!stand.matches_opening(&sample.opening)", "false"),
         ):
             self.check_rejected_replacements("window-pending", law, original, (replacement,))
 
@@ -1421,7 +1422,7 @@ class WriterShellTests(ShellCase):
         shell = "group-commit"
         for law, original, replacement in (
             ("a write's caller prefetches its reads at the writer's last published snapshot before queueing it",
-             "Ok(reads) => work.prefetched = reads,", "Ok(_) => {},"),
+             "Ok(reads) => work.prefetched = Some(reads),", "Ok(_) => {},"),
             ("a write's caller prefetches its reads at the writer's last published snapshot before queueing it",
              "let Some(snapshot) = self.snapshot.borrow().clone() else { return Ok(work) };",
              "let Some(snapshot) = None else { return Ok(work) };"),
@@ -1599,17 +1600,16 @@ class WriterShellTests(ShellCase):
 
     def test_a_visible_segment_without_a_section_is_repaired_and_never_reads_as_empty(self):
         shell = "pin-floor"
-        marked = "FileSection::Predates\n    } else {\n        FileSection::Missing"
         self.check_rejected_replacements(
-            shell, "a segment visible at the cut with no section is missing, never passed over as predating it", marked,
-            (marked.replace("FileSection::Missing", "FileSection::Predates"),))
-        self.check_rejected_replacements(
-            shell, "a segment visible at the cut with no section is missing, never passed over as predating it",
-            "sections.last_written.is_some_and(|last| last < key.generation)",
-            ("sections.last_written.is_none_or(|last| last < key.generation)",))
+            shell, "a segment visible at the cut with no section is missing, never passed over as predating it", "section_status::SectionStatus::Missing => FileSection::Missing,",
+            ("section_status::SectionStatus::Missing => FileSection::Predates,",))
         self.check_rejected_replacements(
             shell, "a segment visible at the cut with no section is missing, never passed over as predating it",
-            "last < key.generation", ("last <= key.generation",))
+            "section_status::section_status(runs.peek().is_some(), sections.last_written, key.generation)",
+            ("section_status::section_status(runs.peek().is_some(), None, key.generation)",))
+        self.check_rejected_replacements(
+            shell, "a segment visible at the cut with no section is missing, never passed over as predating it",
+            "section_status::section_status(runs.peek().is_some(), sections.last_written, key.generation)", ("section_status::section_status(runs.peek().is_some(), sections.last_written, key.generation + 1)",))
         reload = "Err(error) if repairable(&error) => Ok(None),\n        Err(error) => Err(error.into()),"
         self.check_rejected_replacements(
             shell, "only section damage or loss selects repair; other storage errors are returned", reload,
@@ -1629,8 +1629,8 @@ class WriterShellTests(ShellCase):
             shell, "no empty fallback stands for a missing section", "        FileSection::Missing => {}\n    }",
             ("        FileSection::Missing => return Ok(runs),\n    }",))
         self.check_forbidden_replacements(
-            shell, "no empty fallback stands for a missing section", marked,
-            ("sections.runs(key).next().map(|_| FileSection::Advertised(runs)).unwrap_or_else(|| FileSection::Predates)",))
+            shell, "no empty fallback stands for a missing section", "section_status::SectionStatus::Missing => FileSection::Missing,",
+            ("section_status::SectionStatus::Missing => sections.runs(key).next().map(|_| FileSection::Missing).unwrap_or_else(|| FileSection::Predates),",))
 
     def test_a_pinned_cut_repairs_sections_with_the_definitions_at_the_cut(self):
         shell = "pin-floor"
@@ -1967,8 +1967,8 @@ class WriterShellTests(ShellCase):
              "guarded(key.clone(), resolved.claim,",
              "guarded(Vec::new(), resolved.claim,"),
             ("each session attempt guards its resolved operations with its claim",
-             "submitting.not_after(), resolved.claim, fingerprint, memory)?",
-             "Timestamp::MAX, resolved.claim, fingerprint, memory)?"),
+             "resolved.ops.guarded(key.clone(), resolved.claim, fingerprint, memory)?",
+             "resolved.ops.guarded(key.clone(), Claim::default(), fingerprint, memory)?"),
             ("each session attempt guards its resolved operations with its claim",
              "let outcome = submit(writer, submitting, request, clocks, cancellation).await;",
              "let outcome = submit(writer, &mut Submitting::new(SubmissionKey::for_commit(None, Timestamp::MIN, None), Timestamp::MIN, None), request, clocks, cancellation).await;"),
@@ -1977,8 +1977,8 @@ class WriterShellTests(ShellCase):
             ("a session write resolves at a linearizable read with every table resident",
              "let tables = head.all_tables()?;", "let tables = Vec::new();"),
             ("the cell guards the supplied resolved effects with the admitted claim",
-             "window: Window { not_after: Some(not_after), ..Window::default() },",
-             "window: Window::default(),"),
+             "guards: vec![Guard::Unchanged(claim)],",
+             "guards: Vec::new(),"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -2006,11 +2006,11 @@ class WriterShellTests(ShellCase):
             ("a claimed point checks its erase and current generation before accepting",
              "rows.reads().erased_after(table, *iid, cut)?", "false"),
             ("a placed claim rejects a recorded change or a crossed valid time boundary",
-             "cut.system_time < at && at <= now", "cut.system_time < at && at < now"),
+             "start < at && at <= end", "start < at && at < end"),
             ("a placed claim rejects a recorded change or a crossed valid time boundary",
              "version.written_after(cut)", "version.system_from > cut.system_time"),
             ("a placed claim rejects a recorded change or a crossed valid time boundary",
-             " || crossed(version.valid.upper())", ""),
+             " || crossed(valid.upper())", ""),
             ("only single byte-key columns use byte bounds",
              "if self.is_compound() { return false; }", ""),
             ("only single byte-key columns use byte bounds",
@@ -2218,8 +2218,8 @@ class WriterShellTests(ShellCase):
              "let submitted = self.order(attempt_request, claims, |reply| Origin::Typed {\n                epoch, grant, seal, options: attempt, reply,",
              "let submitted = self.order(attempt_request, claims, |reply| Origin::Typed {\n                epoch: 0, grant, seal, options: attempt, reply,"),
             ("the actor orders typed submits, erases included, in its write queue behind every write before them",
-             ".open_adapter_witnesses(database, self.tokens.as_ref(), holds).await;",
-             ";"),
+             ".open_adapter_witnesses(database, self.tokens.as_ref(), holds, options.is_writer_bound)).await;",
+             ").await;"),
             ("the actor orders typed submits, erases included, in its write queue behind every write before them",
              "let slot = self.input.reserve().await",
              "let slot = self.control.reserve().await"),
@@ -2771,8 +2771,11 @@ class WriterShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "suspension", "data directory reads go directly to their evidence route",
-            f"Admitted::of(&request)?;\n        {capabilities}",
-            (f"Admitted::of(&request)?;\n        self.heads(&Admitted::of(&request)?, None)?;\n        {capabilities}",),
+            ("let _controls = self.admit_controls(request.metadata(), false)?;\n"
+             "        Ok(Response::new(advertised_capabilities("),
+            (("let _controls = self.admit_controls(request.metadata(), false)?;\n"
+              "        self.heads(&Admitted::of(&request)?, None)?;\n"
+              "        Ok(Response::new(advertised_capabilities("),),
         )
         manifest = RULES / "suspension.json"
         forbid_check = next(
@@ -3105,11 +3108,11 @@ class WriterShellTests(ShellCase):
             ("suspension", "a retirement probe samples the exact key after its description attempt",
              "let key = self.segment_key_state(db, id).await;", "let key = SegmentKeyState::Absent;"),
             ("seat-roll", "the segment lease checks monotonic elapsed time and both fence signals",
-             "elapsed.checked_add(margin)? < quiet", "elapsed < quiet"),
+             "logkeeper_contract::head_lease_holds(elapsed, clock.quiet, holder_rate_ppm, send.acknowledged)", "elapsed < clock.quiet"),
             ("seat-roll", "the segment lease checks monotonic elapsed time and both fence signals",
-             "rate_drift_ms.saturating_add(1)", "rate_drift_ms"),
+             "logkeeper_contract::head_lease_holds(elapsed, clock.quiet, holder_rate_ppm, send.acknowledged)", "logkeeper_contract::head_lease_holds(elapsed, clock.quiet, 0, send.acknowledged)"),
             ("seat-roll", "only a quorum-acknowledged nonempty append publishes its send time",
-             "*last = (*last).max(Some(sent));", "*last = (*last).max(Some((self.runtime_now)()));"),
+             "*last = Some(LeaseSend::latest(*last, next));", "*last = Some(next);"),
             ("seat-roll", "only a quorum-acknowledged nonempty append publishes its send time",
              "capacity.acknowledge(&round, database, submits)", "capacity.acknowledge(&round, 0, submits)"),
             ("scoped-delivery", "a park invalidates the segment lease before sending its voluntary fence",
@@ -3192,7 +3195,8 @@ class WriterShellTests(ShellCase):
              "order_local_candidate(&candidate, check, &reads, &head, buffers)).await?;",
              "let _ = order_local_candidate(&candidate, check, &reads, &head, buffers)).await;"),
             ("the local order compares the candidate before taking the grant and discards a deferred candidate",
-             "\n                admission.hold_staged(candidate.write().retained_batch_bytes())?;", ""),
+             ("drop(reads);\n"
+              "                let admission = admission.finish_staged(candidate.write().retained_batch_bytes())?;"), "drop(reads);"),
             ("the reservation lapse is exclusive at the candidate's ordered time",
              "candidate.cut().system_time >= lapse", "candidate.cut().system_time > lapse"),
             ("the local decision checks the turn and judges the candidate before taking the grant",
@@ -3413,7 +3417,8 @@ class WriterShellTests(ShellCase):
             ('read-reply-edep', 'R103 a refused point read has already observed its cut and mask',
              'work.observe_cover(evidence.edep_at(version)?)?;', ('',)),
             ('read-reply-edep', 'R103 embedded point reads and refusals observe the same retained register and mask',
-             'report.observe_cover(state.custody_edep)?;', ('',)),
+             ("if !queries.is_empty() {\n"
+              "                report.observe_cover(state.custody_edep)?;"), ("if !queries.is_empty() {",)),
             ('read-reply-edep', 'R103 embedded point reads and refusals observe the same retained register and mask',
              'report.observe_cover(family.mask_cover(id)?)?;\n            }\n            (family.closed_units(id),', ('}\n            (family.closed_units(id),',)),
             ('read-reply-edep', 'R103 embedded census pages and refusals use the same report',
@@ -3422,7 +3427,7 @@ class WriterShellTests(ShellCase):
              'edep_evidence: edep::encode(dependency, edep::Opening::SingleLog).map_err(archive_refusal)?,',
              ('edep_evidence: None,', 'edep_evidence: edep::encode(dependency, edep::Opening::CriticalPlaced).map_err(archive_refusal)?,')),
             ('read-reply-edep', 'R103 an overtaking committed mask is observed before the refusal',
-             'report.observe_cover(admitted.masks.admitted_custody_edeps().max())?;', ('',)),
+             "report.observe_cover(masks.admitted_custody_edeps().max())?;", ("",)),
             ('edep-restore-head-stamp', 'R123b a parked restore appends only with an admitted stamp',
              '&& let Some(cover) = custody_edep {', ('{ let cover = 0;',)),
             ('edep-restore-head-stamp', 'R123b a parked restore appends only with an admitted stamp',
@@ -3480,6 +3485,37 @@ class WriterShellTests(ShellCase):
     def test_r87_owner_page_mark_mutants(self):
         for law, original, mutants in (
             ("the aligned writer resumes at or above the durable Mark floor",
-             "self.database.seat.witnessed.resume(self.database.state().witnessed.clone());", ("",)),
+             "self.database.seat.witnessed.resume(self.database.state().witnessed);", ("",)),
         ):
             self.check_rejected_replacements("owner-page-mark", law, original, mutants)
+
+    def test_a_refused_fork_leaves_the_shared_edge_to_the_attempt_that_opened_it(self):
+        for law, original, mutants in (
+            ("a parked database's fork and loss successor are judged once its root is loaded, and a refusal leaves the shared edge open",
+             "let selection = self.fork_cut(registered.at_checkpoint(&parent)?, from, ceiling).await?;",
+             (("let selection = match self.fork_cut(registered.at_checkpoint(&parent)?, from, ceiling).await {\n"
+               "            Ok(selection) => selection,\n"
+               "            Err(error) => { rtdb_lineage::lineage::close_fork_edge(store, registered.database(), child).await?; return Err(error); }\n"
+               "        };"),)),
+            ("a parked database's fork and loss successor are judged once its root is loaded, and a refusal leaves the shared edge open",
+             ("if rtdb_reclaim_ledger::collection::CollectionRecords::new(store).is_disposed(parent).await?\n"
+              "            || !rtdb"),
+             ("if !rtdb",)),
+            ("a failed birth closes only the edge its own attempt opened",
+             ("edge.child.0,\n"
+              "            edge.attempt,"),
+             (("edge.child.0,\n"
+               "            Uuid::nil(),"),)),
+            ("a failed birth closes only the edge its own attempt opened",
+             "Ok(_) => { let _ = self.registers.timers().clear(&edge.marker).await; }",
+             ("Ok(_) => {}",)),
+        ):
+            self.check_rejected_replacements("shard-lifecycle-guard", law, original, mutants)
+
+    def test_a_loaded_mirror_is_exact_only_at_the_position_it_opened(self):
+        for law, original, mutants in (
+            ("writer activation follows replay and an epoch check",
+             "let masks_current = ledgers_preloaded && through == opened && state.transactions.head().meta.ancestors().is_empty();",
+             ("let masks_current = ledgers_preloaded && state.transactions.head().meta.ancestors().is_empty();", "let masks_current = ledgers_preloaded && through == opened;",)),
+        ):
+            self.check_rejected_replacements("multi-replay", law, original, mutants)
