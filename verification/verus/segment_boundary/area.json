@@ -1696,11 +1696,6 @@
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
           "function": "serving",
           "category": "postcondition not satisfied"
-        },
-        {
-          "file": "verification/verus/segment_boundary/laws.rs",
-          "function": "succession",
-          "category": "assertion failed"
         }
       ]
     },
@@ -1718,11 +1713,6 @@
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
           "function": "kept",
           "category": "postcondition not satisfied"
-        },
-        {
-          "file": "verification/verus/segment_boundary/laws.rs",
-          "function": "succession",
-          "category": "assertion failed"
         }
       ]
     },
@@ -1982,6 +1972,28 @@
         {
           "file": "verification/verus/segment_boundary/laws.rs",
           "function": "retry_after_succession",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "succession_serving_contract_without_floor": {
+      "defect": "The serving token's contract forgets the floor, so a successor may replay a trimmed position.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "\n                && floor <= self.ends().0 + 1),",
+          "replace": "),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "function": "serving",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/segment_boundary/laws.rs",
+          "function": "succession",
           "category": "assertion failed"
         }
       ]

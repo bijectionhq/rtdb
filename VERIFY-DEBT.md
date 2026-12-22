@@ -1759,3 +1759,7 @@ Written, not run (no cargo, no terraform under the owner rule):
   Run Verus `adapter_submit_judge` with its controls, including the new `debit_settles_first_group`, for `Prefix::total`, `Histories::settled` and `settled_change`.
   Run the `bound-attribution` and `bound-judge` shell rules and their mutation tests in `shell_tests/transaction.py`; five laws were re-pointed, two of them renamed.
   A passing test does not show that a ledger opened over existing rows, or one whose rows change with valid time, equals the stored quantity.
+
+- refactor(writer): keep the succession guards private to the recovery tokens.
+  `cursor::admits` and `cursor::serves` are private; `laws::succession` reasons from `kept` and `Kept::serving` alone (new control `succession_serving_contract_without_floor`).
+  Owes: cargo check -p rtdb-writer; Verus segment_boundary (succession_*), restore_spans, fold and system_time baselines.

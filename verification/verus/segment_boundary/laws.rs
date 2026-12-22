@@ -858,24 +858,9 @@ pub fn succession(
     current: u64, applied: crate::basis_head::AppliedBasis, recorded: Option<crate::scoped_head::RecordedCut>,
     base: Lsn, live: crate::live::Boundary,
 ) {
-    let admitted = crate::cursor::admits(acknowledged, installed, head);
-    let serves = crate::cursor::serves(writer_epoch, prefix_epoch, acknowledged, floor);
     let row = applied.row_cut().0;
     let captured = applied.capture(Version(current), recorded);
     let resumed = crate::cursor::after(head, current, row);
-    let own_head = crate::cursor::admits(head, None, head);
-    assert(own_head);
-    if admitted && serves {
-        let own = crate::cursor::serves(writer_epoch, prefix_epoch, head, floor);
-        assert(own);
-        assert(installed matches Some(end) ==> end <= head);
-        assert(acknowledged <= head && floor <= acknowledged + 1);
-        assert(prefix_epoch <= writer_epoch);
-    }
-    if admitted && !serves {
-        // Refused for a newer authority, or for a trimmed position just above the acknowledged end.
-        assert(prefix_epoch > writer_epoch || acknowledged + 1 < floor);
-    }
     if captured.is_some() {
         assert(row <= current);
         assert(head < u64::MAX ==> (resumed matches Some((decided, next)) && decided == current && next == head + 1));
@@ -890,25 +875,35 @@ pub fn succession(
             assert(resumed matches Some((_, next)) && next == base.0);
         }
     }
+    // The uninterrupted writer acknowledged through the head itself, so it always keeps the head.
+    let own = crate::cursor::kept(head, None, head);
+    assert(own is Ok);
     // The recovering writer replays through the kept head and installs its acknowledged end from the serving token
     // alone: every position the predecessor acknowledged or settled lies at or below the successor's acknowledged end,
     // which is exactly the fresh head, so a retry of any of them reads the successor's replayed state.
     match crate::cursor::kept(acknowledged, installed, head) {
         Ok(kept) => {
-            assert(admitted);
+            assert(acknowledged <= head);
+            assert(installed matches Some(end) ==> end <= head);
             let replay = kept.head();
             assert(replay == head);
             match kept.serving(writer_epoch, prefix_epoch, head, floor) {
                 Some(serving) => {
-                    assert(serves);
                     let successor = serving.head();
                     assert(successor == head && acknowledged <= successor);
                     assert(installed matches Some(end) ==> end <= successor);
+                    assert(prefix_epoch <= writer_epoch && floor <= acknowledged + 1);
+                    // The uninterrupted writer serves under the same prefix and resumes on the same cursor.
+                    if let Ok(own) = own {
+                        let uninterrupted = own.serving(writer_epoch, prefix_epoch, head, floor);
+                        assert(uninterrupted is Some);
+                    }
                 }
-                None => assert(!serves),
+                // Refused for a newer authority, or for a trimmed position just above the acknowledged end.
+                None => assert(prefix_epoch > writer_epoch || acknowledged + 1 < floor),
             }
         }
-        Err(protected) => assert(!admitted && head < protected),
+        Err(protected) => assert(head < protected),
     }
 }
 
