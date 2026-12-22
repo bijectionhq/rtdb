@@ -20,7 +20,7 @@ use rtdb_history::writer_evidence::segment_genesis_digest;
 use rtdb_value::{coord::DatabaseId, error::Anomaly};
 use tokio::{sync::{OwnedRwLockReadGuard, RwLock}, time::Instant};
 
-use crate::{DatabaseLog, append_capacity::{AppendCapacity, AppendKind, PipelineOccupancy}, ends::SettledEnd, roll_lead, segment_log::{Claimed, SealedGroup}};
+use crate::{DatabaseLog, append_capacity::{AppendCapacity, AppendKind, PipelineOccupancy}, ends::SettledEnd, held_votes::KeptVotes, roll_lead, segment_log::{Claimed, SealedGroup}};
 
 mod owed;
 mod owned;
@@ -168,6 +168,8 @@ pub struct Stand {
     /// The keeper-witnessed instant before which [`Seat::recover_append`] does not fence this segment over appends a
     /// live settlement found undecided: set by the first `Undecided` round, so a retry continues the same wait.
     undecided: Arc<Mutex<Option<crate::time::WitnessedDeadline>>>,
+    /// The keeper votes of the last acknowledged append of `segment`, stored before the segment is fenced.
+    votes: Arc<Mutex<Option<KeptVotes>>>,
 }
 
 /// How [`Seat::recover_append`] settled the unknown appends of its segment.
@@ -252,7 +254,7 @@ impl Stand {
         Self {
             segment, installed_head, tail, own_segments, installed, witnesses: Default::default(),
             fence_seen: Arc::default(), unknown_seen: Arc::default(), retained_claims: Arc::default(),
-            head_lease: Arc::default(), undecided: Arc::default(),
+            head_lease: Arc::default(), undecided: Arc::default(), votes: Arc::default(),
         }
     }
 
@@ -266,7 +268,7 @@ impl Stand {
             segment: self.segment.clone(), installed_head: self.installed_head.clone(), tail: self.tail.clone(),
             own_segments: self.own_segments.clone(), installed: self.installed, witnesses: Default::default(),
             fence_seen: Arc::default(), unknown_seen: Arc::default(), retained_claims: Arc::default(),
-            head_lease: Arc::default(), undecided: Arc::default(),
+            head_lease: Arc::default(), undecided: Arc::default(), votes: Arc::clone(&self.votes),
         }
     }
 
@@ -296,6 +298,15 @@ impl Stand {
     /// guard before snapshotting, so a later drop cannot add a missing reply.
     fn retain_verified(&self, claim: AppendExpectation) {
         RetainedClaim::Verified(claim).retain(&mut lock(&self.retained_claims));
+    }
+
+    /// Keeps the votes of `append` if it reaches past the kept ones. Called under the capability read guard, so a seat
+    /// that takes the exclusive guard to fence the segment reads the last of them.
+    fn keep_votes(&self, append: &VerifiedAppend) {
+        if let Some(next) = KeptVotes::of(append) {
+            let mut kept = lock(&self.votes);
+            *kept = Some(KeptVotes::latest(kept.take(), next));
+        }
     }
 
     pub(crate) fn observed_reply(&self, claim: AppendExpectation) {
@@ -973,6 +984,7 @@ impl Seat {
                         Ok(verified) => {
                             guard.claim = verified.packet().expectation();
                             stand.retain_verified(guard.claim);
+                            stand.keep_votes(&verified);
                             guard.sending.judge(Reply::Stored(guard.claim.last().0));
                             guard.release_hold();
                             if let Some(authority) = authority
@@ -1165,6 +1177,7 @@ impl Seat {
         if origin.is_none() && !claims.is_empty() {
             return Err(Refusal::Busy.into());
         }
+        self.store_votes(&stand).await;
         let writer = held.take().ok_or(WriteError::Definite(Refusal::Fenced))?;
         let mut guard = RollGuard(Some((&stand, &claims)));
         let result = match writer.reseal(checkpoint).await {
@@ -1222,6 +1235,7 @@ impl Seat {
             *published = Arc::new(published.resumed());
             return Ok(Some(Recovered::Resumed { through }));
         }
+        self.store_votes(&stand).await;
         let mut backoff = crate::retry::Backoff::new();
         while let Some(writer) = held.take() {
             let resealed = writer.reseal(None).await;
@@ -1514,11 +1528,23 @@ impl Seat {
         }
     }
 
+    /// Stores the votes of the segment's last acknowledged append, for a caller about to fence the segment without taking
+    /// the capability. The wait is bounded and a failure is not reported ([`crate::held_votes`]).
+    pub async fn keep_votes(&self) { self.store_votes(&self.stand()).await; }
+
+    async fn store_votes(&self, stand: &Stand) {
+        let Some((log, _)) = self.settlement_origin.get() else { return };
+        let kept = lock(&stand.votes).clone();
+        if let Some(kept) = kept { log.keep_votes(&stand.segment, &kept).await; }
+    }
+
     /// Takes the capability out for a reseal, once every call in flight has returned. `None` once withdrawn.
     pub async fn withdraw(&self) -> Option<Box<dyn Writer>> {
         let mut held = self.held.write().await;
         self.withdrawn.store(true, Ordering::Release);
         self.stand().mark_fenced();
+        // A cancelled wait leaves the capability in the withdrawn seat, for a second withdrawal to take.
+        self.keep_votes().await;
         held.take()
     }
 

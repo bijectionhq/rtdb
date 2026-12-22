@@ -153,10 +153,11 @@ impl SealedFrame {
         self.frame.verify(&self.witness, self.position()?).map(|_| ())
     }
 
-    /// Whether a signature this frame carries states a commit at or above it. [`CommitProof::commits`] checks them.
+    /// Whether this frame carries a signed commit at or above it, or the votes of a quorum that held it.
+    /// [`CommitProof::commits`] checks them.
     pub fn shows_commit(&self) -> bool {
         self.position().is_ok_and(|at| self.witness.seal.is_some_and(|seal| seal.commit >= at)
-            || self.commit.successor.is_some() || self.commit.links.iter().any(|link| link.commit >= at))
+            || self.commit.successor.is_some() || self.commit.held.is_some() || self.commit.links.iter().any(|link| link.commit >= at))
     }
 
     /// Whether the header commits to a typed decision.

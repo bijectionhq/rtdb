@@ -1,5 +1,5 @@
 use rtdb_unit_store::unit_store::UnitStore;
-use logkeeper_contract::{BatchSeal, Lsn, Refusal, SegmentRef};
+use logkeeper_contract::{BatchSeal, HeldVotes, Lsn, Refusal, SegmentGenesis, SegmentRef};
 use rtdb_reclaim_ledger::{collection::{TrimEvidence, TrimRefusal}, seal_archive::Archive, seal_archive::SegmentRange};
 use rtdb_log::seal_pack::{self, malformed as invalid_evidence};
 use rtdb_log::{DatabaseLog, TrimBasis, log_error, segment_log::{commitment::StoredFrame, next}};
@@ -165,7 +165,8 @@ impl WriteView<'_> {
     }
 
     /// `frame` with what shows it committed, when its own seal does not: that seal signed again by a writer that still holds
-    /// the segment's key, later seals that link onto it, or the writer of the segment that continues it.
+    /// the segment's key, later seals that link onto it, the writer of the segment that continues it, or the keeper votes
+    /// stored before its segment was fenced.
     /// The frame comes back as it was when no signature here reaches it.
     pub(super) async fn commit_shown(&self, mut frame: SealedFrame) -> Result<SealedFrame> {
         use rtdb_history::{commit_proof::{CommitProof, MAX_LINKS, predecessor_end}, writer_evidence::BatchEnd};
@@ -212,8 +213,25 @@ impl WriteView<'_> {
             (seal.commit >= later.genesis.base && predecessor_end(&later.genesis) == Some(end))
                 .then(|| Box::new((later.genesis, seal)))
         });
-        if proof.successor.is_some() { frame.commit = proof; }
+        if proof.successor.is_none()
+            && let Some((between, votes)) = self.held_votes(&frame.witness.genesis, &sealed, &proof.links).await
+        {
+            proof.links.truncate(between);
+            proof.held = Some(votes);
+        }
+        if proof.successor.is_some() || proof.held.is_some() { frame.commit = proof; }
         Ok(frame)
+    }
+
+    /// The stored votes that hold the batch `seal` seals, with how many of the later `links` lead to the batch they were kept
+    /// for. `None` unless they verify.
+    async fn held_votes(&self, genesis: &SegmentGenesis, seal: &BatchSeal, links: &[BatchSeal]) -> Option<(usize, HeldVotes)> {
+        let log = &self.database.db_log.seat()?.log;
+        let segment = SegmentRef::new(genesis.clone());
+        let kept = log.kept_votes(&segment).await?;
+        let between = if kept.last == seal.last { 0 } else { links.iter().position(|link| link.last == kept.last)? + 1 };
+        kept.votes.check(&segment, seal, &links[..between], log.verifier.as_ref())?;
+        Some((between, kept.votes))
     }
 
     /// The seals of the batches after `after`, in order, from the keepers of the segment that holds the next record or

@@ -1503,6 +1503,45 @@ async fn a_takeover_refuses_a_head_whose_standing_changed_after_it_was_read() {
     assert_eq!(log.control_annex(&sealed).await.unwrap(), Bytes::from_static(b"quarantined"));
 }
 
+/// The keeper votes that show a segment's last append held outlive its fence: a withdrawal stores the ones the seat kept,
+/// and a takeover of an open segment whose writer stored none asks the keepers for them.
+#[tokio::test(start_paused = true)]
+async fn the_votes_of_a_quorum_are_stored_before_the_segment_is_fenced() {
+    use crate::{CellLimits, PoolLog, append_capacity::AppendKind, seat::Seat};
+    use logkeeper_contract::{Lsn, Record};
+
+    let cell = CellId::new("cell").unwrap();
+    let keepers = MemoryKeepers::new(3, 3, 1000).in_cell(cell.clone()).unwrap();
+    let pool = logkeeper_testkit::test_pool("pool");
+    let tier = tier(&keepers, &cell, &pool, &cell);
+    let log = PoolLog::new(tier.log().unwrap(), keepers.identities(), CellLimits::TEST_DEFAULT, Scope { cell, pool })
+        .with_scoped_heads(tier.scoped_heads()).database(uuid::Uuid::from_u128(54));
+    let mut head = log.create(Bytes::from_static(b"root")).await.unwrap();
+    let mut stored = Vec::new();
+    for withdrawn in [true, false] {
+        let Sealed::Hot { head: hot, writer } = log.seal_hot_decided(&head).await.unwrap() else { panic!("a hot seal") };
+        let observed = log.observe_head().await.unwrap();
+        let seat = Seat::leased(&log, &observed, writer, Vec::new(), std::time::Instant::now).unwrap();
+        let segment = seat.segment();
+        let end = segment.genesis.base;
+        let record = Record::plain(Bytes::from_static(b"x"), [0; 32]);
+        seat.send(end, vec![record], AppendKind::Other, keepers.identities()).await.unwrap().await.unwrap();
+        assert_eq!(log.kept_votes(&segment).await, None, "an append stores nothing");
+        if withdrawn { drop(seat.withdraw().await.unwrap()); } else { log.keep_open_votes(&hot.value).await; }
+        let kept = log.kept_votes(&segment).await.expect("the votes were stored");
+        assert_eq!(kept.last, Lsn(end.0));
+        let seal = log.segments.latest_seal(&segment).await.unwrap().unwrap();
+        assert!(kept.votes.check(&segment, &seal, &[], log.verifier.as_ref()).is_some());
+        stored.push((segment, seal));
+        head = log.head().await.unwrap();
+    }
+    log.seal_hot_decided(&head).await.unwrap();
+    for (segment, seal) in stored {
+        let kept = log.kept_votes(&segment).await.expect("a fence takes no stored votes away");
+        assert!(kept.votes.check(&segment, &seal, &[], log.verifier.as_ref()).is_some());
+    }
+}
+
 /// The register refuses a roll and a park over a quarantined Hot head, whoever sends them, and keeps the head for its
 /// resolution. An unreadable Standing refuses too.
 #[tokio::test(start_paused = true)]

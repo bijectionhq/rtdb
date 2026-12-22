@@ -2675,3 +2675,8 @@ Written, not run (no cargo, no terraform under the owner rule):
   `lake build RTDB.Erase`, Verus `erase_joins`, `erase_deadline`, `frame_bound` and `retained_images` with their controls, link `--area erase_review` with its controls, a regenerated `census.tsv`,
   and the shell gates `answer-guard`, `captured-erasure`, `custody-destroy`, `erase-retirement`, `keyring-lease`, `owner-mask-fence`, `page-successors`, `predicate-erasure`, `purge-receipt`, `reclaim-wiring` and `shared-reach` with their mutants.
   No test drives a disposal whose root object stays while its files could go, a review that fails near the deadline, or a mint that overlaps a destruction. That each pass collects its walk whole is an argument from the source.
+
+- feat(evidence): the votes of a segment's last acknowledged append are stored before the segment is fenced (`log/src/held_votes.rs`), and a retry's commit proof carries them.
+  Owes `cargo test --locked -p rtdb-log held_votes the_votes_of_a_quorum_are_stored`, the writer, cell and host suites, and the shell gate with its mutants for `seat-roll` and `scoped-delivery`.
+  Nothing was compiled, proved or run. Source only: that each fence is preceded by a store attempt, and that a stored set is the segment's latest. A reader verifies every set it uses, so a wrong or lost one costs evidence and nothing else.
+  No hosted test covers a node role reading a missing object under `head-annex/`, which RTDB takes as absent when the store denies it, or measures how much a roll or a takeover waits.

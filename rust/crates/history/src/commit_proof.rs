@@ -8,9 +8,10 @@
 //!
 //! The fourth reads no commit field: a quorum of the segment's keepers signed, while the segment was open, that they held
 //! the batch or a later one ([`HeldVotes`]). It rests on the cell's certificate authority alone. RTDB keeps one such set for
-//! each segment, of its last acknowledged append, and must have stored it before the segment is fenced: no keeper signs an
-//! open vote afterwards. A segment fenced before a set was stored, by a crash or by a takeover whose round did not succeed,
-//! can get none, and a decision there keeps the first three ways only.
+//! each of the last 16 segments of a database that acknowledged an append, and stores it before the segment is fenced, since
+//! no keeper signs an open vote afterwards. The fence waits at most 250 ms for it (`rtdb_log::held_votes`). A segment fenced
+//! before a set was stored can get none: its writer crashed and the takeover's round did not succeed, or the store did not
+//! answer in time. A decision there keeps the first three ways only.
 
 use logkeeper_contract::{BatchSeal, HeldVotes, IdentityVerifier, Lsn, Predecessor, SegmentGenesis, SegmentRef};
 

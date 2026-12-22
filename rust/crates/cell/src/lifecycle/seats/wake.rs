@@ -145,6 +145,8 @@ impl Seats {
         let log = self.log(db);
         let expected = HeadVersion(over.version());
         let next = Next::Hot { checkpoint: None, last_allowed: None };
+        // Once for the whole takeover, within `FENCE_WAIT`: the seal below fences the segment whatever this found.
+        log.keep_open_votes(&decided.value).await;
         for _ in 0..SEAL_ATTEMPTS {
             let result = if over.pinned() {
                 log.seal_hot_at(expected).await

@@ -13,6 +13,7 @@ pub use authority::AppendAuthority;
 pub mod ends;
 pub mod errors;
 mod fresh;
+pub mod held_votes;
 pub mod database_scope;
 pub mod segment_log;
 pub mod limits;

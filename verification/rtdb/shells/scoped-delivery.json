@@ -81,7 +81,7 @@
         "rust/crates/log/src/seat.rs"
       ],
       "require": {
-        "a rolled stand starts with an empty acknowledgement and a withdrawn stand has no capability": "fence_seen:\\s+Arc::default\\(\\),\\s+unknown_seen:\\s+Arc::default\\(\\),\\s*retained_claims:\\s+Arc::default\\(\\)[\\s\\S]*?let\\s+mut\\s+held\\s+=\\s+self\\.held\\.write\\(\\)\\.await;\\s+self\\.withdrawn\\.store\\(true,\\s*Ordering::Release\\);\\s*self\\.stand\\(\\)\\.mark_fenced\\(\\);\\s+held\\.take\\(\\)"
+        "a rolled stand starts with an empty acknowledgement and a withdrawn stand has no capability": "fence_seen:\\s+Arc::default\\(\\),\\s+unknown_seen:\\s+Arc::default\\(\\),\\s*retained_claims:\\s+Arc::default\\(\\)[\\s\\S]*?let\\s+mut\\s+held\\s+=\\s+self\\.held\\.write\\(\\)\\.await;\\s+self\\.withdrawn\\.store\\(true,\\s*Ordering::Release\\);\\s*self\\.stand\\(\\)\\.mark_fenced\\(\\);\\s+(?://[^\\n]*\\s+)*self\\.keep_votes\\(\\)\\.await;\\s+held\\.take\\(\\)"
       }
     },
     {

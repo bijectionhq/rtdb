@@ -6,6 +6,7 @@ use sha2::{Digest, Sha256};
 
 use super::*;
 use crate::head_annex::{ControlDigest, ControlKind, NeutralDigest};
+use crate::held_votes::{self, KeptVotes, VoteLedger};
 
 const NEUTRAL: &[u8] = b"rtdb/annex-neutral/v1\0";
 
@@ -144,6 +145,31 @@ impl ScopedHeadRegisters {
             }
         }
         Err(RegisterError::Busy)
+    }
+
+    /// Stores `kept` unless the segment's stored set already reaches as far.
+    pub(crate) async fn keep_votes(&self, segment: &SegmentRef, kept: &KeptVotes) -> Result<(), RegisterError> {
+        let key = held_votes::ledger_key(segment.db());
+        for _ in 0..MAX_HEAD_CAS_ATTEMPTS {
+            let (mut ledger, condition) = match self.store.get(&key).await {
+                Ok(Some((bytes, tag))) => (VoteLedger::decode(&bytes).ok_or_else(malformed)?, Condition::Matches(tag)),
+                // A principal that cannot list the bucket reads a missing object as denied. The put below only creates.
+                Ok(None) | Err(RegisterError::Denied { .. }) => (VoteLedger::default(), Condition::Absent),
+                Err(error) => return Err(error),
+            };
+            if !ledger.keep(segment.id, kept) { return Ok(()); }
+            match put_if_exact(self.store.as_ref(), &key, ledger.encode(), condition).await {
+                Ok(_) => return Ok(()),
+                Err(RegisterError::Lost) => continue,
+                Err(error) => return Err(error),
+            }
+        }
+        Err(RegisterError::Busy)
+    }
+
+    pub(crate) async fn kept_votes(&self, segment: &SegmentRef) -> Result<Option<KeptVotes>, RegisterError> {
+        let Some((bytes, _)) = self.store.get(&held_votes::ledger_key(segment.db())).await? else { return Ok(None) };
+        Ok(VoteLedger::decode(&bytes).ok_or_else(malformed)?.of(segment.id))
     }
 
     async fn prepare_seal_record(

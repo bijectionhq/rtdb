@@ -54,7 +54,9 @@ impl Seats {
             return Err(super::ended(db));
         }
         let installed = if head.value.segment().as_ref() == Some(&segment) {
-            let sealed = self.log(db).recover_hot_at(head.version, held).await.map_err(|error| match error {
+            let log = self.log(db);
+            log.keep_open_votes(&head.value).await;
+            let sealed = log.recover_hot_at(head.version, held).await.map_err(|error| match error {
                 WriteError::Definite(Refusal::InvalidFence) => outside_bound(db, through),
                 other => write_error(other),
             })?;

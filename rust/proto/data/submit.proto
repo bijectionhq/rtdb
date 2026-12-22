@@ -601,9 +601,10 @@ message CommitEvidence {
   bytes successor_seal = 3;
   // HeldVotes::put of the votes a keeper quorum signed, while the segment was
   // open, for the last link, or for sealed.seal without links. RTDB keeps one set
-  // for each segment, of its last acknowledged append, and stores it before the
-  // segment is fenced. A segment fenced before a set was stored can get none:
-  // the decision then has the other two or stays signed only.
+  // for each of a database's last 16 segments that acknowledged an append, and
+  // stores it before the segment is fenced. The fence waits 250 ms for it at
+  // most. A segment fenced before a set was stored can get none: the decision
+  // then has the other two or stays signed only.
   bytes held = 4;
 }
 

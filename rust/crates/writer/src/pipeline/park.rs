@@ -158,6 +158,7 @@ impl SeatLifecycle<'_> {
                         .with_context("recovery_error", error.to_string().into())
                 })?;
             }
+            seat.writer.keep_votes().await;
             // Until the park seal records the closed segment, Logkeeper serves its committed frames only before the fence.
             if certify.is_some() {
                 let latest = seat.log.observe_head().await.map_err(rtdb_log::log_error)?;
@@ -191,6 +192,7 @@ impl SeatLifecycle<'_> {
             self.database.authority()?;
             let seat = self.database.db_log.seat().cloned().ok_or_else(no_writer)?;
             let version = super::seat::seat_version(&seat).await?;
+            seat.writer.keep_votes().await;
             seat.stand().mark_fenced();
             let (end, _) = fenced_end(seat.log.verifier.as_ref(), &seat.segment(),
                 seat.log.maintenance.fence(&seat.segment()).await.map_err(write_anomaly)?)?;
