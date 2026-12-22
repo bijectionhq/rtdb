@@ -658,7 +658,7 @@ fn a_multi_bound_fit_condition_records_the_failing_targets_even_without_a_denial
         ]).unwrap();
         Submit {
             alternative: Some(Alternative {
-                condition: Condition::AdmittedBoundFit(AdmittedBoundFit::new(vec![receiver.clone(), ceiling.clone()]).unwrap()),
+                condition: Condition::AdmittedBoundFit(AdmittedBoundFit::new(vec![ceiling.clone(), receiver.clone()]).unwrap()),
                 on_false: Vec::new(),
             }),
             ..submit(vec![debit])
@@ -673,7 +673,7 @@ fn a_multi_bound_fit_condition_records_the_failing_targets_even_without_a_denial
         },
     });
     let held = |def| View { definitions: [(seats(), Defined::fresh(def))].into(), ..View::default() };
-    for (amount, expected) in [(2, vec![]), (3, vec![ceiling.clone()]), (6, vec![receiver.clone(), ceiling.clone()])] {
+    for (amount, expected) in [(2, vec![]), (3, vec![ceiling.clone()]), (6, vec![ceiling.clone(), receiver.clone()])] {
         let Resolution::Append(batch) = decide(&held(def.clone()), &request(amount)).unwrap() else { panic!("recorded decision") };
         let frame = crate::adapter::SubmitFrame::from_batch(batch);
         let frame = crate::adapter::SubmitFrame::decode(&frame.encode().unwrap()).unwrap();

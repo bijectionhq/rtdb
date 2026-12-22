@@ -327,6 +327,9 @@ The primary arm preserves each tested declaration and table generation.
 The judge collects all target verdicts at the normal ordering cut before choosing an arm.
 If any target denies, the writer discards all proposed primary effects and judges the alternative from the same predecessor.
 The receipt commits with the alternative's effects and lists its failed targets in request order, including for an effect-free denial arm.
+The primary plan records each admitted key's request position.
+Once all its crossings are known, the judge marks their positions and copies the corresponding submitted groups in one pass.
+A repeated crossing of the same target still contributes one group, and an empty or out-of-range list cannot produce the alternative's receipt.
 When all targets fit, an untargeted group's denial is an ordinary capacity refusal of the primary arm.
 The principal's row authority continues to govern reads and guards, independently of the token.
 The Stage part digest authenticates its admitted token, and Publish evaluates with the token only when it matches every staged part.

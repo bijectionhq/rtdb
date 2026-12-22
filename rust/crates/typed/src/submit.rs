@@ -2,6 +2,7 @@
 //! tables, decided at one ordered predecessor by [`crate::judge::SubmitJudge`].
 
 pub mod columnar;
+mod fit;
 pub mod global_changes;
 pub mod reaction;
 
@@ -749,6 +750,10 @@ impl AdmittedBoundFit {
     }
 
     pub fn groups(&self) -> impl ExactSizeIterator<Item = &BoundGroup> { self.0.iter() }
+
+    pub(crate) fn denials<T>(&self, failed: &[(usize, T)]) -> Option<Vec<BoundGroup>> {
+        fit::project(&self.0, failed)
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]

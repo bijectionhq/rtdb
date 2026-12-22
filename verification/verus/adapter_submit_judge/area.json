@@ -1,5 +1,5 @@
 {
-  "summary": "Pass A passive submission judge: counter lifetimes at the opening, the history window before guards, one receipt rule, guard folding against one predecessor, and readable-window basis retirement with the head as reset anchor. Erasure ids preserve position and ordinal. Decoding requires a positive position and all four reserved bytes zero. Kept totals require uncovered field names across declarations and projections, including expiry folds.",
+  "summary": "Pass A passive submission judge: counter lifetimes at the opening, the history window before guards, one receipt rule, guard folding against one predecessor, and readable-window basis retirement with the head as reset anchor. Erasure ids preserve position and ordinal. Decoding requires a positive position and all four reserved bytes zero. Kept totals require uncovered field names across declarations and projections, including expiry folds. Fit receipts select exactly the requested groups with one or more failed crossings and preserve their order.",
   "caller_sources": [
     "rust/crates/typed/src/judge.rs",
     "rust/crates/tx/src/transact/receipts.rs",
@@ -14,7 +14,8 @@
     "rust/crates/tx/src/transact/state.rs",
     "rust/crates/index/src/kept_total.rs",
     "rust/crates/index/src/projection.rs",
-    "rust/crates/typed/src/index_projection.rs"
+    "rust/crates/typed/src/index_projection.rs",
+    "rust/crates/typed/src/judge/bounds.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -82,9 +83,114 @@
     "proof::coverage::ErasedColumns::covers_projection": "rust/crates/index/src/kept_total/coverage.rs",
     "proof::coverage::SumColumn::name": "rust/crates/index/src/kept_total/coverage.rs",
     "proof::laws::projection_inputs": "verification/verus/adapter_submit_judge/laws.rs",
-    "proof::laws::typed_total": "verification/verus/adapter_submit_judge/laws.rs"
+    "proof::laws::typed_total": "verification/verus/adapter_submit_judge/laws.rs",
+    "proof::fit::mask": "rust/crates/typed/src/submit/fit.rs",
+    "proof::fit::denials": "rust/crates/typed/src/submit/fit.rs",
+    "proof::fit::project": "rust/crates/typed/src/submit/fit.rs"
   },
   "controls": {
+    "fit_empty": {
+      "defect": "Emit a fit denial without any failed target.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/fit.rs",
+          "find": "if selected.is_empty() { None } else { Some(selected) }",
+          "replace": "Some(selected)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/fit.rs",
+          "function": "denials",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fit_unknown": {
+      "defect": "Ignore an unknown crossing by returning the partial mask.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/fit.rs",
+          "find": "if q >= count { return None; }",
+          "replace": "if q >= count { return Some(mask); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/fit.rs",
+          "function": "mask",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fit_missed": {
+      "defect": "Accept an empty receipt after dropping all selected groups.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/fit.rs",
+          "find": "if selected.is_empty() { None } else { Some(selected) }",
+          "replace": "if selected.is_empty() { None } else { Some(Vec::new()) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/fit.rs",
+          "function": "denials",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fit_shift": {
+      "defect": "Substitute the first request item for a later failed one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/fit.rs",
+          "find": "let item = &items[i];",
+          "replace": "let item = &items[0];"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/fit.rs",
+          "function": "denials",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "fit_extra": {
+      "defect": "Append a passed group when no targets have failed.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/fit.rs",
+          "find": "let selected = denials(items, &mask)?;",
+          "replace": "if failed.is_empty() { return Some(Vec::new()); }\n    let selected = denials(items, &mask)?;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/fit.rs",
+          "function": "project",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fit_ignore": {
+      "defect": "Drop a legitimate failed crossing before receipt construction.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/fit.rs",
+          "find": "let mask = mask(items.len(), failed)?;",
+          "replace": "if failed.len() == 1 { return None; }\n    let mask = mask(items.len(), failed)?;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/fit.rs",
+          "function": "project",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "erasure_width": {
       "defect": "Accept an identifier with a trailing byte.",
       "mutate": [

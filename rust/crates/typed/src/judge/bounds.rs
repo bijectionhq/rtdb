@@ -289,7 +289,7 @@ struct Plan<'v, V> {
     groups: Vec<GroupPlan>,
     active: BTreeMap<BoundKey, usize>,
     fresh: BTreeSet<(TableName, String)>,
-    fit_keys: BTreeSet<BoundKey>,
+    fit_keys: BTreeMap<BoundKey, usize>,
     authority: BoundAuthority,
 }
 
@@ -382,7 +382,7 @@ impl<'v, V: Predecessor> Plan<'v, V> {
             let group = &mut self.groups[index];
             let disposition = if delta > 0 && table.is_some() {
                 let supplied = *dispositions.get(&group.key).ok_or_else(invalid)?;
-                if supplied == BoundDisposition::OweDebt && self.fit_keys.contains(&group.key) {
+                if supplied == BoundDisposition::OweDebt && self.fit_keys.contains_key(&group.key) {
                     return Err(invalid());
                 }
                 supplied
@@ -395,7 +395,7 @@ impl<'v, V: Predecessor> Plan<'v, V> {
             };
             let ordinal = u32::try_from(ordinal).map_err(|_| invalid())?;
             group.prefix.record(max, delta, disposition, order, site, ordinal).ok_or(Refusal::EvidenceUnavailable)?;
-            if delta > 0 && !self.fit_keys.contains(&group.key) {
+            if delta > 0 && !self.fit_keys.contains_key(&group.key) {
                 group.contributors.push((site, ordinal));
             }
         }
@@ -422,7 +422,8 @@ impl OrderedWrites<'_> {
         &self, view: &'v AtCommit<'v, V>, fit: Option<&AdmittedBoundFit>, authority: BoundAuthority,
     ) -> Result<Plan<'v, V>, Refusal> {
         let empty = BoundDebits::default();
-        let fit_keys = fit.into_iter().flat_map(AdmittedBoundFit::groups).map(BoundGroup::bound_key).collect::<BTreeSet<_>>();
+        let fit_keys = fit.into_iter().flat_map(AdmittedBoundFit::groups).enumerate()
+            .map(|(i, group)| (group.bound_key(), i)).collect();
         // An evolving declaration can introduce a bound after an earlier edit to the same table.
         let introduced = self.writes.iter().filter_map(|write| match write {
             Write::Define { def, lineage: Lineage::Evolves { .. }, .. } if bound::bounded(def).next().is_some() =>
@@ -542,9 +543,10 @@ pub(super) fn spend<V: Predecessor>(
     }
     let mut failed = Vec::new();
     let mut unread = Vec::new();
-    for group in plan.iter().filter(|group| named.contains(&group.key)) {
+    for group in &plan {
+        let Some(&at) = named.get(&group.key) else { continue };
         match group.first_crossing(view) {
-            Ok(Some(_)) => failed.push(group),
+            Ok(Some(_)) => failed.push((at, group)),
             Ok(None) => {}
             Err(Unread::Keys(keys)) => unread.extend(keys),
             Err(Unread::Refused(cause)) => return Err(cause),
@@ -552,16 +554,15 @@ pub(super) fn spend<V: Predecessor>(
     }
     if !unread.is_empty() { return Err(Refusal::BoundUnread { keys: unread }); }
     if let Some(fit) = fit && !failed.is_empty() {
-        for group in &failed {
+        for (_, group) in &failed {
             reclaims.close(view, &group.key, group.fresh).map_err(refusal)?;
         }
-        let failed_keys = failed.into_iter().map(|group| &group.key).collect::<BTreeSet<_>>();
-        let denials = fit.groups().filter(|group| failed_keys.contains(&group.bound_key())).cloned().collect();
+        let denials = fit.denials(&failed).ok_or(Refusal::EvidenceUnavailable)?;
         return Ok(Spend::DoesNotFit(denials));
     }
 
     let mut earliest = None;
-    for group in plan.iter().filter(|group| !named.contains(&group.key)) {
+    for group in plan.iter().filter(|group| !named.contains_key(&group.key)) {
         match group.first_crossing(view) {
             Ok(Some(denial)) => {
                 if earliest.as_ref().is_none_or(|(previous, other): &(&GroupPlan, Denial)| {

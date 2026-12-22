@@ -32,7 +32,14 @@
         "rust/crates/typed/src/judge/bounds.rs"
       ],
       "require": {
-        "only named groups can select the false arm and any unread target delays its selection (P11)": "for group in plan\\.iter\\(\\)\\.filter\\(\\|group\\| named\\.contains\\(&group\\.key\\)\\) \\{\\s*match group\\.first_crossing\\(view\\) \\{\\s*Ok\\(Some\\(_\\)\\) => failed\\.push\\(group\\),\\s*Ok\\(None\\) => \\{\\}\\s*Err\\(Unread::Keys\\(keys\\)\\) => unread\\.extend\\(keys\\),\\s*Err\\(Unread::Refused\\(cause\\)\\) => return Err\\(cause\\),\\s*\\}\\s*\\}\\s*if !unread\\.is_empty\\(\\) \\{ return Err\\(Refusal::BoundUnread \\{ keys: unread \\}\\); \\}\\s*if let Some\\(fit\\) = fit && !failed\\.is_empty\\(\\) \\{[\\s\\S]*?return Ok\\(Spend::DoesNotFit\\(denials\\)\\);"
+        "the plan binds each named group to its request position": "let fit_keys = fit\\.into_iter\\(\\)\\.flat_map\\(AdmittedBoundFit::groups\\)\\.enumerate\\(\\)\\s*\\.map\\(\\|\\(i, group\\)\\| \\(group\\.bound_key\\(\\), i\\)\\)\\.collect\\(\\);",
+        "only named groups can select the false arm and any unread target delays its selection (P11)": "for group in &plan \\{\\s*let Some\\(&at\\) = named\\.get\\(&group\\.key\\) else \\{ continue \\};\\s*match group\\.first_crossing\\(view\\) \\{\\s*Ok\\(Some\\(_\\)\\) => failed\\.push\\(\\(at, group\\)\\),\\s*Ok\\(None\\) => \\{\\}\\s*Err\\(Unread::Keys\\(keys\\)\\) => unread\\.extend\\(keys\\),\\s*Err\\(Unread::Refused\\(cause\\)\\) => return Err\\(cause\\),\\s*\\}\\s*\\}\\s*if !unread\\.is_empty\\(\\) \\{ return Err\\(Refusal::BoundUnread \\{ keys: unread \\}\\); \\}\\s*if let Some\\(fit\\) = fit && !failed\\.is_empty\\(\\) \\{[\\s\\S]*?let denials = fit\\.denials\\(&failed\\)\\.ok_or\\(Refusal::EvidenceUnavailable\\)\\?;\\s*return Ok\\(Spend::DoesNotFit\\(denials\\)\\);"
+      }
+    },
+    {
+      "paths": ["rust/crates/typed/src/submit.rs"],
+      "require": {
+        "failed crossings select only the original requested groups": "fn denials<T>\\(&self, failed: &\\[\\(usize, T\\)\\]\\) -> Option<Vec<BoundGroup>> \\{\\s*fit::project\\(&self\\.0, failed\\)\\s*\\}"
       }
     },
     {

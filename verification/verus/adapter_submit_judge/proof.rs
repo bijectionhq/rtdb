@@ -10,6 +10,8 @@ pub mod big_endian;
 pub mod coord;
 #[path = "../../../rust/crates/typed/src/submit/erasure.rs"]
 mod erasure;
+#[path = "../../../rust/crates/typed/src/submit/fit.rs"]
+mod fit;
 
 #[path = "../../../rust/crates/index/src/kept_total/coverage.rs"]
 mod coverage;
