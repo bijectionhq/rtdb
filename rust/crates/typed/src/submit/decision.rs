@@ -11,6 +11,9 @@ use sha2::{Digest as _, Sha256};
 use super::{AddResult, BoundGroup, Branch, DeadlineMinimumArm, Evidence, Refusal, RowDeadlineAddress, TypedValue, WindowSide};
 use crate::fence::FenceValue;
 
+mod framing;
+use framing::Framing;
+
 const DOMAIN: &[u8] = b"rtdb/decision/v1\0";
 
 /// The kind of a recorded refusal. The commitment binds the kind. The details a refusal's reason adds to it, such as the
@@ -92,167 +95,163 @@ impl std::fmt::Debug for Binding {
 /// The commitment to `outcome` recorded under the receipt key `key` ([`super::receipt_key`]).
 /// `None` where the evidence is not an applied batch's.
 pub fn commitment(binding: &Binding, key: &RetryIdentity, outcome: &Outcome<'_>) -> Option<Digest> {
-    let mut hash = Hash(Sha256::new_with_prefix(DOMAIN));
-    hash.0.update(binding.salt);
-    hash.0.update(binding.request);
-    hash.bytes(key.as_bytes());
+    Some(Sha256::digest(encoding(binding, key, outcome)?).into())
+}
+
+/// What the commitment hashes. Lean `RTDB.Transaction.DecisionEncoding.statement` is its grammar, part for part, and proves
+/// that no two decisions share one. A part added, dropped or moved here changes that grammar.
+fn encoding(binding: &Binding, key: &RetryIdentity, outcome: &Outcome<'_>) -> Option<Vec<u8>> {
+    let mut out = Encoder(Framing::new(DOMAIN));
+    out.0.fixed(&binding.salt);
+    out.0.fixed(&binding.request);
+    out.0.bytes(key.as_bytes());
     match outcome {
         Outcome::Applied { evidence, admission } => {
             let Evidence::Applied {
                 head: _, branch, batch_digest, adds, condition_adds, row_deadlines, cancelled, erasures, fit_denials, fences,
             } = evidence else { return None };
-            hash.tag(1);
-            hash.tag(match branch { Branch::Primary => 0, Branch::Alternative => 1 });
-            hash.0.update(batch_digest);
-            hash.each(adds, Hash::add);
-            hash.each(condition_adds, Hash::add);
-            hash.each(row_deadlines, |hash, edited| {
-                hash.0.update(edited.mutation_ordinal.to_be_bytes());
-                hash.address(&edited.address);
+            out.0.tag(1);
+            out.0.tag(match branch { Branch::Primary => 0, Branch::Alternative => 1 });
+            out.0.fixed(batch_digest);
+            out.each(adds, Encoder::add);
+            out.each(condition_adds, Encoder::add);
+            out.each(row_deadlines, |out, edited| {
+                out.0.fixed(&edited.mutation_ordinal.to_be_bytes());
+                out.address(&edited.address);
                 match &edited.armed {
-                    None => hash.tag(0),
+                    None => out.0.tag(0),
                     Some(armed) => {
-                        hash.tag(1);
-                        hash.armed(armed);
+                        out.0.tag(1);
+                        out.armed(armed);
                     }
                 }
-                hash.tag(match edited.minimum_arm {
+                out.0.tag(match edited.minimum_arm {
                     None => 0,
                     Some(DeadlineMinimumArm::Absolute) => 1,
                     Some(DeadlineMinimumArm::CommitRelative) => 2,
                 });
             });
-            hash.each(cancelled, |hash, ended| {
-                hash.0.update(ended.mutation_ordinal.to_be_bytes());
-                hash.address(&ended.address);
-                hash.armed(&ended.armed);
+            out.each(cancelled, |out, ended| {
+                out.0.fixed(&ended.mutation_ordinal.to_be_bytes());
+                out.address(&ended.address);
+                out.armed(&ended.armed);
             });
-            hash.each(erasures, |hash, erasure| hash.0.update(erasure));
-            hash.each(fit_denials, Hash::group);
-            hash.each(fences, |hash, state| {
-                hash.0.update(state.fence.namespace.0);
-                hash.0.update(state.fence.key.bytes());
-                hash.0.update(match state.value { FenceValue::At(at) => at.get(), FenceValue::Sealed => 0 }.to_be_bytes());
-                hash.0.update(state.raised_at.0.to_be_bytes());
+            out.each(erasures, |out, erasure| out.0.fixed(erasure));
+            out.each(fit_denials, Encoder::group);
+            out.each(fences, |out, state| {
+                out.0.fixed(&state.fence.namespace.0);
+                out.0.fixed(&state.fence.key.bytes());
+                out.0.fixed(&match state.value { FenceValue::At(at) => at.get(), FenceValue::Sealed => 0 }.to_be_bytes());
+                out.0.fixed(&state.raised_at.0.to_be_bytes());
             });
             match admission {
-                None => hash.tag(0),
+                None => out.0.tag(0),
                 Some(admission) => {
-                    hash.tag(1);
-                    hash.bytes(admission);
+                    out.0.tag(1);
+                    out.0.bytes(admission);
                 }
             }
         }
         Outcome::Refused(class) => {
-            hash.tag(2);
-            hash.tag(class.code());
+            out.0.tag(2);
+            out.0.tag(class.code());
         }
     }
-    Some(hash.0.finalize().into())
+    Some(out.0.into_bytes())
 }
 
-/// Every variable-length part is prefixed with its length, so no two outcomes share an encoding.
-struct Hash(Sha256);
+struct Encoder(Framing);
 
-impl Hash {
-    fn tag(&mut self, tag: u8) { self.0.update([tag]); }
-
-    fn len(&mut self, len: usize) { self.0.update((len as u64).to_be_bytes()); }
-
-    fn bytes(&mut self, bytes: &[u8]) {
-        self.len(bytes.len());
-        self.0.update(bytes);
-    }
-
+impl Encoder {
     fn each<T>(&mut self, items: &[T], item: impl Fn(&mut Self, &T)) {
-        self.len(items.len());
+        self.0.count(items.len());
         items.iter().for_each(|next| item(self, next));
     }
 
     fn add(&mut self, add: &AddResult) {
-        self.0.update(add.mutation_ordinal.to_be_bytes());
-        self.0.update(add.effective_delta.to_be_bytes());
+        self.0.fixed(&add.mutation_ordinal.to_be_bytes());
+        self.0.fixed(&add.effective_delta.to_be_bytes());
     }
 
     fn address(&mut self, address: &RowDeadlineAddress) {
-        self.bytes(address.key.table.schema.as_bytes());
-        self.bytes(address.key.table.table.as_bytes());
-        self.bytes(&address.key.bytes);
-        self.bytes(address.role.as_bytes());
+        self.0.bytes(address.key.table.schema.as_bytes());
+        self.0.bytes(address.key.table.table.as_bytes());
+        self.0.bytes(&address.key.bytes);
+        self.0.bytes(address.role.as_bytes());
     }
 
     fn armed(&mut self, armed: &rtdb_history::row_deadline::Armed) {
-        self.0.update(armed.at_micros.to_be_bytes());
-        self.0.update(armed.event_id.as_bytes());
+        self.0.fixed(&armed.at_micros.to_be_bytes());
+        self.0.fixed(armed.event_id.as_bytes());
     }
 
     fn group(&mut self, group: &BoundGroup) {
-        self.bytes(group.table.schema.as_bytes());
-        self.bytes(group.table.name.as_bytes());
-        self.bytes(group.index.as_bytes());
+        self.0.bytes(group.table.schema.as_bytes());
+        self.0.bytes(group.table.name.as_bytes());
+        self.0.bytes(group.index.as_bytes());
         self.each(&group.scope, Self::value);
     }
 
     fn value(&mut self, value: &TypedValue) {
         match value {
-            TypedValue::Null => self.tag(0),
+            TypedValue::Null => self.0.tag(0),
             TypedValue::Bool(value) => {
-                self.tag(1);
-                self.tag(u8::from(*value));
+                self.0.tag(1);
+                self.0.tag(u8::from(*value));
             }
             TypedValue::Int64(value) => {
-                self.tag(2);
-                self.0.update(value.to_be_bytes());
+                self.0.tag(2);
+                self.0.fixed(&value.to_be_bytes());
             }
             TypedValue::Float64(value) => {
-                self.tag(3);
-                self.0.update(value.0.to_bits().to_be_bytes());
+                self.0.tag(3);
+                self.0.fixed(&value.0.to_bits().to_be_bytes());
             }
             TypedValue::Utf8(value) => {
-                self.tag(4);
-                self.bytes(value.as_bytes());
+                self.0.tag(4);
+                self.0.bytes(value.as_bytes());
             }
             TypedValue::Binary(value) => {
-                self.tag(5);
-                self.bytes(value);
+                self.0.tag(5);
+                self.0.bytes(value);
             }
             TypedValue::Timestamp(value) => {
-                self.tag(6);
-                self.0.update(value.to_be_bytes());
+                self.0.tag(6);
+                self.0.fixed(&value.to_be_bytes());
             }
             TypedValue::Id(value) => {
-                self.tag(7);
-                self.bytes(value);
+                self.0.tag(7);
+                self.0.bytes(value);
             }
             TypedValue::Vector(values) => {
-                self.tag(8);
-                self.each(values, |hash, value| hash.0.update(value.0.to_bits().to_be_bytes()));
+                self.0.tag(8);
+                self.each(values, |out, value| out.0.fixed(&value.0.to_bits().to_be_bytes()));
             }
             TypedValue::Point { lon, lat } => {
-                self.tag(9);
-                self.0.update(lon.0.to_bits().to_be_bytes());
-                self.0.update(lat.0.to_bits().to_be_bytes());
+                self.0.tag(9);
+                self.0.fixed(&lon.0.to_bits().to_be_bytes());
+                self.0.fixed(&lat.0.to_bits().to_be_bytes());
             }
             TypedValue::List(values) => {
-                self.tag(10);
+                self.0.tag(10);
                 self.each(values, Self::value);
             }
             TypedValue::Struct(fields) => {
-                self.tag(11);
-                self.len(fields.len());
+                self.0.tag(11);
+                self.0.count(fields.len());
                 for (name, value) in fields {
-                    self.bytes(name.as_bytes());
+                    self.0.bytes(name.as_bytes());
                     self.value(value);
                 }
             }
             TypedValue::Decimal { scale, unscaled } => {
-                self.tag(12);
-                self.tag(*scale);
-                self.0.update(unscaled.to_be_bytes());
+                self.0.tag(12);
+                self.0.tag(*scale);
+                self.0.fixed(&unscaled.to_be_bytes());
             }
             TypedValue::Geometry(value) => {
-                self.tag(13);
-                self.bytes(value);
+                self.0.tag(13);
+                self.0.bytes(value);
             }
         }
     }

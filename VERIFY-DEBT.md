@@ -2530,3 +2530,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes Verus `decided_once` (new area, 4 controls), `receipt_visibility`, `receipt_lifetime` and `retry_identity` (shared files), Lean `RTDB.Core.DecidedOnce` (comment only), `cargo test --locked -p rtdb-tx -p rtdb-fold-persisted -p rtdb-writer`. Nothing was compiled or run.
 - verify(recovery): `Protected`'s masking fields (`raised`, `bounded`, `park`) come from the writer's `admits_masking` decision in `durable_roots::ColdImage::of` (`NativeOpening.ColdImageAdmits`, `Protected.ofColdImage`).
   Nothing was proved. Owes `lake build RTDB.System.Multi.NativeOpening`.
+- verify(evidence): a decision commitment binds every field it is given (Lean `RTDB.Transaction.DecisionEncoding`), over byte primitives with Verus contracts (`submit/decision/framing.rs`).
+  Owes `lake build RTDB.Transaction.DecisionEncoding`, the area `header_commitment` with the controls `decision_part_unframed` and `decision_tag_dropped`, and `cargo test --locked -p rtdb-typed decision`. The bytes hashed are unchanged.
+  Nothing was compiled, proved or run. Risk: the mutual recursion of `Value.sep`, `Values.sep` and `Fields.sep`.

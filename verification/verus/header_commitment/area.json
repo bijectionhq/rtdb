@@ -1,17 +1,29 @@
 {
-  "summary": "The decision a frame header commits. The writer's header names exactly the commitment of the decision its body records, and an opening accepts no other header, so no header names a decision the record does not hold and no restore or idle evidence passes for a decision. The writer seals one held decision: the header states the commitment to that record's own binding, key and outcome, and the body is the one encoded from it.",
+  "summary": "The decision a frame header commits. The writer's header names exactly the commitment of the decision its body records, and an opening accepts no other header, so no header names a decision the record does not hold and no restore or idle evidence passes for a decision. The writer seals one held decision: the header states the commitment to that record's own binding, key and outcome, and the body is the one encoded from it. The byte string the commitment hashes gives every part of variable length its length first, which is what the Lean grammar RTDB.Transaction.DecisionEncoding needs to bind each field.",
   "caller_sources": [
     "rust/crates/history/src/frame_header.rs",
     "rust/crates/log/src/segment_log.rs",
     "rust/crates/tx/src/log_entry.rs",
     "rust/crates/adapter-api/src/evidence/certificate.rs",
     "rust/crates/tx/src/replay.rs",
-    "rust/crates/tx/src/transact/entry.rs"
+    "rust/crates/tx/src/transact/entry.rs",
+    "rust/crates/typed/src/submit/decision.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::framing::framed_ends": "rust/crates/typed/src/submit/decision/framing.rs",
+    "proof::framing::Framing::new": "rust/crates/typed/src/submit/decision/framing.rs",
+    "proof::framing::Framing::fixed": "rust/crates/typed/src/submit/decision/framing.rs",
+    "proof::framing::Framing::tag": "rust/crates/typed/src/submit/decision/framing.rs",
+    "proof::framing::Framing::count": "rust/crates/typed/src/submit/decision/framing.rs",
+    "proof::framing::Framing::bytes": "rust/crates/typed/src/submit/decision/framing.rs",
+    "proof::framing::Framing::into_bytes": "rust/crates/typed/src/submit/decision/framing.rs",
+    "proof::big_endian::value_bytes": "rust/crates/value/src/big_endian.rs",
+    "proof::big_endian::bytes_value": "rust/crates/value/src/big_endian.rs",
+    "proof::big_endian::encode": "rust/crates/value/src/big_endian.rs",
+    "proof::big_endian::split": "rust/crates/value/src/big_endian.rs",
     "proof::commitment::decision": "rust/crates/history/src/frame_header/commitment.rs",
     "proof::commitment::names_decision": "rust/crates/history/src/frame_header/commitment.rs",
     "proof::commitment::of_decision": "rust/crates/history/src/frame_header/commitment.rs",
@@ -30,6 +42,8 @@
     "proof::laws::header_commits_record": "verification/verus/header_commitment/laws.rs"
   },
   "controls": {
+    "decision_part_unframed": {"defect": "A part of variable length is hashed without its length, so two decisions share a commitment.", "mutate": [{"file": "rust/crates/typed/src/submit/decision/framing.rs", "find": "        self.count(part.len());\n", "replace": ""}], "expect": [{"file": "rust/crates/typed/src/submit/decision/framing.rs", "function": "bytes", "category": "postcondition not satisfied"}]},
+    "decision_tag_dropped": {"defect": "The tag that says which outcome follows is not hashed.", "mutate": [{"file": "rust/crates/typed/src/submit/decision/framing.rs", "find": "        self.0.push(tag);\n", "replace": ""}], "expect": [{"file": "rust/crates/typed/src/submit/decision/framing.rs", "function": "tag", "category": "postcondition not satisfied"}]},
     "evidence_passes_for_no_decision": {
       "defect": "A frame that records no decision opens under a header that commits something.",
       "mutate": [
