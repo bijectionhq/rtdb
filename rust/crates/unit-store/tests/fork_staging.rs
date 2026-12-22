@@ -1,5 +1,4 @@
 use std::{
-    io::Write,
     ops::Range,
     sync::{Arc, Mutex, OnceLock, atomic::{AtomicBool, AtomicUsize, Ordering}},
 };
@@ -109,8 +108,7 @@ async fn check_first_payload(payload: Payload, scenario: Scenario) {
         Payload::SealedBytes | Payload::SealedFile => ObjectKey::new(format!("~objects/{child}/u0")).unwrap(),
     };
     let plaintext = Bytes::from_static(b"fork-staged-sealed-unit");
-    let mut source = tempfile::NamedTempFile::new().unwrap();
-    source.write_all(&plaintext).unwrap();
+    let source = rtdb_scratch::ScratchRegion::new(u64::MAX).unwrap().seal_bytes(&plaintext).unwrap();
 
     let fork_units = units.clone().confined_to(LINEAGE).with_fork_staging(writer.clone());
     let tag = UploadTag::writer(Arc::new(units.clone()), child, WriterEpoch::GENESIS);
@@ -126,7 +124,7 @@ async fn check_first_payload(payload: Payload, scenario: Scenario) {
         }
         let name = UnitName::new(key.clone()).unwrap();
         let stored = if payload == Payload::SealedFile {
-            publication.put_unit_file(&name, &FIXED, source.path()).await
+            publication.put_unit_scratch(&name, &FIXED, &source).await
         } else {
             publication.put_unit(&name, &FIXED, plaintext.clone()).await
         };

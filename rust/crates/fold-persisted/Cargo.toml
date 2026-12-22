@@ -31,6 +31,7 @@ rtdb-row-deadlines.workspace = true
 arrow-buffer.workspace = true
 arrow-ipc.workspace = true
 rtdb-keys.workspace = true
+rtdb-scratch.workspace = true
 rtdb-unit-store.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true

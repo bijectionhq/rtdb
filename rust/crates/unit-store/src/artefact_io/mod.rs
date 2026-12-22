@@ -1,8 +1,6 @@
-mod digest;
 mod input;
 mod staging;
 
-pub use digest::{staged_file_sha256, staged_reader_sha256};
 pub use input::{create_file, download_to, open_file, read_input_bytes, try_reserve_input_read};
 pub use staging::LocalArtefactStager;
 

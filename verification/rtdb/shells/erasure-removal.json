@@ -2,6 +2,28 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/unit-store/src/unit_store.rs",
+        "rust/crates/unit-store/src/unit.rs",
+        "rust/crates/catalog/src/io/derived.rs",
+        "rust/crates/catalog/src/derived/staged.rs",
+        "rust/crates/fold-persisted/src/durable_roots/publication/files.rs",
+        "rust/crates/writer/src/flush_cut.rs",
+        "rust/crates/maintenance/src/derived_lane.rs",
+        "rust/crates/maintenance/src/merge.rs",
+        "rust/crates/query-operators/src/spill.rs"
+      ],
+      "forbid": {
+        "a unit's plaintext reaches the local disk only in sealed scratch, so no erase leaves it in a file a crash kept": "NamedTempFile|tempfile::tempfile|\\bFile::create|OpenOptions|SealSource for std::fs::File"
+      }
+    },
+    {
+      "paths": ["rust/crates/unit-store/src/unit_store.rs"],
+      "require": {
+        "the only local source of a stored unit is a sealed scratch file": "impl SealedFile \\{[\\s\\S]*?fn seal\\(\\s*file: &rtdb_scratch::ScratchFile, name: &ObjectKey,"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/catalog/src/unit_filter.rs"
       ],
       "require": {

@@ -20,7 +20,7 @@ use crate::TrieCatalog;
 /// Stores an intrinsic file for a published trie and retires the files it replaces in the same publication.
 pub async fn publish_derived_file(
     store: &UnitStore, publisher: &dyn DerivedPublisher, catalog: &TrieCatalog,
-    entry: &TableEntry, base: Version, key: &TrieKey, staged: StagedDerived<'_>,
+    entry: &TableEntry, base: Version, key: &TrieKey, staged: StagedDerived,
 ) -> Result<Decision> {
     let owner = catalog.trie(&entry.table, key).ok_or_else(|| Anomaly::from_code(
         crate::errors::DERIVED_OVER_UNKNOWN_TRIE, format!("Trie {key} is not in {}'s catalog", entry.table),
@@ -34,7 +34,7 @@ pub async fn publish_derived_file(
     if rtdb_effects::buggify!("catalog::delay_derived_upload") {
         rtdb_effects::yield_now().await;
     }
-    let stored = store.put_unit_file(&UnitName::new(key)?, &FIXED, staged.file).await?;
+    let stored = store.put_unit_scratch(&UnitName::new(key)?, &FIXED, &staged.file).await?;
     let file = publication::DerivedFile {
         object: Some(publication::PhysicalObject {
             sealed: crate::sealed_under(stored.sealed.map(|sealed| (sealed.seal, sealed.pages))),
@@ -66,7 +66,6 @@ pub async fn retire_derived(publisher: &dyn DerivedPublisher, table: &TableEntry
 #[cfg(test)]
 mod tests {
 
-    use rtdb_unit_store::artefact_io::staged_file_sha256;
     use rtdb_store::ObjectRead;
     use parking_lot::Mutex;
     use crate::PublishRecord;
@@ -104,14 +103,11 @@ mod tests {
         let descriptor = publication::File { data: object(1), metadata: object(2), trie_key: Some(key.to_string()), ..Default::default() };
         let catalog = TrieCatalog::default()
             .with_live_tries(table.clone(), [CatalogTrie::published(&descriptor).unwrap()]).unwrap();
-        let file = std::env::temp_dir().join(format!("rtdb-index-derived-{}", std::process::id()));
-        std::fs::write(&file, b"postings").unwrap();
+        let file = rtdb_scratch::ScratchRegion::new(u64::MAX).unwrap().seal_bytes(b"postings").unwrap();
         let store = rtdb_unit_store::memory::writer();
         let publisher = Recording::default();
         let record = ArtefactRecord { kind: Some("entity-history".into()), definition_ordinal: Some(16_390), encoding: Some("geo".into()), definition_version: Some(1), ..Default::default() };
-        let staged = StagedDerived { file: &file, sha256: staged_file_sha256(&file).unwrap(),
-            length: file.metadata().unwrap().len(), record: record.clone() };
-        assert_eq!(staged.length, 8);
+        let staged = StagedDerived { file: file.clone(), record: record.clone() };
 
         assert_eq!(publish_derived_file(store.as_ref(), &publisher, &catalog, &entry, Version(3), &key, staged).await.unwrap(), Decision::Applied);
         let published = publisher.0.lock().pop().unwrap();
@@ -131,10 +127,9 @@ mod tests {
         assert_eq!(object.key, ObjectKey::new(published_object_key(*fresh).unwrap()).unwrap());
 
         let rebuilt_over = TrieCatalog::default().with_live_tries(table.clone(), [trie]).unwrap();
-        let staged = StagedDerived { file: &file, sha256: staged_file_sha256(&file).unwrap(), length: 8, record: record.clone() };
+        let staged = StagedDerived { file, record: record.clone() };
         publish_derived_file(store.as_ref(), &publisher, &rebuilt_over, &entry, Version(4), &key, staged).await.unwrap();
         assert_eq!(publisher.0.lock().pop().unwrap().retirements(), [Retirement::File(*fresh)], "a rebuild retires the file it rebuilds");
-        std::fs::remove_file(&file).unwrap();
     }
 
     #[tokio::test]

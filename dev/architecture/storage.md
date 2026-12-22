@@ -27,6 +27,7 @@ A unit's keyring is the one that sealed it, for its whole life: an upload that f
 Fork staging, restore staging and seal-archive packs adopt through the same `UnitStore::put_unit` path; a recovery-image replacement re-seals plaintext under its own keyrings.
 The unit provides the frame's page and column keys and binds the locator and logical object name into chunk authentication.
 The same frame codec seals and opens process-local scratch blocks.
+A sealed scratch file is the only local file `UnitStore` takes a unit's plaintext from, so a process that dies during a flush, a merge or a derived build leaves no readable row on its disk.
 `rtdb-unit-store` consumes `OpenedProvider`'s private `UnitSpace` to seal, publish immutably, verify digests on read (`read_object` and `observe_object`), and publish/settle due-armed fork-staged uploads.
 Before a staged claim or birth the caller reads the attempt for the intended child.
 An already closed attempt cannot start a claim on re-entry.

@@ -21,6 +21,7 @@ use rtdb_index::section::Section;
 use rtdb_fold_persisted::live::IndexBatch;
 use rtdb_fold_persisted::persisted::batch_time_event;
 use rtdb_blob::key::ObjectKey;
+use rtdb_scratch::{ScratchRegion, ScratchWriter};
 use rtdb_fold_core::temporal::time_map::{batches_columns, batches_table};
 use rtdb_fold_core::temporal::table_class::{TableClass, table_class};
 use rtdb_format::trie::{Summary, TrieConfig, TrieNode, summarize_derived};
@@ -209,8 +210,8 @@ pub(crate) async fn write_l0(
 ) -> Result<publication::File> {
     let cancellation = CancellationToken::new();
     let trie = TrieKey::l0_in(part, through)?;
-    let temporary = tempfile::NamedTempFile::new().map_err(io_error)?;
-    let handle = temporary.reopen().map_err(io_error)?;
+    // The file is staged sealed: a flush that a crash interrupts leaves no row on the local disk.
+    let scratch = ScratchRegion::new(u64::MAX).map_err(io_error)?;
     let mut writer = None;
     let mut metadata = MetadataBuilder::new(false, false, seed);
     let mut units = SegmentUnits::for_table(live.table());
@@ -223,7 +224,7 @@ pub(crate) async fn write_l0(
         if is_receipts {
             observe_receipt_horizons(page, &mut earliest_retry_horizon)?;
         }
-        write_file_page(&mut writer, &handle, memory, page)
+        write_file_page(&mut writer, &scratch, memory, page)
     };
     let (_, covered) = write_node(
         live.trie().root(),
@@ -236,26 +237,13 @@ pub(crate) async fn write_l0(
     )
     .await?;
     let covered = covered.ok_or_else(|| invalid("A nonempty live table produced no summary"))?;
-    let mut file = writer
+    let file = writer
         .ok_or_else(|| invalid("A nonempty live table produced no pages"))?
-        .finish()?;
-    let directory = PageDirectory::capture(&mut file, memory)?;
-    #[cfg(target_vendor = "apple")]
-    if std::env::var("RTDB_APPLE_SYNC").ok().is_some_and(|v| v.trim().eq_ignore_ascii_case("fsync")) {
-        use std::os::fd::AsRawFd;
-        unsafe extern "C" {
-            fn fsync(fd: std::ffi::c_int) -> std::ffi::c_int;
-        }
-        if unsafe { fsync(file.as_raw_fd()) } != 0 {
-            return Err(io_error(std::io::Error::last_os_error()));
-        }
-    } else {
-        file.sync_all().map_err(io_error)?;
-    }
-    #[cfg(not(target_vendor = "apple"))]
-    file.sync_all().map_err(io_error)?;
-    drop(file);
-    let data = objects.put(store, reserved.data, Output::Arrow(temporary.path())).await?;
+        .finish()?
+        .finish()
+        .map_err(io_error)?;
+    let directory = PageDirectory::capture(&mut file.open().map_err(io_error)?, memory)?;
+    let data = objects.put(store, reserved.data, Output::Arrow(&file)).await?;
 
     let _serialization = memory.reserve(metadata_serialization_bound(&metadata, &directory)?)?;
     let iids = metadata.iid_prefixes();
@@ -387,15 +375,14 @@ fn write_node<'a>(
 }
 
 fn write_file_page(
-    writer: &mut Option<ArrowFileWriter<std::fs::File>>,
-    temporary: &std::fs::File,
+    writer: &mut Option<ArrowFileWriter<ScratchWriter>>,
+    scratch: &Arc<ScratchRegion>,
     memory: &Arc<MemoryBudget>,
     page: &arrow_array::RecordBatch,
 ) -> Result<()> {
     if writer.is_none() {
-        let file = temporary.try_clone().map_err(io_error)?;
-        *writer = Some(ArrowFileWriter::new_reserved(
-            file,
+        *writer = Some(ArrowFileWriter::new_reserved_sink(
+            scratch.create().map_err(io_error)?,
             page.schema_ref().as_ref(),
             memory,
         )?);

@@ -6,7 +6,6 @@
 use rtdb_unit_store::unit_store::UnitStore;
 use std::{
     collections::{BTreeMap, BTreeSet},
-    io::{Seek as _, Write as _},
     sync::Arc,
 };
 
@@ -27,13 +26,12 @@ use rtdb_format::{
     entity_history as history_format,
 };
 use rtdb_format::trie::proto::ArtefactRecord;
-use rtdb_scratch::ScratchRegion;
+use rtdb_scratch::{ScratchFile, ScratchRegion};
 use rtdb_unit_store::{HeldView, ReadContext};
 use rtdb_value::{
     error::{Anomaly, AnomalyCategory, Result},
     id::TableRef,
 };
-use sha2::{Digest as _, Sha256};
 use tokio::sync::{Semaphore, mpsc, oneshot};
 use logkeeper_contract::effects::{Monotonic, run_offloaded};
 use tokio_util::sync::CancellationToken;
@@ -315,7 +313,7 @@ async fn stage_owner_history(
     memory: &Arc<MemoryBudget>,
     monotonic: &Arc<dyn Monotonic>,
     cancellation: &CancellationToken,
-) -> Result<(tempfile::NamedTempFile, [u8; 32], u64, Vec<u8>)> {
+) -> Result<(ScratchFile, Vec<u8>)> {
     let entry = snapshot.table_catalog().require_entry(&job.table)?;
     let trie_key = &job.trie;
     let owner_digest = history_format::owner(&entry.slug, trie_key);
@@ -345,14 +343,11 @@ async fn stage_owner_history(
                 if token.is_cancelled() { return Err(crate::closed()); }
                 Ok((u32::try_from(page).map_err(crate::invalid)?, read_event_page(&mut input.reader, page, &mem)?))
             });
-            let file = tempfile::NamedTempFile::new().map_err(crate::invalid)?;
-            let (mut file, receipt) = EntityHistoryBuilder.build(file, owner_digest, pages, &mem)?;
-            file.flush().map_err(crate::invalid)?;
-            file.rewind().map_err(crate::invalid)?;
-            let mut digest = Sha256::new();
-            let length = std::io::copy(&mut file, &mut digest).map_err(crate::invalid)?;
+            let output = ScratchRegion::new(u64::MAX).and_then(|region| region.create()).map_err(crate::invalid)?;
+            let (output, receipt) = EntityHistoryBuilder.build(output, owner_digest, pages, &mem)?;
+            let file = output.finish().map_err(crate::invalid)?;
             if token.is_cancelled() { return Err(crate::closed()); }
-            Ok((file, digest.finalize().into(), length, receipt.encode()))
+            Ok((file, receipt.encode()))
         })
     };
     run_offloaded(monotonic.as_ref(), work).await
@@ -378,7 +373,7 @@ pub async fn build_derived_job(
     let view = HeldView::new(snapshot.clone());
     let read_ctx = ReadContext::foreground().with_held_view(view);
     let store = Arc::new(store.with_read_context(&read_ctx));
-    let (file, sha256, length, receipt) = stage_owner_history(job, &snapshot, &store, &memory, monotonic, cancellation).await?;
+    let (file, receipt) = stage_owner_history(job, &snapshot, &store, &memory, monotonic, cancellation).await?;
     if rtdb_effects::buggify!("maintenance.derived.yield_before_publish", 150_000) {
         monotonic.yield_now().await;
     }
@@ -399,7 +394,7 @@ pub async fn build_derived_job(
         encoding: Some(descriptor.format.to_string()),
         definition_version: Some(i64::from(descriptor.format.get())),
         stats: Some(receipt),
-        file_size: Some(i64::try_from(length).map_err(crate::invalid)?),
+        file_size: Some(i64::try_from(file.len()).map_err(crate::invalid)?),
         build_id: Some(build_id.as_bytes().to_vec()),
         owner_view: job.owner_view.as_wire().map(str::to_owned),
         format_generation: Some(descriptor.format.get()),
@@ -413,12 +408,7 @@ pub async fn build_derived_job(
         &entry,
         base,
         &job.trie,
-        StagedDerived {
-            file: file.path(),
-            sha256,
-            length,
-            record,
-        },
+        StagedDerived { file, record },
     ).await.map(Some)
 }
 

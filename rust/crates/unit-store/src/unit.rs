@@ -195,12 +195,6 @@ impl<T: AsRef<[u8]>> SealSource for std::io::Cursor<T> {
     }
 }
 
-impl SealSource for std::fs::File {
-    fn plaintext_digest(&mut self) -> std::io::Result<[u8; 32]> {
-        hash_seekable(self)
-    }
-}
-
 impl SealSource for rtdb_scratch::ScratchReader {
     fn plaintext_digest(&mut self) -> std::io::Result<[u8; 32]> {
         hash_seekable(self)

@@ -82,41 +82,16 @@ impl SealedSpool {
     }
 }
 
-#[derive(Clone)]
-enum FileSource {
-    File(PathBuf),
-    Scratch(rtdb_scratch::ScratchFile),
-}
-
-impl FileSource {
-    fn path(&self) -> &Path {
-        match self {
-            Self::File(path) => path,
-            Self::Scratch(file) => file.path(),
-        }
-    }
-
+impl SealedFile {
+    /// Seals a unit's plaintext from a scratch file. No other local file is a source, so a unit's plaintext is on the
+    /// local disk only under a key that dies with the process.
     fn seal(
-        &self, name: &ObjectKey, pager: &'static dyn Paging, assigned: &rtdb_keys::keyrings::AssignedKeyring,
-    ) -> Result<std::result::Result<SealedFile, unit::LeaseEnded>> {
-        match self {
-            Self::File(path) => {
-                let mut file = std::fs::File::open(path).map_err(|error| Error::io(path, error))?;
-                let length = file.metadata().map_err(|error| Error::io(path, error))?.len();
-                self.seal_reader(name, pager, assigned, length, &mut file)
-            }
-            Self::Scratch(file) => {
-                let mut reader = file.open().map_err(|error| Error::io(file.path(), error))?;
-                self.seal_reader(name, pager, assigned, file.len(), &mut reader)
-            }
-        }
-    }
-
-    fn seal_reader(
-        &self, name: &ObjectKey, pager: &'static dyn Paging, assigned: &rtdb_keys::keyrings::AssignedKeyring,
-        length: u64, reader: &mut (impl unit::SealSource + Seek),
-    ) -> Result<std::result::Result<SealedFile, unit::LeaseEnded>> {
-        let io = |error| Error::io(self.path(), error);
+        file: &rtdb_scratch::ScratchFile, name: &ObjectKey, pager: &'static dyn Paging,
+        assigned: &rtdb_keys::keyrings::AssignedKeyring,
+    ) -> Result<std::result::Result<Self, unit::LeaseEnded>> {
+        let io = |error| Error::io(file.path(), error);
+        let length = file.len();
+        let reader = &mut file.open().map_err(io)?;
         let layout = pager.layout(reader, length).map_err(|error| malformed(name, error))?;
         reader.seek(SeekFrom::Start(0)).map_err(io)?;
         if layout.length() != length {
@@ -171,7 +146,7 @@ impl<'a> Sealer<'a> {
     }
 
     async fn seal_source(
-        &self, pager: &'static dyn Paging, source: FileSource, io: &rtdb_blob::IoRegion,
+        &self, pager: &'static dyn Paging, source: &rtdb_scratch::ScratchFile, io: &rtdb_blob::IoRegion,
         ctx: &ReadContext,
     ) -> Result<(SealedUnit<'a>, [u8; 32])> {
         let name = self.name;
@@ -181,7 +156,7 @@ impl<'a> Sealer<'a> {
             let object = name.key().clone();
             let source = source.clone();
             let (attempt, assignment) = io.run(ctx, move || {
-                let attempt = source.seal(&object, pager, &assigned)?;
+                let attempt = SealedFile::seal(&source, &object, pager, &assigned)?;
                 Ok((attempt, assigned))
             }).await?;
             if let Ok(SealedFile { spool, stored, layout, plaintext_digest }) = attempt {
@@ -264,7 +239,7 @@ impl UnitStore {
     /// disjoint spaces ([`rtdb_blob::ProviderSpaces`]) alongside the opened store
     /// (Pass L §3.1, §3.3, invariant 5).
     ///
-    /// Sealed families write ONLY through [`UnitStore::put_unit`]/[`UnitStore::put_unit_file`]
+    /// Sealed families write ONLY through [`UnitStore::put_unit`]/[`UnitStore::put_unit_scratch`]
     /// into the private `UnitSpace`; non-unit families route strictly to `ImmutableSpace` or
     /// `RegisterSpace`, and generic `put_file` is refused.
     pub fn open_provider(
@@ -1144,15 +1119,8 @@ impl UnitStore {
         }
     }
 
-    pub async fn put_unit_file(&self, name: &UnitName, pager: &'static dyn Paging, source: &Path) -> Result<StoredUnit> {
-        self.put_unit_stream(name, pager, FileSource::File(source.to_path_buf())).await
-    }
-
+    /// Stores a unit from a sealed scratch file, the only kind of local file it takes.
     pub async fn put_unit_scratch(&self, name: &UnitName, pager: &'static dyn Paging, source: &rtdb_scratch::ScratchFile) -> Result<StoredUnit> {
-        self.put_unit_stream(name, pager, FileSource::Scratch(source.clone())).await
-    }
-
-    async fn put_unit_stream(&self, name: &UnitName, pager: &'static dyn Paging, source: FileSource) -> Result<StoredUnit> {
         let ctx = self.read_ctx.current();
         let sealer = self.sealer(name).await?;
         let (unit, digest) = sealer.seal_source(pager, source, &self.local_io, &ctx).await?;
@@ -2182,28 +2150,27 @@ mod tests {
         assert_eq!(store.list(Some(&directory)).await.unwrap().len(), 2);
     }
 
+    fn scratch(plaintext: &[u8]) -> rtdb_scratch::ScratchFile {
+        rtdb_scratch::ScratchRegion::new(u64::MAX).unwrap().seal_bytes(plaintext).unwrap()
+    }
+
     #[tokio::test]
     async fn a_file_retry_authenticates_the_existing_unit_and_refuses_different_plaintext() {
-        use std::io::Write;
-
         let (_, store, _, _) = provider_store().await;
         let key = ObjectKey::new("~objects/a/file-retry").unwrap();
         let name = name(&key);
-        let mut source = tempfile::NamedTempFile::new().unwrap();
-        source.write_all(&vec![4; (1 << 20) + 32]).unwrap();
+        let source = scratch(&vec![4; (1 << 20) + 32]);
         let first = store.untagged_publication(LINEAGE)
-            .put_unit_file(&name, &rtdb_layout::FIXED, source.path()).await.unwrap();
+            .put_unit_scratch(&name, &rtdb_layout::FIXED, &source).await.unwrap();
         let retry = store.untagged_publication(LINEAGE);
-        let again = retry.put_unit_file(&name, &rtdb_layout::FIXED, source.path()).await.unwrap();
+        let again = retry.put_unit_scratch(&name, &rtdb_layout::FIXED, &source).await.unwrap();
         assert_eq!(again.sha256, first.sha256);
         assert_eq!(again.sealed.unwrap().seal, first.sealed.unwrap().seal);
         let ring = first.sealed.unwrap().seal.ring();
         assert_eq!(store.keys().recorded_objects(ring).await.unwrap(), Some(vec![key.to_string()]));
 
-        source.reopen().unwrap().set_len(0).unwrap();
-        std::fs::write(source.path(), vec![5; (1 << 20) + 32]).unwrap();
         assert!(matches!(
-            retry.put_unit_file(&name, &rtdb_layout::FIXED, source.path()).await,
+            retry.put_unit_scratch(&name, &rtdb_layout::FIXED, &scratch(&vec![5; (1 << 20) + 32])).await,
             Err(Error::ConflictingObject(_))
         ));
     }
@@ -2224,12 +2191,11 @@ mod tests {
         let name = name(&key);
         let bytes = Bytes::from_static(b"same bytes");
         let first = store.untagged_publication(LINEAGE).put_unit(&name, &Column(0), bytes.clone()).await.unwrap();
-        let source = tempfile::NamedTempFile::new().unwrap();
-        std::fs::write(source.path(), &bytes).unwrap();
+        let source = scratch(&bytes);
         let retry = store.untagged_publication(LINEAGE);
-        assert!(matches!(retry.put_unit_file(&name, &Column(1), source.path()).await, Err(Error::ConflictingObject(_))));
+        assert!(matches!(retry.put_unit_scratch(&name, &Column(1), &source).await, Err(Error::ConflictingObject(_))));
         assert!(matches!(retry.put_unit(&name, &Column(1), bytes).await, Err(Error::ConflictingObject(_))));
-        assert_eq!(retry.put_unit_file(&name, &Column(0), source.path()).await.unwrap(), first);
+        assert_eq!(retry.put_unit_scratch(&name, &Column(0), &source).await.unwrap(), first);
     }
 
     #[tokio::test]
@@ -2268,30 +2234,25 @@ mod tests {
 
     #[tokio::test]
     async fn a_torn_source_or_stored_unit_never_adopts_the_original_output() {
-        use std::io::Write;
-
         let (raw, store, _) = store().await;
         let key = ObjectKey::new("~objects/a/torn-retry").unwrap();
         let name = name(&key);
-        let mut source = tempfile::NamedTempFile::new().unwrap();
-        source.write_all(&vec![6; (1 << 20) + 32]).unwrap();
+        let source = scratch(&vec![6; (1 << 20) + 32]);
         store.untagged_publication(LINEAGE)
-            .put_unit_file(&name, &rtdb_layout::FIXED, source.path()).await.unwrap();
+            .put_unit_scratch(&name, &rtdb_layout::FIXED, &source).await.unwrap();
         let retry = store.untagged_publication(LINEAGE);
 
-        source.reopen().unwrap().set_len(1 << 20).unwrap();
         assert!(matches!(
-            retry.put_unit_file(&name, &rtdb_layout::FIXED, source.path()).await,
+            retry.put_unit_scratch(&name, &rtdb_layout::FIXED, &scratch(&vec![6; 1 << 20])).await,
             Err(Error::ConflictingObject(_))
         ));
 
-        std::fs::write(source.path(), vec![6; (1 << 20) + 32]).unwrap();
         let mut sealed = raw.read_object(&key, ObjectRead::Whole).await.unwrap().to_vec();
         sealed.truncate(sealed.len() - 1);
         raw.delete(&key).await.unwrap();
         raw.put(&key, Bytes::from(sealed)).await.unwrap();
         assert!(matches!(
-            retry.put_unit_file(&name, &rtdb_layout::FIXED, source.path()).await,
+            retry.put_unit_scratch(&name, &rtdb_layout::FIXED, &source).await,
             Err(Error::CorruptUnit { .. })
         ));
         assert!(store.read_object(&key, ObjectRead::Whole).await.is_err());
@@ -2455,9 +2416,8 @@ mod tests {
         let unit = ObjectKey::new("~objects/a/0").unwrap();
         let garbage = Bytes::from(vec![7; 4096]);
         assert!(matches!(writer.put_unit(&name(&unit), &rtdb_format::ipc::pages::ARROW_FILE, garbage.clone()).await, Err(Error::MalformedUnit { .. })));
-        let staged = tempfile::NamedTempFile::new().unwrap();
-        std::fs::write(staged.path(), &garbage).unwrap();
-        assert!(matches!(writer.put_unit_file(&name(&unit), &rtdb_format::ipc::pages::ARROW_FILE, staged.path()).await, Err(Error::MalformedUnit { .. })));
+        let staged = scratch(&garbage);
+        assert!(matches!(writer.put_unit_scratch(&name(&unit), &rtdb_format::ipc::pages::ARROW_FILE, &staged).await, Err(Error::MalformedUnit { .. })));
         assert!(matches!(raw.read_object(&unit, ObjectRead::Whole).await, Err(Error::MissingObject(_))), "nothing reaches the provider");
         assert_eq!(writer.put_unit(&name(&unit), &rtdb_layout::FIXED, garbage).await.unwrap().sealed.map(|sealed| sealed.pages), Some(1));
     }

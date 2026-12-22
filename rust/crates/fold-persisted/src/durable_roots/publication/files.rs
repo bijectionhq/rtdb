@@ -14,6 +14,7 @@ use rtdb_catalog::{PublishRecord, UnitSet, proto::publication, put_unit_set, sea
 use rtdb_format::ipc::pages::ARROW_FILE;
 use rtdb_history::Entry;
 use rtdb_layout::FIXED;
+use rtdb_scratch::ScratchFile;
 use rtdb_unit_store::{unit_name::UnitName, unit_store::UnitStore};
 use rtdb_value::{error::{Anomaly, Result}, object::{ObjectName, PhysicalObjectName, published_object_key}};
 
@@ -24,7 +25,7 @@ use crate::sections::CatalogPublish;
 const FINDS: usize = 16;
 
 pub enum Output<'a> {
-    Arrow(&'a std::path::Path),
+    Arrow(&'a ScratchFile),
     Fixed(Bytes),
 }
 
@@ -48,7 +49,7 @@ impl InStore {
     pub async fn put(&mut self, store: &UnitStore, name: PhysicalObjectName, body: Output<'_>) -> Result<publication::PhysicalObject> {
         let unit = UnitName::new(ObjectKey::new(name.to_string())?)?;
         let stored = match body {
-            Output::Arrow(path) => store.put_unit_file(&unit, &ARROW_FILE, path).await?,
+            Output::Arrow(file) => store.put_unit_scratch(&unit, &ARROW_FILE, file).await?,
             Output::Fixed(bytes) => store.put_unit(&unit, &FIXED, bytes).await?,
         };
         let sealed = stored.sealed
