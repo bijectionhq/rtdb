@@ -379,7 +379,7 @@
       ],
       "require": {
         "a fresh erase is checked after its ledger refresh and before its receipt": "self\\.erasure_work\\(\\)\\.refresh_ledgers\\(\\)\\.await\\?;\\s*self\\.publish_exact_mirror\\(\\);\\s*self\\.erasure\\(\\)\\.report_due\\(\\)\\.await;\\s*self\\.erasure\\(\\)\\.require_acknowledgeable\\(receipt\\.basis\\.position\\(\\)\\)\\.await\\?;",
-        "a replayed erase receipt is checked again": "fn finish_transaction_replay[\\s\\S]*?finish_owed_erasure\\(\\)\\.await\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;\\s*self\\.erasure\\(\\)\\.require_acknowledgeable\\(receipt\\.basis\\.position\\(\\)\\)\\.await\\?;"
+        "a replayed erase receipt is checked again": "fn finish_transaction_replay[\\s\\S]*?finish_owed_erasure\\(\\)\\.await\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;\\s*self\\.erasure\\(\\)\\.require_acknowledgeable\\(receipt\\.basis\\.position\\(\\)\\)\\.await\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;"
       }
     },
     {

@@ -1820,3 +1820,10 @@ Written, not run (no cargo, no terraform under the owner rule):
   `cargo test --locked -p rtdb-host --lib logkeeper_logs::`, and the follower and stateless analytical reader cases of `rtdb-host`.
   The new test drives the decorators through the tier. None drives `LogkeeperLogs::over` with a follower's certificate, and none covers `LocalSingleKeeper`.
   The deployed follower role (`deploy/src/iam.rs`) grants no write under `head/` or `head-annex/`, so on AWS a follower cannot open its served log; no test shows it.
+
+- fix(writer): admit every trim through one checkpoint decision and answer unknown after a durable write.
+  `TrimBasis`, `WriteView::trim_basis` and its uses in `flush.rs` and `cut_evidence.rs`, the keyed lookup error rule and the
+  erase acknowledgement block in `decisions.rs` are unbuilt. `cargo test --locked -p rtdb-writer` remains unrun, including
+  `a_keyed_retry_answers_from_the_checkpoint_after_its_record_is_dropped_and_its_writer_replaced`.
+  The changed laws in `shells/{captured-erasure,frame-commitment,group-commit,retained-trust-predecessor,reverse-birth,shard-disposal,suspension,window-pending}.json`
+  match the source by regular expression; the shell gate and its mutants were not run.

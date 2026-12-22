@@ -2738,9 +2738,9 @@ impl WriteView<'_> {
         }
         let namespace = scope.map(|scope| scope.receipt_namespace);
         let state = self.database.durable_transactions();
-        let lookup_error = |error: Anomaly| {
-            if request.adapter_submit().is_some() { error.with_prior_use_unknown() } else { error }
-        };
+        // A failed lookup says nothing of what an earlier send of the key decided. Only a guard-only request has no such send.
+        let validates_only = request.validates_only();
+        let lookup_error = |error: Anomaly| if validates_only { error } else { error.with_prior_use_unknown() };
         if let Some(prepared) = prepared
             && let Some(writer) = self.database.seat.phase.writer()
             && writer.pipeline.generation() == prepared.mark.generation

@@ -1035,7 +1035,7 @@ async fn a_parked_segment_outlives_a_seal_the_register_does_not_select() {
 
     let refused = writer.write_view().drop_parked_history(&handle, &parked_on, coverage).await.unwrap_err();
     assert_eq!(refused.code, crate::errors::PARK_TAIL_RETAINED);
-    let refused = writer.write_view().puncture_parked_records(&handle, &parked_on, coverage).await.unwrap_err();
+    let refused = writer.write_view().trim_basis(crate::pipeline::cut_evidence::TrimEvidence::Parked(coverage)).await.err().expect("an unregistered checkpoint lets no record go");
     assert_eq!(refused.code, crate::errors::PARK_TAIL_RETAINED);
     assert!(log.holds_key(parked_on.id));
     assert!(rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref())
@@ -1976,7 +1976,12 @@ async fn archived_birth_evidence_is_collected_strictly_below_the_committed_floor
     let available = child.segments.read(&segment, at, 1).await.unwrap().records.pop().unwrap().1;
     let batch = child.segments.plain_batch(&segment, at).await.unwrap();
     assert!(writer.db_log.open_frame(at, &available, &segment, &batch).await.unwrap().is_some());
-    writer.write_view().puncture_parked_records(&child, &segment, cold.value.checkpoint().unwrap()).await.unwrap();
+    let coverage = cold.value.checkpoint().unwrap();
+    let basis = writer.write_view().trim_basis(crate::pipeline::cut_evidence::TrimEvidence::Parked(coverage)).await.unwrap();
+    let above = Lsn(coverage.through.0 + 1);
+    assert!(writer.write_view().puncture_segment_records(&child, &segment, above, coverage, &basis).await.is_err(), "nothing above the basis goes");
+    assert!(writer.db_log.open_frame(at, &available, &segment, &batch).await.unwrap().is_some());
+    writer.write_view().puncture_segment_records(&child, &segment, coverage.through, coverage, &basis).await.unwrap();
     assert!(writer.db_log.open_frame(at, &available, &segment, &batch).await.unwrap().is_none());
     assert_eq!(child.frame_batch(&segment, at).await.unwrap().frames(), &[frame.clone()]);
 
@@ -2337,8 +2342,10 @@ async fn prefix_disposal_refuses_a_forked_genesis_segment_without_a_durable_birt
 
     let manifest = rtdb_blob::key::ObjectKey::new(format!("{}/manifest", rtdb_reclaim_ledger::receipt_seals::prefix("test", CHILD))).unwrap();
     cell.lose(&manifest).await;
+    let coverage = cold.value.checkpoint().unwrap();
+    let basis = writer.write_view().trim_basis(crate::pipeline::cut_evidence::TrimEvidence::Parked(coverage)).await.unwrap();
     let refused = writer.write_view()
-        .puncture_parked_records(&child, &genesis, cold.value.checkpoint().unwrap())
+        .puncture_segment_records(&child, &genesis, coverage.through, coverage, &basis)
         .await
         .unwrap_err();
     assert_eq!(refused.code.name, crate::BIRTH_EVIDENCE_MISSING);
@@ -6442,4 +6449,38 @@ async fn two_writers_with_different_seals_of_one_restore_publish_the_evidence_ke
     publication.keys.publish().await.unwrap();
     assert_eq!(kept, first, "the later writer publishes what the index already holds");
     assert_eq!(restore_marker(cell.store.as_ref(), "test", &db, Version(1), &AlignedFacts).await.unwrap(), Some(first));
+}
+
+/// The client lost the acknowledgement of its first write. By its retry the writer was replaced twice and the segment that
+/// recorded the write is gone, so only the installed checkpoint can answer.
+#[tokio::test]
+async fn a_keyed_retry_answers_from_the_checkpoint_after_its_record_is_dropped_and_its_writer_replaced() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    let first = writer.apply_transaction(&put(1, 1, "first")).await.unwrap();
+    let second = writer.apply_transaction(&put(2, 2, "second")).await.unwrap();
+    let recorded_on = segment(&handle).await;
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    let sealed = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+    drop(writer);
+    drop(wake(&cell, &handle, sealed).await);
+    assert!(!log.holds_key(recorded_on.id), "the records of both writes are unreadable");
+
+    let mut successor = n1_idle_floor_failover(&cell, &handle).await;
+    assert!(successor.state().log_floor.0 > second.basis.position());
+    let before = successor.state().head;
+    for (request, original) in [(put(1, 1, "first"), &first), (put(2, 2, "second"), &second)] {
+        let retried = successor.apply_transaction(&request).await.unwrap();
+        assert!(retried.replayed);
+        assert_eq!((retried.basis, retried.system_time, &retried.outcome), (original.basis, original.system_time, &original.outcome));
+    }
+    let conflict = successor.apply_transaction(&put(1, 1, "another body")).await.unwrap_err();
+    assert_eq!(conflict.code, rtdb_tx::errors::IDEMPOTENCY_KEY);
+    assert_eq!(successor.state().head, before, "no retry was executed or recorded again");
+
+    let fresh = successor.apply_transaction(&put(3, 3, "third")).await.unwrap();
+    assert!(!fresh.replayed && fresh.basis.position() > second.basis.position());
+    assert_eq!(super::visible_docs(&successor).await, 3);
 }

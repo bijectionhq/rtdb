@@ -366,6 +366,8 @@ entity SegmentRetirement {
     -- A certified root object whose RootPublish never landed (an erase overtook it) is listed with the others, but leaves with its writer epoch's upload tag, so it covers no drop.
     -- The dropped extent also ends at or below a predecessor end the root register records as covered.
     -- A parked drop rests on the Cold head's own checkpoint, whose root object must be readable before the segment's records are punctured.
+    -- Once a later root is registered it rests on that root, and the keepers still read the segment under the parked seal.
+    -- One decision admits every puncture, segment drop and residual key sweep: the register selects the published catalog or the park's exact seal, the checkpoint's object opens as this database's root, and nothing above its cut goes.
     -- That head's seal is the publication, so a parked drop needs neither a RootPublish nor a RootCovered row.
     -- It still needs the register to select that checkpoint's exact sealed object, and a pending root, another object at the cut or a catalog-only entry does not.
     -- A park that stopped between its seal and its register write leaves the root pending, so a wake or a restore registers the seal before it drops the parked segment.

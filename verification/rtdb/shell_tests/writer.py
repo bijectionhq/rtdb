@@ -1406,7 +1406,7 @@ class WriterShellTests(ShellCase):
 
         self.check_rejected_replacements(
             "group-commit", "serial transaction answers only its original applied occurrence",
-            "submission::applied_receipt(self, &request.key, original, receipts)?",
+            "submission::applied_receipt(self, &request.key, original, receipts).map_err(Anomaly::with_prior_use_unknown)?",
             ("receipts.into_iter().next().ok_or_else(missing_receipt)?",))
         self.check_rejected_replacements(
             "group-commit", "serial resolution uses the staged physical position",

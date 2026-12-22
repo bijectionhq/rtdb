@@ -40,7 +40,7 @@ use {
 };
 
 use crate::due::{Disposition, DueSet};
-use super::{AppendAuthority, WriterCore};
+use super::{AppendAuthority, WriterCore, cut_evidence::{TrimBasis, TrimEvidence}};
 use rtdb_tx::replay::{BoundaryError, Committed, CutTip, PendingCut, SegmentOpening, SegmentStart};
 use rtdb_fold_persisted::durable_roots::{RootRef, publication::PublishedCheckpoint};
 use rtdb_log::segment_log::next;
@@ -289,7 +289,7 @@ pub(super) enum CutWork {
 /// envelope bounds across pages. A restart reconstructs these from the head.
 pub(super) struct ResidualSweep {
     auth: rtdb_log::PreBarrierAuthorization,
-    checkpoint: logkeeper_contract::Checkpoint,
+    basis: TrimBasis,
     epoch: rtdb_value::coord::WriterEpoch,
     register: Option<rtdb_reclaim_ledger::collection::RootRegister>,
 }
@@ -319,10 +319,10 @@ impl ResidualSweep {
             seat.stand().mark_fenced();
             return Err(no_writer());
         }
-        let drop_limit = self.checkpoint.through.min(database.drop_limit());
+        let drop_limit = self.basis.checkpoint().through.min(database.drop_limit());
         if observed.head.version != self.auth.head_version()
             || self.auth.drop_limit() != drop_limit || records.read_root_register(db).await? != self.register
-            || self.checkpoint.verify(log.verifier.as_ref(), database.options.parent_roots.as_ref()).await.is_err()
+            || self.basis.checkpoint().verify(log.verifier.as_ref(), database.options.parent_roots.as_ref()).await.is_err()
         {
             return Ok(false);
         }
@@ -332,9 +332,9 @@ impl ResidualSweep {
             head_segment: uuid::Uuid::from_u128(self.auth.head_segment().0),
             head_version: self.auth.head_version().0,
             writer_epoch: self.epoch.0,
-            checkpoint_root: self.checkpoint.root,
-            checkpoint_through: self.checkpoint.through.0,
-            checkpoint_segment: uuid::Uuid::from_u128(self.checkpoint.genesis().id().0),
+            checkpoint_root: self.basis.checkpoint().root,
+            checkpoint_through: self.basis.checkpoint().through.0,
+            checkpoint_segment: uuid::Uuid::from_u128(self.basis.checkpoint().genesis().id().0),
             drop_limit: drop_limit.0,
             barrier_base: barrier.base.0,
             barrier_end: barrier.end.0,
@@ -1880,7 +1880,7 @@ impl FlushWriter<'_> {
                 },
             };
             if sweep.epoch == writer_epoch.epoch && sweep.auth.head_segment() == segment
-                && current == Some(&sweep.checkpoint)
+                && current == Some(sweep.basis.checkpoint())
                 && sweep.advance(self.database).await?
             {
                 self.database.residual_sweep = Some(sweep);
@@ -1902,7 +1902,8 @@ impl FlushWriter<'_> {
         let roots: &dyn logkeeper_contract::RootFetch = self.database.options.parent_roots.as_ref();
         let records = CollectionRecords::new(self.database.store.as_ref());
         let root_register = records.read_root_register(self.database.options.database).await?;
-        let (coverage, published_reference) = match coverage.as_ref() {
+        let carried = coverage;
+        let (coverage, published_reference) = match carried.as_ref() {
             Some(published) => {
                 let Some(reference) = root_register.as_ref().and_then(|register| published.published_reference(register))
                     else { return resumed };
@@ -1948,6 +1949,11 @@ impl FlushWriter<'_> {
             let observed = seat.log.observe_head().await.map_err(rtdb_log::log_error)?;
             self.database.require_settled_restore(&observed)?;
         }
+        let trimmed = match carried.as_ref() {
+            Some(published) => TrimEvidence::Published(published),
+            None => TrimEvidence::Parked(coverage),
+        };
+        let basis = &self.database.write_view().trim_basis(trimmed).await?;
         // An unreachable log fails only the drop, which the next flush retries: it fences nothing, so the writer stays.
 
         let result: std::result::Result<(), DropCoveredError> = {
@@ -2100,7 +2106,7 @@ impl FlushWriter<'_> {
                             .await?
                         {
                             let mut sweep = ResidualSweep {
-                                auth, checkpoint: checkpoint.clone(), epoch: writer_epoch.epoch, register: root_register,
+                                auth, basis: basis.clone(), epoch: writer_epoch.epoch, register: root_register,
                             };
                             if sweep.advance(database).await? {
                                 self.database.residual_sweep = Some(sweep);
@@ -2135,8 +2141,8 @@ impl FlushWriter<'_> {
                     let id = logkeeper_contract::SegmentId(segment_uuid.as_u128());
                     let end = Lsn(record.extent.end);
                     let parked = parked_fallback_checkpoint.filter(|cp| cp.genesis().id() == id && cp.through == end);
-                    let basis = parked.map_or(checkpoint, |cp| cp.as_ref());
-                    let header = basis.genesis();
+                    let sealed_under = parked.map_or(checkpoint, |cp| cp.as_ref());
+                    let header = sealed_under.genesis();
                     use rtdb_log::SegmentKeyState;
                     let (opened, key) = match opened_below.remove(&id) {
                         Some((opened, key)) => (Some(opened), key),
@@ -2167,13 +2173,13 @@ impl FlushWriter<'_> {
                                 && described.genesis.base.0 == record.extent.base =>
                         {
                             records.drop_journalled_segment(
-                                log, &described, end, (basis, roots),
+                                log, &described, end, (sealed_under, roots),
                                 || async {
                                     let writes = database.write_view();
                                     if parked.is_none() {
                                         writes.keep_segment_evidence(writer_epoch, log, head, &described, end).await?;
                                     }
-                                    writes.puncture_segment_records(log, &described, end, basis).await
+                                    writes.puncture_segment_records(log, &described, end, sealed_under, basis).await
                                 },
                             ).await
                         }
@@ -2202,7 +2208,7 @@ impl FlushWriter<'_> {
                         ledger.drop_journalled_segment(log, &segment, end, (checkpoint, roots), || async {
                             let writes = database.write_view();
                             writes.keep_segment_evidence(writer_epoch, log, head, &segment, end).await?;
-                            writes.puncture_segment_records(log, &segment, end, checkpoint).await
+                            writes.puncture_segment_records(log, &segment, end, checkpoint, basis).await
                         }).await
                     }).await,
                     _ => Ok(()),

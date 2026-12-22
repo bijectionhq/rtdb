@@ -622,8 +622,8 @@ class HistoryShellTests(ShellCase):
              "entry.inflight()?.require_acknowledged(entry.t_e, now.upper())",
              ("entry.inflight()?.require_acknowledged(entry.t_e, now.lower())",)),
             ("a fresh erase is checked after its ledger refresh and before its receipt",
-             "            self.erasure().require_acknowledgeable(receipt.basis.position()).await?;\n        }\n        Ok(SerialReceipt { new_position",
-             ("        }\n        Ok(SerialReceipt { new_position",)),
+             "                self.erasure().require_acknowledgeable(receipt.basis.position()).await?;\n                Ok(())\n            }.await;",
+             ("                Ok(())\n            }.await;",)),
             ("a protected answer's delivery window fits inside the acknowledgement's delivery margin",
              "PLAINTEXT_DELIVERY_WINDOW.as_micros() * 3 <= rtdb_fold_core::erasure::EraseInflight::DELIVERY_MARGIN.as_micros() * 2",
              ("PLAINTEXT_DELIVERY_WINDOW.as_micros() < rtdb_fold_core::erasure::EraseInflight::MIN.as_micros()",)),
@@ -2220,8 +2220,18 @@ class HistoryShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "frame-commitment", "segment puncture verifies the covering root at the keeper checkpoint and starts at the segment genesis base",
-            "if root.root_publish.through.0 < through.0 {",
-            ("if false {",),
+            "|| !basis.covers(through)",
+            ("",),
+        )
+        self.check_rejected_replacements(
+            "frame-commitment", "segment puncture verifies the covering root at the keeper checkpoint and starts at the segment genesis base",
+            "register.is_some_and(|register| register.selects_seal(sealed))",
+            ("register.is_some()",),
+        )
+        self.check_rejected_replacements(
+            "frame-commitment", "segment puncture verifies the covering root at the keeper checkpoint and starts at the segment genesis base",
+            "Lsn(root.root_publish.through.0.min(checkpoint.through.0))",
+            ("Lsn(u64::MAX)",),
         )
         self.check_rejected_replacements(
             "frame-commitment", "segment puncture verifies the covering root at the keeper checkpoint and starts at the segment genesis base",

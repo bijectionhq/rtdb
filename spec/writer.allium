@@ -149,6 +149,8 @@
 -- The reader exposes the confirmed log position and the ordered witnessed lower bound from that same read.
 -- The single-log writer compares retained Submit and granted transaction receipts before requiring the bound epoch, granted scope or grant expiry for fresh work.
 -- After a miss, a stale order gate preserves its typed reason and leaves prior use of the key unknown.
+-- A lookup that fails before it finds or misses the receipt leaves it unknown too, for every keyed write.
+-- Once an erase is durable, a failure to publish or acknowledge it reports prior use unknown and never a refusal.
 -- The Submit session routes to the serving writer while preserving the requested epoch for that writer's fresh-order check.
 -- Live row sweeps and staged-index expiry use a host-minted maintenance Permit bound to the exact database, writer epoch and nominated operation.
 -- The ordered owner consumes this Permit and checks the live seat before looking up its receipt and before appending.

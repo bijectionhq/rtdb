@@ -2270,7 +2270,8 @@ async fn idle_reclaim_replays_a_local_commit_through_repeated_notice_and_mark_fa
     writer.apply_transaction(&put(1, 1, "erase")).await.unwrap();
     let marks = cell.storage.masking_marks().cloned().unwrap();
     cell.faults.fail_next_write("/erase-ledger/");
-    assert!(writer.apply_transaction(&erase(2, 1)).await.is_err());
+    let unacknowledged = writer.apply_transaction(&erase(2, 1)).await.unwrap_err();
+    assert!(unacknowledged.prior_use_unknown(), "the erase is durable, so its failure is no refusal");
     let position = writer.state().transactions.owed_notice().unwrap().at().0;
     assert!(writer.erasure_reader.current().unresolved().is_empty());
     assert_eq!(marks.purge_positions(cell.store.as_ref(), DATABASE).await.unwrap(), (vec![], false));

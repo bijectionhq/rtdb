@@ -367,6 +367,9 @@ The node restores the invitation from the lease directory as described in [contr
 Maintenance flushes under current tenure even without a new transaction.
 With no rolled tail, pending identities still lead to a seated pass that can use a verified parked predecessor whose exact sealed object the root register selects.
 An incompatible sweep scope loses its saved offset.
+One decision, `WriteView::trim_basis`, admits every writer puncture, segment drop and residual key sweep, parks included.
+It requires the root register to select the checkpoint, by published catalog or by a park's exact seal, and its object to open as this database's root.
+Nothing above that root's cut goes, so a replacement writer always finds what it recovers from.
 Absent a covering checkpoint, eligible listing, purged barrier, fresh ownership or collection reporter, the live key remains held.
 A delayed primary landing instead permits regional follow and independent confirmation by name.
 An explicit raise keeps its collection due through a park and through suspension.

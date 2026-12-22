@@ -1488,23 +1488,28 @@ impl WriterCore {
             self.seat.phase.writer_mut().ok_or_else(no_writer)?.pipeline.next_generation();
         }
         let receipts = self.writes().commit_one(writer_epoch, write).await?;
-        let receipt = submission::applied_receipt(self, &request.key, original, receipts)?;
+        let receipt = submission::applied_receipt(self, &request.key, original, receipts).map_err(Anomaly::with_prior_use_unknown)?;
         if erases {
-            // H.19 G4: an N = 1 hold erase committed at v becomes the publication of v's mark by one CAS of its own Captured
-            // instance, so the mask publishes under every-unit gating and the hold is never removed after publishing.
-            if let Some(fence) = hold
-                && self.state().transactions.owed_notice().is_some_and(|owed| owed.at().0 == receipt.basis.position())
-            {
-                fence.publish_hold(self.store.as_ref(), |phase| *phase == FencePhase::Captured, receipt.basis.position()).await?;
-            }
-            self.retire_staged_payload_keys().await?;
-            self.erasure().write_owed_ledger_entry(receipt.basis.position()).await?;
-            // A cut older than the erase hides its rows only through the ledger, so its reads take the entry before
-            // the erase is acknowledged.
-            self.erasure_work().refresh_ledgers().await?;
-            self.publish_exact_mirror();
-            self.erasure().report_due().await;
-            self.erasure().require_acknowledgeable(receipt.basis.position()).await?;
+            // The erase is durable. Whatever keeps it from being acknowledged leaves its outcome to a retry, never refused.
+            let acknowledged: Result<()> = async {
+                // H.19 G4: an N = 1 hold erase committed at v becomes the publication of v's mark by one CAS of its own Captured
+                // instance, so the mask publishes under every-unit gating and the hold is never removed after publishing.
+                if let Some(fence) = hold
+                    && self.state().transactions.owed_notice().is_some_and(|owed| owed.at().0 == receipt.basis.position())
+                {
+                    fence.publish_hold(self.store.as_ref(), |phase| *phase == FencePhase::Captured, receipt.basis.position()).await?;
+                }
+                self.retire_staged_payload_keys().await?;
+                self.erasure().write_owed_ledger_entry(receipt.basis.position()).await?;
+                // A cut older than the erase hides its rows only through the ledger, so its reads take the entry before
+                // the erase is acknowledged.
+                self.erasure_work().refresh_ledgers().await?;
+                self.publish_exact_mirror();
+                self.erasure().report_due().await;
+                self.erasure().require_acknowledgeable(receipt.basis.position()).await?;
+                Ok(())
+            }.await;
+            acknowledged.map_err(Anomaly::with_prior_use_unknown)?;
         }
         Ok(SerialReceipt { new_position: Some(receipt.basis.position()), receipt })
     }
@@ -1512,7 +1517,7 @@ impl WriterCore {
     async fn finish_transaction_replay(&mut self, receipt: Receipt) -> Result<SerialReceipt> {
         if receipt.erasure.is_some() {
             self.erasure_work().finish_owed_erasure().await.map_err(Anomaly::with_prior_use_unknown)?;
-            self.erasure().require_acknowledgeable(receipt.basis.position()).await?;
+            self.erasure().require_acknowledgeable(receipt.basis.position()).await.map_err(Anomaly::with_prior_use_unknown)?;
         }
         Ok(SerialReceipt { receipt, new_position: None })
     }
