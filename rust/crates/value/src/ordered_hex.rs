@@ -14,6 +14,14 @@ pub fn hex_bytes(bytes: &[u8]) -> String {
     encoded
 }
 
+/// A fixed-width lowercase sequence in a physical key.
+pub fn parse_u64_hex16(text: &str) -> Option<u64> {
+    if text.len() != 16 || !text.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()) {
+        return None;
+    }
+    u64::from_str_radix(text, 16).ok()
+}
+
 pub fn parse_lex_hex(value: &str) -> Result<u64> {
     let bytes = value.as_bytes();
     if bytes.len() < 2 || !bytes.iter().all(u8::is_ascii_hexdigit) {

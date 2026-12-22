@@ -811,7 +811,7 @@ async fn a_projection_in_the_same_database_keeps_every_issued_page_name_reserved
     let source = installed(prior, &store).await;
     assert_eq!(source.reincarnate(database_id(), Version(2)).unwrap_err().code, crate::errors::FORK_PAST_ROOT);
 
-    let basis = source.empty_projection()?;
+    let basis = source.empty_projection(Arc::clone(&store)).await?;
     assert_eq!(basis.tables().count(), 0);
     assert_eq!(basis.root.next_page, source.root.next_page);
     let next = basis.step(Version(3), &flush(0, 2, 101)).unwrap();
@@ -825,7 +825,21 @@ async fn a_projection_in_the_same_database_keeps_every_issued_page_name_reserved
         assert_eq!(listing.files()[0].meta.object.name.seq, expected);
     }
 
-    let child = source.reincarnate(SpaceId([4; 32]), Version(2))?.empty_projection()?;
+    // A race may leave an attempted projection uninstalled. Even a name
+    // whose upload never arrived has a permanent admission register.
+    let retry = source.empty_projection(Arc::clone(&store)).await?;
+    assert_eq!(retry.root.next_page, next.root.next_page);
+    let spent = retry.root.next_page + 5;
+    let key = page_key(&ObjectName { space: database_id().into(), seq: LEAF_PAGE_SEQ + spent })?;
+    store.admit_object(&key).await?;
+    let later = source.empty_projection(Arc::clone(&store)).await?;
+    assert_eq!(later.root.next_page, spent + 1);
+    let fresh = later.step(Version(3), &flush(0, 2, 102)).unwrap();
+    assert!(fresh.write_delta(&later, Lsn(3))?.pages.iter().all(|(name, _)| {
+        is_top(name) || name.seq > LEAF_PAGE_SEQ + spent
+    }));
+
+    let child = source.reincarnate(SpaceId([4; 32]), Version(2))?.empty_projection(Arc::clone(&store)).await?;
     assert_eq!(child.root.next_page, 0);
     Ok(())
 }
@@ -1399,7 +1413,7 @@ async fn only_the_held_whole_image_survives_every_interrupted_transfer_prefix() 
         assert!(candidate.require_stationary().is_err());
         assert!(candidate.top_digest(Lsn(4)).is_err());
         assert!(candidate.compose_birth(child, Version(5)).await.is_err());
-        assert!(candidate.empty_projection().is_err());
+        assert!(candidate.empty_projection(Arc::clone(&candidate.store.objects)).await.is_err());
         assert!(candidate.split_candidate(receiver, range).is_err());
     }
     let alone = home.compose_birth(child, Version(5)).await.unwrap();

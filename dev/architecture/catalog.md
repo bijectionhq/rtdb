@@ -125,7 +125,17 @@ The top page's local counter counts allocated names, so a full namespace has a l
 Both writing and decoding the top check that every direct child has a leaf name, strictly below this counter if local.
 Pages retained from the parent of a fork keep their own space.
 Reincarnation resets the counter only on a distinct child identity.
-A projection rebuilding the catalog within its existing space retains the page counter and version line.
+A projection rebuilding the catalog keeps the version line and starts from at least the source counter.
+Before an upload, the unit store registers the physical name in a permanent admission record.
+That name remains spent when a send stops early or a later retirement clears its bytes.
+The [projection](../../rust/crates/writer/src/pipeline/fork.rs) visits these records in the destination catalog directory on each attempt.
+The next count is the greater of the source count and one past the largest observed child ordinal.
+A stable, complete listing covers every previous attempt.
+A concurrent creator can still win after discovery, in which case conflicting bytes fail the immutable create.
+A failed inventory read aborts before the first projected file.
+For n admission names in p listing pages, recovery examines n names and requests p pages.
+It holds one listing page, the cursor and p continuation tokens for cycle detection.
+Ordinary replay and flush use the catalog counter without this inventory read.
 In particular, a writerless recovery cannot issue a child key still held by its source root.
 Each table or census directory checks the leaf tag on every reference and a strictly smaller sequence in its own space.
 The strict order passes the local counter bound down a path of any depth.

@@ -269,19 +269,36 @@ impl UnitStore {
         })
     }
 
+    /// Visit permanent name reservations without materializing the inventory.
+    /// The caller must discard its partial fold on any listing error.
+    pub async fn visit_admission_names(
+        &self, directory: &ObjectKey, mut visit: impl FnMut(ObjectKey),
+    ) -> StorageResult<()> {
+        let root = ObjectKey::new("collection/object-admission")?;
+        let prefix = admission_key(directory)?;
+        let mut after = None;
+        let mut cursors = rtdb_blob::object::ListingCursors::default();
+        loop {
+            let page = self.list_page(&prefix, after.as_ref(), rtdb_blob::DEFAULT_LIST_PAGE_LIMIT).await?;
+            cursors.observe(page.next.as_ref(), Some(&prefix))?;
+            for row in page.entries {
+                let object = row.key.strip_prefix(&root).filter(|key| key.is_under(directory))
+                    .ok_or_else(|| Error::InvalidKey(row.key.to_string()))?;
+                if !KeyFamily::of(&object)?.requires_close() {
+                    return Err(Error::InvalidKey(row.key.to_string()));
+                }
+                visit(object);
+            }
+            after = page.next;
+            if after.is_none() { return Ok(()); }
+        }
+    }
+
     /// Keep discovery separate from observation so one unavailable register
     /// need not prevent independent closed names from being revisited.
     pub async fn admission_names(&self, directory: &ObjectKey) -> StorageResult<Vec<ObjectKey>> {
-        let root = ObjectKey::new("collection/object-admission")?;
         let mut names = Vec::new();
-        for row in self.list(Some(&admission_key(directory)?)).await? {
-            let object = row.key.strip_prefix(&root).filter(|key| key.is_under(directory))
-                .ok_or_else(|| Error::InvalidKey(row.key.to_string()))?;
-            if !KeyFamily::of(&object)?.requires_close() {
-                return Err(Error::InvalidKey(row.key.to_string()));
-            }
-            names.push(object);
-        }
+        self.visit_admission_names(directory, |object| names.push(object)).await?;
         Ok(names)
     }
 

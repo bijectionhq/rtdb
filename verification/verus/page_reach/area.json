@@ -20,7 +20,11 @@
     "rust/crates/fold-persisted/src/catalog/pages/compose.rs",
     "rust/crates/fold-persisted/src/catalog/decision.rs",
     "rust/crates/fold-persisted/src/head.rs",
-    "rust/crates/writer/src/pipeline/flush.rs"
+    "rust/crates/writer/src/pipeline/flush.rs",
+    "rust/crates/writer/src/pipeline/fork.rs",
+    "rust/crates/unit-store/src/retirement.rs",
+    "rust/crates/unit-store/src/publication/claims.rs",
+    "rust/crates/value/src/ordered_hex.rs"
   ],
   "required_functions": {
     "proof::catalog_candidates::order": "rust/crates/erasure/src/passes/collection/catalog_candidates.rs",
@@ -65,7 +69,10 @@
     "proof::readback::issue": "rust/crates/fold-persisted/src/catalog/readback.rs",
     "proof::readback::nested": "rust/crates/fold-persisted/src/catalog/readback.rs",
     "proof::names::descendants": "verification/verus/page_reach/names.rs",
-    "proof::names::directory": "verification/verus/page_reach/names.rs"
+    "proof::names::directory": "verification/verus/page_reach/names.rs",
+    "proof::readback::include": "rust/crates/fold-persisted/src/catalog/readback.rs",
+    "proof::names::resume": "verification/verus/page_reach/names.rs",
+    "proof::names::after_listing": "verification/verus/page_reach/names.rs"
   },
   "controls": {
     "accounted": {
@@ -455,6 +462,40 @@
         {
           "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
           "function": "nested",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "spent": {
+      "defect": "Treat an observed name as the next available one.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "find": "let spent = seq - LEAF_PAGE_SEQ + 1;",
+          "replace": "let spent = seq - LEAF_PAGE_SEQ;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "function": "include",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reversed": {
+      "defect": "Move the cursor down when the listing includes an earlier attempt.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "find": "if spent > next { return spent; }",
+          "replace": "if spent != next { return spent; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "function": "include",
           "category": "postcondition not satisfied"
         }
       ]

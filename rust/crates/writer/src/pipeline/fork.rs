@@ -61,7 +61,7 @@ impl Projection<'_> {
     ) -> Result<(rtdb_fold_persisted::catalog::BoundedCatalog, rtdb_fold_persisted::catalog::BoundedCatalog)> {
         use rtdb_catalog::CatalogEvent;
 
-        let empty = head.catalog().empty_projection()?;
+        let empty = head.catalog().empty_projection(self.units.store()).await?;
         let mut catalog = empty.with_fold(head.catalog().fold().clone()).step(birth_version, &CatalogEvent::Advance)
             .map_err(|error| Anomaly::from_code(crate::errors::FORK_CATALOG, format!("The fork catalog could not start at its cut: {error:?}")))?;
         let memory = self.memory;

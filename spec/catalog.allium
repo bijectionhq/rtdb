@@ -55,7 +55,10 @@
 -- Inherited pages from another space are independent of this count.
 -- Every table or census child has a leaf name and precedes its directory within the same space.
 -- Issuing a local child consumes one ordinal and refuses a full namespace before constructing a new name.
--- Rebuilding an empty projection under the same database preserves the page counter and version line.
+-- Rebuilding an empty projection preserves the version line and never reduces the page counter.
+-- Before the first projected file, the destination inventory raises the counter just past every admitted local child, including retired and incomplete uploads.
+-- Every attempt starts at the least such count at or above the source counter.
+-- A failed listing stops the attempt and an immutable name conflict remains a refusal.
 -- Reincarnation refuses the source identity before resetting the child counter.
 -- A first publication issues one table page after the leaves it references, with no provisional empty table.
 -- Only a fully staged image replaces its predecessor.

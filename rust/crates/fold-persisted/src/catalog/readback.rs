@@ -47,6 +47,25 @@ pub(super) fn child(seq: u64, local: bool, next: u64) -> bool {
     seq >= LEAF_PAGE_SEQ && seq < TOP_PAGE_SEQ && (!local || seq - LEAF_PAGE_SEQ < next)
 }
 
+/// Extend the cursor past one admitted child, including a failed upload
+/// or a retired key. Top slots and other tags consume no child numbers.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        next <= out,
+        next <= 0x4000_0000_0000_0000u64 ==> out <= 0x4000_0000_0000_0000u64,
+        out as int == if 0x8000_0000_0000_0000u64 + next as int <= seq as int
+                            && seq < 0xc000_0000_0000_0000u64 {
+            seq as int - 0x8000_0000_0000_0000u64 + 1
+        } else { next as int },
+))]
+pub(super) fn include(next: u64, seq: u64) -> u64 {
+    if child(seq, true, PAGE_CAPACITY) {
+        let spent = seq - LEAF_PAGE_SEQ + 1;
+        if spent > next { return spent; }
+    }
+    next
+}
+
 /// A directory is issued after its same-space children. A reference
 /// inherited from a fork still needs a leaf name in its own space.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

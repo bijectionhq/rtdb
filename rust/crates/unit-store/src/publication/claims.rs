@@ -3,7 +3,7 @@
 use bytes::Bytes;
 use rtdb_blob::{ObjectKey, error::{Error, Result}};
 use rtdb_keys::names::{KeyringId, LineageId};
-use rtdb_value::ordered_hex::hex_bytes as hex;
+use rtdb_value::ordered_hex::{hex_bytes as hex, parse_u64_hex16};
 use uuid::Uuid;
 
 use crate::{passthrough::Passthrough, unit_name::exclusive_database, unit_store::UnitStore};
@@ -122,13 +122,6 @@ fn parse_u64_dec20(text: &str) -> Option<u64> {
         return None;
     }
     text.parse().ok()
-}
-
-fn parse_u64_hex16(text: &str) -> Option<u64> {
-    if text.len() != 16 || !text.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()) {
-        return None;
-    }
-    u64::from_str_radix(text, 16).ok()
 }
 
 /// Proof ticket returned by the create-only publication claim write.

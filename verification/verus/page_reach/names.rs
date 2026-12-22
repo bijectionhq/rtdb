@@ -124,6 +124,60 @@ fn directory(mut next: u64, seq: u64) {
     }
 }
 
+// The least safe cursor is characterized by every comparison, even
+// when listings repeat entries or arrive out of allocation order.
+spec fn below(seq: u64, bound: u64) -> bool {
+    0x8000_0000_0000_0000u64 <= seq < 0xc000_0000_0000_0000u64 ==>
+        (seq as int) < 0x8000_0000_0000_0000u64 + bound as int
+}
+
+spec fn covers(seen: Seq<u64>, end: int, bound: u64) -> bool {
+    forall|i: int| 0 <= i < end ==> below(#[trigger] seen[i], bound)
+}
+
+fn resume(base: u64, seen: &[u64], bound: u64) -> (out: u64)
+    requires base <= 0x4000_0000_0000_0000u64,
+    ensures
+        base <= out <= 0x4000_0000_0000_0000u64,
+        (out <= bound) == (base <= bound && covers(seen@, seen@.len() as int, bound)),
+        covers(seen@, seen@.len() as int, out),
+{
+    let mut next = base;
+    let mut i = 0;
+    while i < seen.len()
+        invariant
+            i <= seen.len(), base <= next <= 0x4000_0000_0000_0000u64,
+            covers(seen@, i as int, next),
+            (next <= bound) == (base <= bound && covers(seen@, i as int, bound)),
+        decreases seen.len() - i,
+    {
+        let seq = seen[i];
+        let now = readback::include(next, seq);
+        assert((now <= bound) == (next <= bound && below(seq, bound)));
+        assert(covers(seen@, i as int + 1, bound)
+            == (covers(seen@, i as int, bound) && below(seq, bound)));
+        assert forall|j: int| 0 <= j < i as int + 1 implies below(#[trigger] seen@[j], now) by {
+            if j < i { assert(below(seen@[j], next)); }
+        }
+        next = now;
+        i += 1;
+    }
+    next
+}
+
+fn after_listing(base: u64, seen: &[u64], at: usize, limit: u64)
+    requires base <= 0x4000_0000_0000_0000u64, at < seen.len(),
+{
+    let mut cursor = resume(base, seen, limit);
+    let known = seen[at];
+    let child = readback::child(known, false, 0);
+    assert(below(known, cursor));
+    if let Some(issued) = readback::issue(&mut cursor) {
+        assert(child ==> known < issued);
+        assert(issued != known);
+    }
+}
+
 // Composing successive intervals charges each fresh name just once.
 fn partition(seq: u64, local: bool, base: u64, middle: u64, next: u64)
     requires base <= middle <= next,

@@ -38,6 +38,7 @@ use rtdb_fold_core::intake::Watermarks;
 use rtdb_catalog::{PublishRecord, proto::publication};
 use rtdb_blob::key::ObjectKey;
 use rtdb_format::trie::FileMeta;
+use rtdb_value::ordered_hex::{hex_bytes as hex, parse_u64_hex16};
 use {
     rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, ordered::StructFields, id::TableRef, timestamp::Timestamp, coord::{Lsn, Version}},
     rtdb_keys::lineage::ObjectNameKey,
@@ -81,7 +82,7 @@ const PAGE_FORMAT: u32 = 27;
 const RETIRED_MASKED_FORMAT: u32 = 28;
 const RETIRED_EXTENSION_FORMAT: u32 = 29;
 
-fn hex(bytes: &[u8]) -> String { bytes.iter().map(|byte| format!("{byte:02x}")).collect() }
+fn page_directory(space: Digest) -> String { format!("catalog/{}", hex(&space)) }
 
 fn is_top(name: &ObjectName) -> bool { name.seq & TOP_PAGE_SEQ == TOP_PAGE_SEQ }
 
@@ -90,7 +91,7 @@ pub fn page_key(name: &ObjectName) -> Result<ObjectKey> {
     if is_top(name) {
         return Err(Anomaly::from_code(crate::errors::TOP_PAGE_KEY, "A top page is stored under its digest"));
     }
-    ObjectKey::new(format!("catalog/{}/{:016x}", hex(&name.space.bytes()), name.seq))
+    ObjectKey::new(format!("{}/{:016x}", page_directory(name.space.bytes()), name.seq))
         .map_err(|error| Anomaly::from_code(crate::errors::PAGE_KEY, error.to_string()))
 }
 
@@ -99,7 +100,7 @@ pub fn root_key(root: &ObjectRef, names: &ObjectNameKey) -> Result<ObjectKey> {
     if !is_top(&root.name) {
         return Err(Anomaly::from_code(crate::errors::ROOT_NAME, "A catalog root is named in the top-page subspace"));
     }
-    ObjectKey::new(format!("catalog/{}/{:016x}-{}", hex(&root.name.space.bytes()), root.name.seq, hex(&names.name(&root.digest))))
+    ObjectKey::new(format!("{}/{:016x}-{}", page_directory(root.name.space.bytes()), root.name.seq, hex(&names.name(&root.digest))))
         .map_err(|error| Anomaly::from_code(crate::errors::PAGE_KEY, error.to_string()))
 }
 
@@ -473,14 +474,24 @@ impl BoundedCatalog {
 
     /// Clear the projected contents while keeping this namespace's allocation history.
     /// A writerless boundary can share its database with an earlier retained root.
-    pub fn empty_projection(&self) -> Result<Self> {
+    /// Count all previous attempts at the destination, even when a unit
+    /// was never sent or has already been retired. A concurrent creator
+    /// can still win after discovery, so immutable collisions remain fatal.
+    pub async fn empty_projection(&self, destination: Arc<UnitStore>) -> Result<Self> {
         self.require_stationary()?;
+        let directory = ObjectKey::new(page_directory(self.database_id().0))?;
+        let mut next = self.root.next_page;
+        destination.visit_admission_names(&directory, |name| {
+            if let Some(seq) = name.strip_prefix(&directory).and_then(|part| parse_u64_hex16(part.as_str())) {
+                next = crate::catalog::readback::include(next, seq);
+            }
+        }).await?;
         let mut empty = Self::empty(
-            self.database_id(), self.schema.for_filtered_fork(), Arc::clone(&self.store.objects),
+            self.database_id(), self.schema.for_filtered_fork(), destination,
             self.store.names.clone(), Arc::clone(&self.cache),
         );
         empty.root.version_line = self.root.version_line;
-        empty.root.next_page = self.root.next_page;
+        empty.root.next_page = next;
         Ok(empty)
     }
 

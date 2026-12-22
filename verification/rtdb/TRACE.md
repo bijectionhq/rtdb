@@ -1445,9 +1445,15 @@ It checks a derived publication on the prepared resident head before claiming th
 Sketch drops check the proposed successor and fork scans check the page localization that replay will perform.
 These previews may repeat the fold or page reads later executed by replay.
 The private-image discipline, version selection and propagation of exhaustion through those production callers remain separate obligations.
-The [projection writer](../../rust/crates/writer/src/pipeline/fork.rs) starts a new image with the source counter.
-Reincarnation first rejects the same catalog identity before zeroing the child counter.
-The binding of this cursor to the latest issued page across concurrent uploads and retries remains a separate obligation.
+The [projection writer](../../rust/crates/writer/src/pipeline/fork.rs) starts a new image at or above the source counter.
+Reincarnation rejects the same catalog identity before zeroing the child counter.
+The [unit store](../../rust/crates/unit-store/src/retirement.rs) keeps admission names even for unfinished sends and retired objects.
+`resume` applies the production `include` operation to any sequence of observed numbers and proves the precise comparison with an arbitrary alternative bound.
+`after_listing` proves that every successful issue lies above every observed child.
+Only a complete stable inventory supports that conclusion about all prior sends.
+Prefix selection, key parsing, the pre-send register write, the destination choice and the asynchronous listing remain caller obligations.
+Racing attempts can still conflict at the immutable store.
+A page of listings and the set of observed continuation tokens are retained, independently of the allocation counter.
 `delta` characterizes fresh names by the difference in child eligibility between two images.
 `partition` derives additivity across an intermediate cut with no slot charged twice.
 The top encoder and decoder apply the direct-child predicate to all page roles.
