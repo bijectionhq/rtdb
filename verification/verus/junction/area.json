@@ -1,0 +1,68 @@
+{
+  "summary": "The EVERY/ANY step: an accumulator takes its first boolean, then EVERY keeps the conjunction and ANY the disjunction (joins against the spec junction, linked to Lean Aggregates.junction).",
+  "caller_sources": [
+    "rust/crates/query-operators/src/reduction.rs",
+    "rust/crates/lang/src/aggregate.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "production"
+  ],
+  "required_functions": {
+    "proof::production::joins": "rust/crates/value/src/junction.rs"
+  },
+  "controls": {
+    "every_disjoins": {
+      "defect": "EVERY keeps the disjunction, so one true input answers true.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/junction.rs",
+          "find": "        Some(previous) => if every { previous && value } else { previous || value },",
+          "replace": "        Some(previous) => if every { previous || value } else { previous || value },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/junction.rs",
+          "function": "joins",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "any_ignores_later": {
+      "defect": "ANY keeps its first boolean, so a later true input is never counted.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/junction.rs",
+          "find": "        Some(previous) => if every { previous && value } else { previous || value },",
+          "replace": "        Some(previous) => if every { previous && value } else { previous },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/junction.rs",
+          "function": "joins",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "first_counted_true": {
+      "defect": "The first boolean is replaced by true, as when a non-boolean was counted.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/junction.rs",
+          "find": "    match previous {\n        None => value,\n        Some(previous) => if every",
+          "replace": "    match previous {\n        None => true,\n        Some(previous) => if every"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/junction.rs",
+          "function": "joins",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

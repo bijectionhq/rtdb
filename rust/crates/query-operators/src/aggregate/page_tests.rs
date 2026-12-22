@@ -2177,31 +2177,6 @@ fn uri_extrema_validate_unchecked_winners_at_publication() {
 }
 
 #[tokio::test]
-async fn boolean_reducer_admits_unsigned_vector_kinds_before_applying_the_filter() {
-    let execution = execution(1);
-    let baseline = execution.context.memory.used_bytes();
-    for (input, value) in [
-        (LogicalType::Scalar(ScalarType::U32), Value::U32(0)),
-        (LogicalType::Scalar(ScalarType::U64), Value::U64(0)),
-    ] {
-        for function in [AggregateFunction::Every, AggregateFunction::Any] {
-            for pages in [vec![vec![]], vec![vec![value.clone()]]] {
-                let filtered = primitive_cursor(&execution, function.clone(), input.clone(), input.clone(), pages, Some(Expr::Literal(Value::Bool(false))));
-                assert_eq!(primitive_result(filtered).await, Value::Null);
-            }
-            let mixed = input.join(&LogicalType::Scalar(ScalarType::Bool));
-            let initialized = primitive_cursor(&execution, function.clone(), mixed.clone(), mixed.clone(), vec![vec![Value::Bool(function == AggregateFunction::Every), value.clone()]], None);
-            assert_eq!(primitive_result(initialized).await, Value::Bool(true));
-            let mut first = primitive_cursor(&execution, function, mixed.clone(), mixed, vec![vec![value.clone(), Value::Bool(true)]], None);
-            assert_eq!(first.next_batch().await.err().unwrap().code.name, "rtdb.query/boolean-setter");
-            drop(first);
-            assert_eq!(execution.context.memory.used_bytes(), baseline);
-            execution.context.spill_release().await;
-        }
-    }
-}
-
-#[tokio::test]
 async fn sum_factory_admits_complete_vectors_before_reading_the_mask() {
     let execution = execution(1);let baseline = execution.context.memory.used_bytes();
     let integer = LogicalType::Scalar(ScalarType::I64);
@@ -2415,20 +2390,38 @@ async fn variance_preserves_full_column_square_values_and_nullable_group_counts(
 }
 
 #[tokio::test]
-async fn boolean_reducer_separates_emitted_setter_admission_from_selected_first_value() {
+async fn every_and_any_refuse_a_non_boolean_input_wherever_it_appears() {
     let execution = execution(1);let baseline = execution.context.memory.used_bytes();
+    let mismatch = "rtdb.lang/function-type-mismatch";
     for function in [AggregateFunction::Every,AggregateFunction::Any] {
-        for input in [LogicalType::Scalar(ScalarType::I8),LogicalType::Scalar(ScalarType::Utf8),LogicalType::Scalar(ScalarType::Decimal { precision: 32,scale: 0,bit_width: 128 })] {
-            let mut cursor = primitive_cursor(&execution,function.clone(),input.clone(),input.clone(),vec![vec![]],Some(Expr::Literal(Value::Bool(false))));
-            assert_eq!(cursor.next_batch().await.err().unwrap().code.name,"rtdb.query/boolean-setter");drop(cursor);
-            assert_eq!(primitive_result(primitive_cursor(&execution,function.clone(),input.clone(),input,vec![],None)).await,Value::Null);
+        for (input, value) in [
+            (LogicalType::Scalar(ScalarType::I8), Value::I8(0)),
+            (LogicalType::Scalar(ScalarType::U32), Value::U32(0)),
+            (LogicalType::Scalar(ScalarType::I64), Value::I64(0)),
+            (LogicalType::Scalar(ScalarType::Utf8), Value::Utf8("true".into())),
+        ] {
+            // The argument's type admits a non-boolean: binding refuses it.
+            let aggregate = AggregateExpr {
+                field: field(1, LogicalType::Null), function: function.clone(),
+                argument: Some(field(0, input.clone()).expression()), distinct: false, filter: None, order_by: vec![],
+            };
+            let refused = crate::reduction::aggregate_types(&aggregate, input.clone(), true, EmissionMode::Execution);
+            assert_eq!(refused.err().unwrap().code.name, mismatch);
+            // A boolean argument whose runtime input admits a non-boolean is refused before any row is counted,
+            // whichever value comes first.
+            let boolean = LogicalType::Scalar(ScalarType::Bool);
+            let mixed = input.join(&boolean);
+            for page in [vec![Value::Bool(true), value.clone()], vec![value.clone(), Value::Bool(true)]] {
+                let mut cursor = primitive_cursor(&execution,function.clone(),boolean.clone(),mixed.clone(),vec![page],None);
+                assert_eq!(cursor.next_batch().await.err().unwrap().code.name,mismatch);drop(cursor);
+            }
         }
-        let ty = LogicalType::Scalar(ScalarType::Bool).join(&LogicalType::Scalar(ScalarType::I64));
-        assert_eq!(primitive_result(primitive_cursor(&execution,function.clone(),ty.clone(),ty.clone(),vec![vec![Value::Bool(true)],vec![Value::I64(0)]],None)).await,Value::Bool(true));
-        let mut cursor = primitive_cursor(&execution,function.clone(),ty.clone(),ty,vec![vec![Value::I64(0),Value::Bool(true)]],None);
-        assert_eq!(cursor.next_batch().await.err().unwrap().code.name,"rtdb.query/boolean-setter");drop(cursor);
-        let ty = LogicalType::Scalar(ScalarType::I64);
-        assert_eq!(primitive_result(primitive_cursor(&execution,function,ty.clone(),ty,vec![vec![Value::I64(0)]],Some(Expr::Literal(Value::Bool(false))))).await,Value::Null);
+        // NULLs are skipped: EVERY and ANY over booleans and NULLs answer over the booleans, NULL over none.
+        let input = LogicalType::Scalar(ScalarType::Bool).maybe();
+        let every = function == AggregateFunction::Every;
+        assert_eq!(primitive_result(primitive_cursor(&execution,function.clone(),input.clone(),input.clone(),vec![vec![Value::Null, Value::Bool(every)], vec![Value::Null]],None)).await,Value::Bool(every));
+        assert_eq!(primitive_result(primitive_cursor(&execution,function.clone(),input.clone(),input.clone(),vec![vec![Value::Bool(every), Value::Bool(!every)]],None)).await,Value::Bool(!every));
+        assert_eq!(primitive_result(primitive_cursor(&execution,function,input.clone(),input,vec![vec![Value::Null]],None)).await,Value::Null);
     }
     assert_eq!(execution.context.memory.used_bytes(),baseline);execution.context.spill_release().await;
 }

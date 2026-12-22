@@ -1316,7 +1316,6 @@
    "rtdb.query/batch-join",
    "rtdb.query/batch-size",
    "rtdb.query/batch-state",
-   "rtdb.query/boolean-setter",
    "rtdb.query/bound-merge-empty",
    "rtdb.query/cancelled",
    "rtdb.query/candidate-iid",
@@ -17380,6 +17379,12 @@
     "error.code rtdb.lang/unknown-symbol"
    ],
    "reason": "XTQL unknown-symbol error retired by 0de0d9474e (unused relational binding path removed); zero users"
+  },
+  {
+   "names": [
+    "error.code rtdb.query/boolean-setter"
+   ],
+   "reason": "EVERY and ANY refuse a non-boolean input as rtdb.lang/function-type-mismatch at bind and at execution; the reference setter emulation is gone; zero users"
   }
  ]
 }

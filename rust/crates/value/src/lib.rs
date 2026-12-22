@@ -36,6 +36,7 @@ pub mod id;
 pub mod index_key;
 pub mod instant_text;
 pub mod interval_step;
+pub mod junction;
 pub mod key_order;
 pub mod key_range;
 pub mod labels;

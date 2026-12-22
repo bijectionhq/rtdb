@@ -304,8 +304,10 @@ impl ScalarGroups {
                     let value = page.value(row, argument)?;
                     match value.as_ref() {
                         Value::Null | Value::Undefined => (),
-                        Value::Bool(value) => state.reduce_boolean(Some(*value), every)?,
-                        _ => state.reduce_boolean(None, every)?,
+                        Value::Bool(value) => state.reduce_boolean(*value, every)?,
+                        _ => return Err(rtdb_value::error::Anomaly::from_code(
+                            rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, "Boolean aggregate requires boolean input",
+                        )),
                     }
                 }
             }

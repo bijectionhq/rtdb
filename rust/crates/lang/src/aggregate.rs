@@ -132,8 +132,20 @@ fn min_max_output(input: &LogicalType, _grouped: bool, _filtered: bool) -> Resul
     }
 }
 
-fn bool_agg_output(_input: &LogicalType, _grouped: bool, _filtered: bool) -> Result<LogicalType> {
+fn bool_agg_output(input: &LogicalType, _grouped: bool, _filtered: bool) -> Result<LogicalType> {
+    require_boolean_input(input)?;
     Ok(LogicalType::Scalar(ScalarType::Bool).maybe())
+}
+
+/// EVERY and ANY read booleans and skip NULLs: an argument whose type admits any other value is a type error when the
+/// statement is bound, and the same refusal guards each executor's runtime input, so no value is ever counted as a
+/// boolean it is not (`rtdb_value::junction`).
+pub fn require_boolean_input(input: &LogicalType) -> Result<()> {
+    if input.all_legs_match(|leg| matches!(leg, LogicalType::Null | LogicalType::Scalar(ScalarType::Bool))) {
+        Ok(())
+    } else {
+        Err(Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, "Boolean aggregate requires boolean input"))
+    }
 }
 
 /// An ungrouped or filtered `ARRAY_AGG` may see no row, so its list is nullable.
@@ -328,10 +340,7 @@ impl Reducer for BoolReducer {
         let Value::Bool(b) = value else {
             return Err(Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, "Boolean aggregate requires boolean input"));
         };
-        self.acc = Some(match self.acc {
-            None => *b,
-            Some(prev) => if self.is_and { prev && *b } else { prev || *b },
-        });
+        self.acc = Some(rtdb_value::junction::joins(self.acc, *b, self.is_and));
         Ok(())
     }
 

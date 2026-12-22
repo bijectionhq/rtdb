@@ -92,6 +92,7 @@
 -- A DOUBLE SUM is the exact sum rounded once; a REAL SUM rounds each input to REAL and the exact sum once to DOUBLE and then to REAL.
 -- An exact zero sum is positive zero, a NaN input gives NaN, and opposite infinities give NaN.
 -- AVG divides the once-rounded exact sum by the count of non-null inputs, and a SUM or AVG over no non-null input is null.
+-- EVERY and ANY are the conjunction and disjunction of their non-null inputs, null over none; an argument that may hold a value other than a boolean or null is refused when the statement is bound, and no such value is ever counted.
 
 ---- Window functions
 

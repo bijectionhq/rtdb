@@ -610,5 +610,11 @@
     "rust/crates/query-operators/src/extremum.rs": {
       "replacement": "RTDB.Query.Aggregates.replaces"
     }
+  },
+  "junction": {
+    "rust/crates/value/src/junction.rs": {
+      "junction": null,
+      "joins": "RTDB.Query.Aggregates.junction"
+    }
   }
 }

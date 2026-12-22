@@ -34,10 +34,6 @@ pub const BATCH_JOIN: Code = Code::new(
     "rtdb.query/batch-join",
     Kind::Fault(FaultKind::Internal),
 );
-pub const BOOLEAN_SETTER: Code = Code::new(
-    "rtdb.query/boolean-setter",
-    Kind::Unsupported(UnsupportedKind::Unsupported),
-);
 pub const DECIMAL_SUM: Code = Code::new(
     "rtdb.query/decimal-sum",
     Kind::Incorrect(IncorrectKind::Invalid),

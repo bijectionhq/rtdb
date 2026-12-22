@@ -16,6 +16,11 @@ executes over a sorted partition (spec `sql.allium`, Aggregates, Window function
   no input is present (`extremum_none_iff`), is one of the inputs (`extremum_mem`), and is at or below every input for
   MIN (`extremum_least`), at or above it for MAX (`extremum_greatest`), under any order that is antisymmetric and
   transitive, the one order of values included. A tie keeps the earlier value, so the zeros may come back either way.
+* `EVERY` and `ANY` fold one step (`junction`, Rust `junction::joins`, link area `junction`) over the present
+  booleans: NULL exactly when none is present (`junctionFold_none_iff`), else their conjunction (`every_all`) or
+  disjunction (`any_any`), independent of row order (`junctionFold_perm`). A non-boolean, non-null input is refused
+  wherever it appears (`reduceTyped_refuses_iff`), never counted (`Controls.firstOnly_breaks_refusal`: the rule that
+  refused only a first non-boolean answers `ANY` true over false and a later non-boolean).
 * A `DISTINCT` aggregate reads the present inputs with SQL-equal values put together (`distinct`), so it counts no
   more than its plain form (`countDistinct_le_count`) and every value it reads is an input (`mem_distinct`).
 * `ROW_NUMBER`, `LEAD` and `LAG` read a partition `[lower, upper)` of the sorted input (`rowNumber`, `leadTarget`,
@@ -362,6 +367,189 @@ theorem extremum_greatest (antisymm : ∀ a b, order b a = (order a b).swap)
     xs r h
 
 end Extremum
+
+/-! ### EVERY and ANY -/
+
+/-- One step of `EVERY` (`every`) or `ANY` over a boolean, given the reduction so far (`none` before the first).
+Rust `junction::joins`. -/
+def junction (every : Bool) (previous : Option Bool) (value : Bool) : Bool :=
+  match previous with
+  | none => value
+  | some p => if every then p && value else p || value
+
+/-- The accumulator step. -/
+def junctionStep (every : Bool) (previous : Option Bool) (value : Bool) : Option Bool :=
+  some (junction every previous value)
+
+/-- `EVERY(x)` (`every`) or `ANY(x)` over booleans: the fold of `junction` over the present inputs. -/
+def junctionFold (every : Bool) (xs : List (Option Bool)) : Option Bool :=
+  (present xs).foldl (junctionStep every) none
+
+theorem fold_every : ∀ (l : List Bool) (c : Bool),
+    l.foldl (junctionStep true) (some c) = some (c && l.all id)
+  | [], c => by simp
+  | v :: l, c => by
+    have s : junctionStep true (some c) v = some (c && v) := by simp [junctionStep, junction]
+    rw [List.foldl_cons, s, fold_every l (c && v)]
+    simp [List.all_cons, Bool.and_assoc]
+
+theorem fold_any : ∀ (l : List Bool) (c : Bool),
+    l.foldl (junctionStep false) (some c) = some (c || l.any id)
+  | [], c => by simp
+  | v :: l, c => by
+    have s : junctionStep false (some c) v = some (c || v) := by simp [junctionStep, junction]
+    rw [List.foldl_cons, s, fold_any l (c || v)]
+    simp [List.any_cons, Bool.or_assoc]
+
+/-- NULL exactly when no input is present. -/
+theorem junctionFold_none_iff (every : Bool) (xs : List (Option Bool)) :
+    junctionFold every xs = none ↔ count xs = 0 := by
+  unfold junctionFold count
+  cases hp : present xs with
+  | nil => simp
+  | cons v l =>
+    have first : junctionStep every none v = some v := rfl
+    rw [List.foldl_cons, first]
+    cases every
+    · rw [fold_any]; simp
+    · rw [fold_every]; simp
+
+/-- `EVERY` over some present input is their conjunction. -/
+theorem every_all (xs : List (Option Bool)) (some_present : count xs ≠ 0) :
+    junctionFold true xs = some ((present xs).all id) := by
+  unfold count at some_present
+  unfold junctionFold
+  cases hp : present xs with
+  | nil => rw [hp] at some_present; exact (some_present rfl).elim
+  | cons v l =>
+    have first : junctionStep true none v = some v := rfl
+    rw [List.foldl_cons, first, fold_every]
+    simp [List.all_cons]
+
+/-- `ANY` over some present input is their disjunction. -/
+theorem any_any (xs : List (Option Bool)) (some_present : count xs ≠ 0) :
+    junctionFold false xs = some ((present xs).any id) := by
+  unfold count at some_present
+  unfold junctionFold
+  cases hp : present xs with
+  | nil => rw [hp] at some_present; exact (some_present rfl).elim
+  | cons v l =>
+    have first : junctionStep false none v = some v := rfl
+    rw [List.foldl_cons, first, fold_any]
+    simp [List.any_cons]
+
+theorem all_perm {l m : List Bool} (p : l.Perm m) : l.all id = m.all id := by
+  apply Bool.eq_iff_iff.mpr
+  simp only [List.all_eq_true]
+  exact ⟨fun h x hx => h x (p.mem_iff.mpr hx), fun h x hx => h x (p.mem_iff.mp hx)⟩
+
+theorem any_perm {l m : List Bool} (p : l.Perm m) : l.any id = m.any id := by
+  apply Bool.eq_iff_iff.mpr
+  simp only [List.any_eq_true]
+  exact ⟨fun ⟨x, hx, t⟩ => ⟨x, p.mem_iff.mp hx, t⟩, fun ⟨x, hx, t⟩ => ⟨x, p.mem_iff.mpr hx, t⟩⟩
+
+/-- Row order, batching and grouping change no `EVERY` or `ANY`. -/
+theorem junctionFold_perm (every : Bool) {xs ys : List (Option Bool)} (h : xs.Perm ys) :
+    junctionFold every xs = junctionFold every ys := by
+  have c := count_perm h
+  by_cases e : count xs = 0
+  · rw [(junctionFold_none_iff every xs).mpr e, (junctionFold_none_iff every ys).mpr (c ▸ e)]
+  · have e' : count ys ≠ 0 := c ▸ e
+    have p := present_perm h
+    cases every
+    · rw [any_any xs e, any_any ys e', any_perm p]
+    · rw [every_all xs e, every_all ys e', all_perm p]
+
+/-- An input of `EVERY` or `ANY` as an executor meets it: a boolean, or a value of another type. -/
+inductive Cell where
+  | bool (b : Bool)
+  | other
+
+def Cell.boolean : Cell → Option Bool
+  | .bool b => some b
+  | .other => none
+
+/-- `EVERY` or `ANY` over typed inputs: refused (`.error`) when some present input is not a boolean, else the fold of
+the booleans. -/
+def reduceTyped (every : Bool) (xs : List (Option Cell)) : Except Unit (Option Bool) :=
+  if (present xs).all (fun c => c.boolean.isSome) then .ok (junctionFold every (xs.map (·.bind Cell.boolean)))
+  else .error ()
+
+/-- The refusal is exactly a non-boolean present input, wherever it appears: no such input is ever counted. -/
+theorem reduceTyped_refuses_iff (every : Bool) (xs : List (Option Cell)) :
+    reduceTyped every xs = .error () ↔ ∃ c ∈ present xs, c = Cell.other := by
+  unfold reduceTyped
+  by_cases a : (present xs).all (fun c => c.boolean.isSome) = true
+  · rw [if_pos a]
+    refine ⟨fun h => by cases h, ?_⟩
+    rintro ⟨c, m, rfl⟩
+    have t := List.all_eq_true.mp a Cell.other m
+    simp [Cell.boolean] at t
+  · rw [if_neg a]
+    refine ⟨fun _ => ?_, fun _ => rfl⟩
+    apply Classical.byContradiction
+    intro none_other
+    apply a
+    apply List.all_eq_true.mpr
+    intro c m
+    cases c with
+    | bool b => rfl
+    | other => exact (none_other ⟨Cell.other, m, rfl⟩).elim
+
+theorem booleans_admitted : ∀ ys : List (Option Bool),
+    (present (ys.map (·.map Cell.bool))).all (fun c => c.boolean.isSome) = true
+  | [] => rfl
+  | none :: ys => booleans_admitted ys
+  | some b :: ys => by
+    show (Cell.bool b :: present (ys.map (·.map Cell.bool))).all (fun c => c.boolean.isSome) = true
+    rw [List.all_cons, booleans_admitted ys]
+    rfl
+
+theorem booleans_recovered : ∀ ys : List (Option Bool),
+    (ys.map (·.map Cell.bool)).map (·.bind Cell.boolean) = ys
+  | [] => rfl
+  | none :: ys => by
+    simp only [List.map_cons]
+    rw [booleans_recovered ys]
+    rfl
+  | some b :: ys => by
+    simp only [List.map_cons]
+    rw [booleans_recovered ys]
+    rfl
+
+/-- Inputs that are booleans and NULLs are answered by the three-valued fold. -/
+theorem reduceTyped_booleans (every : Bool) (ys : List (Option Bool)) :
+    reduceTyped every (ys.map (·.map Cell.bool)) = .ok (junctionFold every ys) := by
+  unfold reduceTyped
+  rw [if_pos (booleans_admitted ys), booleans_recovered ys]
+
+namespace Controls
+
+/-- The executor rule this replaced: the first present input refused when not a boolean, a later one counted as
+true. -/
+def firstOnly (every : Bool) (xs : List (Option Cell)) : Except Unit (Option Bool) :=
+  (present xs).foldl (fun acc c => match acc, c with
+    | .error e, _ => .error e
+    | .ok none, .bool b => .ok (some b)
+    | .ok none, .other => .error ()
+    | .ok (some p), .bool b => .ok (some (junction every (some p) b))
+    | .ok (some p), .other => .ok (some (junction every (some p) true))) (.ok none)
+
+/-- It answers `ANY` true over a false boolean and a later non-boolean. -/
+theorem firstOnly_counts_true : firstOnly false [some (Cell.bool false), some Cell.other] = .ok (some true) := rfl
+
+/-- So it breaks the refusal law, which therefore constrains the rule. -/
+theorem firstOnly_breaks_refusal :
+    ¬ ∀ xs, firstOnly false xs = .error () ↔ ∃ c ∈ present xs, c = Cell.other := by
+  intro law
+  have m : Cell.other ∈ present [some (Cell.bool false), some Cell.other] := by
+    show Cell.other ∈ [Cell.bool false, Cell.other]
+    simp
+  have refused := (law [some (Cell.bool false), some Cell.other]).mpr ⟨Cell.other, m, rfl⟩
+  rw [firstOnly_counts_true] at refused
+  cases refused
+
+end Controls
 
 /-! ### DISTINCT aggregates -/
 

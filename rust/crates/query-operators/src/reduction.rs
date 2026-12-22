@@ -13,6 +13,7 @@ use rtdb_value::{
     error::Result,
     errors::OVERFLOW_ERROR,
     exact_sum::{LinearSum, Total},
+    junction,
     logical::{LogicalType, ScalarType, TimeUnit},
     order::{Direction, compare_values},
     value::Value,
@@ -273,18 +274,15 @@ impl ScalarAccumulator {
         Ok(())
     }
 
-    pub fn reduce_boolean(&mut self, value: Option<bool>, every: bool) -> Result<()> {
-        match &mut self.accumulator {
-            ScalarState::Empty => {
-                let value = value.ok_or_else(|| rtdb_value::error::Anomaly::from_code(crate::errors::BOOLEAN_SETTER, "Reference boolean accumulator does not implement this value setter"))?;
-                self.accumulator = ScalarState::Boolean(value);
-            }
-            ScalarState::Boolean(previous) => {
-                let value = value.unwrap_or(true);
-                *previous = if every { *previous && value } else { *previous || value };
-            }
+    /// Folds one boolean into EVERY (`every`) or ANY through the verified step (`rtdb_value::junction::joins`). NULLs
+    /// and non-boolean inputs never reach it: the caller skips the first and refuses the second.
+    pub fn reduce_boolean(&mut self, value: bool, every: bool) -> Result<()> {
+        let previous = match self.accumulator {
+            ScalarState::Empty => None,
+            ScalarState::Boolean(previous) => Some(previous),
             _ => return Err(invalid(crate::errors::AGGREGATE_STATE, "Expected a Boolean reduction")),
-        }
+        };
+        self.accumulator = ScalarState::Boolean(junction::joins(previous, value, every));
         Ok(())
     }
 
@@ -508,19 +506,10 @@ pub fn validate_aggregate_input(aggregate: &AggregateExpr, types: &AggregateType
         && types.declared_output.legs().iter().any(|leg| matches!(leg, LogicalType::Scalar(ScalarType::U8 | ScalarType::U16 | ScalarType::U32 | ScalarType::U64 | ScalarType::F16))) {
         return Err(rtdb_value::error::Anomaly::from_code(crate::errors::MIN_MAX_SETTER, "Reference MIN/MAX does not implement the output vector setter"));
     }
-    if matches!(aggregate.function,AggregateFunction::Every | AggregateFunction::Any) { validate_boolean_factory(&types.input)?; }
-    Ok(())
-}
-
-fn validate_boolean_factory(input: &LogicalType) -> Result<()> {
-    use LogicalType as T;
-    use ScalarType as S;
-    match input {
-        T::Nothing | T::Null | T::Scalar(S::Bool | S::I32 | S::I64 | S::U32 | S::U64 | S::F32 | S::F64 | S::Duration(_) | S::Timestamp { .. } | S::DateDay | S::DateMilli) => Ok(()),
-        T::Maybe(inner) | T::RunEndEncoded { value: inner,.. } => validate_boolean_factory(inner),
-        T::Union(legs) => { for leg in legs { validate_boolean_factory(leg)?; }Ok(()) }
-        _ => Err(rtdb_value::error::Anomaly::from_code(crate::errors::BOOLEAN_SETTER, "Reference reducing aggregate has no setter for this emitted type")),
+    if matches!(aggregate.function, AggregateFunction::Every | AggregateFunction::Any) {
+        rtdb_lang::aggregate::require_boolean_input(&types.input)?;
     }
+    Ok(())
 }
 
 pub struct SumFactory<'a> { input: &'a LogicalType, output: &'a LogicalType }
