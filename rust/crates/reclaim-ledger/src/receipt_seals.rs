@@ -81,6 +81,26 @@ pub async fn record_restore_opening(
     keep(sealing, restore_version_key(domain, database, version)?, Bytes::copy_from_slice(&at.0.to_be_bytes())).await
 }
 
+/// Keeps `restore`, or answers the evidence another writer already kept for the same record. A batch signed again at a
+/// later commit gives other valid bytes, and the head must hold those the index resolves to.
+pub async fn keep_restore_opening(
+    sealing: &UnitStore, domain: &str, database: Uuid, restore: SealedRestore, facts: &dyn FrameFacts,
+    replication: Replication,
+) -> Result<SealedRestore> {
+    let (db, at) = (restore.sealed.genesis.db.clone(), restore.marker_position());
+    let name = rtdb_unit_store::unit_name::UnitName::new(restore_opening_key(domain, database, at)?)?;
+    let restore = match sealing.put_unit(&name, &rtdb_layout::FIXED, restore.encode(facts)?.into()).await {
+        Ok(_) => restore,
+        Err(rtdb_blob::error::Error::ConflictingObject(_)) => {
+            restore_opening(sealing, domain, &db, at, facts, replication).await?
+                .ok_or_else(rtdb_log::seal_pack::malformed)?
+        }
+        Err(error) => return Err(error.into()),
+    };
+    record_restore_opening(sealing, domain, database, &restore, facts).await?;
+    Ok(restore)
+}
+
 pub(super) async fn keep(sealing: &UnitStore, key: ObjectKey, bytes: Bytes) -> Result<()> {
     let name = rtdb_unit_store::unit_name::UnitName::new(key)?;
     sealing.put_unit(&name, &rtdb_layout::FIXED, bytes).await?;

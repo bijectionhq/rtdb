@@ -5,8 +5,41 @@
         "rust/crates/writer/src/pipeline/restore.rs"
       ],
       "require": {
-        "a writer compares the head's restore with its log and publishes only the missing newest one": "let\\s+folded\\s+=\\s+state\\.transactions\\.head\\(\\)\\.meta\\.restores\\(\\)\\.last\\(\\)\\.map\\(\\|restore\\|\\s+\\(restore\\.previous_marker,\\s+restore\\.at\\)\\);\\s+let\\s+held\\s+=\\s+seat\\.log\\.observe_head\\(\\)\\.await\\.map_err\\(log_anomaly\\)\\?\\.last_restore\\(\\&seat\\.log\\.db\\)\\?\\s+\\.map\\(\\|last\\|\\s+last\\.marker_version\\(\\)\\.0\\);\\s+match\\s+\\(restore_debt\\(held,\\s+folded\\),\\s+folded\\)\\s+\\{\\s+\\(RestoreDebt::Settled,\\s+_\\)\\s+=>\\s+Ok\\(\\(\\)\\),\\s+\\(RestoreDebt::Newest,\\s+Some\\(\\(_,\\s+at\\)\\)\\)\\s+=>\\s+\\{\\s+self\\.publish_last_restore\\(writer_epoch,\\s+state\\.stream\\.own_lsn\\(Version\\(at\\)\\)\\?,\\s+None\\)\\.await\\s+\\}\\s+\\(RestoreDebt::Newest\\s+\\|\\s+RestoreDebt::Diverged,\\s+_\\)\\s+=>\\s+Err\\(invalid_restore\\(\\)\\),",
-        "restore evidence is indexed before the head names it": "restore\\.verify\\(\\&log\\.db,\\s+log\\.facts\\(\\)\\)\\?;[\\s\\S]*?receipt_seals::record_restore_opening\\(publication\\.store\\.as_ref\\(\\),\\s+domain,\\s+database,\\s+\\&restore,\\s+log\\.facts\\(\\)\\)\\.await\\?;\\s+publication\\.keys\\.publish\\(\\)\\.await\\?;\\s+if\\s+let\\s+Some\\(registers\\)\\s+=\\s+\\&log\\.scoped_heads\\s+\\{\\s+registers\\.publish_last_restore\\(\\&log\\.db,\\s+\\&restore\\)\\.await\\?;",
+        "a restore debt compares this writer's fold only with a head it owns": "if\\s+!seat\\.owns_observed\\(observed\\)\\s+\\{\\s+return\\s+Err\\(rtdb_log::no_writer\\(\\)\\);\\s+\\}\\s+let\\s+folded\\s+=\\s+self\\.state\\(\\)\\.transactions\\.head\\(\\)\\.meta\\.restores\\(\\)\\.last\\(\\)\\s+\\.map\\(\\|restore\\|\\s+\\(restore\\.previous_marker,\\s+restore\\.at\\)\\);\\s+let\\s+held\\s+=\\s+observed\\.last_restore\\(\\&seat\\.log\\.db\\)\\?\\.map\\(\\|last\\|\\s+last\\.marker_version\\(\\)\\.0\\);\\s+Ok\\(restore_debt\\(held,\\s+folded\\)\\)",
+        "releasing log records requires a settled restore": "match\\s+self\\.last_restore_debt\\(observed\\)\\?\\s+\\{\\s+RestoreDebt::Settled\\s+=>\\s+Ok\\(\\(\\)\\),\\s+RestoreDebt::Newest\\s+\\|\\s+RestoreDebt::Diverged\\s+=>\\s+Err\\(invalid_restore\\(\\)\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/flush.rs"
+      ],
+      "require": {
+        "a segment drop first checks the head holds the newest restore": "if\\s+seat\\.log\\.scoped_heads\\.is_some\\(\\)\\s+\\{\\s+let\\s+observed\\s+=\\s+seat\\.log\\.observe_head\\(\\)\\.await\\.map_err\\(rtdb_log::log_error\\)\\?;\\s+self\\.database\\.require_settled_restore\\(\\&observed\\)\\?;\\s+\\}[\\s\\S]*?let\\s+result:\\s+std::result::Result<\\(\\),\\s+DropCoveredError>\\s+=\\s+\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/park.rs"
+      ],
+      "require": {
+        "a park first checks the head holds the newest restore": "self\\.database\\.require_settled_restore\\(\\&observed\\)\\?;[\\s\\S]*?seat\\.stand\\(\\)\\.mark_fenced\\(\\);\\s+let\\s+\\(fenced,\\s+recovered\\)\\s+=\\s+fenced_end\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/reclaim-ledger/src/receipt_seals.rs"
+      ],
+      "require": {
+        "rival evidence of one restore resolves to the bytes kept first": "Err\\(rtdb_blob::error::Error::ConflictingObject\\(_\\)\\)\\s+=>\\s+\\{\\s+restore_opening\\(sealing,\\s+domain,\\s+\\&db,\\s+at,\\s+facts,\\s+replication\\)\\.await\\?\\s+\\.ok_or_else\\(rtdb_log::seal_pack::malformed\\)\\?\\s+\\}[\\s\\S]*?record_restore_opening\\(sealing,\\s+domain,\\s+database,\\s+\\&restore,\\s+facts\\)\\.await\\?;\\s+Ok\\(restore\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/restore.rs"
+      ],
+      "require": {
+        "a writer compares the head's restore with its log and publishes only the missing newest one": "let\\s+observed\\s+=\\s+seat\\.log\\.observe_head\\(\\)\\.await\\.map_err\\(log_anomaly\\)\\?;\\s+match\\s+self\\.last_restore_debt\\(\\&observed\\)\\?\\s+\\{\\s+RestoreDebt::Settled\\s+=>\\s+Ok\\(\\(\\)\\),\\s+RestoreDebt::Newest\\s+=>\\s+\\{\\s+let\\s+state\\s+=\\s+self\\.state\\(\\);\\s+let\\s+newest\\s+=\\s+state\\.transactions\\.head\\(\\)\\.meta\\.restores\\(\\)\\.last\\(\\)\\.ok_or_else\\(invalid_restore\\)\\?\\.at;\\s+self\\.publish_last_restore\\(writer_epoch,\\s+state\\.stream\\.own_lsn\\(Version\\(newest\\)\\)\\?,\\s+None\\)\\.await\\s+\\}\\s+RestoreDebt::Diverged\\s+=>\\s+Err\\(invalid_restore\\(\\)\\),",
+        "restore evidence is indexed before the head names it": "let\\s+restore\\s+=\\s+receipt_seals::keep_restore_opening\\(\\s+publication\\.store\\.as_ref\\(\\),\\s+domain,\\s+database,\\s+restore,\\s+log\\.facts\\(\\),\\s+log\\.verifier\\.replication\\(\\),\\s+\\)\\.await\\?;\\s+restore\\.verify\\(\\&log\\.db,\\s+log\\.facts\\(\\)\\)\\?;\\s+publication\\.keys\\.publish\\(\\)\\.await\\?;\\s+if\\s+let\\s+Some\\(registers\\)\\s+=\\s+\\&log\\.scoped_heads\\s+\\{\\s+registers\\.publish_last_restore\\(\\&log\\.db,\\s+\\&restore\\)\\.await\\?;",
         "a restore whose evidence is unfinished leaves its writer recovering": "if\\s+let\\s+Err\\(error\\)\\s+=\\s+self\\.database\\.publish_last_restore\\(writer_epoch,\\s+at_lsn,\\s+restore_opening\\)\\.await\\s+\\{\\s+self\\.database\\.writes\\(\\)\\.recover_unsettled\\(\\);\\s+return\\s+Err\\(error\\.with_prior_use_unknown\\(\\)\\);"
       }
     },

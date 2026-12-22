@@ -135,6 +135,8 @@ impl SeatLifecycle<'_> {
             if seat.epoch != writer_epoch.epoch || !seat.matches_observed(&observed) {
                 return Err(no_writer());
             }
+            // The parked segment drops under this root with no writer left to settle a restore.
+            self.database.require_settled_restore(&observed)?;
             if let Some(certify) = certify {
                 let certified = async {
                     let (signer, evidence) = seat.writer.tenure().await.map_err(rtdb_log::log_error)?;

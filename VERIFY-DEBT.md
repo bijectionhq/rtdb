@@ -1729,3 +1729,12 @@ Written, not run (no cargo, no terraform under the owner rule):
   `append-witness`, `registered-retained-roots`, `restore-chain`); the full manifest run shows no new failure and the
   touched shell test methods pass. Type invariants on the tokens were tried and deleted: the constructors' contracts
   already give every bound the law uses.
+
+- fix(writer): keep an unpublished restore's record until the head holds its evidence.
+  `receipt_seals::keep_restore_opening`, `WriterCore::last_restore_debt`, `require_settled_restore` and their calls in
+  `drop_prepared_segments` and `park_cold_with` are unbuilt, as is `settle_last_restore` before them;
+  `cargo test --locked -p rtdb-writer -p rtdb-reclaim-ledger -p rtdb-log` remains unrun, and no test yet covers two writers
+  keeping different seals of one restore. Verus `restore_spans` verified 203 functions and rejected its 97 controls before
+  the rebase onto the `Kept` and `Serving` recovery tokens; `reclaim::resume` now goes through them and that version, with
+  its `resume_unsettled` control, has not been checked. The `receipt_lifetime` controls were not run. The
+  `restore-chain` laws match the source and reject their new mutants under a direct `re.search`; the shell gate was not run.

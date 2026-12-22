@@ -262,6 +262,17 @@ With settlement before each append and at the end, the head hides exactly the ve
 Without it the next restore's evidence is always refused.
 The proof takes the calls in the writer, the index reads and the head writes as given.
 
+The record is the only source for evidence that was never published.
+A segment drop and a park therefore make the same comparison on the head they observe, and refuse while the newest restore is missing.
+A writer compares its log only with a head it still owns, since a successor may already have restored again.
+Two writers can hold different valid bytes for one restore because a batch may be signed again at a later commit.
+The index keeps the first bytes and both writers publish those.
+
+The [reclamation proof](../../verification/verus/restore_spans/reclaim.rs) runs any schedule of restores, checkpoints, reclaims, recoveries and writer replacements.
+Any restore may lose its writer between its record and its evidence, and records below a checkpoint may already be gone.
+The final head reports the same undone versions as an uninterrupted run.
+Checkpoint contents and replayed records are modelled as exact.
+
 Both the checkpoint scan and scoped publication use [the same prefix decision](../../rust/crates/history/src/basis/interval.rs).
 A cap at a marker keeps the older interval.
 A cap at its start subsumes it.

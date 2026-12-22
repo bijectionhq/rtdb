@@ -69,16 +69,36 @@ impl super::WriterCore {
     pub(super) async fn settle_last_restore(&self, writer_epoch: AppendAuthority) -> Result<()> {
         let Some(seat) = self.db_log.seat() else { return Ok(()) };
         if seat.log.scoped_heads.is_none() { return Ok(()); }
-        let state = self.state();
-        let folded = state.transactions.head().meta.restores().last().map(|restore| (restore.previous_marker, restore.at));
-        let held = seat.log.observe_head().await.map_err(log_anomaly)?.last_restore(&seat.log.db)?
-            .map(|last| last.marker_version().0);
-        match (restore_debt(held, folded), folded) {
-            (RestoreDebt::Settled, _) => Ok(()),
-            (RestoreDebt::Newest, Some((_, at))) => {
-                self.publish_last_restore(writer_epoch, state.stream.own_lsn(Version(at))?, None).await
+        let observed = seat.log.observe_head().await.map_err(log_anomaly)?;
+        match self.last_restore_debt(&observed)? {
+            RestoreDebt::Settled => Ok(()),
+            RestoreDebt::Newest => {
+                let state = self.state();
+                let newest = state.transactions.head().meta.restores().last().ok_or_else(invalid_restore)?.at;
+                self.publish_last_restore(writer_epoch, state.stream.own_lsn(Version(newest))?, None).await
             }
-            (RestoreDebt::Newest | RestoreDebt::Diverged, _) => Err(invalid_restore()),
+            RestoreDebt::Diverged => Err(invalid_restore()),
+        }
+    }
+
+    /// Compares the restores this writer folded with those of a head it still owns. A successor may already have
+    /// restored again, and that head says nothing about this writer's log.
+    fn last_restore_debt(&self, observed: &HeadObservation) -> Result<RestoreDebt> {
+        let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
+        if !seat.owns_observed(observed) { return Err(rtdb_log::no_writer()); }
+        let folded = self.state().transactions.head().meta.restores().last()
+            .map(|restore| (restore.previous_marker, restore.at));
+        let held = observed.last_restore(&seat.log.db)?.map(|last| last.marker_version().0);
+        Ok(restore_debt(held, folded))
+    }
+
+    /// Log records may be let go only while the head holds the newest folded restore: its evidence can be rebuilt from
+    /// nothing but its record.
+    pub(super) fn require_settled_restore(&self, observed: &HeadObservation) -> Result<()> {
+        if self.db_log.seat().is_none_or(|seat| seat.log.scoped_heads.is_none()) { return Ok(()); }
+        match self.last_restore_debt(observed)? {
+            RestoreDebt::Settled => Ok(()),
+            RestoreDebt::Newest | RestoreDebt::Diverged => Err(invalid_restore()),
         }
     }
 
@@ -97,7 +117,10 @@ impl super::WriterCore {
         };
         restore.verify(&log.db, log.facts())?;
         let publication = self.flush_read().publications_under(writer_epoch).publication();
-        receipt_seals::record_restore_opening(publication.store.as_ref(), domain, database, &restore, log.facts()).await?;
+        let restore = receipt_seals::keep_restore_opening(
+            publication.store.as_ref(), domain, database, restore, log.facts(), log.verifier.replication(),
+        ).await?;
+        restore.verify(&log.db, log.facts())?;
         publication.keys.publish().await?;
         if let Some(registers) = &log.scoped_heads {
             registers.publish_last_restore(&log.db, &restore).await?;

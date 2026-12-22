@@ -11,27 +11,27 @@ verus! {
 
 /// One authenticated restore and the physical slot of its record.
 #[derive(Clone, Copy)]
-struct Row { named: Option<u64>, link: RestoreLink, slot: u64 }
+pub(super) struct Row { pub(super) named: Option<u64>, pub(super) link: RestoreLink, pub(super) slot: u64 }
 
-struct Held { prior: Vec<RestoreMark>, last: RestoreLink, slot: u64 }
+pub(super) struct Held { pub(super) prior: Vec<RestoreMark>, pub(super) last: RestoreLink, pub(super) slot: u64 }
 
-spec fn named(rows: Seq<Row>) -> Seq<Named> {
+pub(super) open spec fn named(rows: Seq<Row>) -> Seq<Named> {
     rows.map_values(|r: Row| (r.named, r.link))
 }
 
 /// What the log can hold: every restore admitted against all earlier ones.
-spec fn recorded(rows: Seq<Row>) -> bool {
+pub(super) open spec fn recorded(rows: Seq<Row>) -> bool {
     &&& legal(named(rows))
     &&& forall|i: int| 0 <= i < rows.len() ==> (#[trigger] rows[i]).slot > 0
     &&& forall|i: int| 0 < i < rows.len() ==> rows[i - 1].slot < (#[trigger] rows[i]).slot
 }
 
-spec fn hidden(rows: Seq<Row>, p: u64) -> bool {
+pub(super) open spec fn hidden(rows: Seq<Row>, p: u64) -> bool {
     exists|j: int| 0 <= j < rows.len() && (#[trigger] rows[j]).link.cap.0 < p < rows[j].link.marker.0
 }
 
 /// The head names the newest of these restores and hides every version any of them undid.
-spec fn shows(head: Option<Held>, rows: Seq<Row>) -> bool {
+pub(super) open spec fn shows(head: Option<Held>, rows: Seq<Row>) -> bool {
     match head {
         None => rows.len() == 0,
         Some(h) => {
@@ -50,11 +50,11 @@ spec fn full(head: Option<Held>) -> Seq<RestoreMark> {
     match head { Some(h) => h.prior@.push(projected_mark(h.last)), None => Seq::empty() }
 }
 
-spec fn behind(head: Option<Held>, rows: Seq<Row>) -> bool {
+pub(super) open spec fn behind(head: Option<Held>, rows: Seq<Row>) -> bool {
     shows(head, rows) || rows.len() > 0 && shows(head, rows.drop_last())
 }
 
-proof fn newest(rows: Seq<Row>)
+pub(super) proof fn newest(rows: Seq<Row>)
     requires recorded(rows), rows.len() > 0,
     ensures
         recorded(rows.drop_last()),
@@ -161,7 +161,7 @@ proof fn bounded(marks: Seq<RestoreMark>, limit: u64)
 }
 
 /// Publish the one missing restore. The production head history always admits it.
-fn publish(head: Option<Held>, Ghost(rows): Ghost<Seq<Row>>, row: Row) -> (out: Option<Held>)
+pub(super) fn publish(head: Option<Held>, Ghost(rows): Ghost<Seq<Row>>, row: Row) -> (out: Option<Held>)
     requires recorded(rows), rows.len() > 0, row == rows.last(), shows(head, rows.drop_last()),
     ensures shows(out, rows),
 {
@@ -219,10 +219,12 @@ fn survive(log: &[Row], fates: &[bool]) -> (out: Option<Held>)
     requires recorded(log@), fates@.len() == log@.len(),
     ensures shows(out, log@),
 {
+    hide(shows);
+    hide(recorded);
     let mut head = None;
     let mut rows: Vec<Row> = Vec::new();
     let mut i = 0;
-    proof { reveal(legal); assert(log@.take(0) =~= Seq::empty()); }
+    proof { reveal(legal); reveal(shows); reveal(recorded); assert(log@.take(0) =~= Seq::empty()); }
     while i < log.len()
         invariant
             recorded(log@), fates@.len() == log@.len(), i <= log@.len(),
@@ -244,7 +246,7 @@ fn survive(log: &[Row], fates: &[bool]) -> (out: Option<Held>)
     settle(head, &rows)
 }
 
-proof fn upto(rows: Seq<Row>, n: int)
+pub(super) proof fn upto(rows: Seq<Row>, n: int)
     requires recorded(rows), 0 <= n <= rows.len(),
     ensures recorded(rows.take(n)),
     decreases rows.len() - n,
@@ -277,7 +279,7 @@ fn unsettled(head: Option<Held>, Ghost(rows): Ghost<Seq<Row>>, next: Row)
 }
 
 /// A version is refused at the head exactly when some restore of the log undid it.
-fn query(head: &Held, Ghost(rows): Ghost<Seq<Row>>, position: u64) -> (out: Option<RestoreMark>)
+pub(super) fn query(head: &Held, Ghost(rows): Ghost<Seq<Row>>, position: u64) -> (out: Option<RestoreMark>)
     requires shows(Some(*head), rows),
     ensures out is Some <==> hidden(rows, position),
 {

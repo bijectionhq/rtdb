@@ -38,6 +38,9 @@ mod marks;
 #[path = "../../../rust/crates/log/src/scoped_head/restore_debt.rs"]
 mod restore_debt;
 
+#[path = "../../../rust/crates/writer/src/pipeline/writer/recovery/cursor.rs"]
+mod cursor;
+
 pub mod basis {
     pub use super::interval::{RestoreLink, UndoneSpan};
     pub(crate) use super::marker_bytes;
@@ -49,6 +52,7 @@ mod chain;
 mod admission;
 mod lookup;
 mod pages;
+mod reclaim;
 mod settle;
 mod storage;
 mod width;

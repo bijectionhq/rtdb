@@ -1,5 +1,5 @@
 {
-  "summary": "Mount production restore marks, authenticated links, interval search, successor checks and cursor advancement. Compare a compact prefix and full suffix at every eviction boundary. Inherited intervals affect occupancy but cannot reach a child above their markers. The observable quotient for an isolated receipt mask differs from a named chain predecessor. Mount the production checkpoint stack validator on arbitrary projected compact and full records. Characterize acceptance by the live writer's successor and strict-cap tests at every prefix. Compact cap timestamps survive the live marker projection exactly. Stamp a scope carrying the sealed restore, explicit count and prior history, then prove byte identity at the authentication boundary and the exact lookup. The scoped head stores one mark in two or three words. Every counted marker body reopens exactly when it is ordered and satisfies the signed predecessor and cap boundary. Check the exact aggregate cost and reject every proper suffix loss or isolated count change. Strict endpoint order signals a following instant and decoding preserves an arbitrary suffix. Prove matching worst-case byte bounds for every encoding that answers the same fixed hidden-version query in the presence of two fixed successors. For the acceptance bit on arbitrary projected restore attempts, prove the exact equivalence class of every prefix and a one-command distinguisher for every inequivalent pair. The temporary validator stores a canonical vector of disjoint nonempty intervals and a single previous link. Every prefix retains at most one span per restore with a nonempty interior. Addressable marker times alone require 2^64 - 2 states in the projected admission language. Read opened markers in the reverse direction using only unresolved positive caps and strict physical and time bounds. At every full history split, the two slices checked in reverse agree with forward admission plus physical order. Interrupt a restore between its durable record and the head's evidence at any subset of an arbitrary admitted history. Settling before each append publishes every record, and the head then hides exactly the versions some restore of the log undid. Without it the next restore's evidence is always refused.",
+  "summary": "Mount production restore marks, authenticated links, interval search, successor checks and cursor advancement. Compare a compact prefix and full suffix at every eviction boundary. Inherited intervals affect occupancy but cannot reach a child above their markers. The observable quotient for an isolated receipt mask differs from a named chain predecessor. Mount the production checkpoint stack validator on arbitrary projected compact and full records. Characterize acceptance by the live writer's successor and strict-cap tests at every prefix. Compact cap timestamps survive the live marker projection exactly. Stamp a scope carrying the sealed restore, explicit count and prior history, then prove byte identity at the authentication boundary and the exact lookup. The scoped head stores one mark in two or three words. Every counted marker body reopens exactly when it is ordered and satisfies the signed predecessor and cap boundary. Check the exact aggregate cost and reject every proper suffix loss or isolated count change. Strict endpoint order signals a following instant and decoding preserves an arbitrary suffix. Prove matching worst-case byte bounds for every encoding that answers the same fixed hidden-version query in the presence of two fixed successors. For the acceptance bit on arbitrary projected restore attempts, prove the exact equivalence class of every prefix and a one-command distinguisher for every inequivalent pair. The temporary validator stores a canonical vector of disjoint nonempty intervals and a single previous link. Every prefix retains at most one span per restore with a nonempty interior. Addressable marker times alone require 2^64 - 2 states in the projected admission language. Read opened markers in the reverse direction using only unresolved positive caps and strict physical and time bounds. At every full history split, the two slices checked in reverse agree with forward admission plus physical order. Interrupt a restore between its durable record and the head's evidence at any subset of an arbitrary admitted history. Settling before each append publishes every record, and the head then hides exactly the versions some restore of the log undid. Without it the next restore's evidence is always refused. Compose settlement with writer replacement, in-place recovery and recovery from a checkpoint whose older records are gone. Reclamation at any moment compares the observed head with the fold, so an unpublished restore keeps its record. Every schedule ends with a head that reports the same undone versions as an uninterrupted one.",
   "flags": [
     "--edition",
     "2024",
@@ -29,7 +29,9 @@
     "rust/crates/adapter-server/src/cell/heads/route/seal_history.rs",
     "rust/crates/writer/src/pipeline.rs",
     "rust/crates/writer/src/pipeline/restore.rs",
-    "rust/crates/writer/src/pipeline/writer/recovery.rs"
+    "rust/crates/writer/src/pipeline/writer/recovery.rs",
+    "rust/crates/writer/src/pipeline/flush.rs",
+    "rust/crates/writer/src/pipeline/park.rs"
   ],
   "required_functions": {
     "proof::evidence::fixed_inverse": "rust/crates/log/src/scoped_head/evidence.rs",
@@ -162,7 +164,34 @@
     "proof::settle::survive": "verification/verus/restore_spans/settle.rs",
     "proof::settle::upto": "verification/verus/restore_spans/settle.rs",
     "proof::settle::unsettled": "verification/verus/restore_spans/settle.rs",
-    "proof::settle::query": "verification/verus/restore_spans/settle.rs"
+    "proof::settle::query": "verification/verus/restore_spans/settle.rs",
+    "proof::reclaim::increasing": "verification/verus/restore_spans/reclaim.rs",
+    "proof::reclaim::copied": "verification/verus/restore_spans/reclaim.rs",
+    "proof::reclaim::recover": "verification/verus/restore_spans/reclaim.rs",
+    "proof::reclaim::debt": "verification/verus/restore_spans/reclaim.rs",
+    "proof::reclaim::read": "verification/verus/restore_spans/reclaim.rs",
+    "proof::reclaim::settle": "verification/verus/restore_spans/reclaim.rs",
+    "proof::reclaim::reclaim": "verification/verus/restore_spans/reclaim.rs",
+    "proof::reclaim::ascending": "verification/verus/restore_spans/reclaim.rs",
+    "proof::reclaim::restore": "verification/verus/restore_spans/reclaim.rs",
+    "proof::reclaim::checkpoint": "verification/verus/restore_spans/reclaim.rs",
+    "proof::reclaim::applied": "verification/verus/restore_spans/reclaim.rs",
+    "proof::reclaim::resume": "verification/verus/restore_spans/reclaim.rs",
+    "proof::reclaim::replace": "verification/verus/restore_spans/reclaim.rs",
+    "proof::reclaim::run": "verification/verus/restore_spans/reclaim.rs",
+    "proof::reclaim::uninterrupted": "verification/verus/restore_spans/reclaim.rs",
+    "proof::cursor::after": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+    "proof::cursor::lost": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+    "proof::cursor::serves": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+    "proof::reclaim::release": "verification/verus/restore_spans/reclaim.rs",
+    "proof::reclaim::landed": "verification/verus/restore_spans/reclaim.rs",
+    "proof::reclaim::one_behind": "verification/verus/restore_spans/reclaim.rs",
+    "proof::reclaim::settled_is_behind": "verification/verus/restore_spans/reclaim.rs",
+    "proof::reclaim::held_back": "verification/verus/restore_spans/reclaim.rs",
+    "proof::cursor::kept": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+    "proof::cursor::Kept::head": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+    "proof::cursor::Kept::serving": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+    "proof::cursor::Serving::head": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs"
   },
   "controls": {
     "reverse_slot": {
@@ -1765,8 +1794,8 @@
       "mutate": [
         {
           "file": "verification/verus/restore_spans/settle.rs",
-          "find": "    settle(head, &rows)\n}\n\nproof fn upto",
-          "replace": "    head\n}\n\nproof fn upto"
+          "find": "    settle(head, &rows)\n}\n\npub(super) proof fn upto",
+          "replace": "    head\n}\n\npub(super) proof fn upto"
         }
       ],
       "expect": [
@@ -1774,6 +1803,108 @@
           "file": "verification/verus/restore_spans/settle.rs",
           "function": "survive",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reclaim_unguarded": {
+      "defect": "Records are let go while the newest restore is unpublished.",
+      "mutate": [
+        {
+          "file": "verification/verus/restore_spans/reclaim.rs",
+          "find": "    if !matches!(debt(&world.head, &folded), RestoreDebt::Settled) { return world; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restore_spans/reclaim.rs",
+          "function": "reclaim",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "reclaim_uncovered": {
+      "defect": "Records above the installed checkpoint are let go.",
+      "mutate": [
+        {
+          "file": "verification/verus/restore_spans/reclaim.rs",
+          "find": "through.min(world.covered)",
+          "replace": "through.min(world.end)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restore_spans/reclaim.rs",
+          "function": "reclaim",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "replace_unsettled": {
+      "defect": "A replacement writer serves without settling.",
+      "mutate": [
+        {
+          "file": "verification/verus/restore_spans/reclaim.rs",
+          "find": "    let settled = settle(world, &folded);\n    World {\n",
+          "replace": "    let settled = world;\n    World {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restore_spans/reclaim.rs",
+          "function": "replace",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "resume_unsettled": {
+      "defect": "A recovering writer serves without settling.",
+      "mutate": [
+        {
+          "file": "verification/verus/restore_spans/reclaim.rs",
+          "find": "    let settled = settle(world, &folded);\n    let serving",
+          "replace": "    let settled = world;\n    let serving"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restore_spans/reclaim.rs",
+          "function": "resume",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "replay_gap": {
+      "defect": "Recovery skips the first retained record.",
+      "mutate": [
+        {
+          "file": "verification/verus/restore_spans/reclaim.rs",
+          "find": "if world.log[i].slot > world.covered {",
+          "replace": "if world.log[i].slot > world.covered && i > 0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restore_spans/reclaim.rs",
+          "function": "recover",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "image_ignored": {
+      "defect": "A successor recovers from retained records alone.",
+      "mutate": [
+        {
+          "file": "verification/verus/restore_spans/reclaim.rs",
+          "find": "let mut out = copied(&world.image);",
+          "replace": "let mut out: Vec<Row> = Vec::new();"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restore_spans/reclaim.rs",
+          "function": "recover",
+          "category": "invariant not satisfied before loop"
         }
       ]
     }

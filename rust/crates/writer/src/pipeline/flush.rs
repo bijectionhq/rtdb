@@ -1946,6 +1946,10 @@ impl FlushWriter<'_> {
         if through.is_none() && !has_extra_outstanding && !check_purged_barrier {
             return resumed;
         }
+        if seat.log.scoped_heads.is_some() {
+            let observed = seat.log.observe_head().await.map_err(rtdb_log::log_error)?;
+            self.database.require_settled_restore(&observed)?;
+        }
         // An unreachable log fails only the drop, which the next flush retries: it fences nothing, so the writer stays.
 
         let result: std::result::Result<(), DropCoveredError> = {
