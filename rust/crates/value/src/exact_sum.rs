@@ -10,96 +10,44 @@
 //!
 //! The state is a fixed-size two's complement fixed-point number whose least
 //! significant bit weighs 2^-1074, the smallest subnormal. Weighted inputs are
-//! added exactly. Nothing is allocated per input.
+//! added exactly. Nothing is allocated per input. The states and their steps are in `state.rs`, which Verus reads.
 //!
 //! [`LinearSum`] is the one state behind every count-weighted sum and average:
 //! typed reads, their section fragments, maintained groups and SQL aggregates.
 //! It is exact under any order, batching and retraction, and a surface narrows
 //! its [`Total`] once, at the end, never per addition.
 
+mod state;
+pub use state::{ExactSum, LinearSum};
+use state::{LIMBS, UNIT};
+
 use num_bigint::BigUint;
 use num_traits::{ToPrimitive, Zero};
 use std::cmp::Ordering;
 
-/// Bits: the largest double reaches bit 2098, a weight adds 63, and 2^64
-/// additions add 64 more, plus a sign bit. 35 limbs hold 2240 bits.
-const LIMBS: usize = 35;
 /// Limbs for [`DecimalSum`]: 384 signed two's-complement bits hold every sum of
 /// up to 2^63 38-digit decimals aligned to fixed scale 38 (`< 2^316`) with 67
 /// bits of headroom.
 const DEC_LIMBS: usize = 6;
 /// Fixed internal fractional scale of [`DecimalSum`] (matches max decimal scale).
 const DEC_SCALE: u8 = 38;
-/// Bit position of 2^0.
-const UNIT: u32 = 1074;
 const FRACTION: u64 = (1 << 52) - 1;
 
 /// The most bytes [`ExactSum::text`] holds: a sign, 16 digits a limb, and an exponent of at most four digits with its
 /// separator and sign. Also bounds [`DecimalSum::exact_text`] (at most 120 bytes).
 pub const EXACT_TEXT_BYTES: usize = 1 + LIMBS * 16 + 6;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ExactSum {
-    limbs: [u64; LIMBS],
-    nan: i128,
-    positive_infinity: i128,
-    negative_infinity: i128,
+impl Default for ExactSum {
+    fn default() -> Self { Self::zero() }
 }
 
-impl Default for ExactSum {
-    fn default() -> Self {
-        Self { limbs: [0; LIMBS], nan: 0, positive_infinity: 0, negative_infinity: 0 }
-    }
+impl Default for LinearSum {
+    fn default() -> Self { Self::empty() }
 }
 
 impl ExactSum {
     /// Add `value` with a signed multiplicity. A negative weight retracts.
-    pub fn add_float(&mut self, value: f64, weight: i64) {
-        if weight == 0 { return; }
-        let bits = value.to_bits();
-        let exponent = ((bits >> 52) & 0x7ff) as u32;
-        let fraction = bits & FRACTION;
-        if exponent == 0x7ff {
-            let count = if fraction != 0 {
-                &mut self.nan
-            } else if bits >> 63 == 0 {
-                &mut self.positive_infinity
-            } else {
-                &mut self.negative_infinity
-            };
-            *count += i128::from(weight);
-            return;
-        }
-        let (mantissa, position) = if exponent == 0 { (fraction, 0) } else { (fraction | 1 << 52, exponent - 1) };
-        if mantissa == 0 { return; }
-        let magnitude = i128::from(mantissa) * i128::from(weight);
-        self.add_shifted(if bits >> 63 == 0 { magnitude } else { -magnitude }, position);
-    }
-
-    /// Add an exact integer, such as a signed integer subtotal.
-    pub fn add_integer(&mut self, value: i128) {
-        self.add_shifted(value, UNIT);
-    }
-
-    /// Add another exact sum, for example one fragment's state.
-    pub fn merge(&mut self, other: &Self) {
-        let mut carry = false;
-        for (limb, addend) in self.limbs.iter_mut().zip(other.limbs) {
-            let (sum, first) = limb.overflowing_add(addend);
-            let (sum, second) = sum.overflowing_add(u64::from(carry));
-            *limb = sum;
-            carry = first || second;
-        }
-        self.nan += other.nan;
-        self.positive_infinity += other.positive_infinity;
-        self.negative_infinity += other.negative_infinity;
-    }
-
-    /// Whether no NaN or infinity was retracted more often than it was added.
-    /// [`Self::value`] answers only for such a multiset.
-    pub fn is_multiset(&self) -> bool {
-        self.nan >= 0 && self.positive_infinity >= 0 && self.negative_infinity >= 0
-    }
+    pub fn add_float(&mut self, value: f64, weight: i64) { self.add_bits(value.to_bits(), weight); }
 
     /// The canonical double for the current multiset.
     pub fn value(&self) -> f64 {
@@ -164,32 +112,6 @@ impl ExactSum {
         for limb in digits { text.push_str(&format!("{limb:016x}")); }
         text.push_str(&format!("@{}", low as i64 - i64::from(UNIT)));
         text
-    }
-
-    fn add_shifted(&mut self, value: i128, position: u32) {
-        if value == 0 { return; }
-        let fill = if value < 0 { u64::MAX } else { 0 };
-        let wide = [value as u64, (value >> 64) as u64, fill, fill];
-        let offset = position % 64;
-        let shifted = if offset == 0 { wide } else {
-            [
-                wide[0] << offset,
-                wide[1] << offset | wide[0] >> (64 - offset),
-                wide[2] << offset | wide[1] >> (64 - offset),
-                wide[3] << offset | wide[2] >> (64 - offset),
-            ]
-        };
-        let start = (position / 64) as usize;
-        let mut carry = false;
-        for (i, limb) in self.limbs.iter_mut().enumerate().skip(start) {
-            let addend = shifted.get(i - start).copied().unwrap_or(fill);
-            let (sum, first) = limb.overflowing_add(addend);
-            let (sum, second) = sum.overflowing_add(u64::from(carry));
-            *limb = sum;
-            carry = first || second;
-            // Beyond the shifted value, the sign fill plus carry is a no-op.
-            if i - start >= 3 && (fill == u64::MAX) == carry { break; }
-        }
     }
 }
 
@@ -295,24 +217,6 @@ fn any_below(limbs: &[u64; LIMBS], position: usize) -> bool {
     limbs[..index].iter().any(|&limb| limb != 0) || (offset > 0 && limbs[index] & ((1 << offset) - 1) != 0)
 }
 
-/// One exact linear measure: the signed multiset of non-null integer and
-/// floating contributors to a sum or an average.
-///
-/// The integer part is an i128 that wraps. Wrapping is exact whenever the true
-/// sum fits, and the P-legal premise guarantees that it does: the absolute
-/// multiplicities folded into one state total below 2^63, so the integer part
-/// stays below 2^126 in magnitude (Phase 1J
-/// `RelationalMaintenance.int64_sum_exact`). Signed intermediate differences
-/// are therefore never refused. The floating part is an [`ExactSum`],
-/// allocated on the first floating contributor.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct LinearSum {
-    contributors: i128,
-    floats: i128,
-    integer: i128,
-    fraction: Option<Box<ExactSum>>,
-}
-
 /// A linear measure's exact value before its surface narrows it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Total {
@@ -332,38 +236,8 @@ impl LinearSum {
         Self { contributors, floats: 0, integer: sum, fraction: None }
     }
 
-    /// Add an integer contributor with a signed multiplicity.
-    pub fn add_integer(&mut self, value: i64, weight: i64) {
-        self.contributors = self.contributors.wrapping_add(i128::from(weight));
-        self.integer = self.integer.wrapping_add(i128::from(value) * i128::from(weight));
-    }
-
     /// Add a floating contributor with a signed multiplicity.
-    pub fn add_float(&mut self, value: f64, weight: i64) {
-        self.contributors = self.contributors.wrapping_add(i128::from(weight));
-        self.floats = self.floats.wrapping_add(i128::from(weight));
-        self.fraction.get_or_insert_with(Default::default).add_float(value, weight);
-    }
-
-    /// Add another state, for example one partition's or one page's.
-    pub fn merge(&mut self, other: &Self) {
-        self.contributors = self.contributors.wrapping_add(other.contributors);
-        self.floats = self.floats.wrapping_add(other.floats);
-        self.integer = self.integer.wrapping_add(other.integer);
-        if let Some(other) = &other.fraction {
-            self.fraction.get_or_insert_with(Default::default).merge(other);
-        }
-    }
-
-    /// The net count of non-null contributors.
-    pub fn contributors(&self) -> i128 { self.contributors }
-
-    /// Whether the integer, floating, NaN and infinity contributor counts
-    /// are all non-negative, as every admitted multiset's are. A state that
-    /// takes signed changes refuses the change that breaks this.
-    pub fn is_multiset(&self) -> bool {
-        self.floats >= 0 && self.contributors >= self.floats && self.fraction.as_ref().is_none_or(|fraction| fraction.is_multiset())
-    }
+    pub fn add_float(&mut self, value: f64, weight: i64) { self.add_bits(value.to_bits(), weight); }
 
     /// The measure's exact value: NULL with no net contributor, else the exact integer sum or, with a net floating
     /// contributor, the exact sum of every contributor rounded once. The integer rule is verified

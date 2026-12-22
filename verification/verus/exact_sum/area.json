@@ -1,0 +1,122 @@
+{
+  "summary": "The state of an exact sum holds the signed multiset that it took, whatever the order, the batches and the merges: every count and sum modulo the size of its word, and the total itself where it fits. The doubles are summed in units of 2^-1074, and each step adds the contributor's exact value.",
+  "caller_sources": [
+    "rust/crates/value/src/exact_sum.rs",
+    "rust/crates/typed/src/query.rs",
+    "rust/crates/typed/src/series_buckets.rs",
+    "rust/crates/typed/src/maintained.rs",
+    "rust/crates/query-operators/src/reduction.rs",
+    "rust/crates/query-operators/src/vectorized_agg.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::production::same_sum": "rust/crates/value/src/exact_sum/state.rs",
+    "proof::production::same_through": "rust/crates/value/src/exact_sum/state.rs",
+    "proof::production::same_is_equal": "rust/crates/value/src/exact_sum/state.rs",
+    "proof::production::a_state_holds_its_totals": "rust/crates/value/src/exact_sum/state.rs",
+    "proof::production::low_is_below_its_place": "rust/crates/value/src/exact_sum/state.rs",
+    "proof::production::the_limbs_hold_the_sum": "rust/crates/value/src/exact_sum/state.rs",
+    "proof::production::low_reads_its_limbs": "rust/crates/value/src/exact_sum/state.rs",
+    "proof::production::shared_limbs": "rust/crates/value/src/exact_sum/state.rs",
+    "proof::production::empty_limbs": "rust/crates/value/src/exact_sum/state.rs",
+    "proof::production::place_is_a_power": "rust/crates/value/src/exact_sum/state.rs",
+    "proof::production::addend_is_shifted": "rust/crates/value/src/exact_sum/state.rs",
+    "proof::production::one_more_limb": "rust/crates/value/src/exact_sum/state.rs",
+    "proof::production::add_limb": "rust/crates/value/src/exact_sum/state.rs",
+    "proof::production::take_limb": "rust/crates/value/src/exact_sum/state.rs",
+    "proof::production::wrapped": "rust/crates/value/src/exact_sum/state.rs",
+    "proof::production::widened": "rust/crates/value/src/exact_sum/state.rs",
+    "proof::production::shift_in": "rust/crates/value/src/exact_sum/state.rs",
+    "proof::production::ExactSum::zero": "rust/crates/value/src/exact_sum/state.rs",
+    "proof::production::ExactSum::add_units": "rust/crates/value/src/exact_sum/state.rs",
+    "proof::production::ExactSum::add_bits": "rust/crates/value/src/exact_sum/state.rs",
+    "proof::production::ExactSum::add_integer": "rust/crates/value/src/exact_sum/state.rs",
+    "proof::production::ExactSum::merge": "rust/crates/value/src/exact_sum/state.rs",
+    "proof::production::ExactSum::is_multiset": "rust/crates/value/src/exact_sum/state.rs",
+    "proof::production::add_limbs": "rust/crates/value/src/exact_sum/state.rs",
+    "proof::production::LinearSum::empty": "rust/crates/value/src/exact_sum/state.rs",
+    "proof::production::LinearSum::add_integer": "rust/crates/value/src/exact_sum/state.rs",
+    "proof::production::LinearSum::add_bits": "rust/crates/value/src/exact_sum/state.rs",
+    "proof::production::LinearSum::merge": "rust/crates/value/src/exact_sum/state.rs",
+    "proof::production::LinearSum::contributors": "rust/crates/value/src/exact_sum/state.rs",
+    "proof::production::LinearSum::is_multiset": "rust/crates/value/src/exact_sum/state.rs",
+    "proof::laws::parts_add_up": "verification/verus/exact_sum/laws.rs",
+    "proof::laws::order_is_free": "verification/verus/exact_sum/laws.rs",
+    "proof::laws::a_state_stands_for_its_changes": "verification/verus/exact_sum/laws.rs",
+    "proof::laws::a_merge_stands_for_both": "verification/verus/exact_sum/laws.rs"
+  },
+  "controls": {
+    "a_merge_forgets_its_doubles": {
+      "defect": "A merge into a state without doubles drops the other's.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "find": "        if let Some(added) = &other.fraction {",
+          "replace": "        if let (Some(added), Some(_)) = (&other.fraction, &self.fraction) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "function": "merge",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_carry_is_dropped": {
+      "defect": "A carry past the third word is lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "find": "    while i < LIMBS && (i - start < 3 || carry) {",
+          "replace": "    while i < LIMBS && i - start < 3 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "function": "shift_in",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_retraction_adds": {
+      "defect": "A retraction of a positive double adds it.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "find": "let less = negative != (weight < 0);",
+          "replace": "let less = negative;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "function": "add_bits",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_count_is_not_weighted": {
+      "defect": "A double of a weight above one counts once.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "find": "        self.floats = wrapped(self.floats, more);",
+          "replace": "        self.floats = wrapped(self.floats, 1);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "function": "add_bits",
+          "category": "precondition not satisfied"
+        }
+      ]
+    }
+  }
+}
