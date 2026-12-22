@@ -38,6 +38,7 @@ pub mod timeline_segments;
 pub mod timeseries;
 pub mod zone_map;
 mod statistics;
+pub mod key_bound;
 pub use statistics::columns_for_event_page;
 mod iid_prefix;
 

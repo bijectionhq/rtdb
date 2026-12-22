@@ -80,7 +80,7 @@ struct Statistics {
 #[derive(Clone, Debug, PartialEq)]
 struct ByteBounds { min: Vec<u8>, max: Vec<u8> }
 
-pub const BYTE_BOUND_PREFIX: usize = 64;
+pub use crate::key_bound::{BYTE_BOUND_PREFIX, byte_bound_prefix};
 
 /// Whether a page whose byte column has `bounds` may hold a value in `[lo, hi)`, an empty `hi` leaving it unbounded.
 pub fn byte_bounds_meet((min, max): (&[u8], &[u8]), lo: &[u8], hi: &[u8]) -> bool {
@@ -94,9 +94,6 @@ pub fn byte_bounds_contain((min, max): (&[u8], &[u8]), target: &[u8]) -> bool {
     let prefix = byte_bound_prefix(target);
     Held::Within(min, max).may_meet(Bound::Included(prefix), Bound::Included(prefix))
 }
-
-/// The part of a value that a stored prefix bound can be compared with.
-pub fn byte_bound_prefix(value: &[u8]) -> &[u8] { &value[..value.len().min(BYTE_BOUND_PREFIX)] }
 
 fn byte_cell(array: &dyn Array, row: usize) -> Option<&[u8]> {
     if array.is_null(row) { return None; }
@@ -503,7 +500,7 @@ fn fold(field: &Field, array: &dyn Array, mask: &Mask, with_bloom: bool, blooms:
         statistics.bytes_seen = true;
         for row in mask.rows(array.len()) {
             let Some(value) = byte_cell(array, row) else { continue };
-            let prefix = &value[..value.len().min(BYTE_BOUND_PREFIX)];
+            let prefix = byte_bound_prefix(value);
             match &mut statistics.byte_bounds {
                 Some(bounds) => {
                     if prefix < bounds.min.as_slice() { bounds.min = prefix.to_vec(); }

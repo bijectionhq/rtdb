@@ -18,6 +18,7 @@ use rtdb_value::{
 
 use crate::{
     filter::{Column, Compare, Filter, Keyset, OrderKey, Predicate},
+    key_walk,
     model::{ColumnType, Defined, EXPIRES, F64, FieldType, ID, PLACE, Row, TableDef, UNITS, VALID_FROM, VALID_TO, Value},
     query::{Answer, Projection, Query, Shape, effective_limit},
     recorded_answer::AnswerErasure,
@@ -613,7 +614,7 @@ impl<'a> PrimaryWalk<'a> {
     pub(crate) fn new(ranges: &'a [RowRange], limit: NonZeroUsize) -> Result<Self> {
         for pair in ranges.windows(2) {
             let (lo, hi) = if pair[0].reverse { (&pair[1], &pair[0]) } else { (&pair[0], &pair[1]) };
-            if lo.reverse != hi.reverse || lo.keys.1.is_empty() || lo.keys.1 > hi.keys.0 {
+            if lo.reverse != hi.reverse || !key_walk::disjoint(&lo.keys.1, &hi.keys.0) {
                 return Err(unbounded("Primary ranges overlap or are out of order"));
             }
         }
@@ -631,9 +632,7 @@ impl<'a> PrimaryWalk<'a> {
 
     pub fn observe(&mut self, key: &[u8], counts: bool) -> Result<()> {
         let (range, _) = self.current().ok_or_else(|| unbounded("Primary seek exceeded its window"))?;
-        if key < range.keys.0.as_slice() || (!range.keys.1.is_empty() && key >= range.keys.1.as_slice())
-            || self.frontier.as_ref().is_some_and(|last| !primary_cmp(range.reverse, key, 0, (last, None)).is_gt())
-        {
+        if !key_walk::reports(range.reverse, &range.keys.0, &range.keys.1, self.frontier.as_deref(), key) {
             return Err(unbounded("Primary seek returned a repeated or out-of-range key"));
         }
         self.frontier = Some(key.to_vec());
@@ -790,19 +789,11 @@ fn ranges(
         }).collect()
     };
     if let Some((key, valid_start)) = after {
-        if reverse {
-            let upper = if valid_start.is_some() { seek::after_row(key) } else { key.to_vec() };
-            for range in &mut ranges {
-                if range.keys.1.is_empty() || range.keys.1 > upper { range.keys.1.clone_from(&upper); }
-            }
-        } else {
-            let lower = if valid_start.is_some() { key.to_vec() } else { seek::after_row(key) };
-            for range in &mut ranges {
-                if range.keys.0 < lower { range.keys.0.clone_from(&lower); }
-            }
+        for range in &mut ranges {
+            range.keys = key_walk::after(reverse, std::mem::take(&mut range.keys), key, valid_start.is_some());
         }
     }
-    ranges.retain(|range| range.keys.1.is_empty() || range.keys.0 < range.keys.1);
+    ranges.retain(|range| key_walk::open(&range.keys.0, &range.keys.1));
     ranges.sort_unstable_by(|left, right| left.keys.0.cmp(&right.keys.0));
     if reverse { ranges.reverse(); }
     ranges
@@ -882,9 +873,9 @@ pub(super) async fn answer<S: SectionSource>(
     let additions = if more_keys {
         let end = walk.frontier.as_deref().ok_or_else(|| unbounded("An unresolved window needs a settled key"))?;
         if reverse {
-            &additions[additions.partition_point(|row| row.key().as_slice() < end)..]
+            &additions[additions.partition_point(|row| !key_walk::settled(reverse, end, &row.key()))..]
         } else {
-            &additions[..additions.partition_point(|row| row.key().as_slice() <= end)]
+            &additions[..additions.partition_point(|row| key_walk::settled(reverse, end, &row.key()))]
         }
     } else {
         additions

@@ -876,7 +876,9 @@ impl<'a> Reader<'a> {
                     pages.push((trie, page.page, page.keys.clone()));
                 }
             }
-            pages.sort_by(|left, right| seek.page_order(left.2.as_ref(), right.2.as_ref()));
+            pages.sort_by(|left, right| {
+                rtdb_format::key_bound::page_order(seek.reverse, left.2.as_ref().map(slices), right.2.as_ref().map(slices))
+            });
             let lookahead = self.prefetch.normalized_lookahead();
             let use_prefetch = allowance.is_none() && lookahead > 1 && pages.len() > 1;
             if use_prefetch {
@@ -907,7 +909,7 @@ impl<'a> Reader<'a> {
                         let mut handle = Vec::with_capacity(key.len() + 1);
                         handle.push(binary_tag);
                         handle.extend_from_slice(key);
-                        if !seek.settled(&handle, following) { break; }
+                        if !seek.settled(&handle, following, None) { break; }
                         live_runs[run].next();
                         live_advanced = true;
                         work.versions = work.versions.saturating_add(1);
@@ -1028,7 +1030,7 @@ impl<'a> Reader<'a> {
                         let mut handle = Vec::with_capacity(key.len() + 1);
                         handle.push(binary_tag);
                         handle.extend_from_slice(key);
-                        if !seek.settled(&handle, following) { break; }
+                        if !seek.settled(&handle, following, None) { break; }
                         if let Some(allowance) = allowance.as_deref_mut() { allowance.read(1)?; }
                         live_runs[run].next();
                         live_advanced = true;

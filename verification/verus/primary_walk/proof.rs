@@ -1,0 +1,19 @@
+#![feature(proc_macro_hygiene)]
+
+extern crate self as rtdb_value;
+
+#[path = "../../../rust/crates/value/src/lex.rs"]
+pub mod lex;
+
+#[path = "../../../rust/crates/format/src/key_bound.rs"]
+pub mod key_bound;
+
+#[path = "../../../rust/crates/typed/src/key_walk.rs"]
+pub mod key_walk;
+
+#[path = "../../../rust/crates/typed/src/primary_order.rs"]
+pub mod primary_order;
+
+mod laws;
+
+fn main() {}

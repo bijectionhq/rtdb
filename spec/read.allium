@@ -472,6 +472,8 @@ entity TypedRead {
     -- Before decoding a new persisted block body the reader checks its row count against a separate persisted-block allowance scaled to the page limit and clamped so multi-leaf IID-partitioned runs scan cleanly while unbounded scans refuse.
     -- It refuses with a typed anomaly if the source cannot honor the bound.
     -- PrimaryRows uses the same primary-key window in embedded and hosted reads.
+    -- The window settles a key only when no unread persisted page and no live key left can hold that key or an earlier one in the page's direction.
+    -- A page without usable key bounds, or whose stored prefix ties the key, settles nothing until it is read.
     -- Hosted and embedded typed reads select the page operator once from the query and admitted definitions and visibility.
     -- Its continuation is exclusive by storage key and valid start where the table has valid time.
     -- The caller can reopen a retained cut or use a new cut for the next page.

@@ -72,7 +72,7 @@ fn a_seek_prunes_by_payload_bounds_only_within_one_byte_type_and_refuses_an_id_o
     assert_eq!(whole.payload(), None, "a range across types");
     assert!(whole.meets(Some(&(b"x".to_vec(), b"y".to_vec()))));
     assert!(whole.nominee(&table, &Value::I64(3), Iid::MIN).unwrap().is_some(), "an id the range holds, whatever its type");
-    assert!(!whole.settled(&binary(b"a").handle_bytes(), Some(Some(&(b"b".to_vec(), b"c".to_vec())))), "settles only past the last page");
+    assert!(!whole.settled(&binary(b"a").handle_bytes(), Some(Some(&(b"b".to_vec(), b"c".to_vec()))), None), "settles only past the last page");
 }
 
 #[test]

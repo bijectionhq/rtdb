@@ -541,13 +541,7 @@ pub fn row_point(key: &[u8]) -> KeyRange {
     (key.to_vec(), after_row(key))
 }
 
-/// Exclusive end of a single storage key, even when another id extends it.
-pub(crate) fn after_row(key: &[u8]) -> Vec<u8> {
-    let mut end = Vec::with_capacity(key.len() + 1);
-    end.extend_from_slice(key);
-    end.push(0);
-    end
-}
+pub(crate) use crate::key_walk::after_row;
 
 /// The most leading-value prefixes one query seeks an ordered index with; a query pinning more seeks fewer columns.
 pub const MAX_ORDERED_PREFIXES: usize = 1024;

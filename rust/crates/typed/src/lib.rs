@@ -16,6 +16,7 @@ pub mod ordered_merge;
 pub mod owner_counter;
 pub mod place_census;
 pub mod planning;
+mod key_walk;
 mod primary_order;
 pub mod procedure;
 pub mod query;

@@ -1,0 +1,219 @@
+{
+  "summary": "Completeness of a primary page: disjoint key ranges walked in order, the keys a source may report, the settled frontier across unread persisted pages and live keys, the point range, the staged rows of a page and what a continuation still owes.",
+  "caller_sources": [
+    "rust/crates/typed/src/read/primary.rs",
+    "rust/crates/typed/src/seek.rs",
+    "rust/crates/fold-persisted/src/persisted/read_set/seek.rs",
+    "rust/crates/fold-persisted/src/persisted/read_set/reader.rs",
+    "rust/crates/format/src/statistics.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::key_bound::byte_bound_prefix": "rust/crates/format/src/key_bound.rs",
+    "proof::key_bound::cuts_order": "rust/crates/format/src/key_bound.rs",
+    "proof::key_bound::page_order": "rust/crates/format/src/key_bound.rs",
+    "proof::key_bound::settles": "rust/crates/format/src/key_bound.rs",
+    "proof::key_bound::trailing_page_holds_later_keys": "rust/crates/format/src/key_bound.rs",
+    "proof::key_walk::after": "rust/crates/typed/src/key_walk.rs",
+    "proof::key_walk::after_row": "rust/crates/typed/src/key_walk.rs",
+    "proof::key_walk::below_next": "rust/crates/typed/src/key_walk.rs",
+    "proof::key_walk::disjoint": "rust/crates/typed/src/key_walk.rs",
+    "proof::key_walk::nearer": "rust/crates/typed/src/key_walk.rs",
+    "proof::key_walk::open": "rust/crates/typed/src/key_walk.rs",
+    "proof::key_walk::precedes": "rust/crates/typed/src/key_walk.rs",
+    "proof::key_walk::reports": "rust/crates/typed/src/key_walk.rs",
+    "proof::key_walk::settled": "rust/crates/typed/src/key_walk.rs",
+    "proof::laws::a_later_slice_is_in_an_owed_key": "verification/verus/primary_walk/laws.rs",
+    "proof::laws::a_point_range_holds_its_key_alone": "verification/verus/primary_walk/laws.rs",
+    "proof::laws::a_settled_key_precedes_both_layers": "verification/verus/primary_walk/laws.rs",
+    "proof::laws::a_walk_misses_nothing": "verification/verus/primary_walk/laws.rs",
+    "proof::laws::neighbours_apart_are_all_apart": "verification/verus/primary_walk/laws.rs",
+    "proof::laws::no_two_pages_deliver_a_slice": "verification/verus/primary_walk/laws.rs",
+    "proof::laws::past": "verification/verus/primary_walk/laws.rs",
+    "proof::laws::ranges_apart_order_their_keys": "verification/verus/primary_walk/laws.rs",
+    "proof::laws::slices_transitive": "verification/verus/primary_walk/laws.rs",
+    "proof::laws::some_page_delivers_each_slice": "verification/verus/primary_walk/laws.rs",
+    "proof::laws::under": "verification/verus/primary_walk/laws.rs",
+    "proof::lex::compare": "rust/crates/value/src/lex.rs",
+    "proof::lex::compare_at": "rust/crates/value/src/lex.rs",
+    "proof::lex::first_difference": "rust/crates/value/src/lex.rs",
+    "proof::lex::order": "rust/crates/value/src/lex.rs",
+    "proof::lex::transitive": "rust/crates/value/src/lex.rs",
+    "proof::primary_order::compare": "rust/crates/typed/src/primary_order.rs",
+    "proof::primary_order::primary_cmp": "rust/crates/typed/src/primary_order.rs"
+  },
+  "controls": {
+    "point_end_skips_ids": {
+      "defect": "End a point range past ids that extend the key by a zero byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/key_walk.rs",
+          "find": "end.push(0);",
+          "replace": "end.push(1);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/key_walk.rs",
+          "function": "after_row",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "overlapping_ranges": {
+      "defect": "Admit two ranges that overlap.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/key_walk.rs",
+          "find": "lower_end.len() > 0 && !precedes(upper_start, lower_end)",
+          "replace": "lower_end.len() > 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/key_walk.rs",
+          "function": "disjoint",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "key_past_range": {
+      "defect": "Admit a reported key past the end of its range.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/key_walk.rs",
+          "find": "precedes(key, start) || (end.len() > 0 && !precedes(key, end))",
+          "replace": "precedes(key, start)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/key_walk.rs",
+          "function": "reports",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "repeated_key": {
+      "defect": "Admit a repeated key in a reverse walk.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/key_walk.rs",
+          "find": "if reverse { precedes(key, at) }",
+          "replace": "if reverse { !precedes(at, key) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/key_walk.rs",
+          "function": "reports",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "frontier_key_unsettled": {
+      "defect": "Leave a staged row at the frontier key of a reverse page to no page.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/key_walk.rs",
+          "find": "if reverse { !precedes(key, frontier) }",
+          "replace": "if reverse { precedes(frontier, key) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/key_walk.rs",
+          "function": "settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "later_slices_lost": {
+      "defect": "Resume a forward page past the later valid slices of its last key.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/key_walk.rs",
+          "find": "if reverse == again {",
+          "replace": "if reverse {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/key_walk.rs",
+          "function": "after",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "page_tie_settles": {
+      "defect": "Settle a key that ties an unread page's stored prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/key_bound.rs",
+          "find": "lex::compare(prefix, min) }, Ordering::Less)",
+          "replace": "lex::compare(prefix, min) }, Ordering::Less | Ordering::Equal)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/key_bound.rs",
+          "function": "settles",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unbounded_page_ignored": {
+      "defect": "Settle a key while a page without bounds is unread.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/key_bound.rs",
+          "find": "Some(None) => false,",
+          "replace": "Some(None) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/key_bound.rs",
+          "function": "settles",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "live_tie_settles": {
+      "defect": "Settle a key a live run still names.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/key_bound.rs",
+          "find": "lex::compare(key, at) }, Ordering::Less)",
+          "replace": "lex::compare(key, at) }, Ordering::Less | Ordering::Equal)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/key_bound.rs",
+          "function": "settles",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reverse_pages_ascend": {
+      "defect": "Read the pages of a reverse walk from the lowest.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/key_bound.rs",
+          "find": "lex::compare(right_max, left_max)",
+          "replace": "lex::compare(left_max, right_max)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/key_bound.rs",
+          "function": "page_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -59,28 +59,13 @@ impl KeySeek<'_> {
         keys.is_none_or(|(min, max)| rtdb_format::metadata::byte_bounds_meet((min.as_slice(), max.as_slice()), lo, hi))
     }
 
-    /// Pages in the order the walk reads them: those without bounds first, then by the bound the walk approaches from.
-    pub(super) fn page_order(&self, left: Option<&(Vec<u8>, Vec<u8>)>, right: Option<&(Vec<u8>, Vec<u8>)>) -> std::cmp::Ordering {
-        match (left, right) {
-            (None, None) => std::cmp::Ordering::Equal,
-            (None, Some(_)) => std::cmp::Ordering::Less,
-            (Some(_), None) => std::cmp::Ordering::Greater,
-            (Some((left_min, left_max)), Some((right_min, right_max))) =>
-                if self.reverse { right_max.cmp(left_max) } else { left_min.cmp(right_min) },
-        }
-    }
-
     /// Recompute after each nomination. Equal live keys and equal truncated
     /// page bounds can still change the history at the boundary.
     pub(super) fn settled_prefix(
         &self, candidates: &BTreeSet<(Vec<u8>, Iid)>, room: usize,
         following: Option<Option<&(Vec<u8>, Vec<u8>)>>, next_live: Option<&[u8]>,
     ) -> usize {
-        let settled = |(key, _): &&(Vec<u8>, Iid)| {
-            self.settled(key, following) && next_live.is_none_or(|live| {
-                if self.reverse { &key[1..] > live } else { &key[1..] < live }
-            })
-        };
+        let settled = |(key, _): &&(Vec<u8>, Iid)| self.settled(key, following, next_live);
         if self.reverse {
             candidates.iter().rev().take(room).take_while(settled).count()
         } else {
@@ -88,20 +73,19 @@ impl KeySeek<'_> {
         }
     }
 
-    /// Whether no page from `following` on can hold a key at or before the typed `key` in the walk's direction.
-    /// Page bounds are prefixes of payloads, so they are compared against the key payload's own prefix; a range across
-    /// types settles nothing before its last page.
-    pub(super) fn settled(&self, key: &[u8], following: Option<Option<&(Vec<u8>, Vec<u8>)>>) -> bool {
-        if self.payload().is_none() { return following.is_none(); }
-        let payload = key.get(1..).unwrap_or_default();
-        let key = &payload[..payload.len().min(rtdb_format::metadata::BYTE_BOUND_PREFIX)];
-        match following {
-            None => true,
-            Some(None) => false,
-            Some(Some((min, max))) => if self.reverse { max.as_slice() < key } else { min.as_slice() > key },
-        }
+    /// Whether no page from `following` on and no live key from `next_live` on can hold a key at or before the typed
+    /// `key` in the walk's direction. A range across types settles nothing before its last page: page bounds hold
+    /// payloads, which do not order it.
+    pub(super) fn settled(
+        &self, key: &[u8], following: Option<Option<&(Vec<u8>, Vec<u8>)>>, next_live: Option<&[u8]>,
+    ) -> bool {
+        let ordered = self.payload().is_some();
+        let following = following.map(|page| page.filter(|_| ordered).map(slices));
+        rtdb_format::key_bound::settles(self.reverse, key.get(1..).unwrap_or_default(), following, next_live)
     }
 }
+
+pub(super) fn slices((min, max): &(Vec<u8>, Vec<u8>)) -> (&[u8], &[u8]) { (min.as_slice(), max.as_slice()) }
 
 pub(super) fn next_live_key<'a>(
     runs: &mut [std::iter::Peekable<impl Iterator<Item = (&'a [u8], Iid)>>], reverse: bool,

@@ -4627,7 +4627,7 @@ class TransactionShellTests(ShellCase):
     def test_primary_row_page_stops_after_the_window_in_both_sources(self):
         for law, original, replacement in (
             ("primary Rows seek a bounded window after the storage key",
-             "else { seek::after_row(key) }", "else { key.to_vec() }"),
+             "key, valid_start.is_some());", "key, true);"),
             ("primary Rows seek a bounded window after the storage key",
              "ranges(query, source.reads_point_cells(&defined.def.table.table_ref()), destinations, physical_after, reverse)",
              "ranges(query, source.reads_point_cells(&defined.def.table.table_ref()), destinations, None, reverse)"),

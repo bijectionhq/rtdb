@@ -2162,6 +2162,27 @@ The host must start with no position, echo each returned position and wait for c
 The correspondence of the held count to the canonical list, primary key encoding, scope and erasure checks, staged overlay, version opening, projection and budget charging are still caller obligations.
 The numerical links do not translate callback contracts or the ordering relation.
 
+## Primary page completeness
+
+The `primary_walk` harness mounts the shared [byte order](../../rust/crates/value/src/lex.rs), [primary order](../../rust/crates/typed/src/primary_order.rs), `rtdb-typed`'s [walk decisions](../../rust/crates/typed/src/key_walk.rs) and `rtdb-format`'s [key bounds](../../rust/crates/format/src/key_bound.rs).
+It serves the completeness half of `ReferenceAnswer` for a point read and a primary row page.
+
+| Law | Statement | Production |
+| --- | --- | --- |
+| `ranges_apart_order_their_keys`, `neighbours_apart_are_all_apart` | Checking neighbouring ranges orders every key of the walk. | `PrimaryWalk::new`, `disjoint`, `open` |
+| `a_walk_misses_nothing` | Every stored key of the selection up to the frontier was observed, and every stored key once no range is left. | `PrimaryWalk::observe`, `reports`; staged rows by `settled` |
+| `a_settled_key_precedes_both_layers` | Every key an unread page may hold, and every live key left, comes strictly after a settled key. | `KeySeek::settled`, `settles`, `page_order` |
+| `a_point_range_holds_its_key_alone` | A point range selects one key, even where another id extends it. | `seek::after_row` |
+| `a_later_slice_is_in_an_owed_key` | A continuation's ranges hold every slice after its cursor. | `after` |
+| `some_page_delivers_each_slice`, `no_two_pages_deliver_a_slice` | A finished chain of pages delivers each slice once. | `primary_cmp` |
+
+`a_walk_misses_nothing` takes the source's report as its premise, and `a_settled_key_precedes_both_layers` supports it for one step of the seek.
+No law yet composes the steps of the seek loop into that report, so the two are joined by reading [the loop](../../rust/crates/fold-persisted/src/persisted/read_set/reader.rs), not by proof.
+The exact point route resolves a derived IID and does not call `settles`.
+`RTDB.Read.VisibleWindow.primary_at_closure` and `RTDB.Query.RangeObservation.continuation_eq` state the matching facts about resolved histories and continuations in Lean. No mechanized link connects them to these laws.
+The other premises are listed under [answer completeness](../../dev/architecture/read.md#answer-completeness).
+The harness and its controls have not been executed.
+
 ## Ordered page selection
 
 The `ordered_selection` harness mounts the shared [byte order](../../rust/crates/value/src/lex.rs) and `rtdb-typed`'s [selection step](../../rust/crates/typed/src/ordered_merge/selection.rs).

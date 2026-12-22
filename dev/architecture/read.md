@@ -294,7 +294,8 @@ Typed live relations and their unit posting relations maintain an ordered binary
 An ordered binary seek merges its live key ranges with candidate file bounds and stops at its requested limit.
 Unlimited seeks resolve settled histories in bounded batches.
 It omits a history page when its sealed system-time bound is strictly older than the terminating version of every nominated IID the page could contain.
-The IID and temporal bounds apply to key history resolution, and the seek still uses key bounds to determine which pages can nominate an additional row.
+The IID, place and system-time bounds apply to key history resolution, and a page outside the valid-time window is still read there, because its versions end or start the slices the window shows.
+The seek still uses key bounds to determine which pages can nominate an additional row.
 A bounded binary row window uses the snapshot's live key directory and the same authenticated file bounds for forward storage-key seeks.
 Every nominated identity counts against the window, including one with no surviving version at the cut.
 Exact binary point seeks on typed tables derive their physical IID, prune non-matching tries and leaf pages via IID bounds and authenticated per-leaf membership blocks, and resolve directly from history pages newest-first across runs without decoding a nomination pass.
@@ -1087,6 +1088,65 @@ A `SealedRead` answers 1 to 64 typed queries at one exact cut of a terminally se
 The evidence route receives the admitted database and typed queries, and opens their authenticated section cursors under the captured head.
 `erase_status` answers whether the erase a typed submit recorded is purged: once the database's erase job covered its position, and otherwise pending with its legal deadline.
 
+
+## Answer completeness
+
+Every guarantee about a read needs its answer to be exactly the rows its predicate selects at its cut.
+Extra rows are the easy half: a caller can test each returned row, and Bijection's Store already does.
+A missing row leaves nothing to test.
+
+Bijection issues typed queries only: row pages (`Rows`, `PrimaryRows`, `UnitRows`), counts and totals, series, and text, vector and spatial searches.
+It issues no SQL.
+A point read is a row page whose range holds one key.
+
+### Options
+
+Line counts are production lines read from source.
+Estimates are marked.
+
+| | (a) Answer checker | (b) Narrow core | (c) Prove the operators |
+| --- | --- | --- | --- |
+| What is verified | A second pass that recomputes the keys of the answer's range | The decisions that say which keys are settled, which ranges are drained and what a page still owes | The row paths as they stand |
+| Lines under contract | About 600 for the checker, estimated, and the merge of (b) again inside it | About 1,500 for row pages, estimated, of which about 1,100 now have contracts | About 2,700 for the primary page alone, estimated, much of it async code that Verus cannot mount |
+| Added work per read | One more pass over the keys and version headers of the range, with no new fetch while the pages are cached | None in I/O; key comparisons in the settle and frontier decisions run byte by byte in the verified order instead of `memcmp` | None |
+| Authorization | Repeats the visibility decision for each candidate | Runs after the walk: a hidden winner still settles its key | Same as (b) |
+| Erased rows | Needs the same mask at the same cut | A hidden version still nominates or settles its key, and is dropped later | Same as (b) |
+| Valid time | Repeats the slice computation | The cursor keeps its key for the later slices, and the row test splits them | Same as (b) |
+| Staged writes | Must be given the same staged map | Clipped at the settled frontier | Same as (b) |
+| Pagination | Checks one page and must still trust the chain | The chain law covers every page | Same as (b) |
+
+Three cheap completeness proofs were considered for the checker, and none works alone.
+
+- A fence that names each key's successor makes an insert rewrite its predecessor, and immutable runs cannot carry a fence across runs.
+- A stored count per range counts keys, but an answer counts versions visible to one reader at one cut, valid time and erasure state.
+- Page bounds show that a page can hold nothing before a key. That is cheap and already authenticated, and using it across several runs and the live tail is the merge of (b).
+
+So a checker without a second pass is (b) under another name, and a checker with one doubles key work and still trusts the page inventory.
+
+### Recommendation
+
+Take (b).
+Row pages go through one walk, and the engine behind it only has to report keys in order and say when it is drained.
+The typed page and the Arrow page already share this walk.
+Leave SQL, joins, search and statistics outside the claim until each has its own argument.
+
+### The first slice
+
+[`key_walk`](../../rust/crates/typed/src/key_walk.rs) decides which ranges may follow each other, which key a source may report next, which staged rows a page includes and what a continuation still owes.
+[`key_bound`](../../rust/crates/format/src/key_bound.rs) decides when a key is settled across unread persisted pages and live keys, and the order in which pages are read.
+Production calls both.
+The laws are listed under [primary page completeness](../../verification/rtdb/TRACE.md#primary-page-completeness).
+
+What the claim still takes on trust:
+
+- the page inventory of the cut is whole, and each page's bounds enclose its keys;
+- a live run yields its keys in order, and the shell passes the first unread page and the least live key;
+- an exact point read does not use the settle decision: it derives the row's IID and relies on IID bounds and membership blocks;
+- resolving a key gives its visible slices at the cut;
+- a page decodes to what was written, and the residual predicate means what Lean says it means.
+
+A full second pass over the keys remains possible as a sampled audit.
+It is not built and no production read runs one.
 
 ## Read consistency
 
