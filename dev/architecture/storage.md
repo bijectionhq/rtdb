@@ -300,15 +300,19 @@ A sibling output with the same unit has its own scope, so a compartment label al
   A node that was running when its region was cut off answers for at most 30 seconds after it last reached the witness (`OBSERVATION_LIVES`), and an answer it released then may still be on its way for the 30 seconds of its delivery window.
   The check stands where every read is admitted and again where every answer that can hold a row is released (`WriterHandle::read_masks`). Replies that name positions, routes and leases but no row are not refused.
   This makes a healthy region depend on the witness. Its writes already stop at the first failed witness read. Its reads now stop too, 30 seconds later (`rtdb/region-unwitnessed`), and no new node starts until the witness answers. That needs the loss of the witness table for this region: either DynamoDB fails here, or this region is cut off from both others.
-- The old region still holds rows that the replacement erases later, under live keys. `inherit_birth` records that region for the whole fork family before the family's first birth here, and `replaced_region` reads it for every member.
-  `rtdb_erasure` `settlement/source_region.rs` then keeps each erase of the family pending. Once this storage domain owes nothing, the status names the region with the time of the certified cut (`ErasePending.replica_unavailable` on the wire).
+- The old region still holds rows that the replacement erases later, under live keys. `inherit_birth` records the lost Cell, its region and the declared loss for the whole fork family before the family's first birth here, and `replaced_regions` reads the list for every member.
+  `rtdb_erasure` `settlement/source_region.rs` then keeps each erase of the family pending. Once this storage domain owes nothing, the status names each such region with the time of the certified cut (`ErasePending.replica_unavailable` on the wire).
+  An erase of a row that was written only after the import waits as well. The source may have acknowledged commits above the certified cut, and the replacement cannot know what they wrote.
+- That wait ends when an operator states that everything the lost Cell stored is destroyed: its objects, its recovery images in every region, its log on the keepers and the keys of each.
+  `rtdb destroyed-region` gives Control the statement for one declared loss. Control signs it, and the designated recovery node records it once for the storage domain (`record_region_destruction`). It covers every family that the loss brought here, for good.
+  This is also the only discharge of a region that returned. Its writer is retired for good, so it can accept no erase from the replacement.
+  RTDB cannot check the statement, and a false one makes erase receipts false. So each receipt names the lost Cell and the digest of the signed statement (`PurgeReceipt.lost_regions`), and is never dated before the statement was recorded.
+- A second loss forgets nothing. The certified image carries the lost regions of its own source, and the import adds the source to them. Each needs its own statement, also one that the source had already recorded: the image does not carry statements.
 
 Not built, and each blocks the activation of regional recovery:
 
-- Nothing ends that pending state. It needs a signed receipt of an operator who destroyed the source's key replica and buckets, or the source's own collector discharging the erase once its region answers. There is no such request, record or check, and the replacement's erase is never sent to the source.
 - The birth root of a replacement asks for no masking mark, unlike every other root, and the certificate does not state how far the source's mark had come.
   So the newest erase of the image may never have been published to the source's descendants, and nobody publishes it after the import. Either the certificate states the mark and the image is refused above it, or the birth owes that erase.
-- An image does not carry the region that its own source was imported from. After a second loss the status names the last region only.
 
 ### What a rebuilt cell receives
 

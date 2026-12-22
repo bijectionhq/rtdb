@@ -1,5 +1,5 @@
 {
-  "summary": "When an erase is purged: every line settled in this storage domain, and the family not imported from a lost region, whose copies no pass here reads (RTDB Erase.ReplacedRegion).",
+  "summary": "When an erase is purged: every line settled in this storage domain, and no lost region the family was imported from without a statement that its storage is destroyed (RTDB Erase.ReplacedRegion).",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -11,9 +11,9 @@
   ],
   "required_functions": {
     "proof::source_region::purge_standing": "rust/crates/erasure/src/settlement/source_region.rs",
-    "proof::laws::an_imported_family_is_never_purged_here": "verification/verus/source_region/laws.rs",
+    "proof::laws::an_imported_family_waits_for_a_statement": "verification/verus/source_region/laws.rs",
     "proof::laws::a_region_is_named_only_after_everything_here_settled": "verification/verus/source_region/laws.rs",
-    "proof::laws::a_local_family_is_purged_by_its_receipt": "verification/verus/source_region/laws.rs"
+    "proof::laws::a_family_no_region_holds_is_purged_by_its_receipt": "verification/verus/source_region/laws.rs"
   },
   "controls": {
     "the_lost_region_is_forgotten": {
@@ -21,8 +21,8 @@
       "mutate": [
         {
           "file": "rust/crates/erasure/src/settlement/source_region.rs",
-          "find": "    } else if replaced {\n        PurgeStanding::SourceOutstanding",
-          "replace": "    } else if replaced {\n        PurgeStanding::Purged"
+          "find": "    } else if region_outstanding {\n        PurgeStanding::SourceOutstanding",
+          "replace": "    } else if region_outstanding {\n        PurgeStanding::Purged"
         }
       ],
       "expect": [
@@ -39,7 +39,7 @@
         {
           "file": "rust/crates/erasure/src/settlement/source_region.rs",
           "find": "    if !settled_here {\n        PurgeStanding::Owed",
-          "replace": "    if !settled_here && !replaced {\n        PurgeStanding::Owed"
+          "replace": "    if !settled_here && !region_outstanding {\n        PurgeStanding::Owed"
         }
       ],
       "expect": [

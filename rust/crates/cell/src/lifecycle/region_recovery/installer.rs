@@ -17,6 +17,7 @@ use rtdb_history::lineage::ForkPoint;
 use rtdb_keys::family_head::recovery::{
     cell::{CellRecoveryView, DeclaredLossBirth, VerifiedCellCut},
     image::{CertifiedImage, ImageBinding},
+    replaced::ReplacedRegion,
 };
 use rtdb_keys::keyrings::LineageKey;
 use rtdb_store::register::{CasOutcome, Register, RegisterKey, RegisterStore, Tagged};
@@ -42,8 +43,8 @@ pub trait ReplacementHistory: Send + Sync {
 /// One birth in the designated recovery node's storage plane.
 pub struct ReplacementBirth<'a> {
     pub source: Uuid,
-    /// The region of the certified Cell manifest, whose own copies of the family no pass of this Cell can reach.
-    pub source_region: &'a str,
+    /// The lost Cell, whose own copies of the family no pass of this Cell can reach.
+    pub lost: &'a ReplacedRegion,
     pub replacement: Uuid,
     /// The certified logical cut of the lost database, which the replacement's history begins from.
     pub point: ForkPoint,
@@ -204,6 +205,10 @@ pub struct RegionalReplacementInstaller {
 impl RegionalReplacementInstaller {
     pub fn new(imports: RegionImports, history: Arc<dyn ReplacementHistory>, signer: Arc<dyn Signer>) -> Self {
         Self { imports, history, signer }
+    }
+
+    pub(super) fn control_signer(&self) -> &dyn Signer {
+        self.signer.as_ref()
     }
 
     pub(super) fn control_key(&self) -> &rtdb_crypto::PublicKey {

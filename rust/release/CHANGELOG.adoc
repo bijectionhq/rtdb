@@ -22,6 +22,10 @@ An opener computes the digest with `Audience::digest`, whose signature is unchan
 `complete_through_us` covers the databases that the request resumed and those named in the first `named_in_pages` pages of the subscription.
 It says nothing about another database, and it is about when a change was acknowledged: a later page can carry an older commit time.
 
+* `PurgeReceipt.lost_regions` (field 19) is new and part of the sealed content.
+It names each lost region whose copies an erase waited for, with the digest of the signed statement that ended the wait.
+`rtdb destroyed-region` records that statement (`Operator.RecordDestroyedRegion`).
+
 === Groups of floats in native typed reads
 
 A native typed read keeps `-0` and `+0` as two groups and two distinct values, with `-0` first, and takes every NaN as one value above `+inf`.

@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use bytes::Bytes;
 use proto::purge_receipt::{DurableSettlement as WireSettlement, MemberSettlement, member_settlement::Discharge};
 use rtdb_index::kept_total::KeptTotalIdentity;
-use rtdb_typed::purge::{DurableSettlement, FramesHeld, LogHold, MemberDischarge, PurgeEvidence, PurgeOutcome, Retirement, StoreSurface, SurfaceLine, SurfaceState};
+use rtdb_typed::purge::{DestroyedLostRegion, DurableSettlement, FramesHeld, LogHold, MemberDischarge, PurgeEvidence, PurgeOutcome, Retirement, StoreSurface, SurfaceLine, SurfaceState};
 use rtdb_value::{coord::{Cut, DatabaseId, TimedCut}, id::TableRef, timestamp::Timestamp};
 use tonic::Status;
 
@@ -83,6 +83,13 @@ pub fn to_wire(outcome: &PurgeOutcome) -> proto::PurgeReceipt {
             reason: hold_reason(hold.held) as i32,
             since_micros: hold.since.map(|at| at.0),
         }).collect(),
+        lost_regions: evidence.lost_regions.iter().map(|lost| proto::purge_receipt::LostRegion {
+            cell: lost.cell.clone(),
+            region: lost.region.clone(),
+            loss_operation_id: Bytes::copy_from_slice(&lost.loss),
+            recorded_micros: lost.recorded_at.0,
+            statement_digest: Bytes::copy_from_slice(&lost.statement),
+        }).collect(),
     }
 }
 
@@ -148,6 +155,13 @@ pub fn from_wire(receipt: &proto::PurgeReceipt) -> Result<PurgeOutcome, Status> 
         return Err(invalid());
     }
     let log_holds = log_holds_from_wire(&receipt.log_holds, &surfaces, &databases)?;
+    let lost_regions = receipt.lost_regions.iter().map(|lost| Ok(DestroyedLostRegion {
+        cell: lost.cell.clone(),
+        region: lost.region.clone(),
+        loss: lost.loss_operation_id.as_ref().try_into().map_err(|_| invalid())?,
+        recorded_at: Timestamp(lost.recorded_micros),
+        statement: lost.statement_digest.as_ref().try_into().map_err(|_| invalid())?,
+    })).collect::<Result<Vec<_>, Status>>()?;
     let kept_totals = receipt.kept_totals.iter().map(|total| {
         let table = total.table.as_ref().ok_or_else(invalid)?;
         Ok(KeptTotalIdentity {
@@ -175,6 +189,7 @@ pub fn from_wire(receipt: &proto::PurgeReceipt) -> Result<PurgeOutcome, Status> 
             kept_totals,
             durable_settlement,
             log_holds,
+            lost_regions,
             family_mask_digest: if receipt.family_mask_digest.is_empty() { None } else {
                 Some(receipt.family_mask_digest.as_ref().try_into().map_err(|_| invalid())?)
             },
@@ -190,6 +205,7 @@ pub fn from_wire(receipt: &proto::PurgeReceipt) -> Result<PurgeOutcome, Status> 
     };
     if !outcome.evidence.well_formed() || outcome.observed < outcome.erased.system_time
         || outcome.evidence.surfaces.iter().any(|line| line.settled.is_some_and(|at| at > outcome.observed))
+        || outcome.evidence.lost_regions.iter().any(|lost| lost.recorded_at > outcome.observed)
     {
         return Err(invalid());
     }
@@ -408,6 +424,9 @@ mod tests {
             }].into(),
             family_mask_digest: Some([8; 32]),
             log_holds: Vec::new(),
+            lost_regions: vec![DestroyedLostRegion {
+                cell: "east-cell".into(), region: "east".into(), loss: [4; 16], recorded_at: Timestamp(880), statement: [6; 32],
+            }],
             retired: Some(Retirement { floor: 16, digest: [9; 32] }),
             durable_settlement: Some(DurableSettlement {
                 members: [
@@ -428,6 +447,12 @@ mod tests {
         let receipt = to_wire(&outcome);
         assert_eq!(from_wire(&receipt).unwrap(), outcome);
         assert_eq!(outcome.evidence.record_at(), None);
+        let mut twice = receipt.clone();
+        twice.lost_regions.push(receipt.lost_regions[0].clone());
+        assert!(from_wire(&twice).is_err(), "one loss is named once");
+        let mut undated = receipt.clone();
+        undated.lost_regions[0].recorded_micros = 901;
+        assert!(from_wire(&undated).is_err(), "a receipt is not dated before the region was stated destroyed");
         let mut stripped = receipt.clone();
         stripped.durable_settlement = None;
         assert!(from_wire(&stripped).is_err());

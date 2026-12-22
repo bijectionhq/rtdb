@@ -3488,6 +3488,22 @@ class ControlPlaneShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_an_erase_waits_for_every_lost_region(self):
+        shell = "lost-regions"
+        for law, original, mutants in (
+            ("an import records the regions its image carries and then the lost source",
+             "image.base().replaced.followed_by((*lost).clone())?", ("ReplacedRegions::default().followed_by((*lost).clone())?",)),
+            ("an image carries every region its source was imported from",
+             "            replaced,\n        };", ("            replaced: Default::default(),\n        };",)),
+            ("a lost region without its own statement stays outstanding",
+             "None => regions.outstanding.push(lost.clone()),", ("None => {}",)),
+            ("a purge waits for every outstanding region and its receipt names the destroyed ones",
+             "purge_standing(settled.is_some(), !lost.outstanding.is_empty())", ("purge_standing(settled.is_some(), false)",)),
+            ("a destruction record covers the Cell and loss it names and no other",
+             "if named.loss != lost.loss() || named.source_cell != lost.cell() { return Err(malformed()); }", ("",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_seat_failover_chooses_from_pool_membership_by_rendezvous(self):
         shell = "seat-candidates"
         for law, original, mutants in (

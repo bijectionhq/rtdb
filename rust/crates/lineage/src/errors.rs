@@ -12,4 +12,5 @@ pub const LINEAGE_MANIFEST: Code = Code::new("rtdb/lineage-manifest", Kind::Faul
 pub const LINEAGE_MANIFEST_FORMAT: Code = Code::new("rtdb/lineage-manifest-format", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const LINEAGE_UNLINKED: Code = Code::new("rtdb/lineage-unlinked", Kind::Fault(FaultKind::Internal));
 pub const LINEAGE_UNRESOLVED: Code = Code::new("rtdb/lineage-unresolved", Kind::Incorrect(IncorrectKind::Invalid));
+pub const LOST_REGION_UNKNOWN: Code = Code::new("rtdb/lost-region-unknown", Kind::Incorrect(IncorrectKind::Invalid));
 pub const HOLD_GATED: Code = Code::new("rtdb/hold-gated", Kind::Conflict(ConflictKind::HoldGated));

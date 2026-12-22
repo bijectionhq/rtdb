@@ -205,6 +205,18 @@ message PurgeReceipt {
     // Absent where no review did.
     optional sint64 since_micros = 3;
   }
+  message LostRegion {
+    // The lost cell and its region.
+    string cell = 1;
+    string region = 2;
+    // Exactly 16 bytes, the operation of the declared loss.
+    bytes loss_operation_id = 3;
+    // When this cell recorded that everything the lost cell stored is destroyed.
+    // The receipt is never dated before it.
+    sint64 recorded_micros = 4;
+    // Exactly 32 bytes, the SHA-256 of the signed operator statement.
+    bytes statement_digest = 5;
+  }
   bytes erasure = 1;
   // The commit that masked the units, at the fork-family root.
   Cut erased = 2;
@@ -231,8 +243,8 @@ message PurgeReceipt {
   // The pool signer's COSE_Sign1 seal, domain "rtdb.data.v1/purge-receipt/v1",
   // over CBOR [activation, cell, pool, digest], where digest is the SHA-256 of
   // the receipt's canonical content: every field but this one, in field order
-  // (rtdb_adapter_api::evidence::purge::receipt_digest). An empty kept_totals list
-  // or log_holds list and absent durable_settlement, family_mask_digest or retired contribute no bytes to that content. Empty when the call was not
+  // (rtdb_adapter_api::evidence::purge::receipt_digest). An empty kept_totals, log_holds or
+  // lost_regions list and absent durable_settlement, family_mask_digest or retired contribute no bytes to that content. Empty when the call was not
   // admitted under a capability, whose deployment has no pool signer.
   bytes seal = 13;
   // Distinct totals that kept erased contributions, in owner and projection order.
@@ -247,6 +259,10 @@ message PurgeReceipt {
   // What still holds the log surface's line, in database order, at most one
   // entry per database. Empty unless that line is pending.
   repeated LogHold log_holds = 18;
+  // The lost regions the issuer's fork family was imported from, oldest first.
+  // The purge rests on one operator statement for each: this cell has no
+  // evidence of its own about their storage.
+  repeated LostRegion lost_regions = 19;
 }
 
 // Masked at erased; the physical purge is still owed, aimed at target_micros
@@ -267,7 +283,8 @@ message ErasePending {
   // restore-chain incarnations. Read admission obeys this mask. Purge is
   // reported separately by a PurgeReceipt naming the covered databases.
   bool family_masked = 4;
-  // The available Replica regions have settled and the listed regions remain unavailable.
+  // This cell owes nothing any more, and the listed regions still hold copies: lost regions the fork family was
+  // imported from, whose storage no operator has stated destroyed.
   ReplicaUnavailable replica_unavailable = 5;
   // The committed cut this status was read at, and who read it.
   AnswerEvidence evidence = 6;

@@ -22,6 +22,7 @@ pub mod cell;
 pub mod family_state;
 pub mod custody;
 pub mod image;
+pub mod replaced;
 mod cose;
 
 const BUCKET: &str = "rtdb.recovery-bucket/v2";

@@ -118,6 +118,7 @@ async fn run(arguments: Vec<String>) -> Result<()> {
         }
         "due-signing-key" => due_signing_key(&arguments, &effects).await,
         "destroyed-keeper-store" => destroyed_keeper_store(&arguments, &effects).await,
+        "destroyed-region" => destroyed_region(&arguments, &effects).await,
         "bind-pool-domain" => providers::bind_pool_domain(
             &arguments.config()?.deployment, arguments.required("pool")?, &effects,
         ).await,
@@ -324,6 +325,22 @@ async fn destroyed_keeper_store(arguments: &Arguments, effects: &rtdb_effects::E
     let bound = providers::Bound::open(&config.deployment, effects.clone()).await?;
     rtdb_cell_records::records::ControlRecords::new(providers::register_store(&bound).await?)
         .record_destroyed_keeper_store(&cell, &destroyed).await
+}
+
+/// `destroyed-region`: has Control sign and record that everything a lost cell stored is destroyed. Prints the statement
+/// that stands, which can be an earlier one.
+async fn destroyed_region(arguments: &Arguments, effects: &rtdb_effects::Effects) -> Result<()> {
+    let recorded = operator_dialer(arguments, effects).await?.record_destroyed_region(arguments.required("control")?,
+        rtdb_adapter_api::operator::v1::RecordDestroyedRegionRequest {
+            database_id: parse_db_id(arguments.required("db-id")?)?.0.to_vec(),
+            source_cell: arguments.required("lost-cell")?.to_owned(),
+            loss_operation_id: parse_db_id(arguments.required("loss")?).map_err(|_| usage("--loss must be a UUID".into()))?.0.to_vec(),
+            statement: arguments.required("statement")?.to_owned(),
+        }).await?;
+    print(&serde_json::json!({
+        "lost_cell": recorded.source_cell, "loss": arguments.required("loss")?, "recorded_by": recorded.replacement_cell,
+        "statement": recorded.statement, "recorded_micros": recorded.recorded_micros,
+    }))
 }
 
 /// `--ready-file`, an absolute path, for a local cell's process only.

@@ -117,6 +117,7 @@ mod tests {
         Bucket, Generation, Object, RecoveryImage, RecoveryImageBuilder, RegionalKey,
         image::{CertifiedImage, CertifiedImageBuilder, FounderBound, ImageAccess, ImageBase, ImageBirth, ImageClass},
     };
+    use rtdb_keys::family_head::recovery::replaced::{ReplacedRegion, ReplacedRegions};
     use rtdb_keys::keyrings::LineageKey;
     use rtdb_value::timestamp::Timestamp;
     use rtdb_writer::{DatabaseOpener, WriterHandle};
@@ -165,6 +166,7 @@ mod tests {
             birth: ImageBirth { realm: CellName::try_from("source".to_owned()).unwrap(), class: ImageClass::Data, access: ImageAccess::Open,
                 statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap() },
             founder: FounderBound::Declared(0),
+            replaced: Default::default(),
         }.encode().unwrap();
         let entry = |locator: String, first: u64, last: u64, plain: &[u8]| Object {
             locator, sha256: Sha256::digest(plain).into(), size: NonZeroU64::new(plain.len() as u64).unwrap(), first, last,
@@ -218,14 +220,15 @@ mod tests {
         let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
         let lineage = LineageKey::new(SOURCE, rtdb_keys::keyrings::Key32::new([6; 32]));
         cell.storage().units().keys().lineages().adopt_recovered(&lineage).await.unwrap();
-        let region = rtdb_lineage::lineage_secrets::ReplacedRegion::new("east", image.cut().1.system_time).unwrap();
-        rtdb_lineage::lineage_secrets::inherit_birth(cell.store().as_ref(), REPLACEMENT, SOURCE, &region).await.unwrap();
+        let lost = ReplacedRegion::new("source", Uuid::from_u128(0xe1), "east", image.cut().1.system_time).unwrap();
+        let regions = ReplacedRegions::default().followed_by(lost.clone()).unwrap();
+        rtdb_lineage::lineage_secrets::inherit_birth(cell.store().as_ref(), REPLACEMENT, SOURCE, &regions).await.unwrap();
         let roots = ImportedRoots::new(Cell::new("cell"), Arc::new(Databases {
             opener: cell.storage().clone(), collection: Arc::clone(cell.collection()), jobs: Arc::clone(cell.logs().jobs()),
         }), cell.logs().observer_pool());
         let binding = image.binding([9; 32]);
         let birth = |replacement| ReplacementBirth {
-            source: SOURCE, source_region: "east", replacement, point: ForkPoint { cut: image.cut().1, filter: None }, binding,
+            source: SOURCE, lost: &lost, replacement, point: ForkPoint { cut: image.cut().1, filter: None }, binding,
             image: &image, lineage: &lineage,
         };
 

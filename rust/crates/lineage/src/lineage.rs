@@ -2262,7 +2262,8 @@ mod tests {
     /// succeeds a loss shows that the erases of the lost database are its own.
     #[tokio::test]
     async fn a_successor_without_ancestors_whose_register_was_lost_is_refused_and_a_replacement_is_not() {
-        use crate::lineage_secrets::{ReplacedRegion, inherit_birth, write_birth};
+        use crate::lineage_secrets::{inherit_birth, write_birth};
+        use rtdb_keys::family_head::recovery::replaced::{ReplacedRegion, ReplacedRegions};
 
         let [lost, successor, fork, replacement, abroad] = [1, 2, 3, 4, 5].map(Uuid::from_u128);
         let store = rtdb_unit_store::memory::units();
@@ -2285,7 +2286,8 @@ mod tests {
         assert!(exists(&store, successor).await.unwrap(), "a later child writes the register again, without the birth");
         refused(&store).await;
 
-        let region = ReplacedRegion::new("east", Timestamp(17)).unwrap();
+        let region = ReplacedRegion::new("east-cell", Uuid::from_u128(0xe1), "east", Timestamp(17)).unwrap();
+        let region = ReplacedRegions::default().followed_by(region).unwrap();
         inherit_birth(&store, replacement, abroad, &region).await.unwrap();
         let replacing = Descent::folded(Vec::new(), Some(Uuid::from_u128(6)));
         assert_eq!(chain_of(&store, replacement, replacing).await.unwrap(), [replacement], "its loss was declared in another Cell");

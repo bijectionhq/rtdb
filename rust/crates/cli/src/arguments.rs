@@ -23,6 +23,7 @@ Usage: rtdb --build-info\n\
        rtdb store-admission set OPERATOR --control ADDR --expected-generation N --revisions COMMIT[,COMMIT...]\n\
        rtdb due-signing-key --config FILE --cell CELL --pool POOL --version N\n\
        rtdb destroyed-keeper-store --config FILE --cell CELL --keeper UUID --store UUID --statement TEXT\n\
+       rtdb destroyed-region OPERATOR --control ADDR --db-id DATABASE --lost-cell CELL --loss UUID --statement TEXT\n\
        rtdb bind-pool-domain --config FILE --pool POOL\n\
        rtdb pool-domains --config FILE --pools POOL[,POOL...]\n\
        rtdb iam-policy cell|pool\n\n\
@@ -92,6 +93,10 @@ destroyed-keeper-store records for good that the store STORE of keeper KEEPER is
 is known. The cell then stops waiting for that store to confirm that it dropped its segments, and a dropped database may\n\
 be destroyed although only that store could still have served part of its log. It never covers a store the keeper opens\n\
 later, and a store that answers is never taken for destroyed. Run it with the operator's register grants.\n\
+destroyed-region records for good that everything the lost cell CELL stored is destroyed: its objects, its recovery\n\
+images in every region, its log on the keepers and the keys of each. DATABASE is a database of this cell whose family was\n\
+imported by the declared loss UUID. Every erase of a family imported by that loss waits for it, and RTDB cannot check it:\n\
+a false statement makes erase receipts false. Control signs it. A second loss needs a statement of its own.\n\
 bind-pool-domain creates the pool's permanent storage-domain binding from the deployment in FILE.\n\
 On AWS, run it under the home control role before deploying the pool.\n\
 pool-domains reads each requested pool's binding and prints the cell's node_pools Terraform input as JSON.\n\
@@ -127,6 +132,7 @@ impl Arguments {
             "store-admission set" => (&["control", "expected-generation", "revisions"], true),
             "due-signing-key" => (&["config", "cell", "pool", "version"], false),
             "destroyed-keeper-store" => (&["config", "cell", "keeper", "store", "statement"], false),
+            "destroyed-region" => (&["control", "db-id", "lost-cell", "loss", "statement"], true),
             "bind-pool-domain" => (&["config", "pool"], false),
             "pool-domains" => (&["config", "pools"], false),
             _ => return Err(usage(format!("Unknown command {command}"))),

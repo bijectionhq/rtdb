@@ -238,7 +238,7 @@ mod tests {
                     digest: [3; 32], settled: Some(Timestamp(80)),
                 } }).collect(),
                 key_posture: [4; 32], databases: vec![database], held: 0, audit: [5; 32],
-                kept_totals: Default::default(), family_mask_digest: Some([6; 32]), log_holds: Vec::new(), retired: None,
+                kept_totals: Default::default(), family_mask_digest: Some([6; 32]), log_holds: Vec::new(), lost_regions: Vec::new(), retired: None,
                 durable_settlement: Some(DurableSettlement {
                     members: [(database, MemberDischarge::CoveredThrough(position))].into(),
                     key_shredded_positions: [position].into(),

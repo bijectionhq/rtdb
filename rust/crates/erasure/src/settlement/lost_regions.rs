@@ -1,0 +1,36 @@
+//! What the lost regions of an imported fork family still owe its erases: each holds its own copies until an operator's
+//! signed statement that its storage is destroyed is on record here.
+
+use rtdb_lineage::lineage_secrets::{ReplacedRegion, region_destruction, replaced_regions};
+use rtdb_typed::purge::DestroyedLostRegion;
+use rtdb_unit_store::unit_store::UnitStore;
+use rtdb_value::error::Result;
+use sha2::{Digest, Sha256};
+use uuid::Uuid;
+
+/// Every lost region of one family, oldest first in each list. Both are empty for a family founded in this storage domain.
+#[derive(Debug, Default)]
+pub(crate) struct LostRegions {
+    pub(crate) outstanding: Vec<ReplacedRegion>,
+    pub(crate) destroyed: Vec<DestroyedLostRegion>,
+}
+
+impl LostRegions {
+    /// Read afresh, since a statement can be recorded at any time and is never withdrawn.
+    pub(crate) async fn read(store: &UnitStore, database: Uuid) -> Result<Self> {
+        let mut regions = Self::default();
+        for lost in replaced_regions(store, database).await?.iter() {
+            match region_destruction(store, lost).await? {
+                None => regions.outstanding.push(lost.clone()),
+                Some(recorded) => regions.destroyed.push(DestroyedLostRegion {
+                    cell: lost.cell().to_owned(),
+                    region: lost.region().to_owned(),
+                    loss: lost.loss().into_bytes(),
+                    recorded_at: recorded.recorded_at,
+                    statement: Sha256::digest(serde_json::to_vec(&recorded.statement).expect("a signed statement serializes")).into(),
+                }),
+            }
+        }
+        Ok(regions)
+    }
+}

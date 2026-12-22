@@ -89,6 +89,12 @@ impl OperatorDialer {
         Ok(())
     }
 
+    pub async fn record_destroyed_region(
+        &self, addr: &str, request: proto::RecordDestroyedRegionRequest,
+    ) -> rtdb_value::error::Result<proto::DestroyedRegion> {
+        self.client(addr).await?.record_destroyed_region(request).await.map(Response::into_inner).map_err(refusal)
+    }
+
     pub async fn read_store_admission(&self, addr: &str) -> rtdb_value::error::Result<proto::StoreAdmission> {
         self.client(addr).await?.read_store_admission(proto::ReadStoreAdmissionRequest {}).await
             .map(Response::into_inner).map_err(refusal)

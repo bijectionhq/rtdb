@@ -4,8 +4,10 @@
 //! An erase is pending until it is purged in every region and in every database it reached, and then purged with the
 //! receipt's evidence: the router retirements and kept totals it lists and the evidence of every member's purge.
 //! A durable staging hold has its own refusal; all other owed work leaves the erase pending.
-//! A family imported from a lost region stays pending and names that region ([`source_region`]).
+//! A family imported from a lost region stays pending and names that region ([`source_region`]) until an operator's signed
+//! statement that its storage is destroyed is on record.
 
+pub(crate) mod lost_regions;
 mod source_region;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -23,7 +25,7 @@ use rtdb_value::{
 };
 use uuid::Uuid;
 
-use self::source_region::{PurgeStanding, purge_standing};
+use self::{lost_regions::LostRegions, source_region::{PurgeStanding, purge_standing}};
 use crate::progress::{EraseEvidence, EraseProgressRecords, RewriteWork};
 use crate::receipt::{Discharge, FamilyReceipt, Owed, Position, settle};
 
@@ -95,7 +97,8 @@ impl<'a> ErasureRecords<'a> {
     /// The state of the committed erase at `erased`. It is purged only once every line of its receipt settled, and dated
     /// by the latest of them ([`rtdb_value::settle::record_at`]); until then it is pending.
     /// The erase's admission time and legal deadline are those its ledger entry recorded before the erase was acknowledged.
-    /// Of a family imported from a lost region it says pending and names the region once everything here is destroyed.
+    /// Of a family imported from lost regions it says pending and names each that is not stated destroyed, once everything
+    /// here is destroyed.
     /// `held` is the count of `sys.held` copies the erase's batch made, where that batch is still retained, and `backups`
     /// counts the history pins taken before a time.
     pub async fn state(
@@ -133,7 +136,7 @@ impl<'a> ErasureRecords<'a> {
             format!("review:{at:016x}:{}", rtdb_value::ordered_hex::hex_bytes(digest))
         }));
         let routers_at = record_at(routers.iter().map(|retirement| evidence.router_retired_at.get(retirement).copied().map(Timestamp)));
-        let evidence = PurgeFacts {
+        let mut evidence = PurgeFacts {
             erased, databases,
             held: held.unwrap_or(0), backups: backups(erased.system_time), pages: evidence.patched,
             derived: evidence.sketch_pages, sections: evidence.index_sections, settled: evidence.settled.map(Timestamp),
@@ -148,16 +151,21 @@ impl<'a> ErasureRecords<'a> {
         }.evidence();
         // The record that waits for its evidence: a line that is pending, or settled without a recorded time, keeps the
         // erase pending, and the receipt is dated by its latest line, never before one.
+        // A lost region stated destroyed is one more line of it, and every other one is outstanding.
+        let lost = LostRegions::read(self.store, self.issuer).await?;
+        evidence.lost_regions = lost.destroyed;
         let settled = evidence.record_at();
-        let replaced = rtdb_lineage::lineage_secrets::replaced_region(self.store, self.issuer).await?;
-        match (purge_standing(settled.is_some(), replaced.is_some()), settled) {
+        match (purge_standing(settled.is_some(), !lost.outstanding.is_empty()), settled) {
             (PurgeStanding::Purged, Some(observed)) => Ok(ErasureState::Purged { erased, observed, target, erase_by, evidence }),
             (standing, _) => {
-                let outstanding = replaced.filter(|_| standing == PurgeStanding::SourceOutstanding);
-                Ok(ErasureState::Pending {
-                    erased, target, erase_by, family_masked,
-                    replica_unavailable_regions: outstanding.map(|lost| (lost.region().to_owned(), lost.since())).into_iter().collect(),
-                })
+                let mut regions = BTreeMap::new();
+                if standing == PurgeStanding::SourceOutstanding {
+                    for lost in lost.outstanding {
+                        let since = regions.entry(lost.region().to_owned()).or_insert(lost.since());
+                        *since = lost.since().min(*since);
+                    }
+                }
+                Ok(ErasureState::Pending { erased, target, erase_by, family_masked, replica_unavailable_regions: regions })
             }
         }
     }

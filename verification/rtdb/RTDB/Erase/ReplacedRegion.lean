@@ -4,7 +4,8 @@ set_option autoImplicit false
 # RTDB.Erase.ReplacedRegion
 
 A replacement built after a region loss takes a fork family from the lost region. The family then has two sets of copies:
-those of this storage domain, and those the lost region kept. A receipt speaks of the first set alone.
+those of this storage domain, and those the lost region kept. A receipt speaks of the first set alone. After a second loss
+there are three.
 
 `purges` is the decision of `rtdb_erasure::settlement::source_region` (Verus area `source_region`, link area
 `source_region`). An erase that it purges has no copy left in any region
@@ -19,6 +20,8 @@ Premises and who discharges them:
 
 * `settled`: a receipt whose lines all settled leaves no copy here. The erase pass, its audit and the settlement of the
   keyrings discharge it (`RTDB.Erase.Physical`, and `Settlement::Purged` by call-site reading).
+* `truthful`: a region stated destroyed holds no copy. The operator who signs the statement discharges it. RTDB cannot check
+  it, and a false statement makes the receipt false (`a_false_statement_purges_a_held_row`).
 * `recorded`: only an import leaves copies in a region that is not this one. The import path is the one caller of
   `inherit_birth`, and every other birth joins a family of this storage domain (call-site reading).
 -/
@@ -55,6 +58,73 @@ theorem a_receipt_of_one_region_leaves_the_other :
         settledHere = true ∧ purges settledHere replaced = false ∧ holds .lost () :=
   ⟨fun region _ => match region with | .here => False | .lost => True, true, true,
     fun _ _ held => held, fun _ => rfl, rfl, rfl, trivial⟩
+
+/-! ## Several losses, and the statement that ends the wait for one of them
+
+`lineage_secrets::replaced_regions` is `recorded`, and `region_destruction` answers for each whether it is in `stated`. -/
+
+section Losses
+
+variable {Loss Copy : Type} [DecidableEq Loss]
+
+/-- Whether some recorded loss has no statement. -/
+def outstanding (recorded stated : List Loss) : Bool := recorded.any fun loss => !decide (loss ∈ stated)
+
+theorem outstanding_false_iff (recorded stated : List Loss) :
+    outstanding recorded stated = false ↔ ∀ loss ∈ recorded, loss ∈ stated := by
+  simp [outstanding, List.any_eq_false]
+
+/-- A purged erase has no copy here and none in any region the family was ever lost from. -/
+theorem a_purged_erase_has_no_copy_after_any_number_of_losses (here : Copy → Prop) (lost : Loss → Copy → Prop)
+    (settledHere : Bool) (recorded stated : List Loss)
+    (settled : settledHere = true → ∀ copy, ¬ here copy)
+    (named : ∀ loss copy, lost loss copy → loss ∈ recorded)
+    (truthful : ∀ loss ∈ stated, ∀ copy, ¬ lost loss copy)
+    (purged : purges settledHere (outstanding recorded stated) = true) :
+    (∀ copy, ¬ here copy) ∧ ∀ loss copy, ¬ lost loss copy := by
+  simp only [purges, Bool.and_eq_true, Bool.not_eq_true'] at purged
+  refine ⟨settled purged.1, fun loss copy held => ?_⟩
+  exact truthful loss ((outstanding_false_iff recorded stated).mp purged.2 loss (named loss copy held)) copy held
+
+/-- The list that an import records: the source's own, which the certified image carries, and the source. -/
+def imported (image : List Loss) (source : Loss) : List Loss := image ++ [source]
+
+/-- After any chain of losses the record names each of them, which is `named` above. -/
+theorem every_loss_of_the_chain_is_recorded (losses : List Loss) : losses.foldl imported [] = losses := by
+  have general : ∀ (rest held : List Loss), rest.foldl imported held = held ++ rest := by
+    intro rest
+    induction rest with
+    | nil => intro held; simp
+    | cons next rest ih => intro held; simp [List.foldl_cons, ih, imported]
+  simpa using general losses []
+
+/-- A statement ends the wait for its own loss alone. -/
+theorem a_statement_leaves_every_other_region (recorded stated : List Loss) (other : Loss)
+    (held : other ∈ recorded) (silent : other ∉ stated) (settledHere : Bool) :
+    purges settledHere (outstanding recorded stated) = false := by
+  have waits : outstanding recorded stated = true := by
+    cases h : outstanding recorded stated with
+    | true => rfl
+    | false => exact absurd ((outstanding_false_iff recorded stated).mp h other held) silent
+  simp [purges, waits]
+
+end Losses
+
+/-- An image without the source's list: the second import records the second loss alone. The statement about that one then
+purges an erase whose row the first region still holds. Every premise but `named` holds. -/
+theorem an_image_that_forgets_the_first_loss_purges_a_held_row :
+    ∃ (recorded : List Nat) (lost : Nat → Unit → Prop),
+      recorded = [1, 2].foldl (fun _ source => [source]) [] ∧ (∀ loss ∈ [2], ∀ copy, ¬ lost loss copy) ∧
+        purges true (outstanding recorded [2]) = true ∧ lost 1 () := by
+  refine ⟨[2], fun loss _ => loss = 1, rfl, ?_, by decide, rfl⟩
+  intro loss member copy (held : loss = 1)
+  simp only [List.mem_singleton] at member
+  omega
+
+/-- The statement is an assumption about the world, not a check of it. -/
+theorem a_false_statement_purges_a_held_row :
+    ∃ lost : Nat → Unit → Prop, lost 1 () ∧ purges true (outstanding [1] [1]) = true :=
+  ⟨fun _ _ => True, trivial, by decide⟩
 
 /-! The writes of an import, and a crash after any of them. -/
 

@@ -176,6 +176,17 @@ pub fn receipt_digest(receipt: &proto::PurgeReceipt) -> [u8; 32] {
             put_optional(&mut hash, hold.since_micros);
         }
     }
+    if !receipt.lost_regions.is_empty() {
+        hash.update(b"lost-regions\0");
+        hash.update((receipt.lost_regions.len() as u64).to_be_bytes());
+        for lost in &receipt.lost_regions {
+            put_bytes(&mut hash, lost.cell.as_bytes());
+            put_bytes(&mut hash, lost.region.as_bytes());
+            put_bytes(&mut hash, &lost.loss_operation_id);
+            hash.update(lost.recorded_micros.to_be_bytes());
+            put_bytes(&mut hash, &lost.statement_digest);
+        }
+    }
     hash.finalize().into()
 }
 
@@ -228,6 +239,7 @@ mod tests {
             family_mask_digest: Bytes::from_static(&[7; 32]),
             retired: None,
             log_holds: Vec::new(),
+            lost_regions: Vec::new(),
             durable_settlement: Some(proto::purge_receipt::DurableSettlement {
                 members: vec![proto::purge_receipt::MemberSettlement {
                     database_id: Bytes::from_static(&[2; 16]),

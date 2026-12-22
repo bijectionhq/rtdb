@@ -722,17 +722,20 @@ invariant DisposalKeepsOwedErases {
 invariant ReplacedRegionIsOutstanding {
     -- An obligation of regional recovery (RG-833).
     -- A replacement reads only its own storage domain, so its passes prove nothing about the replaced source's files, staged parts, log and keys, which stay under live source keys.
-    -- So an erase the source owed at the certified cut, or one ordered later in the replacement, is not purged while the source region has no recorded destruction of those bytes. Its status stays pending and names the region.
-    -- An import records the region for the whole fork family before the family's first birth here. While that record stands no erase of the family is purged, also not one of rows written later: nothing here tells which rows the source also holds.
-    -- The status names the region only once this storage domain owes nothing, with the time of the certified cut.
-    -- Lean: RTDB.Erase.ReplacedRegion. Rust: erasure settlement/source_region.rs and lineage_secrets.rs (inherit_birth, replaced_region).
+    -- So an erase the source owed at the certified cut, or one ordered later in the replacement, is not purged while the source Cell has no recorded destruction. Its status stays pending and names the region.
+    -- An import records the lost Cell, its region and the declared loss for the whole fork family before the family's first birth here, after every earlier loss that the certified image carries. So a second loss leaves two regions outstanding.
+    -- An erase of rows written only after the import waits as well. The source may have acknowledged commits above the certified cut, and nothing here tells which rows they wrote.
+    -- The status names each region without a statement once this storage domain owes nothing, with the time of the certified cut.
+    -- The wait for one loss ends by one statement: an operator says that everything the lost Cell stored is destroyed, its recovery images in every region and its keys included. Control signs it, and it is recorded once for the loss, for every family and erase.
+    -- The retired source accepts no write and so no erase. A source that returns has no other discharge than its own destruction.
+    -- RTDB cannot check the statement. The purge receipt names every lost region with the statement's digest, and is never dated before it.
+    -- Lean: RTDB.Erase.ReplacedRegion. Rust: erasure settlement/source_region.rs and settlement/lost_regions.rs, lineage_secrets.rs (inherit_birth, record_region_destruction), keys family_head/recovery/replaced.rs.
     -- The birth root of a replacement asks for no masking mark, and the certified image does not state how far the source's had come. So the newest erase of the image may never have been published to the source's descendants, and the replacement holds no notice of it.
     -- RecoveryActivation must not admit an import before that is repaired: either the certificate states the mark and the image is refused above it, or the birth owes that erase as it owes a family erase that the source had not applied.
-    -- The source's own collector discharges it once the region answers. A region that never returns is discharged by an operator, who destroys its domain key replica and buckets and records that as a signed receipt.
-    -- Neither discharge is built, so the state does not end. RecoveryActivation refuses every regional replacement until one is.
     for replacement in RegionalReplacements:
-        for erase in replacement.erases_reaching(replacement.source):
-            not erase.purged or replacement.source.destruction_recorded_for(erase)
+        for lost in replacement.lost_regions:
+            for erase in replacement.erases:
+                not erase.purged or lost.destruction_recorded
 }
 
 -- Each retained copy has one destruction owner and one evidence form.

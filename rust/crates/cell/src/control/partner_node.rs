@@ -4,7 +4,8 @@
 
 use async_trait::async_trait;
 use rtdb_identity::NodeIdentity;
-use rtdb_keys::family_head::recovery::CertificateReadRefusal;
+use rtdb_keys::family_head::recovery::{CertificateReadRefusal, replaced::SignedDestroyedRegion};
+use rtdb_lineage::lineage_secrets::RegionDestruction;
 use rtdb_store::register::RegisterStore;
 
 use crate::lifecycle::region_recovery::{
@@ -55,21 +56,31 @@ impl PartnerNode for PeerPartnerNode {
             PartnerAnswer::Certificate(report) => Ok(report),
             PartnerAnswer::CertificateRefused { integrity: true, refusal } => Err(CertificateReadRefusal::Integrity(refusal)),
             PartnerAnswer::CertificateRefused { integrity: false, refusal } => Err(CertificateReadRefusal::Unavailable(refusal)),
-            PartnerAnswer::Born(_) | PartnerAnswer::Opened(_) => Err(CertificateReadRefusal::Unavailable(another_answer())),
+            PartnerAnswer::Born(_) | PartnerAnswer::Opened(_) | PartnerAnswer::Destroyed(_) => Err(CertificateReadRefusal::Unavailable(another_answer())),
         }
     }
 
     async fn open_writer(&self, replacement: uuid::Uuid, source: rtdb_value::coord::TimedCut, root: [u8; 32], terms: rtdb_history::lineage::BirthTerms) -> Result<rtdb_cell_records::records::ServingScope> {
         match self.ask(PartnerRequest::OpenWriter { replacement, source, root, terms }).await? {
             PartnerAnswer::Opened(scope) => Ok(scope),
-            PartnerAnswer::Born(_) | PartnerAnswer::Certificate(_) | PartnerAnswer::CertificateRefused { .. } => Err(another_answer()),
+            PartnerAnswer::Born(_) | PartnerAnswer::Certificate(_) | PartnerAnswer::CertificateRefused { .. }
+            | PartnerAnswer::Destroyed(_) => Err(another_answer()),
         }
     }
 
     async fn bear(&self, request: &PartnerBirthRequest) -> Result<PartnerBirth> {
         match self.ask(PartnerRequest::Bear(request.clone())).await.map_err(Anomaly::with_prior_use_unknown)? {
             PartnerAnswer::Born(born) => Ok(born),
-            PartnerAnswer::Certificate(_) | PartnerAnswer::CertificateRefused { .. } | PartnerAnswer::Opened(_) => Err(another_answer().with_prior_use_unknown()),
+            PartnerAnswer::Certificate(_) | PartnerAnswer::CertificateRefused { .. } | PartnerAnswer::Opened(_)
+            | PartnerAnswer::Destroyed(_) => Err(another_answer().with_prior_use_unknown()),
+        }
+    }
+
+    async fn record_destroyed(&self, database: uuid::Uuid, statement: SignedDestroyedRegion) -> Result<RegionDestruction> {
+        match self.ask(PartnerRequest::RecordDestroyed { database, statement }).await.map_err(Anomaly::with_prior_use_unknown)? {
+            PartnerAnswer::Destroyed(recorded) => Ok(recorded),
+            PartnerAnswer::Born(_) | PartnerAnswer::Certificate(_) | PartnerAnswer::CertificateRefused { .. }
+            | PartnerAnswer::Opened(_) => Err(another_answer().with_prior_use_unknown()),
         }
     }
 }

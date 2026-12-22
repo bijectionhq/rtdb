@@ -2186,7 +2186,7 @@ mod erase_retirement {
                     digest: [3; 32], settled: Some(Timestamp(25)),
                 } }).collect(),
                 key_posture: [4; 32], databases, held, audit: [5; 32],
-                kept_totals: Default::default(), log_holds: Vec::new(), retired: None,
+                kept_totals: Default::default(), log_holds: Vec::new(), lost_regions: Vec::new(), retired: None,
                 family_mask_digest: Some(erase_ledger::family_mask_digest(DATABASE, &entry.units, &subjects)),
                 durable_settlement: Some(DurableSettlement { members, key_shredded_positions: [position].into() }),
             },
@@ -2485,20 +2485,25 @@ mod erase_retirement {
 
     /// `ReplacedRegionIsOutstanding`. Control: the same evidence purges the erase of a family founded here.
     #[tokio::test]
-    async fn an_erase_of_an_imported_family_names_the_lost_region_and_never_reads_as_purged() {
+    async fn an_erase_of_an_imported_family_names_each_lost_region_until_it_is_stated_destroyed() {
+        use rtdb_keys::family_head::recovery::replaced::{DestroyedRegion, SignedDestroyedRegion};
         use crate::settlement::ErasureRecords;
         use rtdb_typed::purge::ErasureState;
 
         for imported in [false, true] {
             let (cell, ledger, writer) = retirement_fixture();
             if imported {
-                let region = lineage_secrets::ReplacedRegion::new("east", Timestamp(17)).unwrap();
-                lineage_secrets::inherit_birth(&cell.store, DATABASE, Uuid::from_u128(0xf0), &region).await.unwrap();
+                let mut regions = lineage_secrets::ReplacedRegions::default();
+                for (loss, region, since) in [(0xe1, "east", 17), (0xe2, "west", 19)] {
+                    let lost = lineage_secrets::ReplacedRegion::new(&format!("{region}-cell"), Uuid::from_u128(loss), region, Timestamp(since)).unwrap();
+                    regions = regions.followed_by(lost).unwrap();
+                }
+                lineage_secrets::inherit_birth(&cell.store, DATABASE, Uuid::from_u128(0xf0), &regions).await.unwrap();
             } else {
                 lineage_secrets::write_birth(&cell.store, DATABASE, DATABASE).await.unwrap();
             }
             ledger.write(&writer, OwedEntry {
-                erase_ordinals: Default::default(), position: 8, t_e: ERASED, erase_by: ERASE_BY,
+                after: None, erase_ordinals: Default::default(), position: 8, t_e: ERASED, erase_by: ERASE_BY,
                 erased: &[], versions: &[], places: &BTreeSet::new(), units: &[], resolves: &[], scope: vec![DATABASE],
                 inflight: EraseInflight::recorded(EraseInflight::MIN).unwrap(),
             }).await.unwrap();
@@ -2519,7 +2524,26 @@ mod erase_retirement {
             }
             assert!(!records.archive_settled(8, &committed, &state, async { panic!("a pending erase has no receipt") }).await.unwrap());
             let ErasureState::Pending { replica_unavailable_regions, .. } = state else { panic!("the lost region holds its copies") };
-            assert_eq!(replica_unavailable_regions, [("east".to_owned(), Timestamp(17))].into());
+            assert_eq!(replica_unavailable_regions, [("east".to_owned(), Timestamp(17)), ("west".to_owned(), Timestamp(19))].into());
+
+            // One statement ends the wait for one region. The receipt is dated by the last one and names both.
+            let destroyed = async |region: &str, loss, at| {
+                let statement = SignedDestroyedRegion {
+                    destroyed: DestroyedRegion {
+                        source_cell: format!("{region}-cell"), loss: Uuid::from_u128(loss), replacement_cell: "here".into(), statement: "Closed.".into(),
+                    },
+                    signature: vec![1],
+                };
+                lineage_secrets::record_region_destruction(&cell.store, DATABASE, statement, Timestamp(at)).await.unwrap();
+                records.state(erased, &committed, None, |_| 0).await.unwrap()
+            };
+            let ErasureState::Pending { replica_unavailable_regions, .. } = destroyed("east", 0xe1, 900).await else { panic!("west remains") };
+            assert_eq!(replica_unavailable_regions, [("west".to_owned(), Timestamp(19))].into());
+            let ErasureState::Purged { observed, evidence, .. } = destroyed("west", 0xe2, 901).await else { panic!("nothing remains") };
+            assert_eq!(observed, Timestamp(901));
+            assert_eq!(evidence.lost_regions.iter().map(|lost| (lost.cell.as_str(), lost.recorded_at)).collect::<Vec<_>>(),
+                [("east-cell", Timestamp(900)), ("west-cell", Timestamp(901))]);
+            assert!(records.purge_landed(8).await.unwrap());
         }
     }
 

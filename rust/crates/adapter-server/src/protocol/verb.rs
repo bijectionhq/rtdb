@@ -70,6 +70,7 @@ verbs! {
     ReadSurvivingRecoveryCertificate,
     FenceRegionLoss,
     ImportRegionLoss,
+    RecordDestroyedRegion,
     SetCellAccount,
     GetCellAccount,
     ListCellAccounts,
@@ -154,6 +155,7 @@ impl Verb {
                 | Self::SwapFenceLineage
                 | Self::FenceRegionLoss
                 | Self::ImportRegionLoss
+                | Self::RecordDestroyedRegion
                 | Self::RebuildFenceRegisters
                 | Self::DisposeFenceRebuildMember
                 | Self::SetCellAccount

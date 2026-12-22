@@ -16,6 +16,7 @@ service Operator {
   rpc ReadSurvivingRecoveryCertificate(ReadSurvivingRecoveryCertificateRequest) returns (ReadSurvivingRecoveryCertificateReply);
   rpc FenceRegionLoss(FenceRegionLossRequest) returns (rtdb.cell.v1.RegionLossWriterFence);
   rpc ImportRegionLoss(RegionRecoveryImportRequest) returns (rtdb.cell.v1.DeclaredLossBirth);
+  rpc RecordDestroyedRegion(RecordDestroyedRegionRequest) returns (DestroyedRegion);
   rpc SetCellAccount(SetCellAccountRequest) returns (SetCellAccountReply);
   rpc GetCellAccount(GetCellAccountRequest) returns (GetCellAccountReply);
   rpc ListCellAccounts(ListCellAccountsRequest) returns (ListCellAccountsReply);
@@ -225,6 +226,33 @@ message RegionRecoveryImportRequest {
   rtdb.cell.v1.CellRecoveryCertificate certificate = 2;
   bytes source_database_id = 3;
   bytes replacement_database_id = 4;
+}
+
+// An operator states that everything a lost cell stored is destroyed: its
+// objects, its recovery images in every region, its log on the keepers and the
+// keys of each. Every erase of a fork family imported from that cell waits for
+// the statement, so a false one reports rows as purged that still exist.
+message RecordDestroyedRegionRequest {
+  // A database of this cell whose family was imported from the lost cell.
+  bytes database_id = 1;
+  string source_cell = 2;
+  // The operation of the declared loss.
+  bytes loss_operation_id = 3;
+  // How it is known, in 1 to 1024 bytes.
+  string statement = 4;
+}
+
+// The statement on record, which covers every family imported by that loss for
+// good. The first one for a loss stands.
+message DestroyedRegion {
+  string source_cell = 1;
+  bytes loss_operation_id = 2;
+  string replacement_cell = 3;
+  string statement = 4;
+  // Control's detached COSE_Sign1 over the four fields above.
+  bytes signature = 5;
+  // When the cell recorded it, by the keepers' clock.
+  sint64 recorded_micros = 6;
 }
 
 // SetCellAccount. Control records the AWS account after provisioning it, or

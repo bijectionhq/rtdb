@@ -15,6 +15,7 @@
 //! Erase and Export ceilings, so a replacement inherits them from certified history and never from its caller.
 //! It carries the family founder's stale-work bound as the source Cell's Control held it at capture, from which the
 //! replacement Cell re-establishes the inherited family's founder authority.
+//! It carries every region the family was taken from before, so that a loss of the source does not forget an earlier one.
 //! The base's issuer marks and retirement effects are what the closure already reflects; every closure committed to the
 //! family head after them is applied to the checked image as the family erase its effect encodes
 //! ([`super::family_state::FamilyEraseEffect`]), and the replacement owes each a resolution of its own history.
@@ -41,12 +42,12 @@ use super::{
     Bucket, CertificateBody, CertifiedShipment, HeadIdentity, Object, RecoveryActivation, RecoveryAuthority,
     RecoveryCustody, RecoveryImage, RecoveryImageBuilder, cell::DatabaseCut,
     cose::{array, fixed, list, uuid},
-    fault, prepare_shipment,
+    fault, prepare_shipment, replaced::ReplacedRegions,
 };
 use super::family_state::FamilyEraseEffect;
 use crate::family_head::FamilyHead;
 
-const BASE_DOMAIN: &str = "rtdb/recovery/image-base/v6";
+const BASE_DOMAIN: &str = "rtdb/recovery/image-base/v7";
 const SUFFIX_DOMAIN: &str = "rtdb/recovery/image-suffix/v1";
 const BINDING_DOMAIN: &str = "rtdb/recovery/image-binding/v1";
 
@@ -148,6 +149,8 @@ pub struct ImageBase {
     pub birth: ImageBirth,
     /// The family founder's stale-work bound in the source Cell at capture.
     pub founder: FounderBound,
+    /// The lost regions the source's own family was imported from, whose copies the replacement's erases wait for as well.
+    pub replaced: ReplacedRegions,
 }
 
 /// The family founder's stale-work authority as the source Cell's Control held it when the image was captured.
@@ -235,7 +238,7 @@ impl ImageBase {
     }
 
     fn write(&self, out: &mut Cbor) -> std::result::Result<(), Error<Infallible>> {
-        out.array(10)?
+        out.array(11)?
             .str(BASE_DOMAIN)?
             .bytes(self.database.as_bytes())?
             .u64(self.position)?;
@@ -249,11 +252,12 @@ impl ImageBase {
             out.array(3)?.str(&unit.name)?.bytes(&unit.sealed_digest)?.bytes(&unit.bytes)?;
         }
         write_birth(out, &self.birth)?;
-        write_founder(out, self.founder)
+        write_founder(out, self.founder)?;
+        self.replaced.write(out)
     }
 
     fn read(input: &mut Decoder<'_>) -> Option<Self> {
-        array(input, 10)?;
+        array(input, 11)?;
         (input.str().ok()? == BASE_DOMAIN).then_some(())?;
         Some(Self {
             database: uuid(input)?,
@@ -272,6 +276,7 @@ impl ImageBase {
             })?,
             birth: read_birth(input)?,
             founder: read_founder(input)?,
+            replaced: ReplacedRegions::read(input)?,
         })
     }
 }

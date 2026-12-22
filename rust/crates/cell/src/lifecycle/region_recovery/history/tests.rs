@@ -16,7 +16,8 @@ use rtdb_keys::family_head::recovery::{
     },
 };
 use rtdb_keys::keyrings::LineageKey;
-use rtdb_lineage::lineage_secrets::KeyHomeLineageSecrets;
+use rtdb_keys::family_head::recovery::replaced::{DestroyedRegion, ReplacedRegion, ReplacedRegions, SignedDestroyedRegion};
+use rtdb_lineage::lineage_secrets::{KeyHomeLineageSecrets, RegionDestruction, region_destruction, replaced_regions};
 use rtdb_unit_store::unit_store::{PlaintextTier, UnitStore};
 use rtdb_value::coord::{Cut, TimedCut};
 use sha2::{Digest as _, Sha256};
@@ -62,11 +63,11 @@ fn restricted() -> ImageAccess {
 }
 
 async fn image(class: ImageClass, access: ImageAccess) -> Arc<CertifiedImage> {
-    image_of(class, access, [3; 32]).await
+    image_of(class, access, [3; 32], ReplacedRegions::default()).await
 }
 
 /// An image of the same cut whose base object, and so its inventoried digest, differs with `catalog_root`.
-async fn image_of(class: ImageClass, access: ImageAccess, catalog_root: [u8; 32]) -> Arc<CertifiedImage> {
+async fn image_of(class: ImageClass, access: ImageAccess, catalog_root: [u8; 32], replaced: ReplacedRegions) -> Arc<CertifiedImage> {
     let base = ImageBase {
         database: SOURCE,
         position: 4,
@@ -77,6 +78,7 @@ async fn image_of(class: ImageClass, access: ImageAccess, catalog_root: [u8; 32]
         units: Vec::new(),
         birth: ImageBirth { realm: realm("source"), class, access, statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap() },
         founder: CERTIFIED_BOUND,
+        replaced,
     }.encode().unwrap();
     let suffix = ImageSuffix {
         database: SOURCE,
@@ -157,10 +159,16 @@ impl PartnerNode for StagedNode {
         unreachable!("the birth records never read a certificate")
     }
 
+    async fn record_destroyed(&self, database: Uuid, statement: SignedDestroyedRegion) -> Result<RegionDestruction> {
+        self.plane.record_destroyed(database, statement, Timestamp(50)).await
+    }
+
     async fn bear(&self, request: &PartnerBirthRequest) -> Result<PartnerBirth> {
         let Staged { image, point, binding, lineage } = self.staged.lock().take().expect("a staged birth");
+        let loss = &request.fence.loss;
+        let lost = ReplacedRegion::new(&loss.source_cell, loss.operation, "east", point.cut.system_time).unwrap();
         self.plane.bear(ReplacementBirth {
-            source: request.source, source_region: "east", replacement: request.replacement, point, binding, image: &image, lineage: &lineage,
+            source: request.source, lost: &lost, replacement: request.replacement, point, binding, image: &image, lineage: &lineage,
         }).await
     }
 }
@@ -282,6 +290,32 @@ async fn an_exact_retry_of_a_birth_returns_the_first_digest_and_bears_once() {
     later.point.cut.system_time = Timestamp(14);
     assert!(fixture.bear(later, &intent()).await.is_err(), "a birth at another cut than its binding is refused");
     assert_eq!(fixture.root.births(), 1);
+}
+
+/// The source was itself a replacement. Its own source stays outstanding here, and each statement ends one wait.
+#[tokio::test]
+async fn a_second_loss_keeps_the_first_region_until_each_is_stated_destroyed() {
+    let fixture = fixture().await;
+    let earlier = ReplacedRegion::new("first", Uuid::from_u128(3), "west", Timestamp(5)).unwrap();
+    let carried = ReplacedRegions::default().followed_by(earlier.clone()).unwrap();
+    let image = image_of(ImageClass::Data, ImageAccess::Open, [3; 32], carried.clone()).await;
+    fixture.bear(birth(&image), &intent()).await.unwrap();
+    let source = ReplacedRegion::new("source", Uuid::from_u128(4), "east", point(&image).cut.system_time).unwrap();
+    let regions = replaced_regions(&fixture.units, REPLACEMENT).await.unwrap();
+    assert_eq!(regions, carried.followed_by(source.clone()).unwrap());
+
+    let statement = |cell: &str, loss, replacement: &str| SignedDestroyedRegion {
+        destroyed: DestroyedRegion {
+            source_cell: cell.into(), loss: Uuid::from_u128(loss), replacement_cell: replacement.into(), statement: "Closed.".into(),
+        },
+        signature: vec![1],
+    };
+    assert!(fixture.node.record_destroyed(REPLACEMENT, statement("source", 4, "elsewhere")).await.is_err());
+    fixture.node.record_destroyed(REPLACEMENT, statement("source", 4, "partner")).await.unwrap();
+    assert!(region_destruction(&fixture.units, &source).await.unwrap().is_some());
+    assert!(region_destruction(&fixture.units, &earlier).await.unwrap().is_none(), "the first region still holds its copies");
+    fixture.node.record_destroyed(REPLACEMENT, statement("first", 3, "partner")).await.unwrap();
+    assert!(region_destruction(&fixture.units, &earlier).await.unwrap().is_some());
 }
 
 #[tokio::test]
@@ -410,7 +444,7 @@ async fn a_retry_from_another_base_or_certificate_is_fenced() {
     let image = image(ImageClass::Data, ImageAccess::Open).await;
     fixture.bear(birth(&image), &intent()).await.unwrap();
 
-    let rebased = image_of(ImageClass::Data, ImageAccess::Open, [4; 32]).await;
+    let rebased = image_of(ImageClass::Data, ImageAccess::Open, [4; 32], ReplacedRegions::default()).await;
     assert_eq!(rebased.cut(), image.cut());
     let refused = fixture.bear(birth(&rebased), &intent()).await.unwrap_err();
     assert!(refused.is(&Kind::Conflict(ConflictKind::Fenced)));

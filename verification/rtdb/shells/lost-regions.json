@@ -1,0 +1,44 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/region_recovery/partner.rs"
+      ],
+      "require": {
+        "an import records the regions its image carries and then the lost source": "let replaced = image\\.base\\(\\)\\.replaced\\.followed_by\\(\\(\\*lost\\)\\.clone\\(\\)\\)\\?;[\\s\\S]{0,200}?inherit_birth\\(&self\\.units, \\*replacement, lineage\\.founder\\(\\), &replaced\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/region_recovery/source.rs"
+      ],
+      "require": {
+        "an image carries every region its source was imported from": "let replaced = replaced_regions\\(self\\.databases\\.opener\\(\\)\\.store\\(\\), bucket\\.database\\)\\.await\\?;[\\s\\S]*?founder,\\s*replaced,\\s*\\};"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/settlement/lost_regions.rs"
+      ],
+      "require": {
+        "a lost region without its own statement stays outstanding": "match region_destruction\\(store, lost\\)\\.await\\? \\{\\s*None => regions\\.outstanding\\.push\\(lost\\.clone\\(\\)\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/settlement.rs"
+      ],
+      "require": {
+        "a purge waits for every outstanding region and its receipt names the destroyed ones": "evidence\\.lost_regions = lost\\.destroyed;\\s*let settled = evidence\\.record_at\\(\\);\\s*match \\(purge_standing\\(settled\\.is_some\\(\\), !lost\\.outstanding\\.is_empty\\(\\)\\), settled\\) \\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/lineage/src/lineage_secrets.rs"
+      ],
+      "require": {
+        "a destruction record covers the Cell and loss it names and no other": "if named\\.loss != lost\\.loss\\(\\) \\|\\| named\\.source_cell != lost\\.cell\\(\\) \\{ return Err\\(malformed\\(\\)\\); \\}"
+      }
+    }
+  ]
+}

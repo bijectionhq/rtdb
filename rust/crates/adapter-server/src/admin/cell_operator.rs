@@ -5,7 +5,7 @@ use std::sync::Arc;
 use rtdb_adapter_api::{operator::v1 as proto, cell::v1 as cell, data::v1 as data, status::invalid_request_status};
 use rtdb_adapter_api::evidence::{recovery_certificate, recovery_certificate_read};
 use rtdb_cell::control::ControlPlane;
-use rtdb_cell::lifecycle::region_recovery::{ImportRequest, OperatorRecovery, SurvivingCertificateRequest};
+use rtdb_cell::lifecycle::region_recovery::{DestroyedRegionRequest, ImportRequest, OperatorRecovery, SurvivingCertificateRequest};
 use rtdb_keys::family_head::recovery::{CertificateReadRefusal, cell::AdmittedLoss};
 use rtdb_domain::cell_account::{AccountEdit, AccountId, CellAccount, CellAccountState};
 use rtdb_value::{error::{Anomaly, OutcomeEffect}, timestamp::Timestamp};
@@ -153,6 +153,26 @@ impl CellOperatorService {
             .map_err(|_| invalid_request_status("A replacement database ID is required"))?;
         let receipt = port.import(ImportRequest { certificate, fence, source, replacement }).await.map_err(edit_refusal)?;
         Ok(recovery_certificate::encode_birth(&receipt))
+    }
+
+    pub(super) async fn record_destroyed_region(&self, body: proto::RecordDestroyedRegionRequest) -> Result<proto::DestroyedRegion, Status> {
+        let port = self.recovery.service().map_err(not_applied)?;
+        let database = uuid::Uuid::from_slice(&body.database_id)
+            .map_err(|_| invalid_request_status("A replacement database ID is required"))?;
+        let loss = uuid::Uuid::from_slice(&body.loss_operation_id)
+            .map_err(|_| invalid_request_status("The operation ID of the declared loss is required"))?;
+        let recorded = port.record_destroyed(DestroyedRegionRequest {
+            database, source_cell: body.source_cell, loss, statement: body.statement,
+        }).await.map_err(edit_refusal)?;
+        let destroyed = recorded.statement.destroyed;
+        Ok(proto::DestroyedRegion {
+            source_cell: destroyed.source_cell,
+            loss_operation_id: destroyed.loss.as_bytes().to_vec(),
+            replacement_cell: destroyed.replacement_cell,
+            statement: destroyed.statement,
+            signature: recorded.statement.signature,
+            recorded_micros: recorded.recorded_at.0,
+        })
     }
 }
 

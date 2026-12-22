@@ -35,6 +35,7 @@ fn base() -> ImageBase {
         root_publish: b"publish".to_vec(),
         birth: birth(),
         founder: FounderBound::Declared(30),
+        replaced: ReplacedRegions::default(),
     }
 }
 

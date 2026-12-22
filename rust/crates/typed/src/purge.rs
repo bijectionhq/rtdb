@@ -201,6 +201,18 @@ pub struct LogHold {
     pub since: Option<Timestamp>,
 }
 
+/// A lost Cell that the erase waited for, and when this storage domain recorded that everything it stored is destroyed.
+/// The proof is an operator's signed statement, whose digest this names. No evidence of this storage domain covers it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DestroyedLostRegion {
+    pub cell: String,
+    pub region: String,
+    /// The operation of the declared loss.
+    pub loss: [u8; 16],
+    pub recorded_at: Timestamp,
+    pub statement: [u8; 32],
+}
+
 /// Commitment to erase entries removed below a signed lineage floor.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Retirement {
@@ -230,6 +242,9 @@ pub struct PurgeEvidence {
     /// What still holds the Log line, one entry per database and in database order. Empty once the line has settled.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub log_holds: Vec<LogHold>,
+    /// The lost regions the issuer's family was imported from, oldest first. A purged erase names every one of them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lost_regions: Vec<DestroyedLostRegion>,
     #[serde(skip)]
     pub retired: Option<Retirement>,
 }
@@ -243,6 +258,8 @@ impl PurgeEvidence {
         if databases.is_empty() || databases.len() != self.databases.len()
             || named.len() != self.surfaces.len() || !StoreSurface::BASE.iter().all(|surface| named.contains_key(surface))
             || self.surfaces.iter().any(|line| line.state == SurfaceState::Pending && line.settled.is_some())
+            || self.lost_regions.iter().enumerate().any(|(at, lost)| lost.cell.is_empty() || lost.region.is_empty()
+                || self.lost_regions[..at].iter().any(|named| named.loss == lost.loss))
         {
             return false;
         }
@@ -268,11 +285,12 @@ impl PurgeEvidence {
             })
     }
 
-    /// When the purge settled: [`record_at`] over its surface lines, `None` while any is owed. A pending line carries no
+    /// When the purge settled: [`record_at`] over its surface lines and its lost regions, `None` while any is owed. A pending line carries no
     /// settlement, and neither does a settled one whose evidence recorded no time.
     pub fn record_at(&self) -> Option<Timestamp> {
         if !self.log_holds.is_empty() || !self.well_formed() { return None; }
-        record_at(self.surfaces.iter().map(|line| line.settled.filter(|_| line.state != SurfaceState::Pending)))
+        record_at(self.surfaces.iter().map(|line| line.settled.filter(|_| line.state != SurfaceState::Pending))
+            .chain(self.lost_regions.iter().map(|lost| Some(lost.recorded_at))))
     }
 }
 
@@ -473,7 +491,7 @@ impl PurgeFacts<'_> {
             .map_or_else(Default::default, |durable| (Some(durable.settlement), durable.log_holds));
         PurgeEvidence {
             surfaces, key_posture, databases: self.databases, held: self.held, audit, kept_totals: self.kept_totals,
-            durable_settlement, log_holds,
+            durable_settlement, log_holds, lost_regions: Vec::new(),
             family_mask_digest: self.family_mask_digest,
             retired: None,
         }

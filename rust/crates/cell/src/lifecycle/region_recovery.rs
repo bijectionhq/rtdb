@@ -12,7 +12,9 @@ use rtdb_keys::family_head::recovery::{
         DeclaredLossBirth, KeeperClock, RegionLoss, VerifiedCellCut, WriterAuthority, WriterFence,
         reader_live, verify_cell_cut, verify_fenced_database_cut,
     },
+    replaced::DestroyedRegion,
 };
+use rtdb_lineage::lineage_secrets::RegionDestruction;
 use rtdb_value::{
     error::{Anomaly, ForbiddenKind, Kind, NotFoundKind, Result},
     timestamp::Timestamp,
@@ -67,6 +69,17 @@ pub trait RegionalRecovery: CellCoverageRead {
     /// Admit Control's loss decision with its expiring partner reader grant, then fence the lost writer.
     async fn fence(&self, admitted: AdmittedLoss, certificate: CellCertificate) -> Result<WriterFence>;
     async fn import(&self, request: ImportRequest) -> Result<DeclaredLossBirth>;
+    /// Sign and record an operator's statement that a Cell this one replaced is destroyed, for a loss the family of
+    /// `database` was imported from. The statement that stands is returned, an earlier one included.
+    async fn record_destroyed(&self, request: DestroyedRegionRequest) -> Result<RegionDestruction>;
+}
+
+/// The words of an operator who saw to the destruction of a lost Cell.
+pub struct DestroyedRegionRequest {
+    pub database: Uuid,
+    pub source_cell: String,
+    pub loss: Uuid,
+    pub statement: String,
 }
 
 /// Whole-Cell operator routes share one qualified lifecycle and one coverage witness.
@@ -294,6 +307,12 @@ impl RegionalRecovery for RecoveryLifecycle {
         };
         verify.await.map_err(Anomaly::with_prior_use_unknown)?;
         Ok(receipt)
+    }
+
+    async fn record_destroyed(&self, request: DestroyedRegionRequest) -> Result<RegionDestruction> {
+        let DestroyedRegionRequest { database, source_cell, loss, statement } = request;
+        let destroyed = DestroyedRegion { source_cell, loss, replacement_cell: self.cell.clone(), statement };
+        self.partner.record_destroyed(database, destroyed.sign(self.installer.control_signer())?).await
     }
 
     async fn import(&self, request: ImportRequest) -> Result<DeclaredLossBirth> {

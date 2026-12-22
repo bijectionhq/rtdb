@@ -23,10 +23,13 @@ use rtdb_keys::family_head::recovery::{
         verify_fenced_database_cut,
     },
     image::{CertifiedImage, CertifiedImageBuilder, FounderBound, ImageAccess, ImageClass},
+    replaced::{ReplacedRegion, SignedDestroyedRegion},
 };
 use logkeeper_contract::OnlineBounds;
 use rtdb_log::database_scope::PoolLog;
-use rtdb_lineage::lineage_secrets::{KeyHomeLineageSecrets, ReplacedRegion, family_root, inherit_birth, lineage_of};
+use rtdb_lineage::lineage_secrets::{
+    KeyHomeLineageSecrets, RegionDestruction, family_root, inherit_birth, lineage_of, record_region_destruction,
+};
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::{
     error::{Anomaly, Result},
@@ -53,6 +56,10 @@ pub trait PartnerNode: Send + Sync {
     async fn bear(&self, request: &PartnerBirthRequest) -> Result<PartnerBirth>;
 
     async fn open_writer(&self, replacement: Uuid, source: rtdb_value::coord::TimedCut, root: [u8; 32], terms: BirthTerms) -> Result<rtdb_cell_records::records::ServingScope>;
+
+    /// Record, for a loss the family of `database` was imported from, that the lost Cell's storage is destroyed. Returns
+    /// the statement that stands.
+    async fn record_destroyed(&self, database: Uuid, statement: SignedDestroyedRegion) -> Result<RegionDestruction>;
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
@@ -137,6 +144,7 @@ pub enum PartnerRequest {
     ReadCertificate(PartnerCertificateRequest),
     Bear(PartnerBirthRequest),
     OpenWriter { replacement: Uuid, source: rtdb_value::coord::TimedCut, root: [u8; 32], terms: BirthTerms },
+    RecordDestroyed { database: Uuid, statement: SignedDestroyedRegion },
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
@@ -146,6 +154,8 @@ pub enum PartnerAnswer {
     CertificateRefused { integrity: bool, refusal: Anomaly },
     Born(PartnerBirth),
     Opened(rtdb_cell_records::records::ServingScope),
+    /// The statement that stands, which an earlier request may have recorded.
+    Destroyed(RegionDestruction),
 }
 
 /// The storage plane of this Cell: wraps the inherited family key under this Cell's key home, roots the family at the
@@ -165,11 +175,11 @@ impl ReplacementPlane {
     /// Check the birth against its image, then inherit the family and bear the replacement. Nothing is written before
     /// the checks pass.
     pub async fn bear(&self, birth: ReplacementBirth<'_>) -> Result<PartnerBirth> {
-        let ReplacementBirth { source, source_region, replacement, point, binding, image, lineage } = &birth;
+        let ReplacementBirth { source, lost, replacement, point, binding, image, lineage } = &birth;
         if image.database() != *source || replacement.is_nil() || replacement == source
             || point.filter.is_some() || point.cut.basis.database_id() != *source.as_bytes()
             || *binding != image.binding(binding.certificate_digest) || point.cut != binding.cut
-            || lineage.founder() != binding.lineage
+            || lineage.founder() != binding.lineage || lost.since() != point.cut.system_time
         {
             return Err(fault("A replacement birth disagrees with its checked image"));
         }
@@ -185,7 +195,7 @@ impl ReplacementPlane {
             ImageAccess::Restricted { identities, ceilings } => Some(TenantAccess::restricted(identities, ceilings)),
         };
         let bound = binding.digest()?;
-        let replaced = ReplacedRegion::new(source_region, point.cut.system_time)?;
+        let replaced = image.base().replaced.followed_by((*lost).clone())?;
         self.families.adopt(lineage).await?;
         inherit_birth(&self.units, *replacement, lineage.founder(), &replaced).await?;
         let committed_birth_digest = self.root.bear(&birth).await?;
@@ -203,6 +213,16 @@ impl ReplacementPlane {
             founder: lineage.founder(),
             founder_bound: image.base().founder.into(),
         })
+    }
+
+    /// Records Control's signed statement that a region this family was imported from is destroyed.
+    pub async fn record_destroyed(
+        &self, database: Uuid, statement: SignedDestroyedRegion, recorded_at: Timestamp,
+    ) -> Result<RegionDestruction> {
+        if statement.destroyed.replacement_cell != self.cell.as_str() {
+            return Err(out_of_scope("A destroyed region is recorded by the Cell that replaced it"));
+        }
+        record_region_destruction(&self.units, database, statement, recorded_at).await
     }
 
     /// The replacement's lineage is the certified source lineage, its key is held in this Cell's key home, and the
@@ -275,6 +295,10 @@ impl PartnerRecovery {
                 Err(CertificateReadRefusal::Integrity(refusal)) => PartnerAnswer::CertificateRefused { integrity: true, refusal },
             }),
             PartnerRequest::Bear(request) => self.bear(&request).await.map(PartnerAnswer::Born),
+            PartnerRequest::RecordDestroyed { database, statement } => {
+                let recorded_at = Timestamp(self.clock.round().await?.latest_begin_us());
+                self.plane.record_destroyed(database, statement, recorded_at).await.map(PartnerAnswer::Destroyed)
+            }
             PartnerRequest::OpenWriter { replacement, source, root, terms } => {
                 let expected = rtdb_history::lineage::ForkedBirth::imported(
                     replacement.into(), source.basis.database, ForkPoint { cut: source, filter: None }, root, terms,
@@ -401,9 +425,11 @@ impl PartnerRecovery {
         let lineage = fence.keep_after(self.clock.as_ref(), lineage).await?;
         let binding = image.check_certified(database)?;
         let (_, logical) = RecoveryImage::cut(&image);
+        let manifest = cut.manifest();
+        let lost = ReplacedRegion::new(&manifest.cell, fence.loss.operation, &manifest.source_region, logical.system_time)?;
         let born = self.plane.bear(ReplacementBirth {
             source: *source,
-            source_region: &cut.manifest().source_region,
+            lost: &lost,
             replacement: *replacement,
             point: ForkPoint { cut: logical, filter: None },
             binding,
