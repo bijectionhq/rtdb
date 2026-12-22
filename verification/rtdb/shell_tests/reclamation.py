@@ -477,7 +477,8 @@ class ReclamationShellTests(ShellCase):
              'format!("{}/{}/references", Register::Lineage.root(), owner.simple())',
              'format!("{}/{}/children", Register::Lineage.root(), owner.simple())'),
             ("the owner-reference probe reads the retired lineage directory and treats a listed entry as present",
-             "if !page.entries.is_empty() { return Ok(true); }", "if !page.entries.is_empty() { return Ok(false); }"),
+             'owner.simple()))?;\n    let mut next = None;\n    loop {\n        let page = store.list_page(&directory, next.as_ref(), 1).await?;\n        if !page.entries.is_empty() { return Ok(true); }',
+             'owner.simple()))?;\n    let mut next = None;\n    loop {\n        let page = store.list_page(&directory, next.as_ref(), 1).await?;\n        if !page.entries.is_empty() { return Ok(false); }'),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

@@ -911,7 +911,7 @@ class WriterShellTests(ShellCase):
             ("the lifecycle restore crosses its storage port as a version",
              "target_position: Version,", "target_position: u64,"),
             ("the recorded restore frontier is typed separately from the head CAS generation",
-             "-> Result<(Version, WriterEpoch)>;", "-> Result<(u64, WriterEpoch)>;"),
+             "-> Result<RestoreFrontier>;", "-> Result<(u64, WriterEpoch)>;"),
             ("the restore frontier is opened at the expected head generation and projected in versions",
              "if observed.head.version != expected {", "if false {"),
             ("the restore frontier is opened at the expected head generation and projected in versions",
