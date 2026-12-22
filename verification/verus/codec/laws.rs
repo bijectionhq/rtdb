@@ -220,6 +220,35 @@ fn envelope_pair(opening: &[u8], sealed: &[u8], plain: &[u8], budget: usize)
 
 verus! {
 
+/// A record that a seat may send opens as the frame it was sealed from. The writer gives out the stored copy only when
+/// `decodes_to` answers (`StoredFrame::encode_pair`), and a reader splits it and decodes the opening the same way
+/// (`StoredFrame::decode`), so the two agree whatever the header codec does with other bytes.
+fn a_sealed_record_opens_as_its_frame<T, D: Fn(&[u8]) -> Option<T> + Copy, S: Fn(&T, &T) -> bool>(
+    frame: &T, opening: &[u8], sealed: &[u8], plain: &[u8], limit: usize, decode: D, same: S,
+    Ghost(model): Ghost<spec_fn(Seq<u8>) -> Option<T>>,
+)
+    requires
+        forall |bytes: &[u8]| #[trigger] decode.requires((bytes,)),
+        forall |bytes: &[u8], read: Option<T>| #[trigger] decode.ensures((bytes,), read) ==> read == model(bytes@),
+        forall |a: &T, b: &T| #[trigger] same.requires((a, b)),
+        forall |a: &T, b: &T, equal: bool| #[trigger] same.ensures((a, b), equal) ==> (equal ==> *a == *b),
+{
+    let reads_back = #[verus_spec(with Ghost(model))]
+        crate::canonical::decodes_to(frame, opening, decode, same);
+    if !reads_back { return; }
+    let Some((stored, _)) = charge::pair(opening, sealed, plain, limit) else { return };
+    proof {
+        assert(stored@.take(12) =~= charge::RECORD@);
+        assert(stored@.skip(12) =~= entry::word(opening@.len() as u32) + opening@ + sealed@);
+        split_exact(stored@.skip(12), opening@, sealed@);
+    }
+    let read = charge::stored(stored.as_slice());
+    assert(read matches Some((h, ciphertext)) && h@ == opening@ && ciphertext@ == sealed@);
+    let Some((h, _)) = read else { return };
+    let opened = decode(h);
+    assert(opened == Some(*frame));
+}
+
 /// Execute both representations followed by ordinary plaintext replay.
 /// The projection from typed opening bytes and provider delivery remain outside this check.
 fn framed_replay<T, F: Fn(Witness) -> Option<T>, G: Fn(&[u8], usize) -> Option<Vec<u8>>>(

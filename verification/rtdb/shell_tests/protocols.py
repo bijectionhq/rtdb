@@ -771,6 +771,8 @@ class ProtocolsShellTests(ShellCase):
             ("the two representations share a single encoded opening",
              "charge::pair(&opening, self.ciphertext, plain, self.max_overhead())",
              "charge::pair(&opening, plain, plain, self.max_overhead())"),
+            ("the two representations share a single encoded opening",
+             "|read, sealed| read == sealed,", "|_, _| true,"),
             ("retained byte charge travels with the exact opened frame",
              "Ok((header, coordinates, framed, charge))", "Ok((header, coordinates, framed, bytes.len() as u64))"),
             ("retained byte charge travels with the exact opened frame",

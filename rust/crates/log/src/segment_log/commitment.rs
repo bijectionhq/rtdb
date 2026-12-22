@@ -120,8 +120,14 @@ impl<'a> StoredFrame<'a> {
         charge::pack(prefix, &opening, self.ciphertext, self.max_overhead()).map(Bytes::from).ok_or_else(invalid)
     }
 
+    /// The stored and the opened copy of this frame, given out only if the stored one opens as this frame again.
     pub(super) fn encode_pair(&self, plain: &[u8]) -> Result<(Bytes, Bytes)> {
         let opening = self.opening.encode()?;
+        if !rtdb_value::canonical::decodes_to(
+            &self.opening, &opening, |bytes| FrameOpening::decode(bytes).ok(), |read, sealed| read == sealed,
+        ) {
+            return Err(invalid());
+        }
         let (sealed, opened) = charge::pair(&opening, self.ciphertext, plain, self.max_overhead()).ok_or_else(invalid)?;
         Ok((sealed.into(), opened.into()))
     }

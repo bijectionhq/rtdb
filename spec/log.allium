@@ -101,6 +101,7 @@
 -- The charge is the greater of one byte and that length, independent of the opened payload size.
 -- Admission encodes the opening once for both bodies. The opened copy carries the exact length of the paired retained record.
 -- Readback supplies the retained record itself, and recovery decodes the record and its charge together.
+-- The retained copy leaves the writer only if its opening decodes to the opening that was sealed.
 -- The authenticated opening must encode to exactly the retained opening bytes before plaintext delivery.
 -- A different opening of equal length is a corrupted record, even when the retained byte count would match.
 -- The two version tags distinguish retained records from opened records even if the body and opening are identical.

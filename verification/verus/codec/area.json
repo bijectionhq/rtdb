@@ -1,5 +1,5 @@
 {
-  "summary": "Prove writer receipt selection, stored and opened frame envelopes, retained charges, journal entry framing, witness order, size and decoding, imported image selection and the checkpoint image version model. A catalog page decoder accepts stored bytes only when they are exactly the encoding of the page they decode to. A log that names no root opens only from its stored birth root, and an absent one is refused. Cold manifests, unit sets, unit segment indexes and publication file descriptors end with the same decision.",
+  "summary": "Prove writer receipt selection, stored and opened frame envelopes, retained charges, journal entry framing, witness order, size and decoding, imported image selection and the checkpoint image version model. A catalog page decoder accepts stored bytes only when they are exactly the encoding of the page they decode to. A log that names no root opens only from its stored birth root, and an absent one is refused. Cold manifests, unit sets, unit segment indexes and publication file descriptors end with the same decision. A sealed record leaves the writer only when its bytes decode to the frame it was sealed from.",
   "caller_sources": [
     "rust/crates/history/src/writer_evidence.rs",
     "rust/crates/history/src/certificate.rs",
@@ -75,7 +75,9 @@
     "proof::record_frame::select_frame": "rust/crates/log/src/segment_log/record_frame.rs",
     "proof::canonical::is_encoding": "rust/crates/value/src/canonical.rs",
     "proof::birth::opening": "rust/crates/tx/src/replay/birth.rs",
-    "proof::birth::Opening::root": "rust/crates/tx/src/replay/birth.rs"
+    "proof::birth::Opening::root": "rust/crates/tx/src/replay/birth.rs",
+    "proof::canonical::decodes_to": "rust/crates/value/src/canonical.rs",
+    "proof::laws::a_sealed_record_opens_as_its_frame": "verification/verus/codec/laws.rs"
   },
   "controls": {
     "receipt_foreign": {
@@ -1263,6 +1265,23 @@
         {
           "file": "rust/crates/tx/src/replay/birth.rs",
           "function": "opening",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "any_decoded_value_reads_back": {
+      "defect": "The writer accepts bytes that decode to another value than the one it sealed.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/canonical.rs",
+          "find": "Some(read) => same(&read, value),",
+          "replace": "Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/canonical.rs",
+          "function": "decodes_to",
           "category": "postcondition not satisfied"
         }
       ]

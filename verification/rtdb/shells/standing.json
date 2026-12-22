@@ -3,7 +3,7 @@
     {
       "paths": ["rust/crates/log/src/segment_log/commitment.rs"],
       "require": {
-        "the two representations share a single encoded opening": "(?s)fn opened\\(bytes: &'a \\[u8\\]\\).*?let \\(retained, opening, ciphertext\\) = charge::accepted\\(bytes\\).ok_or_else\\(invalid\\)\\?;\\s*Ok\\(\\(Self \\{ opening: FrameOpening::decode\\(opening\\)\\?, ciphertext \\}, retained\\)\\).*?fn reopen\\(.*?let opening = self\\.opening\\.encode\\(\\)\\?;\\s*charge::reopen\\(retained, &opening, plain, self\\.max_overhead\\(\\)\\).*?fn encode_pair\\(.*?let opening = self\\.opening\\.encode\\(\\)\\?;\\s*let \\(sealed, opened\\) = charge::pair\\(&opening, self\\.ciphertext, plain, self\\.max_overhead\\(\\)\\)\\.ok_or_else\\(invalid\\)\\?;\\s*Ok\\(\\(sealed\\.into\\(\\), opened\\.into\\(\\)\\)\\)"
+        "the two representations share a single encoded opening": "(?s)fn opened\\(bytes: &'a \\[u8\\]\\).*?let \\(retained, opening, ciphertext\\) = charge::accepted\\(bytes\\).ok_or_else\\(invalid\\)\\?;\\s*Ok\\(\\(Self \\{ opening: FrameOpening::decode\\(opening\\)\\?, ciphertext \\}, retained\\)\\).*?fn reopen\\(.*?let opening = self\\.opening\\.encode\\(\\)\\?;\\s*charge::reopen\\(retained, &opening, plain, self\\.max_overhead\\(\\)\\).*?fn encode_pair\\(.*?let opening = self\\.opening\\.encode\\(\\)\\?;\\s*if !rtdb_value::canonical::decodes_to\\(\\s*&self\\.opening, &opening, \\|bytes\\| FrameOpening::decode\\(bytes\\)\\.ok\\(\\), \\|read, sealed\\| read == sealed,\\s*\\) \\{\\s*return Err\\(invalid\\(\\)\\);\\s*\\}\\s*let \\(sealed, opened\\) = charge::pair\\(&opening, self\\.ciphertext, plain, self\\.max_overhead\\(\\)\\)\\.ok_or_else\\(invalid\\)\\?;\\s*Ok\\(\\(sealed\\.into\\(\\), opened\\.into\\(\\)\\)\\)"
       }
     },
     {

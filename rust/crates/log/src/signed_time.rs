@@ -1,5 +1,6 @@
 use logkeeper_contract::{
     BatchSeal, ClockBounds, DurableTimeFact, Lsn, SafeLowerBound, Stamps, TimeWitness, VerifiedAppend, VerifiedPacket,
+    ZERO_NONCE,
 };
 use rtdb_value::lapse::WitnessedLower;
 
@@ -178,6 +179,13 @@ impl Unfolded {
         }
         FoldedWitness::from_stamps_with_bounds(self.folded.through, &self.stamps, self.faulty, effective)
     }
+
+    /// The round an idle Beacon carries. An append asks under no nonce, which its votes may also spell as the zero nonce.
+    /// The opening has one form for both, so the round takes the one a reader decodes.
+    fn round(&self) -> rtdb_history::frame_header::IdleRound {
+        let stamps = Stamps { nonce: self.stamps.nonce.filter(|nonce| *nonce != ZERO_NONCE), ..self.stamps.clone() };
+        rtdb_history::frame_header::IdleRound { through: self.folded.through, stamps }
+    }
 }
 
 impl WitnessedTime {
@@ -311,21 +319,12 @@ impl WitnessedTime {
     }
 
     pub(crate) fn unfolded_rounds(&self, at: Lsn) -> Vec<rtdb_history::frame_header::IdleRound> {
-        self.carry_unfolded(at, |unfolded| rtdb_history::frame_header::IdleRound {
-            through: unfolded.folded.through, stamps: unfolded.stamps.clone(),
-        })
+        self.carry_unfolded(at, Unfolded::round)
     }
 
     pub(crate) fn peek_unfolded_rounds(&self) -> Vec<rtdb_history::frame_header::IdleRound> {
         let state = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        state
-            .unfolded
-            .iter()
-            .map(|unfolded| rtdb_history::frame_header::IdleRound {
-                through: unfolded.folded.through,
-                stamps: unfolded.stamps.clone(),
-            })
-            .collect()
+        state.unfolded.iter().map(Unfolded::round).collect()
     }
 
     pub(crate) fn mark_unfolded_carried(&self, at: Lsn, throughs: &[Lsn]) {

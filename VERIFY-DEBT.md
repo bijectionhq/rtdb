@@ -2779,3 +2779,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   `lake build RTDB.Erase` and the shell gate `deadline-copies`, which has no mutant yet.
   No test drives the clearance from a hosted erase, a busy writer that moves the head on every round, or a pool move. A reader of roots two transitions old can now find a page missing and has to read the head again.
   A process that read a slot before the erase, stopped, and then ended between its write and its own withdrawal leaves one timer or fired entry.
+- verify(log): a sealed record leaves the writer only when its bytes decode to its frame (`canonical::decodes_to`), and an idle Beacon carries append rounds under no nonce. Nothing was compiled, proved or run.
+  Owes Verus `codec` (new control `any_decoded_value_reads_back`), the shell gates `standing`, `frame-commitment` and `frame-overhead` with their mutants, and `cargo test --locked -p rtdb-value -p rtdb-log`. The check decodes one header per append; its cost is unmeasured.
