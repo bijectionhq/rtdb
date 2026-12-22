@@ -786,6 +786,22 @@ STD_DECIDING = re.compile(
     r"wait.*|notify.*|elapsed|now|duration_since)$")
 
 
+# A std::sync lock guard: `.lock()`, `.read()` or `.write()` with no argument, then
+# `.unwrap()`, `.expect("...")` or `?` on the poison result. Taking the guard is a
+# trusted library call (assumptions: lock semantics). The shape is std's: tokio's
+# guards need `.await`, I/O read/write take arguments. A file that names a lock crate
+# whose guard is not a poison result (parking_lot, spin, lock_api) is left out, since
+# there `.unwrap()` would apply to the guarded value.
+STD_LOCK_GUARD = re.compile(
+    r"\.\s*(?:lock|read|write)\s*\(\s*\)\s*(?:\.\s*unwrap\s*\(\s*\)|\.\s*expect\s*\(\s*\"[^\"]*\"\s*\)|\?)")
+OTHER_LOCKS = re.compile(r"\b(?:parking_lot|spin|lock_api)\b")
+
+
+def std_locks(code: str) -> bool:
+    """Whether the lock guards a file takes are std::sync's (see STD_LOCK_GUARD)."""
+    return not OTHER_LOCKS.search(code)
+
+
 def library_imports(code: str, is_local) -> set[str]:
     """Names a file imports from outside the repository (`use std::future::pending;`)."""
     names: set[str] = set()
@@ -799,12 +815,16 @@ def library_imports(code: str, is_local) -> set[str]:
     return names
 
 
-def glue_calls(item: dict, config: dict, imported: set[str] = frozenset(), is_local=lambda root: False):
-    """The calls of a branch-free body as (qualifier, name), or None if the body decides."""
+def glue_calls(item: dict, config: dict, imported: set[str] = frozenset(), is_local=lambda root: False,
+               locks: bool = False):
+    """The calls of a branch-free body as (qualifier, name), or None if the body decides.
+    With `locks`, taking a std::sync lock guard is a trusted library call."""
     body, sig = item["body"], item["sig"]
     if not body or item["kind"] != "fn" or item.get("divergent"):
         return None
     inner = body[1:-1]
+    if locks:
+        inner = STD_LOCK_GUARD.sub(lambda m: " " * len(m.group(0)), inner)
     if "#[cfg" in inner.replace(" ", "") or GLUE_KEYWORDS.search(inner):
         return None
     if inner.strip() == "None":
@@ -882,6 +902,7 @@ def mechanical_glue(rows, config: dict, repo: "Repo") -> None:
     def is_local(name: str) -> bool:
         return name in own or name.startswith(prefixes)
     imports: dict[str, set[str]] = {}
+    locked: dict[str, bool] = {}
     for r in rows:
         if r["kind"] == "fn" and r["tier"] not in ("test", "out-of-scope") and r["status"] != "out-of-scope":
             if not (r["tier"] == "trusted" and r["status"] == "trusted"):  # library side: see trusted lists
@@ -893,8 +914,10 @@ def mechanical_glue(rows, config: dict, repo: "Repo") -> None:
     for i, r in enumerate(rows):
         if r["status"] == "open" and r["kind"] == "fn":
             if r["path"] not in imports:
-                imports[r["path"]] = library_imports(blank((root / r["path"]).read_text(errors="replace")), is_local)
-            calls = glue_calls(r["item"], config, imports[r["path"]], is_local)
+                code = blank((root / r["path"]).read_text(errors="replace"))
+                imports[r["path"]] = library_imports(code, is_local)
+                locked[r["path"]] = std_locks(code)
+            calls = glue_calls(r["item"], config, imports[r["path"]], is_local, locked[r["path"]])
             if calls is not None:
                 candidates[i] = calls
     glue = set(candidates)
