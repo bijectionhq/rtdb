@@ -22,6 +22,7 @@ import RTDB.System.Compose
 import RTDB.System.Compose.Controls
 import RTDB.System.Compose.ControlReplay
 import RTDB.System.Compose.Reacquisition
+import RTDB.System.Compose.RestartDepth
 import RTDB.System.Discharge
 import RTDB.System.Discharge.Trace
 import RTDB.System.Sim

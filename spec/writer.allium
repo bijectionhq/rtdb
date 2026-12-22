@@ -1171,6 +1171,7 @@ rule ReactionToSegmentFenced {
 -- A claim reply routed to an earlier boot is never observable by the restarted boot.
 -- Reacquisition from a restarted follower at the served head takes seven deployment steps (RTDB.System.Compose.Reacquisition.reacquire).
 -- The keeper samples the pending head request. The follower observes the sampled epoch and head, then claims the next epoch with that head as handoff.
+-- At fixed served log, store and proposal counter, stopped deployments with only head requests admit the same finite action words exactly when each node's boot number and each request's multiplicity agree (RTDB.System.Compose.RestartDepth.complete).
 -- The keeper opens the fenced successor for that claim. The follower receives the routed claim reply, installs the ledger by CAS and applies the installation.
 -- Head and claim replies are derived from the served keeper and its scoped delivery, never supplied; a lost delivery, a competitor's register write or a self-seal leaves no observable claim reply.
 -- A claim made without the head reply names epoch one and cannot match the keeper's answer at any positive register epoch.

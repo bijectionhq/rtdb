@@ -1624,6 +1624,7 @@ When the backend action determines its request list, [deployment](RTDB/System/Co
 `current_afterBoot` still requires the journal head, even when replay to an earlier cut succeeds.
 `ControlReplay.served_boot_iff` supplies the replay and head checks on the elected keeper, which yields `Reacquisition.boot`.
 `Reacquisition.sample_iff` consumes exactly the pending head inquiry. `ControlReplay.head_equivalence` separates every observable sample, including silence, at a fixed keeper epoch and head.
+`RestartDepth.complete` fixes the served log, store and proposal counter at two stopped deployments with only outstanding head requests. Every finite action word has the same executability exactly when boot numbers and request multiplicities agree. `reorder` works on any backend and request mix. `sharp` proves two actions hide all stopped boot differences and three expose a different boot when its fresh request is absent.
 `Compose.emitted_head_iff`, `Reacquisition.sample_source`, `sampled_earlier` and `head_source` recover the issuing replica, its observed epoch, applied position and invocation, and the intervening sample from any accepted head reply in a run.
 The model permits a later sample to replace the first. It gives no linearizable read or delivery guarantee.
 The checkpoint certificate, correspondence of the supplied page, and refinement of native session identity remain separate obligations.
