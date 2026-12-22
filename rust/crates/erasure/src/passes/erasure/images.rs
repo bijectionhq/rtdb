@@ -113,21 +113,37 @@ fn image_inventory(
 }
 
 impl Collector {
-    /// The places of the rows the erase at `position` of `issuer`, whose ledger entry is `entry`, ended in `member`'s history.
+    /// The ledger entries that together name every row the erase at `position` of `issuer`, whose own entry is `entry`,
+    /// ended in `member`'s history. `None` while `member` has not resolved the erase.
     ///
-    /// The entry names every row of the issuer's own history that the erase ended. An erase by unit also ends the rows
-    /// that carry its units in another member's history, and that member's resolution names those. A member that shares
-    /// the erase with its issuer owes none.
-    async fn erased_places(&self, member: Uuid, issuer: Uuid, position: u64, entry: &erase_ledger::Entry) -> Result<ErasedPlaces> {
+    /// The issuer's entry names rows of the issuer's history. An erase by unit also ends the rows that carry its units in
+    /// another member's history. A resolution names only the rows that no other entry of its member's chain hides, so the
+    /// rows a member inherited from a fork between it and the issuer are named by that fork's resolution alone. A member
+    /// that shares the erase with its issuer owes no resolution.
+    async fn naming_entries(
+        &self, member: Uuid, issuer: Uuid, position: u64, entry: &erase_ledger::Entry,
+    ) -> Result<Option<Vec<(Uuid, u64)>>> {
+        let mut entries = vec![(issuer, position)];
+        if member == issuer || entry.units.is_empty() || !entry.resolves.is_empty() { return Ok(Some(entries)); }
         let (store, domain) = (self.storage.store().as_ref(), self.storage.domain_name());
+        match erase_ledger::resolution(store, domain, member, issuer, position).await? {
+            Some(at) => entries.push((member, at)),
+            None if self.shares_erase(member, issuer, position).await? => {}
+            None => return Ok(None),
+        }
+        for ancestor in self.ancestors(member).await?.into_iter().filter(|ancestor| *ancestor != issuer) {
+            if let Some(at) = erase_ledger::resolution(store, domain, ancestor, issuer, position).await? { entries.push((ancestor, at)); }
+        }
+        Ok(Some(entries))
+    }
+
+    /// The places of the rows `entries` name ([`Self::naming_entries`]), under the keys of `member`'s lineage.
+    async fn erased_places(&self, member: Uuid, entries: Option<&[(Uuid, u64)]>) -> Result<ErasedPlaces> {
         let keys = self.storage.lineage_keys(member).await?;
-        let mut places = erase_ledger::places(store, domain, issuer, position).await?;
-        if member != issuer && !entry.units.is_empty() && entry.resolves.is_empty() {
-            match erase_ledger::resolution(store, domain, member, issuer, position).await? {
-                Some(at) => places.extend(erase_ledger::places(store, domain, member, at).await?),
-                None if self.shares_erase(member, issuer, position).await? => {}
-                None => return Ok(ErasedPlaces::unrecorded(keys)),
-            }
+        let Some(entries) = entries else { return Ok(ErasedPlaces::unrecorded(keys)) };
+        let mut places = BTreeSet::new();
+        for &(database, at) in entries {
+            places.extend(erase_ledger::places(self.storage.store().as_ref(), self.storage.domain_name(), database, at).await?);
         }
         Ok(ErasedPlaces::of(keys, places))
     }
@@ -186,18 +202,21 @@ impl Collector {
                     oldest: rtdb_value::coord::Version(through), erased: rtdb_value::coord::Version(reflected_at),
                 });
                 let kept = match kept {
-                    Some(kept) => Some((kept, self.erased_places(member, issuer, position, &entry).await?)),
+                    Some(kept) => {
+                        let entries = self.naming_entries(member, issuer, position, &entry).await?;
+                        Some((kept, self.erased_places(member, entries.as_deref()).await?, entries))
+                    }
                     None => None,
                 };
-                match self.storage.clear_ended_deadlines(member, log, kept.as_ref().map(|(kept, places)| (*kept, places))).await? {
+                match self.storage.clear_ended_deadlines(member, log, kept.as_ref().map(|(kept, places, _)| (*kept, places))).await? {
                     EndedCopies::Cleared => {}
                     EndedCopies::Stored => return Ok(Standing::owed(ImagesHeld::Deadlines, entry.erase_by, now)),
                     EndedCopies::Wake { enrollment } => {
                         return Ok(Standing::owed(ImagesHeld::Wake { enrollment }, entry.erase_by, now));
                     }
                 }
-                if let Some((_, places)) = &kept
-                    && self.census_names_erased(member, issuer, position, reflected_at, places).await?
+                if let Some((_, places, entries)) = &kept
+                    && self.census_names_erased(member, issuer, position, reflected_at, entries.as_deref(), places).await?
                 {
                     return Ok(Standing::owed(ImagesHeld::CensusKey, entry.erase_by, now));
                 }

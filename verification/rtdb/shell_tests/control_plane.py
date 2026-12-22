@@ -1345,8 +1345,16 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "deadline-copies", "only a version after the erase and under no mask gives a counted key to live data",
-            "version > self.reflected_at && !self.masks.erases(table, iid, time, version, ordinal)",
-            ("version > self.reflected_at", "!self.masks.erases(table, iid, time, version, ordinal)"),
+            "(ended == Ended::Versions || version > self.reflected_at) && !self.masks.erases(table, iid, time, version, ordinal)",
+            ("(ended == Ended::Versions || version > self.reflected_at)", "!self.masks.erases(table, iid, time, version, ordinal)"),
+        )
+        self.check_rejected_replacements(
+            "deadline-copies", "an erase that names single versions of a counted row reaches its counter",
+            "erased.entry(iid).or_insert(Ended::Versions);", ("",),
+        )
+        self.check_rejected_replacements(
+            "deadline-copies", "a counter is judged by every entry that names a row the erase ended",
+            "erases.get_or_insert_default().push(subjects);", ("",),
         )
         self.check_rejected_replacements(
             "deadline-copies", "a place is live only by a row known to be there and under no mask",
@@ -1359,7 +1367,11 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "deadline-copies", "an erase whose rows nothing records can have ended one at any place",
-            "None => return Ok(ErasedPlaces::unrecorded(keys)),", ("None => {}",),
+            "None => return Ok(None),", ("None => {}",),
+        )
+        self.check_rejected_replacements(
+            "deadline-copies", "the rows a member inherited from a fork are named by that fork's resolution",
+            "{ entries.push((ancestor, at)); }", ("{}",),
         )
         self.check_rejected_replacements(
             "deadline-copies", "an ended deadline is judged by a head read after its timers were listed",

@@ -1007,7 +1007,7 @@ rule PurgeWaitsForDeadlineCopies {
     -- A reaction keeps what it consumed under a keyed digest of the place, since a row that comes back must not deliver a consumed change again.
     -- Its armed or fired wake names the place itself. The erase wakes the reaction, so a wake on an erased row's place whose newest change is at or before the erase holds the review, in the head and in the checkpoint of the oldest kept root (ImagesHeld::Wake, which names the enrollment in the late alert).
     -- The erase's ledger entry records the table and keyed digest of each erased row's place, and a wake is compared by that digest. A wake on any other place or table does not hold.
-    -- The issuer's entry names the rows of its own history. For an erase by unit the member's own resolution names those of the member's. Where neither exists and the member does not share the erase with its issuer, every wake at or before the erase holds.
+    -- The issuer's entry names the rows of its own history. For an erase by unit the member's own resolution names those of the member's, except the rows it inherited from a fork between it and the issuer: that fork's resolution already hides them, and names them alone. So the entries of the whole chain are read. While the member has not resolved the erase, and does not share it with its issuer, every wake at or before the erase holds.
     -- The wake is a promise to the handler and is never dropped: the handler consumes it, or an operator withdraws the enrollment. A place an enrollment selects by name is the enroller's configuration.
     -- Copies still held near the deadline page like any other stored state (ImagesHeldLate).
     -- Where a kept root is what holds the erase, that alert names who keeps the root: a pin or scoped hold with its expiry, a fork by its child, an inherited root by its owner, or the restore window (RootHolder). The erase stays owed until an operator releases it or it lapses.
@@ -1019,15 +1019,18 @@ rule PurgeWaitsForDeadlineCopies {
 
 rule PurgeWaitsForCensusKeys {
     -- A census counter names the key of the row it counts, a census group names the places it covers, and a declaration stays in the history of every kept root.
-    -- A declaration is the operator's configuration, so no pass edits it. An erase that names a counter's row whole, or ends a row at a place a group spells, keeps its review owed (ImagesHeld::CensusKey) and raises rtdb_erasure_census_key_erased_total with the counter's or group's name, never the key or the place.
+    -- A declaration is the operator's configuration, so no pass edits it. An erase that reaches a counter's row, or ends a row at a place a group spells, keeps its review owed (ImagesHeld::CensusKey) and raises rtdb_erasure_census_key_erased_total with the counter's or group's name, never the key or the place.
     -- Places are compared by the keyed digests of the ledger entry (PurgeWaitsForDeadlineCopies). A family that is only the first part of a place does not spell it.
+    -- A family name is therefore configuration, and must not hold personal data: a fixed name, never a person's identifier. Nothing refuses such a name, and no erase removes it.
+    -- A row is reached whole or by single versions, as every erase by unit does. The versions are those the same ledger entries name. While the member has not resolved the erase, every counter is taken as reached.
     -- The operator replaces the register without the entry. The replaced declaration leaves the history at a later register edit, once the read floor passed it.
     -- A key or place that live data has does not hold: it belongs to that data. The newest root has to show the row, at a version no erase of the member's ledger chain covers, read after the root.
-    -- A counter's row has to be written after the erase. A group's place has to have a live row, whenever it was written.
-    -- The census keeps a row's group and not its place. A group of one place proves the row's place, and so does the iid of a row of a placed table where no two places of the group share a prefix. Otherwise nothing proves it, and the erase waits.
+    -- A counter's row reached whole has to be written after the erase. One that lost single versions is live by any version left, since the erase names each version it ended. A deleted row that keeps such a version is not live, so it holds.
+    -- A group's place has to have a live row, whenever it was written.
+    -- The census keeps a row's group and not its place. A group of one place proves the row's place, and so does the iid of a row of a placed table where no two places of the group share a prefix. Otherwise nothing proves it, and the erase waits until the operator splits the group.
     when: MemberImagesRetired(member, erase)
     ensures:
-        (for counter in member.kept_census_counters: not erase.names_whole(counter.row) or counter.row.live_after(erase))
+        (for counter in member.kept_census_counters: not erase.reaches(counter.row) or counter.row.live_after(erase))
         (for group in member.kept_census_groups: (for place in group.spelled_places: not erase.ends_row_at(group.table, place) or place.has_live_row))
 }
 
@@ -1038,7 +1041,9 @@ rule PurgeWaitsForTurns {
     -- So a writer records every lapsed turn before it cuts a root (history.allium), and a member retires its images only once no kept root holds a turn issued at or before the erase (ImagesHeld::Turns).
     -- Turns are compared by age, never by key, since a range can cover an erased key without spelling it.
     -- A quiet member publishes nothing by itself. While its newest root is what holds the review, the review wakes or flushes it, without waiting for the deadline margin.
-    -- A conflict decided before the erase and redeemed after it would record a footprint from before the erase in a turn from after it. No lifetime bounds that interval, so none is assumed and no clock decides it: the order does.
+    -- A conflict decided before the erase and redeemed after it would record a footprint from before the erase in a turn from after it. The order in the log decides.
+    -- A lifetime for a sealed conflict was considered and rejected. The seal stays inside one server request, but nothing bounds how long that request runs, so any number would be an assumption about a stalled process.
+    -- A lifetime would not have been enough either. The redemption's frame lies after the erase, where the frame review does not look, and from the log it could still reach a root after the erase was reported purged.
     -- Where an erase, own or reflected through a lineage mask, lies above the conflict's deciding predecessor, the redemption records the widened footprint: every row of each table and every entry of each index section the conflict depended on, and no place, key, filter or value (typed `Footprint::widened`).
     -- The holder keeps its turn. Other writers of those tables yield to it until it ends or lapses, at most one attempt lease.
     -- So neither the log frame of that redemption nor a later root names an erased key, and the review need not wait for it.

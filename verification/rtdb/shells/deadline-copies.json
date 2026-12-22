@@ -32,11 +32,12 @@
         "rust/crates/erasure/src/passes/erasure/images.rs"
       ],
       "require": {
-        "a member retires its images only once its ended deadline copies are gone": "match\\s+self\\.storage\\.clear_ended_deadlines\\(member,\\s+log,\\s+kept\\.as_ref\\(\\)\\.map\\(\\|\\(kept,\\s+places\\)\\|\\s+\\(\\*kept,\\s+places\\)\\)\\)\\.await\\?\\s+\\{\\s+EndedCopies::Cleared\\s+=>\\s+\\{\\}\\s+EndedCopies::Stored\\s+=>\\s+return\\s+Ok\\(Standing::owed\\(ImagesHeld::Deadlines,\\s+entry\\.erase_by,\\s+now\\)\\),\\s+EndedCopies::Wake\\s+\\{\\s+enrollment\\s+\\}\\s+=>\\s+\\{\\s+return\\s+Ok\\(Standing::owed\\(ImagesHeld::Wake\\s+\\{\\s+enrollment\\s+\\},\\s+entry\\.erase_by,\\s+now\\)\\);\\s+\\}\\s+\\}",
-        "a member retires its images only once no kept census declaration names an erased row": "if\\s+let\\s+Some\\(\\(_,\\s+places\\)\\)\\s+=\\s+\\&kept\\s+\\&\\&\\s+self\\.census_names_erased\\(member,\\s+issuer,\\s+position,\\s+reflected_at,\\s+places\\)\\.await\\?\\s+\\{\\s+return\\s+Ok\\(Standing::owed\\(ImagesHeld::CensusKey,\\s+entry\\.erase_by,\\s+now\\)\\);\\s+\\}",
+        "a member retires its images only once its ended deadline copies are gone": "match\\s+self\\.storage\\.clear_ended_deadlines\\(member,\\s+log,\\s+kept\\.as_ref\\(\\)\\.map\\(\\|\\(kept,\\s+places,\\s+_\\)\\|\\s+\\(\\*kept,\\s+places\\)\\)\\)\\.await\\?\\s+\\{\\s+EndedCopies::Cleared\\s+=>\\s+\\{\\}\\s+EndedCopies::Stored\\s+=>\\s+return\\s+Ok\\(Standing::owed\\(ImagesHeld::Deadlines,\\s+entry\\.erase_by,\\s+now\\)\\),\\s+EndedCopies::Wake\\s+\\{\\s+enrollment\\s+\\}\\s+=>\\s+\\{\\s+return\\s+Ok\\(Standing::owed\\(ImagesHeld::Wake\\s+\\{\\s+enrollment\\s+\\},\\s+entry\\.erase_by,\\s+now\\)\\);\\s+\\}\\s+\\}",
+        "a member retires its images only once no kept census declaration names an erased row": "if\\s+let\\s+Some\\(\\(_,\\s+places,\\s+entries\\)\\)\\s+=\\s+\\&kept\\s+\\&\\&\\s+self\\.census_names_erased\\(member,\\s+issuer,\\s+position,\\s+reflected_at,\\s+entries\\.as_deref\\(\\),\\s+places\\)\\.await\\?\\s+\\{\\s+return\\s+Ok\\(Standing::owed\\(ImagesHeld::CensusKey,\\s+entry\\.erase_by,\\s+now\\)\\);\\s+\\}",
         "a member retires its images only once no kept root holds a turn from before the erase": "if\\s+kept\\.is_some\\(\\)\\s+\\&\\&\\s+let\\s+Some\\(held\\)\\s+=\\s+self\\.turns_before\\(member,\\s+reflected_at\\)\\.await\\?\\s+\\{\\s+return\\s+Ok\\(Standing::owed\\(held,\\s+entry\\.erase_by,\\s+now\\)\\);\\s+\\}",
         "a root that cannot be read counts as one that holds a turn": "\\.is_none_or\\(\\|image\\|\\s+image\\.reservation_register\\(\\)\\.holds_turn_from\\(reflected_at\\)\\);",
-        "an erase whose rows nothing records can have ended one at any place": "None\\s+if\\s+self\\.shares_erase\\(member,\\s+issuer,\\s+position\\)\\.await\\?\\s+=>\\s+\\{\\}\\s+None\\s+=>\\s+return\\s+Ok\\(ErasedPlaces::unrecorded\\(keys\\)\\),"
+        "an erase whose rows nothing records can have ended one at any place": "None\\s+if\\s+self\\.shares_erase\\(member,\\s+issuer,\\s+position\\)\\.await\\?\\s+=>\\s+\\{\\}\\s+None\\s+=>\\s+return\\s+Ok\\(None\\),[\\s\\S]*?let\\s+Some\\(entries\\)\\s+=\\s+entries\\s+else\\s+\\{\\s+return\\s+Ok\\(ErasedPlaces::unrecorded\\(keys\\)\\)\\s+\\};",
+        "the rows a member inherited from a fork are named by that fork's resolution": "for\\s+ancestor\\s+in\\s+self\\.ancestors\\(member\\)\\.await\\?\\.into_iter\\(\\)\\.filter\\(\\|ancestor\\|\\s+\\*ancestor\\s+!=\\s+issuer\\)\\s+\\{\\s+if\\s+let\\s+Some\\(at\\)\\s+=\\s+erase_ledger::resolution\\(store,\\s+domain,\\s+ancestor,\\s+issuer,\\s+position\\)\\.await\\?\\s+\\{\\s+entries\\.push\\(\\(ancestor,\\s+at\\)\\);\\s+\\}\\s+\\}"
       }
     },
     {
@@ -161,9 +162,11 @@
         "rust/crates/erasure/src/passes/erasure/census_names.rs"
       ],
       "require": {
-        "only a version after the erase and under no mask gives a counted key to live data": "version\\s+>\\s+self\\.reflected_at\\s+\\&\\&\\s+!self\\.masks\\.erases\\(table,\\s+iid,\\s+time,\\s+version,\\s+ordinal\\)",
+        "only a version after the erase and under no mask gives a counted key to live data": "\\(ended\\s+==\\s+Ended::Versions\\s+\\|\\|\\s+version\\s+>\\s+self\\.reflected_at\\)\\s+\\&\\&\\s+!self\\.masks\\.erases\\(table,\\s+iid,\\s+time,\\s+version,\\s+ordinal\\)",
         "a place is live only by a row known to be there and under no mask": "\\(alone\\s+\\|\\|\\s+\\(told\\s+\\&\\&\\s+iid\\.0\\[\\.\\.4\\]\\s+==\\s+own\\)\\)\\s+\\&\\&\\s+!self\\.masks\\.erases\\(table,\\s+iid,\\s+time,\\s+version,\\s+ordinal\\)",
-        "the masks are read after the root they are applied to": "self\\.storage\\.open_head\\(\\&catalog\\)\\?\\.map\\(\\|image\\|\\s+\\(catalog,\\s+image\\)\\)[\\s\\S]*?erase_ledger::mark\\(store,\\s+self\\.storage\\.domain_name\\(\\),\\s+self\\.storage\\.masking_marks\\(\\),\\s+\\&chain\\)\\.await\\?;"
+        "the masks are read after the root they are applied to": "self\\.storage\\.open_head\\(\\&catalog\\)\\?\\.map\\(\\|image\\|\\s+\\(catalog,\\s+image\\)\\)[\\s\\S]*?erase_ledger::mark\\(store,\\s+domain,\\s+self\\.storage\\.masking_marks\\(\\),\\s+\\&chain\\)\\.await\\?;",
+        "an erase that names single versions of a counted row reaches its counter": "for\\s+iid\\s+in\\s+subjects\\.versions_of\\(\\&counter\\.table\\)\\.into_iter\\(\\)\\.flat_map\\(BTreeMap::keys\\)\\.copied\\(\\)\\.filter\\(names\\)\\s+\\{\\s+erased\\.entry\\(iid\\)\\.or_insert\\(Ended::Versions\\);\\s+\\}",
+        "a counter is judged by every entry that names a row the erase ended": "for\\s+\\&\\(database,\\s+at\\)\\s+in\\s+entries\\.into_iter\\(\\)\\.flatten\\(\\)\\s+\\{\\s+let\\s+\\(_,\\s+subjects\\)\\s+=\\s+erase_ledger::subjects\\(store,\\s+domain,\\s+database,\\s+at\\)\\.await\\?;\\s+erases\\.get_or_insert_default\\(\\)\\.push\\(subjects\\);\\s+\\}"
       }
     }
   ]

@@ -7,7 +7,7 @@
 //! A key or place that a live row has belongs to that row, so it does not hold the erase. A live row is one the newest root
 //! shows, at a version no erase covers.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_catalog::TableCatalog;
 use rtdb_fold_core::erasure::{ErasedSubjects, LineageErasures};
@@ -26,18 +26,36 @@ pub enum CensusEntry {
     Group(String),
 }
 
-/// The counters of `declarations` whose key is that of a row the erase names whole, each with its table and the iids the
-/// row is erased under.
+/// What an erase ended of one row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Ended {
+    /// Single versions, as an erase by unit does. Any other version of the row is outside the erase.
+    Versions,
+    /// Every version up to the erase.
+    Whole,
+}
+
+/// The counters of `declarations` whose key is that of a row one of `erases` reached, each with its table and the iids
+/// the row was reached under.
 ///
-/// A row's iid holds the same twelve bytes of its key's digest at every place, so no placement has to be known. An erase
-/// of single versions leaves the row, and its key with it.
+/// A row's iid holds the same twelve bytes of its key's digest at every place, so no placement has to be known. Where
+/// nothing records what the erase ended (`None`), it can have reached any row, and every counter is given with no iid.
 fn erased_counters<'a>(
-    declarations: impl IntoIterator<Item = &'a CensusRegister>, keys: &LineageKeys, subjects: &ErasedSubjects,
-) -> BTreeSet<(&'a str, &'a TableRef, BTreeSet<Iid>)> {
+    declarations: impl IntoIterator<Item = &'a CensusRegister>, keys: &LineageKeys, erases: Option<&[ErasedSubjects]>,
+) -> BTreeSet<(&'a str, &'a TableRef, BTreeMap<Iid, Ended>)> {
     declarations.into_iter().flat_map(|declaration| declaration.counters()).filter_map(|counter| {
+        let Some(erases) = erases else { return Some((counter.name.as_str(), &counter.table, BTreeMap::new())) };
         let home = keys.table(&counter.table).of(&EntityId::Binary(counter.key.clone()));
-        let erased: BTreeSet<_> = subjects.of(&counter.table)?.keys().copied()
-            .filter(|iid| *iid == home || iid.0[4..] == home.0[..12]).collect();
+        let names = |iid: &Iid| *iid == home || iid.0[4..] == home.0[..12];
+        let mut erased = BTreeMap::new();
+        for subjects in erases {
+            for iid in subjects.versions_of(&counter.table).into_iter().flat_map(BTreeMap::keys).copied().filter(names) {
+                erased.entry(iid).or_insert(Ended::Versions);
+            }
+            for iid in subjects.of(&counter.table).into_iter().flat_map(BTreeMap::keys).copied().filter(names) {
+                erased.insert(iid, Ended::Whole);
+            }
+        }
         (!erased.is_empty()).then_some((counter.name.as_str(), &counter.table, erased))
     }).collect()
 }
@@ -69,11 +87,14 @@ struct LiveRows<'a> {
 }
 
 impl LiveRows<'_> {
-    /// Whether a row of `table` erased under one of `iids` was written again after the erase.
-    fn rewritten(&self, table: &TableRef, iids: &BTreeSet<Iid>) -> bool {
-        iids.iter().any(|&iid| {
+    /// Whether a row of `table` that the erase reached under one of `iids` is live.
+    ///
+    /// A row erased whole is live only if it was written after the erase. A row that lost single versions is live by any
+    /// version left, since the erase names each version it ended.
+    fn has_row(&self, table: &TableRef, iids: &BTreeMap<Iid, Ended>) -> bool {
+        iids.iter().any(|(&iid, &ended)| {
             self.census.visible_version(table_id(self.keys, table), iid).is_some_and(|(time, version, ordinal)| {
-                version > self.reflected_at && !self.masks.erases(table, iid, time, version, ordinal)
+                (ended == Ended::Versions || version > self.reflected_at) && !self.masks.erases(table, iid, time, version, ordinal)
             })
         })
     }
@@ -100,12 +121,18 @@ impl LiveRows<'_> {
 
 impl Collector {
     /// Whether a census declaration of a root `member` keeps names the key or the place of an erased row, and no live row
-    /// has it. Each such entry raises an incident that gives its name and not the key or the place.
+    /// has it. Each such entry raises an incident that gives its name and not the key or the place. `entries` are the
+    /// ledger entries that name the erased rows, and `places` the places of those rows.
     pub(super) async fn census_names_erased(
-        &self, member: Uuid, issuer: Uuid, position: u64, reflected_at: u64, places: &ErasedPlaces,
+        &self, member: Uuid, issuer: Uuid, position: u64, reflected_at: u64, entries: Option<&[(Uuid, u64)]>, places: &ErasedPlaces,
     ) -> Result<bool> {
         let store = self.storage.store().as_ref();
-        let (_, subjects) = erase_ledger::subjects(store, self.storage.domain_name(), issuer, position).await?;
+        let domain = self.storage.domain_name();
+        let mut erases = entries.map(|entries| Vec::with_capacity(entries.len()));
+        for &(database, at) in entries.into_iter().flatten() {
+            let (_, subjects) = erase_ledger::subjects(store, domain, database, at).await?;
+            erases.get_or_insert_default().push(subjects);
+        }
         let keys = self.storage.lineage_keys(member).await?;
         let cache = crate::storage::page_cache(self.storage.options());
         let cut = current_roots_unbounded(store, member, false).await?.cut;
@@ -115,7 +142,7 @@ impl Collector {
             images.push(image);
         }
         let declarations = || images.iter().flat_map(|image| image.census_declarations());
-        let counters = erased_counters(declarations(), &keys, &subjects);
+        let counters = erased_counters(declarations(), &keys, erases.as_deref());
         let groups = erased_groups(declarations(), places);
         if counters.is_empty() && groups.is_empty() { return Ok(false); }
 
@@ -130,16 +157,16 @@ impl Collector {
         };
         // Read after the root, so an erase it does not show yet is applied to it.
         let chain: Vec<_> = std::iter::once(member).chain(self.ancestors(member).await?).collect();
-        let mark = erase_ledger::mark(store, self.storage.domain_name(), self.storage.masking_marks(), &chain).await?;
+        let mark = erase_ledger::mark(store, domain, self.storage.masking_marks(), &chain).await?;
         let masks = erase_ledger::chain_erasures(
-            store, self.storage.domain_name(), &chain, &mark, self.storage.options().erase_ledger_bytes,
+            store, domain, &chain, &mark, self.storage.options().erase_ledger_bytes,
         ).await?;
         let masks = current.as_ref().map(|(_, image)| image.source_erasures(&masks));
         let live = current.as_ref().zip(masks.as_ref()).map(|((catalog, image), masks)| LiveRows {
             census: image.census_fold(), tables: catalog.table_catalog(), masks, keys: &keys, reflected_at,
         });
         for (name, table, iids) in &counters {
-            if !live.as_ref().is_some_and(|live| live.rewritten(table, iids)) { named.insert(CensusEntry::Counter((*name).to_owned())); }
+            if !live.as_ref().is_some_and(|live| live.has_row(table, iids)) { named.insert(CensusEntry::Counter((*name).to_owned())); }
         }
         for (name, table, place) in groups {
             if !live.as_ref().is_some_and(|live| live.at_place(table, place)) { named.insert(CensusEntry::Group(name.to_owned())); }
@@ -168,6 +195,13 @@ mod tests {
         }
     }
 
+    fn exact(iid: Iid, version: u64) -> ErasedSubjects {
+        let mark = rtdb_fold_core::erasure::EraseMark { time: Timestamp(version as i64), version, ordinal: 0 };
+        ErasedSubjects {
+            t_e: Timestamp(9), version: 9, tables: BTreeMap::new(), versions: [(table(), [(iid, [mark].into())].into())].into(),
+        }
+    }
+
     fn selected(places: &[&[u8]]) -> Selector { Selector::Places(places.iter().map(|place| place.to_vec()).collect()) }
 
     fn group(name: &str, selector: Selector) -> CensusGroup { CensusGroup { name: name.into(), table: table(), selector } }
@@ -179,7 +213,7 @@ mod tests {
     }
 
     #[test]
-    fn a_counter_on_an_erased_row_is_found_at_every_place_and_an_erased_version_names_none() {
+    fn a_counter_on_a_row_an_erase_reached_is_found_at_every_place() {
         let counter = |name: &str, key: &[u8]| CensusCounter {
             name: name.into(), table: table(), key: key.to_vec(), field: COUNTER_FIELD.into(),
         };
@@ -188,15 +222,37 @@ mod tests {
         let keys = LineageKeys::derive(&[7; 32]).unwrap();
         let ada = EntityId::Binary(b"ada@x.org".to_vec());
         for iid in [keys.table(&table()).of(&ada), keys.table(&table()).placed([1, 2, 3, 4], &ada)] {
-            assert_eq!(erased_counters([&replaced, &current], &keys, &whole(iid, 9)), [("ada", &table(), [iid].into())].into());
-            assert!(erased_counters([&current], &keys, &whole(iid, 9)).is_empty(), "the replaced declaration left the history");
+            for (erases, ended) in [
+                (vec![whole(iid, 9)], Ended::Whole),
+                (vec![exact(iid, 4)], Ended::Versions),
+                (vec![whole(iid, 9), exact(iid, 4)], Ended::Whole),
+                (vec![ErasedSubjects { versions: BTreeMap::new(), ..exact(iid, 4) }, exact(iid, 4)], Ended::Versions),
+            ] {
+                assert_eq!(erased_counters([&replaced, &current], &keys, Some(&erases)), [("ada", &table(), [(iid, ended)].into())].into());
+                assert!(erased_counters([&current], &keys, Some(&erases)).is_empty(), "the replaced declaration left the history");
+            }
         }
-        let mark = rtdb_fold_core::erasure::EraseMark { time: Timestamp(9), version: 9, ordinal: 0 };
-        let version = ErasedSubjects {
-            t_e: Timestamp(9), version: 9, tables: BTreeMap::new(),
-            versions: [(table(), [(keys.table(&table()).of(&ada), [mark].into())].into())].into(),
+        assert_eq!(erased_counters([&replaced], &keys, None).len(), 2, "nothing says which rows ended");
+    }
+
+    /// An erase by unit names each version it ends, so a version it does not name keeps the key, however old.
+    #[test]
+    fn a_counted_row_that_lost_versions_is_live_by_any_version_left() {
+        let keys = LineageKeys::derive(&[7; 32]).unwrap();
+        let iid = keys.table(&table()).of(&EntityId::Binary(b"ada@x.org".to_vec()));
+        let tables = TableCatalog::default();
+        let judge = |written: Option<u64>, erased: u64| {
+            let mut census = CensusFold::empty(CensusRegister::ungrouped());
+            if let Some(version) = written { put(&mut census, &keys, iid, 0, version); }
+            let mut masks = LineageErasures::default();
+            masks.add(&exact(iid, erased));
+            LiveRows { census: &census, tables: &tables, masks: &masks, keys: &keys, reflected_at: 9 }
+                .has_row(&table(), &[(iid, Ended::Versions)].into())
         };
-        assert!(erased_counters([&replaced], &keys, &version).is_empty());
+        assert!(!judge(None, 4), "no version is left");
+        assert!(!judge(Some(4), 4), "the root shows only the erased version");
+        assert!(judge(Some(5), 4), "a later version from before the erase");
+        assert!(judge(Some(10), 4));
     }
 
     /// Only a version after the erase, under no later erase, gives the key to a live row.
@@ -211,7 +267,7 @@ mod tests {
             let mut masks = LineageErasures::default();
             masks.add(&whole(iid, 9));
             if let Some(version) = later { masks.add(&whole(iid, version)); }
-            LiveRows { census: &census, tables: &tables, masks: &masks, keys: &keys, reflected_at: 9 }.rewritten(&table(), &[iid].into())
+            LiveRows { census: &census, tables: &tables, masks: &masks, keys: &keys, reflected_at: 9 }.has_row(&table(), &[(iid, Ended::Whole)].into())
         };
         assert!(!judge(None, None), "the row is gone");
         assert!(!judge(Some(8), None), "a version from before the erase");

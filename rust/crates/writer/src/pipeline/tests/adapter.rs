@@ -2609,6 +2609,47 @@ async fn a_census_group_that_spells_an_erased_place_holds_the_erase_until_a_live
     assert_eq!(collector().review_images(&log, DATABASE, position).await.unwrap(), ImageStanding::Settled);
 }
 
+/// Two census counters name the keys of rows an erase by unit reached. One row lost its every version, and holds the erase
+/// until a live row has its key again. The other keeps a version the erase did not name, from before it, and holds nothing.
+#[tokio::test]
+async fn a_counter_on_a_row_that_an_erase_by_unit_emptied_holds_the_erase_until_a_live_row_has_the_key() {
+    use rtdb_erasure::{ImageStanding, ImagesHeld};
+    use rtdb_format::census::{CensusCounter, CensusRegister};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    let counter = |name: &str, key: &[u8]| CensusCounter {
+        name: name.into(), table: adapter_table().table_ref(), key: adapter_key(key), field: COUNTER_FIELD.into(),
+    };
+    let register = CensusRegister::with_counters(2, Vec::new(), vec![counter("emptied", b"gone"), counter("reduced", b"kept")]).unwrap();
+    writer.edit_census_register(register).await.unwrap();
+    let rows = submission(&cell, &writer, 1, vec![], vec![put_unit(b"gone", b"erase", UNIT), put_unit(b"kept", b"erase", UNIT)]);
+    submit(&mut writer, epoch, rows).await;
+    let released = submission(&cell, &writer, 2, vec![], vec![put_value(b"kept", b"free")]);
+    submit(&mut writer, epoch, released).await;
+    let erase = submission(&cell, &writer, 3, vec![], vec![erase_unit(UNIT)]);
+    submit(&mut writer, epoch, erase).await;
+    assert_eq!(adapter_rows(&writer).await, [(b"kept".to_vec(), b"free".to_vec())]);
+    writer.forks().retained_root(None).await.unwrap();
+    let collector = || rtdb_erasure::Collector::over(&cell.passes, cell.keeper_time(DATABASE));
+    let (position, _) = collector().run_erasures(DATABASE).await.unwrap().into_iter().next().unwrap();
+    let log = cell.logs.observer(DATABASE);
+    let collect = async || for _ in 0..3 {
+        cell.at(cell.time.load(std::sync::atomic::Ordering::SeqCst) + 60_000_000);
+        Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&log).await.unwrap();
+    };
+    collect().await;
+    let standing = collector().review_images(&log, DATABASE, position).await.unwrap();
+    assert!(matches!(standing, ImageStanding::Owed { held: ImagesHeld::CensusKey, .. }), "{standing:?}");
+
+    let again = submission(&cell, &writer, 4, vec![], vec![put_value(b"gone", b"again")]);
+    submit(&mut writer, epoch, again).await;
+    writer.forks().retained_root(None).await.unwrap();
+    collect().await;
+    assert_eq!(collector().review_images(&log, DATABASE, position).await.unwrap(), ImageStanding::Settled);
+}
+
 /// Two conflicts over an erased row, one decided just below the erase and one at it. The first is redeemed after the erase
 /// for a turn that names tables only: the erased place is in no root and no later footprint, the review settles while the
 /// turn lives, its holder commits, and another writer of the table waits. The second keeps its own footprint.
@@ -2663,6 +2704,52 @@ async fn a_conflict_from_before_an_erase_redeems_for_a_turn_that_names_no_key() 
     writer.apply_transaction(&own).await.unwrap();
     let exact = writer.redeem_local_conflict(epoch, at, deadline).await.unwrap();
     assert!(spells(&writer, exact.ticket.sequence()), "a conflict decided at the erase already read past it");
+}
+
+/// An issuer's erase reaches a fork as a mask in the fork's log, which moves no row cut. A conflict the fork decided before
+/// the mask is redeemed after it for a turn that names no key and still holds the table. One decided after a later write
+/// keeps its own footprint.
+#[tokio::test(start_paused = true)]
+async fn a_conflict_from_before_an_inherited_erase_redeems_for_a_turn_that_names_no_key() {
+    use rtdb_fold_persisted::persisted::history::ForkFrom;
+    use rtdb_tx::transact::GuardedWrite;
+    use rtdb_typed::reservation::Turn;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut parent, parent_epoch) = writer_with_history(&cell).await;
+    let subject = submission(&cell, &parent, 1, vec![], vec![put_unit(b"subject", b"erase", UNIT)]);
+    submit(&mut parent, parent_epoch, subject).await;
+    let (mut child, epoch) = forked_writer(&cell, &mut parent, CHILD, ForkFrom::Head).await;
+    child.options.reservation_policy = long_turns();
+    let own = submission(&cell, &child, 2, vec![], vec![put_value(b"own", b"value")]);
+    submit(&mut child, epoch, own).await;
+    let before = conflict_over(&child, b"subject");
+    let predecessor = before.deciding().unwrap().predecessor;
+    assert!(!child.head().reflects_erase_above(predecessor));
+
+    end_idle_hold(&child).await;
+    let erase = submission(&cell, &parent, 3, vec![], vec![erase_unit(UNIT)]);
+    submit(&mut parent, parent_epoch, erase).await;
+    assert!(child.apply_lineage_masks().await.unwrap());
+    assert!(!child.head().has_erase_above(predecessor), "the fork erased nothing itself");
+    assert!(child.head().reflects_erase_above(predecessor));
+
+    let deadline = Timestamp(i64::MAX);
+    let spells = |writer: &WriterCore, sequence| writer.head().meta.reservation_register().reservations()
+        .find(|(held, _)| *held == sequence).unwrap().1.footprint.windows(7).any(|window| window == b"subject");
+    let grant = child.redeem_local_conflict(epoch, before, deadline).await.unwrap();
+    assert!(!spells(&child, grant.ticket.sequence()));
+    let other = GuardedWrite::adapter([7; 32], submission(&cell, &child, 4, vec![], vec![put_value(b"other", b"waits")]))
+        .with_turn(Turn { attempt: None });
+    assert_eq!(child.apply_transaction(&other).await.unwrap_err().code, rtdb_tx::errors::RESERVATION_DEFERRED);
+    let held = GuardedWrite::adapter(PRINCIPAL, submission(&cell, &child, 5, vec![], vec![put_value(b"mine", b"commits")]))
+        .with_turn(Turn { attempt: Some(grant.ticket.clone()) });
+    child.apply_transaction(&held).await.unwrap();
+
+    let after = conflict_over(&child, b"subject");
+    let exact = child.redeem_local_conflict(epoch, after, deadline).await.unwrap();
+    assert!(spells(&child, exact.ticket.sequence()), "a conflict decided above the mask already read past it");
 }
 
 #[tokio::test]
