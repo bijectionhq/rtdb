@@ -19,8 +19,9 @@ database born `Cold{empty}`, together with the retained floor RTDB has released 
   - an append is the writer's `Step.write` of a frame carrying the request's digest at the
     request's position, the next position of the installed hot segment, under register version
     `epoch` (`written`, `append_served`);
-  - a head inquiry invokes one fresh read round (`Step.invoke`, `invoked`, `head_served`); keeper
-    responses and the one reader rule answer it later as `keep` steps;
+  - a head inquiry invokes one fresh read round (`Step.invoke`, `invoked`, `head_served`) and the
+    service binds that round to the inquiry (`Service.heads`, `Service.serving`); keeper responses
+    and the one reader rule answer it later as `keep` steps;
 - `keep`: any other keeper step, one that writes no record and installs no segment (`Quiet`):
   accepts, commits, fences, repairs, trims, restarts, round responses and answers;
 - `reclaim cut`: RTDB raises its released floor to `cut`, only over a checkpoint that covers
@@ -44,9 +45,14 @@ reply (`linearizable = true`) reports the answer of a fresh read round (`FreshHe
 then answered under the one reader rule, so it covers every position acknowledged before the
 round was invoked (`headFresh`, from Logkeeper `t2i_fresh_read_covers_acks`).
 
+Every head reply answers the inquiry its round was invoked for (`HeadAnswers`): the session, the
+applied position and the invocation of the reply are the served request's (`headBound`). A round
+is invoked once and never again, so its binding is permanent; a round a `keep` step invokes is
+bound to no inquiry and answers none.
+
 A claim reply is observed only while the keeper's head is the claimed hot segment with the
 reply's cover as its genesis base minus one (`claimHeld`). The caller's `others` supplies only
-call identity (session, proposal, applied position, invocation) and every other observation.
+claim call identity (session, proposal) and every other observation.
 
 Bijection's `RTDBSubstrate` journal clauses are theorems with stable names: `emptyAtStart`,
 `frameAtPosition`, `readBackAtPosition` and `journal_step` (growth, or a terminal-loss cut).
@@ -60,10 +66,12 @@ open RTDB.Log.Logkeeper (journal VerifiedPage journal_init_empty journal_getElem
 
 variable {V W D X : Type}
 
-/-- The log service of one database: the keeper system and the floor RTDB released. -/
+/-- The log service of one database: the keeper system, the floor RTDB released, and the head
+inquiry each read round was invoked for. -/
 structure Service (W V X : Type) where
   keeper : Sys Nat W (Database.Slot V) X
   floor : Nat
+  heads : Nat → Option Request := fun _ => none
 
 /-- A read-back observed from the keeper: a verified page returned position `through` holding a
 frame with this digest. -/
@@ -164,6 +172,17 @@ theorem Serves.step {H : D → Database.Slot V → D} {d0 : D} {request : Reques
     exact Step.write _ S (some frame) g installedAt gen installed fits
   | head _ _ _ _ _ _ round fresh => exact Step.invoke _ round fresh
 
+/-- The service after the keeper step `keeper` served `request`: every read round the step
+invoked is bound to `request` (a head inquiry's step invokes exactly one, `head_served`; claims and
+appends invoke none). -/
+def Service.serving (s : Service W V X) (request : Request) (keeper : Sys Nat W (Database.Slot V) X) :
+    Service W V X :=
+  { s with
+    keeper
+    heads := fun round =>
+      if (s.keeper.inv round).isNone && (keeper.inv round).isSome then some request
+      else s.heads round }
+
 /-- A keeper step no request asked for: it writes no record and installs no segment. -/
 def Quiet (s t : Sys Nat W (Database.Slot V) X) : Prop :=
   t.wlen = s.wlen ∧ t.installed = s.installed
@@ -189,10 +208,23 @@ inductive Moves (H : D → Database.Slot V → D) (d0 : D) :
       Moves H d0 s .keep { s with keeper }
   | serve (s : Service W V X) (request : Request) (keeper : Sys Nat W (Database.Slot V) X)
       (served : Serves H d0 request s.keeper keeper) :
-      Moves H d0 s (.serve request) { s with keeper }
+      Moves H d0 s (.serve request) (s.serving request keeper)
   | reclaim (s : Service W V X) (cut : Nat) (raised : s.floor ≤ cut)
       (covered : CheckpointCovers H d0 s.keeper cut) :
       Moves H d0 s (.reclaim cut) { s with floor := cut }
+
+/-- A read round is never un-invoked: if a step leaves `round` uninvoked, it was uninvoked
+before. -/
+theorem inv_none_back {H : D → Database.Slot V → D} {d0 : D}
+    {s t : Sys Nat W (Database.Slot V) X} (step : Step H d0 s t) {round : Nat}
+    (fresh : t.inv round = none) : s.inv round = none := by
+  cases step with
+  | invoke _ r _ =>
+    have later : (if round = r then some _ else _) = none := fresh
+    split at later
+    · cases later
+    · exact later
+  | _ => exact fresh
 
 section Moves
 
@@ -230,20 +262,27 @@ the reply's cover is the end its genesis continues from (`SuccessorClaim.replyAt
 def ClaimHeld (s : Sys Nat W (Database.Slot V) X) (cover : Nat) : Prop :=
   ∃ T g, s.head = .hot T ∧ s.gen T = some g ∧ cover = g.base - 1
 
-/-- A fresh read round answered `position` under the one reader rule. -/
-def FreshHead (s : Sys Nat W (Database.Slot V) X) (position : Nat) : Prop :=
-  ∃ round invokedAt returned, s.inv round = some invokedAt ∧ s.ans round = some (position, returned)
+/-- Read round `round` was invoked for the head inquiry of `session` with this applied position
+and invocation. -/
+def HeadAnswers (s : Service W V X) (session : SessionId) (applied invocation round : Nat) : Prop :=
+  ∃ db seen, s.heads round = some ⟨db, session, .head seen applied invocation⟩
 
-/-- What the keeper state supports of a head reply: the register version, and either the
-installed journal head as a sample or a fresh round's answer as a linearizable head. -/
-noncomputable def HeadReply (s : Sys Nat W (Database.Slot V) X) (epoch position : Nat)
+/-- Fresh read round `round` answered `position` under the one reader rule. -/
+def FreshHead (s : Sys Nat W (Database.Slot V) X) (round position : Nat) : Prop :=
+  ∃ invokedAt returned, s.inv round = some invokedAt ∧ s.ans round = some (position, returned)
+
+/-- What the keeper state supports of a head reply to the inquiry of round `round`: the register
+version, and either the installed journal head as a sample or the round's answer as a
+linearizable head. -/
+noncomputable def HeadReply (s : Sys Nat W (Database.Slot V) X) (round epoch position : Nat)
     (linearizable : Bool) : Prop :=
   epoch = s.ver ∧
-    (linearizable = false ∧ position = (journal s).head ∨ linearizable = true ∧ FreshHead s position)
+    (linearizable = false ∧ position = (journal s).head ∨
+      linearizable = true ∧ FreshHead s round position)
 
 /-- The database journal of the log service. A read-back is served only above RTDB's released
-floor; a claim or head reply carries the keeper's own coordinates; only call identity is the
-caller's `others`. -/
+floor; a claim or head reply carries the keeper's own coordinates; a head reply answers the
+inquiry its round was invoked for; only claim call identity is the caller's `others`. -/
 noncomputable def journalOf (H : D → Database.Slot V → D) (d0 : D)
     (others : Sys Nat W (Database.Slot V) X → SessionId → Database.Observation → Prop)
     (s : Service W V X) : Database.Journal V where
@@ -253,8 +292,8 @@ noncomputable def journalOf (H : D → Database.Slot V → D) (d0 : D)
     | .claimed epoch cover proposal =>
         ClaimHeld s.keeper cover ∧ others s.keeper session (.claimed epoch cover proposal)
     | .head epoch position applied linearizable invocation =>
-        HeadReply s.keeper epoch position linearizable ∧
-          others s.keeper session (.head epoch position applied linearizable invocation)
+        ∃ round, HeadAnswers s session applied invocation round ∧
+          HeadReply s.keeper round epoch position linearizable
     | other => others s.keeper session other
 
 /-- The Logkeeper-backed backend. -/
@@ -264,7 +303,8 @@ noncomputable def backend (H : D → Database.Slot V → D) (d0 : D)
   State := Service W V X
   Action := Act
   machine :=
-    { initial := fun s => ∃ root log0, s.keeper = Sys.init root log0 ∧ s.floor = 0
+    { initial := fun s => ∃ root log0, s.keeper = Sys.init root log0 ∧ s.floor = 0 ∧
+        s.heads = fun _ => none
       next := Moves H d0 }
   idle := .idle
   stutter := Moves.idle
@@ -356,7 +396,7 @@ theorem reclaimed (run : Run (machine (backend H d0 others))) (time : Nat) :
       CheckpointCovers H d0 (run.state time).log.keeper (run.state time).log.floor := by
   induction time with
   | zero =>
-    obtain ⟨_, _, _, zero⟩ := run.initial.1
+    obtain ⟨_, _, _, zero, _⟩ := run.initial.1
     exact .inl zero
   | succ time ih => exact Moves.covered (Next.log_project (run.next time)) ih
 
@@ -455,10 +495,9 @@ theorem headSampled (run : Run (machine (backend H d0 others))) :
         epoch = (run.state time).log.keeper.ver ∧
           position = ((run.state time).database db).journal.view.head := by
   intro db time session epoch position applied invocation observed
-  have reply : HeadReply (run.state time).log.keeper epoch position false ∧
-      others (run.state time).log.keeper session
-        (.head epoch position applied false invocation) := observed
-  obtain ⟨version, sampled | ⟨wrong, _⟩⟩ := reply.1
+  have reply : ∃ round, HeadAnswers (run.state time).log session applied invocation round ∧
+      HeadReply (run.state time).log.keeper round epoch position false := observed
+  obtain ⟨_, _, version, sampled | ⟨wrong, _⟩⟩ := reply
   · refine ⟨version, ?_⟩
     rw [sampled.2]
     exact (addressed_head (run.state time).log.keeper).symm
@@ -471,18 +510,61 @@ theorem headFresh (inj : ChainInjective H) (run : Run (machine (backend H d0 oth
       ((run.state time).database db).journal.observed session
           (.head epoch position applied true invocation) →
         epoch = (run.state time).log.keeper.ver ∧
-          ∃ round invokedAt returned, (run.state time).log.keeper.inv round = some invokedAt ∧
+          ∃ round invokedAt returned, HeadAnswers (run.state time).log session applied invocation round ∧
+            (run.state time).log.keeper.inv round = some invokedAt ∧
             (run.state time).log.keeper.ans round = some (position, returned) ∧
             ∀ segment p atTime, AckedAt (run.state time).log.keeper segment p atTime →
               atTime < invokedAt → p ≤ position := by
   intro db time session epoch position applied invocation observed
-  have reply : HeadReply (run.state time).log.keeper epoch position true ∧
-      others (run.state time).log.keeper session
-        (.head epoch position applied true invocation) := observed
-  obtain ⟨version, ⟨wrong, _⟩ | ⟨_, round, invokedAt, returned, started, answered⟩⟩ := reply.1
+  have reply : ∃ round, HeadAnswers (run.state time).log session applied invocation round ∧
+      HeadReply (run.state time).log.keeper round epoch position true := observed
+  obtain ⟨round, answers, version, ⟨wrong, _⟩ | ⟨_, invokedAt, returned, started, answered⟩⟩ := reply
   · cases wrong
-  · exact ⟨version, round, invokedAt, returned, started, answered,
+  · exact ⟨version, round, invokedAt, returned, answers, started, answered,
       fun _ _ _ acked before =>
         t2i_fresh_read_covers_acks inj (reachable run time) answered started acked before⟩
+
+/-- Every head reply answers a head inquiry the service served: its round was invoked by the
+step that served an inquiry of the reply's session with the reply's applied position and
+invocation. The binding is the service's, never the caller's `others`. -/
+theorem headBound (run : Run (machine (backend H d0 others))) :
+    ∀ db time session epoch position applied linearizable invocation,
+      ((run.state time).database db).journal.observed session
+          (.head epoch position applied linearizable invocation) →
+        ∃ round, HeadAnswers (run.state time).log session applied invocation round := by
+  intro db time session epoch position applied linearizable invocation observed
+  have reply : ∃ round, HeadAnswers (run.state time).log session applied invocation round ∧
+      HeadReply (run.state time).log.keeper round epoch position linearizable := observed
+  obtain ⟨round, answers, _⟩ := reply
+  exact ⟨round, answers⟩
+
+/-- A round's binding is made only by the step that invokes it, for the request that step served:
+before its invocation a round is bound to nothing, and a bound round stays bound to the same
+request. -/
+theorem heads_bound (run : Run (machine (backend H d0 others))) (time round : Nat) :
+    ((run.state time).log.keeper.inv round = none → (run.state time).log.heads round = none) := by
+  induction time with
+  | zero =>
+    intro _
+    obtain ⟨_, _, _, _, empty⟩ := run.initial.1
+    rw [empty]
+  | succ time ih =>
+    intro fresh
+    have move : Moves H d0 (run.state time).log _ (run.state (time + 1)).log :=
+      Next.log_project (run.next time)
+    generalize (run.state time).log = s at move ih
+    generalize (run.state (time + 1)).log = t at move fresh ⊢
+    cases move with
+    | idle => exact ih fresh
+    | keep _ keeper step _ =>
+      exact ih (inv_none_back step fresh)
+    | serve _ request keeper served =>
+      have after : keeper.inv round = none := fresh
+      have before := inv_none_back served.step after
+      show (if (s.keeper.inv round).isNone && (keeper.inv round).isSome then some request
+        else s.heads round) = none
+      rw [after, ih before]
+      simp
+    | reclaim _ _ _ _ => exact ih fresh
 
 end RTDB.System.Compose.LogkeeperJournal

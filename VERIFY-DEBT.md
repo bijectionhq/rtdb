@@ -1987,3 +1987,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   (seven moved Logkeeper rules, two new election rules, the lease start rule and their mutants were matched by text search only),
   the Verus area `packet_cover`, and the RTDB Lean build at the new pin.
   Keepers need empty media as above: log format 30, store version 18 and wire 0xD2 are unchanged from f57f7a708.
+- verify(lean): LogkeeperJournal head rounds bound to the inquiry they answer (Service.heads, HeadAnswers, headBound, heads_bound).
+  Owes Lean `RTDB.System.Compose.LogkeeperJournal` (risks: `split at` in inv_none_back, `generalize` over run states in heads_bound).
