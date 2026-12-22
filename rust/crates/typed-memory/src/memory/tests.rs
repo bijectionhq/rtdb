@@ -8796,6 +8796,42 @@ fn a_sealed_text_interest_ignores_score_drift_and_invalidates_on_a_new_hit() {
     assert_eq!(db.witness_changes(&registration, &scope, Timestamp(4)).unwrap(), Some(Version(db.cut().basis.position())));
 }
 
+/// Document 2 expires at 10 and no sweep has removed it. A reader at 10 gets the scores of a database that never held it,
+/// and its later withdrawal does not recall that answer.
+#[test]
+fn a_text_score_counts_no_document_expired_at_the_readers_instant() {
+    let Mutation::Define(mut def) = definition() else { unreachable!() };
+    def.expires = true;
+    let scope = ReaderScope::Unrestricted;
+    let mut query = text();
+    query.predicate = query.predicate.and(rtdb_typed::filter::Filter::live_at(10));
+    let read = |db: &MemoryDatabase, query: &Query| {
+        let read = complete(db.read(std::slice::from_ref(query), None, &scope, 1 << 20, Timestamp(10), None)).unwrap();
+        let Answer::Ranked(page) = &read.result.answers[0].answer else { panic!("ranked page") };
+        let hits: Vec<_> = page.rows.iter().map(|((row, _), score)| (row.id.clone(), *score)).collect();
+        (hits, read.witnesses[0].clone().unwrap())
+    };
+    let mut without = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut without, 1, vec![Mutation::Define(def.clone())]);
+    apply(&mut without, 2, vec![put(1, "fox", b"unit/one"), put(3, "owl wren", b"unit/one")]);
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![Mutation::Define(def)]);
+    let Mutation::Put { table: name, mut row } = put(2, "fox fox owl", b"unit/one") else { unreachable!() };
+    row.expires = Some(Instant::At(10));
+    apply(&mut db, 2, vec![put(1, "fox", b"unit/one"), put(3, "owl wren", b"unit/one"), Mutation::Put { table: name, row }]);
+
+    let (hits, witness) = read(&db, &query);
+    assert_eq!(hits, read(&without, &query).0);
+    assert_ne!(read(&db, &text()).0.iter().find(|(id, _)| *id == [1]), hits.first(), "the cut itself still counts it");
+
+    let registration = db.register_witness(&witness, &scope).unwrap();
+    apply(&mut db, 12, vec![Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![2], units: Default::default() }]);
+    assert_eq!(db.witness_changes(&registration, &scope, Timestamp(12)).unwrap(), None);
+    apply(&mut db, 13, vec![put(4, "fox", b"unit/one")]);
+    assert_eq!(db.witness_changes(&registration, &scope, Timestamp(13)).unwrap(), Some(Version(db.cut().basis.position())));
+}
+
 #[test]
 fn expiry_is_metadata_at_the_selected_cut_until_swept() {
     use rtdb_typed::filter::{Column, Compare, Filter, OrderKey};

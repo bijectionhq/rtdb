@@ -64,12 +64,12 @@ impl<'a> RankedPageSource for SignedRanks<'a> {
     fn visibility_column(&self, _: &TableRef) -> Option<&str> { self.visibility }
 
     fn text_statistics(
-        &self, key: &SectionKey, place: &[u8], terms: &[&[u8]], access: RowAccess<'_>, limit: usize,
+        &self, key: &SectionKey, place: &[u8], terms: &[&[u8]], access: RowAccess<'_>, live_at: Timestamp, limit: usize,
     ) -> std::result::Result<Option<PublishedStatistics>, PartitionLimit> {
         let head = &self.head;
         let cut = head.cut();
         published_text_statistics_at_clock(head, head.snapshot().lineage_erasures(), key, place, terms, access,
-            cut.basis.version(), cut.system_time, self.clock, limit)
+            cut.basis.version(), cut.system_time, live_at, limit)
     }
 
     fn text_statistics_label(&self, label: &[u8]) -> Result<[u8; 32]> {

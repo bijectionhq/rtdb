@@ -1083,8 +1083,9 @@ class TransactionShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "text-statistics-epoch", "epoch scoring consumes the published place statistics under whole-corpus admission",
-            "captured.text_statistics(&key, place, &terms, access, remaining)",
-            ("captured.text_statistics(&key, place, &terms, RowAccess::All, remaining)",),
+            "captured.text_statistics(&key, place, &terms, access, live_at, remaining)",
+            ("captured.text_statistics(&key, place, &terms, RowAccess::All, live_at, remaining)",
+             "captured.text_statistics(&key, place, &terms, access, cut.system_time, remaining)"),
         )
         self.check_rejected_replacements(
             "text-statistics-epoch", "whole-corpus admission spends the same budget at every place",
@@ -3105,10 +3106,11 @@ class TransactionShellTests(ShellCase):
               "epochs.select(at, clock.0, allowed, &terms, usize::MAX)",
               "epochs.select(at, system_time.0, allowed, &terms, limit)")),
             (f"a single database's read sums through the same function as an owner of a pinned cut ({r36})",
-             "head, erasures, key, place, terms, access, cut.basis.version(), cut.system_time, limit,",
-             ("head, erasures, key, place, terms, RowAccess::All, cut.basis.version(), cut.system_time, limit,",
-              "head, erasures, key, place, terms, access, cut.basis.version(), cut.system_time, usize::MAX,",
-              "head, erasures, key, place, terms, access, cut.basis.version(), head.cut().system_time, limit,")),
+             "head, erasures, key, place, terms, access, cut.basis.version(), cut.system_time, live_at, limit,",
+             ("head, erasures, key, place, terms, RowAccess::All, cut.basis.version(), cut.system_time, live_at, limit,",
+              "head, erasures, key, place, terms, access, cut.basis.version(), cut.system_time, live_at, usize::MAX,",
+              "head, erasures, key, place, terms, access, cut.basis.version(), cut.system_time, cut.system_time, limit,",
+              "head, erasures, key, place, terms, access, cut.basis.version(), head.cut().system_time, live_at, limit,")),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         for law, original, mutants in (
@@ -4473,7 +4475,7 @@ class TransactionShellTests(ShellCase):
             ("live and recorded text pages share the signed scoring path and use the recorded logical boundary",
              "text.score(source, &corpus, &query.staged, partition)?;", "Vec::new();"),
             ("text replay uses signed predecessor sections and admits the published corpus at the assigned clock",
-             "cut.basis.version(), cut.system_time, self.clock, limit)", "cut.basis.version(), cut.system_time, cut.system_time, limit)"),
+             "cut.basis.version(), cut.system_time, live_at, limit)", "cut.basis.version(), cut.system_time, cut.system_time, limit)"),
             ("text replay uses signed predecessor sections and admits the published corpus at the assigned clock",
              "head: head.make_resident(std::slice::from_ref(&table)).await?,",
              "head: head.clone(),"),

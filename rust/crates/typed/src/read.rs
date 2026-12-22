@@ -347,9 +347,10 @@ pub trait SectionSource: OwnerSectionSource {
     fn admit_empty_range_history(&self, key: &SectionKey, range: &KeyRange, after: Version) -> impl Future<Output = Result<()>> + Send;
     fn visibility_column(&self, table: &TableRef) -> Option<&str>;
     /// The published corpus this source holds at its pinned cut. A source
-    /// without a published corpus serves the exact admitted section summary.
+    /// without a published corpus serves the exact admitted section summary. So does a source that holds a document
+    /// expired by `live_at`.
     fn text_statistics(
-        &self, _key: &SectionKey, _place: &[u8], _terms: &[&[u8]], _access: RowAccess<'_>, _limit: usize,
+        &self, _key: &SectionKey, _place: &[u8], _terms: &[&[u8]], _access: RowAccess<'_>, _live_at: Timestamp, _limit: usize,
     ) -> std::result::Result<Option<PublishedStatistics>, PartitionLimit> { Ok(None) }
 
     /// The same private label identity used by the captured published axes.
@@ -443,7 +444,7 @@ pub trait RankedPageSource: Sync {
     fn generation(&self, table: &TableRef) -> u64;
     fn visibility_column(&self, table: &TableRef) -> Option<&str>;
     fn text_statistics(
-        &self, key: &SectionKey, place: &[u8], terms: &[&[u8]], access: RowAccess<'_>, limit: usize,
+        &self, key: &SectionKey, place: &[u8], terms: &[&[u8]], access: RowAccess<'_>, live_at: Timestamp, limit: usize,
     ) -> std::result::Result<Option<PublishedStatistics>, PartitionLimit>;
     fn text_statistics_label(&self, label: &[u8]) -> Result<[u8; 32]>;
     /// One group in request order per point, including an empty group for a resolved miss.
@@ -467,9 +468,9 @@ impl<S: SectionSource> RankedPageSource for ServingRanked<'_, S> {
     fn generation(&self, table: &TableRef) -> u64 { self.0.generation(table) }
     fn visibility_column(&self, table: &TableRef) -> Option<&str> { self.0.visibility_column(table) }
     fn text_statistics(
-        &self, key: &SectionKey, place: &[u8], terms: &[&[u8]], access: RowAccess<'_>, limit: usize,
+        &self, key: &SectionKey, place: &[u8], terms: &[&[u8]], access: RowAccess<'_>, live_at: Timestamp, limit: usize,
     ) -> std::result::Result<Option<PublishedStatistics>, PartitionLimit> {
-        self.0.text_statistics(key, place, terms, access, limit)
+        self.0.text_statistics(key, place, terms, access, live_at, limit)
     }
     fn text_statistics_label(&self, label: &[u8]) -> Result<[u8; 32]> { self.0.text_statistics_label(label) }
     async fn rows(&self, def: &Defined, ranges: Vec<KeyRange>, budget: &mut Self::Budget) -> Result<Vec<Vec<(VersionId, AdapterRow)>>> {
@@ -3373,7 +3374,10 @@ async fn text_page<S: RankedPageSource>(
     let Some(IndexKind::Text { analyzer, column, filter_fields }) = defined.def.index(name).map(|index| &index.kind) else { unreachable!() };
     // Non-temporal rows use physical from-commit slices even though the typed selector is All.
     let valid = if defined.def.valid_time() { query.predicate.valid } else { ValidSelect::At(cut.system_time.0) };
-    let mut text = TextRead::new(*analyzer, terms, &valid, cut.system_time.0)?
+    // A reader that requires rows alive at a later instant than the cut ranks them against the corpus alive then.
+    let live_at = query.predicate.live_instant().map_or(cut.system_time, |instant| cut.system_time.max(Timestamp(instant)));
+    let additions: Vec<_> = additions.iter().copied().filter(|row| row.live_at(live_at.0)).collect();
+    let mut text = TextRead::new(*analyzer, terms, &valid, live_at.0)?
         .with_filter(filter_fields, query.predicate.row_filter());
     let table = defined.def.table.table_ref();
     let (places, ranked) = RankedAccess::scope(places.clone(), captured.visibility_column(&table), access);
@@ -3420,7 +3424,7 @@ async fn text_page<S: RankedPageSource>(
         && valid.section_window().from < valid.section_window().to
     {
         epochs::admit(access, sources.iter().map(|source| source.place), |place, access, remaining| {
-            captured.text_statistics(&key, place, &terms, access, remaining)
+            captured.text_statistics(&key, place, &terms, access, live_at, remaining)
         })
     } else {
         Ok(None)
@@ -3565,9 +3569,8 @@ async fn text_page<S: RankedPageSource>(
         .ok_or_else(|| crate::errors::read_page_bytes_exceeded(max_page_bytes.unwrap_or(u64::MAX)))?;
     let mut footprint = ReadFootprint::from(&query.predicate);
     footprint.text_statistics_partition_limit = text_statistics_partition_limit;
-    footprint.derived = Some(ranked.footprint(
-        std::iter::once((&key, ranges)), epochs,
-    ));
+    let derived = ranked.footprint(std::iter::once((&key, ranges)), epochs);
+    footprint.derived = Some(if live_at > cut.system_time { derived.with_live_at(live_at) } else { derived });
     let page = window.finish_bounded(None, Some(footprint), meta, epoch_side_bytes)?;
     Ok(Answer::Ranked(page))
 }

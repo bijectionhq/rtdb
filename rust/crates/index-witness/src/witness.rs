@@ -26,10 +26,10 @@ pub struct WitnessEvidence<S, A> {
 }
 
 impl<S: Clone + Serialize + DeserializeOwned, A: Clone + Serialize + DeserializeOwned> WitnessEvidence<S, A> {
-    const ENCODING: &'static [u8] = b"rtdb.witness\x07";
-    const COMPACT_ENCODING: &'static [u8] = b"rtdb.witness.compact\x03";
-    const MEMBERSHIP_ENCODING: &'static [u8] = b"rtdb.witness.membership\x04";
-    const COMPACT_MEMBERSHIP_ENCODING: &'static [u8] = b"rtdb.witness.membership.compact\x04";
+    const ENCODING: &'static [u8] = b"rtdb.witness\x08";
+    const COMPACT_ENCODING: &'static [u8] = b"rtdb.witness.compact\x04";
+    const MEMBERSHIP_ENCODING: &'static [u8] = b"rtdb.witness.membership\x05";
+    const COMPACT_MEMBERSHIP_ENCODING: &'static [u8] = b"rtdb.witness.membership.compact\x05";
 
     pub fn new(
         cut: TimedCut, incarnation: u64, scope: &ReaderScope, selection: S,
@@ -139,6 +139,8 @@ struct ProjectionFootprint<A> {
     sections: Arc<Sections<A>>,
     keys: Arc<Footprint>,
     epochs: Arc<TextEpochs>,
+    /// The instant the read judged expiry at, where it is later than the cut.
+    live_at: Option<Timestamp>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -319,7 +321,7 @@ impl<A: Clone> DerivedFootprint<A> {
         Self { projections: vec![ProjectionFootprint {
             sections: Arc::new(Sections::PlaceCensus(PlaceCensusPremise { section: rtdb_index::occupancy::key(table), generation, erasure })),
             keys: Arc::new(Footprint::keys(vec![rtdb_index::occupancy::after(None)])),
-            epochs: Arc::default(),
+            epochs: Arc::default(), live_at: None,
         }], total_time: None }
     }
 
@@ -338,7 +340,7 @@ impl<A: Clone> DerivedFootprint<A> {
         Self { projections: vec![ProjectionFootprint {
             keys: Arc::new(Footprint::keys(vec![range.clone()])),
             sections: Arc::new(Sections::PlaceCensusRange(PlaceCensusRangePremise { census, range, hold })),
-            epochs: Arc::default(),
+            epochs: Arc::default(), live_at: None,
         }], total_time: None }
     }
 
@@ -361,7 +363,7 @@ impl<A: Clone> DerivedFootprint<A> {
         Self { projections: vec![ProjectionFootprint {
             sections: Arc::new(Sections::Rows { places, expiry }),
             keys: Arc::new(Footprint::keys(Vec::new())),
-            epochs: Arc::default(),
+            epochs: Arc::default(), live_at: None,
         }], total_time: None }
     }
 
@@ -405,14 +407,14 @@ impl<A: Clone> DerivedFootprint<A> {
 
     pub fn new(places: BTreeMap<SectionKey, BTreeSet<Vec<u8>>>, keys: Footprint) -> Self {
         Self { projections: vec![ProjectionFootprint {
-            sections: Arc::new(Sections::Partitioned(places)), keys: Arc::new(keys), epochs: Arc::default(),
+            sections: Arc::new(Sections::Partitioned(places)), keys: Arc::new(keys), epochs: Arc::default(), live_at: None,
         }], total_time: None }
     }
 
     pub fn ranges(section: SectionKey, ranges: Vec<rtdb_value::index_key::KeyRange>) -> Self {
         Self { projections: vec![ProjectionFootprint {
             sections: Arc::new(Sections::OrderedRanges(section)), keys: Arc::new(Footprint::keys(ranges)),
-            epochs: Arc::default(),
+            epochs: Arc::default(), live_at: None,
         }], total_time: None }
     }
 
@@ -420,21 +422,21 @@ impl<A: Clone> DerivedFootprint<A> {
     pub fn exact_vector_ranges(section: SectionKey, ranges: Vec<rtdb_value::index_key::KeyRange>) -> Self {
         Self { projections: vec![ProjectionFootprint {
             sections: Arc::new(Sections::ExactVector(section)), keys: Arc::new(Footprint::keys(ranges)),
-            epochs: Arc::default(),
+            epochs: Arc::default(), live_at: None,
         }], total_time: None }
     }
 
     pub fn summary(section: SectionKey, ranges: Vec<KeyRange>, summary: A) -> Self {
         Self { projections: vec![ProjectionFootprint {
             sections: Arc::new(Sections::Summary(section, summary)), keys: Arc::new(Footprint::keys(ranges)),
-            epochs: Arc::default(),
+            epochs: Arc::default(), live_at: None,
         }], total_time: None }
     }
 
     pub fn with_membership(mut self, membership: MembershipRange) -> Self {
         self.projections.push(ProjectionFootprint {
             keys: Arc::new(Footprint::keys(vec![membership.range.clone()])),
-            sections: Arc::new(Sections::Membership(membership)), epochs: Arc::default(),
+            sections: Arc::new(Sections::Membership(membership)), epochs: Arc::default(), live_at: None,
         });
         self
     }
@@ -549,6 +551,21 @@ impl<A: Clone> DerivedFootprint<A> {
             debug_assert!(epochs.is_empty(), "text epochs require a projection footprint");
         }
         self
+    }
+
+    /// This footprint of a read that judged expiry at `instant`, after its cut.
+    pub fn with_live_at(mut self, instant: Timestamp) -> Self {
+        for projection in &mut self.projections { projection.live_at = Some(instant); }
+        self
+    }
+
+    /// The instant a read of `section` judged expiry at, where it is later than the cut. An entry that expired by then
+    /// was never read, so neither its withdrawal nor its expiry changes the answer.
+    pub fn live_at(&self, section: &SectionKey) -> Option<Timestamp> {
+        let mut instants = self.projections.iter()
+            .filter(|projection| projection.sections.keys().any(|key| key == section)).map(|projection| projection.live_at);
+        let first = instants.next()??;
+        instants.try_fold(first, |earliest, instant| Some(earliest.min(instant?)))
     }
 
     pub fn combine(mut self, other: Self) -> Self {

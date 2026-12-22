@@ -1543,7 +1543,7 @@ impl MemoryDatabase {
                 let (table, valid, live_at) = if let Some(registry) = membership_tables.get(section) {
                     (entry.state.tables.get(registry), ValidSelect::All, None)
                 } else {
-                    (table, valid, captured_liveness)
+                    (table, valid, witness.footprint().live_at(section).or(captured_liveness))
                 };
                 let label = table.and_then(|table| table.visibility.as_ref());
                 let access = scope.for_table(label.is_some());

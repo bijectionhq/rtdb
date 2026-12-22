@@ -188,18 +188,10 @@ pub fn masks(root: &HeadState) -> Arc<LineageErasures> {
 /// The published text statistics of `place` under `key` at the cut `(at, system_time)` that `head` holds, summed over the
 /// visibility labels `access` admits (SHARD-v2 ix-stats, R36): the one function a single database's read and a pinned
 /// cut's owner both sum through, so an owner's partitions are admitted by the same code at any N. `None` where the head
-/// holds no statistics for the place at that cut (a masked ancestor, a different visibility declaration, a due expiry, or
-/// a reader the table hides it from), and the reader falls back to the exact summary. `limit` bounds the place-label
-/// epochs this call may admit; the caller subtracts what it used from the whole read's budget.
-pub fn published_text_statistics(
-    head: &HeadState, erasures: &LineageErasures, key: &rtdb_index::section::SectionKey, place: &[u8],
-    terms: &[&[u8]], access: rtdb_value::labels::RowAccess<'_>, at: rtdb_value::coord::Version, system_time: Timestamp, limit: usize,
-) -> std::result::Result<Option<rtdb_text_epochs::epochs::PublishedStatistics>, rtdb_text_epochs::epochs::PartitionLimit> {
-    published_text_statistics_at_clock(head, erasures, key, place, terms, access, at, system_time, system_time, limit)
-}
-
-/// Admits one place's epochs at its captured cut. Its next validity or expiry boundary is checked
-/// against the read's clock, while the visibility declaration is always selected at the system cut.
+/// holds no statistics for the place at that cut (a masked ancestor, a different visibility declaration, a validity or
+/// expiry boundary due at the read's `clock`, or a reader the table hides it from), and the reader falls back to the exact
+/// summary. The visibility declaration is always selected at the system cut. `limit` bounds the place-label epochs this
+/// call may admit; the caller subtracts what it used from the whole read's budget.
 pub fn published_text_statistics_at_clock(
     head: &HeadState, erasures: &LineageErasures, key: &rtdb_index::section::SectionKey, place: &[u8],
     terms: &[&[u8]], access: rtdb_value::labels::RowAccess<'_>, at: rtdb_value::coord::Version,

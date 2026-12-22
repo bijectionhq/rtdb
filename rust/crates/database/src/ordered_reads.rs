@@ -135,9 +135,9 @@ impl<'a> OrderedRanges<'a> {
     }
 
     pub fn text_statistics(
-        &self, key: &SectionKey, place: &[u8], terms: &[&[u8]], access: rtdb_value::labels::RowAccess<'_>, limit: usize,
+        &self, key: &SectionKey, place: &[u8], terms: &[&[u8]], access: rtdb_value::labels::RowAccess<'_>, live_at: Timestamp, limit: usize,
     ) -> std::result::Result<Option<rtdb_text_epochs::epochs::PublishedStatistics>, rtdb_text_epochs::epochs::PartitionLimit> {
-        text_statistics(&self.head, &self.erasures, self.cut, key, place, terms, access, limit)
+        text_statistics(&self.head, &self.erasures, self.cut, key, place, terms, access, live_at, limit)
     }
 
     pub(crate) fn text_statistics_label(&self, label: &[u8]) -> [u8; 32] {
@@ -166,10 +166,10 @@ impl<'a> OrderedRanges<'a> {
 
 pub(crate) fn text_statistics(
     head: &HeadState, erasures: &LineageErasures, cut: Cut, key: &SectionKey, place: &[u8], terms: &[&[u8]],
-    access: rtdb_value::labels::RowAccess<'_>, limit: usize,
+    access: rtdb_value::labels::RowAccess<'_>, live_at: Timestamp, limit: usize,
 ) -> std::result::Result<Option<rtdb_text_epochs::epochs::PublishedStatistics>, rtdb_text_epochs::epochs::PartitionLimit> {
-    rtdb_fold_persisted::read::published_text_statistics(
-        head, erasures, key, place, terms, access, cut.basis.version(), cut.system_time, limit,
+    rtdb_fold_persisted::read::published_text_statistics_at_clock(
+        head, erasures, key, place, terms, access, cut.basis.version(), cut.system_time, live_at, limit,
     )
 }
 

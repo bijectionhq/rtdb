@@ -721,6 +721,23 @@ impl Predicate {
         }
     }
 
+    /// The latest instant at which every selected row must be unexpired, where a conjunct of the filter is
+    /// [`Filter::live_at`]. A ranked corpus judges its documents there too, because a score would otherwise count
+    /// documents the reader is refused.
+    pub fn live_instant(&self) -> Option<i64> {
+        fn instant(filter: &Filter) -> Option<i64> {
+            match filter {
+                Filter::And(terms) => terms.iter().filter_map(instant).max(),
+                Filter::Or(terms) => match terms.as_slice() {
+                    [Filter::IsNull(Column::Expires), Filter::Compare { column: Column::Expires, op: Compare::Gt, value: Value::Timestamp(at) }] => Some(*at),
+                    _ => None,
+                },
+                _ => None,
+            }
+        }
+        self.row_filter().and_then(instant)
+    }
+
     /// Whether the predicate selects every place of its table.
     pub fn every_place(&self) -> bool { self.places.is_empty() && self.families.is_empty() && !self.has_membership() }
 
@@ -1190,7 +1207,7 @@ mod witness_tests {
             footprint,
         )).unwrap();
         let encoded = witness.encode().unwrap().unwrap();
-        assert_eq!(&encoded[..13], b"rtdb.witness\x07");
+        assert_eq!(&encoded[..13], b"rtdb.witness\x08");
         assert_eq!(&encoded[13..], legacy_payload);
         assert_eq!(WitnessEvidence::<WitnessSelection, SummaryWitness>::decode(&encoded).unwrap(), witness);
         let mut previous_layout = encoded;

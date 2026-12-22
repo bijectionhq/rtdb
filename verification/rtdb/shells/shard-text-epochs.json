@@ -44,7 +44,7 @@
         "rust/crates/database/src/ordered_reads.rs"
       ],
       "require": {
-        "a single database's read sums through the same function as an owner of a pinned cut (SHARD-v2 ix-stats, R36)": "rtdb_fold_persisted::read::published_text_statistics\\(\\s*head, erasures, key, place, terms, access, cut\\.basis\\.version\\(\\), cut\\.system_time, limit,\\s*\\)"
+        "a single database's read sums through the same function as an owner of a pinned cut (SHARD-v2 ix-stats, R36)": "rtdb_fold_persisted::read::published_text_statistics_at_clock\\(\\s*head, erasures, key, place, terms, access, cut\\.basis\\.version\\(\\), cut\\.system_time, live_at, limit,\\s*\\)"
       }
     }
   ]

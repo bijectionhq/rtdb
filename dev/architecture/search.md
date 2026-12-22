@@ -79,6 +79,8 @@ The IID tie decision has its separate `RankCutoff.rowBefore` model.
 These results leave tokenizer correspondence, floating-point implementation and complete physical capture external.
 Document sections also nominate rows whose score is zero or null so that the ordinary SQL sort retains them.
 SQL and typed ranking establish corpus statistics before residual predicates and use only versions admitted by the read scope.
+A typed predicate with a `Filter::live_at(t)` conjunct also judges the lifetime of the whole corpus at `t` when `t` is after the cut (`Predicate::live_instant`), so an expired document that no sweep has removed yet changes no score.
+The read's `DerivedFootprint` keeps that instant, and the judge ignores the withdrawal or expiry of an entry that had expired by then.
 A current committed SQL read with full row access can use the sum of its label epochs under one 64-partition budget across the selected owners, as typed reads do.
 Label-restricted scoring uses exact signed corpus statistics from the same retained capture, so hidden writes cannot switch the source of the scorer's inputs.
 Historical and valid-time selections, inspected reads, overlays and unavailable epochs also use the exact corpus.

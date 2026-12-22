@@ -655,7 +655,8 @@ entity TypedRead {
     -- A change page's applied-batch read charges its rows, batch times and identities to the caller's memory budget under one per-read ceiling, and refuses ResourceExhausted past either.
     -- Retained read results hold their reservation through response projection.
     -- A typed text query reads its selected places' document and term sections under one captured cut, then seeks the rows its postings name.
-    -- Statistics for scoring are independent of the row filter (index RankTextAtCut).
+    -- Statistics for scoring are independent of the row filter, except for its lifetime conjunct (index RankTextAtCut).
+    -- The witness of a text read records that later instant, and no withdrawal or expiry of a document already expired by then recalls the answer.
     -- A staged edit replaces the committed timeline at its selected key for this query alone.
     -- Staged additions obey the captured visibility declaration, valid selector and expiration at the cut.
     -- Text, vector and fused pages contain at most 128 rows, spatial pages at most 4,096.

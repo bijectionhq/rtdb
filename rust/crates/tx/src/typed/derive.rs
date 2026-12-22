@@ -750,6 +750,7 @@ pub fn witness_commits(
     for target in indexes {
         let sliced = carries_valid_slices(&target.projection);
         let current_text = matches!(target.projection.kind, Kind::Text { .. }) && !defined.def.valid_time();
+        let live_at = footprint.live_at(&target.key).unwrap_or(live_at);
         for entry in delta.get(&target.key).into_iter().flatten().filter(|entry| admitted.contains(&entry.version)) {
             if sliced && window.is_some_and(|window| {
                 let valid_at_commit = |slice: ValidSlice| {
@@ -2096,6 +2097,33 @@ mod tests {
         for use_as in [Use::Live, Use::Unchanged] {
             assert_eq!(footprint.matcher(use_as).commit(&writes[&3], |_, _| true, |_| true), Effect::Recheck);
         }
+    }
+
+    /// The row expires at 15 and is withdrawn by commit 2, after the cut at 10.
+    #[test]
+    fn a_text_witness_ignores_the_withdrawal_of_a_row_expired_when_it_was_read() {
+        use rtdb_index_witness::witness::DerivedFootprint;
+        use rtdb_typed::{filter::ValidSelect, model::TextAnalyzer};
+
+        let mut defined = parts();
+        defined.def.columns[0].ty = ColumnType::Utf8;
+        defined.def.indexes[0].kind = IndexKind::Text { column: "part".to_owned(), analyzer: TextAnalyzer::default(), filter_fields: Vec::new() };
+        defined.def.expires = true;
+        let mut document = row(b"a", b"");
+        document.columns.insert("part".to_owned(), Value::Utf8("fox".to_owned()));
+        document.expires = Some(15);
+        let key = section_key(&defined.def, "by_part", 0).unwrap();
+        let at = TimedCut { basis: rtdb_value::coord::Cut::new([1; 16], 1), system_time: Timestamp(10) };
+        let commits = |footprint: &DerivedFootprint<_>| {
+            let mut withdrawn = event(1, 2, StoredOperation::DELETE);
+            withdrawn.system_from = Timestamp(12);
+            witness_commits(&defined, 0, vec![withdrawn, put(1, 1, &document)], at, Some(ValidSelect::All), RowAccess::All, None, footprint)
+                .unwrap().into_keys().collect::<Vec<_>>()
+        };
+        let footprint = DerivedFootprint::ranges(key, vec![rtdb_value::index_key::prefix_range(rtdb_value::index_key::ordered_place(b"home"))]);
+        assert_eq!(commits(&footprint), [2]);
+        assert_eq!(commits(&footprint.clone().with_live_at(Timestamp(14))), [2]);
+        assert!(commits(&footprint.with_live_at(Timestamp(15))).is_empty());
     }
 
     #[test]

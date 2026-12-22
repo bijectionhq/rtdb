@@ -659,7 +659,8 @@ fn witness_part_at(
             let expiry = row.expires?;
             if !predicate.valid.admits(&row.valid) || !access.admits(label) { return None; }
             if place_selection { return Some(Timestamp(expiry)); }
-            let writes = crate::typed::derive::witness_expiry(defined, generation, row, latest, expiry);
+            let mut writes = crate::typed::derive::witness_expiry(defined, generation, row, latest, expiry);
+            writes.retain(|section, _| witness.footprint().live_at(section).is_none_or(|instant| instant.0 < expiry));
             let matched = witness.footprint().matcher(use_as).commit(&writes, |_, _| true, |_| true);
             (matched == rtdb_index_witness::footprint::Effect::Recheck).then_some(Timestamp(expiry))
         }).min()

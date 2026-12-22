@@ -413,6 +413,8 @@ rule RankTextAtCut {
     -- A partial supersede or delete retracts each of the predecessor's affected valid-time slices in full and asserts the fragments that survive, as a total does, so every retraction cancels its assertion by key and version in compaction.
     -- Vector and spatial entries carry their valid slices the same way.
     -- Statistics and postings apply the same valid selector, expiry and erasure mask.
+    -- Expiry is judged at the cut, or at t where a conjunct of the row filter requires a row alive at a later t.
+    -- That conjunct is a lifetime and not a residual: a score must not count a document its reader is refused for having expired.
     -- Governed versions outside the reader's scope contribute neither statistics nor postings.
     -- A scope on the structural place label opens only the selected places it admits and ranks them with full row access, exactly as an unrestricted read of those places would.
     -- An unadmitted place contributes no posting, statistic, candidate or footprint range.
