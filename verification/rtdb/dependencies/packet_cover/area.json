@@ -45,6 +45,8 @@
     "rust/crates/history/src/writer_evidence.rs",
     "rust/crates/history/src/commit_proof.rs",
     "rust/crates/adapter-api/src/evidence/reply.rs",
+    "rust/crates/adapter-api/src/evidence/certificate.rs",
+    "rust/crates/history/src/certificate.rs",
     "rust/crates/log/src/segment_continuity.rs",
     "rust/crates/log/src/database_scope.rs",
     "rust/crates/adapter-server/src/protocol/seal_evidence.rs",
@@ -219,6 +221,10 @@
     "proof::path::VerifiedSeal::checked_for_checkpoint": "rust/crates/history/src/writer_evidence/path.rs",
     "proof::path::admits_replay": "rust/crates/history/src/writer_evidence/path.rs",
     "proof::path::span_residual": "rust/crates/history/src/writer_evidence/path.rs",
+    "proof::check::at_cut": "rust/crates/history/src/writer_evidence/check.rs",
+    "proof::check::certifies": "rust/crates/history/src/writer_evidence/check.rs",
+    "proof::check::admit_segment": "rust/crates/history/src/writer_evidence/check.rs",
+    "proof::check::check": "rust/crates/history/src/writer_evidence/check.rs",
     "proof::commit::advances": "rust/crates/history/src/writer_evidence/commit.rs",
     "proof::commit::shown": "rust/crates/history/src/writer_evidence/commit.rs",
     "proof::commit::settle": "rust/crates/history/src/writer_evidence/commit.rs",
@@ -2596,6 +2602,16 @@
         }
       ]
     },
+    "reply_other_time": {"defect": "A frame of another time passes for the batch a reply states.", "mutate": [{"file": "rust/crates/history/src/writer_evidence/check.rs", "find": "(Some(stated), Some(signed)) => stated == signed,", "replace": "(Some(_), Some(_)) => true,"}], "expect": [{"file": "rust/crates/history/src/writer_evidence/check.rs", "function": "at_cut", "category": "postcondition not satisfied"}]},
+    "reply_no_batch": {"defect": "A reply that states no batch passes for one.", "mutate": [{"file": "rust/crates/history/src/writer_evidence/check.rs", "find": "databases && stated.version > 0 && signed", "replace": "databases && signed"}], "expect": [{"file": "rust/crates/history/src/writer_evidence/check.rs", "function": "at_cut", "category": "postcondition not satisfied"}]},
+    "reply_other_database": {"defect": "A frame of another database passes for the one the caller asked.", "mutate": [{"file": "rust/crates/history/src/writer_evidence/check.rs", "find": "let databases = stated.database == *asked && signed.database == *asked;", "replace": "let databases = stated.database == *asked;"}], "expect": [{"file": "rust/crates/history/src/writer_evidence/check.rs", "function": "at_cut", "category": "assertion failed"}]},
+    "writer_uncertified": {"defect": "A well formed segment passes without the certificate judgment.", "mutate": [{"file": "rust/crates/history/src/writer_evidence/check.rs", "find": "    if !shaped { return false; }\n    bound()", "replace": "    shaped"}], "expect": [{"file": "rust/crates/history/src/writer_evidence/check.rs", "function": "certifies", "category": "postcondition not satisfied"}]},
+    "writer_other_cell": {"defect": "A writer of another cell is admitted.", "mutate": [{"file": "rust/crates/history/src/writer_evidence/check.rs", "find": "    if named_cell != cell {\n        return Err(foreign);\n    }\n", "replace": ""}], "expect": [{"file": "rust/crates/history/src/writer_evidence/check.rs", "function": "admit_segment", "category": "assertion failed"}]},
+    "writer_other_database": {"defect": "A writer of another database is admitted.", "mutate": [{"file": "rust/crates/history/src/writer_evidence/check.rs", "find": "    if !same {\n        return Err(foreign);\n    }\n", "replace": ""}], "expect": [{"file": "rust/crates/history/src/writer_evidence/check.rs", "function": "admit_segment", "category": "assertion failed"}]},
+    "check_uncertified": {"defect": "A reply is accepted from a writer nobody certified.", "mutate": [{"file": "rust/crates/history/src/writer_evidence/check.rs", "find": "    if let Err(error) = certify(&frame) { return Err(error); }\n", "replace": ""}], "expect": [{"file": "rust/crates/history/src/writer_evidence/check.rs", "function": "check", "category": "postcondition not satisfied"}]},
+    "check_unshown_original": {"defect": "A new decision that is not shown committed is accepted as signed.", "mutate": [{"file": "rust/crates/history/src/writer_evidence/check.rs", "find": "settle(signed, &stated, shown, replayed)", "replace": "settle(signed, &stated, shown, true)"}], "expect": [{"file": "rust/crates/history/src/writer_evidence/check.rs", "function": "check", "category": "postcondition not satisfied"}]},
+    "check_overstated": {"defect": "A decision nobody showed committed is reported as committed.", "mutate": [{"file": "rust/crates/history/src/writer_evidence/check.rs", "find": "settle(signed, &stated, shown, replayed)", "replace": "settle(signed, &stated, true, replayed)"}], "expect": [{"file": "rust/crates/history/src/writer_evidence/check.rs", "function": "check", "category": "postcondition not satisfied"}]},
+    "check_other_decision": {"defect": "The reply is judged against the commitment the frame signs instead of the one it states.", "mutate": [{"file": "rust/crates/history/src/writer_evidence/check.rs", "find": "match settle(signed, &stated,", "replace": "match settle(Some(stated), &stated,"}], "expect": [{"file": "rust/crates/history/src/writer_evidence/check.rs", "function": "check", "category": "postcondition not satisfied"}]},
     "commit_signed_only": {
       "defect": "A signed batch counts as committed without a signed commit that reaches it.",
       "mutate": [

@@ -9,7 +9,7 @@ use rtdb_history::certificate::{IdentityVerifier, Invalid, SealedFrame};
 use rtdb_history::frame_facts::AlignedFacts;
 use rtdb_history::lineage::{Birth, DatabaseClass};
 pub use rtdb_history::writer_evidence::Standing;
-use rtdb_history::writer_evidence::{Unsettled, attests, settle};
+use rtdb_history::writer_evidence::{admit_segment, attests, check};
 use rtdb_typed::submit::decision::{Binding, Outcome, RefusalClass, commitment};
 use rtdb_value::{coord::DatabaseId, error::Result, hash::Digest, retry_identity::RetryIdentity};
 
@@ -195,27 +195,38 @@ impl<'a> ReplyVerifier<'a> {
         opening: &Option<proto::DecisionEvidence>, commit: Option<&proto::CommitEvidence>, replayed: bool,
         principal: &[u8; 32], request: &Digest, retry_key: &RetryIdentity, outcome: &Outcome<'_>,
     ) -> Result<Commitment> {
-        let (frame, opened) = exact_frame_at(required(sealed)?, required(frame)?, required(cut)?, self.database)?;
-        self.admit_writer(&frame)?;
-        let salt = <[u8; 32]>::try_from(required(opening)?.salt.as_ref()).map_err(|_| Invalid::Malformed.anomaly())?;
-        let key = rtdb_typed::submit::receipt_key(principal, retry_key);
-        let stated = commitment(&Binding { salt, request: *request }, &key, outcome).ok_or_else(|| Invalid::Malformed.anomaly())?;
-        let proof = super::commit::from_wire(commit).map_err(Invalid::anomaly)?;
-        let shown = frame.committed(&proof, self.writers).map_err(Invalid::anomaly)?;
-        match settle(opened.decision, &stated, shown, replayed) {
-            Ok(Standing::Committed) => Ok(Commitment::Committed(opened)),
-            Ok(Standing::SignedOnly) => Ok(Commitment::SignedOnly(opened)),
-            Err(Unsettled::Other) => Err(Invalid::Ack.anomaly()),
-            Err(Unsettled::Unshown) => Err(Invalid::Downgrade.anomaly()),
-        }
+        type Opened = (SealedFrame, AppliedOpening);
+        let ((_, opened), standing) = check(
+            || {
+                let (frame, opened) = exact_frame_at(required(sealed)?, required(frame)?, required(cut)?, self.database)?;
+                let signed = opened.decision;
+                Ok(((frame, opened), signed))
+            },
+            |(frame, _): &Opened| self.admit_writer(frame),
+            || {
+                let salt = <[u8; 32]>::try_from(required(opening)?.salt.as_ref()).map_err(|_| Invalid::Malformed.anomaly())?;
+                let key = rtdb_typed::submit::receipt_key(principal, retry_key);
+                commitment(&Binding { salt, request: *request }, &key, outcome).ok_or_else(|| Invalid::Malformed.anomaly())
+            },
+            |(frame, _): &Opened| {
+                let proof = super::commit::from_wire(commit).map_err(Invalid::anomaly)?;
+                frame.committed(&proof, self.writers).map_err(Invalid::anomaly)
+            },
+            replayed, Invalid::Ack.anomaly(), Invalid::Downgrade.anomaly(),
+        )?;
+        Ok(match standing {
+            Standing::Committed => Commitment::Committed(opened),
+            Standing::SignedOnly => Commitment::SignedOnly(opened),
+        })
     }
 
     /// Requires `frame`'s segment to be this database's, in this cell, written by a writer the cell certified.
     pub(super) fn admit_writer(&self, frame: &SealedFrame) -> Result<()> {
-        if frame.genesis.db.cell.as_str() != self.cell || frame.genesis.db.db.0.to_be_bytes() != self.database {
-            return Err(Invalid::Identity.anomaly());
-        }
-        frame.verify_writer(self.writers).map_err(Invalid::anomaly)
+        let named = &frame.genesis.db;
+        admit_segment(
+            self.cell.as_bytes(), &self.database, named.cell.as_str().as_bytes(), &named.db.0.to_be_bytes(),
+            Invalid::Identity.anomaly(), || frame.verify_writer(self.writers).map_err(Invalid::anomaly),
+        )
     }
 }
 

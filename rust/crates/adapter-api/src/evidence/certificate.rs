@@ -82,21 +82,27 @@ pub(super) fn exact_frame_at(
 ) -> Result<(SealedFrame, AppliedOpening)> {
     use rtdb_history::frame_facts::{AlignedFacts, FrameClock, FrameFacts};
     use rtdb_history::frame_header::FrameHeader;
+    use rtdb_history::writer_evidence::{TimedVersion, at_cut};
 
     let invalid = || Invalid::Ack.anomaly();
     let time = cut.time_micros.ok_or_else(invalid)?;
-    if cut.database_id.as_ref() != database || cut.position == 0 { return Err(invalid()); }
+    let stated = TimedVersion {
+        database: cut.database_id.as_ref().try_into().map_err(|_| invalid())?, version: cut.position, time: Some(time),
+    };
     let frame = sealed_frame(sealed, frame)?;
     let opening = frame.verified_opening().map_err(Invalid::anomaly)?;
     if opening.opening().header.requires_extension() {
         return Err(unsupported_extension());
     }
-    if frame.genesis.db.db.0.to_be_bytes() != database
-        || AlignedFacts.home_version(&opening)?.0 != cut.position
-        || AlignedFacts.clock(&opening)? != FrameClock::Batch(rtdb_value::timestamp::Timestamp(time))
-    {
-        return Err(invalid());
-    }
+    let signed = TimedVersion {
+        database: frame.genesis.db.db.0.to_be_bytes(),
+        version: AlignedFacts.home_version(&opening)?.0,
+        time: match AlignedFacts.clock(&opening)? {
+            FrameClock::Untimed => None,
+            FrameClock::Batch(time) => Some(time.0),
+        },
+    };
+    if !at_cut(&database, &stated, &signed) { return Err(invalid()); }
     let decision = match &opening.opening().header {
         FrameHeader::Continuing(header) => header.decision_digest(),
         FrameHeader::Genesis { .. } | FrameHeader::Extension { .. } => None,

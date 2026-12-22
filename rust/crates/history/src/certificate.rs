@@ -134,7 +134,8 @@ impl CertifiedSegment {
 
 /// `trust` certified the genesis's writer key, and the segment has the replication those anchors require.
 pub(crate) fn verify_writer(genesis: &SegmentGenesis, trust: &dyn IdentityVerifier) -> Result<(), Invalid> {
-    if !genesis.well_formed_with_replication(trust.replication()) || !genesis.verify_writer_binding(trust) {
+    let shaped = genesis.well_formed_with_replication(trust.replication());
+    if !crate::writer_evidence::certifies(shaped, || genesis.verify_writer_binding(trust)) {
         return Err(Invalid::Writer);
     }
     Ok(())

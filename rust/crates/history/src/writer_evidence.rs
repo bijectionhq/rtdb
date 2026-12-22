@@ -29,8 +29,11 @@ pub(crate) fn authenticate_frame(
     Ok(())
 }
 
+mod check;
 mod commit;
 mod path;
+pub use check::{TimedVersion, admit_segment, at_cut, check};
+pub(crate) use check::certifies;
 pub use commit::{Continuation, Standing, Unsettled, attests, settle, shown};
 pub use path::{BatchEnd, SealVerificationError, VerifiedSeal, admits_replay};
 
