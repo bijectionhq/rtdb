@@ -2641,6 +2641,8 @@ value DueAttempt {
 rule OnlyAFailedActCountsTowardEscalation {
     -- Only a failed act counts toward escalation, so an item that is merely waiting never escalates as an incident.
     -- A later outcome re-times the item to the time the act named and clears its count; not_yet and deferred re-time it one escalation ceiling ahead and keep the count; rerouted re-times it one shard review ahead and keeps the count, so membership churn hands the act to the shard's next owner without an incident.
+    -- The first failure since the last success gives the item its failing time, which waits, claims and pool moves keep and only a success clears. A new item of the same kind has none.
+    -- From one hour after that time on, an escalated failure counts as overdue for its kind, which alerts an operator. Restore has its own alert, and Erasure, AfterErase and Unbound can lawfully wait that long.
     -- An act whose precondition must eventually hold and never does is a failure, not a wait: an admitted drop whose head never seals answers failed and escalates (Pass C §3.3).
     when: DueAttemptSettled(attempt)
     ensures:

@@ -1170,7 +1170,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
         let server = server.clone();
         driver.stop_with(move || server.shutdown());
     }
-    driver.hold(demand_registration);
+    driver.hold((demand_registration, crate::metrics::register_due_failures(server.metric_registry(), Arc::clone(agent.due_runner()))?));
     let handle = HostHandle::new(commands, host_lifecycle, Some(NodeParts { server, agent, lifecycle, registers }));
     Ok((handle, driver))
 }

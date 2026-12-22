@@ -201,7 +201,7 @@ impl DueRunner {
         else {
             return Ok(());
         };
-        let claim = crate::due_queue::Retimed { work: held, failures: claim.failures };
+        let claim = crate::due_queue::Retimed { work: held, ..claim };
         let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
         let outcome = if self.holds_due_for_move(&work.marker).await? { FireOutcome::NotYet } else { outcome };
         match outcome {
@@ -218,11 +218,15 @@ impl DueRunner {
             FireOutcome::Failed { error } => {
                 let attempts = u32::from(claim.failures) + 1;
                 let delay = self.retry_delay(attempts);
-                if let Some(retried) = timers.retime_fire(&claim.work, now, now.saturating_add(millis(delay)), Attempt::Retry).await? {
-                    self.failures.record(work.marker.kind, retried.failures);
+                let escalated = crate::backoff::escalated(attempts, self.config.max_attempts);
+                let retried = timers.retime_fire(&claim.work, now, now.saturating_add(millis(delay)), Attempt::Retry { now }).await?;
+                let failing = retried.as_ref().and_then(|retried| retried.failing_since).map_or(0, |since| now.saturating_sub(since));
+                let overdue = escalated && failing >= FAILING_AFTER && work.marker.kind.tells_long_failure();
+                if let Some(retried) = retried {
+                    self.failures.record(work.marker.kind, retried.failures, overdue);
                 }
-                if crate::backoff::escalated(attempts, self.config.max_attempts) {
-                    tracing::warn!(key = %work.marker.key(), attempts, code = error.as_str(), "A due item escalated");
+                if escalated {
+                    tracing::warn!(key = %work.marker.key(), kind = work.marker.kind.as_str(), attempts, minutes = failing / 60_000, overdue, code = error.as_str(), "A due item escalated");
                 } else {
                     tracing::debug!(key = %work.marker.key(), attempts, code = error.as_str(), "A due item backs off");
                 }

@@ -206,6 +206,9 @@ While the due fails, the database does not open, and a read of its head answers 
 From one hour after the time it was armed for, each failure also raises `rtdb_restore_unfinished_total`, with the database, the minutes since then and the code of the last error, and `RtdbRestoreUnfinished` alerts on it.
 The due of an earlier restore can still wait when a new one begins. The new restore then shows the age of that due, so its age can be too high, never too low.
 A fire that waits for the turn of its database has not failed and raises nothing.
+For the other kinds of due the queue records when the first failure since the last success was settled (`MarkerBody::failing_since`), because a recurring due keeps the time it was armed for through every success.
+The one place that settles a failure (`DueRunner::fire_work`) counts it as `overdue` from one hour after that time on. `rtdb_due_failures_total` exports the count by kind, and `RtdbDueOverdue` alerts on it.
+`DueKind::tells_long_failure` leaves out the kinds whose long wait is lawful, and the [monitoring guide](../../monitoring/README.adoc) says what to do for each other kind.
 An operator's restore of a serving database checks no suspension and tells nobody. So it is forbidden for a database of a hosted installation, which would lose commits and holds and then stop without a receipt. The service that runs the installation suspends it first. RTDB cannot tell such a database from another one, so it takes a `no_installation` that is false for it, and only the help of the command forbids it.
 An operator's restore carries no retry key, so each one is a new order. After a lost answer the operator reads `restore_points` first: at the same `last_commit` nothing was undone, and an order with a newer one undoes what was committed since.
 If the restore's own segment lost its keepers, no act can end it, and an erase that needs the head stays owed and says so.

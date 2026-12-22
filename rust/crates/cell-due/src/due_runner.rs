@@ -86,10 +86,15 @@ pub fn disposal_marker(pool: &Pool, db: Db) -> crate::due_queue::DueMarker {
 /// The shortest wait the writer tick schedules, so failing chores never spin.
 pub const MIN_TICK: Duration = Duration::from_millis(100);
 
-const FAILURE_BUCKETS: [&str; 2] = ["backoff", "capped"];
+/// How long a due fails, from its first failure since its last success, before an operator is told.
+pub const FAILING_AFTER: Millis = 3_600_000;
+
+/// The phases of a failing due. Each failure counts in one of them: `overdue` when an operator has to be told
+/// ([`FAILING_AFTER`]), else `capped` from the tenth failure in a row on, else `backoff`.
+const FAILURE_BUCKETS: [&str; 3] = ["backoff", "capped", "overdue"];
 pub const TIMER_FAILURE_SERIES: usize = crate::due_queue::DueKind::ALL.len() * FAILURE_BUCKETS.len();
 
-/// Owner-held failure counters for one node's timer runner.
+/// Owner-held failure counters for one node's timer runner, by due kind and phase. A host exports them.
 pub struct TimerFailureCounters {
     totals: [AtomicU64; TIMER_FAILURE_SERIES],
 }
@@ -101,8 +106,8 @@ impl Default for TimerFailureCounters {
 }
 
 impl TimerFailureCounters {
-    pub(crate) fn record(&self, kind: crate::due_queue::DueKind, attempt: u8) {
-        let bucket = usize::from(attempt >= crate::due_queue::CAPPED_ATTEMPT);
+    pub(crate) fn record(&self, kind: crate::due_queue::DueKind, attempt: u8, overdue: bool) {
+        let bucket = if overdue { 2 } else { usize::from(attempt >= crate::due_queue::CAPPED_ATTEMPT) };
         self.totals[kind as usize * FAILURE_BUCKETS.len() + bucket].fetch_add(1, Ordering::Relaxed);
     }
 

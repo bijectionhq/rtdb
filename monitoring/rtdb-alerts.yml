@@ -53,6 +53,15 @@ groups:
         expr: increase(rtdb_restore_unfinished_total{job="rtdb"}[15m]) > 0
         annotations:
           summary: A restore is unfinished for more than an hour and its database does not open. The log line names the database, how long the restore waits and the cause of the last error
+      - alert: RtdbDueOverdue
+        # A restore has its own alert above. An erase waits lawfully for days and has the next one. An unbound database can wait without a bound.
+        expr: sum by (kind, rtdb_cell, rtdb_pool) (increase(rtdb_due_failures_total{job="rtdb",phase="overdue"}[15m])) > 0
+        annotations:
+          summary: Due work of the kind {{ $labels.kind }} fails for more than an hour. The warning "A due item escalated" with overdue=true names the database and the last error code, and the RTDB monitoring guide says what to do for each kind
+      - alert: RtdbErasureNearDeadline
+        expr: increase(rtdb_erasure_pass_failed_near_deadline_total{job="rtdb"}[15m]) > 0 or increase(rtdb_erasure_pass_contended_total{job="rtdb"}[15m]) > 0
+        annotations:
+          summary: An erase is not finished and its deadline is less than seven days away, has passed or cannot be read
       - alert: RtdbRewriteUnaccounted
         expr: increase(rtdb_rewrite_unaccounted_total{job="rtdb"}[15m]) > 0
         annotations:

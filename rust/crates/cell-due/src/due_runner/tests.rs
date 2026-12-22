@@ -528,12 +528,12 @@ fn timer_failure_counters_are_owner_held_and_isolated() {
 
     let first = TimerFailureCounters::default();
     let second = TimerFailureCounters::default();
-    first.record(DueKind::Erasure, 1);
-    first.record(DueKind::Erasure, crate::due_queue::CAPPED_ATTEMPT);
+    first.record(DueKind::Erasure, 1, false);
+    first.record(DueKind::Erasure, crate::due_queue::CAPPED_ATTEMPT, false);
     let first_erasure: Vec<_> = first.totals().filter(|(kind, _, _)| *kind == DueKind::Erasure.as_str()).collect();
     let second_erasure: Vec<_> = second.totals().filter(|(kind, _, _)| *kind == DueKind::Erasure.as_str()).collect();
-    assert_eq!(first_erasure, vec![("erasure", "backoff", 1), ("erasure", "capped", 1)]);
-    assert_eq!(second_erasure, vec![("erasure", "backoff", 0), ("erasure", "capped", 0)]);
+    assert_eq!(first_erasure, vec![("erasure", "backoff", 1), ("erasure", "capped", 1), ("erasure", "overdue", 0)]);
+    assert_eq!(second_erasure, vec![("erasure", "backoff", 0), ("erasure", "capped", 0), ("erasure", "overdue", 0)]);
 }
 
 #[tokio::test]
@@ -736,7 +736,7 @@ async fn stale_archive_resolvers_cannot_pay_or_rewind_successive_repaired_turns(
         let held = timers.retime(&claim.work, at + 1, Attempt::Renew).await.unwrap().unwrap();
         stale.push(claim.work);
         let successor = if turn % 2 == 0 {
-            let next = timers.retime_fire(&held.work, at + 2, at + 3, Attempt::Retry).await.unwrap().unwrap();
+            let next = timers.retime_fire(&held.work, at + 2, at + 3, Attempt::Retry { now: at + 2 }).await.unwrap().unwrap();
             stale.push(held.work);
             next.work
         } else {
@@ -1010,6 +1010,56 @@ async fn an_act_that_asks_to_fire_later_is_deferred_or_not_yet_waits_without_cou
     assert_eq!(counted(&runner), 1, "only a failed act counts");
 }
 
+struct SetWall(std::sync::atomic::AtomicI64);
+
+impl WallClock for SetWall {
+    fn now(&self) -> logkeeper_contract::effects::WallTime {
+        logkeeper_contract::effects::WallTime::from_micros(self.0.load(Ordering::SeqCst) * 1_000)
+    }
+}
+
+/// Each step fires the due at a time (milliseconds) with an outcome, and names how many failures were overdue so far.
+#[tokio::test]
+async fn a_due_that_fails_for_an_hour_without_a_success_counts_as_overdue() {
+    let hour = FAILING_AFTER;
+    let failed = || FireOutcome::Failed { error: "outage".into() };
+    let start = 10 * hour;
+    for (kind, tells) in [(DueKind::Collect, true), (DueKind::Dispose, true), (DueKind::Erasure, false), (DueKind::Restore, false)] {
+        let exec = Arc::new(MockExecutor::default());
+        let registers = DueStore::in_memory();
+        let wall = Arc::new(SetWall(std::sync::atomic::AtomicI64::new(0)));
+        let runner = DueRunner::new(DueRunnerParts {
+            pool: Pool::new("p"), node: NodeId::new("n"), registers: registers.clone(),
+            monotonic: rtdb_effects::system::monotonic(), wall: wall.clone(),
+            config: DueRunnerConfig::standard(logkeeper_contract::ClockBounds::DEFAULT).unwrap(),
+            executor: exec.clone(), ownership: Arc::new(Owner(Mutex::new(true))),
+        });
+        let mut marker = DueMarker::of_db(Pool::new("p"), 0, kind, Db(Uuid::from_u128(98)));
+        registers.timers().arm(&marker, "n").await.unwrap();
+        let overdue = || runner.failures().totals()
+            .find(|(name, phase, _)| (*name, *phase) == (kind.as_str(), "overdue")).unwrap().2;
+        let mut steps: Vec<_> = (0..5).map(|n| (start + n, failed(), 0)).collect();
+        // The due was armed ten hours before its first failure, which says nothing about how long it fails.
+        steps.extend([
+            (start + hour - 1, failed(), 0),
+            (start + hour, failed(), 1),
+            (start + hour + 1, FireOutcome::NotYet, 1),
+            (start + hour + 2, failed(), 2),
+        ]);
+        if kind != DueKind::Restore {
+            steps.push((start + 2 * hour, FireOutcome::Later { at: start + 2 * hour }, 2));
+            steps.extend((0..6).map(|n| (start + 3 * hour + n, failed(), 2)));
+            steps.push((start + 4 * hour, failed(), 3));
+        }
+        for (at, outcome, expected) in steps {
+            wall.0.store(at, Ordering::SeqCst);
+            *exec.outcome.lock() = outcome;
+            marker = fired_once(&registers, &runner, &marker).await;
+            assert_eq!(overdue(), if tells { expected } else { 0 }, "{kind:?} at {at}");
+        }
+    }
+}
+
 #[tokio::test]
 async fn a_register_disposal_the_control_process_routes_to_another_owner_is_re_routed_without_counting_a_failure() {
     let exec = Arc::new(MockExecutor::default());
@@ -1239,12 +1289,13 @@ fn timer_failures_report_under_the_recorded_kind_and_phase() {
 
     for kind in DueKind::ALL {
         let counters = TimerFailureCounters::default();
-        counters.record(kind, 0);
-        counters.record(kind, CAPPED_ATTEMPT);
-        counters.record(kind, CAPPED_ATTEMPT);
+        counters.record(kind, 0, false);
+        counters.record(kind, CAPPED_ATTEMPT, false);
+        counters.record(kind, CAPPED_ATTEMPT, false);
+        counters.record(kind, CAPPED_ATTEMPT, true);
         assert_eq!(
             counters.totals().filter(|(_, _, count)| *count != 0).collect::<Vec<_>>(),
-            [(kind.as_str(), "backoff", 1), (kind.as_str(), "capped", 2)],
+            [(kind.as_str(), "backoff", 1), (kind.as_str(), "capped", 2), (kind.as_str(), "overdue", 1)],
         );
     }
 }

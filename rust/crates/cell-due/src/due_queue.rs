@@ -31,7 +31,7 @@ async fn cas_env<T: Serialize>(
     store.cas(key, expected, encode_envelope(format, value)?).await
 }
 
-const DUE_FORMAT: u32 = 8;
+const DUE_FORMAT: u32 = 9;
 const COLLECTION_PASS_FORMAT: u32 = 1;
 const BUCKET_MAP_FORMAT: u32 = 2;
 const SUMMARY_FORMAT: u32 = 6;
@@ -159,6 +159,22 @@ impl DueKind {
             | Self::RowDeadline | Self::ReactionConversion | Self::RowExpiry | Self::AfterErase | Self::ScopeJob | Self::IndexExpiry => true,
             Self::Awake | Self::Unbound | Self::Fork | Self::ForkStaging
             | Self::ForkEdge | Self::Dispose | Self::RegisterDisposal | Self::Restore => false,
+        }
+    }
+
+    /// Whether an operator is told once a due of this kind has failed for [`crate::due_runner::FAILING_AFTER`].
+    pub(crate) fn tells_long_failure(self) -> bool {
+        match self {
+            // An erase waits lawfully for days, for a reader, a hold, a fork or a recovery copy, and answers an error each
+            // time. Its own incidents tell from one margin before its deadline on.
+            Self::Erasure | Self::AfterErase => false,
+            // The successor of a refused loss waits until the head of the lost database moves on, which has no bound.
+            Self::Unbound => false,
+            // It has an alert of its own, which also says that the database does not open.
+            Self::Restore => false,
+            Self::Awake | Self::Fork | Self::ForkStaging | Self::ForkEdge | Self::Dispose | Self::Collect
+            | Self::Maintenance | Self::IndexExpiry | Self::Sweep | Self::PinExpiry | Self::RegisterDisposal
+            | Self::RowDeadline | Self::ReactionConversion | Self::RowExpiry | Self::ScopeJob => true,
         }
     }
 
@@ -348,6 +364,8 @@ impl DueMarker {
 #[serde(deny_unknown_fields)]
 struct MarkerBody {
     failures: u8,
+    /// When the first failure since the last success was settled.
+    failing_since: Option<Millis>,
     name: Option<String>,
     deadline: Millis,
     armed_by: String,
@@ -403,10 +421,11 @@ type MarkerIndex = BTreeMap<String, IndexedMarker>;
 pub enum Attempt<'a> {
     /// The node `by` claims the item to fire it: the count is kept, and the successor records the claim.
     Claim { by: &'a NodeId },
-    /// The fire completed and the item recurs: the count restarts.
+    /// The fire completed and the item recurs: the count restarts, and the time of the first failure is forgotten.
     Succeeded,
     /// The fire failed, or found its precondition not yet met with no time it will be: the count grows by one.
-    Retry,
+    /// The first one since the last success gives the item the time `now` as its first failure.
+    Retry { now: Millis },
     /// The item waits without failing (deferred, or re-routed to the shard's next owner): the count is kept.
     Wait,
     /// The claiming node's act still runs and extends its claim: the count and the claim (its node, shard and re-arm)
@@ -419,7 +438,15 @@ impl Attempt<'_> {
         match self {
             Self::Claim { .. } | Self::Wait | Self::Renew => prior,
             Self::Succeeded => 0,
-            Self::Retry => prior.saturating_add(1),
+            Self::Retry { .. } => prior.saturating_add(1),
+        }
+    }
+
+    fn failing_since(self, prior: Option<Millis>) -> Option<Millis> {
+        match self {
+            Self::Claim { .. } | Self::Wait | Self::Renew => prior,
+            Self::Succeeded => None,
+            Self::Retry { now } => prior.or(Some(now)),
         }
     }
 
@@ -427,16 +454,17 @@ impl Attempt<'_> {
         match self {
             Self::Claim { by } => Some(DueClaim { node: by.clone(), shard: from.clone(), rearmed: false }),
             Self::Renew => held,
-            Self::Succeeded | Self::Retry | Self::Wait => None,
+            Self::Succeeded | Self::Retry { .. } | Self::Wait => None,
         }
     }
 }
 
-/// The successor a [`DueRegisters::retime`] indexed, and the failure count it carries.
+/// The successor a [`DueRegisters::retime`] indexed, with the failure count and the time of the first failure it carries.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Retimed {
     pub work: DueWork,
     pub failures: u8,
+    pub failing_since: Option<Millis>,
 }
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -730,12 +758,12 @@ impl DueRegisters<'_> {
     }
 
     pub async fn arm_named(&self, marker: &DueMarker, armed_by: &str, name: Option<&str>) -> Result<()> {
-        self.arm_indexed(marker, MarkerBody { failures: 0, name: name.map(str::to_owned), deadline: marker.at, armed_by: armed_by.into(), claim: None }, ArmSchedule::Keep, None).await
+        self.arm_indexed(marker, MarkerBody { failures: 0, failing_since: None, name: name.map(str::to_owned), deadline: marker.at, armed_by: armed_by.into(), claim: None }, ArmSchedule::Keep, None).await
     }
 
     pub(crate) async fn arm_at_move(&self, marker: &DueMarker, armed_by: &str, name: Option<&str>, guard: &SelectedMove<'_>) -> Result<()> {
         let body = MarkerBody {
-            failures: 0, name: name.map(str::to_owned), deadline: marker.at, armed_by: armed_by.into(), claim: None,
+            failures: 0, failing_since: None, name: name.map(str::to_owned), deadline: marker.at, armed_by: armed_by.into(), claim: None,
         };
         self.arm_indexed(marker, body, ArmSchedule::Keep, Some(guard)).await
     }
@@ -744,7 +772,7 @@ impl DueRegisters<'_> {
     pub async fn advance(&self, marker: &DueMarker, armed_by: &str, payload: &str) -> Result<()> {
         if !marker.is_scope_job() { return Err(invalid_key(&marker.key())); }
         let body = MarkerBody {
-            failures: 0, name: Some(payload.to_owned()),
+            failures: 0, failing_since: None, name: Some(payload.to_owned()),
             deadline: marker.at, armed_by: armed_by.into(), claim: None,
         };
         self.arm_indexed(marker, body, ArmSchedule::Advance, None).await
@@ -1399,8 +1427,9 @@ impl DueRegisters<'_> {
             };
             let at = rearm_at.filter(|_| entry.body.claim.as_ref().is_some_and(|claim| claim.rearmed)).unwrap_or(at);
             let failures = attempt.failures(entry.body.failures);
+            let failing_since = attempt.failing_since(entry.body.failing_since);
             let claim = attempt.claim(&work.shard, entry.body.claim.clone());
-            let mut body = MarkerBody { failures, claim, ..entry.body.clone() };
+            let mut body = MarkerBody { failures, failing_since, claim, ..entry.body.clone() };
             // The winning CAS advances the visit before any slow work. Renewals,
             // re-arms, moves and backoff carry that same turn with the occurrence.
             if matches!(attempt, Attempt::Claim { .. }) && work.marker.kind == DueKind::AfterErase && work.marker.id.ends_with("-a") {
@@ -1415,7 +1444,7 @@ impl DueRegisters<'_> {
                 body.name = Some(serde_json::to_string(&after).map_err(|_| invalid())?);
             }
             if let Some(successor) = self.replace_occurrence(&key, index, work, at, body).await? {
-                return Ok(Some(Retimed { work: successor, failures }));
+                return Ok(Some(Retimed { work: successor, failures, failing_since }));
             }
         }
     }
@@ -1998,9 +2027,9 @@ mod tests {
         timers.arm(&marker, "n").await.unwrap();
         let work = timers.due(&pool, &marker.prefix(), 20, 1).await.unwrap().pop().unwrap();
         assert_eq!(work.generation.as_bytes()[0], 1);
-        let next = timers.retime(&work, 30, Attempt::Retry).await.unwrap().unwrap().work;
+        let next = timers.retime(&work, 30, Attempt::Retry { now: 20 }).await.unwrap().unwrap().work;
         assert_eq!(next.generation.as_bytes()[0], 2);
-        let error = timers.retime(&next, 40, Attempt::Retry).await.err().unwrap();
+        let error = timers.retime(&next, 40, Attempt::Retry { now: 30 }).await.err().unwrap();
         assert_eq!(error.code, rtdb_effects::errors::ENTROPY);
         assert!(timers.current(&next).await.unwrap());
     }
@@ -2014,10 +2043,14 @@ mod tests {
         timers.arm(&marker, "n").await.unwrap();
         let mut work = timers.due(&pool, &marker.prefix(), 20, 1).await.unwrap().pop().unwrap();
         let node = NodeId::new("n");
-        for (attempt, expected) in [(Attempt::Retry, 1), (Attempt::Claim { by: &node }, 1), (Attempt::Wait, 1), (Attempt::Retry, 2), (Attempt::Succeeded, 0)] {
+        for (attempt, expected, since) in [
+            (Attempt::Retry { now: 50 }, 1, Some(50)), (Attempt::Claim { by: &node }, 1, Some(50)), (Attempt::Wait, 1, Some(50)),
+            (Attempt::Retry { now: 90 }, 2, Some(50)), (Attempt::Succeeded, 0, None), (Attempt::Retry { now: 130 }, 1, Some(130)),
+        ] {
             let at = work.marker.at + 1_000;
             let retimed = timers.retime(&work, at, attempt).await.unwrap().unwrap();
             assert_eq!(retimed.failures, expected);
+            assert_eq!(retimed.failing_since, since, "the first failure since the last success");
             assert_eq!(retimed.work.marker.at, at);
             assert_eq!(timers.markers_of(&pool, &marker.subject().to_owned()).await.unwrap(), [retimed.work.marker.clone()]);
             assert_eq!(timers.marker_deadline(&retimed.work.marker).await.unwrap(), 20);
@@ -2026,6 +2059,12 @@ mod tests {
             assert!(!timers.current(&work).await.unwrap(), "the retired generation is never fired again");
             work = retimed.work;
         }
+
+        let next = DueMarker { at: 7_000, ..marker.clone() };
+        timers.arm(&next, "n").await.unwrap();
+        let new = timers.due(&pool, &next.prefix(), 7_000, 8).await.unwrap().into_iter().find(|work| work.marker == next).unwrap();
+        let failed = timers.retime(&new, 8_000, Attempt::Retry { now: 7_500 }).await.unwrap().unwrap();
+        assert_eq!((failed.failures, failed.failing_since), (1, Some(7_500)), "another due of the kind inherits nothing");
     }
 
     /// A head that selects the move while it holds `true`.
@@ -2356,7 +2395,7 @@ mod tests {
         };
         assert!(held.rearmed, "the absorbed arm marks the claim re-armed");
 
-        let backoff = timers.retime(&claim.work, 61_000, Attempt::Retry).await.unwrap().unwrap();
+        let backoff = timers.retime(&claim.work, 61_000, Attempt::Retry { now: 60_000 }).await.unwrap().unwrap();
         for _ in 0..3 {
             timers.arm(&marker, "report").await.unwrap();
         }
@@ -2410,7 +2449,7 @@ mod tests {
 
         let armed = timers.due(&pool, &earlier.prefix(), 100, 8).await.unwrap().pop().unwrap();
         assert_eq!(armed.marker, earlier);
-        let retried = timers.retime(&armed, 120, Attempt::Retry).await.unwrap().unwrap();
+        let retried = timers.retime(&armed, 120, Attempt::Retry { now: 110 }).await.unwrap().unwrap();
         let node = NodeId::new("n");
         let held = timers.retime(&retried.work, 60_000, Attempt::Claim { by: &node }).await.unwrap().unwrap();
         timers.advance(&DueMarker { at: 125, ..marker.clone() }, "purge", &payload).await.unwrap();

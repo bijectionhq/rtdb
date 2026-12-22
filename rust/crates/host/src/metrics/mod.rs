@@ -2,6 +2,8 @@
 
 pub(crate) mod histogram;
 mod accept;
+mod due_failures;
+pub(crate) use due_failures::register_due_failures;
 mod key_home;
 pub(crate) use key_home::register_key_home;
 mod writer_key;

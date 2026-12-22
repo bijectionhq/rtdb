@@ -123,7 +123,89 @@ Host CPU is unavailable on systems without Linux `/proc/stat`.
 
 |`rtdb_restore_unfinished_total`
 |Failed attempts to finish or take back a restore whose own due is more than an hour old, about one a minute for each database. The database does not open while it lasts. The log line names the database, the minutes and the error code. `RtdbRestoreUnfinished` alerts on it, and the link:../dev/architecture/control-plane.md[control plane guide] says what can hold a restore.
+
+|`rtdb_due_failures_total`
+|Failed attempts of due work, by `kind` and `phase`. The phase is `overdue` from one hour after the first failure since the last success on, `capped` from the tenth failure in a row on, and else `backoff`. No series names a database. `RtdbDueOverdue` alerts on `overdue`, and the next section says what to do.
 |===
+
+== Due work that keeps failing
+
+A due is work that the nodes of a pool owe at a time, and a failed one comes again after at most a minute.
+`RtdbDueOverdue` names the kind once a due of it has failed for an hour without a success in between.
+Then look in the logs of the pool's nodes for the warning `A due item escalated` with `overdue=true`. It names the due with its database, how many minutes it fails and the code of the last error.
+A due that only waits has not failed, but its waits between two failures count in the hour, so the time can be too high, never too low.
+The alert ends within 15 minutes of the last failure. Do not delete a due: the work would stay owed and nothing would do it.
+
+[cols="1,3,4"]
+|===
+|Kind |What does not happen |What to do
+
+|`awake`
+|The writer of a database is silent and no other node can take over.
+|The database can be without a writer. Check the keepers of its segment, since a takeover needs their quorum fence, and the key home.
+
+|`fork`
+|A fork that was never finished cannot be ended.
+|Nobody waits for it, but its storage stays. Check the store and the keepers.
+
+|`fork_staging`
+|The uploads of an abandoned fork cannot be settled.
+|Check that the node may list and abort uploads in the bucket.
+
+|`fork_edge`
+|The link from a parent to an abandoned fork cannot be closed.
+|The parent keeps old files until it is closed. Check the bucket and the keepers.
+
+|`dispose`
+|A dropped database is not destroyed, or its drop never ended its log.
+|Its data stays past the drop. Look for `rtdb_erasure_disposal_waits_total` and `rtdb_erasure_drop_unreadable_late_total`. If the error says that the head is not sealed, repeat the drop.
+
+|`collect`
+|Files that nothing needs any more are not removed.
+|Storage grows, and segment keys stay. Check the right to delete in the bucket, the key home and the keepers.
+
+|`maintenance`
+|Compaction and index work of a database does not run.
+|Reads get slower and an erase can wait for it. Check the workers and `RtdbJobUnusableReply`.
+
+|`index_expiry`
+|A staged index past its time is not removed.
+|Its storage stays, and nothing else waits. Handle it as `maintenance`.
+
+|`sweep`
+|The check for retired keys of a database does not run.
+|Keys can stay past their time. Check the key home and that the database opens.
+
+|`pin_expiry`
+|The history of an expired pin is not let go.
+|Storage stays. Check the keepers and that the database opens.
+
+|`register_disposal`
+|The last registers of a destroyed database stay.
+|Only a control replica can remove them. Check that one runs and that nodes reach it.
+
+|`row_deadline`
+|A row deadline of an application does not fire.
+|Work of a customer is late. Handle it first. Check the keepers and the control store, and that the database opens.
+
+|`reaction_conversion`
+|Deadlines of a replaced reaction are not converted to the new one.
+|Such a reaction can be late. Check that the database opens.
+
+|`row_expiry`
+|A parked database is not woken to remove expired rows.
+|Expired rows stay stored. Check that the database opens.
+
+|`scope_job`
+|The close of a legal hold does not reach the writer of its database.
+|The hold still stands where it was not closed, so nothing is lost. Check that the database opens and that nodes reach each other.
+|===
+
+Four kinds never count as `overdue`:
+
+* `restore` has its own alert, `RtdbRestoreUnfinished`.
+* `erasure` and `after_erase` answer an error while the erase waits for a reader, a legal hold, a fork or a recovery copy, which can lawfully take days. `RtdbErasureNearDeadline` and `RtdbErasureImagesHeldLate` tell from seven days before the deadline on.
+* `unbound` ends a database that no name uses. After a refused declaration of loss it waits until the head of the lost database moves on, which has no bound. Nothing alerts on it. Its failures count as `capped`.
 
 == Writer incidents
 
@@ -179,6 +261,10 @@ Only the series below have an alert so far.
 |From one margin before the deadline of an erase on, a database still stores a root, a page or an upload that the erase covers.
 The error log names the database, what holds it and who keeps the root. In `damaged` it lists each root object that does not open. Such an object ends its wait when the database cuts its next root. The collection asks for that root: it wakes a parked database, and it tells the writer of one that is awake. A fork that has not yet resolved an erase of its parent is one cause.
 |`RtdbErasureImagesHeldLate`
+
+|`rtdb_erasure_pass_failed_near_deadline_total`, `rtdb_erasure_pass_contended_total`
+|A pass or a review of an erase failed, or lost against other writes, although the deadline is less than seven days away, has passed or cannot be read. The error log names the database as `issuer`, the deadline and the code of the last error. Remove what the code names: a reader or a fork that still holds erased data, a recovery copy that is behind, or a keeper or key home that does not answer.
+|`RtdbErasureNearDeadline`
 
 |`rtdb_erasure_ledger_short_total`
 |A collection pass met an erase ledger that lacks an entry, or its masking mark, although no disposal sweeps it. An erase can be owed that nothing names.
