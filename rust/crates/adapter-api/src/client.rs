@@ -84,6 +84,7 @@ pub mod cell_paths {
     pub const PENDING_OWNER_COUNTER_WAKES: &str = "/rtdb.cell.v1.Cell/PendingOwnerCounterWakes";
     pub const FIRED_DEADLINES: &str = "/rtdb.cell.v1.Cell/FiredDeadlines";
     pub const SERVING_SCOPE: &str = "/rtdb.cell.v1.Cell/ServingScope";
+    pub const WRITER_CONTINUATION: &str = "/rtdb.cell.v1.Cell/WriterContinuation";
     pub const ROUTE: &str = "/rtdb.cell.v1.Cell/Route";
     pub const ROUTE_CHANGES: &str = "/rtdb.cell.v1.Cell/RouteChanges";
     pub const ROUTE_SNAPSHOT: &str = "/rtdb.cell.v1.Cell/RouteSnapshot";
@@ -363,6 +364,10 @@ where
         cell::PendingOwnerCounterWakesRequest, cell::PendingOwnerCounterWakesPage);
     unary!(serving_scope, cell_paths::SERVING_SCOPE, cell::ServingScopeRequest, cell::ServingScopeReply);
     unary!(
+        /// Whether the writer that serves a database continues the one that the caller knew.
+        writer_continuation, cell_paths::WRITER_CONTINUATION, cell::WriterContinuationRequest, cell::WriterContinuationReply
+    );
+    unary!(
         /// Where a database lives: its pool and RTDB's route generation, answered by any node of the cell.
         database_route, cell_paths::ROUTE, cell::RouteRequest, cell::RouteReply
     );
@@ -532,6 +537,7 @@ mod tests {
         client.armed_deadlines(cell::ArmedDeadlinesRequest::default()).await.unwrap_err();
         client.fired_deadlines(cell::FiredDeadlinesRequest::default()).await.unwrap_err();
         client.serving_scope(cell::ServingScopeRequest::default()).await.unwrap_err();
+        client.writer_continuation(cell::WriterContinuationRequest::default()).await.unwrap_err();
         client.database_route(cell::RouteRequest::default()).await.unwrap_err();
         client.route_changes(cell::RouteChangesRequest::default()).await.unwrap_err();
         client.route_snapshot(cell::RouteSnapshotRequest::default()).await.unwrap_err();
@@ -551,7 +557,7 @@ mod tests {
             cell_paths::WATCH_SESSION, cell_paths::HEADS, cell_paths::SEALS_AFTER, cell_paths::RESTORE_CHAIN,
             cell_paths::FORK_FILTER_OPENING, cell_paths::GRANT_ROOTS,
             cell_paths::ROTATE_GRANT_ROOT, cell_paths::FEED_POSITION, cell_paths::POOL_WATCH,
-            cell_paths::POOL_HEAD_REPLAY, cell_paths::ARMED_DEADLINES, cell_paths::FIRED_DEADLINES, cell_paths::SERVING_SCOPE, cell_paths::ROUTE, cell_paths::ROUTE_CHANGES, cell_paths::ROUTE_SNAPSHOT, cell_paths::POOL_ENVELOPE,  cell_paths::CONFIRM_SCOPES,
+            cell_paths::POOL_HEAD_REPLAY, cell_paths::ARMED_DEADLINES, cell_paths::FIRED_DEADLINES, cell_paths::SERVING_SCOPE, cell_paths::WRITER_CONTINUATION, cell_paths::ROUTE, cell_paths::ROUTE_CHANGES, cell_paths::ROUTE_SNAPSHOT, cell_paths::POOL_ENVELOPE,  cell_paths::CONFIRM_SCOPES,
             cell_paths::CREATE,
             cell_paths::DROP, cell_paths::FORK, cell_paths::DISCARD_FORK, cell_paths::ATTACH, cell_paths::RESTORE,
             cell_paths::SEAL_TERMINAL, cell_paths::SUSPEND, cell_paths::READ_SUSPENSION, cell_paths::RESUME,

@@ -17,7 +17,7 @@ import public "cell/routing.proto";
 //                                       PoolFeedRequest subscription
 //   /rtdb.cell.v1.Cell/Heads, SealsAfter, RestoreChain, ForkFilterOpening,
 //     GrantRoots, FeedPosition, PoolWatch, PoolHeadReplay, ArmedDeadlines,
-//     FiredDeadlines, ServingScope, ConfirmScopes
+//     FiredDeadlines, ServingScope, WriterContinuation, ConfirmScopes
 //                                       unary: the same-named Request -> Reply;
 //                                       PoolWatch is one poll of the pool feed
 //   /rtdb.cell.v1.Cell/Create, Drop, Fork, DiscardFork, Attach, Restore,
@@ -48,6 +48,7 @@ service Cell {
   rpc PendingOwnerCounterWakes(PendingOwnerCounterWakesRequest) returns (PendingOwnerCounterWakesPage);
   rpc FiredDeadlines(FiredDeadlinesRequest) returns (FiredDeadlinesReply);
   rpc ServingScope(ServingScopeRequest) returns (ServingScopeReply);
+  rpc WriterContinuation(WriterContinuationRequest) returns (WriterContinuationReply);
   rpc Route(RouteRequest) returns (RouteReply);
   rpc RouteChanges(RouteChangesRequest) returns (RouteChangesReply);
   rpc RouteSnapshot(RouteSnapshotRequest) returns (RouteSnapshotReply);

@@ -19,6 +19,7 @@ use rtdb_database::{delivery::cleared::Cleared, read_capture::CapturedHead, read
 use crate::cut_views::{CutView, CutViews, HeadSelector};
 use crate::head_evidence::{self, BindingRefusal, ConfirmedHead, NameGone};
 use rtdb_pool_feed::{FeedChange, FeedEndKind, FeedStanding, PoolFeed, PoolFeedVerifier};
+use rtdb_cell_records::standing::continuation::{Continuation, LiveWriter, continuation};
 use rtdb_cell_records::standing::{Service, Standing, TerminalDecision};
 use rtdb_cell_records::seal_history::{HistoryError, HistoryStart, SealHistory};
 
@@ -232,14 +233,16 @@ pub struct DatabaseRoute {
     pub generation: rtdb_cell_records::records::RouteGeneration,
 }
 
-pub enum ServingEpoch {
-    Current(u64),
+pub enum Served<T> {
+    Current(T),
     /// The database left the pool read: the route's pool and generation.
     Moved { pool: Pool, route_generation: rtdb_cell_records::records::RouteGeneration },
     Retired,
     Absent,
     Ended,
 }
+
+pub type ServingEpoch = Served<u64>;
 
 /// Where a database's committed history stands at one round sent after the read began.
 pub enum CommittedEnd {
@@ -597,30 +600,54 @@ impl HeadAccess {
     }
 
     pub async fn serving_epoch(&self, pool: &str, database: Uuid) -> Result<ServingEpoch> {
+        self.served(pool, database, |_, observed, _| Ok(observed.writer_epoch)).await
+    }
+
+    /// Whether the writer that serves `database` continues the one of `asked`, in the incarnation that the restore at
+    /// `restored_at` opened (`None` is the birth), with the epoch that serves. One observation of the head answers it all.
+    pub async fn writer_continuation(
+        &self, pool: &str, database: Uuid, asked: u64, restored_at: Option<u64>,
+    ) -> Result<Served<(u64, Continuation)>> {
+        self.served(pool, database, |log, observed, standing| {
+            let live = LiveWriter {
+                epoch: observed.writer_epoch, retired_through: standing.writer_admission().retired_through(),
+                restored_at: observed.last_restore(&log.db)?.map(|restore| restore.marker_position().0),
+            };
+            Ok((live.epoch, continuation(asked, restored_at, live)))
+        }).await
+    }
+
+    /// Reads one head and answers `read` of it if the database serves here.
+    async fn served<T>(
+        &self, pool: &str, database: Uuid,
+        read: impl FnOnce(&DatabaseLog, &HeadObservation, &Standing) -> Result<T>,
+    ) -> Result<Served<T>> {
         let log = self.logs.of(&Pool::new(pool)).await?.database(database);
-        let (head, epoch) = match log.head_with_epoch().await {
-            Ok(head) => head,
-            Err(Refusal::NotFound) => return Ok(ServingEpoch::Absent),
+        let observed = match log.observe_head().await {
+            Ok(observed) => observed,
+            Err(Refusal::NotFound) => return Ok(Served::Absent),
             Err(error) => return Err(keeper_refusal(error)),
         };
+        let (head, epoch) = (&observed.head, observed.writer_epoch);
         log.check_head(&head.value).map_err(keeper_refusal)?;
-        log.require_not_moving(&head).await.map_err(keeper_refusal)?;
+        log.require_not_moving(head).await.map_err(keeper_refusal)?;
         if head.pool != log.db.pool {
             return Ok(
-                match self.registers.control_records().departure(&self.cell, &Pool::new(pool), Db(database), &head).await? {
+                match self.registers.control_records().departure(&self.cell, &Pool::new(pool), Db(database), head).await? {
                     rtdb_cell_records::records::Departure::Moved(route) => {
-                        ServingEpoch::Moved { pool: route.pool, route_generation: route.generation }
+                        Served::Moved { pool: route.pool, route_generation: route.generation }
                     }
-                    rtdb_cell_records::records::Departure::Gone => ServingEpoch::Retired,
+                    rtdb_cell_records::records::Departure::Gone => Served::Retired,
                 }
             );
         }
         Ok(match head.value {
-            Head::End { cause: logkeeper_contract::EndCause::Split { .. }, .. } => ServingEpoch::Ended,
-            Head::End { .. } => ServingEpoch::Retired,
+            Head::End { cause: logkeeper_contract::EndCause::Split { .. }, .. } => Served::Ended,
+            Head::End { .. } => Served::Retired,
             _ => {
-                rtdb_cell_records::standing::Standing::read_live(&log, &head).await?.require_reader_scope(&log.db, epoch, epoch)?;
-                ServingEpoch::Current(epoch)
+                let standing = Standing::read_live(&log, head).await?;
+                standing.require_reader_scope(&log.db, epoch, epoch)?;
+                Served::Current(read(&log, &observed, &standing)?)
             }
         })
     }

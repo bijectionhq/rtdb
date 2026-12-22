@@ -1470,6 +1470,37 @@ async fn serving_scope_tracks_a_wake_without_waking_the_parked_database() {
     assert!(awake.r#ref.unwrap().writer_epoch > parked_ref.writer_epoch);
 }
 
+/// A caller that knew an earlier writer learns from one read of the head whether it may go on under the later one.
+#[tokio::test]
+async fn a_later_writer_continues_an_earlier_one_from_one_read_of_the_head() {
+    use rtdb_cell_records::{records::ScopeRef, standing::continuation::Break};
+
+    let fixture = Fixture::new();
+    let db = fixture.create("parked", 23).await;
+    let parked = fixture.log.head(&address(db)).await.unwrap().unwrap();
+    let principal = reader(&["parked"]).await;
+    let ask = |principal: &Arc<Principal>, writer_epoch, restored_at| {
+        let bound = Arc::clone(&fixture.heads).bind(Arc::clone(principal), None);
+        async move { bound.writer_continuation(DecodedWriterContinuation { scope: ScopeRef { database_id: db, writer_epoch }, restored_at }).await }
+    };
+    let first = parked.version.0;
+    fixture.take();
+    assert_eq!(ask(&principal, first, None).await.unwrap().1, Continuation::Current);
+    assert_eq!(fixture.take(), (BTreeMap::new(), BTreeMap::from([("get", 1)])));
+    assert!(matches!(fixture.log.head(&address(db)).await.unwrap().unwrap().value, Head::Cold(..)), "still parked");
+    let other = reader(&["other"]).await;
+    assert_eq!(ask(&other, first, None).await, Err(Reason::Unauthorized(Default::default())));
+
+    let (_, writer) = fixture.log.seal(logkeeper_contract::SealEnvelope::new(&address(db), parked.version, Next::Hot { checkpoint: None, last_allowed: None })).await.unwrap().into_parts();
+    let _writer = writer.expect("the wake installed a writer");
+    let (scope, continued) = ask(&principal, first, None).await.unwrap();
+    assert_eq!(continued, Continuation::Continued);
+    let later = scope.r#ref.unwrap().writer_epoch;
+    assert!(later > first);
+    assert_eq!(ask(&principal, first, Some(7)).await.unwrap().1, Continuation::Broken(Break::Restored));
+    assert_eq!(ask(&principal, later + 1, None).await.unwrap().1, Continuation::Ahead);
+}
+
 #[tokio::test]
 async fn a_heads_read_of_parked_databases_wakes_none() {
     let fixture = Fixture::new();

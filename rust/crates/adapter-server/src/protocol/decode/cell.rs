@@ -137,6 +137,23 @@ impl TryFrom<proto::RouteRequest> for DecodedDirectoryDatabase {
     }
 }
 
+/// The writer that a caller knew, in the incarnation that the restore at `restored_at` opened. Absent means the birth.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DecodedWriterContinuation {
+    pub scope: ScopeRef,
+    pub restored_at: Option<u64>,
+}
+
+impl TryFrom<proto::WriterContinuationRequest> for DecodedWriterContinuation {
+    type Error = Status;
+
+    fn try_from(request: proto::WriterContinuationRequest) -> Result<Self, Status> {
+        let scope = decode_scope(request.scope.as_ref())?;
+        require(request.restored_at != Some(0), "a restore's log position is positive")?;
+        Ok(Self { scope, restored_at: request.restored_at })
+    }
+}
+
 /// A nonempty batch of distinct database identities in wire order.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DecodedConfirmScopes(pub Vec<DatabaseId>);

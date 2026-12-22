@@ -98,7 +98,7 @@ impl AdmittedRoutes for CellService {
             cell_paths::ROTATE_GRANT_ROOT => Some(Route::Public),
             cell_paths::HEADS | cell_paths::SEALS_AFTER | cell_paths::RESTORE_CHAIN | cell_paths::FORK_FILTER_OPENING
             | cell_paths::FEED_POSITION | cell_paths::POOL_WATCH | cell_paths::POOL_HEAD_REPLAY
-            | cell_paths::ARMED_DEADLINES | cell_paths::PENDING_OWNER_COUNTER_WAKES | cell_paths::FIRED_DEADLINES | cell_paths::SERVING_SCOPE | cell_paths::ROUTE | cell_paths::ROUTE_CHANGES | cell_paths::ROUTE_SNAPSHOT | cell_paths::POOL_ENVELOPE | cell_paths::CONFIRM_SCOPES | cell_paths::CREATE
+            | cell_paths::ARMED_DEADLINES | cell_paths::PENDING_OWNER_COUNTER_WAKES | cell_paths::FIRED_DEADLINES | cell_paths::SERVING_SCOPE | cell_paths::WRITER_CONTINUATION | cell_paths::ROUTE | cell_paths::ROUTE_CHANGES | cell_paths::ROUTE_SNAPSHOT | cell_paths::POOL_ENVELOPE | cell_paths::CONFIRM_SCOPES | cell_paths::CREATE
             | cell_paths::DROP
             | cell_paths::FORK | cell_paths::DISCARD_FORK | cell_paths::ATTACH | cell_paths::RESTORE
             | cell_paths::SEAL_TERMINAL | cell_paths::SUSPEND | cell_paths::READ_SUSPENSION | cell_paths::RESUME => Some(Route::Ordinary),
@@ -143,7 +143,7 @@ fn capability_admits(admitted: &Admitted, verb: Verb) -> Result<(), Status> {
     match verb {
         Verb::PoolEnvelope => Ok(()),
         Verb::PoolWatch | Verb::PoolHeadReplay | Verb::ArmedDeadlines | Verb::PendingOwnerCounterWakes | Verb::FiredDeadlines | Verb::FeedPosition | Verb::WatchSession | Verb::SealsAfter
-        | Verb::ForkFilterOpening | Verb::ConfirmScopes | Verb::ServingScope | Verb::Route | Verb::RouteChanges | Verb::RouteSnapshot
+        | Verb::ForkFilterOpening | Verb::ConfirmScopes | Verb::ServingScope | Verb::WriterContinuation | Verb::Route | Verb::RouteChanges | Verb::RouteSnapshot
         | Verb::Heads => {
             if capability.rights().contains(Right::Read) {
                 Ok(())
@@ -302,6 +302,19 @@ impl CellService {
         let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
         let backend = self.directory(&admitted, body.writer_epoch)?;
         self.released(run(&admitted, verbs::serving_scope(&backend, body, self.0.routes.recovery_coverage.as_deref()), RefusalEffect::NotApplied).await??)
+    }
+
+    /// Whether the writer that serves a database continues the one that the caller knew. The asked epoch is the question, so
+    /// the read is bound to none.
+    async fn writer_continuation(
+        &self, request: Request<proto::WriterContinuationRequest>,
+    ) -> Result<Response<proto::WriterContinuationReply>, Status> {
+        let admitted = Admitted::of(&request)?;
+        capability_admits(&admitted, Verb::WriterContinuation)?;
+        let body = request.into_inner();
+        let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
+        let backend = self.directory(&admitted, None)?;
+        self.released(run(&admitted, verbs::writer_continuation(&backend, body), RefusalEffect::NotApplied).await??)
     }
 
     /// Where one database lives: its pool and route generation, from the cell's route register.
@@ -572,6 +585,9 @@ impl CellService {
             cell_paths::SERVING_SCOPE => {
                 unary_route!(service, request, serving_scope, proto::ServingScopeRequest, proto::ServingScopeReply)
             }
+            cell_paths::WRITER_CONTINUATION => unary_route!(
+                service, request, writer_continuation, proto::WriterContinuationRequest, proto::WriterContinuationReply
+            ),
             cell_paths::ROUTE => unary_route!(service, request, database_route, proto::RouteRequest, proto::RouteReply),
             cell_paths::ROUTE_CHANGES => {
                 unary_route!(service, request, route_changes, proto::RouteChangesRequest, proto::RouteChangesReply)
@@ -608,12 +624,12 @@ impl CellService {
 mod tests {
     use super::*;
 
-    const DIRECTORY: [&str; 16] = [
+    const DIRECTORY: [&str; 17] = [
         cell_paths::HEADS, cell_paths::SEALS_AFTER, cell_paths::RESTORE_CHAIN, cell_paths::FORK_FILTER_OPENING,
         cell_paths::FEED_POSITION, cell_paths::POOL_WATCH, cell_paths::POOL_HEAD_REPLAY,
         cell_paths::ARMED_DEADLINES, cell_paths::PENDING_OWNER_COUNTER_WAKES, cell_paths::FIRED_DEADLINES, cell_paths::SERVING_SCOPE, cell_paths::ROUTE,
         cell_paths::ROUTE_CHANGES, cell_paths::ROUTE_SNAPSHOT, cell_paths::POOL_ENVELOPE,
-        cell_paths::CONFIRM_SCOPES,
+        cell_paths::CONFIRM_SCOPES, cell_paths::WRITER_CONTINUATION,
     ];
     const LIFECYCLE: [&str; 10] = [
         cell_paths::CREATE, cell_paths::DROP, cell_paths::FORK, cell_paths::DISCARD_FORK, cell_paths::ATTACH,

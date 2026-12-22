@@ -1,0 +1,69 @@
+{
+  "summary": "A caller goes on under a later writer exactly when no resume retired the epoch it knew and the restore it names still opened the live incarnation. An epoch above the head is no answer.",
+  "caller_sources": [
+    "rust/crates/cell-records/src/standing/mod.rs",
+    "rust/crates/cell/src/head_access.rs",
+    "rust/crates/adapter-server/src/cell/heads/route.rs",
+    "rust/crates/adapter-server/src/verbs.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::continuation::same_opening": "rust/crates/cell-records/src/standing/continuation.rs",
+    "proof::continuation::continuation": "rust/crates/cell-records/src/standing/continuation.rs"
+  },
+  "controls": {
+    "a_retired_epoch_is_continued": {
+      "defect": "A writer is continued over a resume.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/standing/continuation.rs",
+          "find": "} else if asked <= live.retired_through {",
+          "replace": "} else if asked < live.retired_through {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/standing/continuation.rs",
+          "function": "continuation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_undone_incarnation_is_continued": {
+      "defect": "A writer is continued over an in-place restore that undid its commits.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/standing/continuation.rs",
+          "find": "} else if !same_opening(restored_at, live.restored_at) {",
+          "replace": "} else if false {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/standing/continuation.rs",
+          "function": "continuation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_epoch_above_the_head_is_continued": {
+      "defect": "An observation older than the asked writer continues it.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/standing/continuation.rs",
+          "find": "    if asked > live.epoch {\n        Continuation::Ahead\n    } else if asked <=",
+          "replace": "    if asked <="
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/standing/continuation.rs",
+          "function": "continuation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

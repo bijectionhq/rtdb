@@ -14,6 +14,7 @@
 //! - Both erase-while-suspended and `Resume` carry a mandatory `expected_head` CAS; any mismatch
 //!   returns `(current_head, current_version, suspension_identity)`.
 
+pub mod continuation;
 pub mod errors;
 
 use bytes::Bytes;

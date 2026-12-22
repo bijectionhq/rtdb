@@ -92,6 +92,7 @@ verbs! {
     PendingOwnerCounterWakes,
     FiredDeadlines,
     ServingScope,
+    WriterContinuation,
     Route,
     RetirePool,
     RouteChanges,

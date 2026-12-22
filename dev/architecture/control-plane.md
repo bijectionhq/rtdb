@@ -418,6 +418,9 @@ The writer independently opens the committed birth object before selecting the i
 ### The route journal and feed
 
 The adapter passes typed database identities to the directory for Route, ServingScope and ConfirmScopes.
+A caller that knew an earlier writer epoch asks `WriterContinuation` whether it may go on under the writer that serves now.
+[`continuation`](../../rust/crates/cell-records/src/standing/continuation.rs) decides it from one observation of the head: the epoch, the epochs it retired and the restore that opened its incarnation belong together.
+A wake or a failover continues the earlier writer. A resume or another in-place restore does not.
 ConfirmScopes retains request order while checking each database's authority and current scope.
 The floor evidence routes receive typed databases, and the census route receives a typed database and positive expected head version for each query.
 RetainedFootprint decodes each database separately and carries malformed identities only to their corresponding refusal entries.

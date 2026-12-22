@@ -11,10 +11,11 @@ use logkeeper_contract::Refusal;
 use crate::protocol::proto::{self, Empty, head_evidence::Head as Kind, refusal::{GoneCause, Reason}};
 use crate::protocol::{Outcome as Reply, gone, seal_evidence::seal_evidence};
 use rtdb_auth::{AccessTarget, LabelCoverage, Principal, Right, TrustRootLookup};
-use rtdb_cell::head_access::{Binding, ForkFilterReader, HeadAccess, SealedChangesReader, ServingEpoch};
+use rtdb_cell::head_access::{Binding, ForkFilterReader, HeadAccess, SealedChangesReader, Served};
 use rtdb_cell::head_evidence::BindingRefusal;
 use rtdb_cell_records::records::Pool;
-use crate::protocol::decode::cell::{DecodedArmedDeadlines, DecodedFeedPosition, DecodedFiredDeadlines, DecodedPoolHeadReplay, DecodedPoolWatch, DecodedRestoreChain, DecodedSealsAfter, HeadQuery};
+use rtdb_cell_records::standing::continuation::Continuation;
+use crate::protocol::decode::cell::{DecodedArmedDeadlines, DecodedFeedPosition, DecodedFiredDeadlines, DecodedPoolHeadReplay, DecodedPoolWatch, DecodedRestoreChain, DecodedSealsAfter, DecodedWriterContinuation, HeadQuery};
 use crate::protocol::decode::data::{CensusQuery, DecodedPendingRowDues, DecodedReactionDebt, DecodedSealedChanges, DecodedSealedRead, FootprintQuery};
 use rtdb_value::coord::DatabaseId;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
@@ -487,8 +488,32 @@ impl BoundHeads {
     }
 
     pub(crate) async fn serving_scope(&self, database: DatabaseId) -> Reply<proto::ServingScope> {
+        let (db, pool) = self.readable_address(database).await?;
+        let epoch = served(self.heads.access.serving_epoch(&pool, db).await)?;
+        Ok(self.placed_scope(database, epoch, &pool))
+    }
+
+    /// Whether the writer that serves now continues the one of the asked epoch, with the scope that serves.
+    pub(crate) async fn writer_continuation(&self, asked: DecodedWriterContinuation) -> Reply<(proto::ServingScope, Continuation)> {
+        let DecodedWriterContinuation { scope, restored_at } = asked;
+        let database = DatabaseId(*scope.database_id.0.as_bytes());
+        let (db, pool) = self.readable_address(database).await?;
+        let (epoch, continuation) = served(
+            self.heads.access.writer_continuation(&pool, db, scope.writer_epoch, restored_at).await,
+        )?;
+        Ok((self.placed_scope(database, epoch, &pool), continuation))
+    }
+
+    fn placed_scope(&self, database: DatabaseId, writer_epoch: u64, pool: &str) -> proto::ServingScope {
+        proto::ServingScope::placed(
+            proto::ScopeRef { database_id: Bytes::copy_from_slice(&database.0), writer_epoch }, pool, self.heads.access.cell(),
+        )
+    }
+
+    /// The database and its pool, for a principal that may read its metadata.
+    async fn readable_address(&self, database: DatabaseId) -> Reply<(uuid::Uuid, String)> {
         let db = uuid::Uuid::from_bytes(database.0);
-        let (db, pool) = if let Some(capability) = self.principal.capability() {
+        Ok(if let Some(capability) = self.principal.capability() {
             let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
             if capability.cell().as_str() != self.heads.access.cell() {
                 return Err(Reason::Unauthorized(Default::default()));
@@ -518,16 +543,17 @@ impl BoundHeads {
         } else {
             let Binding { database: db, pool, .. } = self.heads.resolve_database(&self.principal, db).await.map_err(|error| refusal(&error))??;
             (db, pool)
-        };
-        let epoch = match self.heads.access.serving_epoch(&pool, db).await.map_err(|error| refusal(&error))? {
-            ServingEpoch::Current(epoch) => epoch,
-            ServingEpoch::Moved { pool, route_generation } => return Err(super::moved(pool, route_generation)),
-            ServingEpoch::Ended => return Err(gone(GoneCause::Ended)),
-            ServingEpoch::Absent | ServingEpoch::Retired => return Err(gone(GoneCause::Unspecified)),
-        };
-        Ok(proto::ServingScope::placed(
-            proto::ScopeRef { database_id: Bytes::copy_from_slice(&database.0), writer_epoch: epoch }, pool.as_str(), self.heads.access.cell(),
-        ))
+        })
+    }
+}
+
+/// What a head that serves answered, or why it does not serve here.
+fn served<T>(read: Result<Served<T>>) -> Reply<T> {
+    match read.map_err(|error| refusal(&error))? {
+        Served::Current(answer) => Ok(answer),
+        Served::Moved { pool, route_generation } => Err(super::moved(pool, route_generation)),
+        Served::Ended => Err(gone(GoneCause::Ended)),
+        Served::Absent | Served::Retired => Err(gone(GoneCause::Unspecified)),
     }
 }
 

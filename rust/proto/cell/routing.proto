@@ -33,6 +33,45 @@ message ServingScopeReply {
   BirthEvidence birth = 5;
 }
 
+// WriterContinuation: whether the writer that serves a database now continues the one that the caller knew.
+// A wake or a failover seats a later writer over the same commits, and the caller may go on under it. A resume or an
+// in-place restore breaks that.
+// One observation of the head answers it. It wakes no database, reads no log, and requires read access to the database.
+// A suspended, resuming, quarantined, moved or ended database is refused as ServingScope refuses it. An epoch above the
+// one that serves is refused WriterEpochStale. Broken never means that it could not be decided.
+
+message WriterContinuationRequest {
+  // The database and the writer epoch that the caller knew. The read is bound to no epoch.
+  rtdb.data.v1.ScopeRef scope = 1;
+  // The log position (home LSN) of the marker of the in-place restore that opened the incarnation the caller knew, as
+  // Incarnation.restored_at names it. It is not the marker version. Absent: the database's birth.
+  optional uint64 restored_at = 2;
+}
+
+message WriterContinuationReply {
+  message Broken {
+    enum Cause {
+      CAUSE_UNSPECIFIED = 0;
+      // A resume, or a restore that ended a suspension, retired the asked epoch.
+      CAUSE_RETIRED = 1;
+      // Another in-place restore than the named one opened the live incarnation. An awake restore keeps the epoch, so this
+      // also answers for the epoch that serves.
+      CAUSE_RESTORED = 2;
+    }
+    Cause cause = 1;
+  }
+
+  bytes database_id = 100;
+  oneof outcome {
+    // The asked epoch still serves.
+    rtdb.data.v1.ServingScope current = 1;
+    // This later writer serves the same incarnation, and no epoch from the asked one on was retired.
+    rtdb.data.v1.ServingScope continued = 2;
+    Broken broken = 3;
+    rtdb.data.v1.Refusal refusal = 4;
+  }
+}
+
 // Route: where a database lives (round 28 G3). Any node of any pool of the
 // cell answers it from the cell's route register, which with the pools' head
 // registers is the only authority for a database's pool; it wakes no database

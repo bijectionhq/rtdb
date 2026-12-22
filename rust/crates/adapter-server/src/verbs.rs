@@ -23,7 +23,7 @@ use crate::protocol::decode::cell::{
     DecodedArmedDeadlines, DecodedAttach, DecodedConfirmScopes, DecodedCreate, DecodedDirectoryDatabase, DecodedDrop,
     DecodedFeedPosition, DecodedFiredDeadlines, DecodedFork, DecodedForkFilterOpeningRequest, DecodedGrantRoots, DecodedHeadsRequest, DecodedPoolHeadReplay, DecodedPoolWatch,
     DecodedReadSuspension, DecodedRestore, DecodedRestoreChain, DecodedResume, DecodedRouteChanges, DecodedRouteSnapshot, DecodedSealTerminal, DecodedSealsAfter,
-    DecodedSuspend, LifecycleDecodeError,
+    DecodedSuspend, DecodedWriterContinuation, LifecycleDecodeError,
 };
 use crate::cell::heads::route::{BoundHeads, NodeHeads, OpenedScope};
 use crate::cell::lifecycle::{BoundLifecycle, Verb as LifecycleVerb};
@@ -1137,6 +1137,39 @@ pub async fn serving_scope(
     };
     directory::attach_recovery_coverage(coverage, std::slice::from_mut(&mut reply)).await;
     directory::release_scope(backend, reply, Verb::ServingScope).await
+}
+
+/// Whether the writer that serves a database continues the one that the caller knew.
+pub async fn writer_continuation(
+    backend: &BoundHeads, request: proto::WriterContinuationRequest,
+) -> Result<UnaryAnswer<proto::WriterContinuationReply>, Status> {
+    use proto::writer_continuation_reply::{Broken, Outcome, broken::Cause};
+    use rtdb_cell_records::standing::continuation::{Break, Continuation};
+
+    let asked = DecodedWriterContinuation::try_from(request)?;
+    let database_id = Bytes::copy_from_slice(asked.scope.database_id.0.as_bytes());
+    let database = DatabaseId(*asked.scope.database_id.0.as_bytes());
+    let reply = |outcome| proto::WriterContinuationReply { database_id: database_id.clone(), outcome: Some(outcome) };
+    let refused = |reason| UnaryAnswer::refused(reply(Outcome::Refusal(proto::Refusal::for_verb(Verb::WriterContinuation, reason, true))));
+    let (scope, continuation) = match backend.writer_continuation(asked).await {
+        Ok(answer) => answer,
+        Err(reason) => return Ok(refused(reason)),
+    };
+    let release = match backend.release_scope(database, &scope).await {
+        Ok(release) => release,
+        Err(reason) => return Ok(refused(reason)),
+    };
+    let broken = |cause: Cause| Outcome::Broken(Broken { cause: cause.into() });
+    let outcome = match continuation {
+        Continuation::Current => Outcome::Current(scope),
+        Continuation::Continued => Outcome::Continued(scope),
+        Continuation::Broken(Break::Retired) => broken(Cause::Retired),
+        Continuation::Broken(Break::Restored) => broken(Cause::Restored),
+        Continuation::Ahead => {
+            return Ok(refused(proto::refusal::Reason::WriterEpochStale(proto::refusal::WriterEpochStale { current_scope: Some(scope) })));
+        }
+    };
+    Ok(UnaryAnswer::cleared(Cleared::unerasable(reply(outcome), NoErasable::Directory), release))
 }
 
 /// Where one database lives: its pool and RTDB's route generation (round 28 G3).
