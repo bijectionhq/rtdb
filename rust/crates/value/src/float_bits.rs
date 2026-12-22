@@ -176,6 +176,13 @@ pub const fn key(bits: u64) -> u64 {
     if is_nan(bits) { u64::MAX } else if bits & SIGN == 0 { bits ^ SIGN } else { !bits }
 }
 
+/// The key as a signed integer, `key - 2^63`, so signed integers order as the keys do. SQL sorts binary64 values by
+/// it (`rtdb-lang` `_float_sort_key`): negative zero before positive zero and every NaN one value after infinity.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out as int == key_of(bits) as int - 0x8000_0000_0000_0000))]
+pub const fn signed_key(bits: u64) -> i64 {
+    (key(bits) as i128 - 0x8000_0000_0000_0000i128) as i64
+}
+
 /// The bits one value is stored under when its encoding is an identity.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == canonical_of(bits)))]
 pub const fn canonical(bits: u64) -> u64 { if is_nan(bits) { QUIET_NAN } else { bits } }

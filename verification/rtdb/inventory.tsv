@@ -13,6 +13,8 @@ rust/crates/eval/src/run/column/selection.rs	three_valued	verus	keep	r-w4-query	
 rust/crates/fold-persisted/src/index/sql.rs	ordered_selection	verus	keep	r-w4-query	caller of the ordered_selection contracts (RTDB.Repr.Heap; RTDB.Query.Relational index_scan_exact)	design	active
 rust/crates/format/src/ordered_index_key.rs	ordered_selection	verus	keep	r-w4-query	caller of the ordered_selection contracts (RTDB.Repr.Heap; RTDB.Query.Relational index_scan_exact)	design	active
 rust/crates/lang/src/functions/comparison.rs	three_valued	verus	keep	r-w4-query	RTDB.Query.Relational conj/disj/neg (link three_valued)	design	active
+rust/crates/lang/src/functions/comparison.rs	key_order	verus	keep	r-w4-query	RTDB.Query.Relational byRank/byAbsence/directed, ranked/sorted refl and swap (link key_order)	design	active
+rust/crates/lang/src/functions/comparison.rs	scalar_order	verus	keep	r-w4-query	RTDB.Query.Relational byValue/boolOrder/Ordering.then, refl and swap per family (link scalar_order); float_bits::signed_key orders as key (the _float_sort_key caller)	design	active
 rust/crates/lang/src/value_ops.rs	three_valued	verus	keep	r-w4-query	RTDB.Query.Relational conj/disj/neg (link three_valued)	design	active
 rust/crates/query-operators/src/batch_join.rs	three_valued	verus	keep	r-w4-query	RTDB.Query.Relational conj/disj/neg (link three_valued)	design	active
 rust/crates/value/src/extremum.rs	extremum	verus	keep	r-w4-query	RTDB.Query.Aggregates replaces, extremum_none_iff, extremum_mem, extremum_least, extremum_greatest (link extremum)	design	active

@@ -14,8 +14,9 @@ use rtdb_value::{
     errors::OVERFLOW_ERROR,
     logical::{LogicalType, ScalarType},
     numeric::{integer, number},
+    float_bits, key_order,
     order::{OrderKey, compare_predicate_values, compare_values},
-    truth::{self, Relation},
+    truth::{self, Definite, Relation},
     value::Value,
 };
 
@@ -220,8 +221,7 @@ fn scalar_comparison(a: &Value, b: &Value, ctx: &EvalContext<'_>) -> Result<i32>
         (Value::Keyword(a), Value::Keyword(b)) => compare_buffers(a.as_str().as_bytes(), b.as_str().as_bytes()),
         (Value::Uuid(a), Value::Uuid(b)) => compare_buffers(a, b),
         (Value::Binary(a) | Value::FixedSizeBinary(a), Value::Binary(b) | Value::FixedSizeBinary(b)) => compare_buffers(a, b),
-        _ => compare_values(a, b, rtdb_value::order::Direction::ASC_NULLS_LAST, ctx.timezone)
-            .map(|order| match order { Ordering::Less => -1, Ordering::Equal => 0, Ordering::Greater => 1 }),
+        _ => compare_values(a, b, rtdb_value::order::Direction::ASC_NULLS_LAST, ctx.timezone).map(signum),
     }
 }
 
@@ -235,15 +235,20 @@ fn eval_compare(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     scalar_comparison(a, b, ctx).map(Value::I32)
 }
 
+/// `-1`, `0` or `1` as the left operand lies below, at or above the right one.
+fn signum(order: Ordering) -> i32 {
+    order as i32
+}
+
+/// `compare_nulls_first` and `compare_nulls_last`: an absent operand is placed by the sort order's verified
+/// `key_order::by_absence` (Lean `Relational.byAbsence`), present ones compare as `compare` does.
 fn eval_compare_nulls(args: &[Value], ctx: &EvalContext<'_>, nulls_first: bool) -> Result<Value> {
     let [a, b] = args else {
         return Err(Anomaly::from_code(crate::errors::ARITY, "compare expects 2 arguments"));
     };
-    let value = match (is_null(a), is_null(b)) {
-        (true, true) => 0,
-        (true, false) => if nulls_first { -1 } else { 1 },
-        (false, true) => if nulls_first { 1 } else { -1 },
-        (false, false) => scalar_comparison(a, b, ctx)?,
+    let value = match key_order::by_absence(nulls_first, is_null(a), is_null(b)) {
+        Some(order) => signum(order.into()),
+        None => scalar_comparison(a, b, ctx)?,
     };
     Ok(Value::I32(value))
 }
@@ -265,23 +270,31 @@ fn eval_float_sort_key(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> 
     let [value] = args else { return Err(Anomaly::from_code(crate::errors::ARITY, "A float sort key takes one operand")); };
     if is_null(value) { return Ok(Value::Null); }
     let value = number(value).ok_or_else(|| Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, "A float sort key requires a float"))?;
-    let value = if value.is_nan() { f64::NAN } else { value };
-    // Encode IEEE total order in an integer so SQL sorts -0.0 before +0.0 and all NaNs tie.
-    let bits = value.to_bits() as i64;
-    let low_bits = ((bits >> 63) as u64) >> 1;
-    Ok(Value::I64(bits ^ low_bits as i64))
+    // The key relation's word as a signed integer (verified `float_bits::signed_key`): SQL sorts -0.0 before +0.0 and
+    // every NaN as one value after infinity.
+    Ok(Value::I64(float_bits::signed_key(value.to_bits())))
 }
 
+/// A value's SQL truth: every value other than a boolean is unknown.
+fn truth_of(value: Option<&Value>) -> Option<bool> {
+    match value {
+        Some(Value::Bool(held)) => Some(*held),
+        _ => None,
+    }
+}
+
+/// `IS NULL`: `IS UNKNOWN` of the operand's presence (verified `truth::tested`).
 fn eval_is_null(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    Ok(Value::Bool(args.first().is_none_or(is_null)))
+    let presence = args.first().filter(|value| !is_null(value)).map(|_| true);
+    Ok(Value::Bool(truth::tested(presence, Definite::IsUnknown)))
 }
 
 fn eval_is_true(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    Ok(Value::Bool(matches!(args.first(), Some(Value::Bool(true)))))
+    Ok(Value::Bool(truth::tested(truth_of(args.first()), Definite::IsTrue)))
 }
 
 fn eval_is_false(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    Ok(Value::Bool(matches!(args.first(), Some(Value::Bool(false)))))
+    Ok(Value::Bool(truth::tested(truth_of(args.first()), Definite::IsFalse)))
 }
 
 fn truth_column(
@@ -300,18 +313,21 @@ fn truth_column(
     }) else {
         return crate::lift::lift_elementwise_column(fallback, args, len, ty, ctx);
     };
+    // `IS TRUE` or `IS FALSE`, decided row by row by verified `truth::tested`.
+    let test = if expected { Definite::IsTrue } else { Definite::IsFalse };
     if let ArrowInput::Array(array) = input {
         ctx.check_cancelled()?;
         let _scratch = ctx.budget.reserve(rtdb_budget::allocation::checked_mul(len.div_ceil(8), 2)?)?;
-        let values = if expected { array.values().clone() } else { !array.values() };
-        let values = if let Some(nulls) = array.nulls() { &values & nulls.inner() } else { values };
+        let values = (0..array.len())
+            .map(|row| truth::tested((!array.is_null(row)).then(|| array.value(row)), test))
+            .collect();
         return ChargedColumn::built(Arc::new(BooleanArray::new(values, None)), ctx.budget);
     }
     filled_column(len, ctx, |credit| {
         let mut output = FundedBooleanBuilder::new(credit);
         for row in 0..len {
             check_row(row, ctx)?;
-            output.append_value(input.get(row, BooleanArray::value) == Some(expected))?;
+            output.append_value(truth::tested(input.get(row, BooleanArray::value), test))?;
         }
         output.finish()
     })
@@ -325,10 +341,10 @@ fn is_false_column(args: &[Operand<'_>], len: usize, ty: &LogicalType, ctx: &Eva
     truth_column(args, len, ty, ctx, false, eval_is_false)
 }
 
+/// `NOT`: verified `truth::not` of a boolean or NULL operand.
 fn eval_not(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     match args.first() {
-        None | Some(Value::Null | Value::Undefined) => Ok(Value::Null),
-        Some(Value::Bool(b)) => Ok(Value::Bool(!b)),
+        None | Some(Value::Null | Value::Undefined | Value::Bool(_)) => Ok(truth_value(truth::not(truth_of(args.first())))),
         _ => Err(Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, "NOT requires boolean input")),
     }
 }
