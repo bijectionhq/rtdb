@@ -305,7 +305,14 @@ class ReclamationShellTests(ShellCase):
             ("reclaim propagates errors from both current reach and the birth graph", current,
              current.replace("roots_reach(roots, key)?", "roots_reach(roots, key).unwrap_or(false)")),
             ("decide_object_removal deletes only when no kept root reaches the object and aborts on missing evidence",
-             "!roots.since().follows(claims.answered()) || ", ""),
+             "reach(reach_evidence, database, key, readers)? } else { None };\n"
+             "    let unrooted_tail = claims.unrooted_tail.contains(key);\n"
+             "    // A claim is released only once a root holds its object. Roots read first could miss both.\n"
+             "    let live_claim = !roots.since().follows(claims.answered()) || ",
+             "reach(reach_evidence, database, key, readers)? } else { None };\n"
+             "    let unrooted_tail = claims.unrooted_tail.contains(key);\n"
+             "    // A claim is released only once a root holds its object. Roots read first could miss both.\n"
+             "    let live_claim = "),
             ("root object retirement aborts on missing or unreadable evidence and keeps protected roots",
              "        let claims = records.claims_listing(db).await?;\n        if claims.contains_key(&key) { continue; }\n        let current = Dated::read(records.read_root_register(db)).await?;\n        if current.as_ref() != Some(&registry) { break; }\n",
              "        let current = Dated::read(records.read_root_register(db)).await?;\n        if current.as_ref() != Some(&registry) { break; }\n        let claims = records.claims_listing(db).await?;\n        if claims.contains_key(&key) { continue; }\n"),
@@ -496,7 +503,7 @@ class ReclamationShellTests(ShellCase):
         self.check_rejected_replacements(
             "reverse-birth", "catalog membership includes the pages, cold archives, files and successors of the named root",
             ("while let Some(key) = pages.next().await {\n"
-             "            if !visit(key?).await? { return Ok(false); }"),
+             "            if !visit(key?).await? { return Ok(Walked::new(false, gap)); }"),
             ("while let Some(key) = pages.next().await {",),
         )
 

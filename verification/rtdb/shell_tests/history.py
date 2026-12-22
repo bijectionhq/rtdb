@@ -2910,8 +2910,9 @@ class HistoryShellTests(ShellCase):
     def test_disposal_paging_uses_the_keeper_interval_upper_bound(self):
         law = "the disposal incident uses the keeper interval upper bound or pages unwitnessed"
         self.check_rejected_replacements(
-            "predicate-erasure", law, "time.witness_scope().await.ok().map(|now| now.upper().0)",
-            ("time.witness_scope().await.ok().map(|now| now.lower().0)", "Some(erase_by.0)",),
+            "predicate-erasure", law, "deadline::pages(Some(paging_from(erase_by).0), time.witness_scope().await.ok().map(|now| now.upper().0))",
+            ("deadline::pages(Some(paging_from(erase_by).0), time.witness_scope().await.ok().map(|now| now.lower().0))",
+             "deadline::pages(Some(paging_from(erase_by).0), Some(erase_by.0))",),
         )
 
     def test_inflight_deadline_controls(self):
@@ -3069,7 +3070,7 @@ class HistoryShellTests(ShellCase):
         )
 
     def test_page_values_cannot_survive_in_children_or_stale_statistics(self):
-        redacted = ("let batch = RecordBatch::try_new(schema, columns).map_err(invalid)?;\n"
+        redacted = ("let batch = same_rows(batch, RecordBatch::try_new(schema, columns).map_err(invalid)?)?;\n"
                     "    EventBatch::new(batch.clone())?;")
         statistic = "let leaf = rtdb_format::columns_for_event_page(&batch, calculate_blooms, seed)?;"
         for law, original, replacement in (

@@ -1518,11 +1518,11 @@ class WriterShellTests(ShellCase):
             "pending.is_none() && Box::pin(database.erasure_work().resolve_after_burst()).await", ("pending.is_none()",))
         self.check_rejected_replacements(
             "group-commit", "a family resolution takes its position only behind every write in flight",
-            "let authority = self.database.settled_prefix()?.authority;\n        let writer = self.database.seat.phase.writer().ok_or_else(no_writer)?;\n        let witnessed = writer.keeper_time.witness().await?;",
-            ("let authority = self.database.authority()?;\n        let writer = self.database.seat.phase.writer().ok_or_else(no_writer)?;\n        let witnessed = writer.keeper_time.witness().await?;",))
+            "let authority = self.database.settled_prefix()?.authority;\n        self.database.erasure().require_predecessor_told().await?;",
+            ("let authority = self.database.authority()?;\n        self.database.erasure().require_predecessor_told().await?;",))
         self.check_rejected_replacements(
             "group-commit", "a section record of its own takes its position only behind every write in flight",
-            "self.database.require_settled_epoch(writer_epoch)?;\n        let mut write", ("let mut write",))
+            "self.database.require_settled_epoch(writer_epoch)?;\n        let mut write = ", ("let mut write = ",))
         self.check_rejected_replacements(
             "group-commit", "an authority kept past a separate record is opened again",
             "&& authority.next != front.write.at", ("&& authority.next > front.write.at",))
