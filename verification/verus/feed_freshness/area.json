@@ -1,5 +1,5 @@
 {
-  "summary": "Freshness of a followed database: a point one head read saw is delivered by the next, or the follower is told that its history is incomplete, whatever the keeper range owners answer between the two reads.",
+  "summary": "Freshness of a followed database: a point one head read saw is delivered by the next, or the follower is told that its history is incomplete, whatever the keeper range owners answer between the two reads. A page claims a range complete only up to the start of a sweep of head reads that found nothing missing.",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -12,7 +12,14 @@
     "proof::head_read::HeadReads::read": "rust/crates/pool-feed/src/head_read.rs",
     "proof::laws::reaches_is_transitive": "verification/verus/feed_freshness/laws.rs",
     "proof::laws::an_advance_is_delivered_or_the_follower_is_told": "verification/verus/feed_freshness/laws.rs",
-    "proof::laws::a_current_follower_is_not_told": "verification/verus/feed_freshness/laws.rs"
+    "proof::laws::a_current_follower_is_not_told": "verification/verus/feed_freshness/laws.rs",
+    "proof::head_read::HeadSweeps::new": "rust/crates/pool-feed/src/head_read.rs",
+    "proof::head_read::HeadSweeps::begin": "rust/crates/pool-feed/src/head_read.rs",
+    "proof::head_read::HeadSweeps::missed": "rust/crates/pool-feed/src/head_read.rs",
+    "proof::head_read::HeadSweeps::finish": "rust/crates/pool-feed/src/head_read.rs",
+    "proof::head_read::HeadSweeps::claim": "rust/crates/pool-feed/src/head_read.rs",
+    "proof::laws::a_sweep_proves_only_what_was_delivered": "verification/verus/feed_freshness/laws.rs",
+    "proof::laws::a_claim_needs_both": "verification/verus/feed_freshness/laws.rs"
   },
   "controls": {
     "head_version_ignored": {
@@ -79,6 +86,40 @@
         {
           "file": "rust/crates/pool-feed/src/head_read.rs",
           "function": "overdue",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_owner_is_believed": {
+      "defect": "A page passes the range owner's word on without a sweep.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/head_read.rs",
+          "find": "            (Some(proved), Some(owner)) => Some(if proved <= owner { proved } else { owner }),",
+          "replace": "            (_, Some(owner)) => Some(owner),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/head_read.rs",
+          "function": "claim",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_missing_advance_is_ignored": {
+      "defect": "A sweep that found an advance missing still counts.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/head_read.rs",
+          "find": "    pub fn missed(&mut self) { self.running = None; }",
+          "replace": "    pub fn missed(&mut self) {}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/head_read.rs",
+          "function": "missed",
           "category": "postcondition not satisfied"
         }
       ]

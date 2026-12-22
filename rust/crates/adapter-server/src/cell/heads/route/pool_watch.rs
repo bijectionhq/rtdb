@@ -12,7 +12,7 @@ use crate::protocol::{decode::cell::PoolWatchSelection, seal_evidence::decode};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_pool_feed::{
     Continuity, FeedChange, FeedChangeKind, FeedEndKind, FeedHorizons, FeedPageEnd, FeedPollError, FeedPosition,
-    PoolFeed, PoolFeedVerifier, ResetReason, SealStep, WatchTime,
+    HeadSweeps, PoolFeed, PoolFeedVerifier, ResetReason, SealStep, WatchTime,
 };
 use logkeeper_contract::effects::{Monotonic, WallClock};
 use rtdb_log::{feed_key::FeedInterval, scoped_head::HeadObservation};
@@ -334,7 +334,7 @@ impl PoolWatch {
         };
         let mut changes = page.changes;
         let wire_changes = std::mem::take(&mut changes.by_database).into_values().map(|c| c.value).collect();
-        let shard_horizons = wire_horizons(&page.horizons);
+        let shard_horizons = wire_horizons(&page.horizons, &HeadSweeps::new());
         let reply = proto::PoolHeadReplayPage {
             from: request.after,
             through: Some(request.through),
@@ -481,7 +481,8 @@ impl PoolWatch {
                 row_dues: row_dues.events,
                 clipped_row_due_databases: row_dues.clipped,
                 owner_counters,
-                shard_horizons: wire_horizons(&applied.horizons),
+                // One poll reads no head of its own, so it has nothing to hold an owner's completeness against.
+                shard_horizons: wire_horizons(&applied.horizons, &HeadSweeps::new()),
                 from_feed_position: position_bytes(applied.from.as_ref())?,
                 seal: Bytes::new(),
             };
@@ -991,14 +992,15 @@ fn last_seal(
         .transpose()
 }
 
-fn wire_horizons(horizons: &FeedHorizons) -> Vec<proto::PoolFeedShardHorizon> {
+/// The ranges of a page, each complete through what its owner says and `sweeps` bear out.
+fn wire_horizons(horizons: &FeedHorizons, sweeps: &HeadSweeps) -> Vec<proto::PoolFeedShardHorizon> {
     horizons.iter().map(|(range, through)| proto::PoolFeedShardHorizon {
         interval: Some(proto::FeedKeyInterval {
             start: range.interval.start.clone().into(),
             end: range.interval.end.clone().map(Into::into),
         }),
         birth_view: range.birth_view,
-        complete_through_us: *through,
+        complete_through_us: sweeps.claim(*through),
     }).collect()
 }
 

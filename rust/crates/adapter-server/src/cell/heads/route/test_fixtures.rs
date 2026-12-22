@@ -84,6 +84,7 @@ impl rtdb_log::scoped_head::FeedKeyLookup for ChangingRegisters {
 
 #[derive(Default)]
 pub(super) struct EmptyAdvanceSource {
+    pub(super) complete_through_us: Option<i64>,
     pub(super) reads: std::sync::atomic::AtomicUsize,
     pub(super) waits: std::sync::atomic::AtomicUsize,
     pub(super) advance: tokio::sync::Notify,
@@ -120,7 +121,7 @@ impl rtdb_pool_feed::KeeperAdvanceSource for EmptyAdvanceSource {
     ) -> std::result::Result<rtdb_pool_feed::RangePage, rtdb_pool_feed::ReadRangeError> {
         self.reads.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         Ok(rtdb_pool_feed::RangePage {
-            complete_through_us: None,
+            complete_through_us: self.complete_through_us,
             entries: Vec::new(),
             end: rtdb_pool_feed::RangePageEnd::More { next_cursor: cursor.clone() },
         })

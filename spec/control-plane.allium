@@ -1157,6 +1157,8 @@ entity FollowedDatabase {
         (seen_version != null and periods_since_seen >= 1 and not told_incomplete)
             implies (delivered_version >= seen_version and delivered_position >= seen_position)
     }
+    -- The heads are read once every 30 s. An advance that its owner hides is thus delivered by the first read after its commit, or the subscriber is told by the second.
+    -- A head that cannot be read delays both, and holds every claim of completeness back until it can.
 }
 
 entity NodeAdvanceReads {
@@ -1215,6 +1217,12 @@ entity PoolFeedShardHorizon {
     invariant HorizonNeverPassesAnUndeliveredChange {
         complete_through_us != null implies drained_at_delivered_position
     }
+
+    -- `rtdb_pool_feed::HeadSweeps` (Verus `feed_freshness`): the range owner's word is passed on only up to the start of the last sweep that read every followed head and found each one delivered.
+    -- The start is taken back by the error of both clocks, so a keeper stamps nothing it accepts later with an earlier time.
+    -- A sweep shows the advances acknowledged before it began. For one stamped earlier and acknowledged later, the claim rests on the owner's word until the next sweep.
+    -- A poll and a head replay read no heads and claim nothing.
+    -- A claim speaks for the databases a page had named when that sweep began. That no other database lies in the range is the owner's word.
 }
 
 -- A selection is complete through the least certified timestamp of its intersecting keeper ranges.

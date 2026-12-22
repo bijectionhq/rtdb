@@ -2542,7 +2542,29 @@ That each pair appears exactly once rests on these readings and on the order of 
 
 A follower of the pool feed learns of an advance from the owner of a key range, `OwnerStream::read_page` in Logkeeper's `keeper/src/advances/owner.rs`.
 An owner that omits one never hides a commit for good: a head read finds it, and the next one delivers it or says that the history is incomplete (Verus `feed_freshness`).
-So the owner's word is relied on for promptness and for replay, and it has no contract today.
+So the owner's word is relied on for promptness, for replay and for the existence of a database that no page has named.
+
+A lying owner is bounded in time.
+A node reads the head of each followed database from its register and its segment's keepers every 30 s (`HEAD_READ_PERIOD`), whatever the owner answers.
+
+- A hidden advance is delivered by the first read after its commit: at most 30 s later, plus the time of the sweep.
+- If the log cannot supply it then, the feed ends with `IncompleteHistory` at the next read: at most 60 s after the commit, plus that time.
+- Until then the change is late, and no page says otherwise. `complete_through_us` is the earlier of the owner's word and the start of the last sweep that found every followed head delivered (`HeadSweeps`, laws `a_sweep_proves_only_what_was_delivered` and `a_claim_needs_both`). Before, a page passed the owner's word on unchecked.
+- While a head cannot be read, the bound does not run, and the claim does not move. A followed database that left the pool holds it back too.
+- A sweep shows what was acknowledged before it began. A commit that a keeper stamped before then and that was acknowledged only after it is left out of a claim by the owner's word alone, until the next sweep reads it.
+
+An expired cursor is met in two ways.
+The owner may have lost a record, and it records that as a gap in its replay index.
+`replay` goes from the cursor to the floor, and refuses a span with a gap or with a change in the reader's selection.
+The feed then ends with `CursorExpired` and no new position, and the client reads the heads again before it follows from a new one.
+Only a span that replay shows to hold nothing of the selection moves the cursor to the floor, and no claim follows from that: it still waits for a sweep.
+A record that comes twice is dropped by its seal and its head version (`SealStep::Duplicate`).
+
+A customer's feed of row changes does not use the owners.
+Its pages come from the database's own signed log, and the version through which a page is complete is that of the log (`feed_delivery`, and section "A whole answer").
+A lying owner can delay the wake-up of a reader that waits on the pool feed, not remove a change from the row feed.
+
+Logkeeper states the contract of a page in its area `owner_checkpoints`, also for a cursor of another owner. RTDB's pin does not have it yet.
 What `KeeperAdvanceSource::read` needs of a page read after `cursor` over `interval`, with a limit above zero:
 
 - the entries are the owner's journal entries in `interval` after `cursor`, in order and without a gap, up to `next`;
@@ -3111,7 +3133,7 @@ Nothing in the log could discharge them. A caller avoids them by asking for a re
 
 | Trusted | Where | What would discharge it |
 | --- | --- | --- |
-| A database that no feed page ever named: only its keeper range's owner says that it exists and has advanced | `rust/crates/pool-feed/src/lib.rs` (`KeeperAdvanceSource::read`) | A range page whose contents a keeper quorum signs. For a database a page did name, `HeadReads` (Verus `feed_freshness`) delivers the advance or tells the follower. |
+| A database that no feed page ever named: only its keeper range's owner says that it exists and has advanced | `rust/crates/pool-feed/src/lib.rs` (`KeeperAdvanceSource::read`) | A range page whose contents a keeper quorum signs. For a database a page did name, `HeadReads` (Verus `feed_freshness`) delivers the advance or tells the follower. A page's `complete_through_us` speaks only for the databases it did name. |
 | The contents of a read, a pending erase status, the pin register or a named generation are the database's true and complete contents at the signed cut | `rust/crates/adapter-api/src/evidence/cut.rs` (`signed_cut`, `pending_erase`, `pin_register`, `global_generations`) | A root that commits to each table's current rows by key, so that a short proof opens a row and shows an absence. The signed cut proves the database, the writer and that the cut was committed (Verus `answer_evidence`). |
 | A certified writer signs no commit above what it observed committed | `rust/crates/adapter-api/src/evidence/cut/judge.rs` (`reaches`) | Lean `RTDB.Log.CommitEvidence.shown_in_journal` takes it as a premise. Logkeeper's writer owns it: `Commit::raise` (`src/writer/commit.rs`, Verus `installed`) moves the commit only to an end that a quorum of the segment's own members voted for (`borne`), and Lean `SignedCommit.Signed.counted` derives `Committed` or a sealed end that covers it. Left: a theorem that hands `Signed` to `Faithful`. |
 | A pool feed page holds every change of its intervals between its start and its position | `rust/crates/adapter-api/src/evidence/cut.rs` (`pool_page`), `rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs` (`state_page`) | As above for the range owner's list. For the node that signs the page, only a second node reading the same range could contradict it. The check proves that pages join without a gap and cover every registered interval (Verus `answer_evidence`, `continues`). |

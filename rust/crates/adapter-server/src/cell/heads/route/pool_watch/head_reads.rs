@@ -22,7 +22,7 @@ pub(super) struct HeadRead<'a> {
 }
 
 /// What the follower holds. `unheld` is the head version to assume while it holds no head.
-fn held_point(state: Option<&proto::PoolWatchDatabaseCursor>, from: u64, unheld: u64) -> FeedPoint {
+pub(super) fn held_point(state: Option<&proto::PoolWatchDatabaseCursor>, from: u64, unheld: u64) -> FeedPoint {
     FeedPoint {
         version: state.and_then(|state| state.head.as_ref()).map_or(unheld, |head| head.version),
         committed: state.and_then(|state| state.committed.as_ref()).map_or(from, |cut| cut.position.max(from)),

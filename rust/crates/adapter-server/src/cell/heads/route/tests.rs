@@ -1127,7 +1127,7 @@ async fn pool_feed_repairs_expired_keeper_range_inline_and_reports_refused_gap_a
     assert_eq!(change.database_id, database_id);
     assert_eq!(change.committed.as_ref().unwrap().position, 4);
     let [horizon] = repaired.shard_horizons.as_slice() else { panic!("expected one feed shard") };
-    assert_eq!(horizon.complete_through_us, Some(456));
+    assert_eq!(horizon.complete_through_us, None, "a poll reads no head, so it passes no owner's completeness on");
     let live = change.cursor.as_ref().unwrap().last.as_ref().unwrap();
     assert!(decode(live, None).unwrap().1.unwrap().reseals(&live_seal));
 
@@ -2576,6 +2576,51 @@ async fn an_owner_that_never_reports_an_advance_cannot_hide_it() {
     assert_eq!(changed.through.unwrap().position, 5);
     assert!(started.elapsed() < 2 * rtdb_pool_feed::HEAD_READ_PERIOD);
     assert!(source.reads.load(Ordering::Relaxed) >= 2, "every page the owner answered was empty");
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_owner_that_hides_an_advance_cannot_have_the_feed_claim_to_be_complete() {
+    let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
+    let source = Arc::new(EmptyAdvanceSource { complete_through_us: Some(i64::MAX), ..Default::default() });
+    let fixture = Fixture::with_advance_source(DueStore::new(store.clone()), None, source);
+    let db = fixture.create("orders", u128::from(b'a') << 120).await;
+    let db_address = address(db);
+    let (hot, writer) = fixture.log.seal(logkeeper_contract::SealEnvelope::new(
+        &db_address, logkeeper_contract::HeadVersion(1), Next::Hot { checkpoint: None, last_allowed: None },
+    )).await.unwrap().into_parts();
+    let segment = hot.value.segment().unwrap();
+    let writer = writer.unwrap();
+    for at in 1_u64..=4 {
+        writer.send(Lsn(at), vec![evidence_record(writer.segment().id, &at.to_be_bytes())]).unwrap().await.unwrap();
+    }
+    let held_seal = writer.committed_seal_holding(Lsn(1)).unwrap();
+    let verifier = fixture.heads.access.feed_verifier("pool").await.unwrap().unwrap();
+    let observed = verifier.current_head(&db_address).await.unwrap();
+    let database_id = query(db).database_id;
+    let held = proto::PoolWatchDatabaseCursor {
+        database_id: database_id.clone(),
+        head: Some(super::pool_watch::wire_head(&observed, &db_address, &database_id).unwrap()),
+        committed: Some(proto::Cut { database_id: database_id.clone(), position: 1, time_micros: Some(1) }),
+        last: Some(seal_evidence(&segment.genesis, Some(&held_seal), proto::SealKind::Covering)),
+    };
+    let backend = Arc::clone(&fixture.heads).bind(feed_range_reader(&fixture, store).await, None);
+    let intervals = vec![proto::FeedKeyInterval { start: Bytes::from_static(b"a"), end: Some(Bytes::from_static(b"b")) }];
+    let position = backend.feed_position(proto::FeedPositionRequest {
+        pool: "pool".into(), intervals: intervals.clone(), ..Default::default()
+    }.try_into().unwrap()).await.unwrap().0;
+    let mut subscription = backend.subscribe_feed(proto::PoolWatchRequest {
+        owner_counters: false, pool: "pool".into(), intervals, position: Some(position), databases: vec![held],
+        ..Default::default()
+    }.try_into().unwrap(), MemoryBudget::new(32 << 20)).await.unwrap();
+
+    let mut told = false;
+    let claimed = loop {
+        let page = subscription.next().await.unwrap().unwrap().0.split().0;
+        told |= page.changes.iter().any(|change| change.committed.as_ref().is_some_and(|cut| cut.position == 4));
+        if let Some(claimed) = page.shard_horizons.iter().find_map(|shard| shard.complete_through_us) { break claimed; }
+    };
+    assert!(told, "the advance is delivered before the range is said to be complete");
+    assert!(claimed <= fixture.heads.pool_watch.as_ref().unwrap().wall.now().as_micros(), "the owner's word alone goes no further");
 }
 
 #[tokio::test]

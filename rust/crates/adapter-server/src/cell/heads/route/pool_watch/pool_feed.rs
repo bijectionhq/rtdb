@@ -1,12 +1,12 @@
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_pool_feed::{
-    Continuity, FeedEnd, FeedPosition, FeedSubscription, HEAD_READ_PERIOD, HeadReads, SubscriptionConfig,
+    Continuity, FeedEnd, FeedPosition, FeedSubscription, HEAD_READ_PERIOD, HeadReads, HeadSweeps, SubscriptionConfig,
 };
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 use super::*;
-use super::head_reads::HeadRead;
+use super::head_reads::{HeadRead, held_point};
 use crate::protocol::{PoolFeedSubscription, status::reason_for_anomaly, watch_bytes_refusal};
 
 /// How many followed databases one pool feed reads the heads of at once.
@@ -16,6 +16,14 @@ struct FeedState {
     cursors: DatabaseCursors,
     position_memory: Option<Arc<MemoryReservation>>,
     delivered: Option<FeedPosition>,
+    /// What the range owners said at `delivered` about the completeness of their ranges.
+    horizons: FeedHorizons,
+    sweeps: HeadSweeps,
+}
+
+/// When a sweep of head reads that starts now begins, on every keeper's clock.
+fn sweep_start(watch: &PoolWatch, verifier: &PoolFeedVerifier) -> i64 {
+    watch.wall.now().as_micros().saturating_sub(verifier.clock_spread_us()).saturating_sub(1)
 }
 
 impl PoolWatch {
@@ -55,12 +63,20 @@ impl PoolWatch {
         let cancellation = CancellationToken::new();
         let cancel_on_drop = cancellation.clone().drop_guard();
 
+        let mut sweeps = HeadSweeps::new();
+        if cursors.is_empty() {
+            // Nothing is followed yet, so there is no head to read.
+            sweeps.begin(sweep_start(self, &verifier));
+            sweeps.finish();
+        }
         let verifier = Arc::new(verifier);
         let capability = Arc::new(capability);
         let state = Arc::new(tokio::sync::Mutex::new(FeedState {
             cursors,
             position_memory: None,
             delivered: initial_position.clone(),
+            horizons: FeedHorizons::new(),
+            sweeps,
         }));
         let subscription = FeedSubscription::new(feed, ranges.clone(), initial_position, SubscriptionConfig::default());
         tokio::spawn(async move {
@@ -85,7 +101,7 @@ impl PoolWatch {
                     let state = Arc::clone(&state);
                     async move {
                         let mut state = state.lock().await;
-                        let FeedState { cursors, position_memory, delivered } = &mut *state;
+                        let FeedState { cursors, position_memory, delivered, horizons, sweeps } = &mut *state;
                         let Some(watch) = node.pool_watch.as_ref() else {
                             let _ = tx.send(Err(Reason::Unavailable(Empty {}))).await;
                             return false;
@@ -139,10 +155,11 @@ impl PoolWatch {
                             watch, node: &node, principal: &principal, capability: &capability,
                             pool: &pool, intervals: &intervals_wire, target_ranges: &target_ranges,
                             memory: &memory, position_memory, cursors, tx: &tx,
-                            shard_horizons: wire_horizons(&feed_page.horizons), owner_counters,
+                            shard_horizons: wire_horizons(&feed_page.horizons, sweeps), owner_counters,
                         }, changes, delivered.as_ref(), Some(&feed_page.position)).await;
                         if sent {
                             *delivered = Some(feed_page.position.clone());
+                            horizons.clone_from(&feed_page.horizons);
                         }
                         sent
                     }
@@ -192,12 +209,13 @@ impl HeadSweep {
         loop {
             due = due.saturating_add(HEAD_READ_PERIOD).max(watch.monotonic.now());
             watch.monotonic.sleep_until(due).await;
+            self.state.lock().await.sweeps.begin(sweep_start(watch, &self.verifier));
             let followed = self.followed().await;
             seen.retain(|database, _| followed.contains(database));
             let node = &self.node;
             let mut heads = stream::iter(followed)
                 .map(|database| async move {
-                    (database, node.access.read_feed_head(&watch.pool, database).await.ok().flatten())
+                    (database, node.access.read_feed_head(&watch.pool, database).await)
                 })
                 .buffer_unordered(HEAD_READS_IN_FLIGHT);
             while let Some((database, change)) = heads.next().await {
@@ -205,7 +223,29 @@ impl HeadSweep {
                     return;
                 }
             }
+            if !self.claim(watch).await {
+                return;
+            }
         }
+    }
+
+    /// Ends a sweep, and tells the reader at once when its ranges are complete further than it was told. Returns whether
+    /// the feed goes on.
+    async fn claim(&self, watch: &PoolWatch) -> bool {
+        let mut state = self.state.lock().await;
+        let FeedState { cursors, position_memory, delivered, horizons, sweeps } = &mut *state;
+        let told = wire_horizons(horizons, sweeps);
+        sweeps.finish();
+        let shard_horizons = wire_horizons(horizons, sweeps);
+        if shard_horizons == told {
+            return true;
+        }
+        deliver(Delivery {
+            watch, node: &self.node, principal: &self.principal, capability: &self.capability,
+            pool: &self.pool, intervals: &self.intervals, target_ranges: &self.target_ranges,
+            memory: &self.memory, position_memory, cursors, tx: &self.tx,
+            shard_horizons, owner_counters: self.owner_counters,
+        }, PageChanges::default(), delivered.as_ref(), delivered.as_ref()).await
     }
 
     /// The followed databases that can still advance.
@@ -218,9 +258,14 @@ impl HeadSweep {
     }
 
     /// Delivers one head read at the feed's own position, which it does not move. Returns whether the feed goes on.
-    async fn settle(&self, watch: &PoolWatch, database: uuid::Uuid, change: Option<FeedChange>, seen: &mut HeadReads) -> bool {
+    async fn settle(&self, watch: &PoolWatch, database: uuid::Uuid, head: Result<Option<FeedChange>>, seen: &mut HeadReads) -> bool {
         let mut state = self.state.lock().await;
-        let FeedState { cursors, position_memory, delivered } = &mut *state;
+        let FeedState { cursors, position_memory, delivered, sweeps, .. } = &mut *state;
+        if !matches!(head, Ok(Some(_))) {
+            // Unreadable, or gone from this pool. The reader was not told of either, so nothing is shown.
+            sweeps.missed();
+        }
+        let change = head.ok().flatten();
         let Some(_read) = self.memory.try_reserve(2 * CHANGE_BYTES) else {
             let _ = self.tx.send(Err(watch_bytes_refusal())).await;
             return false;
@@ -233,15 +278,21 @@ impl HeadSweep {
             let _ = self.tx.send(Err(reason)).await;
             return false;
         }
-        if changes.by_database.is_empty() {
-            return true;
+        if !changes.by_database.is_empty() {
+            let sent = deliver(Delivery {
+                watch, node: &self.node, principal: &self.principal, capability: &self.capability,
+                pool: &self.pool, intervals: &self.intervals, target_ranges: &self.target_ranges,
+                memory: &self.memory, position_memory, cursors: &mut *cursors, tx: &self.tx,
+                shard_horizons: Vec::new(), owner_counters: self.owner_counters,
+            }, changes, delivered.as_ref(), delivered.as_ref()).await;
+            if !sent {
+                return false;
+            }
         }
-        deliver(Delivery {
-            watch, node: &self.node, principal: &self.principal, capability: &self.capability,
-            pool: &self.pool, intervals: &self.intervals, target_ranges: &self.target_ranges,
-            memory: &self.memory, position_memory, cursors, tx: &self.tx,
-            shard_horizons: Vec::new(), owner_counters: self.owner_counters,
-        }, changes, delivered.as_ref(), delivered.as_ref()).await
+        if seen.overdue(held_point(cursors.get(database.as_bytes().as_slice()).map(|held| &held.cursor), 0, 0)) {
+            sweeps.missed();
+        }
+        true
     }
 }
 

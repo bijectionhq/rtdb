@@ -45,7 +45,7 @@ use tokio_util::sync::CancellationToken;
 mod advance;
 pub use advance::{IncompleteHistory, SealStep};
 mod head_read;
-pub use head_read::{FeedPoint, HeadReads};
+pub use head_read::{FeedPoint, HeadReads, HeadSweeps};
 pub mod errors;
 
 const POSITION_TAG_V1: &[u8] = b"rtdb/pool-feed-pos/v1\0";
@@ -492,7 +492,8 @@ pub enum RangePageEnd {
 pub struct RangePage {
     pub entries: Vec<KeeperAdvance>,
     pub end: RangePageEnd,
-    /// The keeper's inclusive acceptance-time watermark, in Unix microseconds.
+    /// The keeper's inclusive acceptance-time watermark, in Unix microseconds. It is one owner's word, so a node passes it
+    /// on only through [`HeadSweeps::claim`].
     /// It describes available advances, including any past this page's cursor.
     pub complete_through_us: Option<i64>,
 }
@@ -1244,6 +1245,12 @@ impl PoolFeedVerifier {
     pub async fn current_head(&self, address: &DbRef) -> Result<HeadObservation> {
         let log = self.log.database(rtdb_log::log_address::database(address));
         log.observe_head().await.map_err(rtdb_log::log_error)
+    }
+
+    /// How far a time this node reads can lie from the one a keeper stamps at the same moment, in microseconds.
+    pub fn clock_spread_us(&self) -> i64 {
+        let bounds = self.log.fleet_clock_bounds();
+        i64::try_from(bounds.max_behind_us.saturating_add(bounds.max_ahead_us)).unwrap_or(i64::MAX)
     }
 
     /// The last batch a keeper quorum holds committed in `genesis`'s segment, `None` when it holds none or was dropped.

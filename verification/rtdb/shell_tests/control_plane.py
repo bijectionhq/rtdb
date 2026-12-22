@@ -1854,7 +1854,7 @@ class ControlPlaneShellTests(ShellCase):
             (
                 "a full subscription page carries no horizon from its undelivered tail",
                 "shard_horizons: Vec::new(),",
-                "shard_horizons: wire_horizons(&feed_page.horizons),",
+                "shard_horizons: wire_horizons(&feed_page.horizons, sweeps),",
             ),
             (
                 "a full subscription page carries no horizon from its undelivered tail",

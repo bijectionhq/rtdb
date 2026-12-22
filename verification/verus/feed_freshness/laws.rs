@@ -6,7 +6,7 @@
 // Premise, named where the head is read (`HeadAccess::read_feed_head`): the head register and a keeper quorum answer with
 // a head and a committed position at least as far as every append acknowledged before the read. Premise of the caller:
 // what it says the follower holds was delivered to it.
-use crate::head_read::{reaches, FeedPoint, HeadReads};
+use crate::head_read::{claimed, reaches, FeedPoint, HeadReads, HeadSweeps};
 use vstd::prelude::*;
 
 verus! {
@@ -48,6 +48,58 @@ pub fn a_current_follower_is_not_told(reads: &mut HeadReads, before: FeedPoint, 
 {
     let _ahead = reads.read(before, head);
     reads.overdue(after)
+}
+
+/// A sweep reads every followed head once: `before` is what the follower held when it was read, `after` what it holds once
+/// the read is settled. The sweep proves its start only if the follower then holds every head it read.
+///
+/// With the premise above, the follower holds every advance of a followed database that was acknowledged before the sweep
+/// began. A database that no page had named by then has no head here.
+pub fn a_sweep_proves_only_what_was_delivered(
+    sweeps: &mut HeadSweeps, at_us: i64, before: &[FeedPoint], heads: &[FeedPoint], after: &[FeedPoint],
+)
+    requires
+        old(sweeps).proved() is None,
+        before@.len() == heads@.len(),
+        after@.len() == heads@.len(),
+        forall|i: int| 0 <= i < heads@.len() ==> reaches(#[trigger] after@[i], before@[i]),
+    ensures
+        final(sweeps).proved() is Some ==> final(sweeps).proved() == Some(at_us)
+            && forall|i: int| 0 <= i < heads@.len() ==> reaches(#[trigger] after@[i], heads@[i]),
+{
+    sweeps.begin(at_us);
+    let mut next = 0;
+    while next < heads.len()
+        invariant
+            next <= heads@.len(),
+            before@.len() == heads@.len(),
+            after@.len() == heads@.len(),
+            forall|i: int| 0 <= i < heads@.len() ==> reaches(#[trigger] after@[i], before@[i]),
+            sweeps.proved() is None,
+            sweeps.running() is Some ==> sweeps.running() == Some(at_us)
+                && forall|i: int| 0 <= i < next ==> reaches(#[trigger] after@[i], heads@[i]),
+        decreases heads@.len() - next,
+    {
+        let (held, head, holds) = (before[next], heads[next], after[next]);
+        let mut reads = HeadReads::new();
+        let _ahead = reads.read(held, head);
+        proof {
+            assert(reaches(after@[next as int], before@[next as int]));
+            if reaches(held, head) { reaches_is_transitive(holds, held, head); }
+        }
+        if reads.overdue(holds) { sweeps.missed(); }
+        next += 1;
+    }
+    sweeps.finish();
+}
+
+/// No page claims more than its owner said or than the sweeps proved.
+pub proof fn a_claim_needs_both(proved: Option<i64>, owner: Option<i64>)
+    requires claimed(proved, owner) is Some,
+    ensures
+        proved is Some && claimed(proved, owner)->0 <= proved->0,
+        owner is Some && claimed(proved, owner)->0 <= owner->0,
+{
 }
 
 }
