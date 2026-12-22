@@ -155,7 +155,9 @@ The former `link_step` and `link_sigma_cat` fold differential and install-refusa
 
 ## Registered theorem names
 
-These names come from the current area manifests and their matching equivalence files.
+These names come from the `lean-link` markers and `specs.json`, which register each linked definition.
+
+<!-- begin index: link-theorems. verification/rtdb/proof_index.py --write renders it from the markers and link/specs.json. Do not edit it by hand. -->
 
 | Area | Registered theorems |
 | --- | --- |
@@ -280,6 +282,8 @@ These names come from the current area manifests and their matching equivalence 
 | `system_time` | `link_assign` |
 | `temporal` | `link_genesis_admits`, `link_admits_event`, `link_step`, `link_window`, `link_admission`, `link_query_clock`, `link_recency_bound_step`, `link_point_cell_clip`, `link_join_coverage`, `link_overwrite_at` |
 | `trie_leaf_merge` | `link_ordered` |
+
+<!-- end index: link-theorems -->
 
 ## Lean models without a link area
 

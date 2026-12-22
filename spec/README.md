@@ -35,7 +35,7 @@ A change that adds, moves or retires a Lean module, a Verus area or a shell rule
 
 Lean paths are relative to `verification/rtdb/RTDB/`.
 Verus areas live under `verification/verus/` or, for mounted Logkeeper sources, `verification/rtdb/dependencies/`.
-Shell rules live in `verification/rtdb/shells/<name>.json` and are checked against `verification/rtdb/SHELL-LAWS.md`.
+Shell rules live in `verification/rtdb/shells/<name>.json` and are listed in `verification/rtdb/SHELL-LAWS.md`.
 A Verus area belongs to the row whose crates its `area.json` names, read with the Lean reference in the `lean-link` marker above each linked definition.
 `search_member` and `search_windows` verify models of owner-pack member offsets and ordinal document windows, which are gone by design (`f3fb298eb6`).
 No product source remains to bind them, so their inventory verdict is `retire` and they leave with their link areas under the `PROOF-TASKS.md` task "Wave 46 I9 signed SQL section proof bindings".

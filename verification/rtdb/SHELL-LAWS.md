@@ -1,5 +1,16 @@
 # Shell Law Audit (`ec352c5cfc` and `d3b8d044b9`)
 
+## Live shells
+
+What each shell requires and forbids today, and the crates it reads.
+Every section after this one records what became of an earlier law at the commit it names. It does not list the live laws.
+
+<!-- begin index: live-shells. verification/rtdb/proof_index.py --write renders it from verification/rtdb/shells/*.json. Do not edit it by hand. -->
+
+Not rendered yet.
+
+<!-- end index: live-shells -->
+
 ## Laws that a sealed type replaces
 
 | Prior law of `restorable-floor` | What enforces it now |
