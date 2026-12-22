@@ -386,7 +386,7 @@
     "proof::register::RootRegister::occurrence": "rust/crates/reclaim-ledger/src/collection/register.rs",
     "proof::register::RootRegister::writer_roots": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
     "proof::register::RootRegister::carry_pending": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
-    "proof::register::RootRegister::winner_at": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+    "proof::register::RootRegister::publication_occupies": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
     "proof::register::RootRegister::same_winner": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
     "proof::writer_retry": "verification/rtdb/dependencies/segment_collection/proof.rs",
     "proof::winners::crowned": "rust/crates/reclaim-ledger/src/collection/winners.rs",
@@ -6345,6 +6345,40 @@
         {
           "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
           "function": "rival_takeovers",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "occupies_without_membership": {
+      "defect": "Relate the occupant to the published answer without the register's membership reading.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+          "find": "        self.occurrence(root);\n        if exists|i: int| 0 <= i < self.covered@.len() && self.covered@[i].root == root {\n            let i = choose|i: int| 0 <= i < self.covered@.len() && self.covered@[i].root == root;\n            self.position_of(i);",
+          "replace": "        if exists|i: int| 0 <= i < self.covered@.len() && self.covered@[i].root == root {\n            let i = choose|i: int| 0 <= i < self.covered@.len() && self.covered@[i].root == root;\n            self.position_of(i);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+          "function": "publication_occupies",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "occupies_unordered": {
+      "defect": "Read the occupant of a register whose positions may repeat: a later entry at a held position is published but does not occupy it.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+          "find": "    pub(super) proof fn publication_occupies(&self, root: RegisteredRoot)\n        requires self.consistent(),\n",
+          "replace": "    pub(super) proof fn publication_occupies(&self, root: RegisteredRoot)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+          "function": "publication_occupies",
           "category": "precondition not satisfied"
         }
       ]

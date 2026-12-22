@@ -132,7 +132,8 @@ impl RootRegister {
     // The answer of `RootRegister::publication` for a root is whether that
     // root occupies its position: on a consistent register the register
     // winner at a cut is exactly what the verified read publishes there
-    // (RTDB.System.Multi.NativeOpening.publication_occupant).
+    // (RTDB.System.Multi.NativeOpening.publication_occupant). Checked in the
+    // segment_collection dependency area, which mounts this file.
     pub(super) proof fn publication_occupies(&self, root: RegisteredRoot)
         requires self.consistent(),
         ensures self.lookup(root).is_some() == (self.occupant(root.0) == Some(root)),
@@ -170,27 +171,11 @@ impl RootRegister {
         ensures self.lookup(root) == super::register::reading(coverage::lookup(self.covered@, root.0), root),
     {
         self.winner_record(root.0);
-        self.winner_at(root);
+        self.publication_occupies(root);
         if self.lookup(root).is_some() {
             let i = choose|i: int| coverage::holds(self.covered@, root.0, i);
             assert forall|j: int| 0 <= j < i implies self.covered@[j].root.0 != self.covered@[i].root.0 by {}
             self.publication_at(i);
-        }
-    }
-
-    proof fn winner_at(&self, root: RegisteredRoot)
-        requires self.consistent(),
-        ensures self.lookup(root).is_some() == (self.occupant(root.0) == Some(root)),
-    {
-        self.occurrence(root);
-        if self.lookup(root).is_some() {
-            let i = choose|i: int| 0 <= i < self.covered@.len() && self.covered@[i].root == root;
-            self.position_of(i);
-        }
-        if self.occupant(root.0) == Some(root) {
-            let i = choose|i: int| self.first_at(root.0, i);
-            assert(self.covered@[i].root == root);
-            assert(self.lookup(root).is_some());
         }
     }
 
@@ -824,7 +809,7 @@ impl RootRegister {
         #[cfg(verus_keep_ghost)]
         let mut inspected = verus_exec_expr! { Ghost(0nat) };
         #[cfg(verus_keep_ghost)]
-        proof! { self.winner_at(root); }
+        proof! { self.publication_occupies(root); }
         if self.publication(root, #[cfg(verus_keep_ghost)] &mut inspected).is_some() { return; }
         let mut i = 0;
         #[cfg_attr(verus_keep_ghost, verus_spec(
