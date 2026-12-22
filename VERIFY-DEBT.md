@@ -2245,3 +2245,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes `cargo test --locked -p rtdb-format`, `cargo test --locked -p rtdb-typed primary`, `cargo test --locked -p rtdb-fold-persisted read_set` and `cargo test --locked -p rtdb-database adapter_read`.
   Settle and frontier comparisons use the byte loop of `lex::compare`; its cost on long keys was not measured.
   Nothing was compiled, proved or run.
+- verify(keys): refuse to store or read a keyring whose cover derives a page it punctured.
+  Nothing was compiled, proved or run. Owes Verus `puncture_cover` with its two controls, `lake build RTDB.Erase.PunctureCover` and `cargo test --locked -p rtdb-keys keyrings`,
+  first `a_cover_excludes_every_puncture_it_took_and_no_other_cover_does`. `Subtree::span` is linked to the Lean `Subtree.width` by reading only.

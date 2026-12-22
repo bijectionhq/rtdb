@@ -33,6 +33,7 @@ pub struct Keyring {
 }
 
 pub(super) fn seal(key: &Key32, path: &str, keyring: &Keyring, entropy: &dyn logkeeper_contract::effects::Entropy) -> Result<Vec<u8>> {
+    exclude_punctures(&keyring.cover, &keyring.punctures)?;
     let mut out = KEYRING_FORMAT.to_be_bytes().to_vec();
     out.extend(seal_bytes(key, &aad(path), &encode(keyring), entropy)?);
     Ok(out)
@@ -53,6 +54,12 @@ pub(super) fn sealed_payload(payload: &[u8]) -> Result<&[u8]> {
 
 pub(super) fn open(key: &Key32, path: &str, sealed: &[u8]) -> Result<Keyring> {
     decode(&open_sealed(key, &aad(path), sealed)?)
+}
+
+/// No keyring is stored or read that still derives a page it records as punctured.
+fn exclude_punctures(cover: &Cover, punctures: &BTreeSet<Subtree>) -> Result<()> {
+    if cover.excludes(punctures) { return Ok(()); }
+    Err(Error::Corrupt("a keyring cover overlaps itself or a page it punctured".into()))
 }
 
 fn aad(path: &str) -> Vec<u8> {
@@ -185,8 +192,10 @@ fn decode(mut bytes: &[u8]) -> Result<Keyring> {
     if bytes.has_remaining() {
         return Err(Error::Corrupt("trailing bytes after a keyring".into()));
     }
+    let cover = Cover::from_nodes(nodes);
+    exclude_punctures(&cover, &punctures)?;
     Ok(Keyring {
-        cover: Cover::from_nodes(nodes),
+        cover,
         punctures,
         successors,
         names,

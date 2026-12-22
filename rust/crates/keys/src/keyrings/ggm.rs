@@ -6,10 +6,14 @@
 //! covering node with the siblings along the path to the punctured subtree, so each page puncture adds at most
 //! `OBJECT_BITS + PAGE_BITS` = 32 nodes of 41 bytes (1,312 bytes), and an object puncture at most 16 (656 bytes).
 
-use std::sync::{Arc, OnceLock};
+mod apart;
+
+use std::{collections::BTreeSet, sync::{Arc, OnceLock}};
 
 use keyhome::{Error, Key32, Result};
 use rtdb_crypto::symmetric::HmacSha256;
+
+use apart::{Span, apart};
 
 pub const OBJECT_BITS: u8 = 16;
 pub const PAGE_BITS: u8 = 16;
@@ -64,6 +68,13 @@ impl Subtree {
     /// Whether `other` lies within this subtree.
     pub(super) fn contains(self, other: Subtree) -> bool {
         other.depth >= self.depth && other.prefix >> (other.depth - self.depth) == self.prefix
+    }
+
+    /// The indices of the leaves of a valid subtree.
+    fn span(self) -> Span {
+        let width = 1u64 << (DEPTH - self.depth);
+        let start = self.prefix * width;
+        Span { start, end: start + width }
     }
 }
 
@@ -172,6 +183,16 @@ impl Cover {
         Ok(seed)
     }
 
+    /// Whether the nodes are disjoint and derive no leaf of `punctures`.
+    pub(crate) fn excludes(&self, punctures: &BTreeSet<Subtree>) -> bool {
+        let ascending = |mut spans: Vec<Span>| {
+            spans.sort_unstable_by_key(|span| span.start);
+            spans
+        };
+        let cover = ascending(self.nodes.iter().map(|node| node.at.span()).collect());
+        apart(&cover, &ascending(punctures.iter().map(|gone| gone.span()).collect()))
+    }
+
     /// Removes `gone` from the cover; a subtree already outside it changes nothing.
     pub(crate) fn puncture(&mut self, gone: Subtree) {
         self.cache = Arc::new(PrefixCache::new());
@@ -250,6 +271,29 @@ mod tests {
             cover.leaf(Leaf { object: 6, page: 0 }).unwrap(),
             original.leaf(Leaf { object: 6, page: 0 }).unwrap()
         );
+    }
+
+    #[test]
+    fn a_cover_excludes_every_puncture_it_took_and_no_other_cover_does() {
+        let original = Cover::new(Key32::new([3; 32]));
+        let mut cover = original.clone();
+        let mut punctures = BTreeSet::new();
+        for gone in [
+            Subtree::page(Leaf { object: 5, page: 1 }).unwrap(),
+            Subtree::page(Leaf { object: 5, page: 65_535 }).unwrap(),
+            Subtree::page(Leaf { object: 65_535, page: 65_535 }).unwrap(),
+            Subtree::object(5).unwrap(),
+            Subtree::object(0).unwrap(),
+        ] {
+            let before = cover.clone();
+            cover.puncture(gone);
+            punctures.insert(gone);
+            assert!(cover.excludes(&punctures), "{gone:?}");
+            assert!(!original.excludes(&punctures));
+            if before != cover { assert!(!before.excludes(&punctures), "{gone:?} was still derivable"); }
+        }
+        let doubled = Cover::from_nodes([original.nodes.clone(), cover.nodes].concat());
+        assert!(!doubled.excludes(&BTreeSet::new()), "a puncture removes one covering node only");
     }
 
     #[test]

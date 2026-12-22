@@ -1,0 +1,38 @@
+{
+  "summary": "A keyring whose cover passes the check derives no leaf it records as punctured, and its cover nodes are pairwise disjoint, so a later puncture that removes one node removes the leaf.",
+  "flags": ["--no-external-by-default"],
+  "caller_sources": [
+    "rust/crates/keys/src/keyrings/ggm.rs",
+    "rust/crates/keys/src/keyrings/keyring/format.rs"
+  ],
+  "required_functions": {
+    "proof::production::apart": "rust/crates/keys/src/keyrings/ggm/apart.rs",
+    "proof::an_accepted_cover_derives_no_punctured_leaf": "verification/verus/puncture_cover/proof.rs"
+  },
+  "controls": {
+    "accept_overlapping_nodes": {
+      "mutate": [{
+        "file": "rust/crates/keys/src/keyrings/ggm/apart.rs",
+        "find": "        if cover[i].start < end || cover[i].end <= cover[i].start { return false; }",
+        "replace": "        if cover[i].end <= cover[i].start { return false; }"
+      }],
+      "expect": [{
+        "file": "rust/crates/keys/src/keyrings/ggm/apart.rs",
+        "function": "apart",
+        "category": "invariant not satisfied at end of loop body"
+      }]
+    },
+    "accept_a_node_over_a_puncture": {
+      "mutate": [{
+        "file": "rust/crates/keys/src/keyrings/ggm/apart.rs",
+        "find": "        if next < cover.len() && cover[next].start < gone[j].end { return false; }\n",
+        "replace": ""
+      }],
+      "expect": [{
+        "file": "rust/crates/keys/src/keyrings/ggm/apart.rs",
+        "function": "apart",
+        "category": "assertion failed"
+      }]
+    }
+  }
+}

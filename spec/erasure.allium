@@ -944,6 +944,7 @@ rule ClosedUnitsAreRemovedFromDataAndDerivedFilesByTheirLegalDeadline {
 -- A physically redacted event keeps its original coordinate and carries no admitting actor, authority or client tag.
 
 rule PunctureReachesEveryRegion {
+    -- No keyring is stored or read whose cover nodes overlap or derive a page it records as punctured (ggm::Cover::excludes, RTDB.Erase.PunctureCover).
     -- Each rebuild publishes one complete SwapIntent before its first admission sample, including successor-only rings.
     -- The pass and attempt identify the record, and the nonzero upload deadline is the immutable generation of all its swaps.
     -- A multi-ring attempt probes all registered targets before its first send and rebuilds above the greatest observed inclusive closure.
