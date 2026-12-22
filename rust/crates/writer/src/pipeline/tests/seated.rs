@@ -7643,10 +7643,10 @@ async fn a_restore_that_was_given_up_is_never_finished_from_its_record() {
     assert_eq!(super::visible_docs(&woken).await, 1);
 }
 
-/// A later restore to an earlier cut drops the first one from the head's list. The first receipt then answers neither that
-/// its restore happened nor that it did not.
+/// A later restore to an earlier cut drops the first one from the head's list. A repeat of the first one still learns that it
+/// happened.
 #[tokio::test]
-async fn a_restore_receipt_answers_unknown_once_a_later_restore_reached_below_its_cut() {
+async fn a_restore_receipt_answers_after_a_later_restore_reached_below_its_cut() {
     use rtdb_history::lineage::restore::RestoreScopeChange;
 
     let cell = Cell::new();
@@ -7656,6 +7656,7 @@ async fn a_restore_receipt_answers_unknown_once_a_later_restore_reached_below_it
     let parked = writer.seat_lifecycle().park_cold().await.unwrap();
     let mut base = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
     drop(writer);
+    let mut first = None;
     for (retry_digest, time) in [([7; 32], undone), ([9; 32], kept)] {
         let observed = log.observe_head().await.unwrap();
         let scope = RestoreScopeChange {
@@ -7668,12 +7669,11 @@ async fn a_restore_receipt_answers_unknown_once_a_later_restore_reached_below_it
         let (sealed, recorded) = restorer.forks().restore_cold_cut(&log, to, base.version, scope, None, None).await.unwrap();
         assert!(recorded.is_some());
         assert_eq!(restorer.fork_history().visible_restore(&log, retry_digest).await.unwrap(), recorded);
+        first = first.or(recorded);
         base = sealed;
     }
     let reader = cell.storage.reader_state(DATABASE).await.unwrap();
-    let dropped = reader.fork_history().visible_restore(&log, [7; 32]).await.unwrap_err();
-    assert_eq!(dropped.code, rtdb_store::errors::OUTCOME_UNKNOWN);
-    assert!(dropped.prior_use_unknown());
+    assert_eq!(reader.fork_history().visible_restore(&log, [7; 32]).await.unwrap(), first);
     assert!(reader.fork_history().visible_restore(&log, [9; 32]).await.unwrap().is_some());
     assert_eq!(reader.fork_history().visible_restore(&log, [1; 32]).await.unwrap(), None);
 }

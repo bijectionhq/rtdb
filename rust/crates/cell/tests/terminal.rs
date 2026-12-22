@@ -6,7 +6,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use rtdb_cell_due::due::{Disposition, DueReporter, DueSet, ReportPosition};
 use rtdb_cell::lifecycle::acts::{
-    BirthPlan, Born, DropEvidence, HeadAuthority, LifecycleActs, PreparedFork, SealOp, SealOutcome,
+    BirthPlan, Born, DropEvidence, HeadAuthority, LifecycleActs, PreparedFork, RestoreFrontier, SealOp, SealOutcome,
     VerifiedDiscardBirth, WriterSeat,
 };
 use rtdb_cell::lifecycle::desk::{
@@ -62,10 +62,10 @@ impl HeadAuthority for StubHeads {
     }
     async fn settle_standing_restore(&self, _: Db) -> Result<()> { Ok(()) }
     async fn give_up_lost_restore(&self, _: Db, _: &rtdb_cell::decide::LossEvidence) -> Result<bool> { Ok(false) }
-    async fn restore_frontier(&self, db: Db, expected: logkeeper_contract::HeadVersion) -> Result<(Version, WriterEpoch)> {
+    async fn restore_frontier(&self, db: Db, expected: logkeeper_contract::HeadVersion) -> Result<RestoreFrontier> {
         let (generation, lsn, _) = self.read_standing(db).await?;
         assert_eq!(generation, expected.0);
-        Ok((Version(lsn), WriterEpoch(0)))
+        Ok(RestoreFrontier { version: Version(lsn), last_commit: Version(lsn), writer_epoch: WriterEpoch(0) })
     }
 
     async fn locate(&self, _: Db) -> Result<Option<(u64, rtdb_cell::decide::Place)>> { Ok(None) }

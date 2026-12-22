@@ -55,7 +55,8 @@ pub enum Request {
     /// With `keep_undone`, the undone head is first kept as a fork bound to that name in the same pool.
     /// A restore undoes commits, and a legal hold is a commit. `holds` is what the owner of the holds decided, with the id of
     /// the database it decided about, and RTDB refuses the order for another database. A serving database takes
-    /// `no_installation` or `released`. A suspended one takes `none_stands` with exactly its suspension, which the restore ends.
+    /// `no_installation` or `released`, each with the `last_commit` that `restore_points` answered before the holds were
+    /// looked at. A later commit refuses the order, so a database that is written all the time is suspended first. A suspended one takes `none_stands` with exactly its suspension, which the restore ends.
     Restore {
         name: String,
         as_of_micros: i64,
@@ -249,15 +250,17 @@ mod tests {
 
     #[test]
     fn admin_requests_read_as_operators_write_them() {
-        let request: Request = serde_json::from_str(r#"{"operation":"restore","name":"orders","as_of_micros":5,"keep_undone":"orders-undone","holds":{"restored":"00000000-0000-0000-0000-000000000005","basis":"no_installation"}}"#).unwrap();
+        let request: Request = serde_json::from_str(r#"{"operation":"restore","name":"orders","as_of_micros":5,"keep_undone":"orders-undone","holds":{"restored":"00000000-0000-0000-0000-000000000005","basis":{"no_installation":{"last_commit":40}}}}"#).unwrap();
         assert_eq!(request, Request::Restore {
             name: "orders".into(), as_of_micros: 5, keep_undone: Some("orders-undone".into()),
             holds: rtdb_cell_records::records::RestoreStatement {
-                restored: Db(uuid::Uuid::from_u128(5)), basis: rtdb_cell_records::records::RestoreBasis::NoInstallation,
+                restored: Db(uuid::Uuid::from_u128(5)), basis: rtdb_cell_records::records::RestoreBasis::NoInstallation { last_commit: 40 },
             },
         });
         assert!(serde_json::from_str::<Request>(r#"{"operation":"restore","name":"orders","as_of_micros":5}"#).is_err(),
             "a restore without a hold decision is no order");
+        assert!(serde_json::from_str::<Request>(r#"{"operation":"restore","name":"orders","as_of_micros":5,"holds":{"restored":"00000000-0000-0000-0000-000000000005","basis":"no_installation"}}"#).is_err(),
+            "the decision names the last commit that the operator saw");
         let key = serde_json::to_string(&[7u8; 32]).unwrap();
         let wire = format!(r#"{{"operation":"declare_loss","name":"orders","keepers":["1","2"],"terminated":["i-1"],"statement":"console","confirmed":true,"retry_key":{key}}}"#);
         let request: Request = serde_json::from_str(&wire).unwrap();
@@ -401,13 +404,14 @@ mod tests {
     #[test]
     fn restore_points_answer_the_floor_and_range_apart() {
         let points = RestorePoints {
+            last_commit: rtdb_value::coord::Version(40),
             readable_floor: ReadableFloor { system_time_micros: 1, history_window_secs: 604_800 },
             restorable: RestorableRange { from_micros: 2, through_micros: 3 },
         };
         let wire = serde_json::to_value(Reply::RestorePoints { name: "orders".into(), points }).unwrap();
         assert_eq!(wire, serde_json::json!({
             "outcome": "restore_points", "name": "orders",
-            "points": {"readable_floor": {"system_time_micros": 1, "history_window_secs": 604_800},
+            "points": {"last_commit": 40, "readable_floor": {"system_time_micros": 1, "history_window_secs": 604_800},
                        "restorable": {"from_micros": 2, "through_micros": 3}},
         }));
     }

@@ -1231,7 +1231,7 @@ fn pure_receipt_step_functions_enforce_watermark_conflict_replay_and_race_winner
 }
 
 fn no_installation(restored: Db) -> RestoreStatement {
-    RestoreStatement { restored, basis: rtdb_cell_records::records::RestoreBasis::NoInstallation }
+    RestoreStatement { restored, basis: rtdb_cell_records::records::RestoreBasis::NoInstallation { last_commit: 15 } }
 }
 
 /// Two orders for the same cut are two restores. The record of the first must not answer the second.

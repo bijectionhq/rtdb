@@ -871,8 +871,8 @@ impl Forks<'_> {
         self.restore_held(log, HeldRestore { base, working, claim, saved, saved_head, standing }, to, scope, custody_edep).await
     }
 
-    /// The answer to a restore whose receipt is stored and whose mark is gone: the head that shows it. A receipt that no head
-    /// shows is refused for good, since its record belongs to a restore that was given up.
+    /// The answer to a restore whose receipt is stored and whose mark is gone: the head as it is now. A receipt that no head
+    /// showed is refused.
     async fn shown_restore(
         &mut self, log: &DatabaseLog, saved: Option<RecordedRestore>, saved_head: Option<RecordedHeadRestore>,
     ) -> Result<(Versioned<Head>, Option<RecordedRestore>)> {
@@ -1715,9 +1715,13 @@ pub struct RecordedRestore {
 }
 
 impl RecordedRestore {
-    /// Whether the head shows this restore. The receipt is stored before the head is shown, so it cannot say it alone. An
-    /// error is an unknown outcome: a later restore dropped the marks above its cut from the head's list, and this restore
-    /// may have been one of them.
+    /// Whether the head showed this restore. The receipt is stored before the head is shown, so it cannot say it alone.
+    ///
+    /// A later restore to its cut or below drops it from the head's list, and that still says that it was shown. A receipt is
+    /// written only once the record is committed and its segment is fenced over it ([`attempt::Landed`]), so no later fence
+    /// finds the segment empty. A declared loss gives a restore up only by writing its own word under the same key, which is
+    /// written once ([`Forks::give_up_lost_restore`]). So no restore with a receipt was given up, and the later restore could
+    /// begin only after this one was shown.
     fn shown_by(&self, log: &DatabaseLog, observed: &HeadObservation) -> Result<bool> {
         use rtdb_log::scoped_head::RestoreShown;
 
@@ -1728,12 +1732,8 @@ impl RecordedRestore {
             return Ok(observed.head.value.recorded() >= restore.marker_position());
         }
         match observed.shows_restore(&log.db, &restore)? {
-            RestoreShown::Listed => Ok(true),
+            RestoreShown::Listed | RestoreShown::Covered => Ok(true),
             RestoreShown::Absent => Ok(false),
-            RestoreShown::Covered => Err(Anomaly::from_code(
-                rtdb_store::errors::OUTCOME_UNKNOWN,
-                "A later restore to an earlier cut removed what the head said of this restore; it may have been applied",
-            ).with_prior_use_unknown()),
         }
     }
 
@@ -2111,9 +2111,10 @@ impl ForkHistory<'_> {
         }
     }
 
+    /// The stamp that `retry` recorded, if the head shows it. A pending restore hides the head, and the answer is unknown then.
     pub async fn visible_stamped_head(&self, log: &DatabaseLog, retry: [u8; 32]) -> Result<Option<RecordedHeadRestore>> {
         let Some(receipt) = self.recorded_stamped_head(retry).await? else { return Ok(None) };
-        let observed = log.observe_head().await.map_err(log_anomaly)?;
+        let observed = log.observe_head().await.map_err(|refusal| log_anomaly(refusal).with_prior_use_unknown())?;
         Ok(receipt.shown_by(&observed).then_some(receipt))
     }
 

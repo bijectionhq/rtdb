@@ -75,7 +75,7 @@ pub use drop::{DropHolds, DropOrigin, DropRecord, HoldDecision, HoldStatement, M
 pub use fork::{DiscardedBirth, ForkDiscard, ForkDiscardFence, ForkDiscardTarget, ForkDisposition};
 pub use loss::{LostHome, LossCut, LossRecord, LossStage, SurvivingCut, UndoneInterval};
 pub use quarantine::{QuarantineBound, QuarantineEvidenceRecord, QuarantineRecord, QuarantineStatus};
-pub use restore::{RestoreBasis, RestoreReceipt, RestoreStatement, RestoredCut};
+pub use restore::{RestoreBasis, RestoreReceipt, RestoreStatement, RestoredCut, later_commit};
 mod routes;
 mod terminal_principal_revocations;
 pub(crate) use terminal_principal_revocations::AcceptedRevocations;

@@ -173,6 +173,16 @@ pub struct PreparedFork {
     pub purpose: ForkPurpose,
 }
 
+/// The recorded head that a restore is judged over.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RestoreFrontier {
+    /// The last applied record on the version line.
+    pub version: Version,
+    /// The last transaction. A checkpoint or a park moves `version` and leaves this.
+    pub last_commit: Version,
+    pub writer_epoch: WriterEpoch,
+}
+
 /// An order to restore a database in place.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RestoreOrder {
@@ -343,8 +353,8 @@ pub trait HeadAuthority: Send + Sync {
     /// keepers, under the caller's turn. The head returns to the state before the restore. `false` when that segment is not
     /// lost, so that [`Self::settle_standing_restore`] can end the restore.
     async fn give_up_lost_restore(&self, db: Db, evidence: &LossEvidence) -> Result<bool>;
-    /// The logical frontier and writer epoch of the recorded head at `expected`.
-    async fn restore_frontier(&self, db: Db, expected: logkeeper_contract::HeadVersion) -> Result<(Version, WriterEpoch)>;
+    /// The logical frontier, last commit and writer epoch of the recorded head at `expected`.
+    async fn restore_frontier(&self, db: Db, expected: logkeeper_contract::HeadVersion) -> Result<RestoreFrontier>;
     /// The committed head's version and where it is from this node; `None` when `db` does not exist.
     async fn locate(&self, db: Db) -> Result<Option<(u64, Place)>>;
     async fn apply_seal(&self, db: Db, op: SealOp) -> Result<SealOutcome>;

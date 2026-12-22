@@ -16,10 +16,10 @@ use rtdb_value::error::{Anomaly, Result};
 
 use rtdb_format::census::CensusRegister;
 
-use super::acts::{BirthPlan, Born, Handed, HeadAuthority, PreparedFork, SealOp, SealOutcome, VerifiedDiscardBirth, WriterSeat};
+use super::acts::{BirthPlan, Born, Handed, HeadAuthority, PreparedFork, RestoreFrontier, SealOp, SealOutcome, VerifiedDiscardBirth, WriterSeat};
 use super::desk::{HeadView, LostErases};
 use rtdb_cell_records::restore_points::RestorePoints;
-use rtdb_value::coord::{TerminalCut, Version, WriterEpoch};
+use rtdb_value::coord::{TerminalCut, Version};
 use super::pool_heads::{PoolHeads, RetireOutcome};
 use super::seats::{Reopening, Rolled, Seats};
 use crate::PoolLogs;
@@ -103,7 +103,7 @@ impl HeadAuthority for NodeHeads {
         self.seats.give_up_lost_restore(db, evidence).await
     }
 
-    async fn restore_frontier(&self, db: Db, expected: logkeeper_contract::HeadVersion) -> Result<(Version, WriterEpoch)> {
+    async fn restore_frontier(&self, db: Db, expected: logkeeper_contract::HeadVersion) -> Result<RestoreFrontier> {
         self.seats.restore_frontier(db, expected).await
     }
 

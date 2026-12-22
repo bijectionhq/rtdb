@@ -4,7 +4,7 @@ use super::*;
 use crate::lifecycle::desk::HeadView;
 
 impl Seats {
-    pub(in crate::lifecycle) async fn restore_frontier(&self, db: Db, expected: HeadVersion) -> Result<(Version, WriterEpoch)> {
+    pub(in crate::lifecycle) async fn restore_frontier(&self, db: Db, expected: HeadVersion) -> Result<RestoreFrontier> {
         let observed = self.observe(db).await?.ok_or_else(no_head)?;
         rtdb_log::head_annex::HeadAnnex::decode(&observed.head.annex).ok_or_else(|| log_error(Refusal::Corrupted))?;
         if observed.head.version != expected {
@@ -28,7 +28,7 @@ impl Seats {
             })?,
             _ => applied.version,
         };
-        Ok((version, WriterEpoch(observed.writer_epoch)))
+        Ok(RestoreFrontier { version, last_commit: applied.cut.basis.version(), writer_epoch: WriterEpoch(observed.writer_epoch) })
     }
 
     pub(super) async fn checked_restore_root(&self, db: Db, head: &Head) -> Result<Option<ColdRoot>> {
@@ -70,6 +70,11 @@ impl Seats {
         let standing = restored_standing(&log, &observed.head, observed.writer_epoch).await?;
         if admitted.database() != db.0.as_u128() || admitted.ends_suspension() != standing.is_some() {
             return Err(head_moved(db, "the standing that admitted the restore changed"));
+        }
+        // The writer committed until its park, so the commits are judged again on the head that the restore replaces.
+        let last_commit = self.restore_frontier(db, HeadVersion(version)).await?.last_commit;
+        if !admitted.covers(db.0.as_u128(), standing.is_some(), last_commit.0) {
+            return Err(later_commit(db, last_commit));
         }
         // The writer compares a named time with the recorded one before it writes the restore record.
         let time_micros = match target.time_micros {
@@ -317,8 +322,9 @@ impl Seats {
 
     /// The readable floor and restorable range, read on the writer this node holds.
     pub async fn restore_points(&self, db: Db) -> Result<RestorePoints> {
-        let (floor, window, range) = self.writer_for(db)?.writer().restore_points().await?;
+        let (floor, window, range, last_commit) = self.writer_for(db)?.writer().restore_points().await?;
         Ok(RestorePoints {
+            last_commit,
             readable_floor: ReadableFloor { system_time_micros: floor.0, history_window_secs: window.as_secs() },
             restorable: RestorableRange { from_micros: range.from.0, through_micros: range.through.0 },
         })

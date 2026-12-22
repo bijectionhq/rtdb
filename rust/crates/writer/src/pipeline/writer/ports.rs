@@ -95,7 +95,7 @@ pub(super) enum WriterControl {
     RaiseFloor { requested: u64, reply: Reply<rtdb_tx::floor::FloorRaise> },
     EditCensusRegister { declaration: rtdb_format::census::CensusRegister, reply: Reply<()> },
     ApplyLineageMasks(Reply<bool>),
-    RestorePoints(Reply<(Timestamp, Duration, RestorableRange)>),
+    RestorePoints(Reply<(Timestamp, Duration, RestorableRange, Version)>),
     HistoryFloor(Reply<Timestamp>),
     DueReport { disposition: Disposition, reply: Reply<(ReportPosition, DueSet)> },
     ReclaimKeys(Reply<()>),
@@ -454,7 +454,8 @@ impl WriterControl {
             Self::RestorePoints(reply) => {
                 let result = async {
                     let range = db.fork_history().restorable_range().await?;
-                    Ok((db.history_floor()?, db.history_window()?, range))
+                    let last_commit = db.require_prefix()?.transactions.head().cut().basis.version();
+                    Ok((db.history_floor()?, db.history_window()?, range, last_commit))
                 }
                 .await;
                 finish(db, status, reply, result);
@@ -1146,7 +1147,8 @@ impl WriterHandle {
         self.call_control(WriterControl::ApplyLineageMasks).await
     }
 
-    pub async fn restore_points(&self) -> Result<(Timestamp, Duration, RestorableRange)> {
+    /// The history floor, the history window, the times a restore can land on, and the last commit.
+    pub async fn restore_points(&self) -> Result<(Timestamp, Duration, RestorableRange, Version)> {
         self.call_control(WriterControl::RestorePoints).await
     }
 

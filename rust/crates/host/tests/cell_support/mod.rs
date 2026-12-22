@@ -1452,8 +1452,7 @@ impl Node {
             (None, Some(seat)) => seat.maintenance().applied_head().await?.applied_version().0,
             (None, None) => {
                 let (_, version) = self.head_version(parent).await?;
-                let (frontier, _) = self.acts().heads().restore_frontier(parent, version).await?;
-                frontier.0
+                self.acts().heads().restore_frontier(parent, version).await?.version.0
             }
         };
         let child = Db(uuid::Uuid::new_v4());
@@ -1477,8 +1476,22 @@ impl Node {
         self.acts().drop_database(db, &db_name, record, DropScope::Ordinary).await
     }
 
-    /// Restores `db` in place to `target_position`.
+    /// The last commit of `db`, as its recorded head says it.
+    pub async fn last_commit(&self, db: Db) -> Result<u64> {
+        let (_, version) = self.head_version(db).await?;
+        Ok(self.acts().heads().restore_frontier(db, version).await?.last_commit.0)
+    }
+
+    /// Restores `db` in place to `target_position`, by an operator that saw every commit.
     pub async fn restore(&self, db: Db, target_position: u64, retry: Option<[u8; 32]>) -> Result<Option<RestoreReceipt>> {
+        let last_commit = self.last_commit(db).await?;
+        self.restore_seen(db, target_position, retry, last_commit).await
+    }
+
+    /// [`Self::restore`] by an operator that saw the commits through `last_commit`.
+    pub async fn restore_seen(
+        &self, db: Db, target_position: u64, retry: Option<[u8; 32]>, last_commit: u64,
+    ) -> Result<Option<RestoreReceipt>> {
         let digest = retry.unwrap_or_else(|| {
             let mut d = [0u8; 32];
             d[..16].copy_from_slice(uuid::Uuid::new_v4().as_bytes());
@@ -1486,7 +1499,7 @@ impl Node {
         });
         match self.acts().restore(db, RestoreOrder {
             target: TerminalCut { position: target_position, time_micros: None },
-            statement: RestoreStatement { restored: db, basis: RestoreBasis::NoInstallation },
+            statement: RestoreStatement { restored: db, basis: RestoreBasis::NoInstallation { last_commit } },
             keep_as: None, window: rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, retry_digest: digest, custody_edep: None,
         }).await? {
             LifecycleOutcome::Restored { receipt, .. } => Ok(receipt.map(|r| *r)),

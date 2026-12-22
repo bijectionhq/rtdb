@@ -153,11 +153,13 @@ The caller therefore suspends the database, looks at its holds, and orders the r
 RTDB cannot check the decision itself, since it keeps no record of the holds in force. It checks that nothing was committed after it.
 An order that arrives after a `Resume` is refused `WriterEpochStale`, one that meets another suspension is refused `Suspended`, and neither undoes anything.
 A refused restore leaves the suspension. The register write that shows the restored head ends it, and retires every epoch through the replaced head.
-An operator can state `no_installation` or the digest of a signed release instead. Either covers a serving database only.
+An operator can state `no_installation` or the digest of a signed release instead. Either covers a serving database only, and names the last commit that `restore_points` answered before the operator looked at the holds.
+Any other last commit refuses the order with `rtdb/head-moved`. It is compared before the kept fork, and again on the parked head that the restore replaces, because a writer commits until its park.
+A database that is written all the time is suspended first and restored under `none_stands`.
 The digest that the log and the records know a restore by covers the retry key, so a second order for the same cut is never answered by the first.
 A caller whose reply was lost repeats the order. The answer comes from the record, also when another caller finished the restore.
 A stored receipt is written before the head shows the restore, so it counts only while the head lists that restore.
-If a later restore to the same cut or below dropped it from the list, the answer is an unknown outcome.
+If a later restore to the same cut or below dropped it from the list, the receipt still answers. A receipt is written only for a committed record in a fenced segment, and a declared loss that gives a restore up writes its own word under the same write-once key. So a restore with a receipt was never given up, and the later one could begin only after it was shown.
 The recorded head's fold supplies the version for cold-restore admission, the no-op check and the kept fork.
 The adapter checks the returned predecessor scope and signed rewind evidence against that admission.
 For an in-place rewind, the full-coverage Mark authenticates the surviving version, the undone interval ending at the marker version, and the home LSN that identifies the new incarnation within the same serving epoch.

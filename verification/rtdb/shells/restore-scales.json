@@ -73,7 +73,7 @@
       ],
       "require": {
         "the lifecycle restore crosses its storage port as a version": "Restore \\{\\s+expected_version: u64,\\s+target_position: Version,",
-        "the recorded restore frontier is typed separately from the head CAS generation": "async fn restore_frontier\\(&self, db: Db, expected: logkeeper_contract::HeadVersion\\) -> Result<\\(Version, WriterEpoch\\)>;"
+        "the recorded restore frontier is typed separately from the head CAS generation": "async fn restore_frontier\\(&self, db: Db, expected: logkeeper_contract::HeadVersion\\) -> Result<RestoreFrontier>;"
       }
     },
     {

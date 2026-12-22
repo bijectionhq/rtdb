@@ -77,10 +77,11 @@ impl LifecycleActs {
         }
         current.require_not_resuming()?;
         let source = self.records.require_rebuildable(&self.cell, db).await?;
+        let recorded = self.heads.restore_frontier(db, logkeeper_contract::HeadVersion(version)).await?;
+        let RestoreFrontier { version: frontier, writer_epoch, last_commit } = recorded;
         let admitted = statement.admit(&ServingScope {
             r#ref: ScopeRef { database_id: db, writer_epoch: head_epoch }, pool: self.pool.clone(), cell: self.cell.clone(),
-        }, &current)?;
-        let (frontier, writer_epoch) = self.heads.restore_frontier(db, logkeeper_contract::HeadVersion(version)).await?;
+        }, &current, last_commit)?;
         if target_position > frontier {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::RESTORE_TARGET, format!("{db} cannot restore to version {target_position}, past its head at {frontier}")));
         }
@@ -101,8 +102,7 @@ impl LifecycleActs {
                 if now_version != version || now_lsn != lsn || now_standing != current {
                     return Err(Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, format!("{db}'s head moved during pre-restore fork")));
                 }
-                let (now_frontier, now_epoch) = self.heads.restore_frontier(db, logkeeper_contract::HeadVersion(now_version)).await?;
-                if now_frontier != frontier || now_epoch != writer_epoch {
+                if self.heads.restore_frontier(db, logkeeper_contract::HeadVersion(now_version)).await? != recorded {
                     return Err(Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, format!("{db}'s restore frontier changed during pre-restore fork")));
                 }
             }

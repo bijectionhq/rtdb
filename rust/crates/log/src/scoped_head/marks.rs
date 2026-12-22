@@ -576,7 +576,7 @@ pub enum RestoreShown {
     /// The head lists it.
     Listed,
     /// The head does not list it, and lists a later restore to its cut or below. Such a restore drops the marks above its
-    /// cut from the list, so the list no longer says whether this one was ever shown.
+    /// cut from the list, so the list alone no longer says whether this one was shown.
     Covered,
     /// The head never showed it.
     Absent,

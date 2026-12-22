@@ -55,7 +55,7 @@ mod movement;
 mod parking;
 mod restore;
 mod wake;
-use super::acts::{Handed, SealOutcome, VerifiedDiscardBirth, WriterSeat};
+use super::acts::{Handed, RestoreFrontier, SealOutcome, VerifiedDiscardBirth, WriterSeat};
 use super::move_fence::MoveFence;
 use super::succession::{Adoption, Landing, MoveStep, adoption};
 use rtdb_cell_records::restore_points::{ReadableFloor, RestorableRange, RestorePoints};
@@ -68,7 +68,7 @@ use rtdb_cell_due::due::{Disposition, DuePurpose, DueReporter, DueSet, EndDispos
 use rtdb_cell_due::due_queue::{DueKind, DueMarker};
 use crate::fresh::FreshProbes;
 use rtdb_cell_records::records::{
-    AdmittedRestore, ControlRecords, ForkDiscardTarget, MoveAuthority, MoveGuard, MovePhase, ParkedSeal, RestoreReceipt, RestoredCut, ScopeRef, ServingScope,
+    AdmittedRestore, ControlRecords, ForkDiscardTarget, MoveAuthority, MoveGuard, MovePhase, ParkedSeal, RestoreReceipt, RestoredCut, ScopeRef, ServingScope, later_commit,
 };
 use rtdb_cell_due::due_store::DueStore;
 use crate::residency::{Opened, Residency, Seated, Tenancy, TenancyState};

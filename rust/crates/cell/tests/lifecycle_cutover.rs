@@ -14,7 +14,7 @@ use parking_lot::Mutex;
 use rtdb_cell::decide::Place;
 use rtdb_cell_due::due::{Disposition, DueReporter, DueSet, ReportPosition};
 use rtdb_cell::lifecycle::acts::{
-    AbandonedUnborn, BirthPlan, Born, HeadAuthority, LifecycleActs, LossSuccessorStatus, PreparedFork, SealOp,
+    AbandonedUnborn, BirthPlan, Born, HeadAuthority, LifecycleActs, LossSuccessorStatus, PreparedFork, RestoreFrontier, SealOp,
     SealOutcome, VerifiedDiscardBirth, WriterSeat,
 };
 use rtdb_cell::lifecycle::desk::{
@@ -101,11 +101,11 @@ impl HeadAuthority for FakeHeads {
 
     async fn settle_standing_restore(&self, _: Db) -> Result<()> { Ok(()) }
     async fn give_up_lost_restore(&self, _: Db, _: &rtdb_cell::decide::LossEvidence) -> Result<bool> { Ok(false) }
-    async fn restore_frontier(&self, db: Db, expected: logkeeper_contract::HeadVersion) -> Result<(Version, WriterEpoch)> {
+    async fn restore_frontier(&self, db: Db, expected: logkeeper_contract::HeadVersion) -> Result<RestoreFrontier> {
         let heads = self.heads.lock();
         let (generation, lsn, writer_epoch, _) = heads.get(&db).unwrap();
         assert_eq!(*generation, expected.0);
-        Ok((Version(*lsn), WriterEpoch(*writer_epoch)))
+        Ok(RestoreFrontier { version: Version(*lsn), last_commit: Version(*lsn), writer_epoch: WriterEpoch(*writer_epoch) })
     }
 
     async fn locate(&self, db: Db) -> Result<Option<(u64, Place)>> {
@@ -254,6 +254,7 @@ impl HeadAuthority for FakeHeads {
     async fn lost_erases(&self, _db: Db) -> Result<rtdb_cell::lifecycle::desk::LostErases> { Ok(Default::default()) }
     async fn restore_points(&self, _db: Db) -> Result<RestorePoints> {
         Ok(RestorePoints {
+            last_commit: Version(1),
             readable_floor: ReadableFloor { system_time_micros: 0, history_window_secs: 60 },
             restorable: RestorableRange { from_micros: 0, through_micros: 1 },
         })
@@ -930,7 +931,7 @@ async fn restore_returns_cut_proof_receipt_handles_at_head_and_ends_only_the_sus
                 pool: Pool::new("p1"),
                 db,
                 target: TerminalCut { position: 15, time_micros: None },
-                statement: RestoreStatement { restored: db, basis: RestoreBasis::NoInstallation },
+                statement: RestoreStatement { restored: db, basis: RestoreBasis::NoInstallation { last_commit: 15 } },
                 keep_as: None,
                 history_window: None,
             },
@@ -957,7 +958,7 @@ async fn restore_returns_cut_proof_receipt_handles_at_head_and_ends_only_the_sus
                 pool: Pool::new("p1"),
                 db,
                 target: TerminalCut { position: 8, time_micros: None },
-                statement: RestoreStatement { restored: db, basis: RestoreBasis::NoInstallation },
+                statement: RestoreStatement { restored: db, basis: RestoreBasis::NoInstallation { last_commit: 15 } },
                 keep_as: None,
                 history_window: None,
             },
@@ -997,7 +998,7 @@ async fn restore_returns_cut_proof_receipt_handles_at_head_and_ends_only_the_sus
         keep_as: None,
         history_window: None,
     };
-    let err = desk.admit(&caller, &susp_key, 4_020, order(RestoreBasis::NoInstallation)).await.unwrap_err();
+    let err = desk.admit(&caller, &susp_key, 4_020, order(RestoreBasis::NoInstallation { last_commit: 15 })).await.unwrap_err();
     assert_eq!(err.code.name, rtdb_value::error::SUSPENDED);
     assert!(heads.heads.lock()[&suspended_db].3.is_suspended());
 
@@ -1029,7 +1030,7 @@ async fn an_applied_restore_replays_its_unfinished_receipt_after_suspension() {
         pool: pool.clone(),
         db,
         target: TerminalCut { position: 8, time_micros: None },
-        statement: RestoreStatement { restored: db, basis: RestoreBasis::NoInstallation },
+        statement: RestoreStatement { restored: db, basis: RestoreBasis::NoInstallation { last_commit: 15 } },
         keep_as: None,
         history_window: None,
     };

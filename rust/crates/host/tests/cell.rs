@@ -397,6 +397,13 @@ async fn a_restore_in_place_returns_the_database_to_a_past_cut_under_the_same_na
     let LifecycleReadAnswer::RestoreTime { cut: to, .. } = node.acts().read(LifecycleRead::RestoreTime { db, as_of_micros: at }).await.unwrap() else {
         panic!("expected restore time");
     };
+    let LifecycleReadAnswer::RestorePoints(points) = node.acts().read(LifecycleRead::RestorePoints { db }).await.unwrap() else {
+        panic!("expected restore points");
+    };
+    assert_eq!(points.last_commit.0, node.last_commit(db).await.unwrap(), "what an operator reads is what the order is judged by");
+    node.put(db, &[(2, "a hold after the operator looked")]).await.unwrap();
+    let late = node.restore_seen(db, to.position, None, points.last_commit.0).await.unwrap_err();
+    assert_eq!(late.code, rtdb_log::errors::HEAD_MOVED);
     let receipt = node.restore(db, to.position, None).await.unwrap().unwrap();
     let marker = receipt.restored.unwrap();
     assert_eq!(marker.mark.cap, rtdb_value::coord::Version(to.position));

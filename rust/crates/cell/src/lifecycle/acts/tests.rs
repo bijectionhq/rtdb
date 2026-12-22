@@ -116,10 +116,13 @@ impl HeadAuthority for Trace {
         Ok(true)
     }
 
-    async fn restore_frontier(&self, _db: Db, expected: logkeeper_contract::HeadVersion) -> Result<(Version, WriterEpoch)> {
+    async fn restore_frontier(&self, _db: Db, expected: logkeeper_contract::HeadVersion) -> Result<RestoreFrontier> {
         let standing = self.standing.lock();
         assert_eq!(standing.0, expected.0);
-        Ok((self.restore_frontier.lock().unwrap_or(Version(standing.1)), WriterEpoch(*self.epoch.lock())))
+        Ok(RestoreFrontier {
+            version: self.restore_frontier.lock().unwrap_or(Version(standing.1)), last_commit: Version(standing.1),
+            writer_epoch: WriterEpoch(*self.epoch.lock()),
+        })
     }
 
     async fn locate(&self, _db: Db) -> Result<Option<(u64, Place)>> {
@@ -363,6 +366,7 @@ impl HeadAuthority for Trace {
     async fn restore_points(&self, _db: Db) -> Result<RestorePoints> {
         self.events.lock().push("points".into());
         Ok(RestorePoints {
+            last_commit: Version(9),
             readable_floor: rtdb_cell_records::restore_points::ReadableFloor { system_time_micros: 5, history_window_secs: 60 },
             restorable: rtdb_cell_records::restore_points::RestorableRange { from_micros: 5, through_micros: 9 },
         })
@@ -722,11 +726,11 @@ fn harness_for_pool(
     (trace, acts, residency)
 }
 
-/// An operator's order to restore `db`, a database of no installation, to `position`.
+/// An operator's order to restore `db`, a database of no installation, to `position`. The operator saw the commit at 10.
 fn restore_to(db: Db, position: u64, retry: u8) -> super::RestoreOrder {
     super::RestoreOrder {
         target: TerminalCut { position, time_micros: None },
-        statement: RestoreStatement { restored: db, basis: rtdb_cell_records::records::RestoreBasis::NoInstallation },
+        statement: RestoreStatement { restored: db, basis: rtdb_cell_records::records::RestoreBasis::NoInstallation { last_commit: 10 } },
         keep_as: None, window: Duration::from_secs(60), retry_digest: [retry; 32], custody_edep: None,
     }
 }
@@ -978,6 +982,20 @@ async fn restore_judges_the_target_and_kept_fork_on_the_recorded_version_line() 
 }
 
 /// A hosted order names the suspension under which its sender looked at the legal holds. It runs under exactly that one.
+/// A hold committed after the operator looked is not undone, and the refusal comes before the kept fork.
+#[tokio::test]
+async fn an_operators_restore_is_refused_after_a_commit_it_did_not_see() {
+    let (trace, acts, records, _) = harness((4, 11, Standing::default()));
+    let db = Db(Uuid::from_u128(34));
+    let kept = Db(Uuid::from_u128(35));
+    records.create_named(acts.cell(), db, &NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
+    let late = acts.restore(db, super::RestoreOrder { keep_as: Some((name("orders-before"), kept)), ..restore_to(db, 6, 1) }).await.unwrap_err();
+    assert_eq!(late.code, rtdb_log::errors::HEAD_MOVED);
+    assert!(trace.events.lock().is_empty());
+    assert_eq!(trace.standing.lock().1, 11);
+    assert!(records.binding(&Cell::new("c1"), kept).await.unwrap().is_none());
+}
+
 #[tokio::test]
 async fn a_restore_runs_only_under_the_suspension_it_names_and_ends_it() {
     use rtdb_cell_records::records::RestoreBasis;

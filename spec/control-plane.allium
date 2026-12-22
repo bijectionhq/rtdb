@@ -1915,12 +1915,13 @@ rule RestoreDatabaseAdvancesWriterEpoch {
     -- Cell.Restore admits a typed serving scope, a target in that database, the retry key, and the optional kept name before lifecycle dispatch.
     -- The order names the suspension under which its sender looked at the legal holds: writer epoch, retry key and fence. It carries the decision that no hold stood, and that decision names the database.
     -- It is judged under the database's turn before its record is written. A fresh order runs only while exactly that suspension stands, so no commit and no hold lies between the decision and the cut that it undoes. An order that arrives after a resume undoes nothing.
-    -- An operator of the cell can state instead that the database belongs to no installation, or that a signed statement released its holds. Either covers a serving database only.
+    -- An operator of the cell can state instead that the database belongs to no installation, or that a signed statement released its holds. Either covers a serving database only, and names the last commit that the operator saw before looking at the holds.
+    -- The last commit of the head must be exactly that one, when the order is judged and again on the parked head that the restore replaces. Records that only maintain storage are no commits.
     -- A refusal leaves the suspension as it was. The write that shows the restored head ends it and retires every epoch through the head that it replaced.
     -- A restore to the head undoes nothing and leaves the suspension. With a custody dependency it is refused on a suspended database.
     -- The kept fork of a suspended database is born only for the restore that this suspension admitted.
     -- The retry digest covers the retry key, the cut, the decision and the kept name, and not the pool. Two orders for one cut are two restores.
-    -- A repeat is answered from the record of its own order before it is judged. A record counts only while the head lists its restore. If a later restore to that cut or below dropped it from the list, the outcome is unknown and never a refusal.
+    -- A repeat is answered from the record of its own order before it is judged. A record counts only while the head lists its restore. If a later restore to that cut or below dropped it from the list, the record still answers: it was written only after the restore was committed for good, so the head showed it before the later one began.
     -- A repeat that may start nothing (REPLAY_ONLY) finishes a committed record first, and answers no decision when nothing is recorded.
     -- The adapter checks the returned rewind evidence against the admitted scope and target.
     -- An in-place rewind retains the serving epoch and certifies the surviving version and the undone interval through the signed marker version.

@@ -1,8 +1,8 @@
 //! Whether an order may undo what a database committed after the cut that it names.
 //!
 //! An order from outside the cell names one suspension. It runs only while exactly that suspension stands, so no commit and
-//! no legal hold lies between what its sender judged and what the restore undoes. The Verus area `restore_step` proves the
-//! rule.
+//! no legal hold lies between what its sender judged and what the restore undoes. An operator's order names the last commit
+//! that the operator saw, for the same reason. The Verus area `restore_step` proves the rule.
 
 #![allow(unexpected_cfgs)]
 
@@ -26,15 +26,15 @@ pub(super) struct Frozen<'a> {
 pub(super) enum Ground<'a> {
     /// No hold stood under this suspension.
     Suspension(Frozen<'a>),
-    /// An operator of the cell answers for the holds of a database that serves.
-    Operator,
+    /// An operator of the cell answers for the holds of a database that serves, through the last commit that the operator saw.
+    Operator { last_commit: u64 },
 }
 
 /// What the head says when the order runs.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub(super) enum Stand<'a> {
-    Serving,
+    Serving { last_commit: u64 },
     Suspended(Frozen<'a>),
     /// A suspension or a resume is under way, or the database has ended.
     Changing,
@@ -45,6 +45,8 @@ pub(super) enum Stand<'a> {
 pub(super) enum Refusal {
     OtherDatabase,
     OtherStanding,
+    /// The last commit is not the one that the operator saw.
+    OtherCommit,
 }
 
 /// An order that may run on the head it was judged with. Only [`admit_restore`] makes one, and every seal of a restore
@@ -53,6 +55,8 @@ pub(super) enum Refusal {
 pub struct AdmittedRestore {
     database: u128,
     ends_suspension: bool,
+    /// The last commit that an operator saw. A suspended database takes no commit.
+    last_commit: Option<u64>,
 }
 
 #[cfg(verus_keep_ghost)]
@@ -68,7 +72,7 @@ pub open spec fn same_suspension(a: Frozen, b: Frozen) -> bool {
 pub open spec fn holds_good(ground: Ground, stand: Stand) -> bool {
     match (ground, stand) {
         (Ground::Suspension(named), Stand::Suspended(standing)) => same_suspension(named, standing),
-        (Ground::Operator, Stand::Serving) => true,
+        (Ground::Operator { last_commit: seen }, Stand::Serving { last_commit }) => seen == last_commit,
         _ => false,
     }
 }
@@ -77,6 +81,8 @@ impl AdmittedRestore {
     pub closed spec fn of(&self) -> u128 { self.database }
 
     pub closed spec fn ends(&self) -> bool { self.ends_suspension }
+
+    pub closed spec fn through(&self) -> Option<u64> { self.last_commit }
 }
 
 } // verus!
@@ -89,6 +95,20 @@ impl AdmittedRestore {
     /// Whether the restore ends the suspension it was admitted under.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.ends()))]
     pub fn ends_suspension(&self) -> bool { self.ends_suspension }
+
+    /// Whether the admission still covers the parked head that the restore is about to replace. An awake writer commits
+    /// until its park, after the order was admitted.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out == (database == self.of() && suspended == self.ends()
+            && (self.through() matches Some(seen) ==> seen == last_commit)),
+    ))]
+    pub fn covers(&self, database: u128, suspended: bool, last_commit: u64) -> bool {
+        let committed_since = match self.last_commit {
+            Some(seen) => seen != last_commit,
+            None => false,
+        };
+        database == self.database && suspended == self.ends_suspension && !committed_since
+    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (a@ == b@)))]
@@ -134,6 +154,10 @@ fn same(a: Frozen<'_>, b: Frozen<'_>) -> bool {
     ensures
         out is Ok <==> restored == database && holds_good(ground, stand),
         out matches Ok(admitted) ==> admitted.of() == database && admitted.ends() == (ground is Suspension),
+        out matches Ok(admitted) ==> admitted.through() == match ground {
+            Ground::Operator { last_commit } => Some(last_commit),
+            Ground::Suspension(_) => None,
+        },
         out matches Err(refusal) ==> (refusal is OtherDatabase <==> restored != database),
 ))]
 pub(super) fn admit_restore(
@@ -145,12 +169,18 @@ pub(super) fn admit_restore(
     match (ground, stand) {
         (Ground::Suspension(named), Stand::Suspended(standing)) => {
             if same(named, standing) {
-                Ok(AdmittedRestore { database, ends_suspension: true })
+                Ok(AdmittedRestore { database, ends_suspension: true, last_commit: None })
             } else {
                 Err(Refusal::OtherStanding)
             }
         }
-        (Ground::Operator, Stand::Serving) => Ok(AdmittedRestore { database, ends_suspension: false }),
+        (Ground::Operator { last_commit: seen }, Stand::Serving { last_commit }) => {
+            if seen == last_commit {
+                Ok(AdmittedRestore { database, ends_suspension: false, last_commit: Some(seen) })
+            } else {
+                Err(Refusal::OtherCommit)
+            }
+        }
         _ => Err(Refusal::OtherStanding),
     }
 }
