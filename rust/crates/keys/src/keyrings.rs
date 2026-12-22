@@ -141,23 +141,37 @@ impl RangeLease {
     }
 }
 
-#[derive(Clone)]
-struct HeldRing {
-    keyring: Arc<Keyring>,
+/// What a lease slot holds for as long as the lease runs. Dropping its last copy ends every [`RangeLease`] of it, then
+/// runs their evictions, so an eviction always finds the lease ended.
+#[derive(Clone, Default)]
+pub struct LeaseOwner {
     // Registration can briefly hold the list while a concurrent puncture
     // drops the slot. Keep liveness independent of that temporary reference.
+    // Fields drop in this order.
     active: Arc<()>,
     dependents: Arc<parking_lot::Mutex<Dependents>>,
 }
 
-impl HeldRing {
-    fn open(self, clock: &Arc<dyn LeaseClock>, until: Duration) -> (Arc<Keyring>, RangeLease) {
-        let lease = RangeLease {
+impl LeaseOwner {
+    pub fn lease(&self, clock: &Arc<dyn LeaseClock>, until: Duration) -> RangeLease {
+        RangeLease {
             active: Arc::downgrade(&self.active),
             dependents: Arc::downgrade(&self.dependents),
             clock: Arc::clone(clock),
             until,
-        };
+        }
+    }
+}
+
+#[derive(Clone)]
+struct HeldRing {
+    keyring: Arc<Keyring>,
+    owner: LeaseOwner,
+}
+
+impl HeldRing {
+    fn open(self, clock: &Arc<dyn LeaseClock>, until: Duration) -> (Arc<Keyring>, RangeLease) {
+        let lease = self.owner.lease(clock, until);
         (self.keyring, lease)
     }
 }
@@ -303,8 +317,7 @@ impl UnitKeyrings {
             let until = self.now().saturating_add(L_KEY);
             let held = HeldRing {
                 keyring: Arc::new(self.fresh(object, seal).await?),
-                active: Arc::new(()),
-                dependents: Arc::default(),
+                owner: LeaseOwner::default(),
             };
             if slot.store(held.clone(), until) {
                 return Ok(held.open(&self.clock, until));

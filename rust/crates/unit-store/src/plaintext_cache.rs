@@ -2,8 +2,9 @@
 //! repeated read skips the unit-key unwrap and the AEAD open. The sealed disk and peer tiers below it are unchanged.
 //!
 //! Erasure is the design constraint. An entry never outlives the lease of the keyring that opened it (`L_KEY` on the
-//! lease clock): once the lease ends the entry is dropped and the unit opened again under a fresh read of its keyring,
-//! so a page punctured elsewhere stops being served here within the lease.
+//! lease clock): the end of the lease drops the entry, resident or spilled, whether or not anyone reads it again, and the
+//! unit is opened again under a fresh read of its keyring. So a page punctured elsewhere stops being served here within
+//! the lease, and an erase that waits `L_KEY` leaves no copy of it here beyond reads already under way.
 //!
 //! Plaintext in RAM is a copy too. Enabling the cache turns off core dumps for the process, and each entry's pages are
 //! locked against paging unless the node declares its swap encrypted. A cache that cannot lock pages and whose
@@ -12,12 +13,12 @@
 //! Entries evicted for space may spill to a local directory, sealed under a key held only in this process's memory:
 //! a restart loses the key, which leaves every spilled file unreadable. Nothing here is offered to zone peers.
 
-use std::{collections::{BTreeMap, HashMap}, io::Read, path::PathBuf, sync::Arc, time::Duration};
+use std::{collections::{BTreeMap, HashMap}, io::Read, path::PathBuf, sync::Arc};
 
 use bytes::Bytes;
 use memmap2::MmapMut;
 use zeroize::Zeroize;
-use {rtdb_budget::memory::MemoryBudget, rtdb_budget::memory::MemoryReservation, rtdb_keys::names::LineageId};
+use {rtdb_budget::memory::MemoryBudget, rtdb_budget::memory::MemoryReservation, rtdb_keys::keyrings::RangeLease, rtdb_keys::names::LineageId};
 use rtdb_scratch::{ScratchFile, ScratchRegion};
 
 use rtdb_store::sha256;
@@ -209,17 +210,17 @@ impl Drop for Plaintext {
     }
 }
 
-#[derive(Clone, Copy)]
 struct Evidence {
     tag: EntryTag,
-    until: Duration,
     sealed_digest: [u8; 32],
+    lease: RangeLease,
+    /// Drops the entry when `lease` ends. The lease holds it weakly, so it lives as long as the entry.
+    evict: Arc<dyn Fn() + Send + Sync>,
 }
 
 impl Evidence {
-    fn admits(self, now: Duration, expected: Option<&ExpectedDigest<'_>>, lineage: Option<LineageId>) -> bool {
-        now < self.until
-            && lineage.is_none_or(|lineage| self.tag.lineage == lineage)
+    fn admits(&self, expected: Option<&ExpectedDigest<'_>>, lineage: Option<LineageId>) -> bool {
+        lineage.is_none_or(|lineage| self.tag.lineage == lineage)
             && !matches!(expected, Some(ExpectedDigest::Sealed(digest)) if self.sealed_digest != **digest)
     }
 }
@@ -374,7 +375,7 @@ impl PlaintextCache {
 
     /// Reads only while the original key lease is live, including after any spill I/O.
     pub(super) fn get(
-        &self, key: &ObjectKey, now: impl Fn() -> Duration, expected: Option<ExpectedDigest<'_>>, lineage: Option<LineageId>,
+        &self, key: &ObjectKey, expected: Option<ExpectedDigest<'_>>, lineage: Option<LineageId>,
     ) -> Option<Bytes> {
         if rtdb_effects::buggify!("cache.plaintext.bypass_hit", 120_000) {
             return None;
@@ -382,24 +383,22 @@ impl PlaintextCache {
         let (spilled, revocation) = {
             let mut state = self.state.lock();
             if let Some(entry) = state.entries.touch(key) {
-                let (evidence, plaintext) = (entry.evidence, entry.plaintext.clone());
-                let sample = now();
-                if sample >= evidence.until {
+                if !entry.evidence.lease.live() {
                     state.remove_resident(key);
                     return None;
                 }
-                if !evidence.admits(sample, expected.as_ref(), lineage) { return None; }
+                if !entry.evidence.admits(expected.as_ref(), lineage) { return None; }
+                let plaintext = entry.plaintext.clone();
                 drop(state);
                 return matches_plaintext(&plaintext, expected).then_some(plaintext);
             }
             let spilled = Arc::clone(state.spilled.touch(key)?);
-            let sample = now();
-            if sample >= spilled.evidence.until {
+            if !spilled.evidence.lease.live() {
                 state.spilled.remove(key);
                 drop(state);
                 return None;
             }
-            if !spilled.evidence.admits(sample, expected.as_ref(), lineage) { return None; }
+            if !spilled.evidence.admits(expected.as_ref(), lineage) { return None; }
             (spilled, Arc::clone(&state.revocation))
         };
         let length = usize::try_from(spilled.file.len()).ok()?;
@@ -417,7 +416,7 @@ impl PlaintextCache {
         let plaintext = Bytes::from_owner(plaintext);
         if !matches_plaintext(&plaintext, expected) { return None; }
         let state = self.state.lock();
-        (now() < spilled.evidence.until
+        (spilled.evidence.lease.live()
             && Arc::ptr_eq(&state.revocation, &revocation)
             && state.spilled.get(key).is_some_and(|entry| Arc::ptr_eq(entry, &spilled)))
             .then_some(plaintext)
@@ -427,15 +426,16 @@ impl PlaintextCache {
         CacheInsertion(Arc::clone(&self.state.lock().revocation))
     }
 
-    /// Keeps the opened bytes for the original lease. An eviction during the open invalidates the insertion.
+    /// Keeps the opened bytes until `lease`, the one they were opened under, ends. An eviction during the open
+    /// invalidates the insertion.
     pub(super) fn insert(
-        &self,
+        self: &Arc<Self>,
         insertion: &CacheInsertion,
         key: &ObjectKey,
         plaintext: &[u8],
         sealed_digest: [u8; 32],
         tag: EntryTag,
-        until: Duration,
+        lease: RangeLease,
     ) {
         if rtdb_effects::buggify!("cache.plaintext.skip_insert", 120_000) {
             return;
@@ -461,14 +461,21 @@ impl PlaintextCache {
         let Some(mut copy) = Plaintext::allocate(plaintext.len(), &self.memory, self.lock.as_ref()) else { return; };
         copy.bytes_mut().copy_from_slice(plaintext);
         let plaintext = Bytes::from_owner(copy);
+        let (cache, object) = (Arc::downgrade(self), key.clone());
+        let evict: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
+            if let Some(cache) = cache.upgrade() { cache.drop_ended(&object); }
+        });
+        // Registered before the entry is visible, and outside the lock its eviction takes.
+        if !lease.on_expiry(&evict) { return; }
+        let evidence = Evidence { tag, sealed_digest, lease, evict };
         let retired = {
             let mut state = self.state.lock();
-            if !Arc::ptr_eq(&state.revocation, &insertion.0) || state.resident > room || state.entries.get(key).is_some() {
+            if !evidence.lease.live() || !Arc::ptr_eq(&state.revocation, &insertion.0) || state.resident > room || state.entries.get(key).is_some() {
                 return;
             }
             let retired = state.spilled.remove(key);
             state.resident += plaintext.len();
-            state.entries.insert(key.clone(), Entry { evidence: Evidence { tag, until, sealed_digest }, plaintext });
+            state.entries.insert(key.clone(), Entry { evidence, plaintext });
             retired
         };
         drop(retired);
@@ -487,6 +494,17 @@ impl PlaintextCache {
         drop(retired);
     }
 
+    /// Drops the entry of `key`, resident or spilled, whose lease has ended. One inserted since under a later lease stays.
+    fn drop_ended(&self, key: &ObjectKey) {
+        let mut state = self.state.lock();
+        if state.entries.get(key).is_some_and(|entry| !entry.evidence.lease.live()) { state.remove_resident(key); }
+        let retired = if state.spilled.get(key).is_some_and(|entry| !entry.evidence.lease.live()) {
+            state.spilled.remove(key)
+        } else { None };
+        drop(state);
+        drop(retired);
+    }
+
     /// The bytes the resident entries hold, all of them charged to the memory budget.
     pub fn resident_bytes(&self) -> usize { self.state.lock().resident }
 
@@ -502,7 +520,8 @@ impl PlaintextCache {
         let Ok(file) = spill.seal_bytes(&entry.plaintext) else { return; };
         let spilled = Arc::new(Spilled { evidence: entry.evidence, file });
         let mut state = self.state.lock();
-        if Arc::ptr_eq(&state.revocation, &insertion.0) && state.entries.get(&key).is_none() && state.spilled.get(&key).is_none() {
+        // The lease may have ended while the entry was in neither tier, where its eviction found nothing.
+        if spilled.evidence.lease.live() && Arc::ptr_eq(&state.revocation, &insertion.0) && state.entries.get(&key).is_none() && state.spilled.get(&key).is_none() {
             state.spilled.insert(key, spilled);
         }
     }
@@ -518,10 +537,17 @@ fn matches_plaintext(plaintext: &Bytes, expected: Option<ExpectedDigest<'_>>) ->
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-
+    use rtdb_keys::{keyrings::{L_KEY, LeaseClock, LeaseOwner}, memory::ManualLeaseClock};
 
     use super::*;
+
+    /// A keyring lease of [`L_KEY`] the test ends by dropping its owner or by moving its clock.
+    fn lease() -> (LeaseOwner, RangeLease, Arc<ManualLeaseClock>) {
+        let (owner, manual) = (LeaseOwner::default(), Arc::new(ManualLeaseClock::default()));
+        let clock: Arc<dyn LeaseClock> = manual.clone();
+        let lease = owner.lease(&clock, clock.now() + L_KEY);
+        (owner, lease, manual)
+    }
 
     struct Refused;
 
@@ -557,9 +583,9 @@ mod tests {
     fn the_cache_stays_within_its_memory_charge() {
         let memory = MemoryBudget::new(1 << 20);
         let cache = PlaintextCache::enable(&config(1_000, None, false), Arc::clone(&memory), Arc::new(Granted)).unwrap().unwrap();
-        let until = Duration::from_secs(30);
+        let (_owner, lease, _) = lease();
         for index in 0..10 {
-            cache.insert(&cache.insertion(), &ObjectKey::new(format!("~objects/a/{index}")).unwrap(), &[7; 300], [0; 32], tag(), until);
+            cache.insert(&cache.insertion(), &ObjectKey::new(format!("~objects/a/{index}")).unwrap(), &[7; 300], [0; 32], tag(), lease.clone());
             assert!(cache.resident_bytes() <= 1_000);
             assert_eq!(memory.used_bytes(), cache.resident_bytes() / 300 * page_size());
         }
@@ -583,21 +609,20 @@ mod tests {
         )
         .unwrap()
         .unwrap();
-        let now = Duration::ZERO;
-        let until = now + Duration::from_secs(30);
+        let (_owner, lease, _) = lease();
         let first = ObjectKey::new("~objects/a/0").unwrap();
         let second = ObjectKey::new("~objects/a/1").unwrap();
         let large = ObjectKey::new("~objects/a/2").unwrap();
-        cache.insert(&cache.insertion(), &first, &[1; 250], [1; 32], tag(), until);
+        cache.insert(&cache.insertion(), &first, &[1; 250], [1; 32], tag(), lease.clone());
         cache.insert(
             &cache.insertion(),
             &second,
             &[2; 250],
             [2; 32],
             tag(),
-            until,
+            lease.clone(),
         );
-        cache.insert(&cache.insertion(), &large, &[3; 600], [3; 32], tag(), until);
+        cache.insert(&cache.insertion(), &large, &[3; 600], [3; 32], tag(), lease.clone());
 
         let first_file = {
             let state = cache.state.lock();
@@ -608,7 +633,7 @@ mod tests {
         for (key, byte) in [(&first, 1), (&second, 2)] {
             let digest = [byte; 32];
             let plaintext = cache
-                .get(key, || now, Some(ExpectedDigest::Sealed(&digest)), None)
+                .get(key, Some(ExpectedDigest::Sealed(&digest)), None)
                 .unwrap();
             assert_eq!(plaintext.as_ref(), &[byte; 250]);
             assert_eq!(memory.used_bytes(), resident_charge + page_size());
@@ -616,11 +641,11 @@ mod tests {
         assert_eq!(memory.used_bytes(), resident_charge);
         assert!(
             cache
-                .get(&first, || now, Some(ExpectedDigest::Sealed(&[0; 32])), None)
+                .get(&first, Some(ExpectedDigest::Sealed(&[0; 32])), None)
                 .is_none()
         );
 
-        cache.insert(&cache.insertion(), &first, &[1; 250], [1; 32], tag(), until);
+        cache.insert(&cache.insertion(), &first, &[1; 250], [1; 32], tag(), lease.clone());
         assert!(!first_file.exists());
         let state = cache.state.lock();
         assert!(state.spilled.get(&first).is_none());
@@ -632,11 +657,45 @@ mod tests {
     }
 
     #[test]
+    fn the_end_of_a_lease_drops_its_plaintext_unread_in_memory_and_in_the_spill() {
+        let directory = tempfile::tempdir().unwrap();
+        let spill = SpillConfig { directory: directory.path().join("spill"), bytes: 1 << 20 };
+        let memory = MemoryBudget::new(1 << 20);
+        let cache = PlaintextCache::enable(&config(400, Some(spill), false), Arc::clone(&memory), Arc::new(Granted)).unwrap().unwrap();
+        let keys: Vec<_> = (0..2).map(|index| ObjectKey::new(format!("~objects/a/{index}")).unwrap()).collect();
+        let (ended, first, _) = lease();
+        let (_later, second, _) = lease();
+        cache.insert(&cache.insertion(), &keys[0], &[1; 300], [0; 32], tag(), first.clone());
+        cache.insert(&cache.insertion(), &keys[1], &[2; 300], [0; 32], tag(), first.clone());
+        let path = cache.state.lock().spilled.get(&keys[0]).expect("the colder unit spilled").file.path().to_path_buf();
+        drop(ended);
+        assert!(!path.exists(), "no read was needed");
+        assert_eq!((cache.resident_bytes(), memory.used_bytes()), (0, 0));
+
+        cache.insert(&cache.insertion(), &keys[1], &[2; 300], [0; 32], tag(), first);
+        assert_eq!(cache.resident_bytes(), 0, "a lease that ended during the open keeps nothing");
+        cache.insert(&cache.insertion(), &keys[1], &[2; 300], [0; 32], tag(), second);
+        assert_eq!(cache.get(&keys[1], None, None).unwrap().as_ref(), &[2; 300]);
+    }
+
+    #[test]
+    fn a_lease_past_its_clock_serves_nothing_before_its_eviction_runs() {
+        let memory = MemoryBudget::new(1 << 20);
+        let cache = PlaintextCache::enable(&config(400, None, false), memory, Arc::new(Granted)).unwrap().unwrap();
+        let key = ObjectKey::new("~objects/a/0").unwrap();
+        let (_owner, lease, clock) = lease();
+        cache.insert(&cache.insertion(), &key, &[1; 300], [0; 32], tag(), lease);
+        clock.advance(L_KEY);
+        assert!(cache.get(&key, None, None).is_none());
+        assert_eq!(cache.resident_bytes(), 0);
+    }
+
+    #[test]
     fn a_spill_left_by_a_previous_process_cannot_be_read_after_a_restart() {
         let directory = tempfile::tempdir().unwrap();
         let spill = SpillConfig { directory: directory.path().join("spill"), bytes: 1 << 20 };
         let memory = MemoryBudget::new(1 << 20);
-        let until = Duration::from_secs(30);
+        let (_owner, lease, _) = lease();
         let (first, second) = (ObjectKey::new("~objects/a/0").unwrap(), ObjectKey::new("~objects/a/1").unwrap());
         let before = PlaintextCache::enable(&config(400, Some(spill.clone()), false), Arc::clone(&memory), Arc::new(Granted)).unwrap().unwrap();
         before.insert(
@@ -645,7 +704,7 @@ mod tests {
             b"the plaintext of a hot page, spilled",
             [0; 32],
             tag(),
-            until,
+            lease.clone(),
         );
         before.insert(
             &before.insertion(),
@@ -653,7 +712,7 @@ mod tests {
             &[1; 390],
             [0; 32],
             tag(),
-            until,
+            lease.clone(),
         );
         let spilled_path = before.state.lock().spilled.get(&first).map(|spilled| spilled.file.path().to_path_buf()).expect("the colder page spilled");
         let sealed = std::fs::read(&spilled_path).unwrap();
@@ -662,6 +721,6 @@ mod tests {
 
         let after = PlaintextCache::enable(&config(400, Some(spill), false), memory, Arc::new(Granted)).unwrap().unwrap();
         assert!(!spilled_path.exists(), "a restart empties the spill");
-        assert!(after.get(&first, || Duration::ZERO, None, None).is_none());
+        assert!(after.get(&first, None, None).is_none());
     }
 }

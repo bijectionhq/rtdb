@@ -214,7 +214,7 @@ fn sealed_family(key: &ObjectKey) -> Result<bool> { Ok(KeyFamily::of(key)?.seale
 struct Leased {
     plaintext: Bytes,
     lineage: LineageId,
-    until: Duration,
+    lease: RangeLease,
     insertion: Option<(CacheInsertion, [u8; 32])>,
 }
 
@@ -394,7 +394,7 @@ impl UnitStore {
     /// `key`'s plaintext from the cache, while the lease of the keyring that opened it runs.
     fn cached(&self, key: &ObjectKey, expected: Option<ExpectedDigest<'_>>) -> Option<Bytes> {
         let cache = self.plaintext.as_ref().filter(|_| is_unit(key))?;
-        cache.get(key, || self.keys.now(), expected, self.lineage)
+        cache.get(key, expected, self.lineage)
     }
 
     /// Keeps `key`'s verified plaintext for the lease of the keyring that opened it, and returns it.
@@ -408,7 +408,7 @@ impl UnitStore {
                 &leased.plaintext,
                 *sealed_digest,
                 EntryTag { lineage: leased.lineage },
-                leased.until,
+                leased.lease,
             );
         }
         leased.plaintext
@@ -582,7 +582,7 @@ impl UnitStore {
         Ok(Leased {
             plaintext: unit::open_with_header(unit::Opening::Cached(&keyring, &lease), key, &header, sealed)?,
             lineage: header.seal.lineage,
-            until: lease.until(),
+            lease,
             insertion: insertion.map(|permit| (permit, sha256(sealed))),
         })
     }
