@@ -535,6 +535,18 @@ pub trait SegmentKeyReconciliation: Send + Sync {
     }
 }
 
+/// What the newest certified cut of an enrolled cell covers of one database, as its node last observed it. A later cut
+/// covers more, so an old observation overstates what a loss costs and never understates it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RegionCoverage {
+    /// The covered version. `None` when no certified cut holds the database.
+    pub covered: Option<u64>,
+    /// When the census of the cut had ended, by the recovery witness. `None` when the cell has no certified cut.
+    pub census_us: Option<u64>,
+    /// How many versions above the covered one a user write may take. `None` admits every write.
+    pub limit: Option<std::num::NonZeroU64>,
+}
+
 /// Whether the local process may still write in its cell.
 pub trait CellWriteFence: Send + Sync {
     fn check(&self, cell: &logkeeper_contract::CellId) -> logkeeper_contract::BoxFuture<'_, ReadResult<()>>;
@@ -546,6 +558,10 @@ pub trait CellWriteFence: Send + Sync {
     /// Whether a node may answer reads in a cell enrolled in regional recovery. `None` when the fence holds no such
     /// enrollment, so that no replacement of the cell exists or can be made.
     fn region(&self) -> Option<crate::region_answer::RegionAnswer> { None }
+
+    /// What a loss of the region would leave of `database` ([`crate::uncovered`]). `None` when the cell ships no
+    /// recovery image, so that a loss leaves nothing.
+    fn coverage(&self, _database: Uuid) -> Option<RegionCoverage> { None }
 }
 
 /// Refuses every read of a cell that another region replaced, or that may have been replaced since its node last reached the
@@ -954,6 +970,11 @@ impl DatabaseLog {
 
     /// Whether this node may answer a read of the database ([`require_region`]).
     pub fn require_region(&self) -> Result<()> { require_region(self.cell_write_fence.as_deref()) }
+
+    /// What a loss of the region would leave of the database ([`CellWriteFence::coverage`]).
+    pub fn region_coverage(&self) -> Option<RegionCoverage> {
+        self.cell_write_fence.as_ref().and_then(|fence| fence.coverage(self.database()))
+    }
 
     /// `ceiling` tightened to the instant the cell's write fence allows an append until.
     pub fn bounded_append(&self, ceiling: Option<i64>) -> Option<i64> {

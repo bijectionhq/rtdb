@@ -100,7 +100,7 @@ async fn an_observation_serves_no_check_past_its_life() {
 
 #[tokio::test]
 async fn the_region_loss_enrollment_must_hold_as_well() {
-    use rtdb_log::region_answer::RegionAnswer;
+    use rtdb_log::{database_scope::RegionCoverage, region_answer::RegionAnswer};
 
     struct Lost;
 
@@ -110,6 +110,10 @@ async fn the_region_loss_enrollment_must_hold_as_well() {
         }
 
         fn region(&self) -> Option<RegionAnswer> { Some(RegionAnswer::Replaced) }
+
+        fn coverage(&self, _: uuid::Uuid) -> Option<RegionCoverage> {
+            Some(RegionCoverage { covered: Some(7), census_us: Some(1), limit: None })
+        }
     }
 
     let fixture = Fixture::new();
@@ -119,4 +123,6 @@ async fn the_region_loss_enrollment_must_hold_as_well() {
     assert!(*enrolled.admitted().borrow(), "a lost region does not make the node drain as an excluded build");
     assert_eq!(enrolled.region(), Some(RegionAnswer::Replaced));
     assert_eq!(alone.region(), None);
+    assert_eq!(enrolled.coverage(uuid::Uuid::nil()).and_then(|coverage| coverage.covered), Some(7));
+    assert_eq!(alone.coverage(uuid::Uuid::nil()), None);
 }

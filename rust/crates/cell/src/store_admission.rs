@@ -132,6 +132,10 @@ impl CellWriteFence for StoreAdmission {
     fn region(&self) -> Option<rtdb_log::region_answer::RegionAnswer> {
         self.enrollment.as_ref().and_then(|enrollment| enrollment.region())
     }
+
+    fn coverage(&self, database: uuid::Uuid) -> Option<rtdb_log::database_scope::RegionCoverage> {
+        self.enrollment.as_ref().and_then(|enrollment| enrollment.coverage(database))
+    }
 }
 
 #[cfg(test)]

@@ -291,7 +291,13 @@ A sibling output with the same unit has its own scope, so a compartment label al
 
 - A replacement holds every commit of its source at or below the certified cut, and none above it. The cuts of one Cell belong to one barrier.
 - A commit above the cut is lost, also one that was acknowledged. An acknowledgement waits for the keepers of the serving region and never for the partner region.
-  No number bounds how far the newest certificate lies behind the head. Its age is what `ServingScope` and `ConfirmScopes` show.
+  What a loss costs one database now is the distance from the covered version to its newest acknowledged version. RTDB's own records take versions too, so the distance never understates the commits.
+  An operator sees it for every database that a node writes (`rtdb_region_uncovered_commits`), with the time of the newest certified cut (`rtdb_region_covered_timestamp_seconds`). `RtdbRegionCoverageStale` and `RtdbRegionUncovered` page on both.
+  A caller reads the covered version, the time of the cut and the time it was read in `recovery_coverage` of `ServingScope` and `ConfirmScopes`, and compares it with the version of its newest receipt.
+- By default nothing bounds that distance: a cell whose shipping stops goes on acknowledging. `recoveryShipping.maxUncoveredCommits` bounds it for each database. The writer then refuses the user write whose version would lie further above the covered one (`rtdb/region-uncovered`, busy, nothing written) until a newer image covers more. So a loss costs at most that many user commits.
+  Every node reads the newest cut every ten seconds, and an older reading only refuses more. An erase-only write is never refused, and a retry of an accepted write is still answered.
+  The limit turns a fault of the shipping into refused writes. One database that cannot be certified stops the image of the whole Cell, and then every database of the Cell reaches its limit. Set it well above the versions that the busiest database takes in one shipping period and one pass.
+  Leave it off in a replacement Cell whose recovery region is the lost one: no image can be certified there, so every write would soon be refused. A database that no image holds yet counts from the version its birth inherited, and an imported one from zero.
 - A caller learns before a loss what would survive it: `recovery_coverage` names the covered position and version. An effect outside the database must wait until its cause is covered.
 - A caller learns after a loss what did not survive: the replacement is another database in another Cell, and its signed birth names the source and the certified cut. A commit of the source with a later version is not in it.
   The old Cell's address never leads to the replacement, so no caller reads a shorter history without knowing it.

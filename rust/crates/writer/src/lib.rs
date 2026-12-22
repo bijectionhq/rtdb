@@ -19,7 +19,7 @@ pub use opener::{DatabaseOpener, DatabaseSettings, OpenerInterpreters, OpenerPar
 pub use parked_floor::{ParkedFloor, ParkedFloorParts};
 pub use policy::{CensusFenceReader, ReservationLimitsReader, ReservationPolicy};
 pub use pipeline::{
-    Drained, EquivocationRecorder, EquivocationReport, FollowerSeed, Narrowing, ScopeRef, SeatGrant, WriterAdmission, DEFAULT_ADAPTER_RECEIPT_RETENTION, DEFAULT_ERASE_AUDIT_PAGES, DEFAULT_ERASE_BACKLOG, DEFAULT_ERASE_LEDGER_BYTES, DEFAULT_LEGAL_ERASURE_BOUND, EraseSite, WriterOptions, Parked, PlannedPublisher, Role, WriterHandle, WriterStatus,
+    Drained, EquivocationRecorder, EquivocationReport, FollowerSeed, Narrowing, ScopeRef, SeatGrant, WriterAdmission, DEFAULT_ADAPTER_RECEIPT_RETENTION, DEFAULT_ERASE_AUDIT_PAGES, DEFAULT_ERASE_BACKLOG, DEFAULT_ERASE_LEDGER_BYTES, DEFAULT_LEGAL_ERASURE_BOUND, EraseSite, WriterOptions, Parked, PlannedPublisher, RegionExposure, Role, WriterHandle, WriterStatus,
 };
 pub use pipeline::page_cache;
 pub use pipeline::ReadIndex;

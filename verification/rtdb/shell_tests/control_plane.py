@@ -3488,6 +3488,24 @@ class ControlPlaneShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_a_loss_costs_no_more_commits_than_the_cell_allows(self):
+        shell = "region-exposure"
+        for law, original, mutants in (
+            ("both admissions of a write ask what a region loss would cost",
+             "        self.require_covered(request, ahead)?;\n", ("",)),
+            ("a wave counts the members admitted before each one",
+             "Some(prepared), candidates.len())", ("Some(prepared), 0)",)),
+            ("the distance starts at the newest decided version, and only an erase-only write passes without a judgment",
+             "let head = writer.pipeline.predecessor().basis.version().0;",
+             ("let head = writer.pipeline.durable().head().cut().basis.version().0;",)),
+            ("a cut that does not verify covers nothing",
+             "a region loss would cost every commit\");\n                    Covered::default()",
+             ("a region loss would cost every commit\");\n                    return Ok(())",)),
+            ("the node's fence passes the coverage on",
+             "enrollment.coverage(database)", ("None",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_an_erase_waits_for_every_lost_region(self):
         shell = "lost-regions"
         for law, original, mutants in (

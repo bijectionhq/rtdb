@@ -6,13 +6,16 @@
 //! serves again, so its first observation is kept for good.
 //!
 //! Only answers are refused. The passes that remove bytes take no answer and run on.
+//!
+//! In a cell that ships recovery images the node also observes the newest certified cut. The distance from it to a head is
+//! what a loss of the region costs ([`rtdb_log::uncovered`]).
 
-use std::{num::NonZeroU64, sync::Arc, time::Duration};
+use std::{collections::HashMap, num::NonZeroU64, sync::Arc, time::Duration};
 
 use logkeeper_contract::{BoxFuture, CellId, ReadResult, Refusal, effects::{Monotonic, RelayAnchor, Tick}};
 use parking_lot::Mutex;
-use rtdb_keys::family_head::recovery::{RecoveryActivation, cell::{WriterGeneration, WriterJournal}};
-use rtdb_log::region_answer::{RegionAnswer, region_answer};
+use rtdb_keys::family_head::recovery::{RecoveryActivation, cell::{CellCoverageRead, WriterGeneration, WriterJournal, verify_latest_cell_cut}};
+use rtdb_log::{database_scope::RegionCoverage, region_answer::{RegionAnswer, region_answer}};
 use rtdb_value::error::{Anomaly, Result};
 use tokio_util::sync::CancellationToken;
 
@@ -22,32 +25,58 @@ const OBSERVE_WITHIN: Duration = Duration::from_secs(5);
 /// How long one observation serves reads, from before its request was sent. A node cut off from the witness answers reads
 /// this long, whether its cell was replaced meanwhile or not.
 pub const OBSERVATION_LIVES: Duration = Duration::from_secs(30);
+/// How often a node observes the newest certified cut, which costs two reads of the witness.
+const OBSERVE_COVERAGE_EVERY: Duration = Duration::from_secs(10);
 
 /// Serves the local writer and read checks from the same independent authority used to settle a regional loss.
 pub struct CellWriterEnrollment {
     _active: Arc<RecoveryActivation>,
     generation: ObservedGeneration,
+    coverage: Option<ObservedCoverage>,
 }
 
 impl CellWriterEnrollment {
     /// Enrolls the node under the generation the witness holds now. A node of a replaced cell starts too, so that its
-    /// maintenance runs: it writes nothing and answers no read.
+    /// maintenance runs: it writes nothing and answers no read. `shipped` is present in a cell that ships recovery images.
     pub async fn enroll(
         active: Arc<RecoveryActivation>, journal: Arc<dyn WriterJournal>, cell: CellId, monotonic: Arc<dyn Monotonic>,
+        shipped: Option<ShippedCuts>,
     ) -> Result<Self> {
-        Ok(Self { _active: active, generation: ObservedGeneration::open(journal, cell, monotonic).await? })
+        let coverage = match shipped {
+            Some(shipped) => Some(ObservedCoverage::open(shipped, cell.clone()).await?),
+            None => None,
+        };
+        Ok(Self { _active: active, generation: ObservedGeneration::open(journal, cell, monotonic).await?, coverage })
     }
 
-    /// Active Object: keeps the observation current until cancelled.
+    /// Active Object: keeps the observations current until cancelled.
     pub async fn run(&self, cancellation: CancellationToken) {
         cancellation.run_until_cancelled(async {
-            loop {
-                if let Err(error) = self.generation.observe().await {
-                    tracing::warn!(code = %error.code.name, "The recovery witness could not be read; writes stop now, and reads stop when the last observation ends");
-                }
-                self.generation.monotonic.sleep(OBSERVE_EVERY).await;
-            }
+            tokio::join!(self.observe_generation(), self.observe_coverage());
         }).await;
+    }
+
+    async fn observe_generation(&self) {
+        loop {
+            if let Err(error) = self.generation.observe().await {
+                tracing::warn!(code = %error.code.name, "The recovery witness could not be read; writes stop now, and reads stop when the last observation ends");
+            }
+            self.generation.monotonic.sleep(OBSERVE_EVERY).await;
+        }
+    }
+
+    async fn observe_coverage(&self) {
+        let Some(coverage) = &self.coverage else { return };
+        loop {
+            self.generation.monotonic.sleep(OBSERVE_COVERAGE_EVERY).await;
+            let observed = tokio::select! {
+                observed = coverage.observe() => observed,
+                () = self.generation.monotonic.sleep(OBSERVE_WITHIN) => Err(unanswered()),
+            };
+            if let Err(error) = observed {
+                tracing::warn!(code = %error.code.name, "The newest certified cut could not be read; the last one stands, which overstates what a region loss costs");
+            }
+        }
     }
 }
 
@@ -67,6 +96,74 @@ impl rtdb_log::database_scope::CellWriteFence for CellWriterEnrollment {
     }
 
     fn region(&self) -> Option<RegionAnswer> { Some(self.generation.answer()) }
+
+    fn coverage(&self, database: uuid::Uuid) -> Option<RegionCoverage> {
+        self.coverage.as_ref().map(|coverage| coverage.of(database))
+    }
+}
+
+/// Where a cell that ships recovery images publishes its certified cuts, and how many commits a loss may cost it.
+pub struct ShippedCuts {
+    pub cuts: Arc<dyn CellCoverageRead>,
+    pub max_uncovered_commits: Option<NonZeroU64>,
+}
+
+/// The versions that one certified cut covers.
+#[derive(Default)]
+struct Covered {
+    versions: HashMap<uuid::Uuid, u64>,
+    census_us: Option<u64>,
+}
+
+/// Monitor: the newest certified cut of the cell, shared by every database of the node.
+struct ObservedCoverage {
+    shipped: ShippedCuts,
+    cell: CellId,
+    observed: Mutex<Covered>,
+}
+
+impl ObservedCoverage {
+    async fn open(shipped: ShippedCuts, cell: CellId) -> Result<Self> {
+        let opened = Self { shipped, cell, observed: Mutex::default() };
+        opened.observe().await?;
+        Ok(opened)
+    }
+
+    /// A cut that cannot be verified, or whose images expired, restores nothing, so it covers nothing. `Err` when the
+    /// witness gave no answer, which leaves the last observation in place.
+    async fn observe(&self) -> Result<()> {
+        let covered = match self.shipped.cuts.latest(self.cell.as_str()).await? {
+            None => Covered::default(),
+            Some((certificate, view)) => match verify_latest_cell_cut(&certificate, self.cell.as_str(), &view) {
+                Ok(verified) => {
+                    let manifest = verified.cut().manifest();
+                    Covered {
+                        versions: manifest.databases.iter().map(|cut| (cut.bucket.database, cut.covered_version)).collect(),
+                        census_us: Some(manifest.barrier.get()),
+                    }
+                }
+                Err(error) => {
+                    tracing::warn!(code = %error.code.name, "The newest certified cut restores nothing, so a region loss would cost every commit");
+                    Covered::default()
+                }
+            },
+        };
+        *self.observed.lock() = covered;
+        Ok(())
+    }
+
+    fn of(&self, database: uuid::Uuid) -> RegionCoverage {
+        let observed = self.observed.lock();
+        RegionCoverage {
+            covered: observed.versions.get(&database).copied(),
+            census_us: observed.census_us,
+            limit: self.shipped.max_uncovered_commits,
+        }
+    }
+}
+
+fn unanswered() -> Anomaly {
+    Anomaly::from_code(rtdb_log::errors::REGION_UNWITNESSED, "The recovery witness did not answer in time")
 }
 
 #[derive(Default)]
@@ -114,9 +211,7 @@ impl ObservedGeneration {
     async fn observe(&self) -> Result<()> {
         tokio::select! {
             read = self.read() => read.map(drop),
-            () = self.monotonic.sleep(OBSERVE_WITHIN) => Err(Anomaly::from_code(
-                rtdb_log::errors::REGION_UNWITNESSED, "The recovery witness did not answer in time",
-            )),
+            () = self.monotonic.sleep(OBSERVE_WITHIN) => Err(unanswered()),
         }
     }
 

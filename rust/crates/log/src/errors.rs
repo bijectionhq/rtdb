@@ -35,6 +35,9 @@ pub const REGION_REPLACED: Code = Code::new("rtdb/region-replaced", Kind::Confli
 /// A read in a cell with regional recovery whose node could not reach the recovery witness for longer than an observation of
 /// it serves. The cell may have been replaced meanwhile, so nothing is answered until the witness answers.
 pub const REGION_UNWITNESSED: Code = Code::new("rtdb/region-unwitnessed", Kind::Unavailable(UnavailableKind::Unavailable));
+/// A user write that would leave more commits above the newest certified cut than the cell lets the loss of its region cost.
+/// It is admitted again once a newer cut covers more. Nothing was written.
+pub const REGION_UNCOVERED: Code = Code::new("rtdb/region-uncovered", Kind::Busy(BusyKind::Busy));
 pub const RESUMING: Code = Code::new("rtdb/resuming", Kind::Busy(BusyKind::Busy));
 /// A writer equivocation quarantined the database: only a resolution seals over its head.
 pub const WRITER_QUARANTINED: Code =

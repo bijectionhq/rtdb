@@ -66,7 +66,7 @@ mod replay;
 pub use flush::Parked;
 use flush::FlushCut;
 pub use flush::page_cache;
-pub use writer::{PlannedPublisher, WriterHandle, WriterStatus};
+pub use writer::{PlannedPublisher, RegionExposure, WriterHandle, WriterStatus};
 
 /// How long an adapter receipt answers a retry in a deployment that names none
 /// (`WriterOptions::adapter_receipt_retention`), as long as the lifecycle's retry keys.

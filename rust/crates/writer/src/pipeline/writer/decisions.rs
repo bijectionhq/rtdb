@@ -290,24 +290,50 @@ impl GroupClock {
     }
 }
 
+/// The version a database starts from when no certified cut holds it: its commits above that are its own.
+pub(super) fn inherited(meta: &rtdb_fold_persisted::history::DbHead) -> u64 {
+    meta.inherited_birth_version().map_or(0, |version| version.0)
+}
+
 impl WriteView<'_> {
     /// Reserves unpublished room after receipt lookup and before assigning time.
     /// The reservation stays live until the batch applies.
     pub(in crate::pipeline) fn admit(&self, request: &GuardedWrite) -> Result<Admission> {
         self.database.require_admitted(transact_kind(request))?;
         self.require_available_for_admission()?;
+        self.require_covered(request, 0)?;
         self.reserve_unpublished(request.tables().iter(), request.admission_bytes()?, Throttle::unless_erasing(request))
     }
 
-    pub(super) fn admit_prepared(&self, request: &GuardedWrite, prepared: Option<&Prefetched>) -> Result<(Admission, bool)> {
+    /// `ahead` counts the members of the same wave admitted before this one, which the pipeline does not hold yet.
+    pub(super) fn admit_prepared(
+        &self, request: &GuardedWrite, prepared: Option<&Prefetched>, ahead: usize,
+    ) -> Result<(Admission, bool)> {
         self.database.require_admitted(transact_kind(request))?;
         self.require_available_for_admission()?;
+        self.require_covered(request, ahead)?;
         if let Some(resolved) = prepared.and_then(|prepared| prepared.resolved.as_ref())
             && let Some(bytes) = resolved.admission_bytes(request)
         {
             return Ok((self.reserve_unpublished(resolved.tables().iter(), bytes, Throttle::unless_erasing(request))?, true));
         }
         Ok((self.reserve_unpublished(request.tables().iter(), request.admission_bytes()?, Throttle::unless_erasing(request))?, false))
+    }
+
+    /// Refuses a write that would take the database further above its newest certified cut than the cell lets the loss of
+    /// its region cost ([`rtdb_log::uncovered`]). It counts versions, so the records that RTDB writes for itself count too.
+    /// An erasure passes: a legal duty does not wait for a recovery image.
+    fn require_covered(&self, request: &GuardedWrite, ahead: usize) -> Result<()> {
+        let coverage = self.database.db_log.seat().and_then(|seat| seat.log.region_coverage());
+        let Some((coverage, limit)) = coverage.and_then(|coverage| Some((coverage, coverage.limit?.get()))) else { return Ok(()) };
+        if matches!(transact_kind(request), RequestKind::Erasure) { return Ok(()); }
+        let writer = self.database.seat.phase.serving().ok_or_else(no_writer)?;
+        let head = writer.pipeline.predecessor().basis.version().0;
+        let covered = coverage.covered.unwrap_or_else(|| inherited(writer.pipeline.meta()));
+        if rtdb_log::uncovered::admits_uncovered(head, ahead as u64, covered, limit) { return Ok(()); }
+        Err(Anomaly::from_code(rtdb_log::errors::REGION_UNCOVERED, format!(
+            "The newest recovery image covers version {covered} and the head is at {head}: the loss of the region would cost more than the {limit} commits this cell allows",
+        )))
     }
 
     /// A family erase resolution is an erasure: a suspended database admits it, and an ordered park can resolve
@@ -651,7 +677,7 @@ impl Writes<'_> {
                 closure.as_ref().map_err(Clone::clone)?;
                 let authority = order.authority();
                 let features = if authority.and_then(|scope| scope.labels).is_some() { SCOPED_FEATURES } else { features };
-                let (mut admission, request_matched) = self.database.write_view().admit_prepared(request, prefetched.as_ref())?;
+                let (mut admission, request_matched) = self.database.write_view().admit_prepared(request, prefetched.as_ref(), 0)?;
                 let writer_epoch = self.database.authority()?;
                 let stream = self.database.require_prefix()?.stream;
                 let member_clock = clock.acquire_for_member(
@@ -831,7 +857,7 @@ impl Writes<'_> {
             if !matches!(self.database.check_local_turn(request, reservation_now), Ok(None)) {
                 break;
             }
-            let Ok((mut admission, request_matched)) = self.database.write_view().admit_prepared(request, Some(prepared)) else {
+            let Ok((mut admission, request_matched)) = self.database.write_view().admit_prepared(request, Some(prepared), candidates.len()) else {
                 break;
             };
             if !request_matched { break; }
@@ -1603,6 +1629,67 @@ impl SerialReceipt {
 pub(super) mod tests {
     use super::*;
     use crate::{pipeline::tests::put, test_support::{Cell, DATABASE}};
+
+    /// A cell whose newest cut covers `covered` of every database and lets a loss cost at most `limit` commits.
+    struct Shipped { covered: std::sync::Mutex<Option<u64>>, limit: u64 }
+
+    impl rtdb_log::database_scope::CellWriteFence for Shipped {
+        fn check(&self, _: &logkeeper_contract::CellId) -> logkeeper_contract::BoxFuture<'_, logkeeper_contract::ReadResult<()>> {
+            Box::pin(async { Ok(()) })
+        }
+
+        fn coverage(&self, _: Uuid) -> Option<rtdb_log::database_scope::RegionCoverage> {
+            Some(rtdb_log::database_scope::RegionCoverage {
+                covered: *self.covered.lock().unwrap(), census_us: None, limit: std::num::NonZeroU64::new(self.limit),
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn a_write_waits_for_a_newer_recovery_image_once_a_loss_would_cost_the_limit() {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut database = cell.writer(DATABASE, 1).await;
+        database.apply_transaction(&put(1, 1, "covered")).await.unwrap();
+        let version = |database: &WriterCore| database.head().cut().basis.version().0;
+        let shipped = Arc::new(Shipped { covered: std::sync::Mutex::new(Some(version(&database))), limit: 1 });
+        let mut seat = database.db_log.seat().unwrap().clone();
+        seat.log = seat.log.pool().with_cell_write_fence(shipped.clone()).database(DATABASE);
+        database.db_log = database.db_log.seated(seat);
+
+        let last = put(2, 2, "uncovered");
+        let receipt = database.apply_transaction(&last).await.unwrap();
+        let refused = database.apply_transaction(&put(3, 3, "too many")).await.unwrap_err();
+        assert_eq!(refused.code, rtdb_log::errors::REGION_UNCOVERED);
+        assert_eq!(database.apply_transaction(&last).await.unwrap().basis, receipt.basis, "a retry of what was accepted is answered");
+
+        *shipped.covered.lock().unwrap() = Some(version(&database));
+        database.apply_transaction(&put(3, 3, "covered again")).await.unwrap();
+
+        *shipped.covered.lock().unwrap() = None;
+        let refused = database.apply_transaction(&put(4, 4, "never covered")).await.unwrap_err();
+        assert_eq!(refused.code, rtdb_log::errors::REGION_UNCOVERED, "a database in no image counts from its birth");
+        let view = database.write_view();
+        let erasing = GuardedWrite::adapter([4; 32], typed_submit(database.database_id(), 9, vec![super::super::transact_kind_tests::erase()], None));
+        view.require_covered(&erasing, 0).expect("an erasure waits for no image");
+        view.require_covered(&put(5, 5, "refused"), 0).unwrap_err();
+    }
+
+    #[tokio::test]
+    async fn a_wave_counts_the_members_admitted_before_each_one() {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut database = cell.writer(DATABASE, 1).await;
+        let covered = database.head().cut().basis.version().0;
+        let mut seat = database.db_log.seat().unwrap().clone();
+        seat.log = seat.log.pool()
+            .with_cell_write_fence(Arc::new(Shipped { covered: std::sync::Mutex::new(Some(covered)), limit: 2 })).database(DATABASE);
+        database.db_log = database.db_log.seated(seat);
+        let view = database.write_view();
+        assert!(view.require_covered(&put(1, 1, "first"), 0).is_ok());
+        assert!(view.require_covered(&put(2, 2, "second"), 1).is_ok());
+        assert_eq!(view.require_covered(&put(3, 3, "third"), 2).unwrap_err().code, rtdb_log::errors::REGION_UNCOVERED);
+    }
 
     #[tokio::test]
     async fn a_hot_reader_can_ask_the_cell_for_time_without_accepting_writer_samples() {

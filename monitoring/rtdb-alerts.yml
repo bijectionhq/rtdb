@@ -53,6 +53,17 @@ groups:
         expr: increase(rtdb_masking_mark_lost_total{job="rtdb"}[15m]) > 0
         annotations:
           summary: The masking mark of an erase ledger was lost, and until its writer puts it back the database and every fork of it refuse new readers and new erases
+      - alert: RtdbRegionCoverageStale
+        # In a cell that ships recovery images. Compare the age with three shipping periods if yours exceeds ten minutes.
+        expr: time() - max by (cell) (rtdb_region_covered_timestamp_seconds{job="rtdb"}) > 1800
+        for: 10m
+        annotations:
+          summary: The newest recovery image is more than 30 minutes old, so a region loss would cost every commit since
+      - alert: RtdbRegionUncovered
+        expr: max by (cell) (rtdb_region_uncovered_commits{job="rtdb"}) > 0 unless on (cell) rtdb_region_covered_timestamp_seconds{job="rtdb"}
+        for: 30m
+        annotations:
+          summary: The cell ships recovery images but has no valid certified cut, so a region loss would cost every commit
   - name: rtdb-keepers
     rules:
       - alert: RtdbKeeperSilent

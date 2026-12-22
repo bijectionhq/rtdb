@@ -17,6 +17,8 @@ variable "recovery_node" {
     The Cell's designated recovery node: the pool whose one node ships recovery images and owns the recovery buckets,
     its certified bucket class and width, the class window, the shipping and bucket-pass periods, and the literal
     history root every barrier prefix lies under. The pool runs exactly one node. Null ships nothing.
+    `max_uncovered_commits` bounds how many commits of one database a region loss can cost: past it user writes are
+    refused until a newer image covers more. Null bounds nothing.
   EOT
   type = object({
     pool                   = string
@@ -26,6 +28,7 @@ variable "recovery_node" {
     shipper_period_seconds = number
     bucket_period_seconds  = number
     history_root           = string
+    max_uncovered_commits  = optional(number)
   })
   default = null
 
@@ -34,9 +37,10 @@ variable "recovery_node" {
       can(regex("^[a-z0-9-]{1,63}$", var.recovery_node.pool)) && !contains(["control", "ingress", "keepers"], var.recovery_node.pool) &&
       length(var.recovery_node.class) > 0 && can(regex("^[A-Za-z0-9_~-]+(/[A-Za-z0-9_~-]+)*$", var.recovery_node.history_root)) &&
       var.recovery_node.width_seconds > 0 && var.recovery_node.window_seconds >= var.recovery_node.width_seconds &&
-      var.recovery_node.shipper_period_seconds > 0 && var.recovery_node.bucket_period_seconds > 0
+      var.recovery_node.shipper_period_seconds > 0 && var.recovery_node.bucket_period_seconds > 0 &&
+      (var.recovery_node.max_uncovered_commits == null ? true : var.recovery_node.max_uncovered_commits > 0 && floor(var.recovery_node.max_uncovered_commits) == var.recovery_node.max_uncovered_commits)
     )
-    error_message = "Name a pool, a class, a literal history root without a trailing slash, positive periods and a window at least its width."
+    error_message = "Name a pool, a class, a literal history root without a trailing slash, positive periods, a window at least its width and, if any, a positive whole number of uncovered commits."
   }
 }
 

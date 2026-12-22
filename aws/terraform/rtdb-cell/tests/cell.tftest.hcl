@@ -1673,6 +1673,7 @@ run "every_node_of_a_shipping_cell_seals_into_its_encrypted_serving_bucket" {
       yamldecode(output.pool_contract.deployment).deployment.cloud.recoveryShipping.servingBucket == aws_s3_bucket.recovery_serving[0].bucket &&
       yamldecode(output.pool_contract.deployment).deployment.cloud.recoveryShipping.historyRoot == "recovery" &&
       yamldecode(output.pool_contract.deployment).deployment.cloud.domain == "main" &&
+      !strcontains(output.pool_contract.deployment, "maxUncoveredCommits") &&
       !strcontains(output.pool_contract.deployment, "recoveryPartner")
     )
     error_message = "Every process's document names recoveryShipping, its designated pool and its serving bucket."

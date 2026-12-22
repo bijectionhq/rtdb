@@ -521,6 +521,11 @@ entity PublicationReceipt {
 -- Replacing a bucket under its old name or rolling back admission registers violates this premise.
 -- The recovery history bucket uses the cell's recovery region and domain KMS replica.
 -- Ordinary object access belongs to the cell's node roles, subject to the member OU and pool-tag gates.
+-- What the loss of the region costs a database is its acknowledged versions above the newest certified cut.
+-- The node that writes a database exports that number and the witness time of the cut, and ServingScope and ConfirmScopes state the covered version, that time and the time of the reading.
+-- A cell that states maxUncoveredCommits refuses a user write rtdb/region-uncovered when its version would exceed the covered version by more than that number. Nothing is written, and a newer image admits it again.
+-- An erase-only write and the records RTDB writes for itself are never refused so. They take versions and so use up the number.
+-- A cut that cannot be verified or whose bucket expired covers nothing. A reading that the witness did not answer leaves the last one in place, which overstates the distance.
 -- Exactly one node per cell, the one node of its designated recovery pool, coordinates recovery image passes and owns the recovery buckets.
 -- That pool runs one task, which stops before its successor starts, so two nodes never coordinate at once.
 -- The node holding a serving database's writer seat captures its barrier cut under the keeper-authenticated tenure of that seat when the designated node asks.

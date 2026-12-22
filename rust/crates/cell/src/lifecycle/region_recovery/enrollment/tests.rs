@@ -2,7 +2,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use async_trait::async_trait;
 use logkeeper_contract::effects::Pause;
-use rtdb_keys::family_head::recovery::cell::{AdmittedLoss, RegionLoss, WriterFence};
+use rtdb_keys::{
+    Generation,
+    family_head::recovery::{
+        Bucket, ClosureLink, IssuerMark, RegionalKey, Window,
+        cell::{AdmittedLoss, CellCertificate, CellManifest, CellRecoveryView, DatabaseCut, LiveBucket, RegionLoss, WriterFence},
+    },
+};
 use rtdb_value::timestamp::Timestamp;
 
 use super::*;
@@ -67,6 +73,73 @@ impl Monotonic for Suspending {
     fn through_suspend(&self) -> Option<Duration> {
         Some(self.now().saturating_duration_since(self.start) + Duration::from_secs(self.suspended_secs.load(Ordering::SeqCst)))
     }
+}
+
+const DATABASE: uuid::Uuid = uuid::Uuid::from_u128(1);
+
+fn bucket() -> Bucket {
+    let generation = |number| Generation { database: DATABASE, number };
+    Bucket {
+        domain: "domain".into(), database: DATABASE, founder: DATABASE, class: "week".into(), epoch: ONE,
+        start: Timestamp(10), expires_at: Timestamp(40),
+        regional_keys: [("east", 1), ("west", 2)].map(|(region, number)| RegionalKey { region: region.into(), generation: generation(number) }),
+        escrow: generation(3),
+    }
+}
+
+/// The cuts as one node reads them: the covered version and the witness time, or no answer while cut off.
+struct Cuts(Mutex<Option<Option<(u64, i64)>>>);
+
+#[async_trait]
+impl CellCoverageRead for Cuts {
+    async fn latest(&self, cell: &str) -> Result<Option<(CellCertificate, CellRecoveryView)>> {
+        let answer = self.0.lock().ok_or_else(|| Anomaly::from_code(rtdb_keys::errors::KEY_HOME, "The witness cannot be reached"))?;
+        let Some((covered_version, now)) = answer else { return Ok(None) };
+        let manifest = CellManifest {
+            cell: cell.into(), source_region: "east".into(), partner_region: "west".into(), prefix: "recovery/cell/19".into(),
+            barrier: NonZeroU64::new(19).unwrap(),
+            databases: vec![DatabaseCut {
+                bucket: bucket(), writer_epoch: ONE, covered_position: covered_version, covered_version,
+                covered_time: Timestamp(18), bucket_time: Timestamp(18),
+                certificate_locator: "recovery/cell/19/1/certificate".into(), certificate_digest: [7; 32],
+            }],
+        };
+        let before = IssuerMark { issuer: uuid::Uuid::from_u128(9), position: 1, chain: [1; 32] };
+        let digest = manifest.digest()?;
+        let view = CellRecoveryView {
+            cell: cell.into(), head: ClosureLink { before, position: 2, effect: digest }.after()?, now: Timestamp(now), latest: Some(digest),
+            live_buckets: vec![LiveBucket {
+                bucket: bucket(),
+                window: Window { width_micros: NonZeroU64::new(10).unwrap(), window_micros: NonZeroU64::new(30).unwrap() },
+                restorable_floor: 0,
+            }],
+            writer: WriterGeneration::Serving { generation: ONE, admitted_loss: None },
+        };
+        Ok(Some((CellCertificate { manifest, before, successors: Vec::new() }, view)))
+    }
+}
+
+#[tokio::test]
+async fn a_node_knows_what_its_newest_valid_cut_covers_and_keeps_it_while_the_witness_is_away() {
+    let cuts = Arc::new(Cuts(Mutex::new(Some(None))));
+    let shipped = ShippedCuts { cuts: cuts.clone(), max_uncovered_commits: NonZeroU64::new(5) };
+    let coverage = ObservedCoverage::open(shipped, CellId::new("cell").unwrap()).await.unwrap();
+    let seen = || { let seen = coverage.of(DATABASE); (seen.covered, seen.census_us) };
+    assert_eq!(seen(), (None, None), "nothing is certified yet");
+    assert_eq!(coverage.of(DATABASE).limit, NonZeroU64::new(5));
+
+    *cuts.0.lock() = Some(Some((12, 25)));
+    coverage.observe().await.unwrap();
+    assert_eq!(seen(), (Some(12), Some(19)));
+    assert_eq!(coverage.of(uuid::Uuid::from_u128(2)).covered, None, "the cut holds no such database");
+
+    *cuts.0.lock() = None;
+    coverage.observe().await.unwrap_err();
+    assert_eq!(seen(), (Some(12), Some(19)));
+
+    *cuts.0.lock() = Some(Some((12, 41)));
+    coverage.observe().await.unwrap();
+    assert_eq!(seen(), (None, None), "an image whose bucket expired restores nothing");
 }
 
 async fn open(witness: &Arc<Witness>, clock: &Arc<Suspending>) -> Result<ObservedGeneration> {

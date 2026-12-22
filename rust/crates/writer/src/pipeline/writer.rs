@@ -609,6 +609,16 @@ pub struct WriterHandle {
     ended: std::sync::atomic::AtomicBool,
 }
 
+/// What the loss of the region would cost one database now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RegionExposure {
+    /// The acknowledged versions above the newest certified cut. RTDB's own records take versions too, so at most this
+    /// many commits would be lost.
+    pub versions: u64,
+    /// When the census of that cut had ended, by the recovery witness. `None` when no certified cut exists.
+    pub census_us: Option<u64>,
+}
+
 #[derive(Clone)]
 pub struct WriterStatus {
     /// Physical suffix lower bound and catalog digest hydrated at writer open, when serving from a checkpoint.

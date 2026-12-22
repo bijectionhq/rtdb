@@ -76,6 +76,12 @@ pub struct RecoveryShipping {
     pub serving_bucket: String,
     /// The literal history root every barrier prefix `<root>/<cell>/<barrier>` lies under.
     pub history_root: String,
+    /// How many commits of one database the loss of the region may cost. A user write past it is refused
+    /// (`rtdb/region-uncovered`) until a newer image covers more. Without it nothing bounds the loss. It must exceed what a
+    /// database commits in a shipping period and one pass, and it must be off in a cell whose recovery region is lost,
+    /// since no image is certified there.
+    #[serde(default)]
+    pub max_uncovered_commits: Option<std::num::NonZeroU64>,
 }
 
 impl RecoveryShipping {

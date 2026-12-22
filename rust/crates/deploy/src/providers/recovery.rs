@@ -13,6 +13,7 @@ use rtdb_cell::lifecycle::region_recovery::{
     CellWriterEnrollment, ControlRecoveryPorts, NodeRecoveryPorts, RegionalOpening, RegionalSource, RegionalSourceCut,
     assembly::{PartnerOpeningPorts, ShippingRecoveryPorts, ShippingRole, SourceRecoveryPorts},
     barrier::BarrierPlacement,
+    enrollment::ShippedCuts,
 };
 use rtdb_host::KeyHomeMedia;
 use rtdb_identity::PoolAddress;
@@ -72,8 +73,11 @@ pub(super) async fn node_ports(
     let cell = CellId::new(cell.as_str())
         .ok_or_else(|| Anomaly::from_code(crate::errors::CELL, "The node certificate names no valid cell"))?;
     let active = Arc::new(active);
+    let shipped = cloud.recovery_shipping.as_ref().map(|shipping| ShippedCuts {
+        cuts: witness.clone(), max_uncovered_commits: shipping.max_uncovered_commits,
+    });
     let writer = Arc::new(
-        CellWriterEnrollment::enroll(active.clone(), witness.clone(), cell, Arc::clone(bound.effects().monotonic())).await?,
+        CellWriterEnrollment::enroll(active.clone(), witness.clone(), cell, Arc::clone(bound.effects().monotonic()), shipped).await?,
     );
     let shipping = match &cloud.recovery_shipping {
         Some(shipping) => {

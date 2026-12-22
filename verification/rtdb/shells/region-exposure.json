@@ -1,0 +1,30 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer/decisions.rs"
+      ],
+      "require": {
+        "both admissions of a write ask what a region loss would cost": "fn admit\\(&self, request: &GuardedWrite\\) -> Result<Admission> \\{[^}]*self\\.require_covered\\(request, 0\\)\\?;[^}]*\\}[\\s\\S]*?fn admit_prepared\\([^{]*\\{[^{]*self\\.require_covered\\(request, ahead\\)\\?;",
+        "a wave counts the members admitted before each one": "admit_prepared\\(request, Some\\(prepared\\), candidates\\.len\\(\\)\\)",
+        "the distance starts at the newest decided version, and only an erase-only write passes without a judgment": "if matches!\\(transact_kind\\(request\\), RequestKind::Erasure\\) \\{ return Ok\\(\\(\\)\\); \\}\\s*let writer = self\\.database\\.seat\\.phase\\.serving\\(\\)\\.ok_or_else\\(no_writer\\)\\?;\\s*let head = writer\\.pipeline\\.predecessor\\(\\)\\.basis\\.version\\(\\)\\.0;\\s*let covered = coverage\\.covered\\.unwrap_or_else\\(\\|\\| inherited\\(writer\\.pipeline\\.meta\\(\\)\\)\\);\\s*if rtdb_log::uncovered::admits_uncovered\\(head, ahead as u64, covered, limit\\) \\{ return Ok\\(\\(\\)\\); \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/region_recovery/enrollment.rs"
+      ],
+      "require": {
+        "a cut that does not verify covers nothing": "match verify_latest_cell_cut\\(&certificate, self\\.cell\\.as_str\\(\\), &view\\) \\{\\s*Ok\\(verified\\) => \\{[\\s\\S]{0,500}?Err\\(error\\) => \\{[^}]*?Covered::default\\(\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/store_admission.rs"
+      ],
+      "require": {
+        "the node's fence passes the coverage on": "fn coverage\\(&self, database: uuid::Uuid\\)[^{]*\\{\\s*self\\.enrollment\\.as_ref\\(\\)\\.and_then\\(\\|enrollment\\| enrollment\\.coverage\\(database\\)\\)\\s*\\}"
+      }
+    }
+  ]
+}

@@ -127,6 +127,8 @@ impl DecisionSnapshot {
 
     pub(crate) fn acknowledged_cut(&self) -> Cut { self.durable.cut() }
 
+    pub(crate) fn acknowledged_meta(&self) -> &DbHead { &self.durable.meta }
+
     pub(crate) fn is_live(&self) -> bool { self.live.strong_count() != 0 }
 
     pub(crate) async fn receipt_reads(

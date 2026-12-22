@@ -1,0 +1,9 @@
+[
+  {
+    "name": "limit_exceeded_by_one",
+    "file": "rust/crates/log/src/uncovered.rs",
+    "find": "    head + ahead < covered + limit\n",
+    "replace": "    head + ahead <= covered + limit\n",
+    "theorem": "link_admits"
+  }
+]

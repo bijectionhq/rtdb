@@ -136,11 +136,17 @@ message CellRecoveryCertificate {
   repeated RecoveryIssuerLink successors = 3;
 }
 
+// What the loss of the region would leave of one database now. Every acknowledged commit above covered_version would be
+// lost, so a caller that holds a receipt learns the distance as its version less covered_version.
 message CoveredCut {
   uint64 covered_position = 1;
   bytes manifest_digest = 2;
   bytes database_certificate_digest = 3;
   uint64 covered_version = 4;
+  // When the census of this cut had ended, by the recovery witness.
+  int64 census_micros = 5;
+  // The witness time at which this was still the newest certified cut. The age of the cut is this less census_micros.
+  int64 witnessed_micros = 6;
 }
 
 // A loss is admitted by surviving Control and is bound to the exact source cut and replacement Cell.

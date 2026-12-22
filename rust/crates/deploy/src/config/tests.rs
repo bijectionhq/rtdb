@@ -90,11 +90,16 @@ fn every_process_of_a_shipping_cell_names_its_designated_pool() {
     let config = Config::decode(&shipping(valid)).unwrap();
     let Deployment::Cloud(cloud) = &config.deployment else { panic!("a cloud deployment") };
     assert_eq!(cloud.recovery_shipping.as_ref().unwrap().pool, "recovery");
+    assert_eq!(cloud.recovery_shipping.as_ref().unwrap().max_uncovered_commits, None, "nothing bounds the loss unless the cell says so");
+    let bounded = Config::decode(&shipping(&format!("{valid}, maxUncoveredCommits: 50000"))).unwrap();
+    let Deployment::Cloud(bounded) = &bounded.deployment else { panic!("a cloud deployment") };
+    assert_eq!(bounded.recovery_shipping.as_ref().unwrap().max_uncovered_commits.map(|limit| limit.get()), Some(50_000));
     for refused in [
         valid.replace("pool: recovery, ", "pool: '', "),
         valid.replace("pool: recovery, ", ""),
         valid.replace("windowSeconds: 14400", "windowSeconds: 60"),
         valid.replace("servingBucket: cell-recovery", "servingBucket: history"),
+        format!("{valid}, maxUncoveredCommits: 0"),
     ] {
         assert!(Config::decode(&shipping(&refused)).is_err(), "{refused}");
     }

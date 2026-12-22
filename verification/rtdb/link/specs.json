@@ -418,6 +418,11 @@
       "serves": "RTDB.Read.ReturnedRegion.serves"
     }
   },
+  "uncovered": {
+    "rust/crates/log/src/uncovered.rs": {
+      "admits": "RTDB.Writer.RegionExposure.admits"
+    }
+  },
   "source_region": {
     "rust/crates/erasure/src/settlement/source_region.rs": {
       "purges": "RTDB.Erase.ReplacedRegion.purges"

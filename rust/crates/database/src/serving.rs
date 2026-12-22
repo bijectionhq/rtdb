@@ -680,6 +680,8 @@ impl HealthPort<'_> {
         self.0.handle.status()
     }
 
+    pub fn region_exposure(&self) -> Option<rtdb_writer::RegionExposure> { self.0.handle.region_exposure() }
+
     pub async fn finish_block(&self) -> Result<bool> {
         self.0.serve(self.0.handle.finish_block()).await
     }

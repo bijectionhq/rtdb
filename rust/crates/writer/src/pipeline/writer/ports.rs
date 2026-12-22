@@ -994,6 +994,18 @@ impl WriterHandle {
         self.call_control(WriterControl::EraseSite).await
     }
 
+    /// What the loss of the region would cost this database now. `None` while no writer serves here, and in a cell that
+    /// ships no recovery image, where a loss costs everything.
+    pub fn region_exposure(&self) -> Option<RegionExposure> {
+        let snapshot = self.snapshot.borrow().clone()?;
+        let coverage = snapshot.seat.log.region_coverage()?;
+        let covered = coverage.covered.unwrap_or_else(|| super::decisions::inherited(snapshot.decision.acknowledged_meta()));
+        Some(RegionExposure {
+            versions: snapshot.decision.acknowledged_cut().basis.version().0.saturating_sub(covered),
+            census_us: coverage.census_us,
+        })
+    }
+
     /// Refuses every answer of a cell that another region replaced or may have replaced ([`rtdb_log::DatabaseLog::require_region`]).
     /// A database opened at no head register is in no cell.
     pub fn require_region(&self) -> Result<()> {

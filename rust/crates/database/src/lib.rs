@@ -256,6 +256,9 @@ impl DatabaseHandle {
         }
     }
 
+    /// What the loss of the region would cost this database now ([`rtdb_writer::WriterHandle::region_exposure`]).
+    pub fn region_exposure(&self) -> Option<rtdb_writer::RegionExposure> { self.writes.region_exposure() }
+
     pub async fn finish_block(&self) -> Result<bool> {
         if !self.is_writer().await { return Ok(false); }
         Ok(self.writes.flush().await?.is_some())

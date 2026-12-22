@@ -25,6 +25,14 @@ It says nothing about another database, and it is about when a change was acknow
 * `PurgeReceipt.lost_regions` (field 19) is new and part of the sealed content.
 It names each lost region whose copies an erase waited for, with the digest of the signed statement that ended the wait.
 `rtdb destroyed-region` records that statement (`Operator.RecordDestroyedRegion`).
+* `CoveredCut` has two new fields, `census_micros` (5) and `witnessed_micros` (6).
+`verify_covered_cut` refuses an advertisement whose `census_micros` is not the one of the certified cut.
+
+=== How much a region loss costs
+
+A node of a cell that ships recovery images exports `rtdb_region_uncovered_commits` for each database it writes, and `rtdb_region_covered_timestamp_seconds`.
+`recoveryShipping.maxUncoveredCommits` is new and optional.
+With it a user write is refused with `rtdb/region-uncovered` while the loss of the region would cost more commits than that.
 
 === Groups of floats in native typed reads
 

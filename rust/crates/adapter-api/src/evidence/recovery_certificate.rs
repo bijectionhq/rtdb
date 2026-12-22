@@ -132,7 +132,8 @@ pub fn encode(certificate: &CellCertificate) -> wire::CellRecoveryCertificate {
     }
 }
 
-/// Check an advertisement against the latest independently verified whole-Cell cut.
+/// Check an advertisement against the latest independently verified whole-Cell cut. Its witness time is the server's word:
+/// the independent view has its own.
 pub fn verify_covered_cut(wire: &wire::CoveredCut, coverage: &VerifiedCoverage<'_>, database: Uuid) -> Result<u64> {
     let cut = coverage.cut();
     let expected = cut.database(database)?;
@@ -140,10 +141,15 @@ pub fn verify_covered_cut(wire: &wire::CoveredCut, coverage: &VerifiedCoverage<'
         || wire.covered_position != expected.covered_position
         || wire.covered_version != expected.covered_version
         || wire.database_certificate_digest.as_ref() != expected.certificate_digest
+        || wire.census_micros != census_micros(cut)?
     {
         return Err(invalid());
     }
     Ok(expected.covered_position)
+}
+
+fn census_micros(cut: &VerifiedCellCut<'_>) -> Result<i64> {
+    i64::try_from(cut.manifest().barrier.get()).map_err(|_| invalid())
 }
 
 pub fn covered_cut(coverage: &VerifiedCoverage<'_>, database: Uuid) -> Result<wire::CoveredCut> {
@@ -154,6 +160,8 @@ pub fn covered_cut(coverage: &VerifiedCoverage<'_>, database: Uuid) -> Result<wi
         covered_version: entry.covered_version,
         manifest_digest: bytes(&cut.digest()),
         database_certificate_digest: bytes(&entry.certificate_digest),
+        census_micros: census_micros(cut)?,
+        witnessed_micros: cut.witnessed_now().0,
     })
 }
 
@@ -579,6 +587,9 @@ mod tests {
         let database = Uuid::from_u128(2);
         let advert = covered_cut(&cut, database).unwrap();
         assert_eq!(verify_covered_cut(&advert, &cut, database).unwrap(), 12);
+        assert_eq!((advert.covered_version, advert.census_micros, advert.witnessed_micros), (12, 1, 22));
+        let fresher = wire::CoveredCut { census_micros: 2, ..advert.clone() };
+        assert!(verify_covered_cut(&fresher, &cut, database).is_err(), "an advert cannot claim a younger cut");
         assert!(verify_covered_cut(&advert, &cut, Uuid::from_u128(1)).is_err());
         let certified = cut.cut().certified(database).unwrap();
         assert_eq!(certified.cut, &certificate.manifest.databases[1]);
