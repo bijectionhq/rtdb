@@ -264,6 +264,10 @@ rust/crates/typed/src/submit/fit.rs	adapter_submit_judge	verus	keep	pass-A	Verif
 rust/crates/typed/src/bound/exposure.rs	adapter_submit_judge	verus	keep	pass-A	Verified source of the opening exposure from parent accounts and listed blocks [P11]	design	active
 rust/crates/typed/src/judge/bounds/prefix.rs	adapter_submit_judge	verus	keep	pass-A	Verified source of the first refusable crossing over ordered debits [P11]	design	active
 rust/crates/typed/src/bound/ledger.rs	adapter_submit_judge	verus	keep	pass-A	Caller of the verified account and credit sums [P11]	design	active
+rust/crates/typed/src/bound/scope.rs	adapter_submit_judge	verus	keep	pass-A	Verified source of the injective scope bytes in a bound key [P11]	design	active
+rust/crates/value/src/float_bits.rs	adapter_submit_judge	verus	keep	pass-A	Verified source of binary64 order keys and canonical identity bits [P11]	design	active
+rust/crates/typed/src/bound.rs	adapter_submit_judge	verus	keep	pass-A	Caller of the injective scope bytes [P11]	design	active
+rust/crates/value/src/float_order.rs	adapter_submit_judge	verus	keep	pass-A	Caller of the verified binary64 order key [P11]	design	active
 rust/crates/typed/src/judge/bounds.rs	adapter_submit_judge	verus	keep	pass-A	Caller of the verified request index and denial projection for fit receipts [P11]	design	active
 rust/crates/typed/src/submit/erasure.rs	adapter_submit_judge	verus	keep	pass-A	Verified source of the typed erasure receipt position, operation ordinal and exact reserved suffix [P6]	design	active
 rust/crates/value/src/big_endian.rs	adapter_submit_judge	verus	keep	pass-A	Verified source of the typed erasure receipt position, operation ordinal and exact reserved suffix [P6]	design	active

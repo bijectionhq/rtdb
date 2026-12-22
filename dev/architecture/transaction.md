@@ -333,7 +333,9 @@ Once all its crossings are known, the judge marks their positions and copies the
 A repeated crossing of the same target still contributes one group, and an empty or out-of-range list cannot produce the alternative's receipt.
 Replay walks the submitted groups once, consuming the next denial at its first equal group.
 This requires no key serialization or auxiliary set.
-Equality compares the table, index and ordered typed scope, distinguishing signed zeros and identifying all NaNs at every nesting depth.
+Equality compares the table, index and ordered typed scope, distinguishing signed zeros and identifying all NaNs.
+A bound key stores that scope as a count followed by each value's type and length-delimited bytes.
+It has no encoding for a value of a type that a total cannot group by, so a request naming one is not admitted.
 When all targets fit, an untargeted group's denial is an ordinary capacity refusal of the primary arm.
 The principal's row authority continues to govern reads and guards, independently of the token.
 The Stage part digest authenticates its admitted token, and Publish evaluates with the token only when it matches every staged part.

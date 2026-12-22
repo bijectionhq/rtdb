@@ -18,11 +18,7 @@ pub fn cmp_f32(left: f32, right: f32) -> Ordering {
 }
 
 /// Encodes a binary64 value as an unsigned key ordered by [`cmp_f64`].
-pub fn f64_key(value: f64) -> u64 {
-    if value.is_nan() { return F64_NAN_KEY; }
-    let bits = value.to_bits();
-    if bits & SIGN == 0 { bits ^ SIGN } else { !bits }
-}
+pub fn f64_key(value: f64) -> u64 { crate::float_bits::key(value.to_bits()) }
 
 /// Decodes a binary64 order key, returning a canonical NaN for [`F64_NAN_KEY`].
 pub fn f64_from_key(key: u64) -> f64 {

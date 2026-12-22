@@ -559,4 +559,21 @@ pub(crate) fn first_crossing<K, R>(
     }
 }
 
+/// Two scope tuples have one key exactly when they are equal, for any lengths and types a total groups by.
+pub(crate) fn scope_key(left: &[crate::scope::Part<'_>], right: &[crate::scope::Part<'_>]) {
+    let a = crate::scope::encode(left);
+    let b = crate::scope::encode(right);
+    proof { crate::scope::scope_injects(crate::scope::scalars(left@), crate::scope::scalars(right@)); }
+    assert((a@ == b@) == (crate::scope::scalars(left@) == crate::scope::scalars(right@)));
+}
+
+/// `F64` compares order keys, and the stored scope keeps canonical bits. Both name the same values.
+pub fn float_identity(left: u64, right: u64) {
+    let (a, b) = (crate::float_bits::key(left), crate::float_bits::key(right));
+    let (x, y) = (crate::float_bits::canonical(left), crate::float_bits::canonical(right));
+    proof { crate::float_bits::classes(left, right); }
+    assert((a == b) == (x == y));
+    assert((a == b) == crate::float_bits::equal(left, right));
+}
+
 }

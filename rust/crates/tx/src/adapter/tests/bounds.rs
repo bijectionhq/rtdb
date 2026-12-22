@@ -131,7 +131,7 @@ fn denied(resolution: Result<Resolution, Refusal>) -> Refusal {
     cause
 }
 
-fn key(max: u64, sum: &str) -> BoundKey { BoundKey::of(&seats(), "charges", &total_bound(max, sum), &seat(b"any", 0)) }
+fn key(max: u64, sum: &str) -> BoundKey { BoundKey::of(&seats(), "charges", &total_bound(max, sum), &seat(b"any", 0)).unwrap() }
 
 fn with_parent(view: &mut View, key: &BoundKey, parent: &BoundRow) {
     view.rows.insert((bound::bounds_table().table, key.parent_key()), vec![bound::parent_row(key, parent).unwrap()]);
@@ -393,7 +393,7 @@ fn governed(scope: &[&str]) -> View {
     for row in &rows {
         view.rows.insert((seats(), row.key()), vec![row.clone()]);
     }
-    let key = BoundKey::of(&seats(), "charges", &bound, &rows[0]);
+    let key = BoundKey::of(&seats(), "charges", &bound, &rows[0]).unwrap();
     with_parent(&mut view, &key, &BoundRow { mode: Mode::Lending, max: 2, free: 0, debt: 0, credits: BTreeMap::new(), blocks: [(0, 2)].into() });
     with_block(&mut view, &key, 0, &BlockRow { spent: 2, headroom: 0, lease_until: ALIVE, lent_under: 2 });
     view
@@ -490,7 +490,7 @@ fn a_later_cleared_spend_is_judged_against_max_plus_debt() {
     let (parent, blocks) = moved(&committed(&governed(&scope), &scoped(b"low"), vec![put_tenant_seat(b"c", &scope, BoundDisposition::OweDebt)]));
     let parent = parent.expect("the parent owes 1");
     let key = BoundKey::of(&seats(), "charges", &TotalBound::new(String::new(), 2, vec!["tenant".to_owned()]),
-        &governed_row(b"c"));
+        &governed_row(b"c")).unwrap();
     // The bound as the debit left it, holding `rows` and the block `block`.
     let at = |rows: &[&[u8]], parent: &BoundRow, block: &BlockRow| {
         let mut view = governed(&scope);
@@ -667,7 +667,7 @@ fn a_fit_receipt_lists_crossed_groups_in_request_order_not_key_order() {
 fn denial_replay_consumes_each_requested_group_once_in_typed_equality_order() {
     let group = |x| BoundGroup {
         table: seats(), index: "charges".into(),
-        scope: vec![Value::List(vec![Value::Float64(rtdb_typed::model::F64(x))])],
+        scope: vec![Value::Float64(rtdb_typed::model::F64(x))],
     };
     let other_nan = f64::from_bits(0xfff0_0000_0000_0001);
     let submitted = vec![group(-0.0), group(f64::NAN), group(0.0)];
@@ -676,6 +676,8 @@ fn denial_replay_consumes_each_requested_group_once_in_typed_equality_order() {
     assert!(fit.admits_denials(&[group(-0.0), group(0.0)]));
     assert!(fit.admits_denials(&[group(other_nan)]));
     assert!(AdmittedBoundFit::new(vec![group(other_nan), group(f64::NAN)]).is_none());
+    let nested = BoundGroup { scope: vec![Value::List(Vec::new())], ..group(0.0) };
+    assert!(AdmittedBoundFit::new(vec![nested]).is_none(), "no bound groups by a list");
     assert!(!fit.admits_denials(&[]));
     assert!(!fit.admits_denials(&[group(1.0)]));
     assert!(!fit.admits_denials(&[group(0.0), group(-0.0)]));

@@ -302,7 +302,7 @@ impl RowImage for IndexImage<'_> {
                 .or_else(|| self.added.iter().find(|added| &added.name == column)?.backfill.as_ref())
                 .cloned().unwrap_or(Value::Null),
         }).collect();
-        Some(crate::bound::scope_bytes(&values))
+        crate::bound::scope_bytes(&values)
     }
 
     fn append_unit_digests(&self, payload: &mut Vec<u8>) {

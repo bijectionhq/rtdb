@@ -731,7 +731,7 @@ pub struct BoundDebits(Vec<BoundDebit>);
 
 impl BoundDebits {
     pub fn new(debits: Vec<BoundDebit>) -> Option<Self> {
-        let keys = debits.iter().map(|debit| debit.group.bound_key()).collect::<BTreeSet<_>>();
+        let keys = debits.iter().map(|debit| debit.group.bound_key()).collect::<Option<BTreeSet<_>>>()?;
         (keys.len() == debits.len()).then_some(Self(debits))
     }
 
@@ -752,7 +752,7 @@ impl AdmittedBoundFit {
 
     /// Each requested group's position by its own key. Admission leaves none repeated.
     pub(crate) fn positions(&self) -> Option<BTreeMap<BoundKey, usize>> {
-        fit::index(self.0.iter().map(BoundGroup::bound_key).collect())
+        fit::index(self.0.iter().map(BoundGroup::bound_key).collect::<Option<_>>()?)
     }
 
     pub fn groups(&self) -> impl ExactSizeIterator<Item = &BoundGroup> { self.0.iter() }

@@ -297,7 +297,7 @@ impl<'v, V: Predecessor> Plan<'v, V> {
             if table != Some(&debit.group.table) { return Err(invalid()); }
             let def = self.overlay.defined(&debit.group.table).map_err(|_| invalid())?;
             if !bound::valid_group(&def, &debit.group) { return Err(invalid()); }
-            dispositions.insert(debit.group.bound_key(), debit.disposition);
+            dispositions.insert(debit.group.bound_key().ok_or_else(invalid)?, debit.disposition);
         }
         let mut deltas = BTreeMap::new();
         for write in writes {
@@ -349,7 +349,7 @@ impl<'v, V: Predecessor> Plan<'v, V> {
             for total in totals.into_iter().filter(|total| !(erase && total.keeps_erased)) {
                 for (row, sign) in [(&before, -1), (&address.current, 1)] {
                     let Some(row) = row else { continue; };
-                    let key = BoundKey::of(changed, total.index, total.bound, row);
+                    let key = BoundKey::of(changed, total.index, total.bound, row).ok_or(Refusal::EvidenceUnavailable)?;
                     let index = *self.active.entry(key.clone()).or_insert_with(|| {
                         let group = BoundGroup {
                             table: changed.clone(), index: total.index.to_owned(), scope: bound::scope_values(total.bound, row),
@@ -526,7 +526,7 @@ pub(super) fn spend<V: Predecessor>(
         for total in totals.iter().filter(|total| !(*erase_only && total.keeps_erased)) {
             for (row, sign) in [(before, -1), (after, 1)] {
                 let Some(row) = row else { continue };
-                let group = BoundKey::of(table, total.index, total.bound, row);
+                let group = BoundKey::of(table, total.index, total.bound, row).ok_or(Refusal::EvidenceUnavailable)?;
                 let state = held.entry(group).or_insert_with(|| Held::new(total.bound.max, fresh));
                 let net = state.spends.entry(owner).or_insert(0);
                 *net = net.checked_add(sign * quantity(total.bound, row)).ok_or(Refusal::EvidenceUnavailable)?;

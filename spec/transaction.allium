@@ -1923,6 +1923,7 @@ rule RefuseIncompatibleDefinition {
 -- The minting prefix uses the declared row's logical cell.
 
 -- Bound addresses encode the declared tuple of typed identities in order, preserving signed zeros and identifying all NaNs at each width.
+-- A tuple holding a value of a type that no total groups by has no bound address.
 -- Row projection and direct bound requests use the same address function.
 entity BoundRowsAtCut {
     cut: history/Cut

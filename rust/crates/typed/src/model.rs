@@ -246,18 +246,6 @@ impl Value {
         value
     }
 
-    pub(crate) fn has_nan(&self) -> bool {
-        match self {
-            Self::Float64(value) => value.0.is_nan(),
-            Self::Point { lon, lat } => lon.0.is_nan() || lat.0.is_nan(),
-            Self::Vector(values) => values.iter().any(|value| value.0.is_nan()),
-            Self::List(values) => values.iter().any(Self::has_nan),
-            Self::Struct(fields) => fields.values().any(Self::has_nan),
-            Self::Null | Self::Bool(_) | Self::Int64(_) | Self::Utf8(_) | Self::Binary(_)
-            | Self::Timestamp(_) | Self::Id(_) | Self::Decimal { .. } | Self::Geometry(_) => false,
-        }
-    }
-
     fn normalize_floats(&mut self) {
         let normalize = |value: &mut F64| {
             if value.0.is_nan() { value.0 = f64::NAN; }

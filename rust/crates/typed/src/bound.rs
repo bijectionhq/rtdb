@@ -20,6 +20,7 @@
 
 pub(crate) mod exposure;
 pub mod ledger;
+mod scope;
 
 use std::collections::BTreeSet;
 
@@ -171,8 +172,9 @@ pub fn require_admitted_fit<V: Predecessor>(submit: &Submit, view: &V) -> Result
 }
 
 impl BoundGroup {
-    pub fn bound_key(&self) -> BoundKey {
-        BoundKey { table: self.table.clone(), index: self.index.clone(), scope: scope_bytes(&self.scope) }
+    /// Equal exactly for equal groups. `None` for a scope value no bound can group by.
+    pub fn bound_key(&self) -> Option<BoundKey> {
+        Some(BoundKey { table: self.table.clone(), index: self.index.clone(), scope: scope_bytes(&self.scope)? })
     }
 }
 
@@ -223,8 +225,8 @@ impl BoundKey {
     }
 
     /// The bound `bound` (index `index` of `table`) puts `row` in.
-    pub fn of(table: &TableName, index: &str, bound: &TotalBound, row: &Row) -> Self {
-        Self { table: table.clone(), index: index.to_owned(), scope: scope_bytes(&scope_values(bound, row)) }
+    pub fn of(table: &TableName, index: &str, bound: &TotalBound, row: &Row) -> Option<Self> {
+        Some(Self { table: table.clone(), index: index.to_owned(), scope: scope_bytes(&scope_values(bound, row))? })
     }
 
     /// The bound's identity: its table's prefix ([`table_prefix`]), then a digest of its table, index and scope group.
@@ -260,20 +262,25 @@ pub fn block_owner_of_key(key: &[u8]) -> Option<u64> {
     Some(u64::from_be_bytes(place.try_into().ok()?))
 }
 
-/// The scope group's bytes: the scope columns' values in declared order.
-pub(crate) fn scope_bytes(values: &[Value]) -> Vec<u8> {
-    if values.is_empty() {
-        return 0u64.to_le_bytes().to_vec();
-    }
-    if !values.iter().any(Value::has_nan) {
-        let mut out = Vec::with_capacity(8 + values.len().saturating_mul(16));
-        bincode::serialize_into(&mut out, values).expect("a typed scope has a fixed serialization");
-        return out;
-    }
-    let identities: Vec<_> = values.iter().map(Value::identity).collect();
-    let mut out = Vec::with_capacity(8 + identities.len().saturating_mul(16));
-    bincode::serialize_into(&mut out, &identities).expect("a typed scope has a fixed serialization");
-    out
+/// The scope group's bytes: the scope columns' values in declared order. `None` for a type a total cannot group by.
+pub(crate) fn scope_bytes(values: &[Value]) -> Option<Vec<u8>> {
+    let parts = values.iter().map(scope_part).collect::<Option<Vec<_>>>()?;
+    Some(scope::encode(&parts))
+}
+
+/// The types [`crate::model::ColumnType::ordered`] admits, and null.
+fn scope_part(value: &Value) -> Option<scope::Part<'_>> {
+    Some(match value {
+        Value::Null => scope::Part::Null,
+        Value::Bool(value) => scope::Part::Bool(*value),
+        Value::Int64(value) => scope::Part::Int64(*value),
+        Value::Float64(value) => scope::Part::Float64(value.0.to_bits()),
+        Value::Utf8(text) => scope::Part::Utf8(text.as_bytes()),
+        Value::Binary(bytes) => scope::Part::Binary(bytes),
+        Value::Timestamp(micros) => scope::Part::Timestamp(*micros),
+        Value::Id(bytes) => scope::Part::Id(bytes),
+        Value::Vector(_) | Value::Point { .. } | Value::List(_) | Value::Struct(_) | Value::Decimal { .. } | Value::Geometry(_) => return None,
+    })
 }
 
 fn int(value: u64) -> Option<Value> { Some(Value::Int64(i64::try_from(value).ok()?)) }
@@ -454,34 +461,36 @@ mod tests {
     }
 
     #[test]
-    fn scope_identity_reflects_typed_equality_at_every_depth() {
-        let samples = [-0.0, 0.0, f64::INFINITY, f64::NEG_INFINITY, f64::NAN, f64::from_bits(0xfff0_0000_0000_0001)];
-        let scope = |x| [Value::List(vec![Value::Float64(crate::model::F64(x))])];
-        assert_eq!(scope_bytes(&[]), bincode::serialize(&Vec::<Value>::new()).unwrap());
-        let plain = [Value::Int64(7), Value::Utf8("abc".into()), Value::Bool(true)];
-        let plain_identities: Vec<_> = plain.iter().map(Value::identity).collect();
-        assert_eq!(scope_bytes(&plain), bincode::serialize(&plain_identities).unwrap());
-        for x in samples {
-            let values = scope(x);
-            let identities: Vec<_> = values.iter().map(Value::identity).collect();
-            assert_eq!(scope_bytes(&values), bincode::serialize(&identities).unwrap());
-            for y in samples {
-                assert_eq!(scope_bytes(&values) == scope_bytes(&scope(y)), values == scope(y));
+    fn scope_bytes_keep_the_stored_layout_and_reflect_typed_equality() {
+        let float = |x| Value::Float64(crate::model::F64(x));
+        let samples = [
+            Value::Null, Value::Bool(false), Value::Bool(true), Value::Int64(-1), Value::Int64(1), Value::Timestamp(1),
+            float(-0.0), float(0.0), float(f64::INFINITY), float(f64::NAN), float(f64::from_bits(0xfff0_0000_0000_0001)),
+            Value::Utf8("a".into()), Value::Binary(b"a".to_vec()), Value::Id(b"a".to_vec()), Value::Utf8(String::new()),
+        ];
+        assert_eq!(scope_bytes(&[]).unwrap(), bincode::serialize(&Vec::<Value>::new()).unwrap());
+        for x in &samples {
+            for y in &samples {
+                let pair = [x.clone(), y.clone()];
+                let identities: Vec<_> = pair.iter().map(Value::identity).collect();
+                assert_eq!(scope_bytes(&pair).unwrap(), bincode::serialize(&identities).unwrap());
+                assert_eq!(scope_bytes(&pair[..1]) == scope_bytes(&pair[1..]), x == y);
             }
         }
+        assert!(scope_bytes(&[Value::Int64(1), Value::List(vec![Value::Int64(1)])]).is_none(), "no total groups by a list");
     }
 
     #[test]
     fn each_scope_group_is_its_own_bound() {
         let def = TotalBound::new(String::new(), 3, vec!["label".into()]);
         let mut row = row(BOUND_PLACE, b"r".to_vec(), vec![("label", Value::Int64(1))]);
-        let one = BoundKey::of(&key().table, "by_label", &def, &row);
+        let one = BoundKey::of(&key().table, "by_label", &def, &row).unwrap();
         row.columns.insert("label".into(), Value::Int64(2));
-        assert_ne!(one.id(), BoundKey::of(&key().table, "by_label", &def, &row).id());
+        assert_ne!(one.id(), BoundKey::of(&key().table, "by_label", &def, &row).unwrap().id());
         let whole = TotalBound { scope: Vec::new(), ..def };
-        assert_eq!(BoundKey::of(&key().table, "by_label", &whole, &row).id(), {
+        assert_eq!(BoundKey::of(&key().table, "by_label", &whole, &row).unwrap().id(), {
             row.columns.insert("label".into(), Value::Int64(1));
-            BoundKey::of(&key().table, "by_label", &whole, &row).id()
+            BoundKey::of(&key().table, "by_label", &whole, &row).unwrap().id()
         }, "an empty scope is one bound over the whole total");
     }
 }

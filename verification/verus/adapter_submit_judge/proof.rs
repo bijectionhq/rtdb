@@ -16,6 +16,10 @@ mod fit;
 mod exposure;
 #[path = "../../../rust/crates/typed/src/judge/bounds/prefix.rs"]
 mod prefix;
+#[path = "../../../rust/crates/value/src/float_bits.rs"]
+pub mod float_bits;
+#[path = "../../../rust/crates/typed/src/bound/scope.rs"]
+mod scope;
 
 #[path = "../../../rust/crates/index/src/kept_total/coverage.rs"]
 mod coverage;
