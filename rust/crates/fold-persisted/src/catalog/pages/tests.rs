@@ -1028,6 +1028,29 @@ async fn catalog_install_and_walk_refuse_a_verified_top_from_another_space() {
     assert_eq!(error.code, crate::errors::CORRUPT_PAGE);
 }
 
+/// The publication cut is in the top page's name and not in its bytes, so one digest can stand at two cuts.
+#[tokio::test]
+async fn one_top_page_published_at_two_cuts_is_two_roots() {
+    let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+    let names = rtdb_keys::memory::object_name_key();
+    let cache = PageCache::new(MemoryBudget::new(1 << 20));
+    let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), names.clone(), Arc::clone(&cache));
+    let catalog = empty.step(Version(1), &CatalogEvent::BatchTouch { tables: vec![table()], at: Version(1) }).unwrap()
+        .step(Version(2), &flush(0, 1, 100)).unwrap()
+        .with_sealed_sketches(store.as_ref()).await.unwrap();
+    let deltas = [Lsn(13), Lsn(18)].map(|cut| catalog.write_delta(&empty, cut).unwrap());
+    let [first, second] = [deltas[0].root().unwrap(), deltas[1].root().unwrap()];
+    assert_eq!(first.digest, second.digest);
+    assert_ne!(first.name, second.name);
+    assert_ne!(root_key(&first, &names).unwrap(), root_key(&second, &names).unwrap());
+
+    for (key, bytes) in deltas[0].objects().unwrap() { put_unit(&store, &key, bytes).await; }
+    BoundedCatalog::install(first, store.clone(), names.clone(), Arc::clone(&cache), &crate::BaseHead).await.unwrap();
+    let cold = PageCache::new(MemoryBudget::new(0));
+    assert!(BoundedCatalog::install(second, store, names, cold, &crate::BaseHead).await.is_err(),
+        "the page stored at one cut does not answer for the other");
+}
+
 #[tokio::test]
 async fn one_top_page_is_named_apart_under_two_lineages_and_reached_only_under_its_own() {
     use futures::TryStreamExt as _;

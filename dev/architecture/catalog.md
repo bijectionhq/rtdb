@@ -121,6 +121,8 @@ The partition makes it possible to rename a child on a fork and regenerate the e
 
 A catalog page name carries a 62-bit ordinal under tag `10`.
 The tag `11` is reserved for the top page at a publication cut.
+The top page records the catalog's own position and not that cut, so one image published at two cuts has one digest and two names.
+Within a catalog space a root is therefore identified by its cut and digest together.
 The top page's local counter counts allocated names, so a full namespace has a legal count of 2^62.
 Moving a prepared delta advances that counter and every local child in the delta by the same amount.
 The move preserves earlier local references, foreign addresses and the order of every local dependency.
