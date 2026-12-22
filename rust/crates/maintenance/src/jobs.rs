@@ -337,6 +337,9 @@ impl JobReply {
             }
             (Self::Built(record), _) if record.cold_replacement().is_some() || record.cold_successor().is_some() =>
                 Err(malformed("Unexpected cold replacement or cold manifest successor")),
+            // The writer alone froze the log's tail, so it alone can count the tail's rows.
+            (Self::Built(record), _) if record.publication().tail.is_some() =>
+                Err(malformed("A worker published a tail of the log")),
             (Self::Built(_), _) => Ok(()),
         }
     }
@@ -641,6 +644,20 @@ use std::sync::Mutex;
         assert!(builder.stopped.load(std::sync::atomic::Ordering::SeqCst));
     }
 
+    #[test]
+    fn a_worker_publishes_no_tail_of_the_log() {
+        use rtdb_catalog::publish::Publication;
+        use rtdb_value::coord::{Lsn, Version};
+        let record = |tail| PublishRecord::fixture(&Publication {
+            table_oid: 1, base: Lsn(9), inputs: Vec::new(), tail, outputs: Vec::new(), drop_markers_below: None,
+            absorbs_erase: None, horizon: None,
+        }, Vec::new()).unwrap();
+        let request = request("tail");
+        assert!(JobReply::Built(record(None)).check_request(&request).is_ok());
+        let refused = JobReply::Built(record(Some((Version(4), Version(9))))).check_request(&request).unwrap_err();
+        assert_eq!(refused.code.name, "rtdb.jobs/malformed");
+    }
+
     #[tokio::test]
     async fn an_oversized_frame_is_refused_before_it_is_read() {
         let (mut db_writer, mut worker) = tokio::io::duplex(64);
@@ -673,7 +690,7 @@ use std::sync::Mutex;
 
     #[tokio::test]
     async fn a_cold_offload_request_and_reply_round_trip_over_the_job_connection() {
-        use rtdb_catalog::{ColdManifest, ColdRunEntry, publish::Publication, proto::publication};
+        use rtdb_catalog::{ColdManifest, ColdRunEntry, proto::publication};
         use rtdb_format::table_keys::TrieKey;
         use rtdb_value::{calendar::CivilDate, coord::{Lsn, Version}, object::PhysicalObjectName};
 
@@ -689,16 +706,6 @@ use std::sync::Mutex;
 
         let producer: PhysicalObjectName = "~objects/00000000000040008000000000000001/00".parse().unwrap();
         let input_name = PhysicalObjectName { sequence: 1, ..producer }.history_name();
-        let publication = PublishRecord::new(&Publication {
-            table_oid: 1,
-            base: Lsn(9),
-            inputs: vec![input_name],
-            tail: None,
-            outputs: Vec::new(),
-            drop_markers_below: None,
-            absorbs_erase: None,
-            horizon: None,
-        }, Vec::new()).unwrap();
         let trie_key = TrieKey::new(1, Some(CivilDate::from_epoch_day(10).unwrap()), Vec::new(), Version(5)).unwrap();
         let object = |sequence| publication::PhysicalObject {
             name: Some(PhysicalObjectName { sequence, ..producer }.history_name().into()),
@@ -723,7 +730,7 @@ use std::sync::Mutex;
                 ledgers: vec![publication::PlannedLedger { issuer: Some(vec![1; 16]), newest: None }],
             }),
         };
-        let expected = ColdOffloadRecord { publication: publication.with_cold_replacement(replacement).unwrap() };
+        let expected = ColdOffloadRecord { publication: PublishRecord::offload(1, Lsn(9), &[input_name], replacement).unwrap() };
         let mut wrong = cold_req.clone();
         wrong.root.digest = [3; 32];
         assert!(JobReply::ColdOffloaded(expected.clone()).check_request(&wrong).is_err());

@@ -19,6 +19,9 @@ pub enum Decision {
     InvalidErasureWitness(Version),
     InvalidErasurePosition { erase: Version, applying: Version, catalog: Version },
     ErasedSincePlan(Version),
+    /// The record's count of an input is not the count the catalog holds for it, or leaves out a row for a reason the
+    /// catalog knows not to apply.
+    Unaccounted { name: ObjectName, recorded: u64, read: u64 },
     TaintedInput { name: ObjectName, erase: Version },
     MarkerAboveFloor,
     FloorBeyondCut { floor: Version, at: Version },
@@ -47,6 +50,9 @@ impl PublicationRequest {
     }
 
     pub fn record(&self) -> &PublishRecord { &self.record }
+
+    /// The newest entry of each erase ledger the build applied.
+    pub fn planned(&self) -> &LedgerMark { &self.planned }
 
     pub fn witnessing_erase(self, erase: Version) -> Result<Self> {
         Ok(Self { record: self.record.witnessing_erase(erase)?, planned: self.planned })

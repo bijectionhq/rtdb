@@ -1,4 +1,4 @@
-use crate::account::{Accounted, Grants, Tally, Written, granted, settled};
+use crate::account::{Accounted, Grants, Tally, Written, closed, granted, kept_of_first, settled};
 use crate::coord::DatabaseId;
 use crate::decision_step::{Key, KeyAdvance, advance, before};
 use crate::fate_step::{all_closed, date_holds, end_of, CellsSeen};
@@ -60,7 +60,45 @@ pub fn a_retired_file_is_accounted_for<S>(
         None => None,
     };
     assert(kept matches Some(all) ==> settled(counted, reasons, held) && recorded == Some(counted.kept)
-        && all.sources_of() == Seq::<S>::empty().push(named));
+        && all.sources_of() == Seq::<S>::empty().push(named) && all.tallies_of() == Seq::<Tally>::empty().push(counted));
+}
+
+/// What the first `n` sources leave to the files: the `held` rows of each and those a split added, without those left out.
+pub open spec fn net(tallies: Seq<Tally>, held: Seq<u64>, n: int) -> int
+    decreases n,
+{
+    if n <= 0 {
+        0
+    } else {
+        let tally = tallies[n - 1];
+        net(tallies, held, n - 1) + held[n - 1] + tally.split - (tally.capped + tally.unowned + tally.overwritten
+            + tally.expired + tally.masked + tally.marked + tally.superseded)
+    }
+}
+
+pub proof fn the_net_is_what_was_kept(tallies: Seq<Tally>, grants: Seq<Grants>, held: Seq<u64>, n: int)
+    requires
+        0 <= n <= tallies.len(), grants.len() == tallies.len(), held.len() == tallies.len(),
+        forall|i: int| 0 <= i < tallies.len() ==> settled(#[trigger] tallies[i], grants[i], Some(held[i])),
+    ensures net(tallies, held, n) == kept_of_first(tallies, n),
+    decreases n,
+{
+    if n > 0 {
+        the_net_is_what_was_kept(tallies, grants, held, n - 1);
+        assert(settled(tallies[n - 1], grants[n - 1], Some(held[n - 1])));
+    }
+}
+
+/// The writer did not see the merge. It has the record, whose counts close, and the rows `held` that its own catalog
+/// records of each input. Where they agree, the files record exactly the rows it held, those a split added, and none of
+/// those left out. Which rows these are, and that a reason fits its row, no count says.
+pub proof fn what_the_catalog_held_is_in_the_files(tallies: Seq<Tally>, grants: Seq<Grants>, held: Seq<u64>, recorded: int)
+    requires
+        closed(tallies, recorded), grants.len() == tallies.len(), held.len() == tallies.len(),
+        forall|i: int| 0 <= i < tallies.len() ==> settled(#[trigger] tallies[i], grants[i], Some(held[i])),
+    ensures recorded == net(tallies, held, tallies.len() as int),
+{
+    the_net_is_what_was_kept(tallies, grants, held, tallies.len() as int);
 }
 
 /// The log may end below a flush only when the file records every frozen row.

@@ -1631,7 +1631,7 @@ mod tests {
         let batches = rtdb_fold_core::temporal::time_map::batches_table();
         let table_oid = head_state.durable().head().catalog().table_catalog().require_entry(&batches).unwrap().oid;
         let input = ObjectName { space: rtdb_value::object::ObjectSpace::from_bytes([3; 32]), seq: 0 };
-        let record = PublishRecord::new(
+        let record = PublishRecord::fixture(
             &Publication {
                 table_oid,
                 base: Lsn(1),

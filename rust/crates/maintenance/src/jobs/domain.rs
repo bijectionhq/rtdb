@@ -674,21 +674,8 @@ impl DomainJobs {
             manifest_key,
         ).await?;
         if cancellation.is_cancelled() { return Err(crate::closed()); }
-        let publication = PublishRecord::new(
-            &rtdb_catalog::publish::Publication {
-                table_oid: entry.oid,
-                base: rtdb_value::coord::Lsn(catalog.at().0),
-                inputs,
-                tail: None,
-                outputs: Vec::new(),
-                drop_markers_below: None,
-                absorbs_erase: None,
-                horizon: None,
-            },
-            Vec::new(),
-        )?;
         use rtdb_catalog::proto::publication;
-        let publication = publication.with_cold_replacement(publication::ColdReplacement {
+        let publication = PublishRecord::offload(entry.oid, rtdb_value::coord::Lsn(catalog.at().0), &inputs, publication::ColdReplacement {
             database: Some(request.database_id.to_vec()),
             schema: Some(table.schema.clone()), table: Some(table.table.clone()),
             root: Some(request.root.digest.to_vec()), through: Some(request.root.through),
@@ -1094,23 +1081,24 @@ mod tests {
         let left = metadata.write_leaf(&pages[0])?;
         let right = metadata.write_leaf(&pages[1])?;
         metadata.write_iid_branch([Some(left), Some(right), None, None])?;
-        let (metadata, _) = metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS)?;
+        let metadata = metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS)?;
         let name = |sequence| PhysicalObjectName { database_id: database, sequence }.history_name();
         let unit = |name| -> Result<_> { Ok(UnitName::new(ObjectKey::new(published_object_key(name)?)?)?) };
         let object = |name: ObjectName, stored: StoredUnit| publication::PhysicalObject {
             name: Some(name.into()), sha256: Some(stored.sha256.to_vec()), length: Some(stored.length), ..Default::default()
         };
         let flush = async |catalog: BoundedCatalog, sequence: u64, tail: (Version, Version),
-            pages: &[arrow_array::RecordBatch], metadata: MetadataFile| -> Result<(BoundedCatalog, [u8; 32])> {
+            pages: &[arrow_array::RecordBatch], (metadata, counts): (MetadataFile, rtdb_format::trie::proto::TrieMetadata)| -> Result<(BoundedCatalog, [u8; 32])> {
             let data = write_file(pages[0].schema_ref(), pages)?;
             let metadata = metadata.with_page_directory(&PageDirectory::capture_bytes(&data, &memory)?)?.write()?;
             let data = store.put_unit(&unit(name(sequence))?, &ARROW_FILE, data.into()).await?;
             let meta = store.put_unit(&unit(name(sequence + 1))?, &rtdb_layout::FIXED, metadata.into()).await?;
             let file = publication::File {
                 data: Some(object(name(sequence), data)), metadata: Some(object(name(sequence + 1), meta)),
-                trie_key: Some(TrieKey::l0(tail.1)?.to_string()), ..Default::default()
+                trie_key: Some(TrieKey::l0(tail.1)?.to_string()),
+                summary: Some(publication::Summary { metadata: Some(counts), ..Default::default() }), ..Default::default()
             };
-            let record = PublishRecord::new(&Publication {
+            let record = PublishRecord::fixture(&Publication {
                 table_oid: entry.oid, base: Lsn(tail.1.0), inputs: Vec::new(), tail: Some(tail),
                 outputs: vec![ObjectRef::try_from(&file)?], drop_markers_below: None, absorbs_erase: None, horizon: None,
             }, vec![file])?;
@@ -1127,7 +1115,7 @@ mod tests {
             let pages = [build_event_batch(&positioned, Some(fields), None)?];
             let mut metadata = MetadataBuilder::new(false, true, seed);
             metadata.write_leaf(&pages[0])?;
-            let (metadata, _) = metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS)?;
+            let metadata = metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS)?;
             (catalog, _) = flush(catalog, 3, (Version(1), Version(3)), &pages, metadata).await?;
             inputs.push(name(3));
         }
@@ -1249,7 +1237,7 @@ mod tests {
             let evidence = evidence.finish()?;
             let mut metadata = MetadataBuilder::new(false, true, seed);
             metadata.write_leaf(&page)?;
-            let (metadata, _) = metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS)?;
+            let (metadata, counts) = metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS)?;
             let sequence = n * 10;
             let data = write_file(page.schema_ref(), &[page.clone()])?;
             let metadata = metadata.with_page_directory(&PageDirectory::capture_bytes(&data, &memory)?)?.write()?;
@@ -1263,10 +1251,11 @@ mod tests {
             };
             let file = publication::File {
                 data: Some(object(name(sequence), data)), metadata: Some(object(name(sequence + 1), meta)),
-                trie_key: Some(TrieKey::l0(Version(n))?.to_string()), unit_filter: Some(evidence.filter),
+                trie_key: Some(TrieKey::l0(Version(n))?.to_string()),
+                summary: Some(publication::Summary { metadata: Some(counts), ..Default::default() }), unit_filter: Some(evidence.filter),
                 unit_count: unit_set.as_ref().map(|_| evidence.set.len() as u64), unit_set, ..Default::default()
             };
-            let record = PublishRecord::new(&Publication {
+            let record = PublishRecord::fixture(&Publication {
                 table_oid: entry.oid, base: Lsn(n), inputs: Vec::new(), tail: Some((Version(n - 1), Version(n))),
                 outputs: vec![ObjectRef::try_from(&file)?], drop_markers_below: None, absorbs_erase: None, horizon: None,
             }, vec![file])?;
@@ -1477,7 +1466,7 @@ mod tests {
             rtdb_keys::memory::object_name_key(),
             PageCache::new(Arc::clone(&memory)),
         );
-        let flush_pub = PublishRecord::new(&Publication {
+        let flush_pub = PublishRecord::fixture(&Publication {
             table_oid: oid,
             base: Lsn(0),
             inputs: Vec::new(),

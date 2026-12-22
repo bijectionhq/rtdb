@@ -1,11 +1,11 @@
-use rtdb_catalog::{Admission, PublishRecord, proto::publication};
+use rtdb_catalog::{Admission, PublishRecord, Rewrite, proto::publication, recorded_rows};
 use rtdb_format::catalog::entry::TableEntry;
 use rtdb_format::DataFormat;
 use rtdb_format::table_keys::TrieKey;
 use rtdb_layout::{FIXED, Paging};
 use rtdb_format::ipc::pages::ARROW_FILE;
 use rtdb_format::parquet::PARQUET_FILE;
-use {rtdb_value::error::Result, rtdb_value::object::ObjectRef, rtdb_catalog::publish::Publication};
+use rtdb_value::error::Result;
 use tokio_util::sync::CancellationToken;
 use std::{collections::BTreeSet, sync::Arc};
 use bytes::Bytes;
@@ -28,14 +28,6 @@ fn unaccounted_inputs(job: &CompactionJob, message: String) -> rtdb_value::error
         Ok(files) => UnaccountedFile::refuse(message, &files),
         Err(error) => error,
     }
-}
-
-/// The rows that `files` record that they hold, or `None` if one records no count.
-pub fn recorded_rows(files: &[publication::File]) -> Option<u64> {
-    files.iter().try_fold(0u64, |sum, file| {
-        let rows = file.summary.as_ref()?.metadata.as_ref()?.row_count?;
-        sum.checked_add(u64::try_from(rows).ok()?)
-    })
 }
 
 impl SegmentCompactor {
@@ -152,17 +144,13 @@ impl SegmentCompactor {
         {
             self.carry_sections(job, &mut files, (&written, primary), &names, cancellation).await?;
         }
-        let publication = Publication {
+        let record = PublishRecord::rewrite(kept, Rewrite {
             table_oid: entry.oid,
             base: rtdb_value::coord::Lsn(job.base.0),
-            inputs: kept.into_sources(),
-            tail: None,
-            outputs: files.iter().cloned().map(ObjectRef::try_from).collect::<Result<_>>()?,
-            drop_markers_below: None,
             absorbs_erase: job.absorbs_erase,
             horizon: job.horizon,
-        };
-        let record = PublishRecord::new(&publication, files)?;
+            retry_floor: job.retry_floor,
+        }, files)?;
         if job.certifies_pruning { record.certify_pruning() } else { Ok(record) }
     }
 

@@ -1689,7 +1689,7 @@ fn record(inputs: u64, absorbs_erase: Option<Version>) -> Box<PublishRecord> {
         drop_markers_below: None,
         absorbs_erase, horizon: None,
     };
-    Box::new(PublishRecord::new(&publication, Vec::new()).unwrap())
+    Box::new(PublishRecord::fixture(&publication, Vec::new()).unwrap())
 }
 
 fn offer(waiting: &mut Waiting<PublicationRequest>, record: Box<PublishRecord>, deadline: Option<Timestamp>) {
@@ -1938,7 +1938,7 @@ fn the_erasure_rewrite_with_the_earlier_deadline_is_admitted_first_whatever_the_
 fn a_horizon_rewrite_is_admitted_after_a_compaction() {
     let mut waiting = Waiting::default();
     let expired = Publication { horizon: Some(Timestamp(5)), ..record(1, None).publication().clone() };
-    offer(&mut waiting, Box::new(PublishRecord::new(&expired, Vec::new()).unwrap()), None);
+    offer(&mut waiting, Box::new(PublishRecord::fixture(&expired, Vec::new()).unwrap()), None);
     offer(&mut waiting, record(2, None), None);
     let classes = waiting.drain().into_iter().map(|(class, ..)| class).collect::<Vec<_>>();
     assert_eq!(classes, [DerivedClass::Compaction, DerivedClass::Horizon]);
@@ -1950,7 +1950,7 @@ fn an_indexed_tables_cap_rewrite_is_admitted_after_erasures_and_before_compactio
     offer_rewrite(&mut waiting, record(1, None), None, Some(CapRewrite::Unindexed));
     offer(&mut waiting, record(2, None), None);
     let expired = Publication { horizon: Some(Timestamp(5)), ..record(1, None).publication().clone() };
-    offer(&mut waiting, Box::new(PublishRecord::new(&expired, Vec::new()).unwrap()), None);
+    offer(&mut waiting, Box::new(PublishRecord::fixture(&expired, Vec::new()).unwrap()), None);
     offer_rewrite(&mut waiting, record(1, None), None, Some(CapRewrite::Indexed));
     offer(&mut waiting, record(0, Some(Version(1))), Some(Timestamp(10)));
     let classes = waiting.drain().into_iter().map(|(class, ..)| class).collect::<Vec<_>>();

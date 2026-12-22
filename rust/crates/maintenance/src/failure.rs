@@ -1,4 +1,6 @@
 use std::io::Write;
+use rtdb_catalog::PublishRecord;
+use rtdb_fold_persisted::catalog::BoundedCatalog;
 use rtdb_format::table_keys::TrieKey;
 use rtdb_blob::key::ObjectKey;
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::TableRef, object::{ObjectName, PhysicalObjectName, published_object_key}};
@@ -78,6 +80,19 @@ impl UnaccountedFile {
         match serde_json::to_value(files) {
             Ok(files) => Anomaly::from_code(crate::errors::UNACCOUNTED, message).with_context(Self::CONTEXT, files),
             Err(error) => crate::invalid(error),
+        }
+    }
+
+    /// The writer's refusal of `record`: its catalog holds `recorded` rows for the file `name`, or knows of no reason for a
+    /// row that the record leaves out of the `read` rows.
+    pub fn refuse_record(catalog: &BoundedCatalog, record: &PublishRecord, name: ObjectName, recorded: u64, read: u64) -> Anomaly {
+        let trie = catalog.live_descriptor(record, &name).and_then(|file| file.trie_key.as_deref()?.parse::<TrieKey>().ok());
+        let Some(trie) = trie else { return crate::invalid(format!("A refused record rewrites {name:?}, which is not live")) };
+        match Self::new(name, &trie, Some(recorded), Some(read)) {
+            Ok(file) => Self::refuse(format!("The record of a rewrite accounts for {read} rows of {trie}, and the catalog holds {recorded}, \
+                or the record leaves out a row for a reason the catalog does not know: {:?}", record.rewritten()
+                .find(|(input, _)| *input == name).map(|(_, tally)| *tally)), &[file]),
+            Err(error) => error,
         }
     }
 

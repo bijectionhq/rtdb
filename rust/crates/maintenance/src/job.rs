@@ -1121,7 +1121,7 @@ pub(crate) mod tests {
                         tail: Some((flushed, Version(flushed.0 + 1))), outputs: vec![ObjectRef::try_from(&file).unwrap()],
                         drop_markers_below: None, absorbs_erase: None, horizon: None,
                     };
-                    let record = PublishRecord::new(&publication, vec![file]).unwrap();
+                    let record = PublishRecord::fixture(&publication, vec![file]).unwrap();
                     catalog = catalog.step(Version(version), &CatalogEvent::Publish(record)).unwrap();
                     version += 1;
                     if erase_after_first && index == 0 {
@@ -1242,7 +1242,7 @@ pub(crate) mod tests {
                 tail: Some((flushed, Version(flushed.0 + 1))), outputs: vec![ObjectRef::try_from(&file).unwrap()],
                 drop_markers_below: None, absorbs_erase: None, horizon: None,
             };
-            let record = PublishRecord::new(&publication, vec![file]).unwrap();
+            let record = PublishRecord::fixture(&publication, vec![file]).unwrap();
             catalog = catalog.step(Version(index as u64 + 2), &CatalogEvent::Publish(record)).unwrap();
         }
 

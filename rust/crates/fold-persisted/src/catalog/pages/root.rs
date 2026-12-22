@@ -919,7 +919,7 @@ mod audit_catalog_tests {
             dir_commitment: Some(dir_commitment.to_vec()),
             ..Default::default()
         };
-        let pub_record = PublishRecord::new(
+        let pub_record = PublishRecord::fixture(
             &Publication {
                 table_oid: 1,
                 base: Lsn(0),

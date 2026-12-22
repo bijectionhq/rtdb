@@ -19,7 +19,8 @@ use logkeeper_contract::effects::{Monotonic, run_offloaded};
 use tokio_util::sync::CancellationToken;
 
 use crate::{CompactionJob, RecencyMode, SnapshotSource, UnaccountedFile};
-use crate::compact::{account::{Accounted, Grants, Tally}, key::same_time_key, step::{Fate, MergeStep, needs_same_time_resolution, resolve_same_time}};
+use rtdb_catalog::account::{Accounted, Grants, Tally};
+use crate::compact::{key::same_time_key, step::{Fate, MergeStep, needs_same_time_resolution, resolve_same_time}};
 pub use crate::compact::route::{RecencyPartition, recency_partition};
 pub(crate) use input_io::{PrimaryData, RETAINED_INPUT_METADATA_BYTES, open_metadata, primary_data_budget};
 use input_io::{InputMetadata, InputSegment, decoded_bound};
@@ -185,7 +186,7 @@ struct RetainedPages {
     bytes: usize,
 }
 
-/// The outputs of a merge, and the account of the rows of every input file ([`crate::compact::account`]).
+/// The outputs of a merge, and the account of the rows of every input file ([`rtdb_catalog::account`]).
 pub(crate) struct Merged {
     pub(crate) outputs: Vec<MergeOutput>,
     pub(crate) accounted: Accounted<rtdb_value::object::ObjectName>,

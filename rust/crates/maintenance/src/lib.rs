@@ -33,7 +33,6 @@ pub use job::{
     cap_rewrite, plan_compaction_jobs,
     plan_fork_cap_jobs, plan_mask_jobs, plan_purge_jobs, plan_receipt_reclamation_jobs,
 };
-pub use key_tables::recorded_rows;
 pub use merge::{merge_instant_series, MergeConfig, RecencyPartition, SegmentCompactor, recency_partition};
 
 /// Where a maintenance task reads its database: the newest partition each time it asks, or one fixed root.

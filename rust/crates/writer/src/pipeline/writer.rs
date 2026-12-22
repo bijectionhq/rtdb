@@ -1407,7 +1407,7 @@ impl WriterHandle {
         let cancellation = CancellationToken::new();
         for request in jobs.compaction_requests(database, root).await? {
             if let Some(record) = jobs.build(&request, &cancellation).await.inspect_err(|error| jobs.note_refusal(&request, error))? {
-                self.accept_job(request, JobReply::Built(record)).await?;
+                self.accept_job(request.clone(), JobReply::Built(record)).await.inspect_err(|error| jobs.note_refusal(&request, error))?;
             }
         }
         self.retained_root(None).await?;

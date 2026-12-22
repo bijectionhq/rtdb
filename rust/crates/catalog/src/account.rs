@@ -4,12 +4,17 @@
 //! reason only, and the job names those reasons before it reads a row ([`Grants`]). The merge counts each row it reads and
 //! each it leaves out, by reason ([`Tally`]). [`Accounted::settle`] takes one input's count,
 //! [`Accounted::written`] asks that every input was counted and the outputs hold as many rows as were kept, and
-//! [`Written::recorded`] that the stored files record them. The publication takes the inputs it retires from [`KeptRows`],
-//! which only that chain makes. A row lost for no reason, a page not read and an input not counted each end the chain, and
-//! the inputs then stay live. A flush is a rewrite of the log's tail that no reason excuses ([`Written::of_flush`]).
+//! [`Written::recorded`] that the stored files record them. The publication takes the inputs it retires, and their counts,
+//! from [`KeptRows`], which only that chain makes. A row lost for no reason, a page not read and an input not counted
+//! each end the chain, and the inputs then stay live. A flush is a rewrite of the log's tail that no reason excuses ([`Written::of_flush`]).
 //!
 //! The count a file records is of the whole file, so a job reads the whole of each input: its partition is that of its
 //! inputs, never a part of it. A job over a part would be refused, falsely.
+//!
+//! The counts go into the record ([`crate::PublishRecord`]), because the process that wrote the files is often not the one
+//! that orders the record. The record exists only when its counts close ([`closes`]), and the catalog compares each
+//! source with the rows its own entry records and the reasons it knows of ([`agrees`]). These are numbers. A wrong row in
+//! the place of a right one, or a row left out under a reason that was granted but does not fit it, passes both.
 //!
 //! `RTDB.Repr.Account` says what the counts give. `verification/verus/compaction_step` mounts this file.
 
@@ -63,6 +68,7 @@ pub struct Grants {
 pub struct Accounted<S> {
     database: DatabaseId,
     sources: Vec<S>,
+    tallies: Vec<Tally>,
     kept: u64,
 }
 
@@ -71,6 +77,7 @@ pub struct Accounted<S> {
 pub struct Written<S> {
     database: DatabaseId,
     sources: Vec<S>,
+    tallies: Vec<Tally>,
     rows: u64,
 }
 
@@ -79,6 +86,7 @@ pub struct Written<S> {
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub struct KeptRows<S> {
     sources: Vec<S>,
+    tallies: Vec<Tally>,
 }
 
 #[cfg(verus_keep_ghost)]
@@ -102,32 +110,137 @@ pub open spec fn granted(tally: Tally, grants: Grants) -> bool {
     &&& tally.superseded > 0 ==> grants.horizon
 }
 
+/// The counts of one source close.
+pub open spec fn whole(tally: Tally) -> bool {
+    balanced(tally.read as int, tally.split as int, tally.kept as int, tally.capped as int, tally.unowned as int,
+        tally.overwritten as int, tally.expired as int, tally.masked as int, tally.marked as int, tally.superseded as int)
+}
+
 pub open spec fn settled(tally: Tally, grants: Grants, held: Option<u64>) -> bool {
     &&& granted(tally, grants)
     &&& held is Some ==> held->0 == tally.read
-    &&& balanced(tally.read as int, tally.split as int, tally.kept as int, tally.capped as int, tally.unowned as int,
-        tally.overwritten as int, tally.expired as int, tally.masked as int, tally.marked as int, tally.superseded as int)
+    &&& whole(tally)
+}
+
+/// The rows kept of the first `n` sources.
+pub open spec fn kept_of_first(tallies: Seq<Tally>, n: int) -> int
+    decreases n,
+{
+    if n <= 0 { 0 } else { kept_of_first(tallies, n - 1) + tallies[n - 1].kept }
+}
+
+/// The counts of every source close, and the files record every row kept.
+pub open spec fn closed(tallies: Seq<Tally>, recorded: int) -> bool {
+    &&& forall|i: int| 0 <= i < tallies.len() ==> whole(#[trigger] tallies[i])
+    &&& kept_of_first(tallies, tallies.len() as int) == recorded
+}
+
+pub proof fn more_sources_keep_no_fewer(tallies: Seq<Tally>, few: int, many: int)
+    requires 0 <= few <= many <= tallies.len(),
+    ensures kept_of_first(tallies, few) <= kept_of_first(tallies, many),
+    decreases many - few,
+{
+    if few < many { more_sources_keep_no_fewer(tallies, few, many - 1); }
 }
 
 impl<S> Accounted<S> {
     pub closed spec fn owner(self) -> DatabaseId { self.database }
     pub closed spec fn sources_of(self) -> Seq<S> { self.sources@ }
+    pub closed spec fn tallies_of(self) -> Seq<Tally> { self.tallies@ }
     pub closed spec fn kept_of(self) -> int { self.kept as int }
 }
 
 impl<S> Written<S> {
     pub closed spec fn owner(self) -> DatabaseId { self.database }
     pub closed spec fn sources_of(self) -> Seq<S> { self.sources@ }
+    pub closed spec fn tallies_of(self) -> Seq<Tally> { self.tallies@ }
     pub closed spec fn rows_of(self) -> int { self.rows as int }
 }
 
 impl<S> KeptRows<S> {
     pub closed spec fn sources_of(self) -> Seq<S> { self.sources@ }
+    pub closed spec fn tallies_of(self) -> Seq<Tally> { self.tallies@ }
 }
 
+}
+
+/// Whether the counts of one source close.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == whole(*tally)))]
+fn adds_up(tally: &Tally) -> bool {
+    let met = tally.read as u128 + tally.split as u128;
+    let left = tally.capped as u128 + tally.unowned as u128 + tally.overwritten as u128 + tally.expired as u128
+        + tally.masked as u128 + tally.marked as u128 + tally.superseded as u128;
+    met == tally.kept as u128 + left
+}
+
+/// Whether a source that records `held` rows, where it records a count, is accounted for by `tally` under `grants`. The
+/// rewrite asks this before it publishes, and the catalog asks it again of the record.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == settled(*tally, *grants, held)))]
+pub fn agrees(tally: &Tally, grants: &Grants, held: Option<u64>) -> bool {
+    let read = match held { Some(rows) => rows == tally.read, None => true };
+    let allowed = (tally.capped == 0 || grants.cap)
+        && (tally.unowned == 0 || grants.cells)
+        && ((tally.overwritten == 0 && tally.split == 0) || grants.level_zero)
+        && (tally.expired == 0 || grants.retry_floor)
+        && (tally.masked == 0 || grants.mask)
+        && (tally.marked == 0 || grants.marker)
+        && (tally.superseded == 0 || grants.horizon);
+    read && allowed && adds_up(tally)
+}
+
+/// Whether the counts of every source close and the `recorded` rows of the files are all that was kept of them.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == closed(tallies@, recorded as int)))]
+pub fn closes(tallies: &[Tally], recorded: u64) -> bool {
+    let mut kept: u64 = 0;
+    let mut i: usize = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= tallies@.len(), kept == kept_of_first(tallies@, i as int),
+            forall|j: int| 0 <= j < i ==> whole(#[trigger] tallies@[j]),
+        decreases tallies@.len() - i,
+    ))]
+    while i < tallies.len() {
+        if !adds_up(&tallies[i]) { return false; }
+        #[cfg(verus_keep_ghost)]
+        proof! { more_sources_keep_no_fewer(tallies@, i + 1, tallies@.len() as int); }
+        match kept.checked_add(tallies[i].kept) {
+            Some(more) => kept = more,
+            None => return false,
+        }
+        i += 1;
+    }
+    kept == recorded
 }
 
 impl Grants {
+    /// No row may be left out.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        !out.cap, !out.cells, !out.level_zero, !out.retry_floor, !out.mask, !out.marker, !out.horizon,
+    ))]
+    pub fn none() -> Grants {
+        Grants { cap: false, cells: false, level_zero: false, retry_floor: false, mask: false, marker: false, horizon: false }
+    }
+
+    /// Every reason is open.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.cap, out.cells, out.level_zero, out.retry_floor, out.mask, out.marker, out.horizon,
+    ))]
+    pub fn every() -> Grants {
+        Grants { cap: true, cells: true, level_zero: true, retry_floor: true, mask: true, marker: true, horizon: true }
+    }
+
+    /// The reasons that both grant.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        forall|tally: Tally| #[trigger] granted(tally, out) <==> granted(tally, self) && granted(tally, other),
+    ))]
+    pub fn and(self, other: Grants) -> Grants {
+        Grants {
+            cap: self.cap && other.cap, cells: self.cells && other.cells, level_zero: self.level_zero && other.level_zero,
+            retry_floor: self.retry_floor && other.retry_floor, mask: self.mask && other.mask,
+            marker: self.marker && other.marker, horizon: self.horizon && other.horizon,
+        }
+    }
+
     /// What a rewrite of `rtdb$receipts` may do. A receipt is the evidence that its key was decided. An erase redacts it in
     /// place and never drops it, so neither the mask nor a marker excuses a missing one.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -145,9 +258,10 @@ impl Grants {
 impl<S> Accounted<S> {
     /// The account of no source of `database`.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out.owner() == database, out.sources_of() == Seq::<S>::empty(), out.kept_of() == 0,
+        out.owner() == database, out.sources_of() == Seq::<S>::empty(),
+        out.tallies_of() == Seq::<Tally>::empty(), out.kept_of() == 0,
     ))]
-    pub fn none(database: DatabaseId) -> Self { Accounted { database, sources: Vec::new(), kept: 0 } }
+    pub fn none(database: DatabaseId) -> Self { Accounted { database, sources: Vec::new(), tallies: Vec::new(), kept: 0 } }
 
     /// The rows kept so far.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.kept_of()))]
@@ -157,28 +271,20 @@ impl<S> Accounted<S> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         match out {
             Some(next) => settled(tally, grants, held) && next.owner() == self.owner()
-                && next.sources_of() == self.sources_of().push(source) && next.kept_of() == self.kept_of() + tally.kept,
+                && next.sources_of() == self.sources_of().push(source) && next.tallies_of() == self.tallies_of().push(tally)
+                && next.kept_of() == self.kept_of() + tally.kept,
             None => !settled(tally, grants, held) || self.kept_of() + tally.kept > u64::MAX,
         },
     ))]
     pub fn settle(self, source: S, tally: Tally, grants: Grants, held: Option<u64>) -> Option<Self> {
-        let whole = match held { Some(rows) => rows == tally.read, None => true };
-        let allowed = (tally.capped == 0 || grants.cap)
-            && (tally.unowned == 0 || grants.cells)
-            && ((tally.overwritten == 0 && tally.split == 0) || grants.level_zero)
-            && (tally.expired == 0 || grants.retry_floor)
-            && (tally.masked == 0 || grants.mask)
-            && (tally.marked == 0 || grants.marker)
-            && (tally.superseded == 0 || grants.horizon);
-        let met = tally.read as u128 + tally.split as u128;
-        let left = tally.capped as u128 + tally.unowned as u128 + tally.overwritten as u128 + tally.expired as u128
-            + tally.masked as u128 + tally.marked as u128 + tally.superseded as u128;
-        if !whole || !allowed || met != tally.kept as u128 + left { return None; }
+        if !agrees(&tally, &grants, held) { return None; }
         match self.kept.checked_add(tally.kept) {
             Some(kept) => {
                 let mut sources = self.sources;
                 sources.push(source);
-                Some(Accounted { database: self.database, sources, kept })
+                let mut tallies = self.tallies;
+                tallies.push(tally);
+                Some(Accounted { database: self.database, sources, tallies, kept })
             }
             None => None,
         }
@@ -189,11 +295,11 @@ impl<S> Accounted<S> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out.is_some() == (self.sources_of().len() == sources && self.kept_of() == rows),
         out matches Some(next) ==> next.owner() == self.owner() && next.sources_of() == self.sources_of()
-            && next.rows_of() == rows,
+            && next.tallies_of() == self.tallies_of() && next.rows_of() == rows,
     ))]
     pub fn written(self, sources: usize, rows: u64) -> Option<Written<S>> {
         if self.sources.len() != sources || self.kept != rows { return None; }
-        Some(Written { database: self.database, sources: self.sources, rows })
+        Some(Written { database: self.database, sources: self.sources, tallies: self.tallies, rows })
     }
 }
 
@@ -210,10 +316,7 @@ impl<S> Written<S> {
             read: rows, split: 0, kept: rows, capped: 0, unowned: 0, overwritten: 0, expired: 0, masked: 0, marked: 0,
             superseded: 0,
         };
-        let nothing = Grants {
-            cap: false, cells: false, level_zero: false, retry_floor: false, mask: false, marker: false, horizon: false,
-        };
-        match Accounted::none(database).settle(source, tally, nothing, Some(frozen)) {
+        match Accounted::none(database).settle(source, tally, Grants::none(), Some(frozen)) {
             Some(accounted) => accounted.written(1, rows),
             None => None,
         }
@@ -223,20 +326,20 @@ impl<S> Written<S> {
     /// `claimed` is the database that the store's upload claims name, if it makes claims.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out.is_some() == (recorded == Some(self.rows_of() as u64) && (claimed is None || claimed == Some(self.owner()))),
-        out matches Some(kept) ==> kept.sources_of() == self.sources_of(),
+        out matches Some(kept) ==> kept.sources_of() == self.sources_of() && kept.tallies_of() == self.tallies_of(),
     ))]
     pub fn recorded(self, recorded: Option<u64>, claimed: Option<DatabaseId>) -> Option<KeptRows<S>> {
         let whole = match recorded { Some(rows) => rows == self.rows, None => false };
         let own = match claimed { Some(database) => database.same(self.database), None => true };
         if !whole || !own { return None; }
-        Some(KeptRows { sources: self.sources })
+        Some(KeptRows { sources: self.sources, tallies: self.tallies })
     }
 }
 
 impl<S> KeptRows<S> {
-    /// The sources that the publication may retire.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.sources_of()))]
-    pub fn into_sources(self) -> Vec<S> { self.sources }
+    /// The sources that the publication may retire, and what became of the rows of each, in the same order.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.0@ == self.sources_of(), out.1@ == self.tallies_of()))]
+    pub(crate) fn into_parts(self) -> (Vec<S>, Vec<Tally>) { (self.sources, self.tallies) }
 }
 
 #[cfg(test)]
@@ -272,7 +375,7 @@ mod tests {
 
     #[test]
     fn an_erase_excuses_no_missing_receipt() {
-        let every = Grants { cap: true, cells: true, level_zero: true, retry_floor: true, mask: true, marker: true, horizon: true };
+        let every = Grants::every();
         for tally in [Tally { masked: 1, ..Tally::default() }, Tally { marked: 1, ..Tally::default() }] {
             let tally = Tally { read: 3, kept: 2, ..tally };
             assert!(none().settle(1, tally, every, Some(3)).is_some());
@@ -285,7 +388,7 @@ mod tests {
     #[test]
     fn a_lost_row_a_page_not_read_and_an_input_not_counted_are_refused() {
         let whole = Tally { read: 3, kept: 3, ..Tally::default() };
-        let every = Grants { cap: true, cells: true, level_zero: true, retry_floor: true, mask: true, marker: true, horizon: true };
+        let every = Grants::every();
         assert_eq!(none().settle(1, Tally { kept: 2, ..whole }, every, Some(3)), None, "a row lost for no reason");
         assert_eq!(none().settle(1, whole, every, Some(4)), None, "a page not read");
         let one = none().settle(1, whole, Grants::default(), Some(3)).unwrap();
@@ -296,13 +399,33 @@ mod tests {
         assert_eq!(written().recorded(Some(2), Some(OWN)), None, "a row written and not recorded");
         assert_eq!(written().recorded(None, Some(OWN)), None, "a file without a count");
         assert_eq!(written().recorded(Some(3), Some(DatabaseId([2; 16]))), None, "another database's objects");
-        assert_eq!(written().recorded(Some(3), Some(OWN)).unwrap().into_sources(), [1]);
+        assert_eq!(written().recorded(Some(3), Some(OWN)).unwrap().into_parts().0, [1]);
+    }
+
+    #[test]
+    fn a_record_closes_only_when_each_source_does_and_the_files_record_what_was_kept() {
+        let whole = Tally { read: 5, split: 1, kept: 3, superseded: 2, expired: 1, ..Tally::default() };
+        assert!(closes(&[whole, whole], 6));
+        assert!(!closes(&[whole, whole], 5), "a kept row no file records");
+        assert!(!closes(&[whole, Tally { superseded: 1, ..whole }], 6), "a row with no fate");
+        assert!(!closes(&[Tally { read: 6, ..whole }, Tally { read: 4, ..whole }], 6), "one source cannot pay for another");
+        assert!(closes(&[], 0) && !closes(&[], 1));
+        let huge = Tally { read: u64::MAX, kept: u64::MAX, ..Tally::default() };
+        assert!(!closes(&[huge, huge], u64::MAX - 1), "a sum past the range");
+    }
+
+    #[test]
+    fn a_catalog_compares_its_own_count_and_its_own_reasons() {
+        let tally = Tally { read: 5, kept: 3, capped: 2, ..Tally::default() };
+        assert!(agrees(&tally, &Grants::every(), Some(5)));
+        assert!(!agrees(&tally, &Grants::every(), Some(6)));
+        assert!(!agrees(&tally, &Grants::every().and(Grants { cap: false, ..Grants::every() }), Some(5)));
     }
 
     #[test]
     fn a_flush_leaves_out_no_row() {
         assert_eq!(Written::of_flush(OWN, (2u64, 5u64), 4, 3), None);
         let kept = Written::of_flush(OWN, (2u64, 5u64), 4, 4).unwrap().recorded(Some(4), None).unwrap();
-        assert_eq!(kept.into_sources(), [(2, 5)]);
+        assert_eq!(kept.into_parts().0, [(2, 5)]);
     }
 }

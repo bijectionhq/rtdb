@@ -439,7 +439,7 @@ impl TableTries {
                     meta: file.meta().clone(), descriptor: Arc::clone(file.descriptor()),
                     metadata_followed: false,
                     first: life.first, admitted, source_catalog: life.source_catalog, producer: life.producer,
-                    capped_at: if life.producer == own { admitted } else { file.through() },
+                    capped_at: life.capped_at(own, file),
                     serving_cells: leaf.masks.get(name).and_then(|mask| mask.owned.clone()),
                     tainted: last_erase.is_some_and(|erase| admitted < erase),
                 }
@@ -680,6 +680,22 @@ impl BoundedCatalog {
             return Decision::HorizonInputMissing(name).into();
         }
         decision.into()
+    }
+
+    /// [`TableCat::unaccounted`] of `record`'s table, under the reasons `others` gives for it.
+    pub(crate) fn unaccounted(
+        &self, record: &PublishRecord, others: impl Fn(&TableRef, Version) -> rtdb_catalog::account::Grants,
+    ) -> std::result::Result<Option<Decision>, CatalogRefusal> {
+        let table = self.published_table(record)?;
+        let cat = self.tables.table_cat(table, &self.store, &self.cache)?;
+        Ok(cat.unaccounted(self.root.database_id, record, |capped_at| others(table, capped_at)))
+    }
+
+    /// What this catalog records of the live file `name` of `record`'s table, as it was published.
+    pub fn live_descriptor(&self, record: &PublishRecord, name: &ObjectName) -> Option<Arc<publication::File>> {
+        let table = self.published_table(record).ok()?;
+        let cat = self.tables.table_cat(table, &self.store, &self.cache).ok()?;
+        cat.live_entry(name).map(|file| Arc::clone(file.descriptor()))
     }
 
     /// Folds `e` at `at`, the version of the record carrying it under the database's stream map: what the catalog then

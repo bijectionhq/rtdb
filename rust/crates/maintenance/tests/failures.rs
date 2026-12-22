@@ -46,7 +46,7 @@ fn flushed_catalog(store: &Arc<UnitStore>, tables: TableCatalog, file: publicati
     let flush = Publication { table_oid, base: rtdb_value::coord::Lsn(1), inputs: Vec::new(),
         tail: Some((Version(0), Version(1))), outputs: vec![ObjectRef::try_from(&file).unwrap()],
         drop_markers_below: None, absorbs_erase: None, horizon: None };
-    let record = PublishRecord::new(&flush, vec![file]).unwrap();
+    let record = PublishRecord::fixture(&flush, vec![file]).unwrap();
     catalog.step(Version(2), &CatalogEvent::Publish(record)).unwrap()
 }
 

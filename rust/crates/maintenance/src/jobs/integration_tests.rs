@@ -41,7 +41,7 @@ fn publish_files(mut catalog: BoundedCatalog, files: Vec<publication::File>) -> 
         let flushed = Version(index as u64);
         let publication = Publication { table_oid: catalog.table_catalog().entry(&table).unwrap().oid, base: rtdb_value::coord::Lsn(flushed.0), inputs: Vec::new(), tail: Some((flushed, Version(flushed.0 + 1))),
             outputs: vec![ObjectRef::try_from(&file).unwrap()], drop_markers_below: None, absorbs_erase: None, horizon: None };
-        let record = PublishRecord::new(&publication, vec![file]).unwrap();
+        let record = PublishRecord::fixture(&publication, vec![file]).unwrap();
         catalog = catalog.step(Version(flushed.0 + 2), &CatalogEvent::Publish(record)).unwrap();
     }
     catalog
@@ -172,7 +172,7 @@ async fn historical_consolidation_replans_until_published_without_certifying_a_p
         outputs: vec![ObjectRef::try_from(&output).unwrap()], drop_markers_below: None,
         absorbs_erase: None, horizon: None,
     };
-    let record = PublishRecord::new(&publication, vec![output]).unwrap();
+    let record = PublishRecord::fixture(&publication, vec![output]).unwrap();
     let (taints, _) = Taint::erased(Version(7), Timestamp(0),
         vec![(table.clone(), rtdb_value::id::Iid([0; 16]), 0)]);
     let raced = before.step(Version(7), &taints[0]).unwrap();
@@ -247,7 +247,7 @@ async fn an_explicit_raise_prunes_even_disjoint_partitions_and_stops_offering_th
         outputs: vec![ObjectRef::try_from(&output).unwrap()], drop_markers_below: None,
         absorbs_erase: None, horizon: pruning.horizon(),
     };
-    let record = PublishRecord::new(&publication, vec![output]).unwrap().certify_pruning().unwrap();
+    let record = PublishRecord::fixture(&publication, vec![output]).unwrap().certify_pruning().unwrap();
     let after = before.step(Version(4), &CatalogEvent::Publish(record)).unwrap();
     assert_eq!(after.pruned_through(&table), Some(time));
     assert!(available_jobs_erasing(&after, None, Some(time)).await.unwrap().is_empty());
@@ -266,7 +266,7 @@ async fn compact_jobs_leave_tainted_inputs_for_a_masked_rewrite() {
         table_oid: erased.table_catalog().entry(&table).unwrap().oid, base: rtdb_value::coord::Lsn(5), inputs: Vec::new(), tail: Some((Version(3), Version(6))),
         outputs: vec![ObjectRef::try_from(&recent).unwrap()], drop_markers_below: None, absorbs_erase: None, horizon: None,
     };
-    let publish = PublishRecord::new(&publication, vec![recent]).unwrap();
+    let publish = PublishRecord::fixture(&publication, vec![recent]).unwrap();
     let current = erased.step(Version(7), &CatalogEvent::Publish(publish)).unwrap();
 
     let jobs = available_jobs(&current).await.unwrap();
@@ -383,7 +383,7 @@ async fn the_publication_of_a_slots_rewrite_is_a_cap_rewrite() {
         let publication = Publication { table_oid: capped.table_catalog().entry(job.table()).unwrap().oid, base: rtdb_value::coord::Lsn(job.base().0),
             inputs: job.names().collect(), tail: None, outputs: vec![ObjectRef::try_from(&output).unwrap()],
             drop_markers_below: None, absorbs_erase: None, horizon: None };
-        PublishRecord::new(&publication, vec![output]).unwrap()
+        PublishRecord::fixture(&publication, vec![output]).unwrap()
     };
     assert_eq!(crate::cap_rewrite(&capped, &fold, &published(job.output().clone())).await.unwrap(), Some(crate::CapRewrite::Unindexed));
     let above = TrieKey::new(2, None, Vec::new(), Version(3)).unwrap();

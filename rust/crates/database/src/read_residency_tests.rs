@@ -57,7 +57,7 @@ fn flush(table: TableRef, hi: u64, seq: u64) -> CatalogEvent {
     };
     let publication = Publication { table_oid: registry().entry(&table).unwrap().oid, base: rtdb_value::coord::Lsn(0), inputs: vec![], tail: Some((Version(0), Version(hi))), outputs: vec![output],
         drop_markers_below: None, absorbs_erase: None, horizon: None };
-    CatalogEvent::Publish(PublishRecord::new(&publication, vec![descriptor]).unwrap())
+    CatalogEvent::Publish(PublishRecord::fixture(&publication, vec![descriptor]).unwrap())
 }
 
 /// A head whose catalog holds a file for each of two tables, installed from its image so that neither is resident.

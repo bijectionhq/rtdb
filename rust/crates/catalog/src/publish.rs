@@ -5,7 +5,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use imbl::OrdMap;
 use crate::{PublishRecord, proto::publication};
-use crate::Decision;
+use crate::{Decision, account::{Grants, agrees}};
 use rtdb_format::trie::{FileClass, FileMeta};
 use {rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp, coord::{Lsn, Version}}, rtdb_value::object::{ObjectName, ObjectRef}, rtdb_value::coord::SpaceId, rtdb_value::hash::Digest};
 use rtdb_domain::cell::{CellMask, CellRange};
@@ -85,6 +85,9 @@ impl Life {
     /// The position the file was admitted at in `own`'s log. An inherited file's admission is a position in an
     /// ancestor's log, which can lie above where `own`'s began, though the file was live from its start.
     pub fn admitted_in(&self, own: SpaceId) -> Version { if self.producer == own { self.admitted } else { Version(0) } }
+
+    /// The position that the caps `own` inherited are compared with for `file`, whose life this is.
+    pub fn capped_at(&self, own: SpaceId, file: &LiveFile) -> Version { if self.producer == own { self.admitted } else { file.through() } }
 }
 
 /// The owned-cells mask of a live file (SHARD-v2 R60 P1 §5): the cells of the file's span whose rows this catalog is
@@ -151,7 +154,6 @@ impl LiveFile {
         Ok(Self { meta, through, descriptor: Arc::new(descriptor) })
     }
     pub fn meta(&self) -> &FileMeta { &self.meta }
-    pub(super) fn into_meta(self) -> FileMeta { self.meta }
     pub fn through(&self) -> Version { self.through }
     pub fn descriptor(&self) -> &Arc<publication::File> { &self.descriptor }
 }
@@ -503,7 +505,28 @@ impl TableCat {
         {
             return Decision::HorizonInputMissing(name);
         }
-        Decision::Applied
+        self.unaccounted(own, record, |_| Grants::every()).unwrap_or(Decision::Applied)
+    }
+
+    /// The first input whose rows `record` does not account for by what this catalog holds: the rows its own entry records,
+    /// not those the builder says it read, and the reasons it can check. `others` gives the reasons this catalog cannot
+    /// judge, from the position the caps of the file are compared at. `None` when every input is accounted for.
+    pub fn unaccounted(&self, own: SpaceId, record: &PublishRecord, others: impl Fn(Version) -> Grants) -> Option<Decision> {
+        record.rewritten().find_map(|(name, tally)| {
+            let (Some(file), Some(life)) = (self.live_entry(&name), self.life_of(&name)) else {
+                return Some(Decision::InputNotLive(name));
+            };
+            let recorded = super::publish_record::held_rows(file.descriptor());
+            let known = Grants {
+                cells: self.owned_of(&name).is_some_and(|mask| mask.owned.is_some()),
+                level_zero: file.meta().level == 0,
+                retry_floor: record.retry_floor().is_some(),
+                horizon: record.publication().horizon.is_some(),
+                ..Grants::every()
+            };
+            let grants = known.and(others(life.capped_at(own, file)));
+            (!agrees(tally, &grants, Some(recorded))).then_some(Decision::Unaccounted { name, recorded, read: tally.read })
+        })
     }
 
     /// Applies `record` at `at` in the catalog of `own`, whose files' bytes use the version line of `source_catalog`, under
@@ -842,7 +865,7 @@ mod tests {
             trie_key: Some(rtdb_format::table_keys::TrieKey::l0(rtdb_value::coord::Version(output.name.seq)).unwrap().to_string()),
             ..Default::default()
         }).collect();
-        PublishRecord::new(&p, outputs).unwrap()
+        PublishRecord::fixture(&p, outputs).unwrap()
     }
     const TABLE: u32 = 1;
     fn flush(lo: u64, hi: u64, out: u64) -> Publication {
@@ -879,6 +902,60 @@ mod tests {
             "a removed name is forgotten: its freshness rests on the writer's create-only naming (FreshOutputs)");
     }
 
+    /// `p`, whose one output is a file of `level` that records `rows` rows, with `counts` for its inputs.
+    fn counted(p: &Publication, level: i64, rows: i64, counts: Vec<crate::account::Tally>, retry_floor: Option<i64>) -> PublishRecord {
+        let output = p.outputs[0];
+        let through = Version(output.name.seq);
+        let key = if level == 0 { rtdb_format::table_keys::TrieKey::l0(through) } else {
+            rtdb_format::table_keys::TrieKey::new(level, None, vec![], through)
+        };
+        let file = publication::File {
+            data: Some(publication::PhysicalObject {
+                name: Some(output.name.into()), sha256: Some(output.digest.to_vec()), length: Some(1), ..Default::default()
+            }),
+            trie_key: Some(key.unwrap().to_string()),
+            summary: Some(publication::Summary {
+                metadata: Some(rtdb_format::trie::proto::TrieMetadata { row_count: Some(rows), ..Default::default() }), ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let mut wire = PublishRecord::fixture(p, vec![file]).unwrap().wire().clone();
+        if !counts.is_empty() { wire.rows = counts.into_iter().map(Into::into).collect(); }
+        wire.retry_floor = retry_floor;
+        PublishRecord::try_from(wire).unwrap()
+    }
+
+    #[test]
+    fn a_rewrite_is_held_to_the_rows_and_the_reasons_this_catalog_knows() {
+        use crate::account::Tally;
+        let catalog = TableCat::default()
+            .publish(Version(6), PRODUCER, PRODUCER, &counted(&flush(0, 5, 1), 0, 5, vec![], None), MergeFence::NONE).unwrap();
+        let decide = |catalog: &TableCat, input: u64, p: Publication, tally: Tally, floor: Option<i64>| {
+            let rewrite = counted(&p, 1, tally.kept as i64, vec![tally], floor);
+            let decision = catalog.decide(Version(9), PRODUCER, &rewrite, MergeFence::NONE);
+            assert!(matches!(decision, Decision::Applied)
+                || decision == Decision::Unaccounted { name: name(input), recorded: 5, read: tally.read }, "{decision:?}");
+            decision == Decision::Applied
+        };
+        let whole = Tally { read: 5, kept: 5, ..Tally::default() };
+        assert!(decide(&catalog, 1, compact(6, &[1], 2), whole, None));
+        assert!(!decide(&catalog, 1, compact(6, &[1], 2), Tally { read: 4, kept: 4, ..whole }, None), "a page the builder did not read");
+        assert!(!decide(&catalog, 1, compact(6, &[1], 2), Tally { kept: 4, unowned: 1, ..whole }, None), "no cell is another file's");
+        assert!(!decide(&catalog, 1, compact(6, &[1], 2), Tally { kept: 4, superseded: 1, ..whole }, None), "the record names no horizon");
+        let pruning = Publication { horizon: Some(Timestamp(3)), ..compact(6, &[1], 2) };
+        assert!(decide(&catalog, 1, pruning, Tally { kept: 4, superseded: 1, ..whole }, None));
+        assert!(!decide(&catalog, 1, compact(6, &[1], 2), Tally { kept: 4, expired: 1, ..whole }, None), "the record names no retry floor");
+        assert!(decide(&catalog, 1, compact(6, &[1], 2), Tally { kept: 4, expired: 1, ..whole }, Some(3)));
+        assert!(decide(&catalog, 1, compact(6, &[1], 2), Tally { kept: 4, overwritten: 1, ..whole }, None));
+
+        let rewritten = catalog.publish(Version(7), PRODUCER, PRODUCER,
+            &counted(&compact(6, &[1], 2), 1, 5, vec![whole], None), MergeFence::NONE).unwrap();
+        assert!(!decide(&rewritten, 2, compact(7, &[2], 3), Tally { kept: 4, overwritten: 1, ..whole }, None), "only a level-0 file has rows of one time");
+        assert_eq!(catalog.unaccounted(PRODUCER, &counted(&compact(6, &[1], 2), 1, 4,
+            vec![Tally { kept: 4, capped: 1, ..whole }], None), |_| Grants { cap: false, ..Grants::every() }),
+            Some(Decision::Unaccounted { name: name(1), recorded: 5, read: 5 }), "a cap only the head knows of");
+    }
+
     #[test]
     fn the_leaf_index_tracks_checkpoint_load_supersession_and_removal() {
         let home = TableCat::default().publish(Version(6), PRODUCER, PRODUCER, &record(flush(0, 5, 1)), MergeFence::NONE).unwrap();
@@ -887,7 +964,7 @@ mod tests {
         let prefix = vec![2, 0, 1, 3];
         wire.trie_key = Some(rtdb_format::table_keys::TrieKey::new(4, None, prefix.clone(), Version(5)).unwrap().to_string());
         let published = home.publish(Version(7), PRODUCER, PRODUCER,
-            &PublishRecord::new(&publication, vec![wire]).unwrap(), MergeFence::NONE).unwrap();
+            &PublishRecord::fixture(&publication, vec![wire]).unwrap(), MergeFence::NONE).unwrap();
         let leaves = TableLeaves::from_pages(published.leaves.by_prefix().clone()).unwrap();
         let restored = TableCat { leaves, ..published };
         assert_eq!(restored.live_file(&name(2)).unwrap().part, prefix);
@@ -1057,7 +1134,7 @@ mod tests {
                 unit_filter: Some(filter.clone()),
                 ..Default::default()
             }).collect();
-            PublishRecord::new(&p, outputs).unwrap()
+            PublishRecord::fixture(&p, outputs).unwrap()
         };
         let giver = TableCat::default().publish(Version(6), GIVER, GIVER, &filtered(1), MergeFence::NONE).unwrap();
         let merged = composed(&TableCat::default(), &CellMask::all(), &giver);

@@ -1,5 +1,5 @@
 {
-  "summary": "The ordered compaction predicates reject duplicate and inverted keys, elide erase markers only through an admitted bound, and send retained erase markers to the current file. A row keeps its source's date only from a source no cap covers. A rewrite settles an input only when every row it read is kept or left out for a granted reason, and a publication retires a file, or the tail of a flush, only from the evidence that its files record every row kept. A merge leaves a version out only when no read from the horizon on finds it current, keeps the newest version of every instant, and dates a kept one by a time that passes all its cells. A version behind an erase is left out and the erase stays. A row of one time loses an instant only to a newer row of that time. A masked version reads alike under every later mask, and a rewrite publishes only where the ledgers count exactly what it applied.",
+  "summary": "The ordered compaction predicates reject duplicate and inverted keys, elide erase markers only through an admitted bound, and send retained erase markers to the current file. A row keeps its source's date only from a source no cap covers. A rewrite settles an input only when every row it read is kept or left out for a granted reason, and a publication retires a file, or the tail of a flush, only from the evidence that its files record every row kept. A record closes only when each source does and its files record what was kept, so where the catalog's own counts agree with it, the files record the rows the catalog held, those a split added and none left out. A merge leaves a version out only when no read from the horizon on finds it current, keeps the newest version of every instant, and dates a kept one by a time that passes all its cells. A version behind an erase is left out and the erase stays. A row of one time loses an instant only to a newer row of that time. A masked version reads alike under every later mask, and a rewrite publishes only where the ledgers count exactly what it applied.",
   "flags": [
     "--no-external-by-default",
     "--verify-module",
@@ -33,16 +33,25 @@
     "proof::laws::strict_key_is_total": "verification/verus/compaction_step/laws.rs",
     "proof::laws::ordered_keys_are_transitive": "verification/verus/compaction_step/laws.rs",
     "proof::laws::duplicate_leaves_the_prior_key_unchanged": "verification/verus/compaction_step/laws.rs",
-    "proof::account::Accounted::none": "rust/crates/maintenance/src/compact/account.rs",
-    "proof::account::Accounted::settle": "rust/crates/maintenance/src/compact/account.rs",
-    "proof::account::Accounted::kept": "rust/crates/maintenance/src/compact/account.rs",
-    "proof::account::Accounted::written": "rust/crates/maintenance/src/compact/account.rs",
-    "proof::account::Written::of_flush": "rust/crates/maintenance/src/compact/account.rs",
-    "proof::account::Written::recorded": "rust/crates/maintenance/src/compact/account.rs",
-    "proof::account::KeptRows::into_sources": "rust/crates/maintenance/src/compact/account.rs",
+    "proof::account::Accounted::none": "rust/crates/catalog/src/account.rs",
+    "proof::account::Accounted::settle": "rust/crates/catalog/src/account.rs",
+    "proof::account::Accounted::kept": "rust/crates/catalog/src/account.rs",
+    "proof::account::Accounted::written": "rust/crates/catalog/src/account.rs",
+    "proof::account::Written::of_flush": "rust/crates/catalog/src/account.rs",
+    "proof::account::Written::recorded": "rust/crates/catalog/src/account.rs",
+    "proof::account::KeptRows::into_parts": "rust/crates/catalog/src/account.rs",
+    "proof::account::adds_up": "rust/crates/catalog/src/account.rs",
+    "proof::account::agrees": "rust/crates/catalog/src/account.rs",
+    "proof::account::closes": "rust/crates/catalog/src/account.rs",
+    "proof::account::more_sources_keep_no_fewer": "rust/crates/catalog/src/account.rs",
+    "proof::account::Grants::none": "rust/crates/catalog/src/account.rs",
+    "proof::account::Grants::every": "rust/crates/catalog/src/account.rs",
+    "proof::account::Grants::and": "rust/crates/catalog/src/account.rs",
+    "proof::laws::the_net_is_what_was_kept": "verification/verus/compaction_step/laws.rs",
+    "proof::laws::what_the_catalog_held_is_in_the_files": "verification/verus/compaction_step/laws.rs",
     "proof::laws::a_retired_file_is_accounted_for": "verification/verus/compaction_step/laws.rs",
     "proof::laws::a_flushed_tail_is_whole": "verification/verus/compaction_step/laws.rs",
-    "proof::account::Grants::of_receipts": "rust/crates/maintenance/src/compact/account.rs",
+    "proof::account::Grants::of_receipts": "rust/crates/catalog/src/account.rs",
     "proof::laws::no_erase_drops_a_receipt": "verification/verus/compaction_step/laws.rs",
     "proof::fate_step::CellsSeen::none": "rust/crates/maintenance/src/compact/fate_step.rs",
     "proof::fate_step::CellsSeen::with": "rust/crates/maintenance/src/compact/fate_step.rs",
@@ -183,15 +192,15 @@
       "defect": "A superseded version is left out of a rewrite that has no horizon.",
       "mutate": [
         {
-          "file": "rust/crates/maintenance/src/compact/account.rs",
+          "file": "rust/crates/catalog/src/account.rs",
           "find": "(tally.superseded == 0 || grants.horizon)",
           "replace": "(tally.superseded == 0 || true)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/maintenance/src/compact/account.rs",
-          "function": "settle",
+          "file": "rust/crates/catalog/src/account.rs",
+          "function": "agrees",
           "category": "postcondition not satisfied"
         }
       ]
@@ -200,15 +209,15 @@
       "defect": "A row read is neither kept nor left out for a reason.",
       "mutate": [
         {
-          "file": "rust/crates/maintenance/src/compact/account.rs",
-          "find": "met != tally.kept as u128 + left",
-          "replace": "met < tally.kept as u128 + left"
+          "file": "rust/crates/catalog/src/account.rs",
+          "find": "met == tally.kept as u128 + left",
+          "replace": "met >= tally.kept as u128 + left"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/maintenance/src/compact/account.rs",
-          "function": "settle",
+          "file": "rust/crates/catalog/src/account.rs",
+          "function": "adds_up",
           "category": "postcondition not satisfied"
         }
       ]
@@ -217,15 +226,15 @@
       "defect": "A file records more rows than the rewrite read.",
       "mutate": [
         {
-          "file": "rust/crates/maintenance/src/compact/account.rs",
+          "file": "rust/crates/catalog/src/account.rs",
           "find": "rows == tally.read",
           "replace": "rows >= tally.read"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/maintenance/src/compact/account.rs",
-          "function": "settle",
+          "file": "rust/crates/catalog/src/account.rs",
+          "function": "agrees",
           "category": "postcondition not satisfied"
         }
       ]
@@ -234,14 +243,14 @@
       "defect": "A rewrite retires inputs of which one was not counted.",
       "mutate": [
         {
-          "file": "rust/crates/maintenance/src/compact/account.rs",
+          "file": "rust/crates/catalog/src/account.rs",
           "find": "self.sources.len() != sources || self.kept != rows",
           "replace": "self.kept != rows"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/maintenance/src/compact/account.rs",
+          "file": "rust/crates/catalog/src/account.rs",
           "function": "written",
           "category": "postcondition not satisfied"
         }
@@ -251,14 +260,14 @@
       "defect": "A flush writes fewer rows than it froze.",
       "mutate": [
         {
-          "file": "rust/crates/maintenance/src/compact/account.rs",
-          "find": "nothing, Some(frozen))",
-          "replace": "nothing, None)"
+          "file": "rust/crates/catalog/src/account.rs",
+          "find": "Grants::none(), Some(frozen))",
+          "replace": "Grants::none(), None)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/maintenance/src/compact/account.rs",
+          "file": "rust/crates/catalog/src/account.rs",
           "function": "of_flush",
           "category": "postcondition not satisfied"
         }
@@ -268,14 +277,14 @@
       "defect": "A stored file records fewer rows than were kept.",
       "mutate": [
         {
-          "file": "rust/crates/maintenance/src/compact/account.rs",
+          "file": "rust/crates/catalog/src/account.rs",
           "find": "rows == self.rows, None => false",
           "replace": "rows <= self.rows, None => false"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/maintenance/src/compact/account.rs",
+          "file": "rust/crates/catalog/src/account.rs",
           "function": "recorded",
           "category": "postcondition not satisfied"
         }
@@ -285,15 +294,66 @@
       "defect": "The files were uploaded for another database.",
       "mutate": [
         {
-          "file": "rust/crates/maintenance/src/compact/account.rs",
+          "file": "rust/crates/catalog/src/account.rs",
           "find": "if !whole || !own { return None; }",
           "replace": "if !whole { return None; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/maintenance/src/compact/account.rs",
+          "file": "rust/crates/catalog/src/account.rs",
           "function": "recorded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_source_pays_for_another": {
+      "defect": "A record closes although one of its sources loses a row.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/account.rs",
+          "find": "if !adds_up(&tallies[i]) { return false; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/account.rs",
+          "function": "closes",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_record_of_fewer_rows_than_kept": {
+      "defect": "A record closes although its files record fewer rows than were kept.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/account.rs",
+          "find": "    kept == recorded\n",
+          "replace": "    kept >= recorded\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/account.rs",
+          "function": "closes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_catalog_grants_what_only_one_knows": {
+      "defect": "A reason that the head refuses is open because the catalog leaves it open.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/account.rs",
+          "find": "cap: self.cap && other.cap",
+          "replace": "cap: self.cap || other.cap"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/account.rs",
+          "function": "and",
           "category": "postcondition not satisfied"
         }
       ]
@@ -302,14 +362,14 @@
       "defect": "A rewrite of the receipt register may drop a receipt that the erasure mask covers.",
       "mutate": [
         {
-          "file": "rust/crates/maintenance/src/compact/account.rs",
+          "file": "rust/crates/catalog/src/account.rs",
           "find": "retry_floor: self.retry_floor, mask: false,",
           "replace": "retry_floor: self.retry_floor, mask: self.mask,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/maintenance/src/compact/account.rs",
+          "file": "rust/crates/catalog/src/account.rs",
           "function": "of_receipts",
           "category": "postcondition not satisfied"
         }

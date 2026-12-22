@@ -1,26 +1,53 @@
-use rtdb_catalog::{Decision, PublishRecord};
-use rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp};
-use crate::catalog::BoundedCatalog;
+use rtdb_catalog::{Decision, PublicationRequest, PublishRecord, account::Grants};
+use rtdb_fold_core::{erasure::LedgerMark, temporal::time_map::is_receipts_table};
+use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
+use crate::{catalog::BoundedCatalog, history::DbHead};
 
 /// The catalog and the limits that must hold at the ordering point.
 pub struct PublicationView<'a> {
     pub catalog: &'a BoundedCatalog,
+    pub meta: &'a DbHead,
     pub compaction_horizon: Timestamp,
-    pub last_restore: Option<Version>,
 }
 
 impl PublicationView<'_> {
-    pub fn decide(&self, at: Version, record: &PublishRecord) -> Result<Decision> {
-        check_bounds(record, self.compaction_horizon, self.last_restore)?;
-        self.catalog.decide(at, record).into_table()
+    pub fn decide(&self, at: Version, request: &PublicationRequest) -> Result<Decision> {
+        let record = request.record();
+        let last_restore = self.meta.restores().last().map(|restore| Version(restore.at));
+        check_bounds(record, self.compaction_horizon, last_restore, self.meta.effective_retry_floor())?;
+        let decision = self.catalog.decide(at, record).into_table()?;
+        if decision != Decision::Applied { return Ok(decision); }
+        // The catalog alone compared the counts, on every replay too. The reasons it cannot judge are judged here, once,
+        // before the record is ordered.
+        let unaccounted = self.catalog.unaccounted(record, |table, capped_at| {
+            granted(table, self.meta.inherited_file_cap(table, capped_at).is_some(), request.planned())
+        }).map_err(|refusal| Anomaly::from_code(crate::errors::UNREGISTERED_TABLE, format!("A rewrite's table has no catalog: {:?}", refusal.0)))?;
+        Ok(unaccounted.unwrap_or(decision))
     }
 }
 
-fn check_bounds(record: &PublishRecord, compaction_horizon: Timestamp, last_restore: Option<Version>) -> Result<()> {
+/// The reasons that the head and the planned ledgers leave open for a row of a file of `table`. An erase marker the
+/// rewrite read stays open outside `rtdb$receipts`: a page an erase patched holds one, and the catalog's own descriptor
+/// does not say so.
+fn granted(table: &TableRef, capped: bool, planned: &LedgerMark) -> Grants {
+    let receipts = is_receipts_table(table);
+    let grants = Grants {
+        cap: capped, retry_floor: receipts, mask: planned.0.iter().any(|(_, newest)| newest.is_some()), ..Grants::every()
+    };
+    if receipts { grants.of_receipts() } else { grants }
+}
+
+fn check_bounds(
+    record: &PublishRecord, compaction_horizon: Timestamp, last_restore: Option<Version>, retry_floor: Option<Timestamp>,
+) -> Result<()> {
     let publication = record.publication();
     if publication.horizon.is_some_and(|horizon| horizon > compaction_horizon) {
         return Err(Anomaly::from_code(crate::errors::HORIZON_ABOVE_HOLDS,
             "The publication drops versions a hold or the history floor still keeps"));
+    }
+    if record.retry_floor().is_some_and(|floor| retry_floor.is_none_or(|witnessed| floor > witnessed)) {
+        return Err(Anomaly::from_code(crate::errors::HORIZON_ABOVE_HOLDS,
+            "The publication drops receipts whose retries this database has not witnessed to be over"));
     }
     if !publication.inputs.is_empty() && last_restore.is_some_and(|at| publication.base.0 < at.0) {
         return Err(Anomaly::from_code(crate::errors::PUBLISH_BEFORE_RESTORE,
@@ -37,7 +64,7 @@ mod tests {
     use rtdb_value::coord::Lsn;
 
     fn record(inputs: Vec<ObjectName>, horizon: Option<Timestamp>) -> PublishRecord {
-        PublishRecord::new(&Publication {
+        PublishRecord::fixture(&Publication {
             table_oid: 1, base: Lsn(4), inputs, horizon,
             tail: None, outputs: Vec::new(), drop_markers_below: None, absorbs_erase: None,
         }, Vec::new()).unwrap()
@@ -48,14 +75,36 @@ mod tests {
         let input = ObjectName { space: rtdb_value::object::ObjectSpace::from_bytes([1; 32]), seq: 0 };
         let rewrite = record(vec![input], Some(Timestamp(10)));
         assert_eq!(
-            check_bounds(&rewrite, Timestamp(9), None).unwrap_err().code.name,
+            check_bounds(&rewrite, Timestamp(9), None, None).unwrap_err().code.name,
             "rtdb/horizon-above-holds",
         );
         assert_eq!(
-            check_bounds(&rewrite, Timestamp(10), Some(Version(5))).unwrap_err().code.name,
+            check_bounds(&rewrite, Timestamp(10), Some(Version(5)), None).unwrap_err().code.name,
             "rtdb/publish-before-restore",
         );
-        assert!(check_bounds(&rewrite, Timestamp(10), Some(Version(4))).is_ok());
-        assert!(check_bounds(&record(Vec::new(), None), Timestamp(9), Some(Version(5))).is_ok());
+        assert!(check_bounds(&rewrite, Timestamp(10), Some(Version(4)), None).is_ok());
+        assert!(check_bounds(&record(Vec::new(), None), Timestamp(9), Some(Version(5)), None).is_ok());
+    }
+
+    #[test]
+    fn a_receipt_is_reclaimed_only_below_the_time_the_writer_witnessed() {
+        let input = ObjectName { space: rtdb_value::object::ObjectSpace::from_bytes([1; 32]), seq: 0 };
+        let mut wire = record(vec![input], None).wire().clone();
+        wire.retry_floor = Some(20);
+        let reclaimed = PublishRecord::try_from(wire).unwrap();
+        for (witnessed, refused) in [(None, true), (Some(Timestamp(19)), true), (Some(Timestamp(20)), false)] {
+            assert_eq!(check_bounds(&reclaimed, Timestamp(0), None, witnessed).is_err(), refused);
+        }
+    }
+
+    #[test]
+    fn a_reason_stays_open_only_where_the_head_or_the_ledgers_give_it() {
+        let docs = TableRef::new("public", "docs");
+        let receipts = rtdb_fold_core::temporal::time_map::receipts_table();
+        let (clean, erased) = (LedgerMark(vec![([1; 16], None)]), LedgerMark(vec![([1; 16], Some(3))]));
+        let every = Grants::every();
+        assert_eq!(granted(&docs, true, &erased), Grants { retry_floor: false, ..every });
+        assert_eq!(granted(&docs, false, &clean), Grants { cap: false, mask: false, retry_floor: false, ..every });
+        assert_eq!(granted(&receipts, true, &erased), every.of_receipts());
     }
 }

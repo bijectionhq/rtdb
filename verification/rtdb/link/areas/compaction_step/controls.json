@@ -29,7 +29,7 @@
   },
   {
     "name": "superseded_rows_do_not_count",
-    "file": "rust/crates/maintenance/src/compact/account.rs",
+    "file": "rust/crates/catalog/src/account.rs",
     "find": "expired + masked + marked + superseded\n",
     "replace": "expired + masked + marked\n",
     "theorem": "link_balanced"

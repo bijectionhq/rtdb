@@ -308,7 +308,7 @@ mod tests {
             trie_key: Some(rtdb_format::table_keys::TrieKey::l0(Version(8)).unwrap().to_string()),
             ..Default::default()
         }];
-        PublishRecord::new(&pub_, files).unwrap()
+        PublishRecord::fixture(&pub_, files).unwrap()
     }
 
     #[test]

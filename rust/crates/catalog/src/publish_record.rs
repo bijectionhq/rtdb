@@ -4,6 +4,7 @@ use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::{Lsn, V
 use rtdb_keys::names::{LineageId, UnitSeal};
 use sha2::{Digest as _, Sha256};
 
+use crate::account::{self, Grants, KeptRows, Tally};
 use crate::publish::{LiveFile, Publication};
 use crate::proto::{self, publication};
 use rtdb_format::table_keys::TrieKey;
@@ -295,8 +296,81 @@ pub struct PublishRecord {
     cold: Option<ColdChange>,
     publication: Publication,
     files: Vec<LiveFile>,
+    rows: Vec<Tally>,
     derivations: Vec<Derivation>,
     retirements: Vec<Retirement>,
+}
+
+/// What a rewrite was planned as. Its inputs, and what became of their rows, come from [`KeptRows`].
+#[derive(Clone, Copy, Debug)]
+pub struct Rewrite {
+    pub table_oid: u32,
+    pub base: Lsn,
+    pub absorbs_erase: Option<Version>,
+    pub horizon: Option<Timestamp>,
+    pub retry_floor: Option<Timestamp>,
+}
+
+/// The rows that `files` record that they hold, or `None` if one records no count.
+pub fn recorded_rows(files: &[publication::File]) -> Option<u64> {
+    files.iter().try_fold(0u64, |sum, file| sum.checked_add(recorded(file)?))
+}
+
+fn recorded(file: &publication::File) -> Option<u64> {
+    u64::try_from(file.summary.as_ref()?.metadata.as_ref()?.row_count?).ok()
+}
+
+/// The rows a published file is held to. One that records no count is held to none, so no rewrite reads a row of it
+/// unnoticed.
+pub(crate) fn held_rows(file: &publication::File) -> u64 { recorded(file).unwrap_or(0) }
+
+impl TryFrom<&publication::RowAccount> for Tally {
+    type Error = Anomaly;
+
+    fn try_from(wire: &publication::RowAccount) -> Result<Self> {
+        let publication::RowAccount { read, split, kept, capped, unowned, overwritten, expired, masked, marked, superseded } = *wire;
+        let count = |rows: Option<u64>| rows.ok_or_else(|| missing("count of a source's rows"));
+        Ok(Self {
+            read: count(read)?, split: count(split)?, kept: count(kept)?, capped: count(capped)?, unowned: count(unowned)?,
+            overwritten: count(overwritten)?, expired: count(expired)?, masked: count(masked)?, marked: count(marked)?,
+            superseded: count(superseded)?,
+        })
+    }
+}
+
+impl From<Tally> for publication::RowAccount {
+    fn from(tally: Tally) -> Self {
+        let Tally { read, split, kept, capped, unowned, overwritten, expired, masked, marked, superseded } = tally;
+        Self {
+            read: Some(read), split: Some(split), kept: Some(kept), capped: Some(capped), unowned: Some(unowned),
+            overwritten: Some(overwritten), expired: Some(expired), masked: Some(masked), marked: Some(marked),
+            superseded: Some(superseded),
+        }
+    }
+}
+
+/// What became of the rows of each source of `wire`, whose projection is `publication`: its inputs, then its tail. A record
+/// whose counts do not close is not a record. One that `moves` files as they are, or only adds or drops derived files,
+/// reads no row and says so by carrying no count.
+fn accounts(wire: &proto::Publication, publication: &Publication, moves: bool) -> Result<Vec<Tally>> {
+    let sources = if moves { 0 } else { publication.inputs.len() + usize::from(publication.tail.is_some()) };
+    if wire.rows.len() != sources {
+        return Err(invalid_publication(format!("A publication of {sources} counted sources carries {} counts", wire.rows.len())));
+    }
+    let rows = wire.rows.iter().map(Tally::try_from).collect::<Result<Vec<_>>>()?;
+    let recorded = wire.outputs.iter().try_fold(0u64, |sum, file| sum.checked_add(held_rows(file)))
+        .ok_or_else(|| invalid_publication("The rows of the outputs exceed the range of a count"))?;
+    if !account::closes(&rows, recorded) {
+        return Err(invalid_publication(format!("The outputs record {recorded} rows, which do not account for the sources: {rows:?}")));
+    }
+    // The log may end below a flushed tail, so no reason excuses a row there.
+    if publication.tail.is_some() && !rows.last().is_none_or(|tail| account::agrees(tail, &Grants::none(), None)) {
+        return Err(invalid_publication("A flush leaves out a row of its tail"));
+    }
+    if wire.retry_floor.is_some() && (moves || publication.inputs.is_empty()) {
+        return Err(invalid_publication("Only a rewrite reclaims receipts"));
+    }
+    Ok(rows)
 }
 
 /// One live trie a derived publication extends, and the derived files it adds, each with the name of its object.
@@ -856,16 +930,77 @@ impl PublishRecord {
         })
     }
 
-    pub fn with_cold_replacement(self, replacement: publication::ColdReplacement) -> Result<Self> {
+    /// The record of an offload: `inputs` leave the live files as they are, for the runs that `replacement` names. It writes
+    /// no file and reads no row, so it is the one record with inputs that needs no [`KeptRows`].
+    pub fn offload(
+        table_oid: u32, base: Lsn, inputs: &[ObjectName], replacement: publication::ColdReplacement,
+    ) -> Result<Self> {
+        Self::try_from(proto::Publication {
+            table_oid: Some(table_oid),
+            base: Some(base.0),
+            inputs: inputs.iter().map(|name| (*name).into()).collect(),
+            cold_replacement: Some(replacement),
+            ..Default::default()
+        })
+    }
+
+    /// The record of a rewrite: `outputs` hold the rows that `kept` says were kept of the files it retires.
+    pub fn rewrite(kept: KeptRows<ObjectName>, rewrite: Rewrite, outputs: Vec<publication::File>) -> Result<Self> {
+        let Rewrite { table_oid, base, absorbs_erase, horizon, retry_floor } = rewrite;
+        let (inputs, rows) = kept.into_parts();
+        Self::try_from(proto::Publication {
+            table_oid: Some(table_oid),
+            base: Some(base.0),
+            inputs: inputs.into_iter().map(Into::into).collect(),
+            outputs,
+            absorbs_erase: absorbs_erase.map(|erase| erase.0),
+            horizon: horizon.map(|horizon| horizon.0),
+            retry_floor: retry_floor.map(|floor| floor.0),
+            rows: rows.into_iter().map(Into::into).collect(),
+            ..Default::default()
+        })
+    }
+
+    /// The record of a flush: `output` holds every row of the versions `(lo, hi]` that `kept` names.
+    pub fn flush(kept: KeptRows<(Version, Version)>, table_oid: u32, base: Lsn, output: publication::File) -> Result<Self> {
+        let (tails, rows) = kept.into_parts();
+        let [(lower, upper)] = tails[..] else {
+            return Err(invalid_publication("A flush publishes one tail"));
+        };
+        Self::try_from(proto::Publication {
+            table_oid: Some(table_oid),
+            base: Some(base.0),
+            tail: Some(publication::Tail { lower: Some(lower.0), upper: Some(upper.0) }),
+            outputs: vec![output],
+            rows: rows.into_iter().map(Into::into).collect(),
+            ..Default::default()
+        })
+    }
+
+    /// This flush, whose file was written a second time and holds the rows as `erase` leaves them. The second write counted
+    /// its rows itself, so the record keeps that count and takes no other.
+    pub fn absorbing(self, erase: Version) -> Result<Self> {
+        if self.publication.tail.is_none() {
+            return Err(invalid_publication("Only a flush absorbs an erase after it was built"));
+        }
         let mut wire = self.wire;
-        wire.cold_replacement = Some(replacement);
+        wire.absorbs_erase = Some(erase.0);
         Self::try_from(wire)
     }
 
-    /// The record publishing `outputs` under `publication`, whose kernel outputs must be the descriptors' data objects, in order.
-    pub fn new(publication: &Publication, outputs: Vec<publication::File>) -> Result<Self> {
+    /// For a test: the record publishing `outputs` under `publication`, whose kernel outputs must be the descriptors' data
+    /// objects, in order. It counts the rows the outputs record as those of its first source, and none of any other.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn fixture(publication: &Publication, outputs: Vec<publication::File>) -> Result<Self> {
         let Publication { table_oid, base, inputs, tail, outputs: _, drop_markers_below, absorbs_erase, horizon } = publication;
+        let mut held: u64 = outputs.iter().map(held_rows).sum();
+        let rows = (0..inputs.len() + usize::from(tail.is_some())).map(|_| {
+            let kept = std::mem::take(&mut held);
+            Tally { read: kept, kept, ..Tally::default() }.into()
+        }).collect();
         let record = Self::try_from(proto::Publication {
+            rows,
+            retry_floor: None,
             table_oid: Some(*table_oid),
             base: Some(base.0),
             inputs: inputs.iter().map(|name| (*name).into()).collect(),
@@ -895,6 +1030,13 @@ impl PublishRecord {
         self.wire.pruning_horizon = Some(self.wire.horizon.take().ok_or_else(|| missing("compaction horizon"))?);
         Self::try_from(self.wire)
     }
+
+    /// What became of the rows of each input. The counts of a flush's tail are not among them: the process that froze the
+    /// rows counted them.
+    pub fn rewritten(&self) -> impl Iterator<Item = (ObjectName, &Tally)> { self.publication.inputs.iter().copied().zip(&self.rows) }
+
+    /// The witnessed time at which this rewrite reclaimed expired receipts.
+    pub fn retry_floor(&self) -> Option<Timestamp> { self.wire.retry_floor.map(Timestamp) }
 
     pub fn pruning_horizon(&self) -> Option<Timestamp> { self.wire.pruning_horizon.map(Timestamp) }
 
@@ -943,11 +1085,6 @@ impl PublishRecord {
         let mut wire = self.wire;
         wire.absorbs_erase = Some(erase.0);
         Self::try_from(wire)
-    }
-
-    /// What replay folds: `CatalogEvent::Publish(publication, files)`.
-    pub fn into_parts(self) -> (Publication, Vec<FileMeta>) {
-        (self.publication, self.files.into_iter().map(LiveFile::into_meta).collect())
     }
 
     /// This record with every derived file it adds marked as planned under `ledgers`, the newest entry of each erase
@@ -1065,7 +1202,8 @@ impl TryFrom<proto::Publication> for PublishRecord {
             (None, Some(cold)) => Some(ColdChange::Successor(ColdSuccessor::decode(cold, &wire, &publication)?)),
             (Some(_), Some(_)) => return Err(invalid_publication("A publication both offloads and succeeds a cold manifest")),
         };
-        Ok(Self { wire, cold, publication, files, derivations, retirements })
+        let rows = accounts(&wire, &publication, cold.is_some() || !(derivations.is_empty() && retirements.is_empty()))?;
+        Ok(Self { wire, cold, publication, files, rows, derivations, retirements })
     }
 }
 
@@ -1234,14 +1372,14 @@ mod tests {
 
     #[test]
     fn publish_record_round_trips_its_descriptors_and_projects_their_file_meta() {
-        let record = PublishRecord::new(&kernel_publication(), outputs()).unwrap();
+        let record = PublishRecord::fixture(&kernel_publication(), outputs()).unwrap();
         let encoded = proto::Publication::from(&record).encode_to_vec();
         let decoded = PublishRecord::try_from(proto::Publication::decode(encoded.as_slice()).unwrap()).unwrap();
         assert_eq!(decoded, record);
         assert_eq!(decoded.wire().outputs, outputs());
-        let (publication, files) = decoded.into_parts();
-        assert_eq!(publication, kernel_publication());
-        assert_eq!(files.iter().map(|file| (file.object, file.level, file.part.clone(), file.class)).collect::<Vec<_>>(), vec![
+        let publication = decoded.publication();
+        assert_eq!(*publication, kernel_publication());
+        assert_eq!(decoded.files().iter().map(LiveFile::meta).map(|file| (file.object, file.level, file.part.clone(), file.class)).collect::<Vec<_>>(), vec![
             (publication.outputs[0], 1, vec![], FileClass::Current),
             (publication.outputs[1], 2, vec![3, 0], FileClass::Historical),
         ]);
@@ -1252,7 +1390,7 @@ mod tests {
         let mut publication = kernel_publication();
         for horizon in [None, Some(Timestamp(0)), Some(Timestamp(-1)), Some(Timestamp(73))] {
             publication.horizon = horizon;
-            let record = PublishRecord::new(&publication, outputs()).unwrap();
+            let record = PublishRecord::fixture(&publication, outputs()).unwrap();
             let encoded = record.wire().encode_to_vec();
             let wire = proto::Publication::decode(encoded.as_slice()).unwrap();
             assert_eq!(wire.horizon, horizon.map(|time| time.0));
@@ -1275,17 +1413,61 @@ mod tests {
         assert_eq!(owned_error.message, borrowed_error.message);
     }
 
+    fn counted(seq: u64, rows: i64) -> publication::File {
+        publication::File {
+            summary: Some(publication::Summary {
+                metadata: Some(rtdb_format::trie::proto::TrieMetadata { row_count: Some(rows), ..Default::default() }), ..Default::default()
+            }),
+            ..descriptor(seq, TrieKey::new(1, None, vec![], rtdb_value::coord::Version(4)).unwrap())
+        }
+    }
+
+    fn rewrite_of(tallies: Vec<Tally>, recorded: i64) -> proto::Publication {
+        let publication = Publication { tail: None, drop_markers_below: None,
+            outputs: vec![ObjectRef::try_from(&counted(7, recorded)).unwrap()], ..kernel_publication() };
+        let mut wire = PublishRecord::fixture(&publication, vec![counted(7, recorded)]).unwrap().wire;
+        wire.rows = tallies.into_iter().map(Into::into).collect();
+        wire
+    }
+
+    #[test]
+    fn a_record_whose_rows_do_not_close_is_not_a_record() {
+        let left = Tally { read: 5, kept: 3, superseded: 2, ..Tally::default() };
+        let kept = Tally { read: 4, kept: 4, ..Tally::default() };
+        let record = PublishRecord::try_from(rewrite_of(vec![left, kept], 7)).unwrap();
+        assert_eq!(record.rewritten().collect::<Vec<_>>(), [(name(1), &left), (name(2), &kept)]);
+        assert!(PublishRecord::try_from(rewrite_of(vec![left, kept], 6)).is_err(), "a kept row that no file records");
+        assert!(PublishRecord::try_from(rewrite_of(vec![left, Tally { read: 5, ..kept }], 7)).is_err(), "a row with no fate");
+        assert!(PublishRecord::try_from(rewrite_of(vec![left], 3)).is_err(), "an input with no count");
+        let mut short = rewrite_of(vec![left, kept], 7);
+        short.rows[0].superseded = None;
+        assert!(PublishRecord::try_from(short).is_err(), "a count left out is not zero");
+    }
+
+    #[test]
+    fn a_flushed_tail_has_no_reason_to_leave_out_a_row() {
+        let publication = Publication { inputs: vec![], drop_markers_below: None,
+            outputs: vec![ObjectRef::try_from(&counted(7, 3)).unwrap()], ..kernel_publication() };
+        let wire = PublishRecord::fixture(&publication, vec![counted(7, 3)]).unwrap().wire;
+        let left = Tally { read: 4, kept: 3, superseded: 1, ..Tally::default() };
+        assert!(PublishRecord::try_from(proto::Publication { rows: vec![left.into()], ..wire.clone() }).is_err());
+        let absorbed = PublishRecord::try_from(wire.clone()).unwrap().absorbing(Version(5)).unwrap();
+        assert_eq!((absorbed.publication().absorbs_erase, &absorbed.wire().rows), (Some(Version(5)), &wire.rows));
+        assert!(PublishRecord::try_from(rewrite_of(vec![Tally { read: 1, kept: 1, ..Tally::default() }, Tally::default()], 1)).unwrap()
+            .absorbing(Version(5)).is_err());
+    }
+
     #[test]
     fn publish_record_refuses_outputs_its_descriptors_do_not_name() {
         let mut reordered = outputs();
         reordered.reverse();
-        assert!(PublishRecord::new(&kernel_publication(), reordered).is_err());
-        assert!(PublishRecord::new(&kernel_publication(), outputs()[..1].to_vec()).is_err());
+        assert!(PublishRecord::fixture(&kernel_publication(), reordered).is_err());
+        assert!(PublishRecord::fixture(&kernel_publication(), outputs()[..1].to_vec()).is_err());
     }
 
     #[test]
     fn publish_record_refuses_a_missing_field_an_empty_tail_or_a_keyless_output() {
-        let wire = proto::Publication::from(&PublishRecord::new(&kernel_publication(), outputs()).unwrap());
+        let wire = proto::Publication::from(&PublishRecord::fixture(&kernel_publication(), outputs()).unwrap());
         assert!(PublishRecord::try_from(proto::Publication { base: None, ..wire.clone() }).is_err());
         assert!(PublishRecord::try_from(proto::Publication {
             tail: Some(publication::Tail { lower: Some(9), upper: Some(9) }),
@@ -1351,7 +1533,7 @@ mod tests {
         derived.object.as_mut().unwrap().sealed = Some(valid.clone());
         files[0].artefacts.push(derived.clone());
         let publication = kernel_publication();
-        assert!(PublishRecord::new(&publication, files.clone()).is_ok());
+        assert!(PublishRecord::fixture(&publication, files.clone()).is_ok());
         assert!(derived_publication(
             publication.table_oid,
             Version(6),
@@ -1372,18 +1554,18 @@ mod tests {
         ] {
             let mut candidates = files.clone();
             candidates[0].data.as_mut().unwrap().sealed = Some(invalid.clone());
-            assert!(PublishRecord::new(&publication, candidates).is_err());
+            assert!(PublishRecord::fixture(&publication, candidates).is_err());
 
             let mut candidates = files.clone();
             candidates[0].metadata.as_mut().unwrap().sealed = Some(invalid.clone());
-            assert!(PublishRecord::new(&publication, candidates).is_err());
+            assert!(PublishRecord::fixture(&publication, candidates).is_err());
 
             let mut derived = derived.clone();
             derived.object.as_mut().unwrap().sealed = Some(invalid);
             let mut candidates = files.clone();
             candidates[0].artefacts[0] = derived.clone();
             assert!(publication::File::decode_descriptor_body(&candidates[0].descriptor_body()).is_err());
-            assert!(PublishRecord::new(&publication, candidates).is_err());
+            assert!(PublishRecord::fixture(&publication, candidates).is_err());
             assert!(derived_publication(publication.table_oid, Version(6), vec![(name(7), vec![derived])]).is_err());
         }
     }

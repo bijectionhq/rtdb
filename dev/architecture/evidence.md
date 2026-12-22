@@ -112,17 +112,20 @@ A rewrite retires its input files, and the log may end below the tail of a flush
 | --- | --- | --- | --- |
 | `account::Accounted` | `Accounted::none`, then `Accounted::settle` for each source | permanent | `Accounted::written` |
 | `account::Written` | `Accounted::written`, or `Written::of_flush` | permanent | `Written::recorded` |
-| `account::KeptRows` | `Written::recorded` | permanent | the publication, in `publish_outputs` and in `flush_cut` |
+| `account::KeptRows` | `Written::recorded` | permanent | `PublishRecord::rewrite` and `PublishRecord::flush` |
 
-The module is `rtdb_maintenance::compact::account`.
+The module is `rtdb_catalog::account`.
 A source is an input file's object name, or the tail of versions that a flush takes.
-The publication reads its inputs or its tail from `KeptRows`.
+The publication reads its inputs or its tail from `KeptRows`, with the count of what became of the rows of each.
+The evidence itself does not cross the wire from the worker to the writer. The counts do.
+A `PublishRecord` exists only when its counts close, also when it is decoded, and the catalog decides each input again: its own entry must record the rows read, and the catalog, the head and the planned ledgers must know of each reason used.
+`PublishRecord` has three constructors without `KeptRows`: `offload` moves files and reads no row, `absorbing` replaces nothing but the erase that a second upload of a flush absorbed, and the derived records retire no row.
 `Written::recorded` compares the database with the one that the store's upload claims name, so `KeptRows` does not carry it further.
 
 These parts are premises:
 
 - The merge gives the right reason for each row that it leaves out.
+- The writer checks numbers. A wrong row with the right count passes, and so does a row left out for a reason that is open but does not fit it.
+- Outside `rtdb$receipts` the writer leaves the reason of an erase marker open, because the catalog does not say which pages an erase patched.
 - The counts are those of the pages, and a frozen table's `row_count` is the number of its rows.
 - A store that makes no upload claim names no database. Tests publish through one.
-- The evidence does not cross the wire from the worker to the writer. The writer trusts the worker's record.
-- `PublishRecord::new` also serves callers without this evidence: the offload of cold runs, which moves files and writes no row, and the second upload of a flush, which copies the tail of an evidenced record.

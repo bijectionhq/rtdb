@@ -727,13 +727,11 @@ impl TablePlan {
                 let reuploaded = upload.upload().await?;
                 let publications = reuploaded.publications.into_iter()
                     .map(|(record, objects)| {
-                        if let Some(&erase) = absorbed.get(&record.publication().table_oid) {
-                            let outputs = record.wire().outputs.clone();
-                            let publication = rtdb_catalog::publish::Publication { absorbs_erase: Some(erase), ..record.into_parts().0 };
-                            Ok((PublishRecord::new(&publication, outputs)?, objects))
-                        } else {
-                            Ok((record, objects))
-                        }
+                        let record = match absorbed.get(&record.publication().table_oid) {
+                            Some(&erase) => record.absorbing(erase)?,
+                            None => record,
+                        };
+                        Ok((record, objects))
                     })
                     .collect::<Result<Vec<_>>>()?;
                 UploadedCut { publications, ..reuploaded }
@@ -922,9 +920,9 @@ impl PublicationBasis {
             let head = read.into_head();
             rtdb_fold_persisted::catalog::PublicationView {
                 catalog: head.catalog(),
+                meta: &head.meta,
                 compaction_horizon: self.horizon,
-                last_restore: head.meta.restores().last().map(|restore| Version(restore.at)),
-            }.decide(self.at, &record)
+            }.decide(self.at, &request)
         });
         let rewrite = rtdb_maintenance::cap_rewrite(resident.catalog(), &resident.meta, &record).await.unwrap_or_else(|error| {
             tracing::warn!(code = %error.code.name, "A derived publication's cap rewrite could not be classified; it waits as a compaction");
@@ -1658,8 +1656,12 @@ impl FlushWriter<'_> {
         {
             decision?
         } else {
-            self.redecide_publication(request, &resident, at, compaction_horizon)?
+            self.redecide_publication(request.clone(), &resident, at, compaction_horizon)?
         };
+        // The builder read the files under rows or reasons this catalog does not hold, so none of its files is published.
+        if let Decision::Unaccounted { name, recorded, read } = decision {
+            return Err(rtdb_maintenance::UnaccountedFile::refuse_record(resident.catalog(), request.record(), name, recorded, read));
+        }
         if decision == Decision::Applied && missing_sketches {
             return Err(Anomaly::publication_moved(rtdb_value::error::PublicationMoveCause::Root,
                 "An erase rewrite needs its output sketches at the new ordered prefix"));

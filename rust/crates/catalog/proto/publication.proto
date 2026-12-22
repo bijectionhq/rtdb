@@ -180,6 +180,24 @@ message Publication {
     optional int64 horizon = 10;
     // Alternative to horizon for a complete-table rewrite that certifies prefix pruning.
     optional int64 pruning_horizon = 13;
+    // What became of the rows of one source: of an input, in the order of `inputs`, or of the tail, which comes last. Every
+    // count is present. `read` and `split` together equal the sum of the others, and the counts kept, over all sources,
+    // equal the rows that the outputs' metadata records. A cold replacement moves its runs, so it carries none.
+    message RowAccount {
+        optional uint64 read = 1;
+        optional uint64 split = 2;
+        optional uint64 kept = 3;
+        optional uint64 capped = 4;
+        optional uint64 unowned = 5;
+        optional uint64 overwritten = 6;
+        optional uint64 expired = 7;
+        optional uint64 masked = 8;
+        optional uint64 marked = 9;
+        optional uint64 superseded = 10;
+    }
+    repeated RowAccount rows = 17;
+    // The witnessed time, in microseconds, that a rewrite of `rtdb$receipts` reclaimed expired receipts at.
+    optional int64 retry_floor = 18;
     message ColdReplacement {
         optional bytes database = 1;
         optional string schema = 2;

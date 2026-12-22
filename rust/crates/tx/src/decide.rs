@@ -11,7 +11,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::persisted::{ReadKey, ReadSet};
 use rtdb_keys::claims::ClaimVerifier;
 use rtdb_value::{
-    coord::{Cut as Basis, Version},
+    coord::Cut as Basis,
     error::Result,
     labels::DecisionVisibility,
     timestamp::Timestamp,
@@ -263,17 +263,8 @@ pub(crate) fn dispatch(
                 .map(DispatchOutcome::Transaction)
         }
         Request::Publication(publication) => {
-            let last_restore = view
-                .meta()
-                .restores()
-                .last()
-                .map(|restore| Version(restore.at));
-            PublicationView {
-                catalog: view.head.catalog(),
-                compaction_horizon: context.compaction_horizon,
-                last_restore,
-            }
-            .decide(context.frame.position, publication.record())
+            PublicationView { catalog: view.head.catalog(), meta: view.meta(), compaction_horizon: context.compaction_horizon }
+            .decide(context.frame.position, publication)
             .map(DispatchOutcome::Publication)
         }
     }
@@ -404,7 +395,7 @@ mod tests {
 
         // 2. Publication arm: horizon above compaction_horizon is refused; empty publication is decided by the catalog.
         let input = ObjectName { space: rtdb_value::object::ObjectSpace::from_bytes([3; 32]), seq: 0 };
-        let above_horizon = PublishRecord::new(
+        let above_horizon = PublishRecord::fixture(
             &Publication {
                 table_oid: 1,
                 base: Lsn(1),

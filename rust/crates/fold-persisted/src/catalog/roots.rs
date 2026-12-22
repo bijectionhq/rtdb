@@ -935,7 +935,7 @@ mod tests {
             data: Some(data), metadata: Some(metadata), trie_key: Some(TrieKey::l0(Version(2)).unwrap().to_string()),
             summary: Some(publication::Summary { metadata: Some(statistics), ..Default::default() }), ..Default::default()
         };
-        let record = PublishRecord::new(&publication, vec![descriptor]).unwrap();
+        let record = PublishRecord::fixture(&publication, vec![descriptor]).unwrap();
         let catalog = before.step(Version(3), &CatalogEvent::Publish(record)).unwrap();
         let pin = ForkPin { exact: Some((Version(1), Timestamp(100))), ..pin_catalog(&catalogs, &parent, Lsn(3), &catalog, &before).await };
         assert_eq!(pin.root_lsn, Lsn(3));

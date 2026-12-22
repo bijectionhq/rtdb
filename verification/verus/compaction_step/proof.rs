@@ -43,7 +43,7 @@ mod page_statement;
 #[path = "../../../rust/crates/maintenance/src/compact/kept_date.rs"]
 mod kept_date;
 
-#[path = "../../../rust/crates/maintenance/src/compact/account.rs"]
+#[path = "../../../rust/crates/catalog/src/account.rs"]
 mod account;
 
 mod laws;

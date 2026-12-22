@@ -5775,7 +5775,7 @@ mod columnar_read_tests {
                     horizon: None,
                 };
                 let published = state
-                    .step(Version(3), &CatalogEvent::Publish(PublishRecord::new(&publication, vec![descriptor]).unwrap()))
+                    .step(Version(3), &CatalogEvent::Publish(PublishRecord::fixture(&publication, vec![descriptor]).unwrap()))
                     .unwrap();
                 CapturedHead::from(published)
             }
@@ -6376,7 +6376,7 @@ mod covering_scan_tests {
             horizon: None,
         };
         let published = state
-            .step(Version(3), &CatalogEvent::Publish(PublishRecord::new(&publication, vec![descriptor]).unwrap()))
+            .step(Version(3), &CatalogEvent::Publish(PublishRecord::fixture(&publication, vec![descriptor]).unwrap()))
             .unwrap();
         if ties.is_none() { return (CapturedHead::from(published), files, def); }
         let masked = persisted_images[tied + 3].version;
@@ -7261,7 +7261,7 @@ mod covering_scan_tests {
         };
         let head = CapturedHead::from(
             state
-                .step(Version(3), &CatalogEvent::Publish(PublishRecord::new(&publication, vec![descriptor]).unwrap()))
+                .step(Version(3), &CatalogEvent::Publish(PublishRecord::fixture(&publication, vec![descriptor]).unwrap()))
                 .unwrap(),
         );
 
@@ -7641,7 +7641,7 @@ mod covering_scan_tests {
             horizon: None,
         };
         let head = CapturedHead::from(
-            state.step(Version(3), &CatalogEvent::Publish(PublishRecord::new(&publication, vec![descriptor]).unwrap())).unwrap(),
+            state.step(Version(3), &CatalogEvent::Publish(PublishRecord::fixture(&publication, vec![descriptor]).unwrap())).unwrap(),
         );
 
         let us = BTreeSet::from([b"us".to_vec()]);
@@ -8284,7 +8284,7 @@ mod covering_scan_tests {
         };
         let head = CapturedHead::from(
             state
-                .step(Version(3), &CatalogEvent::Publish(PublishRecord::new(&publication, vec![descriptor]).unwrap()))
+                .step(Version(3), &CatalogEvent::Publish(PublishRecord::fixture(&publication, vec![descriptor]).unwrap()))
                 .unwrap(),
         );
 
@@ -8623,7 +8623,7 @@ mod covering_scan_tests {
         let cut5 = Cut { basis: Basis::new(db_id, 5), system_time: Timestamp(50) };
         let head2_state = head
             .fold()
-            .step(Version(5), &CatalogEvent::Publish(PublishRecord::new(&ow_pub, vec![ow_descriptor]).unwrap()))
+            .step(Version(5), &CatalogEvent::Publish(PublishRecord::fixture(&ow_pub, vec![ow_descriptor]).unwrap()))
             .unwrap();
         let head2_meta = Arc::new(head2_state.meta.advance(cut5).unwrap());
         let head2_live = head2_state
@@ -8954,12 +8954,12 @@ mod covering_scan_tests {
         };
         let state = state.step(
             Version(2),
-            &CatalogEvent::Publish(PublishRecord::new(&def_pub, vec![def_descriptor]).unwrap()),
+            &CatalogEvent::Publish(PublishRecord::fixture(&def_pub, vec![def_descriptor]).unwrap()),
         ).unwrap();
         let head = CapturedHead::from(
             state.step(
                 Version(3),
-                &CatalogEvent::Publish(PublishRecord::new(&item_pub, vec![item_descriptor]).unwrap()),
+                &CatalogEvent::Publish(PublishRecord::fixture(&item_pub, vec![item_descriptor]).unwrap()),
             ).unwrap(),
         );
         assert!(!head.fold().snapshot().trie_entries(&defs_table).is_empty(), "sys.definitions must be flushed");

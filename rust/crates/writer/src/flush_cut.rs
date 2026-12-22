@@ -9,9 +9,8 @@ use futures::{StreamExt, future::BoxFuture, stream::FuturesOrdered};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::{ipc::ArrowFileWriter, metadata::MetadataBuilder, page_directory::PageDirectory};
 use rtdb_format::trie::proto::TemporalMetadata;
-use rtdb_catalog::{PublishRecord, SegmentUnits, proto::publication};
+use rtdb_catalog::{PublishRecord, SegmentUnits, account::Written, proto::publication, recorded_rows};
 use rtdb_format::table_keys::TrieKey;
-use rtdb_maintenance::compact::account::Written;
 use rtdb_value::object::published_object_key;
 use rtdb_fold_persisted::catalog::BoundedCatalog;
 use rtdb_fold_persisted::durable_roots::publication::{InStore, Output};
@@ -28,7 +27,7 @@ use rtdb_fold_core::temporal::table_class::{TableClass, table_class};
 use rtdb_format::trie::{Summary, TrieConfig, TrieNode, summarize_derived};
 use {
     rtdb_value::{error::{Anomaly, Result}, id::{StatsSeed, TableRef}, coord::{DatabaseId, Version}, value::Value},
-    rtdb_value::object::{ObjectName, ObjectRef}, rtdb_catalog::publish::Publication,
+    rtdb_value::object::ObjectName,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -154,24 +153,15 @@ pub async fn flush_cut(
             // The table's index sections, frozen with its rows, are written beside its file and sealed with it (wave 46 I1).
             let sections: Vec<_> = frozen.sections(table).map(|(key, head)| (key.clone(), head.section())).collect();
             file.sections = write_sections(sections, &store, &names, &mut objects).await?;
-            let (rows, recorded) = (u64::from(live.row_count()), rtdb_maintenance::recorded_rows(std::slice::from_ref(&file)));
+            let (rows, recorded) = (u64::from(live.row_count()), recorded_rows(std::slice::from_ref(&file)));
             let kept = Written::of_flush(database, (flushed, through), rows, written)
                 .and_then(|kept| kept.recorded(recorded, store.claims_for().map(Into::into)))
                 .ok_or_else(|| invalid(format!(
                     "A flush of {rows} rows for {database:?} writes {written}, and its file records {recorded:?} for {:?}", store.claims_for(),
                 )))?;
-            let publication = Publication {
-                table_oid,
-                // Planned at the catalog position of the cut's own record, which at one stream is the version `through`.
-                base: rtdb_value::coord::Lsn(through.0),
-                inputs: Vec::new(),
-                tail: kept.into_sources().pop(),
-                outputs: vec![ObjectRef::try_from(&file)?],
-                drop_markers_below: None,
-                absorbs_erase: None,
-                horizon: None,
-            };
-            Ok::<_, Anomaly>((PublishRecord::new(&publication, vec![file])?, objects))
+            // Planned at the catalog position of the cut's own record, which at one stream is the version `through`.
+            let record = PublishRecord::flush(kept, table_oid, rtdb_value::coord::Lsn(through.0), file)?;
+            Ok::<_, Anomaly>((record, objects))
         });
         if pending.len() == 2 {
             publications.push(pending.next().await.expect("pending table")?);
@@ -436,7 +426,7 @@ mod tests {
     use rtdb_value::{ordered::StructFields, position::TxId, time::Interval};
     use rtdb_store::ObjectRead;
     use rtdb_unit_store::unit_name::UnitName;
-    use rtdb_value::object::PhysicalObjectName;
+    use rtdb_value::object::{ObjectRef, PhysicalObjectName};
     use super::*;
 
     #[test]

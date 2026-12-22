@@ -1097,7 +1097,7 @@ mod tests {
         };
         let publication = Publication { table_oid: registry().entry(&table).unwrap().oid, base: rtdb_value::coord::Lsn(0), inputs: vec![], tail: Some((Version(0), Version(hi))), outputs: vec![output],
             drop_markers_below: None, absorbs_erase: None, horizon: None };
-        CatalogEvent::Publish(PublishRecord::new(&publication, vec![descriptor]).unwrap())
+        CatalogEvent::Publish(PublishRecord::fixture(&publication, vec![descriptor]).unwrap())
     }
 
     fn empty(store: &Arc<UnitStore>) -> HeadState { empty_with(store, PageCache::new(MemoryBudget::new(1 << 20))) }
@@ -1513,7 +1513,7 @@ mod tests {
         };
         let publication = Publication { table_oid: registry().entry(&docs()).unwrap().oid, base: rtdb_value::coord::Lsn(4), inputs: vec![flushed_docs()], tail: None,
             outputs: vec![output], drop_markers_below: None, absorbs_erase: Some(Version(5)), horizon: None };
-        (CatalogEvent::Publish(PublishRecord::new(&publication, vec![descriptor]).unwrap()), key)
+        (CatalogEvent::Publish(PublishRecord::fixture(&publication, vec![descriptor]).unwrap()), key)
     }
 
     fn sketches(head: &HeadState) -> BTreeMap<String, Vec<u8>> {

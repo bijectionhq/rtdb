@@ -128,6 +128,13 @@ rule PlanAvailableJob {
     -- A flush publishes a table only when its file records every frozen row, because the log may end below its tail. No reason excuses a row there.
     -- A store that claims its uploads for another database refuses either publication.
     -- The rows the output files record must also be the rows kept, because the next rewrite is held to those counts.
+    -- The record of a rewrite carries, for each input, the rows read, added by a split, kept and left out by each reason.
+    -- A record whose counts do not close, or whose output files record another number of rows than was kept, is refused when it is decoded.
+    -- The catalog decides each input again: its own entry must record the rows read, and a reason counts only where the catalog, the head or the planned ledgers know of it.
+    -- A receipt is reclaimed only below the retry floor that the writer witnessed, and an erase never excuses a missing receipt.
+    -- That check compares numbers, so it does not see a wrong row with the right count, nor a row left out for an open reason that does not fit it.
+    -- A worker's record that publishes a tail of the log is refused, because only the writer froze those rows.
+    -- An offload moves files and reads no row, so its record carries no count.
     -- The refusal names each input at fault with the rows it records and the rows read, or every input when only the outputs disagree.
     -- The node that plans the database raises rtdb_rewrite_unaccounted_total with the database, the table, the file and both counts.
     -- It raises it again at most once a minute while the catalog holds the file, and stops when the file is merged or gone.

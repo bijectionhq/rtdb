@@ -1572,7 +1572,7 @@ class WriterShellTests(ShellCase):
         naming = "a remasked flush binds its table witnesses before naming every keyring and encoding entries"
         commit = "only the matching cut, catalog, erase mark and an unexpired upload lease admit a prepared table group"
         for law, original, replacement in (
-            (naming, "absorbs_erase: Some(erase), ..record.into_parts().0", "absorbs_erase: None, ..record.into_parts().0"),
+            (naming, "Some(&erase) => record.absorbing(erase)?,", "Some(_) => record,"),
             (naming, "for keys in uploaded.keys {", "for keys in uploaded.keys.into_iter().skip(1) {"),
             (naming, "FileRecords::of(uploaded.publications)?.claimed(uploaded.upload_expires)", "FileRecords::of(uploaded.publications)?.claimed(0)"),
             (commit, "let files = if absorbed.is_empty()", "let files = if true"),

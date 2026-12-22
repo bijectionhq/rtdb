@@ -2433,7 +2433,7 @@ async fn a_pruning_job_over_an_archived_run_counts_every_row_once() -> Result<()
         outputs: vec![ObjectRef::try_from(&hot_file)?], drop_markers_below: None, absorbs_erase: None, horizon: None,
     };
     let catalog = BoundedCatalog::empty(space, tables, Arc::clone(&store), rtdb_keys::memory::object_name_key(), PageCache::new(Arc::clone(&memory)))
-        .step(Version(4), &CatalogEvent::Publish(PublishRecord::new(&publication, vec![hot_file])?)).unwrap()
+        .step(Version(4), &CatalogEvent::Publish(PublishRecord::fixture(&publication, vec![hot_file])?)).unwrap()
         .with_floor_raised(horizon)
         .with_head_image_with(&meta, &rtdb_fold_persisted::BaseHead, &base_inventory())?;
     let jobs = crate::available_jobs_erasing(&catalog, None, Some(horizon)).await?;

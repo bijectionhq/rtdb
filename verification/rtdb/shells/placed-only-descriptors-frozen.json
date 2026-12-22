@@ -38,7 +38,7 @@
         "rust/crates/fold-persisted/proto/expiry_carries.proto": "013c3738faf3b31de0b495ea97cdf683ed435f0476a7522838cc36524d3f2358",
         "rust/crates/fold-persisted/proto/fence_edits.proto": "621d85a4a41c6ac3532531f89095c163721e40acd04d53595426439187380a39",
         "rust/crates/fold-persisted/proto/fence_floors.proto": "8e3eda9cc54a7b2f83a96e94996e2c83aab9106a911cf8d7fdef2105e379b391",
-        "rust/crates/catalog/proto/publication.proto": "ce3d75311c237b3d509d004c5fc0c5f371ba1904900f12e4b0cb66416477c7e6",
+        "rust/crates/catalog/proto/publication.proto": "f8289f36d226c18905fde5ba66d1e915a70c7b70322567f6dec6e7ae431a12da",
         "rust/crates/fold-persisted/proto/registers.proto": "099b55bbf722ee8a3d07bf6f1cdfbcc369e6f17a6b1df37bd301aaafd413991f",
         "rust/crates/fold-persisted/proto/retention.proto": "e530cb5f6bcd16312d8626537e4e0bbbcff97934fc16d267b9bc7969e2014f93",
         "rust/crates/fold-persisted/proto/rows.proto": "5e29c204add85b36d6d7d75742ad9c4201e131e4d608d0272e8f77f4e3aad96b",

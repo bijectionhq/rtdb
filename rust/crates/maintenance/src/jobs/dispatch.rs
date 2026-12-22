@@ -172,6 +172,10 @@ impl JobDispatcher {
         match reply {
             Ok(Some(JobReply::Built(record))) => match db_writer.publish_job(&request.root, record, request.ledger.clone()).await {
                 Err(error) if error.is(&Kind::Conflict(ConflictKind::LedgerOvertaken)) => Ok(None),
+                Err(error) if !crate::UnaccountedFile::refused_by(&error).is_empty() => {
+                    self.jobs.note_refusal(request, &error);
+                    Ok(None)
+                }
                 Err(error) if matches!(&request.job, JobKind::Sections { .. } | JobKind::ColdSections { .. } | JobKind::ColdErasure { .. }) => {
                     tracing::warn!(job = ?request.job, code = %error.code.name, "Publishing a cold manifest successor or an index section failed; the next pass plans it again");
                     Ok(None)
@@ -209,13 +213,13 @@ impl DomainJobs {
             if token.is_cancelled() { return Ok(None); }
             reply.check_request(&request)?;
             let published = match reply {
-                JobReply::Built(record) => writer.publish_job(&request.root, record, request.ledger).await,
-                JobReply::ColdOffloaded(offload) => writer.publish_cold_offload(&request.root, offload, request.ledger).await,
+                JobReply::Built(record) => writer.publish_job(&request.root, record, request.ledger.clone()).await,
+                JobReply::ColdOffloaded(offload) => writer.publish_cold_offload(&request.root, offload, request.ledger.clone()).await,
                 JobReply::NotOffered => return Ok(None),
             };
             match published {
                 Err(error) if error.is(&Kind::Conflict(ConflictKind::LedgerOvertaken)) => Ok(None),
-                decided => decided.map(Some),
+                decided => decided.inspect_err(|error| self.note_refusal(&request, error)).map(Some),
             }
         }).await
     }

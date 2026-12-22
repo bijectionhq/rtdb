@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 #![deny(clippy::disallowed_methods)]
 
+pub mod account;
 pub mod cold_manifest;
 pub mod derived;
 pub mod errors;
@@ -33,7 +34,7 @@ pub use erasure_behind::{ErasureBehind, ErasureBehindRegistry, ErasureStage, Era
 pub use pressure::{Admission, Limits, UnpublishedBudget, WritePressure, admit_bytes};
 pub use publication::{Decision, PublicationRequest};
 pub use publish_record::{
-    ColdEraseSettlement, ColdReplacement, ColdSuccession, ColdSuccessor, Derivation, PublishRecord, Retirement, derived_publication, derived_retirement, file_meta, index_backfill,
+    ColdEraseSettlement, ColdReplacement, ColdSuccession, ColdSuccessor, Derivation, PublishRecord, Retirement, Rewrite, derived_publication, derived_retirement, file_meta, index_backfill, recorded_rows,
     sealed_under,
 };
 pub use publish::{CatalogEvent, CatalogRefusal, Leaf, Life, LiveFile, MergeFence, OwnedCells, TableCat, TableRetirement, file_span, owned_cells};
