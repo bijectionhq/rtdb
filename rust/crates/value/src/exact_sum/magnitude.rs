@@ -19,7 +19,7 @@ use super::{
     state::{base, low, low_is_below_its_place, one_more_limb, place, place_is_a_power, signed},
 };
 #[cfg(verus_keep_ghost)]
-use crate::{float_bits::scale, scalar_order::scale_pow2};
+use crate::float_bits::{scale, scale_pow2};
 
 #[cfg(verus_keep_ghost)]
 verus! {
@@ -205,6 +205,9 @@ fn highest_of(word: u64) -> u32 {
         lemma_pow2_unfold(out as nat + 1);
         lemma_fundamental_div_mod(word as int, pow2(out as nat) as int);
         lemma_mod_pos_bound(word as int, pow2(out as nat) as int);
+        assert(left == 1);
+        assert(pow2(out as nat) as int * (word as int / pow2(out as nat) as int) == pow2(out as nat)) by (nonlinear_arith)
+            requires word as int / pow2(out as nat) as int == 1;
     }
     out
 }
@@ -322,13 +325,18 @@ pub(super) fn window(limbs: &[u64; LIMBS], position: u32) -> u64 {
 fn any_under(limbs: &[u64; LIMBS], position: u32) -> bool {
     let (index, offset) = ((position / 64) as usize, position % 64);
     let step = 1u64 << offset;
-    let part = limbs[index] % step;
     #[cfg(verus_keep_ghost)]
     proof! {
         lemma2_to64();
         lemma_pow2_pos(offset as nat);
         vstd::arithmetic::power2::lemma_pow2_strictly_increases(offset as nat, 64);
         lemma_u64_shl_is_mul(1, offset as u64);
+        assert(step == pow2(offset as nat));
+    }
+    let part = limbs[index] % step;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(position as nat / 64 == index && position as nat % 64 == offset);
         place_is_a_power(index as nat);
         low_is_below_its_place(limbs@, index as nat);
         assert(part * place(index as nat) >= 0 && (part > 0 ==> part * place(index as nat) > 0) && (part == 0 ==> part * place(index as nat) == 0))
@@ -337,7 +345,9 @@ fn any_under(limbs: &[u64; LIMBS], position: u32) -> bool {
     if part != 0 { return true; }
     let mut i = 0usize;
     #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant i <= index, index < LIMBS, limbs@.len() == LIMBS, low(limbs@, i as nat) == 0,
+        invariant
+            i <= index, index < LIMBS, limbs@.len() == LIMBS, low(limbs@, i as nat) == 0,
+            under(limbs@, position as nat) == low(limbs@, index as nat),
         decreases index - i,
     ))]
     while i < index {
@@ -380,6 +390,8 @@ pub(super) fn rounded(limbs: &[u64; LIMBS]) -> u64 {
             split_at(limbs@, 1, LIMBS as nat);
             reveal_with_fuel(low, 2);
             reveal_with_fuel(place, 2);
+            assert(place(0) == 1 && place(1) == base());
+            assert(low(limbs@, 1) == kept);
             assert(tail(limbs@, 1, LIMBS as nat) == 0) by (nonlinear_arith)
                 requires kept + tail(limbs@, 1, LIMBS as nat) * base() < 0x20_0000_0000_0000, tail(limbs@, 1, LIMBS as nat) >= 0, kept >= 0,
                     base() == 0x1_0000_0000_0000_0000;
@@ -413,8 +425,8 @@ pub(super) fn rounded(limbs: &[u64; LIMBS]) -> u64 {
         assert(total == (2 * kept + bits % 2) * unit + past);
         assert(total - kept * (1 * (2 * unit)) == (bits % 2) * unit + past) by (nonlinear_arith)
             requires total == (2 * kept + bits % 2) * unit + past;
-        assert(bits % 2 == 0 ==> (bits % 2) * unit == 0);
-        assert(bits % 2 == 1 ==> (bits % 2) * unit == unit);
+        assert(bits % 2 == 0 ==> (bits % 2) * unit == 0) by (nonlinear_arith);
+        assert(bits % 2 == 1 ==> (bits % 2) * unit == unit) by (nonlinear_arith);
         assert(steps(total, 1, kept, place_of_kept as nat, rest));
         assert(normal(kept, place_of_kept as nat));
     }

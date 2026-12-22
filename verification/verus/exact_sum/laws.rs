@@ -3,7 +3,7 @@
 
 use crate::answer::cancels;
 use crate::float_bits::{field_of, fraction_of, magnitude_of, place_of, scaled_of, significand_of};
-use crate::scalar_order::scale_pow2;
+use crate::float_bits::scale_pow2;
 use crate::state::{a_state_holds_its_totals, exponent, finite, mantissa, negative, shift, units, LinearSum, Tally};
 use vstd::prelude::*;
 
@@ -48,6 +48,7 @@ pub proof fn order_is_free(front: Seq<(Contributor, i64)>, a: (Contributor, i64)
 {
     parts_add_up(front.push(a).push(b), back);
     parts_add_up(front.push(b).push(a), back);
+    reveal_with_fuel(tally, 4);
     assert(front.push(a).push(b).drop_last() =~= front.push(a));
     assert(front.push(b).push(a).drop_last() =~= front.push(b));
     assert(front.push(a).drop_last() =~= front);

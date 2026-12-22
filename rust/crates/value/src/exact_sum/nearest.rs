@@ -15,6 +15,7 @@ use vstd::prelude::*;
 use crate::{float_bits::{field_of, fraction_of, magnitude_of, place_of, scale, significand_of}, scalar_order::{scale_adds, scale_grows, scale_positive}};
 
 /// The bits of positive infinity.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const INFINITE: u64 = 0x7ff0_0000_0000_0000;
 
 /// What lies past the whole steps, against half a step.
@@ -55,7 +56,7 @@ pub open spec fn no_farther(n: int, d: int, bits: u64, other: u64) -> bool {
 }
 
 /// Twice the first value that rounds to infinity: half a step past the largest double.
-pub open spec fn edge() -> int { 0x3f_ffff_ffff_ffff * scale(2045) }
+pub open spec fn edge() -> int { (0x3f_ffff_ffff_ffff * scale(2045)) as int }
 
 /// `bits` is `n / d` rounded once to binary64, ties to even.
 pub open spec fn rounds(n: int, d: int, bits: u64) -> bool {
@@ -106,6 +107,7 @@ proof fn beside_the_steps(other: u64, kept: int, place: nat) -> (count: int)
     } else {
         let under = (place - 1) as nat;
         scale_grows(at, under);
+        scale_positive(at);
         scale_positive(under);
         assert(scale(place) == 2 * scale(under));
         assert(significand * scale(at) < kept * (2 * scale(under))) by (nonlinear_arith)

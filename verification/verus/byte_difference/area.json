@@ -25,7 +25,7 @@
         {
           "file": "rust/crates/value/src/byte_difference.rs",
           "function": "difference",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },

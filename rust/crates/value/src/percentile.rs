@@ -23,7 +23,7 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 use vstd::arithmetic::div_mod::{lemma_fundamental_div_mod, lemma_mod_pos_bound};
 #[cfg(verus_keep_ghost)]
-use vstd::arithmetic::power2::{lemma2_to64, lemma_pow2_adds, lemma_pow2_strictly_increases, pow2};
+use vstd::arithmetic::power2::{lemma2_to64, lemma2_to64_rest, lemma_pow2_adds, lemma_pow2_strictly_increases, pow2};
 #[cfg(verus_keep_ghost)]
 use vstd::bits::{lemma_u128_shl_is_mul, lemma_u64_shl_is_mul};
 
@@ -53,6 +53,7 @@ proof fn beyond_u128(shift: nat)
         pow2(shift) > u128::MAX,
 {
     lemma2_to64();
+    lemma2_to64_rest();
     lemma_pow2_adds(64, 64);
     assert(pow2(128) == 0x1_0000_0000_0000_0000 * 0x1_0000_0000_0000_0000);
     if shift > 128 {
@@ -68,6 +69,7 @@ proof fn within_u128(shift: nat)
         1 <= pow2(shift) <= u128::MAX,
 {
     lemma2_to64();
+    lemma2_to64_rest();
     lemma_pow2_adds(64, 63);
     if shift < 127 {
         lemma_pow2_strictly_increases(shift, 127);
@@ -112,6 +114,7 @@ pub fn fraction(bits: u64) -> (u64, u32) {
         assert(significand as nat == crate::float_bits::significand_of(bits));
         assert(place as nat == crate::float_bits::place_of(bits));
         lemma2_to64();
+        lemma2_to64_rest();
         if field == 1023 {
             // One: the magnitude is 1.0's bits, so the significand is the hidden bit alone.
             assert(fraction == 0);
@@ -204,7 +207,7 @@ pub fn discrete(count: u64, numerator: u64, shift: u32) -> u64 {
 pub fn continuous(positions: u64, numerator: u64, shift: u32) -> (u64, u64, u128) {
     #[cfg(verus_keep_ghost)]
     proof! {
-        assert(numerator as int * positions as int < u128::MAX) by (nonlinear_arith)
+        assert((numerator as int * positions as int) < u128::MAX) by (nonlinear_arith)
             requires
                 numerator <= u64::MAX,
                 positions <= u64::MAX,
@@ -283,6 +286,7 @@ pub fn power_below_one(shift: u32) -> u64 {
         #[cfg(verus_keep_ghost)]
         proof! {
             lemma2_to64();
+            lemma2_to64_rest();
             assert(field * pow2(52) <= u64::MAX) by (nonlinear_arith)
                 requires
                     1 <= field <= 971,
@@ -307,6 +311,7 @@ pub fn power_below_one(shift: u32) -> u64 {
         #[cfg(verus_keep_ghost)]
         proof! {
             lemma2_to64();
+            lemma2_to64_rest();
             if power < 52 {
                 lemma_pow2_strictly_increases(power as nat, 52);
             }

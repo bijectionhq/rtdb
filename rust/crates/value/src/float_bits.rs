@@ -108,9 +108,9 @@ verus! {
     /// Lean `RTDB.Query.Binary64.scaled`.
     pub open spec fn scaled_of(bits: u64) -> int {
         if bits < 9223372036854775808 {
-            significand_of(bits) * scale(place_of(bits))
+            (significand_of(bits) * scale(place_of(bits))) as int
         } else {
-            -(significand_of(bits) * scale(place_of(bits)))
+            -((significand_of(bits) * scale(place_of(bits))) as int)
         }
     }
 

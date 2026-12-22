@@ -47,7 +47,7 @@
         {
           "file": "rust/crates/value/src/percentile.rs",
           "function": "discrete",
-          "category": "postcondition not satisfied"
+          "category": "requires not satisfied"
         }
       ]
     },
@@ -81,7 +81,7 @@
         {
           "file": "rust/crates/value/src/percentile.rs",
           "function": "fraction",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     }

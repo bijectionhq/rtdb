@@ -48,12 +48,17 @@ pub open spec fn chunk_difference(left: Seq<u8>, right: Seq<u8>) -> int
         match out {
             Some(value) => value as int == chunk_difference(left@, right@),
             None => chunk_difference(left@, right@) < i32::MIN as int
-                || i32::MAX as int < chunk_difference(left@, right@),
+                || (i32::MAX as int) < chunk_difference(left@, right@),
         },
 ))]
 pub fn difference(left: &[u8], right: &[u8]) -> Option<i32> {
     let common = if left.len() < right.len() { left.len() } else { right.len() };
     let mut at = 0usize;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(left@.skip(0) =~= left@);
+        assert(right@.skip(0) =~= right@);
+    }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             common as int == if left@.len() < right@.len() { left@.len() as int } else { right@.len() as int },

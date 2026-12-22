@@ -11,7 +11,7 @@ use super::{nearest::nearest, wide::{at_least, bits, divided, shifted, Wide}};
 #[cfg(verus_keep_ghost)]
 use super::{nearest::{normal, rounds, steps, Rest}, wide::number};
 #[cfg(verus_keep_ghost)]
-use crate::{float_bits::scale, scalar_order::scale_pow2};
+use crate::float_bits::{scale, scale_pow2};
 
 #[cfg(verus_keep_ghost)]
 verus! {
@@ -125,6 +125,8 @@ proof fn kept_bits(n: int, d: int, kept: int, rest: Rest, place: nat, high: nat)
                 n < d * (unit * 0x20_0000_0000_0000), 2 * n >= d * (unit * 0x20_0000_0000_0000);
     } else {
         if high < 53 { lemma_pow2_strictly_increases(high, 53); }
+        assert(scale(0) == 1);
+        assert(step == d) by (nonlinear_arith) requires step == d * unit, unit == 1;
         assert(kept < 0x20_0000_0000_0000) by (nonlinear_arith)
             requires n == kept * step + over, 0 <= over, step == d, d > 0, n < d * pow2(high), pow2(high) <= 0x20_0000_0000_0000;
     }
@@ -135,7 +137,7 @@ proof fn kept_bits(n: int, d: int, kept: int, rest: Rest, place: nat, high: nat)
 /// `numerator * 2^up / denominator` units rounded once to binary64 with ties to even.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires 0 < number(*numerator) < pow2(2240), number(*denominator) > 0, up <= 1074,
-    ensures out <= super::nearest::INFINITE, rounds(number(*numerator) * pow2(up as nat), number(*denominator) as int, out),
+    ensures out <= super::nearest::INFINITE, rounds((number(*numerator) * pow2(up as nat)) as int, number(*denominator) as int, out),
 ))]
 pub(super) fn rounded_ratio(numerator: &Wide, denominator: &Wide, up: u32) -> u64 {
     let (n_bits, d_bits) = (bits(numerator), bits(denominator));

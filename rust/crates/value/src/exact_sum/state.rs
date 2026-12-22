@@ -14,8 +14,10 @@ use vstd::{arithmetic::power2::{lemma2_to64, lemma_pow2_adds, lemma_pow2_pos, le
 
 /// Bits: the largest double reaches bit 2098, a weight adds 63, and 2^64
 /// additions add 64 more, plus a sign bit. 35 limbs hold 2240 bits.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const LIMBS: usize = 35;
 /// Bit position of 2^0.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const UNIT: u32 = 1074;
 
 /// The exact real sum of a signed multiset of doubles, in units of 2^-1074, beside the counts of those that are no
@@ -304,6 +306,21 @@ pub proof fn place_is_a_power(n: nat)
     }
 }
 
+/// Three limbs, written out.
+proof fn three_limbs(words: Seq<u64>)
+    requires words.len() == 3,
+    ensures low(words, 3) == words[0] + words[1] * base() + words[2] * (base() * base()),
+{
+    reveal_with_fuel(low, 4);
+    reveal_with_fuel(place, 4);
+    assert(place(0) == 1);
+    assert(place(1) == base()) by (nonlinear_arith) requires place(1) == place(0) * base(), place(0) == 1;
+    assert(place(2) == base() * base());
+    assert(low(words, 1) == words[0]) by (nonlinear_arith) requires low(words, 1) == 0 + words[0] * place(0), place(0) == 1;
+    assert(low(words, 2) == low(words, 1) + words[1] * place(1));
+    assert(low(words, 3) == low(words, 2) + words[2] * place(2));
+}
+
 /// The three words as the limbs of a whole number, from limb `start`.
 spec fn addend(words: Seq<u64>, start: int) -> Seq<u64> {
     Seq::new(LIMBS as nat, |i: int| if start <= i < start + 3 { words[i - start] } else { 0u64 })
@@ -318,13 +335,14 @@ proof fn addend_is_shifted(words: Seq<u64>, start: nat)
     empty_limbs(all, 0, start);
     empty_limbs(all, start + 3, LIMBS as nat);
     assert(low(all, start + 1) == low(all, start) + all[start as int] * place(start));
-    assert(low(all, start + 2) == low(all, start + 1) + all[start + 1] * place(start + 1));
-    assert(low(all, start + 3) == low(all, start + 2) + all[start + 2] * place(start + 2));
+    assert(low(all, start + 2) == low(all, start + 1) + all[start as int + 1] * place(start + 1));
+    assert(low(all, start + 3) == low(all, start + 2) + all[start as int + 2] * place(start + 2));
     assert(place(start + 1) == unit * base());
     assert(place(start + 2) == unit * base() * base());
     reveal_with_fuel(low, 4);
     reveal_with_fuel(place, 4);
     let (a, b, c) = (words[0] as int, words[1] as int, words[2] as int);
+    three_limbs(words);
     assert(low(words, 3) == a + b * base() + c * (base() * base()));
     assert((a + b * base() + c * (base() * base())) * unit
         == a * unit + b * (unit * base()) + c * (unit * base() * base())) by (nonlinear_arith);
@@ -434,6 +452,7 @@ fn widened(magnitude: u128, offset: u32) -> [u64; 3] {
         reveal_with_fuel(low, 4);
         reveal_with_fuel(place, 4);
         let (a, b, c) = (words@[0] as int, words@[1] as int, words@[2] as int);
+        three_limbs(words@);
         assert(low(words@, 3) == a + b * base() + c * (base() * base()));
         assert(b * base() + c * (base() * base()) == second * base()) by (nonlinear_arith)
             requires second == b + c * base();
@@ -506,6 +525,10 @@ fn shift_in(limbs: &mut [u64; LIMBS], words: [u64; 3], start: usize, less: bool)
         if i < LIMBS {
             shared_limbs(limbs@, was, i as nat, all);
             empty_limbs(more, i as nat, all);
+            assert(!carry);
+            assert(sign * 0 * place(i as nat) == 0 && 0 * place(all) == 0) by (nonlinear_arith);
+            assert(low(more, all) == low(more, i as nat));
+            assert(low(limbs@, all) - low(limbs@, i as nat) == low(was, all) - low(was, i as nat));
             assert(wraps(low(limbs@, all), low(was, all) + sign * low(more, all), place(all), 0));
         } else {
             let turns = if carry { -sign } else { 0int };
@@ -516,6 +539,7 @@ fn shift_in(limbs: &mut [u64; LIMBS], words: [u64; 3], start: usize, less: bool)
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl ExactSum {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.stands(Tally::none())))]
     pub(super) fn zero() -> Self {
@@ -751,6 +775,7 @@ fn add_limbs(limbs: &mut [u64; LIMBS], more: &[u64; LIMBS]) {
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl LinearSum {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.stands(Tally::none())))]
     pub fn empty() -> Self {

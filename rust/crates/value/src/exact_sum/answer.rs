@@ -21,6 +21,7 @@ use super::{
 };
 use crate::sum_total::integer_total;
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 const SIGN: u64 = 0x8000_0000_0000_0000;
 const QUIET_NAN: u64 = 0x7ff8_0000_0000_0000;
 
@@ -232,6 +233,8 @@ impl LinearSum {
                     assert forall|tally: Tally| #[trigger] self.stands(tally) && legal(tally)
                         implies answered(tally, total(tally), tally.contributors, if sum < 0 { (near + 0x8000_0000_0000_0000) as u64 } else { near }) by {
                         let unit = pow2(1074) as int;
+                        a_state_holds_its_totals(*self, tally);
+                        assert(tally.sum == 0 && total(tally) == sum * unit);
                         assert(sum < 0 ==> sum * unit < 0 && -(sum * unit) == size * unit) by (nonlinear_arith)
                             requires unit > 0, sum < 0 ==> size == -sum;
                         assert(sum > 0 ==> sum * unit > 0) by (nonlinear_arith) requires unit > 0;
