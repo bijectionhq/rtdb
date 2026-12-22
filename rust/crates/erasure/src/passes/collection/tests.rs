@@ -1262,31 +1262,53 @@ async fn an_unversioned_disposal_tombstone_is_refused() {
     assert_eq!(CollectionRecords::new(&store).tombstones(CHILD).await.unwrap_err().code.name, "rtdb/collection-key");
 }
 
+/// A leaf's release asks the owner, never the birth catalog: a root of the owner names the object, or an open record of it
+/// owes the removal. An object that the owner dropped without a record is answered by nobody.
 #[tokio::test]
-async fn birth_batches_reopen_the_exact_cut_even_when_top_bytes_repeat() {
+async fn an_owner_answers_by_its_roots_and_by_its_open_records() {
     use rtdb_fold_persisted::catalog::{BoundedCatalog, database_id};
     use rtdb_value::coord::Lsn;
 
     let (cell, store) = fixture();
     cell.create(DATABASE).await;
     let pass = Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE));
-    let mut family = super::Reachability::of(&pass, DATABASE).await.unwrap();
+    let family = super::Reachability::of(&pass, DATABASE).await.unwrap();
     let empty = BoundedCatalog::empty(database_id(DATABASE), Default::default(), store.clone(),
         cell.erasure.object_names(DATABASE).await.unwrap(), Arc::clone(&family.probes.cache));
     let first = empty.write_delta(&empty, Lsn(1)).unwrap();
-    let second = empty.write_delta(&empty, Lsn(2)).unwrap();
-    let (old, bytes) = first.objects().unwrap().pop().unwrap();
-    let (new, later) = second.objects().unwrap().pop().unwrap();
-    assert_eq!(bytes, later);
-    assert_ne!(old, new);
-    cell.publish_unit(DATABASE, DATABASE, &old, bytes).await;
-    let kept = vec![old.clone(); super::REACH_ENTRIES / 2 + 1];
-    assert!(family.covered_by_birth((DATABASE, 1, first.top), &kept).await.unwrap());
-    assert!(family.covered_by_birth((DATABASE, 2, second.top), &kept).await.is_err());
-    cell.publish_unit(DATABASE, DATABASE, &new, later).await;
-    let mut restarted = super::Reachability::of(&pass, DATABASE).await.unwrap();
-    assert!(restarted.covered_by_birth((DATABASE, 2, second.top), &[new]).await.unwrap());
-    assert!(!restarted.covered_by_birth((DATABASE, 2, second.top), &[old]).await.unwrap());
+    let (rooted, bytes) = first.objects().unwrap().pop().unwrap();
+    cell.publish_unit(DATABASE, DATABASE, &rooted, bytes).await;
+    let collection = CollectionRecords::new(store.as_ref());
+    collection.write_root_register(DATABASE, 1, [(1, first.top)], None).await.unwrap();
+    let dropped = ObjectKey::new(format!("~objects/{}/dropped-by-the-owner", DATABASE.simple())).unwrap();
+    cell.publish_unit(DATABASE, DATABASE, &dropped, Bytes::from_static(b"dropped")).await;
+
+    assert!(family.answered_by_owner(DATABASE, &[rooted.clone(), rooted.clone()]).await.unwrap());
+    assert!(!family.answered_by_owner(DATABASE, &[rooted.clone(), dropped.clone()]).await.unwrap());
+    let record = Retirement::from_keys(1, [0; 32], [dropped.clone()], []).unwrap();
+    collection.write_retirement(DATABASE, &record).await.unwrap();
+    assert!(family.answered_by_owner(DATABASE, &[rooted, dropped]).await.unwrap());
+}
+
+/// The pages of a birth catalog go while its reference stands. The walk of the birth then says that it could name anything,
+/// so the collector asks the child. A current root that misses the same page refuses.
+#[tokio::test]
+async fn a_birth_catalog_without_its_page_is_a_gap_and_a_current_root_without_it_refuses() {
+    use rtdb_fold_persisted::catalog::{BoundedCatalog, database_id};
+    use rtdb_value::coord::Lsn;
+
+    let (cell, store) = fixture();
+    cell.create(DATABASE).await;
+    let pass = Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE));
+    let family = super::Reachability::of(&pass, DATABASE).await.unwrap();
+    let empty = BoundedCatalog::empty(database_id(DATABASE), Default::default(), store.clone(),
+        cell.erasure.object_names(DATABASE).await.unwrap(), Arc::clone(&family.probes.cache));
+    let written = empty.write_delta(&empty, Lsn(1)).unwrap();
+    let (page, _) = written.objects().unwrap().pop().unwrap();
+    let root = (DATABASE, 1, written.top);
+    let named = family.probes.birth_names(root, &page).await.unwrap();
+    assert!(named.is_gapped() && named.may_hold());
+    assert_eq!(family.probes.catalog_contains(root, &page).await.unwrap_err().code, rtdb_blob::error::MISSING_OBJECT);
 }
 
 #[tokio::test]

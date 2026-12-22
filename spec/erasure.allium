@@ -954,8 +954,8 @@ invariant ReplacedRegionIsOutstanding {
 -- The outside-reach check uses those retained catalogs too, so another scope's copy protects the shared original.
 -- Ordinary collection follows authenticated staging references from current catalog roots.
 -- A historical catalog pinned as fork birth evidence protects no unpublished parts of the parent.
--- A pending fork leaf may share one index traversal and one historical traversal among kept names of that exact birth.
--- Only hits supply coverage, and a different owner, position or digest requires another review.
+-- A pending fork leaf asks the owner of its birth catalog for the kept names, by the owner's current roots and then its open retirement records.
+-- Only hits supply an answer, and another birth reference requires another review.
 -- A local miss with an outstanding regional retirement keeps the disposal obligation.
 -- Section entries and retractions can reach a version independently of the segment's data.
 -- The retraction of a version lies beside the event that ends it, so in another file or an archived run than the version. The audit reads the sections of every hot file and archived run of an erased table, whatever the file's own rows.

@@ -326,7 +326,6 @@ mod tests {
         base.outgoing_births.insert(child_id, listed(Vec::new()));
         base.root_objects.insert(parent_root, BTreeSet::new());
         base.root_objects.insert(child_root, BTreeSet::new());
-        base.birth_index_pages.insert(birth_root, BTreeSet::new());
         base.birth_historical_objects.insert(birth_root, rtdb_blob::Walked::default());
         base.outgoing_births
             .insert(parent_id, listed(vec![BirthReference { database: child_id, root: birth_root }]));

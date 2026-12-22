@@ -159,7 +159,7 @@ theorem a_shared_file_is_free {image : Image S Nat} {names : Nat → Nat → Pro
   rintro ⟨r, named, need⟩
   have current : ¬ (m.pending r ∨ m.published r ∨ m.held r) := by
     intro live
-    have released := (unreached_iff.mp clear).1 member shared r (projected r live)
+    have released := unreached_iff.mp clear member shared r (projected r live)
     rw [known r named] at released
     cases released
   rcases need with staged | there | kept | ⟨listed, lost⟩

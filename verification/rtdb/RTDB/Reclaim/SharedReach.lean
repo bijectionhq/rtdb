@@ -15,10 +15,11 @@ which member of the sharing lineage still reads it.
   `outgoing_births` (`live_birth_catalogs_page` in the streaming walk).
 - `Visits` is the sharing component of `origin` for `key`: the walk crosses a birth in either direction only
   when that birth catalog shares the key (`birth_may_share`, `birth_shares_cached`).
-  A birth outlives the originals it names, and only the keyring of an original names its replacement. Production
-  therefore crosses a birth whose walk met a gap as if it shared the key.
-- `Reached` is a `Some(reader)` answer: a visited member's counted root names the key, or, unless the readers are
-  `Live`, a birth catalog adjacent to a visited member protects the key as an index page (`birth_protects_page`).
+  A birth outlives its own pages and the originals it names. Only a page names what is behind it, and only the keyring
+  of an original names its replacement. Production therefore crosses a birth whose walk met a gap as if it shared the key.
+- `Reached` is a `Some(reader)` answer: a visited member's counted root names the key. A birth reference keeps nothing by
+  itself. While a child has no root of its own its birth root is one of its `memberRoots`, and that keeps the pages and
+  the files of the birth catalog alike.
 
 The walks refine `Reached` only under complete evidence; missing evidence is `Err(MissingEvidence)` or
 `reach_limit()` and never `None`.
@@ -26,7 +27,7 @@ That refinement (the frontier order is the Verus `reach_step` contract) is an ob
 
 Laws.
 - `unreached_iff`: no reader exists exactly when every member of the key's sharing component has released it from
-  every counted root and no adjacent birth catalog protects it; this is the joint release condition.
+  every counted root; this is the joint release condition.
 - `deletion_requires_joint_release`: the kernel's `Delete` (`decideRemoval`) entails that condition together with a
   settled retirement and no live claim.
 - `retained_root_keeps_shared_object`: one retained root (newest, failover predecessor, restore anchor or fork pin)
@@ -36,6 +37,9 @@ Laws.
   `Example.partial_closure_cannot_authorize_deletion` separates the two.
 - `Reached.past_gap`, `Unreached.of_gap`: crossing more births than share the key loses no reader, so a deletion
   that the wider walk licenses is licensed on the exact sharing relation.
+- `Example.a_birth_page_stays_while_the_child_reads_through_it`, `Example.a_birth_page_goes_with_the_childs_own_root`:
+  the pages of a birth catalog live as long as the child has no root of its own, and no longer.
+  `Example.a_lost_page_hides_no_reader`: once they went, the wider walk still finds the child that reads a shared file.
 - `Example.overlapping_leaves_collect_last`: the first disposed leaf keeps a shared object for its live sibling,
   and the last leaf collects it once every other member has released it.
 
@@ -80,7 +84,6 @@ structure Lineage where
   memberRoots : Db → List Root
   forkPins : Db → List Root
   rootObjects : Root → Key → Bool
-  birthPages : Root → Key → Bool
   birthShares : Root → Key → Bool
   births : List Birth
 
@@ -89,11 +92,6 @@ def counted (l : Lineage) : Readers → Db → List Root
   | .otherThan excluded, member => if member = excluded then l.forkPins member else l.memberRoots member
   | .live, member => if l.disposed member = true then [] else l.memberRoots member
   | .any, member => l.memberRoots member
-
-/-- `protect_pages`. -/
-def protectsPages : Readers → Bool
-  | .live => false
-  | _ => true
 
 /-- The members the walk from `origin` visits for `key`. -/
 inductive Visits (l : Lineage) (key : Key) (origin : Db) : Db → Prop where
@@ -105,9 +103,7 @@ inductive Visits (l : Lineage) (key : Key) (origin : Db) : Db → Prop where
 
 /-- `reach` may answer `Some(reader)`. -/
 def Reached (l : Lineage) (readers : Readers) (key : Key) (origin reader : Db) : Prop :=
-  (Visits l key origin reader ∧ ∃ root ∈ counted l readers reader, l.rootObjects root key = true) ∨
-    (protectsPages readers = true ∧ ∃ b ∈ l.births, b.child = reader ∧
-      (Visits l key origin b.child ∨ Visits l key origin b.parent) ∧ l.birthPages b.root key = true)
+  Visits l key origin reader ∧ ∃ root ∈ counted l readers reader, l.rootObjects root key = true
 
 /-- `reach` answers `None`. -/
 def Unreached (l : Lineage) (readers : Readers) (key : Key) (origin : Db) : Prop :=
@@ -158,25 +154,17 @@ theorem visits_within {l : Lineage} {key : Key} {origin : Db} {members : List Db
 
 theorem unreached_iff {l : Lineage} {readers : Readers} {key : Key} {origin : Db} :
     Unreached l readers key origin ↔
-      (∀ member, Visits l key origin member →
-        ∀ root ∈ counted l readers member, l.rootObjects root key = false) ∧
-      (protectsPages readers = true → ∀ b ∈ l.births,
-        (Visits l key origin b.child ∨ Visits l key origin b.parent) → l.birthPages b.root key = false) := by
+      ∀ member, Visits l key origin member →
+        ∀ root ∈ counted l readers member, l.rootObjects root key = false := by
   unfold Unreached Reached
   constructor
-  · intro clear
-    refine ⟨fun member path root held => ?_, fun protects b mem path => ?_⟩
-    · cases hit : l.rootObjects root key
-      · rfl
-      · exact (clear member (Or.inl ⟨path, root, held, hit⟩)).elim
-    · cases hit : l.birthPages b.root key
-      · rfl
-      · exact (clear b.child (Or.inr ⟨protects, b, mem, rfl, path, hit⟩)).elim
-  · rintro ⟨roots, pages⟩ reader (⟨path, root, held, hit⟩ | ⟨protects, b, mem, rfl, path, hit⟩)
-    · rw [roots reader path root held] at hit
-      cases hit
-    · rw [pages protects b mem path] at hit
-      cases hit
+  · intro clear member path root held
+    cases hit : l.rootObjects root key
+    · rfl
+    · exact (clear member ⟨path, root, held, hit⟩).elim
+  · rintro released reader ⟨path, root, held, hit⟩
+    rw [released reader path root held] at hit
+    cases hit
 
 theorem deletion_requires_joint_release {Missing : Type} {l : Lineage} {readers : Readers} {key : Key}
     {origin : Db} {coverage : Coverage} {unsettled unrootedTail liveClaim : Bool}
@@ -184,10 +172,8 @@ theorem deletion_requires_joint_release {Missing : Type} {l : Lineage} {readers 
     (sound : answer = .ok none → Unreached l readers key origin)
     (deleted : decideRemoval coverage unsettled answer unrootedTail liveClaim = .ok .delete) :
     coverage = .known ∧ unsettled = false ∧ unrootedTail = false ∧ liveClaim = false ∧
-      (∀ member, Visits l key origin member →
-        ∀ root ∈ counted l readers member, l.rootObjects root key = false) ∧
-      (protectsPages readers = true → ∀ b ∈ l.births,
-        (Visits l key origin b.child ∨ Visits l key origin b.parent) → l.birthPages b.root key = false) := by
+      ∀ member, Visits l key origin member →
+        ∀ root ∈ counted l readers member, l.rootObjects root key = false := by
   obtain ⟨known, settled, clear, tail, claim⟩ := a_deletion_is_settled_unreached_and_unclaimed deleted
   exact ⟨known, settled, tail, claim, unreached_iff.mp (sound clear)⟩
 
@@ -199,7 +185,7 @@ theorem retained_root_keeps_shared_object {Missing : Type} {l : Lineage} {reader
     (holds : l.rootObjects root key = true) :
     decideRemoval coverage unsettled answer unrootedTail liveClaim ≠ .ok .delete := by
   intro deleted
-  have released := (deletion_requires_joint_release sound deleted).2.2.2.2.1 member shared root retained
+  have released := (deletion_requires_joint_release sound deleted).2.2.2.2 member shared root retained
   rw [released] at holds
   cases holds
 
@@ -212,7 +198,6 @@ structure Truncates (small big : Lineage) : Prop where
   disposed : small.disposed = big.disposed
   pins : small.forkPins = big.forkPins
   objects : small.rootObjects = big.rootObjects
-  pages : small.birthPages = big.birthPages
   shares : small.birthShares = big.birthShares
 
 theorem Visits.widen {small big : Lineage} {key : Key} {origin member : Db} (cut : Truncates small big)
@@ -252,11 +237,8 @@ theorem Reached.widen {small big : Lineage} {readers : Readers} {key : Key} {ori
     (cut : Truncates small big) (reached : Reached small readers key origin reader) :
     Reached big readers key origin reader := by
   unfold Reached at reached ⊢
-  rcases reached with ⟨path, root, held, hit⟩ | ⟨protects, b, mem, child, path, hit⟩
-  · exact Or.inl ⟨Visits.widen cut path, root, counted_widen cut readers reader held,
-      by rw [← cut.objects]; exact hit⟩
-  · refine Or.inr ⟨protects, b, cut.births _ mem, child, ?_, by rw [← cut.pages]; exact hit⟩
-    exact path.elim (fun p => Or.inl (Visits.widen cut p)) (fun p => Or.inr (Visits.widen cut p))
+  obtain ⟨path, root, held, hit⟩ := reached
+  exact ⟨Visits.widen cut path, root, counted_widen cut readers reader held, by rw [← cut.objects]; exact hit⟩
 
 /-- Only the complete closure's `None` transfers: deletion licensed on it is licensed on any truncation. -/
 theorem Unreached.of_widen {small big : Lineage} {readers : Readers} {key : Key} {origin : Db}
@@ -281,10 +263,8 @@ theorem Reached.past_gap {l : Lineage} {mayShare : Root → Key → Bool} {reade
     (reached : Reached l readers key origin reader) : Reached (l.crossing mayShare) readers key origin reader := by
   have same : counted (l.crossing mayShare) readers reader = counted l readers reader := by cases readers <;> rfl
   unfold Reached at reached ⊢
-  rcases reached with ⟨path, root, held, hit⟩ | ⟨protects, b, mem, child, path, hit⟩
-  · exact Or.inl ⟨path.past_gap shares, root, by rw [same]; exact held, hit⟩
-  · exact Or.inr ⟨protects, b, mem, child,
-      path.elim (fun p => Or.inl (p.past_gap shares)) (fun p => Or.inr (p.past_gap shares)), hit⟩
+  obtain ⟨path, root, held, hit⟩ := reached
+  exact ⟨path.past_gap shares, root, by rw [same]; exact held, hit⟩
 
 theorem Unreached.of_gap {l : Lineage} {mayShare : Root → Key → Bool} {readers : Readers} {key : Key} {origin : Db}
     (shares : ∀ root, l.birthShares root key = true → mayShare root key = true)
@@ -308,7 +288,6 @@ def shared : Lineage where
   memberRoots := fun member => if member = 0 then [20] else if member = 2 then [22] else []
   forkPins := fun _ => []
   rootObjects := fun root key => root == 22 && key == 7
-  birthPages := fun _ _ => false
   birthShares := fun root key => (root == 10 || root == 11) && key == 7
   births := [leafBirth, siblingBirth]
 
@@ -321,7 +300,6 @@ theorem truncates : Truncates truncated shared where
   disposed := rfl
   pins := rfl
   objects := rfl
-  pages := rfl
   shares := rfl
 
 theorem leaf_reaches_sibling : Visits shared 7 1 2 :=
@@ -329,17 +307,17 @@ theorem leaf_reaches_sibling : Visits shared 7 1 2 :=
 
 theorem sibling_keeps_for_leaf : Reached shared (.otherThan 1) 7 1 2 := by
   unfold Reached
-  exact Or.inl ⟨leaf_reaches_sibling, 22, by decide, rfl⟩
+  exact ⟨leaf_reaches_sibling, 22, by decide, rfl⟩
 
 theorem truncated_unreached : Unreached truncated (.otherThan 1) 7 1 := by
-  refine unreached_iff.mpr ⟨fun member path root held => ?_, fun _ _ _ _ => rfl⟩
+  refine unreached_iff.mpr fun member path root held => ?_
   have within : member ∈ [0, 1] := visits_within (by decide) (by decide) path
   have table : ∀ member ∈ [0, 1], ∀ root ∈ counted truncated (.otherThan 1) member,
       truncated.rootObjects root 7 = false := by decide
   exact table member within root held
 
 theorem last_leaf_collects : Unreached shared (.otherThan 2) 7 2 := by
-  refine unreached_iff.mpr ⟨fun member path root held => ?_, fun _ _ _ _ => rfl⟩
+  refine unreached_iff.mpr fun member path root held => ?_
   have within : member ∈ [0, 1, 2] := visits_within (by decide) (by decide) path
   have table : ∀ member ∈ [0, 1, 2], ∀ root ∈ counted shared (.otherThan 2) member,
       shared.rootObjects root 7 = false := by decide
@@ -358,6 +336,45 @@ theorem partial_closure_cannot_authorize_deletion :
       decideRemoval (Missing := Unit) .known false (.ok none) false false = .ok .delete ∧
       decideRemoval (Missing := Unit) .known false (.ok (some 2)) false false = .ok (.keep (.reachableBy 2)) :=
   ⟨truncates, truncated_unreached, sibling_keeps_for_leaf, rfl, rfl⟩
+
+/-! ### The pages of a birth catalog -/
+
+/-- Child `1` of parent `0` was born through catalog `10`, whose page is key `9` and which names the shared file `7`. The
+parent's current root `20` names neither. `roots` are the current roots of the child, and its own root `12` still reads
+the file. -/
+def born (roots : List Root) : Lineage where
+  disposed := fun _ => false
+  memberRoots := fun member => if member = 0 then [20] else if member = 1 then roots else []
+  forkPins := fun _ => []
+  rootObjects := fun root key => (root == 10 && (key == 9 || key == 7)) || (root == 12 && key == 7)
+  birthShares := fun root key => root == 10 && (key == 9 || key == 7)
+  births := [leafBirth]
+
+theorem a_birth_page_stays_while_the_child_reads_through_it : Reached (born [10]) .any 9 0 1 := by
+  unfold Reached
+  exact ⟨.down (b := leafBirth) (by decide) rfl .here, 10, by decide, rfl⟩
+
+/-- Nobody reads the page again, though the birth reference stands. -/
+theorem a_birth_page_goes_with_the_childs_own_root : Unreached (born [12]) .any 9 0 := by
+  refine unreached_iff.mpr fun member path root held => ?_
+  have within : member ∈ [0, 1] := visits_within (by decide) (by decide) path
+  have table : ∀ member ∈ [0, 1], ∀ root ∈ counted (born [12]) .any member,
+      (born [12]).rootObjects root 9 = false := by decide
+  exact table member within root held
+
+/-- The page is gone, so the walk of the birth names nothing and is gapped. The collector crosses the birth, and the
+child's own root keeps the file. A walk that took the gap for an answer would delete it. -/
+theorem a_lost_page_hides_no_reader :
+    Reached ((born [12]).crossing fun _ _ => true) .any 7 0 1 ∧
+      Unreached ((born [12]).crossing fun _ _ => false) .any 7 0 := by
+  constructor
+  · unfold Reached
+    exact ⟨.down (b := leafBirth) (by decide) rfl .here, 12, by decide, rfl⟩
+  · refine unreached_iff.mpr fun member path root held => ?_
+    have within : member ∈ [0] := visits_within (by decide) (by decide) path
+    have table : ∀ member ∈ [0], ∀ root ∈ counted ((born [12]).crossing fun _ _ => false) .any member,
+        ((born [12]).crossing fun _ _ => false).rootObjects root 7 = false := by decide
+    exact table member within root held
 
 end Example
 

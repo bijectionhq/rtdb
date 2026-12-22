@@ -192,11 +192,32 @@ async fn lineage_protected_roots(
         let replaced = CollectionRecords::new(store).has_published_root(child).await?;
         if !lineage::exists(store, child).await? && !lineage_secrets::has_birth(store, child).await? {
             // A birth writes its record before its reference, so none is under way. The id is spent all the same before the
-            // reference goes, and no attempt can record a parent after that.
-            lineage::refuse_birth(store, db, child).await?;
+            // reference goes, and no attempt can record a parent after that. A stored root says that the child was born and
+            // both records were lost. It is not refused then, and it still reads through the reference.
+            if !lineage::refuse_birth(store, db, child).await? && !replaced { birth_roots.insert(reference); }
         } else if !replaced {
             birth_roots.insert(reference);
         }
     }
     Ok(references.with((fork_edge_roots, birth_roots)).joined(lineage.since()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Two children left a reference and neither record. One has a stored root, so it was born and still reads the catalog.
+    #[tokio::test]
+    async fn a_born_child_that_lost_its_records_still_protects_its_birth_root() {
+        let store = rtdb_unit_store::memory::units();
+        let [parent, born, stopped] = [1, 2, 3].map(Uuid::from_u128);
+        lineage::reference_birth_root(&store, parent, born, 7, [9; 32]).await.unwrap();
+        lineage::reference_birth_root(&store, parent, stopped, 8, [8; 32]).await.unwrap();
+        rtdb_unit_store::passthrough::Passthrough::birth_root(born).unwrap()
+            .write(&store, bytes::Bytes::from_static(b"birth")).await.unwrap();
+
+        let (_, birth_roots) = lineage_protected_roots(&store, parent).await.unwrap().into_value();
+        assert_eq!(birth_roots, BTreeSet::from([(7, [9; 32])]));
+        assert_eq!(lineage::birth_root_reference(&store, parent, stopped).await.unwrap(), None);
+    }
 }

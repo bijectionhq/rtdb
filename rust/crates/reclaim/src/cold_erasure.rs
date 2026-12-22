@@ -272,7 +272,6 @@ mod tests {
         member(&mut base, CHILD, BTreeSet::from([CHILD_ROOT]));
         base.root_objects.insert(PARENT_ROOT, BTreeSet::new());
         base.root_objects.insert(CHILD_ROOT, BTreeSet::new());
-        base.birth_index_pages.insert(BIRTH_ROOT, BTreeSet::new());
         base.birth_historical_objects.insert(BIRTH_ROOT, rtdb_blob::Walked::default());
         base.outgoing_births.insert(PARENT, listed(vec![BirthReference { database: CHILD, root: BIRTH_ROOT }]));
         base.incoming_birth.insert(CHILD, BirthReference { database: PARENT, root: BIRTH_ROOT });

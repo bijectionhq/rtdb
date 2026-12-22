@@ -1,7 +1,7 @@
 //! Passive async walk of a lineage through its sharing birth references, used by erasure's outside reach.
 //!
 //! Object reachability for collection is decided by the pure `rtdb-reclaim` kernel ([`rtdb_reclaim::reach`],
-//! [`rtdb_reclaim::decide_object_removal`], [`rtdb_reclaim::kept_covered_by_birth`]) over the evidence the collection
+//! [`rtdb_reclaim::decide_object_removal`], [`rtdb_reclaim::kept_answered_by_owner`]) over the evidence the collection
 //! pass projects; this walk only finds which members' catalogs an erase must read.
 
 use std::{collections::{BTreeMap, BTreeSet}, future::Future};

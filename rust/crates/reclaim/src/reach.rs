@@ -19,8 +19,6 @@ pub enum MissingEvidence {
     MemberRoots(Uuid),
     /// A current root has no projected reachable object set.
     RootObjects(CatalogRoot),
-    /// A birth catalog reference has no projected index-page set.
-    BirthIndexPages(CatalogRoot),
     /// A birth catalog reference has no projected historical object set.
     BirthHistoricalObjects(CatalogRoot),
 }
@@ -41,9 +39,9 @@ pub struct ReachEvidence {
     pub member_roots: BTreeMap<Uuid, Dated<BTreeSet<CatalogRoot>>>,
     pub fork_pins: BTreeMap<Uuid, BTreeSet<CatalogRoot>>,
     pub root_objects: BTreeMap<CatalogRoot, BTreeSet<ObjectKey>>,
-    pub birth_index_pages: BTreeMap<CatalogRoot, BTreeSet<ObjectKey>>,
-    /// What each birth catalog names, with the replacements that erases recorded for it. An original that was collected
-    /// leaves a gap, because only its keyring named its replacement.
+    /// What each birth catalog names, its own pages included, with the replacements that erases recorded for it. A page or
+    /// an original that was collected leaves a gap: only the page named what is behind it, and only the keyring of the
+    /// original named its replacement.
     pub birth_historical_objects: BTreeMap<CatalogRoot, Walked<BTreeSet<ObjectKey>>>,
     pub incoming_birth: BTreeMap<Uuid, BirthReference>,
     /// Each member's births. A member without a whole list is missing evidence, never one without children.
@@ -78,7 +76,6 @@ impl ReachEvidence {
         manifest_key: ObjectKey,
         referenced_objects: impl IntoIterator<Item = ObjectKey>,
     ) {
-        self.birth_index_pages.entry(birth).or_default().insert(manifest_key.clone());
         let shared = self.birth_historical_objects.entry(birth).or_default().seen_mut();
         shared.insert(manifest_key);
         shared.extend(referenced_objects);
@@ -94,26 +91,18 @@ impl ReachEvidence {
         Ok(false)
     }
 
-    fn birth_protects_page(&self, root: CatalogRoot, key: &ObjectKey) -> Result<bool, MissingEvidence> {
-        let pages = self.birth_index_pages.get(&root).ok_or(MissingEvidence::BirthIndexPages(root))?;
-        Ok(pages.contains(key))
-    }
-
-    /// Whether the birth catalog names `key`. A gap answers no, so nothing is certified as covered by it.
-    fn birth_shares(&self, root: CatalogRoot, key: &ObjectKey) -> Result<bool, MissingEvidence> {
-        let objs = self.birth_historical_objects.get(&root).ok_or(MissingEvidence::BirthHistoricalObjects(root))?;
-        Ok(objs.seen().contains(key))
-    }
-
     /// Whether the birth catalog names `key` or could name it. The walk asks one more member after a yes, and only a
-    /// root or a page of that member keeps the object, so a gap costs reads and never an answer.
+    /// root of that member keeps the object, so a gap costs reads and never an answer.
     fn birth_may_share(&self, root: CatalogRoot, key: &ObjectKey) -> Result<bool, MissingEvidence> {
         let objs = self.birth_historical_objects.get(&root).ok_or(MissingEvidence::BirthHistoricalObjects(root))?;
         Ok(objs.is_gapped() || objs.seen().contains(key))
     }
 }
 
-/// Returns the first reader in the sharing lineage that reaches or protects `key`, or `Ok(None)` if unreached.
+/// Returns the first reader in the sharing lineage that reaches `key`, or `Ok(None)` if unreached.
+///
+/// Only a root keeps an object. A birth reference says whom to ask and keeps nothing by itself, not even the pages of its
+/// catalog: a child reads those pages exactly while its birth root is one of its current roots.
 ///
 /// Missing or unreadable root/birth evidence aborts with [`Err(MissingEvidence)`] rather than treating the
 /// object as unreached (Pass D N8).
@@ -123,7 +112,6 @@ pub fn reach(
     key: &ObjectKey,
     readers: ReachReaders,
 ) -> Result<Option<Uuid>, MissingEvidence> {
-    let protect_pages = matches!(readers, ReachReaders::Any | ReachReaders::OtherThan(_));
     // The walk runs over integer ids, each an index into `members`; kernel_step::reach_step pops the frontier,
     // marks the member visited and pushes the previous member's unvisited sharing neighbours.
     let mut members = vec![start];
@@ -155,18 +143,12 @@ pub fn reach(
             return Ok(Some(member));
         }
         if let Some(incoming) = evidence.incoming_birth.get(&member) {
-            if protect_pages && evidence.birth_protects_page(incoming.root, key)? {
-                return Ok(Some(member));
-            }
             let parent = member_id(&mut members, &mut ids, incoming.database);
             if !kernel_step::is_visited(&visited, parent) && evidence.birth_may_share(incoming.root, key)? {
                 successors.push(parent);
             }
         }
         for child in outgoing.iter() {
-            if protect_pages && evidence.birth_protects_page(child.root, key)? {
-                return Ok(Some(child.database));
-            }
             let id = member_id(&mut members, &mut ids, child.database);
             if !kernel_step::is_visited(&visited, id) && evidence.birth_may_share(child.root, key)? {
                 successors.push(id);
@@ -186,14 +168,14 @@ fn member_id(members: &mut Vec<Uuid>, ids: &mut BTreeMap<Uuid, u64>, database: U
 }
 
 /// Prerequisites for a disposed leaf to release its incoming birth reference when its retirement records
-/// still name objects shared through its birth catalog.
+/// still name objects that another member reads.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct BirthReleaseCheck {
     pub certified_disposal: bool,
     pub has_lineage_holds: bool,
     pub has_pending_registry: bool,
     pub has_incoming_birth: bool,
-    pub kept_covered_by_birth: bool,
+    pub kept_answered_by_owner: bool,
 }
 
 impl BirthReleaseCheck {
@@ -205,23 +187,14 @@ impl BirthReleaseCheck {
     }
 
     pub fn ready(self) -> bool {
-        self.may_check_kept() && self.kept_covered_by_birth
+        self.may_check_kept() && self.kept_answered_by_owner
     }
 }
 
-/// Whether every still-stored object in `kept` is covered by the leaf's incoming `birth` catalog.
-pub fn kept_covered_by_birth(
-    evidence: &ReachEvidence,
-    birth: CatalogRoot,
-    kept: &[ObjectKey],
-) -> Result<bool, MissingEvidence> {
-    for key in kept {
-        if evidence.birth_protects_page(birth, key)? || evidence.birth_shares(birth, key)? {
-            continue;
-        }
-        return Ok(false);
-    }
-    Ok(true)
+/// Whether the owner of the leaf's birth catalog answers for every still-stored object in `kept`. `answered` holds those
+/// that a current root of the owner names or an open retirement record of it owes, so the owner removes each of them later.
+pub fn kept_answered_by_owner(answered: &BTreeSet<ObjectKey>, kept: &[ObjectKey]) -> bool {
+    kept.iter().all(|key| answered.contains(key))
 }
 
 #[cfg(test)]
@@ -243,30 +216,50 @@ mod tests {
     }
 
     #[test]
-    fn reach_follows_sharing_birth_edges_and_protects_birth_pages() {
+    fn reach_follows_sharing_birth_edges() {
         let mut evidence = ReachEvidence::default();
         member(&mut evidence, PARENT, BTreeSet::from([PARENT_ROOT]));
         member(&mut evidence, CHILD, BTreeSet::new());
         evidence.root_objects.insert(PARENT_ROOT, BTreeSet::from([key("shared"), key("private")]));
-        evidence.birth_index_pages.insert(BIRTH, BTreeSet::from([key("birth-page")]));
         evidence.birth_historical_objects.insert(BIRTH, Walked::Whole(BTreeSet::from([key("shared")])));
         evidence.incoming_birth.insert(CHILD, BirthReference { database: PARENT, root: BIRTH });
         evidence.outgoing_births.insert(PARENT, listed(vec![BirthReference { database: CHILD, root: BIRTH }]));
 
         assert_eq!(reach(&evidence, CHILD, &key("shared"), ReachReaders::OtherThan(CHILD)), Ok(Some(PARENT)));
         assert_eq!(reach(&evidence, CHILD, &key("private"), ReachReaders::OtherThan(CHILD)), Ok(None));
-        assert_eq!(reach(&evidence, CHILD, &key("birth-page"), ReachReaders::OtherThan(CHILD)), Ok(Some(CHILD)));
-        assert_eq!(reach(&evidence, CHILD, &key("birth-page"), ReachReaders::Live), Ok(None));
-        assert_eq!(kept_covered_by_birth(&evidence, BIRTH, &[key("birth-page"), key("shared")]), Ok(true));
-        assert_eq!(kept_covered_by_birth(&evidence, BIRTH, &[key("private")]), Ok(false));
-        let other_cut = (PARENT, BIRTH.1 + 1, BIRTH.2);
-        let batch = [key("shared"), key("birth-page"), key("shared")];
-        assert_eq!(kept_covered_by_birth(&evidence, BIRTH, &batch), Ok(true));
-        assert_eq!(kept_covered_by_birth(&evidence, other_cut, &batch),
-            Err(MissingEvidence::BirthIndexPages(other_cut)));
-        evidence.birth_index_pages.insert(other_cut, BTreeSet::from([key("birth-page")]));
-        assert_eq!(kept_covered_by_birth(&evidence, other_cut, &batch),
-            Err(MissingEvidence::BirthHistoricalObjects(other_cut)));
+    }
+
+    /// The parent's current root no longer names the pages of the birth catalog. A child without a root of its own still
+    /// counts the birth root, and one with its own root does not read those pages again.
+    #[test]
+    fn a_birth_page_goes_once_the_child_has_a_root_of_its_own() {
+        const CHILD_ROOT: CatalogRoot = (CHILD, 7, [8; 32]);
+        let page = key("birth-page");
+        let mut evidence = ReachEvidence::default();
+        member(&mut evidence, CHILD, BTreeSet::from([BIRTH]));
+        member(&mut evidence, PARENT, BTreeSet::from([PARENT_ROOT]));
+        evidence.root_objects.insert(PARENT_ROOT, BTreeSet::new());
+        evidence.root_objects.insert(BIRTH, BTreeSet::from([page.clone()]));
+        evidence.root_objects.insert(CHILD_ROOT, BTreeSet::from([key("shared")]));
+        evidence.birth_historical_objects.insert(BIRTH, Walked::Whole(BTreeSet::from([page.clone(), key("shared")])));
+        evidence.incoming_birth.insert(CHILD, BirthReference { database: PARENT, root: BIRTH });
+        evidence.outgoing_births.insert(PARENT, listed(vec![BirthReference { database: CHILD, root: BIRTH }]));
+        assert_eq!(reach(&evidence, PARENT, &page, ReachReaders::Any), Ok(Some(CHILD)));
+
+        member(&mut evidence, CHILD, BTreeSet::from([CHILD_ROOT]));
+        assert_eq!(reach(&evidence, PARENT, &page, ReachReaders::Any), Ok(None));
+        // With the page gone the catalog cannot say what it names, and the child's own root still keeps the shared file.
+        evidence.birth_historical_objects.insert(BIRTH, Walked::Gapped(BTreeSet::new(), ()));
+        assert_eq!(reach(&evidence, PARENT, &key("shared"), ReachReaders::Any), Ok(Some(CHILD)));
+        assert_eq!(reach(&evidence, PARENT, &key("private"), ReachReaders::Any), Ok(None));
+    }
+
+    #[test]
+    fn a_leaf_is_released_only_when_its_owner_answers_for_every_kept_object() {
+        let answered = BTreeSet::from([key("rooted"), key("recorded")]);
+        assert!(kept_answered_by_owner(&answered, &[key("rooted"), key("recorded"), key("rooted")]));
+        assert!(!kept_answered_by_owner(&answered, &[key("rooted"), key("unowed")]));
+        assert!(kept_answered_by_owner(&BTreeSet::new(), &[]));
     }
 
     #[test]
@@ -281,24 +274,18 @@ mod tests {
             Err(MissingEvidence::RootObjects(PARENT_ROOT)),
         );
 
-        let mut missing_birth_pages = ReachEvidence::default();
-        member(&mut missing_birth_pages, CHILD, BTreeSet::new());
-        missing_birth_pages.incoming_birth.insert(CHILD, BirthReference { database: PARENT, root: BIRTH });
+        let mut missing_birth = ReachEvidence::default();
+        member(&mut missing_birth, CHILD, BTreeSet::new());
+        missing_birth.incoming_birth.insert(CHILD, BirthReference { database: PARENT, root: BIRTH });
         assert_eq!(
-            reach(&missing_birth_pages, CHILD, &key("x"), ReachReaders::Any),
-            Err(MissingEvidence::BirthIndexPages(BIRTH)),
+            reach(&missing_birth, CHILD, &key("x"), ReachReaders::Any),
+            Err(MissingEvidence::BirthHistoricalObjects(BIRTH)),
         );
 
         // An excluded member's own roots do not count, but its unprojected birth edges are still missing evidence.
         assert_eq!(
             reach(&ReachEvidence::default(), CHILD, &key("x"), ReachReaders::OtherThan(CHILD)),
             Err(MissingEvidence::MemberRoots(CHILD)),
-        );
-
-        missing_birth_pages.birth_index_pages.insert(BIRTH, BTreeSet::new());
-        assert_eq!(
-            reach(&missing_birth_pages, CHILD, &key("x"), ReachReaders::Any),
-            Err(MissingEvidence::BirthHistoricalObjects(BIRTH)),
         );
     }
 
@@ -356,7 +343,6 @@ mod tests {
         evidence.root_objects.insert(PARENT_ROOT, BTreeSet::from([key("parent-private")]));
         evidence.root_objects.insert(SIBLING_ROOT, BTreeSet::from([key("shared")]));
         for birth in [BIRTH, SIBLING_BIRTH] {
-            evidence.birth_index_pages.insert(birth, BTreeSet::new());
             evidence.birth_historical_objects.insert(birth, Walked::Whole(BTreeSet::from([key("shared")])));
         }
         evidence.incoming_birth.insert(CHILD, BirthReference { database: PARENT, root: BIRTH });
@@ -393,7 +379,6 @@ mod tests {
         member(&mut evidence, PARENT, BTreeSet::from([PARENT_ROOT]));
         member(&mut evidence, CHILD, BTreeSet::new());
         evidence.root_objects.insert(PARENT_ROOT, BTreeSet::from([replacement.clone()]));
-        evidence.birth_index_pages.insert(BIRTH, BTreeSet::new());
         evidence.birth_historical_objects.insert(BIRTH, Walked::Gapped(BTreeSet::from([key("original")]), ()));
         evidence.incoming_birth.insert(CHILD, BirthReference { database: PARENT, root: BIRTH });
         evidence.outgoing_births.insert(PARENT, listed(vec![BirthReference { database: CHILD, root: BIRTH }]));
@@ -402,8 +387,6 @@ mod tests {
         }
         // The gap makes the walk ask the parent. It keeps nothing that no root names.
         assert_eq!(reach(&evidence, CHILD, &key("unnamed"), ReachReaders::Any), Ok(None));
-        // Nor does it certify that the birth covers what it could not list.
-        assert_eq!(kept_covered_by_birth(&evidence, BIRTH, &[replacement]), Ok(false));
     }
 
     #[test]
@@ -443,11 +426,6 @@ mod tests {
         unprojected_sibling_root.root_objects.remove(&SIBLING_ROOT);
         assert_eq!(removal(&unprojected_sibling_root, CHILD, ReachReaders::OtherThan(CHILD)),
             Err(MissingEvidence::RootObjects(SIBLING_ROOT)));
-
-        let mut unprojected_sibling_birth = shared_lineage();
-        unprojected_sibling_birth.birth_index_pages.remove(&SIBLING_BIRTH);
-        assert_eq!(removal(&unprojected_sibling_birth, CHILD, ReachReaders::OtherThan(CHILD)),
-            Err(MissingEvidence::BirthIndexPages(SIBLING_BIRTH)));
 
         let mut unprojected_sibling_share = shared_lineage();
         unprojected_sibling_share.birth_historical_objects.remove(&SIBLING_BIRTH);

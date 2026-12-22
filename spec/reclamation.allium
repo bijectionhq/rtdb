@@ -12,7 +12,8 @@
 -- Its entries stay stored, and supply no reachability or permission to retire objects.
 -- An exhausted closure cap (`MAX_CLOSURE_MEMBERS`) refuses the decision and never certifies that a candidate is unreachable.
 -- The sharing component of a candidate object is every lineage member reached from its database across birth catalogs that share that object.
--- The object may be deleted only when every member of that component has released it from every counted root and no birth catalog adjacent to a visited member protects it as an index page.
+-- The object may be deleted only when every member of that component has released it from every counted root.
+-- A birth reference keeps nothing by itself: it leads to a member, whose roots decide, and a page or an original that is gone from the birth catalog makes the walk ask that member.
 -- A truncated or partially projected component may keep an object but never licenses its deletion.
 -- A disposed leaf therefore keeps an object its sibling still reads through the parent's birth catalogs, and the last member to release it collects it.
 -- It also covers two-phase leaf birth-reference release and exact census quantities and first moments.
@@ -217,7 +218,8 @@ value BirthReleaseCheck {
     has_lineage_holds: Boolean
     has_pending_registry: Boolean
     has_incoming_birth: Boolean
-    kept_covered_by_birth: Boolean
+    -- A current root of the birth catalog's owner names each kept object, or an open retirement record of the owner owes its removal.
+    kept_answered_by_owner: Boolean
 }
 
 value DisposalSweepCheck {
@@ -777,7 +779,7 @@ rule CollectUnreachableObjects {
     -- A pending, withheld or scan-held catalog vetoes removal but cannot discharge replay or make a loss successor rooted.
     -- Reject a stored seal with no object or with a reserved final cut before it can count toward reclamation.
     -- A listed certification and another delta retiring the catalog top supply no publication evidence.
-    -- Read the checkpoint before fork pins, then follow birth references, retaining the birth catalog until its own covered replacement.
+    -- Read the checkpoint before fork pins, then follow birth references, retaining the birth catalog, its pages with its files, until the child has published a root of its own.
     -- An ended database transfers the retained inventory and outstanding log-tail claims to final retirement before withdrawing the checkpoint.
     -- A deleted checkpoint cannot be reconstructed by taking the highest stored object.
     -- A changed checkpoint invalidates a prior root-object ranking before deletion.
@@ -1036,10 +1038,12 @@ rule SettleInterruptedExactRemoval {
 
 rule TwoPhaseLeafBirthRelease {
     -- A disposed fork leaf releases its incoming birth reference only after certified disposal with no lineage holds,
-    -- no pending registry work, and every still-stored object covered by the birth.
+    -- no pending registry work, and every still-stored object answered for by the owner of its birth catalog.
     -- The release check preserves any remaining root registration for a disposal pass that checks for in-flight fork uploads.
     -- A pending retry with no observed retirement inventory cannot authorize release.
-    -- Each batch projects only its requested names from the exact birth index and historical successor walk.
+    -- The roots of the owner are read before its records, because a record precedes the root that drops its objects.
+    -- The birth catalog is no evidence: its pages go once the leaf has a root of its own, and before the leaf goes.
+    -- An object that nobody else reads is removed by the leaf itself, so an unanswered object delays the release only while another member reads it.
     -- A delayed send or a missing permanently admitted object without positive retirement settlement blocks release.
     -- After a pending review, require the same recorded obligations and incoming birth and repeat the disposal, holds, registry and generation checks.
     -- This observation authorizes no deletion or acknowledgement of a changed retirement revision.
@@ -1048,7 +1052,7 @@ rule TwoPhaseLeafBirthRelease {
         and not check.has_lineage_holds
         and not check.has_pending_registry
         and check.has_incoming_birth
-        and check.kept_covered_by_birth
+        and check.kept_answered_by_owner
 
     ensures:
         state.active_fork_edges = state.active_fork_edges.remove(parent_id)

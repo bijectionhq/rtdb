@@ -491,6 +491,8 @@ async fn reach_catalogs_with_cache(
 
 /// Visits authenticated object names. A visitor that found positive reach evidence can end the walk early, and the
 /// answer is then `false`. A walk that met an object it could not follow is gapped: what it did not visit is unknown.
+/// A `historical` root is a birth catalog. It outlives its own pages, which go once no root names them, so a page that is
+/// gone is a gap there. A current root that misses one refuses.
 async fn visit_catalog_objects<F>(
     storage: &ErasureStorage,
     roots: &[DbRoot],
@@ -524,49 +526,58 @@ where F: Future<Output = Result<bool>> + Send,
                 loaded
             }
         };
-        let pages = reachable_pages(*root, storage.store().clone(), names.clone(), Arc::clone(cache), storage.head_codec());
-        futures::pin_mut!(pages);
-        while let Some(key) = pages.next().await {
-            if !visit(key?).await? { return Ok(Walked::new(false, gap)); }
-        }
-        if !historical {
-            if !BoundedCatalog::visit_staging_objects(*root, storage.store().clone(), names.clone(), cache, storage.head_codec(), &mut visit).await? {
-                return Ok(Walked::new(false, gap));
+        let walked: Result<bool> = async {
+            let pages = reachable_pages(*root, storage.store().clone(), names.clone(), Arc::clone(cache), storage.head_codec());
+            futures::pin_mut!(pages);
+            while let Some(key) = pages.next().await {
+                if !visit(key?).await? { return Ok(false); }
             }
-        }
-        let catalog = BoundedCatalog::install(*root, storage.store().clone(), names.clone(), Arc::clone(cache), storage.head_codec()).await?;
-        if let Some(head) = storage.open_head(&catalog)? {
-            for archive in head.cold_index().tables().values() {
-                for summary in &archive.manifests {
-                    let key = &summary.manifest_key;
-                    if !visit(key.clone()).await? { return Ok(Walked::new(false, gap)); }
-                    let manifest = summary.open(storage.units(), &storage.options().memory).await?;
-                    for object in manifest.referenced_objects()? {
-                        if !visit(object).await? { return Ok(Walked::new(false, gap)); }
-                    }
-                    for entry in manifest.entries {
-                        let source = entry.source.ok_or_else(|| Anomaly::from_code(
-                            rtdb_catalog::errors::COLD_MANIFEST, "Missing cold lineage source",
-                        ))?;
-                        let successors = super::erasure::successor_objects(storage.store().as_ref(), storage.units(), &source.file()?).await?;
-                        for object in follow_past_gap(successors, &mut gap) {
-                            if !visit(object).await? { return Ok(Walked::new(false, gap)); }
+            if !historical {
+                if !BoundedCatalog::visit_staging_objects(*root, storage.store().clone(), names.clone(), cache, storage.head_codec(), &mut visit).await? {
+                    return Ok(false);
+                }
+            }
+            let catalog = BoundedCatalog::install(*root, storage.store().clone(), names.clone(), Arc::clone(cache), storage.head_codec()).await?;
+            if let Some(head) = storage.open_head(&catalog)? {
+                for archive in head.cold_index().tables().values() {
+                    for summary in &archive.manifests {
+                        let key = &summary.manifest_key;
+                        if !visit(key.clone()).await? { return Ok(false); }
+                        let manifest = summary.open(storage.units(), &storage.options().memory).await?;
+                        for object in manifest.referenced_objects()? {
+                            if !visit(object).await? { return Ok(false); }
+                        }
+                        for entry in manifest.entries {
+                            let source = entry.source.ok_or_else(|| Anomaly::from_code(
+                                rtdb_catalog::errors::COLD_MANIFEST, "Missing cold lineage source",
+                            ))?;
+                            let successors = super::erasure::successor_objects(storage.store().as_ref(), storage.units(), &source.file()?).await?;
+                            for object in follow_past_gap(successors, &mut gap) {
+                                if !visit(object).await? { return Ok(false); }
+                            }
                         }
                     }
                 }
             }
-        }
-        let files = BoundedCatalog::reachable_files(*root, storage.store().clone(), names, Arc::clone(cache), storage.head_codec());
-        futures::pin_mut!(files);
-        while let Some(descriptor) = files.next().await {
-            let descriptor = descriptor?;
-            for key in descriptor.physical_keys() {
-                if !visit(key?).await? { return Ok(Walked::new(false, gap)); }
+            let files = BoundedCatalog::reachable_files(*root, storage.store().clone(), names, Arc::clone(cache), storage.head_codec());
+            futures::pin_mut!(files);
+            while let Some(descriptor) = files.next().await {
+                let descriptor = descriptor?;
+                for key in descriptor.physical_keys() {
+                    if !visit(key?).await? { return Ok(false); }
+                }
+                let successors = super::erasure::successor_objects(storage.store().as_ref(), storage.units(), &descriptor).await?;
+                for key in follow_past_gap(successors, &mut gap) {
+                    if !visit(key).await? { return Ok(false); }
+                }
             }
-            let successors = super::erasure::successor_objects(storage.store().as_ref(), storage.units(), &descriptor).await?;
-            for key in follow_past_gap(successors, &mut gap) {
-                if !visit(key).await? { return Ok(Walked::new(false, gap)); }
-            }
+            Ok(true)
+        }.await;
+        match walked {
+            Ok(true) => {}
+            Ok(false) => return Ok(Walked::new(false, gap)),
+            Err(error) if historical && error.code == rtdb_blob::error::MISSING_OBJECT => { gap.get_or_insert(error); }
+            Err(error) => return Err(error),
         }
     }
     Ok(Walked::new(true, gap))
@@ -710,7 +721,6 @@ impl<'a> Reachability<'a> {
 
     fn clear_memberships(&mut self) {
         self.evidence.root_objects.clear();
-        self.evidence.birth_index_pages.clear();
         self.evidence.birth_historical_objects.clear();
     }
 
@@ -721,8 +731,8 @@ impl<'a> Reachability<'a> {
         refuse_owner_references(store, member).await?;
         let incoming = lineage::incoming_birth_catalog(store, member).await?;
         let outgoing = lineage::live_birth_catalogs(store, member).await?;
-        // Each inspected root or birth may add one membership to each of the candidate's three probes.
-        let entries = 1 + 4 * (roots.cut.live.len() + usize::from(incoming.is_some()) + outgoing.len());
+        // Each inspected root or birth may add one membership to each of the candidate's two probes.
+        let entries = 1 + 3 * (roots.cut.live.len() + usize::from(incoming.is_some()) + outgoing.len());
         self.graph_entries = admit_reach_entries(self.graph_entries, entries)?;
         if let Some((owner, (at, digest))) = incoming {
             self.evidence.incoming_birth.insert(member, BirthReference { database: owner, root: (owner, at, digest) });
@@ -751,15 +761,6 @@ impl<'a> Reachability<'a> {
                 let reached = self.probes.catalog_contains(root, key).await?;
                 self.evidence.root_objects.insert(root, reached.then(|| key.clone()).into_iter().collect());
             }
-            MissingEvidence::BirthIndexPages(root) => {
-                let pages = self.probes.pages(root).await?;
-                futures::pin_mut!(pages);
-                let mut reached = false;
-                while let Some(page) = pages.next().await {
-                    if page? == *key { reached = true; break; }
-                }
-                self.evidence.birth_index_pages.insert(root, reached.then(|| key.clone()).into_iter().collect());
-            }
             MissingEvidence::BirthHistoricalObjects(root) => {
                 let reached = self.probes.birth_names(root, key).await?;
                 self.evidence.birth_historical_objects.insert(root, reached.map(|named| named.then(|| key.clone()).into_iter().collect()));
@@ -778,10 +779,8 @@ impl<'a> Reachability<'a> {
 
     async fn walk_closure(&self, start: Uuid, key: &ObjectKey, readers: ReachReaders) -> Result<Option<Uuid>> {
         let store = self.reclamation.storage.store().as_ref();
-        let protect_pages = matches!(readers, ReachReaders::Any | ReachReaders::OtherThan(_));
         let mut frontier = vec![start];
         let mut visited = BTreeSet::new();
-        let mut page_probes: BTreeMap<CatalogRoot, bool> = BTreeMap::new();
         let mut share_probes: BTreeMap<CatalogRoot, bool> = BTreeMap::new();
 
         while let Some(member) = frontier.pop() {
@@ -808,9 +807,6 @@ impl<'a> Reachability<'a> {
             }
             if let Some((owner, (at, digest))) = lineage::incoming_birth_catalog(store, member).await? {
                 let birth_root = (owner, at, digest);
-                if protect_pages && self.probes.birth_protects_page_cached(birth_root, key, &mut page_probes).await? {
-                    return Ok(Some(member));
-                }
                 if !visited.contains(&owner)
                     && self.probes.birth_shares_cached(birth_root, key, &mut share_probes).await?
                 {
@@ -823,9 +819,6 @@ impl<'a> Reachability<'a> {
                 let page = lineage::live_birth_catalogs_page(store, member, after.as_ref(), &mut births).await?;
                 for (child, (at, digest)) in page.entries {
                     let birth_root = (member, at, digest);
-                    if protect_pages && self.probes.birth_protects_page_cached(birth_root, key, &mut page_probes).await? {
-                        return Ok(Some(child));
-                    }
                     if !visited.contains(&child)
                         && self.probes.birth_shares_cached(birth_root, key, &mut share_probes).await?
                     {
@@ -885,7 +878,7 @@ impl<'a> Reachability<'a> {
         }
     }
 
-    /// The first member of `db`'s sharing lineage that reaches or protects `key`, by the kernel's reach.
+    /// The first member of `db`'s sharing lineage that reaches `key`, by the kernel's reach.
     async fn reader(&mut self, db: Uuid, key: &ObjectKey, readers: ReachReaders) -> Result<Option<Uuid>> {
         Ok(match self.find_reader(db, key, readers).await? {
             Reader::Found(reader) => Some(reader),
@@ -942,44 +935,37 @@ impl<'a> Reachability<'a> {
         Ok(Reader::Absent(since))
     }
 
-    /// Whether the kernel finds every object in `kept` covered by the leaf's incoming `birth` catalog.
-    async fn covered_by_birth(&mut self, birth: CatalogRoot, kept: &[ObjectKey]) -> Result<bool> {
-        self.reset_graph();
-        // A single incoming edge and one bounded set of requested names.
-        // Never install a partial scan in the per-candidate evidence.
-        for batch in kept.chunks(REACH_ENTRIES / 2) {
-            let mut wanted: BTreeSet<_> = batch.iter().collect();
-            let mut evidence = ReachEvidence::default();
-            let protected = evidence.birth_index_pages.entry(birth).or_default();
-            {
-                let pages = self.probes.pages(birth).await?;
-                futures::pin_mut!(pages);
-                while let Some(page) = pages.next().await {
-                    let page = page?;
-                    if wanted.remove(&page) {
-                        protected.insert(page);
-                        if wanted.is_empty() { break; }
-                    }
-                }
-            }
-            let shared = evidence.birth_historical_objects.entry(birth).or_default().seen_mut();
-            if !wanted.is_empty() {
-                let root = db_root(birth.0, birth.1, birth.2);
-                let walked = visit_catalog_objects(self.reclamation.storage, &[root], true, &self.probes.cache, |object| {
-                    if wanted.remove(&object) { shared.insert(object); }
-                    ready(Ok(!wanted.is_empty()))
-                }).await?;
-                // A gap leaves an object out of `shared`, and an object that is not in it counts as not covered.
-                drop(walked);
-            }
-            match rtdb_reclaim::kept_covered_by_birth(&evidence, birth, batch) {
-                Ok(true) => {}
-                Ok(false) => return Ok(false),
-                Err(_) => return Err(Anomaly::from_code(crate::errors::UNCERTIFIED_COVERAGE,
-                    "Incomplete birth membership projection")),
-            }
+    /// Whether `owner`, whose catalog a leaf was born with, answers for every object in `kept`: one of its current roots
+    /// names the object, or one of its open retirement records owes the removal. The birth catalog cannot tell, because its
+    /// pages go before the leaf does.
+    ///
+    /// A record is written before the root that drops its objects is published, so the roots are read first: an object that
+    /// leaves them meanwhile is in a record. A no lets the leaf wait. It waits no longer than another member reads the
+    /// object, because the leaf removes what nobody reads itself.
+    async fn answered_by_owner(&self, owner: Uuid, kept: &[ObjectKey]) -> Result<bool> {
+        let storage = self.reclamation.storage;
+        let store = storage.store().as_ref();
+        let collection = CollectionRecords::new(store);
+        let wanted: BTreeSet<&ObjectKey> = kept.iter().collect();
+        let mut answered = BTreeSet::new();
+        let disposed = collection.is_disposed(owner).await?;
+        for root in current_roots_unbounded(store, owner, disposed).await?.cut.live {
+            if answered.len() == wanted.len() { break; }
+            self.probes.walk(root, false, |key| {
+                if wanted.contains(&key) { answered.insert(key); }
+                answered.len() < wanted.len()
+            }).await?;
         }
-        Ok(true)
+        if answered.len() < wanted.len() {
+            let mut owed: Vec<ObjectKey> = collection.retirements(owner).await?.iter()
+                .flat_map(|(_, record)| record.retired_keys()).collect();
+            if let Some(record) = collection.final_retirement(owner).await? { owed.extend(record.retired_keys()); }
+            let claims = collection.claims(owner).await?;
+            let walked = super::erasure::retirement_successors(store, storage.units(), owed, &claims).await?;
+            // An object behind a gap stays unanswered.
+            answered.extend(walked.seen().objects.iter().filter(|key| wanted.contains(key)).cloned());
+        }
+        Ok(rtdb_reclaim::kept_answered_by_owner(&answered, kept))
     }
 }
 
@@ -1023,7 +1009,8 @@ impl<'a> BranchProbes<'a> {
             crate::errors::UNCERTIFIED_COVERAGE, "The walk of a current root met an object that it cannot follow"))
     }
 
-    /// Whether the birth catalog `root` names `target`. It outlives the originals it names, so a gap is no fault.
+    /// Whether the birth catalog `root` names `target`. It outlives its own pages and the originals it names, so a gap is no
+    /// fault.
     async fn birth_names(&self, root: CatalogRoot, target: &ObjectKey) -> Result<Walked<bool>> {
         self.catalog_names(root, true, target).await
     }
@@ -1077,28 +1064,6 @@ impl<'a> BranchProbes<'a> {
         }).await?;
         if historical { return Ok(walked.without_cause()); }
         walked.whole().map(Walked::Whole)
-    }
-
-    async fn birth_protects_page_cached(
-        &self, root: CatalogRoot, key: &ObjectKey, cache: &mut BTreeMap<CatalogRoot, bool>,
-    ) -> Result<bool> {
-        if let Some(&protected) = cache.get(&root) {
-            return Ok(protected);
-        }
-        let pages = self.pages(root).await?;
-        futures::pin_mut!(pages);
-        let mut protected = false;
-        while let Some(page) = pages.next().await {
-            if page? == *key {
-                protected = true;
-                break;
-            }
-        }
-        if cache.len() >= REACH_ENTRIES {
-            cache.clear();
-        }
-        cache.insert(root, protected);
-        Ok(protected)
     }
 
     async fn birth_shares_cached(
@@ -2709,7 +2674,7 @@ impl Reclamation<'_> {
         let store = self.storage.store().as_ref();
         let collection = CollectionRecords::new(store);
         let incoming = lineage::incoming_birth_catalog(store, db_id).await?;
-        let Some((owner, (at, digest))) = incoming else { return Ok(false) };
+        let Some((owner, _)) = incoming else { return Ok(false) };
         let certified_disposal = collection.is_disposed(db_id).await?
             && coverage::disposing(store, self.storage.domain_name(), db_id).await? == Coverage::Known;
         let mut check = rtdb_reclaim::BirthReleaseCheck {
@@ -2717,7 +2682,7 @@ impl Reclamation<'_> {
             has_lineage_holds: self.has_lineage_holds(db_id).await?,
             has_pending_registry: self.disposal_pending(db_id).await?.is_some(),
             has_incoming_birth: incoming.is_some(),
-            kept_covered_by_birth: false,
+            kept_answered_by_owner: false,
         };
         if !check.may_check_kept() {
             return Ok(false);
@@ -2756,9 +2721,9 @@ impl Reclamation<'_> {
                 Err(error) => return Err(error.into()),
             }
         }
-        check.kept_covered_by_birth = family.covered_by_birth((owner, at, digest), &kept).await?;
+        check.kept_answered_by_owner = family.answered_by_owner(owner, &kept).await?;
         if !check.ready() { return Ok(false); }
-        // A reader may arrive while walking the old birth. Reopen the
+        // A reader may arrive while the owner is asked. Reopen the
         // actual edge and vetoes before letting a pending leaf proceed.
         Ok(collection.retirements(db_id).await? == records
             && collection.final_retirement(db_id).await? == terminal
@@ -3318,7 +3283,14 @@ impl Reclamation<'_> {
                         if !probed_roots.insert(root) { continue; }
                         let pages = probes.pages(root).await?;
                         futures::pin_mut!(pages);
-                        while let Some(page) = pages.next().await { accounted.insert(page?); }
+                        while let Some(page) = pages.next().await {
+                            match page {
+                                Ok(page) => { accounted.insert(page); }
+                                // A page went, so no root reads this catalog, and a record names each page that is left.
+                                Err(error) if error.code == rtdb_blob::error::MISSING_OBJECT => break,
+                                Err(error) => return Err(error),
+                            }
+                        }
                     }
                     after = next;
                     if after.is_none() {

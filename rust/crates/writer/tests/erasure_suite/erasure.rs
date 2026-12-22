@@ -4409,7 +4409,7 @@ async fn c14_2_live_epoch_census_and_late_retired_catalog_page_reclaim_without_d
 /// collection and paginated lineage enumeration without silent truncation.
 #[tokio::test]
 async fn c14_4_wide_fork_lineage_preserves_shared_ancestor_data_without_truncation() {
-    use rtdb_lineage::{lineage, lineage_secrets};
+    use rtdb_lineage::lineage;
 
     let cell = Cell::new();
     cell.at(1_000);
@@ -4428,9 +4428,7 @@ async fn c14_4_wide_fork_lineage_preserves_shared_ancestor_data_without_truncati
     let mut children = Vec::new();
     for index in 1..=16u128 {
         let fork = Uuid::from_u128(0xc1400 + index);
-        lineage_secrets::write_birth(store, fork, DATABASE).await.unwrap();
-        lineage::reference_birth_root(store, DATABASE, fork, at, root).await.unwrap();
-        lineage::record_child(store, DATABASE, fork, lineage::Birth::fork(at, None, None), None).await.unwrap();
+        cell.child_for(fork, DATABASE, at, root).await;
         children.push(fork);
     }
 
@@ -4442,7 +4440,7 @@ async fn c14_4_wide_fork_lineage_preserves_shared_ancestor_data_without_truncati
         .await
         .unwrap();
 
-    assert!(cell.stored(&birth_top).await, "birth catalog top page must stay protected while fork children live");
+    assert!(cell.stored(&birth_top).await, "the birth catalog stays while a fork child still reads through it");
     let mut enumerated = Vec::new();
     let mut after = None;
     loop {

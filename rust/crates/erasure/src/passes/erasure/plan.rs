@@ -149,6 +149,10 @@ impl SourceCuts {
     }
 
     /// Orders the erase at `position` on every line, from the reflection each member's own head records.
+    ///
+    /// Premise: that reflection is the mask alone, and it orders the receipts of an erase by unit only because a writer
+    /// records its mask after its resolution. A log whose writer still recorded them the other way round does not reach
+    /// this. No such log is carried over: the release that brings the new order starts every cell afresh.
     pub(super) fn ordering(
         self, storage: &ErasureStorage, issuer: Uuid, position: u64, members: &[Member], family: &BTreeSet<Uuid>,
     ) -> Result<Self> {

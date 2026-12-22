@@ -268,23 +268,35 @@ class ReclamationShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "reverse-birth",
-            "two-phase leaf birth release checks birth coverage",
-            "if evidence.birth_protects_page(birth, key)? || evidence.birth_shares(birth, key)? {",
-            ("if true {", "if evidence.birth_protects_page(birth, key)? {"),
+            "two-phase leaf birth release needs the owner's answer for every kept object",
+            "kept.iter().all(|key| answered.contains(key))",
+            ("true", "kept.iter().any(|key| answered.contains(key))"),
+        )
+        self.check_rejected_replacements(
+            "reverse-birth",
+            "a birth catalog without its page is a gap, and a current root without it refuses",
+            "Err(error) if historical && error.code == rtdb_blob::error::MISSING_OBJECT",
+            ("Err(error) if error.code == rtdb_blob::error::MISSING_OBJECT", "Err(error) if historical"),
+        )
+        self.check_rejected_replacements(
+            "reclaim-wiring",
+            "the owner answers by its roots, read first, and then by its open records",
+            "Ok(rtdb_reclaim::kept_answered_by_owner(&answered, kept))",
+            ("Ok(rtdb_reclaim::kept_answered_by_owner(&answered, &[]))", "Ok(true)"),
         )
         for original, replacement in (
             ("&& !self.certified_leaf_birth_release(&mut family, db_id, &mut collected).await?", "&& false"),
             ("let certified_disposal = collection.is_disposed(db_id).await?", "let certified_disposal = true"),
             ("has_lineage_holds: self.has_lineage_holds(db_id).await?,", "has_lineage_holds: false,"),
             ("has_pending_registry: self.disposal_pending(db_id).await?.is_some(),", "has_pending_registry: false,"),
-            ("family.covered_by_birth((owner, at, digest), &kept).await?", "true"),
+            ("family.answered_by_owner(owner, &kept).await?", "true"),
             ("collection.retirements(db_id).await? == records", "true"),
             ("lineage::incoming_birth_catalog(store, db_id).await? == incoming", "true"),
             ("if !missing_birth_object_released(store, &key).await?", "if false"),
         ):
             self.check_rejected_replacements(
                 "reverse-birth",
-                "disposal enters phase two only for a certified leaf whose kept objects are covered by its incoming birth",
+                "disposal enters phase two only for a certified leaf whose kept objects its birth's owner answers for",
                 original,
                 (replacement,),
             )
@@ -509,7 +521,7 @@ class ReclamationShellTests(ShellCase):
         self.check_rejected_replacements(
             "reverse-birth", "catalog membership includes the pages, cold archives, files and successors of the named root",
             ("while let Some(key) = pages.next().await {\n"
-             "            if !visit(key?).await? { return Ok(Walked::new(false, gap)); }"),
+             "                if !visit(key?).await? { return Ok(false); }"),
             ("while let Some(key) = pages.next().await {",),
         )
 
@@ -1116,9 +1128,6 @@ class ReclamationShellTests(ShellCase):
             ("missing evidence is read from storage and never decides a reach",
              "Ok(None) => return Ok(Reader::Absent(self.evidence.since().ok_or_else(reach_limit)?)),\n                Err(missing) => match self.supply(missing, key).await {",
              "_ => return Ok(Reader::Absent(self.root_set.since())),"),
-            ("missing evidence is read from storage and never decides a reach",
-             "rtdb_reclaim::kept_covered_by_birth(&evidence, birth, batch)",
-             "rtdb_reclaim::kept_covered_by_birth(&evidence, birth, &[])"),
             ("retirement settlement refreshes the roots and deletes only on the kernel Delete, with every reader but a finally retired owner",
              ("RemovalDecision::Keep(KeepReason::LiveClaim) => {\n"
               "                        originals.replacement_waits(&key);\n"),
@@ -1595,8 +1604,8 @@ class ReclamationShellTests(ShellCase):
         self.check_rejected_replacements(
             "reverse-birth",
             "pure reach aborts on missing member roots, root objects, or birth catalog evidence",
-            "if protect_pages && evidence.birth_protects_page(child.root, key)? {\n                return Ok(Some(child.database));\n            }",
-            ("if protect_pages {\n                return Ok(Some(child.database));\n            }",),
+            "if let Some(roots) = roots && evidence.roots_reach(roots, key)? {",
+            ("if let Some(roots) = roots && evidence.roots_reach(roots, key).unwrap_or(false) {",),
         )
         self.check_forbidden_replacements(
             "reverse-birth",
