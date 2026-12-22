@@ -190,11 +190,8 @@ impl State {
                         }
                         erasures.by_table.entry(table.clone()).or_default().extend(events.iter()
                             .filter(|event| removed(event)).map(|event| (key.clone(), event.valid)));
-                        if let Some((place, id)) = rtdb_value::place::split_key(key) {
-                            feed.push(StoredChange { series_ordinal: 0, removal: Default::default(), visibility: table_state.visibility.clone(), column_coordinates: Default::default(), change: RowChange {
-                                table: table.clone(), place: place.to_vec(), id: id.to_vec(), before: Vec::new(), action: ChangeAction::Erased,
-                            } });
-                        }
+                        let surviving = table_state.surviving(events, |event| removed(event) || event.erased(erased) || event.erased(closed));
+                        feed.extend(StoredChange::erase(table, key, &table_state.visibility, surviving));
                         if let Some(image) = source {
                             let mut carries = Vec::new();
                             for (index, projection, added, section) in maintained_keys(&table_state.def, table_state.generation, time) {

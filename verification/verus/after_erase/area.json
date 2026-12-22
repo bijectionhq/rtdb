@@ -1,0 +1,87 @@
+{
+  "summary": "What an erase leaves of one version of a key, shared by the hosted and embedded change feeds: a readable put stands, an exactly erased version or a delete covers its slice, a version under a whole-key erase is gone (RTDB Read.EraseRepair).",
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "after_erase",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::after_erase::after_erase": "rust/crates/typed/src/changes/after_erase.rs",
+    "proof::laws::an_erased_image_is_never_put_again": "verification/verus/after_erase/laws.rs",
+    "proof::laws::an_exactly_erased_version_keeps_covering_its_slice": "verification/verus/after_erase/laws.rs",
+    "proof::laws::a_readable_put_is_put_again": "verification/verus/after_erase/laws.rs",
+    "proof::laws::a_version_under_a_whole_erase_is_gone": "verification/verus/after_erase/laws.rs"
+  },
+  "controls": {
+    "erased_image_put_again": {
+      "defect": "The feed puts the erased image again after its erase marker.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/after_erase.rs",
+          "find": "{ None } else { Some(put && !masked) }\n}",
+          "replace": "{ None } else { Some(put) }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/after_erase.rs",
+          "function": "after_erase",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "erased_version_uncovers_older": {
+      "defect": "An exactly erased version stops covering its slice, so an older image the row had replaced shows again.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/after_erase.rs",
+          "find": "    if gone { None }",
+          "replace": "    if gone || masked { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/after_erase.rs",
+          "function": "after_erase",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "contract_dropped": {
+      "defect": "The decision promises nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/after_erase.rs",
+          "find": "    ensures out == if gone { None } else { Some(put && !masked) },",
+          "replace": "    ensures true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/after_erase/laws.rs",
+          "function": "an_erased_image_is_never_put_again",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/after_erase/laws.rs",
+          "function": "an_exactly_erased_version_keeps_covering_its_slice",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/after_erase/laws.rs",
+          "function": "a_readable_put_is_put_again",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/after_erase/laws.rs",
+          "function": "a_version_under_a_whole_erase_is_gone",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

@@ -2270,7 +2270,7 @@ Written, not run (no cargo, no terraform under the owner rule):
 - refactor(writer): the replay walk hands out its fenced tail only from `recovery::tail::FencedTail`, which takes adjacent segments and a root that reaches them. Nothing was compiled or run.
   Owes Verus `recovery_tail` (baseline and 2 controls), the `seal-evidence` shell gate (three patterns moved with the code), `cargo test --locked -p rtdb-writer recovery`, and `check_inventory.py`.
 - fix(changes): put every surviving valid-time slice again after a range erase. Nothing was compiled or run.
-  Owes `cargo test --locked -p rtdb-database adapter_changes`, first `a_range_erase_puts_every_surviving_slice_of_a_row_again`, and the `version-time` shell gate with its mutants.
+  Owes `cargo test --locked -p rtdb-database adapter_changes`, first `an_erase_puts_every_surviving_slice_of_a_row_again`, and the `version-time` shell gate with its mutants.
 - feat(cell): read each followed database's head once a period, independent of its range's owner. Nothing was compiled, proved or run.
   Owes Verus `feed_freshness` (baseline + head_version_ignored, unread_advance_forgotten, silence_is_delivery, late_advance_excused),
   `cargo test --locked -p rtdb-pool-feed head_read`, `cargo test --locked -p rtdb-adapter-server an_owner_that_never_reports_an_advance_cannot_hide_it` and the rest of `-p rtdb-adapter-server -p rtdb-cell`,
@@ -2341,3 +2341,5 @@ Written, not run (no cargo, no terraform under the owner rule):
 - verify(history): a frame header names exactly the recorded decision, by one verified rule for the writer and every opening.
   Nothing was compiled, proved or run. Owes `cargo test --locked -p rtdb-history -p rtdb-log -p rtdb-tx`, `run_area.py header_commitment` with its 3 controls,
   `lake build RTDB.System.Compose.SignedLog`, and the shell gate `frame-commitment` with its mutants in `shell_tests/history.py`.
+- fix(changes): an exact erase puts every surviving slice of its row again, in the hosted and the embedded feed, through `rtdb_typed::changes::surviving_slices`.
+  Owes `cargo test --locked -p rtdb-typed changes -p rtdb-database adapter_changes -p rtdb-typed-memory -p rtdb-host session_serving`, Verus `after_erase` (baseline + 3 controls), link `--area after_erase` (2 controls), Lean `RTDB.Read.EraseRepair`, and the `version-time` and `sealed-changes` shell gates. Nothing was compiled or run.

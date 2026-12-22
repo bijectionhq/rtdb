@@ -26,7 +26,7 @@ use sha2::{Digest as _, Sha256};
 use rtdb_history::change_positions::HashRangeIndex;
 use rtdb_index::lifecycle::SectionCoverage;
 use rtdb_typed::{
-    changes::{CHANGE_WINDOW, ChangeAction, ChangeCursor, ChangeGroup, ChangeLimits, ChangeReceipt, Changes, FeedWindow, KeySelector, KeyedSelection, PriorImage, ReceiptedChange, RowChange, change_before_images, feed_window, group_limit, lanes::Lane, prior_images, range_completeness, retain_latest_rows},
+    changes::{CHANGE_WINDOW, ChangeAction, ChangeCursor, ChangeGroup, ChangeLimits, ChangeReceipt, Changes, ErasedEdit, FeedWindow, KeySelector, KeyedSelection, PriorImage, ReceiptedChange, RowChange, change_before_images, feed_window, group_limit, lanes::Lane, prior_images, range_completeness, retain_latest_rows, surviving_slices},
     index_projection::{Image, index_targets, maintained_keys},
     erase::ErasedUnits,
     filter::{Predicate, ValidSelect, WitnessSelection},
@@ -1823,6 +1823,18 @@ fn change_bytes(change: &RowChange) -> usize {
 }
 
 impl StoredChange {
+    /// An erase of one key: the marker that clears it over all valid time, then every slice it still holds.
+    /// The marker keeps the surviving images only to admit a reader of one, who otherwise would keep the erased slice.
+    fn erase(table: &TableName, key: &[u8], visibility: &Option<Visibility>, surviving: Vec<Row>) -> Vec<Self> {
+        let Some((place, id)) = rtdb_value::place::split_key(key) else { return Vec::new() };
+        let change = |before, action| Self {
+            series_ordinal: 0, removal: Default::default(), visibility: visibility.clone(), column_coordinates: Default::default(),
+            change: RowChange { table: table.clone(), place: place.to_vec(), id: id.to_vec(), before, action },
+        };
+        let puts = surviving.iter().cloned().map(|row| change(Vec::new(), ChangeAction::Put(row))).collect::<Vec<_>>();
+        std::iter::once(change(surviving, ChangeAction::Erased)).chain(puts).collect()
+    }
+
     fn coordinates(&self, keys: &RowIidKey) -> impl Iterator<Item = (KeySelector, u32)> + '_ {
         std::iter::once((KeySelector::RowId, row_id_coordinate(keys, &self.change))).chain(
             self.column_coordinates.iter().map(|(column, hash)| (KeySelector::DeclaredColumn(column.clone()), *hash)),
@@ -1989,6 +2001,13 @@ impl Table {
             if hidden(event) { return None; }
             Some((event.stored_slice(&self.def, valid)?, event))
         })
+    }
+
+    /// Every slice of valid time the key still holds once the `erased` versions are gone.
+    fn surviving(&self, events: &EventList, erased: impl Fn(&Event) -> bool) -> Vec<Row> {
+        surviving_slices(events.iter().rev().map(|event| ErasedEdit {
+            valid: event.valid, gone: false, masked: erased(event), put: matches!(event.operation, EventOperation::Put(_)), image: event,
+        })).into_iter().filter_map(|(valid, event)| event.stored_slice(&self.def, valid).map(Cow::into_owned)).collect()
     }
 
     /// The versions port requires a contiguous slice. A single unmodified

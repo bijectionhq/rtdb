@@ -15,7 +15,7 @@ use rtdb_value::{
 };
 
 use rtdb_typed::{
-    changes::{ChangeAction, RowChange},
+    changes::ChangeAction,
     erase::binding::{self, AdoptionBirth, BindingRef, BindingState, DescendantBindingProbe},
     model::{PLACE, TableName},
     submit::Refusal,
@@ -520,7 +520,7 @@ impl MemoryDatabase {
 
         let position = self.next_cut(observed)?;
         let units = pending.iter().flat_map(|key| family.erases[key].units.iter().copied()).collect();
-        let (erased, mut feed) = self.purge_changes(&units);
+        let (erased, mut feed) = self.purge_changes(&units, &family.closed_units(own));
         let deadline_state = if self.state.reactions.enrollments().any(|entry| entry.interest.keyed().is_some()) {
             let mut state = self.state.as_ref().clone();
             state.apply_reactions(Version(position), None, &[], self, &mut feed, &BTreeSet::new())?;
@@ -570,8 +570,9 @@ impl MemoryDatabase {
         erase.members.insert(own, MemberPurge::Settled { observed, work });
     }
 
-    /// The addresses an ancestor's erases remove from this member's retained history, and their feed changes.
-    fn purge_changes(&self, units: &BTreeSet<UnitDigest>) -> (ErasedAddresses, Vec<StoredChange>) {
+    /// The addresses an ancestor's erases remove from this member's retained history, and their feed changes: each row's
+    /// marker and the slices its current history still holds under every unit `closed` on this member's line.
+    fn purge_changes(&self, units: &BTreeSet<UnitDigest>, closed: &BTreeSet<UnitDigest>) -> (ErasedAddresses, Vec<StoredChange>) {
         let mut addresses = BTreeSet::new();
         let mut rows = BTreeMap::new();
         for entry in self.history.values() {
@@ -594,15 +595,11 @@ impl MemoryDatabase {
         for (table, key, valid) in addresses {
             erased.by_table.entry(table).or_default().push((key, valid));
         }
-        let feed = rows.into_iter().filter_map(|((table, key), visibility)| {
-            let (place, id) = rtdb_value::place::split_key(&key)?;
-            Some(StoredChange {
-                series_ordinal: 0,
-                visibility: visibility.clone(),
-                column_coordinates: Default::default(),
-                removal: Default::default(),
-                change: RowChange { table, place: place.to_vec(), id: id.to_vec(), before: Vec::new(), action: ChangeAction::Erased },
-            })
+        let feed = rows.into_iter().flat_map(|((table, key), visibility)| {
+            let surviving = self.state.tables.get(&table).and_then(|held| {
+                held.rows.get(&key).map(|events| held.surviving(events, |event| event.erased(units) || event.erased(closed)))
+            }).unwrap_or_default();
+            StoredChange::erase(&table, &key, visibility, surviving)
         }).collect();
         (erased, feed)
     }

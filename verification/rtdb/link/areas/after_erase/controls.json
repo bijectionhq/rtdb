@@ -1,0 +1,16 @@
+[
+  {
+    "name": "erased_image_stands",
+    "file": "rust/crates/typed/src/changes/after_erase.rs",
+    "find": "    ensures out == if gone { None } else { Some(put && !masked) },",
+    "replace": "    ensures out == if gone { None } else { Some(put) },",
+    "theorem": "link_after_erase"
+  },
+  {
+    "name": "erased_version_covers_nothing",
+    "file": "rust/crates/typed/src/changes/after_erase.rs",
+    "find": "    ensures out == if gone { None } else { Some(put && !masked) },",
+    "replace": "    ensures out == if gone || masked { None } else { Some(put) },",
+    "theorem": "link_after_erase"
+  }
+]

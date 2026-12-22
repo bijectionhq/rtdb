@@ -1263,6 +1263,7 @@ entity NativeChangesPage {
 entity EmbeddedTypedFeedPage {
     -- R61. The cursor is an exclusive commit boundary or an exclusive event ordinal inside a commit.
     -- Ordinals are assigned in commit order before selection and never change when row values are erased.
+    -- An erase sends its row's marker and then a put for every slice of valid time the row still holds, by the decision the hosted feed uses, also when a fork settles an inherited erase.
     -- Erasure removes images from the event in place; a reader with address authority can still read its address.
     -- A page obeys the group, event and charged-byte limits, including when its last group is a prefix of one commit.
     -- A partial page resumes immediately after its last event receipt.
@@ -1284,7 +1285,7 @@ entity EmbeddedKeyedFeedPage {
     -- R74. One keyed feed names an exact logical place, selector and nonempty half-open hash range.
     -- The embedded index retains declared-column coordinates on original feed positions independently of row images.
     -- A declared-column read requires an active enrollment whose coverage starts no later than its exclusive cursor.
-    -- An exact erasure routes its ledger marker at the erasing version and delivers the repair only if the ordinary point projection finds a readable survivor.
+    -- An exact erasure routes its ledger marker at the erasing version and delivers the repair only if the ordinary point projection finds a readable surviving slice.
     -- The range uses the same lineage-keyed coordinate as a row-id reaction wake.
     -- The owner seeks the matching postings after the exclusive cursor and merges them by the original event receipts.
     -- Postings carry no row values and survive masking while their receipts remain retained.
@@ -1424,9 +1425,11 @@ entity TypedFeedPage {
     -- A later delete or a masked version covers only its own slice, so the slices beside it are sent again too.
     -- Each such put has its own event identity, so a page may end between two slices of one key.
     -- For an exact erasure with a retained row address, the feed looks up the row at the erasing commit under the captured erase masks.
-    -- A surviving point image is re-sent as an ordinary put without a before image after the marker in the same commit, subject to the interest's visibility, selection, and expiry.
-    -- An erased version that masks the valid instant, or a delete at that instant, contributes no replacement image.
-    -- The replacement put has its own stable event identity so a page may resume between the marker and the put.
+    -- The marker clears the row over all valid time.
+    -- Every slice of valid time the row still holds is re-sent as an ordinary put without a before image after the marker in the same commit, clipped to that slice and subject to the interest's visibility, selection, and expiry.
+    -- An erased version or a delete covers its own slice, which no older image fills.
+    -- A follower that clears the row at the marker and applies those puts holds the rows a fresh read at the same cut returns.
+    -- The slices share one stable repair receipt apart from the marker's, so a page may resume between the marker and the puts and never between two of them.
     after: Integer
     through: Integer
     sealed_read: Boolean

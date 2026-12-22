@@ -1063,18 +1063,19 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
         }
         let image_receipt = change_event_key(table, ChangeEventOrder::ExactImage, &[&newest.iid.0]);
         let at_cut = |event: &StoredEvent| event_at_or_before(event, time, position);
-        if repair && request.retains_event(at, image_receipt)
-            && within_frontier(at, image_receipt) && visible
-            && let Some(survivor) = erasures.visible_at(events, time, at_cut)
-            && readable_at(head, table, survivor, time, position, scope)
-            && let StoredOperation::Put(cells) = &survivor.operation
-        {
+        if !repair || !visible || !request.retains_event(at, image_receipt) || !within_frontier(at, image_receipt) { continue; }
+        // The marker clears the key over all valid time, so each slice it still holds is put again. The slices share
+        // the one repair receipt the writer signed, so a page delivers them together.
+        for (slice, survivor) in erasures.surviving(events, at_cut) {
+            if !readable_at(head, table, survivor, time, position, scope) { continue; }
+            let StoredOperation::Put(cells) = &survivor.operation else { continue };
             charge_touch(budget, key, 0)?;
+            let valid = Interval::from_micros(slice.from, slice.to.unwrap_or(i64::MAX))?;
             let cells = request.retained_image(cells, budget)?;
             touches.push(AdapterTouch {
                 masked_before: false, transition_cut: None, admission: None,
                 at, event_key: image_receipt, key: key.to_vec(),
-                change: AdapterChange::Put { cells, valid: survivor.valid_time },
+                change: AdapterChange::Put { cells, valid },
                 before: Vec::new(), visible: true, withheld, latest_erasure,
             });
         }
@@ -1541,8 +1542,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_range_erase_puts_every_surviving_slice_of_a_row_again() {
-        use rtdb_fold_core::erasure::{ErasedSubjects, LineageErasures};
+    async fn an_erase_puts_every_surviving_slice_of_a_row_again() {
+        use rtdb_fold_core::erasure::{EraseMark, ErasedSubjects, LineageErasures};
         use rtdb_fold_persisted::{PartitionState, live::TransactionBuffer};
         use rtdb_value::position::{TransactionKey, TxId};
 
@@ -1555,7 +1556,7 @@ mod tests {
         let table = TableRef::new("app", "products");
         let key = row_key(b"a", b"lamp");
         let slice = |from, to| Interval::from_micros(from, to).unwrap();
-        let mut iid = None;
+        let mut last = None;
         for (version, valid, score) in [(1, slice(0, 100), Some(1)), (2, slice(100, 200), Some(2)), (3, slice(40, 60), None)] {
             let tx = TransactionKey { tx_id: TxId(version), system_time: Timestamp(20) };
             let mut batch = TransactionBuffer::new(rows.snapshot(), tx, rtdb_budget::memory::MemoryBudget::new(1 << 20)).unwrap();
@@ -1563,35 +1564,46 @@ mod tests {
                 Some(score) => batch.put_byte_key(table.clone(), StructFields::from([
                     ("_id".into(), Value::Binary(key.clone())), ("score".into(), Value::I64(score)),
                 ]), valid).unwrap(),
-                None => batch.delete_iid(&table, iid.unwrap(), valid).unwrap(),
+                None => batch.delete_iid(&table, last.unwrap().iid, valid).unwrap(),
             }
-            iid = batch.last_buffered_event(&table).map(|event| event.iid);
+            last = batch.last_buffered_event(&table);
             rows.apply(&batch.stage().unwrap()).unwrap();
         }
-        let mut masks = LineageErasures::default();
-        masks.record_boundaries(database, &ErasedSubjects {
-            version: 4, t_e: Timestamp(30),
+        let deleted = last.unwrap();
+        let source = EraseMark { time: deleted.system_from, version: 3, ordinal: deleted.ordinal() };
+        // An unnamed erase repairs the range. An erase of the closed delete repairs its own key.
+        let unnamed = ErasedSubjects {
+            version: 4, t_e: Timestamp(30), versions: BTreeMap::new(),
             tables: BTreeMap::from([(table.clone(), BTreeMap::from([(Iid([7; 16]), 0)]))]),
-            versions: BTreeMap::new(),
-        });
-        let cut = rtdb_value::coord::TimedCut { basis: Basis::new(database, 4), system_time: Timestamp(30) };
-        let head = CapturedHead::from(base.state().clone().with_snapshot(rows.snapshot())
-            .with_meta(Arc::new(base.state().meta.advance(cut).unwrap())).with_lineage_erasures(Arc::new(masks)));
-        let request = AdapterChangesRequest {
-            columns: Some(["score".into()].into()), table, ranges: vec![(Vec::new(), None)],
-            after: 3, after_event: None, pinned_rows: Default::default(), scan_events: None, through: Some(4), scope: ReaderScope::Unrestricted,
         };
-        let touches = collect_touches(&head, &storage, &request, &mut storage.read_budget().unwrap(),
-            3, Timestamp(20), 4, Timestamp(30), &Nomination::default(), &|_| async { Ok(Timestamp(30)) }, head.fold(), None,
-        ).await.unwrap();
-        assert!(matches!(touches[0].change, AdapterChange::Erase { end: None }));
-        let mut held = touches[1..].iter().map(|touch| {
-            let AdapterChange::Put { cells, valid } = &touch.change else { panic!("expected only surviving puts: {touch:?}") };
-            (valid.lower().0, valid.upper().0, cells.get("score").cloned())
-        }).collect::<Vec<_>>();
-        held.sort_by_key(|(from, ..)| *from);
-        assert_eq!(held, [(0, 40, Some(Value::I64(1))), (60, 100, Some(Value::I64(1))), (100, 200, Some(Value::I64(2)))]);
-        assert_eq!(touches.iter().map(|touch| touch.event_key).collect::<BTreeSet<_>>().len(), 4);
+        let exact = ErasedSubjects {
+            version: 4, t_e: Timestamp(30), tables: BTreeMap::new(),
+            versions: BTreeMap::from([(table.clone(), BTreeMap::from([
+                (deleted.iid, BTreeSet::from([source])),
+            ]))]),
+        };
+        for (erased, end, receipts) in [(unnamed, None, 4), (exact, Some([key.as_slice(), &[0]].concat()), 2)] {
+            let mut masks = LineageErasures::default();
+            masks.record_boundaries(database, &erased);
+            let cut = rtdb_value::coord::TimedCut { basis: Basis::new(database, 4), system_time: Timestamp(30) };
+            let head = CapturedHead::from(base.state().clone().with_snapshot(rows.snapshot())
+                .with_meta(Arc::new(base.state().meta.advance(cut).unwrap())).with_lineage_erasures(Arc::new(masks)));
+            let request = AdapterChangesRequest {
+                columns: Some(["score".into()].into()), table: table.clone(), ranges: vec![(Vec::new(), None)],
+                after: 3, after_event: None, pinned_rows: Default::default(), scan_events: None, through: Some(4), scope: ReaderScope::Unrestricted,
+            };
+            let touches = collect_touches(&head, &storage, &request, &mut storage.read_budget().unwrap(),
+                3, Timestamp(20), 4, Timestamp(30), &Nomination::default(), &|_| async { Ok(Timestamp(30)) }, head.fold(), None,
+            ).await.unwrap();
+            assert_eq!(touches[0].change, AdapterChange::Erase { end });
+            let mut held = touches[1..].iter().map(|touch| {
+                let AdapterChange::Put { cells, valid } = &touch.change else { panic!("expected only surviving puts: {touch:?}") };
+                (valid.lower().0, valid.upper().0, cells.get("score").cloned())
+            }).collect::<Vec<_>>();
+            held.sort_by_key(|(from, ..)| *from);
+            assert_eq!(held, [(0, 40, Some(Value::I64(1))), (60, 100, Some(Value::I64(1))), (100, 200, Some(Value::I64(2)))]);
+            assert_eq!(touches.iter().map(|touch| touch.event_key).collect::<BTreeSet<_>>().len(), receipts);
+        }
     }
 
     #[tokio::test]

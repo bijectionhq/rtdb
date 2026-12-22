@@ -4,7 +4,7 @@ use rtdb_fold_core::erasure::{LineageErasures, Slot};
 use rtdb_fold_persisted::{HeadState, index::{Repair, repaired_sections_at}, persisted::{KeySeek, RowWindowAllowance}};
 pub use rtdb_fold_persisted::index::{IndexSections, SectionDerivation};
 use rtdb_index::section::SectionKey;
-use rtdb_typed::{changes::prior_images, model::ValidTime};
+use rtdb_typed::{changes::{ErasedEdit, surviving_slices}, model::ValidTime};
 use rtdb_value::index_key::KeyRange;
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use {
@@ -213,14 +213,7 @@ impl<'a> RangeErasures<'a> {
         rtdb_fold_persisted::erasure::stored_event_slot(&self.masks, self.table, event)
     }
 
-    /// The point image at an erase's cut under the current masks, including tombstones at masked versions.
-    pub(crate) fn visible_at<'e>(
-        &self, events: &'e [StoredEvent], time: Timestamp, in_cut: impl Fn(&StoredEvent) -> bool,
-    ) -> Option<&'e StoredEvent> {
-        visible(events, time, in_cut, |event| self.slot(event))
-    }
-
-    /// Every slice of valid time a key's puts still hold at an erase's cut, under the rules of [`visible`].
+    /// Every slice of valid time a key's puts still hold at an erase's cut, under the current masks.
     /// A delete or a masked version covers its own slice and leaves the older versions beside it.
     pub(crate) fn surviving<'e>(
         &self, events: &'e [StoredEvent], in_cut: impl Fn(&StoredEvent) -> bool,
@@ -229,15 +222,16 @@ impl<'a> RangeErasures<'a> {
         for event in events.iter().filter(|event| matches!(event.operation, StoredOperation::Erase)) {
             erased_from.observe(event);
         }
-        let edits = events.iter().filter(|event| in_cut(event) && !erased_from.covers(event)).filter_map(|event| {
-            let image = match (self.slot(event), &event.operation) {
-                (Some(Slot::Erased), _) => return None,
-                (None, StoredOperation::Put(_)) => Some(event),
-                _ => None,
-            };
-            Some((super::feeds::valid_slice(event.valid_time), image))
-        });
-        prior_images(edits, ValidTime::ALWAYS)
+        surviving_slices(events.iter().filter(|event| in_cut(event)).map(|event| {
+            let slot = self.slot(event);
+            ErasedEdit {
+                valid: super::feeds::valid_slice(event.valid_time),
+                gone: slot == Some(Slot::Erased) || erased_from.covers(event),
+                masked: slot.is_some(),
+                put: matches!(event.operation, StoredOperation::Put(_)),
+                image: event,
+            }
+        }))
     }
 }
 

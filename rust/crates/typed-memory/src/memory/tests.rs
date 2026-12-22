@@ -5789,7 +5789,10 @@ fn a_closed_interval_retraction_returns_neither_its_slice_nor_a_later_change_s_a
     };
     apply(&mut db, 4, vec![erase(b"unit/first")]);
     assert_eq!(slices(&db), [1, 0, 0, 1]);
-    assert_eq!(markers(&db, 2), [(3, ChangeAction::Erased), (4, ChangeAction::Erased)]);
+    let events = markers(&db, 2);
+    let [(3, ChangeAction::Erased), (4, ChangeAction::Erased), (4, ChangeAction::Put(left)), (4, ChangeAction::Put(right))] = events.as_slice()
+        else { panic!("the marker and both slices the row still holds: {events:?}") };
+    assert_eq!([left.valid, right.valid], [ValidTime { from: 1, to: Some(8) }, ValidTime { from: 12, to: Some(20) }]);
     apply(&mut db, 5, vec![erase(b"unit/second")]);
     assert_eq!(markers(&db, 4), [], "a masked delete is found by no later closure");
 
@@ -6398,6 +6401,54 @@ fn a_removal_over_a_masked_and_a_readable_slice_names_its_row_to_the_reader_of_t
     apply(&mut db, 7, vec![erase(b"unit/keep")]);
     assert_eq!(removal(&db, &ReaderScope::Unrestricted), [(ChangeAction::ErasedAddress, vec![], vec![])]);
     assert!(removal(&db, &scoped(b"one")).is_empty());
+}
+
+/// A follower that clears a row at its erase marker and applies the puts after it holds what a read at the same cut
+/// returns, at the database that erased and at a fork that settles the inherited erase.
+#[test]
+fn an_embedded_erase_puts_every_surviving_slice_of_a_row_again() {
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let Mutation::Define(mut def) = definition() else { panic!("a table definition") };
+    def.valid_mode = (true).into();
+    apply(&mut db, 1, vec![Mutation::Define(def)]);
+    for (time, text, unit, from, to) in [
+        (2, "wide", &b"unit/keep"[..], 1, 20), (3, "erased", &b"unit/erase"[..], 5, 10), (4, "later", &b"unit/keep"[..], 30, 40),
+    ] {
+        let Mutation::Put { table: written, mut row } = put(1, text, unit) else { panic!("a put") };
+        row.valid_from = Some(Instant::At(from));
+        row.valid_to = Some(Instant::At(to));
+        apply(&mut db, time, vec![Mutation::Put { table: written, row }]);
+    }
+    let mut fork = db.fork([2; 16], 4, [8; 32], None).unwrap();
+    let selection = Selection { table: table(), places: BTreeSet::new(), families: BTreeSet::new(), filter: None, projection: rtdb_typed::interest::ChangeProjection::Full };
+    let check = |db: &MemoryDatabase, after: u64| {
+        let Changes::Page { groups, .. } = db.changes(
+            ChangeCursor::Commit(Version(after)), None, ChangeLimits::default(), &selection, &ReaderScope::Unrestricted,
+        ).unwrap() else { panic!("a change page") };
+        let mut followed: Vec<Row> = Vec::new();
+        for event in groups.into_iter().flat_map(|group| group.events) {
+            match event.change.action {
+                ChangeAction::Erased => followed.clear(),
+                ChangeAction::Put(row) => followed.push(row),
+                other => panic!("an erase sends its marker and the surviving puts: {other:?}"),
+            }
+        }
+        assert_eq!(followed.len(), 3);
+        for at in [1, 4, 5, 9, 10, 19, 20, 30, 39, 40] {
+            let mut query = text();
+            query.predicate.valid = ValidSelect::At(at);
+            query.shape = Shape::Rows { project: Projection::All, order: Vec::new(), limit: 20, after: None };
+            let read = complete(db.read(&[query], None, &ReaderScope::Unrestricted, 1 << 20, Timestamp(20), None)).unwrap();
+            let Answer::Rows { rows, .. } = &read.result.answers[0].answer else { panic!("rows") };
+            let held = followed.iter().filter(|row| row.valid.contains(at)).count();
+            assert_eq!(held, rows.len(), "the follower and the read disagree at {at}");
+        }
+    };
+    apply(&mut db, 5, vec![Mutation::Erase(EraseUnits { units: [b"unit/erase".to_vec()].into(), permit: [9; 32], hold: None })]);
+    check(&db, 4);
+    let birth = fork.cut().basis.position();
+    fork.purge(Timestamp(6)).unwrap();
+    check(&fork, birth);
 }
 
 #[test]

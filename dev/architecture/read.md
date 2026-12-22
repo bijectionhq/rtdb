@@ -1228,7 +1228,8 @@ Embedded purge removes images in place and leaves an address-only event at the o
 An embedded R74 keyed selection reads one exact place and a half-open range in the selected key namespace.
 Declared-column positions retain their canonical lineage coordinate with the feed receipt so payload purge and history collection can remove the right postings.
 The hosted owner point projection uses the ledger receipt for an exact erase.
-A possible repair has its own receipt position and produces an event only when the ordinary mask and reader admission yield a surviving image.
+A possible repair has its own receipt position and produces a put for each slice of valid time the ordinary mask and reader admission leave, all under that one receipt.
+The embedded feed sends the same slices after its erase marker, each with its own ordinal.
 The owner's radix postings map each disjoint hash prefix to original feed positions, so the reader seeks into the requested history window and merges only matching postings in receipt order.
 The read uses the ordinary feed's image masking, authorization, page limits, and restore markers.
 Collection removes a posting with its history entry.

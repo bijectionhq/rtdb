@@ -12,6 +12,7 @@ mod transition;
 pub use transition::{ChangeTransition, transition_binding, transition_columns, transition_image};
 mod hash_range;
 pub use hash_range::KeyedSelection;
+mod after_erase;
 mod declared_key;
 pub use declared_key::DeclaredReactionKey;
 pub mod events;
@@ -469,6 +470,27 @@ where
     images
 }
 
+/// One version of a key's history as an erase leaves it.
+pub struct ErasedEdit<T> {
+    pub valid: ValidTime,
+    /// The erase of the whole key covers this version, so it no longer covers anything itself.
+    pub gone: bool,
+    /// The version alone is erased. It still covers the older versions of its slice.
+    pub masked: bool,
+    /// The version is a put.
+    pub put: bool,
+    pub image: T,
+}
+
+/// Every slice of valid time a key still holds after an erase, over its history newest first. An erase marker clears the
+/// key over all valid time, so a follower holds the key's rows again only once each of these is put after the marker
+/// (`RTDB.Read.EraseRepair`).
+pub fn surviving_slices<T: Clone>(edits: impl IntoIterator<Item = ErasedEdit<T>>) -> Vec<(ValidTime, T)> {
+    prior_images(edits.into_iter().filter_map(|edit| {
+        after_erase::after_erase(edit.gone, edit.masked, edit.put).map(|stands| (edit.valid, stands.then_some(edit.image)))
+    }), ValidTime::ALWAYS)
+}
+
 /// The stop rule of a row read: how much of one row's history, newest first, a read over `window` needs.
 ///
 /// A row's history is a fold of its versions newest first, each version defining the instants of its valid time that no
@@ -698,6 +720,27 @@ pub fn change_before_images<T: Clone>(
 mod tests {
     use super::*;
     use crate::{filter::{Column, Compare, Filter}, model::Value};
+
+    /// A follower that clears a key at its erase marker and applies the puts after it holds what the history shows.
+    #[test]
+    fn an_erase_marker_and_the_surviving_slices_rebuild_what_the_history_shows() {
+        let mut seed = 0x9e37_79b9_7f4a_7c15u64;
+        let mut next = |bound: u64| { seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17; seed % bound };
+        for _ in 0..4_000 {
+            let history: Vec<_> = (0..1 + next(8)).map(|at| {
+                let from = next(20) as i64;
+                let valid = if next(4) == 0 { ValidTime::ALWAYS } else { ValidTime { from, to: Some(from + 1 + next(10) as i64) } };
+                (valid, next(8) == 0, next(3) == 0, next(4) != 0, at)
+            }).collect();
+            let sent = surviving_slices(history.iter().map(|&(valid, gone, masked, put, image)| ErasedEdit { valid, gone, masked, put, image }));
+            for t in -1..32 {
+                let shown = history.iter().find(|(valid, gone, ..)| !gone && valid.contains(t))
+                    .and_then(|&(_, _, masked, put, image)| (put && !masked).then_some(image));
+                let followed = sent.iter().rev().find(|(valid, _)| valid.contains(t)).map(|(_, image)| *image);
+                assert_eq!(followed, shown, "history {history:?} at {t}");
+            }
+        }
+    }
 
     #[test]
     fn keys_only_deletes_keep_unknown_images_but_skip_disjoint_addresses() {
