@@ -573,13 +573,12 @@ message Applied {
 }
 
 // The opening of a typed decision's signed commitment. The frame header signs
-// SHA-256 of a salt, the receipt key and the recorded outcome.
+// SHA-256 of a salt, the digest of the request, the receipt key and the recorded
+// outcome. The caller supplies the digest of what it sent, its own retry key and
+// its own receipt namespace, so the reply repeats none of them.
 message DecisionEvidence {
   // 32 random bytes. Whoever holds them can test guesses of the outcome after an erasure.
   bytes salt = 1;
-  // The 32-byte receipt namespace of the submitting principal. The receipt key is
-  // SHA-256 of a domain, this namespace and the request's retry key.
-  bytes principal = 2;
 }
 
 message AddResult {

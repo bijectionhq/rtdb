@@ -76,7 +76,7 @@ pub(crate) fn guarded_write_of(message: proto::GuardedWrite) -> Result<GuardedWr
                 span: None,
                 submit: typed::submit_of(adapter.submit)?,
                 custody_edep: None,
-                decision_salt: None,
+                decision: None,
                 generation_lease: None,
                 fences: super::fences::premises_of(adapter.fences)?,
                 fence_gate: None,
@@ -678,7 +678,7 @@ mod tests {
             reservation_guard: None,
             extension: None,
             cancelled_deadlines: Vec::new(),
-            admission: None, decision_salt: None,
+            admission: None, decision: None,
         };
         assert!(!recorded_total_bound_refusal(&receipt));
         Ok(())

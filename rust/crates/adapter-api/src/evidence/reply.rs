@@ -8,8 +8,8 @@
 use rtdb_history::certificate::{IdentityVerifier, Invalid, SealedFrame};
 use rtdb_history::frame_facts::AlignedFacts;
 use rtdb_history::lineage::{Birth, DatabaseClass};
-use rtdb_typed::submit::decision::{Outcome, commitment};
-use rtdb_value::{coord::DatabaseId, error::Result, retry_identity::RetryIdentity};
+use rtdb_typed::submit::decision::{Binding, Outcome, commitment};
+use rtdb_value::{coord::DatabaseId, error::Result, hash::Digest, retry_identity::RetryIdentity};
 
 use super::certificate::{AppliedOpening, exact_frame_at, required};
 use crate::cell::v1 as cell;
@@ -64,35 +64,41 @@ impl<'a> ReplyVerifier<'a> {
         Ok(birth)
     }
 
-    /// Verifies that the decision recorded under `retry_key` has exactly the outcome `applied` states.
+    /// Verifies that the request with digest `request`, which `principal` sent under `retry_key`, was decided with exactly
+    /// the outcome `applied` states.
+    ///
+    /// All three come from the caller: `request` from [`super::request`] over what it sent, and `principal` from
+    /// [`rtdb_trust::receipt_namespace::of`] its own stable identity. A decision of another request under the same key, and
+    /// one of another principal, are refused.
     ///
     /// The certified writer signed the cut, its time and a commitment to the receipt key, the chosen arm, the batch digest,
     /// the add results, the deadlines, the erasure ids, the fit denials, the fences and the write admission. Changing,
     /// adding or dropping any of them is refused. A reply without an Exact seal, its frame or its decision opening is refused.
-    ///
-    /// Two statements remain RTDB's own: that the recorded decision was of the request the caller sent under this key, and
-    /// that the principal digest in the opening is the caller's.
-    pub fn applied(&self, applied: &proto::Applied, retry_key: &RetryIdentity) -> Result<AppliedOpening> {
+    pub fn applied(
+        &self, applied: &proto::Applied, principal: &[u8; 32], request: &Digest, retry_key: &RetryIdentity,
+    ) -> Result<AppliedOpening> {
         let malformed = |_| Invalid::Malformed.anomaly();
         let evidence = crate::typed::outcome::applied(DatabaseId(self.database), applied).map_err(malformed)?;
         let admission = applied.write_admission.as_ref().map(prost::Message::encode_to_vec);
         self.decision(
-            &applied.sealed, &applied.frame, &applied.cut, &applied.decision, retry_key,
+            &applied.sealed, &applied.frame, &applied.cut, &applied.decision, principal, request, retry_key,
             &Outcome::Applied { evidence: &evidence, admission: admission.as_deref() },
         )
     }
 
-    /// Verifies that the frame at `cut` is a certified writer's and commits to `outcome` under `retry_key`.
+    /// Verifies that the frame at `cut` is a certified writer's and commits to `outcome` of `request`, sent by `principal`
+    /// under `retry_key`.
+    #[allow(clippy::too_many_arguments)]
     fn decision(
         &self, sealed: &Option<proto::SealEvidence>, frame: &Option<proto::FrameEvidence>, cut: &Option<proto::Cut>,
-        opening: &Option<proto::DecisionEvidence>, retry_key: &RetryIdentity, outcome: &Outcome<'_>,
+        opening: &Option<proto::DecisionEvidence>, principal: &[u8; 32], request: &Digest, retry_key: &RetryIdentity,
+        outcome: &Outcome<'_>,
     ) -> Result<AppliedOpening> {
         let (frame, opened) = exact_frame_at(required(sealed)?, required(frame)?, required(cut)?, self.database)?;
         self.admit_writer(&frame)?;
-        let opening = required(opening)?;
-        let digest = |bytes: &[u8]| <[u8; 32]>::try_from(bytes).map_err(|_| Invalid::Malformed.anomaly());
-        let key = rtdb_typed::submit::receipt_key(&digest(&opening.principal)?, retry_key);
-        let stated = commitment(&digest(&opening.salt)?, &key, outcome).ok_or_else(|| Invalid::Malformed.anomaly())?;
+        let salt = <[u8; 32]>::try_from(required(opening)?.salt.as_ref()).map_err(|_| Invalid::Malformed.anomaly())?;
+        let key = rtdb_typed::submit::receipt_key(principal, retry_key);
+        let stated = commitment(&Binding { salt, request: *request }, &key, outcome).ok_or_else(|| Invalid::Malformed.anomaly())?;
         if opened.decision != Some(stated) { return Err(Invalid::Ack.anomaly()); }
         Ok(opened)
     }

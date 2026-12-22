@@ -7,7 +7,7 @@ mod address_history;
 mod clearance;
 mod cold_archive;
 use rtdb_value::coord::HOME_OWNER;
-use rtdb_format::event::{DecisionSalt, EventAdmission};
+use rtdb_format::event::{DecisionBinding, EventAdmission};
 use clearance::TotalClearance;
 mod addresses;
 mod definitions;
@@ -191,7 +191,7 @@ enum IndexFamily {
     FlushCut(FlushCut),
     SketchesDropped(SketchesDropped),
     WriteAdmission,
-    DecisionSalt,
+    DecisionBinding,
     RowAddresses(RowAddresses),
     TableDefinitions(TableDefinitions),
     ScopedHoldEdit(ScopedHoldEdit),
@@ -233,9 +233,9 @@ impl IndexFamily {
                 section.decode::<EventAdmission>()?;
                 Ok(Some(Self::WriteAdmission))
             }
-            DecisionSalt::NAME => {
-                section.decode::<DecisionSalt>()?;
-                Ok(Some(Self::DecisionSalt))
+            DecisionBinding::NAME => {
+                section.decode::<DecisionBinding>()?;
+                Ok(Some(Self::DecisionBinding))
             }
             RowAddresses::NAME => Ok(Some(Self::RowAddresses(section.decode()?))),
             TableDefinitions::NAME => Ok(Some(Self::TableDefinitions(section.decode()?))),
@@ -275,7 +275,7 @@ impl IndexHead {
         SketchesDropped::NAME,
         TxBatch::NAME,
         EventAdmission::NAME,
-        DecisionSalt::NAME,
+        DecisionBinding::NAME,
         RowAddresses::NAME,
         TableDefinitions::NAME,
         ScopedHoldEdit::NAME,
@@ -669,7 +669,7 @@ impl IndexHead {
             }
             IndexFamily::RowAddresses(record) => self.record_row_addresses(record)?,
             IndexFamily::CatalogPublish(_) | IndexFamily::Removed(_) | IndexFamily::SketchesDropped(_)
-            | IndexFamily::WriteAdmission | IndexFamily::DecisionSalt => {}
+            | IndexFamily::WriteAdmission | IndexFamily::DecisionBinding => {}
             IndexFamily::FlushCut(cut) => self.catalog.flush_cut(cut),
             IndexFamily::TableDefinitions(TableDefinitions { floor, defines }) => {
                 self.fold_table_definitions(defines, floor)?;
@@ -1195,7 +1195,7 @@ impl<R: RegisterSet<IndexHead>> Head<R> {
         if entry.section(TxBatch::NAME).is_some() || entry.section(GenerationFloorSection::NAME).is_some()
             || entry.section(InstantSeriesDelta::NAME).is_some() || entry.section(FenceEdits::NAME).is_some()
             || entry.section(SetGlobals::NAME).is_some() || entry.section(OwnerCounterEdit::NAME).is_some()
-            || entry.section(EventAdmission::NAME).is_some() || entry.section(DecisionSalt::NAME).is_some()
+            || entry.section(EventAdmission::NAME).is_some() || entry.section(DecisionBinding::NAME).is_some()
             || entry.section(ReactionRetirements::NAME).is_some()
         {
             return Err(invalid("Transaction edits require typed replay and generation snapshots require restore"));

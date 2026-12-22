@@ -838,7 +838,7 @@ impl WriterHandle {
             .with_client_admission_tag(write_admission.as_ref().and_then(|admission| admission.client_tag.clone()))
             .with_permit_provenance(write_admission.map(|admission| admission.provenance)).map_err(Anomaly::with_prior_use_unknown)?
             .with_generation_lease(options.generation_lease.take())
-            .with_decision_salt(super::decision_salt(self.buffers.object_store().keys().entropy().as_ref()).map_err(Anomaly::with_prior_use_unknown)?)
+            .with_decision(super::bind_decision(self.buffers.object_store().keys().entropy().as_ref(), options.request).map_err(Anomaly::with_prior_use_unknown)?)
             .with_fence_actor(options.fence_actor.take())
             .open_adapter_witnesses(database, self.tokens.as_ref(), holds, options.is_writer_bound)).await;
         let mut reordering = Reordering::new(binding_caller_end(request.adapter_submit().and_then(|(_, submit)| submit.within), grant));

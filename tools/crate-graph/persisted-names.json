@@ -305,10 +305,10 @@
    "schema_id": "proto:b83ef8d512236ce6a1b251fe2f99a6d382eb2275a2299557cfc4af50effc68c3",
    "proto_scope": "rtdb.fold.TxBatch"
   },
-  "rtdb.format.DecisionSalt": {
+  "rtdb.format.DecisionBinding": {
    "crate": "rtdb-format",
-   "type": "DecisionSalt",
-   "schema_id": "bytes:00344d4dcf8e16c92834b8fd13b244b007d91721036abae9fef799bc842e873f"
+   "type": "DecisionBinding",
+   "schema_id": "bytes:d49c18882244efd487c94e8dabf15d95cb0ccf460d91e5e7e95d1f7d5d503ca2"
   },
   "rtdb.format.ShardOperation": {
    "crate": "rtdb-format",
@@ -3407,7 +3407,6 @@
    "rtdb.data.v1.CutCertificate.version=1",
    "rtdb.data.v1.Decided.generation=2",
    "rtdb.data.v1.Decided.position=1",
-   "rtdb.data.v1.DecisionEvidence.principal=2",
    "rtdb.data.v1.DecisionEvidence.salt=1",
    "rtdb.data.v1.DedicatedTurnGrant.lease_micros=2",
    "rtdb.data.v1.DedicatedTurnGrant.ticket=1",

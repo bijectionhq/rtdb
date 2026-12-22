@@ -1139,13 +1139,13 @@ async fn adapter_submit_reply_carries_the_refusal_site_with_its_original_reason(
             basis: Cut::new(BOUND.0, 7),
             system_time: Timestamp(10),
             adapter: Some(Evidence::Unrecorded(Refusal::CounterBound { mutation: 0 }.at(site))),
-            reservation_guard: None, extension: None, admission: None, decision_salt: None,
+            reservation_guard: None, extension: None, admission: None, decision: None,
         };
         let request = submit(52);
         let decoded = crate::protocol::DecodedSubmit::decode(&request, 128).unwrap();
         let submitted = session.submit(decoded, |_, _|
             std::future::ready(SubmitAnswer {
-                outcome: crate::protocol::receipt_submit(BOUND, &[3; 32], &receipt), work: None,
+                outcome: crate::protocol::receipt_submit(BOUND, &receipt), work: None,
             })).await.unwrap();
         assert_eq!(submitted.reply.refusal_site, Some(wire as i32));
         assert_eq!(refusal_of(match submitted.reply.outcome {
@@ -4206,7 +4206,7 @@ async fn stale_keyed_order_is_indeterminate_in_hosted_submit_and_status() {
     };
     let receipt = |evidence| AdapterReceipt {
         basis: Basis::new(database.0, 8), system_time: Timestamp(40), adapter: Some(evidence),
-        reservation_guard: None, extension: None, admission: None, decision_salt: None,
+        reservation_guard: None, extension: None, admission: None, decision: None,
     };
     let stale = rtdb_tx::transact::reservation_order_refusal(
         rtdb_tx::transact::reservation_restored(database.0, 12, 8, Some(40)),
@@ -4217,9 +4217,9 @@ async fn stale_keyed_order_is_indeterminate_in_hosted_submit_and_status() {
         (Ok(indeterminate_submit(undone.clone())), undone.clone(), Effect::MayHaveApplied),
         (Ok(indeterminate_submit(Reason::Unsupported(refusal::Unsupported { feature: "cut".into() }))),
             Reason::Unsupported(refusal::Unsupported { feature: "cut".into() }), Effect::MayHaveApplied),
-        (receipt_submit(database, &[3; 32], &receipt(Evidence::Unrecorded(TypedRefusal::IncarnationChanged))),
+        (receipt_submit(database, &receipt(Evidence::Unrecorded(TypedRefusal::IncarnationChanged))),
             Reason::IncarnationChanged(Empty {}), Effect::MayHaveApplied),
-        (receipt_submit(database, &[3; 32], &receipt(Evidence::Refused(TypedRefusal::OutsideWindow(WindowSide::Late)))),
+        (receipt_submit(database, &receipt(Evidence::Refused(TypedRefusal::OutsideWindow(WindowSide::Late)))),
             Reason::OutsideWindow(refusal::OutsideWindow { side: refusal::outside_window::Side::Late.into() }),
             Effect::NotApplied),
     ];
@@ -4295,10 +4295,10 @@ fn tenure_fence_submit_carries_claims_and_returns_committed_noop_values() {
     let head = tx::Head { cut: LogCut { log, through: cut.version() }, time: Some(time) };
     let fence = FenceState { fence: id, value: FenceValue::at(9).unwrap(), raised_at: Version(8) };
     let receipt = tx::AdapterReceipt {
-        basis: cut, system_time: time, reservation_guard: None, extension: None, admission: None, decision_salt: None,
+        basis: cut, system_time: time, reservation_guard: None, extension: None, admission: None, decision: None,
         adapter: Some(tx::Evidence::Validated { head, branch: tx::Branch::Primary, fences: Some(vec![fence]) }),
     };
-    let Ok(SubmitResult::FenceNoop(answer)) = receipt_submit(database, &[3; 32], &receipt) else { panic!("fence no-op") };
+    let Ok(SubmitResult::FenceNoop(answer)) = receipt_submit(database, &receipt) else { panic!("fence no-op") };
     assert_eq!(answer.cut.as_ref().unwrap().position, 12);
     assert_eq!(typed_wire::fences::state(&answer.fences[0]).unwrap(), fence);
     assert!(super::data::applied(&answer, &database.0).is_err());

@@ -58,7 +58,7 @@ pub fn sealed_frame(
 
 /// A decision opening of the right shape. It opens no commitment.
 pub fn opening() -> proto::DecisionEvidence {
-    proto::DecisionEvidence { salt: Bytes::from_static(&[4; 32]), principal: Bytes::from_static(&[3; 32]) }
+    proto::DecisionEvidence { salt: Bytes::from_static(&[4; 32]) }
 }
 
 /// [`sealed_frame`] of a batch whose every frame commits to `decision`.
@@ -351,7 +351,7 @@ fn an_applied_reply_is_refused_when_any_stated_part_differs_from_the_signed_outc
     let segment = genesis(&signer, 1, Predecessor::Empty);
     let database = DatabaseId(segment.db.db.0.to_be_bytes());
     let retry = RetryIdentity::perpetual([5; 16]).unwrap();
-    let (salt, principal) = ([4; 32], [3; 32]);
+    let (binding, principal) = (decision::Binding { salt: [4; 32], request: [7; 32] }, [3; 32]);
     let cut = Cut::new(database.0, 2);
     let evidence = tx::Evidence::Applied {
         head: tx::Head { cut: LogCut { log: LogId::of(database), through: cut.version() }, time: Some(Timestamp(2)) },
@@ -368,22 +368,26 @@ fn an_applied_reply_is_refused_when_any_stated_part_differs_from_the_signed_outc
         cancelled: vec![], erasures: vec![[6; 16]], fit_denials: vec![], fences: vec![],
     };
     let signed = decision::commitment(
-        &salt, &tx::receipt_key(&principal, &retry), &decision::Outcome::Applied { evidence: &evidence, admission: None },
+        &binding, &tx::receipt_key(&principal, &retry), &decision::Outcome::Applied { evidence: &evidence, admission: None },
     ).unwrap();
     let receipt = tx::AdapterReceipt {
         basis: cut, system_time: Timestamp(2), adapter: Some(evidence),
-        reservation_guard: None, extension: None, admission: None, decision_salt: Some(salt),
+        reservation_guard: None, extension: None, admission: None, decision: Some(binding),
     };
-    let Ok(crate::protocol::SubmitResult::Applied(mut honest)) = crate::protocol::receipt_submit(database, &principal, &receipt)
+    let Ok(crate::protocol::SubmitResult::Applied(mut honest)) = crate::protocol::receipt_submit(database, &receipt)
         else { panic!("an applied receipt") };
     let (sealed, frame) = decided_frame(&signer, &segment, 0, 3, 2, 0, Some(signed));
     (honest.sealed, honest.frame) = (Some(sealed), Some(frame));
 
     let trust = TestIdentities::new();
     let verifier = ReplyVerifier::new("cell", database.0, &trust);
-    assert_eq!(verifier.applied(&honest, &retry).unwrap().version, 2);
-    assert!(verifier.applied(&honest, &RetryIdentity::perpetual([8; 16]).unwrap()).is_err(), "another request's reply");
-    assert!(ReplyVerifier::new("other", database.0, &trust).applied(&honest, &retry).is_err());
+    let check = |verifier: &ReplyVerifier<'_>, applied: &proto::Applied| verifier.applied(applied, &principal, &binding.request, &retry);
+    assert_eq!(check(&verifier, &honest).unwrap().version, 2);
+    assert!(verifier.applied(&honest, &principal, &[8; 32], &retry).is_err(), "another request under the same key");
+    assert!(verifier.applied(&honest, &[2; 32], &binding.request, &retry).is_err(), "another principal's decision");
+    let other_key = RetryIdentity::perpetual([8; 16]).unwrap();
+    assert!(verifier.applied(&honest, &principal, &binding.request, &other_key).is_err(), "another retry key");
+    assert!(check(&ReplyVerifier::new("other", database.0, &trust), &honest).is_err());
     let edits: [(&str, fn(&mut proto::Applied)); 9] = [
         ("arm", |applied| applied.took_alternative = true),
         ("digest", |applied| applied.batch_digest = Bytes::from_static(&[8; 32])),
@@ -398,11 +402,11 @@ fn an_applied_reply_is_refused_when_any_stated_part_differs_from_the_signed_outc
     for (part, edit) in edits {
         let mut forged = honest.clone();
         edit(&mut forged);
-        assert!(verifier.applied(&forged, &retry).is_err(), "{part}");
+        assert!(check(&verifier, &forged).is_err(), "{part}");
     }
     let (sealed, frame) = sealed_frame(&signer, &segment, 0, 3, 2, 0);
     let unsigned = proto::Applied { sealed: Some(sealed), frame: Some(frame), ..honest };
-    assert!(verifier.applied(&unsigned, &retry).is_err(), "a frame that commits to no decision");
+    assert!(check(&verifier, &unsigned).is_err(), "a frame that commits to no decision");
 }
 
 #[test]

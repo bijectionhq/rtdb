@@ -143,7 +143,7 @@ pub fn base_inventory() -> rtdb_history::admission::SchemaInventory {
     inventory.add::<crate::history::TableDefinitions>().expect("unique schema family");
     inventory.add::<crate::history::ScopedHoldEdit>().expect("unique schema family");
     inventory.add::<crate::history::StagingRootEdit>().expect("unique schema family");
-    inventory.add_lazy::<rtdb_format::event::DecisionSalt>().expect("unique schema family");
+    inventory.add_lazy::<rtdb_format::event::DecisionBinding>().expect("unique schema family");
     inventory.add_lazy::<crate::history::GlobalGenerations>().expect("unique schema family");
     inventory.add_lazy::<crate::history::SetGlobals>().expect("unique schema family");
     inventory.add_lazy::<crate::history::OwnerCounterEdit>().expect("unique schema family");

@@ -240,29 +240,26 @@ impl std::fmt::Debug for EventAdmission {
     }
 }
 
-/// The random salt of a decision's signed commitment (`rtdb_typed::submit::decision`). The frame header keeps the commitment
-/// after the record is erased, so the salt lives only where erasure reaches: the record and its receipt row.
+/// What a decision's signed commitment binds besides its outcome (`rtdb_typed::submit::decision::Binding`): a random salt,
+/// then the digest of the request. The frame header keeps the commitment after the record is erased, so these bytes live
+/// only where erasure reaches: the record and its receipt row.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub struct DecisionSalt(pub [u8; 32]);
+pub struct DecisionBinding(pub [u8; 64]);
 
-impl DecisionSalt {
-    pub fn from_encoded(bytes: &[u8]) -> Result<Self> {
-        bytes.try_into().map(Self).map_err(|_| invalid("A decision salt is 32 bytes"))
-    }
-}
-
-impl Schema for DecisionSalt {
-    const NAME: &'static str = "rtdb.format.DecisionSalt";
-    // SHA-256 of `rtdb.format.DecisionSalt/v1\0salt32`.
-    const ID: SchemaId = SchemaId(*b"\x00\x34\x4d\x4d\xcf\x8e\x16\xc9\x28\x34\xb8\xfd\x13\xb2\x44\xb0\x07\xd9\x17\x21\x03\x6a\xba\xe9\xfe\xf7\x99\xbc\x84\x2e\x87\x3f");
+impl Schema for DecisionBinding {
+    const NAME: &'static str = "rtdb.format.DecisionBinding";
+    // SHA-256 of `rtdb.format.DecisionBinding/v1\0salt32,request32`.
+    const ID: SchemaId = SchemaId(*b"\xd4\x9c\x18\x88\x22\x44\xef\xd4\x87\xc9\x4e\x8d\xab\xf1\x5d\x95\xcb\x0c\xcf\x46\x0d\x91\xe5\xe7\xe9\x5d\x1f\x7d\x5d\x50\x3c\xa2");
 
     fn encode(&self) -> Result<Vec<u8>> { Ok(self.0.to_vec()) }
 
-    fn try_decode(bytes: &[u8]) -> Result<Self> { Self::from_encoded(bytes) }
+    fn try_decode(bytes: &[u8]) -> Result<Self> {
+        bytes.try_into().map(Self).map_err(|_| invalid("A decision binding is 64 bytes"))
+    }
 }
 
-impl std::fmt::Debug for DecisionSalt {
-    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { out.write_str("DecisionSalt") }
+impl std::fmt::Debug for DecisionBinding {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { out.write_str("DecisionBinding") }
 }
 
 #[derive(Clone, Debug, PartialEq)]

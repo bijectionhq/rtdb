@@ -239,6 +239,7 @@ impl WriteCall {
         &self, target: PublicationTarget, request: proto::PublishRequest,
         tag: Option<ClientAdmissionTag>, generation_lease: Option<GenerationLease>,
     ) -> Result<proto::SubmitReply, Status> {
+        let request_digest = rtdb_adapter_api::evidence::request::publish_digest(&request);
         let PublishOrder {
             epoch, manifest, within, kind, turn, reserve_dedicated_turn_before, custody_edep, terminal, writer, id,
             visibility, write_admission,
@@ -251,7 +252,7 @@ impl WriteCall {
         let principal = id.principal;
         let retry_key = id.receipt_key();
         let published = self.attachment().adapter_publish(
-            AdapterWriter { db_log: writer.db_log, epoch }, submit_grant(&self.principal),
+            AdapterWriter { db_log: writer.db_log, epoch }, submit_grant(&self.principal), Some(request_digest),
             id, manifest, terminal.as_ref(), within, visibility, seal, turn, require_turn_support, custody_edep, write_admission, generation_lease, self.descendant_reader.clone(), &self.cancellation,
         )
             .await;

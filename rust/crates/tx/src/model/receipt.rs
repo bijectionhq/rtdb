@@ -39,10 +39,10 @@ pub struct Receipt {
     /// same bytes in the row's admission column, so a receipt read from the durable summary carries it.
     #[cfg_attr(not(verus_keep_ghost), serde(skip))]
     pub admission: Option<rtdb_format::event::EventAdmission>,
-    /// The salt of the commitment the decision's frame header signed, for a typed decision. Its record carries it in the
-    /// entry's owner section and its receipt row in the row's salt column, as they carry the admission.
+    /// What the commitment in the decision's frame header binds besides the outcome, for a typed decision. Its record
+    /// carries it in the entry's owner section and its receipt row in the row's decision column, as they carry the admission.
     #[cfg_attr(not(verus_keep_ghost), serde(skip))]
-    pub decision_salt: Option<[u8; 32]>,
+    pub decision: Option<rtdb_typed::submit::decision::Binding>,
 }
 
 #[cfg(verus_keep_ghost)]

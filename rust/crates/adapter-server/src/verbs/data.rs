@@ -35,7 +35,7 @@ pub(crate) fn applied(
             rtdb_adapter_api::evidence::certificate::exact_applied_frame(applied, database)
                 .map_err(|_| internal("adapter frame proof does not open its cut under its Exact seal"))?;
             match &applied.decision {
-                Some(decision) if decision.salt.len() == 32 && decision.principal.len() == 32 => Ok(()),
+                Some(decision) if decision.salt.len() == 32 => Ok(()),
                 _ => Err(internal("an Exact reply carries the opening of its signed decision")),
             }
         }

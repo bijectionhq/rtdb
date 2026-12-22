@@ -1073,12 +1073,15 @@ pub struct FollowerSeed {
     pub services: Arc<FollowedServices>,
 }
 
-/// A fresh salt for the commitment a typed decision signs. Whoever knows the salt can test guesses of an erased outcome, so
-/// it is drawn at random and never derived from the request.
-fn decision_salt(entropy: &dyn logkeeper_contract::effects::Entropy) -> Result<[u8; 32]> {
+/// Binds the commitment a decision of the wire request `request` signs. Whoever knows the salt can test guesses of an erased
+/// outcome, so it is drawn at random and never derived from the request.
+fn bind_decision(
+    entropy: &dyn logkeeper_contract::effects::Entropy, request: Option<rtdb_value::hash::Digest>,
+) -> Result<Option<rtdb_typed::submit::decision::Binding>> {
+    let Some(request) = request else { return Ok(None) };
     let mut salt = [0; 32];
     entropy.fill_bytes(&mut salt).map_err(rtdb_effects::entropy_failed)?;
-    Ok(salt)
+    Ok(Some(rtdb_typed::submit::decision::Binding { salt, request }))
 }
 
 fn missing_receipt() -> Anomaly {

@@ -471,7 +471,7 @@ async fn a_recorded_fence_publish_keeps_its_original_refusal_after_abandon() {
     })]);
     assert!(matches!(submit(&mut writer, binding.epoch, confirmed).await.adapter, Some(Evidence::Applied { .. })));
 
-    let admission = PublicationAdmission { writer: binding, grant: None };
+    let admission = PublicationAdmission { writer: binding, grant: None, request: None };
     let id = PublicationId { database: binding.db_log, principal: PRINCIPAL, key: rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap() };
     let key = PartKey { cell: PartCell::HOME, name: b"part".to_vec() };
     let part = Part::new(Vec::new(), Vec::new(), None).unwrap();
@@ -2481,7 +2481,7 @@ async fn publish_judges_generations_at_decision_and_replays_without_a_lease() {
     cell.create(DATABASE).await;
     let (mut writer, _epoch) = writer_with_history(&cell).await;
     let binding = writer.writes().adapter_writer().await.unwrap();
-    let admission = PublicationAdmission { writer: binding, grant: None };
+    let admission = PublicationAdmission { writer: binding, grant: None, request: None };
     let id = PublicationId { database: binding.db_log, principal: PRINCIPAL, key: rtdb_value::retry_identity::RetryIdentity::perpetual([81; 16]).unwrap() };
     let key = PartKey { cell: PartCell::HOME, name: b"wrapped".to_vec() };
     let unit = GenerationUnit { protection: [8; 32], generation: 1 };
@@ -2530,7 +2530,7 @@ async fn publish_replays_a_retained_ticketed_decision_after_restore_and_grant_ex
     let ticket = writer.redeem_local_conflict(epoch, conflict, expiry).await.unwrap().ticket;
     let turn = Turn { attempt: Some(ticket.clone()) };
     let binding = writer.writes().adapter_writer().await.unwrap();
-    let admission = PublicationAdmission { writer: binding, grant: Some(SubmitGrant { expiry, erases: false }) };
+    let admission = PublicationAdmission { writer: binding, grant: Some(SubmitGrant { expiry, erases: false }), request: None };
     let publication = |key: u8| PublicationId { database: binding.db_log, principal: PRINCIPAL, key: rtdb_value::retry_identity::RetryIdentity::perpetual([(key).max(1); 16]).unwrap() };
     let id = publication(81);
     let key = PartKey { cell: PartCell::HOME, name: b"global".to_vec() };
@@ -5683,7 +5683,7 @@ async fn staged_reaction_edits_settle_only_at_publish() {
     let memory = Arc::clone(&core.options.memory);
     let writer = WriterHandle::new(core);
     let binding = writer.adapter_writer().await.unwrap();
-    let admission = PublicationAdmission { writer: binding, grant: None };
+    let admission = PublicationAdmission { writer: binding, grant: None, request: None };
     let stage = async |retry: u8, ops| {
         let publication = PublicationId { database: binding.db_log, principal: PRINCIPAL, key: rtdb_value::retry_identity::RetryIdentity::perpetual([(retry).max(1); 16]).unwrap() };
         let key = PartKey { cell: PartCell::HOME, name: b"reaction".to_vec() };

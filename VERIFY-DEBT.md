@@ -2096,3 +2096,7 @@ Written, not run (no cargo, no terraform under the owner rule):
   No test crowds real keepers: `KeeperCell` has no hook for it, so the crowded path is covered by the decision's table only.
   The writer loop now publishes a boundary cut left pending over a sealed segment at once, where it used to wait for the next write. Tests that
   expect it to stay pending under a running loop need their gate.
+- feat(evidence): sign the digest of the request in each typed decision and verify replies against the caller's own request and principal.
+  Owes `cargo test --locked -p rtdb-adapter-api -p rtdb-typed -p rtdb-tx -p rtdb-format -p rtdb-fold-persisted -p rtdb-writer -p rtdb-database -p rtdb-adapter-server`,
+  the `r79-applied`, `staged-publication`, `seal-evidence` and `anchored-receipts` shell gates with their mutants, and Verus `retained_watch_ack`.
+  Nothing was compiled or run.

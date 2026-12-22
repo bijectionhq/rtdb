@@ -58,17 +58,21 @@ This path takes the basis from the receipt without imposing the direct adapter e
 It makes no claim that the full guard evaluation is independent of the sample.
 
 The frame header of a recorded typed decision signs a commitment to its outcome (`HeaderCommitment::Decision`).
-The [commitment](../../rust/crates/typed/src/submit/decision.rs) covers the receipt key and either the applied outcome or the class of the recorded refusal.
+The [commitment](../../rust/crates/typed/src/submit/decision.rs) covers the receipt key, the digest of the request and either the applied outcome or the class of the recorded refusal.
 An applied outcome covers the chosen arm, batch digest, add results, row deadlines, erasure ids, fit denials, fences and write admission.
 The cut and its time are header fields of their own.
 The header outlives an erasure, so the commitment is salted with 32 random bytes that the writer draws per submission.
-The salt lives only in the record's `DecisionSalt` section and the receipt row's `decision_salt` column, and redacting the row removes it.
+The salt lives only in the record's `DecisionBinding` section and the receipt row's `decision` column, and redacting the row removes it.
 Replay recomputes the commitment from the opened record, and `agrees_with_header` refuses a header that differs from it, that lacks it or that carries one for another transaction.
-An Exact reply returns the opening in `Applied.decision`: the salt, and the principal digest that scopes the receipt key.
+An Exact reply returns the salt in `Applied.decision`.
+The caller supplies the rest of the opening: its receipt namespace, its retry key and the [digest of the request](../../rust/crates/adapter-api/src/evidence/request.rs) it sent.
+That digest leaves out the fields a retry can change: the routing name, the writer epoch, the speculative generation, the queue turn, the lease, the expected epochs, the seal kind and the work report.
+A retry must repeat every other field, or its replayed reply does not verify.
+The batch digest cannot stand in for it, since it covers the resolved frame and the caller cannot rebuild that from its request.
 `rtdb_adapter_api::evidence::reply::ReplyVerifier::applied` rebuilds the outcome from the reply and checks the writer certificate, the seal, the frame, the cut and the commitment.
 A stated part that differs from the recorded one, an added part and a missing part are all refused.
-The commitment does not cover the request fingerprint or the details of a recorded refusal beyond its class.
-Whether the decision under a key answered the exact request sent is the writer's comparison, which the caller trusts.
+The commitment does not cover the details of a recorded refusal beyond its class.
+A decision of an in-process caller has no wire request, so it signs no commitment.
 
 ## Ordered point decisions
 

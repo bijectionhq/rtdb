@@ -2,6 +2,8 @@
 //!
 //! The header survives erasure, so the commitment is salted. The salt is random, travels only with the record and its
 //! receipt row, and is given to the caller the decision answered.
+//! The commitment also binds the digest of the request as the caller sent it, so a decision of another request recorded
+//! under the same retry key cannot pass as the answer.
 
 use rtdb_value::{hash::Digest, retry_identity::RetryIdentity};
 use sha2::{Digest as _, Sha256};
@@ -57,11 +59,42 @@ pub enum Outcome<'a> {
     Refused(RefusalClass),
 }
 
+/// What the commitment binds besides the receipt key and the outcome.
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub struct Binding {
+    /// Drawn at random by the writer. Whoever knows it can test guesses of an erased outcome.
+    pub salt: [u8; 32],
+    /// The digest of the wire request that was decided. The caller computes the same digest of what it sent
+    /// (`rtdb_adapter_api::evidence::request`).
+    pub request: Digest,
+}
+
+impl Binding {
+    pub fn to_bytes(self) -> [u8; 64] {
+        let mut bytes = [0; 64];
+        bytes[..32].copy_from_slice(&self.salt);
+        bytes[32..].copy_from_slice(&self.request);
+        bytes
+    }
+
+    pub fn from_bytes(bytes: &[u8; 64]) -> Self {
+        let mut binding = Self { salt: [0; 32], request: [0; 32] };
+        binding.salt.copy_from_slice(&bytes[..32]);
+        binding.request.copy_from_slice(&bytes[32..]);
+        binding
+    }
+}
+
+impl std::fmt::Debug for Binding {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { out.write_str("Binding") }
+}
+
 /// The commitment to `outcome` recorded under the receipt key `key` ([`super::receipt_key`]).
 /// `None` where the evidence is not an applied batch's.
-pub fn commitment(salt: &[u8; 32], key: &RetryIdentity, outcome: &Outcome<'_>) -> Option<Digest> {
+pub fn commitment(binding: &Binding, key: &RetryIdentity, outcome: &Outcome<'_>) -> Option<Digest> {
     let mut hash = Hash(Sha256::new_with_prefix(DOMAIN));
-    hash.0.update(salt);
+    hash.0.update(binding.salt);
+    hash.0.update(binding.request);
     hash.bytes(key.as_bytes());
     match outcome {
         Outcome::Applied { evidence, admission } => {
@@ -241,11 +274,13 @@ mod tests {
         }
     }
 
+    fn binding(salt: u8, request: u8) -> Binding { Binding { salt: [salt; 32], request: [request; 32] } }
+
     #[test]
     fn every_part_of_an_outcome_changes_its_commitment() {
         let key = RetryIdentity::perpetual([7; 16]).unwrap();
         let of = |evidence: &Evidence, admission: Option<&[u8]>| {
-            commitment(&[6; 32], &key, &Outcome::Applied { evidence, admission }).unwrap()
+            commitment(&binding(6, 1), &key, &Outcome::Applied { evidence, admission }).unwrap()
         };
         let base = applied();
         let mut seen = vec![of(&base, None), of(&base, Some(b"admission"))];
@@ -259,17 +294,19 @@ mod tests {
         seen.push(edit(|evidence| if let Evidence::Applied { adds, .. } = evidence { adds[0].effective_delta = 6; }));
         seen.push(edit(|evidence| if let Evidence::Applied { adds, condition_adds, .. } = evidence { std::mem::swap(adds, condition_adds); }));
         seen.push(edit(|evidence| if let Evidence::Applied { erasures, .. } = evidence { erasures.clear(); }));
-        seen.push(commitment(&[5; 32], &key, &Outcome::Applied { evidence: &base, admission: None }).unwrap());
-        seen.push(commitment(&[6; 32], &RetryIdentity::perpetual([8; 16]).unwrap(), &Outcome::Applied { evidence: &base, admission: None }).unwrap());
+        seen.push(commitment(&binding(6, 2), &key, &Outcome::Applied { evidence: &base, admission: None }).unwrap());
+        assert_eq!(Binding::from_bytes(&binding(6, 2).to_bytes()), binding(6, 2));
+        seen.push(commitment(&binding(5, 1), &key, &Outcome::Applied { evidence: &base, admission: None }).unwrap());
+        seen.push(commitment(&binding(6, 1), &RetryIdentity::perpetual([8; 16]).unwrap(), &Outcome::Applied { evidence: &base, admission: None }).unwrap());
         for class in [RefusalClass::OutsideEarly, RefusalClass::OutsideLate, RefusalClass::ClockExhausted,
             RefusalClass::Capacity, RefusalClass::Fence, RefusalClass::SourcesRetired]
         {
-            seen.push(commitment(&[6; 32], &key, &Outcome::Refused(class)).unwrap());
+            seen.push(commitment(&binding(6, 1), &key, &Outcome::Refused(class)).unwrap());
         }
         let distinct = seen.iter().collect::<std::collections::BTreeSet<_>>();
         assert_eq!(distinct.len(), seen.len());
         let unrecorded = Evidence::Unrecorded(Refusal::ClockExhausted);
-        assert!(commitment(&[6; 32], &key, &Outcome::Applied { evidence: &unrecorded, admission: None }).is_none());
+        assert!(commitment(&binding(6, 1), &key, &Outcome::Applied { evidence: &unrecorded, admission: None }).is_none());
         assert_eq!(RefusalClass::of(&Refusal::KeyConflict), None);
     }
 }

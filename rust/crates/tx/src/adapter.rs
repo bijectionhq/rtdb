@@ -60,6 +60,9 @@ pub struct AdapterSubmitOptions {
     pub decided: Option<tokio::sync::oneshot::Sender<rtdb_typed::submit::Decided>>,
     /// The structural epochs a fresh decision requires; an exact retry replays its retained receipt first.
     pub epochs: Option<EpochExpectation>,
+    /// The digest of the wire request (`rtdb_adapter_api::evidence::request`). With one, the recorded decision signs a
+    /// commitment that a reply can open. An in-process caller has no wire request and gets no such evidence.
+    pub request: Option<rtdb_value::hash::Digest>,
 }
 
 impl AdapterSubmitOptions {

@@ -215,9 +215,9 @@ pub struct AdapterSubmission {
     pub(crate) span: Option<Span>,
     pub submit: rtdb_typed::submit::Submit,
     pub(crate) custody_edep: Option<u64>,
-    /// The random salt of the commitment this submission's recorded decision signs. The writer draws it, so it is no part
-    /// of the request: the canonical bytes and every comparison of two requests leave it out.
-    pub(crate) decision_salt: Option<[u8; 32]>,
+    /// What the commitment this submission's recorded decision signs binds besides the outcome. The writer draws its salt and
+    /// the request digest covers the wire request, so the canonical bytes and every comparison of two requests leave it out.
+    pub(crate) decision: Option<rtdb_typed::submit::decision::Binding>,
     /// Request-local authority for generation key wrapping at the ordered moment.
     pub(crate) generation_lease: Option<rtdb_typed::generation_floor::GenerationLease>,
     pub(crate) fences: FencePremises,
@@ -435,9 +435,10 @@ impl GuardedWrite {
         Ok(self)
     }
 
-    /// Salts the commitment of this submission's recorded decision ([`AdapterSubmission::decision_salt`]).
-    pub fn with_decision_salt(mut self, salt: [u8; 32]) -> Self {
-        if let Some(adapter) = &mut self.adapter { adapter.decision_salt = Some(salt); }
+    /// Binds the commitment of this submission's recorded decision ([`AdapterSubmission::decision`]).
+    /// A caller that names no wire request gets no commitment, so its decision answers without evidence.
+    pub fn with_decision(mut self, decision: Option<rtdb_typed::submit::decision::Binding>) -> Self {
+        if let Some(adapter) = &mut self.adapter { adapter.decision = decision; }
         self
     }
 

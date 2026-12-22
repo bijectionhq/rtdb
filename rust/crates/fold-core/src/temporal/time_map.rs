@@ -21,9 +21,9 @@ pub const RECEIPT_UNITS: &str = rtdb_value::unit_digest::UNITS;
 /// it so every receipt answer, its admission disclosure included, is read from the durable summary alone; an erase that
 /// redacts the row's body removes it with the body.
 pub const RECEIPT_ADMISSION: &str = "admission";
-/// The salt that opens the decision's signed commitment, for a typed decision. A retry needs it to prove the recorded
-/// outcome, and an erase that redacts the row's body removes it, which leaves the commitment hiding.
-pub const RECEIPT_DECISION_SALT: &str = "decision_salt";
+/// The salt and request digest of the decision's signed commitment, for a typed decision. A retry needs them to prove the
+/// recorded outcome, and an erase that redacts the row's body removes them, which leaves the commitment hiding.
+pub const RECEIPT_DECISION: &str = "decision";
 
 /// Stream-local ([`super::table_class::TableClass::StreamLocal`]): the stream that writes a batch holds its row, keyed by
 /// the batch's version, and placement never routes it.
@@ -53,7 +53,7 @@ pub fn receipts_columns() -> StructFields<LogicalType> {
         (RECEIPT_BODY.to_owned(), LogicalType::Scalar(ScalarType::Binary)),
         (RECEIPT_UNITS.to_owned(), LogicalType::List { kind: ListKind::Set, element: Box::new(LogicalType::Scalar(ScalarType::Binary)) }),
         (RECEIPT_ADMISSION.to_owned(), LogicalType::Maybe(Box::new(LogicalType::Scalar(ScalarType::Binary)))),
-        (RECEIPT_DECISION_SALT.to_owned(), LogicalType::Maybe(Box::new(LogicalType::Scalar(ScalarType::FixedSizeBinary(32))))),
+        (RECEIPT_DECISION.to_owned(), LogicalType::Maybe(Box::new(LogicalType::Scalar(ScalarType::FixedSizeBinary(64))))),
     ])
 }
 

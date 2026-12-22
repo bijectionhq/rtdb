@@ -1276,6 +1276,7 @@ impl WriteCall {
             fence_actor,
             decided: Some(decided),
             span,
+            request: Some(order.request),
             epochs: expected_epochs.clone(),
         };
         let principal = self.receipt_principal();
@@ -1375,7 +1376,7 @@ impl WriteCall {
         &self, database: DatabaseId, receipt: &rtdb_typed::submit::AdapterReceipt,
         exact: Option<rtdb_log::sealed_frame::SealedFrame>, kind: proto::SealKind,
     ) -> Outcome<SubmitResult> {
-        match receipt_submit(database, &self.receipt_principal(), receipt)? {
+        match receipt_submit(database, receipt)? {
             SubmitResult::Applied(applied) => {
                 let cut = applied.cut.clone().ok_or(Reason::Unavailable(proto::Empty {}))?;
                 if receipt.extension.is_some() {

@@ -25,7 +25,7 @@ fn receipt(key: &[u8]) -> Receipt {
     Receipt {
         key: test_key(key), basis: Basis::new([7; 16], 3), system_time: Timestamp(30), outcome: Outcome::Then,
         replayed: false, erasure: rtdb_history::erasure_time::legal_erase_by(Timestamp(30)),
-        adapter: None, reservation_guard: None, extension: None, admission: None, decision_salt: None, cancelled_deadlines: Vec::new(),
+        adapter: None, reservation_guard: None, extension: None, admission: None, decision: None, cancelled_deadlines: Vec::new(),
     }
 }
 
@@ -455,7 +455,7 @@ fn the_receipt_body_and_lookup_id_share_one_namespace() -> Result<()> {
 
 #[test]
 fn an_unscoped_receipt_row_has_a_null_namespace() {
-    let row = ReceiptRow { namespace: None, key: test_key(&[4; 16]), encoded: vec![1], anchor: rtdb_value::id::Place::Home, units: BTreeSet::new(), admission: None, decision_salt: None };
+    let row = ReceiptRow { namespace: None, key: test_key(&[4; 16]), encoded: vec![1], anchor: rtdb_value::id::Place::Home, units: BTreeSet::new(), admission: None, decision: None };
     assert_eq!(row.cells().get(RECEIPT_NAMESPACE), Some(&Value::Null));
 }
 
@@ -490,7 +490,7 @@ fn a_receipt_anchored_at_a_place_takes_that_place_s_id_and_iid_and_a_home_receip
     }
 
     let key = test_key(b"attempt");
-    let row = |anchor| ReceiptRow { namespace: Some([1; 32]), key: key.clone(), encoded: vec![1], anchor, units: BTreeSet::new(), admission: None, decision_salt: None };
+    let row = |anchor| ReceiptRow { namespace: Some([1; 32]), key: key.clone(), encoded: vec![1], anchor, units: BTreeSet::new(), admission: None, decision: None };
     let home = row(Place::Home);
     let anchored = row(anchor);
     assert_eq!(home.id(), receipt_id(Some([1; 32]), key.as_bytes()));
@@ -700,7 +700,7 @@ fn request_value(key: Vec<u8>) -> GuardedWrite {
         },
         otherwise: Effects::rows(vec![RowEffect::Delete { table, ids: vec![EntityId::String("b".into())], valid: Some(Interval::new(Timestamp(1), Timestamp(2)).unwrap().into()) }]),
         requires: Vec::new(),
-        adapter: Some(AdapterSubmission { principal: [6; 32], span: None, custody_edep: None, decision_salt: None, generation_lease: None, visibility: rtdb_value::labels::DecisionVisibility::unrestricted(),
+        adapter: Some(AdapterSubmission { principal: [6; 32], span: None, custody_edep: None, decision: None, generation_lease: None, visibility: rtdb_value::labels::DecisionVisibility::unrestricted(),
             fences: FencePremises::default(), fence_gate: None, fence_admission: None, fence_read_count: None, fence_actor: None,
             work: None,
             publication_manifest: None, publication_intent: None, publication_settlement: None, publication_live_until: None,
@@ -2762,7 +2762,7 @@ async fn anchored_tx_status_distinguishes_expired_adapter_receipts_from_absence(
                 adapter: None,
                 reservation_guard: None,
                 extension: None,
-                admission: None, decision_salt: None,
+                admission: None, decision: None,
                 cancelled_deadlines: Vec::new(),
             },
             fingerprint,

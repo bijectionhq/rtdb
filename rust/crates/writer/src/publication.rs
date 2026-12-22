@@ -14,4 +14,6 @@ pub(crate) use directory::{ReleaseSlot, release_refusal};
 pub struct PublicationAdmission {
     pub writer: AdapterWriter,
     pub grant: Option<SubmitGrant>,
+    /// The digest of the wire request a Publish orders, as `AdapterSubmitOptions::request` is for a Submit.
+    pub request: Option<rtdb_value::hash::Digest>,
 }

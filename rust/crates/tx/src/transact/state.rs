@@ -2258,14 +2258,14 @@ pub(super) fn resolve(
 
 /// Commits the request's admission evidence with each application event a decision appends, and releases it with that
 /// decision's receipt. A refused or event-free decision commits none. Every recorded typed decision, a refusal included,
-/// takes the salt its commitment is signed with.
+/// takes the binding its commitment is signed with.
 pub(crate) fn record_admission(decision: &mut super::decide::Decision, request: &GuardedWrite) -> Result<()> {
     let super::decide::Decision::Append { tx, .. } = decision else { return Ok(()) };
     if tx.carries_application_events() {
         tx.write_admission = request.write_admission.clone();
         tx.receipt.admission = request.write_admission.clone();
     }
-    tx.receipt.decision_salt = request.adapter.as_ref().and_then(|adapter| adapter.decision_salt);
+    tx.receipt.decision = request.adapter.as_ref().and_then(|adapter| adapter.decision);
     tx.check_owner_sections()
 }
 

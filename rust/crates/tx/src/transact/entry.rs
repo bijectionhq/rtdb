@@ -23,7 +23,7 @@ use rtdb_fold_persisted::{
     sections::{RowAddresses, TextEraseCorrections, TextWriteUpdates, TxBatch},
 };
 use rtdb_history::{Entry, Section};
-use rtdb_format::event::{DecisionSalt, EventAdmission};
+use rtdb_format::event::{DecisionBinding, EventAdmission};
 use rtdb_format::log_record::{RecordFacts};
 use rtdb_typed::generation_floor::GenerationFloors;
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
@@ -470,17 +470,17 @@ impl ResolvedTransact {
             }
         }
         self.check_write_admission()?;
-        if self.receipt.decision_salt.is_some() && self.decision_outcome().is_none() { return Err(invalid_record()); }
+        if self.receipt.decision.is_some() && self.decision_outcome().is_none() { return Err(invalid_record()); }
         self.check_reaction_retirements()
     }
 
     /// The commitment this decision's frame header signs, so that a reply can prove the outcome it states
-    /// ([`rtdb_typed::submit::decision`]). `None` for a decision that carries no salt, which no caller is answered with
-    /// evidence of. A salt on anything but a recorded typed outcome is refused.
+    /// ([`rtdb_typed::submit::decision`]). `None` for a decision that carries no binding, which no caller is answered with
+    /// evidence of. A binding on anything but a recorded typed outcome is refused.
     pub(crate) fn decision_commitment(&self) -> Result<Option<[u8; 32]>> {
-        let Some(salt) = &self.receipt.decision_salt else { return Ok(None) };
+        let Some(binding) = &self.receipt.decision else { return Ok(None) };
         self.decision_outcome()
-            .and_then(|outcome| rtdb_typed::submit::decision::commitment(salt, &self.receipt.key, &outcome))
+            .and_then(|outcome| rtdb_typed::submit::decision::commitment(binding, &self.receipt.key, &outcome))
             .map(Some).ok_or_else(invalid_record)
     }
 
@@ -617,8 +617,8 @@ impl TransactionRecord {
         if let Some(admission) = record.write_admission.take() {
             sections.push(Framed::encode(&admission)?);
         }
-        if let Some(salt) = record.receipt.decision_salt.take() {
-            sections.push(Framed::encode(&DecisionSalt(salt))?);
+        if let Some(binding) = record.receipt.decision.take() {
+            sections.push(Framed::encode(&DecisionBinding(binding.to_bytes()))?);
         }
         if let Some(retirements) = record.reaction_retirements.take() {
             sections.push(Framed::encode(&retirements)?);
@@ -638,10 +638,10 @@ impl TransactionRecord {
         tx.metadata.custody_edep = entry.decode_section::<CustodyEdep>()?;
         tx.write_admission = entry.decode_section::<EventAdmission>()?;
         tx.receipt.admission = tx.write_admission.clone();
-        tx.receipt.decision_salt = entry.decode_section::<DecisionSalt>()?.map(|salt| salt.0);
+        tx.receipt.decision = entry.decode_section::<DecisionBinding>()?.map(|binding| rtdb_typed::submit::decision::Binding::from_bytes(&binding.0));
         tx.reaction_retirements = entry.decode_section::<ReactionRetirements>()?;
         if let Some(section) = share.sections.iter().find(|section| {
-            !matches!(section.family(), CustodyEdep::NAME | EventAdmission::NAME | DecisionSalt::NAME | ReactionRetirements::NAME)
+            !matches!(section.family(), CustodyEdep::NAME | EventAdmission::NAME | DecisionBinding::NAME | ReactionRetirements::NAME)
         }) {
             return Err(Anomaly::from_code(rtdb_value::errors::BEHIND_SCHEMA,
                 format!("Unknown cross-shard transaction section {}", section.family())));
@@ -670,8 +670,8 @@ pub(crate) fn encode_tx_entry(tx: &ResolvedTransact, sections: &MetadataSections
     if let Some(admission) = &tx.write_admission {
         entry.push(Framed::encode(admission)?);
     }
-    if let Some(salt) = tx.receipt.decision_salt {
-        entry.push(Framed::encode(&DecisionSalt(salt))?);
+    if let Some(binding) = tx.receipt.decision {
+        entry.push(Framed::encode(&DecisionBinding(binding.to_bytes()))?);
     }
     if let Some(retirements) = &tx.reaction_retirements {
         entry.push(Framed::encode(retirements)?);
@@ -706,7 +706,7 @@ impl EntryBatch {
                     && entry.section(EdepHeadRestore::NAME).is_none())
                 || entry.section(InstantSeriesDelta::NAME).is_some()
                 || entry.section(OwnerCounterEdit::NAME).is_some() || entry.section(EventAdmission::NAME).is_some()
-                || entry.section(DecisionSalt::NAME).is_some() || entry.section(ReactionRetirements::NAME).is_some()
+                || entry.section(DecisionBinding::NAME).is_some() || entry.section(ReactionRetirements::NAME).is_some()
             {
                 return Err(Anomaly::from_code(crate::errors::ENTRY_METADATA, "An owner qualifier section requires its transaction batch"));
             }
@@ -730,7 +730,7 @@ impl EntryBatch {
         }
         tx.write_admission = entry.decode_section::<EventAdmission>()?;
         tx.receipt.admission = tx.write_admission.clone();
-        tx.receipt.decision_salt = entry.decode_section::<DecisionSalt>()?.map(|salt| salt.0);
+        tx.receipt.decision = entry.decode_section::<DecisionBinding>()?.map(|binding| rtdb_typed::submit::decision::Binding::from_bytes(&binding.0));
         tx.reaction_retirements = entry.decode_section::<ReactionRetirements>()?;
         tx.check_owner_sections()?;
         tx.check_custody_edep()?;

@@ -1,0 +1,168 @@
+//! The digest of a write request that its recorded decision signs.
+//!
+//! The server computes it from the request it decoded and the caller from the request it sent, both with the functions
+//! here. A decision recorded for another request under the same retry key therefore cannot verify as the answer.
+//!
+//! The digest covers every field that says what to write and under which conditions. It leaves out the fields that a retry
+//! of the same write can change: the name that routes it, the writer or generation the attempt runs under, its queue turn,
+//! its lease, and which seal or work report the reply carries. Each literal below names every field, so a new field cannot
+//! be added to the wire without a choice here.
+
+use prost::Message;
+use rtdb_value::hash::Digest;
+use sha2::{Digest as _, Sha256};
+
+use crate::data::v1 as proto;
+
+const SUBMIT: &[u8] = b"rtdb/request/submit/v1\0";
+const PUBLISH: &[u8] = b"rtdb/request/publish/v1\0";
+
+/// The digest of a Submit request, without its attempt fields.
+pub fn submit_digest(request: &proto::SubmitRequest) -> Digest {
+    of(SUBMIT, &proto::SubmitRequest {
+        database_id: request.database_id.clone(),
+        guards: request.guards.clone(),
+        mutations: request.mutations.clone(),
+        alternative: request.alternative.clone(),
+        within: request.within,
+        rows: request.rows.clone(),
+        fence_claims: request.fence_claims.clone(),
+        expected_incarnation: request.expected_incarnation.clone(),
+        expect_global: request.expect_global.clone(),
+        custody_edep: request.custody_edep,
+        client_admission_tag: request.client_admission_tag.clone(),
+        fence_lineage: request.fence_lineage.clone(),
+        retry_identity: request.retry_identity.clone(),
+        database: Default::default(),
+        writer_epoch: Default::default(),
+        basis_generation: Default::default(),
+        seal_evidence: Default::default(),
+        report_work: Default::default(),
+        dedicated_turn: Default::default(),
+        reserve_dedicated_turn_before_micros: Default::default(),
+        generation_lease: Default::default(),
+        expect_epochs: Default::default(),
+    })
+}
+
+/// The digest of a Publish request, without its attempt fields. The manifest binds every staged part.
+pub fn publish_digest(request: &proto::PublishRequest) -> Digest {
+    of(PUBLISH, &proto::PublishRequest {
+        target: request.target.as_ref().map(|target| proto::PublicationTarget {
+            database_id: target.database_id.clone(),
+            expected_incarnation: target.expected_incarnation.clone(),
+            publication_identity: target.publication_identity.clone(),
+            database: Default::default(),
+            writer_epoch: Default::default(),
+        }),
+        manifest: request.manifest.clone(),
+        within: request.within,
+        terminal: request.terminal.clone(),
+        expect_global: request.expect_global.clone(),
+        custody_edep: request.custody_edep,
+        client_admission_tag: request.client_admission_tag.clone(),
+        seal_evidence: Default::default(),
+        dedicated_turn: Default::default(),
+        reserve_dedicated_turn_before_micros: Default::default(),
+        generation_lease: Default::default(),
+    })
+}
+
+fn of(domain: &[u8], request: &impl Message) -> Digest {
+    Sha256::new_with_prefix(domain).chain_update(request.encode_to_vec()).finalize().into()
+}
+
+#[cfg(test)]
+mod tests {
+    use bytes::Bytes;
+
+    use super::*;
+
+    #[test]
+    fn a_submit_digest_changes_with_the_write_and_not_with_the_attempt() {
+        let request = proto::SubmitRequest {
+            database_id: Bytes::from_static(&[1; 16]), mutations: vec![proto::Mutation::default()],
+            custody_edep: Some(3), ..Default::default()
+        };
+        let digest = submit_digest(&request);
+        let attempts: [fn(&mut proto::SubmitRequest); 9] = [
+            |request| request.database = "renamed".into(),
+            |request| request.writer_epoch = Some(9),
+            |request| request.basis_generation = Some(Default::default()),
+            |request| request.seal_evidence = proto::SealKind::Exact.into(),
+            |request| request.report_work = true,
+            |request| request.dedicated_turn = Some(Default::default()),
+            |request| request.reserve_dedicated_turn_before_micros = Some(4),
+            |request| request.generation_lease = Bytes::from_static(b"lease"),
+            |request| request.expect_epochs = Some(Default::default()),
+        ];
+        for attempt in attempts {
+            let mut retried = request.clone();
+            attempt(&mut retried);
+            assert_eq!(submit_digest(&retried), digest);
+        }
+        let writes: [fn(&mut proto::SubmitRequest); 13] = [
+            |request| request.database_id = Bytes::from_static(&[2; 16]),
+            |request| request.guards.push(Default::default()),
+            |request| request.mutations.push(Default::default()),
+            |request| request.alternative = Some(Default::default()),
+            |request| request.within = Some(Default::default()),
+            |request| request.rows.push(Default::default()),
+            |request| request.fence_claims.push(Default::default()),
+            |request| request.expected_incarnation = Some(Bytes::from_static(&[5; 16])),
+            |request| request.expect_global.push(Default::default()),
+            |request| request.custody_edep = None,
+            |request| request.client_admission_tag = Some(Default::default()),
+            |request| request.fence_lineage = Some("lane".into()),
+            |request| request.retry_identity = Some(Default::default()),
+        ];
+        let mut seen = std::collections::BTreeSet::from([digest]);
+        for write in writes {
+            let mut other = request.clone();
+            write(&mut other);
+            assert!(seen.insert(submit_digest(&other)));
+        }
+    }
+
+    #[test]
+    fn a_publish_digest_changes_with_the_write_and_not_with_the_attempt() {
+        let request = proto::PublishRequest {
+            target: Some(proto::PublicationTarget {
+                database: "app".into(), writer_epoch: Some(2), database_id: Bytes::from_static(&[1; 16]), ..Default::default()
+            }),
+            manifest: Bytes::from_static(&[2; 32]), ..Default::default()
+        };
+        let digest = publish_digest(&request);
+        let attempts: [fn(&mut proto::PublishRequest); 6] = [
+            |request| request.target.as_mut().unwrap().database = "renamed".into(),
+            |request| request.target.as_mut().unwrap().writer_epoch = Some(3),
+            |request| request.seal_evidence = proto::SealKind::Exact.into(),
+            |request| request.dedicated_turn = Some(Default::default()),
+            |request| request.reserve_dedicated_turn_before_micros = Some(4),
+            |request| request.generation_lease = Bytes::from_static(b"lease"),
+        ];
+        for attempt in attempts {
+            let mut retried = request.clone();
+            attempt(&mut retried);
+            assert_eq!(publish_digest(&retried), digest);
+        }
+        let writes: [fn(&mut proto::PublishRequest); 9] = [
+            |request| request.target.as_mut().unwrap().database_id = Bytes::from_static(&[2; 16]),
+            |request| request.target.as_mut().unwrap().expected_incarnation = Some(Bytes::from_static(&[5; 16])),
+            |request| request.target.as_mut().unwrap().publication_identity = Some(Default::default()),
+            |request| request.manifest = Bytes::from_static(&[3; 32]),
+            |request| request.within = Some(Default::default()),
+            |request| request.terminal = Some(Default::default()),
+            |request| request.expect_global.push(Default::default()),
+            |request| request.custody_edep = Some(1),
+            |request| request.client_admission_tag = Some(Default::default()),
+        ];
+        let mut seen = std::collections::BTreeSet::from([digest]);
+        for write in writes {
+            let mut other = request.clone();
+            write(&mut other);
+            assert!(seen.insert(publish_digest(&other)));
+        }
+        assert_ne!(submit_digest(&Default::default()), publish_digest(&Default::default()));
+    }
+}
