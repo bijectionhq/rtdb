@@ -10,10 +10,10 @@
 use rtdb_keys::lineage::ErasedPlaces;
 use rtdb_log::{DatabaseLog, Witnessed, deadline::{CopyBasis, EndedCopies}};
 use sha2::{Digest, Sha256};
-use rtdb_fold_persisted::{catalog::{BoundedCatalog, PageCache, database_id, page_directory, root_ref}, durable_roots::staged_selection::StagedSelection, history::DbHead};
+use rtdb_fold_persisted::{catalog::{BoundedCatalog, PageCache, database_id, page_directory, root_ref}, durable_roots::{self, staged_selection::StagedSelection}, history::DbHead};
 use rtdb_reclaim_ledger::collection::Claim;
 use rtdb_unit_store::{publication::claims::Claimant, unit_name::KeyFamily};
-use rtdb_value::coord::{Basis, Lsn};
+use rtdb_value::coord::{Cut as Basis, Lsn};
 
 use super::super::collection::{Covered, covered_root, current_roots_unbounded, db_root, pending_roots, reach_catalogs_in};
 use super::{frames::{Drive, Standing}, holders::RootHolder, retained::{Retained, Root}, *};
@@ -232,7 +232,7 @@ impl Collector {
         let cut = current_roots_unbounded(self.storage.store().as_ref(), member, false).await?.cut;
         let Some(&(at, digest)) = cut.published.last() else { return Ok(false) };
         let image = self.root_image(member, at, digest, &crate::storage::page_cache(self.storage.options())).await?;
-        Ok(image.is_some_and(|image| image.contains_origin(rtdb_value::coord::Basis::new(*issuer.as_bytes(), position))))
+        Ok(image.is_some_and(|image| image.contains_origin(Basis::new(*issuer.as_bytes(), position))))
     }
 
     /// Whether a root `member` keeps holds a dedicated turn from before `reflected_at`, and whether the newest one does.

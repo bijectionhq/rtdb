@@ -658,16 +658,20 @@ impl ControlRecords {
         if self.name(to, name).await?.and_then(|observed| observed.value.serving()) != Some(db) {
             return Err(Anomaly::from_code(crate::errors::MOVE_UNBOUND, format!("{name} does not bind {db} in {to}")));
         }
+        self.move_registered_route(cell, Some(from), to, db).await
+    }
+
+    async fn move_registered_route(&self, cell: &Cell, from: Option<&Pool>, to: &Pool, db: Db) -> Result<RouteRecord> {
         self.transit_route(cell, db, None, |state| {
             Ok(match state {
                 RouteState::Routed(placed) if placed.route.pool == *to => {
                     RouteStep::Done(placed.route.clone())
                 }
-                RouteState::Routed(placed) if placed.route.pool == *from => {
+                RouteState::Routed(placed) if from.is_none_or(|from| placed.route.pool == *from) => {
                     RouteStep::Reserve { to: to.clone(), relocation: Relocation::DirectoryMove, name: None }
                 }
                 RouteState::Moving { source, to: reserved, relocation: Relocation::DirectoryMove, admission }
-                    if source.route.pool == *from && reserved == to =>
+                    if from.is_none_or(|from| source.route.pool == *from) && reserved == to =>
                 {
                     match admission {
                         Admission::SourceReserved => RouteStep::Admit,

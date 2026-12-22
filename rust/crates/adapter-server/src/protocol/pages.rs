@@ -548,8 +548,8 @@ pub enum OpenedEnd {
 }
 
 impl OpenedEnd {
-    pub fn of(opening: Option<rtdb_writer::cut_evidence::CutOpening>, through: &proto::Cut) -> Outcome<Self> {
-        use rtdb_writer::cut_evidence::CutOpening;
+    pub fn of(opening: Option<rtdb_database::serving::CutOpening>, through: &proto::Cut) -> Outcome<Self> {
+        use rtdb_database::serving::CutOpening;
         let exact = match opening {
             Some(CutOpening::Birth(birth) | CutOpening::Inherited { birth, .. }) => {
                 return birth_cut_evidence(&birth).map(Self::Inherited).map_err(|error| crate::protocol::lifecycle::refusal(&error));

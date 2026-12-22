@@ -1756,7 +1756,7 @@ impl DatabaseLog {
 
     /// Makes sure that no restore which read this parked head before now can still hide it. Busy when one hides it already.
     /// A due that a restore armed calls this before it ends, so no restore outlives its due unseen.
-    pub async fn withdraw_unmarked_restores(&self) -> crate::ReadResult<()> {
+    pub async fn withdraw_unmarked_restores(&self) -> ReadResult<()> {
         match &self.scoped_heads {
             Some(registers) => registers.withdraw_unmarked_restores(&self.db).await,
             None => Ok(()),

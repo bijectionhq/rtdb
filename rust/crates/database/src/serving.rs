@@ -9,6 +9,7 @@ pub use family_member::{
     MemberSubjectPosition, MemberSubjectWork,
 };
 pub use work_gate::WriterWorkGate;
+pub use rtdb_writer::cut_evidence::{CutOpening, INHERITED_THROUGH};
 
 use rtdb_typed::{filter::WitnessSelection, summary_witness::SummaryWitness};
 use std::future::Future;

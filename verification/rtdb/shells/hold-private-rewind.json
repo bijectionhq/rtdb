@@ -200,7 +200,7 @@
       ],
       "require": {
         "a restore hides only the exact head that it read before it armed its due": "let\\s+Self\\s+\\{\\s+registers,\\s+object,\\s+base,\\s+retry\\s+\\}\\s+=\\s+self;\\s+let\\s+bytes\\s+=\\s+object\\.bytes\\(\\);\\s+let\\s+staged\\s+=\\s+PendingRestore\\s+\\{\\s+retry,\\s+base:\\s+bytes,\\s+working:\\s+bytes\\s+\\}\\.encode\\(\\)\\.map_err\\(read_error\\)\\?;\\s+match\\s+registers\\.write_head\\(\\&object,\\s+staged\\)\\.await\\s+\\{[\\s\\S]{0,200}?Err\\(RegisterError::Lost\\)\\s+=>\\s+Ok\\(None\\),",
-        "a due that finds no mark writes the head again before it ends": "async\\s+fn\\s+withdraw_unmarked_restores\\([\\s\\S]{0,300}?if\\s+restore::marked\\(object\\.bytes\\(\\)\\)\\s+\\{\\s+return\\s+Err\\(Refusal::Busy\\);\\s+\\}[\\s\\S]{0,300}?self\\.write_head\\(\\&object,\\s+object\\.stored\\.clone\\(\\)\\)\\.await\\.map_err\\(read_error\\)\\?;"
+        "a due that finds no mark writes the head again before it ends": "async\\s+fn\\s+withdraw_unmarked_restores\\([\\s\\S]{0,300}?if\\s+restore::marked\\(object\\.bytes\\(\\)\\)\\s+\\{\\s+return\\s+Err\\(Refusal::Busy\\);\\s+\\}[\\s\\S]{0,300}?self\\.write_head\\(\\&object,\\s+object\\.bytes\\(\\)\\.clone\\(\\)\\)\\.await\\.map_err\\(read_error\\)\\?;"
       }
     },
     {

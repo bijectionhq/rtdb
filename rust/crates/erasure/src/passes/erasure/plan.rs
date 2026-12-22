@@ -17,7 +17,7 @@ use rtdb_fold_core::{erasure::{EraseMark, ErasedSubjects, dependency}, temporal:
 use rtdb_index::generation::{router_models_table, router_section_identity};
 use rtdb_value::unit_digest::UnitDigest;
 use rtdb_blob::key::ObjectKey;
-use rtdb_unit_store::cache::BufferPool;
+use rtdb_unit_store::{cache::BufferPool, unit_store::UnitStore};
 use {
     rtdb_value::{error::{Anomaly, Result}, id::TableRef, coord::{Lsn, SpaceId, Version}},
     rtdb_value::object::ObjectName,

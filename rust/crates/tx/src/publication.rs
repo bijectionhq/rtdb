@@ -435,7 +435,7 @@ pub fn join<'a>(
 }
 
 /// One list of the publication, whole and in manifest order.
-fn gather<'a, T: Clone>(parts: &[&'a Part], list: impl Fn(&'a Part) -> &'a [T]) -> Vec<T> {
+fn gather<'a, T: Clone + 'a>(parts: &[&'a Part], list: impl Fn(&'a Part) -> &'a [T]) -> Vec<T> {
     let lists: Vec<&[T]> = parts.iter().map(|&part| list(part)).collect();
     gathered::gathered(&lists).into_iter().cloned().collect()
 }

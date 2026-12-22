@@ -1914,7 +1914,7 @@ fn read_cut_refusal(database: DatabaseId, at: Option<u64>, error: &Anomaly) -> R
             .map_or_else(|| refusal_of(error), |position| Reason::CutRetired(proto::refusal::CutRetired { cut: Some(cut(position)) })),
         (Kind::NotFound(NotFoundKind::CutUnsealable), _) => at.or_else(refused)
             .map_or_else(|| refusal_of(error), |position| {
-                let inherited = error.context.get(rtdb_writer::cut_evidence::INHERITED_THROUGH).and_then(|value| value.as_u64());
+                let inherited = error.context.get(rtdb_database::serving::INHERITED_THROUGH).and_then(|value| value.as_u64());
                 unsealable_cut(cut(position), inherited)
             }),
         _ => refusal_of(error),

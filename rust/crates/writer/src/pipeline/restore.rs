@@ -1353,7 +1353,12 @@ impl Forks<'_> {
 
         let time = restore.marker_commit.ok_or_else(invalid_restore)?;
         let head = self.database.erasure().masked(self.database.require_prefix()?.transactions.head());
-        let census = head.census_at_restore(restore, time, &self.database.buffers, &self.database.options.memory).await?;
+        let record = rtdb_fold_persisted::history::RestoreRecord {
+            position: restore.position, cap: restore.cap, marker_commit: restore.marker_commit,
+            at: restore.at, through: restore.through, root: restore.root, kept: None,
+            scope_change: restore.scope_change.clone(), previous_marker: restore.previous_marker,
+        };
+        let census = head.census_at_restore(&record, time, &self.database.buffers, &self.database.options.memory).await?;
         let stored_census = self.database.persist_census_snapshot(epoch, at, &census).await?;
         let mut sections = vec![
             Framed::encode(&rtdb_history::lineage::Restored {

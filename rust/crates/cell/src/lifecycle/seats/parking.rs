@@ -338,7 +338,7 @@ impl Seats {
         let own = settled.and_then(|(position, _, sealed)| sealed.clone().filter(|_| *position == at));
         let sealed = match own {
             Some(own) => Some(own),
-            None => self.cut_seal_at_observation(db, &self.log(db), current, rtdb_value::coord::Lsn(at)).await?,
+            None => self.cut_seal_at_observation(db, &self.log(db), current, logkeeper_contract::Lsn(at)).await?,
         };
         sealed.and_then(|seal| seal.bytes()).filter(|seal| WriterSeal::authenticates_exact(seal, db.0.into_bytes(), at)).map(Some)
             .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_EVIDENCE_UNSETTLED, "The suspension fence has no exact seal"))

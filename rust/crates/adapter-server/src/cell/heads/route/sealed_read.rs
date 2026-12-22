@@ -48,7 +48,7 @@ impl BoundHeads {
             let evidence = if cut.position == 0 {
                 cut_evidence(None, None)
             } else {
-                use rtdb_writer::cut_evidence::CutOpening;
+                use rtdb_database::serving::CutOpening;
                 let opening = sealed.cut_opening(cut.position).await.map_err(|error| cut_refusal(&error, &cut))?;
                 match opening {
                     // The birth record opens the cut its database was born at. It signs no earlier one.

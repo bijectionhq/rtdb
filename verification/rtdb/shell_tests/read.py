@@ -848,9 +848,9 @@ class ReadShellTests(ShellCase):
 
     def test_every_feed_refuses_a_cursor_by_the_one_contracted_rule(self):
         for original, replacement in (
-            ("if cursor_expired(home, storage, after, min_floor, after_time, floor_time).await? {",
+            ("if cursor_is_expired(home, storage, after, min_floor, after_time, floor_time).await? {",
              "if after != 0 && after_time < floor_time {"),
-            ("if cursor_expired(head, storage, after, min_floor, after_time, floor_time).await? {",
+            ("if cursor_is_expired(head, storage, after, min_floor, after_time, floor_time).await? {",
              "if after != 0 && after_time < floor_time {"),
             ("rtdb_typed::changes::expired(after, min_floor, after_time.0, floor_time.0, dropped)",
              "dropped"),

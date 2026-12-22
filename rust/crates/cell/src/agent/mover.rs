@@ -358,11 +358,21 @@ impl Mover {
     /// Moves every database. One that stays because this node cannot use its keys is tried once more beside the others, so
     /// it holds none of them up.
     async fn move_all(&self) {
-        let (stayed, again) = mpsc::unbounded();
-        tokio::join!(
-            self.move_held(stayed),
-            again.for_each_concurrent(QUESTIONS_AT_ONCE, |(db_id, refused)| self.move_stayed(db_id, refused)),
-        );
+        let (stayed, mut again) = mpsc::unbounded();
+        let retry = async {
+            let mut running = futures::stream::FuturesUnordered::new();
+            loop {
+                tokio::select! {
+                    Some(()) = running.next(), if !running.is_empty() => {}
+                    next = again.next(), if running.len() < QUESTIONS_AT_ONCE => match next {
+                        Some((db_id, refused)) => running.push(self.move_stayed(db_id, refused)),
+                        None => break,
+                    },
+                }
+            }
+            while running.next().await.is_some() {}
+        };
+        tokio::join!(self.move_held(stayed), retry);
     }
 
     /// `refused` is why the ordinary move of `db_id` failed.

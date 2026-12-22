@@ -94,7 +94,7 @@ impl Refusals {
         let Some((_, first)) = files.first() else { return Vec::new() };
         let table = (database, first.table.clone());
         let mut standings = self.standings();
-        let Standings { files: held, unexplained, apart } = &mut *standings;
+        let Standings { files: held, unexplained, apart, jobs: _ } = &mut *standings;
         let mut whole = files.len() > 1 && files.iter().any(|(_, refused)| refused.file.read.is_none());
         if whole && files.iter().any(|(name, _)| held.contains_key(&(database, *name))) {
             files.retain(|(name, _)| held.contains_key(&(database, *name)));

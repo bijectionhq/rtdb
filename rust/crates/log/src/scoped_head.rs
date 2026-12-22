@@ -1184,7 +1184,7 @@ impl ScopedHeadRegisters {
         if restore::marked(object.bytes()) { return Err(Refusal::Busy); }
         let (head, ..) = decode(object.bytes()).ok_or(Refusal::Corrupted)?;
         if head.db != *db || !matches!(head.head, Head::Cold(..)) { return Ok(()); }
-        self.write_head(&object, object.stored.clone()).await.map_err(read_error)?;
+        self.write_head(&object, object.bytes().clone()).await.map_err(read_error)?;
         Ok(())
     }
 

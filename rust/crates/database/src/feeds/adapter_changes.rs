@@ -620,7 +620,7 @@ pub async fn read_adapter_owner_changes(
     let Some(after_time) = optional_batch_time(&time, after).await? else {
         return expired_floor(&history, floor().await?, &time).await;
     };
-    if cursor_expired(home, storage, after, min_floor, after_time, floor_time).await? {
+    if cursor_is_expired(home, storage, after, min_floor, after_time, floor_time).await? {
         return expired_floor(&history, floor().await?, &time).await;
     }
     let through = if finishes_cap { after } else { history.bound(after, upper.max(after))?.through };
@@ -1504,7 +1504,7 @@ async fn change_window(
     }
     let after_time = match time(after).await {
         Ok(after_time) => {
-            if cursor_expired(head, storage, after, min_floor, after_time, floor_time).await? {
+            if cursor_is_expired(head, storage, after, min_floor, after_time, floor_time).await? {
                 return expired_floor(&history, floor().await?, &time).await.map(ChangeWindow::Stopped);
             }
             after_time
@@ -1668,7 +1668,7 @@ fn event_at_or_before(event: &StoredEvent, time: Timestamp, position: Option<u64
 }
 
 /// Whether the histories have lost a version after the cursor. Every feed asks here, so no path has a rule of its own.
-async fn cursor_expired(
+async fn cursor_is_expired(
     home: &CapturedHead, storage: &DatabaseFiles, after: u64, min_floor: u64, after_time: Timestamp, floor_time: Timestamp,
 ) -> Result<bool> {
     let dropped = after_time < floor_time && floor_drops_a_version(home, storage, floor_time).await?;
