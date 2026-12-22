@@ -50,6 +50,14 @@ message InstantSeriesManifest {
   repeated FeedEdit events = 9;
   // Base masks and packed creation times are exact only from this cut onward.
   uint64 retained_floor = 10;
+  message ErasedPlace {
+    string schema = 1;
+    string table = 2;
+    bytes place = 3;
+    uint64 erased_at = 4;
+  }
+  // The places an erase at or above the feed floor removed a sample of, each with the newest such erase.
+  repeated ErasedPlace erased = 11;
 }
 
 // Durable WAL / log-fold delta for MVCC instant-series catalog mutations.

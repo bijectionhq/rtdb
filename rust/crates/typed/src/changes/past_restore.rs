@@ -32,11 +32,24 @@ pub struct IntervalErase {
     pub may_read: bool,
 }
 
+/// Every erase of `(cap, at]` that removed a row the reader follows. Whoever lists the interval states with
+/// [`IntervalErases::whole`] that it left none out: the listing of a part ends in an error and never in this value.
+pub struct IntervalErases {
+    cap: u64,
+    at: u64,
+    erases: Vec<IntervalErase>,
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 
 impl PastRestore {
     pub closed spec fn span(self) -> (u64, u64) { (self.cap, self.at) }
+}
+
+impl IntervalErases {
+    pub closed spec fn ends(self) -> (u64, u64) { (self.cap, self.at) }
+    pub closed spec fn list(self) -> Seq<IntervalErase> { self.erases@ }
 }
 
 /// A reader who resumes after `at` never hears of the erase and may hold the row. An erase of another database can be first
@@ -47,22 +60,40 @@ pub open spec fn goes_untold(erase: IntervalErase, cap: u64, at: u64, starts_emp
 
 } // verus!
 
+impl IntervalErases {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.ends() == (cap, at), out.list() == erases@))]
+    pub fn whole(cap: u64, at: u64, erases: Vec<IntervalErase>) -> Self {
+        Self { cap, at, erases }
+    }
+}
+
 impl PastRestore {
-    /// `erases` holds every erase of `(cap, at]` that removed a row the reader follows. `starts_empty` says that the
-    /// reader follows from before the first commit. A cursor above the cap rebuilds from the cap in any case.
+    /// The restore for a cursor inside `(cap, at)`: it rebuilds from the cap, so no erase of the interval escapes it.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
-            out is None <==> after <= cap
-                && exists|i: int| 0 <= i < erases@.len() && goes_untold(#[trigger] erases@[i], cap, at, starts_empty),
+            out is Some <==> after > cap,
             out matches Some(past) ==> past.span() == (cap, at),
     ))]
-    pub fn new(after: u64, cap: u64, at: u64, starts_empty: bool, erases: &[IntervalErase]) -> Option<Self> {
-        if after > cap { return Some(Self { cap, at }); }
+    pub fn inside(after: u64, cap: u64, at: u64) -> Option<Self> {
+        if after > cap { Some(Self { cap, at }) } else { None }
+    }
+
+    /// The restore for a cursor at the cap. `starts_empty` says that the reader follows from before the first commit.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out is None <==> exists|i: int| 0 <= i < whole.list().len()
+                && goes_untold(#[trigger] whole.list()[i], whole.ends().0, whole.ends().1, starts_empty),
+            out matches Some(past) ==> past.span() == whole.ends(),
+    ))]
+    pub fn new(starts_empty: bool, whole: &IntervalErases) -> Option<Self> {
+        let (cap, at) = (whole.cap, whole.at);
+        let erases = &whole.erases;
         let mut index: usize = 0;
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
-                after <= cap,
                 index <= erases@.len(),
+                erases@ == whole.list(),
+                whole.ends() == (cap, at),
                 forall|i: int| 0 <= i < index ==> !goes_untold(#[trigger] erases@[i], cap, at, starts_empty),
             decreases erases@.len() - index,
         ))]
@@ -73,7 +104,7 @@ impl PastRestore {
                 match erase_notice(row) {
                     EraseNotice::End => {
                         #[cfg(verus_keep_ghost)]
-                        proof! { assert(goes_untold(erases@[index as int], cap, at, starts_empty)); }
+                        proof! { assert(goes_untold(whole.list()[index as int], cap, at, starts_empty)); }
                         return None;
                     }
                     _ => {}

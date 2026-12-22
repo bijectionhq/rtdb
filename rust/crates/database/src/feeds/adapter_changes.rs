@@ -21,7 +21,7 @@ use rtdb_fold_persisted::persisted::{feed_iid_bounds, feed_put_key};
 use rtdb_fold_persisted::{history::{AddressCoverage, IndexHead}, sections::{KeyedRowAddress, RowAddresses}};
 use super::{cursor_expired, events::{Access, EventPosition, Marker, admits_reader}};
 use rtdb_value::coord::Version;
-use rtdb_typed::{changes::{CHANGE_WINDOW, Keep, KeySelector, PriorImage, WriterChangeCursor, EraseNotice, ErasedRow, IntervalErase, PastRestore, change_before_images, erase_notice, keep, lanes::Lane, prior_images}, interest::{IndexedChangeWindow, IndexedSelection, RegistryHistory, RegistrySnapshot, indexed_change_window}, model::ValidTime};
+use rtdb_typed::{changes::{CHANGE_WINDOW, Keep, KeySelector, PriorImage, WriterChangeCursor, EraseNotice, ErasedRow, IntervalErase, IntervalErases, PastRestore, change_before_images, erase_notice, keep, lanes::Lane, prior_images}, interest::{IndexedChangeWindow, IndexedSelection, RegistryHistory, RegistrySnapshot, indexed_change_window}, model::ValidTime};
 use crate::read_capture::CapturedHead;
 use crate::retained_batches::FeedHistory;
 use crate::ordered_reads::{EraseLine, RangeErasures, SeenRangeErase};
@@ -932,6 +932,15 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
         if cells.is_some() || request.columns.as_ref().is_some_and(|columns| !columns.is_empty()) {
             return Err(Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "Series changes require a Home interest"));
         }
+        // No event tells of an erased sample, so the feed of a reader who may hold it ends as an expired one does.
+        for (place, at) in manifest.erased_places(table).filter(|(place, at)| includes(at.0) && reaches_place(ranges, place)) {
+            let visibility = crate::visibility::visibility_at_cut(head, table, Basis::new(current.basis.database_id(), at.0));
+            let (reads, may_read) = rtdb_typed::changes::reads_erased_sample(scope, visibility, place);
+            let starts_empty = request.after == 0 && request.after_event.is_none();
+            if erase_notice(ErasedRow { reads, may_read, starts_empty, named: false }) == EraseNotice::End {
+                return Err(cursor_expired());
+            }
+        }
         let mut touches = Vec::new();
         let masks = head.fold().snapshot().lineage_erasures();
         for (&version, edits) in manifest.events.range(Version(after)..=Version(through)) {
@@ -1323,6 +1332,14 @@ async fn applied_cut(head: &CapturedHead, storage: &DatabaseFiles) -> Result<rtd
     })
 }
 
+/// Whether a row of `place` can lie in one of the storage-key `ranges`, where none stands for the whole table.
+fn reaches_place(ranges: &[(Vec<u8>, Option<Vec<u8>>)], place: &[u8]) -> bool {
+    let Some((lo, hi)) = place_key_range(place) else { return true };
+    ranges.is_empty() || ranges.iter().any(|(from, to)| {
+        to.as_ref().is_none_or(|to| to.is_empty() || lo < *to) && hi.as_ref().is_none_or(|hi| from < hi)
+    })
+}
+
 /// The rows whose erase a feed's reader must hear of.
 #[derive(Clone, Copy)]
 enum Follows<'a> {
@@ -1334,67 +1351,76 @@ enum Follows<'a> {
 
 /// The restore as a marker for a cursor in `[cap, at)`, or none for a reader at the cap who may hold a row that an erase
 /// of the interval removed. The restore undid the batch of that erase but not the erase, and the feed that goes on after
-/// the marker never tells of it. `head` holds the rows and `order` places the erases on the line.
+/// the marker never tells of it.
 async fn past_restore(
     head: &CapturedHead, order: &rtdb_fold_persisted::HeadState, storage: &DatabaseFiles, after: u64,
     mark: rtdb_history::lineage::RestoreMark, follows: Follows<'_>, cells: Option<rtdb_domain::cell::CellRange>,
 ) -> Result<Option<PastRestore>> {
+    if let Some(past) = PastRestore::inside(after, mark.position, mark.at) { return Ok(Some(past)); }
+    let starts_empty = after == 0 && match follows {
+        Follows::Rows(request) => request.after_event.is_none(),
+        Follows::Every(_) => true,
+    };
+    let erases = interval_erases(head, order, storage, mark, follows, cells).await?;
+    Ok(PastRestore::new(starts_empty, &erases))
+}
+
+/// Every erase of the interval that the restore `mark` undid the batches of, over the rows that `follows` names. `head`
+/// holds the rows and `order` places the erases on the line. A listing that cannot read all of them ends in an error.
+async fn interval_erases(
+    head: &CapturedHead, order: &rtdb_fold_persisted::HeadState, storage: &DatabaseFiles,
+    mark: rtdb_history::lineage::RestoreMark, follows: Follows<'_>, cells: Option<rtdb_domain::cell::CellRange>,
+) -> Result<IntervalErases> {
     let cap = mark.position;
     let mut erases = Vec::new();
-    let mut starts_empty = after == 0;
-    // A cursor above the cap rebuilds from the cap, so no erase of the interval can escape it.
-    if after == cap {
-        let masks = head.fold().snapshot().lineage_erasures();
-        let selected;
-        let requests: Vec<(&TableRef, &[(Vec<u8>, Option<Vec<u8>>)], &ReaderScope)> = match follows {
-            Follows::Rows(request) => {
-                starts_empty &= request.after_event.is_none();
-                vec![(&request.table, request.ranges.as_slice(), &request.scope)]
+    let masks = head.fold().snapshot().lineage_erasures();
+    let selected;
+    let requests: Vec<(&TableRef, &[(Vec<u8>, Option<Vec<u8>>)], &ReaderScope)> = match follows {
+        Follows::Rows(request) => vec![(&request.table, request.ranges.as_slice(), &request.scope)],
+        Follows::Every(scopes) => {
+            // The masks name every table with an applied erase, and the catalog each one with an erase they lack yet.
+            let pending = head.fold().catalog().tables()
+                .filter(|table| head.fold().catalog().last_erase(table).is_some_and(|erase| erase.0 > cap));
+            selected = masks.erased_tables().chain(pending).chain(order.meta.instant_series().erased.keys())
+                .filter(|table| table.schema != rtdb_fold_core::temporal::time_map::SCHEMA).cloned().collect::<BTreeSet<_>>();
+            selected.iter().flat_map(|table| scopes.iter().map(move |scope| (table, Default::default(), *scope))).collect()
+        }
+    };
+    let scratch = storage.read_budget()?;
+    let from = rtdb_value::coord::TimedCut { basis: Basis::new(head.cut().basis.database_id(), cap), system_time: Timestamp::MIN };
+    for (table, ranges, scope) in requests {
+        head.check_erasure_pending(from, std::slice::from_ref(table)).await?;
+        if order.meta.instant_series().is_instant_series_table(table) {
+            // The masks name no sample. The series mark each place that lost one, with its newest erase.
+            let visibility = crate::visibility::visibility_at_cut(head, table, Basis::new(head.cut().basis.database_id(), cap));
+            for (place, at) in order.meta.instant_series().erased_places(table).filter(|(place, _)| reaches_place(ranges, place)) {
+                let (reads, may_read) = rtdb_typed::changes::reads_erased_sample(scope, visibility, place);
+                // An erase above the marker replaced the mark of any earlier one, and either ends the feed.
+                if at.0 > cap { erases.push(IntervalErase { at: at.0.min(mark.at), reads, may_read }); }
             }
-            Follows::Every(scopes) => {
-                // The masks name every table with an applied erase, and the catalog each one with an erase they lack yet.
-                let pending = head.fold().catalog().tables()
-                    .filter(|table| head.fold().catalog().last_erase(table).is_some_and(|erase| erase.0 > cap));
-                selected = masks.erased_tables().chain(pending).chain(order.meta.instant_series().registered_tables.keys())
-                    .filter(|table| table.schema != rtdb_fold_core::temporal::time_map::SCHEMA).cloned().collect::<BTreeSet<_>>();
-                selected.iter().flat_map(|table| scopes.iter().map(move |scope| (table, Default::default(), *scope))).collect()
-            }
-        };
-        let scratch = storage.read_budget()?;
-        let from = rtdb_value::coord::TimedCut { basis: Basis::new(head.cut().basis.database_id(), cap), system_time: Timestamp::MIN };
-        for (table, ranges, scope) in requests {
-            head.check_erasure_pending(from, std::slice::from_ref(table)).await?;
-            if order.meta.instant_series().is_instant_series_table(table) {
-                // The masks name no sample, so any erase on this line may have removed one.
-                if order.reflects_erase_above(cap) {
-                    let governed = visibility_at_change(head, table, Timestamp::MIN, Some(cap)).is_some();
-                    let reads = scope.for_table(governed) != RowAccess::Hidden;
-                    erases.push(IntervalErase { at: mark.at, reads, may_read: false });
-                }
-                continue;
-            }
-            let boundaries = RangeErasures::new(head, &order.meta, table);
-            let row_iids = head.row_iids(table);
-            let whole = [(Vec::new(), None)];
-            let ranges = if ranges.is_empty() { &whole[..] } else { ranges };
-            for (lo, hi) in ranges {
-                if hi.as_ref().is_some_and(|end| !end.is_empty() && lo >= end) { continue; }
-                let positions = boundaries.boundaries(feed_iid_bounds(&row_iids, lo, hi.as_deref()))
-                    .filter(|(iid, at, _)| (cap + 1..=mark.at).contains(at)
-                        && cells.is_none_or(|cells| cells.contains(rtdb_value::cell::Cell::At(iid.cell()))))
-                    .map(|(_, at, line)| (at, line)).collect::<BTreeSet<_>>();
-                let place = within_one_place(lo, hi.as_deref());
-                for (at, line) in positions {
-                    let reads = reads_range(head, table, scope, lo, place, Timestamp::MIN, Some(at));
-                    let may_read = !reads && may_have_read(
-                        head, storage, table, scope, &scratch, &mut BTreeMap::new(), place.then_some(lo.as_slice()), Timestamp::MIN, (at, line),
-                    ).await?;
-                    erases.push(IntervalErase { at, reads, may_read });
-                }
+            continue;
+        }
+        let boundaries = RangeErasures::new(head, &order.meta, table);
+        let row_iids = head.row_iids(table);
+        let whole = [(Vec::new(), None)];
+        let ranges = if ranges.is_empty() { &whole[..] } else { ranges };
+        for (lo, hi) in ranges {
+            if hi.as_ref().is_some_and(|end| !end.is_empty() && lo >= end) { continue; }
+            let positions = boundaries.boundaries(feed_iid_bounds(&row_iids, lo, hi.as_deref()))
+                .filter(|(iid, at, _)| (cap + 1..=mark.at).contains(at)
+                    && cells.is_none_or(|cells| cells.contains(rtdb_value::cell::Cell::At(iid.cell()))))
+                .map(|(_, at, line)| (at, line)).collect::<BTreeSet<_>>();
+            let place = within_one_place(lo, hi.as_deref());
+            for (at, line) in positions {
+                let reads = reads_range(head, table, scope, lo, place, Timestamp::MIN, Some(at));
+                let may_read = !reads && may_have_read(
+                    head, storage, table, scope, &scratch, &mut BTreeMap::new(), place.then_some(lo.as_slice()), Timestamp::MIN, (at, line),
+                ).await?;
+                erases.push(IntervalErase { at, reads, may_read });
             }
         }
     }
-    Ok(PastRestore::new(after, cap, mark.at, starts_empty, &erases))
+    Ok(IntervalErases::whole(cap, mark.at, erases))
 }
 
 #[allow(clippy::too_many_arguments)]

@@ -270,6 +270,8 @@ impl Forks<'_> {
                 edits.retain(|(_, edit)| filter.admits(&edit.table.table_ref(), &edit.place, &edit.series_id));
                 !edits.is_empty()
             });
+            // A mark names a place, which the filter can exclude. No reader followed the child before its birth.
+            series.erased.clear();
             let labels = rtdb_fold_persisted::persisted::SelectedLabels::of_series(&series)?;
             let mut birth_census = census::MaterializedCensus::new(&meta, cut);
             let projection = Projection { buffers: &self.database.buffers, memory, units: &units, tag: &tag };

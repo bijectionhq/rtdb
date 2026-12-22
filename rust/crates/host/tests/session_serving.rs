@@ -4759,6 +4759,63 @@ async fn adapter_changes_give_no_marker_over_an_erase_the_reader_may_hold() {
     assert!(markers[0] == markers[1] && markers[1] < markers[2], "the newest restore is the one named: {markers:?}");
 }
 
+/// No event of an instant series tells of an erased sample. The feed of its place ends at the erase, also over a restore
+/// that undid the batch of the erase, and another place goes on.
+#[tokio::test]
+async fn a_series_feed_ends_at_an_erased_sample() {
+    use rtdb_database::feeds::{AdapterChanges, AdapterChangesRequest};
+    use rtdb_typed::{instant::{Edit, Op, Sample}, model::{ColumnDef, ColumnType}, submit::Mutation};
+
+    let (cell, clock) = HostedClock::new(100);
+    let id = Uuid::from_u128(1);
+    cell.create(id).await;
+    let writer = cell.writer(id, 1).await;
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let Mutation::Define(mut def) = notes_definition() else { unreachable!() };
+    def.valid_mode = rtdb_typed::model::ValidMode::Instant;
+    def.columns = ["value", "label"].into_iter().map(|name| ColumnDef {
+        name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
+    }).collect();
+    submit_typed!(&writer, epoch, 9, vec![Mutation::Define(def)]);
+    clock.advance_by(10);
+    let units = BTreeSet::from([b"unit/gone".to_vec()]);
+    let put = Mutation::InstantSeries(Edit {
+        table: notes(), place: b"public".to_vec(), series_id: b"tick".to_vec(), key_payload: b"tick".to_vec(),
+        label: b"public".to_vec(), op: Op::Put(Sample {
+            at_micros: 10, value: vec![1], label: b"public".to_vec(), units: units.clone(),
+            expires_micros: None, accepted_micros: None, expires_after_micros: None,
+        }),
+    });
+    let first = submit_typed!(&writer, epoch, 1, vec![put]);
+    clock.advance_by(10);
+    let erase = Mutation::Erase(rtdb_typed::submit::EraseUnits { units, permit: [7; 32], hold: None });
+    let erased = submit_typed!(&writer, epoch, 2, vec![erase]);
+
+    let seat = Seat::new(writer);
+    let driver = HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory));
+    let cancel = CancellationToken::new();
+    let request = |after, ranges| AdapterChangesRequest {
+        columns: None, table: notes().table_ref(), ranges, after, through: None, after_event: None,
+        pinned_rows: Default::default(), scan_events: None, scope: rtdb_value::labels::ReaderScope::Unrestricted,
+    };
+    let place = |place: &[u8]| vec![rtdb_value::place::place_key_range(place).unwrap()];
+    let cap = first.basis.position();
+    for ranges in [Vec::new(), place(b"public")] {
+        let answer = driver.adapter_changes(request(cap, ranges), &cancel).await.unwrap();
+        assert!(matches!(answer, AdapterChanges::Expired { .. }), "{answer:?}");
+    }
+    for (after, ranges) in [(cap, place(b"other")), (erased.basis.position(), Vec::new())] {
+        let answer = driver.adapter_changes(request(after, ranges), &cancel).await.unwrap();
+        assert!(matches!(answer, AdapterChanges::Touches { .. }), "{answer:?}");
+    }
+    clock.advance_by(10);
+    seat.maintenance().restore_to(first.system_time).await.unwrap();
+    let answer = driver.adapter_changes(request(cap, Vec::new()), &cancel).await.unwrap();
+    assert!(matches!(answer, AdapterChanges::Expired { .. }), "{answer:?}");
+    let answer = driver.adapter_changes(request(cap, place(b"other")), &cancel).await.unwrap();
+    assert!(matches!(answer, AdapterChanges::Restored { .. }), "{answer:?}");
+}
+
 #[tokio::test]
 async fn adapter_changes_refuse_below_the_pinned_floor() {
     use rtdb_database::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest, read_adapter_changes_from_floor};

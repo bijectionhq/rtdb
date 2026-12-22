@@ -951,6 +951,10 @@ Retrying a retained preparation consults its original witness revision, and reco
 The transaction fold applies closure to inline blocks and their retained changes before the head becomes publishable.
 The closure comes from the ordered record so replicas rebuild identical slot positions.
 A read additionally applies the current family ledger, including closures newer than its selected cut.
+The change feed carries no event for an erased sample, because the event would need the key payload of a sample that the feed no longer holds.
+`InstantSeriesManifest::erased` marks each place that lost a sample with the version of the newest erase instead.
+A feed whose page reaches the mark ends as an expired cursor does, and the reader takes a new read.
+The marks name places in the clear, as the retained series edits do, and leave with the history floor.
 A replacement's point retraction belongs to the older block and survives removal of the replacement.
 The rewrite projects both the floor bitmap and each later bitmap through the surviving slots in order.
 An interrupted writer can leave an older root, a claimed upload or an outstanding log frame.

@@ -1,6 +1,6 @@
 // What a feed owes a reader when an erase removes a row (RTDB `Read.EraseNotice`).
 use crate::erase_notice::{EraseNotice, ErasedRow, erase_notice};
-use crate::past_restore::{IntervalErase, PastRestore, goes_untold};
+use crate::past_restore::{IntervalErase, IntervalErases, PastRestore, goes_untold};
 use vstd::prelude::*;
 
 verus! {
@@ -28,45 +28,61 @@ pub fn a_reader_from_genesis_is_never_ended(reads: bool, may_read: bool, named: 
 /// A row is put, a cursor at the cap holds it, an erase removes it and a restore to the cap undoes the batch of the erase.
 /// The reader gets no marker, so it rebuilds.
 pub fn no_reader_passes_a_restore_over_an_erase_it_may_hold(
-    cap: u64, at: u64, erases: &[IntervalErase], Ghost(i): Ghost<int>,
+    erases: &IntervalErases, Ghost(i): Ghost<int>,
 )
     requires
-        0 <= i < erases@.len(),
-        cap < erases@[i].at <= at,
-        erases@[i].reads || erases@[i].may_read,
+        0 <= i < erases.list().len(),
+        erases.ends().0 < erases.list()[i].at <= erases.ends().1,
+        erases.list()[i].reads || erases.list()[i].may_read,
 {
-    let past = PastRestore::new(cap, cap, at, false, erases);
-    proof { assert(goes_untold(erases@[i], cap, at, false)); }
+    let past = PastRestore::new(false, erases);
+    proof { assert(goes_untold(erases.list()[i], erases.ends().0, erases.ends().1, false)); }
     assert(past is None);
 }
 
 /// Two restores to one cap: the newest marker is the one the reader gets, and the erases below the older one count too.
 pub fn a_second_restore_hides_no_erase_under_the_first(
-    cap: u64, first: u64, second: u64, erases: &[IntervalErase], Ghost(i): Ghost<int>,
+    first: u64, erases: &IntervalErases, Ghost(i): Ghost<int>,
 )
     requires
-        0 <= i < erases@.len(),
-        cap < erases@[i].at <= first,
-        first < second,
-        erases@[i].reads || erases@[i].may_read,
+        0 <= i < erases.list().len(),
+        erases.ends().0 < erases.list()[i].at <= first,
+        first < erases.ends().1,
+        erases.list()[i].reads || erases.list()[i].may_read,
 {
-    let past = PastRestore::new(cap, cap, second, false, erases);
-    proof { assert(goes_untold(erases@[i], cap, second, false)); }
+    let past = PastRestore::new(false, erases);
+    proof { assert(goes_untold(erases.list()[i], erases.ends().0, erases.ends().1, false)); }
     assert(past is None);
 }
 
 /// A reader who never could read the erased rows passes the restore as if they had not existed.
-pub fn a_stranger_passes_the_restore(cap: u64, at: u64, starts_empty: bool, erases: &[IntervalErase])
-    requires forall|i: int| 0 <= i < erases@.len() ==> !(#[trigger] erases@[i]).reads && !erases@[i].may_read,
+pub fn a_stranger_passes_the_restore(starts_empty: bool, erases: &IntervalErases)
+    requires forall|i: int| 0 <= i < erases.list().len()
+        ==> !(#[trigger] erases.list()[i]).reads && !erases.list()[i].may_read,
 {
-    let past = PastRestore::new(cap, cap, at, starts_empty, erases);
+    let past = PastRestore::new(starts_empty, erases);
     assert(past is Some);
 }
 
 /// A reader from before the first commit holds nothing.
-pub fn a_reader_from_genesis_passes_the_restore(at: u64, erases: &[IntervalErase]) {
-    let past = PastRestore::new(0, 0, at, true, erases);
+pub fn a_reader_from_genesis_passes_the_restore(erases: &IntervalErases) {
+    let past = PastRestore::new(true, erases);
     assert(past is Some);
+}
+
+/// The marker names the ends of the interval whose erases were judged, and no others.
+pub fn the_marker_names_the_judged_interval(cap: u64, at: u64, starts_empty: bool, erases: Vec<IntervalErase>) {
+    let whole = IntervalErases::whole(cap, at, erases);
+    if let Some(past) = PastRestore::new(starts_empty, &whole) {
+        let (named_cap, named_at) = (past.cap(), past.at());
+        assert(named_cap == cap && named_at == at);
+    }
+}
+
+/// A reader at the cap gets a marker from the judged erases alone.
+pub fn a_reader_at_the_cap_is_never_inside(cap: u64, at: u64) {
+    let past = PastRestore::inside(cap, cap, at);
+    assert(past is None);
 }
 
 }

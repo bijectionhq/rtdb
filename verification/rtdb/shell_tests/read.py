@@ -823,15 +823,22 @@ class ReadShellTests(ShellCase):
             "if line == EraseLine::Inherited { return Ok(true); }", ("",),
         )
 
+    def test_a_series_feed_does_not_pass_an_erased_sample(self):
+        self.check_rejected_replacements(
+            "sealed-changes", "the feed of an instant series ends at an erase of a sample the reader may hold",
+            "includes(at.0) && reaches_place(ranges, place)", ("false",),
+        )
+
     def test_no_marker_passes_a_restore_whose_erases_were_not_judged(self):
         for original, replacement in (
             ("past_restore(owner, home.fold(), storage, after, mark, Follows::Rows(request), cells).await?",
-             "PastRestore::new(after, mark.position, mark.at, false, &[])"),
+             "PastRestore::inside(u64::MAX, mark.position, mark.at)"),
             ("past_restore(head, head.fold(), storage, after, mark, follows, None).await?",
-             "PastRestore::new(after, mark.position, mark.at, false, &[])"),
+             "PastRestore::inside(u64::MAX, mark.position, mark.at)"),
             ("(cap + 1..=mark.at).contains(at)", "*at > mark.at"),
-            ("Ok(PastRestore::new(after, cap, mark.at, starts_empty, &erases))",
-             "Ok(PastRestore::new(after, cap, mark.at, starts_empty, &[]))"),
+            ("Ok(IntervalErases::whole(cap, mark.at, erases))",
+             "Ok(IntervalErases::whole(cap, mark.at, Vec::new()))"),
+            ("if at.0 > cap { erases.push(", "if at.0 > mark.at { erases.push("),
         ):
             self.check_rejected_replacements(
                 "sealed-changes", "a restore's marker is given only where the erases of its interval were judged",

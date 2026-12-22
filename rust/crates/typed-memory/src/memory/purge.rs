@@ -649,7 +649,9 @@ impl MemoryDatabase {
         let mut addresses = BTreeSet::new();
         let mut labels = BTreeMap::<_, BTreeSet<Vec<u8>>>::new();
         let mut rows = BTreeMap::new();
+        let mut erased = ErasedAddresses { inherited: true, ..ErasedAddresses::default() };
         for entry in self.history.values() {
+            erased.record_series(&entry.state, units);
             for (name, table) in &entry.state.tables {
                 let keys: BTreeSet<_> = units.iter().flat_map(|unit| {
                     table.unit_keys.range(unit.0.to_vec()..).take_while(move |key| key.starts_with(&unit.0))
@@ -669,7 +671,7 @@ impl MemoryDatabase {
                 }
             }
         }
-        let mut erased = ErasedAddresses { inherited: true, labels, ..ErasedAddresses::default() };
+        erased.labels = labels;
         for (table, key, valid) in addresses {
             erased.by_table.entry(table).or_default().push((key, valid));
         }

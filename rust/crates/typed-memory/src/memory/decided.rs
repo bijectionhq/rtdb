@@ -326,6 +326,7 @@ impl MemoryDatabase {
             let mut reached: BTreeSet<_> = self.state.tables.iter().filter(|(_, table)| table.holds_erased(&own_closed))
                 .map(|(name, _)| name.clone()).collect();
             for entry in self.history.values() {
+                effects.erased.record_series(&entry.state, &own_closed);
                 for event in entry.feed.iter() {
                     if let ChangeAction::InstantSeries(edit) = &event.change.action
                         && let rtdb_typed::instant::Op::Put(sample) = &edit.op

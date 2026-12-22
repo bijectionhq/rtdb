@@ -11130,7 +11130,23 @@ fn series_purge_scrubs_retained_cuts_and_a_child_born_before_closure() {
     assert_eq!(child.state.instant_series[&key].len(), 2);
     apply(&mut parent, 3, vec![erase_unit(b"unit/closed")]);
     child.purge(Timestamp(4)).unwrap();
+    // No event tells of the erased sample, so the feed of a reader who may hold it ends, also over a restore.
+    let follow = |db: &MemoryDatabase, after: u64, place: &[u8], scope: &ReaderScope| {
+        let selection = Selection { table: table(), places: [place.to_vec()].into(), families: Default::default(), filter: None,
+            projection: ChangeProjection::Full };
+        db.changes(ChangeCursor::Commit(Version(after)), None, ChangeLimits::default(), &selection, scope)
+    };
+    for database in [&parent, &child] {
+        let ended = follow(database, cap, b"one", &ReaderScope::Unrestricted).unwrap_err();
+        assert_eq!(ended, rtdb_history::basis::cut_retired(Version(cap), Version(database.head)));
+        assert!(matches!(follow(database, cap, b"two", &ReaderScope::Unrestricted).unwrap(), Changes::Page { .. }));
+        assert!(matches!(follow(database, database.head, b"one", &ReaderScope::Unrestricted).unwrap(), Changes::Page { .. }));
+    }
+    let reopened = MemoryDatabase::from_snapshot_bytes([9; 32], &parent.export_snapshot_bytes().unwrap()).unwrap();
+    assert!(follow(&reopened, cap, b"one", &ReaderScope::Unrestricted).is_err());
     parent.restore(cap, Timestamp(5)).unwrap();
+    assert!(follow(&parent, cap, b"one", &ReaderScope::Unrestricted).is_err());
+    assert!(matches!(follow(&parent, cap, b"two", &ReaderScope::Unrestricted).unwrap(), Changes::Restored { .. }));
     for database in [&parent, &child] {
         assert_eq!(database.state.instant_series[&key].keys().copied().collect::<Vec<_>>(), [1]);
         assert!(database.history.values().all(|entry| entry.state.instant_series.values()

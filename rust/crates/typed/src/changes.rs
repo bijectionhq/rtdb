@@ -18,7 +18,7 @@ pub use window_step::{EdgeSide, WindowEdge};
 mod erase_notice;
 pub use erase_notice::{EraseNotice, ErasedRow, erase_notice};
 mod past_restore;
-pub use past_restore::{IntervalErase, PastRestore};
+pub use past_restore::{IntervalErase, IntervalErases, PastRestore};
 mod declared_key;
 pub use declared_key::DeclaredReactionKey;
 mod coverage;
@@ -332,6 +332,18 @@ pub fn admits_series_event(edit: &crate::instant::Edit, scope: &rtdb_value::labe
 ) -> bool {
     let label = visibility.map(|v| if v.column == crate::model::PLACE { edit.place.as_slice() } else { edit.label.as_slice() });
     scope.for_table(visibility.is_some()).admits(label)
+}
+
+/// Whether the reader read an erased sample of `place`, and whether it may have. The erase leaves no label of the sample, so
+/// a reader of any label may have read it, except where the label is the place itself.
+pub fn reads_erased_sample(
+    scope: &rtdb_value::labels::ReaderScope, visibility: Option<&rtdb_value::labels::Visibility>, place: &[u8],
+) -> (bool, bool) {
+    match scope.for_table(visibility.is_some()) {
+        rtdb_value::labels::RowAccess::Labels(labels) if visibility.is_some_and(|label| label.column != crate::model::PLACE) =>
+            (false, !labels.is_empty()),
+        access => (access.admits(Some(place)), false),
+    }
 }
 
 impl<Image> RowChange<Image> {

@@ -1827,7 +1827,7 @@ impl Committed {
                 let masks = head.open_lineage_masks(&self.erase_reader, &erases).await?;
                 let census = head.load_lineage_mask_census(snapshot, &masks).await?;
                 let closed = masks.closed_units().map(rtdb_value::unit_digest::UnitDigest).collect();
-                let series = head.meta.instant_series().rewrite_excluding(&closed)?;
+                let series = head.meta.instant_series().close_at(version, &closed)?;
                 CensusTransition::Lineage { census, series }
             }
             _ => return Err(invalid("A census snapshot must accompany one control transition")),

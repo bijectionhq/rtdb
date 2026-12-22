@@ -146,22 +146,39 @@ impl InstantSeriesManifest {
         Ok(found)
     }
 
-    /// Apply exact marker and family closures after the transaction's series edits.
+    /// Apply exact marker and family closures after the transaction's series edits. Each place that loses a sample here is
+    /// marked with `version`, where the feed of a reader who may hold the sample ends. A sample that a later edit displaced
+    /// counts too: a reader at the cap of a restore below that edit holds it again.
     pub fn close_at(&self, version: Version, closed: &BTreeSet<UnitDigest>) -> Result<Self> {
         self.require_transaction_version(version)?;
-        self.rewrite_excluding(closed)
+        let mut lost = BTreeSet::new();
+        let mut next = self.excluding(closed, |key| { lost.insert((key.table.clone(), key.place.clone())); })?;
+        for (table, place) in lost {
+            next.erased.entry(table).or_default().insert(place, version);
+        }
+        Ok(next)
     }
 
+    /// The history without the closed samples and without a mark, for an image that no reader followed yet or that is only
+    /// compared.
     pub fn rewrite_excluding(&self, closed: &BTreeSet<UnitDigest>) -> Result<Self> {
+        self.excluding(closed, |_| {})
+    }
+
+    fn excluding(&self, closed: &BTreeSet<UnitDigest>, mut lost: impl FnMut(&InstantSeriesKey)) -> Result<Self> {
         if closed.is_empty() { return Ok(self.clone()); }
-        let mut next = self.retain_samples(|sample| !sample.is_erased(|unit| closed.contains(unit)))?;
+        let mut next = self.retain_samples(|key, sample, end| {
+            let erased = sample.is_erased(|unit| closed.contains(unit));
+            if erased && end != SlotEnd::Sealed { lost(key); }
+            !erased
+        })?;
         next.purge_events(|unit| closed.contains(unit));
         Ok(next)
     }
 
     pub(crate) fn capped_valid_time(&self, limit: i64) -> Result<Self> {
         use rtdb_typed::instant::Op;
-        let mut next = self.retain_samples(|sample| sample.at_micros <= limit)?;
+        let mut next = self.retain_samples(|_, sample, _| sample.at_micros <= limit)?;
         next.events.retain(|_, edits| {
             edits.retain_mut(|(_, edit)| match &mut edit.op {
                 Op::Put(sample) => sample.at_micros <= limit,
@@ -178,13 +195,13 @@ impl InstantSeriesManifest {
         Ok(next)
     }
 
-    fn retain_samples(&self, keep: impl Fn(&Sample) -> bool) -> Result<Self> {
+    fn retain_samples(&self, mut keep: impl FnMut(&InstantSeriesKey, &Sample, SlotEnd) -> bool) -> Result<Self> {
         let mut next = self.clone();
-        for store in next.series.values_mut() {
+        for (key, store) in &mut next.series {
             let mut retained = Vec::with_capacity(store.blocks.len());
             for block in std::mem::take(&mut store.blocks) {
                 let mut slots = block.transaction_slots()?;
-                slots.retain(|(_, row, _)| keep(row));
+                slots.retain(|(_, row, end)| keep(key, row, *end));
                 if slots.is_empty() { continue; }
                 retained.push(if slots.len() == block.row_count {
                     block
@@ -554,7 +571,27 @@ mod tests {
         assert_eq!(visible[&3].1.label, vec![3]);
         let reopened = InstantSeriesManifest::decode_standalone(&before.encode_standalone()?)?;
         let replica = reopened.close_at(Version(3), &closed)?;
-        assert_eq!(replica, before.rewrite_excluding(&closed)?);
+        let marked = |manifest: &InstantSeriesManifest| manifest.erased_places(&key.table)
+            .map(|(place, at)| (place.to_vec(), at.0)).collect::<Vec<_>>();
+        let mark = vec![(key.place.clone(), 3)];
+        assert_eq!(marked(&replica), mark);
+        assert_eq!(InstantSeriesManifest::decode_standalone(&replica.encode_standalone()?)?, replica);
+        assert_eq!(InstantSeriesManifest { erased: BTreeMap::new(), ..replica.clone() }, before.rewrite_excluding(&closed)?);
+        // A second pass over the clean image finds nothing, and a closure that reaches no sample marks no place.
+        assert_eq!(replica.close_at(Version(4), &closed)?, replica);
+        assert!(marked(&before.close_at(Version(3), &[UnitDigest::of(&[77; 8])].into())?).is_empty());
+        // The restore keeps the mark above its cap, a fork below it has none, and a floor above its version ends it.
+        let mut undone = replica.clone();
+        undone.rewind(Version(2))?;
+        assert_eq!(marked(&undone), mark);
+        assert!(marked(&replica.through(Version(2))?).is_empty());
+        let mut raised = replica.clone();
+        raised.compact_through(Version(3))?;
+        assert_eq!(marked(&raised), mark);
+        raised.compact_through(Version(4))?;
+        assert!(marked(&raised).is_empty());
+        // The displaced sample of instant 2 is what a reader at 1 holds, also after a restore below its displacement.
+        assert_eq!(marked(&before.close_at(Version(3), &[UnitDigest::of(&[2; 8])].into())?), mark);
         assert_eq!(replica.live_samples(&key, Version(1), |_| false)?[&2].1.label, vec![2]);
         let head = DbHead::genesis([1; 16]).advance(TimedCut {
             basis: Cut::new([1; 16], 3), system_time: Timestamp(3),

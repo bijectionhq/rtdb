@@ -16,13 +16,17 @@
     "proof::laws::a_reader_who_may_hold_the_row_is_told": "verification/verus/erase_notice/laws.rs",
     "proof::laws::a_reader_who_never_could_read_the_row_learns_nothing": "verification/verus/erase_notice/laws.rs",
     "proof::laws::a_reader_from_genesis_is_never_ended": "verification/verus/erase_notice/laws.rs",
+    "proof::past_restore::IntervalErases::whole": "rust/crates/typed/src/changes/past_restore.rs",
+    "proof::past_restore::PastRestore::inside": "rust/crates/typed/src/changes/past_restore.rs",
     "proof::past_restore::PastRestore::new": "rust/crates/typed/src/changes/past_restore.rs",
     "proof::past_restore::PastRestore::cap": "rust/crates/typed/src/changes/past_restore.rs",
     "proof::past_restore::PastRestore::at": "rust/crates/typed/src/changes/past_restore.rs",
     "proof::laws::no_reader_passes_a_restore_over_an_erase_it_may_hold": "verification/verus/erase_notice/laws.rs",
     "proof::laws::a_second_restore_hides_no_erase_under_the_first": "verification/verus/erase_notice/laws.rs",
     "proof::laws::a_stranger_passes_the_restore": "verification/verus/erase_notice/laws.rs",
-    "proof::laws::a_reader_from_genesis_passes_the_restore": "verification/verus/erase_notice/laws.rs"
+    "proof::laws::a_reader_from_genesis_passes_the_restore": "verification/verus/erase_notice/laws.rs",
+    "proof::laws::the_marker_names_the_judged_interval": "verification/verus/erase_notice/laws.rs",
+    "proof::laws::a_reader_at_the_cap_is_never_inside": "verification/verus/erase_notice/laws.rs"
   },
   "controls": {
     "unproven_erase_passed": {
@@ -122,6 +126,40 @@
           "file": "rust/crates/typed/src/changes/past_restore.rs",
           "function": "new",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "listed_erases_dropped": {
+      "defect": "The value that stands for the whole interval holds none of the listed erases, and every reader passes.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/past_restore.rs",
+          "find": "Self { cap, at, erases }",
+          "replace": "Self { cap, at, erases: Vec::new() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/past_restore.rs",
+          "function": "whole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cap_taken_for_inside": {
+      "defect": "A reader at the cap gets the marker although no erase of the interval was judged.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/past_restore.rs",
+          "find": "if after > cap {",
+          "replace": "if after >= cap {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/past_restore.rs",
+          "function": "inside",
+          "category": "postcondition not satisfied"
         }
       ]
     }

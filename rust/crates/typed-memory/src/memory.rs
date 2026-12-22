@@ -26,7 +26,7 @@ use sha2::{Digest as _, Sha256};
 use rtdb_history::change_positions::HashRangeIndex;
 use rtdb_index::lifecycle::SectionCoverage;
 use rtdb_typed::{
-    changes::{CHANGE_WINDOW, ChangeAction, ChangeCursor, ChangeGroup, ChangeLimits, ChangeReceipt, Changes, EraseNotice, ErasedEdit, ErasedRow, erase_notice, FeedWindow, IntervalErase, KeySelector, KeyedSelection, PastRestore, PriorImage, ReceiptedChange, RowChange, change_before_images, feed_window, group_limit, lanes::Lane, prior_images, range_completeness, retain_latest_rows, surviving_slices},
+    changes::{CHANGE_WINDOW, ChangeAction, ChangeCursor, ChangeGroup, ChangeLimits, ChangeReceipt, Changes, EraseNotice, ErasedEdit, ErasedRow, erase_notice, FeedWindow, IntervalErase, IntervalErases, KeySelector, KeyedSelection, PastRestore, PriorImage, ReceiptedChange, RowChange, change_before_images, feed_window, group_limit, lanes::Lane, prior_images, range_completeness, retain_latest_rows, surviving_slices},
     index_projection::{Image, index_targets, maintained_keys},
     erase::ErasedUnits,
     filter::{Predicate, ValidSelect, WitnessSelection},
@@ -719,9 +719,34 @@ struct ErasedAddresses {
     /// Whether the entry settles erases another family member issued: they are not ordered on this history, so a
     /// guard whose places they touch has no evidence of when, as `inherited_erase_since` in the persisted host.
     inherited: bool,
+    /// The places of the instant series that lost a sample. No event tells of it, so the feed of a reader who may hold the
+    /// sample ends.
+    series: BTreeSet<(TableName, Vec<u8>)>,
 }
 
 impl ErasedAddresses {
+    /// Records the place of each series of `state` that holds a sample under `units`.
+    fn record_series(&mut self, state: &State, units: &BTreeSet<UnitDigest>) {
+        for ((table, place, _), samples) in &state.instant_series {
+            if samples.values().any(|(_, sample)| sample.is_erased(|unit| units.contains(unit))) {
+                self.series.insert((table.clone(), place.clone()));
+            }
+        }
+    }
+
+    /// What the erased samples say of a reader of `rows`, one entry for each place that it follows.
+    fn series_erases(
+        &self, at: u64, state: &State, rows: Option<&Selection>, scope: &ReaderScope,
+    ) -> impl Iterator<Item = IntervalErase> {
+        self.series.iter()
+            .filter(move |(table, place)| rows.is_none_or(|rows| rows.table == *table && rows.admits_place(place)))
+            .map(move |(table, place)| {
+                let visibility = state.tables.get(table).and_then(|table| table.visibility.as_ref());
+                let (reads, may_read) = rtdb_typed::changes::reads_erased_sample(scope, visibility, place);
+                IntervalErase { at, reads, may_read }
+            })
+    }
+
     fn of(&self, table: &TableName) -> impl Iterator<Item = &(Vec<u8>, ValidTime)> + Clone {
         self.by_table.get(table).into_iter().flatten()
     }
@@ -1302,8 +1327,16 @@ impl MemoryDatabase {
     fn past_restore(
         &self, after: u64, (cap, at): (u64, u64), starts_empty: bool, rows: Option<&Selection>, scope: &ReaderScope,
     ) -> Result<PastRestore> {
+        if let Some(past) = PastRestore::inside(after, cap, at) { return Ok(past); }
+        PastRestore::new(starts_empty, &self.interval_erases((cap, at), rows, scope))
+            .ok_or_else(|| cut_retired(Version(after), Version(self.head)))
+    }
+
+    /// Every erase of `(cap, at]` that removed a row of `rows`, or of any table without them.
+    fn interval_erases(&self, (cap, at): (u64, u64), rows: Option<&Selection>, scope: &ReaderScope) -> IntervalErases {
         let mut erases = Vec::new();
         for (&erased_at, entry) in self.history.range((Excluded(cap), Included(at))) {
+            erases.extend(entry.erased.series_erases(erased_at, &entry.state, rows, scope));
             for (table, addresses) in &entry.erased.by_table {
                 if rows.is_some_and(|rows| rows.table != *table) { continue; }
                 let visibility = entry.state.tables.get(table).and_then(|table| table.visibility.as_ref());
@@ -1322,8 +1355,7 @@ impl MemoryDatabase {
                 }
             }
         }
-        PastRestore::new(after, cap, at, starts_empty, &erases)
-            .ok_or_else(|| cut_retired(Version(after), Version(self.head)))
+        IntervalErases::whole(cap, at, erases)
     }
 
     fn change_page(
@@ -1394,6 +1426,15 @@ impl MemoryDatabase {
             rows.check_projection(def.ok_or_else(|| read::unknown_table(&rows.table))?)?;
         }
         let erased = self.erasures.lock().expect("memory erase ledger").closed_units(DatabaseId(self.id));
+        let starts_empty = after == 0 && cursor.ordinal().is_none();
+        for (&at, entry) in self.history.range((start, Included(through))) {
+            for IntervalErase { reads, may_read, .. } in entry.erased.series_erases(at, &entry.state, Some(rows), scope) {
+                if erase_notice(ErasedRow { reads, may_read, starts_empty, named: false }) == EraseNotice::End {
+                    let retired = cut_retired(Version(after), Version(self.head));
+                    return Err(retired);
+                }
+            }
+        }
         let group_limit = group_limit(limits.groups);
         let event_limit = limits.event_limit();
         let byte_limit = limits.byte_limit();
@@ -1406,7 +1447,6 @@ impl MemoryDatabase {
         for ((at, ordinal), time, stored) in candidates {
             if stored.change.table != rows.table { continue; }
             let Some(change) = stored.select(rows, valid, scope, &erased, time, def)? else {
-                let starts_empty = after == 0 && cursor.ordinal().is_none();
                 if rows.admits_place(&stored.change.place) && stored.ends_feed(scope, &self.history[&at].erased, starts_empty) {
                     return Err(cut_retired(Version(after), Version(self.head)));
                 }
