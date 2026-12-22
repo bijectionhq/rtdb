@@ -1,5 +1,5 @@
 // What a run of changes leaves in a recovery witness record (`rtdb_keys` `RecoveryWitness`).
-use crate::record_step::{GrantStep, grant_step, publication_advances};
+use crate::record_step::{GrantStep, grant_step, next_version, publication_advances, put_landed};
 use vstd::prelude::*;
 
 verus! {
@@ -48,6 +48,26 @@ pub fn an_expired_newest_rules_out_the_older(first: (i64, u64), later: &[(bool, 
         at = at + 1;
     }
     newest
+}
+
+/// An item still at the version the put observed never counts as written by it, whatever bytes it holds.
+pub fn an_unmoved_item_settles_nothing(observed: u64, same_bytes: bool) {
+    if let Some(next) = next_version(Some(observed)) {
+        let landed = put_landed(next, Some((observed, same_bytes)));
+        assert(!landed);
+    }
+}
+
+/// Two puts that observed one version and differ in their bytes never both count as applied over one read: the bytes of
+/// at most one of them are there.
+pub fn one_read_settles_one_put(observed: Option<u64>, version: u64, holds_one: bool, holds_two: bool)
+    requires !(holds_one && holds_two),
+{
+    if let Some(next) = next_version(observed) {
+        let one = put_landed(next, Some((version, holds_one)));
+        let two = put_landed(next, Some((version, holds_two)));
+        assert(!(one && two));
+    }
 }
 
 }

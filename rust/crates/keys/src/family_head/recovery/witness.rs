@@ -43,7 +43,7 @@ use super::{
         WriterGeneration, WriterJournal,
     },
 };
-use record_step::GrantStep;
+use record_step::{GrantStep, next_version, put_landed};
 use crate::{
     errors::KEY_HOME,
     family_head::{FamilyAddress, FamilyWitness, FamilyWitnessRead, HeadIdentity},
@@ -194,15 +194,19 @@ async fn compare_and_put(
     if value.len() > MAX_RECORD_BYTES {
         return Err(fault("A recovery witness record exceeds the item bound"));
     }
-    let next = observed.map_or(Some(NonZeroU64::MIN), |version| version.checked_add(1))
+    let next = next_version(observed.map(NonZeroU64::get))
         .ok_or_else(|| fault("Recovery witness version exhausted"))?;
     match registers.put(key, observed, value).await {
         Ok(Put::Applied) => Ok(Settled::Applied),
         Ok(Put::Refused) => Ok(Settled::Superseded),
-        Err(error) => match registers.get(key).await {
-            Ok(Some(current)) if current.version == next && current.value == value => Ok(Settled::Applied),
-            _ => Err(error.with_prior_use_unknown()),
-        },
+        Err(error) => {
+            let read = registers.get(key).await.ok().flatten();
+            if put_landed(next, read.map(|current| (current.version.get(), current.value == value))) {
+                Ok(Settled::Applied)
+            } else {
+                Err(error.with_prior_use_unknown())
+            }
+        }
     }
 }
 

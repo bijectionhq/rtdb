@@ -128,6 +128,8 @@ class StorageShellTests(ShellCase):
              "record.view(now, live))))", ("record.view(now, Vec::new()))))",)),
             ("a destroyed bucket leaves its page and is never registered there again",
              "if page.closed(bucket) || page.holds_epoch(bucket) {", ("if page.holds_epoch(bucket) {",)),
+            ("an ambiguous witness put counts as applied only when the next version holds its exact bytes",
+             "(current.version.get(), current.value == value)", ("(current.version.get(), true)", "(next, current.value == value)")),
             ("a settled birth is checked under the recorded Control that signed it",
              "self.history.certified_key(&installed.control).await?", ("self.signer.public_key().clone()",)),
             ("a recovery bucket is destroyed and closed only on a keeper round past its expiry",
