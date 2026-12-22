@@ -1,5 +1,5 @@
 {
-  "summary": "Clock quotient, exact receipt and Submit frame order on typed database cuts from recovery, reservation and rebind through stage and readback. Replay consumes one canonical erasure identifier for each original erase ordinal under the checked receipt position.",
+  "summary": "Clock quotient, exact receipt and Submit frame order on typed database cuts from recovery, reservation and rebind through stage and readback. Replay consumes one canonical erasure identifier for each original erase ordinal under the checked receipt position. The ledger notice admits exactly this batch’s unique operation ordinals, and membership matches the selected erases.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline.rs",
     "rust/crates/writer/src/pipeline/writer.rs",
@@ -108,23 +108,60 @@
     "proof::big_endian::split": "rust/crates/value/src/big_endian.rs",
     "proof::big_endian::value_bytes": "rust/crates/value/src/big_endian.rs",
     "proof::big_endian::bytes_value": "rust/crates/value/src/big_endian.rs",
-    "proof::erasures::take": "rust/crates/tx/src/transact/adapter_resolve/replay/erasures.rs",
+    "proof::erasures::take": "rust/crates/tx/src/transact/erasure_ids.rs",
     "proof::laws::consume_ids": "verification/verus/system_time/laws.rs",
-    "proof::laws::replay_erasures": "verification/verus/system_time/laws.rs"
+    "proof::laws::replay_erasures": "verification/verus/system_time/laws.rs",
+    "proof::erasures::step": "rust/crates/tx/src/transact/erasure_ids.rs",
+    "proof::erasures::ordinals": "rust/crates/tx/src/transact/erasure_ids.rs",
+    "proof::laws::notice_prefix": "verification/verus/system_time/laws.rs"
   },
   "controls": {
+    "notice_duplicate": {
+      "defect": "Accept the prefix after observing a duplicated erasure ordinal.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/erasure_ids.rs",
+          "find": "if !fresh { return None; }",
+          "replace": "if !fresh { return Some(set); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/erasure_ids.rs",
+          "function": "ordinals",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "notice_any_ordinal": {
+      "defect": "Answer every operation as recorded whenever the batch contains one erase.",
+      "mutate": [
+        {
+          "file": "verification/verus/system_time/laws.rs",
+          "find": "let found = ordinals.contains(&q);",
+          "replace": "let found = !ordinals.is_empty();"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/system_time/laws.rs",
+          "function": "replay_erasures",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "erase_wrong_operation": {
       "defect": "Accept any earlier operation in this batch.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/erasures.rs",
+          "file": "rust/crates/tx/src/transact/erasure_ids.rs",
           "find": "issued as usize != ordinal",
           "replace": "issued as usize > ordinal"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/erasures.rs",
+          "file": "rust/crates/tx/src/transact/erasure_ids.rs",
           "function": "take",
           "category": "postcondition not satisfied"
         }
@@ -134,14 +171,14 @@
       "defect": "Leave the consumed identifier available to the next erase.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/erasures.rs",
+          "file": "rust/crates/tx/src/transact/erasure_ids.rs",
           "find": "    Some(rest)",
           "replace": "    Some(ids)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/erasures.rs",
+          "file": "rust/crates/tx/src/transact/erasure_ids.rs",
           "function": "take",
           "category": "postcondition not satisfied"
         }

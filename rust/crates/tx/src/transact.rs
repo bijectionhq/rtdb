@@ -38,6 +38,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 mod adapter_resolve;
+mod erasure_ids;
 pub use adapter_resolve::erasure::retained_hold_versions;
 pub mod answer_replay;
 pub use adapter_resolve::{

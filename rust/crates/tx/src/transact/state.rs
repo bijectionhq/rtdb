@@ -2206,13 +2206,11 @@ fn taints(
         })
     }).collect()));
     let owed = owed.map(|notice| -> Result<_> {
-        let mut ordinals = BTreeSet::new();
-        if let Some(rtdb_typed::submit::Evidence::Applied { erasures, .. }) = &tx.receipt.adapter {
-            for id in erasures {
-                let ordinal = rtdb_typed::submit::erasure_at(*id, at).ok_or_else(invalid_record)?;
-                if !ordinals.insert(ordinal) { return Err(invalid_record()); }
-            }
-        }
+        let ids = match &tx.receipt.adapter {
+            Some(rtdb_typed::submit::Evidence::Applied { erasures, .. }) => erasures.as_slice(),
+            _ => &[],
+        };
+        let ordinals = super::erasure_ids::ordinals(at, ids).ok_or_else(invalid_record)?;
         // Every adoption path checked the arm and its erase ordinals before staging this notice.
         // The post-commit head would also include closes from unrelated earlier decisions.
         let purged = tx.metadata.generation_floors().map(|arm| arm.purged()).unwrap_or_default();

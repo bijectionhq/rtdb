@@ -4,7 +4,7 @@ use rtdb_value::{coord::HOME_OWNER, id::{Iid, PlacementClass}};
 use rtdb_value::retry_identity::same_slot;
 use super::*;
 
-mod erasures;
+use crate::transact::erasure_ids as erasures;
 
 /// The checks a follower makes of an adapter record against the submit frame it carries, with no prior rows: the
 /// frame decodes and binds the request, the receipt is the frame's, and a whole record repeats every lowered storage definition and row effect in order.

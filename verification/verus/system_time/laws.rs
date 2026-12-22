@@ -279,8 +279,36 @@ fn consume_ids(ops: &[bool], ids: &[[u8; 16]], position: Version) -> (out: bool)
     rest.is_empty()
 }
 
+// Count every earlier erase once. Its submitted index is strictly
+// below the next index, so the set cannot silently drop a duplicate.
+proof fn notice_prefix(ops: Seq<bool>, ids: Seq<[u8; 16]>, position: Version, n: int)
+    requires 0 <= n <= ops.len(), exact_ids(ops, ids, position),
+    ensures
+        0 <= erased(ops, n) <= ids.len(),
+        crate::erasures::legal(position, ids, erased(ops, n)),
+        forall|q: u32| #[trigger] crate::erasures::member(ids, erased(ops, n), q)
+            == (q < n && ops[q as int]),
+    decreases n,
+{
+    if n == 0 { return; }
+    let i = n - 1;
+    notice_prefix(ops, ids, position, i);
+    let prior = erased(ops, i);
+    if ops[i] {
+        assert(exact_id(ops, ids, position, i));
+        crate::erasure::fields(position.0, i as u32);
+        assert(crate::erasures::bound(position, ids[prior]));
+        assert(!crate::erasures::member(ids, prior, i as u32));
+        crate::erasures::step(position, ids, prior, i as u32);
+    }
+    assert forall|q: u32| #[trigger] crate::erasures::member(ids, erased(ops, n), q)
+        == (q < n && ops[q as int]) by {
+        if q == i { assert(ops[q as int] == ops[i]); }
+    }
+}
+
 pub fn replay_erasures(order: &RecordOrder, wire: OrderFields, timed_refusal: bool, local: bool,
-    ops: &[bool], ids: &[[u8; 16]],
+    ops: &[bool], ids: &[[u8; 16]], q: u32,
 ) {
     let Some(frame) = wire.open(timed_refusal) else { return };
     if !order.accepts(frame, local) { return; }
@@ -288,6 +316,13 @@ pub fn replay_erasures(order: &RecordOrder, wire: OrderFields, timed_refusal: bo
     assert(issued.0 > 0 && frame.position == issued);
     let ok = consume_ids(ops, ids, frame.position);
     assert(ok == exact_ids(ops@, ids@, issued));
+    if ok {
+        proof { notice_prefix(ops@, ids@, issued, ops@.len() as int); }
+        let ordinals = crate::erasures::ordinals(frame.position, ids).unwrap();
+        let found = ordinals.contains(&q);
+        assert(ordinals@.len() == ids@.len());
+        assert(found == (q < ops.len() && ops@[q as int]));
+    }
 }
 
 // The writer prepares and stages by traversing two copies of the same
