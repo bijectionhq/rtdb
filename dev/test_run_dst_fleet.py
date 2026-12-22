@@ -150,3 +150,209 @@ class FleetTests(unittest.TestCase):
                 run.assert_called_once()
                 self.assertEqual(failures[0]["seed"], 1)
                 self.assertNotIn("mask", failures[0])
+
+    def test_sancov_features_staging_and_rustflags(self):
+        parser = fleet.argument_parser()
+        self.assertFalse(parser.parse_args([]).sancov)
+        self.assertTrue(parser.parse_args(["--sancov"]).sancov)
+        self.assertEqual(
+            fleet.feature_args(True, False, True),
+            ["--features", "rtdb-effects/buggify,rtdb-effects/sancov"],
+        )
+        binary = fleet.staged_binary(Path("bin"), "sim_tree", "dst", True, False, True)
+        self.assertEqual(binary.name, "sim_tree-dst-buggify-sancov")
+
+        env = {"RUSTFLAGS": "-C target-cpu=native"}
+        fleet.apply_sancov_env(env, sancov=True)
+        self.assertIn("-C passes=sancov-module", env["RUSTFLAGS"])
+        self.assertIn("-sanitizer-coverage-trace-pc-guard", env["RUSTFLAGS"])
+        self.assertIn("-C target-cpu=native", env["RUSTFLAGS"])
+
+        encoded = {"CARGO_ENCODED_RUSTFLAGS": "-C\x1ftarget-cpu=native"}
+        fleet.apply_sancov_env(encoded, sancov=True)
+        self.assertIn("passes=sancov-module", encoded["CARGO_ENCODED_RUSTFLAGS"])
+        self.assertNotIn("RUSTFLAGS", encoded)
+
+    def test_fast_linker_autodetection_and_override(self):
+        env_linux = {}
+        with patch.object(fleet.shutil, "which", side_effect=lambda name: "/usr/bin/mold" if name == "mold" else None):
+            self.assertEqual(fleet.apply_fast_linker_env(env_linux, platform="linux"), "mold")
+        self.assertIn("-C link-arg=-fuse-ld=mold", env_linux["RUSTFLAGS"])
+
+        env_linux_lld = {}
+        with patch.object(fleet.shutil, "which", side_effect=lambda name: "/usr/bin/lld" if name == "lld" else None):
+            self.assertEqual(fleet.apply_fast_linker_env(env_linux_lld, platform="linux"), "lld")
+        self.assertIn("-C link-arg=-fuse-ld=lld", env_linux_lld["RUSTFLAGS"])
+
+        env_mac = {}
+        with patch.object(fleet.shutil, "which", side_effect=lambda name: "/opt/homebrew/bin/ld64.lld" if name == "ld64.lld" else None):
+            self.assertEqual(fleet.apply_fast_linker_env(env_mac, platform="darwin"), "ld64.lld")
+        self.assertIn("-C link-arg=-fuse-ld=lld", env_mac["RUSTFLAGS"])
+
+        env_custom = {"RUSTFLAGS": "-C link-arg=-fuse-ld=gold"}
+        with patch.object(fleet.shutil, "which", return_value="/usr/bin/mold"):
+            self.assertIsNone(fleet.apply_fast_linker_env(env_custom, platform="linux"))
+        self.assertEqual(env_custom["RUSTFLAGS"], "-C link-arg=-fuse-ld=gold")
+
+    def test_frontier_merge_and_s3_sync_with_offline_fallback(self):
+        c1 = {
+            "version": 1,
+            "records": [
+                {
+                    "suite": "sim_tree",
+                    "depth": 3,
+                    "rarity_score_milli": 5000,
+                    "feature_mask": 0b0101,
+                    "edge_count": 120,
+                    "root_seed": 7,
+                    "steps": [{"depth": 1, "step_offset": 0, "mutation": "CrashBeforeFsync", "child_seed": 11}],
+                },
+                {
+                    "suite": "sim_tree",
+                    "depth": 1,
+                    "rarity_score_milli": 1000,
+                    "feature_mask": 0b0001,
+                    "edge_count": 20,
+                    "root_seed": 1,
+                    "steps": [],
+                },
+            ],
+        }
+        c2 = {
+            "version": 1,
+            "records": [
+                {
+                    "suite": "sim_tree",
+                    "depth": 3,
+                    "rarity_score_milli": 6200,
+                    "feature_mask": 0b1000,
+                    "edge_count": 150,
+                    "root_seed": 7,
+                    "steps": [{"depth": 1, "step_offset": 0, "mutation": "CrashBeforeFsync", "child_seed": 11}],
+                },
+                {
+                    "suite": "vopr_tree",
+                    "depth": 4,
+                    "rarity_score_milli": 9100,
+                    "feature_mask": 0b1111,
+                    "edge_count": 400,
+                    "root_seed": 42,
+                    "steps": [],
+                },
+            ],
+        }
+        merged = fleet.merge_frontier_corpora([c1, c2], max_entries=2)
+        self.assertEqual(len(merged["records"]), 2)
+        self.assertEqual(merged["records"][0]["suite"], "vopr_tree")
+        self.assertEqual(merged["records"][1]["root_seed"], 7)
+        self.assertEqual(merged["records"][1]["rarity_score_milli"], 6200)
+        self.assertEqual(merged["records"][1]["feature_mask"], 0b1101)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "frontier.json"
+            with patch.object(fleet.shutil, "which", return_value=None), redirect_stderr(io.StringIO()):
+                self.assertFalse(fleet.download_frontier_s3(fleet.DEFAULT_FRONTIER_S3_URI, dest))
+                fleet.save_frontier_file(dest, merged)
+                self.assertFalse(fleet.upload_frontier_s3(dest, fleet.DEFAULT_FRONTIER_S3_URI, "READ_WRITE"))
+            with patch.object(fleet.shutil, "which", return_value="/usr/bin/aws"), \
+                    patch.object(fleet.subprocess, "run") as run:
+                run.return_value.returncode = 0
+                run.return_value.stderr = ""
+                self.assertFalse(fleet.upload_frontier_s3(dest, fleet.DEFAULT_FRONTIER_S3_URI, "READ_ONLY"))
+                run.assert_not_called()
+                self.assertTrue(fleet.upload_frontier_s3(dest, fleet.DEFAULT_FRONTIER_S3_URI, "READ_WRITE"))
+                run.assert_called_once()
+
+    def test_sim_tree_suite_scheduling_and_frontier_roundtrip(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            frontier_file = Path(tmp) / "frontier.json"
+            receipt_file = Path(tmp) / "receipt.json"
+            fleet.save_frontier_file(
+                frontier_file,
+                {
+                    "version": 1,
+                    "records": [
+                        {
+                            "suite": "sim_tree",
+                            "depth": 2,
+                            "rarity_score_milli": 3000,
+                            "feature_mask": 0b11,
+                            "edge_count": 50,
+                            "root_seed": 99,
+                            "steps": [],
+                        }
+                    ],
+                },
+            )
+
+            def fake_run(binary, test, env, nocapture):
+                self.assertEqual(binary, Path("/sim_tree"))
+                self.assertEqual(test, "sim_tree_seeded_fleet_sweep")
+                self.assertIn("RTDB_VOPR_FRONTIER_FILE", env)
+                shard_frontier = Path(env["RTDB_VOPR_FRONTIER_FILE"])
+                self.assertTrue(shard_frontier.is_file())
+                first = int(env["RTDB_SIM_TREE_FIRST"])
+                count = int(env["RTDB_SIM_TREE_SEEDS"])
+                fleet.save_frontier_file(
+                    shard_frontier,
+                    {
+                        "version": 1,
+                        "records": [
+                            {
+                                "suite": "sim_tree",
+                                "depth": 3,
+                                "rarity_score_milli": 7500 + first,
+                                "feature_mask": 0b11111,
+                                "edge_count": 200 + first,
+                                "root_seed": first,
+                                "steps": [
+                                    {
+                                        "depth": 1,
+                                        "step_offset": 0,
+                                        "mutation": "CrashBeforeFsync",
+                                        "child_seed": first * 10,
+                                    }
+                                ],
+                            }
+                        ],
+                    },
+                )
+                receipt = {
+                    "suite": "sim_tree",
+                    "seeds": list(range(first, first + count)),
+                    "seed_count": count,
+                    "required_gates": ["failover_during_pending_wal_tail"],
+                    "coverage_min_seeds": 1,
+                    "sometimes_hits": {"failover_during_pending_wal_tail": 2},
+                    "buggify_compiled": False,
+                    "buggify_sites": {},
+                    "failures": [],
+                }
+                Path(env["RTDB_SIM_TREE_RECEIPT_PATH"]).write_text(json.dumps(receipt))
+                return True, 0.2, ""
+
+            argv = [
+                "fleet",
+                "--sim-seeds", "0",
+                "--model-seeds", "0",
+                "--wire-seeds", "0",
+                "--tree-seeds", "2",
+                "--shards", "2",
+                "--sancov",
+                "--frontier-file", str(frontier_file),
+                "--receipt", str(receipt_file),
+            ]
+            with patch.object(sys, "argv", argv), \
+                    redirect_stdout(io.StringIO()), \
+                    redirect_stderr(io.StringIO()), \
+                    patch.object(fleet, "build_test_binaries", return_value={"sim_tree": Path("/sim_tree")}) as build, \
+                    patch.object(fleet, "run_test_filter", fake_run):
+                self.assertEqual(fleet.main(), 0)
+            self.assertTrue(build.call_args.kwargs["sancov"])
+            summary = json.loads(receipt_file.read_text())
+            self.assertTrue(summary["passed"])
+            self.assertTrue(summary["sancov"])
+            self.assertIn("sim_tree", summary["suites"])
+            merged = fleet.load_frontier_file(frontier_file)
+            self.assertEqual(len(merged["records"]), 3)
+            self.assertEqual(merged["records"][0]["depth"], 3)

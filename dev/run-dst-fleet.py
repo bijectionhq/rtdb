@@ -41,6 +41,13 @@ REPLAY_LINE_RE = re.compile(r"^Replay:\s*(.+)$", re.MULTILINE)
 DST_SEED_RE = re.compile(r"\bRTDB_DST_SEED=(\d+)\b")
 DST_MASK_RE = re.compile(r"\bRTDB_DST_MASK=([^\s]+)")
 ADAPTIVE_RE = re.compile(r"\bRTDB_SIM_ADAPTIVE_STEPS=([^\s]+)")
+DEFAULT_FRONTIER_S3_URI = "s3://bijection-sccache-227022023689-eu-north-1/dst-frontier-v1/rtdb/frontier.json"
+DEFAULT_FRONTIER_MAX_ENTRIES = 64
+SANCOV_RUSTFLAGS = (
+    "-C", "passes=sancov-module",
+    "-C", "llvm-args=-sanitizer-coverage-level=3",
+    "-C", "llvm-args=-sanitizer-coverage-trace-pc-guard",
+)
 
 
 def extract_reproducer(output: str) -> dict[str, Any] | None:
@@ -92,13 +99,198 @@ def failure_signature(output: str) -> str:
     return " ".join(filter(None, parts))
 
 
-def feature_args(buggify: bool, fast_crypto: bool) -> list[str]:
+def feature_args(buggify: bool, fast_crypto: bool, sancov: bool = False) -> list[str]:
     features = []
     if buggify:
         features.append("rtdb-effects/buggify")
     if fast_crypto:
         features.append("dst-fast-crypto")
+    if sancov:
+        features.append("rtdb-effects/sancov")
     return ["--features", ",".join(features)] if features else []
+
+
+def append_rustflags(env: dict[str, str], flags: tuple[str, ...] | list[str]) -> None:
+    if not flags:
+        return
+    if "CARGO_ENCODED_RUSTFLAGS" in env:
+        existing = env["CARGO_ENCODED_RUSTFLAGS"]
+        parts = [p for p in existing.split("\x1f") if p] if existing else []
+        parts.extend(flags)
+        env["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join(parts)
+    else:
+        existing = env.get("RUSTFLAGS", "").strip()
+        joined = " ".join(flags)
+        env["RUSTFLAGS"] = f"{existing} {joined}".strip() if existing else joined
+
+
+def apply_sancov_env(env: dict[str, str], *, sancov: bool) -> None:
+    if not sancov:
+        return
+    combined = env.get("CARGO_ENCODED_RUSTFLAGS", "") + " " + env.get("RUSTFLAGS", "")
+    if "sancov-module" in combined:
+        return
+    append_rustflags(env, SANCOV_RUSTFLAGS)
+
+
+def apply_fast_linker_env(env: dict[str, str], *, platform: str | None = None) -> str | None:
+    """Auto-detect a fast linker (`mold`/`lld` on Linux, `ld64.lld` on macOS) when not configured."""
+    combined = env.get("CARGO_ENCODED_RUSTFLAGS", "") + " " + env.get("RUSTFLAGS", "")
+    if "-fuse-ld=" in combined or "linker=" in combined:
+        return None
+    plat = sys.platform if platform is None else platform
+    if plat.startswith("linux"):
+        if shutil.which("mold"):
+            append_rustflags(env, ("-C", "link-arg=-fuse-ld=mold"))
+            return "mold"
+        if shutil.which("lld") or shutil.which("ld.lld"):
+            append_rustflags(env, ("-C", "link-arg=-fuse-ld=lld"))
+            return "lld"
+    elif plat == "darwin":
+        if shutil.which("ld64.lld"):
+            append_rustflags(env, ("-C", "link-arg=-fuse-ld=lld"))
+            return "ld64.lld"
+    return None
+
+
+def _lineage_key(record: dict[str, Any]) -> tuple[Any, ...]:
+    steps = tuple(
+        (
+            int(step.get("depth", 0)),
+            int(step.get("step_offset", 0)),
+            str(step.get("mutation", "")),
+            int(step.get("child_seed", 0)),
+        )
+        for step in record.get("steps", [])
+    )
+    return (str(record.get("suite", "")), int(record.get("root_seed", 0)), steps)
+
+
+def merge_frontier_corpora(
+    corpora: list[dict[str, Any]],
+    *,
+    max_entries: int = DEFAULT_FRONTIER_MAX_ENTRIES,
+) -> dict[str, Any]:
+    """Deterministically merge frontier corpora, bounding by rarity, depth, and edge coverage."""
+    by_key: dict[tuple[Any, ...], dict[str, Any]] = {}
+    for corpus in corpora:
+        for raw in corpus.get("records", []):
+            if not isinstance(raw, dict):
+                continue
+            key = _lineage_key(raw)
+            rec = {
+                "suite": str(raw.get("suite", "")),
+                "depth": int(raw.get("depth", 0)),
+                "rarity_score_milli": int(raw.get("rarity_score_milli", 0)),
+                "feature_mask": int(raw.get("feature_mask", 0)),
+                "edge_count": int(raw.get("edge_count", 0)),
+                "root_seed": int(raw.get("root_seed", 0)),
+                "steps": [
+                    {
+                        "depth": int(s.get("depth", 0)),
+                        "step_offset": int(s.get("step_offset", 0)),
+                        "mutation": str(s.get("mutation", "RandomDiverge")),
+                        "child_seed": int(s.get("child_seed", 0)),
+                    }
+                    for s in raw.get("steps", [])
+                ],
+            }
+            existing = by_key.get(key)
+            if existing is None:
+                by_key[key] = rec
+            else:
+                existing["rarity_score_milli"] = max(existing["rarity_score_milli"], rec["rarity_score_milli"])
+                existing["depth"] = max(existing["depth"], rec["depth"])
+                existing["edge_count"] = max(existing["edge_count"], rec["edge_count"])
+                existing["feature_mask"] = existing["feature_mask"] | rec["feature_mask"]
+
+    records = sorted(
+        by_key.values(),
+        key=lambda r: (
+            -r["rarity_score_milli"],
+            -r["depth"],
+            -r["edge_count"],
+            -int(r["feature_mask"]).bit_count(),
+            r["suite"],
+            r["root_seed"],
+            len(r["steps"]),
+        ),
+    )
+    if max_entries > 0:
+        records = records[:max_entries]
+    return {"version": 1, "records": records}
+
+
+def load_frontier_file(path: Path) -> dict[str, Any]:
+    if not path.is_file():
+        return {"version": 1, "records": []}
+    try:
+        data = json.loads(path.read_text())
+        if isinstance(data, dict) and isinstance(data.get("records"), list):
+            return data
+    except (OSError, ValueError) as error:
+        print(f"[dst-fleet] warning: could not read frontier file {path}: {error}", file=sys.stderr)
+    return {"version": 1, "records": []}
+
+
+def save_frontier_file(path: Path, corpus: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(corpus, indent=2) + "\n")
+
+
+def download_frontier_s3(s3_uri: str, dest: Path) -> bool:
+    aws = shutil.which("aws")
+    if not aws:
+        print(f"[dst-fleet] frontier S3 download skipped (aws CLI not found): {s3_uri}", file=sys.stderr)
+        return False
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        proc = subprocess.run(
+            [aws, "s3", "cp", s3_uri, str(dest)],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+    except OSError as error:
+        print(f"[dst-fleet] frontier S3 download failed offline fallback: {error}", file=sys.stderr)
+        return False
+    if proc.returncode != 0:
+        print(
+            f"[dst-fleet] frontier S3 download unavailable (offline/missing object fallback): "
+            f"{proc.stderr.strip() or f'exit {proc.returncode}'}",
+            file=sys.stderr,
+        )
+        return False
+    return dest.is_file()
+
+
+def upload_frontier_s3(src: Path, s3_uri: str, rw_mode: str) -> bool:
+    if rw_mode.upper() != "READ_WRITE":
+        return False
+    if not src.is_file():
+        return False
+    aws = shutil.which("aws")
+    if not aws:
+        print(f"[dst-fleet] frontier S3 upload skipped (aws CLI not found): {s3_uri}", file=sys.stderr)
+        return False
+    try:
+        proc = subprocess.run(
+            [aws, "s3", "cp", str(src), s3_uri],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+    except OSError as error:
+        print(f"[dst-fleet] frontier S3 upload failed offline fallback: {error}", file=sys.stderr)
+        return False
+    if proc.returncode != 0:
+        print(
+            f"[dst-fleet] frontier S3 upload failed (non-fatal fallback): "
+            f"{proc.stderr.strip() or f'exit {proc.returncode}'}",
+            file=sys.stderr,
+        )
+        return False
+    return True
 
 
 def apply_sccache_env(env: dict[str, str], *, use_sccache: bool) -> None:
@@ -233,10 +425,12 @@ def build_test_binaries(
     profile: str,
     buggify: bool,
     build_jobs: int | None,
-    targets: tuple[str, ...] = ("sim", "sim_model", "sim_wire"),
+    targets: tuple[str, ...] = ("sim", "sim_model", "sim_wire", "sim_tree"),
     *,
     use_sccache: bool = True,
     fast_crypto: bool = False,
+    sancov: bool = False,
+    use_fast_linker: bool = True,
 ) -> dict[str, Path]:
     if not targets:
         return {}
@@ -253,13 +447,18 @@ def build_test_binaries(
     ]
     for target in targets:
         cmd.extend(["--test", target])
-    cmd.extend(feature_args(buggify, fast_crypto))
+    cmd.extend(feature_args(buggify, fast_crypto, sancov))
 
     env = os.environ.copy()
     env.setdefault("CARGO_NET_GIT_FETCH_WITH_CLI", "true")
     if sys.platform == "darwin":
         env.setdefault("DEVELOPER_DIR", "/Library/Developer/CommandLineTools")
     apply_sccache_env(env, use_sccache=use_sccache)
+    apply_sancov_env(env, sancov=sancov)
+    if use_fast_linker:
+        linker = apply_fast_linker_env(env)
+        if linker:
+            print(f"[dst-fleet] using fast linker: {linker}", flush=True)
     if build_jobs is not None:
         env["CARGO_BUILD_JOBS"] = str(build_jobs)
 
@@ -308,15 +507,28 @@ def build_test_binaries(
     return binaries
 
 
-def staged_binary(directory: Path, target: str, profile: str, buggify: bool, fast_crypto: bool = False) -> Path:
+def staged_binary(
+    directory: Path,
+    target: str,
+    profile: str,
+    buggify: bool,
+    fast_crypto: bool = False,
+    sancov: bool = False,
+) -> Path:
     """Keep the profile and feature in the filename so replay flags match the build.
 
     >>> staged_binary(Path("bin"), "sim", "dst-farm", True).name
     'sim-dst-farm-buggify'
     >>> staged_binary(Path("bin"), "sim", "dst", False).name
     'sim-dst'
+    >>> staged_binary(Path("bin"), "sim_tree", "dst", True, False, True).name
+    'sim_tree-dst-buggify-sancov'
     """
-    suffix = ("-buggify" if buggify else "") + ("-fast-crypto" if fast_crypto else "")
+    suffix = (
+        ("-buggify" if buggify else "")
+        + ("-fast-crypto" if fast_crypto else "")
+        + ("-sancov" if sancov else "")
+    )
     return directory.resolve() / f"{target}-{profile}{suffix}"
 
 
@@ -331,7 +543,7 @@ def run_test_filter(
         cmd.append("--nocapture")
     env = os.environ.copy()
     # The fleet owns exact, disjoint ranges. Standalone replay pins must not override them.
-    for prefix in ("RTDB_SIM", "RTDB_SIM_MODEL", "RTDB_SIM_WIRE"):
+    for prefix in ("RTDB_SIM", "RTDB_SIM_MODEL", "RTDB_SIM_WIRE", "RTDB_SIM_TREE"):
         env.pop(f"{prefix}_SEED", None)
         env.pop(f"{prefix}_SHARD", None)
     for key in ("RTDB_DST_SEED", "RTDB_DST_MASK", "RTDB_DST_FLEET_SHARD"):
@@ -369,6 +581,8 @@ def run_regression_corpus(
         ("sim_wire", "adapter_wire_framing_and_backpressure_replays_bit_for_bit_identically"),
         ("sim_wire", "sim_wire_pinned_regression_corpus"),
     ]
+    if "sim_tree" in binaries:
+        checks.append(("sim_tree", "distributed_cow_multiverse_replays_bit_for_bit_identically"))
     results = []
     futures = [pool.submit(run_test_filter, binaries[name], test, {}) for name, test in checks]
     for (bin_name, test_name), future in zip(checks, futures):
@@ -481,7 +695,13 @@ def check_recovery_traces(directory: Path, first: int, count: int, timeout: int 
 
 
 def run_shard(
-    suite: Suite, first: int, count: int, directory: Path, shrink_mode: str = "unique", trace_dir: Path | None = None,
+    suite: Suite,
+    first: int,
+    count: int,
+    directory: Path,
+    shrink_mode: str = "unique",
+    trace_dir: Path | None = None,
+    frontier_seed_file: Path | None = None,
 ) -> ShardResult:
     """Default only the sweep subprocess to warning-level logging.
 
@@ -509,6 +729,11 @@ def run_shard(
     }
     if trace_dir is not None and suite.name == "sim_model":
         env["RTDB_SIM_RECOVERY_TRACE_DIR"] = str(trace_dir)
+    if suite.name == "sim_tree":
+        shard_frontier = directory / f"frontier-{suite.name}-{first}.json"
+        if frontier_seed_file is not None and frontier_seed_file.is_file():
+            shutil.copy(frontier_seed_file, shard_frontier)
+        env["RTDB_VOPR_FRONTIER_FILE"] = str(shard_frontier)
     started = time.monotonic()
     ok, _, output = run_test_filter(suite.binary, suite.test, env, nocapture=True)
     finished = time.monotonic()
@@ -565,6 +790,7 @@ def summarize_suite(
     buggify: bool = True,
     fast_crypto: bool = False,
     shrink_mode: str = "unique",
+    sancov: bool = False,
 ) -> dict[str, Any]:
     """Merge completed ranges in seed order and check coverage over the whole suite.
 
@@ -639,7 +865,7 @@ def summarize_suite(
                         and "mask" not in reproducer):
                     attempted.add(signature)
                     shrink_failure(suite, failure_record, artifacts_dir)
-                features_flag = "".join(f" {arg}" for arg in feature_args(buggify, fast_crypto))
+                features_flag = "".join(f" {arg}" for arg in feature_args(buggify, fast_crypto, sancov))
                 failure_record["command"] = (
                     f"RUST_LOG=debug {failure_record['replay_line']} cargo test --locked --profile {profile}{features_flag} "
                     f"-p rtdb-host --test {target_name} -- --exact {suite.test} --nocapture"
@@ -725,6 +951,7 @@ def argument_parser() -> argparse.ArgumentParser:
     parser.add_argument("--sim-seeds", type=int, default=20, help="Number of full-cluster sim seeds (0 to skip)")
     parser.add_argument("--model-seeds", type=int, default=20, help="Number of sim_model seeds (0 to skip)")
     parser.add_argument("--wire-seeds", type=int, default=20, help="Default number of pgwire + adapter wire seeds each (0 to skip)")
+    parser.add_argument("--tree-seeds", type=int, default=0, help="Number of distributed CoW multiverse sim_tree seeds (0 to skip)")
     parser.add_argument("--pgwire-seeds", type=int, default=None, help="Override pgwire DST seed count (defaults to --wire-seeds)")
     parser.add_argument("--adapter-wire-seeds", type=int, default=None, help="Override adapter+Flight wire DST seed count (defaults to --wire-seeds)")
     parser.add_argument("--first-seed", "--seed-base", dest="first_seed", type=int, default=1, help="First seed (seed base) forwarded to *_FIRST for all sweeps")
@@ -733,19 +960,26 @@ def argument_parser() -> argparse.ArgumentParser:
     parser.add_argument("--build-jobs", type=int, default=4, help="CARGO_BUILD_JOBS value")
     parser.add_argument("--profile", choices=("dst", "dst-farm", "release", "dev"), default="dst", help="Cargo profile (default dst)")
     build = parser.add_mutually_exclusive_group()
-    build.add_argument("--build-only", type=Path, metavar="DIR", help="Stage all three DST binaries in DIR and exit")
+    build.add_argument("--build-only", type=Path, metavar="DIR", help="Stage all DST binaries in DIR and exit")
     build.add_argument("--binaries-dir", type=Path, metavar="DIR", help="Run binaries staged by --build-only without building")
     parser.add_argument("--buggify", dest="buggify", action="store_true", default=True, help="Enable rtdb-effects/buggify (default)")
     parser.add_argument("--fast-crypto", action="store_true", help="Enable dst-fast-crypto for eligible sweep seeds")
+    parser.add_argument("--sancov", action="store_true", help="Enable rtdb-effects/sancov and LLVM PC-guard coverage instrumentation")
     parser.add_argument("--no-buggify", dest="buggify", action="store_false", help="Disable rtdb-effects/buggify")
     parser.add_argument("--regression-corpus", action="store_true", help="Run pinned regression & RAW replay corpus")
     parser.add_argument("--receipt", type=Path, default=None, help="Write aggregated fleet receipt JSON to PATH")
     parser.add_argument("--artifacts-dir", type=Path, default=None, help="Write per-shard JSON receipts and ddmin failure reproducers to DIR")
     parser.add_argument("--recovery-traces", type=Path, metavar="DIR",
                         help="Record each sim_model seed's recovery trace in DIR and replay it through rtdb-tracecheck")
+    parser.add_argument("--frontier-file", type=Path, default=None, help="Local JSON frontier corpus path for sim_tree warm-start and merged export")
+    parser.add_argument("--frontier-s3-uri", type=str, default=None, help=f"S3 URI for persistent frontier corpus sync (default with --frontier-s3: {DEFAULT_FRONTIER_S3_URI})")
+    parser.add_argument("--frontier-s3", action="store_true", help="Enable persistent S3 frontier corpus sync using default bucket URI")
+    parser.add_argument("--frontier-s3-rw-mode", choices=("READ_ONLY", "READ_WRITE"), default=None,
+                        help="S3 frontier sync mode (defaults to SCCACHE_S3_RW_MODE or READ_ONLY)")
     parser.add_argument("--shrink-mode", choices=("unique", "inline", "none"), default="unique",
                         help="Shrink once per distinct panic after the sweep (default), per shard, or never")
     parser.add_argument("--no-sccache", action="store_true", help="Skip automatic sccache detection")
+    parser.add_argument("--no-fast-linker", action="store_true", help="Skip automatic mold/lld fast-linker detection")
     return parser
 
 
@@ -759,15 +993,19 @@ def main() -> int:
         binaries = build_test_binaries(
             args.profile, args.buggify, args.build_jobs,
             use_sccache=not args.no_sccache, fast_crypto=args.fast_crypto,
+            sancov=args.sancov, use_fast_linker=not args.no_fast_linker,
         )
         args.build_only.mkdir(parents=True, exist_ok=True)
         for target, binary in binaries.items():
-            shutil.copy(binary, staged_binary(args.build_only, target, args.profile, args.buggify, args.fast_crypto))
+            shutil.copy(
+                binary,
+                staged_binary(args.build_only, target, args.profile, args.buggify, args.fast_crypto, args.sancov),
+            )
         return 0
 
     pgwire_seeds = args.wire_seeds if args.pgwire_seeds is None else args.pgwire_seeds
     adapter_wire_seeds = args.wire_seeds if args.adapter_wire_seeds is None else args.adapter_wire_seeds
-    counts = (args.sim_seeds, args.model_seeds, pgwire_seeds, adapter_wire_seeds)
+    counts = (args.sim_seeds, args.model_seeds, pgwire_seeds, adapter_wire_seeds, args.tree_seeds)
     if min(counts) < 0 or args.first_seed < 0 or args.first_seed + max(counts) >= 2**64:
         parser.error("seed counts and ranges must fit unsigned 64-bit sweep bounds")
 
@@ -785,7 +1023,7 @@ def main() -> int:
 
     needed_targets = tuple(
         sorted(
-            {"sim", "sim_model", "sim_wire"}
+            {"sim", "sim_model", "sim_wire", *({"sim_tree"} if args.tree_seeds > 0 else set())}
             if args.regression_corpus
             else {
                 name
@@ -793,6 +1031,7 @@ def main() -> int:
                     ("sim", args.sim_seeds),
                     ("sim_model", args.model_seeds),
                     ("sim_wire", max(pgwire_seeds, adapter_wire_seeds)),
+                    ("sim_tree", args.tree_seeds),
                 )
                 if count > 0
             }
@@ -802,10 +1041,11 @@ def main() -> int:
         binaries = build_test_binaries(
             args.profile, args.buggify, args.build_jobs, needed_targets,
             use_sccache=not args.no_sccache, fast_crypto=args.fast_crypto,
+            sancov=args.sancov, use_fast_linker=not args.no_fast_linker,
         )
     else:
         binaries = {
-            name: staged_binary(args.binaries_dir, name, args.profile, args.buggify, args.fast_crypto)
+            name: staged_binary(args.binaries_dir, name, args.profile, args.buggify, args.fast_crypto, args.sancov)
             for name in needed_targets
         }
         for binary in binaries.values():
@@ -835,18 +1075,41 @@ def main() -> int:
                 "adapter_wire_framing_and_backpressure_seeded_dst_sweep",
                 adapter_wire_seeds, "RTDB_SIM_WIRE", "RTDB_SIM_ADAPTER_WIRE_RECEIPT_PATH", "sim_wire",
             ) if "sim_wire" in binaries else None,
+            Suite(
+                "sim_tree", binaries["sim_tree"],
+                "sim_tree_seeded_fleet_sweep",
+                args.tree_seeds, "RTDB_SIM_TREE", "RTDB_SIM_TREE_RECEIPT_PATH", "sim_tree",
+            ) if "sim_tree" in binaries else None,
         )
         if suite is not None
     ]
+    frontier_s3_uri = args.frontier_s3_uri or (DEFAULT_FRONTIER_S3_URI if args.frontier_s3 else None)
+    frontier_rw_mode = args.frontier_s3_rw_mode or os.environ.get("SCCACHE_S3_RW_MODE", "READ_ONLY")
     suite_receipts: dict[str, Any] = {}
     merged_sometimes: Counter[str] = Counter()
     merged_buggify: dict[str, dict[str, int]] = {}
     simdisk_stats = None
     total_seeds = 0
+    frontier_summary: dict[str, Any] | None = None
 
     with tempfile.TemporaryDirectory(prefix="rtdb-dst-fleet-") as tmpdir, ThreadPoolExecutor(
         max_workers=args.workers
     ) as pool:
+        tmp_path = Path(tmpdir)
+        seed_frontier_path: Path | None = None
+        seed_corpora: list[dict[str, Any]] = []
+        s3_downloaded = False
+        if args.frontier_file is not None and args.frontier_file.is_file():
+            seed_corpora.append(load_frontier_file(args.frontier_file))
+        if frontier_s3_uri:
+            s3_local = tmp_path / "frontier-s3-in.json"
+            s3_downloaded = download_frontier_s3(frontier_s3_uri, s3_local)
+            if s3_downloaded:
+                seed_corpora.append(load_frontier_file(s3_local))
+        if seed_corpora:
+            seed_frontier_path = tmp_path / "frontier-seed.json"
+            save_frontier_file(seed_frontier_path, merge_frontier_corpora(seed_corpora))
+
         regression_results = (
             run_regression_corpus(binaries, pool, args.artifacts_dir) if args.regression_corpus else []
         )
@@ -855,7 +1118,16 @@ def main() -> int:
         # and failure logs are emitted in declaration order, independent of completion order.
         pending = {
             suite: [
-                pool.submit(run_shard, suite, first, count, Path(tmpdir), args.shrink_mode, args.recovery_traces)
+                pool.submit(
+                    run_shard,
+                    suite,
+                    first,
+                    count,
+                    tmp_path,
+                    args.shrink_mode,
+                    args.recovery_traces,
+                    seed_frontier_path,
+                )
                 for first, count in shard_ranges(args.first_seed, suite.count, args.shards)
             ]
             for suite in suites if suite.count
@@ -871,6 +1143,7 @@ def main() -> int:
                 profile=args.profile,
                 buggify=args.buggify,
                 fast_crypto=args.fast_crypto,
+                sancov=args.sancov,
             )
             suite_receipts[suite.name] = entry
             any_failed |= not entry["passed"]
@@ -880,6 +1153,29 @@ def main() -> int:
             merge_buggify(merged_buggify, data["buggify_sites"])
             if "simdisk_stats" in data:
                 simdisk_stats = data["simdisk_stats"]
+
+        # Deterministically merge all shard frontiers with initial local + S3 corpora.
+        shard_frontiers = sorted(tmp_path.glob("frontier-*.json"))
+        if args.frontier_file is not None or frontier_s3_uri or shard_frontiers:
+            all_corpora = list(seed_corpora)
+            for sf in shard_frontiers:
+                if sf.name in ("frontier-s3-in.json", "frontier-seed.json"):
+                    continue
+                all_corpora.append(load_frontier_file(sf))
+            merged_frontier = merge_frontier_corpora(all_corpora)
+            out_frontier = args.frontier_file or (tmp_path / "frontier-merged.json")
+            save_frontier_file(out_frontier, merged_frontier)
+            s3_uploaded = False
+            if frontier_s3_uri:
+                s3_uploaded = upload_frontier_s3(out_frontier, frontier_s3_uri, frontier_rw_mode)
+            frontier_summary = {
+                "records": len(merged_frontier["records"]),
+                "s3_uri": frontier_s3_uri,
+                "s3_rw_mode": frontier_rw_mode if frontier_s3_uri else None,
+                "s3_downloaded": s3_downloaded,
+                "s3_uploaded": s3_uploaded,
+                "local_file": str(args.frontier_file) if args.frontier_file is not None else None,
+            }
 
     recovery_traces = None
     if args.recovery_traces is not None:
@@ -904,6 +1200,7 @@ def main() -> int:
         "workers": args.workers,
         "buggify": args.buggify,
         "fast_crypto": args.fast_crypto,
+        "sancov": args.sancov,
         "total_seeds": total_seeds,
         "elapsed_secs": round(fleet_elapsed, 3),
         "seeds_per_sec": round(fleet_rate, 3),
@@ -912,6 +1209,7 @@ def main() -> int:
         "recovery_traces": recovery_traces,
         "sometimes_hits": dict(sorted(merged_sometimes.items())),
         "simdisk_stats": simdisk_stats,
+        "frontier": frontier_summary,
         "buggify_summary": {
             "unique_sites_hit": unique_sites_hit,
             "unique_sites_fired": unique_sites_fired,

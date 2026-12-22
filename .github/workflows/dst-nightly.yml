@@ -84,10 +84,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v5
       - uses: ./.github/actions/setup-sccache
-      - name: Set up Rust and protobuf
+      - name: Set up Rust, protobuf, and mold fast linker
         run: |
           rustup toolchain install 1.94.1 --profile minimal
-          sudo apt-get update && sudo apt-get install -y protobuf-compiler
+          sudo apt-get update && sudo apt-get install -y protobuf-compiler mold
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -115,6 +115,9 @@ jobs:
     needs: [plan, build]
     runs-on: ubuntu-latest
     timeout-minutes: 150
+    permissions:
+      contents: read
+      id-token: write
     strategy:
       fail-fast: false
       matrix:
@@ -125,8 +128,17 @@ jobs:
           - { name: sim_model-1, suite: sim_model, shard_index: 1 }
           - { name: sim_wire_pgwire, suite: sim_wire_pgwire, shard_index: 0 }
           - { name: sim_wire_adapter_flight, suite: sim_wire_adapter_flight, shard_index: 0 }
+          - { name: sim_tree, suite: sim_tree, shard_index: 0 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v5
+      - name: Configure AWS credentials for S3 frontier corpus sync
+        if: matrix.suite == 'sim_tree' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708 # v5
+        with:
+          role-to-assume: ${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')) && 'arn:aws:iam::227022023689:role/bijection-sccache-ci-rw' || 'arn:aws:iam::227022023689:role/bijection-sccache-ci-ro' }}
+          aws-region: eu-north-1
+          role-duration-seconds: 10800
+          allowed-account-ids: '227022023689'
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: dst-farm-binaries
@@ -144,6 +156,7 @@ jobs:
           SHARD_INDEX: ${{ matrix.shard_index }}
           BASE_SEED: ${{ needs.plan.outputs.seed_base }}
           SEEDS_PER_SHARD: ${{ needs.plan.outputs.seeds_per_shard }}
+          FRONTIER_RW_MODE: ${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')) && 'READ_WRITE' || 'READ_ONLY' }}
         run: |
           set -euo pipefail
           # Artifact downloads reset executable permissions.
@@ -152,6 +165,7 @@ jobs:
           out_dir="${RUNNER_TEMP}/dst-nightly/${MATRIX_NAME}"
           mkdir -p "$out_dir"
 
+          extra_args=()
           case "$SUITE" in
             sim)
               suite_args=(--sim-seeds "$SEEDS_PER_SHARD" --model-seeds 0 --wire-seeds 0)
@@ -165,6 +179,12 @@ jobs:
               ;;
             sim_wire_adapter_flight)
               suite_args=(--sim-seeds 0 --model-seeds 0 --pgwire-seeds 0 --adapter-wire-seeds "$SEEDS_PER_SHARD")
+              ;;
+            sim_tree)
+              tree_seeds=$(( SEEDS_PER_SHARD / 4 ))
+              (( tree_seeds < 4 )) && tree_seeds=4
+              suite_args=(--sim-seeds 0 --model-seeds 0 --wire-seeds 0 --tree-seeds "$tree_seeds")
+              extra_args=(--frontier-file "${out_dir}/frontier.json" --frontier-s3 --frontier-s3-rw-mode "$FRONTIER_RW_MODE")
               ;;
             *)
               echo "Unknown DST suite: $SUITE" >&2
@@ -183,7 +203,8 @@ jobs:
             --seed-base "$shard_seed_base" \
             --receipt "${out_dir}/receipt.json" \
             --artifacts-dir "$out_dir" \
-            "${suite_args[@]}"
+            "${suite_args[@]}" \
+            "${extra_args[@]}"
       - name: Upload shard receipts and ddmin failure artifacts
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
