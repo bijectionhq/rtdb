@@ -2171,7 +2171,7 @@ async fn a_lost_segment_does_not_write_off_the_older_ones_it_hides() {
 /// each of them. A member that still answers keeps the segment, whatever was named, and so does one that comes back later.
 #[tokio::test(start_paused = true)]
 async fn a_replaced_segment_is_given_up_only_when_each_silent_member_is_named_and_none_answers() {
-    use crate::{lost_end::{GivenUp, Survivor}, memory::KeeperMedia, unread::{NoneDestroyed, UndecidedOn}};
+    use crate::{lost_end::{GivenUp, Survivor}, unread::{NoneDestroyed, UndecidedOn}};
     use logkeeper_contract::{Lsn, Record, RootBasis};
 
     let cell = CellId::new("cell").unwrap();
@@ -2218,7 +2218,7 @@ async fn a_replaced_segment_is_given_up_only_when_each_silent_member_is_named_an
     short["silent"].as_array_mut().unwrap().pop();
     assert!(!serde_json::from_value::<GivenUp>(short).unwrap().accounts_for(&end, survivor), "one member is missing");
 
-    keepers.start(members[1].keeper, KeeperMedia::Retained, logkeeper_contract::effects::Skew::NONE).unwrap();
+    keepers.restart(members[1].keeper);
     assert_eq!(log.account_replaced(&hot, Lsn(1), &named).await.unwrap(),
         Err(UndecidedOn::Members { silent: vec![], answering: vec![members[1].clone()] }), "a member that answers late still counts");
 }
