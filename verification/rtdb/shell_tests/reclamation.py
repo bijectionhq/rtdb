@@ -306,6 +306,8 @@ class ReclamationShellTests(ShellCase):
              "require_absence(store, key).await?;", ""),
             ("only a quiescent observed revision can close",
              "Admission::Closed { target }.encode(&self.register)?", "Admission::Closed { target: RecoveryTarget::Local }.encode(&self.register)?"),
+            ("all admission consumers read validated counters and targets",
+             "if !state.well_formed()", "if false"),
             ("admissions and exact provider sends invalidate the sampled revision",
              "current.changed(change).ok_or_else(conflict)?", "Admission::initial()"),
             ("only a quiescent observed revision can close",

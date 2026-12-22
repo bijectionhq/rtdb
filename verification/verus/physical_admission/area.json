@@ -1,0 +1,199 @@
+{
+  "summary": "A permanent object admission changes revision on every successful edit. Each outstanding send has one reserved answer, so a definite reply can always advance the revision. Retries preserve earlier debt and a closed record retains its selected recovery target.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/unit-store/src/retirement.rs",
+    "rust/crates/unit-store/src/unit_store.rs",
+    "rust/crates/erasure/src/passes/collection.rs"
+  ],
+  "required_functions": {
+    "proof::admission::Admission::initial": "rust/crates/unit-store/src/retirement/admission.rs",
+    "proof::admission::Admission::pending": "rust/crates/unit-store/src/retirement/admission.rs",
+    "proof::admission::Admission::closing": "rust/crates/unit-store/src/retirement/admission.rs",
+    "proof::admission::Admission::changed": "rust/crates/unit-store/src/retirement/admission.rs",
+    "proof::admission::Admission::well_formed": "rust/crates/unit-store/src/retirement/admission.rs",
+    "proof::drain": "verification/verus/physical_admission/proof.rs",
+    "proof::capacity": "verification/verus/physical_admission/proof.rs",
+    "proof::retries": "verification/verus/physical_admission/proof.rs",
+    "proof::last_reply": "verification/verus/physical_admission/proof.rs",
+    "proof::selected_bucket": "verification/verus/physical_admission/proof.rs"
+  },
+  "controls": {
+    "last_slot": {
+      "defect": "Admit a create without room for all outstanding replies.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/admission.rs",
+          "find": "if sends > u64::MAX - revision { return None; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/admission.rs",
+          "function": "changed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "exact_fit": {
+      "defect": "Refuse an answer that exactly reaches the final revision.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/admission.rs",
+          "find": "if sends > u64::MAX - revision { return None; }",
+          "replace": "if sends >= u64::MAX - revision { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/admission.rs",
+          "function": "changed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "altered_revision": {
+      "defect": "Reuse the observed revision for an admitted change.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/admission.rs",
+          "find": "let revision = revision.checked_add(1)?;",
+          "replace": "let revision = revision;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/admission.rs",
+          "function": "changed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pending": {
+      "defect": "Allow the last outstanding create to disappear from a probe.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/admission.rs",
+          "find": "if *sends != 0)",
+          "replace": "if *sends > 1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/admission.rs",
+          "function": "pending",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "stale": {
+      "defect": "Let a collector close a name with one unresolved attempt.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/admission.rs",
+          "find": "Self::Open { sends: 0, target, .. } => Closing::Compare(target),",
+          "replace": "Self::Open { sends: 0 | 1, target, .. } => Closing::Compare(target),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/admission.rs",
+          "function": "closing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "forget_bucket": {
+      "defect": "Discard the original recovery destination during close.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/admission.rs",
+          "find": "=> Closing::Compare(target),",
+          "replace": "=> Closing::Compare(RecoveryTarget::Local),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/admission.rs",
+          "function": "closing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "move_bucket": {
+      "defect": "Allow the second transfer to replace the first destination.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/admission.rs",
+          "find": "RecoveryTarget::Bucket(_) => return None,",
+          "replace": "RecoveryTarget::Bucket(_) => (sends, RecoveryTarget::Bucket(bucket.to_owned())),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/admission.rs",
+          "function": "changed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "extra_answer": {
+      "defect": "Allow an unreserved answer to increment the revision.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/admission.rs",
+          "find": "Change::Answer => (sends.checked_sub(1)?, target),",
+          "replace": "Change::Answer => (sends.saturating_sub(1), target),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/admission.rs",
+          "function": "changed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "malformed": {
+      "defect": "Accept an open record with more outstanding answers than available revisions.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/admission.rs",
+          "find": " || *sends > u64::MAX - *revision",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/admission.rs",
+          "function": "well_formed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unearned_target": {
+      "defect": "Permit a transfer record without a revision for its installation.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/admission.rs",
+          "find": "=> sends < revision && !name.is_empty(),",
+          "replace": "=> !name.is_empty(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/admission.rs",
+          "function": "well_formed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

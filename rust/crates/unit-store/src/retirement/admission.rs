@@ -1,15 +1,19 @@
 //! The permanent register of one physical name. The provider owns the
 //! compare-and-swap. This module selects the state to install.
+#![allow(unexpected_cfgs)]
 
-#[derive(serde::Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[cfg_attr(not(verus_keep_ghost), derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(not(verus_keep_ghost), serde(deny_unknown_fields))]
 pub(super) enum RecoveryTarget {
     Local,
     Bucket(String),
 }
 
-#[derive(serde::Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
+#[cfg_attr(not(verus_keep_ghost), derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(not(verus_keep_ghost), serde(deny_unknown_fields))]
 pub(super) enum Admission {
     Open { revision: u64, sends: u64, target: RecoveryTarget },
     Closed { target: RecoveryTarget },
@@ -25,15 +29,107 @@ pub(super) enum Closing {
     Compare(RecoveryTarget),
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+    impl RecoveryTarget {
+        pub(super) open spec fn installed(&self) -> bool {
+            match *self {
+                Self::Local => true,
+                Self::Bucket(name) => name@.len() > 0,
+            }
+        }
+    }
+
+    impl Admission {
+        pub(super) open spec fn valid(&self) -> bool {
+            match *self {
+                Self::Open { revision, sends, target } =>
+                    sends <= revision && revision as int + sends <= u64::MAX &&
+                    target.installed() && (target is Bucket ==> sends < revision),
+                Self::Closed { target } => target.installed(),
+                Self::Settled => true,
+            }
+        }
+
+        // Every definite answer has one reserved revision. A new send
+        // needs a revision now and another for its possible answer.
+        pub(super) open spec fn permits(&self, change: Change<'_>) -> bool {
+            match *self {
+                Self::Open { revision, sends, target } => {
+                    let spent = revision as int + sends;
+                    match change {
+                        Change::Admit => spent < u64::MAX,
+                        Change::Send => spent + 2 <= u64::MAX,
+                        Change::Answer => sends > 0,
+                        Change::Ship(bucket) => spent < u64::MAX && bucket@.len() > 0 &&
+                            match target {
+                                RecoveryTarget::Local => true,
+                                RecoveryTarget::Bucket(name) => name@ == bucket@,
+                            },
+                    }
+                },
+                _ => false,
+            }
+        }
+
+        pub(super) open spec fn applied(&self, change: Change<'_>, out: Self) -> bool {
+            match (*self, out) {
+                (Self::Open { revision, sends, target },
+                 Self::Open { revision: r, sends: n, target: t }) =>
+                    r as int == revision as int + 1 &&
+                    match change {
+                        Change::Admit => n == sends && t == target,
+                        Change::Send => n as int == sends as int + 1 && t == target,
+                        Change::Answer => n as int + 1 == sends && t == target,
+                        Change::Ship(bucket) => n == sends &&
+                            (t matches RecoveryTarget::Bucket(name) && name@ == bucket@),
+                    },
+                _ => false,
+            }
+        }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Admission {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out == (Self::Open { revision: 0, sends: 0, target: RecoveryTarget::Local }), out.valid(),
+    ))]
     pub(super) fn initial() -> Self {
         Self::Open { revision: 0, sends: 0, target: RecoveryTarget::Local }
     }
 
+    /// Check the persisted counter budget and the target's provenance
+    /// before the record can authorize any operation.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.valid(),))]
+    pub(super) fn well_formed(&self) -> bool {
+        match self {
+            Self::Open { revision, sends, target } => {
+                if sends > revision || *sends > u64::MAX - *revision { return false; }
+                match target {
+                    RecoveryTarget::Local => true,
+                    RecoveryTarget::Bucket(name) => sends < revision && !name.is_empty(),
+                }
+            }
+            Self::Closed { target: RecoveryTarget::Bucket(name) } => !name.is_empty(),
+            Self::Closed { target: RecoveryTarget::Local } | Self::Settled => true,
+        }
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out == (*self matches Self::Open { sends, .. } && sends > 0),
+    ))]
     pub(super) fn pending(&self) -> bool {
         matches!(self, Self::Open { sends, .. } if *sends != 0)
     }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures match self {
+            Self::Open { sends, target, .. } =>
+                out == if sends == 0 { Closing::Compare(target) } else { Closing::Pending },
+            _ => out == Closing::AlreadyClosed,
+        },
+    ))]
     pub(super) fn closing(self) -> Closing {
         match self {
             Self::Closed { .. } | Self::Settled => Closing::AlreadyClosed,
@@ -42,18 +138,29 @@ impl Admission {
         }
     }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires self.valid(),
+        ensures
+            out.is_some() == self.permits(change),
+            out matches Some(next) ==> next.valid() && self.applied(change, next),
+    ))]
     pub(super) fn changed(self, change: Change<'_>) -> Option<Self> {
         let Self::Open { revision, sends, target } = self else { return None };
+        let revision = revision.checked_add(1)?;
         let (sends, target) = match change {
             Change::Admit => (sends, target),
             Change::Send => (sends.checked_add(1)?, target),
             Change::Answer => (sends.checked_sub(1)?, target),
-            Change::Ship(bucket) => match target {
-                RecoveryTarget::Local => (sends, RecoveryTarget::Bucket(bucket.to_owned())),
-                RecoveryTarget::Bucket(name) if name.as_str() == bucket => (sends, RecoveryTarget::Bucket(name)),
-                RecoveryTarget::Bucket(_) => return None,
-            },
+            Change::Ship(bucket) => {
+                if bucket.is_empty() { return None; }
+                match target {
+                    RecoveryTarget::Local => (sends, RecoveryTarget::Bucket(bucket.to_owned())),
+                    RecoveryTarget::Bucket(name) if name.as_str() == bucket => (sends, RecoveryTarget::Bucket(name)),
+                    RecoveryTarget::Bucket(_) => return None,
+                }
+            }
         };
-        Some(Self::Open { revision: revision.checked_add(1)?, sends, target })
+        if sends > u64::MAX - revision { return None; }
+        Some(Self::Open { revision, sends, target })
     }
 }

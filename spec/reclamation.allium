@@ -735,6 +735,13 @@ rule CollectUnreachableObjects {
     -- Every admitted change of an existing open register advances its revision, including a retry of the same name.
     -- The first admission creates revision one, while a probe of an absent name installs revision zero before reading holds.
     -- Each sealed write charges a send before provider mutation and releases it only on a definite answer for that send.
+    -- Revision and outstanding sends are 64-bit natural numbers.
+    -- The sum of both is at most 2^64 minus one, so each outstanding send has one reserved answer revision.
+    -- A new send requires two free revisions, and admission or transfer requires one.
+    -- An answer to a pending send always fits, even when no new send can.
+    -- An open record needs at least one revision per outstanding send and one additional revision for a selected recovery bucket.
+    -- A selected bucket must be nonempty and cannot change.
+    -- Reading an impossible counter pair or recovery target refuses before using that record for admission, transfer or retirement.
     -- An unknown or interrupted send remains outstanding across process loss, including after another upload observes matching content.
     -- Without terminal provider evidence such a debt can block physical retirement indefinitely.
     -- Collection observes the revision before refreshing claims and reach, then conditionally closes that revision only with no outstanding sends.

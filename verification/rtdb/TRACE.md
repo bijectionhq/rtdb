@@ -1357,6 +1357,18 @@ In reverse, the rank bounds the depth of expansion.
 The visit bound measures the full worklist here.
 Early exhaustion may stop candidate subtraction sooner, and a cached visit can avoid I/O.
 
+The [physical admission proof](../verus/physical_admission/proof.rs) follows the [register transition](../../rust/crates/unit-store/src/retirement/admission.rs) before creating or retiring one name.
+`changed` admits a send exactly when two positions fit beyond the revision and its existing debt.
+Each successful change strictly advances the revision.
+A transfer requires an unassigned or identical nonempty recovery bucket.
+`closing` defers every pending send and returns the selected target only on a quiescent open record.
+`drain` consumes all definite replies without another admission, preserving the sum of revision and debt.
+`last_reply` excludes every other change while the final revision is reserved.
+`retries` proves that any number of successful retries with their own replies preserves the earlier outstanding debt, subject to available space.
+`selected_bucket` rules out a different transfer destination and admission after closure.
+The caller must validate the decoded state, bind the register to the correct physical key, use its sampled tag, and discharge only the matching send on a definite reply.
+Serialization, conditional storage, the provider verdict and asynchronous execution remain outside the checked transition.
+
 The [page worklist](../../rust/crates/fold-persisted/src/catalog/pages/walk.rs) supplies the publication edge sequence and the tasks for a root walk.
 [Schedule correspondence](../verus/page_reach/schedule.rs) runs both projections on the same dependency record.
 A full walk schedules every direct child and no other reference, preserving the total number of slots.

@@ -1030,6 +1030,12 @@ verification/verus/reclaim_kernel/trie_removal_receipt_laws.rs	-	verus	retire	r-
 verification/verus/reclaim_kernel/trie_removal_receipt_laws.rs	reclaim_kernel	verus	retire	r-w3-reclaim	classic replication boundary replaced by Multi recovery bindings in P25	design	retired
 verification/verus/reclaim_kernel/trie_retirement_intent_laws.rs	-	verus	retire	r-w3-reclaim	input deleted at 111ca4971e; was: P25 retained source binding after classic replication removal	design	retired
 verification/verus/reclaim_kernel/trie_retirement_intent_laws.rs	reclaim_kernel	verus	retire	r-w3-reclaim	input deleted at 111ca4971e; was: P25 retained source binding after classic replication removal	design	retired
+verification/verus/physical_admission/proof.rs	-	verus	keep	r-w3-reclaim	Finite physical admission, unresolved sends, conditional close and transfer custody	design	active
+verification/verus/physical_admission/proof.rs	physical_admission	verus	keep	r-w3-reclaim	Exact revision capacity, debt conservation across retries and selected bucket retention	design	active
+rust/crates/unit-store/src/retirement/admission.rs	physical_admission	verus	keep	r-w3-reclaim	Checked admission arithmetic, recovery target selection and closure disposition	design	active
+rust/crates/unit-store/src/retirement.rs	physical_admission	verus	keep	r-w3-reclaim	Persisted state validation and sampled conditional replacement	design	active
+rust/crates/unit-store/src/unit_store.rs	physical_admission	verus	keep	r-w3-reclaim	Sealed and unsealed object creation callers	design	active
+rust/crates/erasure/src/passes/collection.rs	physical_admission	verus	keep	r-w3-reclaim	Physical probe before reach and claim checks	design	active
 verification/verus/page_reach/proof.rs	-	verus	keep	r-w3-reclaim	Complete catalog sweep, early termination and failure	design	active
 verification/verus/page_reach/proof.rs	page_reach	verus	keep	r-w3-reclaim	Produce exactly the distinct candidates outside the claim ledger and successful page walk	design	active
 verification/verus/page_reach/schedule.rs	-	verus	keep	r-w3-reclaim	Catalog direct dependencies, order and descendant roles	design	active

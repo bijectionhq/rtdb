@@ -166,7 +166,8 @@ impl Admission {
 
     async fn read(store: &UnitStore, key: &ObjectKey) -> StorageResult<Option<(Self, Tag)>> {
         let Some((bytes, tag)) = store.get_tagged(key).await? else { return Ok(None); };
-        let state = serde_json::from_slice(&bytes).map_err(|_| Error::ConflictingObject(key.to_string()))?;
+        let state: Self = serde_json::from_slice(&bytes).map_err(|_| Error::ConflictingObject(key.to_string()))?;
+        if !state.well_formed() { return Err(Error::ConflictingObject(key.to_string())); }
         Ok(Some((state, tag)))
     }
 }
@@ -365,6 +366,53 @@ mod tests {
     use super::*;
     use crate::ephemeral::{WitnessChange, WitnessFence};
     use rtdb_blob::{BlobStore as _, StorageRoot, memory::MemoryBlobStore};
+
+    #[tokio::test]
+    async fn the_last_revision_stays_available_for_the_pending_reply() {
+        let leaf = MemoryBlobStore::content_tagged("last-reply");
+        let store = crate::memory::units_of(&leaf, rtdb_keys::memory::boot_clock_keyrings());
+        let object = ObjectKey::new("catalog/last").unwrap();
+        let key = admission_key(&object).unwrap();
+        let before = Admission::Open { revision: u64::MAX - 2, sends: 0, target: RecoveryTarget::Local };
+        let bytes = before.encode(&key).unwrap();
+        assert!(matches!(store.admission_mount().create(&key, bytes).await.unwrap(), CreateOutcome::Created(_)));
+
+        let stale = RetirementProbe::begin(&store, &object).await.unwrap();
+        let send = store.begin_create(&object).await.unwrap();
+        let active = RetirementProbe::begin(&store, &object).await.unwrap();
+        assert!(active.has_pending_send());
+        assert!(!active.close(&store).await.unwrap());
+        assert!(store.begin_create(&object).await.is_err());
+        assert!(store.admit_object(&object).await.is_err());
+        assert!(store.register_transfer(&object, "other").await.is_err());
+        send.answer(None).await.unwrap();
+        assert!(matches!(
+            Admission::read(&store, &key).await.unwrap(),
+            Some((Admission::Open { revision: u64::MAX, sends: 0, .. }, _))
+        ));
+        assert!(!stale.close(&store).await.unwrap());
+        assert!(store.begin_create(&object).await.is_err());
+        assert!(RetirementProbe::begin(&store, &object).await.unwrap().close(&store).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn malformed_admission_counters_and_destinations_cannot_authorize_retirement() {
+        let leaf = MemoryBlobStore::content_tagged("invalid-admission");
+        let store = crate::memory::units_of(&leaf, rtdb_keys::memory::boot_clock_keyrings());
+        for (index, invalid) in [
+            Admission::Open { revision: 0, sends: 1, target: RecoveryTarget::Local },
+            Admission::Open { revision: u64::MAX, sends: 1, target: RecoveryTarget::Local },
+            Admission::Open { revision: 1, sends: 1, target: RecoveryTarget::Bucket("other".to_owned()) },
+            Admission::Closed { target: RecoveryTarget::Bucket(String::new()) },
+        ].into_iter().enumerate() {
+            let object = ObjectKey::new(format!("catalog/invalid-{index}")).unwrap();
+            let key = admission_key(&object).unwrap();
+            let bytes = invalid.encode(&key).unwrap();
+            assert!(matches!(store.admission_mount().create(&key, bytes).await.unwrap(), CreateOutcome::Created(_)));
+            assert!(matches!(RetirementProbe::begin(&store, &object).await, Err(Error::ConflictingObject(_))));
+            assert!(matches!(store.admit_object(&object).await, Err(Error::ConflictingObject(_))));
+        }
+    }
 
     #[tokio::test]
     async fn lost_erase_reply_keeps_both_fences_across_reopen() {
