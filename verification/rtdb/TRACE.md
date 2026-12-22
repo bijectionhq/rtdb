@@ -1696,7 +1696,9 @@ The [object path operations](../../rust/crates/blob/src/key/path.rs) validate ca
 An exposed private first component still refuses.
 The [mounted address proof](../verus/page_reach/mounted.rs) derives path validity of every catalog child, top, census snapshot and directory from their physical spellings.
 `leaf`, `named` and `scope` feed the generated strings into production validation for arbitrary name suffix bytes.
-`under` and `disjoint` give the checked left inverse and injectivity at each directory.
+`under` gives the checked left inverse at each directory.
+`physical` and `coordinate` show that two successfully qualified keys under one storage root agree exactly when both family space and relative key agree.
+`matched` derives root agreement from equal mount bytes in any one space, implying equal physical addresses and identical capacity refusals in every other space.
 `reproject` qualifies any catalog descendant under the admission directory and the provider mount, qualifies the listing prefix, strips both components and checks logical containment.
 `mounted` feeds the recovered child bytes to `observe` before issuing a fresh number.
 `opaque_record` proves that tops and census snapshots add one retry allowance up to saturation and leave the child cursor unchanged.
@@ -1709,7 +1711,7 @@ Both are durable collection registers inside the raw mutation guard.
 The same strict path predicate checks the guard, listing scope and prefix removal.
 `permanent::project` admits precisely the in-scope logical names requiring closure, preserving every unknown logical name for the caller's separate family error.
 The projection excludes a reserved private prefix even if stripping the register directory exposes it.
-The write and listing mounts must agree, and the mount length plus 118 bytes for a child, 173 for a census snapshot or 183 for a top must fit the addressable string budget.
+The write and listing storage roots must agree, and the qualified register mount length plus 118 bytes for a child, 173 for a census snapshot or 183 for a top must fit the addressable string budget.
 `flat` also covers an optional provider base outside those prefixes.
 With one, its length and one extra separator must fit as well.
 The production `listing` and `listed` methods round-trip the qualified row inside the requested directory before stripping begins.

@@ -123,7 +123,6 @@
     "proof::path::ObjectKey::joined": "rust/crates/blob/src/key/path.rs",
     "proof::path::ObjectKey::strip_prefix": "rust/crates/blob/src/key/path.rs",
     "proof::mounted::under": "verification/verus/page_reach/mounted.rs",
-    "proof::mounted::disjoint": "verification/verus/page_reach/mounted.rs",
     "proof::mounted::hex_component": "verification/verus/page_reach/mounted.rs",
     "proof::mounted::spelling": "verification/verus/page_reach/mounted.rs",
     "proof::mounted::mounted": "verification/verus/page_reach/mounted.rs",
@@ -192,7 +191,10 @@
     "proof::readback::top": "rust/crates/fold-persisted/src/catalog/readback.rs",
     "proof::space::FamilySpace::spelling": "rust/crates/blob/src/key/space.rs",
     "proof::space::FamilySpace::prefix": "rust/crates/blob/src/key/space.rs",
-    "proof::space::FamilySpace::mounted": "rust/crates/blob/src/key/space.rs"
+    "proof::space::FamilySpace::mounted": "rust/crates/blob/src/key/space.rs",
+    "proof::mounted::physical": "verification/verus/page_reach/mounted.rs",
+    "proof::mounted::coordinate": "verification/verus/page_reach/mounted.rs",
+    "proof::mounted::matched": "verification/verus/page_reach/mounted.rs"
   },
   "controls": {
     "aliased_space": {

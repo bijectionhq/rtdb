@@ -41,7 +41,9 @@ pub(super) fn entry(root: &ObjectKey, page: &ObjectKey) -> (out: ObjectKey)
     requires
         root.raw() == ADMISSION.spec_bytes() || root.raw() == FLOOR.spec_bytes(),
         root.raw().len() + page.raw().len() + 1 <= isize::MAX,
-    ensures out.raw() == root.raw().push(47u8) + page.raw(),
+    ensures
+        out.raw() == root.raw().push(47u8) + page.raw(),
+        KeyFamily::family(out.raw()) == Some(KeyFamily::CollectionOfNames),
 {
     let key = root.joined(page).unwrap();
     proof {

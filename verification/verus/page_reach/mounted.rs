@@ -1,9 +1,9 @@
 //! Catalog reservations through the storage root and the
-//! permanent admission directory. The caller supplies the same mount
+//! permanent admission directory. The caller supplies the same root
 //! on publication and listing. The encoder supplies the exact text.
 
 use crate::{
-    address, fixed, path::{self, ObjectKey}, permanent, readback, register, routing,
+    address, fixed, path::{self, ObjectKey}, permanent, readback, register, routing, FamilySpace,
 };
 use vstd::{prelude::*, utf8};
 
@@ -28,15 +28,62 @@ fn under(dir: &ObjectKey, page: &ObjectKey) -> (out: Option<ObjectKey>)
     Some(key)
 }
 
-// Distinct logical keys cannot share a register in the same directory.
-fn disjoint(root: &ObjectKey, left: &ObjectKey, right: &ObjectKey)
-    requires left.raw() != right.raw(),
+// A provider coordinate is exact: neither the space nor the relative
+// key can be changed without changing the address under the same root.
+fn physical(storage: Option<&ObjectKey>, space: FamilySpace, key: &ObjectKey)
+    -> (out: Option<ObjectKey>)
+    ensures
+        out.is_some() == (space.directory(storage).len() + 1 + key.raw().len() <= isize::MAX),
+        out matches Some(q) ==> q.raw() == space.directory(storage).push(47u8) + key.raw(),
 {
-    if let Some(first) = under(root, left) {
-        if let Some(second) = under(root, right) {
-            assert(first.raw().skip(root.raw().len() as int + 1) =~= left.raw());
-            assert(second.raw().skip(root.raw().len() as int + 1) =~= right.raw());
-            assert(first.raw() != second.raw());
+    let prefix = space.mounted(storage)?;
+    under(&prefix, key)
+}
+
+fn coordinate(
+    storage: Option<&ObjectKey>, a: FamilySpace, b: FamilySpace, left: &ObjectKey, right: &ObjectKey,
+) {
+    if let Some(first) = physical(storage, a, left) {
+        if let Some(second) = physical(storage, b, right) {
+            proof {
+                a.spelling();
+                b.spelling();
+                let n = match storage { Some(root) => root.raw().len() as int + 1, None => 0int };
+                assert(first.raw()[n] == a.label()[0] && second.raw()[n] == b.label()[0]);
+                assert(first.raw().skip(a.directory(storage).len() as int + 1) =~= left.raw());
+                assert(second.raw().skip(b.directory(storage).len() as int + 1) =~= right.raw());
+            }
+            assert((first.raw() == second.raw()) == (a == b && left.raw() == right.raw()));
+        }
+    }
+}
+
+// Retirement samples a single mount when it checks custody. At a fixed
+// space that comparison recovers the complete storage root, so it also
+// fixes every other space used by the same provider open.
+fn matched(
+    a: Option<&ObjectKey>, b: Option<&ObjectKey>, sample: FamilySpace,
+    other: FamilySpace, key: &ObjectKey,
+) {
+    if let Some(first) = sample.mounted(a) {
+        if let Some(second) = sample.mounted(b) {
+            let yes = first.as_str().as_bytes() == second.as_str().as_bytes();
+            proof {
+                if yes { assert(first.raw() =~= second.raw()); }
+                if let Some(left) = a {
+                    if let Some(right) = b {
+                        assert(first.raw().take(left.raw().len() as int) =~= left.raw());
+                        assert(second.raw().take(right.raw().len() as int) =~= right.raw());
+                        assert(yes == (left.raw() == right.raw()));
+                    } else { assert(!yes); }
+                } else { assert(yes == b.is_none()); }
+            }
+            if yes {
+                let left = physical(a, other, key);
+                let right = physical(b, other, key);
+                assert(left.is_some() == right.is_some());
+                assert(left.is_some() ==> left.unwrap().raw() == right.unwrap().raw());
+            }
         }
     }
 }
@@ -210,13 +257,13 @@ fn named(space: &[u8; 32], opaque: &[u8; 32], top: Option<u64>) -> (out: ObjectK
 // Round-trip any catalog descendant through the permanent physical register.
 // The fit bound accounts for both separators and the 27-byte admission root.
 fn reproject(
-    provider: Option<&ObjectKey>, mount: &ObjectKey, dir: &ObjectKey, page: &ObjectKey,
+    provider: Option<&ObjectKey>, storage: Option<&ObjectKey>, dir: &ObjectKey, page: &ObjectKey,
 ) -> (out: ObjectKey)
     requires
         dir.raw().len() == 72, dir.raw().take(8) == routing::catalog().push(47u8),
         path::child(dir.raw(), page.raw()),
-        mount.raw().len() + 29 + page.raw().len() <= isize::MAX,
-        provider matches Some(root) ==> root.raw().len() + mount.raw().len() + 30 + page.raw().len() <= isize::MAX,
+        FamilySpace::Register.directory(storage).len() + 29 + page.raw().len() <= isize::MAX,
+        provider matches Some(root) ==> root.raw().len() + FamilySpace::Register.directory(storage).len() + 30 + page.raw().len() <= isize::MAX,
     ensures out.raw() == page.raw(),
 {
     let given = page.as_str().as_bytes();
@@ -226,26 +273,30 @@ fn reproject(
     register::catalog(page);
     let root = register::admission();
     let record = register::entry(&root, page);
-    let physical = under(mount, &record).unwrap();
+    let family = routing::route(record.as_str().as_bytes()).unwrap();
+    let space = family.space();
+    assert(space is Register);
+    let block = physical(storage, space, &record).unwrap();
     let query = register::entry(&root, dir);
-    let scope = under(mount, &query).unwrap();
+    let mount = FamilySpace::Register.mounted(storage).unwrap();
+    let scope = under(&mount, &query).unwrap();
     proof {
-        assert(physical.raw() =~= scope.raw().push(47u8) + page.raw().skip(73));
-        assert(physical.raw().take(scope.raw().len() as int) =~= scope.raw());
-        assert(physical.raw()[scope.raw().len() as int] == 47);
+        assert(block.raw() =~= scope.raw().push(47u8) + page.raw().skip(73));
+        assert(block.raw().take(scope.raw().len() as int) =~= scope.raw());
+        assert(block.raw()[scope.raw().len() as int] == 47);
     }
-    let in_scope = physical.is_under(&scope);
+    let in_scope = block.is_under(&scope);
     assert(in_scope);
-    let returned = flat(provider, scope, &physical);
+    let returned = flat(provider, scope, &block);
 
     let _ = record.as_str();
     proof {
         let n = mount.raw().len() as int;
-        assert(physical.raw().take(n) =~= mount.raw());
-        assert(physical.raw()[n] == 47);
-        assert(physical.raw().skip(n + 1) =~= record.raw());
+        assert(block.raw().take(n) =~= mount.raw());
+        assert(block.raw()[n] == 47);
+        assert(block.raw().skip(n + 1) =~= record.raw());
     }
-    let row = returned.strip_prefix(mount).unwrap();
+    let row = returned.strip_prefix(&mount).unwrap();
     proof {
         assert(row.raw() =~= record.raw());
         let n = root.raw().len() as int;
@@ -263,18 +314,18 @@ fn reproject(
 // A top or census record pays one row of retry allowance but never raises
 // the child cursor, even when its digest or sequence spells another number.
 fn opaque_record(
-    provider: Option<&ObjectKey>, mount: &ObjectKey, space: &[u8; 32],
+    provider: Option<&ObjectKey>, storage: Option<&ObjectKey>, space: &[u8; 32],
     opaque: &[u8; 32], top: Option<u64>, base: u64, credits: u64,
 )
     requires
-        mount.raw().len() + (if top.is_some() { 183nat } else { 173nat }) <= isize::MAX,
-        provider matches Some(root) ==> root.raw().len() + mount.raw().len()
+        FamilySpace::Register.directory(storage).len() + (if top.is_some() { 183nat } else { 173nat }) <= isize::MAX,
+        provider matches Some(root) ==> root.raw().len() + FamilySpace::Register.directory(storage).len()
             + (if top.is_some() { 184nat } else { 174nat }) <= isize::MAX,
 {
     let dir = scope(space);
     let name = named(space, opaque, top);
     assert(dir.raw().take(8) =~= routing::catalog().push(47u8));
-    let listed = reproject(provider, mount, &dir, &name);
+    let listed = reproject(provider, storage, &dir, &name);
     let key = listed.as_str().as_bytes();
     let state = address::reservation(dir.as_str().as_bytes(), key, (base, credits));
     proof {
@@ -293,13 +344,13 @@ fn opaque_record(
 // reflected in the projected destination cursor. Neither a body nor
 // a surviving unit object is needed for this reservation.
 fn mounted(
-    provider: Option<&ObjectKey>, mount: &ObjectKey, space: &[u8; 32], seq: u64,
+    provider: Option<&ObjectKey>, storage: Option<&ObjectKey>, space: &[u8; 32], seq: u64,
     base: u64,
 )
     requires
         0x8000_0000_0000_0000u64 <= seq < 0xc000_0000_0000_0000u64,
-        mount.raw().len() + 118 <= isize::MAX,
-        provider matches Some(root) ==> root.raw().len() + mount.raw().len() + 119 <= isize::MAX,
+        FamilySpace::Register.directory(storage).len() + 118 <= isize::MAX,
+        provider matches Some(root) ==> root.raw().len() + FamilySpace::Register.directory(storage).len() + 119 <= isize::MAX,
         base <= 0x4000_0000_0000_0000u64,
 {
     let dir = scope(space);
@@ -307,7 +358,7 @@ fn mounted(
     assert(page.raw().take(72) =~= dir.raw());
     assert(page.raw()[72] == 47);
     assert(dir.raw().take(8) =~= routing::catalog().push(47u8));
-    let listed = reproject(provider, mount, &dir, &page);
+    let listed = reproject(provider, storage, &dir, &page);
     let mut next = address::observe(dir.as_str().as_bytes(), listed.as_str().as_bytes(), base);
     assert(0x8000_0000_0000_0000u64 + next as int > seq);
     if let Some(fresh) = readback::issue(&mut next) {
