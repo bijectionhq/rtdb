@@ -417,15 +417,51 @@ the record salt itself (`frame_header.rs` `restore_open_salt`, `restore_digest`;
 `fork_filter_digest`; `record_payload.rs` `RecordPayload::{restored_opening, fork_filter_opening}`,
 `RecordKeys::open_staged`). -/
 
-/-- The SHA-256 assumptions the hiding argument rests on, as premises: the tagged sub-salt and opening hashes are
-collision-free across their domains and inputs, and no sub-salt equals the record salt it is derived from. -/
-structure Separated (hashes : Hashes) : Prop where
+/-- The SHA-256 assumptions the hiding argument rests on (X-1), as premises about one run. `salted` and `opened`
+are the inputs that run hashed. Among them the tagged sub-salt and opening hashes have no collision, and no sub-salt
+equals the record salt it is derived from. Over all bodies the digest would have to embed unbounded byte strings in
+32 bytes, which no function does. -/
+structure Separated (hashes : Hashes) (salted : SaltDomain → Bytes32 → Prop)
+    (opened : OpeningDomain → Bytes32 → Bytes → Prop) : Prop where
   subSalt_injective : ∀ (domain other : SaltDomain) (salt salt' : Bytes32),
+    salted domain salt → salted other salt' →
     hashes.subSalt domain salt = hashes.subSalt other salt' → domain = other ∧ salt = salt'
   domainDigest_injective : ∀ (domain other : OpeningDomain) (salt salt' : Bytes32) (body body' : Bytes),
+    opened domain salt body → opened other salt' body' →
     hashes.domainDigest domain salt body = hashes.domainDigest other salt' body' →
       domain = other ∧ salt = salt' ∧ body = body'
-  subSalt_moves : ∀ (domain : SaltDomain) (salt : Bytes32), hashes.subSalt domain salt ≠ salt
+  subSalt_moves : ∀ (domain : SaltDomain) (salt : Bytes32), salted domain salt → hashes.subSalt domain salt ≠ salt
+
+variable {salted : SaltDomain → Bytes32 → Prop} {opened : OpeningDomain → Bytes32 → Bytes → Prop}
+
+private def word (n : Nat) : Bytes32 := ⟨List.replicate 32 (UInt8.ofNat n), by simp⟩
+
+/-- Witness: 32-byte digests meet the premise for a run that derives both sub-salts of one record and opens an empty
+body in each domain, under the record salt and under the filter sub-salt. -/
+theorem a_fixed_width_digest_separates_a_run : ∃ hashes : Hashes,
+    Separated hashes (fun _ salt => salt = word 0)
+      (fun _ salt body => body = [] ∧ (salt = word 0 ∨ salt = hashes.forkFilterSalt (word 0))) := by
+  refine ⟨{
+    hidingDigest := fun _ _ => []
+    recordLeaf := fun _ _ => []
+    commitment := fun _ => []
+    subSalt := fun domain _ => match domain with
+      | .restoreOpenSalt => word 1
+      | .forkFilterSalt => word 2
+    domainDigest := fun domain salt _ => match domain with
+      | .restoreOpen => word (3 + (salt.val.headD 0).toNat)
+      | .forkFilterV1 => word (6 + (salt.val.headD 0).toNat)
+      | .forkFilterV2 => word (9 + (salt.val.headD 0).toNat) }, ?_, ?_, ?_⟩
+  · rintro domain other _ _ rfl rfl same
+    cases domain <;> cases other <;> first
+      | exact ⟨rfl, rfl⟩
+      | exact absurd same (by decide)
+  · rintro domain other _ _ _ _ ⟨rfl, rfl | rfl⟩ ⟨rfl, rfl | rfl⟩ same <;>
+      cases domain <;> cases other <;> first
+        | exact ⟨rfl, rfl, rfl⟩
+        | exact absurd same (by decide)
+  · rintro domain _ rfl
+    cases domain <;> decide
 
 /-- A keyless restore opening: the sub-salt and the canonical control fields. -/
 structure RestoredOpening where
@@ -458,34 +494,38 @@ theorem the_birth_digest_verifies_the_opening_of_its_payload
   exact ite_eq_left ⟨rfl, rfl⟩
 
 theorem no_keyless_opening_carries_the_record_salt
-    {hashes : Hashes} (separated : Separated hashes) (payload : Payload) (canonical filter : Bytes)
-    (staged : StagedFilter) (plain : Bytes) :
+    {hashes : Hashes} (separated : Separated hashes salted opened) (payload : Payload) (canonical filter : Bytes)
+    (staged : StagedFilter) (plain : Bytes) (restored : salted .restoreOpenSalt payload.salt)
+    (filtered : salted .forkFilterSalt payload.salt) (birth : salted .forkFilterSalt staged.salt) :
     (restoredOpening hashes payload canonical).salt ≠ payload.salt ∧
       (forkFilterOpening hashes payload filter).salt ≠ payload.salt ∧
       (staged.opening hashes).salt ≠ (commitBirth staged plain).payload.salt :=
-  ⟨separated.subSalt_moves .restoreOpenSalt payload.salt,
-    separated.subSalt_moves .forkFilterSalt payload.salt,
-    separated.subSalt_moves .forkFilterSalt staged.salt⟩
+  ⟨separated.subSalt_moves .restoreOpenSalt payload.salt restored,
+    separated.subSalt_moves .forkFilterSalt payload.salt filtered,
+    separated.subSalt_moves .forkFilterSalt staged.salt birth⟩
 
 theorem restore_and_fork_filter_sub_salts_are_separated
-    {hashes : Hashes} (separated : Separated hashes) (salt salt' : Bytes32) :
+    {hashes : Hashes} (separated : Separated hashes salted opened) (salt salt' : Bytes32)
+    (restored : salted .restoreOpenSalt salt) (filtered : salted .forkFilterSalt salt') :
     hashes.restoreOpenSalt salt ≠ hashes.forkFilterSalt salt' := by
   intro same
-  have domains := (separated.subSalt_injective .restoreOpenSalt .forkFilterSalt salt salt' same).1
+  have domains := (separated.subSalt_injective .restoreOpenSalt .forkFilterSalt salt salt' restored filtered same).1
   cases domains
 
 theorem restore_and_fork_filter_digests_are_separated
-    {hashes : Hashes} (separated : Separated hashes) (saltR saltF : Bytes32) (canonical filter : Bytes) :
+    {hashes : Hashes} (separated : Separated hashes salted opened) (saltR saltF : Bytes32) (canonical filter : Bytes)
+    (restored : opened .restoreOpen saltR canonical) (filtered : opened .forkFilterV2 saltF filter) :
     hashes.restoreDigest saltR canonical ≠ hashes.forkFilterDigest saltF filter := by
   intro same
   have domains :=
-    (separated.domainDigest_injective .restoreOpen .forkFilterV2 saltR saltF canonical filter same).1
+    (separated.domainDigest_injective .restoreOpen .forkFilterV2 saltR saltF canonical filter restored filtered same).1
   cases domains
 
-/-- A birth whose digest is a `rtdb/fork-filter/v1\0` digest verifies no opening. -/
+/-- A birth whose digest is a `rtdb/fork-filter/v1\0` digest verifies no opening the run checks against it. -/
 theorem a_v1_filter_digest_verifies_no_opening
-    {hashes : Hashes} (separated : Separated hashes) (signedBirth : Bool) (birth : ForkBirth)
-    (opening : FilterOpening) (salt : Bytes32) (filter : Bytes)
+    {hashes : Hashes} (separated : Separated hashes salted opened) (signedBirth : Bool) (birth : ForkBirth)
+    (opening : FilterOpening) (salt : Bytes32) (filter : Bytes) (made : opened .forkFilterV1 salt filter)
+    (checked : opened .forkFilterV2 opening.salt opening.canonicalFilter)
     (v1 : birth.filterDigest = some (hashes.domainDigest .forkFilterV1 salt filter)) :
     verifyFilterOpening hashes signedBirth birth opening = none := by
   by_cases bound : signedBirth = true ∧
@@ -495,14 +535,17 @@ theorem a_v1_filter_digest_verifies_no_opening
     rw [v1] at digests
     have same := Option.some.inj digests
     have domains := (separated.domainDigest_injective .forkFilterV1 .forkFilterV2 salt opening.salt filter
-      opening.canonicalFilter same).1
+      opening.canonicalFilter made checked same).1
     cases domains
   · unfold verifyFilterOpening
     exact ite_eq_right bound
 
 /-- An opening built from the record salt itself verifies no birth digest made from its payload. -/
 theorem an_opening_with_the_record_salt_does_not_verify
-    {hashes : Hashes} (separated : Separated hashes) (cut : BirthCut) (payload : Payload) (filter : Bytes) :
+    {hashes : Hashes} (separated : Separated hashes salted opened) (cut : BirthCut) (payload : Payload) (filter : Bytes)
+    (derived : salted .forkFilterSalt payload.salt)
+    (made : opened .forkFilterV2 (hashes.forkFilterSalt payload.salt) filter)
+    (checked : opened .forkFilterV2 payload.salt filter) :
     verifyFilterOpening hashes true (birthWithFilter hashes cut payload (some filter))
       ⟨payload.salt, filter⟩ = none := by
   by_cases bound : true = true ∧ (birthWithFilter hashes cut payload (some filter)).filterDigest =
@@ -512,8 +555,8 @@ theorem an_opening_with_the_record_salt_does_not_verify
         some (hashes.forkFilterDigest payload.salt filter) := bound.2
     have same := Option.some.inj digests
     have salts := (separated.domainDigest_injective .forkFilterV2 .forkFilterV2
-      (hashes.forkFilterSalt payload.salt) payload.salt filter filter same).2.1
-    exact separated.subSalt_moves .forkFilterSalt payload.salt salts
+      (hashes.forkFilterSalt payload.salt) payload.salt filter filter made checked same).2.1
+    exact separated.subSalt_moves .forkFilterSalt payload.salt derived salts
   · unfold verifyFilterOpening
     exact ite_eq_right bound
 
@@ -827,15 +870,16 @@ theorem restored_chain_bytes (chain : List RestoredFields) :
 def restoreFieldsDigest (hashes : Hashes) (saltR : Bytes32) (fields : RestoredFields) : Bytes32 :=
   hashes.restoreDigest saltR (encodeCanonical fields)
 
-/-- Under the digest premise, equal valid openings bind the physical slot, both logical
+/-- Under the digest premise, equal valid openings the run hashed bind the physical slot, both logical
 versions, predecessor, data instant and commit instant. -/
 theorem a_verified_restore_opening_determines_its_fields
-    {hashes : Hashes} (separated : Separated hashes) {saltR saltR' : Bytes32}
-    {fields other : RestoredFields} (valid : fields.valid = true) (otherValid : other.valid = true)
+    {hashes : Hashes} (separated : Separated hashes salted opened) {saltR saltR' : Bytes32}
+    {fields other : RestoredFields} (made : opened .restoreOpen saltR (encodeCanonical fields))
+    (checked : opened .restoreOpen saltR' (encodeCanonical other)) (valid : fields.valid = true) (otherValid : other.valid = true)
     (same : restoreFieldsDigest hashes saltR fields = restoreFieldsDigest hashes saltR' other) :
     saltR = saltR' ∧ fields = other := by
   have parts := separated.domainDigest_injective .restoreOpen .restoreOpen saltR saltR'
-    (encodeCanonical fields) (encodeCanonical other) same
+    (encodeCanonical fields) (encodeCanonical other) made checked same
   exact ⟨parts.2.1, the_canonical_encoding_is_injective valid otherValid parts.2.2⟩
 
 /-- A scoped cut names its own instant. Only an unscoped cut consults the cap clock. -/
