@@ -1520,11 +1520,6 @@
         {
           "file": "rust/crates/tx/src/transact/recorded.rs",
           "function": "split",
-          "category": "assertion failed"
-        },
-        {
-          "file": "rust/crates/tx/src/transact/recorded.rs",
-          "function": "split",
           "category": "postcondition not satisfied"
         }
       ]
@@ -1539,11 +1534,6 @@
         }
       ],
       "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/recorded.rs",
-          "function": "split",
-          "category": "assertion failed"
-        },
         {
           "file": "rust/crates/tx/src/transact/recorded.rs",
           "function": "split",
