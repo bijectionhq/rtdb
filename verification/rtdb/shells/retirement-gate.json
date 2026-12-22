@@ -10,7 +10,6 @@
       ],
       "note": "REDESIGNED under Child-only units rev 2 \u00a72.4 and SHARD-v2 \u00a75. The required shells check the family scan, the placed POINT receiver, the witnessed birth bound and the durable retirement windows.",
       "require": {
-        "only the checked constructor can issue retirement authority": "^pub struct EnabledRetirement\\(Windows\\);$",
         "authorize checks readiness and refuses unless both producers are declared": "^impl EnabledRetirement \\{\\s*pub fn authorize\\(windows: Windows, producers: &BTreeSet<String>\\) -> Result<Self> \\{\\s*if !producers\\.contains\\(\\\"typed\\.family-subject-scan\\\"\\) \\|\\| !producers\\.contains\\(\\\"typed\\.unit-binding-adoption\\\"\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::FORMAT_UNSUPPORTED,\\s*\\\"[^\\\"\\n]+\\\"\\)\\);\\s*\\}\\s*Ok\\(Self\\(windows\\)\\)\\s*\\}",
         "only checked retirement authority can make an entry eligible to publish": "^pub fn retire_through\\(\\s*issuer: Uuid, position: u64, entry: &Entry, subjects: &ErasedSubjects, archive: Option<&ArchivedPurge>,\\s*enabled: EnabledRetirement, now: Witnessed, previous: Option<Retirement>,\\s*\\) -> Option<EligibleRetirement>"
       }

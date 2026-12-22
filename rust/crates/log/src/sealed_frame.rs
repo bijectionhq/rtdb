@@ -57,6 +57,13 @@ impl FrameProof {
     }
 }
 
+/// A signed witness beside the ordered paths that were checked against its commitment tree.
+///
+/// ```compile_fail,E0451
+/// fn paired(witness: rtdb_log::writer_seal::WriterSeal) {
+///     let frames = rtdb_log::sealed_frame::SealedFrames { witness, frames: Vec::new() };
+/// }
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SealedFrames {
     witness: WriterSeal,

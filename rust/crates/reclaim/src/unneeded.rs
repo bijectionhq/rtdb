@@ -13,6 +13,15 @@ use crate::kernel_step::{Removal, removal_step};
 use {crate::kernel_step::removal_of, vstd::prelude::*};
 
 /// Nobody can need `object`, which `database` retired or uploaded, by readings that all hold from `since`.
+///
+/// ```compile_fail,E0382
+/// fn twice(evidence: rtdb_reclaim::Unneeded) -> (rtdb_reclaim::Unneeded, rtdb_reclaim::Unneeded) { (evidence, evidence) }
+/// ```
+///
+/// ```compile_fail,E0599
+/// fn copied(evidence: rtdb_reclaim::Unneeded) -> rtdb_reclaim::Unneeded { evidence.clone() }
+/// ```
+#[must_use]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub struct Unneeded { database: DatabaseId, object: ObjectKey, since: ReadSince }
 
@@ -54,7 +63,6 @@ impl Unneeded {
     pub fn object(&self) -> &ObjectKey { &self.object }
 
     /// The same evidence once it also rests on a reading from `other`. The place only moves back.
-    #[must_use]
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out.of_database() == self.of_database(), out.of_object() == self.of_object(),
         out.holds_from().place() <= self.holds_from().place(), out.holds_from().place() <= other.place(),

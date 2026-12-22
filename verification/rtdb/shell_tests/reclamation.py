@@ -423,10 +423,6 @@ class ReclamationShellTests(ShellCase):
             ("the birth index is whole or refused", "let Some(next) = page.next else { return Ok(pages.finish(Some(&directory))?) };", "let Some(next) = page.next else { break };"),
         ):
             self.check_rejected_replacements("complete-listing", law, original, (mutant,))
-        self.check_forbidden_replacements(
-            "complete-listing", "the evidence of a deletion is not copied",
-            "derive(Debug, PartialEq, Eq))]\npub struct Unneeded", ("derive(Clone, Debug, PartialEq, Eq))]\npub struct Unneeded",),
-        )
         damaged = ("a root object that does not open is ranked at the bound of a later root that opens, and among a copy "
                    "of the listing")
         for original, mutant in (

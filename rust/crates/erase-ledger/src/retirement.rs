@@ -112,6 +112,10 @@ impl Windows {
 }
 
 /// Checked startup authority for both retirement setters.
+///
+/// ```compile_fail,E0616
+/// fn windows(enabled: rtdb_erase_ledger::retirement::EnabledRetirement) { let _ = enabled.0; }
+/// ```
 #[derive(Clone, Copy, Debug)]
 pub struct EnabledRetirement(Windows);
 

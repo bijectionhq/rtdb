@@ -378,7 +378,6 @@
       "paths": ["rust/crates/log/src/sealed_frame.rs"],
       "require": {
         "whole packets compare every opening with the shared commitment tree": "(?s)fn from_validated\\(.*?witness\\.seal != Some\\(seal\\) \\|\\| !genesis\\.well_formed_with_replication\\(replication\\)\\s+\\|\\| VerifiedSeal::verify\\(genesis, &seal\\)\\.is_err\\(\\) \\|\\| openings\\.len\\(\\) != batch\\.commits\\(\\)\\.len\\(\\).*?openings\\.into_iter\\(\\)\\.zip\\(batch\\.paths\\(\\)\\)\\.zip\\(batch\\.commits\\(\\)\\)\\.enumerate\\(\\).*?if path\\.index != index as u64 \\|\\| opening\\.header\\.segment\\(\\) != segment\\s*\\|\\| opening\\.batch_position\\(genesis, &seal, path\\.index\\)\\.is_none\\(\\) \\|\\| opening\\.commitment\\(\\)\\? != \\*commit\\s*\\{\\s*return Err\\(malformed\\(\\)\\);.*?if frames\\.len\\(\\) != batch\\.commits\\(\\)\\.len\\(\\) \\{ return Err\\(malformed\\(\\)\\); \\}",
-        "only the packet constructor can pair the signed witness with its ordered paths": "pub struct SealedFrames \\{\\s*witness: WriterSeal,\\s*frames: Vec<FrameProof>,\\s*\\}",
         "the archived point verifies its own indexed opening": "(?s)pub fn from_pack\\(.*?let batch = pack_batch\\(&witness, &openings\\)\\?;\\s+let path = batch\\.path\\(at\\)\\.ok_or_else\\(malformed\\)\\?;.*?FrameProof::new\\(openings\\.swap_remove\\(index\\), path, replication\\);\\s+frame\\.verify\\(&witness, at\\)\\?;"
       }
     },

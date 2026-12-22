@@ -50,9 +50,6 @@
       ],
       "require": {
         "the evidence of a deletion forms only where the kernel step deletes": "pub struct Unneeded \\{ database: DatabaseId, object: ObjectKey, since: ReadSince \\}[\\s\\S]*?pub\\(crate\\) fn decide<R>\\([\\s\\S]*?let step = removal_step\\(coverage_known, unsettled, reached, unrooted_tail, live_claim\\);\\s*if !matches!\\(step, Removal::Delete\\) \\{ return Err\\(step\\); \\}\\s*Ok\\(Self \\{ database, object, since \\}\\)"
-      },
-      "forbid": {
-        "the evidence of a deletion is not copied": "derive\\([^)]*\\b(?:Clone|Copy)\\b|impl (?:Clone|Copy) for"
       }
     },
     {

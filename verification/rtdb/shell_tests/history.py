@@ -3960,9 +3960,6 @@ class HistoryShellTests(ShellCase):
         producers = ('!producers.contains("typed.family-subject-scan") '
                      '|| !producers.contains("typed.unit-binding-adoption")')
         for law, original, mutants in (
-            ("only the checked constructor can issue retirement authority",
-             "pub struct EnabledRetirement(Windows);",
-             ("pub struct EnabledRetirement(pub Windows);",)),
             ("authorize checks readiness and refuses unless both producers are declared",
              f"if {producers} {{",
              ('if !producers.contains("typed.family-subject-scan") {',

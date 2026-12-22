@@ -5,7 +5,6 @@
         "rust/crates/trust/src/release.rs"
       ],
       "require": {
-        "an answer release keeps its windows private and Trust alone bounds one": "pub struct AnswerRelease \\{\\s*bounds: Vec<ReleaseWindow>,\\s*\\}[\\s\\S]+?pub\\(crate\\) fn bounded\\(window: ReleaseWindow\\) -> Self \\{",
         "a joint release keeps every window of both authorities": "pub fn and\\(mut self, other: Self\\) -> Self \\{\\s*self\\.bounds\\.extend\\(other\\.bounds\\);\\s*self\\s*\\}",
         "a relayed mint consumes the peer and ends at the carried keeper witness, its certificate credential on that witness or thirty seconds, on monotonic clocks only": "pub fn relayed\\([\\s\\S]*?peer: rtdb_identity::network_caps::RelayPeer, witness: &rtdb_value::relay::RelayWitness,[\\s\\S]*?anchor: &logkeeper_contract::effects::RelayAnchor, monotonic: &Arc<dyn Monotonic>,\\s*\\) -> Option<Self> \\{\\s*let \\(sampled, through_suspend, counted\\) = anchor\\.observe\\(monotonic\\)\\?;\\s*let allowance = rtdb_value::relay::release_allowance\\(witness, counted, peer\\.credential_fence_us\\(\\)\\)\\?\\s*\\.min\\(Duration::from_secs\\(30\\)\\);\\s*Some\\(Self::bounded\\(ReleaseWindow \\{ sampled, clock: SuspendSample::ThroughSuspend\\(through_suspend\\), allowance, relay_owner: Some\\(Arc::clone\\(monotonic\\)\\) \\}\\)\\)"
       }

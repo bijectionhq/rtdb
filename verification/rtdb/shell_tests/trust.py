@@ -1321,10 +1321,6 @@ class TrustShellTests(ShellCase):
 
     def test_exact_read_release_mutants(self):
         for law, original, mutant in (
-            ("an answer release keeps its windows private and Trust alone bounds one",
-             "pub(crate) fn bounded(window: ReleaseWindow) -> Self {", "pub fn bounded(window: ReleaseWindow) -> Self {"),
-            ("an answer release keeps its windows private and Trust alone bounds one",
-             "    bounds: Vec<ReleaseWindow>,\n}", "    pub bounds: Vec<ReleaseWindow>,\n}"),
             ("a joint release keeps every window of both authorities",
              "self.bounds.extend(other.bounds);", "drop(other);"),
             ("read release consumes the permit and requires the Read effect on the advanced chain",

@@ -11,6 +11,14 @@ use std::{sync::Arc, time::Duration};
 use logkeeper_contract::effects::{Monotonic, SuspendSample, Tick};
 
 /// The authority to put one answer page on a client transport, bounded by each window its authorities carry.
+///
+/// ```compile_fail,E0451
+/// let release = rtdb_trust::release::AnswerRelease { bounds: Vec::new() };
+/// ```
+///
+/// ```compile_fail,E0624
+/// fn mint(window: rtdb_trust::release::ReleaseWindow) { let _ = rtdb_trust::release::AnswerRelease::bounded(window); }
+/// ```
 #[must_use = "an answer release is consumed by the handoff it authorizes"]
 pub struct AnswerRelease {
     bounds: Vec<ReleaseWindow>,

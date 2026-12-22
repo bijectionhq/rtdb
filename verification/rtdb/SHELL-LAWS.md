@@ -52,6 +52,13 @@ Between `rtdb-log` and `rtdb-reclaim-ledger` the edge does not separate modules:
 | `nothing else makes a published checkpoint` | The fields of `PublishedCheckpoint` are private to `durable_roots/publication/published.rs`, which holds only its two reads of the root register and its accessors. |
 | `one comparison makes what continues a loss` | The fields of `Continued` are private to `cell/src/decide/continued.rs`, where `Continued::of` compares and makes. It is no longer `Clone`. |
 
+| Prior law of `complete-listing`, `retirement-gate`, `authz-read-release` and `seal-evidence` | What enforces it now |
+| --- | --- |
+| `the evidence of a deletion is not copied` | Two `compile_fail` doctests on `Unneeded`: it is moved once, and it has no `clone`. |
+| `only the checked constructor can issue retirement authority` | A `compile_fail` doctest that reads the private field of `EnabledRetirement`. |
+| `an answer release keeps its windows private and Trust alone bounds one` | Two `compile_fail` doctests on `AnswerRelease`: its field is private, and `bounded` cannot be called from another crate. |
+| `only the packet constructor can pair the signed witness with its ordered paths` | A `compile_fail` doctest that builds a `SealedFrames` literal. |
+
 ## Receipt rows after removal of placed handoff
 
 The former `retaining_places` filter was the only source of a missing receipt row or excluded deadline edits.
