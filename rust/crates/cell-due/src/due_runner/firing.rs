@@ -107,9 +107,8 @@ impl DueRunner {
                     let outcome = match result {
                         Ok(outcome) => outcome,
                         Err(error) if [rtdb_log::errors::MOVING, rtdb_log::errors::RESUMING].contains(&error.code) => FireOutcome::Deferred,
-                        Err(error) => FireOutcome::Failed {
-                            error: format!("{}: {}", error.code, error.message.as_deref().unwrap_or_default()),
-                        },
+                        // The reason is logged, so it names the code alone: a message can quote what the act read.
+                        Err(error) => FireOutcome::Failed { error: error.code.name.to_owned() },
                     };
                     return Some((outcome, held));
                 }
@@ -224,9 +223,9 @@ impl DueRunner {
                     self.failures.record(work.marker.kind, retried.failures);
                 }
                 if attempts >= self.config.max_attempts {
-                    tracing::warn!(key = %work.marker.key(), attempts, error = %error, "A due item escalated");
+                    tracing::warn!(key = %work.marker.key(), attempts, code = error.as_str(), "A due item escalated");
                 } else {
-                    tracing::debug!(key = %work.marker.key(), attempts, error = %error, "A due item backs off");
+                    tracing::debug!(key = %work.marker.key(), attempts, code = error.as_str(), "A due item backs off");
                 }
             }
         }

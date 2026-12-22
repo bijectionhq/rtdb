@@ -185,7 +185,7 @@ impl DerivedLane {
                     if pending.is_some() && first_error.is_none() {
                         first_error = Some(error);
                     } else if pending.is_none() {
-                        tracing::warn!(database = %self.database, error = %error, "Derived lane retirement failed");
+                        tracing::warn!(database = %self.database, code = %error.code.name, "Derived lane retirement failed");
                     }
                 }
                 let planned = plan_derived_jobs(&snapshot);

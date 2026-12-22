@@ -101,17 +101,15 @@ async fn flight_sql_query_spans_follow_the_session_application_name() {
     drop(client);
     running.stop().await;
     tracer.close();
-    let mut names = std::collections::BTreeMap::new();
+    let mut names: Vec<String> = Vec::new();
     while let Some(span) = receiver.next().await {
+        assert!(span.attributes().all(|(_, value)| !value.contains("BIGINT")), "a span names no statement text");
         if span.name == "rtdb.query" {
-            let attrs: std::collections::BTreeMap<_, _> = span.attributes().collect();
-            if let Some(text) = attrs.get("query.text") {
-                names.insert((*text).to_owned(), attrs["application.name"].to_owned());
-            }
+            names.extend(span.attributes().find_map(|(name, value)| (name == "application.name").then(|| value.to_owned())));
         }
     }
-    assert_eq!(names[default_query], "RTDB Flight SQL");
-    assert_eq!(names[named_query], "flight-importer");
+    names.dedup();
+    assert_eq!(names, ["RTDB Flight SQL", "flight-importer"]);
 }
 
 #[tokio::test]

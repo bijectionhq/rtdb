@@ -197,44 +197,37 @@ impl PreparedQuery {
     /// Opens referenced materializations before returning; ANALYZE consumes and closes the query first.
     /// Dropping this future releases partially opened cursors and their reservations.
     pub async fn execute(&self, context: Arc<QueryContext>, parameters: Vec<Value>) -> Result<QueryCursor> {
-        self.execute_with_text(context, parameters, None).await
-    }
-    pub async fn execute_with_text(&self, context: Arc<QueryContext>, parameters: Vec<Value>, text: Option<&str>) -> Result<QueryCursor> {
-        self.open(context, parameters, text, true).await
+        self.open(context, parameters, true).await
     }
     /// Opens the query with one output batch for each column batch where the whole plan runs a column at a time,
     /// keeping each column already in the result's layout rather than copying its cells; otherwise as `execute`.
     pub async fn execute_columns(&self, context: Arc<QueryContext>, parameters: Vec<Value>) -> Result<QueryCursor> {
-        self.execute_columns_with_text(context, parameters, None).await
+        self.open(context, parameters, false).await
     }
 
     /// Preserves the row client's batch boundaries while using Arrow operators for supported plans.
-    pub async fn execute_column_rows(&self, context: Arc<QueryContext>, parameters: Vec<Value>, text: Option<&str>) -> Result<QueryCursor> {
-        self.open(context, parameters, text, true).await
-    }
-
-    pub async fn execute_columns_with_text(&self, context: Arc<QueryContext>, parameters: Vec<Value>, text: Option<&str>) -> Result<QueryCursor> {
-        self.open(context, parameters, text, false).await
+    pub async fn execute_column_rows(&self, context: Arc<QueryContext>, parameters: Vec<Value>) -> Result<QueryCursor> {
+        self.open(context, parameters, true).await
     }
 
     /// Opens the query with one row of a bound Arrow batch.
-    pub async fn execute_arrow_columns(&self, context: Arc<QueryContext>, batch: FundedBatch, row: usize, types: &[LogicalType], text: Option<&str>) -> Result<QueryCursor> {
-        self.execute_arrow_columns_with_claim(context, batch, row, types, text, None).await
+    pub async fn execute_arrow_columns(&self, context: Arc<QueryContext>, batch: FundedBatch, row: usize, types: &[LogicalType]) -> Result<QueryCursor> {
+        self.execute_arrow_columns_with_claim(context, batch, row, types, None).await
     }
 
     pub async fn execute_arrow_columns_with_claim(&self, context: Arc<QueryContext>, batch: FundedBatch, row: usize, types: &[LogicalType],
-                                                  text: Option<&str>, claim: Option<&mut ClaimFootprint>) -> Result<QueryCursor> {
+                                                  claim: Option<&mut ClaimFootprint>) -> Result<QueryCursor> {
         let retention = Arc::clone(&context);
         let open = stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-            Box::pin(self.open_arrow(context, batch, row, types, text, false, claim))
+            Box::pin(self.open_arrow(context, batch, row, types, false, claim))
         });
         measured_open(retention, open).await
     }
 
-    pub async fn execute_arrow_column_rows(&self, context: Arc<QueryContext>, batch: FundedBatch, row: usize, types: &[LogicalType], text: Option<&str>) -> Result<QueryCursor> {
+    pub async fn execute_arrow_column_rows(&self, context: Arc<QueryContext>, batch: FundedBatch, row: usize, types: &[LogicalType]) -> Result<QueryCursor> {
         let retention = Arc::clone(&context);
         let open = stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-            Box::pin(self.open_arrow(context, batch, row, types, text, true, None))
+            Box::pin(self.open_arrow(context, batch, row, types, true, None))
         });
         measured_open(retention, open).await
     }
@@ -255,13 +248,13 @@ impl PreparedQuery {
 
     /// Opens a pure parameter projection using the bound arrays when their fields have the emitted layout.
     pub async fn execute_parameter_projection(
-        &self, context: Arc<QueryContext>, arguments: &FundedBatch, types: &[LogicalType], text: Option<&str>,
+        &self, context: Arc<QueryContext>, arguments: &FundedBatch, types: &[LogicalType],
     ) -> Result<Option<QueryCursor>> {
-        measured_open(Arc::clone(&context), Box::pin(async { self.open_parameter_projection(context, arguments, types, text) })).await
+        measured_open(Arc::clone(&context), Box::pin(async { self.open_parameter_projection(context, arguments, types) })).await
     }
 
     fn open_parameter_projection(
-        &self, context: Arc<QueryContext>, arguments: &FundedBatch, types: &[LogicalType], text: Option<&str>,
+        &self, context: Arc<QueryContext>, arguments: &FundedBatch, types: &[LogicalType],
     ) -> Result<Option<QueryCursor>> {
         let batch = arguments.as_record_batch();
         if batch.num_rows() == 0 || batch.num_columns() != types.len() || self.required_parameter_count != types.len()
@@ -314,7 +307,7 @@ impl PreparedQuery {
             columns.push(project_parameter_array(field, array, direct, arguments, page)?);
         }
         let projected = arrow.funded_batch_with_page_reservation(columns, 1, reservation, memory)?;
-        let query_span = crate::trace::QueryTrace::start(&context, text);
+        let query_span = crate::trace::QueryTrace::start(&context);
         let parent = query_span.as_ref().map(|span| span.context());
         let operator = operator.under_span(parent);
         let operator_trace = crate::trace::operator_trace(&self.physical, &operator);
@@ -325,15 +318,15 @@ impl PreparedQuery {
             sample, trace, query_span, plan_reservation: self._plan_reservation.clone() }))
     }
 
-    async fn open(&self, context: Arc<QueryContext>, parameters: Vec<Value>, text: Option<&str>, fill_row_batches: bool) -> Result<QueryCursor> {
+    async fn open(&self, context: Arc<QueryContext>, parameters: Vec<Value>, fill_row_batches: bool) -> Result<QueryCursor> {
         let retention = Arc::clone(&context);
         let open = stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-            Box::pin(self.open_retained(context, parameters, text, fill_row_batches))
+            Box::pin(self.open_retained(context, parameters, fill_row_batches))
         });
         measured_open(retention, open).await
     }
 
-    async fn open_retained(&self, context: Arc<QueryContext>, mut parameters: Vec<Value>, text: Option<&str>, fill_row_batches: bool) -> Result<QueryCursor> {
+    async fn open_retained(&self, context: Arc<QueryContext>, mut parameters: Vec<Value>, fill_row_batches: bool) -> Result<QueryCursor> {
         if parameters.len() < self.required_parameter_count { return Err(invalid(crate::errors::MISSING_PARAMETER, "Query has fewer parameters than its prepared plan")); }
         let deps = dependencies(self.relation());
         let context = context.open_statement(&deps).await?;
@@ -344,7 +337,7 @@ impl PreparedQuery {
         let temporary = context.memory.reserve(bound)?;
         let schema = self.emit_result_schema(context.binding(), &declared_value_types(&self.declared(parameters.len(), EmissionMode::ArrowFields)?, &parameters))?;
         parameters.iter_mut().try_for_each(rtdb_columnar::admit_execution_value)?;
-        self.open_bound(context, schema, text, fill_row_batches, move |memory| {
+        self.open_bound(context, schema, fill_row_batches, move |memory| {
             let types = declared_value_types(&self.declared(parameters.len(), EmissionMode::Execution)?, &parameters);
             let result = BoundParameters::new(parameters, types, memory);
             drop(temporary);
@@ -352,7 +345,7 @@ impl PreparedQuery {
         }).await
     }
 
-    async fn open_arrow(&self, context: Arc<QueryContext>, batch: FundedBatch, row: usize, types: &[LogicalType], text: Option<&str>,
+    async fn open_arrow(&self, context: Arc<QueryContext>, batch: FundedBatch, row: usize, types: &[LogicalType],
                         fill_row_batches: bool, claim: Option<&mut ClaimFootprint>) -> Result<QueryCursor> {
         if types.len() < self.required_parameter_count { return Err(invalid(crate::errors::MISSING_PARAMETER, "Query has fewer parameters than its prepared plan")); }
         let bound = types.iter().try_fold(self.allocation_bound()?, |bytes, ty| {
@@ -369,7 +362,7 @@ impl PreparedQuery {
         let schema = self.emit_result_schema(context.binding(), &declared_field_types(&self.declared(types.len(), EmissionMode::ArrowFields)?, types, EmissionMode::ArrowFields))?;
         drop(temporary);
         parameters.use_execution_budget(&context.memory);
-        self.open_bound(context, schema, text, fill_row_batches, |_| Ok(parameters)).await
+        self.open_bound(context, schema, fill_row_batches, |_| Ok(parameters)).await
     }
 
     fn declared(&self, width: usize, mode: EmissionMode) -> Result<Arc<[Option<LogicalType>]>> { self.compiled.declared(self.relation(), width, mode) }
@@ -389,10 +382,10 @@ impl PreparedQuery {
         Ok(())
     }
 
-    async fn open_bound(&self, context: Arc<QueryContext>, schema: Arc<RuntimeSchema>, text: Option<&str>, fill_row_batches: bool,
+    async fn open_bound(&self, context: Arc<QueryContext>, schema: Arc<RuntimeSchema>, fill_row_batches: bool,
         bind: impl FnOnce(&Arc<MemoryBudget>) -> Result<BoundParameters>) -> Result<QueryCursor> {
         let context = context.execution_child_with_memory(Arc::clone(&context.memory));
-        let query_span = crate::trace::QueryTrace::start(&context, text);
+        let query_span = crate::trace::QueryTrace::start(&context);
         let context = match &query_span {
             None if context.tracing.parent.is_none() => context,
             span => Arc::clone(&context).under_span(span.as_ref().map(|span| span.context())),

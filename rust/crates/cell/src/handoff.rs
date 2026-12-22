@@ -57,7 +57,7 @@ impl HandToSuccessor {
     pub async fn handed_off(&self, database: [u8; 16], version: u64, last_writer: KeyDigest) {
         let database = DatabaseId(database);
         if let Err(error) = self.seal_successor(database, version, last_writer).await {
-            tracing::warn!(code = %error.code, message = ?error.message, "A handoff's successor did not seal over it; the database wakes after q");
+            tracing::warn!(code = %error.code.name, "A handoff's successor did not seal over it; the database wakes after q");
         }
     }
 

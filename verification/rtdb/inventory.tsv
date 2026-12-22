@@ -484,6 +484,7 @@ verification/rtdb/shells/ordered-stage-time.json	-	shell	keep	r-w5-compaction	St
 verification/rtdb/shells/page-exclusion.json	-	shell	keep	r-w4-query	a page is skipped only when no row on it can satisfy the predicate, and an unknown bound excludes nothing [rtdb-format, rtdb-query-scan, rtdb-query-operators]	design	active
 verification/rtdb/shells/peer-io-lifetime.json	-	shell	keep	r-w6-tenure	Peer work stays within both the admitted tick and wall cutoff [rtdb-net]	design	active
 verification/rtdb/shells/persisted-carrier-freeze.json	-	shell	keep	r-w2-fold	A frozen Stage advances time without changing its logical root [rtdb-tx]	design	active
+verification/rtdb/shells/plaintext-egress.json	-	shell	keep	r-w3-reclaim	Logs, spans and panic output carry no text that can quote a row [rtdb-host, rtdb-writer, rtdb-cell, rtdb-pgwire, rtdb-query]	design	active
 verification/rtdb/shells/public-health.json	-	shell	keep	eg-multi-serve	The public health listener receives only its probe shutdown scope [rtdb-host]	design	active
 verification/rtdb/shells/reaction-debt.json	-	shell	keep	r-w6-tenure	Reaction debt is the exact projection of slots under one deadline root [rtdb-typed, rtdb-row-deadlines]	design	active
 verification/rtdb/shells/receipt-extension.json	-	shell	keep	r-w1-log-link	Retained Submit framing preserves exact receipt extension bytes [rtdb-tx]	design	active

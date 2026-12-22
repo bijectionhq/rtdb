@@ -296,7 +296,7 @@ impl WriterCore {
     /// returns the fault. The fault is sticky.
     fn fail_regressed(&mut self, error: Anomaly) -> Anomaly {
         tracing::error!(database = %self.options.database, code = %error.code.name,
-            "{}", error.message.as_deref().unwrap_or(""));
+            "The log no longer continues what this writer applied; the writer is withdrawn");
         self.seat.phase.fail(|prefix| Health::Regressed { error: error.clone(), prefix });
         self.clear_exact_mirror();
         error

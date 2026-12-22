@@ -137,6 +137,7 @@ async fn run_process(arguments: &Arguments, effects: rtdb_effects::Effects) -> R
     rtdb_host::process_runtime::harden_process_memory().map_err(|error| {
         Anomaly::from_code(errors::DRIVER, format!("Could not harden process memory: {error}"))
     })?;
+    rtdb_host::process_runtime::withhold_panic_values();
     let config = arguments.config()?;
     let ready = local_ready_file(arguments, &config)?;
     install_process_logging(&config)?;

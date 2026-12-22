@@ -409,8 +409,8 @@ impl Writes<'_> {
     /// does not finish leaves the writer recovering, or withdraws it, so background recovery and the next write retry it.
     pub(in crate::pipeline) async fn recover_after_failure(&mut self) {
         if let Err(error) = self.recover_writer().await {
-            tracing::warn!(database = %self.database.options.database, code = %error.code,
-                message = error.message.as_deref().unwrap_or(""), "Writer recovery after a failed write did not finish");
+            tracing::warn!(database = %self.database.options.database, code = %error.code.name,
+                "Writer recovery after a failed write did not finish");
         }
     }
 

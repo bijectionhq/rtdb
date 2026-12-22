@@ -94,18 +94,15 @@ async fn query_spans_follow_pgwire_application_name_across_entry_points() {
     running.stop().await;
     recorder.close();
 
-    let mut names = std::collections::BTreeMap::new();
+    let mut names: Vec<String> = Vec::new();
     while let Some(span) = receiver.next().await {
+        assert!(span.attributes().all(|(_, value)| !value.contains("app_probe")), "a span names no statement text");
         if span.name == "rtdb.query" {
-            let attrs: std::collections::BTreeMap<_, _> = span.attributes().collect();
-            if let (Some(text), Some(app)) = (attrs.get("query.text"), attrs.get("application.name")) {
-                names.insert((*text).to_owned(), (*app).to_owned());
-            }
+            names.extend(span.attributes().find_map(|(name, value)| (name == "application.name").then(|| value.to_owned())));
         }
     }
-    for (n, app) in [(101, "RTDB PGWire"), (102, "startup-app"), (103, "live-app"), (104, "live-app")] {
-        assert_eq!(names.get(&format!("SELECT {n} AS app_probe")).map(String::as_str), Some(app));
-    }
+    names.dedup();
+    assert_eq!(names, ["RTDB PGWire", "startup-app", "live-app"]);
 }
 
 #[tokio::test]

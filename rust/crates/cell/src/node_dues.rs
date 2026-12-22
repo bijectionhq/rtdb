@@ -472,8 +472,7 @@ impl PoolDueWork for NodePoolDueWork {
         if held_late.is_empty() {
             return Ok(FireOutcome::Done);
         }
-        let errors: Vec<_> = held_late.iter()
-            .map(|error| format!("{}: {}", error.code, error.message.as_deref().unwrap_or_default())).collect();
+        let errors: Vec<_> = held_late.iter().map(|error| error.code.name).collect();
         Ok(FireOutcome::Failed { error: errors.join("; ") })
     }
 
@@ -577,7 +576,7 @@ impl PoolDueWork for NodePoolDueWork {
                 return Err(visit.err().unwrap_or_else(staging_pending));
             }
             if let Err(error) = visit {
-                tracing::warn!(%child, %attempt, %error, "Fork settlement deferred after durable closure");
+                tracing::warn!(%child, %attempt, code = %error.code.name, "Fork settlement deferred after durable closure");
             }
             observed = settled;
         }

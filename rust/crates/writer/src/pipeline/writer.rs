@@ -2517,7 +2517,7 @@ impl DerivedClass {
         let publication = record.publication();
         if let Some(erase) = publication.absorbs_erase.filter(|_| !record.is_derived()) {
             let deadline = deadline_of(erase).unwrap_or_else(|error| {
-                tracing::error!(metric = "rtdb_erasure_deadline_unknown", erase = erase.0, %error,
+                tracing::error!(metric = "rtdb_erasure_deadline_unknown", erase = erase.0, code = %error.code.name,
                     "An erasure rewrite's deadline is unknown; it is admitted as due now");
                 Timestamp::MIN
             });

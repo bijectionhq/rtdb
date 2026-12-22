@@ -16,10 +16,10 @@ pub(crate) struct QueryTrace {
     spill: Arc<rtdb_query_operators::spill::SpillRegion>,
 }
 impl QueryTrace {
-    pub fn start(context: &Arc<QueryContext>, text: Option<&str>) -> Option<Self> {
+    /// A span names no statement text: its literals are row values, and an exported span outlives every erasure.
+    pub fn start(context: &Arc<QueryContext>) -> Option<Self> {
         let tracer = context.tracing.query_tracer()?;
         let mut span = tracer.start(context.tracing.parent, "rtdb.query", &[])?;
-        if let Some(text) = text { span.attribute("query.text", TraceValue::Text(text)); }
         if let Some((name, _)) = &context.tracing.application_name { span.attribute("application.name", TraceValue::Text(name)); }
         Some(Self { span, memory: Arc::clone(&context.memory), spill: Arc::clone(&context.spill) })
     }
@@ -204,7 +204,7 @@ mod tests {
     async fn trace_preserves_skipping_whole_series_pages() {
         let (tracer, mut receiver) = rtdb_observe::recording::trace_recording(8, true, false).unwrap();
         let context = query_context().traced(Some(tracer.clone()), None);
-        let query = QueryTrace::start(&context, None).unwrap();
+        let query = QueryTrace::start(&context).unwrap();
         let context = context.traced(Some(tracer.clone()), Some(query.context()));
         let int = |value| Expr::Literal(Value::I64(value));
         let args = vec![int(1), int(10), int(1), Expr::Literal(Value::Bool(false))];
@@ -233,7 +233,7 @@ mod tests {
     async fn query_trace_reports_spill_region_peak_after_files_close() {
         let (tracer, mut receiver) = rtdb_observe::recording::trace_recording(4, true, false).unwrap();
         let context = query_context().traced(Some(tracer.clone()), None);
-        let query = QueryTrace::start(&context, None).unwrap();
+        let query = QueryTrace::start(&context).unwrap();
         let mut writer = context.spill.create(&context.memory).await.unwrap();
         writer.write_frame(b"spill".to_vec()).await.unwrap();
         let framed_bytes = writer.plaintext_bytes().unwrap();
@@ -251,11 +251,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn plain_explain_retains_report_and_submission_text_without_operator_spans() {
+    async fn plain_explain_retains_its_report_and_its_span_names_no_statement_text() {
         let (tracer, mut receiver) = rtdb_observe::recording::trace_recording(8, true, false).unwrap();
         let context = query_context().traced(Some(tracer.clone()), None);
         let mut cursor = {
-            let source = String::from("EXPLAIN SELECT 1 AS n");
             let relation = Arc::new(Relation::unit()).project(vec![
                 NamedExpr { field: field(0, "n", ScalarType::I64), expr: Expr::Literal(Value::I64(1)) },
             ]).unwrap();
@@ -267,7 +266,7 @@ mod tests {
                 settings: Default::default(),
             };
             let query = crate::PreparedQuery::from_prepared(prepared, &context.memory).unwrap();
-            query.execute_with_text(Arc::clone(&context), vec![], Some(&source)).await.unwrap()
+            query.execute(Arc::clone(&context), vec![]).await.unwrap()
         };
         assert!(cursor.next_batch().await.unwrap().is_some());
         drop(cursor);
@@ -276,7 +275,7 @@ mod tests {
         let span = receiver.next().await.unwrap();
         assert_eq!(span.name, "rtdb.query");
         let attributes: BTreeMap<_, _> = span.attributes().collect();
-        assert_eq!(attributes["query.text"], "EXPLAIN SELECT 1 AS n");
+        assert!(attributes.values().all(|value| !value.contains("SELECT")), "{attributes:?}");
         assert!(receiver.next().await.is_none());
         assert_eq!(context.memory.used_bytes(), 0);
     }

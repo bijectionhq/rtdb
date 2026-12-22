@@ -619,7 +619,7 @@ impl ErasureView<'_> {
         };
         if let Err(error) = reported {
             tracing::error!(
-                metric = "rtdb_obligation_arm_failed", db_id = %self.database.options.database, %error,
+                metric = "rtdb_obligation_arm_failed", db_id = %self.database.options.database, code = %error.code.name,
                 "The control plane did not accept this database's due report",
             );
         }

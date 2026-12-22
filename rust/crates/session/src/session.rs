@@ -102,7 +102,7 @@ impl Session {
         if let Some(reads) = &claim_reads {
             reads.record(prepared.transaction_claim_footprint(&context, rtdb_eval::Parameters::Values(&arguments)));
         }
-        prepared.execute_column_rows(context, arguments, None).await
+        prepared.execute_column_rows(context, arguments).await
     }
     pub async fn query_xtql(&mut self, source: &str, arguments: Vec<Value>) -> Result<QueryCursor> {
         let basis = self.state.read_basis().await?;
@@ -117,7 +117,7 @@ impl Session {
         if let Some(reads) = &claim_reads {
             reads.record(query.transaction_claim_footprint(&context, rtdb_eval::Parameters::Values(&arguments)));
         }
-        query.execute_column_rows(context, arguments, None).await
+        query.execute_column_rows(context, arguments).await
     }
 }
 

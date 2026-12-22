@@ -100,7 +100,7 @@ async fn tracing_cursor_parentage_counts_actual_operator_and_output_pages() {
     let (tracer, mut receiver) = rtdb_observe::recording::trace_recording(16, true, true).unwrap();
     let context = traced(&context, tracer.clone());
     let prepared = PreparedQuery::new(numbers(0, "n", &[1, 2, 3])).unwrap();
-    let mut cursor = prepared.execute_with_text(Arc::clone(&context), vec![], Some("VALUES (1), (2), (3)")).await.unwrap();
+    let mut cursor = prepared.execute(Arc::clone(&context), vec![]).await.unwrap();
     assert_eq!(cursor.next_batch().await.unwrap().unwrap().as_record_batch().num_rows(), 2);
     assert_eq!(cursor.next_batch().await.unwrap().unwrap().as_record_batch().num_rows(), 1);
     assert!(cursor.next_batch().await.unwrap().is_none()); drop(cursor); tracer.close();
@@ -200,7 +200,7 @@ async fn prepared_projection_reuses_compatible_first_cells_and_funds_each_copy()
     let narrow_buffer = |array: &ArrayRef| array.as_any().downcast_ref::<Int32Array>().unwrap().values().as_ptr();
     let source = narrow_buffer(arguments.as_record_batch().column(2));
 
-    let mut cursor = prepared.execute_parameter_projection(Arc::clone(&context), &arguments, &types, None).await?.unwrap();
+    let mut cursor = prepared.execute_parameter_projection(Arc::clone(&context), &arguments, &types).await?.unwrap();
     let page = cursor.next_batch().await?.unwrap();
     let row_charge = Arc::downgrade(page.schema_reservation().unwrap());
     let batch = page.as_record_batch();
@@ -250,7 +250,7 @@ async fn prepared_projection_detaches_a_tiny_view_of_an_oversized_argument() -> 
     let batch = RecordBatch::try_from_iter([("input", Arc::new(StringArray::from(vec!["first", large.as_str()])) as ArrayRef)]).unwrap();
     let arguments = FundedBatch::admit_raw(batch, &context.memory)?.slice(0, 1)?;
     let source = Arc::downgrade(&arguments.columns()[0].owners()[0]);
-    let mut cursor = prepared.execute_parameter_projection(context, &arguments, &[ty], None).await?.unwrap();
+    let mut cursor = prepared.execute_parameter_projection(context, &arguments, &[ty]).await?.unwrap();
     let output = cursor.next_batch().await?.unwrap();
     let array = Arc::clone(output.as_record_batch().column(0));
     drop((arguments, output, cursor));
@@ -275,7 +275,7 @@ async fn directly_projected_arrow_parameters_emit_an_operator_peak() {
     let batch = RecordBatch::try_from_iter([("v", Arc::new(Int64Array::from(vec![7])) as arrow_array::ArrayRef)]).unwrap();
     let arguments = rtdb_columnar::FundedBatch::admit_raw(batch, &context.memory).unwrap();
     let prepared = PreparedQuery::new(plan).unwrap();
-    let mut cursor = prepared.execute_parameter_projection(context, &arguments, &[ty], Some("SELECT ? AS v")).await.unwrap().unwrap();
+    let mut cursor = prepared.execute_parameter_projection(context, &arguments, &[ty]).await.unwrap().unwrap();
     let page = cursor.next_batch().await.unwrap().unwrap();
     assert_eq!(page.as_record_batch().num_rows(), 1);
     assert!(Arc::ptr_eq(page.as_record_batch().column(0), arguments.as_record_batch().column(0)));

@@ -143,7 +143,7 @@ impl ServerDriver {
 /// send must never end the sessions of the others.
 fn ended(completion: Option<std::result::Result<Result<()>, tokio::task::JoinError>>) {
     if let Some(Err(error)) = completion {
-        tracing::error!(%error, "A PostgreSQL connection task failed; its connection is closed and the listener goes on");
+        tracing::error!(panicked = error.is_panic(), "A PostgreSQL connection task failed; its connection is closed and the listener goes on");
     }
 }
 

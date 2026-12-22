@@ -54,17 +54,13 @@ fn integer(batches: &[RecordBatch]) -> i64 {
     batches[0].column(0).as_any().downcast_ref::<Int64Array>().unwrap().value(0)
 }
 
-/// For each of `texts`, the context and parent of the last completed `rtdb.query` span whose `query.text` it is.
-async fn last_query_spans(mut receiver: SpanReceiver, texts: &[&str]) -> Vec<Option<(SpanContext, Option<SpanContext>)>> {
-    let mut last = vec![None; texts.len()];
+/// The context and parent of every completed `rtdb.query` span, in the order in which they completed.
+async fn query_spans(mut receiver: SpanReceiver) -> Vec<(SpanContext, Option<SpanContext>)> {
+    let mut spans = Vec::new();
     while let Some(span) = receiver.next().await {
-        if span.name != "rtdb.query" { continue; }
-        let text = span.attributes().find_map(|(name, value)| (name == "query.text").then(|| value.to_owned()));
-        if let Some(index) = texts.iter().position(|sql| Some(*sql) == text.as_deref()) {
-            last[index] = Some((span.context, span.parent));
-        }
+        if span.name == "rtdb.query" { spans.push((span.context, span.parent)); }
     }
-    last
+    spans
 }
 
 #[tokio::test]
@@ -84,14 +80,13 @@ async fn a_flight_do_get_opens_its_query_span_under_the_requests_traceparent() {
     drop(client);
     running.stop().await;
     tracer.close();
-    let spans = last_query_spans(receiver, &[traced_sql, untraced_sql]).await;
+    let spans = query_spans(receiver).await;
 
-    let (context, opened_under) = spans[0].expect("the traced DoGet opens an rtdb.query span");
-    assert_eq!(opened_under, Some(parent));
+    let (context, _) = *spans.iter().find(|(_, opened_under)| *opened_under == Some(parent)).expect("the traced DoGet opens an rtdb.query span under its parent");
     assert_eq!(context.trace_id, parent.trace_id);
     assert_ne!(context.span_id, parent.span_id);
 
-    let (context, opened_under) = spans[1].expect("the untraced DoGet opens an rtdb.query span");
+    let (context, opened_under) = *spans.last().expect("the untraced DoGet opens an rtdb.query span");
     assert_eq!(opened_under, None);
     assert_ne!(context.trace_id, parent.trace_id);
 }

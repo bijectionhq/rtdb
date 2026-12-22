@@ -115,7 +115,7 @@ async fn sql_point_lookup_stays_within_allocation_budgets() {
         let stmt = parsed.into_iter().next().unwrap();
         let prepared_stmt = stmt.bind(&context.catalog, &options).unwrap();
         let query = PreparedQuery::from_prepared_in(prepared_stmt, &context.catalog, &memory).unwrap();
-        let mut cursor = query.execute_column_rows(Arc::clone(&context), vec![], None).await.unwrap();
+        let mut cursor = query.execute_column_rows(Arc::clone(&context), vec![]).await.unwrap();
         let mut count = 0usize;
         while let Some(batch) = cursor.next_batch().await.unwrap() {
             count += batch.as_record_batch().num_rows();
@@ -146,7 +146,7 @@ async fn sql_point_lookup_stays_within_allocation_budgets() {
         let t2 = snap();
         let query = PreparedQuery::from_prepared_in(prepared_stmt, &context.catalog, &memory).unwrap();
         let t3 = snap();
-        let mut cursor = query.execute_column_rows(Arc::clone(&context), vec![], None).await.unwrap();
+        let mut cursor = query.execute_column_rows(Arc::clone(&context), vec![]).await.unwrap();
         let t4 = snap();
         let mut count = 0usize;
         while let Some(batch) = cursor.next_batch().await.unwrap() {

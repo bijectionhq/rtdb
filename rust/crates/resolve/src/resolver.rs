@@ -87,7 +87,7 @@ async fn open_read_query(
     if let Some(reads) = claim_reads {
         reads.record(query.transaction_claim_footprint(&context, rtdb_eval::Parameters::Values(&arguments)));
     }
-    query.execute_with_text(context, arguments, Some(sql)).await
+    query.execute(context, arguments).await
 }
 
 /// The transaction write resolver implementing [`rtdb_tx::resolution::Resolver`].
@@ -140,7 +140,8 @@ impl<'a> OpenTransaction<'a> {
 
     async fn apply(&mut self, operation: &TxOp) -> Result<()> {
         let span = match operation {
-            TxOp::Sql { sql, .. } => self.reads.context.transaction_span(self.reads.trace_parent, "rtdb.transaction.sql", &[("query.text", rtdb_observe::TraceValue::Text(sql))]),
+            // The statement's text holds row values, which must not leave in a span.
+            TxOp::Sql { .. } => self.reads.context.transaction_span(self.reads.trace_parent, "rtdb.transaction.sql", &[]),
             TxOp::PatchDocs { table, .. } | TxOp::WriteArrowDocs { table, write: ArrowDocumentWrite::Patch, .. } => self.reads.context.transaction_span(self.reads.trace_parent, "rtdb.transaction.patch-docs", &[("db", rtdb_observe::TraceValue::Text(&self.reads.context.database)), ("schema", rtdb_observe::TraceValue::Text(&table.schema)), ("table", rtdb_observe::TraceValue::Text(&table.table))]),
             _ => None,
         };

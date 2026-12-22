@@ -455,7 +455,7 @@ async fn run_prepared(
             if let Some(reads) = claim_reads {
                 reads.record(query.transaction_claim_footprint_arrow(&context, batch, row, types)?);
             }
-            query.execute_arrow_columns(context, batch.clone(), row, types, None).await
+            query.execute_arrow_columns(context, batch.clone(), row, types).await
         }
         Some(BoundArgumentRow::Values { values, .. }) => {
             if let Some(reads) = claim_reads {

@@ -739,7 +739,7 @@ impl DueRunner {
                             rotations.insert(shard, rotation);
                         }
                         Err(error) => {
-                            tracing::error!(%error, "A due shard worker failed");
+                            tracing::error!(panicked = error.is_panic(), "A due shard worker failed");
                             held.retain(|_, bucket| bucket.task != error.id());
                         }
                     }

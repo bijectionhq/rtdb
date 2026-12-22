@@ -83,7 +83,7 @@ impl JobDispatcher {
             match result {
                 Ok(retry) => owed |= retry,
                 Err(error) => {
-                    tracing::warn!(%db_id, %error, "A catalog owner's index stage retirement will retry");
+                    tracing::warn!(%db_id, code = %error.code.name, "A catalog owner's index stage retirement will retry");
                     owed = true;
                 }
             }

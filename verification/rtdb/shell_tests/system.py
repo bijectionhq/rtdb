@@ -20,6 +20,24 @@ class SystemShellTests(ShellCase):
         ):
             self.check_rejected_replacements("telemetry-network", law, original, (mutant,))
 
+    def test_plaintext_egress_mutants(self):
+        for law, original, mutant in (
+            ("a panic prints only text that the program holds as a constant",
+             "constant_panic_text(panic.payload()), std::backtrace", "panic, std::backtrace"),
+            ("a serving process withholds panic text before it reads its configuration",
+             "    rtdb_host::process_runtime::withhold_panic_values();\n", ""),
+        ):
+            self.check_rejected_replacements("plaintext-egress", law, original, (mutant,))
+        for law, original, mutant in (
+            ("a crate that reads rows logs a refusal by its code, never by its text",
+             'code = %error.code.name, "An erased answer', '%error, "An erased answer'),
+            ("a crate that reads rows logs a refusal by its code, never by its text",
+             '"Uncaught exception processing a message"', '"Uncaught exception processing a message: {error}"'),
+            ("a span carries no statement text",
+             '"rtdb.transaction.sql", &[]', '"rtdb.transaction.sql", &[("query.text", rtdb_observe::TraceValue::Text(sql))]'),
+        ):
+            self.check_forbidden_replacements("plaintext-egress", law, original, (mutant,))
+
     def test_authz_release_notes_mutants(self):
         for law, original, mutant in (
             ("the release notes identify the tenant cutover and closed legacy births",

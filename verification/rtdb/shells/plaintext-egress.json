@@ -1,0 +1,58 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/**/*.rs",
+        "rust/crates/cell/src/**/*.rs",
+        "rust/crates/cell-due/src/**/*.rs",
+        "rust/crates/cell-membership/src/**/*.rs",
+        "rust/crates/cell-records/src/**/*.rs",
+        "rust/crates/database/src/**/*.rs",
+        "rust/crates/erasure/src/**/*.rs",
+        "rust/crates/flight-sql/src/**/*.rs",
+        "rust/crates/lineage/src/**/*.rs",
+        "rust/crates/maintenance/src/**/*.rs",
+        "rust/crates/pgwire/src/**/*.rs",
+        "rust/crates/query/src/**/*.rs",
+        "rust/crates/query-operators/src/**/*.rs",
+        "rust/crates/resolve/src/**/*.rs",
+        "rust/crates/session/src/**/*.rs",
+        "rust/crates/tx/src/**/*.rs",
+        "rust/crates/writer/src/**/*.rs"
+      ],
+      "exclude": [
+        "rust/crates/adapter-server/src/admin/root_admin.rs",
+        "rust/crates/cell/src/peer/idle_owner.rs"
+      ],
+      "forbid": {
+        "a crate that reads rows logs a refusal by its code, never by its text": "tracing::(?:trace|debug|info|warn|error)!\\((?:(?!\\);)[\\s\\S])*?(?:[%?](?:error|err|anomaly)\\s*[,)]|(?:error|err|anomaly)\\.message|\\{(?:error|err|anomaly)[:}])"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/query/src/trace.rs",
+        "rust/crates/resolve/src/resolver.rs",
+        "rust/crates/session/src/**/*.rs"
+      ],
+      "forbid": {
+        "a span carries no statement text": "\"query\\.text\"|TraceValue::Text\\((?:sql|text|source|self\\.source\\(\\))\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/host/src/process_runtime.rs"
+      ],
+      "require": {
+        "a panic prints only text that the program holds as a constant": "(?s)std::panic::set_hook\\(.*?constant_panic_text\\(panic\\.payload\\(\\)\\).*?fn constant_panic_text\\(payload: &dyn std::any::Any\\) -> &'static str \\{\\s*payload\\.downcast_ref::<&'static str>\\(\\)\\.copied\\(\\)\\.unwrap_or\\(\"[^\"{]*\"\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cli/src/main.rs"
+      ],
+      "require": {
+        "a serving process withholds panic text before it reads its configuration": "harden_process_memory\\(\\)[\\s\\S]{0,200}?withhold_panic_values\\(\\);\\s*let config = arguments\\.config\\(\\)\\?;"
+      }
+    }
+  ]
+}

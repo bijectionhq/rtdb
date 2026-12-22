@@ -96,7 +96,7 @@ impl RecoveryBuckets {
                 () = cancel.cancelled() => return,
                 pass = tokio::time::timeout(self.period, self.pass()) => match pass {
                     Ok(Ok(())) => {}
-                    Ok(Err(error)) => tracing::warn!(cell = %self.ledger.cell.as_str(), %error, "recovery bucket pass did not settle"),
+                    Ok(Err(error)) => tracing::warn!(cell = %self.ledger.cell.as_str(), code = %error.code.name, "recovery bucket pass did not settle"),
                     Err(_) => tracing::warn!(cell = %self.ledger.cell.as_str(), "recovery bucket pass exceeded its period"),
                 },
             }
@@ -131,7 +131,7 @@ impl BucketLedger {
         let mut first_error = None;
         for database in census {
             if let Err(error) = self.settle_database(&database, view.now, &view.live_buckets).await {
-                tracing::warn!(cell, database = %database.database, %error, "recovery buckets did not settle");
+                tracing::warn!(cell, database = %database.database, code = %error.code.name, "recovery buckets did not settle");
                 first_error.get_or_insert(error);
             }
         }

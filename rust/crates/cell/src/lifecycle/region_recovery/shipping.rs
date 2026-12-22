@@ -227,7 +227,7 @@ impl ImageShipper {
                 () = cancel.cancelled() => return,
                 pass = tokio::time::timeout(self.period, self.ship_once()) => match pass {
                     Ok(Ok(_)) => {}
-                    Ok(Err(error)) => tracing::warn!(cell = %self.cell, %error, "recovery image pass did not publish"),
+                    Ok(Err(error)) => tracing::warn!(cell = %self.cell, code = %error.code.name, "recovery image pass did not publish"),
                     Err(_) => tracing::warn!(cell = %self.cell, "recovery image pass exceeded its period"),
                 },
             }

@@ -604,14 +604,14 @@ impl PreparedSql {
         }
         if claim.is_some() && !self.notices().is_empty() && let Some(observer) = context.execution_observer() { observer.record_query_warning(); }
         if columnar && claim.is_none() && self.data.options.parameter_types.is_empty() && query.is_parameter_projection()
-            && let Some(cursor) = query.execute_parameter_projection(Arc::clone(&context), &arguments, types, Some(self.source())).await?
+            && let Some(cursor) = query.execute_parameter_projection(Arc::clone(&context), &arguments, types).await?
         {
             return Ok(cursor);
         }
         let cursor = if columnar {
-            query.execute_arrow_columns_with_claim(context, arguments, 0, types, Some(self.source()), claim).await?
+            query.execute_arrow_columns_with_claim(context, arguments, 0, types, claim).await?
         } else {
-            query.execute_arrow_column_rows(context, arguments, 0, types, Some(self.source())).await?
+            query.execute_arrow_column_rows(context, arguments, 0, types).await?
         };
         Ok(cursor)
     }
@@ -730,7 +730,7 @@ impl PreparedSql {
             return Ok(None);
         }
         let query = deep(self.source(), || self.bind(&context, types, true))?;
-        query.execute_parameter_projection(context, arguments, types, Some(self.source())).await
+        query.execute_parameter_projection(context, arguments, types).await
     }
 
     async fn open_query_batches(
@@ -761,9 +761,9 @@ impl PreparedSql {
         if !self.notices().is_empty() && let Some(observer) = context.execution_observer() { observer.record_query_warning(); }
         let footprint = if track { query.claim_footprint(&context, rtdb_eval::Parameters::Values(&arguments)) } else { Default::default() };
         let cursor = if columnar {
-            query.execute_columns_with_text(context, arguments, Some(self.source())).await?
+            query.execute_columns(context, arguments).await?
         } else {
-            query.execute_column_rows(context, arguments, Some(self.source())).await?
+            query.execute_column_rows(context, arguments).await?
         };
         Ok((cursor, footprint))
     }

@@ -536,8 +536,7 @@ impl NodeServing {
         let flushed = serving.writer().flush().await;
         if let Err(error) = flushed {
             self.cover_failures.fetch_add(1, Ordering::Relaxed);
-            tracing::warn!(%db, code = %error.code, message = ?error.message,
-                "The fenced segment below the new writer was not covered and dropped; the next flush drops it");
+            tracing::warn!(%db, code = %error.code.name, "The fenced segment below the new writer was not covered and dropped; the next flush drops it");
         }
     }
 
@@ -792,7 +791,7 @@ impl NodeServing {
         let kind = if seated.transient_erase() { WakeKind::Erasure } else { WakeKind::Demand };
         match self.serve_seated(db, kind).await {
             Ok((hold, _)) => drop(hold),
-            Err(error) => tracing::warn!(%db, %error, "A writer its park left seated could not start serving again"),
+            Err(error) => tracing::warn!(%db, code = %error.code.name, "A writer its park left seated could not start serving again"),
         }
     }
 

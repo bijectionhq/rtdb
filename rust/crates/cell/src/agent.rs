@@ -215,7 +215,7 @@ impl NodePresence {
             match records.bind_pool_domain(&self.pool, &self.domain).await {
                 Ok(()) => break,
                 Err(error) if error.category() == AnomalyCategory::Incorrect => {
-                    tracing::error!(code = %error.code, message = ?error.message, "This node serves another storage domain than its pool; exiting");
+                    tracing::error!(code = %error.code.name, "This node serves another storage domain than its pool; exiting");
                     exit.cancel();
                     return;
                 }
