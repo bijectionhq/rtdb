@@ -351,7 +351,7 @@ private theorem localSeat :
   obtain ⟨prior,sent,core,_,version,put,_,held⟩ := (opened row).seated
   have same : sent.version = 2 := by
     exact (_root_.Logkeeper.HeadAnnex.seal_carries_annex_of_matched_tag prior prior 2
-      (prior.record.nonce + 1) true (fun _ => rfl) put).2.trans version
+      (prior.record.nonce + 1) true none (fun _ => rfl) put).2.trans version
   rw [same] at held
   exact ⟨core,sent,held,rfl⟩
 
