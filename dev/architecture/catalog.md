@@ -130,6 +130,8 @@ Before an upload, the unit store registers the physical name in a permanent admi
 That name remains spent when a send stops early or a later retirement clears its bytes.
 The [projection](../../rust/crates/writer/src/pipeline/fork.rs) visits these records in the destination catalog directory on each attempt.
 The next count is the greater of the source count and one past the largest observed child ordinal.
+The suffix parser accepts exactly sixteen lowercase hexadecimal digits.
+This excludes a top key, whose position is followed by a digest.
 A stable, complete listing covers every previous attempt.
 A concurrent creator can still win after discovery, in which case conflicting bytes fail the immutable create.
 A failed inventory read aborts before the first projected file.

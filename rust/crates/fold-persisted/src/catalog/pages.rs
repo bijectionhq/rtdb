@@ -38,7 +38,7 @@ use rtdb_fold_core::intake::Watermarks;
 use rtdb_catalog::{PublishRecord, proto::publication};
 use rtdb_blob::key::ObjectKey;
 use rtdb_format::trie::FileMeta;
-use rtdb_value::ordered_hex::{hex_bytes as hex, parse_u64_hex16};
+use rtdb_value::ordered_hex::{Hex16, hex_bytes as hex, parse_u64_hex16};
 use {
     rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, ordered::StructFields, id::TableRef, timestamp::Timestamp, coord::{Lsn, Version}},
     rtdb_keys::lineage::ObjectNameKey,
@@ -91,7 +91,7 @@ pub fn page_key(name: &ObjectName) -> Result<ObjectKey> {
     if is_top(name) {
         return Err(Anomaly::from_code(crate::errors::TOP_PAGE_KEY, "A top page is stored under its digest"));
     }
-    ObjectKey::new(format!("{}/{:016x}", page_directory(name.space.bytes()), name.seq))
+    ObjectKey::new(format!("{}/{}", page_directory(name.space.bytes()), Hex16(name.seq)))
         .map_err(|error| Anomaly::from_code(crate::errors::PAGE_KEY, error.to_string()))
 }
 
@@ -100,7 +100,7 @@ pub fn root_key(root: &ObjectRef, names: &ObjectNameKey) -> Result<ObjectKey> {
     if !is_top(&root.name) {
         return Err(Anomaly::from_code(crate::errors::ROOT_NAME, "A catalog root is named in the top-page subspace"));
     }
-    ObjectKey::new(format!("{}/{:016x}-{}", page_directory(root.name.space.bytes()), root.name.seq, hex(&names.name(&root.digest))))
+    ObjectKey::new(format!("{}/{}-{}", page_directory(root.name.space.bytes()), Hex16(root.name.seq), hex(&names.name(&root.digest))))
         .map_err(|error| Anomaly::from_code(crate::errors::PAGE_KEY, error.to_string()))
 }
 

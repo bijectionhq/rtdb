@@ -1,4 +1,4 @@
-use crate::readback;
+use crate::{fixed, readback};
 use vstd::prelude::*;
 
 verus! {
@@ -121,6 +121,38 @@ fn directory(mut next: u64, seq: u64) {
         let future = readback::fresh(seq, true, next, 0x4000_0000_0000_0000u64);
         assert(ok == child);
         assert(!same && (future ==> !ok));
+    }
+}
+
+// The text projected into a physical key round-trips before updating
+// the cursor. Every admission for a child makes its number unavailable.
+fn component(value: u64, base: u64) {
+    let encoded = fixed::encode(value);
+    assert forall|i: int| 0 <= i < 16 implies
+        (48 <= #[trigger] encoded@[i] <= 57 || 97 <= encoded@[i] <= 102) by {}
+    let read = fixed::decode(&encoded);
+    assert(read.is_some());
+    proof { fixed::same(value, read.unwrap()); }
+    let seq = read.unwrap();
+    let mut next = readback::include(base, seq);
+    let child = readback::child(value, false, 0);
+    assert(seq == value);
+    assert(!child ==> next == base);
+    if let Some(issued) = readback::issue(&mut next) {
+        assert(issued != value);
+        assert(child ==> issued > value);
+    }
+}
+
+// Any successfully decoded component is the one canonical spelling;
+// extensions, including the digest suffix of a top key, cannot match.
+fn canonical(input: &[u8]) {
+    if let Some(value) = fixed::decode(input) {
+        let written = fixed::encode(value);
+        assert(written@ == input@);
+    } else {
+        assert(input.len() != 16
+            || exists|i: int| 0 <= i < 16 && !fixed::valid(#[trigger] input@[i]));
     }
 }
 

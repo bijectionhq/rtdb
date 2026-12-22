@@ -1,5 +1,7 @@
 use crate::error::{Anomaly, Result};
 
+mod fixed;
+
 pub fn lex_hex(value: u64) -> String {
     let body = format!("{value:x}");
     format!("{:x}{body}", body.len() - 1)
@@ -14,12 +16,19 @@ pub fn hex_bytes(bytes: &[u8]) -> String {
     encoded
 }
 
+/// Format a sequence number as the fixed-size suffix of a physical key.
+pub struct Hex16(pub u64);
+
+impl std::fmt::Display for Hex16 {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let bytes = fixed::encode(self.0);
+        out.write_str(std::str::from_utf8(&bytes).map_err(|_| std::fmt::Error)?)
+    }
+}
+
 /// A fixed-width lowercase sequence in a physical key.
 pub fn parse_u64_hex16(text: &str) -> Option<u64> {
-    if text.len() != 16 || !text.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()) {
-        return None;
-    }
-    u64::from_str_radix(text, 16).ok()
+    fixed::decode(text.as_bytes())
 }
 
 pub fn parse_lex_hex(value: &str) -> Result<u64> {

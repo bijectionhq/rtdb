@@ -72,7 +72,14 @@
     "proof::names::directory": "verification/verus/page_reach/names.rs",
     "proof::readback::include": "rust/crates/fold-persisted/src/catalog/readback.rs",
     "proof::names::resume": "verification/verus/page_reach/names.rs",
-    "proof::names::after_listing": "verification/verus/page_reach/names.rs"
+    "proof::names::after_listing": "verification/verus/page_reach/names.rs",
+    "proof::fixed::room": "rust/crates/value/src/ordered_hex/fixed.rs",
+    "proof::fixed::unique": "rust/crates/value/src/ordered_hex/fixed.rs",
+    "proof::fixed::same": "rust/crates/value/src/ordered_hex/fixed.rs",
+    "proof::fixed::encode": "rust/crates/value/src/ordered_hex/fixed.rs",
+    "proof::fixed::decode": "rust/crates/value/src/ordered_hex/fixed.rs",
+    "proof::names::component": "verification/verus/page_reach/names.rs",
+    "proof::names::canonical": "verification/verus/page_reach/names.rs"
   },
   "controls": {
     "accounted": {
@@ -497,6 +504,94 @@
           "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
           "function": "include",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "leading_zero": {
+      "defect": "Drop the high tag by writing zero over the first digit.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/ordered_hex/fixed.rs",
+          "find": "    out\n}",
+          "replace": "    out[0] = b'0';\n    out\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/ordered_hex/fixed.rs",
+          "function": "encode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "digest_suffix": {
+      "defect": "Accept a noncanonical width as ordinal zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/ordered_hex/fixed.rs",
+          "find": "if text.len() != 16 { return None; }",
+          "replace": "if text.len() != 16 { return Some(0); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/ordered_hex/fixed.rs",
+          "function": "decode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bad_digit": {
+      "defect": "Treat a non-hexadecimal component as ordinal zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/ordered_hex/fixed.rs",
+          "find": "            return None;\n        };",
+          "replace": "            return Some(0);\n        };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/ordered_hex/fixed.rs",
+          "function": "decode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "uppercase": {
+      "defect": "Switch both directions of the codec and its specification to uppercase.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/ordered_hex/fixed.rs",
+          "find": "(87 + value)",
+          "replace": "(55 + value)"
+        },
+        {
+          "file": "rust/crates/value/src/ordered_hex/fixed.rs",
+          "find": "97 <= byte <= 102",
+          "replace": "65 <= byte <= 70"
+        },
+        {
+          "file": "rust/crates/value/src/ordered_hex/fixed.rs",
+          "find": "b'a' - 10 + digit",
+          "replace": "b'A' - 10 + digit"
+        },
+        {
+          "file": "rust/crates/value/src/ordered_hex/fixed.rs",
+          "find": "b'a' <= byte && byte <= b'f'",
+          "replace": "b'A' <= byte && byte <= b'F'"
+        },
+        {
+          "file": "rust/crates/value/src/ordered_hex/fixed.rs",
+          "find": "byte - b'a' + 10",
+          "replace": "byte - b'A' + 10"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_reach/names.rs",
+          "function": "component",
+          "category": "assertion failed"
         }
       ]
     }

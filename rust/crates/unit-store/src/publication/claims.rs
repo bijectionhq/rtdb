@@ -3,7 +3,7 @@
 use bytes::Bytes;
 use rtdb_blob::{ObjectKey, error::{Error, Result}};
 use rtdb_keys::names::{KeyringId, LineageId};
-use rtdb_value::ordered_hex::{hex_bytes as hex, parse_u64_hex16};
+use rtdb_value::ordered_hex::{Hex16, hex_bytes as hex, parse_u64_hex16};
 use uuid::Uuid;
 
 use crate::{passthrough::Passthrough, unit_name::exclusive_database, unit_store::UnitStore};
@@ -34,7 +34,7 @@ impl Claimant {
             Self::LogTail { position, projected } => format!("log-tail.{position:020}.{projected:020}"),
             Self::Rewrite(job) => format!("rewrite.{}", job.simple()),
             Self::EraseJob { issuer, position, expires } => {
-                format!("erase-job.{}.{position:016x}.{expires:020}", issuer.simple())
+                format!("erase-job.{}.{}.{expires:020}", issuer.simple(), Hex16(position))
             }
         }
     }

@@ -6,6 +6,8 @@ mod catalog_candidates;
 mod tasks;
 #[path = "../../../rust/crates/fold-persisted/src/catalog/readback.rs"]
 mod readback;
+#[path = "../../../rust/crates/value/src/ordered_hex/fixed.rs"]
+mod fixed;
 mod names;
 mod schedule;
 mod visits;
