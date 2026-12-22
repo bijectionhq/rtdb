@@ -9,8 +9,8 @@
   {
     "name": "allows_key_ties",
     "file": "rust/crates/query-operators/src/sort/bound_cutoff.rs",
-    "find": "Comparison::Equal => match row_iid {\n                None => false,",
-    "replace": "Comparison::Equal => match row_iid {\n                None => true,",
+    "find": "Order::Equal => match row_iid {\n                None => false,",
+    "replace": "Order::Equal => match row_iid {\n                None => true,",
     "theorem": "link_row_before"
   },
   {

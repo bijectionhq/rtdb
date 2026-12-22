@@ -195,6 +195,41 @@ theorem Comparison.mirror_holds (op : Comparison) (o : Ordering) : op.mirror.hol
 theorem Comparison.mirror_mirror (op : Comparison) : op.mirror.mirror = op := by
   cases op <;> rfl
 
+/-- The comparisons an index range answers: all but `<>`. Rust `rtdb_value::index_key::Comparison`. -/
+inductive RangeComparison where
+  | eq
+  | lt
+  | le
+  | gt
+  | ge
+  deriving DecidableEq
+
+/-- The predicate comparison a range answers. -/
+def RangeComparison.toComparison : RangeComparison → Comparison
+  | .eq => .eq
+  | .lt => .lt
+  | .le => .le
+  | .gt => .gt
+  | .ge => .ge
+
+/-- The same range comparison read from the other operand. Rust `index_key::Comparison::mirrored` (link area
+`ordered_selection`, `mirror_of`). -/
+def RangeComparison.mirror : RangeComparison → RangeComparison
+  | .eq => .eq
+  | .lt => .gt
+  | .le => .ge
+  | .gt => .lt
+  | .ge => .le
+
+/-- Mirroring a range comparison mirrors the predicate it answers. -/
+theorem RangeComparison.mirror_toComparison (op : RangeComparison) :
+    op.mirror.toComparison = op.toComparison.mirror := by
+  cases op <;> rfl
+
+/-- `<>` is the one predicate comparison no range answers. -/
+theorem RangeComparison.toComparison_ne (op : RangeComparison) : op.toComparison ≠ .ne := by
+  cases op <;> decide
+
 /-- A comparison decided from the order of its operands, which is absent when either operand is.
 Rust `rtdb_value::truth::compared` (link area `three_valued`). -/
 def decided (op : Comparison) : Option Ordering → Truth
@@ -623,6 +658,22 @@ theorem index_scan_exact {Row : Type} (op : Comparison) (bound : α) (value : Ro
   funext r
   show inRange (value r) = admits (compared order op (value r) (some bound))
   cases h : value r <;> simp [compared, admits, exact, absent]
+
+/-- An ordered index claim for a bound written first, `bound op column`: the range of the mirrored comparison
+answers it exactly. Rust: `rtdb_sql_indexes` `extract_ordered_predicate` takes `Comparison::mirrored`
+(`mirror_of`, link area `ordered_selection`), and `compared_range` (Verus `ordered_selection`) is `exact` for the
+column's family once the claim requires it to equal the bound's. -/
+theorem index_scan_exact_mirrored (antisymm : ∀ a b, order b a = (order a b).swap) {Row : Type}
+    (op : RangeComparison) (bound : α) (value : Row → Option α) (inRange : Option α → Bool)
+    (exact : ∀ v, inRange (some v) = op.mirror.toComparison.holds (order v bound))
+    (absent : inRange none = false) (rows : List Row) :
+    rows.filter (fun r => inRange (value r)) =
+      select (fun r => compared order op.toComparison (some bound) (value r)) rows := by
+  rw [index_scan_exact order op.mirror.toComparison bound value inRange exact absent rows]
+  unfold select
+  congr 1
+  funext r
+  rw [RangeComparison.mirror_toComparison, compared_mirror order antisymm]
 
 end Compare
 

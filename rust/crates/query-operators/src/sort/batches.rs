@@ -767,9 +767,9 @@ pub(super) fn cutoff_precedes<'a>(
     if matches!(&key, OrderKey::Float(value) if !value.get().is_finite()) {
         return Ok(false);
     }
-    let order = bound_cutoff::Comparison::from(direction.compare_key(&key, bound.key()));
+    let order = rtdb_value::truth::Order::from(direction.compare_key(&key, bound.key()));
     let row_iid = match (order, tail) {
-        (bound_cutoff::Comparison::Less | bound_cutoff::Comparison::Greater, _) => None,
+        (rtdb_value::truth::Order::Less | rtdb_value::truth::Order::Greater, _) => None,
         (_, []) => None,
         (_, [tie]) => {
             let iid_column = columns[1];

@@ -29,7 +29,9 @@ pub enum Comparison {
 impl Comparison {
     /// The same comparison read from the other operand: `bound op column` holds exactly when `column op.mirrored() bound` does.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures forall|held: Key, value: Key| #[trigger] admits(out, held, value) == admits(self, value, held),
+        ensures
+            out == mirror_of(self),
+            forall|held: Key, value: Key| #[trigger] admits(out, held, value) == admits(self, value, held),
     ))]
     pub fn mirrored(self) -> Comparison {
         match self {
@@ -44,6 +46,18 @@ impl Comparison {
 
 #[cfg(verus_keep_ghost)]
 verus! {
+
+/// The same comparison read from the other operand (Lean `Relational.RangeComparison.mirror`, link area
+/// `ordered_selection`).
+pub open spec fn mirror_of(op: Comparison) -> Comparison {
+    match op {
+        Comparison::Eq => Comparison::Eq,
+        Comparison::Lt => Comparison::Gt,
+        Comparison::LtEq => Comparison::GtEq,
+        Comparison::Gt => Comparison::Lt,
+        Comparison::GtEq => Comparison::LtEq,
+    }
+}
 
 /// Whether a stored value is of the compared value's variant and compares with it as asked.
 pub open spec fn admits(op: Comparison, held: Key, value: Key) -> bool {

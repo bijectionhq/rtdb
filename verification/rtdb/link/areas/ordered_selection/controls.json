@@ -1,0 +1,9 @@
+[
+  {
+    "name": "less_mirrors_to_less",
+    "file": "rust/crates/value/src/index_key/comparison.rs",
+    "find": "pub open spec fn mirror_of(op: Comparison) -> Comparison {\n    match op {\n        Comparison::Eq => Comparison::Eq,\n        Comparison::Lt => Comparison::Gt,",
+    "replace": "pub open spec fn mirror_of(op: Comparison) -> Comparison {\n    match op {\n        Comparison::Eq => Comparison::Eq,\n        Comparison::Lt => Comparison::Lt,",
+    "theorem": "link_mirror_of"
+  }
+]

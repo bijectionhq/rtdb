@@ -30,8 +30,8 @@ ENUMS = {
     "SectionStatus": ("RTDB.Read.SectionStatus.Status", (), {
         "Advertised": (".advertised", ()), "Predates": (".predates", ()), "Missing": (".missing", ()),
     }),
-    "Comparison": ("Ordering", (), {
-        "Less": (".lt", ()), "Equal": (".eq", ()), "Greater": (".gt", ()),
+    "Comparison": ("RTDB.Query.Relational.RangeComparison", (), {
+        "Eq": (".eq", ()), "Lt": (".lt", ()), "LtEq": (".le", ()), "Gt": (".gt", ()), "GtEq": (".ge", ()),
     }),
     "Order": ("Ordering", (), {
         "Less": (".lt", ()), "Equal": (".eq", ()), "Greater": (".gt", ()),

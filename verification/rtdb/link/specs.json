@@ -535,5 +535,10 @@
         "CutAction"
       ]
     }
+  },
+  "ordered_selection": {
+    "rust/crates/value/src/index_key/comparison.rs": {
+      "mirror_of": "RTDB.Query.Relational.RangeComparison.mirror"
+    }
   }
 }
