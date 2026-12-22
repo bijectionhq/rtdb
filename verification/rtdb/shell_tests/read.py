@@ -800,6 +800,25 @@ class ReadShellTests(ShellCase):
         ):
             self.check_rejected_replacements("sealed-changes", law, original, (replacement,))
 
+    def test_every_feed_refuses_a_cursor_by_the_one_contracted_rule(self):
+        for original, replacement in (
+            ("if cursor_expired(home, storage, after, min_floor, after_time, floor_time).await? {",
+             "if after != 0 && after_time < floor_time {"),
+            ("if cursor_expired(head, storage, after, min_floor, after_time, floor_time).await? {",
+             "if after != 0 && after_time < floor_time {"),
+            ("rtdb_typed::changes::expired(after, min_floor, after_time.0, floor_time.0, dropped)",
+             "dropped"),
+            ("if !home.state().holds_full_history() { return Ok(true); }",
+             ""),
+            ("Ok(storage.recorded_time(home, below).await?.is_some())",
+             "Ok(below > 0)"),
+        ):
+            self.check_rejected_replacements(
+                "sealed-changes",
+                "every feed refuses a cursor by the one contracted rule, which asks whether the time floor passed a version",
+                original, (replacement,),
+            )
+
     def test_terminal_seals_require_a_parked_head_with_merged_history(self):
         for law, original, mutants in (
             ("a terminal seal certifies merged home history at the parked version it seals",

@@ -19,5 +19,12 @@
     "find": "(at > after || (resumes && at == after)) && at <= through",
     "replace": "(at > after || (resumes && at == after)) && at < through",
     "theorem": "link_is_within"
+  },
+  {
+    "name": "the_first_cursor_passes_every_floor",
+    "file": "rust/crates/typed/src/changes/delivery.rs",
+    "find": "after < floor || (after_time < floor_time && dropped)",
+    "replace": "after < floor || (after > 0 && after_time < floor_time && dropped)",
+    "theorem": "link_is_expired"
   }
 ]

@@ -2526,7 +2526,7 @@ A resumed page reads its cursor's receipt again, for the interests that have not
 So `slots` lays the deliveries out by version, with an empty slot where a version wrote nothing here, and `a_feed_is_changes` gives the answer of `changes` over any interval between two whole versions.
 Its positions are versions. A client that counts the physical records of a segment misses changes (`physical_positions_miss_a_change`).
 A version that a restore undid is on no page (`an_undone_version_is_on_no_page`), so its slot is never read.
-The link `feed_delivery` relates `is_owed` and `stays_clear` to the model.
+The link `feed_delivery` relates `is_owed`, `is_within`, `stays_clear` and `is_expired` to the model.
 
 Two things that the model says and production does otherwise:
 
@@ -2538,9 +2538,13 @@ Its scan skips a version by position before the receipt is known, and skips none
 The shell `sealed-changes` holds `project_row_touches` to one touch for each version that the scan keeps.
 Read off the code: from the history floor on, the histories hold every version of the selected rows that no erase covers. A version without a recorded position is placed by its time.
 Below the floor they do not. A merge drops a version that ended before the floor (`compact/step.rs`).
-Known gap: a feed from position 0 on a fork can be served below the floor. `change_window` and `read_adapter_owner_changes` exempt position 0 from the time floor and rely on the position floor of the head annex.
-`RetentionSnapshot::project` leaves that position at 0 while the floor lies at or below the birth of the database, although the child inherits its parent's time floor and pruned files.
-Such a page lacks the dropped versions and does not say so. `changes` refuses this cursor.
+So a cursor is refused when a version after it can be missing.
+Every feed asks one function, `cursor_expired`, and its rule is `rtdb_typed::changes::expired` (Verus `feed_delivery`, `an_admitted_cursor_has_every_later_version`).
+`FeedPage.an_expired_cursor_is_the_models` says that these are the cursors that `admitWindow` refuses as expired. The shell `sealed-changes` holds both paths to it.
+Position 0 has no exemption. A fork and an imported database inherit the time floor and the pruned files of their source and record no position floor, so only the time floor refuses there.
+The time floor of a database younger than its window lies above the time of position 0, although no version is older. Its feed from position 0 is whole and is served (`floor_drops_a_version`).
+Premises by reading: the batch times that a fork or an import inherits reach below the floor, because a merge never drops a batch row, and times do not fall along the line.
+Once a root moved the time floor, the head annex names the first version as the position floor (`RetentionSnapshot::project`). The live feed then refuses position 0, also when nothing was pruned. That is safe, and stricter than the model needs.
 
 A feed that cannot go on says where to start again:
 

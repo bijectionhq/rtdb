@@ -207,6 +207,40 @@ async fn a_replacement_reopens_from_its_first_root_over_its_whole_log() {
     assert_eq!(rows_at(&reopened, docs(), reopened.head().cut()).await, served);
 }
 
+/// The replacement is born at its source's time floor, without the versions the source could prune, and its log records no
+/// position floor. The batch times it inherits show a feed from position 0 that the floor passed a version
+/// (`rtdb_database::feeds`, `floor_drops_a_version`).
+#[tokio::test]
+async fn a_replacement_keeps_its_sources_time_floor_and_the_batch_times_below_it() {
+    use rtdb_fold_persisted::persisted::{first_surviving_version_at_or_after, recorded_time};
+
+    let source_cell = Cell::new();
+    source_cell.create(DATABASE).await;
+    let mut writer = source_cell.writer(DATABASE, 1).await;
+    writer.set_history_window(std::time::Duration::from_micros(1)).await.unwrap();
+    source_cell.at(1_000_000);
+    let first = writer.apply_transaction(&put(1, 1, "pruned")).await.unwrap();
+    source_cell.at(2_000_000);
+    let last = writer.apply_transaction(&put(2, 1, "kept")).await.unwrap();
+    writer.flush_writer().flush().await.unwrap().expect("live rows are due");
+    let floor = writer.history_floor().unwrap();
+    assert!(first.system_time < floor && floor <= last.system_time);
+    let image = certified(&source_cell, committed_cut(&source_cell).await).await;
+
+    let cell = partner().await;
+    let cold = cell.storage.import_image(REPLACEMENT, &image, &image.binding([9; 32]), &replacement_realm()).await.unwrap();
+    cell.logs.bear(REPLACEMENT, &cold).await.unwrap();
+    let replacement = cell.writer(REPLACEMENT, 1).await;
+    assert_eq!(replacement.history_floor().unwrap(), floor);
+    let recorded = rtdb_log::restorable_floor::RestorableFloor::from_head(&cell.logs.observer(REPLACEMENT).head().await.unwrap()).unwrap();
+    assert_eq!(recorded.position, 0, "the birth records no position floor");
+    let head = replacement.head();
+    let reached = first_surviving_version_at_or_after(&head, &replacement.buffers, floor).await.unwrap().unwrap();
+    assert_eq!(reached, last.basis.version());
+    let below = rtdb_value::coord::Version(reached.0 - 1);
+    assert_eq!(recorded_time(&head, &replacement.buffers, below).await.unwrap(), Some(first.system_time));
+}
+
 /// The replacement's log holds no frame of the cut it was born at. Its birth record opens that cut, and says of an earlier one only that it was inherited.
 #[tokio::test]
 async fn a_replacement_opens_the_cut_it_was_born_at_by_its_birth_record() {

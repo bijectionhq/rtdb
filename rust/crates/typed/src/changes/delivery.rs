@@ -27,6 +27,13 @@ pub open spec fn stays_clear(after: u64, through: u64, cap: u64, marker: u64) ->
     &&& after < cap ==> through <= cap
 }
 
+/// The histories no longer hold every version after the cursor. `dropped` says that a version of this line is older than
+/// the time floor, so that a merge can have removed one that ended before it. No cursor is exempt, the first one included:
+/// a fork or an import inherits the floor of its source with the pruned files.
+pub open spec fn is_expired(after: u64, floor: u64, after_time: i64, floor_time: i64, dropped: bool) -> bool {
+    after < floor || (after_time < floor_time && dropped)
+}
+
 } // verus!
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == is_owed(at, after, past)))]
@@ -41,6 +48,13 @@ pub fn owed(at: u64, after: u64, past: Option<bool>) -> bool {
 pub fn within(at: u64, after: u64, through: u64, resumes: bool) -> bool {
     let started = if resumes { after <= at } else { after < at };
     started && at <= through
+}
+
+/// The one rule by which every feed refuses a cursor (`RTDB.Read.Changes.admitWindow`).
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == is_expired(after, floor, after_time, floor_time, dropped)))]
+pub fn expired(after: u64, floor: u64, after_time: i64, floor_time: i64, dropped: bool) -> bool {
+    if after < floor { return true; }
+    dropped && after_time < floor_time
 }
 
 /// The receipts a page examines to deliver up to `limit`. A page that resumes inside a commit reads its cursor's receipt

@@ -1,7 +1,7 @@
 // What the pages of one feed give together. `rtdb_typed::changes::owed` decides both ends of a page: the page builder
 // (`adapter-server/src/protocol/pages.rs`), the scan (`AdapterChangesRequest::retains_event`) and the check of each reply
 // (`fields::change_groups`) use it.
-use crate::delivery::{RestoreStep, examined, is_owed, is_within, owed, restore_step, stays_clear};
+use crate::delivery::{RestoreStep, examined, is_expired, is_owed, is_within, owed, restore_step, stays_clear};
 use vstd::prelude::*;
 
 verus! {
@@ -113,6 +113,18 @@ pub proof fn a_page_holds_no_undone_version(spans: Seq<(u64, u64)>, after: u64, 
 pub proof fn a_lower_end_stays_clear(after: u64, through: u64, lower: u64, cap: u64, marker: u64)
     requires stays_clear(after, through, cap, marker), lower <= through,
     ensures stays_clear(after, lower, cap, marker),
+{}
+
+/// A merge removes only a version that ended before the time floor. After an admitted cursor no version is that old, so
+/// none can have ended by then. Times do not fall along the line.
+pub proof fn an_admitted_cursor_has_every_later_version(
+    after: u64, floor: u64, after_time: i64, floor_time: i64, dropped: bool, at_time: i64,
+)
+    requires
+        !is_expired(after, floor, after_time, floor_time, dropped),
+        after_time <= at_time,
+        !dropped ==> floor_time <= at_time,
+    ensures floor <= after, floor_time <= at_time,
 {}
 
 /// The step a cursor inside a restore takes is a refusal, never a page.

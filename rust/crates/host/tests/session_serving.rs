@@ -4720,6 +4720,54 @@ async fn adapter_changes_refuse_below_the_pinned_floor() {
     assert_eq!(touches[0].change, AdapterChange::Delete);
 }
 
+/// A fork opens at its parent's time floor and records no position floor of its own. Its feed from position 0 expires when
+/// that floor passed a version, and is served whole when it passed none.
+#[tokio::test]
+async fn a_forks_feed_from_position_0_expires_below_the_time_floor_it_inherits() {
+    use rtdb_database::feeds::{AdapterChanges, AdapterChangesRequest, read_adapter_changes};
+    use rtdb_value::labels::ReaderScope;
+
+    for pruned in [false, true] {
+        let (cell, clock, _, seat) = clocked_writer().await;
+        let (parent_id, child_id) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let cancellation = CancellationToken::new();
+        if pruned { seat.maintenance().set_history_window(std::time::Duration::from_micros(5)).await.unwrap(); }
+        let epoch = seat.handle().adapter_writer().await.unwrap().epoch;
+        submit_typed!(seat.handle(), epoch, 9, vec![notes_definition()]);
+        let mut written = Vec::new();
+        for (key, at) in [(1, 20), (2, 30), (3, 60)] {
+            clock.advance_to(at);
+            written.push(submit_typed!(seat.handle(), epoch, key, vec![note_write(b"k", Some("edited"))]).basis.position());
+        }
+        let request = AdapterChangesRequest {
+            columns: None, table: notes().table_ref(), ranges: Vec::new(), after: 0, after_event: None,
+            pinned_rows: Default::default(), scan_events: None, through: None, scope: ReaderScope::Unrestricted,
+        };
+        let served = |changes: AdapterChanges| match changes {
+            AdapterChanges::Touches { touches, .. } => touches.iter().map(|touch| touch.at).collect::<Vec<_>>(),
+            other => panic!("every version is retained: {other:?}"),
+        };
+        let own = HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory));
+        assert_eq!(served(own.adapter_changes(request.clone(), &cancellation).await.unwrap()), written, "no root moved the floor");
+
+        let (at, root) = seat.maintenance().retained_root(None).await.unwrap();
+        fixtures::lineage::bear_head_fork(&cell, child_id, parent_id, at, root).await;
+        let child = DatabaseHandle::open(Arc::new(cell.writer(child_id, 1).await));
+        let feed = HostedDatabase::new(child, Arc::clone(&cell.memory));
+        let answer = feed.adapter_changes(request.clone(), &cancellation).await.unwrap();
+        if pruned {
+            let AdapterChanges::Expired { floor, .. } = answer else { panic!("the floor passed the first two edits: {answer:?}") };
+            assert_eq!(floor, written[2]);
+            continue;
+        }
+        assert_eq!(served(answer), written, "the inherited floor passed no version");
+        // The parent has a root and a time floor above position 0, and lost nothing either.
+        let head = seat.handle().applied_head().await.unwrap().unmasked();
+        assert!(head.history_floor() > Timestamp::MIN);
+        assert_eq!(served(read_adapter_changes(&head, &seat.handle().files(), &request).await.unwrap()), written);
+    }
+}
+
 #[tokio::test]
 async fn adapter_changes_history_skips_the_consumed_writer_prefix_but_keeps_the_boundary_receipt() {
     use rtdb_database::feeds::{AdapterChanges, AdapterChangesRequest, read_adapter_changes};

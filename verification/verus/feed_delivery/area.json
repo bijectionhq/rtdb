@@ -1,5 +1,5 @@
 {
-  "summary": "Which part of the change order one page of a feed answers. `owed` decides whether a delivery lies after a cursor, for the scan, the page builder and the check of each reply. Over any chain of cursors some page gives each delivery, no two pages give one, and pages are in order (RTDB Read.WholeAnswer `Reads`). `examined` lets a page that resumes inside a commit reach a new receipt. `restore_step` ends a page at the next restore, so a page holds no version a restore undid, and a cursor on one reads the marker instead of a page.",
+  "summary": "Which part of the change order one page of a feed answers. `owed` decides whether a delivery lies after a cursor, for the scan, the page builder and the check of each reply. Over any chain of cursors some page gives each delivery, no two pages give one, and pages are in order (RTDB Read.WholeAnswer `Reads`). `examined` lets a page that resumes inside a commit reach a new receipt. `restore_step` ends a page at the next restore, so a page holds no version a restore undid, and a cursor on one reads the marker instead of a page. `expired` refuses a cursor after which the histories have lost a version, for every feed and from every start (RTDB Read.Changes `admitWindow`).",
   "caller_sources": [
     "rust/crates/typed/src/changes.rs",
     "rust/crates/adapter-server/src/protocol/pages.rs",
@@ -15,6 +15,7 @@
   "required_functions": {
     "proof::delivery::owed": "rust/crates/typed/src/changes/delivery.rs",
     "proof::delivery::within": "rust/crates/typed/src/changes/delivery.rs",
+    "proof::delivery::expired": "rust/crates/typed/src/changes/delivery.rs",
     "proof::delivery::examined": "rust/crates/typed/src/changes/delivery.rs",
     "proof::delivery::restore_step": "rust/crates/typed/src/changes/delivery.rs",
     "proof::laws::some_page_gives_each_delivery": "verification/verus/feed_delivery/laws.rs",
@@ -25,7 +26,8 @@
     "proof::laws::a_resumed_page_advances": "verification/verus/feed_delivery/laws.rs",
     "proof::laws::a_page_holds_no_undone_version": "verification/verus/feed_delivery/laws.rs",
     "proof::laws::a_lower_end_stays_clear": "verification/verus/feed_delivery/laws.rs",
-    "proof::laws::an_undone_cursor_reads_no_page": "verification/verus/feed_delivery/laws.rs"
+    "proof::laws::an_undone_cursor_reads_no_page": "verification/verus/feed_delivery/laws.rs",
+    "proof::laws::an_admitted_cursor_has_every_later_version": "verification/verus/feed_delivery/laws.rs"
   },
   "controls": {
     "the_scan_skips_the_resumed_version": {
@@ -126,6 +128,23 @@
         {
           "file": "rust/crates/typed/src/changes/delivery.rs",
           "function": "restore_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_cursor_passes_every_floor": {
+      "defect": "A feed from position 0 is served below an inherited time floor, without the versions its source pruned.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "find": "    dropped && after_time < floor_time",
+          "replace": "    after != 0 && dropped && after_time < floor_time"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "function": "expired",
           "category": "postcondition not satisfied"
         }
       ]

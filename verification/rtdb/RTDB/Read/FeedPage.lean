@@ -21,9 +21,10 @@ construction (`slots_length`), and its positions are versions, never the physica
   deliveries, once and in order.
 * `a_page_gives_each_stored_version`: a page gathered row by row is the stored versions of all its rows that lie in the
   page, each once.
+* `an_expired_cursor_is_the_models`: the rule by which every feed refuses a cursor is that of `admitWindow`.
 * `an_undone_version_is_on_no_page`: the ends that `restore_step` leaves keep every undone version out.
 
-`owed`, `within` and `clear` are the rules of `rtdb_typed::changes::delivery`, linked by the area `feed_delivery`.
+`owed`, `within`, `clear` and `expired` are the rules of `rtdb_typed::changes::delivery`, linked by the area `feed_delivery`.
 
 What the feed may give beyond `changes`: a change whose image was erased reaches a reader of the whole table as the
 address of its receipt, without the row. `without_withholding` elides it. So `shows` is false of such a delivery where
@@ -86,6 +87,51 @@ theorem an_undone_version_is_on_no_page {after through cap marker at_ : Nat} (st
   · have ends := stays.2 before
     omega
   · exact stays.1 ⟨by omega, by omega⟩
+
+/-- The histories have lost a version after the cursor. `floor` is the position floor of the database. `dropped` says that
+a version of the line is older than the time floor. -/
+def expired (after floor : Nat) (afterTime floorTime : Int) (dropped : Bool) : Prop :=
+  after < floor ∨ (afterTime < floorTime ∧ dropped = true)
+
+/-- Every feed refuses the cursors that `admitWindow` refuses as expired, and no others.
+`first` is the first version at or above the time floor. It is the history floor when an older version exists. A database
+younger than its window has none, and then its history floor is 0. -/
+theorem an_expired_cursor_is_the_models {after floor first entryCount through seen : Nat} {afterTime floorTime : Int}
+    {dropped : Bool} (crossing : dropped = true → (afterTime < floorTime ↔ after < first)) :
+    expired after floor afterTime floorTime dropped ↔
+      admitWindow floor (if dropped = true then first else 0) entryCount after through seen =
+        .error .cursorExpired := by
+  have same : expired after floor afterTime floorTime dropped ↔
+      after < max floor (if dropped = true then first else 0) := by
+    cases dropped with
+    | false => simp [expired]
+    | true =>
+      have cross := crossing rfl
+      rw [if_pos rfl]
+      constructor
+      · intro refused
+        rcases refused with low | ⟨early, _⟩
+        · omega
+        · have := cross.mp early
+          omega
+      · intro low
+        by_cases under : after < floor
+        · exact Or.inl under
+        · exact Or.inr ⟨cross.mpr (by omega), rfl⟩
+  rw [same]
+  by_cases low : after < max floor (if dropped = true then first else 0)
+  · simp only [admitWindow, if_pos low, low]
+  · simp only [admitWindow, if_neg low, low, false_iff]
+    split
+    · simp
+    · split <;> simp
+
+/-- Control: a feed that exempts position 0 from the time floor serves a cursor the model refuses. The fork's source
+pruned below version 5, and the fork has no position floor of its own. -/
+theorem the_first_cursor_is_not_exempt :
+    admitWindow 0 5 9 0 9 9 = .error .cursorExpired ∧ expired 0 0 (-9) 5 true ∧
+      ¬ ((0 : Nat) < 0 ∨ ((0 : Nat) ≠ 0 ∧ (-9 : Int) < 5 ∧ true = true)) := by
+  refine ⟨rfl, Or.inr ⟨by decide, rfl⟩, by simp⟩
 
 section Slots
 
@@ -302,5 +348,6 @@ theorem physical_positions_miss_a_change :
 #print axioms a_feed_is_changes
 #print axioms a_page_gives_each_stored_version
 #print axioms an_undone_version_is_on_no_page
+#print axioms an_expired_cursor_is_the_models
 
 end RTDB.Read.FeedPage

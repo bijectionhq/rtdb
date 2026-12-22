@@ -530,7 +530,7 @@ pub async fn read_adapter_owner_changes(
         return Ok(AdapterChanges::Restored { cap: mark.position, at: mark.at, cap_time });
     }
     let after_time = time(after).await?;
-    if after != 0 && after_time < floor_time {
+    if cursor_expired(home, storage, after, min_floor, after_time, floor_time).await? {
         return expired_floor(&history, floor().await?, &time).await;
     }
     let through = if finishes_cap { after } else { history.bound(after, upper.max(after))?.through };
@@ -1282,9 +1282,11 @@ async fn change_window(
         return Err(Anomaly::from_code(crate::errors::BASIS_UNRETAINED, "The cursor is past the applied head"));
     }
     let after_time = match time(after).await {
-        Ok(after_time) if after == 0 || after_time >= floor_time => after_time,
-        Ok(_) => {
-            return expired_floor(&history, floor().await?, &time).await.map(ChangeWindow::Stopped);
+        Ok(after_time) => {
+            if cursor_expired(head, storage, after, min_floor, after_time, floor_time).await? {
+                return expired_floor(&history, floor().await?, &time).await.map(ChangeWindow::Stopped);
+            }
+            after_time
         }
         Err(error) if is_unretained_position(&error) => {
             return expired_floor(&history, floor().await?, &time).await.map(ChangeWindow::Stopped);
@@ -1413,6 +1415,27 @@ fn event_at_or_before(event: &StoredEvent, time: Timestamp, position: Option<u64
         (Some(written), Some(boundary)) => written <= boundary,
         _ => event.system_from <= time,
     }
+}
+
+/// Whether the histories have lost a version after the cursor. Every feed asks here, so no path has a rule of its own.
+async fn cursor_expired(
+    home: &CapturedHead, storage: &DatabaseFiles, after: u64, min_floor: u64, after_time: Timestamp, floor_time: Timestamp,
+) -> Result<bool> {
+    let dropped = after_time < floor_time && floor_drops_a_version(home, storage, floor_time).await?;
+    Ok(rtdb_typed::changes::expired(after, min_floor, after_time.0, floor_time.0, dropped))
+}
+
+/// Whether a version of the line is older than the time floor. A database younger than its window has none, and its
+/// histories are whole although its floor is above the first cursor's time. A fork or an import holds the batch times it
+/// inherited, so the versions its source could prune are found here.
+async fn floor_drops_a_version(home: &CapturedHead, storage: &DatabaseFiles, floor_time: Timestamp) -> Result<bool> {
+    // Another owner can hold a version whose time Home does not.
+    if !home.state().holds_full_history() { return Ok(true); }
+    let below = match storage.first_surviving_version_at_or_after(home, floor_time).await? {
+        Some(first) => first.saturating_sub(1),
+        None => home.cut().basis.position(),
+    };
+    Ok(storage.recorded_time(home, below).await?.is_some())
 }
 
 async fn batch_time_at(
@@ -2213,6 +2236,40 @@ mod tests {
         }
         assert!(matches!(change_window(&head, &storage, 2, true, None, 2, None).await.unwrap(),
             ChangeWindow::Open { after_time: Timestamp(20), .. }));
+    }
+
+    #[tokio::test]
+    async fn the_first_cursor_expires_exactly_when_the_time_floor_passed_a_version() {
+        use rtdb_budget::memory::MemoryBudget;
+        use rtdb_fold_persisted::{PartitionState, live::TransactionBuffer};
+        use rtdb_value::position::{TransactionKey, TxId};
+
+        let base = CapturedHead::empty_in_memory([1; 16]);
+        let rows = PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys()).unwrap();
+        let memory = MemoryBudget::new(1 << 20);
+        // The first version records no time, as a control record does.
+        for (version, time) in [(2, 10), (3, 20), (4, 30)] {
+            let key = TransactionKey { tx_id: TxId(version), system_time: Timestamp(time) };
+            let batch = TransactionBuffer::new(rows.snapshot(), key, Arc::clone(&memory)).unwrap();
+            rows.apply(&batch.stage().unwrap()).unwrap();
+        }
+        let storage = DatabaseFiles::from(Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(
+            1 << 20, rtdb_effects::system::monotonic(),
+        )));
+        for (floor_time, expired) in [(-5, None), (10, None), (11, Some(3)), (20, Some(3)), (40, Some(4))] {
+            let head = CapturedHead::from(base.state().clone().with_snapshot(rows.snapshot())
+                .with_catalog(Arc::new(base.state().catalog().with_floor_raised(Timestamp(floor_time))))
+                .with_meta(Arc::new(base.state().meta.advance(rtdb_value::coord::TimedCut {
+                    basis: Basis::new([1; 16], 4), system_time: Timestamp(30),
+                }).unwrap())));
+            // A fork and an import record no position floor of their own.
+            let window = change_window(&head, &storage, 0, false, None, 0, None).await.unwrap();
+            match expired {
+                None => assert!(matches!(window, ChangeWindow::Open { after_time: Timestamp::MIN, through: 4, .. }), "{floor_time}"),
+                Some(first) => assert!(matches!(window,
+                    ChangeWindow::Stopped(AdapterChanges::Expired { floor, .. }) if floor == first), "{floor_time}"),
+            }
+        }
     }
 
     #[tokio::test]

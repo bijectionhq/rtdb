@@ -149,7 +149,8 @@
     "rust/crates/typed/src/changes/delivery.rs": {
       "is_owed": "RTDB.Read.FeedPage.owed",
       "is_within": "RTDB.Read.FeedPage.within",
-      "stays_clear": "RTDB.Read.FeedPage.clear"
+      "stays_clear": "RTDB.Read.FeedPage.clear",
+      "is_expired": "RTDB.Read.FeedPage.expired"
     }
   },
   "reclaim_kernel": {
