@@ -1763,3 +1763,9 @@ Written, not run (no cargo, no terraform under the owner rule):
 - refactor(writer): keep the succession guards private to the recovery tokens.
   `cursor::admits` and `cursor::serves` are private; `laws::succession` reasons from `kept` and `Kept::serving` alone (new control `succession_serving_contract_without_floor`).
   Owes: cargo check -p rtdb-writer; Verus segment_boundary (succession_*), restore_spans, fold and system_time baselines.
+
+- fix(tx): refund a bound for the rows a family erase resolution ends.
+  Nothing was compiled or run. Run the `rtdb-tx` library tests `a_family_erase_resolution_refunds_the_bound_of_each_row_it_ends_once` and `an_erase_no_submit_makes_settles_as_an_erase_by_unit_does`, the rest of `adapter::tests::bounds`, and the `rtdb-writer` family erase tests.
+  Run the `expiry-folded-total` shell rule and its mutation test; the resolution law now binds the whole cut.
+  A passing test does not cover a row inherited from the issuer's history: its mask hides the row and the member's bound stays charged for it.
+  Replay checks a resolution's request and its one `FamilyErase` effect, and does not recompute the ledger rows it carries.

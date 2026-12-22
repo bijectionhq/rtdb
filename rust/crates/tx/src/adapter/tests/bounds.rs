@@ -907,6 +907,28 @@ fn a_put_after_an_erase_at_one_key_is_charged_beside_the_row_the_count_keeps() {
     ), "a full bound has no room beside the kept row");
 }
 
+/// An erase outside a submit settles as one inside it: a total that keeps erased rows stays charged, and any other is refunded.
+#[test]
+fn an_erase_no_submit_makes_settles_as_an_erase_by_unit_does() {
+    struct Stored<'v>(&'v View);
+    impl rtdb_typed::judge::StoredRows for Stored<'_> {
+        fn versions(&self, table: &TableName, key: &[u8]) -> Result<std::borrow::Cow<'_, [Row]>, Refusal> {
+            rtdb_typed::submit::Predecessor::versions(self.0, table, key)
+        }
+        fn time(&self) -> i64 { NOW }
+    }
+    let kept = kept_count(5);
+    let row = Row { units: [b"unit/a".to_vec()].into(), ..seat(b"a", 1) };
+    let def = &kept.definitions[&seats()].def;
+    assert_eq!(rtdb_typed::judge::settle_erased(&Stored(&kept), [(def, &row)]), Ok(Vec::new()));
+
+    let view = two_owners_for("amount");
+    let def = &view.definitions[&seats()].def;
+    let ended = [seat(b"x", 3), seat(b"y", 1)];
+    let writes = rtdb_typed::judge::settle_erased(&Stored(&view), ended.iter().map(|row| (def, row))).unwrap();
+    assert_eq!(moved(&writes).1[&0].spent, 0, "both rows' amounts leave the 4 spent at home");
+}
+
 /// A bound begun by a definition is charged for the table's earlier edits in the same batch.
 #[test]
 fn a_bound_begun_within_a_batch_is_charged_for_the_edits_before_it() {

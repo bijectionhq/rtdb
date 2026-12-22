@@ -59,7 +59,7 @@ pub(crate) fn decide_resolution(view: &View<'_>, resolution: &FamilyResolution, 
     let census_moment = frame.census_moment.ok_or_else(invalid_record)?;
     let cut = Cut { basis: Basis::new(view.cut.basis.database_id(), position), system_time: time };
     let mut candidate = Candidate::new(view, cut, None)?;
-    let ops = super::super::adapter_resolve::erasure::resolution_ops(view, &resolution.erase.units, cut.system_time)?;
+    let ops = super::super::adapter_resolve::erasure::resolution_ops(view, &resolution.erase.units, cut)?;
     candidate.execute_adapter(ops)?;
     candidate.resolve_family(&resolution.erase);
     let Decided { mut metadata, mut effects } = candidate.into_decided();

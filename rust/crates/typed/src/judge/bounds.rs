@@ -31,7 +31,7 @@
 //! What a block has spent is what its owner's stored rows hold of the quantity, expired or not: an expired row's quantity is refunded
 //! when the sweep removes it, and an erase refunds nothing from a total that keeps what is erased.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::{borrow::Cow, collections::{BTreeMap, BTreeSet}};
 
 mod debits;
 mod prefix;
@@ -72,16 +72,28 @@ pub(super) fn quantity(bound: &TotalBound, row: &Row) -> i128 {
     rows::amount(bound.sum.is_empty(), row.columns.get(&bound.sum))
 }
 
+/// The rows a ledger is read from: the state one decision follows, at the instant it commits.
+pub trait StoredRows {
+    /// Every visible version of the row at storage key `key`. One not read yet answers [`Refusal::EvidenceUnavailable`].
+    fn versions(&self, table: &TableName, key: &[u8]) -> Result<Cow<'_, [Row]>, Refusal>;
+    fn time(&self) -> i64;
+}
+
+impl<V: Predecessor> StoredRows for AtCommit<'_, V> {
+    fn versions(&self, table: &TableName, key: &[u8]) -> Result<Cow<'_, [Row]>, Refusal> { self.view.versions(table, key) }
+    fn time(&self) -> i64 { self.time }
+}
+
 /// A row the predecessor holds, or one it has not read.
 enum Read {
     Row(Option<Row>),
     Unread,
 }
 
-fn read<V: Predecessor>(view: &AtCommit<'_, V>, table: &TableName, key: &[u8]) -> Result<Read, Refusal> {
-    match view.view.versions(table, key) {
+fn read<S: StoredRows>(view: &S, table: &TableName, key: &[u8]) -> Result<Read, Refusal> {
+    match view.versions(table, key) {
         Ok(rows) => {
-            let row = rows::sole(&rows, &|row: &Row| row.valid.contains(view.time)).ok_or(Refusal::EvidenceUnavailable)?;
+            let row = rows::sole(&rows, &|row: &Row| row.valid.contains(view.time())).ok_or(Refusal::EvidenceUnavailable)?;
             if row.is_some_and(|row| row.key() != key) {
                 return Err(Refusal::EvidenceUnavailable);
             }
@@ -129,7 +141,7 @@ impl Held {
 
     /// `owner`'s block, read once. A block row is written whenever a parent lists its owner, so a listed owner whose block reads as
     /// absent contradicts the parent. Only an unopened key may request another read.
-    fn block<V: Predecessor>(&mut self, view: &AtCommit<'_, V>, key: &BoundKey, owner: u64, listed: bool) -> Result<BlockRow, Unread> {
+    fn block<S: StoredRows>(&mut self, view: &S, key: &BoundKey, owner: u64, listed: bool) -> Result<BlockRow, Unread> {
         if let Some(block) = self.blocks.get(&owner) {
             return Ok(*block);
         }
@@ -155,7 +167,7 @@ impl Held {
     }
 
     /// Exact exposure at the common predecessor after folding native headroom.
-    fn exposure<V: Predecessor>(&mut self, view: &AtCommit<'_, V>, key: &BoundKey) -> Result<i128, Unread> {
+    fn exposure<S: StoredRows>(&mut self, view: &S, key: &BoundKey) -> Result<i128, Unread> {
         let parent = self.parent(view, key)?;
         // An exact parent carries spent amounts only. Its conserved account
         // gives the full exposure without reading the individual blocks.
@@ -172,7 +184,7 @@ impl Held {
     }
 
     /// The bound's parent, read once; a bound never lent is all free.
-    fn parent<V: Predecessor>(&mut self, view: &AtCommit<'_, V>, key: &BoundKey) -> Result<BoundRow, Unread> {
+    fn parent<S: StoredRows>(&mut self, view: &S, key: &BoundKey) -> Result<BoundRow, Unread> {
         if let Some(parent) = &self.parent {
             return Ok(parent.clone());
         }
@@ -197,12 +209,12 @@ impl Held {
     }
 
     /// Every block `parent` lists but `owner`'s: the reclaim at one cut reads all of them, or none is judged.
-    fn others<V: Predecessor>(&mut self, view: &AtCommit<'_, V>, key: &BoundKey, parent: &BoundRow, owner: u64) -> Result<BTreeMap<u64, BlockRow>, Unread> {
+    fn others<S: StoredRows>(&mut self, view: &S, key: &BoundKey, parent: &BoundRow, owner: u64) -> Result<BTreeMap<u64, BlockRow>, Unread> {
         self.read_blocks(view, key, parent.owners().filter(|other| *other != owner))
     }
 
-    fn read_blocks<V: Predecessor>(
-        &mut self, view: &AtCommit<'_, V>, key: &BoundKey, owners: impl Iterator<Item = u64>,
+    fn read_blocks<S: StoredRows>(
+        &mut self, view: &S, key: &BoundKey, owners: impl Iterator<Item = u64>,
     ) -> Result<BTreeMap<u64, BlockRow>, Unread> {
         let mut others = BTreeMap::new();
         let mut unread = Vec::new();
@@ -257,8 +269,8 @@ struct GroupPlan {
 }
 
 impl GroupPlan {
-    fn first_crossing<V: Predecessor>(
-        &self, view: &AtCommit<'_, V>, histories: &Histories<DebitSite>,
+    fn first_crossing<S: StoredRows>(
+        &self, view: &S, histories: &Histories<DebitSite>,
     ) -> Result<Option<Denial>, Unread> {
         let exposure = Held::new(self.opening_max, self.fresh).exposure(view, &self.key)?;
         let found = histories.first(self.history, exposure).ok_or(Refusal::EvidenceUnavailable)?;
@@ -643,8 +655,8 @@ pub(super) fn spend<V: Predecessor>(
 }
 
 /// The ledger rows each bound's net change moves. Every commit that changes a bounded quantity settles here.
-fn settle<V: Predecessor>(
-    view: &AtCommit<'_, V>, held: BTreeMap<BoundKey, Held>, reclaims: &Reclaims,
+fn settle<S: StoredRows>(
+    view: &S, held: BTreeMap<BoundKey, Held>, reclaims: &Reclaims,
 ) -> Result<Vec<Write>, Refusal> {
     let mut writes = Vec::new();
     for (key, mut state) in held {
@@ -672,6 +684,27 @@ fn settle<V: Predecessor>(
         }
     }
     Ok(writes)
+}
+
+/// The ledger rows moved by an erase no submit makes, which ends each of `ended`: a stored row, with its table's definition.
+/// A total that keeps erased rows is charged for them still. An erase is never refused for want of room.
+pub fn settle_erased<'r, S: StoredRows>(
+    stored: &S, ended: impl IntoIterator<Item = (&'r TableDef, &'r Row)>,
+) -> Result<Vec<Write>, Refusal> {
+    let mut charges = Charges::new();
+    let mut changes = Changes::new();
+    let mut definitions = BTreeMap::new();
+    for (def, row) in ended {
+        definitions.insert(&def.table, def);
+        for total in bounded(def).iter().filter(|total| !total.keeps_erased) {
+            charges.replace(&mut changes, &def.table, false, total, Some(row), None)?.ok_or(Refusal::EvidenceUnavailable)?;
+        }
+    }
+    let debits = changes.debits();
+    let at = DebitSite { order: 0, site: SubmitSite::Primary, ordinal: 0 };
+    charges.histories.record(&debits, &vec![false; debits.len()], at).ok_or(Refusal::EvidenceUnavailable)?;
+    let held = charges.spends(|table| Ok(definitions.get(table).map(|def| (*def).clone())))?;
+    settle(stored, held, &Reclaims::default())
 }
 
 fn ledger_write_key(write: &Write) -> (TableName, Vec<u8>) {
@@ -717,8 +750,8 @@ pub(super) fn ended<V: Predecessor>(view: &AtCommit<'_, V>, overlay: &Overlay<'_
 }
 
 /// One bound's net change of the batch, charged to the block at `Home`, where every row lies.
-fn judge_bound<V: Predecessor>(
-    view: &AtCommit<'_, V>, key: &BoundKey, bound: &mut Held,
+fn judge_bound<S: StoredRows>(
+    view: &S, key: &BoundKey, bound: &mut Held,
 ) -> Result<(), Unread> {
     let (owner, delta) = (u64::from(HOME_OWNER), bound.spend);
     if delta == 0 { return Ok(()); }
@@ -748,7 +781,7 @@ fn judge_bound<V: Predecessor>(
     if delta == 0 { return Ok(()); }
     let mut others = None;
     loop {
-        match ledger::judge(owner, block, delta, bound.max, view.time, Some(&account), others.as_ref(), OnFull::Owe) {
+        match ledger::judge(owner, block, delta, bound.max, view.time(), Some(&account), others.as_ref(), OnFull::Owe) {
             Judged::Local(after) => {
                 bound.settle_block(owner, block, after);
                 break;

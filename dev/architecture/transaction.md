@@ -697,6 +697,9 @@ The entry is written and the root's masking mark raised before the erase is ackn
 `Request::Resolve(FamilyResolution)` is the kernel for applying the erase to versions in a member's own history.
 An unsharded member orders it before its next write decision and at the flush gate (`ErasureWork::hold_family_closure` and `resolve_flush_erasures`).
 It seeks the member's unit index by digest, erases the carrying versions and their unit index entries (`adapter_resolve::resolution_ops`), and records `Effect::FamilyErase` so its entry names the original erase.
+The same record settles every bound that charged a row it ends, through the function that settles a submit, and a total that keeps erased rows stays charged.
+A retry answers the first resolution's receipt and settles nothing again.
+A row of the history shared with the issuer is hidden by the issuer's own mask, so a resolution does not end it and the member's bound stays charged for it.
 A scoped member uses the same kernel in a write-free derived Xact and publishes its origin from `ScopedErase.resolves` (R56 K12).
 Read admission applies the issuer's marked family mask without waiting for either form of local apply.
 Lowering emits a submit's `CloseUnits` before its rows, so a submit that both erases and puts a unit is refused whichever comes first.

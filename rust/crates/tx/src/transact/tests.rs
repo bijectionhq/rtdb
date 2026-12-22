@@ -2129,6 +2129,60 @@ impl BoundedSeats {
         assert_eq!(self.follower.cut(), self.author.cut());
         Ok(adopted)
     }
+
+    /// Dispatches a family erase resolution at `position`, under a witness whose ceiling is the time it asks for.
+    async fn resolve(&self, erase: &rtdb_fold_core::erasure::FamilyErase, position: u64) -> Result<crate::decide::Dispatched> {
+        use crate::{decide::{DecisionContext, Dispatched, dispatch_request}, model::Frame, request::{FamilyResolution, Request}};
+        use rtdb_fold_persisted::persisted::{ReadSet, prefetch, read_admission};
+
+        let head = self.author.head();
+        let now = Timestamp(20 * position as i64);
+        let time = GrantedTime { predecessor: head.cut().predecessor_time(), request: crate::system_time::TimeReq::Observed(now.0), lead: None };
+        let frame = Frame::at(rtdb_value::coord::Version(position)).granted(time).with_census_moment(now).with_witnessed_upper(now);
+        let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
+        let request = Request::Resolve(FamilyResolution { erase: erase.clone() });
+        let mut reads = ReadSet::empty(head.cut());
+        let mut budget = read_admission(4 << 20)?;
+        loop {
+            let context = DecisionContext::for_kernel(frame, now, Timestamp::MIN, &claims);
+            match dispatch_request(head, self.author.memory(), &reads, &request, context, self.author.record_facts())? {
+                Dispatched::NeedReads(keys) => reads.merge(prefetch(head, &self.buffers, &keys, head.cut(), &mut budget).await?)?,
+                decided => return Ok(decided),
+            }
+        }
+    }
+}
+
+/// A member's resolution ends the rows its own history holds, so the bound that charged them has their room again. A retry of
+/// the same family erase answers the first receipt and refunds nothing more.
+#[tokio::test]
+async fn a_family_erase_resolution_refunds_the_bound_of_each_row_it_ends_once() -> Result<()> {
+    use crate::decide::Dispatched;
+    use rtdb_typed::submit::Mutation;
+
+    let mut seats = BoundedSeats::new().await?;
+    let unit = b"unit/subject".to_vec();
+    let Mutation::Put { table, mut row } = BoundedSeats::put(1, Some(3), 0) else { unreachable!("a put") };
+    row.units = [unit.clone()].into();
+    let held = vec![Mutation::Put { table, row }, BoundedSeats::put(2, Some(2), 0)];
+    let unrestricted = DecisionVisibility::unrestricted;
+    assert_eq!(seats.adopt_and_replay(&BoundedSeats::request(2, held, unrestricted()), 2).await?.outcome, Outcome::Then);
+
+    let erase = rtdb_fold_core::erasure::FamilyErase {
+        issuer: [1; 16], position: 9, units: [rtdb_value::unit_digest::UnitDigest::of(&unit).0].into(),
+    };
+    let Dispatched::Decided(append, staged) = seats.resolve(&erase, 3).await? else { panic!("a first resolution appends") };
+    let TransactionRecord::Tx(tx) = append.record();
+    seats.author.adopt_staged(tx, &staged, Arc::clone(append.meta()), append.cut())?;
+    seats.follower.apply_prefetched(&seats.buffers, 3, append.into_record()).await?.unwrap();
+    let Dispatched::Answered(retry) = seats.resolve(&erase, 4).await? else { panic!("a resolution decides once") };
+    assert!(retry.replayed && retry.basis.position() == 3);
+
+    let fill = BoundedSeats::request(4, vec![BoundedSeats::put(3, Some(3), 0)], unrestricted());
+    assert_eq!(seats.adopt_and_replay(&fill, 4).await?.outcome, Outcome::Then, "2 stay charged and 3 came back");
+    let over = BoundedSeats::request(5, vec![BoundedSeats::put(4, Some(1), 0)], unrestricted());
+    assert!(matches!(seats.adopt_and_replay(&over, 5).await?.outcome, Outcome::Refused { .. }), "exactly 3 came back");
+    Ok(())
 }
 
 #[tokio::test]

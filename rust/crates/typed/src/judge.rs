@@ -17,6 +17,7 @@ mod bounded_add;
 mod fence;
 pub use fence::judge_fence_claims;
 mod bounds;
+pub use bounds::{StoredRows, settle_erased};
 
 pub mod judge_step;
 

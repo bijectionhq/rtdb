@@ -548,25 +548,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
 
     /// Read the judge's missing bound rows at the same predecessor. Each round must add evidence.
     pub(super) fn read_bound_rows(&mut self, view: &View<'_>, keys: Vec<(TableName, Vec<u8>)>) -> Result<()> {
-        use rtdb_typed::bound;
-
-        let fresh: Vec<(TableName, Vec<u8>)> = keys.into_iter().filter(|key| !self.rows.contains_key(key)).collect();
-        if fresh.is_empty() {
-            return Err(invalid_record());
-        }
-        let read = all_read(fresh.into_iter().map(|(table, key)| {
-            let defined = self.definitions.get(&table).ok_or_else(invalid_record)?;
-            if table == bound::bounds_table().table {
-                let cell = crate::typed::placer::declared_cell(view.head, &table.table_ref(), &key);
-                if view.head.catalog().pending_merges().values().any(|moved| moved.holds(cell)) {
-                    return Err(Anomaly::from_code(crate::errors::MERGE_FOLDING, "The bound parent is still being adopted by home"));
-                }
-            }
-            let rows = entity_rows(view, defined, &key)?;
-            Ok(((table, key), rows))
-        }))?;
-        self.rows.extend(read);
-        Ok(())
+        read_bound_rows(view, &self.definitions, keys, &mut self.rows)
     }
 
     pub(super) fn read_scoped_holders(&mut self, keys: BTreeSet<ScopedHolderRead>) -> Result<()> {
@@ -605,6 +587,30 @@ impl rtdb_typed::erase::ErasedUnits for ViewPredecessor<'_, '_> {
     fn is_erased(&self, unit: &[u8]) -> Result<bool> {
         self.erased.get(unit).copied().ok_or_else(super::super::db_writer::need_reads)
     }
+}
+
+/// Adds to `rows` the bound rows at `keys` it lacks. A round that adds none could not settle, so it is refused.
+pub(super) fn read_bound_rows(
+    view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, keys: Vec<(TableName, Vec<u8>)>,
+    rows: &mut BTreeMap<(TableName, Vec<u8>), Vec<typed::Row>>,
+) -> Result<()> {
+    let fresh: Vec<(TableName, Vec<u8>)> = keys.into_iter().filter(|key| !rows.contains_key(key)).collect();
+    if fresh.is_empty() {
+        return Err(invalid_record());
+    }
+    let read = all_read(fresh.into_iter().map(|(table, key)| {
+        let defined = definitions.get(&table).ok_or_else(invalid_record)?;
+        if table == rtdb_typed::bound::bounds_table().table {
+            let cell = crate::typed::placer::declared_cell(view.head, &table.table_ref(), &key);
+            if view.head.catalog().pending_merges().values().any(|moved| moved.holds(cell)) {
+                return Err(Anomaly::from_code(crate::errors::MERGE_FOLDING, "The bound parent is still being adopted by home"));
+            }
+        }
+        let found = entity_rows(view, defined, &key)?;
+        Ok(((table, key), found))
+    }))?;
+    rows.extend(read);
+    Ok(())
 }
 
 /// Whether an erase at or before the view's head closed `unit`: an erase ledger of the fork family names it, a shard's

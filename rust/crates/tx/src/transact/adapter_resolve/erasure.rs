@@ -158,8 +158,38 @@ fn carrying_versions(
     Ok(found)
 }
 
+/// The bound rows a resolution has read, at its erase time.
+struct BoundRows {
+    rows: BTreeMap<(TableName, Vec<u8>), Vec<typed::Row>>,
+    at: Timestamp,
+}
 
-pub(in crate::transact) fn resolution_ops(view: &View<'_>, units: &BTreeSet<[u8; 32]>, at: Timestamp) -> Result<Vec<LoweredOp>> {
+impl rtdb_typed::judge::StoredRows for BoundRows {
+    fn versions(&self, table: &TableName, key: &[u8]) -> std::result::Result<Cow<'_, [typed::Row]>, Refusal> {
+        self.rows.get(&(table.clone(), key.to_vec())).map(|rows| Cow::Borrowed(rows.as_slice())).ok_or(Refusal::EvidenceUnavailable)
+    }
+
+    fn time(&self) -> i64 { self.at.0 }
+}
+
+/// Settles the bounds of the rows a resolution ends, as the commit judge settles an erase by unit.
+fn settle_ended(
+    view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, ended: &[(TableName, typed::Row)], at: Timestamp,
+) -> Result<Vec<adapter::Write>> {
+    let mut stored = BoundRows { rows: BTreeMap::new(), at };
+    loop {
+        match rtdb_typed::judge::settle_erased(&stored, ended.iter().map(|(table, row)| (&definitions[table].def, row))) {
+            Ok(writes) => return Ok(writes),
+            Err(Refusal::BoundUnread { keys }) => super::predecessor::read_bound_rows(view, definitions, keys, &mut stored.rows)?,
+            Err(_) => return Err(invalid_record()),
+        }
+    }
+}
+
+/// The operations of a member's resolution at `cut`: the erase of each version of its own history carrying one of `units`, the
+/// expiry carries of the rows that ends, and the ledger rows of the bounds that charged them.
+pub(in crate::transact) fn resolution_ops(view: &View<'_>, units: &BTreeSet<[u8; 32]>, cut: Cut) -> Result<Vec<LoweredOp>> {
+    let at = cut.system_time;
     let definitions = definitions(view)?;
     let mut rows: BTreeMap<(TableName, Vec<u8>), (BTreeSet<VersionAt>, BTreeSet<Vec<u8>>)> = BTreeMap::new();
     for found in digest_versions(view, &definitions, units)? {
@@ -176,23 +206,29 @@ pub(in crate::transact) fn resolution_ops(view: &View<'_>, units: &BTreeSet<[u8;
             .filter(|event| matches!(&event.operation, StoredOperation::Put(_)));
         let mut expired = Vec::new();
         let defined = &definitions[&table];
+        let row = match ended.map(|event| (event, &event.operation)) {
+            Some((event, StoredOperation::Put(stored))) => Some(cells::row(defined, &key, event.valid_time, stored)?),
+            _ => None,
+        };
         if defined.def.expires && let Some(ended) = ended && let Some(event) = expired_put(&key, ended, at)? {
             for projection in rtdb_typed::index_projection::expiry_fold_projections(defined, at.0) {
                 let group = expiry_group(defined, projection, at, ended, &event)?;
                 expired.push((projection, ExpiredEvent { group, ..event.clone() }));
             }
         }
-        Ok((table, key, versions, carried, ended.is_some(), expired))
+        Ok((table, key, versions, carried, row, expired))
     }))?;
     let mut ops = Vec::with_capacity(rows.len() * 2);
     let mut folded = BTreeMap::<_, BTreeSet<_>>::new();
-    for (table, key, versions, carried, ends_visible, expired) in rows {
+    let mut ended = Vec::new();
+    for (table, key, versions, carried, row, expired) in rows {
         ops.push(LoweredOp::EraseVersions {
             table: table.table_ref(), id: entity_id(&key),
             versions: versions.into_iter().map(|version| EraseMark { time: version.system_from, version: version.version, ordinal: version.ordinal }).collect(),
             permit_digest: None,
-            ends_visible,
+            ends_visible: row.is_some(),
         });
+        ended.extend(row.map(|row| (table.clone(), row)));
         let logical_place = rtdb_value::place::split_key(&key).map(|(place, _)| place);
         for (projection, event) in expired {
             let place = logical_place.ok_or_else(invalid_record)?;
@@ -210,6 +246,9 @@ pub(in crate::transact) fn resolution_ops(view: &View<'_>, units: &BTreeSet<[u8;
         }
     }
     ops.extend(folded.into_iter().map(|((table, place, projection), events)| LoweredOp::FoldExpired { table, place, projection, events }));
+    let settled = settle_ended(view, &definitions, &ended, at)?;
+    let placed = |table: &TableRef| view.head.snapshot().placement(table).placed_by_key_place();
+    ops.extend(super::lowering::lower(&settled, &BTreeSet::new(), cut.basis.position(), at, &placed)?);
     Ok(ops)
 }
 
