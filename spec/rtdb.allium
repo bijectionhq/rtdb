@@ -1086,11 +1086,18 @@ enum ApplyStatus {
 
 entity Continuation {
     -- One legal continuation of history consistent with a party's evidence.
+    -- Whether it records any send under the key, one still in flight included.
     records_under_key: Boolean
+    -- Whether it records the reported send, or a record ordered under the key before the report was decided.
+    records_reported_send: Boolean
 }
 
 entity PartyEvidence {
     durable_receipt_position: Integer?
+    -- The position at which the refusal itself is recorded under the key (rtdb.data.v1 Refusal.recorded_cut).
+    recorded_refusal_position: Integer?
+    -- Whether the party knows that no send under the key other than the reported one is still unanswered.
+    no_other_send_open: Boolean
     continuations: List<Continuation>
     -- Whether the evidence was gathered before the marker of an in-place restore that undid its record.
     predates_undoing_marker: Boolean
@@ -1337,9 +1344,18 @@ invariant UnrecordedInputsOnlyRefuseOrParameterize {
 
 ---- C5 · Outcome truth
 
-invariant NotAppliedHoldsInEveryContinuation {
+invariant NotAppliedHoldsForItsSend {
+    -- A refusal that is not recorded speaks of the send it answers and of what the key had recorded when it was decided, as a fence refusal does.
+    -- Another send under the same key that was still in flight then may be ordered later, so the report does not close the key.
     for o in OutcomeReport:
-        o.status == not_applied implies (for c in o.evidence.continuations: not c.records_under_key)
+        o.status == not_applied implies (for c in o.evidence.continuations: not c.records_reported_send)
+}
+
+invariant NotAppliedClosesTheKeyOnlyWithEvidence {
+    -- The key is closed in every continuation once the refusal itself is recorded under it, or once no other send is open.
+    for o in OutcomeReport:
+        (o.status == not_applied and (o.evidence.recorded_refusal_position != null or o.evidence.no_other_send_open))
+            implies (for c in o.evidence.continuations: not c.records_under_key)
 }
 
 invariant AppliedNeedsADurableReceipt {
@@ -1669,7 +1685,7 @@ guarantee DefiniteOutcome {
     -- Moved is its own Kind leaf and error kind on every surface (rtdb.data.v1 Refusal.moved, rtdb.error.v1 RouteRefusal.moved, SQLSTATE 08004 with the pool and generation in their own ErrorResponse fields), with the pool in a typed field, never in message text.
     -- Erasure refusals each have their own Kind leaf, data Refusal arm and ErrorKind so callers can re-plan, back off or retry receipt status.
     -- While a move's route does not name its destination yet, the stale pool refuses move-in-flight (Unavailable, retry later), never a guessed pool.
-    -- A write refused because a newer writer epoch fenced its writer applied nothing, and the current writer may take it at once.
+    -- A write refused because a newer writer epoch fenced its writer applied nothing by that send, and the current writer may take it at once under the same key.
     -- Every internal decision on a refusal reads its Kind leaf as well: a writer resolves again a batch the census read fence overtook, plans again a job an erase ledger overtook, reads more before a decision that needs reads, and flushes under log pressure; a park, a disposal, an erasure pass and a due item each choose their next step from the leaf they were refused with.
     -- A node that cannot read a persisted schema yet refuses BehindSchema, a leaf of Unsupported: its placement redirects the database to a node that reads the schema, and a root install passes the refusal through rather than quarantining the database.
     -- Every anomaly is raised from a code its owner declared bound to one kind; no anomaly is built from a free category or narrowed to another kind after it is raised, and one code text names one kind.
@@ -1680,7 +1696,9 @@ guarantee DefiniteOutcome {
     -- Any code text RTDB writes to a carriage or to pgwire's anomaly code field is that kind's own name; an older record's code text is never read back.
     -- A decision that can read a refusal from another process reads its leaf, as when a register disposal reads a control replica's NotOwner.
     for o in OutcomeReport:
-        (o.status == not_applied implies (for c in o.evidence.continuations: not c.records_under_key))
+        (o.status == not_applied implies (for c in o.evidence.continuations: not c.records_reported_send))
+        and ((o.status == not_applied and (o.evidence.recorded_refusal_position != null or o.evidence.no_other_send_open))
+            implies (for c in o.evidence.continuations: not c.records_under_key))
         and (o.status == applied implies o.evidence.durable_receipt_position != null)
         and (o.evidence.predates_undoing_marker implies o.status == may_have_applied)
 }
