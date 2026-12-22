@@ -19,6 +19,28 @@ pub(super) fn resume_position(stream: FrameCoordinates, head: Lsn, through: Vers
     Ok((Version(decided), Lsn(next)))
 }
 
+/// The opening of a seat from `image`, whose oldest kept segment is `oldest`. A segment that woke from a parked or lost head
+/// must name `image` itself in its genesis, and the image's basis must verify: Logkeeper's recovery theorem starts at a
+/// sealed segment and says nothing below a wake. The loss that bore a database is checked against its predecessor's `End`
+/// before the seal (`rtdb_log::seat::Seat::seal_hot`).
+pub(in crate::pipeline) fn opened_from(
+    log: &rtdb_log::DatabaseLog, oldest: &logkeeper_contract::SegmentRef, image: &rtdb_fold_persisted::durable_roots::ColdImage,
+) -> Result<cursor::Opening> {
+    let predecessor = &oldest.genesis.predecessor;
+    let woken = match predecessor {
+        logkeeper_contract::Predecessor::Segment { .. } => None,
+        _ => Some(crate::recovery::names(predecessor, image) == Some(true)),
+    };
+    let opening = cursor::opening(image.through.0, oldest.genesis.predecessor_end().0, woken).ok_or_else(|| Anomaly::from_code(
+        rtdb_fold_persisted::errors::ROOT_MISMATCH, "The image a writer opens from is not the one its oldest segment continues",
+    ))?;
+    if opening.parked() {
+        image.basis.check(&log.db, image.through, &image.chain(), image.last_masking, Some(&image.root), log.verifier.as_ref())
+            .map_err(|_| rtdb_log::fence_refused())?;
+    }
+    Ok(opening)
+}
+
 /// The claim of the writer at `epoch` on the seat `log` holds, from one fresh Logkeeper round, or `None` when the round
 /// found another writer's head or a head below the end its predecessor was sealed at. The segment's genesis names that end:
 /// it starts right after what Logkeeper's fence returned. The seat's segment is read before the round, so a roll in between

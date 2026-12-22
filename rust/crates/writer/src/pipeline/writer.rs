@@ -1483,7 +1483,7 @@ mod append;
 mod submitted;
 #[cfg(test)]
 mod future_size_tests;
-pub(super) use recovery::{Serving, claim_head};
+pub(super) use recovery::{Serving, claim_head, opened_from};
 pub(super) use append::{AppendFailed, Appended, Authority, Prepared, Sending, Sent};
 pub(crate) use submitted::Append;
 

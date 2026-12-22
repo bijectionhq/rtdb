@@ -7,16 +7,16 @@ use crate::recovery::{Withdrawn, Won, walk_for_read, walk_recorded, walk_through
 use std::sync::Arc;
 
 use logkeeper_contract::{
-    Head, HeadVersion, Lsn, Predecessor, Refusal, RootBasis, TenureEvidence, TenureSigner, Versioned, WriteError, root_digest,
+    Head, HeadVersion, Lsn, Predecessor, Refusal, RootBasis, TenureEvidence, TenureSigner, Versioned, WriteError,
 };
-use rtdb_log::{DatabaseLog, checked_head, fence_refused, log_anomaly, write_anomaly, seat::Seat, segment_log::SeatedLog};
+use rtdb_log::{DatabaseLog, checked_head, log_anomaly, write_anomaly, seat::Seat, segment_log::SeatedLog};
 use rtdb_value::{error::{Anomaly, Result}, coord::{Version, WriterEpoch}};
 #[cfg(test)]
 use rtdb_value::timestamp::Timestamp;
 use uuid::Uuid;
 
 use super::{WriterCore, AppendAuthority};
-use super::writer::{Serving, claim_head};
+use super::writer::{Serving, claim_head, opened_from};
 use super::admission::AdmissionState;
 
 use rtdb_tx::replay::{Committed, SegmentOpening, SegmentStart};
@@ -830,8 +830,8 @@ impl SeatLifecycle<'_> {
     /// records above it from `won.tail` and its own segment, settles what a previous writer left
     /// pending, and only then appends. A fork child's first writer appends `Forked` as the first record of its own,
     /// right after the parent root's `through`.
-    /// When the genesis names the root it opens from, the root's basis is checked as [`SeatLifecycle::check_root_basis`]
-    /// checks it.
+    /// A segment that woke from a parked or lost head must name the root in its genesis, on a basis that verifies
+    /// (`opened_from`). What a fork's basis cannot show is checked by [`SeatLifecycle::check_root_basis`].
     pub async fn open_writer(&mut self, won: Won) -> Result<Version> {
         // SHARD-v2 R59: the cell's per-database Logkeeper quota backstops U, so it refuses no write before U's escrow does.
         rtdb_log::backstop(won.log.limits.quota_bytes, self.database.options.limits.unpublished_bytes)?;
@@ -843,6 +843,7 @@ impl SeatLifecycle<'_> {
         let observed = won.log.observe_head().await.map_err(log_anomaly)?;
         let Won { log, writer, version: _, root, tail } = won;
         let empty_tail = tail.is_empty();
+        let oldest = tail.first().unwrap_or_else(|| writer.segment()).clone();
         let monotonic = self.database.monotonic();
         let writer = Seat::leased(&log, &observed, writer, tail, move || monotonic.now().into_std())
             .map_err(|_| rtdb_log::no_writer())?;
@@ -854,6 +855,7 @@ impl SeatLifecycle<'_> {
             .to_admission(rtdb_store::register::Db(self.database.options.database), writer_epoch.epoch.0);
         let cold = root.decode()?;
         let opened = root.through;
+        let start = opened_from(&log, &oldest, &root)?;
         let clean_cold = empty_tail
             && opened == observed.head.value.recorded()
             && matches!(
@@ -861,14 +863,7 @@ impl SeatLifecycle<'_> {
                 Predecessor::Empty | Predecessor::Checkpoint(_) | Predecessor::Root { .. }
             );
         let named = match &segment.genesis.predecessor {
-            Predecessor::Root { digest, through, chain, basis } if root_digest(&root.root) == *digest => {
-                if *through != opened {
-                    return Err(Anomaly::from_code(rtdb_fold_persisted::errors::ROOT_MISMATCH, "The root a wake opens from is not exact where its genesis names it"));
-                }
-                basis.check(&log.db, *through, chain, root.last_masking, Some(&root.root), log.verifier.as_ref())
-                    .map_err(|_| fence_refused())?;
-                Some(basis.clone())
-            }
+            Predecessor::Root { basis, .. } if empty_tail && start.parked() => Some(basis.clone()),
             _ => None,
         };
         if self.database.seat.fresh.as_ref().is_none_or(|probe| probe.db() != log.database()) {
@@ -1112,7 +1107,7 @@ impl SeatLifecycle<'_> {
         }
         // The replay ran through the claimed head and nothing was appended since. Any other end refuses the open.
         let serving = self.database.state().replayed()
-            .and_then(|replayed| claim.opens().serving(replayed))
+            .and_then(|replayed| claim.opens(start).serving(replayed))
             .ok_or_else(rtdb_log::no_writer)?;
         self.database.start_writer(writer_epoch, serving, first, birth_at).await?;
         self.database.start_fence_open();
@@ -1315,6 +1310,10 @@ fn take_reusable_prewarmed(
 ) -> Option<Committed> {
     let root_matches = prewarmed_root == Some(cold);
     let prefix = phase.take_prefix().0?;
+    // The opening judged the won root. A prefix that opened a newer image is replayed again from that root.
+    if prefix.replayed().is_none_or(|replayed| replayed.image() > opened.0) {
+        return None;
+    }
     if prefix.head < opened || prefix.head > through || prefix.epoch > writer_epoch {
         return None;
     }

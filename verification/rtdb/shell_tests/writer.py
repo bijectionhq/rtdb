@@ -2584,6 +2584,10 @@ class WriterShellTests(ShellCase):
             "multi-replay", "writer activation follows replay and an epoch check",
             "self.database.hold_birth_erases(&cold)?;", ("", "self.database.hold_birth_erases(&cold).ok();"),
         )
+        self.check_rejected_replacements(
+            "multi-replay", "writer activation follows replay and an epoch check",
+            "let start = opened_from(&log, &oldest, &root)?;", ("", "let start = opened_from(&log, &segment, &root)?;"),
+        )
         catch_up = "self.database.catch_up(through).await?;"
         refresh = "self.database.erasure_work().refresh_ledgers().await?;"
         self.check_rejected_replacements(
@@ -2600,7 +2604,7 @@ class WriterShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "multi-replay", "writer activation follows replay and an epoch check",
-            ".and_then(|replayed| claim.opens().serving(replayed))", (".and_then(|_| claim.reset())",),
+            ".and_then(|replayed| claim.opens(start).serving(replayed))", (".and_then(|_| claim.reset())",),
         )
 
     def test_suspension_checks_the_wake_read_and_both_write_guards(self):

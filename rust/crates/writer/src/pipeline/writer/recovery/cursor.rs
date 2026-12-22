@@ -1,7 +1,8 @@
 #![allow(unexpected_cfgs)]
 
-//! The decisions that let a writer serve, in the order every path takes them: [`claimed`] over one fresh register round,
-//! [`Claim::opens`] or [`kept`] over what may not be lost, then [`Kept::serving`] over the finished replay. [`Serving`]
+//! The decisions that let a writer serve, in the order every path takes them: [`opening`] over the image a seat opens
+//! from, [`claimed`] over one fresh register round, [`Claim::opens`] or [`kept`] over what may not be lost, then
+//! [`Kept::serving`] over the finished replay. [`Serving`]
 //! is the only token `WriterMode::Serving` holds. A writer that opens a seat and one that recovers on it both form it here.
 //! Reservation distance is the same in physical and logical coordinates.
 //! The caller maps the head and the selected successor on the same line.
@@ -45,6 +46,19 @@ fn serves(writer_epoch: u64, prefix_epoch: u64, acknowledged: u64, floor: u64) -
     prefix_epoch <= writer_epoch && floor <= acknowledged.saturating_add(1)
 }
 
+/// Why the log holds everything below the oldest segment a seat keeps, for the image the seat opens from. The image reaches
+/// that segment, so no position lies between them. Only [`opening`] forms it.
+///
+/// When that segment continues a sealed one, its genesis carries the fence, and Logkeeper's recovery theorem covers the
+/// link. A segment that wakes from a parked or lost head continues no segment, so no fence says what lies below it. An
+/// image at the parked end is then taken only when the genesis names exactly that image. A later image was published by
+/// the woken log itself.
+pub(crate) struct Opening {
+    image: u64,
+    below: u64,
+    parked: bool,
+}
+
 /// The register win of a writer: one fresh round answered on this seat's own segment, at the writer's epoch, with a head at
 /// or past `fenced`, the end at which Logkeeper sealed the segment this one continues. Only [`claimed`] forms it.
 ///
@@ -65,6 +79,8 @@ pub(crate) struct Kept {
     claim: Claim,
     acknowledged: u64,
     installed: Option<SettledEnd>,
+    /// What the seat opened from. A recovery stays on the seat it recovers, whose opening was judged when it opened.
+    opening: Option<Opening>,
 }
 
 /// A kept head and the finished replay that reached it. Only [`Kept::serving`] forms it, a writer serves only while it
@@ -73,11 +89,21 @@ pub(crate) struct Serving {
     claim: Claim,
     acknowledged: u64,
     installed: Option<SettledEnd>,
+    opening: Option<Opening>,
     replayed: Replayed,
 }
 
 #[cfg(verus_keep_ghost)]
 verus! {
+    impl Opening {
+        pub(crate) closed spec fn at(self) -> u64 { self.image }
+        pub(crate) closed spec fn under(self) -> u64 { self.below }
+        pub(crate) closed spec fn woken(self) -> bool { self.parked }
+
+        #[verifier::type_invariant]
+        closed spec fn meets(self) -> bool { self.below <= self.image && (self.parked ==> self.image == self.below) }
+    }
+
     impl Claim {
         pub(crate) closed spec fn authority(self) -> u64 { self.round.tenure() }
         pub(crate) closed spec fn predecessor(self) -> u64 { self.fenced }
@@ -92,20 +118,47 @@ verus! {
         pub(crate) closed spec fn ends(self) -> (u64, u64) { (self.acknowledged, self.claim.fresh()) }
         pub(crate) closed spec fn won(self) -> Claim { self.claim }
         pub(crate) closed spec fn settlement(self) -> Option<SettledEnd> { self.installed }
+        pub(crate) closed spec fn begun(self) -> Option<Opening> { self.opening }
     }
 
     impl Serving {
         pub(crate) closed spec fn ends(self) -> (u64, u64) { (self.acknowledged, self.claim.fresh()) }
         pub(crate) closed spec fn won(self) -> Claim { self.claim }
         pub(crate) closed spec fn settlement(self) -> Option<SettledEnd> { self.installed }
+        pub(crate) closed spec fn begun(self) -> Option<Opening> { self.opening }
         pub(crate) closed spec fn replay(self) -> Replayed { self.replayed }
 
         #[verifier::type_invariant]
         closed spec fn reached(self) -> bool {
             &&& self.replayed.end() == self.claim.fresh()
             &&& self.replayed.authority() <= self.claim.authority()
+            &&& self.opening matches Some(opening) ==> self.replayed.cut() <= opening.at()
         }
     }
+}
+
+/// The opening of a seat from an image exact at `image`, when its oldest kept segment starts right above `below`. `woken` is
+/// nothing when that segment continues a sealed one, and otherwise whether its genesis names this very image.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out.is_some() == (below <= image && !(woken == Some(false) && image == below)),
+        out matches Some(opening) ==> opening.at() == image && opening.under() == below
+            && opening.woken() == (woken is Some && image == below),
+))]
+pub(super) fn opening(image: u64, below: u64, woken: Option<bool>) -> Option<Opening> {
+    if image < below {
+        return None;
+    }
+    let parked = match woken {
+        Some(named) => {
+            if image == below && !named {
+                return None;
+            }
+            image == below
+        }
+        None => false,
+    };
+    Some(Opening { image, below, parked })
 }
 
 /// The claim of the writer at `epoch` once a fresh round answered `held` on the seat's own segment, or nothing when a
@@ -132,7 +185,7 @@ pub(super) fn claimed(epoch: u64, held: Option<FreshEnd>, fenced: u64) -> Option
     ensures
         (out is Ok) == (acknowledged <= claim.fresh() && (installed matches Some(end) ==> end.at() <= claim.fresh())),
         out matches Ok(kept) ==> kept.ends() == (acknowledged, claim.fresh()) && kept.won() == claim
-            && kept.settlement() == installed,
+            && kept.settlement() == installed && kept.begun() is None,
         out matches Err(protected) ==> claim.fresh() < protected
             && (protected == acknowledged || (installed matches Some(end) && end.at() == protected))
             && acknowledged <= protected
@@ -144,13 +197,20 @@ pub(super) fn kept(claim: Claim, acknowledged: u64, installed: Option<SettledEnd
         None => None,
     };
     if admits(acknowledged, through, claim.round.head()) {
-        Ok(Kept { claim, acknowledged, installed })
+        Ok(Kept { claim, acknowledged, installed, opening: None })
     } else {
         Err(match through {
             Some(end) => end.max(acknowledged),
             None => acknowledged,
         })
     }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Opening {
+    /// Whether the image is the one a parked or lost head left, named by the genesis of the segment that woke from it.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.woken()))]
+    pub(crate) fn parked(&self) -> bool { self.parked }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -163,14 +223,15 @@ impl Claim {
         self.round.head()
     }
 
-    /// The head kept by a writer that opens a seat. It acknowledged nothing of its own, so it answers for the whole claimed
+    /// The head kept by a writer that opens a seat from `opening`. It acknowledged nothing of its own, so it answers for the whole claimed
     /// head: every position its predecessor's seal kept lies there.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures out.ends() == (self.fresh(), self.fresh()), out.won() == self, out.settlement() is None,
+            out.begun() == Some(opening),
     ))]
-    pub(crate) fn opens(self) -> Kept {
+    pub(crate) fn opens(self, opening: Opening) -> Kept {
         let acknowledged = self.round.head();
-        Kept { claim: self, acknowledged, installed: None }
+        Kept { claim: self, acknowledged, installed: None, opening: Some(opening) }
     }
 }
 
@@ -181,20 +242,29 @@ impl Kept {
     pub(crate) fn head(&self) -> u64 { self.claim.head() }
 
     /// Serves the state `replayed` finished at, only when it stands exactly at the kept head, was written under no newer
-    /// epoch than the claim's, and retains every position above the acknowledged end. Every receipt a retry reads then
+    /// epoch than the claim's, and retains every position above the acknowledged end. A seat that opens also replayed from an
+    /// image no newer than the one its opening judged. Every receipt a retry reads then
     /// lies in a state that holds each position the fresh head keeps.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             out.is_some() == (replayed.end() == self.ends().1 && replayed.authority() <= self.won().authority()
-                && replayed.retained() <= self.ends().0 + 1),
+                && replayed.retained() <= self.ends().0 + 1
+                && (self.begun() matches Some(opening) ==> replayed.cut() <= opening.at())),
             out matches Some(serving) ==> serving.ends() == self.ends() && serving.won() == self.won()
-                && serving.settlement() == self.settlement() && serving.replay() == replayed,
+                && serving.settlement() == self.settlement() && serving.replay() == replayed
+                && serving.begun() == self.begun(),
     ))]
     pub(crate) fn serving(self, replayed: Replayed) -> Option<Serving> {
-        if replayed.head() == self.claim.round.head()
+        let judged = match &self.opening {
+            Some(opening) => replayed.image() <= opening.image,
+            None => true,
+        };
+        if judged && replayed.head() == self.claim.round.head()
             && serves(self.claim.round.epoch(), replayed.epoch(), self.acknowledged, replayed.floor())
         {
-            Some(Serving { claim: self.claim, acknowledged: self.acknowledged, installed: self.installed, replayed })
+            Some(Serving {
+                claim: self.claim, acknowledged: self.acknowledged, installed: self.installed, opening: self.opening, replayed,
+            })
         } else {
             None
         }

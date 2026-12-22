@@ -5538,19 +5538,56 @@ async fn a_token_forms_only_at_the_claimed_head_and_the_claimed_epoch() {
     let cell = Cell::new();
     let log = Mem::new();
     let (handle, cold) = born(&cell, &log).await;
+    let birth = ColdImage::of_cold_head(&cold.value).unwrap();
     let mut writer = wake(&cell, &handle, cold).await;
     writer.apply_transaction(&put(1, 1, "claimed")).await.unwrap();
     let epoch = writer.authority().unwrap().epoch;
     let claim = super::super::writer::claim_head(&writer.db_log, epoch).await.unwrap().unwrap();
     assert_eq!(claim.head(), writer.state().head.0);
-    let served = claim.opens().serving(writer.state().replayed().unwrap()).unwrap();
+    let own = segment(&handle).await;
+    let start = || super::super::writer::opened_from(&handle, &own, &birth).unwrap();
+    let served = claim.opens(start()).serving(writer.state().replayed().unwrap()).unwrap();
     assert_eq!((served.epoch(), served.head()), (epoch.0, writer.state().head.0));
 
     let stale = super::super::writer::claim_head(&writer.db_log, epoch).await.unwrap().unwrap();
     writer.apply_transaction(&put(2, 2, "after the claim")).await.unwrap();
-    assert!(stale.opens().serving(writer.state().replayed().unwrap()).is_none(), "the replay ends past the claimed head");
+    assert!(stale.opens(start()).serving(writer.state().replayed().unwrap()).is_none(), "the replay ends past the claimed head");
     let other = WriterEpoch(epoch.0 + 1);
     assert!(super::super::writer::claim_head(&writer.db_log, other).await.unwrap().is_none(), "another writer's round");
+}
+
+/// Logkeeper's recovery theorem starts at a sealed segment. A segment that wakes from a parked head continues none, so its
+/// writer opens only from the image its genesis names, and only on a basis that verifies.
+#[tokio::test]
+async fn a_wake_opens_only_from_the_image_its_genesis_names() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let birth = ColdImage::of_cold_head(&cold.value).unwrap();
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.apply_transaction(&put(1, 1, "parked")).await.unwrap();
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    let sealed = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+    let image = ColdImage::of_cold_head(&sealed.value).unwrap();
+    let (won, capability) = seal_hot(&handle, sealed.version).await;
+    let own = capability.segment().clone();
+    assert!(matches!(own.genesis.predecessor, Predecessor::Checkpoint(_)));
+
+    let code = |image: &ColdImage| super::super::writer::opened_from(&handle, &own, image).err().map(|error| error.code);
+    assert_eq!(code(&image), None);
+    assert_eq!(code(&birth), Some(rtdb_fold_persisted::errors::ROOT_MISMATCH), "the birth image ends below the parked end");
+    let mut other = image.clone();
+    let RootBasis::Checkpoint(checkpoint) = &mut other.basis else { panic!("a parked root has its checkpoint") };
+    checkpoint.chain[0] ^= 1;
+    let mut database = writer_database(&cell).await;
+    let refused = database.seat_lifecycle().open_writer(Won {
+        log: handle.clone(), writer: capability, version: won.version, root: other, tail: Vec::new(),
+    }).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_fold_persisted::errors::ROOT_MISMATCH);
+    assert!(database.authority().is_err(), "a refused opening seats no writer");
+
+    let (second, _) = fail_over(&cell, &log, [2; 32]).await;
+    assert_eq!(super::visible_docs(&second).await, 1, "the next takeover finds the parked image by itself");
 }
 
 #[tokio::test]

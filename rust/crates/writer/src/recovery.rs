@@ -446,9 +446,11 @@ impl Withdrawn {
     }
 }
 
-/// Whether the root `predecessor` wakes from is `image`: `None` when it names no root at `image`'s position.
+/// Whether the root `predecessor` wakes from is `image`: `None` when it names no root at `image`'s position. An empty birth
+/// has no digest to compare, so only an image on the empty basis stands for it.
 pub(crate) fn names(predecessor: &Predecessor, image: &ColdImage) -> Option<bool> {
     match predecessor {
+        Predecessor::Empty if image.through.0 == 0 => Some(image.basis == RootBasis::Empty),
         Predecessor::Root { digest, through, chain, basis } if *through == image.through => {
             Some(root_digest(&image.root) == *digest && *chain == image.chain() && basis == &image.basis)
         }

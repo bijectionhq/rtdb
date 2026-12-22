@@ -1,5 +1,5 @@
 {
-  "summary": "A supplied checkpoint version and time have an exact signed key iff the version fits. A staged tail reopens at its own key. A writer can probe for an expired empty segment only at the physical predecessor that replay accepts. A failed current lookup marks prior use unknown and cannot report absence. The writer rechecks segment kind, head and promised predecessor before emitting any boundary. Replay checks placement before opening a root, retains an empty boundary and recovers the matching local transaction key. Own cut creation and pending replay agree on the committed nonempty batch ending at the sampled tip and preserve the reader’s matching transaction clock. Writer succession: a successor recovering at a fresh head serves exactly when the head keeps the acknowledged end and any settled installation and the replayed prefix is under no newer authority with its floor at most one above the acknowledged end. The uninterrupted writer that acknowledged through the same head then serves under the same prefix and resumes on the same cursor. The recovering writer replays through the head the loss check kept and installs its acknowledged end only from the token that also passed the serving check, so every position its predecessor acknowledged or settled lies at or below the successor's acknowledged end, which is the fresh head. A head's applied basis never lies below the row cut of its metadata (a type invariant every metadata replacement keeps), so a head captured at the fresh head's version holds neither an applied position nor a row cut beyond it, so no durable decision lies beyond the head, the successor's cursor resumes at the next position, and when the seat's fresh segment continues there the owed boundary cut is placed at the head and is the successor's first record. A retry after a lost acknowledgement reads the original transaction: the serving token forms only when the replayed prefix reached exactly the kept head, the successor's pipeline is captured only at that prefix and its durable state only moves forward from there, so every position the predecessor acknowledged or settled, and every durable position at or below the fresh head, lies at or below the cut of any read the retry lookup accepts (the readiness premise of Lean Placement.original_turn). A status inquiry answers from the durable summary, the principal and the query alone once no writer is deciding the key, so a writer recovered from a fresh checkpoint, whose summary is the uninterrupted writer's (Lean CheckpointReadback.recovered_answers), gives every principal the uninterrupted answer to every query. Every path that serves forms one token: a fresh head read on the seat's own segment at its own epoch and at or past the end its predecessor was sealed at, kept against the acknowledged and settled ends, and reached by a finished replay.",
+  "summary": "A supplied checkpoint version and time have an exact signed key iff the version fits. A staged tail reopens at its own key. A writer can probe for an expired empty segment only at the physical predecessor that replay accepts. A failed current lookup marks prior use unknown and cannot report absence. The writer rechecks segment kind, head and promised predecessor before emitting any boundary. Replay checks placement before opening a root, retains an empty boundary and recovers the matching local transaction key. Own cut creation and pending replay agree on the committed nonempty batch ending at the sampled tip and preserve the reader’s matching transaction clock. Writer succession: a successor recovering at a fresh head serves exactly when the head keeps the acknowledged end and any settled installation and the replayed prefix is under no newer authority with its floor at most one above the acknowledged end. The uninterrupted writer that acknowledged through the same head then serves under the same prefix and resumes on the same cursor. The recovering writer replays through the head the loss check kept and installs its acknowledged end only from the token that also passed the serving check, so every position its predecessor acknowledged or settled lies at or below the successor's acknowledged end, which is the fresh head. A head's applied basis never lies below the row cut of its metadata (a type invariant every metadata replacement keeps), so a head captured at the fresh head's version holds neither an applied position nor a row cut beyond it, so no durable decision lies beyond the head, the successor's cursor resumes at the next position, and when the seat's fresh segment continues there the owed boundary cut is placed at the head and is the successor's first record. A retry after a lost acknowledgement reads the original transaction: the serving token forms only when the replayed prefix reached exactly the kept head, the successor's pipeline is captured only at that prefix and its durable state only moves forward from there, so every position the predecessor acknowledged or settled, and every durable position at or below the fresh head, lies at or below the cut of any read the retry lookup accepts (the readiness premise of Lean Placement.original_turn). A status inquiry answers from the durable summary, the principal and the query alone once no writer is deciding the key, so a writer recovered from a fresh checkpoint, whose summary is the uninterrupted writer's (Lean CheckpointReadback.recovered_answers), gives every principal the uninterrupted answer to every query. Every path that serves forms one token: a fresh head read on the seat's own segment at its own epoch and at or past the end its predecessor was sealed at, kept against the acknowledged and settled ends, and reached by a finished replay. A seat opens only from an image that reaches its oldest kept segment. When that segment woke from a parked or lost head, an image at the parked end is taken only when the genesis names it.",
   "flags": [
     "--no-external-by-default"
   ],
@@ -145,6 +145,8 @@
     "proof::visit::Replayed::floor": "rust/crates/tx/src/replay/visit.rs",
     "proof::visit::Replayed::covered": "rust/crates/tx/src/replay/visit.rs",
     "proof::cursor::claimed": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+    "proof::cursor::opening": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+    "proof::cursor::Opening::parked": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
     "proof::cursor::Claim::head": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
     "proof::cursor::Claim::opens": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
     "proof::cursor::Serving::epoch": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
@@ -1926,7 +1928,7 @@
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
           "find": "    } else {\n        Err(match through {",
-          "replace": "    } else if true {\n        Ok(Kept { claim, acknowledged, installed })\n    } else {\n        Err(match through {"
+          "replace": "    } else if true {\n        Ok(Kept { claim, acknowledged, installed, opening: None })\n    } else {\n        Err(match through {"
         }
       ],
       "expect": [
@@ -1986,8 +1988,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "find": "if replayed.head() == self.claim.round.head()\n            && serves(",
-          "replace": "if serves("
+          "find": "if judged && replayed.head() == self.claim.round.head()\n            && serves(",
+          "replace": "if judged && serves("
         }
       ],
       "expect": [
@@ -2025,8 +2027,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "find": "\n                && replayed.retained() <= self.ends().0 + 1),",
-          "replace": "),"
+          "find": "\n                && replayed.retained() <= self.ends().0 + 1\n",
+          "replace": "\n"
         }
       ],
       "expect": [
@@ -2188,8 +2190,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "find": "Ok(Kept { claim, acknowledged, installed })",
-          "replace": "Ok(Kept { claim, acknowledged, installed: None })"
+          "find": "Ok(Kept { claim, acknowledged, installed, opening: None })",
+          "replace": "Ok(Kept { claim, acknowledged, installed: None, opening: None })"
         }
       ],
       "expect": [
@@ -2197,6 +2199,67 @@
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
           "function": "kept",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "succession_opens_an_unnamed_image": {
+      "defect": "A wake opens from an image at the parked end that the segment's genesis does not name.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "if image == below && !named {",
+          "replace": "if false && !named {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "function": "opening",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "succession_opens_below_the_segment": {
+      "defect": "A seat opens from an image that ends below its oldest kept segment, so the positions between them are in neither.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "    if image < below {\n        return None;\n    }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "function": "opening",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "function": "opening",
+          "category": "constructed value may fail to meet its declared type invariant"
+        }
+      ]
+    },
+    "succession_serves_another_opening": {
+      "defect": "A writer that opens a seat serves a replay of an image newer than the one its opening judged.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "if judged && replayed.head()",
+          "replace": "if replayed.head()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "function": "serving",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "function": "serving",
+          "category": "constructed value may fail to meet its declared type invariant"
         }
       ]
     }

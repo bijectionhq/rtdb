@@ -857,11 +857,11 @@ pub fn opening(flushed: Option<TransactionKey>, end: Lsn, root: Version, frame: 
 // cut it owes is placed at h and is the successor's first record.
 pub fn succession(
     acknowledged: u64, installed: Option<SettledEnd>, segment: u128, head: u64, writer_epoch: u64, fenced: u64,
-    replayed: Replayed, own_replayed: Replayed,
+    replayed: Replayed, own_replayed: Replayed, start: crate::cursor::Opening,
     current: u64, applied: crate::basis_head::AppliedBasis, recorded: Option<crate::scoped_head::RecordedCut>,
     base: Lsn, live: crate::live::Boundary,
 )
-    requires own_replayed == replayed,
+    requires own_replayed == replayed, own_replayed.cut() <= start.at(),
 {
     let row = applied.row_cut().0;
     let captured = applied.capture(Version(current), recorded);
@@ -893,7 +893,7 @@ pub fn succession(
         }
     };
     // The writer that opens a seat answers for the claimed head itself, so it always keeps it.
-    let own = own.opens();
+    let own = own.opens(start);
     // The recovering writer replays through the kept head and installs its acknowledged end from the serving token
     // alone: every position the predecessor acknowledged or settled lies at or below the successor's acknowledged end,
     // which is exactly the fresh head, so a retry of any of them reads the successor's replayed state.

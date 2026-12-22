@@ -2418,3 +2418,7 @@ Written, not run (no cargo, no terraform under the owner rule):
   the shell gates `authz-read-release`, `global-expectation` and `section-coverage` with their mutants, and the release-path export of `verification/authz`.
   Open: a reply relayed from a peer writer carries no relay witness, so the hop that forwards it does not bound its delivery.
   Nothing was compiled, proved or run.
+- fix(writer)!: a writer that opens a woken segment takes only the image its genesis names, on a basis that verifies.
+  Nothing was compiled, tested, proved or run through a gate.
+  Owes `cargo test --locked -p rtdb-writer pipeline::tests::seated` (new: `a_wake_opens_only_from_the_image_its_genesis_names`), `cargo test --locked -p rtdb-cell -p rtdb-adapter-server -p rtdb-host`,
+  the Verus area `segment_boundary` with the new controls `succession_opens_an_unnamed_image`, `succession_opens_below_the_segment` and `succession_serves_another_opening`, and the shell gate `multi-replay` with its mutants.
