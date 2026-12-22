@@ -3210,10 +3210,9 @@ class ControlPlaneShellTests(ShellCase):
         shell = "remote-port"
         for law, original, replacement in (
             ("a follower or an analytical reader is refused every one-shot cell act",
-             ("if peer.role != rtdb_identity::PoolRole::Member {\n"
-              "        return false;"),
-             ("if peer.role != rtdb_identity::PoolRole::Member {\n"
-              "        return true;")),
+             "_ if !member => false,", "_ if !member => true,"),
+            ("a follower or an analytical reader is refused every one-shot cell act",
+             "=> !member && own.is_data() && peer.scope.same_pool(own),", "=> own.is_data(),"),
             ("the shard ALPN is offered on the node peer listener",
              "protocols.extend(handler.extension_protocols().iter().map(|protocol| protocol.alpn().as_bytes().to_vec()));",
              "protocols.push(ADAPTER_ALPN.as_bytes().to_vec());"),
@@ -4561,8 +4560,8 @@ class ControlPlaneShellTests(ShellCase):
              "let version = AlignedFacts.home_version(&opened)?;",
              "let Ok(version) = AlignedFacts.home_version(&opened) else { return Ok(None); };"),
             ("owner-archive-passive", "S3-R9 both the configured and requested pool logs clone the same domain keeper verifier",
-             "PoolLog::for_node(\n            log, Arc::clone(&self.verifier), self.limits, Scope { cell: self.cell_id.clone(), pool }, Arc::clone(&self.revocations)",
-             "PoolLog::for_node(\n            log, pool.verifier(), self.limits, Scope { cell: self.cell_id.clone(), pool }, Arc::clone(&self.revocations)"),
+             "PoolLog::for_node(\n            log, Arc::clone(&self.verifier), self.limits, Scope { cell: self.cell_id.clone(), pool }, self.claims.clone()",
+             "PoolLog::for_node(\n            log, pool.verifier(), self.limits, Scope { cell: self.cell_id.clone(), pool }, self.claims.clone()"),
             ("owner-page-time-three-valued", "R79 the Home evidence floor comes from the logical collection receipt",
              "Ok((Version(retained.collected_before), end))", "Ok((Version(end.0), end))"),
             ("owner-page-time-three-valued", "R79 the aligned Exact search starts at the logical collection floor",

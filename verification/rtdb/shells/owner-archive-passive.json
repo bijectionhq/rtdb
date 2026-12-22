@@ -46,7 +46,7 @@
         "rust/crates/host/src/logkeeper_logs.rs"
       ],
       "require": {
-        "S3-R9 both the configured and requested pool logs clone the same domain keeper verifier": "impl PoolLogs for LogkeeperLogs \\{[\\s\\S]*?if pool\\.domain != self\\.own\\.domain \\{\\s*return Err\\(rtdb_log::log_error\\(Refusal::NotInScope\\)\\);\\s*\\}[\\s\\S]*?let\\s*log\\s*=\\s*PoolLog::for_node\\(\\s*log, Arc::clone\\(&self\\.verifier\\), self\\.limits, Scope \\{ cell: self\\.cell_id\\.clone\\(\\), pool \\},\\s*Arc::clone\\(&self\\.revocations\\)"
+        "S3-R9 both the configured and requested pool logs clone the same domain keeper verifier": "impl PoolLogs for LogkeeperLogs \\{[\\s\\S]*?if pool\\.domain != self\\.own\\.domain \\{\\s*return Err\\(rtdb_log::log_error\\(Refusal::NotInScope\\)\\);\\s*\\}[\\s\\S]*?let\\s*log\\s*=\\s*PoolLog::for_node\\(\\s*log, Arc::clone\\(&self\\.verifier\\), self\\.limits, Scope \\{ cell: self\\.cell_id\\.clone\\(\\), pool \\},\\s*self\\.claims\\.clone\\(\\)"
       }
     },
     {
