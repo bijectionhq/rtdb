@@ -61,7 +61,7 @@
         "rust/crates/tx/src/transact/db_writer.rs"
       ],
       "require": {
-        "staging applies every row deadline carried by the frame": "for edit in row_deadlines \\{\\s*let row = RowAddress \\{ table: edit\\.address\\.key\\.table\\.clone\\(\\), row_key: edit\\.address\\.key\\.bytes\\.to_vec\\(\\) \\};\\s*match edit\\.armed \\{\\s*Some\\(armed\\) => buffer\\.put_byte_key\\(table\\.clone\\(\\), row_deadline_armed_cells\\(&row, &edit\\.address\\.role, armed\\)\\?, valid\\)\\?,\\s*None => buffer\\.delete\\(table\\.clone\\(\\), &row_deadline_slot_id\\(&row, &edit\\.address\\.role\\), valid\\)\\?,"
+        "staging applies every row deadline carried by the frame": "for edit in row_deadlines \\{\\s*let key = &edit\\.address\\.key;\\s*let row = folded_row\\(lineage_keys, &buffer\\.placement\\(&key\\.table\\), &key\\.table, &key\\.bytes\\)\\?;\\s*match edit\\.armed \\{\\s*Some\\(armed\\) => buffer\\.put_byte_key\\(table\\.clone\\(\\), row_deadline_armed_cells\\(&row, &edit\\.address\\.role, armed\\)\\?, valid\\)\\?,\\s*None => buffer\\.delete\\(table\\.clone\\(\\), &row_deadline_slot_id\\(&row, &edit\\.address\\.role\\), valid\\)\\?,"
       }
     },
     {

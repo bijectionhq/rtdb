@@ -531,6 +531,23 @@ impl<'a> Reader<'a> {
         }).await
     }
 
+    /// The storage key of each of `iids`, which are distinct and increasing, as a version the erase masks leave names it.
+    /// An identity with no such version is left out: its row is erased, or this history no longer holds it.
+    pub(super) async fn stored_keys(&self, table: &TableRef, iids: &[Iid]) -> Result<BTreeMap<Iid, Vec<u8>>> {
+        let mut held = 4096_usize;
+        let mut scratch = self.memory.reserve(held)?;
+        let mut keys = BTreeMap::new();
+        self.visit_selected(table, EventSelection::Selected(iids), Some(&["_id".to_owned()]), &mut |event| {
+            if keys.contains_key(&event.iid) { return Ok(()); }
+            let Some(key) = stored_row_key([&event]) else { return Ok(()); };
+            held = held.saturating_add(key.len() + size_of::<(Iid, Vec<u8>)>());
+            grow(&mut scratch, held)?;
+            keys.insert(event.iid, key);
+            Ok(())
+        }).await?;
+        Ok(keys)
+    }
+
     pub(super) async fn ranges(
         &self, table: &TableRef, bounds: &[(&[u8], &[u8])], charge: &mut ChargeEvent<'_>,
     ) -> Result<Vec<RangeEntries>> {

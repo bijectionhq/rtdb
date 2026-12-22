@@ -40,7 +40,8 @@ pub(in crate::transact) fn read_keys(
         keys.insert(point(lineage_keys, &erased_units::marker_table(), &erased_units::marker_id(&proposed)));
     }
     for (table, key) in submit.removable() {
-        keys.extend(deadline_ranges(&table.table_ref(), key.as_deref()).into_iter().map(|range| ReadKey::Seek {
+        let table = table.table_ref();
+        keys.extend(deadline_ranges(lineage_keys, &class(&table), &table, key.as_deref()).into_iter().map(|range| ReadKey::Seek {
             table: rtdb_row_deadlines::row_deadlines_table(), lo: range.0, hi: range.1,
         }));
     }

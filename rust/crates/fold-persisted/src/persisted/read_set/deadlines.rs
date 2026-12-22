@@ -9,6 +9,16 @@ impl UnsettledArmings {
     pub fn is_empty(&self) -> bool { self.0.is_empty() }
 }
 
+/// The storage key of the row whose `events` these are, as its first put names it. The folded deadline table names a row
+/// by its iid alone, so this is where a reader takes the key: from the row, which an erase removes. The caller masks
+/// `events` by the erases it must respect.
+pub fn stored_row_key<'e>(events: impl IntoIterator<Item = &'e StoredEvent>) -> Option<Vec<u8>> {
+    events.into_iter().find_map(|event| match &event.operation {
+        StoredOperation::Put(cells) => binary_cell(cells.get("_id")).map(<[u8]>::to_vec),
+        _ => None,
+    })
+}
+
 impl ReadSet {
     /// Whether the set still lacks the reaction keys its decision checks: [`ReadSet::settle_reaction_keys`] reads them.
     pub fn needs_reaction_keys(&self) -> bool { self.reaction_keys.is_none() }
@@ -41,6 +51,8 @@ impl ReadSet {
     pub fn reaction_keys(&self) -> Option<&DeclaredReactionKeys> { self.reaction_keys.as_ref() }
 
     /// The durable armings the decision's deadline seeks name and the set has not settled: those `durable` covers.
+    /// An arming whose row the set has not read is left out: the decision asks for that row before it uses the arming,
+    /// and the round that reads it settles the arming.
     /// Speculative armings still take their identity from the write that staged them.
     pub fn unsettled_armings(&self, durable: Cut) -> Result<UnsettledArmings> {
         let folded = row_deadlines_table();
@@ -57,7 +69,9 @@ impl ReadSet {
                 if let FoldedRowDeadline::Armed { row, role, armed } = decode_folded_row_deadline(bytes)?
                     && !self.settled_deadlines.contains_key(&armed.event_id)
                 {
-                    armings.entry(row).or_insert_with(BTreeMap::new).insert((role, armed.event_id), armed);
+                    let Some(row_key) = self.points.get(&(row.table.clone(), row.iid)).and_then(stored_row_key) else { continue; };
+                    armings.entry(RowAddress { table: row.table, row_key }).or_insert_with(BTreeMap::new)
+                        .insert((role, armed.event_id), armed);
                 }
             }
         }

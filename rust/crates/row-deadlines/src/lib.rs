@@ -20,7 +20,7 @@ use rtdb_value::object::PhysicalObjectName;
 use rtdb_format::cow_page::{PageDescriptor, PageDigest, RootRef, Row, digest};
 use rtdb_log::deadline::RowDeadlineRoots;
 use rtdb_typed::submit::reaction::ReactionDebtChange;
-use rtdb_history::row_deadline::{Armed, FiredKey, FiredRow, KeyNamespace, RowAddress, RowRange, Slots, armings::{Armings, FoldedRowDeadline}, reconcile_restored_slots, row_prefix, table_prefix};
+use rtdb_history::row_deadline::{Armed, FiredKey, FiredRow, KeyNamespace, RowAddress, RowRange, Slots, armings::{Armings, FoldedRow, FoldedRowDeadline}, reconcile_restored_slots, row_prefix, table_prefix};
 use rtdb_store::register::{Db, Pool, RegisterStore};
 use rtdb_store::value_envelope::{decode_value, encode_value};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::{EntityId, TableRef}, index_key::ordered_instant, ordered::StructFields, timestamp::Timestamp, value::Value};
@@ -32,6 +32,7 @@ use rtdb_cow_tree::{AllocatedPageStore, Edit, PageReader};
 const ROW_DEADLINE_INDEX_FORMAT: u32 = 4;
 const ROW_DEADLINE_SLOT_FORMAT: u32 = 5;
 const EXPIRY_DEADLINE_FORMAT: u32 = 6;
+const FOLDED_ROW_DEADLINE_FORMAT: u32 = 7;
 
 /// One automatic expiry of a typed row. Multiple valid-time slices can share a deadline.
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
@@ -107,9 +108,13 @@ pub struct RowDeadlineTimer {
 /// The folded system table storing per-row deadline edits and the removal markers of rows and tables, so row-deadline
 /// slots rewind with their rows on an in-place restore and a decision reads the deadlines a removal cancels.
 ///
-/// Its keys are byte keys in the order of a row's place in the deadline indexes ([`row_prefix`]): a table's marker
-/// ([`table_prefix`]), then each row's marker and, after it, each of the row's slots by role. So one row's entries, and
-/// one table's, are each one contiguous key range ([`folded_row_ranges`], [`folded_table_range`]).
+/// It names a row by its iid and holds no row key, in its keys or its values ([`FoldedRow`]): its history is not purged
+/// with the row (`spec/erasure.allium`, PurgeIsPhysicalAndEverywhere). A reader that needs the key takes it from the
+/// application row, which an erase removes.
+///
+/// Its keys are byte keys: a table's marker ([`table_prefix`]), then by iid each row's marker and, after it, each of the
+/// row's slots by role. So one row's entries, and one table's, are each one contiguous key range
+/// ([`folded_row_ranges`], [`folded_table_range`]).
 pub fn row_deadlines_table() -> TableRef {
     TableRef::new(rtdb_fold_core::temporal::time_map::SCHEMA, "row_deadlines")
 }
@@ -133,30 +138,42 @@ impl RowRemovals {
     pub fn removes(&self, row: &RowAddress) -> bool { self.rows.contains(row) || self.tables.contains(&row.table) }
 }
 
+/// The parts of a row's folded keys after its iid, in key order.
+const FOLDED_MARKER: u8 = 0;
+const FOLDED_SLOT: u8 = 1;
+const FOLDED_END: u8 = 2;
+
+fn folded_key(row: &FoldedRow, part: u8) -> Vec<u8> {
+    let mut key = table_prefix(&row.table);
+    key.extend_from_slice(&row.iid.0);
+    key.push(part);
+    key
+}
+
 /// The folded-table key of the slot `role` of `row`: after the row's marker, by role.
-fn folded_slot_key(row: &RowAddress, role: &str) -> Vec<u8> {
-    let mut key = row_prefix(row);
+fn folded_slot_key(row: &FoldedRow, role: &str) -> Vec<u8> {
+    let mut key = folded_key(row, FOLDED_SLOT);
     key.extend_from_slice(role.as_bytes());
     key
 }
 
-pub fn row_deadline_slot_id(row: &RowAddress, role: &str) -> EntityId { EntityId::Binary(folded_slot_key(row, role)) }
+pub fn row_deadline_slot_id(row: &FoldedRow, role: &str) -> EntityId { EntityId::Binary(folded_slot_key(row, role)) }
 
 fn folded_cells(id: Vec<u8>, entry: &FoldedRowDeadline) -> Result<StructFields<Value>> {
-    let value = encode_value(ROW_DEADLINE_INDEX_FORMAT, entry)?;
+    let value = encode_value(FOLDED_ROW_DEADLINE_FORMAT, entry)?;
     Ok(StructFields::from([
         ("_id".to_owned(), EntityId::Binary(id).as_value()),
         (ROW_DEADLINE_VALUE_COLUMN.to_owned(), Value::Binary(value)),
     ]))
 }
 
-pub fn row_deadline_armed_cells(row: &RowAddress, role: &str, armed: Armed) -> Result<StructFields<Value>> {
+pub fn row_deadline_armed_cells(row: &FoldedRow, role: &str, armed: Armed) -> Result<StructFields<Value>> {
     folded_cells(folded_slot_key(row, role), &FoldedRowDeadline::Armed { row: row.clone(), role: role.to_owned(), armed })
 }
 
 /// The marker of `row`'s removal, keyed ahead of every slot of the row.
-pub fn row_deadline_cleared_cells(row: &RowAddress) -> Result<StructFields<Value>> {
-    folded_cells(row_prefix(row), &FoldedRowDeadline::Cleared(row.clone()))
+pub fn row_deadline_cleared_cells(row: &FoldedRow) -> Result<StructFields<Value>> {
+    folded_cells(folded_key(row, FOLDED_MARKER), &FoldedRowDeadline::Cleared(row.clone()))
 }
 
 /// The marker of `table`'s drop, keyed ahead of every row of the table.
@@ -165,19 +182,16 @@ pub fn row_deadline_table_cleared_cells(table: &TableRef) -> Result<StructFields
 }
 
 pub fn decode_folded_row_deadline(bytes: &[u8]) -> Result<FoldedRowDeadline> {
-    decode_value(ROW_DEADLINE_INDEX_FORMAT, bytes)
+    decode_value(FOLDED_ROW_DEADLINE_FORMAT, bytes)
 }
 
 /// The folded-table key ranges holding `row`'s slots and the markers that end them: its table's marker, and the row's
 /// marker with every slot of the row.
-pub fn folded_row_ranges(table: &TableRef, row_key: &[u8]) -> [(Vec<u8>, Vec<u8>); 2] {
-    let marker = table_prefix(table);
+pub fn folded_row_ranges(row: &FoldedRow) -> [(Vec<u8>, Vec<u8>); 2] {
+    let marker = table_prefix(&row.table);
     let mut after_marker = marker.clone();
     after_marker.push(0);
-    let start = row_prefix(&RowAddress { table: table.clone(), row_key: row_key.to_vec() });
-    let mut end = start.clone();
-    *end.last_mut().expect("a row prefix ends with its terminator") = 1;
-    [(marker, after_marker), (start, end)]
+    [(marker, after_marker), (folded_key(row, FOLDED_MARKER), folded_key(row, FOLDED_END))]
 }
 
 /// The folded-table key range holding every entry of `table`: its marker, and every row's marker and slots.
@@ -813,6 +827,7 @@ fn invalid(message: &str) -> Anomaly { Anomaly::from_code(crate::errors::ROW_DEA
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtdb_value::id::Iid;
     use rtdb_history::row_deadline::{REACTION_PURPOSE, Slot, restored_deadline_event_id};
     use rtdb_history::row_deadline::Edit;
 
@@ -1076,25 +1091,37 @@ mod tests {
         let seats = TableRef::new("app", "seats");
         let longer = TableRef::new("app", "seatsx");
         let within = |(lo, hi): &(Vec<u8>, Vec<u8>), key: &[u8]| lo.as_slice() <= key && key < hi.as_slice();
-        let [table_marker, own] = folded_row_ranges(&seats, b"a");
+        let row = |table: &TableRef, iid: [u8; 16]| FoldedRow { table: table.clone(), iid: Iid(iid) };
+        let marker = |row: &FoldedRow| folded_key(row, FOLDED_MARKER);
+        let own_row = row(&seats, [1; 16]);
+        let mut next = [1; 16];
+        next[15] = 2;
+        let [table_marker, own] = folded_row_ranges(&own_row);
         assert!(within(&table_marker, &table_prefix(&seats)));
-        for key in [row_prefix(&row_in(&seats, b"a")), folded_slot_key(&row_in(&seats, b"a"), "expire"), folded_slot_key(&row_in(&seats, b"a"), "\u{ff}")] {
+        for key in [marker(&own_row), folded_slot_key(&own_row, ""), folded_slot_key(&own_row, "expire"), folded_slot_key(&own_row, "\u{10ffff}")] {
             assert!(within(&own, &key), "{key:?}");
         }
         let foreign = [
-            row_prefix(&row_in(&seats, b"")), row_prefix(&row_in(&seats, b"a\0")), folded_slot_key(&row_in(&seats, b"ab"), "expire"),
-            folded_slot_key(&row_in(&longer, b"a"), "expire"), table_prefix(&longer), row_prefix(&row_in(&seats, b"b")),
+            marker(&row(&seats, [0; 16])), marker(&row(&seats, next)), folded_slot_key(&row(&seats, next), "expire"),
+            folded_slot_key(&row(&longer, [1; 16]), "expire"), table_prefix(&longer), marker(&row(&seats, [0xff; 16])),
         ];
         for key in &foreign {
             assert!(!within(&own, key) && !within(&table_marker, key), "{key:?}");
         }
         let table = folded_table_range(&seats);
-        for key in [table_prefix(&seats), row_prefix(&row_in(&seats, b"")), folded_slot_key(&row_in(&seats, b"\xff\xff"), "z")] {
+        for key in [table_prefix(&seats), marker(&row(&seats, [0; 16])), folded_slot_key(&row(&seats, [0xff; 16]), "z")] {
             assert!(within(&table, &key), "{key:?}");
         }
-        for key in [table_prefix(&longer), folded_slot_key(&row_in(&longer, b""), "expire")] {
+        for key in [table_prefix(&longer), folded_slot_key(&row(&longer, [0; 16]), "expire")] {
             assert!(!within(&table, &key), "{key:?}");
         }
+    }
+
+    #[test]
+    fn an_entry_written_with_a_row_key_is_refused() {
+        let seats = TableRef::new("app", "seats");
+        let retired = encode_value(ROW_DEADLINE_INDEX_FORMAT, &FoldedRowDeadline::TableCleared(seats)).unwrap();
+        assert_eq!(decode_folded_row_deadline(&retired).unwrap_err().code.name, "rtdb.directory/format-unsupported");
     }
 
     #[tokio::test]

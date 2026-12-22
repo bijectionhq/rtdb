@@ -84,6 +84,15 @@ pub(crate) fn typed_point(lineage_keys: &LineageKeys, class: &rtdb_value::id::Pl
     }
 }
 
+/// The row stored at `key` of typed table `table`, whose placement class is `class`, as the folded deadline table names it.
+/// Refuses a key that names no place in a placed table, where no row can lie.
+pub(crate) fn folded_row(
+    lineage_keys: &LineageKeys, class: &rtdb_value::id::PlacementClass, table: &TableRef, key: &[u8],
+) -> Result<rtdb_history::row_deadline::armings::FoldedRow> {
+    let iid = crate::typed::placer::row_iid(lineage_keys, class, table, key)?;
+    Ok(rtdb_history::row_deadline::armings::FoldedRow { table: table.clone(), iid })
+}
+
 /// The read a count constraint over `index` makes, evaluated at `at`.
 pub(crate) fn count_key(range: &CountRange, index: &IndexDefinition, at: Timestamp) -> ReadKey {
     let range_key = if range.unbounded() {
@@ -946,14 +955,17 @@ fn stage_over(
         };
         buffer.declare_table(table.clone(), ROW_DEADLINE_COLUMNS.map(str::to_owned))?;
         let valid = Interval::new(cut.system_time, Timestamp::MAX)?;
+        let lineage_keys = base.snapshot().lineage_keys();
         for dropped in &removals.tables {
             buffer.put_byte_key(table.clone(), row_deadline_table_cleared_cells(dropped)?, valid)?;
         }
         for row in &removals.rows {
-            buffer.put_byte_key(table.clone(), row_deadline_cleared_cells(row)?, valid)?;
+            let row = folded_row(lineage_keys, &buffer.placement(&row.table), &row.table, &row.row_key)?;
+            buffer.put_byte_key(table.clone(), row_deadline_cleared_cells(&row)?, valid)?;
         }
         for edit in row_deadlines {
-            let row = RowAddress { table: edit.address.key.table.clone(), row_key: edit.address.key.bytes.to_vec() };
+            let key = &edit.address.key;
+            let row = folded_row(lineage_keys, &buffer.placement(&key.table), &key.table, &key.bytes)?;
             match edit.armed {
                 Some(armed) => buffer.put_byte_key(table.clone(), row_deadline_armed_cells(&row, &edit.address.role, armed)?, valid)?,
                 None => buffer.delete(table.clone(), &row_deadline_slot_id(&row, &edit.address.role), valid)?,

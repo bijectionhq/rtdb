@@ -3357,6 +3357,50 @@ use rtdb_adapter_server::data::service::DataRoutes;
         running.stop().await;
     }
 
+    /// A row's key is part of what an erase removes. Its deadline is armed, then ended by the erase, and receipts list both, so the
+    /// key passes through the row files, the receipts, the live deadline index and the folded deadline table.
+    #[tokio::test]
+    async fn no_object_left_after_a_purge_holds_the_key_of_an_erased_row_that_had_a_deadline() {
+        const ERASED_KEY: &[u8] = b"kb7Qz-erased.person@example.test";
+        const KEPT_KEY: &[u8] = b"wR3xM-staying.person@example.test";
+
+        let running = start().await;
+        let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
+        cell.create(DATABASE).await;
+        let seat = Seat::new(cell.writer(DATABASE, 1).await);
+        let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open)));
+        let permit = running.node.try_reserve_attachment_open().unwrap().unwrap();
+        running.node.attach_hosted("tenant".into(), serving, AttachmentGeneration { database: DATABASE, writer_epoch: 1 }, permit).await.unwrap();
+        let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
+
+        let mut request = define_and_put(1, &[row(ERASED_KEY, ERASED_UNIT), row(KEPT_KEY, KEPT_UNIT)]);
+        request.mutations.extend([ERASED_KEY, KEPT_KEY].map(|id| proto::Mutation {
+            op: Some(proto::mutation::Op::RowDeadline(proto::RowDeadlineEdit {
+                address: Some(proto::RowDeadlineAddress {
+                    table: Some(table()), row_key: rtdb_value::place::row_key(PLACE, id).into(), purpose: "expire".into(),
+                }),
+                edit: Some(proto::row_deadline_edit::Edit::SetAtMicros(1_000_000)),
+            })),
+            bound_debits: Vec::new(),
+        }));
+        assert!(matches!(send(&mut client, request).await, submit_reply::Outcome::Applied(_)));
+        seat.maintenance().retained_root(None).await.unwrap();
+        assert!(!cell.objects_holding(ERASED_KEY).await.is_empty(), "the search finds a key that is stored");
+
+        let submit_reply::Outcome::Applied(applied) = send(&mut client, erase(2, &[ERASED_UNIT])).await
+            else { panic!("the erase is recorded") };
+        let [cancelled] = applied.cancelled_deadlines.as_slice() else { panic!("the erase ends one deadline: {applied:?}") };
+        assert_eq!(cancelled.address.as_ref().unwrap().row_key, rtdb_value::place::row_key(PLACE, ERASED_KEY));
+        let [erasure] = applied.erasures.as_slice() else { panic!("one erasure id per erase: {applied:?}") };
+        seat.maintenance().retained_root(None).await.unwrap();
+        cell.collector().run_erasures(DATABASE).await.unwrap();
+        assert!(matches!(status(&mut client, erasure).await, erase_status_reply::Outcome::Purged(_)));
+
+        assert_eq!(cell.objects_holding(ERASED_KEY).await, Default::default());
+        assert!(!cell.objects_holding(KEPT_KEY).await.is_empty(), "the purge keeps the other row");
+        running.stop().await;
+    }
+
     #[tokio::test]
     async fn database_erase_status_stays_pending_with_coverage_while_a_regional_keyring_lags() {
         use std::{collections::BTreeSet, sync::{Mutex, atomic::{AtomicBool, Ordering}}};

@@ -659,7 +659,7 @@ impl HeadState {
         Ok(self.meta.census_fold().removes_visible_row(self.deadline_row_ids(row)?, masks))
     }
 
-    pub(crate) fn deadline_row_ids(
+    fn deadline_row_ids(
         &self, row: &rtdb_history::row_deadline::RowAddress,
     ) -> Result<(rtdb_value::id::Iid, rtdb_value::id::Iid)> {
         let keys = self.snapshot().lineage_keys();

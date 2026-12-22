@@ -286,6 +286,32 @@ impl HostedCell {
         listed.into_iter().map(|meta| meta.key.strip_prefix(&space).unwrap()).collect()
     }
 
+    /// The objects of the leaf that still give `needle` to whoever can read the domain: by their stored bytes, or by a page
+    /// that still opens under its keyring. A page whose key is gone gives nothing. The writer compresses no page, so the
+    /// opened bytes hold every value as it was written. Keeper logs lie outside the leaf.
+    pub async fn objects_holding(&self, needle: &[u8]) -> std::collections::BTreeSet<String> {
+        use rtdb_blob::BlobStore as _;
+        let holds = |bytes: &[u8]| bytes.windows(needle.len()).any(|window| window == needle);
+        let ctx = rtdb_blob::ReadContext::foreground();
+        let mut found = std::collections::BTreeSet::new();
+        for meta in rtdb_blob::list_all(self.leaf.as_ref(), None, rtdb_blob::DEFAULT_LIST_PAGE_LIMIT, &ctx).await.unwrap() {
+            if holds(&self.leaf.read(&meta.key, None, &ctx).await.unwrap()) { found.insert(meta.key.to_string()); }
+        }
+        for unit in self.stored_units().await {
+            let header = self.store().header_of(&unit).await.unwrap();
+            let reader = self.store().unit_reader(&unit).await.unwrap();
+            // A value can cross a page boundary, so each page is searched with the end of the page before it.
+            let mut tail = Vec::new();
+            for page in 0..header.page_count() {
+                let Ok(opened) = reader.read(header.page_range(page).unwrap()).await else { tail.clear(); continue; };
+                tail.extend_from_slice(&opened);
+                if holds(&tail) { found.insert(unit.to_string()); }
+                tail.drain(..tail.len().saturating_sub(needle.len() - 1));
+            }
+        }
+        found
+    }
+
     /// Deletes each of `units` from the leaf past the domain's retirement: objects lost under the cell's readers.
     pub async fn lose_units(&self, units: &std::collections::BTreeSet<rtdb_blob::ObjectKey>) {
         use rtdb_blob::BlobStore as _;

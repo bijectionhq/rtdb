@@ -55,7 +55,9 @@ pub async fn rebuild_census(
     Ok(census)
 }
 
-/// Reads the folded row-deadline slots live at `cut`, applying every restore cap and lineage erasure.
+/// Reads the folded row-deadline slots live at `cut`, applying every restore cap and lineage erasure. The slots name their
+/// rows by iid, so each row's key is read from the row. A row that no longer names its key is erased, and its slots stay
+/// ended.
 pub async fn folded_row_deadlines(
     head: &crate::HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cut: Cut,
 ) -> Result<Armings> {
@@ -107,7 +109,7 @@ pub async fn folded_row_deadlines(
         FoldedRowDeadline::Armed { row, role, .. } => Some(((row.clone(), role.clone()), *at)),
         _ => None,
     }).collect();
-    let mut rows = BTreeMap::new();
+    let mut folded: BTreeMap<TableRef, BTreeMap<Iid, BTreeMap<String, Armed>>> = BTreeMap::new();
     let census = head.meta.census_fold();
     for (row, mut slots) in live_folded_slots(entries) {
         if head.catalog().retirement(&row.table).is_some()
@@ -115,7 +117,7 @@ pub async fn folded_row_deadlines(
         {
             continue;
         }
-        let id = head.deadline_row_ids(&row)?;
+        let id = (crate::census::table_id(head.snapshot().lineage_keys(), &row.table), row.iid);
         if cut.basis == head.cut().basis && census.time() == cut.system_time && !census.visible_row(id) { continue; }
         let ledger = masks.boundaries(&row.table).and_then(|rows| rows.get(&id.1));
         slots.retain(|role, _| {
@@ -131,7 +133,16 @@ pub async fn folded_row_deadlines(
             };
             !erased
         });
-        if !slots.is_empty() { rows.insert(row, slots); }
+        if !slots.is_empty() { folded.entry(row.table).or_default().insert(row.iid, slots); }
+    }
+    let mut rows = Armings::new();
+    for (table, mut slots) in folded {
+        let resident = head.make_resident(std::slice::from_ref(&table)).await?;
+        let reader = Reader::history(&resident, storage, Arc::clone(memory))?;
+        let iids: Vec<Iid> = slots.keys().copied().collect();
+        for (iid, row_key) in reader.stored_keys(&table, &iids).await? {
+            if let Some(slots) = slots.remove(&iid) { rows.insert(RowAddress { table: table.clone(), row_key }, slots); }
+        }
     }
     Ok(rows)
 }

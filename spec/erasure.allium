@@ -619,7 +619,8 @@ entity ReceiptOfAnErase {
 -- An erase can be hidden and never acknowledged. It then stands and still has to be purged.
 -- The erased content of a row is its values, its labels and units, and its key: a key often names the person the row is about.
 -- So a stored copy of the key alone is a copy of the row, and no erase is purged while one is stored where RTDB controls it. A digest of the key under a secret that the erase destroys is no copy.
--- OPEN (VERIFY-DEBT.md "the folded deadline table"): the folded row-deadline table still stores the keys of erased rows after Purged.
+-- A row's iid is a digest of its key under the lineage secret, which outlives the erase. RTDB keeps iids as addresses: in history, in the erase ledger and in the folded row-deadline table. An iid alone gives no key, not even a short or guessable one. A holder of the lineage secret can test a guessed key against it until that secret is destroyed.
+-- The folded row-deadline table therefore names a row by its iid and never by its key (row_deadline::armings::FoldedRow). A restore and a table drop take the key from the application row, so an erased row gives them none and its deadlines stay ended.
 -- Purged is settlement: every page, derived file, held copy and receipt version the erase reaches is rewritten to a tombstone, superseded keys are destroyed in both key-home regions after their holders' leases, and EraseStatusAnswer.purged holds.
 -- A deadline bound is a premise, not evidence: X20's legal deadline is met only under rtdb.allium Premise ledger X-17 (the scheduler runs deadline-driven removal), X-8 and X-9 (the object store and both key-home buckets delete what a settled tombstone names within the provider's stated window) and X-14 (copies outside them).
 -- A status that reports family_masked reports that the erase is hidden; only purged reports physical destruction, and neither implies the other's evidence.
