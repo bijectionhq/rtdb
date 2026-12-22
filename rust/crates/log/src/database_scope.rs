@@ -1451,7 +1451,7 @@ impl DatabaseLog {
         Ok(())
     }
 
-    /// When no process holds a segment key any more whose regional deletion was acknowledged before this call
+    /// When no process can use a segment key any more whose regional deletion was acknowledged before this call
     /// ([`crate::WitnessedDeadline::after_segment_key`]).
     pub async fn segment_key_lease_deadline(&self) -> Result<crate::WitnessedDeadline> {
         let observed = crate::KeeperTime::new(self).witness().await?;

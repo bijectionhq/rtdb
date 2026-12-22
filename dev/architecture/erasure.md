@@ -384,8 +384,8 @@ The evidence separates four distinct states and keeps its limits explicit:
 - **Logical masking** (`family_masked`, logged `Punctured` records, live head index mask) hides erased rows at commit and proves nothing destroyed.
 - **Inaccessible ciphertext** (`Log`, `Objects`, `Backups`, `Replica` settling as `Punctured`) requires two-region key tombstones or punctures plus a keeper-witnessed wait of `L_KEY + KEY_WATCH` (30 s and 5 s) (`FramesDestroyed`, `ImagesRetired` with `RetiredKeyLeases`, and regional recovery settlement).
   The key of a log segment has the same wait, counted from its retirement in both regions (`WitnessedDeadline::after_segment_key`).
-  A copy is unusable after 30 s, and gone from the memory of a running host by 35 s.
-  A suspended host keeps the bytes while it sleeps, which no wait covers. It uses none of them when it wakes, and clears them within 5 s of running time.
+  A copy is unusable after 30 s, and gone from memory by 35 s where the task that clears it runs.
+  A suspended host or a stalled task keeps the bytes until it runs again, which no wait covers. It uses none of them then.
   Every process that has a segment key, a replaced writer that is cut off included, uses it for at most `L_KEY` after a proof that it was live ([law](../../verification/rtdb/RTDB/Erase/SegmentKeyCopies.lean)).
 - **Rewritten/deleted live surfaces** (`Pages`, `Derived`, `IndexSections`, `IndexRouters` settling as `Deleted`) replace the live files; superseded copies are accounted for under `Objects` as `Punctured` plus best-effort object deletion.
 - **Provider limits** (provider object versions on data buckets, provider backups, keeper-local ciphertext retention, and unconfirmed physical media destruction) remain outside store evidence.

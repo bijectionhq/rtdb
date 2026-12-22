@@ -32,6 +32,10 @@ checked by its tests and by the shell.
 After `window + 900` seconds no process has the value or the segment key that its log record is sealed under
 (`only_freed_memory_remains`). The longest hold is that of a writer that is cut off.
 
+The number is about processes that run: `Step.tick` lets time pass a limit only once the copy is dropped. A process that is
+suspended, or whose clearing task stalls, keeps its bytes until it runs again, and no number covers those. It uses no
+segment key then (`SegmentKeyCopies.recorded_hold`).
+
 Freed memory is the exception, and the host is what bounds it: **the host gives freed pages to no other process
 unzeroed, takes no image of the memory of a running node (no core dump, snapshot or hibernation), and has no swap or
 encrypts it under a key that a restart loses.** Under that assumption a freed copy is readable only inside its own process
@@ -103,7 +107,7 @@ inductive Step (rule : Place → Discipline) (hold : Place → Nat) (window : Na
       Step rule hold window s { s with copies := c :: s.copies }
   | drop (left : List Copy) (fewer : ∀ c ∈ left, c ∈ s.copies) : Step rule hold window s { s with copies := left }
   | erase (live : s.erased = none) : Step rule hold window s { s with erased := some s.now }
-  /-- Time passes a limit only once its copy is dropped. -/
+  /-- Time passes a limit only once its copy is dropped. That is the premise that the process runs. -/
   | tick (t : Nat) (later : s.now ≤ t) (kept : ∀ c ∈ s.copies, ∀ l, c.limit = some l → t ≤ l) :
       Step rule hold window s { s with now := t }
 
@@ -196,7 +200,7 @@ theorem erased_item_is_unrecoverable {Item Key : Type} {inventory : Physical.Inv
 theorem owed_places (p : Place) : today p = .owed ↔ p = .freedMemory := by
   cases p <;> decide
 
-/-- **The number.** `window + 900` seconds after an erase, freed memory is the only place in any process that can have
+/-- **The number.** `window + 900` seconds after an erase, freed memory is the only place in a running process that can have
 the value or the key of its log record. -/
 theorem only_freed_memory_remains {start T : Nat} {s : State} (run : Reach today seconds window (.born start) s)
     (erased : s.erased = some T) (passed : T + window + 900 < s.now) : ∀ c ∈ s.copies, c.place = .freedMemory := by
