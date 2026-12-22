@@ -51,7 +51,7 @@
         "rust/crates/writer/src/flush_cut.rs"
       ],
       "require": {
-        "a flushed file writes its exact unit set beside it (K11)": "rtdb_catalog::put_unit_set\\(store,\\ reserved\\.unit_set,\\ \\&evidence\\.set\\)\\.await\\?;",
+        "a flushed file writes its exact unit set beside it (K11)": "objects\\.put_unit_set\\(store,\\ reserved\\.unit_set,\\ \\&evidence\\.set\\)\\.await\\?;",
         "a flushed descriptor names its unit set (K11)": "unit_count:\\s*unit_set\\.as_ref\\(\\)\\.map\\(\\|\\_\\|\\s*evidence\\.set\\.len\\(\\)\\s*as\\s*u64\\),\\s*unit_set,"
       }
     },

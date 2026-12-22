@@ -24,10 +24,11 @@ upload that a crash dropped before its barrier (`unbarriered`) and torn bytes (`
 Production order (R 8e75948).
 `rust/crates/writer/src/pipeline/flush.rs:635` `CutUpload::upload` writes every table object and
 returns only after each upload is acknowledged; this is the barrier of `SecondImage.Disk`.
-`flush.rs:692` `TablePlan::prepare` then publishes each keyring (`keys.publish()`) and builds one
-`CatalogPublish` entry per uploaded publication, in upload order.
+`flush.rs:692` `TablePlan::prepare` then publishes each keyring (`keys.publish()`) and
+`FileRecords::of` encodes one `CatalogPublish` entry per uploaded publication, in upload order, only
+beside the objects put for it.
 `flush.rs:1256` `commit_tables` rechecks the settled root, the pending cut, the catalog and erase marks
-and the upload lease margin, then appends the entries as one section group (`append_section_group`).
+and the upload lease margin, then appends the entries as one group (`append_files`).
 Rows `n` and `n+1` are therefore written only after both objects are durable (`landed`).
 `flush.rs:1221` `seal_tip` builds the native Own cut, `FlushCut::Own { through_tx, seal }`, from the
 writer's committed batch seal at the head; the keeper row carrying it is `SuccessorSettlement.ownSeal`.

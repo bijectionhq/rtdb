@@ -803,13 +803,15 @@ async fn a_v1_occupancy_file_requires_backfill_before_serving_a_census() {
     let upload = writer.flush_writer().begin_cut(authority, super::super::flush::Trigger::Park).await.unwrap().unwrap();
     let mut uploaded = upload.upload().await.unwrap();
     let publication = writer.flush_read().publications().unwrap().publication();
-    let mut legacy = write_sections(vec![(old, Section::new(entries))], &publication.store, &publication.store.object_allocator().unwrap()).await.unwrap();
+    let mut put = rtdb_fold_persisted::durable_roots::publication::InStore::default();
+    let mut legacy = write_sections(vec![(old, Section::new(entries))], &publication.store, &publication.store.object_allocator().unwrap(), &mut put).await.unwrap();
     uploaded.keys.push(publication.keys);
-    for record in &mut uploaded.publications {
+    for (record, objects) in &mut uploaded.publications {
         let mut wire = record.wire().clone();
         for section in wire.outputs.iter_mut().flat_map(|file| &mut file.sections) {
             if section.identity.as_deref() == Some(key.identity.as_slice()) {
                 *section = legacy.pop().unwrap();
+                objects.join(put.clone());
             }
         }
         *record = rtdb_catalog::PublishRecord::try_from(wire).unwrap();

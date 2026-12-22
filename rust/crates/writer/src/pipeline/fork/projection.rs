@@ -4,11 +4,12 @@
 //! catalog, so no flush group and no absorption stands behind its claim. The claim is checked here instead, by the
 //! decision the flush asks ([`rtdb_fold_persisted::live::coverage`]), before the root can be written.
 
-use std::{collections::BTreeSet, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_fold_core::temporal::time_map::batches_table;
 use rtdb_fold_persisted::{
     catalog::{BoundedCatalog, roots::{Catalogs, write_root}},
+    durable_roots::publication::InStore,
     head::{HeadState, Rewritten},
     history::DbHead,
     live::coverage::{Cover, Covered},
@@ -85,7 +86,7 @@ impl<'a> Projection<'a> {
         let batches = batches_table();
         let tables: BTreeSet<_> = head.catalog().tables().chain(head.live().table_names()).chain([&batches]).cloned().collect();
         let mut rewritten = Rewritten::new(head, cut.basis.version());
-        let mut stored = BTreeSet::new();
+        let mut stored: BTreeMap<_, InStore> = BTreeMap::new();
         let memory = self.memory;
         let filter = match &selection {
             Selection::Filter(filter, _) => Some(*filter),
@@ -113,17 +114,17 @@ impl<'a> Projection<'a> {
             }
             let (keys, output) = self.units.publication(self.tag.clone());
             let names = output.object_allocator()?;
-            let mut file = crate::flush_cut::write_l0(&rows, Vec::new(), birth_version, &output, memory, head.snapshot().stats_seed(), names.reserve_file()?).await?;
+            let objects = stored.entry(table.clone()).or_default();
+            let mut file = crate::flush_cut::write_l0(&rows, Vec::new(), birth_version, &output, memory, head.snapshot().stats_seed(), names.reserve_file()?, objects).await?;
             if let Some(defined) = rtdb_typed::model::TableName::new(&table.schema, &table.table).and_then(|name| definitions.get(&name)) {
                 let generation = head.meta.table(table).map_or(0, |definition| definition.generation);
                 let sections = rtdb_tx::typed::derive::derive_fork_rows(defined, generation, cut.system_time, &rows)?;
                 let sections = sections.into_iter().map(|(key, entries)| (key, rtdb_index::section::Section::new(entries))).collect::<Vec<_>>();
-                file.sections = crate::flush_cut::write_sections(sections, &output, &names).await?;
+                file.sections = crate::flush_cut::write_sections(sections, &output, &names, objects).await?;
             }
             keys.publish().await?;
             let held = file.summary.as_ref().and_then(|summary| summary.metadata.as_ref()).and_then(|trie| trie.row_count);
             rewritten.wrote(&rows, held.unwrap_or(0), memory)?;
-            stored.extend(file.object_names());
             catalog = catalog.with_fork_file(table, file, rows.row_count())?;
         }
         let covered = match filter {
@@ -139,12 +140,12 @@ impl<'a> Projection<'a> {
             None => catalog.with_erases_of(head.catalog())?,
             Some(_) => catalog,
         };
-        let mut named = BTreeSet::new();
-        for table in catalog.tables() {
-            named.extend(catalog.tries(table).await?.files().iter().flat_map(|file| file.descriptor.object_names()));
-        }
-        if named != stored {
-            return Err(Anomaly::from_code(crate::errors::ROOT_NAMES_UNSTORED, "A rebuilt catalog names other objects than were stored for it"));
+        let none = InStore::default();
+        for table in catalog.tables().cloned().chain(stored.keys().cloned()).collect::<BTreeSet<_>>() {
+            let files = catalog.tries(&table).await?;
+            if !stored.get(&table).unwrap_or(&none).are(files.files().iter().flat_map(|file| file.descriptor.object_names())) {
+                return Err(Anomaly::from_code(crate::errors::ROOT_NAMES_UNSTORED, "A rebuilt catalog names other objects than were stored for it"));
+            }
         }
         Ok(Rebuilt { empty, catalog, covered, units: self.units, tag: self.tag })
     }

@@ -42,7 +42,7 @@ use {
 use crate::due::{Disposition, DueSet};
 use super::{AppendAuthority, WriterCore};
 use rtdb_tx::replay::{BoundaryError, Committed, CutTip, PendingCut, SegmentOpening, SegmentStart};
-use rtdb_fold_persisted::durable_roots::{RootRef, publication::{Publishable, PublishedCheckpoint, Stored, claim_outlasts}};
+use rtdb_fold_persisted::durable_roots::{RootRef, publication::{FileRecords, InStore, Publishable, PublishedCheckpoint, Stored, claim_outlasts}};
 use rtdb_log::segment_log::next;
 
 /// The window a root cut's `Collect` due item is rounded up to.
@@ -603,11 +603,11 @@ pub(crate) struct CutUpload {
     gate: Option<Arc<tokio::sync::Semaphore>>,
 }
 
-/// The `Publish` records of the cut whose root covers the version `frontier`, with the keyrings their objects are sealed
-/// under.
+/// The `Publish` records of the cut whose root covers the version `frontier`, each with the objects put for it, and the
+/// keyrings those are sealed under.
 pub(crate) struct UploadedCut {
     pub(super) frontier: u64,
-    pub(super) publications: Vec<PublishRecord>,
+    pub(super) publications: Vec<(PublishRecord, InStore)>,
     pub(super) keys: Vec<Arc<PublicationKeys>>,
     pub(super) upload_expires: u64,
 }
@@ -648,7 +648,7 @@ impl CutUpload {
                 let tx_through = frozen.hi().version()
                     .ok_or_else(|| Anomaly::from_code(crate::errors::FLUSH, "A live batch precedes the log"))?;
                 let records = flush_cut(&frozen, tx_through, &catalog, &stores, &self.memory, self.seed).await?;
-                let keys = records.iter().map(published_keys).collect::<Result<Vec<_>>>()?.concat();
+                let keys = records.iter().map(|(record, _)| published_keys(record)).collect::<Result<Vec<_>>>()?.concat();
                 CollectionRecords::new(self.store.as_ref()).claim_log_tail(self.database, self.through, &keys).await?;
                 records
             }
@@ -683,8 +683,7 @@ pub(super) struct TablePlan {
 
 pub(super) struct PreparedTables {
     basis: TableBasis,
-    entries: Vec<rtdb_history::Entry>,
-    upload_expires: u64,
+    files: Stored<FileRecords>,
 }
 
 fn prepared_publication(entry: &rtdb_history::Entry) -> Result<CatalogEvent> {
@@ -719,13 +718,13 @@ impl TablePlan {
             TableFiles::Remask { upload, absorbed } => {
                 let reuploaded = upload.upload().await?;
                 let publications = reuploaded.publications.into_iter()
-                    .map(|record| {
+                    .map(|(record, objects)| {
                         if let Some(&erase) = absorbed.get(&record.publication().table_oid) {
                             let outputs = record.wire().outputs.clone();
                             let publication = rtdb_catalog::publish::Publication { absorbs_erase: Some(erase), ..record.into_parts().0 };
-                            PublishRecord::new(&publication, outputs)
+                            Ok((PublishRecord::new(&publication, outputs)?, objects))
                         } else {
-                            Ok(record)
+                            Ok((record, objects))
                         }
                     })
                     .collect::<Result<Vec<_>>>()?;
@@ -740,10 +739,8 @@ impl TablePlan {
         for keys in uploaded.keys {
             keys.publish().await?;
         }
-        let entries = uploaded.publications.into_iter()
-            .map(|record| rtdb_history::Entry::single(&rtdb_fold_persisted::sections::CatalogPublish(record)))
-            .collect::<Result<Vec<_>>>()?;
-        Ok(PreparedTables { basis: self.basis, entries, upload_expires: uploaded.upload_expires })
+        let files = FileRecords::of(uploaded.publications)?.claimed(uploaded.upload_expires);
+        Ok(PreparedTables { basis: self.basis, files })
     }
 }
 
@@ -809,6 +806,7 @@ pub(super) struct PublicationBasis {
     horizon: Timestamp,
     owed: Option<u64>,
     ledger: rtdb_erase_ledger::erase_ledger::EraseLedger,
+    store: Arc<UnitStore>,
 }
 
 impl FlushRead<'_> {
@@ -823,6 +821,7 @@ impl FlushRead<'_> {
             horizon: self.compaction_horizon(),
             owed: state.transactions.owed_notice().map(|owed| owed.at().0),
             ledger: self.database.erase_ledger(),
+            store: Arc::clone(&self.database.store),
         })
     }
 }
@@ -868,7 +867,8 @@ pub(super) struct PreparedPublication {
     pages: rtdb_fold_persisted::catalog::PublicationPages,
     rewrite: Option<rtdb_maintenance::CapRewrite>,
     keys: Vec<ObjectKey>,
-    sections: rtdb_history::Entry,
+    /// The record beside its objects, as this process found them. A refusal is the outcome only of a record that applies.
+    files: Result<FileRecords>,
     planned: rtdb_fold_core::erasure::LedgerMark,
     upload_expires: u64,
 }
@@ -922,11 +922,14 @@ impl PublicationBasis {
         });
         let pages = resident.catalog().publication_pages(&record);
         let keys = published_keys(&record)?;
-        let sections = rtdb_history::Entry::single(&rtdb_fold_persisted::sections::CatalogPublish(record))?;
+        let files = match InStore::find(self.store.as_ref(), &record).await {
+            Ok(objects) => FileRecords::of(vec![(record, objects)]),
+            Err(error) => Err(error),
+        };
         Ok(PreparedPublication {
             checkpoint: CheckpointOwner::Writer,
             request, epoch: self.epoch, predecessor, dependency, horizon: self.horizon, decision,
-            erase_basis, pages, rewrite, keys, sections, planned, upload_expires: 0,
+            erase_basis, pages, rewrite, keys, files, planned, upload_expires: 0,
         })
     }
 }
@@ -1216,7 +1219,7 @@ impl FlushWriter<'_> {
         let catalog = state.transactions.head().catalog();
         let at = state.stream.version(next(state.head)?)?;
         let absorbed: BTreeMap<u32, Version> = uploaded.publications.iter()
-            .filter_map(|record| match catalog.decide(at, record) {
+            .filter_map(|(record, _)| match catalog.decide(at, record) {
                 BoundedCatalogDecision::Table(Decision::ErasedSincePlan(erase)) => Some((record.publication().table_oid, erase)),
                 _ => None,
             })
@@ -1287,15 +1290,15 @@ impl FlushWriter<'_> {
             return Err(Anomaly::from_code(crate::errors::ROOT_OVERTAKEN,
                 "The catalog or erase ledgers changed while preparing the flush tables"));
         }
-        if !prepared.entries.is_empty() {
-            preview_tables(self.database.state(), &prepared.entries).await?;
-            if !self.database.flush_read().has_upload_lease_margin(prepared.upload_expires).await? {
+        if !prepared.files.named().entries().is_empty() {
+            preview_tables(self.database.state(), prepared.files.named().entries()).await?;
+            let Some(files) = self.database.flush_read().publishable(prepared.files).await? else {
                 return Err(Anomaly::from_code(
                     crate::errors::ROOT_OVERTAKEN,
                     "The flush upload lease is too close to expiry to commit; the cut retries with a fresh upload",
                 ));
-            }
-            self.database.writes().append_section_group(writer_epoch, prepared.entries).await?;
+            };
+            self.database.writes().append_files(writer_epoch, files).await?;
         }
         Ok(Some(RootCut::Flush { through: Version(cut.through()), meta: cut.meta }))
     }
@@ -1629,7 +1632,7 @@ impl FlushWriter<'_> {
         let compaction_horizon = self.database.flush_read().compaction_horizon();
         let exact = prepared.predecessor.matches(state.transactions.head(), state.head, at);
         let resident = prepared.resident(self.database, writer_epoch, exact)?;
-        let PreparedPublication { request, keys, sections, planned, horizon, decision, checkpoint, upload_expires, .. } = prepared;
+        let PreparedPublication { request, keys, files, planned, horizon, decision, checkpoint, upload_expires, .. } = prepared;
         let cold = request.record().cold_replacement().cloned();
         let sectioned = request.record().cold_successor().cloned();
         let missing_sketches = request.record().absorbs_erase_rewrite()
@@ -1661,27 +1664,37 @@ impl FlushWriter<'_> {
             if let Some(cold) = sectioned {
                 resident.check_cold_successor(&cold)?;
             }
+            // A worker's object can be collected once its lease lapsed. Its record is then planned again, not appended.
+            let files = files.map_err(|error| {
+                if error.is(&rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::MissingObject)) {
+                    Anomaly::from_code(crate::errors::ROOT_OVERTAKEN, "An object of the derived job is no longer stored. Replan at a fresh root")
+                } else {
+                    error
+                }
+            })?.claimed(upload_expires);
             // The prepared pages are pinned on this resident head. Check the
             // actual encoded publication before the tail claim and final ledger read.
-            resident.step(at, &prepared_publication(&sections)?)?;
+            for sections in files.named().entries() {
+                resident.step(at, &prepared_publication(sections)?)?;
+            }
             // Confirm the lease still covered every claim write. After this handoff the
             // tail protects the objects even if the final ledger read stalls.
             CollectionRecords::new(self.database.store.as_ref()).claim_log_tail(self.database.options.database, successor, &keys).await?;
-            if !self.database.flush_read().has_upload_lease_margin(upload_expires).await?
-                || (upload_expires > 0 && rtdb_effects::buggify!("writer.flush.short_upload_lease_margin", 40_000))
-            {
+            let Some(files) = self.database.flush_read().publishable(files).await?
+                .filter(|_| !(upload_expires > 0 && rtdb_effects::buggify!("writer.flush.short_upload_lease_margin", 40_000)))
+            else {
                 return Err(Anomaly::from_code(
                     crate::errors::ROOT_OVERTAKEN,
                     "The derived job upload lease is too close to expiry to publish. Replan at a fresh root",
                 ));
-            }
+            };
             let ancestors = self.database.state().transactions.head().meta.ancestors().iter()
                 .map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
             if self.database.ledger_overtaken(ancestors, &planned).await? {
                 return Err(rtdb_erase_ledger::erase_ledger::overtaken_refusal());
             }
             self.database.seat.phase.ready_mut().ok_or_else(no_writer)?.transactions.rebase(resident)?;
-            self.database.writes().append_section_group(writer_epoch, vec![sections]).await?;
+            self.database.writes().append_files(writer_epoch, files).await?;
             self.database.erasure_work().masked_under(&planned);
             if matches!(checkpoint, CheckpointOwner::Writer)
                 && !rtdb_effects::buggify!("writer.flush.skip_eager_catalog_publish", 100_000)
@@ -2882,12 +2895,13 @@ pub(super) mod publication_tests {
         writer.apply_transaction(&put(2, 2, "second")).await.unwrap();
         let epoch = writer.authority().unwrap();
         let upload = writer.flush_writer().begin_cut(epoch, Trigger::Policy).await.unwrap().unwrap();
-        let plan = writer.flush_writer().plan_tables(upload.upload().await.unwrap()).await.unwrap().unwrap();
-        let mut prepared = plan.prepare().await.unwrap();
-        let first = prepared.entries[0].clone();
-        prepared.entries = vec![first.clone(), first];
+        let mut uploaded = upload.upload().await.unwrap();
+        let first = uploaded.publications[0].clone();
+        uploaded.publications = vec![first.clone(), first];
+        let plan = writer.flush_writer().plan_tables(uploaded).await.unwrap().unwrap();
+        let prepared = plan.prepare().await.unwrap();
         let before = writer.state().head;
-        preview_tables(writer.state(), &prepared.entries[..1]).await.unwrap();
+        preview_tables(writer.state(), &prepared.files.named().entries()[..1]).await.unwrap();
         let error = writer.flush_writer().commit_tables(epoch, prepared).await.err().unwrap();
         assert_eq!(error.code, rtdb_fold_persisted::errors::HEAD_STEP);
         assert_eq!(writer.state().head, before);

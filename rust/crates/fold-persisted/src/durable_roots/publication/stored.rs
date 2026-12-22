@@ -5,6 +5,9 @@
 //! the put, and then asks a fresh keeper ceiling whether the claim still has the commit margin left. An answer above
 //! that ceiling says the object is there now, and stays there for the margin.
 //!
+//! What was put is told by name. [`all_stored`] decides whether a record names only stored objects, and [`names_agree`]
+//! whether a rebuilt catalog names exactly those stored for it.
+//!
 //! `verification/verus/root_cover` mounts this file. Its law `window` is the use of Bijection's `CheckpointLife`.
 
 #![allow(unexpected_cfgs)]
@@ -28,6 +31,17 @@ pub struct Stored<T> {
 #[cfg_attr(not(verus_keep_ghost), derive(Debug))]
 pub struct Publishable<T> {
     named: T,
+}
+
+/// An object's name as words: its producer's space in four, then its sequence.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+pub struct Name {
+    pub a: u64,
+    pub b: u64,
+    pub c: u64,
+    pub d: u64,
+    pub seq: u64,
 }
 
 #[cfg(verus_keep_ghost)]
@@ -54,6 +68,90 @@ impl<T> Publishable<T> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == outlasts(expires as nat, needed as int)))]
 pub fn claim_outlasts(expires: u64, needed: i64) -> bool {
     expires == 0 || (expires <= i64::MAX as u64 && needed < expires as i64)
+}
+
+impl Name {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self == other)))]
+    fn same(self, other: Self) -> bool {
+        self.a == other.a && self.b == other.b && self.c == other.c && self.d == other.d && self.seq == other.seq
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == stored@.contains(name)))]
+fn is_stored(name: Name, stored: &[Name]) -> bool {
+    let mut i: usize = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= stored@.len(),
+            forall|k: int| 0 <= k < i ==> #[trigger] stored@[k] != name,
+        decreases stored@.len() - i,
+    ))]
+    while i < stored.len() {
+        if stored[i].same(name) {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(stored@[i as int] == name); }
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// Whether every name of a record is one of a stored object.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (forall|i: int| 0 <= i < named@.len() ==> stored@.contains(#[trigger] named@[i])),
+))]
+pub fn all_stored(named: &[Name], stored: &[Name]) -> bool {
+    let mut i: usize = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= named@.len(),
+            forall|k: int| 0 <= k < i ==> stored@.contains(#[trigger] named@[k]),
+        decreases named@.len() - i,
+    ))]
+    while i < named.len() {
+        if !is_stored(named[i], stored) {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(!stored@.contains(named@[i as int])); }
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// Whether a catalog names exactly the stored objects.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (forall|name: Name| #[trigger] named@.contains(name) == stored@.contains(name)),
+))]
+pub fn names_agree(named: &[Name], stored: &[Name]) -> bool {
+    let known = all_stored(named, stored);
+    let used = all_stored(stored, named);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if known && used {
+            assert forall|name: Name| #[trigger] named@.contains(name) == stored@.contains(name) by {
+                if named@.contains(name) {
+                    let i = choose|i: int| 0 <= i < named@.len() && named@[i] == name;
+                    assert(stored@.contains(named@[i]));
+                }
+                if stored@.contains(name) {
+                    let i = choose|i: int| 0 <= i < stored@.len() && stored@[i] == name;
+                    assert(named@.contains(stored@[i]));
+                }
+            }
+        }
+        if !known {
+            let i = choose|i: int| 0 <= i < named@.len() && !stored@.contains(#[trigger] named@[i]);
+            assert(named@.contains(named@[i]));
+        }
+        if !used {
+            let i = choose|i: int| 0 <= i < stored@.len() && !named@.contains(#[trigger] stored@[i]);
+            assert(stored@.contains(stored@[i]));
+            assert(!named@.contains(stored@[i]));
+        }
+    }
+    known && used
 }
 
 /// Formed where the put was awaited.
@@ -87,6 +185,18 @@ impl<T> Publishable<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_name_is_stored_only_as_itself() {
+        let name = |seq| Name { a: 1, b: 2, c: 3, d: 4, seq };
+        let other = Name { d: 5, ..name(1) };
+        assert!(all_stored(&[], &[]));
+        assert!(all_stored(&[name(2), name(1)], &[name(1), name(2), name(3)]));
+        assert!(!all_stored(&[name(1), name(4)], &[name(1), name(2)]));
+        assert!(!all_stored(&[other], &[name(1)]), "another producer's object of the same sequence");
+        assert!(names_agree(&[name(2), name(1), name(1)], &[name(1), name(2)]));
+        assert!(!names_agree(&[name(1)], &[name(1), name(2)]), "an object put and then named by no file");
+    }
 
     #[test]
     fn a_publication_needs_a_claim_that_ends_after_the_margin() {

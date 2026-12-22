@@ -1523,7 +1523,7 @@ class WriterShellTests(ShellCase):
         for law, original, replacement in (
             (naming, "absorbs_erase: Some(erase), ..record.into_parts().0", "absorbs_erase: None, ..record.into_parts().0"),
             (naming, "for keys in uploaded.keys {", "for keys in uploaded.keys.into_iter().skip(1) {"),
-            (naming, "let entries = uploaded.publications.into_iter()", "let entries = uploaded.publications.into_iter().rev()"),
+            (naming, "FileRecords::of(uploaded.publications)?.claimed(uploaded.upload_expires)", "FileRecords::of(uploaded.publications)?.claimed(0)"),
             (commit, "let files = if absorbed.is_empty()", "let files = if true"),
             (commit, "pending.tip != cut.tip || ", ""),
             (commit, "!Arc::ptr_eq(&pending.meta, &cut.meta)", "false"),

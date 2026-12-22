@@ -6033,11 +6033,7 @@ async fn a_roll_after_an_unpublished_checkpoint_preserves_its_page_names_and_ret
     let upload = writer.flush_writer().begin_cut(epoch, flush::Trigger::Park).await.unwrap().unwrap();
     writer.apply_transaction(&put(2, 2, "after")).await.unwrap();
     let uploaded = upload.upload().await.unwrap();
-    for keys in uploaded.keys { keys.publish().await.unwrap(); }
-    let entries = uploaded.publications.into_iter()
-        .map(|record| rtdb_history::Entry::single(&rtdb_fold_persisted::sections::CatalogPublish(record)).unwrap())
-        .collect();
-    writer.writes().append_section_group(epoch, entries).await.unwrap();
+    writer.flush_writer().append_tables(epoch, uploaded).await.unwrap().expect("the cut is still pending");
     let cut = writer.state().cut.clone().unwrap();
     let catalog = writer.catalogs().checkpoint(writer.state().transactions.head().catalog(), &cut.meta).unwrap();
     let empty = rtdb_fold_persisted::catalog::roots::empty(DATABASE, writer.catalogs());

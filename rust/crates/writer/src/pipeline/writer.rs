@@ -46,6 +46,7 @@ use rtdb_catalog::PublishRecord;
 use rtdb_tx::transact::{COUNT_RANGE_CONSTRAINT, EntryBatch, Frame, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, RELATIVE_VALID_TIME, Receipt, WriteAuthority, GuardedWrite, Lookup, TransactState, TransactionRecord, read_until};
 use rtdb_tx::ledger::TxKey;
 use rtdb_fold_persisted::head::HeadState;
+use rtdb_fold_persisted::durable_roots::publication::{FileRecords, Publishable};
 use rtdb_catalog::{Admission, Decision as CatalogDecision, PublicationRequest, UnpublishedBudget};
 use rtdb_maintenance::CapRewrite;
 use rtdb_fold_persisted::persisted::{ReadKey, ReadSet, prefetch};
@@ -3342,6 +3343,7 @@ impl Writes<'_> {
     pub(super) async fn append_sections(
         &mut self, writer_epoch: AppendAuthority, sections: rtdb_history::Entry,
     ) -> Result<()> {
+        refuse_file_records(&sections)?;
         let mut write = self.reserve_control(writer_epoch, Record::Beacon)?;
         write.entry.sections = sections;
         self.commit_one(writer_epoch, write).await.map(drop)
@@ -3385,6 +3387,7 @@ impl Writes<'_> {
         &mut self, writer_epoch: AppendAuthority, sections: rtdb_history::Entry,
         removals: rtdb_row_deadlines::RowRemovals,
     ) -> Result<()> {
+        refuse_file_records(&sections)?;
         let mut write = self.reserve_control(writer_epoch, Record::Beacon)?;
         write.entry.sections = sections;
         write.head_removals = removals;
@@ -3431,6 +3434,7 @@ impl Writes<'_> {
         rewind: Option<rtdb_row_deadlines::RestoredDeadlines>,
     ) -> Result<Option<rtdb_history::frame_header::RestoredRecordOpening>> {
         Box::pin(async move {
+            refuse_file_records(&sections)?;
             let mut write = self.reserve_control(writer_epoch, Record::Beacon)?;
             write.entry.sections = sections;
             write.rewind = rewind.map(Arc::new);
@@ -3493,8 +3497,24 @@ impl Writes<'_> {
         super::segment_log_error(error)
     }
 
-    /// Appends consecutive section entries as one acknowledged group and reports the position of the last.
+    /// Appends consecutive section entries as one acknowledged group and reports the position of the last. It refuses a
+    /// file record, which only [`Self::append_files`] appends.
     pub(super) async fn append_section_group(
+        &mut self, writer_epoch: AppendAuthority, entries: Vec<rtdb_history::Entry>,
+    ) -> Result<Lsn> {
+        for sections in &entries { refuse_file_records(sections)?; }
+        self.append_entries(writer_epoch, entries).await
+    }
+
+    /// Appends file records as one acknowledged group and reports the position of the last. Every object they name was
+    /// stored when the claim over them was last asked, and the claim then had the commit margin left.
+    pub(super) async fn append_files(
+        &mut self, writer_epoch: AppendAuthority, files: Publishable<FileRecords>,
+    ) -> Result<Lsn> {
+        self.append_entries(writer_epoch, files.into_named().into_entries()).await
+    }
+
+    async fn append_entries(
         &mut self, writer_epoch: AppendAuthority, entries: Vec<rtdb_history::Entry>,
     ) -> Result<Lsn> {
         self.database.require_settled_epoch(writer_epoch)?;
@@ -3524,6 +3544,16 @@ impl Writes<'_> {
     }
 
 
+}
+
+/// A file record adds names to a catalog, so it is appended only on the evidence [`FileRecords`] holds.
+fn refuse_file_records(entry: &rtdb_history::Entry) -> Result<()> {
+    let files = <rtdb_fold_persisted::sections::CatalogPublish as rtdb_value::schema::Schema>::NAME;
+    if entry.sections().iter().any(|section| section.family() == files) {
+        return Err(Anomaly::from_code(rtdb_fold_persisted::errors::RECORD_NAMES_UNSTORED,
+            "A file record is appended only with the evidence that its objects are stored"));
+    }
+    Ok(())
 }
 
 impl WriteView<'_> {

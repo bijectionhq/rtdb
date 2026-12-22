@@ -368,7 +368,7 @@ class HistoryShellTests(ShellCase):
              '*earliest = (*earliest).min(erase_by);',
              ('*earliest = (*earliest).max(erase_by);',)),
             ('a flushed file writes its exact unit set beside it (K11)',
-             "rtdb_catalog::put_unit_set(store, reserved.unit_set, &evidence.set).await?;",
+             "objects.put_unit_set(store, reserved.unit_set, &evidence.set).await?;",
              ("None;",)),
             ('a flushed descriptor names its unit set (K11)',
              'unit_count: unit_set.as_ref().map(|_| evidence.set.len() as u64),\n        unit_set,',

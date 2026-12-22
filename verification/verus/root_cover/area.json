@@ -1,5 +1,5 @@
 {
-  "summary": "From live rows to a published root. One decision over each table's oldest live row and flushed position names the files a cut owes, says what may leave the live index and admits the root: a root is complete exactly when no live row or batch time of any table lies at or below its cut, a group with any of its rows landed in any order loses nothing, a whole group (empty groups and skipped tables included) makes the root complete, a group without its batch times keeps them and leaves the root incomplete, and a cold start from a complete root has every row. A root rebuilt from a whole state is admitted exactly when every live row and batch time through its cut is in a file of its own. A root is appended only from a value formed after its object was put, while the claim outlives the commit margin, and no collector ends such a claim within the margin. The files of a complete cut hold every row written at or below it. The laws are Bijection's RootAdmission (rootable_iff, flush, flush_empty, group_safe, lands, tip, cold) and CheckpointLife window.",
+  "summary": "From live rows to a published root. One decision over each table's oldest live row and flushed position names the files a cut owes, says what may leave the live index and admits the root: a root is complete exactly when no live row or batch time of any table lies at or below its cut, a group with any of its rows landed in any order loses nothing, a whole group (empty groups and skipped tables included) makes the root complete, a group without its batch times keeps them and leaves the root incomplete, and a cold start from a complete root has every row. A root rebuilt from a whole state is admitted exactly when every live row and batch time through its cut is in a file of its own. The walk that finds a missing row answers the oldest live one the root owes and its file lacks. A file record is encoded only when each object it names was put or found in the store, so a catalog names its former objects and stored ones, and a rebuilt catalog names exactly those put for it. A root is appended only from a value formed after its object was put, while the claim outlives the commit margin, and no collector ends such a claim within the margin. The files of a complete cut hold every row written at or below it. The laws are Bijection's RootAdmission (rootable_iff, flush, flush_empty, group_safe, lands, tip, cold) and CheckpointLife window.",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -16,14 +16,17 @@
     "rust/crates/fold-persisted/src/head/rewritten.rs",
     "rust/crates/fold-persisted/src/live/state/index.rs",
     "rust/crates/fold-persisted/src/durable_roots/publication.rs",
+    "rust/crates/fold-persisted/src/durable_roots/publication/files.rs",
     "rust/crates/tx/src/replay.rs",
     "rust/crates/writer/src/flush_cut.rs",
     "rust/crates/writer/src/pipeline/flush.rs",
-    "rust/crates/writer/src/pipeline/fork/projection.rs"
+    "rust/crates/writer/src/pipeline/fork/projection.rs",
+    "rust/crates/writer/src/pipeline/writer.rs"
   ],
   "required_functions": {
     "proof::coverage::decide": "rust/crates/fold-persisted/src/live/coverage.rs",
     "proof::coverage::rebuilt": "rust/crates/fold-persisted/src/live/coverage.rs",
+    "proof::coverage::lacking": "rust/crates/fold-persisted/src/live/coverage.rs",
     "proof::coverage::Extent::has_row": "rust/crates/fold-persisted/src/live/coverage.rs",
     "proof::coverage::Extent::holds": "rust/crates/fold-persisted/src/live/coverage.rs",
     "proof::coverage::Covered::through": "rust/crates/fold-persisted/src/live/coverage.rs",
@@ -34,8 +37,15 @@
     "proof::stored::Stored::named": "rust/crates/fold-persisted/src/durable_roots/publication/stored.rs",
     "proof::stored::Stored::expires": "rust/crates/fold-persisted/src/durable_roots/publication/stored.rs",
     "proof::stored::Publishable::into_named": "rust/crates/fold-persisted/src/durable_roots/publication/stored.rs",
+    "proof::stored::Name::same": "rust/crates/fold-persisted/src/durable_roots/publication/stored.rs",
+    "proof::stored::is_stored": "rust/crates/fold-persisted/src/durable_roots/publication/stored.rs",
+    "proof::stored::all_stored": "rust/crates/fold-persisted/src/durable_roots/publication/stored.rs",
+    "proof::stored::names_agree": "rust/crates/fold-persisted/src/durable_roots/publication/stored.rs",
     "proof::laws::rootable_iff": "verification/verus/root_cover/laws.rs",
     "proof::laws::rebuilt_iff": "verification/verus/root_cover/laws.rs",
+    "proof::laws::oldest_lost": "verification/verus/root_cover/laws.rs",
+    "proof::laws::names_stored": "verification/verus/root_cover/laws.rs",
+    "proof::laws::rebuilt_names": "verification/verus/root_cover/laws.rs",
     "proof::laws::flush": "verification/verus/root_cover/laws.rs",
     "proof::laws::flush_empty": "verification/verus/root_cover/laws.rs",
     "proof::laws::owed_times": "verification/verus/root_cover/laws.rs",
@@ -250,6 +260,74 @@
           "file": "verification/verus/root_cover/laws.rs",
           "function": "row_safe",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "a_missing_row_counts_as_found": {
+      "defect": "The walk over a rebuilt table passes over a live row that its file lacks.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/coverage.rs",
+          "find": "    if at <= cut && !found {\n",
+          "replace": "    if at <= cut && false {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/coverage.rs",
+          "function": "lacking",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_objects_of_one_producer_are_one_name": {
+      "defect": "Names are compared without their sequence.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/publication/stored.rs",
+          "find": "self.d == other.d && self.seq == other.seq\n",
+          "replace": "self.d == other.d\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/publication/stored.rs",
+          "function": "same",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_record_names_an_object_never_put": {
+      "defect": "A record is encoded although one of its names was not stored.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/publication/stored.rs",
+          "find": "            return false;\n",
+          "replace": "            return true;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/publication/stored.rs",
+          "function": "all_stored",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_rebuilt_catalog_forgets_an_object": {
+      "defect": "A rebuilt catalog is admitted without an object that was put for it.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/publication/stored.rs",
+          "find": "    known && used\n",
+          "replace": "    known\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/publication/stored.rs",
+          "function": "names_agree",
+          "category": "postcondition not satisfied"
         }
       ]
     }

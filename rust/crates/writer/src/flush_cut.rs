@@ -11,10 +11,9 @@ use rtdb_format::{ipc::ArrowFileWriter, metadata::MetadataBuilder, page_director
 use rtdb_format::trie::proto::TemporalMetadata;
 use rtdb_catalog::{PublishRecord, SegmentUnits, proto::publication};
 use rtdb_format::table_keys::TrieKey;
-use rtdb_value::object::{PhysicalObjectName, published_object_key};
-use rtdb_layout::FIXED;
-use rtdb_format::ipc::pages::ARROW_FILE;
+use rtdb_value::object::published_object_key;
 use rtdb_fold_persisted::catalog::BoundedCatalog;
+use rtdb_fold_persisted::durable_roots::publication::{InStore, Output};
 use rtdb_fold_persisted::live::{BlockPages, FrozenLive, LiveTable, TableWrite};
 use rtdb_fold_persisted::live::coverage::{Extent, decide};
 use rtdb_index::section::SectionKey;
@@ -22,7 +21,6 @@ use rtdb_index::section::Section;
 use rtdb_fold_persisted::live::IndexBatch;
 use rtdb_fold_persisted::persisted::batch_time_event;
 use rtdb_blob::key::ObjectKey;
-use rtdb_unit_store::unit_name::UnitName;
 use rtdb_fold_core::temporal::time_map::{batches_columns, batches_table};
 use rtdb_fold_core::temporal::table_class::{TableClass, table_class};
 use rtdb_format::trie::{Summary, TrieConfig, TrieNode, summarize_derived};
@@ -73,7 +71,8 @@ impl<F: Fn(&TableRef) -> Arc<UnitStore> + Send + Sync> PublicationStores for F {
 }
 
 /// Writes one level-0 file per frozen table, holding that table's rows of `(flushed, hi]`, each through the store
-/// `stores` gives its publication, and returns the `Publish` record each table's file is published by.
+/// `stores` gives its publication, and returns the `Publish` record each table's file is published by, with the objects
+/// put for it.
 ///
 /// `through` is the log position of the record that applied `frozen.hi()`: every tail ends there.
 /// Each file's meta blooms hash under `seed`, the database's lineage's.
@@ -86,7 +85,7 @@ pub async fn flush_cut(
     stores: &dyn PublicationStores,
     memory: &Arc<MemoryBudget>,
     seed: StatsSeed,
-) -> Result<Vec<PublishRecord>> {
+) -> Result<Vec<(PublishRecord, InStore)>> {
     let hi = frozen.hi();
     if hi.version() != Some(through) {
         return Err(invalid(
@@ -146,10 +145,11 @@ pub async fn flush_cut(
             publications.push(pending.next().await.expect("pending table")?);
         }
         pending.push_back(async move {
-            let mut file = write_l0(live, Vec::new(), through, &store, memory, seed, reserved).await?;
+            let mut objects = InStore::default();
+            let mut file = write_l0(live, Vec::new(), through, &store, memory, seed, reserved, &mut objects).await?;
             // The table's index sections, frozen with its rows, are written beside its file and sealed with it (wave 46 I1).
             let sections: Vec<_> = frozen.sections(table).map(|(key, head)| (key.clone(), head.section())).collect();
-            file.sections = write_sections(sections, &store, &names).await?;
+            file.sections = write_sections(sections, &store, &names, &mut objects).await?;
             let publication = Publication {
                 table_oid,
                 // Planned at the catalog position of the cut's own record, which at one stream is the version `through`.
@@ -161,7 +161,7 @@ pub async fn flush_cut(
                 absorbs_erase: None,
                 horizon: None,
             };
-            PublishRecord::new(&publication, vec![file])
+            Ok::<_, Anomaly>((PublishRecord::new(&publication, vec![file])?, objects))
         });
         if pending.len() == 2 {
             publications.push(pending.next().await.expect("pending table")?);
@@ -194,7 +194,9 @@ fn batch_time_rows(frozen: &FrozenLive, memory: &Arc<MemoryBudget>) -> Result<Li
     Ok(live)
 }
 
-/// `part` is the trie partition every row of `live` falls in: empty but for a shard flushing placed rows.
+/// `part` is the trie partition every row of `live` falls in: empty but for a shard flushing placed rows. `objects` gains
+/// the name of each object put.
+#[expect(clippy::too_many_arguments, reason = "the file's inputs and the evidence of its puts")]
 pub(crate) async fn write_l0(
     live: &LiveTable,
     part: Vec<u8>,
@@ -203,6 +205,7 @@ pub(crate) async fn write_l0(
     memory: &Arc<MemoryBudget>,
     seed: StatsSeed,
     reserved: FileNames,
+    objects: &mut InStore,
 ) -> Result<publication::File> {
     let cancellation = CancellationToken::new();
     let trie = TrieKey::l0_in(part, through)?;
@@ -252,13 +255,13 @@ pub(crate) async fn write_l0(
     #[cfg(not(target_vendor = "apple"))]
     file.sync_all().map_err(io_error)?;
     drop(file);
-    let data = put_output(store, reserved.data, Output::Arrow(temporary.path())).await?;
+    let data = objects.put(store, reserved.data, Output::Arrow(temporary.path())).await?;
 
     let _serialization = memory.reserve(metadata_serialization_bound(&metadata, &directory)?)?;
     let iids = metadata.iid_prefixes();
     let (metadata_file, mut summary) = metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS)?;
     let (bytes, run_index) = metadata_file.write_run_index(&directory, Vec::new())?;
-    let metadata = put_output(store, reserved.metadata, Output::Fixed(Bytes::from(bytes))).await?;
+    let metadata = objects.put(store, reserved.metadata, Output::Fixed(Bytes::from(bytes))).await?;
 
     let (first_valid_from, last_valid_from) = covered.valid_from_range();
     let (first_valid_to, last_valid_to) = covered.valid_to_range();
@@ -273,7 +276,7 @@ pub(crate) async fn write_l0(
         max_system_from: Some(last_system_from.0),
     }, rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS));
     let evidence = units.finish()?;
-    let unit_set = rtdb_catalog::put_unit_set(store, reserved.unit_set, &evidence.set).await?;
+    let unit_set = objects.put_unit_set(store, reserved.unit_set, &evidence.set).await?;
     Ok(publication::File {
         data: Some(data),
         metadata: Some(metadata),
@@ -319,38 +322,16 @@ fn observe_receipt_horizons(
 /// and table generation. A section with no entry is written too: the file then provably holds none of the index's.
 pub(crate) async fn write_sections(
     sections: Vec<(SectionKey, Section)>, store: &Arc<UnitStore>, names: &ObjectAllocator,
+    objects: &mut InStore,
 ) -> Result<Vec<publication::IndexSection>> {
     let mut written = Vec::new();
     for (key, section) in sections {
-        let object = put_output(store, names.allocate()?, Output::Fixed(Bytes::from(section.encode()))).await?;
+        let object = objects.put(store, names.allocate()?, Output::Fixed(Bytes::from(section.encode()))).await?;
         written.push(publication::IndexSection {
             identity: Some(key.identity.to_vec()), generation: Some(key.generation), object: Some(object),
         });
     }
     Ok(written)
-}
-
-enum Output<'a> {
-    Arrow(&'a std::path::Path),
-    Fixed(Bytes),
-}
-
-/// Bind the descriptor at the upload boundary so the caller cannot pair a
-/// reservation with a receipt from another file or index section.
-async fn put_output(store: &UnitStore, name: PhysicalObjectName, body: Output<'_>) -> Result<publication::PhysicalObject> {
-    let unit = UnitName::new(ObjectKey::new(name.to_string())?)?;
-    let stored = match body {
-        Output::Arrow(path) => store.put_unit_file(&unit, &ARROW_FILE, path).await?,
-        Output::Fixed(bytes) => store.put_unit(&unit, &FIXED, bytes).await?,
-    };
-    let sealed = stored.sealed.ok_or_else(|| invalid("A flush output has no publication seal"))?;
-    Ok(publication::PhysicalObject {
-        sealed: rtdb_catalog::sealed_under(Some((sealed.seal, sealed.pages))),
-        name: Some(name.history_name().into()),
-        sha256: Some(stored.sha256.to_vec()),
-        length: Some(stored.length),
-        version: None,
-    })
 }
 
 /// The store key a published name resolves to, which is where its producer wrote it.
@@ -455,6 +436,8 @@ mod tests {
     use rtdb_format::event::StoredOperation;
     use rtdb_value::{ordered::StructFields, position::TxId, time::Interval};
     use rtdb_store::ObjectRead;
+    use rtdb_unit_store::unit_name::UnitName;
+    use rtdb_value::object::PhysicalObjectName;
     use super::*;
 
     #[test]
@@ -532,7 +515,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(records.len(), 1);
-        let record = records.into_iter().next().unwrap();
+        let (record, _) = records.into_iter().next().unwrap();
         assert_eq!(catalog.published_table(&record).unwrap(), &batches_table());
         assert_eq!(record.publication().tail, Some((Version(0), Version(3))));
         assert_eq!(
@@ -669,11 +652,11 @@ mod tests {
         .unwrap();
         let names = records
             .iter()
-            .map(|record| catalog.published_table(record).unwrap().clone())
+            .map(|(record, _)| catalog.published_table(record).unwrap().clone())
             .collect::<Vec<_>>();
         assert_eq!(names, [batches_table(), table, other]);
         let mut producers = BTreeSet::new();
-        for record in &records {
+        for (record, _) in &records {
             let file = &record.wire().outputs[0];
             let data = ObjectRef::try_from(file).unwrap().name;
             let metadata: ObjectName = file.metadata.as_ref().unwrap().name.clone().unwrap().try_into().unwrap();
@@ -690,7 +673,7 @@ mod tests {
             assert_eq!(data.space, metadata.space);
             assert!(producers.insert(PhysicalObjectName::from_history_name(data).unwrap().database_id));
         }
-        let summary = records[1].wire().outputs[0].summary.as_ref().unwrap();
+        let summary = records[1].0.wire().outputs[0].summary.as_ref().unwrap();
         assert_eq!(
             summary.positions,
             Some(publication::PositionRange {

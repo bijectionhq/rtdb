@@ -208,6 +208,23 @@ pub fn decide(times: Extent, tables: &[Extent], cut: u64) -> Coverage {
     Coverage { group: Group { times: live && !times.holds(cut), tables: owed }, root, leaving }
 }
 
+/// The oldest live row that a rebuilt file lacks, after one more live row at `at`. `found` says that the file holds it,
+/// or that an erase hides it. A row above the cut is not the root's to hold.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (if at <= cut && !found {
+        Some(match oldest { Some(held) => if held < at { held } else { at }, None => at })
+    } else {
+        oldest
+    }),
+))]
+pub fn lacking(oldest: Option<u64>, at: u64, cut: u64, found: bool) -> Option<u64> {
+    if at <= cut && !found {
+        Some(match oldest { Some(held) => if held < at { held } else { at }, None => at })
+    } else {
+        oldest
+    }
+}
+
 /// Whether a root rebuilt from a whole state may claim `cut`. Such a root is written beside a live index that keeps its
 /// rows, so each `oldest` here is the oldest live row of that table that its rebuilt file lacks, and `flushed` is None.
 /// One missing row or batch time refuses the root (`crate::head::Rewritten`).
@@ -266,6 +283,14 @@ mod tests {
         assert_eq!(rebuilt(at(None, None), &[written, missed], 5), None, "a table no flush ever wrote");
         assert_eq!(rebuilt(missed, &[written], 5), None, "a batch time no file holds");
         assert_eq!(rebuilt(at(None, None), &[at(Some(6), None)], 5).map(Covered::through), Some(5), "a row above the cut");
+    }
+
+    #[test]
+    fn a_missing_row_is_the_oldest_live_one_at_or_below_the_cut_that_was_not_found() {
+        let rows = [(6, true), (4, false), (3, false), (2, true), (9, false)];
+        assert_eq!(rows.iter().fold(None, |oldest, &(at, found)| lacking(oldest, at, 5, found)), Some(3));
+        assert_eq!(rows.iter().fold(None, |oldest, &(at, found)| lacking(oldest, at, 2, found)), None);
+        assert_eq!(lacking(None, 5, 5, false), Some(5), "a row at the cut");
     }
 
     #[test]

@@ -71,6 +71,8 @@ pub const PLACED_NOT_ID_KEYED: Code =
 pub const REBUILT_BEFORE_ERASE: Code = Code::new("rtdb.catalog/rebuilt-before-erase", Kind::Fault(FaultKind::Internal));
 /// The file a rebuilt root names holds another number of rows than were written into it.
 pub const REBUILT_SHORT: Code = Code::new("rtdb.catalog/rebuilt-short", Kind::Fault(FaultKind::Internal));
+/// A file record names an object that its appender neither put nor found in the store.
+pub const RECORD_NAMES_UNSTORED: Code = Code::new("rtdb.catalog/record-names-unstored", Kind::Fault(FaultKind::Internal));
 pub const RESERVATION_INVALID: Code = Code::new("rtdb/reservation-invalid", Kind::Incorrect(IncorrectKind::Invalid));
 pub const PLACEMENT_INVALID: Code = Code::new("rtdb.shard/placement-invalid", Kind::Incorrect(IncorrectKind::Invalid));
 /// R79 §3.1, CR6: a Mark whose fold digest is not the one the replay of home's log computes, or a zombie home's Mark under an

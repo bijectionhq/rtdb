@@ -7,12 +7,15 @@
 //
 // Contracts at the boundary, stated and not proved here:
 // - `views`: `HeadState::coverage` and `flush_cut` pass each table's oldest live position and flushed position.
-// - `views` over `lost`: `Rewritten::covered` passes each table's oldest live row that its rebuilt file lacks.
+// - `views` over `lost`: `Rewritten::oldest_missing` passes every live row of a table to `lacking`, with whether the
+//   rebuilt file holds its version or an erase hides it. `oldest_lost` states what the walk then answers.
 // - `landed`: a published file holds the rows its table had live through the cut, and moves its flushed position there.
 // - `left`: `LiveIndex::absorb_timed` drops exactly the rows through the cut and the batch times through `leaving`.
+// - `put`: a name enters an `InStore` after its put was confirmed, or after the provider answered for the object.
+// - `applied`: a `CatalogPublish` leaves the catalog the names it had, less those it takes out, and the record's own.
 // - `lapsed`: a collector ends a claim only as `rtdb_value::lapse::lapsed` says, on a keeper's floor.
-use crate::coverage::{Cover, Coverage, Covered, Extent, clear, decide, natural, rebuilt, selects, timed};
-use crate::stored::{Publishable, Stored, outlasts};
+use crate::coverage::{Cover, Coverage, Covered, Extent, clear, decide, lacking, natural, rebuilt, selects, timed};
+use crate::stored::{Name, Publishable, Stored, all_stored, names_agree, outlasts};
 use vstd::prelude::*;
 
 verus! {
@@ -172,6 +175,93 @@ pub fn rebuilt_iff(times: Extent, tables: &[Extent], cut: u64, Ghost(lost): Ghos
         }
     }
     out
+}
+
+/// A row that the root owes and its rebuilt file lacks.
+pub open spec fn is_lost(row: (u64, bool), cut: u64) -> bool {
+    row.0 <= cut && !row.1
+}
+
+/// The walk of `Rewritten::oldest_missing`: `rows` are the live rows of a table in any order, each with whether it was
+/// found. The answer is the oldest one lost, and there is none exactly when the file holds every row the root owes.
+pub fn oldest_lost(rows: &[(u64, bool)], cut: u64) -> (out: Option<u64>)
+    ensures
+        out is Some ==> exists|k: int| 0 <= k < rows@.len() && is_lost(#[trigger] rows@[k], cut) && rows@[k].0 == out->0,
+        forall|k: int| 0 <= k < rows@.len() && is_lost(#[trigger] rows@[k], cut) ==> out is Some && out->0 <= rows@[k].0,
+{
+    let mut oldest: Option<u64> = None;
+    let mut i: usize = 0;
+    while i < rows.len()
+        invariant
+            i <= rows@.len(),
+            oldest is Some ==> exists|k: int| 0 <= k < i && is_lost(#[trigger] rows@[k], cut) && rows@[k].0 == oldest->0,
+            forall|k: int| 0 <= k < i && is_lost(#[trigger] rows@[k], cut) ==> oldest is Some && oldest->0 <= rows@[k].0,
+        decreases rows@.len() - i,
+    {
+        let row = rows[i];
+        let ghost prior = oldest;
+        oldest = lacking(oldest, row.0, cut, row.1);
+        proof {
+            assert(row == rows@[i as int]);
+            if oldest is Some {
+                if oldest == prior {
+                    let k = choose|k: int| 0 <= k < i && is_lost(#[trigger] rows@[k], cut) && rows@[k].0 == prior->0;
+                    assert(is_lost(rows@[k], cut) && rows@[k].0 == oldest->0);
+                } else {
+                    assert(is_lost(rows@[i as int], cut) && rows@[i as int].0 == oldest->0);
+                }
+            }
+        }
+        i += 1;
+    }
+    oldest
+}
+
+/// The catalog after one file record: the names it had less those the record takes out, and the record's own.
+pub open spec fn applied(before: Set<Name>, removed: Set<Name>, named: Seq<Name>, next: Set<Name>) -> bool {
+    forall|n: Name| #[trigger] next.contains(n) == ((before.contains(n) && !removed.contains(n)) || named.contains(n))
+}
+
+/// A root claims the names of its catalog, and each is stored. `stored` is the store's objects when the record is
+/// appended. The catalog's own names are in it (they are kept while a root or the log tail names them), and so is every
+/// object put for the record. `FileRecords::of` admits the record only then, so the next catalog names nothing else.
+pub fn names_stored(
+    named: &[Name], put: &[Name],
+    Ghost(before): Ghost<Set<Name>>, Ghost(removed): Ghost<Set<Name>>, Ghost(next): Ghost<Set<Name>>, Ghost(stored): Ghost<Set<Name>>,
+) -> (out: bool)
+    requires
+        forall|n: Name| #[trigger] before.contains(n) ==> stored.contains(n),
+        forall|n: Name| #[trigger] put@.contains(n) ==> stored.contains(n),
+        applied(before, removed, named@, next),
+    ensures
+        out ==> forall|n: Name| #[trigger] next.contains(n) ==> stored.contains(n),
+        !out ==> exists|i: int| 0 <= i < named@.len() && !put@.contains(#[trigger] named@[i]),
+{
+    let out = all_stored(named, put);
+    proof {
+        if out {
+            assert forall|n: Name| #[trigger] next.contains(n) implies stored.contains(n) by {
+                if named@.contains(n) {
+                    let i = choose|i: int| 0 <= i < named@.len() && named@[i] == n;
+                    assert(put@.contains(named@[i]));
+                } else {
+                    assert(before.contains(n));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// A rebuilt root's catalog starts empty. It is admitted exactly when it names each object put for it and no other, so
+/// every name is stored and no object was put in vain.
+pub fn rebuilt_names(named: &[Name], put: &[Name], Ghost(stored): Ghost<Set<Name>>) -> (out: bool)
+    requires forall|n: Name| #[trigger] put@.contains(n) ==> stored.contains(n),
+    ensures
+        out == (forall|n: Name| #[trigger] named@.contains(n) == put@.contains(n)),
+        out ==> forall|n: Name| #[trigger] named@.contains(n) ==> stored.contains(n),
+{
+    names_agree(named, put)
 }
 
 /// `RootAdmission.flush`: the group is the batch times, then exactly the tables with a live row through the cut that no

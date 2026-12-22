@@ -9,7 +9,7 @@
     {
       "paths": ["rust/crates/writer/src/pipeline/flush.rs"],
       "require": {
-        "live admission checks the cold manifest and planning ledger before append": "resident\\.catalog\\(\\)\\.verify_cold_manifest[\\s\\S]*?ledger_overtaken[\\s\\S]*?append_section_group"
+        "live admission checks the cold manifest and planning ledger before append": "resident\\.catalog\\(\\)\\.verify_cold_manifest[\\s\\S]*?ledger_overtaken[\\s\\S]*?append_files\\(writer_epoch, files\\)"
       }
     },
     {

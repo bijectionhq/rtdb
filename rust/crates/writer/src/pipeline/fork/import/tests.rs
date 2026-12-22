@@ -443,7 +443,7 @@ async fn imported_boundary_orders_six_files_and_keeps_the_covered_cut() {
         assert_eq!(sibling.basis.version(), Version(offset + 4));
         let files = upload.upload().await.unwrap();
         assert_eq!(files.publications.len(), names.len());
-        for (file, name) in files.publications.iter().zip(&names) {
+        for ((file, _), name) in files.publications.iter().zip(&names) {
             let publication = file.publication();
             assert_eq!(next.head().catalog().table_catalog().table_of(publication.table_oid), Some(name));
             assert_eq!(publication.tail.unwrap().1, auth.basis.version());

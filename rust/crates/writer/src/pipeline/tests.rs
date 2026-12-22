@@ -472,7 +472,7 @@ async fn a_flush_cut_publishes_the_time_of_a_batch_without_rows() {
     ).unwrap();
     let uploaded = upload.upload().await.unwrap();
     assert_eq!(uploaded.frontier, 42);
-    let [record] = uploaded.publications.as_slice() else {
+    let [(record, _)] = uploaded.publications.as_slice() else {
         panic!("expected one batch-time publication");
     };
     let claims = rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref()).log_tail_claims(DATABASE).await.unwrap();
@@ -2779,10 +2779,13 @@ async fn a_writer_that_stopped_between_a_cuts_publications_and_its_publish_is_su
     let upload = writer.flush_writer().begin_cut(writer_epoch, flush::Trigger::Park).await.unwrap().expect("live rows are due");
     writer.apply_transaction(&put(2, 2, "live")).await.unwrap();
     let uploaded = upload.upload().await.unwrap();
-    let entries = uploaded.publications.into_iter()
-        .map(|record| rtdb_history::Entry::single(&rtdb_fold_persisted::sections::CatalogPublish(record)))
-        .collect::<Result<Vec<_>>>().unwrap();
-    writer.writes().append_section_group(writer_epoch, entries).await.unwrap();
+    let raw = rtdb_history::Entry::single(&rtdb_fold_persisted::sections::CatalogPublish(uploaded.publications[0].0.clone())).unwrap();
+    let before = writer.state().head;
+    assert_eq!(writer.writes().append_section_group(writer_epoch, vec![raw.clone()]).await.unwrap_err().code,
+        rtdb_fold_persisted::errors::RECORD_NAMES_UNSTORED, "a file record has one way into the log");
+    assert_eq!(writer.writes().append_sections(writer_epoch, raw).await.unwrap_err().code, rtdb_fold_persisted::errors::RECORD_NAMES_UNSTORED);
+    assert_eq!(writer.state().head, before);
+    writer.flush_writer().append_tables(writer_epoch, uploaded).await.unwrap().expect("the cut is still pending");
     drop(writer);
 
     let mut successor = cell.writer(DATABASE, 2).await;
@@ -3596,6 +3599,28 @@ async fn census_native_secondary_index_bytes_match_the_live_recount_across_decla
     let mut writer = cell.writer(DATABASE, 2).await;
     writer.forks().restore_to(before_drop).await.unwrap();
     assert_recount(&writer).await;
+}
+
+/// A worker's output that is gone when the writer looks for it: the job is planned again and no record names it.
+#[tokio::test]
+async fn a_derived_job_whose_object_was_collected_appends_nothing() {
+    use rtdb_maintenance::jobs::JobBuilder;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.apply_transaction(&put(1, 1, "compacted")).await.unwrap();
+    writer.flush_writer().flush().await.unwrap().unwrap();
+    let request = cell.jobs.compaction_requests(DATABASE, writer.flush_read().job_root().unwrap()).await.unwrap().remove(0);
+    let record = cell.jobs.build(&request, &tokio_util::sync::CancellationToken::new()).await.unwrap().unwrap();
+    let output = rtdb_value::object::published_object_key(record.publication().outputs[0].name).unwrap();
+    cell.store.delete(&rtdb_blob::key::ObjectKey::new(output).unwrap()).await.unwrap();
+    let publication = rtdb_catalog::PublicationRequest::prepare(record, request.ledger.clone()).unwrap();
+    let prepared = writer.flush_read().publication_basis().unwrap().prepare(publication, &writer.buffers).await.unwrap();
+    let before = writer.state().head;
+    let refused = writer.flush_writer().publish_derived(prepared).await.unwrap_err();
+    assert_eq!(refused.code, crate::errors::ROOT_OVERTAKEN);
+    assert_eq!(writer.state().head, before);
 }
 
 #[tokio::test]

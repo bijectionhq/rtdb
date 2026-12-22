@@ -9,7 +9,9 @@
 //!
 //! No stage implies the next. Logkeeper sees the first three and cannot see the fourth.
 
+mod files;
 mod stored;
+pub use files::{FileRecords, InStore, Output};
 pub use stored::{Publishable, Stored, claim_outlasts};
 
 use rtdb_unit_store::unit_store::UnitStore;

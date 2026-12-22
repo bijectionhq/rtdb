@@ -13,7 +13,7 @@ use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::TableRef, time::R
 
 use super::HeadState;
 use crate::erasure::masked_stored_event;
-use crate::live::{LiveTable, coverage::{Covered, Extent, rebuilt}};
+use crate::live::{LiveTable, coverage::{Covered, Extent, lacking, rebuilt}};
 
 /// The live versions and batch times of one head that its rebuilt files lack through a cut. It starts with all of them
 /// missing, and only [`Self::wrote`] finds some.
@@ -57,9 +57,10 @@ impl<'a> Rewritten<'a> {
         for batch in self.head.live().table_segments(table).flat_map(|segment| segment.batches()) {
             for (row, header) in batch.headers().iter().enumerate() {
                 let at = header.position.map_or(0, |position| u64::try_from(position.transaction.0).unwrap_or(0));
-                if at > self.cut.0 || written.contains(&header.version()) { continue; }
-                if masked_stored_event(masks, table, batch.view().read_event(row)?).is_none() { continue; }
-                oldest = Some(oldest.map_or(at, |held| held.min(at)));
+                // The event is read only for a row that is not in the file, to ask whether an erase hides it.
+                let found = at <= self.cut.0 && (written.contains(&header.version())
+                    || masked_stored_event(masks, table, batch.view().read_event(row)?).is_none());
+                oldest = lacking(oldest, at, self.cut.0, found);
             }
         }
         Ok(oldest)
