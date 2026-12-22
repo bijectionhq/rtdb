@@ -1,43 +1,26 @@
-//! A maintained ranked window over a run of changes. `MaintainedTopK` retracts the old rank of each changed key, then
-//! offers the new ones.
+//! What the contracts of a ranked window say of the change of one key.
 
-use crate::production::{answers, before, certified, compares, counted, holds, place, placed, Offer, Place, Window};
+use crate::production::{without, Window};
+use crate::window_maps::{key_of, order, RankedKey};
+use crate::window_step::{answers, grown};
 use vstd::prelude::*;
 
 verus! {
 
-/// RANKED-WINDOW-1: a rank that leaves the source leaves the window too, whether or not the window kept it.
-pub proof fn a_retraction_keeps_the_window(window: Window, source: Set<int>, old: int, count: int)
-    requires holds(window, source),
-    ensures
-        holds(Window { kept: window.kept.remove(old), count, cut: window.cut }, source.remove(old)),
-        !window.kept.contains(old) ==> holds(window, source.remove(old)),
+/// RANKED-WINDOW-3: the change of a key takes its old entry from the source and gives it the new one, whether or not the
+/// window kept the old one. The window follows, and where it is then certified it answers as the source does.
+fn a_changed_key_is_answered<S: Ord + Clone, K: Ord + Clone, R>(
+    window: &mut Window<S, K, R>, rank: RankedKey<S, K>, row: R, bytes: Option<u64>, limit: usize,
+    source: Ghost<spec_fn(RankedKey<S, K>) -> bool>,
+) -> (out: bool)
+    requires old(window).sound(), old(window).stands(source@),
+    ensures out ==> answers(order::<S, K>(), final(window).seen(), grown(without(source@, key_of(rank)), rank), limit as int),
 {
-    let next = Window { kept: window.kept.remove(old), count, cut: window.cut };
-    assert forall|rank: int| #[trigger] next.kept.contains(rank)
-        <==> source.remove(old).contains(rank) && before(next.cut, rank) by {
-        assert(window.kept.contains(rank) <==> source.contains(rank) && before(window.cut, rank));
-    }
-}
-
-/// RANKED-WINDOW-2: an offered entry keeps the window, and a window that is then certified answers as its source does.
-pub fn an_offer_then_an_answer(offer: Ghost<Offer>, below: bool, full: bool, before_last: bool, complete: bool, kept: usize, limit: usize)
-    -> (out: (Place, bool))
-    requires
-        compares(offer@, below, full, before_last),
-    ensures
-        holds(placed(offer@, out.0), offer@.source.insert(offer@.new)),
-        out.1 && complete == (placed(offer@, out.0).cut is None) && kept == placed(offer@, out.0).count
-            ==> answers(placed(offer@, out.0), offer@.source.insert(offer@.new), limit as int),
-{
-    let at = place(below, full, before_last);
-    let ready = certified(complete, kept, limit);
-    proof {
-        let next = placed(offer@, at);
-        let source = offer@.source.insert(offer@.new);
-        if ready && complete == (next.cut is None) && kept == next.count { assert(counted(next, source, complete, kept)); }
-    }
-    (at, ready)
+    window.retract(&rank.key);
+    let ghost left = without(source@, key_of(rank));
+    assert(!left(rank));
+    if !window.offer(rank, row, bytes) { return false; }
+    window.is_certified(limit)
 }
 
 }

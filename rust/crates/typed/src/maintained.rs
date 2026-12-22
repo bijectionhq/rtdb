@@ -8,6 +8,8 @@ pub mod ranked_state;
 pub mod relational;
 pub mod text_top_k;
 pub mod top_k;
+mod window;
+mod window_maps;
 mod window_step;
 pub mod vector_top_k;
 
