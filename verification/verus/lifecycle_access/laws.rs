@@ -38,11 +38,11 @@ pub proof fn a_narrower_chain_gets_no_more(reach: Reach, bits: u8, verb: AccessV
 {
 }
 
-/// A chain over one database neither creates a database nor splits one, whatever bits it holds.
-pub proof fn a_chain_over_one_database_makes_none(bits: u8)
+/// A chain over one database creates only with Recover and splits only with Shape. Neither bit gives what the other does.
+pub proof fn a_chain_over_one_database_creates_with_recover_and_splits_with_shape(bits: u8)
     ensures
-        !lifecycle_admitted(Reach::Database, bits, AccessVerb::Create),
-        !lifecycle_admitted(Reach::Database, bits, AccessVerb::Split),
+        lifecycle_admitted(Reach::Database, bits, AccessVerb::Create) == (bits & 8 != 0),
+        lifecycle_admitted(Reach::Database, bits, AccessVerb::Split) == (bits & 4 != 0),
 {
 }
 

@@ -1,5 +1,5 @@
 {
-  "summary": "Which access bit of an assigned chain admits which lifecycle verb. Suspend, ReadSuspension and Resume need Recover, the right of the Drop and the Restore that a suspension serves. A chain over one database gets, with Recover, only the acts on a database that exists, and never a Create or a Split. The names that it binds begin with the id of its database, so two such chains never want one name. A chain over key ranges gets none.",
+  "summary": "Which access bit of an assigned chain admits which lifecycle verb. Suspend, ReadSuspension and Resume need Recover, the right of the Drop and the Restore that a suspension serves. A chain over one database gets only the acts on that database: with Recover its Create and those that order something of it, and with Shape its Split. That the Create names the id and the birth key of the chain is a source obligation of the shell lifecycle-receipts. The names that it binds begin with the id of its database, so two such chains never want one name. A chain over key ranges gets none.",
   "caller_sources": [
     "rust/crates/trust/src/access.rs",
     "rust/crates/trust/src/capability.rs",
@@ -18,7 +18,7 @@
     "proof::laws::only_recover_stops_a_database": "verification/verus/lifecycle_access/laws.rs",
     "proof::laws::who_may_drop_may_suspend": "verification/verus/lifecycle_access/laws.rs",
     "proof::laws::a_narrower_chain_gets_no_more": "verification/verus/lifecycle_access/laws.rs",
-    "proof::laws::a_chain_over_one_database_makes_none": "verification/verus/lifecycle_access/laws.rs"
+    "proof::laws::a_chain_over_one_database_creates_with_recover_and_splits_with_shape": "verification/verus/lifecycle_access/laws.rs"
   },
   "controls": {
     "a_name_that_only_ends_like_the_owner": {
@@ -60,13 +60,13 @@
         }
       ]
     },
-    "a_chain_over_one_database_creates_another": {
-      "defect": "A chain over one database is checked like one over the cell for a Create, so it makes databases that it does not name.",
+    "recover_splits_the_database": {
+      "defect": "A chain over one database splits it with Recover, which gives no Split over the cell.",
       "mutate": [
         {
           "file": "rust/crates/trust/src/access_step.rs",
-          "find": "            AccessVerb::Read | AccessVerb::Write | AccessVerb::Feed | AccessVerb::Create | AccessVerb::Split => false,",
-          "replace": "            AccessVerb::Read | AccessVerb::Write | AccessVerb::Feed | AccessVerb::Split => false,\n            AccessVerb::Create => bits & RECOVER != 0,"
+          "find": "            AccessVerb::Split => bits & SHAPE != 0,\n            AccessVerb::Read",
+          "replace": "            AccessVerb::Split => bits & SHAPE != 0 || bits & RECOVER != 0,\n            AccessVerb::Read"
         }
       ],
       "expect": [

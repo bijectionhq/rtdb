@@ -546,7 +546,9 @@ A hosted pool publishes the placement class from its deployment declaration.
 A client Create supplies that pool class and its planned database ID.
 Control chooses among Open pools of the class using weighted rendezvous on the ID.
 Placement admits fresh pool views with at least fifteen percent of their eligible node capacity free and uses the free capacity as the weight.
-The hosted `rtdb.cell.v1.Cell/Create` RPC admits a TLS-key-bound assignment capability with cell coverage and Recover access.
+The hosted `rtdb.cell.v1.Cell/Create` RPC admits a TLS-key-bound assignment capability with Recover access over the cell, or over the one database to be born.
+A grant over one database names its id and its birth feed key, so the holder of the grant chooses neither.
+Its name begins with that id and a dot, as every name that such a grant binds.
 The node sends the decoded placement request and retry identity to the control lifecycle desk, which chooses an Open pool of the requested class.
 The ingress pool can belong to a different class from the chosen pool.
 The assignment leaf's subject key scopes retries regardless of accompanying account credentials.
@@ -804,7 +806,10 @@ Both are checked before anything of the database is read, for these verbs and fo
 | Fork, DiscardFork, Attach | Shape or Recover | Recover, and only for a child of that database |
 | Fork and DiscardFork for a copy | Shape or Recover | also Read, Shape and Export, with the Export right at the source |
 | Attach with a fresh audience | Read, Shape and Export, with the Export right at the source | the same |
-| Create; Split | Recover; Shape | never |
+| Create | Recover | Recover, and only of the id and the birth key in the grant |
+| Split | Shape | Shape, and only of that database |
+
+The children of a split can be forks of an ancestor of the split database. The caller then also needs a place in the audience of that ancestor.
 
 A grant that only copies must not carry Recover, because Recover over the source also ends it.
 An Attach that inherits its audience needs no Read: the audience stays within the source's one, and the answer names no row.

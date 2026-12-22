@@ -2182,7 +2182,7 @@ rule CreateChoosesOnePoolInTheRequestedClass {
     -- Malformed frames fail before dispatch.
     -- An invalid name is a Create refusal subject to lifecycle authority.
     -- The signed birth in a successful reply must bind the admitted database, class and feed key.
-    -- Hosted Create requires cell-covering Recover access and supplies a pool class.
+    -- Hosted Create requires Recover access over the cell, or over exactly the id and the birth key of the database to be born, and supplies a pool class.
     -- The control desk chooses an eligible Open pool by bounded-load rendezvous on the database id.
     -- A pool advertises its immutable provisioned class and must have fresh membership and enough free capacity to take placement.
     -- The birth reservation records the chosen pool and the exact request before dispatching the birth.

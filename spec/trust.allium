@@ -439,8 +439,8 @@ rule AccessAdmitsItsVerbs {
     -- No subject is admitted to the terminal seal that names a single successor. It carries no decision about legal holds, and a Drop ends the database with one.
     -- Drop under Recover replaces every static lifecycle principal a pool member held for disposal: a retired branch or Child, a Copy's abandoned copy and a managed placement's database.
     -- Hosted database lifecycle verbs need a current assignment leaf. One covering the cell admits every verb of its access.
-    -- One covering a single database, compared by its id and birth key and never by a name, admits with Recover only Suspend, ReadSuspension, Resume, Restore and Drop of it, and Fork, DiscardFork and Attach of its children. It never creates or splits.
-    -- A name that it binds, in an Attach or for the fork that a Restore keeps, is the id of that database, a dot and a rest that is not empty. Only a leaf covering the cell binds other names.
+    -- One covering a single database, compared by its id and birth key and never by a name, admits with Recover only Suspend, ReadSuspension, Resume, Restore and Drop of it, Fork, DiscardFork and Attach of its children, and its own Create, where the leaf names the id and the birth key that the database will have. With Shape it admits the split of it. The subject chooses neither the id nor the birth key.
+    -- A name that it binds, in a Create, in an Attach or for the fork that a Restore keeps, is the id of that database, a dot and a rest that is not empty. Only a leaf covering the cell binds other names.
     -- Read, Shape and Export without Recover over one database admit the Copy of it: preparation, discard and fresh Attach. Recover over the source would also end it.
     -- Coverage names no tenant, so every verb on an existing database also needs the subject in its audience; a foreign database, one outside the grant and an unknown one refuse alike.
     -- A repeat of the subject's own admitted order is answered from its receipt once disposal has deleted the birth record. Without a receipt the answer is KeyExpired once the pool's watermark has passed the key, and else Forbidden, which then means that the order did nothing under this key in this pool.
@@ -449,6 +449,7 @@ rule AccessAdmitsItsVerbs {
     -- A subject may drop a database under the suspension of somebody else. A legal hold is the means to stop a deletion, and a freeze is not.
     -- Fork access also admits Attach and DiscardFork under that subject's original retry namespace.
     -- Shape's terminal authority applies to a range split.
+    -- A split whose children were forked from an ancestor also needs the subject in the audience of that ancestor.
     when: AssignedCallRequested(leaf, verb)
     requires: (verb == "read" and leaf.access.contains(read))
         or (verb == "feed" and (leaf.access.contains(read) or leaf.access.contains(shape)))

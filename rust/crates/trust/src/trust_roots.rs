@@ -1144,11 +1144,9 @@ mod tests {
         ).unwrap();
         let export_only = declare(key(member), false, true);
         let copy = |id, ceilings| admitted.authorize_copy_export("pool", id, &[9], ceilings, key(member), now);
-        for verb in [AccessVerb::Fork, AccessVerb::Restore, AccessVerb::Drop, AccessVerb::Suspend, AccessVerb::ReadSuspension, AccessVerb::Resume] {
+        for verb in [AccessVerb::Create, AccessVerb::Fork, AccessVerb::Restore, AccessVerb::Drop, AccessVerb::Split,
+            AccessVerb::Suspend, AccessVerb::ReadSuspension, AccessVerb::Resume] {
             assert!(admitted.admits_lifecycle(verb, now).unwrap(), "{verb:?} of the covered database");
-        }
-        for verb in [AccessVerb::Create, AccessVerb::Split] {
-            assert!(!admitted.admits_lifecycle(verb, now).unwrap(), "{verb:?} needs the whole cell");
         }
         assert!(admitted.covers_database(database, &[9]) && admitted.may_cover_database(database));
         assert!(!admitted.covers_database(database, &[8]), "another birth");

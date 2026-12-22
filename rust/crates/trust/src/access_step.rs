@@ -2,7 +2,7 @@
 //!
 //! A suspension serves the acts that end or rewind a database, so Suspend, ReadSuspension and Resume need Recover, as Drop
 //! and Restore do. The Verus area `lifecycle_access` proves that no other bit admits any of them, and that a chain over one
-//! database gets only the acts that name a database that exists. A name that such a chain binds begins with the id
+//! database gets only the acts on that database: its birth, those that order something of it, and its split. A name that such a chain binds begins with the id
 //! of its database, so two chains over different databases never want one name.
 
 #![allow(unexpected_cfgs)]
@@ -32,7 +32,7 @@ pub enum AccessVerb {
     Write,
     /// A pool or range feed of the assigned interval.
     Feed,
-    /// Lifecycle Create of a database of the pool.
+    /// Lifecycle Create of a database.
     Create,
     /// Lifecycle Fork of a database of the pool, its discard and its attach.
     Fork,
@@ -82,17 +82,17 @@ pub open spec fn admitted(bits: u8, verb: AccessVerb) -> bool {
     bits & needed(verb).0 != 0 || bits & needed(verb).1 != 0
 }
 
-/// The lifecycle acts on one database that exists. A Create names none, and a Split makes several out of one.
-pub open spec fn on_one_database(verb: AccessVerb) -> bool {
-    verb is Fork || verb is Restore || verb is Drop || verb is Suspend || verb is ReadSuspension || verb is Resume
+/// The lifecycle acts on one database that need Recover. A Create names the id and the birth key that the database will have.
+pub open spec fn recovers_one_database(verb: AccessVerb) -> bool {
+    verb is Create || verb is Fork || verb is Restore || verb is Drop || verb is Suspend || verb is ReadSuspension || verb is Resume
 }
 
-/// A chain over one database needs Recover for each of them. Shape alone forks it only with the Export right, which is
-/// another check.
+/// A chain over one database needs Recover for each of them, and Shape to split that database. Shape alone forks it only
+/// with the Export right, which is another check.
 pub open spec fn lifecycle_admitted(reach: Reach, bits: u8, verb: AccessVerb) -> bool {
     match reach {
         Reach::Cell => admitted(bits, verb),
-        Reach::Database => bits & 8 != 0 && on_one_database(verb),
+        Reach::Database => (bits & 8 != 0 && recovers_one_database(verb)) || (bits & 4 != 0 && verb is Split),
         Reach::Range => false,
     }
 }
@@ -128,9 +128,10 @@ pub const fn lifecycle_admits(reach: Reach, bits: u8, verb: AccessVerb) -> bool 
     match reach {
         Reach::Cell => admits(bits, verb),
         Reach::Database => match verb {
-            AccessVerb::Fork | AccessVerb::Restore | AccessVerb::Drop | AccessVerb::Suspend
+            AccessVerb::Create | AccessVerb::Fork | AccessVerb::Restore | AccessVerb::Drop | AccessVerb::Suspend
             | AccessVerb::ReadSuspension | AccessVerb::Resume => bits & RECOVER != 0,
-            AccessVerb::Read | AccessVerb::Write | AccessVerb::Feed | AccessVerb::Create | AccessVerb::Split => false,
+            AccessVerb::Split => bits & SHAPE != 0,
+            AccessVerb::Read | AccessVerb::Write | AccessVerb::Feed => false,
         },
         Reach::Range => false,
     }

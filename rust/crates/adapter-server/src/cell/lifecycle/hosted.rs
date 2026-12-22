@@ -298,6 +298,32 @@ impl LifecycleApi {
         }
     }
 
+    /// Refuses the birth of a database that the grant does not cover. A grant over one database names the id and the birth key
+    /// of the one that may be born, so its holder chooses neither. This tells of the grant alone and says nothing about an
+    /// earlier attempt.
+    fn require_own_birth(capability: Option<&AdmittedCapability>, database: Db, feed_key: &[u8]) -> Reply<()> {
+        let birth_key = rtdb_log::feed_key::at_birth(feed_key, database.0);
+        match capability {
+            Some(capability) if !capability.covers_database(database.0.into_bytes(), &birth_key) => Err(Reason::Forbidden(Empty {})),
+            _ => Ok(()),
+        }
+    }
+
+    /// Refuses a split whose children were forked from a database in whose audience the hosted caller is not. The answers about
+    /// the children would tell it of that database. The source is `split`'s own database or an ancestor of it, which the grant
+    /// over the split database need not cover. The caller's own order is answered from its receipt after the source is gone.
+    async fn require_split_source(
+        &self, capability: Option<&AdmittedCapability>, actor: Option<&TenantSelector>, split: Db,
+        source: Option<TerminalSource>, key: &ReceiptKey, order: OwnOrder<'_>,
+    ) -> Reply<()> {
+        let Some(capability) = capability else { return Ok(()) };
+        let Some(source) = source.map(|source| source.database).filter(|source| *source != split) else { return Ok(()) };
+        let member = actor.and_then(|actor| actor.member_in(capability.cell())).ok_or_else(|| Reason::Forbidden(Empty {}))?;
+        let binding = self.desk.records().binding(self.desk.cell(), source).await.map_err(|error| refusal(&error))?;
+        if binding.is_some_and(|binding| binding.access.admits(Some(member))) { return Ok(()); }
+        self.require_own_order(key, order).await
+    }
+
     /// Refuses a new name that the grant does not let its caller bind. This tells of the grant alone and says nothing about an
     /// earlier attempt.
     fn require_own_name(capability: Option<&AdmittedCapability>, name: Option<&DatabaseName>) -> Reply<()> {
@@ -367,6 +393,8 @@ impl LifecycleApi {
         };
         match request {
             Request::Create(req) => {
+                Self::require_own_birth(capability, req.placement.database, &req.placement.feed_key)?;
+                Self::require_own_name(capability, Some(&req.placement.name))?;
                 let (_, key) = self.receipt_key(caller, &req.retry_key)?;
                 let placement = req.placement.map_audience(audience).map_err(|error| refusal(&error))?;
                 match self.placement.create(&key, placement).await {
@@ -567,6 +595,7 @@ impl LifecycleApi {
                 let db = req.evidence.database;
                 let mode = req.mode.ok_or_else(|| Reason::Unsupported(Unsupported { feature: "mode".into() }))?;
                 let requested_digest = req.evidence.digest();
+                let source = req.evidence.split_source;
                 let (now, key) = self.receipt_key(caller, &req.retry_key)?;
                 let cell_req = LifecycleRequest::SealTerminal {
                     pool: self.pool.clone(),
@@ -574,6 +603,7 @@ impl LifecycleApi {
                     evidence: req.evidence,
                 };
                 self.require_reach_or_own_order(capability, creator, db, &key, OwnOrder::Request(&cell_req)).await?;
+                self.require_split_source(capability, creator, db, source, &key, OwnOrder::Request(&cell_req)).await?;
                 if mode == proto::LifecycleMode::ReplayOnly {
                     let name = self.resolve_name_for_db(db).await.map_err(|e| refusal(&e))?;
                     let read_req = LifecycleReadRequest {

@@ -220,7 +220,7 @@ The cell's `assignment` root's maximum scope is the cell (`Coverage::Cell`).
 Every link of a chain under it carries an access field (Read 1, Write 2, Shape 4, Recover 8), appended to the signed link as its tenth CBOR element, never wider than its parent's.
 `rtdb_trust::access::Access` narrows the leaf's rights per verb: Read keeps reads and feeds, Write keeps appends and handoff, Shape keeps feeds of the assigned interval, forks and splits, and Recover keeps lifecycle Create, Fork, Restore and Drop, and the Suspend, ReadSuspension and Resume that serve the last two.
 `access_step::admits` decides it, and the Verus area `lifecycle_access` proves that no other bit admits a verb that stops, wakes, rewinds or ends a database.
-The hosted cell checks the serving pool's admitted capability for freshness and requires cell coverage for general lifecycle authority.
+The hosted cell checks the serving pool's admitted capability for freshness and requires coverage of the cell or of the one database that the order names, compared by its id and birth key.
 Copy can instead use a leaf confined to the source birth with all labels, Read, ReadProtected and Export.
 The signed access must include Read, Shape and Export even when the leaf covers the entire cell for fresh Attach.
 Fork access includes attaching or discarding a prepared fork.

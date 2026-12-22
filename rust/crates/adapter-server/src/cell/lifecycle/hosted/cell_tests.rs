@@ -660,8 +660,7 @@ async fn a_grant_over_one_database_is_refused_on_every_other_also_under_its_name
         holds: HoldStatement { dropped: db, decision: HoldDecision::NoInstallation },
     };
     let forbidden = Reason::Forbidden(Empty {});
-    assert_eq!(grant.admit(Verb::Create), Err(forbidden.clone()), "a grant over one database makes no other");
-    assert_eq!(grant.admit(Verb::Split), Err(forbidden.clone()));
+    assert_eq!(grant.admit(Verb::Split), Err(forbidden.clone()), "Recover does not split a database");
 
     let refused = |db| {
         let (grant, forbidden) = (&grant, forbidden.clone());
@@ -690,6 +689,56 @@ async fn a_grant_over_one_database_is_refused_on_every_other_also_under_its_name
     assert_eq!(grant.suspend(DecodedSuspend { retry_key: issued_key(5), ..suspend(own) }).await, Err(forbidden.clone()));
     assert_eq!(grant.read_suspension(DecodedReadSuspension(scope(own))).await, Err(forbidden));
     assert_eq!(dispatcher.acts.lock().len(), acts);
+}
+
+/// The grant names the id and the birth key of the database that may be born, and its holder chooses neither.
+#[tokio::test]
+async fn a_grant_over_one_database_creates_only_the_database_that_it_names() {
+    use rtdb_trust::{access::Access, capability::{Coverage, LabelCoverage}, rights::{Right, RightSet}};
+
+    let (api, dispatcher, _) = api_harness();
+    let (own, other) = (Uuid::from_u128(1), Uuid::from_u128(2));
+    let over = |birth_key: Vec<u8>, access| assigned(&api, 8, RightSet::only(Right::Read), access,
+        Coverage::Database { id: own.into_bytes(), birth_key, labels: LabelCoverage::All });
+    let create = |database: Uuid, feed_key: &'static [u8], name: String| DecodedCreate::try_from(proto::CreateRequest {
+        name, pool_class: "installation".into(), database_id: Bytes::copy_from_slice(database.as_bytes()),
+        retry_key: issued_key(7), feed_key: Bytes::from_static(feed_key), statement: Bytes::from_static(&[0x5a; 32]),
+        ..Default::default()
+    }).unwrap();
+    let named = |database: Uuid| format!("{}.data", database.simple());
+    let forbidden = Reason::Forbidden(Empty {});
+
+    let grant = over(vec![9], Access::RECOVER);
+    for refused in [
+        create(other, &[9], named(own)), create(other, &[9], named(other)),
+        create(own, &[8], named(own)), create(own, &[], named(own)),
+        create(own, &[9], "orders".into()), create(own, &[9], named(other)),
+    ] {
+        assert_eq!(grant.create(refused.clone()).await, Err(forbidden.clone()), "{:?}", refused.placement);
+    }
+    let shape = over(vec![9], Access::SHAPE);
+    assert_eq!(shape.create(create(own, &[9], named(own))).await, Err(forbidden), "Shape creates nothing");
+    assert!(dispatcher.acts.lock().is_empty(), "a refused create reaches no pool");
+
+    assert!(grant.create(create(own, &[9], named(own))).await.is_ok());
+    assert_eq!(dispatcher.acts.lock().len(), 1);
+}
+
+/// Without a feed key the database takes its id for one, and the grant names that.
+#[tokio::test]
+async fn a_create_without_a_feed_key_is_compared_under_the_id() {
+    use rtdb_trust::{access::Access, capability::{Coverage, LabelCoverage}, rights::{Right, RightSet}};
+
+    let (api, _, _) = api_harness();
+    let own = Uuid::from_u128(1);
+    let grant = assigned(&api, 8, RightSet::only(Right::Read), Access::RECOVER,
+        Coverage::Database { id: own.into_bytes(), birth_key: own.as_bytes().to_vec(), labels: LabelCoverage::All });
+    let create = DecodedCreate::try_from(proto::CreateRequest {
+        name: format!("{}.data", own.simple()), pool_class: "installation".into(),
+        database_id: Bytes::copy_from_slice(own.as_bytes()), retry_key: issued_key(7),
+        statement: Bytes::from_static(&[0x5a; 32]), ..Default::default()
+    }).unwrap();
+    assert!(grant.create(create).await.is_ok());
 }
 
 /// The caller sends the discard as its original fork request. The receipt of the fork made it a key conflict, for as long as
@@ -836,12 +885,14 @@ async fn a_hosted_caller_forks_attaches_and_splits_only_a_database_that_it_reach
             audience: AttachAudience::Inherited(None), ceilings: Default::default(),
         }).await, Err(forbidden.clone()), "{name}");
     }
-    let split = |db: Db, mode: proto::LifecycleMode| DecodedSealTerminal::try_from(&proto::SealTerminalRequest {
+    let split_from = |db: Db, source: Option<Db>, mode: proto::LifecycleMode| DecodedSealTerminal::try_from(&proto::SealTerminalRequest {
         database_id: Bytes::copy_from_slice(db.0.as_bytes()), retry_key: issued_key(5),
         expected_head: Some(proto::Cut { database_id: Bytes::copy_from_slice(db.0.as_bytes()), position: 4, time_micros: Some(400) }),
         capture_digest: Bytes::from(vec![3; 32]), retain_for: Some(3_600), mode: mode.into(),
         cause: Some(proto::seal_terminal_request::Cause::Split(proto::TerminalSplit {
-            source: None,
+            source: source.map(|source| proto::Cut {
+                database_id: Bytes::copy_from_slice(source.0.as_bytes()), position: 3, time_micros: Some(300),
+            }),
             children: [11, 12].map(|child| proto::SplitChild {
                 database_id: Bytes::copy_from_slice(Uuid::from_u128(child).as_bytes()), filter_digest: Bytes::from(vec![1; 32]),
             }).to_vec(),
@@ -849,10 +900,23 @@ async fn a_hosted_caller_forks_attaches_and_splits_only_a_database_that_it_reach
     }).unwrap();
     for db in [foreign, absent] {
         for mode in [proto::LifecycleMode::Order, proto::LifecycleMode::ReplayOnly] {
-            assert_eq!(cell_wide.seal_terminal(split(db, mode)).await, Err(forbidden.clone()), "{db}");
+            for caller in [&cell_wide, &narrow] {
+                assert_eq!(caller.seal_terminal(split_from(db, None, mode)).await, Err(forbidden.clone()), "{db}");
+                assert_eq!(caller.seal_terminal(split_from(own, Some(db), mode)).await, Err(forbidden.clone()), "forks of {db}");
+            }
         }
     }
     assert!(dispatcher.acts.lock().is_empty() && dispatcher.reads.lock().is_empty(), "a refused order reaches no pool");
+
+    // The caller's own database, also with children that were forked from an ancestor in its audience.
+    let ancestor = id(7);
+    records.create_named(&cell, ancestor, &NamedRecord { feed_key: vec![8], ..birth(&cell_wide, None) }).await.unwrap();
+    for source in [None, Some(own), Some(ancestor)] {
+        for caller in [&cell_wide, &narrow] {
+            let asked = caller.seal_terminal(split_from(own, source, proto::LifecycleMode::ReplayOnly)).await;
+            assert_eq!(asked, Err(Reason::NoDecision(Empty {})), "{source:?}");
+        }
+    }
 }
 
 /// Records each attach that reaches the placement, and answers none.

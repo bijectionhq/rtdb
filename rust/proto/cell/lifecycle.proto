@@ -16,8 +16,9 @@ import "rtdb.admission.v1.proto";
 // and Resume. Shape or Recover admits Fork, DiscardFork and Attach. Shape
 // admits the range-split form of SealTerminal.
 // Over one database, compared by its id and birth key and never by a name,
-// Recover admits the same verbs on that database and its children, except
-// Create and SealTerminal. Read, Shape and Export without Recover admit a copy
+// Recover admits the same verbs on that database and its children, and its
+// Create under the id and the feed_key that the grant names. Shape admits its
+// range split. Read, Shape and Export without Recover admit a copy
 // of it: Fork, DiscardFork and a fresh Attach.
 // Every verb on an existing database also needs the caller in its audience.
 // Another tenant's database, one outside the grant and an unknown one are
@@ -42,6 +43,7 @@ import "rtdb.admission.v1.proto";
 // and returns its immutable signed birth evidence alongside its serving scope.
 
 message CreateRequest {
+  // Under a grant over one database it has the form of AttachRequest.name.
   string name = 1;
   bytes retry_key = 2;
   // The history window fixed at birth. Absent selects the default window.

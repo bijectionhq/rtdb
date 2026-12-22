@@ -37,6 +37,13 @@ Every push to `main` is preceded by a manual `dev/check-static.sh` run.
   `cargo test --locked -p rtdb-tx db_writer` (new: `only_a_typed_row_is_never_erased_whole`) and the erase suites of `rtdb-tx`, `rtdb-writer` and `rtdb-host`: a record with the whole-row erase of a typed row is refused now.
   `cargo test --locked -p rtdb-database adapter_changes` for the pages that `keep` fills, Verus `feed_delivery` (2 new laws, 2 new controls), and the shell gate `row-addresses` (4 new mutants).
 
+- [ ] **A grant over one database creates that database and splits it.** Nothing was compiled, tested or proved.
+  `cargo test --locked -p rtdb-trust` (changed: `erase_and_export_under_the_assignment_root_apply_only_where_the_birth_names_the_stable_key`).
+  `cargo test --locked -p rtdb-adapter-server hosted` (new: `a_grant_over_one_database_creates_only_the_database_that_it_names`, `a_create_without_a_feed_key_is_compared_under_the_id`; changed: `a_grant_over_one_database_is_refused_on_every_other_also_under_its_name`, `a_hosted_caller_forks_attaches_and_splits_only_a_database_that_it_reaches`).
+  Verus `lifecycle_access` (law `a_chain_over_one_database_creates_with_recover_and_splits_with_shape` and control `recover_splits_the_database` replace two others), and the shell gate `lifecycle-receipts` (2 new rules, 5 new mutants).
+  A split whose children were forked from another database now needs the caller in the audience of that database, under every grant.
+  Only comments changed in `rust/proto/cell/lifecycle.proto`; its generated descriptors were not regenerated.
+
 ## 1. Release blockers
 
 - [ ] **EQUIV-RECOVER (security, with the owner)** [L127] [L131] [L344].
