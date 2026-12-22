@@ -1,5 +1,6 @@
 mod bind;
 mod column_bindings;
+mod scoping;
 mod plan_ids;
 mod period;
 mod expression;

@@ -1,0 +1,42 @@
+{
+  "summary": "SQL name resolution decides at each scope, innermost first: a found name resolves there, an ambiguous or ungrouped one is refused there, and only a missing one goes on outward.",
+  "caller_sources": [
+    "rust/crates/sql/src/column_bindings.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "production"
+  ],
+  "required_functions": {
+    "proof::production::scoping": "rust/crates/sql/src/scoping.rs"
+  },
+  "controls": {
+    "ambiguity_escapes_outward": {
+      "defect": "An ambiguous name goes on to an outer scope, which may resolve it to a column the query cannot mean.",
+      "mutate": [{
+        "file": "rust/crates/sql/src/scoping.rs",
+        "find": "        Lookup::Missing => Scoping::Next,\n        Lookup::Ambiguous | Lookup::Ungrouped => Scoping::Refuse,",
+        "replace": "        Lookup::Missing | Lookup::Ambiguous => Scoping::Next,\n        Lookup::Ungrouped => Scoping::Refuse,"
+      }],
+      "expect": [{
+        "file": "rust/crates/sql/src/scoping.rs",
+        "function": "scoping",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "outer_column_wins": {
+      "defect": "A found name still searches outward.",
+      "mutate": [{
+        "file": "rust/crates/sql/src/scoping.rs",
+        "find": "        Lookup::Found => Scoping::Resolve,\n        Lookup::Missing => Scoping::Next,\n        Lookup::Ambiguous | Lookup::Ungrouped",
+        "replace": "        Lookup::Found => Scoping::Next,\n        Lookup::Missing => Scoping::Next,\n        Lookup::Ambiguous | Lookup::Ungrouped"
+      }],
+      "expect": [{
+        "file": "rust/crates/sql/src/scoping.rs",
+        "function": "scoping",
+        "category": "postcondition not satisfied"
+      }]
+    }
+  }
+}

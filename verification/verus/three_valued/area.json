@@ -23,9 +23,37 @@
     "proof::production::not_words": "rust/crates/value/src/truth.rs",
     "proof::production::test_words": "rust/crates/value/src/truth.rs",
     "proof::production::compared": "rust/crates/value/src/truth.rs",
-    "proof::production::compared_words": "rust/crates/value/src/truth.rs"
+    "proof::production::compared_words": "rust/crates/value/src/truth.rs",
+    "proof::production::constant_words": "rust/crates/value/src/truth.rs",
+    "proof::production::within_words": "rust/crates/value/src/truth.rs"
   },
   "controls": {
+    "in_with_null_answers_false": {
+      "defect": "A row that matched nothing is false even when the list holds a NULL, so NOT IN admits it.",
+      "mutate": [{
+        "file": "rust/crates/value/src/truth.rs",
+        "find": "    let known = if absent { matched & present } else { present };",
+        "replace": "    let known = present;"
+      }],
+      "expect": [{
+        "file": "rust/crates/value/src/truth.rs",
+        "function": "within_words",
+        "category": "assertion failed"
+      }]
+    },
+    "unknown_constant_is_known": {
+      "defect": "The constant unknown word marks every row known and false.",
+      "mutate": [{
+        "file": "rust/crates/value/src/truth.rs",
+        "find": "        None => (0u64, 0u64),",
+        "replace": "        None => (0u64, !0u64),"
+      }],
+      "expect": [{
+        "file": "rust/crates/value/src/truth.rs",
+        "function": "constant_words",
+        "category": "assertion failed"
+      }]
+    },
     "less_than_holds_on_equal": {
       "defect": "`<` holds between equal operands.",
       "mutate": [{

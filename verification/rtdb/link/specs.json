@@ -344,6 +344,7 @@
       "holds": null,
       "comparison": null,
       "compared": "RTDB.Query.Relational.decided",
+      "membership": "RTDB.Query.Relational.membership",
       "rank": null,
       "conjunction": null,
       "disjunction": null,
@@ -351,6 +352,12 @@
       "and": "RTDB.Query.Relational.conj",
       "or": "RTDB.Query.Relational.disj",
       "not": "RTDB.Query.Relational.neg"
+    }
+  },
+  "sql_scoping": {
+    "rust/crates/sql/src/scoping.rs": {
+      "scoping_rule": null,
+      "scoping": "RTDB.Query.Scoping.scoping"
     }
   },
   "key_order": {

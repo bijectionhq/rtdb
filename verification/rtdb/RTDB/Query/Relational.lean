@@ -199,6 +199,11 @@ def decided (op : Comparison) : Option Ordering → Truth
   | some o => some (op.holds o)
   | none => none
 
+/-- `x IN (values)` over a non-empty list, from whether a value is absent, whether `x` is present and whether
+it equals a present value (`within_membership`). Rust `rtdb_value::truth::within_words` row by row. -/
+def membership (absent present matched : Bool) : Truth :=
+  if !present then none else if matched then some true else if absent then none else some false
+
 section Compare
 
 variable {α : Type} (order : α → α → Ordering)
@@ -369,6 +374,52 @@ theorem not_within_absent (x : Option α) (values : List (Option α)) (absent : 
   cases h : within order x values with
   | none => rfl
   | some b => cases b <;> simp_all [neg, admits]
+
+/-- `IN` with an absent left operand: false over the empty list, unknown otherwise. -/
+theorem within_absent : ∀ values : List (Option α),
+    within order none values = if values.isEmpty then some false else none
+  | [] => rfl
+  | v :: rest => by
+    show disj (compared order .eq none v) (within order none rest) = none
+    rw [within_absent rest]
+    cases v <;> cases rest <;> rfl
+
+/-- `IN` with a present left operand: true when it equals a value, else unknown when a value is absent, else false. -/
+theorem within_present (a : α) : ∀ values : List (Option α),
+    within order (some a) values =
+      if values.any (fun v => compared order .eq (some a) v == some true) then some true
+      else if values.any Option.isNone then none else some false
+  | [] => rfl
+  | none :: rest => by
+    show disj none (within order (some a) rest) =
+      if (false || rest.any (fun v => compared order .eq (some a) v == some true)) then some true
+      else if (true || rest.any Option.isNone) then none else some false
+    rw [within_present a rest]
+    cases rest.any (fun v => compared order .eq (some a) v == some true) <;>
+      cases rest.any Option.isNone <;> rfl
+  | some b :: rest => by
+    show disj (some (Comparison.holds .eq (order a b))) (within order (some a) rest) =
+      if ((some (Comparison.holds .eq (order a b)) == some true)
+          || rest.any (fun v => compared order .eq (some a) v == some true)) then some true
+      else if (false || rest.any Option.isNone) then none else some false
+    rw [within_present a rest]
+    cases Comparison.holds .eq (order a b) <;>
+      cases rest.any (fun v => compared order .eq (some a) v == some true) <;>
+      cases rest.any Option.isNone <;> rfl
+
+/-- `x IN (v :: rest)` from three bits per row: whether `x` is present, whether it equals a present value,
+and whether a value is absent. This is what the word evaluator computes (`truth::within_words`). -/
+theorem within_membership (x : Option α) (v : Option α) (rest : List (Option α)) :
+    within order x (v :: rest) =
+      membership ((v :: rest).any Option.isNone) x.isSome
+        ((v :: rest).any (fun w => compared order .eq x w == some true)) := by
+  cases x with
+  | none =>
+    rw [within_absent]
+    rfl
+  | some a =>
+    rw [within_present]
+    rfl
 
 /-- An index range answers a comparison with a fixed bound exactly.
 `exact` is the range's contract for present values (Verus `compared_range`, over an order-preserving key).

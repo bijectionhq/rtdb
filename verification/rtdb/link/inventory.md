@@ -34,6 +34,7 @@ Area owners can register additional links as the source definitions and projecti
 | `temporal` | `Core.Temporal` window, basis admission, step and answer | Ready for windows and admission with basis, selectors and outcome carrier. Project step to the affected entity and answer to point selection. | Resolver indexes and row construction by differential. |
 | `three_valued` | `Query.Relational.{conj, disj, neg, decided}` over `value/src/truth.rs` `and`, `or`, `not` and `compared` | Truths are `Option<bool>` on both sides, with `None` unknown. The contracts name the spec functions `conjunction`, `disjunction` and `negation` over `rank`, emitted as helpers. | Verus `three_valued` checks the executable bodies and that every row of `and_words`, `or_words`, `not_words` and `test_words` is the scalar connective of that row. That the callers in `rtdb-eval` and `rtdb-query-operators` map `Value::Null` and `Value::Undefined` to unknown and keep absent validity words all known is call-site reading. |
 | `key_order` | `Query.Relational.{byRank, byAbsence, directed}` over `value/src/key_order.rs` `by_rank`, `by_absence` and `directed` | Rust `Order` is Lean `Ordering` and family ranks are `u8` read as `Nat` (`link/mappings.py`). | Verus `key_order` checks the executable bodies. That `OrderKey::cmp`, `Direction::compare_key` and `compare_row` call them, and the order within each family, are call-site reading and separate obligations. |
+| `sql_scoping` | `Query.Scoping.scoping` over `sql/src/scoping.rs` `scoping` | Rust `Lookup` and `Scoping` map to the Lean inductives (`link/mappings.py`). | Verus `sql_scoping` checks the body. That `ColumnBindings::lookup` classifies a scope as `Found`, `Missing`, `Ambiguous` or `Ungrouped` as Lean `lookup` does, and that `resolve_column` searches the local scope and then the visible outer ones outward, is call-site reading. |
 | `sql_resolution_candidate` | `Core.Resolve` bounded add | The typed counter admission agrees with the inclusive bounds. | SQL plan execution and predicate evaluation are outside the first-order emitter. |
 | `apply_before_observe` | `Core.Resolve.Pipeline.publish` and `publication_excludes_reentry` | `may_observe` projects success of the consuming record callback in `TransactState::apply_staged`. | `install_head` folds catalog events before installing replay or staged adoption. The projection omits digest authenticity, the mapping from sparse grants to pipeline slots, host ordering and caller delivery. |
 | `label_projection` | `Read.Visibility.project` | Ready over finite label sets, projected rows and outcomes. | Project labels from canonical sets and finite maps before comparison. |
@@ -106,8 +107,9 @@ These names come from the current area manifests and their matching equivalence 
 | `search_member` | `link_begins_by` |
 | `search_visibility` | `link_merge_rule`, `link_can_shadow_rule` |
 | `search_windows` | `link_scans_document` |
-| `three_valued` | `link_and`, `link_or`, `link_not`, `link_compared` |
+| `three_valued` | `link_and`, `link_or`, `link_not`, `link_compared`, `link_membership` |
 | `key_order` | `link_by_rank`, `link_by_absence`, `link_directed` |
+| `sql_scoping` | `link_scoping` |
 | `sql_resolution_candidate` | `link_counter_sum_is_bounded` |
 | `receipt_step` | `link_admission_code`, `link_finish_code` |
 | `membership_step` | `link_renew_code` |

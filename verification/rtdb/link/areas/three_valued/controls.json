@@ -40,5 +40,12 @@
     "find": "        Some(order) => Some(holds(relation, order)),\n        None => None,",
     "replace": "        Some(order) => Some(holds(relation, order)),\n        None => Some(false),",
     "theorem": "link_compared"
+  },
+  {
+    "name": "in_ignores_an_absent_value",
+    "file": "rust/crates/value/src/truth.rs",
+    "find": "    } else if absent {\n        None\n    } else {\n        Some(false)\n    }",
+    "replace": "    } else {\n        Some(false)\n    }",
+    "theorem": "link_membership"
   }
 ]

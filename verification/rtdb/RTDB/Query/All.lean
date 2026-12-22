@@ -14,6 +14,7 @@ import RTDB.Query.RankCutoff
 import RTDB.Query.Relational
 import RTDB.Query.ReadAdmission
 import RTDB.Query.ScalarTrace
+import RTDB.Query.Scoping
 import RTDB.Query.SearchMemberBounds
 import RTDB.Query.SearchVisibility
 import RTDB.Query.SearchWindows

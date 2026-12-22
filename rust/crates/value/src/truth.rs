@@ -140,6 +140,20 @@ pub open spec fn passes(test: Definite, truth: Option<bool>) -> bool {
     }
 }
 
+/// `x IN (values)` over a non-empty list, from whether `x` is present, whether it equals a present value
+/// (`matched`) and whether a value is absent (Lean `Relational.membership`, `within_membership`).
+pub open spec fn membership(absent: bool, present: bool, matched: bool) -> Option<bool> {
+    if !present {
+        None
+    } else if matched {
+        Some(true)
+    } else if absent {
+        None
+    } else {
+        Some(false)
+    }
+}
+
 /// The truth of row `row` in a pair of words.
 pub open spec fn lane(value: u64, known: u64, row: u64) -> Option<bool> {
     if (known >> row) & 1 == 1 { Some((value >> row) & 1 == 1) } else { None }
@@ -224,6 +238,52 @@ pub fn compared_words(held: u64, present: u64) -> u64 {
         assert((held & present) & !present == 0) by (bit_vector);
     }
     out
+}
+
+/// 64 rows of one truth: `(value, known)`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        canonical(out.0, out.1),
+        forall|row: u64| row < 64 ==> #[trigger] lane(out.0, out.1, row) == truth,
+))]
+pub fn constant_words(truth: Option<bool>) -> (u64, u64) {
+    let out = match truth {
+        Some(held) => if held { (!0u64, !0u64) } else { (0u64, !0u64) },
+        None => (0u64, 0u64),
+    };
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|row: u64| row < 64 implies #[trigger] lane(out.0, out.1, row) == truth by {
+            assert(((!0u64 >> row) & 1 == 1) && !((0u64 >> row) & 1 == 1)) by (bit_vector)
+                requires row < 64;
+        }
+        assert(!0u64 & !(!0u64) == 0 && 0u64 & !(!0u64) == 0 && 0u64 & !0u64 == 0) by (bit_vector);
+    }
+    out
+}
+
+/// `x IN (values)` of 64 rows over a non-empty list: `(value, known)`.
+/// A row is `present` when its `x` is, and `matched` when it equals a present value. `absent` says a value is absent.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        canonical(out.0, out.1),
+        forall|row: u64| row < 64 ==> #[trigger] lane(out.0, out.1, row)
+            == membership(absent, (present >> row) & 1 == 1, (matched >> row) & 1 == 1),
+))]
+pub fn within_words(matched: u64, present: u64, absent: bool) -> (u64, u64) {
+    let value = matched & present;
+    let known = if absent { matched & present } else { present };
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|row: u64| row < 64 implies #[trigger] lane(value, known, row)
+            == membership(absent, (present >> row) & 1 == 1, (matched >> row) & 1 == 1) by {
+            assert((((matched & present) >> row) & 1 == 1)
+                == (((matched >> row) & 1 == 1) && ((present >> row) & 1 == 1))) by (bit_vector);
+        }
+        assert((matched & present) & !(matched & present) == 0) by (bit_vector);
+        assert((matched & present) & !present == 0) by (bit_vector);
+    }
+    (value, known)
 }
 
 /// `AND` of 64 rows: `(value, known)`.
@@ -385,5 +445,13 @@ mod tests {
             }
         }
         assert_eq!(compared_words(0b1011, 0b0110), 0b0010);
+        for truth in TRUTHS {
+            let (value, known) = constant_words(truth);
+            assert_eq!(row(value, known), truth);
+            assert_eq!(row(value >> 63, known >> 63), truth);
+        }
+        // Rows: absent x, matched, unmatched.
+        assert_eq!(within_words(0b010, 0b110, false), (0b010, 0b110));
+        assert_eq!(within_words(0b010, 0b110, true), (0b010, 0b010));
     }
 }

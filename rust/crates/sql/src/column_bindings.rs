@@ -1,10 +1,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_plan::{ColumnId, Expr, Field, Identifier, Schema, Unresolved};
-use rtdb_value::error::Result;
+use rtdb_value::error::{Anomaly, Result};
 
 use crate::bind::error;
 use crate::plan_ids::PlanIds;
+use crate::scoping::{Lookup, Scoping, scoping};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum HiddenColumn { ExplicitOnly, Internal }
@@ -90,41 +91,46 @@ impl ColumnBindings {
         }
     }
 
-    /// The column `names` refers to in `schema` or a visible outer scope, or `None` when none has it; an ambiguous name is an error.
+    /// The column `names` refers to in `schema` or a visible outer scope, or `None` when none has it.
+    /// Scopes are searched from `schema` outward, and the first that has the name settles it (`scoping`):
+    /// an inner column shadows every outer one, and an ambiguous or ungrouped name is an error.
     pub(crate) fn resolve_column(&mut self, names: &[Identifier], schema: &Schema, group_input: Option<&Schema>, ids: &mut PlanIds) -> Result<Option<Expr>> {
-        let schema = Schema::new(schema.fields().iter().filter(|field| self.hidden_columns.get(&field.id) != Some(&HiddenColumn::Internal)).cloned().collect())?;
-        match schema.lookup(names) {
-            Ok(field) => {
+        let (lookup, field) = self.lookup(names, schema, group_input)?;
+        match scoping(lookup) {
+            Scoping::Resolve => {
+                let field = field.expect("A found name has its column");
                 self.record_column_demand(field.id);
                 return Ok(Some(field.expression()));
             }
-            Err(Unresolved::Missing) => {}
-            Err(unresolved) => return Err(unresolved.into_anomaly(names)),
+            Scoping::Refuse => return Err(refusal(lookup, names)),
+            Scoping::Next => {}
         }
-        self.recheck_group_name(names, group_input)?;
         for scope in (0..self.outer_scopes.len()).rev() {
             if !self.outer_scopes[scope].visible { continue; }
-            let schema = Schema::new(self.outer_scopes[scope].schema.fields().iter().filter(|field| self.hidden_columns.get(&field.id) != Some(&HiddenColumn::Internal)).cloned().collect())?;
-            match schema.lookup(names) {
-                Ok(field) => return self.capture_outer(scope, field, ids).map(Some),
-                Err(Unresolved::Missing) => {}
-                Err(unresolved) => return Err(unresolved.into_anomaly(names)),
+            let outer = &self.outer_scopes[scope];
+            let (lookup, field) = self.lookup(names, &outer.schema, outer.group_input.as_ref())?;
+            match scoping(lookup) {
+                Scoping::Resolve => return self.capture_outer(scope, &field.expect("A found name has its column"), ids).map(Some),
+                Scoping::Refuse => return Err(refusal(lookup, names)),
+                Scoping::Next => {}
             }
-            self.recheck_group_name(names, self.outer_scopes[scope].group_input.as_ref())?;
         }
         Ok(None)
     }
 
-    fn recheck_group_name(&self, names: &[Identifier], group_input: Option<&Schema>) -> Result<()> {
-        let Some(input) = group_input else { return Ok(()); };
-        match input.lookup(names) {
-            Ok(field) if self.hidden(field.id) != Some(HiddenColumn::Internal) => {
-                let name = names.iter().map(Identifier::normalized).collect::<Vec<_>>().join(".");
-                Err(error(format!("Column {name} must appear in GROUP BY or be used in an aggregate")))
-            }
-            Err(Unresolved::Ambiguous) => Err(Unresolved::Ambiguous.into_anomaly(names)),
-            _ => Ok(()),
-        }
+    /// What one scope says about `names`: `schema` holds its visible columns and `group_input` the input it groups.
+    /// Internal columns are invisible in both.
+    fn lookup(&self, names: &[Identifier], schema: &Schema, group_input: Option<&Schema>) -> Result<(Lookup, Option<Field>)> {
+        let visible = Schema::new(schema.fields().iter().filter(|field| self.hidden_columns.get(&field.id) != Some(&HiddenColumn::Internal)).cloned().collect())?;
+        Ok(match visible.lookup(names) {
+            Ok(field) => (Lookup::Found, Some(field.clone())),
+            Err(Unresolved::Ambiguous) => (Lookup::Ambiguous, None),
+            Err(Unresolved::Missing) => match group_input.map(|input| input.lookup(names)) {
+                Some(Ok(field)) if self.hidden(field.id) != Some(HiddenColumn::Internal) => (Lookup::Ungrouped, None),
+                Some(Err(Unresolved::Ambiguous)) => (Lookup::Ambiguous, None),
+                _ => (Lookup::Missing, None),
+            },
+        })
     }
 
     fn capture_outer(&mut self, scope: usize, field: &Field, ids: &mut PlanIds) -> Result<Expr> {
@@ -180,4 +186,15 @@ impl ColumnBindings {
 fn wildcard_fields(schema: &Schema, qualifier: Option<&str>, excludes: &BTreeSet<String>, hidden: &BTreeMap<ColumnId, HiddenColumn>) -> Vec<Field> {
     schema.fields().iter().filter(|field| !hidden.contains_key(&field.id) && !excludes.contains(&field.name)
         && qualifier.is_none_or(|qualifier| field.qualifier.as_ref().is_some_and(|scope| scope.alias() == qualifier))).cloned().collect()
+}
+
+/// The error of a name that a scope refuses.
+fn refusal(lookup: Lookup, names: &[Identifier]) -> Anomaly {
+    match lookup {
+        Lookup::Ungrouped => {
+            let name = names.iter().map(Identifier::normalized).collect::<Vec<_>>().join(".");
+            error(format!("Column {name} must appear in GROUP BY or be used in an aggregate"))
+        }
+        _ => Unresolved::Ambiguous.into_anomaly(names),
+    }
 }

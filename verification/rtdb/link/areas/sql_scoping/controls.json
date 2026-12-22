@@ -1,0 +1,9 @@
+[
+  {
+    "name": "ambiguity_goes_outward",
+    "file": "rust/crates/sql/src/scoping.rs",
+    "find": "        Lookup::Ambiguous => Scoping::Refuse,",
+    "replace": "        Lookup::Ambiguous => Scoping::Next,",
+    "theorem": "link_scoping"
+  }
+]

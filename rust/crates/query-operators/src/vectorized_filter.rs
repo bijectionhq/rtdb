@@ -383,20 +383,16 @@ impl TruthBits {
         Some(Self { values, valid, len, _reservation: reservation })
     }
 
+    /// Every row of one truth (`truth::constant_words`). A definite truth keeps no validity vector.
     fn constant(len: usize, truth: Option<bool>, memory: &Arc<MemoryBudget>) -> Option<Self> {
-        let words = Self::words(len);
-        let (fill_val, with_valid) = match truth {
-            Some(true) => (!0u64, false),
-            Some(false) => (0u64, false),
-            None => (0u64, true),
-        };
-        let mut bits = Self::alloc(len, with_valid, memory)?;
-        if fill_val != 0 {
-            bits.values.fill(fill_val);
-            mask_trailing_bits(&mut bits.values, len);
+        let (value, known) = truth::constant_words(truth);
+        let mut bits = Self::alloc(len, known != !0, memory)?;
+        bits.values.fill(value);
+        if let Some(valid) = &mut bits.valid {
+            valid.fill(known);
+            mask_trailing_bits(valid, len);
         }
-        // When `truth == None`, `valid` is already all-zeros and `values` is all-zeros.
-        let _ = words;
+        mask_trailing_bits(&mut bits.values, len);
         Some(bits)
     }
 
@@ -408,8 +404,9 @@ impl TruthBits {
         if let Some(valid) = &mut bits.valid {
             if let Some(nulls) = array.nulls() {
                 copy_boolean_buffer_to_words(nulls.inner(), valid);
-                for (v, &m) in bits.values.iter_mut().zip(valid.iter()) {
-                    *v &= m;
+                // A null row of a boolean column is unknown, whatever its value bit holds.
+                for (value, &present) in bits.values.iter_mut().zip(valid.iter()) {
+                    *value = truth::compared_words(*value, present);
                 }
             }
             mask_trailing_bits(valid, len);
@@ -1719,18 +1716,14 @@ fn eval_in_set(
     Ok(bits)
 }
 
+/// The truth of `x IN (values)` on each row over a non-empty list (`truth::within_words`, Lean `within_membership`).
+/// At entry, bit i of `bits.values` is set when row i matched a present value of the list.
+/// `has_null` says the list holds an absent value. An empty list is the constant false, decided by the caller.
 fn finalize_in_nulls(bits: &mut TruthBits, input_nulls: Option<&NullBuffer>, has_null: bool) {
-    // At entry, `bits.values` has bit i = 1 iff row i is valid and matched an element of the set.
     if let Some(valid) = &mut bits.valid {
-        if has_null {
-            // If `has_null` is true, non-matching rows become NULL; only matching rows are valid (TRUE).
-            valid.copy_from_slice(&bits.values);
-        } else {
-            // Only input-NULL rows are NULL; matching rows are TRUE, non-matching valid rows are FALSE.
-            copy_nulls_to_words(input_nulls, bits.len, valid);
-            for (v, &m) in bits.values.iter_mut().zip(valid.iter()) {
-                *v &= m;
-            }
+        copy_nulls_to_words(input_nulls, bits.len, valid);
+        for (value, known) in bits.values.iter_mut().zip(valid.iter_mut()) {
+            (*value, *known) = truth::within_words(*value, *known, has_null);
         }
         mask_trailing_bits(valid, bits.len);
     }

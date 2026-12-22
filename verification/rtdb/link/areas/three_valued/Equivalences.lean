@@ -23,4 +23,10 @@ theorem link_compared (relation : RTDB.Query.Relational.Comparison) (order : Opt
   | none => rfl
   | some o => cases relation <;> cases o <;> rfl
 
+/-- The row contract of `truth::within_words` is `Relational.membership`, which `within_membership` shows is `IN`. -/
+theorem link_membership (absent present matched : Bool) :
+    RTDB.Link.three_valued.membership absent present matched
+      = RTDB.Query.Relational.membership absent present matched := by
+  cases absent <;> cases present <;> cases matched <;> rfl
+
 end RTDB.Link.three_valued
