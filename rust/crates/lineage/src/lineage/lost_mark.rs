@@ -45,8 +45,18 @@ impl LostMark {
         Ok(Some(record))
     }
 
-    pub async fn record(&self, store: &UnitStore) -> Result<()> {
-        write_record(store, &incident_key(self.database)?, RECORD_FORMAT, self).await
+    /// Stores the incident and answers whether it says anything new. A loss that no writer can decide is found again at
+    /// every attempt, also by the next writer, and it stays the one incident. A mark that a writer puts back is a new
+    /// one each time, because it was there in between.
+    pub async fn record(&self, store: &UnitStore) -> Result<bool> {
+        // A stored record that does not read is replaced or refused by the write, as before a first one.
+        if let Ok(Some(known)) = Self::of(store, self.database).await && self.repeats(&known) { return Ok(false); }
+        write_record(store, &incident_key(self.database)?, RECORD_FORMAT, self).await?;
+        Ok(true)
+    }
+
+    fn repeats(&self, known: &Self) -> bool {
+        self.outcome == Outcome::Undecided && *self == Self { writer_epoch: self.writer_epoch, ..known.clone() }
     }
 }
 
@@ -59,9 +69,15 @@ async fn a_lost_mark_is_on_record_with_what_its_writer_made_of_it() {
     let undecided = LostMark {
         database, writer_epoch: 3, told_through: 7, owed: Some(9), newest_entry: Some(5), retired: None, outcome: Outcome::Undecided,
     };
-    undecided.record(&store).await.unwrap();
-    undecided.record(&store).await.unwrap();
+    assert!(undecided.record(&store).await.unwrap());
+    assert!(!undecided.record(&store).await.unwrap());
+    let next_writer = LostMark { writer_epoch: 4, ..undecided.clone() };
+    assert!(!next_writer.record(&store).await.unwrap(), "the next writer finds the same loss");
+    assert_eq!(LostMark::of(&store, database).await.unwrap(), Some(undecided.clone()));
+    let shorter = LostMark { newest_entry: None, ..undecided.clone() };
+    assert!(shorter.record(&store).await.unwrap(), "one more entry is gone");
     let restored = LostMark { newest_entry: Some(7), outcome: Outcome::Restored { erase: Some(7) }, ..undecided };
-    restored.record(&store).await.unwrap();
+    assert!(restored.record(&store).await.unwrap());
+    assert!(restored.record(&store).await.unwrap(), "the mark was there in between");
     assert_eq!(LostMark::of(&store, database).await.unwrap(), Some(restored));
 }

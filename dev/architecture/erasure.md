@@ -562,9 +562,10 @@ A descendant cannot repair its ancestor's mark. It refuses until the ancestor's 
 ### When the writer cannot decide
 
 The incident has the outcome `undecided` where an entry of the ledger is gone too, or where the ledger holds an entry that the log does not explain.
-No mark goes back then, and RTDB has no command that ends this state. An operator sees:
+No mark goes back then. An operator sees:
 
-- `rtdb_masking_mark_lost_total` rises, each time a writer meets the loss, and the alert `RtdbMaskingMarkLost` fires. The log line names the database.
+- `rtdb_masking_mark_lost_total` rises once for the loss, and the alert `RtdbMaskingMarkLost` stays for a day. The log line names the database.
+  Later writers find the same loss and say nothing new, so the end of the alert does not mean that the loss is repaired. The refusals below go on, and so does `RtdbErasureLedgerShort`, which each collection pass raises.
 - The incident record says how far the log shows that the mark had come (`told_through`), the newest erase that the writer folded (`owed`), the newest entry that is left (`newest_entry`) and how far the ledger retired its entries (`retired`).
   An erase the head names at or below `told_through`, without an entry and above `retired`, is the one whose entry is gone.
 
@@ -580,7 +581,13 @@ What refuses, in the database and in every descendant that has it as an ancestor
 - A new root, a fork and an erase. The status of an erase that owes its mark stays pending.
 - Closing the mark when the database is dropped. The disposal then treats the mark as proven lost, as the next section says.
 
-Do not write a mark by hand. A mark that is too low shows erased rows in every descendant, and one that is too high hides that an entry is missing.
+The ways out are these, as read in the code and not tried:
+
+1. An entry is gone. Put it back from a version of the bucket or from its recovery copy, with its pages, as the next section says.
+   Nothing remembers that the loss was undecided. The next writer that opens reads the ledger again, finds the entry, and puts the mark back by itself. No other step is needed.
+2. No copy of the entry exists, or the ledger holds an entry that the log does not explain. Then only a drop of the database and its descendants ends the state. The next section says which databases can still be dropped, and what that means for the customer.
+
+Do not write a mark by hand, and do not put an older version of one back. A mark that is too low shows erased rows in every descendant, and one that is too high hides that an entry is missing.
 
 ## An erase ledger that lost an entry
 

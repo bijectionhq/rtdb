@@ -381,7 +381,8 @@ rule LedgerEntryCreateOnly {
 -- No step of RTDB deletes a mark, so a loss comes from outside. The seated writer whose epoch the log head names repairs it, and stores the incident (lineage/<database>/lost-mark) first.
 -- It puts the mark back only at the newest erase it folded, once that has its entry, because the lost mark may have reached that erase too (RTDB.System.Compose.EraseMark.put_back).
 -- Until then the database and every descendant refuse the reads that need the mark. Without a writer nobody puts it back.
--- Where an entry is gone too, or an entry stands that the log does not explain, no mark goes back: the incident stays undecided until a person decides, and RTDB offers no way out yet.
+-- Where an entry is gone too, or an entry stands that the log does not explain, no mark goes back: the incident stays undecided, and it is stored and counted once however many writers meet it.
+-- A person ends that state from outside: they put the lost entry back with its own bytes, and the next writer that opens decides as if it had never gone, or they drop the database and its descendants. RTDB has no command that decides a mark.
     -- Such a loss is noticed only while the head still names the erase. It drops the names of old ones.
     -- One case is ambiguous: an older writer opened its mark, wrote its first entry and stopped before the raise. The state after a loss with one entry looks the same.
 -- A fork starts from such a root, so it takes no cut at or above an erase whose mark is owed. It finishes that mark first, or it is refused.

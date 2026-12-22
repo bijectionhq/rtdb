@@ -58,9 +58,9 @@ groups:
         annotations:
           summary: A maintenance job got no usable reply from any worker, is asked again only once an hour, and an erasure can wait for it
       - alert: RtdbMaskingMarkLost
-        expr: increase(rtdb_masking_mark_lost_total{job="rtdb"}[15m]) > 0
+        expr: increase(rtdb_masking_mark_lost_total{job="rtdb"}[1d]) > 0
         annotations:
-          summary: The masking mark of an erase ledger was lost, and until its writer puts it back the database and every fork of it refuse new readers and new erases
+          summary: The masking mark of an erase ledger was lost, and until its writer puts it back the database and every fork of it refuse new readers and new erases. A loss that no writer can decide is counted once and stands until a person ends it
       - alert: RtdbErasureImagesHeldLate
         expr: increase(rtdb_erasure_images_held_late_total{job="rtdb"}[15m]) > 0
         annotations:

@@ -436,18 +436,18 @@ impl ErasureView<'_> {
 
         let observed = seat.log.observe_head().await.map_err(rtdb_log::log_error)?;
         if seat.epoch != epoch.epoch || !seat.matches_observed(&observed) { return Err(rtdb_log::no_writer()); }
-        LostMark {
+        let new = LostMark {
             database: options.database, writer_epoch: epoch.epoch.0, told_through: told.through(), owed,
             newest_entry: lost.newest_entry(), retired: lost.retired(),
             outcome: proved.map_or(Outcome::Undecided, |proved| Outcome::Restored { erase: proved.owes().or(proved.erase()) }),
         }.record(store).await?;
-        options.incidents.record(rtdb_observe::Incident::new(
+        if new { options.incidents.record(rtdb_observe::Incident::new(
             crate::incidents::MASKING_MARK_LOST_TOTAL, rtdb_erase_ledger::errors::MASKING_MARK_MISSING.name,
             match proved {
                 Some(_) => "The masking mark was lost, and its writer puts it back".to_owned(),
-                None => "The masking mark was lost, and the log and the ledger do not show how far it had come".to_owned(),
+                None => "The masking mark was lost, and the log and the ledger do not show how far it had come. It is reported once, and stands until a person puts the lost ledger entry back or drops the database".to_owned(),
             },
-        ).with_database(options.database.to_string()));
+        ).with_database(options.database.to_string())); }
         let Some(proved) = proved else { return Ok(false) };
         let ledger = self.database.erase_ledger().over_lost_mark(lost, proved);
         let Some(position) = proved.owes() else {

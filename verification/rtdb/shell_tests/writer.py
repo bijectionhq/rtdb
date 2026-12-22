@@ -1037,6 +1037,8 @@ class WriterShellTests(ShellCase):
              "if seat.epoch != epoch.epoch || !seat.matches_observed(&observed) { return Err(rtdb_log::no_writer()); }", ""),
             ("a lost mark goes back only from the owner of the head, after its incident and with the owed erase",
              "}.record(store).await?;", "};"),
+            ("a lost mark goes back only from the owner of the head, after its incident and with the owed erase",
+             "if new { options.incidents.record(", "{ options.incidents.record("),
             ("an erase commits only once the one before it was told",
              "if erases && let Err(error) = self.erasure().require_predecessor_told().await {", "if false {"),
             ("an erase commits only once the one before it was told",
