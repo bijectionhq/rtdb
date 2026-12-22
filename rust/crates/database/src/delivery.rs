@@ -9,6 +9,7 @@ use rtdb_delivery::delivery::{AnswerHandoff, DeliveryDeadline, PLAINTEXT_DELIVER
 use rtdb_trust::release::AnswerRelease;
 use {rtdb_budget::memory::MemoryBudget, rtdb_value::error::{Anomaly, Result}};
 
+pub mod cleared;
 pub mod egress;
 
 /// Explicit per-connection handoff channel connecting a protected socket to its writer

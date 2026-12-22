@@ -2,6 +2,7 @@
 
 use rtdb_adapter_api::evidence::edep;
 use rtdb_adapter_api::typed::owner_counter::{address_from_wire, address_to_wire};
+use rtdb_database::delivery::cleared::{Cleared, NoErasable};
 use rtdb_database::read_tokens::MAX_OWNER_COUNTER_CURSOR_BYTES;
 use rtdb_value::labels::ReaderScope;
 
@@ -128,7 +129,8 @@ impl DataService {
                 run(&admitted, call.bound_scope(), RefusalEffect::NotApplied)
                     .await?
                     .map_err(refused)?;
-                Ok(proto::OwnerCounterPage {
+                let release = read_release(&admitted, &call).await?;
+                Ok(UnaryAnswer::cleared(Cleared::unerasable(proto::OwnerCounterPage {
                     through: Some(proto::Cut {
                         database_id: body.database_id,
                         position: held.cut.basis.position(),
@@ -152,7 +154,7 @@ impl DataService {
                     continuation,
                     deferred: held.page.next_due_micros.is_some(),
                     incarnation: incarnation.to_vec().into(),
-                })
+                }, NoErasable::OwnerCounters), release))
             },
             |mut client, request| async move { client.owner_counter_page(request).await },
         ).await

@@ -1,6 +1,7 @@
 //! An operator follows one index's admitted coverage on the serving writer.
 
 use super::*;
+use rtdb_database::delivery::cleared::{Cleared, NoErasable};
 use rtdb_index::lifecycle::StageLease;
 use rtdb_typed::model::declared_identifier;
 
@@ -24,12 +25,14 @@ impl DataService {
         }
         self.unary_writer_read(
             Verb::WatchIndexCoverage, request, |body| (&body.database, body.writer_epoch, &body.scope.as_ref().expect("the index scope was checked at admission").database_id), "Index coverage watch refused",
-            move |call, body, _| async move {
+            move |call, body, admitted| async move {
                 let refused = |why| refusal(Verb::WatchIndexCoverage, why, "Index coverage watch refused");
                 let scope = body.scope.as_ref().expect("the index scope was checked at admission");
                 let wait =
                     std::time::Duration::from_millis(u64::from(body.wait_millis)).min(crate::protocol::fields::MAX_READ_WAIT);
-                call.watch_index_coverage(table, scope, body.after.as_ref(), wait).await.map_err(refused)
+                let reply = call.watch_index_coverage(table, scope, body.after.as_ref(), wait).await.map_err(refused)?;
+                let release = read_release(&admitted, &call).await?;
+                Ok(UnaryAnswer::cleared(Cleared::unerasable(reply, NoErasable::IndexCoverage), release))
             },
             |mut client, request| async move { client.watch_index_coverage(request).await },
         ).await

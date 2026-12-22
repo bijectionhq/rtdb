@@ -916,7 +916,7 @@ impl HostedDatabase {
     pub async fn adapter_read_global_generations(
         &self, records: &[rtdb_typed::submit::GlobalRef], at: Option<u64>,
         authority: AdapterReadAuthority<'_>, cancellation: &CancellationToken,
-    ) -> Result<(crate::feeds::AdapterRows, Arc<dyn crate::feeds::AdapterReadDelivery>)> {
+    ) -> Result<crate::delivery::cleared::Answer<crate::feeds::AdapterRows>> {
         if *authority.scope != ReaderScope::Unrestricted {
             use rtdb_value::error::{ForbiddenKind, Kind};
             return Err(Anomaly::from_code(Kind::Forbidden(ForbiddenKind::PermissionDenied).code(),
@@ -927,7 +927,7 @@ impl HostedDatabase {
         self.typed_read_with_epochs(Vec::new(), records, at, crate::feeds::AdapterReadEvidence::Exact, authority, cancellation, Default::default(), false, None, None, false)
             .await
             .map(CommittedReadOutcome::into_read)
-            .map(CommittedRead::into_answer)
+            .map(|read| crate::delivery::cleared::Answer::captured(read.rows, read.delivery))
     }
 
     /// Reads one retained place page under the same capture and delivery admission as typed rows.

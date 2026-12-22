@@ -44,6 +44,7 @@ use rtdb_value::admission::ClientAdmissionTag;
 use rtdb_domain::admission::WriteAdmission;
 use rtdb_cell::handoff::HandToSuccessor;
 use logkeeper_contract::effects::{WallClock, WallTime};
+use rtdb_database::delivery::cleared::Cleared;
 use rtdb_database::feeds::AdapterReadDelivery;
 use rtdb_database::read_progress::{FeedAdvance, FeedFamilyBasis, InflightBasis};
 use rtdb_typed::submit::SubmitWork;
@@ -549,35 +550,38 @@ impl ReadCall {
 
     pub(crate) async fn global_generations(
         &self, records: &[rtdb_typed::submit::GlobalRef], at: Option<u64>,
-    ) -> Outcome<proto::ReadGlobalGenerationsReply> {
+    ) -> Outcome<(Cleared<proto::ReadGlobalGenerationsReply>, AnswerRelease)> {
         self.bound_scope().await?;
         let database = self.database_id();
         let scope = self.reader_scope();
         let authority = rtdb_database::serving::AdapterReadAuthority { scope: &scope, mark_principal: self.mark_principal() };
-        let (read, delivery) = self.attachment().adapter_read_global_generations(records, at, authority, &self.cancellation)
+        let reading = self.attachment().adapter_read_global_generations(records, at, authority, &self.cancellation)
             .await.map_err(|error| read_cut_refusal(database, at, &error))?;
-        let cut = read_cut(database, &read)?;
-        let sealed = if cut.position == 0 { None } else { Some(sealed_exactly(read.exact_seal.clone(), &cut)?) };
-        let frame = read.frame.as_ref().map(crate::protocol::seal_evidence::frame_evidence).transpose()
-            .map_err(|error| read_cut_refusal(database, Some(cut.position), &error))?;
-        let evidence = proto::ReadCutEvidence { frame, ..crate::protocol::pages::cut_evidence(read.frame_digest, sealed) };
-        let held = read.global_generations.ok_or_else(|| Reason::Unavailable(proto::Empty {}))?;
-        let entries = held.entries.iter().map(|(record, generation)| {
-            let record = typed_wire::global_ref_to_wire(record).map_err(|_| Reason::InvalidRequest(proto::Empty {}))?;
-            Ok(proto::read_global_generations_reply::Entry { record: Some(record), generation: generation.map(|at| at.0) })
-        }).collect::<Outcome<_>>()?;
-        let mut reply = proto::ReadGlobalGenerationsReply {
-            cut: Some(cut), incarnation: held.incarnation.bytes().to_vec().into(),
-            entries, evidence: Some(evidence), seal: Default::default(),
-        };
-        let asked = records.iter().map(typed_wire::global_ref_to_wire).collect::<Result<Vec<_>, _>>()
-            .map_err(|_| Reason::InvalidRequest(proto::Empty {}))?;
-        pool_statement(&self.principal, |origin, signer| {
-            rtdb_adapter_api::evidence::answer::seal_generations(&mut reply, &database.0, at, &asked, origin, signer)
+        let answer = reading.render(|read| -> Outcome<_> {
+            let cut = read_cut(database, &read)?;
+            let sealed = if cut.position == 0 { None } else { Some(sealed_exactly(read.exact_seal.clone(), &cut)?) };
+            let frame = read.frame.as_ref().map(crate::protocol::seal_evidence::frame_evidence).transpose()
+                .map_err(|error| read_cut_refusal(database, Some(cut.position), &error))?;
+            let evidence = proto::ReadCutEvidence { frame, ..crate::protocol::pages::cut_evidence(read.frame_digest, sealed) };
+            let held = read.global_generations.ok_or_else(|| Reason::Unavailable(proto::Empty {}))?;
+            let entries = held.entries.iter().map(|(record, generation)| {
+                let record = typed_wire::global_ref_to_wire(record).map_err(|_| Reason::InvalidRequest(proto::Empty {}))?;
+                Ok(proto::read_global_generations_reply::Entry { record: Some(record), generation: generation.map(|at| at.0) })
+            }).collect::<Outcome<_>>()?;
+            let mut reply = proto::ReadGlobalGenerationsReply {
+                cut: Some(cut), incarnation: held.incarnation.bytes().to_vec().into(),
+                entries, evidence: Some(evidence), seal: Default::default(),
+            };
+            let asked = records.iter().map(typed_wire::global_ref_to_wire).collect::<Result<Vec<_>, _>>()
+                .map_err(|_| Reason::InvalidRequest(proto::Empty {}))?;
+            pool_statement(&self.principal, |origin, signer| {
+                rtdb_adapter_api::evidence::answer::seal_generations(&mut reply, &database.0, at, &asked, origin, signer)
+            })?;
+            Ok(reply)
         })?;
-        let _grant = delivery.grant(&self.cancellation).await.map_err(|error| refusal_of(&error))?;
+        let cleared = answer.clear(&self.cancellation).await.map_err(|error| refusal_of(&error))?;
         self.bound_scope_after_snapshot(self.monotonic.now()).await?;
-        Ok(reply)
+        Ok((cleared, self.answer_release().await?))
     }
 
     /// The writer's signature over a committed prefix that reaches `covers`. A replica answers with the one its read index

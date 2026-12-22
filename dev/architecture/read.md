@@ -1404,6 +1404,14 @@ This section records how release is gated, the endgame in which every release sp
     `DataService::released_directory` spends the release through `released_reply` after evidence validation.
   - `RestorableFloorsAdvanced` and `RetainedFloorAdvanced` from the joint release of the interest authorities that `BoundHeads::floors_sealer` admits after the observation.
     `FeedPort::floor_delivery` selects one admitting capability's pool signer when available and retains every admitting authority's window.
+  - The writer-port unary reads (`ReadFences`, `OwnerCounterPage`, `ReadGlobalGenerations`, `LookupReactionLane`, `LookupReactionLayout`, `WatchIndexCoverage`) and each `SubscribeGlobalChanges` page, from `ReadCall::answer_release` after the capture.
+    `unary_writer_read` accepts only a `UnaryAnswer`, and `ReadRecoveryCertificate` returns no answer.
+    A reply relayed from a peer writer is released where it was read; the relaying hop mints nothing for it.
+- `rtdb_database::delivery::cleared` ties the erasure closure check to the value it covers.
+  `Answer<T>` pairs a computed answer with its own view and only `Answer::clear`, which rechecks that view's closure, yields a `Cleared<T>`.
+  `Cleared::unerasable` is the other mint: it names why no erase can reach the reply (`NoErasable`).
+  Today only the writer-port unary reads and `SubscribeGlobalChanges` require it.
+  The other paths check the closure beside their release, so their list is still kept by hand.
 - `Data.Place` carries no database answer: it computes the catalog's declared cell for a key the caller supplies and reads no row, so it takes no release.
 - `PoolEnvelope` reports pool limits, headroom and writer capacity, and `GrantRoots` publishes public verification material.
   Neither reads database state, so neither takes a release.

@@ -150,7 +150,7 @@
         "rust/crates/adapter-server/src/protocol/release.rs"
       ],
       "require": {
-        "a unary answer leaves only by spending its release": "let \\(reply, release\\) = answer\\.into_parts\\(\\);\\s*let Some\\(release\\) = release else \\{ return Ok\\(reply\\) \\};[\\s\\S]*?ReleasedFrames::release\\(vec!\\[reply\\], release, monotonic, wall\\)\\.map_err\\(refused\\)\\?\\s*\\.next_frame\\(\\)"
+        "a unary answer leaves only by spending its release": "let UnaryAnswer \\{ reply, release, grants \\} = answer;\\s*let Some\\(release\\) = release else \\{ return Ok\\(reply\\) \\};[\\s\\S]*?grants\\.iter\\(\\)\\.try_for_each\\(DeliveryGrant::check\\)\\.map_err\\(refused\\)\\?;[\\s\\S]*?ReleasedFrames::release\\(vec!\\[reply\\], release, monotonic, wall\\)\\.map_err\\(refused\\)\\?\\s*\\.next_frame\\(\\)"
       }
     },
     {
@@ -278,7 +278,7 @@
         "rust/crates/adapter-server/src/protocol/release.rs"
       ],
       "require": {
-        "encoding and batching preserve every successful unary release": "UnaryAnswer \\{ reply: encode\\(self\\.reply\\), release: self\\.release \\}[\\s\\S]*?let mut replies = Vec::with_capacity\\(entries\\.len\\(\\)\\);\\s*let release = entries\\.into_iter\\(\\)\\.filter_map\\(\\|entry\\| \\{\\s*replies\\.push\\(entry\\.reply\\);\\s*entry\\.release\\s*\\}\\)\\.reduce\\(AnswerRelease::and\\);\\s*UnaryAnswer \\{ reply: replies, release \\}"
+        "encoding and batching preserve every successful unary release": "UnaryAnswer \\{ reply: encode\\(self\\.reply\\), release: self\\.release, grants: self\\.grants \\}[\\s\\S]*?let mut replies = Vec::with_capacity\\(entries\\.len\\(\\)\\);\\s*let mut grants = Vec::new\\(\\);\\s*let release = entries\\.into_iter\\(\\)\\.filter_map\\(\\|entry\\| \\{\\s*replies\\.push\\(entry\\.reply\\);\\s*grants\\.extend\\(entry\\.grants\\);\\s*entry\\.release\\s*\\}\\)\\.reduce\\(AnswerRelease::and\\);\\s*UnaryAnswer \\{ reply: replies, release, grants \\}"
       }
     },
     {

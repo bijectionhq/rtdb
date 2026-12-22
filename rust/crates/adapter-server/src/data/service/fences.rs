@@ -2,6 +2,7 @@
 
 use bytes::Bytes;
 use rtdb_adapter_api::typed::fences::state_to_wire;
+use rtdb_database::delivery::cleared::{Cleared, NoErasable};
 use rtdb_cell_records::fences::{FenceEnrollment, FenceEnrollmentStatus};
 use rtdb_typed::fence::{FenceActor, FenceIncarnation, FenceKey, FenceNamespace, FenceRange, FenceRegister, FenceUpper};
 use rtdb_value::coord::{DatabaseId, TimedCut};
@@ -89,7 +90,7 @@ impl DataService {
         }
         self.unary_writer_read(
             Verb::ReadFences, request, |body| (&body.database, body.writer_epoch, &body.database_id), "Fence read refused",
-            move |call, _, _| async move {
+            move |call, _, admitted| async move {
                 let refused = |why| refusal(Verb::ReadFences, why, "Fence read refused");
                 let (cut, incarnation, register) = call.confirmed_fences().await.map_err(refused)?;
                 let page = page(cut, incarnation, &register, namespace, after, limit);
@@ -101,7 +102,8 @@ impl DataService {
                         "The fence ranges exceed the reply limit",
                     ), RefusalEffect::NotApplied));
                 }
-                Ok(page)
+                let release = read_release(&admitted, &call).await?;
+                Ok(UnaryAnswer::cleared(Cleared::unerasable(page, NoErasable::FenceRegister), release))
             },
             |mut client, request| async move { client.read_fences(request).await },
         ).await

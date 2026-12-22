@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use rtdb_auth::AnswerRelease;
-use rtdb_database::delivery::egress::stream::ReleasedFrames;
+use rtdb_database::delivery::{DeliveryGrant, cleared::Cleared, egress::stream::ReleasedFrames};
 use logkeeper_contract::effects::{Monotonic, WallClock};
 use tonic::Status;
 
@@ -15,16 +15,24 @@ use super::{RefusalEffect, status::{internal_status, status_from_anomaly}};
 pub struct UnaryAnswer<T> {
     reply: T,
     release: Option<AnswerRelease>,
+    grants: Vec<DeliveryGrant>,
 }
 
 impl<T> UnaryAnswer<T> {
     pub(crate) fn released(reply: T, release: AnswerRelease) -> Self {
-        Self { reply, release: Some(release) }
+        Self { reply, release: Some(release), grants: Vec::new() }
+    }
+
+    /// An answer whose erasure closure was rechecked after its read, or that no erase can reach. The transport checks
+    /// the custody the check left when it takes the reply.
+    pub(crate) fn cleared(answer: Cleared<T>, release: AnswerRelease) -> Self {
+        let (reply, grants) = answer.into_parts();
+        Self { reply, release: Some(release), grants }
     }
 
     /// A reply that carries no answer: a refusal.
     pub(crate) fn refused(reply: T) -> Self {
-        Self { reply, release: None }
+        Self { reply, release: None, grants: Vec::new() }
     }
 
     /// Render a port outcome without separating the successful reply from its release.
@@ -38,23 +46,26 @@ impl<T> UnaryAnswer<T> {
     }
 
     pub(crate) fn map<U>(self, encode: impl FnOnce(T) -> U) -> UnaryAnswer<U> {
-        UnaryAnswer { reply: encode(self.reply), release: self.release }
+        UnaryAnswer { reply: encode(self.reply), release: self.release, grants: self.grants }
     }
 
     /// Keep every successful entry's window, even in a batch that also carries refusals.
     pub(crate) fn batch(entries: Vec<Self>) -> UnaryAnswer<Vec<T>> {
         let mut replies = Vec::with_capacity(entries.len());
+        let mut grants = Vec::new();
         let release = entries.into_iter().filter_map(|entry| {
             replies.push(entry.reply);
+            grants.extend(entry.grants);
             entry.release
         }).reduce(AnswerRelease::and);
-        UnaryAnswer { reply: replies, release }
+        UnaryAnswer { reply: replies, release, grants }
     }
 
     pub fn reply(&self) -> &T {
         &self.reply
     }
 
+    #[cfg(test)]
     pub(crate) fn into_parts(self) -> (T, Option<AnswerRelease>) {
         (self.reply, self.release)
     }
@@ -69,9 +80,11 @@ impl<T: std::fmt::Debug> std::fmt::Debug for UnaryAnswer<T> {
 /// A unary reply as its response carries it: an answer only by spending the release its read minted, which lets it in
 /// while its window lasts; a reply that carries no answer as it is.
 pub(crate) fn released_reply<T>(answer: UnaryAnswer<T>, monotonic: Arc<dyn Monotonic>, wall: Arc<dyn WallClock>) -> Result<T, Status> {
-    let (reply, release) = answer.into_parts();
+    let UnaryAnswer { reply, release, grants } = answer;
     let Some(release) = release else { return Ok(reply) };
     let refused = |error| status_from_anomaly(error, RefusalEffect::NotApplied);
+    grants.iter().try_for_each(DeliveryGrant::check).map_err(refused)?;
+    grants.iter().for_each(DeliveryGrant::observe_answer);
     ReleasedFrames::release(vec![reply], release, monotonic, wall).map_err(refused)?
         .next_frame()
         .ok_or_else(|| internal_status("A released reply was lost before it entered its stream", RefusalEffect::NotApplied))?

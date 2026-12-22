@@ -4,6 +4,7 @@ use super::*;
 
 use std::collections::BTreeSet;
 
+use rtdb_database::delivery::cleared::{Cleared, NoErasable};
 use rtdb_database::read_progress::AppliedProgress;
 use rtdb_typed::submit::global_changes::{Cursor, Page};
 use rtdb_value::coord::Version;
@@ -23,7 +24,8 @@ impl DataService {
             Verb::ReadGlobalGenerations, request, |body| (&body.database, body.writer_epoch, &body.database_id), "Global generation read refused",
             move |call, body, _| async move {
                 let refused = |why| refusal(Verb::ReadGlobalGenerations, why, "Global generation read refused");
-                call.global_generations(&records, body.at).await.map_err(refused)
+                let (reply, release) = call.global_generations(&records, body.at).await.map_err(refused)?;
+                Ok(UnaryAnswer::cleared(reply, release))
             },
             |mut client, request| async move { client.read_global_generations(request).await },
         ).await
@@ -48,7 +50,8 @@ impl GlobalSubscription {
             self.service.check_read(&self.admitted, self.call.database())?;
             self.cursor = page.cursor;
             if !page.changes.is_empty() {
-                return Ok(Some((global_changes_to_wire(page), self)));
+                let release = read_release(&self.admitted, &self.call).await?;
+                return Ok(Some((self.service.released_globals(page, release)?, self)));
             }
             run(&self.admitted, progress.local_changed(), RefusalEffect::NotApplied).await?.map_err(pre)?;
         }
@@ -80,6 +83,12 @@ fn global_changes_to_wire(page: Page) -> proto::GlobalChangesPage {
 }
 
 impl DataService {
+    /// One page enters the stream under the caller's read authority minted for it.
+    fn released_globals(&self, page: Page, release: AnswerRelease) -> Result<proto::GlobalChangesPage, Status> {
+        let page = Cleared::unerasable(global_changes_to_wire(page), NoErasable::GlobalGenerations);
+        released_reply(UnaryAnswer::cleared(page, release), Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall))
+    }
+
     pub(super) async fn subscribe_global_changes(
         &self, request: Request<proto::SubscribeGlobalChangesRequest>,
     ) -> Result<Response<Replies<proto::GlobalChangesPage>>, Status> {
@@ -122,10 +131,12 @@ impl DataService {
         crate::protocol::database::admit(call.database_id(), &database.0).map_err(refused)?;
         let (first, _) = global_page(&call, &admitted, &keys, cursor).await?;
         self.check_read(&admitted, call.database())?;
+        let release = read_release(&admitted, &call).await?;
+        let service = self.clone();
         let subscription = GlobalSubscription {
             service: self.clone(), admitted, call, keys, cursor: first.cursor, _held: held, _charge: charge,
         };
-        let pages = futures::stream::once(async move { Ok(global_changes_to_wire(first)) })
+        let pages = futures::stream::once(async move { service.released_globals(first, release) })
             .chain(futures::stream::try_unfold(subscription, GlobalSubscription::next_page)).boxed();
         Ok(Response::new(pages))
     }

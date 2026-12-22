@@ -1,0 +1,105 @@
+//! An answer a client transport may take: the erasure closure it was read under was rechecked after the read, or no
+//! erase can reach what it says.
+
+use std::sync::Arc;
+
+use rtdb_value::error::Result;
+use tokio_util::sync::CancellationToken;
+
+use super::DeliveryGrant;
+use crate::feeds::AdapterReadDelivery;
+
+/// A computed answer together with the view it was read from. Only [`Self::clear`] turns it into something a transport
+/// takes, so a value cannot be paired with the check of another read.
+#[must_use = "an answer leaves only after its closure check"]
+pub struct Answer<T> {
+    value: T,
+    delivery: Arc<dyn AdapterReadDelivery>,
+}
+
+impl<T> Answer<T> {
+    /// Called by a capture with the view it read `value` from.
+    pub(crate) fn captured(value: T, delivery: Arc<dyn AdapterReadDelivery>) -> Self {
+        Self { value, delivery }
+    }
+
+    /// The reply rendered from this answer, which still owes the same check.
+    pub fn render<U, E>(self, render: impl FnOnce(T) -> std::result::Result<U, E>) -> std::result::Result<Answer<U>, E> {
+        Ok(Answer { value: render(self.value)?, delivery: self.delivery })
+    }
+
+    /// Rechecks the closure of the view the answer was read from and takes the custody its delivery needs.
+    pub async fn clear(self, cancellation: &CancellationToken) -> Result<Cleared<T>> {
+        let grant = self.delivery.grant(cancellation).await?.into_transport();
+        Ok(Cleared { value: self.value, grants: vec![grant] })
+    }
+}
+
+/// Why no erase can reach a reply. An erase removes the rows of a unit, so a reply that says nothing about any row
+/// owes no closure check. Each case names the whole content of the reply it exempts.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum NoErasable {
+    /// The generation counter of a common record the database defines or of a key the caller named, never its content.
+    GlobalGenerations,
+    /// Raised fence numbers and confirmed incarnations under digests the fencing application derived.
+    FenceRegister,
+    /// Commit metering: a scope the application chose for its meter, with a count. A meter binds no unit.
+    OwnerCounters,
+    /// The declared key column's name, the lane's hash range and the change positions a reaction has consumed.
+    /// A position is a commit version with the digest of a table name, a row address and an ordinal, never of a value.
+    ReactionLane,
+    /// A reaction's lane count and layout generation.
+    ReactionLayout,
+    /// The name, lease and coverage counts of an index under construction.
+    IndexCoverage,
+}
+
+/// A value whose closure check has passed, with the custody that check left, or a value no erase can reach.
+#[must_use = "a cleared answer is spent by the transport that takes it"]
+pub struct Cleared<T> {
+    value: T,
+    grants: Vec<DeliveryGrant>,
+}
+
+impl<T> Cleared<T> {
+    /// A reply no erase can reach, for the reason `_why` states.
+    pub fn unerasable(value: T, _why: NoErasable) -> Self {
+        Self { value, grants: Vec::new() }
+    }
+
+    /// The value and the custody its transport holds and checks until the handoff.
+    pub fn into_parts(self) -> (T, Vec<DeliveryGrant>) {
+        (self.value, self.grants)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rtdb_value::error::Anomaly;
+
+    use super::*;
+    use crate::feeds::AdapterReadGrant;
+
+    struct Advanced;
+
+    #[async_trait::async_trait]
+    impl AdapterReadDelivery for Advanced {
+        async fn grant(&self, _: &CancellationToken) -> Result<AdapterReadGrant> {
+            Err(Anomaly::from_code(rtdb_fold_core::errors::ERASED_SINCE_BASIS, "A family erase followed the read"))
+        }
+    }
+
+    #[tokio::test]
+    async fn an_answer_whose_closure_advanced_never_clears_even_when_rendered() {
+        let answer = Answer::captured(7_u64, Arc::new(Advanced));
+        let rendered = answer.render(|value| Ok::<_, ()>(value.to_string())).unwrap();
+        let refused = rendered.clear(&CancellationToken::new()).await.err().expect("the advanced closure refuses");
+        assert_eq!(refused.code(), rtdb_fold_core::errors::ERASED_SINCE_BASIS);
+    }
+
+    #[test]
+    fn a_reply_no_erase_reaches_holds_no_custody() {
+        let (value, grants) = Cleared::unerasable(3, NoErasable::GlobalGenerations).into_parts();
+        assert_eq!((value, grants.len()), (3, 0));
+    }
+}

@@ -5282,8 +5282,8 @@ class TransactionShellTests(ShellCase):
              "request.at.is_some_and(|at| at != cut.position)",
              ("false",)),
             ("the projection is sealed and delivered under the bound scope (R94)",
-             "self.bound_scope_after_snapshot(self.monotonic.now()).await?;\n        Ok(reply)",
-             ("Ok(reply)",)),
+             "self.bound_scope_after_snapshot(self.monotonic.now()).await?;\n        Ok((cleared, self.answer_release().await?))",
+             ("Ok((cleared, self.answer_release().await?))",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

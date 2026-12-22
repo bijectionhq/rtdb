@@ -94,7 +94,7 @@
         "rust/crates/adapter-server/src/data/adapter.rs"
       ],
       "require": {
-        "the projection is sealed and delivered under the bound scope (R94)": "(?s)pub\\(crate\\) async fn global_generations\\(.*?self\\.bound_scope\\(\\)\\.await\\?;.*?adapter_read_global_generations.*?answer::seal_generations\\(&mut reply,.*?delivery\\.grant\\(&self\\.cancellation\\)\\.await.*?self\\.bound_scope_after_snapshot\\(self\\.monotonic\\.now\\(\\)\\)\\.await\\?;\\s*Ok\\(reply\\)"
+        "the projection is sealed and delivered under the bound scope (R94)": "(?s)pub\\(crate\\) async fn global_generations\\(.*?self\\.bound_scope\\(\\)\\.await\\?;.*?adapter_read_global_generations.*?answer::seal_generations\\(&mut reply,.*?answer\\.clear\\(&self\\.cancellation\\)\\.await.*?self\\.bound_scope_after_snapshot\\(self\\.monotonic\\.now\\(\\)\\)\\.await\\?;\\s*Ok\\(\\(cleared, self\\.answer_release\\(\\)\\.await\\?\\)\\)"
       }
     }
   ]

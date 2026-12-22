@@ -30,7 +30,8 @@ impl DataService {
                         Outcome::RecoveryCertificateUnavailable(proto::Empty {})
                     }
                 };
-                Ok(proto::ReadRecoveryCertificateReply { outcome: Some(outcome) })
+                // Neither outcome carries an answer.
+                Ok(UnaryAnswer::refused(proto::ReadRecoveryCertificateReply { outcome: Some(outcome) }))
             },
             |mut client, request| async move { client.read_recovery_certificate(request).await },
         ).await

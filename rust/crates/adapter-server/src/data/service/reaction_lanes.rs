@@ -1,6 +1,7 @@
 //! Authenticated current layouts and exact pending firings at a deadline root.
 
 use super::*;
+use rtdb_database::delivery::cleared::{Cleared, NoErasable};
 use rtdb_adapter_api::typed::changes::keyed::{reaction_firing, reaction_lane_lookup_to_wire};
 
 impl DataService {
@@ -19,7 +20,8 @@ impl DataService {
                 run(&admitted, call.bound_scope(), RefusalEffect::NotApplied).await?.map_err(refused)?;
                 let read = run(&admitted, call.lookup_reaction_layout(id), RefusalEffect::NotApplied).await?.map_err(pre)?;
                 run(&admitted, call.bound_scope(), RefusalEffect::NotApplied).await?.map_err(refused)?;
-                Ok(proto::LookupReactionLayoutReply {
+                let release = read_release(&admitted, &call).await?;
+                Ok(UnaryAnswer::cleared(Cleared::unerasable(proto::LookupReactionLayoutReply {
                     cut: Some(proto::Cut {
                         database_id: read.cut.basis.database_id().to_vec().into(),
                         position: read.cut.basis.position(),
@@ -28,7 +30,7 @@ impl DataService {
                     layout_generation: Some(read.layout.generation.0),
                     lane_count: Some(read.layout.count.get()),
                     witness: read.witness.into(),
-                })
+                }, NoErasable::ReactionLayout), release))
             },
             |mut client, request| async move { client.lookup_reaction_layout(request).await },
         ).await
@@ -48,7 +50,8 @@ impl DataService {
                 run(&admitted, call.bound_scope(), RefusalEffect::NotApplied).await?.map_err(refused)?;
                 let lookup = run(&admitted, call.reaction_lane_for_firing(firing), RefusalEffect::NotApplied).await?.map_err(pre)?;
                 run(&admitted, call.bound_scope(), RefusalEffect::NotApplied).await?.map_err(refused)?;
-                Ok(reaction_lane_lookup_to_wire(&lookup))
+                let release = read_release(&admitted, &call).await?;
+                Ok(UnaryAnswer::cleared(Cleared::unerasable(reaction_lane_lookup_to_wire(&lookup), NoErasable::ReactionLane), release))
             },
             |mut client, request| async move { client.lookup_reaction_lane(request).await },
         ).await

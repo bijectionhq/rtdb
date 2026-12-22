@@ -2413,3 +2413,8 @@ Written, not run (no cargo, no terraform under the owner rule):
 - verify(recovery): a root object decodes only from its own encoding, and NativeOpening `Decoded` is the theorem `Decoded.ofCodecs` over the canonical decoders.
   `RootObject::decode` and `checked_root` end with the shared verified `catalog::is_encoding` (re-exported from `catalog/pages/canonical.rs`, no copy). Nothing was compiled or proved.
   Owes `cargo test --locked -p rtdb-fold-persisted durable_roots` (every writer-encoded root object still decodes; risk: an encoder whose output is not a fixed point of decode-then-encode, e.g. a `RootBasis` field normalised on decode), `lake build RTDB.System.Multi.NativeOpening`, Verus `codec` and `root_frame`.
+- fix(adapter): the writer-port unary reads and `SubscribeGlobalChanges` leave only under a release and with their closure check or a named reason they owe none.
+  Owes a build of `rtdb-database` and `rtdb-adapter-server`, the `cleared` unit tests of `rtdb-database`, the `rtdb-adapter-server` unit tests, the host tests `flight` (global generations) and `session_serving`,
+  the shell gates `authz-read-release`, `global-expectation` and `section-coverage` with their mutants, and the release-path export of `verification/authz`.
+  Open: a reply relayed from a peer writer carries no relay witness, so the hop that forwards it does not bound its delivery.
+  Nothing was compiled, proved or run.
