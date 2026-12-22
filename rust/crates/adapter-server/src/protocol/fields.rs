@@ -171,15 +171,10 @@ pub fn change_groups<A>(page: &proto::RowChangePage, interests: &InterestIndex<A
     let mut last_position = None;
     let mut deliveries = 0;
     for group in &page.groups {
-        if group.at < page.after
-            || (group.at == page.after && page.after_event.is_none())
-            || previous.is_some_and(|at| group.at <= at) || group.at > through || group.events.is_empty()
-        {
+        if previous.is_some_and(|at| group.at <= at) || group.at > through || group.events.is_empty() {
             return Err(invalid());
         }
         previous = Some(group.at);
-        let after = page.after_event.as_ref().filter(|_| group.at == page.after)
-            .map(|event| (event.event_key.as_ref(), event.interest));
         last_position = None;
         for event in &group.events {
             let receipt = event.writer_receipt.as_ref().ok_or_else(invalid)?;
@@ -189,7 +184,10 @@ pub fn change_groups<A>(page: &proto::RowChangePage, interests: &InterestIndex<A
                 return Err(invalid());
             }
             let position = (receipt.event_key.as_ref(), event.interest);
-            if event_pages && (after.is_some_and(|after| position <= after) || last_position.is_some_and(|last| position < last)) {
+            let past = page.after_event.as_ref().map(|after| position > (after.event_key.as_ref(), after.interest));
+            if !rtdb_typed::changes::owed(group.at, page.after, past)
+                || event_pages && last_position.is_some_and(|last| position < last)
+            {
                 return Err(invalid());
             }
             if event_pages && last_position != Some(position) {
@@ -198,7 +196,7 @@ pub fn change_groups<A>(page: &proto::RowChangePage, interests: &InterestIndex<A
             last_position = Some(position);
             let selection = interests.get(event.interest).ok_or_else(invalid)?;
             let table = event.table.as_ref().map(|table| typed_wire::table_to_wire(&selection.table) == *table);
-            let partial = after.is_some() || page.through_event.is_some() && group.at == through;
+            let partial = page.after_event.is_some() && group.at == page.after || page.through_event.is_some() && group.at == through;
             if table != Some(true) || event.event.is_none()
                 || !typed_wire::changes::transition_shape(event, partial)
                 || event.transition.is_some() && !matches!(interests.target(event.interest), Some(super::interests::Target::Selection(_)))

@@ -1414,6 +1414,10 @@ class ProtocolsShellTests(ShellCase):
             "if event_pages && last_position != Some(position) {", ("if event_pages {",),
         )
         self.check_rejected_replacements(
+            "change-feed", "the exposed positioned page counts one delivery per ordered receipt and interest",
+            "map(|after| position > (after", ("map(|after| position >= (after",),
+        )
+        self.check_rejected_replacements(
             "change-feed", "the exposed positioned page enforces its delivery and full encoded field budgets",
             "rtdb_adapter_api::typed::changes::encoded_fields_len(&page.groups, &page.rows)",
             ("rtdb_adapter_api::typed::changes::encoded_fields_len(&page.groups, &[])",),
@@ -1425,8 +1429,8 @@ class ProtocolsShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "change-feed", "a partial hosted page resumes exclusively within the same commit",
-            "(touch.event_key.as_slice(), interest) <= (after.event_key.as_ref(), after.interest)",
-            ("(touch.event_key.as_slice(), interest) < (after.event_key.as_ref(), after.interest)",),
+            "(key.as_slice(), interest) > (after.event_key.as_ref(), after.interest)",
+            ("(key.as_slice(), interest) >= (after.event_key.as_ref(), after.interest)",),
         )
         self.check_rejected_replacements(
             "change-feed", "the live stream emits cursor progress at the same commit",
@@ -1456,8 +1460,7 @@ class ProtocolsShellTests(ShellCase):
             ("retained markers use the signed position under their own interest on every page",
              "writer_receipt(at, key, None)?", "writer_receipt(at, [0; 32], None)?"),
             ("retained markers use the signed position under their own interest on every page",
-             "(key.as_slice(), interest) <= (after.event_key.as_ref(), after.interest)",
-             "(key.as_slice(), interest) < (after.event_key.as_ref(), after.interest)"),
+             "read_as != scope || !owes(at, &key, interest)", "read_as != scope || !owes_event(at)"),
             ("a local slot requires its original table visibility and an absent image",
              "cells.is_none() && admits_local_marker(head, commit, request)",
              "admits_local_marker(head, commit, request)"),

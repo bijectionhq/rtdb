@@ -15,7 +15,7 @@ use {
     rtdb_database::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest, AdapterRows},
 };
 use rtdb_value::coord::{DatabaseId, Version};
-use rtdb_typed::changes::{ChangeAction, ChangeGroup, ChangeLimits, RowChange, group_limit, retain_latest_rows};
+use rtdb_typed::changes::{ChangeAction, ChangeGroup, ChangeLimits, RowChange, group_limit, owed, retain_latest_rows};
 use rtdb_typed::model::{Defined, Row, TableName};
 use rtdb_typed::interest::ChangeProjection;
 
@@ -184,6 +184,11 @@ async fn project_change_window<A>(
         scanned.is_none_or(|position| (at, key) > position)
             && (at, CommitEnd::Event(key)) <= frontier
     };
+    // Another interest may still be owed the event that the cursor names.
+    let owes_event = |at| owed(at, read.after, read.after_event.map(|_| true));
+    let owes = |at, key: &[u8; 32], interest| owed(at, read.after, read.after_event.map(|after| {
+        (key.as_slice(), interest) > (after.event_key.as_ref(), after.interest)
+    }));
     let incomplete = || Reason::IncompleteHistory(proto::Empty {});
     let mut groups = BTreeMap::<u64, Vec<SharedChange>>::new();
     let writer_receipt = |at, event_key: [u8; 32], admission: Option<&rtdb_format::event::EventAdmission>| -> Outcome<proto::ChangeWriterReceipt> {
@@ -199,8 +204,8 @@ async fn project_change_window<A>(
         let mut defaults = memory.projection().map_err(|error| crate::protocol::lifecycle::refusal(&error))?;
         let def = &tables[name];
         for touch in touches {
-            if touch.at < read.after || (touch.at == read.after && read.after_event.is_none())
-                || !within_scan(touch.at, touch.event_key) || touch.withheld || (!touch.visible && touch.before.is_empty())
+            if !owes_event(touch.at) || !within_scan(touch.at, touch.event_key) || touch.withheld
+                || (!touch.visible && touch.before.is_empty())
             {
                 continue;
             }
@@ -248,11 +253,7 @@ async fn project_change_window<A>(
             let mut shared = None;
             for (interest, selection, read_as) in selected.into_iter().chain(ordinary) {
                 if read_as != scope { continue; }
-                if touch.at == read.after && read.after_event.is_some_and(|after| {
-                    (touch.event_key.as_slice(), interest) <= (after.event_key.as_ref(), after.interest)
-                }) {
-                    continue;
-                }
+                if !owes(touch.at, &touch.event_key, interest) { continue; }
                 let time = times.get(&touch.at).ok_or_else(incomplete)?;
                 let selected = match &change {
                     HostedChange::Row(row) => {
@@ -281,19 +282,11 @@ async fn project_change_window<A>(
         for marker in markers {
             let at = marker.position.at.0;
             let key = marker.position.key;
-            if marker.table != name.table_ref() || !within_scan(at, key) || at < read.after
-                || (at == read.after && read.after_event.is_none())
-            {
-                continue;
-            }
+            if marker.table != name.table_ref() || !within_scan(at, key) || !owes_event(at) { continue; }
             let selected = keyed.map(|(id, _)| (id, scope));
             let ordinary = keyed.is_none().then(|| read.interests.reading_markers(name)).into_iter().flatten();
             for (interest, read_as) in selected.into_iter().chain(ordinary) {
-                if read_as != scope || (at == read.after && read.after_event.is_some_and(|after| {
-                    (key.as_slice(), interest) <= (after.event_key.as_ref(), after.interest)
-                })) {
-                    continue;
-                }
+                if read_as != scope || !owes(at, &key, interest) { continue; }
                 groups.entry(at).or_default().push(InterestChange {
                     transition: None, interest, change: HostedChange::ErasedAddress { table: name.clone() },
                     writer_receipt: Some(writer_receipt(at, key, None)?),

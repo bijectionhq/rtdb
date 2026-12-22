@@ -2454,6 +2454,21 @@ The premises come from these places:
 
 Read off the code: the rows of a page are put in the wire order without change, and a section page's position is the end of its last row.
 
+The same statement holds for a feed.
+Its order is the version, then the receipt and the interest, and a cursor names a whole version or one delivery in it.
+`a_page_of_a_shorter_log` lets each page read the log at its own head.
+Verus `feed_delivery` proves that some page gives each delivery (`some_page_gives_each_delivery`), that no two do (`no_two_pages_give_a_delivery`) and that pages are in order (`pages_are_in_order`).
+One production rule, `rtdb_typed::changes::owed`, decides this for the scan of a history, for the page builder and for the check of each reply before it leaves the node.
+A resumed page reads its cursor's receipt again, for the interests that have not had it, so `examined` lets it reach one more.
+
+A feed that cannot go on says where to start again:
+
+- `Expired` names the retained floor when the cursor lies below it, or the head when an erase ended the reader's feed.
+- `Restored` names the cap and the marker of a restore. `restore_step` ends each page at the next cap, so no page holds a version that a restore undid (`a_page_holds_no_undone_version`), and a cursor at or inside the interval gets no page (`an_undone_cursor_reads_no_page`).
+- A cursor past the applied head, or a history with a missing part, is refused without a new start. Neither is an empty page.
+
+Read off the code: a signed route, a slot or a row history lists each receipt of its versions, and the page's end is no later than the end of any of its scans (`frontier`).
+
 ## The keeper range owner's word
 
 A follower of the pool feed learns of an advance from the owner of a key range, `OwnerStream::read_page` in Logkeeper's `keeper/src/advances/owner.rs`.

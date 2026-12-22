@@ -1,0 +1,115 @@
+{
+  "summary": "Which part of the change order one page of a feed answers. `owed` decides whether a delivery lies after a cursor, for the scan, the page builder and the check of each reply. Over any chain of cursors some page gives each delivery, no two pages give one, and pages are in order (RTDB Read.WholeAnswer `Reads`). `examined` lets a page that resumes inside a commit reach a new receipt. `restore_step` ends a page at the next restore, so a page holds no version a restore undid, and a cursor on one reads the marker instead of a page.",
+  "caller_sources": [
+    "rust/crates/typed/src/changes.rs",
+    "rust/crates/adapter-server/src/protocol/pages.rs",
+    "rust/crates/adapter-server/src/protocol/fields.rs",
+    "rust/crates/database/src/feeds/adapter_changes.rs",
+    "rust/crates/fold-persisted/src/history/restore.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::delivery::owed": "rust/crates/typed/src/changes/delivery.rs",
+    "proof::delivery::examined": "rust/crates/typed/src/changes/delivery.rs",
+    "proof::delivery::restore_step": "rust/crates/typed/src/changes/delivery.rs",
+    "proof::laws::some_page_gives_each_delivery": "verification/verus/feed_delivery/laws.rs",
+    "proof::laws::no_two_pages_give_a_delivery": "verification/verus/feed_delivery/laws.rs",
+    "proof::laws::pages_are_in_order": "verification/verus/feed_delivery/laws.rs",
+    "proof::laws::production_decides_the_order": "verification/verus/feed_delivery/laws.rs",
+    "proof::laws::a_resumed_page_advances": "verification/verus/feed_delivery/laws.rs",
+    "proof::laws::a_page_holds_no_undone_version": "verification/verus/feed_delivery/laws.rs",
+    "proof::laws::a_lower_end_stays_clear": "verification/verus/feed_delivery/laws.rs",
+    "proof::laws::an_undone_cursor_reads_no_page": "verification/verus/feed_delivery/laws.rs"
+  },
+  "controls": {
+    "the_cursor_is_given_again": {
+      "defect": "A page that resumes after a whole commit gives the commit again.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "find": "        _ => at > after,",
+          "replace": "        _ => at >= after,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "function": "owed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_rest_of_a_commit_is_skipped": {
+      "defect": "A page that resumes inside a commit skips the deliveries left in it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "find": "        Some(true) => at >= after,",
+          "replace": "        Some(true) => at > after,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "function": "owed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_resumed_page_reads_one_receipt": {
+      "defect": "A page of one receipt that resumes inside a commit reads only the receipt it has given, so the feed never advances.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "find": "if resumes && limit < usize::MAX { limit + 1 } else { limit }",
+          "replace": "limit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "function": "examined",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_passes_a_restore": {
+      "defect": "A page reads past a restore's cap and gives versions the restore undid.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "find": "        RestoreStep::Through(cap)",
+          "replace": "        RestoreStep::Through(through)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "function": "restore_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cursor_at_the_cap_reads_on": {
+      "defect": "A cursor at a restore's cap reads a page of undone versions instead of the marker.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "find": "cap == after && after < marker {",
+          "replace": "false {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "function": "restore_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

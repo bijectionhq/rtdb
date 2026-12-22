@@ -111,7 +111,7 @@ impl AdapterChangesRequest {
     }
 
     fn retains_event(&self, at: u64, receipt: [u8; 32]) -> bool {
-        at > self.after || (at == self.after && self.after_event.is_some_and(|after| receipt >= after))
+        rtdb_typed::changes::owed(at, self.after, self.after_event.map(|after| receipt >= after))
     }
 
     fn scan_after(&self, after: WriterChangeCursor) -> Bound<(Version, [u8; 32])> {
@@ -194,7 +194,7 @@ pub async fn read_keyed_lane_owner_page<Fut: Future<Output = Result<Timestamp>> 
     let windows = lane.windows().map(|(range, after)| (range, request.scan_after(after)));
     let candidates = index.keyed_lane_row_addresses(&request.table, place, key, windows, certified);
     let maximum = rtdb_typed::changes::ChangeLimits::default().event_limit();
-    let limit = request.scan_events.unwrap_or(maximum).clamp(1, maximum);
+    let limit = rtdb_typed::changes::examined(request.scan_events.unwrap_or(maximum).min(maximum), request.after_event.is_some());
     let mut receipt_memory = budget.projection()?;
     let mut receipts = Vec::new();
     let mut through = certified;
@@ -2127,6 +2127,11 @@ mod tests {
             |_, _| Ok(Some(Access::default())), &time_at, &head.fold().meta).await.unwrap();
         assert_eq!(page.through, WriterChangeCursor::event(Version(1), [1; 32]));
         assert_eq!(page.markers.iter().map(|marker| marker.position.at).collect::<Vec<_>>(), [Version(1)]);
+        // The same stream goes on from the page's receipt before the lane's own cursor moves.
+        let resumed = AdapterChangesRequest { after: 1, after_event: Some([1; 32]), ..request.clone() };
+        let next = read_keyed_lane_owner_page(&head, &storage, &resumed, &mut budget, window(), place, &KeySelector::RowId, &lane,
+            |_, _| Ok(Some(Access::default())), &time_at, &head.fold().meta).await.unwrap();
+        assert_eq!(next.through, WriterChangeCursor::commit(Version(3)));
         let progress = progress.advance(layout, &lane, page.through, Version(4)).unwrap();
         let lane = progress.lane(layout, 0).unwrap();
         let page = read_keyed_lane_owner_page(&head, &storage, &request, &mut budget, window(), place, &KeySelector::RowId, &lane,

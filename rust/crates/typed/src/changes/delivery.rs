@@ -1,0 +1,82 @@
+//! Which part of the change order one feed page answers.
+//!
+//! A cursor is a commit, or one delivery inside it: a receipt and the interest it was delivered to. A page answers what
+//! lies after its cursor, up to the cursor it returns (`RTDB.Read.WholeAnswer`).
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// A delivery at `at` lies after the cursor. `past` says how it compares with the delivery the cursor names, if any.
+pub open spec fn is_owed(at: u64, after: u64, past: Option<bool>) -> bool {
+    at > after || (at == after && past == Some(true))
+}
+
+/// The page end leaves the restore for a later page: neither the cursor nor a version of the page is one it undid.
+pub open spec fn stays_clear(after: u64, through: u64, cap: u64, marker: u64) -> bool {
+    &&& !(cap <= after < marker)
+    &&& after < cap ==> through <= cap
+}
+
+} // verus!
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == is_owed(at, after, past)))]
+pub fn owed(at: u64, after: u64, past: Option<bool>) -> bool {
+    match past {
+        Some(true) => at >= after,
+        _ => at > after,
+    }
+}
+
+/// The receipts a page examines to deliver up to `limit`. A page that resumes inside a commit reads its cursor's receipt
+/// again, for the interests that have not had it, and needs another one to advance.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        limit <= out <= limit + 2,
+        out >= 1,
+        resumes ==> out >= 2,
+))]
+pub fn examined(limit: usize, resumes: bool) -> usize {
+    let limit = if limit == 0 { 1 } else { limit };
+    if resumes && limit < usize::MAX { limit + 1 } else { limit }
+}
+
+/// What a restore of `[cap, marker)` asks of a page.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum RestoreStep {
+    /// The restore undid the cursor's version. The reader rebuilds from the cap.
+    Inside,
+    /// The cursor is the cap. The reader goes on after the marker.
+    AtCap,
+    /// The page may end here.
+    Through(u64),
+}
+
+/// `inside` says that the restore undid `after`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires inside == (cap < after < marker),
+    ensures
+        out is Inside == inside,
+        out is AtCap == (cap == after && after < marker),
+        out matches RestoreStep::Through(end) ==> {
+            &&& stays_clear(after, end, cap, marker)
+            &&& end <= through
+            &&& after < through ==> after < end
+        },
+))]
+pub fn restore_step(after: u64, through: u64, cap: u64, marker: u64, inside: bool) -> RestoreStep {
+    if inside {
+        RestoreStep::Inside
+    } else if cap == after && after < marker {
+        RestoreStep::AtCap
+    } else if cap > after && cap < through {
+        RestoreStep::Through(cap)
+    } else {
+        RestoreStep::Through(through)
+    }
+}

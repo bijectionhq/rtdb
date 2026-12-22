@@ -202,6 +202,38 @@ theorem each_row_exactly_once {whole : List R} {before : R → R → Prop} {page
   exact ⟨sorted, once, fun r member => inside.subset member,
     fun r member kept => a_kept_row_is_given reads member rfl rfl kept⟩
 
+/-! ### A feed
+
+The changes a reader is owed are a list too, by version and then by delivery, and it only grows at its end. So the pages
+of a feed are pages of one cursor over the log its last page read. A feed ends in a refusal that names where to start
+again: the retained floor, or the restore that undid the cursor's version. What it gave until then is a prefix. -/
+
+/-- A page read when the log was shorter is the same page of the longer log, because the changes that came later lie
+after its stop. -/
+theorem a_page_of_a_shorter_log {log later : List R} {start stop gone : R → Bool}
+    (above : ∀ r, r ∈ later → stop r = false) :
+    (log.filter fun r => (!start r && stop r) && !gone r) =
+      (log ++ later).filter fun r => (!start r && stop r) && !gone r := by
+  have nothing : (later.filter fun r => (!start r && stop r) && !gone r) = [] :=
+    filter_none fun r member => by simp [above r member]
+  rw [List.filter_append, nothing, List.append_nil]
+
+theorem divides_unreached {stop : R → Bool} :
+    ∀ {l : List R}, (∀ r, r ∈ l → stop r = false) → Divides l stop
+  | [], _ => List.Pairwise.nil
+  | _ :: _, unreached => List.pairwise_cons.mpr
+      ⟨fun r member held => by
+        rw [unreached r (List.mem_cons_of_mem _ member)] at held
+        exact Bool.noConfusion held,
+       divides_unreached fun r member => unreached r (List.mem_cons_of_mem _ member)⟩
+
+/-- The stop of a page over a shorter log divides the longer one. -/
+theorem a_stop_divides_a_longer_log {log later : List R} {stop : R → Bool}
+    (divides : Divides log stop) (above : ∀ r, r ∈ later → stop r = false) : Divides (log ++ later) stop :=
+  List.pairwise_append.mpr ⟨divides, divides_unreached above, fun _ _ r member held => by
+    rw [above r member] at held
+    exact Bool.noConfusion held⟩
+
 end Pages
 
 section Nodes

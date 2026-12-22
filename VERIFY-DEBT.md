@@ -3164,3 +3164,6 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(cell,deploy)!: a deployment whose keepers' `quietMs` is above 29849 is refused, because a declared loss waits the window twice inside its 120 s call. Nothing was compiled, proved or run.
   Owes the build and tests of `rtdb-cell` and `rtdb-deploy` (new: `two_loss_waits_take_at_most_half_of_a_call`, `a_quiet_window_leaves_a_declared_loss_room_to_answer`), Verus `seat_ownership` (1 new control), link `--area seat_ownership` (1 new control), the Lean build of `RTDB.System.Multi.Succession`, and the Terraform tests of `rtdb-cell`.
   The law does not bound the fences, the birth and the head write, which have the other half of the call.
+- fix(feeds): a keyed page of one event that resumes inside a commit reaches the next receipt, and one rule (`rtdb_typed::changes::owed`) decides what lies after a feed cursor. Nothing was compiled, proved or run.
+  Owes Verus `feed_delivery` (new area, 5 controls), Verus `restore_spans` (a caller of `UndoneSpan::contains` changed), the Lean build of `RTDB.Read.WholeAnswer`, the shell gate `change-feed` with its mutants, and the census.
+  Owes the tests of `rtdb-typed`, `rtdb-database` (extended: `a_hosted_lane_bounds_pages_by_matching_receipts_and_resumes_after_its_own_cursor`), `rtdb-fold-persisted` and `rtdb-adapter-server`.

@@ -19,6 +19,8 @@ mod erase_notice;
 pub use erase_notice::{EraseNotice, ErasedRow, erase_notice};
 mod declared_key;
 pub use declared_key::DeclaredReactionKey;
+mod delivery;
+pub use delivery::{examined, owed};
 pub mod events;
 pub mod lanes;
 
@@ -203,9 +205,12 @@ pub fn feed_window<T>(
     let mut at_cap = None;
     for restore in newest_first {
         let (cap, marker) = positions(&restore);
-        if (rtdb_history::basis::UndoneSpan { cap, marker }).contains(after) { return FeedWindow::Restored(restore); }
-        if cap == after && after < marker && at_cap.is_none() { at_cap = Some(restore); }
-        if cap > after { upper = upper.min(cap); }
+        let inside = rtdb_history::basis::UndoneSpan { cap, marker }.contains(after);
+        match delivery::restore_step(after, upper, cap, marker, inside) {
+            delivery::RestoreStep::Inside => return FeedWindow::Restored(restore),
+            delivery::RestoreStep::AtCap => { at_cap.get_or_insert(restore); }
+            delivery::RestoreStep::Through(end) => upper = end,
+        }
     }
     at_cap.map_or(FeedWindow::Through(upper), FeedWindow::Restored)
 }
