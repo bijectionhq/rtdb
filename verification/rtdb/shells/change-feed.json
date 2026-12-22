@@ -349,7 +349,7 @@
         "rust/crates/database/src/feeds/adapter_changes.rs"
       ],
       "require": {
-        "a local slot requires its original table visibility and an absent image": "(?s)if cells\\.is_none\\(\\) && admits_local_marker\\(head, commit, request\\).*?slot\\.table != request\\.table \\|\\| !request\\.retains_event\\(at\\.0, slot\\.writer_receipt\\).*?touches\\.binary_search_by_key\\(&\\(at\\.0, slot\\.writer_receipt\\).*?let basis = Basis::new\\(commit\\.database\\(\\), commit\\.version\\(\\)\\.0\\);\\s*head\\.definition\\(&request\\.table, basis\\).*?!definition\\.dropped && admits_reader\\(&request\\.scope"
+        "a local slot requires its original table visibility and an absent image": "(?s)if cells\\.is_none\\(\\) && admits_local_marker\\(head, commit, request\\).*?slot\\.table != request\\.table \\|\\| !request\\.retains_event\\(at\\.0, slot\\.writer_receipt\\).*?touches\\.binary_search_by_key\\(&\\(at\\.0, slot\\.writer_receipt\\).*?let basis = Basis::new\\(head\\.cut\\(\\)\\.basis\\.database_id\\(\\), commit\\.version\\(\\)\\.0\\);\\s*head\\.definition\\(&request\\.table, basis\\).*?!definition\\.dropped && admits_reader\\(&request\\.scope"
       }
     },
     {

@@ -9,6 +9,9 @@ mod coverage;
 #[path = "../../../rust/crates/typed/src/changes/scoped_number.rs"]
 mod scoped_number;
 
+#[path = "../../../rust/crates/fold-persisted/src/history/signed_line.rs"]
+mod signed_line;
+
 #[path = "../../../rust/crates/value/src/coord/line.rs"]
 mod line;
 pub mod coord {

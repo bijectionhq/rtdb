@@ -24,6 +24,15 @@ Every push to `main` is preceded by a manual `dev/check-static.sh` run.
   Every one of them runs inside the crate sweep in §6 or the gates in §4.
 - 710 entries carried no runnable check; the standing ones are in §1, §3, §7, §8 and §9, and the rest were historical notes (landing records, review summaries, superseded rulings).
 
+## Run first
+
+- [ ] **A regional replacement of a source with signed row addresses opens.** Before `fix(history, database)!: a line says from which version its row addresses are signed`, `imported_birth` kept addresses that name the source, and the opening of the image refused them, so a lost region could not come back. Nothing below was compiled or run.
+  `cargo test --locked -p rtdb-writer pipeline::fork::import` (new: `a_replacement_opens_with_the_addresses_its_source_signed`; every other test there opens a replacement of a source that signs, `a_replacement_reopens_from_its_first_root_over_its_whole_log` first).
+  `cargo test --locked -p rtdb-fold-persisted history` (new: `a_checkpoint_says_from_which_version_its_line_is_signed`, `a_line_is_signed_from_the_first_commit_after_its_schema_is_admitted`, `a_fork_is_signed_from_the_commit_after_the_cut_it_inherits`, `a_filtered_fork_is_signed_from_the_first_commit_of_its_own_log`, `a_replacement_keeps_what_its_source_signed_under_the_sources_id`, `a_replacement_of_a_fork_is_signed_from_where_the_fork_was`, `a_restore_in_place_drops_undone_addresses_and_keeps_where_the_line_is_signed_from`).
+  `cargo test --locked -p rtdb-database adapter_changes` (new: `a_keyed_page_from_before_the_signed_line_is_refused_and_the_ordinary_feed_reads_every_row`).
+  Verus `feed_delivery` (new source `signed_line.rs`, 5 laws, 6 controls), the shell gate `row-addresses` with its 9 new mutants, the census, and the builds of `rtdb-tx`, `rtdb-adapter-server` and `rtdb-host`.
+  The checkpoint format changed: `rtdb.fold.RowAddressHistory` gains `signed_from = 2` and `continued = 3`. Its schema id in `placed-only-descriptors-frozen.json` (`open_schema_ids`) and `tools/crate-graph/persisted-names.json` are not regenerated. A checkpoint written before the change does not open.
+
 ## 1. Release blockers
 
 - [ ] **EQUIV-RECOVER (security, with the owner)** [L127] [L131] [L344].

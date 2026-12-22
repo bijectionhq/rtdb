@@ -95,6 +95,78 @@
       "forbid": {
         "no row key or label in RowAddresses (proto)": "\\b(row_key|label)\\s*=\\s*\\d"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/feeds/adapter_changes.rs"
+      ],
+      "require": {
+        "a keyed page is refused from before the first signed version": "if\\s*!index\\.addresses_cover\\(first\\)\\s*\\{\\s*return\\s*Err\\(Anomaly::from_code\\(crate::errors::CHANGES_UNSIGNED,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/feeds/adapter_changes.rs"
+      ],
+      "require": {
+        "a marker is judged under the id of the head that holds it": "let\\s*basis\\s*=\\s*Basis::new\\(head\\.cut\\(\\)\\.basis\\.database_id\\(\\),\\s*commit\\.version\\(\\)\\.0\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/read_progress.rs"
+      ],
+      "require": {
+        "a window from before the first signed version is judged from the rows": "\\|\\|\\s*!head\\.meta\\.index\\(\\)\\.addresses_cover\\(rtdb_value::coord::Version\\(after\\.saturating_add\\(1\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history.rs"
+      ],
+      "require": {
+        "an admission starts the signed line after the head and the inherited cut": "if\\s*!signs\\s*\\&\\&\\s*self\\.admits_row_addresses\\(\\)\\s*\\{\\s*self\\.row_addresses\\s*=\\s*RowAddressHistory::begun\\(head,\\s*self\\.inherited_version\\(\\)\\)\\?;\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history.rs"
+      ],
+      "require": {
+        "every opened head checks where its line is signed from": "self\\.row_addresses\\.validate\\(self\\.cut\\.basis,\\s*inherited,\\s*Version\\(floor\\),\\s*placement,\\s*self\\.admits_row_addresses\\(\\)\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history.rs"
+      ],
+      "require": {
+        "no fork opens signed from a version it inherits": "if\\s*index\\.addresses_signed_from\\(\\)\\.is_some_and\\(\\|from\\|\\s*from\\.0\\s*<=\\s*born\\)\\s*\\{\\s*return\\s*Err\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/fork_child.rs"
+      ],
+      "require": {
+        "a fork is signed from after the cut it inherits": "row_addresses:\\s*row_addresses\\.born\\(Version\\(census_cutoff\\)\\)\\?,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/fork_child.rs"
+      ],
+      "require": {
+        "a replacement keeps the id each address was signed under": "row_addresses\\.continued_after\\(self\\.index\\.cut\\.basis\\.database_id\\(\\),\\s*self\\.index\\.cut\\.basis\\.version\\(\\)\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/meta/fold_meta.rs"
+      ],
+      "require": {
+        "a filtered fork is signed from the first commit of its own log": "index\\.row_addresses\\s*=\\s*index\\.row_addresses\\.born\\(index\\.cut\\.basis\\.version\\(\\)\\)\\.unwrap_or_default\\(\\);"
+      }
     }
   ]
 }

@@ -67,6 +67,10 @@ pub const UNAVAILABLE: Code = Code::new(
     Kind::Unavailable(UnavailableKind::Unavailable),
 );
 
+/// A keyed page would start at a version whose commit signed no row addresses: one below the cut a fork inherits, or from
+/// before the schema was admitted. No later version adds them, so the reader starts again from a new read.
+pub const CHANGES_UNSIGNED: Code = Code::new("rtdb/changes-unsigned", Kind::NotFound(NotFoundKind::IncompleteHistory));
+
 /// A family read could not obtain the current cut of a member.
 pub fn incomplete_family_member(message: &'static str) -> Anomaly {
     Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, message)

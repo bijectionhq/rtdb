@@ -64,6 +64,8 @@ impl DbHead {
     /// them ([`Self::materialized_through`]) from the fold it records once every file is rewritten.
     /// It drops the source's staged publications, as a fork's birth does. Their pages are in no image, and a publication
     /// belongs to the database it was staged in. One the source published at or below the cut keeps its receipt, a row.
+    /// The signed row addresses keep the id of the database whose log signed them. No frame of `database` vouches for
+    /// them: the certified image does, and the birth record names the root that holds them.
     pub fn imported_birth(&self, database: [u8; 16], predecessor: [u8; 16]) -> Result<Self> {
         let mut next = self.rebase_fork_birth(database)?;
         // A field that names an object is dropped here, or the image ships the object. A new field takes a side here.
@@ -78,7 +80,7 @@ impl DbHead {
             grouped_expiry_carries: _, // kept: summaries of rows that are gone
             total_clearance: _, // kept: derived from the sections above
             text_epochs: _, // kept: the corpus is the same
-            row_addresses: _, // kept: versions go on in the source's line
+            row_addresses, // kept: versions go on in the source's line, and each record names the database that signed it
             staging, // dropped: it names pages no image ships
             catalog: _, // kept: it names the source's root by digest, which nothing opens
             generation_floors: _, // kept
@@ -101,6 +103,7 @@ impl DbHead {
             caps: std::mem::take(&mut lineage.caps),
             ..Lineage::genesis(database)
         };
+        row_addresses.continued_after(self.index.cut.basis.database_id(), self.index.cut.basis.version())?;
         retention.scoped = Map::new();
         *staging = super::StagingRoot::EMPTY;
         Ok(next)
@@ -209,7 +212,7 @@ impl DbHead {
             },
             admitted, // (1)
             text_epochs: _, // (2): a fork can cap or filter the corpus
-            row_addresses: _, // (2): positions are receipts of the parent's feed
+            row_addresses, // (2): positions are receipts of the parent's feed; the child signs after the cut it inherits
             staging: _, // (2): pending publications belong to the parent
             erasure, // (2): the parent's erases before the fork are absent except for payload-free kept counts
             grouped_expiry_carries, // (2): the parent's payload-free summaries through the fork cut
@@ -318,6 +321,7 @@ impl DbHead {
             live,
             structural_epochs: super::StructuralEpochHistory::inherited(structural_epochs.head().advanced_all()),
             cold_index: cold_index.clone(),
+            row_addresses: row_addresses.born(Version(census_cutoff))?,
             instant_series: {
                 let inherited = instant_series.through(selected.basis.version())?;
                 match valid_time {
@@ -498,6 +502,124 @@ mod tests {
             position: 14, time: Timestamp(1_400), aggregate: restored.census_fold().aggregate().clone(),
         });
         assert_eq!(undone(&filtered), Vec::<u64>::new());
+        Ok(())
+    }
+
+    /// The next transaction of `meta`, which signs one row address.
+    fn signed(meta: &DbHead, at: u64) -> Result<DbHead> {
+        use crate::sections::{RowAddresses, RowSlot};
+
+        let database = meta.head().basis.database_id();
+        let mut next = meta.advance(Cut { basis: Basis::new(database, at), system_time: Timestamp(100 * at as i64) })?;
+        next.record_row_addresses(RowAddresses::from_local_slots(database, Version(at), vec![
+            RowSlot { table: TableRef::new("public", "docs"), writer_receipt: [at as u8; 32] },
+        ])?)?;
+        Ok(next)
+    }
+
+    /// From which version `meta` is signed and who signed each commit it holds, after its checkpoint was opened again.
+    fn signatures(meta: &DbHead) -> Result<(Option<u64>, Vec<([u8; 16], u64)>)> {
+        let reopened = DbHead::restore(&meta.snapshots()?, &crate::catalog::roots::base_inventory())?;
+        let index = reopened.index();
+        assert_eq!(index.addresses_signed_from(), meta.index().addresses_signed_from());
+        let held = index.row_addresses(Version(0)..=Version(u64::MAX));
+        Ok((index.addresses_signed_from().map(|from| from.0), held.map(|commit| (commit.database(), commit.version().0)).collect()))
+    }
+
+    #[test]
+    fn a_line_is_signed_from_the_first_commit_after_its_schema_is_admitted() -> Result<()> {
+        let inventory = crate::catalog::roots::base_inventory();
+        let admission = rtdb_history::admission::AdmittedSchemas::default().admissions(&inventory)?.unwrap();
+        assert_eq!(signatures(&DbHead::genesis(PARENT))?, (None, vec![]));
+        assert_eq!(signatures(&DbHead::genesis(PARENT).admit_schemas(admission.clone(), &inventory)?)?, (Some(1), vec![]));
+
+        let late = parent()?;
+        assert_eq!(signatures(&late)?, (Some(3), vec![]), "versions 1 and 2 were committed before the admission");
+        assert!(!late.index().addresses_cover(Version(2)) && late.index().addresses_cover(Version(3)));
+        let again = signed(&late, 4)?.admit_schemas(admission, &inventory)?;
+        assert_eq!(signatures(&again)?, (Some(3), vec![(PARENT, 4)]), "a repeated admission moves nothing");
+        Ok(())
+    }
+
+    #[test]
+    fn a_fork_is_signed_from_the_commit_after_the_cut_it_inherits() -> Result<()> {
+        const GRANDCHILD: [u8; 16] = [4; 16];
+        let parent = signed(&parent()?, 4)?;
+        let child = DbHead::fork_child(&parent, PARENT, CHILD, 4, None, lineage(4), HeadLimits::default())?;
+        assert_eq!(signatures(&child)?, (Some(5), vec![]), "it holds none of what its parent signed");
+        assert!(!child.index().addresses_cover(Version(4)), "so it cannot list the changes it inherits");
+        let earlier = DbHead::fork_child(&parent, PARENT, CHILD, 4, Some(timed(3, 300)), lineage(4), HeadLimits::default())?;
+        assert_eq!(signatures(&earlier)?, (Some(4), vec![]));
+
+        let child = signed(&child, 6)?;
+        assert_eq!(signatures(&child)?, (Some(5), vec![(CHILD, 6)]));
+        let grandchild = DbHead::fork_child(&child, CHILD, GRANDCHILD, 6, None, lineage(6), HeadLimits::default())?;
+        assert_eq!(signatures(&grandchild)?, (Some(7), vec![]));
+
+        let mut inherited = child;
+        inherited.index_mut().row_addresses = crate::history::RowAddressHistory::begun(Version(3), Version(0))?;
+        let error = DbHead::restore(&inherited.snapshots()?, &crate::catalog::roots::base_inventory()).unwrap_err();
+        assert_eq!(error.code, crate::errors::INVALID_FOLD, "no fork is signed from a version it inherits");
+        Ok(())
+    }
+
+    #[test]
+    fn a_filtered_fork_is_signed_from_the_first_commit_of_its_own_log() -> Result<()> {
+        let parent = signed(&parent()?, 14)?;
+        let root = BirthRoot { version: Version(14), time: Timestamp(1_400) };
+        let whole = DbHead::fork_child_at_root(&parent, PARENT, CHILD, Lsn(3), root, None, None, lineage(3), HeadLimits::default())?;
+        assert_eq!(whole.index().addresses_signed_from(), Some(Version(15)));
+        let filtered = whole.with_filtered_birth_census(crate::census::FilteredBirthCensus {
+            position: 14, time: Timestamp(1_400), aggregate: parent.census_fold().aggregate().clone(),
+        });
+        assert_eq!(filtered.index().addresses_signed_from(), Some(Version(4)), "its line goes on from position 3");
+        Ok(())
+    }
+
+    #[test]
+    fn a_replacement_keeps_what_its_source_signed_under_the_sources_id() -> Result<()> {
+        const REPLACEMENT: [u8; 16] = [3; 16];
+        const NEXT: [u8; 16] = [5; 16];
+        let source = signed(&signed(&parent()?, 4)?, 5)?;
+        let replacement = source.imported_birth(REPLACEMENT, PARENT)?.materialized_through(5);
+        assert_eq!(signatures(&replacement)?, (Some(3), vec![(PARENT, 4), (PARENT, 5)]));
+
+        let unwritten = replacement.imported_birth(NEXT, REPLACEMENT)?.sharing_imported(&[REPLACEMENT], Version(5));
+        assert_eq!(signatures(&signed(&unwritten, 6)?)?, (Some(3), vec![(PARENT, 4), (PARENT, 5), (NEXT, 6)]),
+            "a replacement lost before its first commit signed nothing");
+
+        let written = signed(&replacement, 6)?;
+        let next = written.imported_birth(NEXT, REPLACEMENT)?.materialized_through(6);
+        assert_eq!(signatures(&next)?, (Some(3), vec![(PARENT, 4), (PARENT, 5), (REPLACEMENT, 6)]));
+
+        let fork = DbHead::fork_child(&written, REPLACEMENT, CHILD, 6, None, lineage(6), HeadLimits::default())?;
+        assert_eq!(signatures(&fork)?, (Some(7), vec![]), "a fork of a replacement starts as any fork");
+        Ok(())
+    }
+
+    /// A replacement names no ancestor, so only the start tells that it holds no address below the fork of its source.
+    #[test]
+    fn a_replacement_of_a_fork_is_signed_from_where_the_fork_was() -> Result<()> {
+        let parent = signed(&parent()?, 4)?;
+        let child = signed(&DbHead::fork_child(&parent, PARENT, CHILD, 4, None, lineage(4), HeadLimits::default())?, 6)?;
+        let replacement = child.imported_birth([3; 16], CHILD)?.materialized_through(6);
+        assert!(replacement.ancestors().is_empty());
+        assert_eq!(signatures(&replacement)?, (Some(5), vec![(CHILD, 6)]));
+        assert!(!replacement.index().addresses_cover(Version(4)));
+        Ok(())
+    }
+
+    #[test]
+    fn a_restore_in_place_drops_undone_addresses_and_keeps_where_the_line_is_signed_from() -> Result<()> {
+        use crate::history::RestoreRecord;
+
+        let source = signed(&signed(&parent()?, 4)?, 5)?;
+        let restored = source.restored(RestoreRecord {
+            position: 4, cap: Timestamp(400), marker_commit: Some(Timestamp(600)), at: 6, through: 5, root: [9; 32],
+            kept: None, scope_change: None, previous_marker: None,
+        })?;
+        assert_eq!(signatures(&restored)?, (Some(3), vec![(PARENT, 4)]));
+        assert_eq!(signatures(&signed(&restored, 7)?)?, (Some(3), vec![(PARENT, 4), (PARENT, 7)]));
         Ok(())
     }
 

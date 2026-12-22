@@ -1497,6 +1497,24 @@ class HistoryShellTests(ShellCase):
              ("if slots.is_empty() ||", "if version.0 == 0 ||")),
             ("a replay claims the address section as the transaction's own",
              "| <rtdb_fold_persisted::sections::RowAddresses as rtdb_value::schema::Schema>::NAME => {", ("=> {",)),
+            ("a marker is judged under the id of the head that holds it",
+             "head.cut().basis.database_id(), commit.version().0", ("commit.database(), commit.version().0",)),
+            ("a keyed page is refused from before the first signed version",
+             "if !index.addresses_cover(first) {", ("if false {",)),
+            ("a window from before the first signed version is judged from the rows",
+             "|| !head.meta.index().addresses_cover(rtdb_value::coord::Version(after.saturating_add(1)))", ("|| !head.meta.index().addresses_cover(rtdb_value::coord::Version(u64::MAX))",)),
+            ("an admission starts the signed line after the head and the inherited cut",
+             "RowAddressHistory::begun(head, self.inherited_version())?", ("RowAddressHistory::begun(Version(0), Version(0))?",)),
+            ("every opened head checks where its line is signed from",
+             "placement, self.admits_row_addresses())?;", ("placement, self.row_addresses.signed_from().is_some())?;",)),
+            ("no fork opens signed from a version it inherits",
+             "is_some_and(|from| from.0 <= born)", ("is_some_and(|from| from.0 < born)",)),
+            ("a fork is signed from after the cut it inherits",
+             "row_addresses.born(Version(census_cutoff))?", ("row_addresses.clone()",)),
+            ("a replacement keeps the id each address was signed under",
+             "row_addresses.continued_after(self.index.cut.basis.database_id(), self.index.cut.basis.version())?;\n", ("",)),
+            ("a filtered fork is signed from the first commit of its own log",
+             "index.row_addresses = index.row_addresses.born(index.cut.basis.version()).unwrap_or_default();\n", ("",)),
             ("the key and the label fields stay reserved, never reused (SHARD-v2 R61)",
              "reserved 3, 7;", ("reserved 3;",)),
         ):
@@ -3234,7 +3252,7 @@ class HistoryShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "applying per-family schema admission invokes AdmittedSchemas apply",
-            "next.index_mut().admitted = self.index.admitted.apply(admission, inventory)?;",
+            "next.index_mut().admit_schemas(admission, inventory, self.index.cut.basis.version())?;",
             ("",),
         )
         self.check_rejected_replacements(

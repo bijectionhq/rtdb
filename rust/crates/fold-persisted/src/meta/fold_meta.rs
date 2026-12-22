@@ -427,9 +427,12 @@ impl DbHead {
     }
 
     /// Marks this fold a filtered birth. It carries none of its parent's receipts, and its line is numbered from its own
-    /// log, so it inherits no undone interval.
+    /// log, so it inherits no undone interval, and its writer signs every version after the cut it is born at.
     pub fn with_filtered_birth_census(mut self, census: crate::census::FilteredBirthCensus) -> Self {
-        self.index_mut().lineage.inherited_undone.clear();
+        let index = self.index_mut();
+        index.lineage.inherited_undone.clear();
+        // A line with no version left to sign keeps no start, which the opening of its root refuses.
+        index.row_addresses = index.row_addresses.born(index.cut.basis.version()).unwrap_or_default();
         self.census_mut().filtered_birth = Some(Arc::new(census));
         self
     }
@@ -483,7 +486,7 @@ impl DbHead {
     /// unreadable by `inventory` with [`rtdb_value::errors::BEHIND_SCHEMA`].
     pub fn admit_schemas(&self, admission: SchemaAdmitted, inventory: &SchemaInventory) -> Result<Self> {
         let mut next = self.clone();
-        next.index_mut().admitted = self.index.admitted.apply(admission, inventory)?;
+        next.index_mut().admit_schemas(admission, inventory, self.index.cut.basis.version())?;
         Ok(next)
     }
 

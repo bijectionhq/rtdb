@@ -283,15 +283,11 @@ fn series_touches<'a>(
 
 /// Whether the signed row addresses above `after` can miss a change to a row.
 pub(crate) fn activity_uncertain(head: &HeadState, after: u64) -> bool {
-    use rtdb_fold_persisted::sections::RowAddresses;
-    use rtdb_value::schema::Schema;
-
     // Erasure, placement or retained-history boundaries require the ordinary witness judgment.
     head.has_erase_above(after)
         || head.meta.restores().last().is_some_and(|restore| restore.at > after)
         || head.meta.raised_floor().is_some_and(|floor| floor.position > after)
-        || !head.meta.admitted_schemas().schemas()
-            .any(|(family, id)| family == RowAddresses::NAME && id == RowAddresses::ID)
+        || !head.meta.index().addresses_cover(rtdb_value::coord::Version(after.saturating_add(1)))
 }
 
 /// An applied touch without any row material.

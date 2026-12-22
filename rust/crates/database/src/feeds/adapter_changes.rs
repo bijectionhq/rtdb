@@ -384,6 +384,11 @@ pub(crate) async fn read_adapter_keyed_changes(
     let time = |position| batch_time_at(head, storage, current, position);
     let order = &head.fold().meta;
     let index = order.index();
+    // No lane stands before the request, so this is the first version the page can answer for.
+    let first = Version(request.after.saturating_add(u64::from(request.after_event.is_none())));
+    if !index.addresses_cover(first) {
+        return Err(Anomaly::from_code(crate::errors::CHANGES_UNSIGNED, "The row addresses are not signed from the requested cursor"));
+    }
     let place = head.fold().snapshot().lineage_keys().change_place(&request.table, place);
     let window = KeyedOwnerWindow {
         after_time,
@@ -628,8 +633,8 @@ impl Nomination {
     }
 
     /// The owner signs a keyed route with every put and delete of a typed row, so its postings name each changed row of a
-    /// place. An erase can change a row that no route in the window names, and a fork child holds none of the routes its
-    /// ancestors signed: both read the whole ranges. Where the caller pins a place's rows, only their routes count.
+    /// place. An erase can change a row that no route in the window names, and a line signs nothing below the cut a fork
+    /// inherits, nor before the schema was admitted (`activity_uncertain`): both read the whole ranges. Where the caller pins a place's rows, only their routes count.
     fn signed(
         head: &CapturedHead, order: &CapturedHead, request: &AdapterChangesRequest, through: u64, budget: &ReadBudget,
     ) -> Result<Option<Self>> {
@@ -640,7 +645,6 @@ impl Nomination {
         if head.cut().basis != order.cut().basis || meta.placed()
             || !rtdb_typed::model::typed_table(&table.schema, &table.table)
             || meta.instant_series().is_instant_series_table(table)
-            || meta.ancestors().first().is_some_and(|parent| first <= parent.forked_at)
             || crate::read_progress::activity_uncertain(head.fold(), first.saturating_sub(1))
             || RangeErasures::new(head, &order.fold().meta, table).boundaries(Iid::MIN..=Iid::MAX).any(|(_, at)| at >= first)
         {
@@ -821,7 +825,8 @@ fn collect_address_markers<'a>(
 }
 
 fn admits_local_marker(head: &IndexHead, commit: &RowAddresses, request: &AdapterChangesRequest) -> bool {
-    let basis = Basis::new(commit.database(), commit.version().0);
+    // The head's own id: a replacement holds the commits its source signed, and its definitions name the replacement.
+    let basis = Basis::new(head.cut().basis.database_id(), commit.version().0);
     head.definition(&request.table, basis).is_some_and(|definition| {
         !definition.dropped && admits_reader(&request.scope, &Access { governed: definition.visibility.is_some() })
     })
@@ -2111,6 +2116,48 @@ mod tests {
         }
     }
 
+    /// `meta` once its writer signs row addresses.
+    fn signing(meta: &rtdb_fold_persisted::history::DbHead) -> rtdb_fold_persisted::history::DbHead {
+        use rtdb_value::schema::Schema;
+        let admission = rtdb_history::admission::SchemaAdmitted::from_single(RowAddresses::NAME, RowAddresses::ID);
+        meta.admit_schemas(admission, &rtdb_fold_persisted::catalog::roots::base_inventory()).unwrap()
+    }
+
+    /// A commit that signed no address leaves no trace in the index, so a keyed page from before the signed line would look
+    /// complete. The ordinary feed reads the rows themselves instead.
+    #[tokio::test]
+    async fn a_keyed_page_from_before_the_signed_line_is_refused_and_the_ordinary_feed_reads_every_row() {
+        use rtdb_typed::changes::lanes::{LaneCount, LaneProgress, Layout};
+
+        let database = [1; 16];
+        let base = CapturedHead::empty_in_memory(database);
+        let cut = |at| rtdb_value::coord::TimedCut { basis: Basis::new(database, at), system_time: Timestamp(at as i64 * 10) };
+        let meta = signing(&base.state().meta.advance(cut(4)).unwrap()).advance(cut(5)).unwrap();
+        let head = CapturedHead::from(base.state().clone().with_meta(Arc::new(meta)));
+        let storage = DatabaseFiles::from(Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(
+            1 << 20, rtdb_effects::system::monotonic(),
+        )));
+        let request = |after| AdapterChangesRequest {
+            columns: None, table: TableRef::new("app", "jobs"), ranges: vec![rtdb_value::place::place_key_range(b"site").unwrap()],
+            after, after_event: None, pinned_rows: Default::default(), scan_events: Some(1), through: Some(5),
+            scope: ReaderScope::Unrestricted,
+        };
+        let layout = Layout { generation: Version(1), count: LaneCount::ONE };
+        let page = async |after| {
+            let lane = LaneProgress::new(WriterChangeCursor::commit(Version(after))).lane(layout, 0).unwrap();
+            read_adapter_keyed_changes(&head, &storage, &request(after), 0, b"site", &KeySelector::RowId, &lane).await
+        };
+        let refused = page(0).await.unwrap_err();
+        assert_eq!(refused.code, crate::errors::CHANGES_UNSIGNED);
+        assert_eq!(refused.kind, rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::IncompleteHistory),
+            "the reader starts again: no wait makes the page complete");
+        assert!(matches!(page(5).await.unwrap(), AdapterChanges::Touches { through: 5, .. }));
+        for (after, covered) in [(3, false), (4, true)] {
+            let budget = storage.read_budget().unwrap();
+            assert_eq!(Nomination::signed(&head, &head, &request(after), 5, &budget).unwrap().is_some(), covered, "from {after}");
+        }
+    }
+
     #[tokio::test]
     async fn a_hosted_lane_bounds_pages_by_matching_receipts_and_resumes_after_its_own_cursor() {
         use rtdb_fold_persisted::sections::RowSlot;
@@ -2123,7 +2170,7 @@ mod tests {
             basis: Basis::new(database, at), system_time: Timestamp(at as i64 * 10),
         };
         let place = Iid([5; 16]);
-        let mut meta = base.state().meta.as_ref().clone();
+        let mut meta = signing(&base.state().meta);
         for (at, row_hash) in [(1, 2), (2, 1 << 31), (3, 2)] {
             let receipt = [at as u8; 32];
             meta = meta.advance(cut(at)).unwrap();

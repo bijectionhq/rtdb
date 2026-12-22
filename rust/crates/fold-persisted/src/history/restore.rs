@@ -181,7 +181,7 @@ impl IndexHead {
             grouped_expiry_carries: _, // keep: payload-free summaries of applied erases
             total_clearance, // clear: rebuilt from the surviving Total sections
             text_epochs, // rewind
-            row_addresses, // rewind: positions in the undone interval answer no feed
+            row_addresses, // rewind: positions in the undone interval answer no feed; the line stays signed from where it was
             staging, // clear the pending publication; keep the release ledger
             catalog: _, // keep: the catalog head folds its own records
             generation_floors: _, // keep: purge frontiers are monotone

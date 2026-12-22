@@ -15,18 +15,65 @@ use crate::{
     sections::{KeyedRowAddress, RowAddresses},
 };
 
+use super::signed_line;
+
 type Position = (Version, [u8; 32]);
 type PlacePostings = Map<Iid, HashRangeIndex<Position>>;
+
+/// A database that signed the addresses through a version. A regional replacement continues its line under another id.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Continuation {
+    database: [u8; 16],
+    through: Version,
+}
 
 /// Signed addresses on this owner's version line, independent of its row images and retained log entries.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct RowAddressHistory {
+    /// The first version from which every commit signed its addresses. None before the schema is admitted.
+    signed_from: Option<Version>,
+    /// The databases this line continues, oldest first. A record keeps the id of the database whose log signed it.
+    continued: Vec<Continuation>,
     commits: Map<Version, Arc<RowAddresses>>,
     keyed: Map<TableRef, Map<KeySelector, PlacePostings>>,
 }
 
 impl RowAddressHistory {
-    pub(crate) fn is_empty(&self) -> bool { self.commits.is_empty() }
+    /// The history of a line whose writer signs every commit after `head` and after the cut at `birth` that it inherits.
+    pub(crate) fn begun(head: Version, birth: Version) -> Result<Self> {
+        let from = signed_line::begun(head.0, birth.0)
+            .ok_or_else(|| super::invalid("The version line has no version left to sign"))?;
+        Ok(Self { signed_from: Some(Version(from)), ..Self::default() })
+    }
+
+    /// What a fork inherits at `birth`: that its writer signs. The addresses are the parent's, and none is carried.
+    pub(crate) fn born(&self, birth: Version) -> Result<Self> {
+        if self.signed_from.is_some() { Self::begun(birth, Version(0)) } else { Ok(Self::default()) }
+    }
+
+    /// The same line continued by another database after `cut`, which `previous` signed until then.
+    pub(crate) fn continued_after(&mut self, previous: [u8; 16], cut: Version) -> Result<()> {
+        if self.signed_from.is_some_and(|from| !signed_line::possible(from.0, cut.0, 0, 0)) {
+            return Err(super::invalid("The continued line signs from a version past its cut"));
+        }
+        // A replacement that committed nothing signed nothing.
+        if self.signed_from.is_some() && self.continued.last().is_none_or(|last| last.through < cut) {
+            self.continued.push(Continuation { database: previous, through: cut });
+        }
+        Ok(())
+    }
+
+    pub(crate) fn signed_from(&self) -> Option<Version> { self.signed_from }
+
+    /// Whether every commit at or after `first` signed its addresses, so that these are all of its changes.
+    pub(crate) fn covers(&self, first: Version) -> bool {
+        signed_line::covers(self.signed_from.map(|from| from.0), first.0)
+    }
+
+    /// The database whose log signed the commit at `version` of the line that `current` holds now.
+    fn signer(&self, version: Version, current: [u8; 16]) -> [u8; 16] {
+        self.continued.iter().find(|held| version <= held.through).map_or(current, |held| held.database)
+    }
 
     pub(crate) fn record(&mut self, addresses: RowAddresses) {
         let version = addresses.version();
@@ -112,12 +159,15 @@ impl RowAddressHistory {
     }
 
     pub(crate) fn trim_below(&mut self, floor: Version) {
+        self.signed_from = self.signed_from.map(|from| Version(signed_line::trimmed(from.0, floor.0)));
+        self.continued.retain(|held| held.through >= floor);
         while let Some((version, _)) = self.commits.get_min() {
             if *version >= floor { break; }
             self.remove(*version);
         }
     }
 
+    /// Drops what a restore to `cap` undid. The start stays: the versions between the cap and the marker have no commit.
     pub(crate) fn rewind(&mut self, cap: Version) {
         while let Some((version, _)) = self.commits.get_max() {
             if *version <= cap { break; }
@@ -125,19 +175,43 @@ impl RowAddressHistory {
         }
     }
 
-    pub(crate) fn validate(&self, cut: Cut, floor: Version, placement: Version) -> Result<()> {
-        if self.is_empty() || self.commits.iter().any(|(version, record)| {
+    /// Checks a stored history against the head it was stored with. `birth` is the version the line inherits, and
+    /// `admitted` whether the head admits the schema of the addresses. A start that is missing, or that no step of the
+    /// line could have set, is refused.
+    pub(crate) fn validate(
+        &self, cut: Cut, birth: Version, floor: Version, placement: Version, admitted: bool,
+    ) -> Result<()> {
+        let started = match self.signed_from {
+            Some(from) => admitted && signed_line::possible(from.0, cut.version().0, birth.0, floor.0),
+            None => !admitted && self.commits.is_empty() && self.continued.is_empty(),
+        };
+        if !started {
+            return Err(super::invalid("The row address checkpoint does not say from which version the line is signed"));
+        }
+        if !self.continued.is_sorted_by(|left, right| left.through < right.through)
+            || self.continued.iter().any(|held| held.through < floor || held.through > cut.version())
+        {
+            return Err(super::invalid("The row address checkpoint continues a line past its own cut"));
+        }
+        if self.commits.iter().any(|(version, record)| {
             // A merge can carry a routed receipt later than the receiver's last transaction but below its Place.
             let past_head = *version > cut.version() && (*version >= placement || record.local_slots().is_some());
-            *version < floor || past_head || record.database() != cut.database_id()
+            *version < floor || !self.covers(*version) || past_head
+                || record.database() != self.signer(*version, cut.database_id())
         }) {
             return Err(super::invalid("The row address checkpoint lies outside its retained version line"));
         }
         Ok(())
     }
+
     fn decode(bytes: &[u8]) -> Result<Self> {
         let frame = proto::RowAddressHistory::decode(bytes).map_err(|_| super::invalid("Invalid row address checkpoint"))?;
-        let mut history = Self::default();
+        let from = frame.signed_from.ok_or_else(|| super::invalid("The row address checkpoint names no first signed version"))?;
+        let continued = frame.continued.into_iter().map(|held| {
+            let database = held.database.and_then(|database| <[u8; 16]>::try_from(database).ok());
+            database.zip(held.through).map(|(database, through)| Continuation { database, through: Version(through) })
+        }).collect::<Option<Vec<_>>>().ok_or_else(|| super::invalid("Invalid row address checkpoint"))?;
+        let mut history = Self { signed_from: Some(Version(from)), continued, ..Self::default() };
         let mut previous = Version(0);
         for commit in frame.commits {
             let addresses = RowAddresses::from_proto(commit)?;
@@ -158,7 +232,10 @@ impl Schema for RowAddressHistory {
 
     fn encode(&self) -> Result<Vec<u8>> {
         let commits = self.commits.values().map(|record| record.to_proto()).collect::<Result<_>>()?;
-        Ok(proto::RowAddressHistory { commits }.encode_to_vec())
+        let continued = self.continued.iter().map(|held| proto::Continuation {
+            database: Some(held.database.to_vec()), through: Some(held.through.0),
+        }).collect();
+        Ok(proto::RowAddressHistory { commits, signed_from: self.signed_from.map(|from| from.0), continued }.encode_to_vec())
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
@@ -194,7 +271,7 @@ mod tests {
         let routed = RowAddresses::from_writer([7; 16], Version(4), vec![
             (RowAddress { table, cell: Cell::Home, owner: 0, governed: true }, [2; 32]),
         ])?;
-        let mut history = RowAddressHistory::default();
+        let mut history = RowAddressHistory::begun(Version(0), Version(0)).unwrap();
         history.record(local.clone());
         history.record(routed.clone());
         let restored = RowAddressHistory::try_decode(&history.encode()?)?;
@@ -203,9 +280,57 @@ mod tests {
     }
 
     #[test]
+    fn a_checkpoint_says_from_which_version_its_line_is_signed() -> Result<()> {
+        const SOURCE: [u8; 16] = [7; 16];
+        const REPLACEMENT: [u8; 16] = [8; 16];
+        let commit = |database, at| RowAddresses::from_local_slots(database, Version(at), vec![
+            RowSlot { table: TableRef::new("app", "jobs"), writer_receipt: [at as u8; 32] },
+        ]);
+        let check = |history: &RowAddressHistory, database, at, admitted| {
+            history.validate(Cut::new(database, at), Version(0), Version(0), Version(0), admitted)
+        };
+
+        let mut history = RowAddressHistory::begun(Version(2), Version(0))?;
+        history.record(commit(SOURCE, 3)?);
+        history.record(commit(SOURCE, 5)?);
+        check(&history, SOURCE, 5, true)?;
+        assert!(!history.covers(Version(2)) && history.covers(Version(3)));
+        let stored = proto::RowAddressHistory::decode(history.encode()?.as_slice()).unwrap();
+        let missing = proto::RowAddressHistory { signed_from: None, ..stored.clone() };
+        assert!(RowAddressHistory::try_decode(&missing.encode_to_vec()).is_err(), "a missing start is not guessed");
+        for impossible in [0, 4, 7] {
+            let stored = proto::RowAddressHistory { signed_from: Some(impossible), ..stored.clone() };
+            let history = RowAddressHistory::try_decode(&stored.encode_to_vec())?;
+            assert!(check(&history, SOURCE, 5, true).is_err(), "the line cannot be signed from {impossible}");
+        }
+        assert!(check(&history, SOURCE, 5, false).is_err(), "no line signs before its schema is admitted");
+        assert!(check(&RowAddressHistory::default(), SOURCE, 5, true).is_err(), "an admitted schema names a start");
+        check(&RowAddressHistory::default(), SOURCE, 5, false)?;
+
+        assert!(check(&history, REPLACEMENT, 5, true).is_err(), "another database signed these");
+        history.continued_after(SOURCE, Version(5))?;
+        history.record(commit(REPLACEMENT, 6)?);
+        let reopened = RowAddressHistory::try_decode(&history.encode()?)?;
+        check(&reopened, REPLACEMENT, 6, true)?;
+        assert_eq!(reopened.range(Version(1)..=Version(6)).map(|held| (held.database(), held.version().0)).collect::<Vec<_>>(),
+            [(SOURCE, 3), (SOURCE, 5), (REPLACEMENT, 6)]);
+        let mut claimed = reopened.clone();
+        claimed.record(commit(REPLACEMENT, 5)?);
+        assert!(check(&claimed, REPLACEMENT, 6, true).is_err(), "the replacement signed nothing its source committed");
+        let mut disowned = reopened.clone();
+        disowned.record(commit(SOURCE, 6)?);
+        assert!(check(&disowned, REPLACEMENT, 6, true).is_err(), "nor does its source vouch for what it commits");
+
+        let mut trimmed = reopened;
+        trimmed.trim_below(Version(6));
+        assert!(trimmed.continued.is_empty() && trimmed.signed_from() == Some(Version(6)));
+        trimmed.validate(Cut::new(REPLACEMENT, 6), Version(0), Version(6), Version(0), true)
+    }
+
+    #[test]
     fn keyed_address_checkpoint_rebuilds_postings_and_trims_with_history() {
         let table = TableRef::new("app", "jobs");
-        let mut history = RowAddressHistory::default();
+        let mut history = RowAddressHistory::begun(Version(0), Version(0)).unwrap();
         let place = Iid([8; 16]);
         let commit = |version, receipt: u8, hash| {
             RowAddresses::from_local_slots([7; 16], Version(version), vec![
@@ -266,7 +391,7 @@ mod tests {
             writer_receipt: [receipt; 32], iid: Iid([receipt; 16]), place_digest: place,
             row_hash: hash, column_coordinates: Default::default(),
         }).collect();
-        let mut history = RowAddressHistory::default();
+        let mut history = RowAddressHistory::begun(Version(0), Version(0)).unwrap();
         history.record(RowAddresses::from_local_slots([7; 16], at, slots)?.with_keyed_rows(rows)?);
         let windows = [
             (KeyHashRange::new(1, 2).unwrap(), Bound::Excluded((at, [3; 32]))),
@@ -294,7 +419,7 @@ mod tests {
             writer_receipt: [receipt; 32], iid: Iid([receipt; 16]), place_digest: place,
             row_hash: hash, column_coordinates: Default::default(),
         }).collect();
-        let mut history = RowAddressHistory::default();
+        let mut history = RowAddressHistory::begun(Version(0), Version(0)).unwrap();
         history.record(RowAddresses::from_local_slots([7; 16], at, slots)?.with_keyed_rows(rows)?);
 
         let split = Layout { generation: Version(2), count: LaneCount::try_from(2)? };

@@ -72,7 +72,7 @@
       ],
       "require": {
         "lineage records the parent pinned root ahead of its ancestors": "index\\.lineage\\.ancestors\\s+=\\s+std::iter::once\\(Ancestor\\s+\\{\\s+database_id:\\s+parent,\\s+forked_at:\\s+at\\s+\\}\\)\\s+\\.chain\\(parent_meta\\.index\\.lineage\\.ancestors\\.iter\\(\\)\\.copied\\(\\)\\)\\s+\\.collect\\(\\);",
-        "applying per-family schema admission invokes AdmittedSchemas apply": "pub\\s+fn\\s+admit_schemas\\(\\&self,\\s+admission:\\s+SchemaAdmitted,\\s+inventory:\\s+\\&SchemaInventory\\)\\s+\\->\\s+Result<Self>\\s+\\{\\s+let\\s+mut\\s+next\\s+=\\s+self\\.clone\\(\\);\\s+next\\.index_mut\\(\\)\\.admitted\\s+=\\s+self\\.index\\.admitted\\.apply\\(admission,\\s+inventory\\)\\?;\\s+Ok\\(next\\)\\s+\\}",
+        "applying per-family schema admission invokes AdmittedSchemas apply": "pub\\s+fn\\s+admit_schemas\\(\\&self,\\s+admission:\\s+SchemaAdmitted,\\s+inventory:\\s+\\&SchemaInventory\\)\\s+\\->\\s+Result<Self>\\s+\\{\\s+let\\s+mut\\s+next\\s+=\\s+self\\.clone\\(\\);\\s+next\\.index_mut\\(\\)\\.admit_schemas\\(admission,\\s+inventory,\\s+self\\.index\\.cut\\.basis\\.version\\(\\)\\)\\?;\\s+Ok\\(next\\)\\s+\\}",
         "an ordinary head advance preserves database and time order": "self\\.require_database_id\\(cut\\.basis\\)\\?;\\s+if\\s+cut\\.basis\\.version\\(\\)\\s+<=\\s+self\\.index\\.cut\\.basis\\.version\\(\\)\\s+\\|\\|\\s+cut\\.system_time\\s+<\\s+self\\.index\\.cut\\.system_time\\s+\\{"
       }
     },

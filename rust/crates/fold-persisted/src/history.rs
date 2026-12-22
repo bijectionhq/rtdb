@@ -41,6 +41,7 @@ mod retention;
 mod schema;
 pub mod settlement;
 mod scoped_hold;
+mod signed_line;
 #[cfg(any(test, feature = "test-support"))]
 #[doc(hidden)]
 pub mod test_admission;
@@ -472,9 +473,38 @@ impl IndexHead {
             |at, receipt| lane.is_retired(WriterChangeCursor::event(at, receipt)))
     }
 
+    /// The first version from which every commit of this line signed the addresses of its rows, once the schema is admitted.
+    pub fn addresses_signed_from(&self) -> Option<Version> { self.row_addresses.signed_from() }
+
+    /// Whether the signed addresses name every row change at or after `first`.
+    pub fn addresses_cover(&self, first: Version) -> bool { self.row_addresses.covers(first) }
+
+    fn admits_row_addresses(&self) -> bool {
+        self.admitted.schemas().any(|(family, id)| family == RowAddresses::NAME && id == RowAddresses::ID)
+    }
+
+    /// Admits `admission` after the transaction at `head`. The writer signs the addresses of every later commit once their
+    /// schema is admitted, and signed none before, so this is where the signed line starts.
+    pub(crate) fn admit_schemas(&mut self, admission: SchemaAdmitted, inventory: &SchemaInventory, head: Version) -> Result<()> {
+        let signs = self.admits_row_addresses();
+        self.admitted = self.admitted.apply(admission, inventory)?;
+        if !signs && self.admits_row_addresses() {
+            self.row_addresses = RowAddressHistory::begun(head, self.inherited_version())?;
+        }
+        Ok(())
+    }
+
+    /// The version of the parent's line that this one inherits, zero for a line of its own.
+    fn inherited_version(&self) -> Version {
+        self.lineage.ancestors().first().map_or(Version(0), |parent| Version(parent.forked_at))
+    }
+
     fn record_row_addresses(&mut self, record: RowAddresses) -> Result<()> {
         if record.version().0 != self.cut.basis.position() || record.database() != self.cut.basis.database_id() {
             return Err(invalid("A row addresses section names another commit than its own"));
+        }
+        if !self.row_addresses.covers(record.version()) {
+            return Err(invalid("A commit signs its row addresses before their schema is admitted"));
         }
         self.row_addresses.record(record);
         Ok(())
@@ -612,7 +642,7 @@ impl IndexHead {
     /// which a restore's lineage check and definition rollback are judged.
     fn fold(&mut self, record: IndexFamily, previous: TimedCut, inventory: &SchemaInventory) -> Result<()> {
         match record {
-            IndexFamily::SchemaAdmitted(record) => self.admitted = self.admitted.apply(record, inventory)?,
+            IndexFamily::SchemaAdmitted(record) => self.admit_schemas(record, inventory, previous.basis.version())?,
             IndexFamily::ForkPinned(record) => {
                 self.lineage.fork_pins.pin_fork(record.child.0, record.pin)?;
             }
@@ -793,7 +823,7 @@ impl IndexHead {
         if self.staging != StagingRoot::EMPTY {
             sections.push(Framed::encode(&self.staging)?);
         }
-        if !self.row_addresses.is_empty() {
+        if self.row_addresses.signed_from().is_some() {
             sections.push(Framed::encode(&self.row_addresses)?);
         }
         if !self.grouped_expiry_carries.is_empty() {
@@ -860,11 +890,8 @@ impl IndexHead {
         text_epochs.validate(cut.basis.version())?;
         let staging = StagingRoot::restore_snapshot(snapshots)?;
         let retention: Retention = snapshot(snapshots)?;
-        let row_addresses: Option<RowAddressHistory> = snapshots.decode_section()?;
-        if row_addresses.as_ref().is_some_and(RowAddressHistory::is_empty) {
-            return Err(invalid("The row address checkpoint lies outside its retained version line"));
-        }
-        let row_addresses = row_addresses.unwrap_or_default();
+        // An absent section stands for a line that never signed. `validate_checkpoint_history` refuses it on one that did.
+        let row_addresses: RowAddressHistory = snapshots.decode_section()?.unwrap_or_default();
         let grouped_expiry_carries = match snapshots.decode_section::<GroupedExpiryCarries>()? {
             Some(carries) => {
                 carries.validate(cut)?;
@@ -922,12 +949,10 @@ impl IndexHead {
 
     fn validate_checkpoint_history(&self, owner_frontier: Version, routing_generation: Option<u64>) -> Result<()> {
         let placement = Version(routing_generation.unwrap_or(0));
-        if !self.row_addresses.is_empty() {
-            let floor = self.retention.raised.map_or(0, |raised| raised.position);
-            self.row_addresses.validate(self.cut.basis, Version(floor), placement)?;
-        }
+        let inherited = self.inherited_version();
+        let floor = self.retention.raised.map_or(0, |raised| raised.position);
+        self.row_addresses.validate(self.cut.basis, inherited, Version(floor), placement, self.admits_row_addresses())?;
         if !self.custody_edep.is_empty() {
-            let inherited = self.lineage.ancestors().first().map_or(Version(0), |parent| Version(parent.forked_at));
             self.custody_edep.require_through(self.cut.basis.version().max(placement).max(owner_frontier).max(inherited))?;
         }
         Ok(())
@@ -1006,6 +1031,13 @@ impl HostRegisters {
     ) -> Result<Self> {
         let (census,) = <(CensusHostRegister,) as RegisterSet<IndexHead>>::restore(snapshots, index)?;
         let reservations = ReservationRegister::restore(snapshots)?;
+        // No commit of the parent signed for this line. A filtered birth numbers its line from its own log.
+        if let Some(edge) = index.lineage.birth_edge() {
+            let born = if census.filtered_birth().is_some() { edge.through.0 } else { index.inherited_version().0 };
+            if index.addresses_signed_from().is_some_and(|from| from.0 <= born) {
+                return Err(invalid("The row address checkpoint counts inherited commits as signed"));
+            }
+        }
         Ok(Self(census, reservations))
     }
 }
@@ -1759,6 +1791,12 @@ mod tests {
     }
 
 
+    /// A head whose writer signs its row addresses.
+    fn signing(inventory: &SchemaInventory) -> Head<()> {
+        let admission = SchemaAdmitted::from_single(RowAddresses::NAME, RowAddresses::ID);
+        initial(()).fold(Cut::new([1; 16], 1), None, None, &Entry::single(&admission).unwrap(), inventory).unwrap()
+    }
+
     #[test]
     fn signed_row_addresses_survive_checkpoint_without_the_entry_and_trim_below_the_floor() {
         use crate::sections::RowAddress;
@@ -1774,7 +1812,8 @@ mod tests {
             let entry = Entry::single(record).unwrap();
             head.fold(Cut::new([1; 16], at), Some(Timestamp(20)), None, &entry, &inventory)
         };
-        let head = initial(());
+        assert!(fold(&initial(()), 3, &record(3, 5)).is_err(), "no commit signs before the schema is admitted");
+        let head = signing(&inventory);
         assert!(fold(&head, 4, &record(3, 5)).is_err());
         let head = fold(&head, 3, &record(3, 5)).unwrap();
         let head = fold(&head, 4, &record(4, 9)).unwrap();
@@ -1801,7 +1840,7 @@ mod tests {
             RowSlot { table, writer_receipt: [7; 32] },
         ];
         let record = RowAddresses::from_local_slots([1; 16], Version(3), slots.clone()).unwrap();
-        let head = initial(()).fold(Cut::new([1; 16], 3), Some(Timestamp(20)), None, &Entry::single(&record).unwrap(), &inventory).unwrap();
+        let head = signing(&inventory).fold(Cut::new([1; 16], 3), Some(Timestamp(20)), None, &Entry::single(&record).unwrap(), &inventory).unwrap();
         let restored = Head::<()>::restore_base(&head.snapshots().unwrap(), &inventory).unwrap();
         let retained = restored.index().row_addresses(Version(3)..=Version(3)).next().unwrap();
         assert_eq!(retained.local_slots(), Some(slots.as_slice()));

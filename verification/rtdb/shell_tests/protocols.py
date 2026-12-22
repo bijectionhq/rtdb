@@ -1485,6 +1485,8 @@ class ProtocolsShellTests(ShellCase):
             ("a local slot requires its original table visibility and an absent image",
              "!definition.dropped && admits_reader(&request.scope, &Access { governed: definition.visibility.is_some() })", "true"),
             ("a local slot requires its original table visibility and an absent image",
+             "Basis::new(head.cut().basis.database_id(), commit.version().0)", "Basis::new(commit.database(), commit.version().0)"),
+            ("a local slot requires its original table visibility and an absent image",
              "|| touches.binary_search_by_key(&(at.0, slot.writer_receipt), |touch| (touch.at, touch.event_key)).is_ok()", ""),
             ("the signed address supplies a missing event only for its owner table and admitted reader",
              "|| cells.is_some_and(|cells| !cells.contains(row.cell))",

@@ -6,4 +6,14 @@ import "addresses.proto";
 
 message RowAddressHistory {
   repeated RowAddresses commits = 1;
+  // The first version from which every commit signed its addresses. Every record carries it.
+  optional uint64 signed_from = 2;
+  // The databases whose lines this one continues under its own id, oldest first.
+  repeated Continuation continued = 3;
+}
+
+// A database that signed the addresses through a version, before another database continued its line.
+message Continuation {
+  optional bytes database = 1;
+  optional uint64 through = 2;
 }

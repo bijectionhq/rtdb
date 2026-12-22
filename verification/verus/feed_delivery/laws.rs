@@ -5,6 +5,7 @@ use crate::coverage::{Coverage, Interval, end_spec};
 use crate::scoped_number::scoped_number;
 use crate::delivery::{RestoreStep, examined, is_expired, is_owed, is_within, owed, restore_step, stays_clear};
 use crate::position::{TransactionKey, rises};
+use crate::signed_line::{begun, covers, latest, possible, trimmed};
 use vstd::prelude::*;
 
 verus! {
@@ -248,6 +249,61 @@ fn a_restore_gives_no_number_again(first: u64, early: u64, early_seen: u64, reco
     ensures out.0 <= early < record <= out.1 <= late,
 {
     (scoped_number(first, early_seen), scoped_number(record, late_seen))
+}
+
+/// Which versions of a line hold a commit, or hold rows a fork inherited, and which of them signed the addresses of their
+/// rows.
+pub type Versions = spec_fn(u64) -> bool;
+
+/// Every commit from `from` on signed. A line without a start promises nothing.
+pub open spec fn whole(written: Versions, signed: Versions, from: Option<u64>) -> bool {
+    from is Some ==> forall|at: u64| from->Some_0 <= at && #[trigger] written(at) ==> signed(at)
+}
+
+/// An admission and a birth. Whatever the line holds then lies at or below its head and the cut it inherits, so the
+/// premise holds although nothing is signed. A fork takes its inherited cut for the head.
+pub fn a_line_begins_after_all_it_holds(head: u64, birth: u64, Ghost(written): Ghost<Versions>, Ghost(signed): Ghost<Versions>)
+    requires forall|at: u64| #[trigger] written(at) ==> at <= latest(head, birth),
+{
+    let from = begun(head, birth);
+    assert(whole(written, signed, from));
+    if let Some(from) = from {
+        let stored = possible(from, head, birth, 0);
+        assert(stored);
+    }
+}
+
+/// A commit that signs keeps the premise, on a replacement too: it goes on from the start its source had.
+pub proof fn a_signed_commit_keeps_it(written: Versions, signed: Versions, from: Option<u64>, new: u64)
+    requires whole(written, signed, from),
+    ensures whole(|at: u64| written(at) || at == new, |at: u64| signed(at) || at == new, from),
+{
+}
+
+/// A restore to `cap` drops the commits after it, with their addresses.
+pub proof fn a_restore_keeps_it(written: Versions, signed: Versions, from: Option<u64>, cap: u64)
+    requires whole(written, signed, from),
+    ensures whole(|at: u64| written(at) && at <= cap, |at: u64| signed(at) && at <= cap, from),
+{
+}
+
+/// A raised floor drops the addresses below it and leaves the commits.
+pub fn a_raised_floor_keeps_it(from: u64, floor: u64, Ghost(written): Ghost<Versions>, Ghost(signed): Ghost<Versions>)
+    requires whole(written, signed, Some(from)),
+{
+    let next = trimmed(from, floor);
+    assert(whole(written, |at: u64| signed(at) && floor <= at, Some(next)));
+}
+
+/// A reader that asked for `first` and got leave finds an address for every commit from there on.
+pub fn a_covered_window_misses_no_commit(
+    from: Option<u64>, first: u64, Ghost(written): Ghost<Versions>, Ghost(signed): Ghost<Versions>,
+)
+    requires whole(written, signed, from),
+{
+    if covers(from, first) {
+        assert(forall|at: u64| first <= at && #[trigger] written(at) ==> signed(at));
+    }
 }
 
 } // verus!

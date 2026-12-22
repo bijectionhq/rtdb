@@ -207,6 +207,41 @@ async fn a_replacement_reopens_from_its_first_root_over_its_whole_log() {
     assert_eq!(rows_at(&reopened, docs(), reopened.head().cut()).await, served);
 }
 
+/// The image carries the row addresses its source signed, each under the source's id. The replacement opens over them, signs
+/// its own commits under its own id, and opens again from its own root.
+#[tokio::test]
+async fn a_replacement_opens_with_the_addresses_its_source_signed() {
+    use rtdb_value::coord::Version;
+
+    let held = |head: &rtdb_fold_persisted::head::HeadState| {
+        head.meta.index().row_addresses(Version(1)..=Version(u64::MAX))
+            .map(|commit| (Uuid::from_bytes(commit.database()), commit.version())).collect::<Vec<_>>()
+    };
+    let source_cell = Cell::new();
+    source_cell.create(DATABASE).await;
+    let mut writer = source_cell.writer(DATABASE, 1).await;
+    let epoch = writer.authority().unwrap();
+    writer.writes().admit_schemas(epoch).await.unwrap();
+    let mut expected = vec![(DATABASE, writer.apply_transaction(&put(1, 1, "flushed")).await.unwrap().basis.version())];
+    writer.flush_writer().flush().await.unwrap().expect("live rows are due");
+    expected.push((DATABASE, writer.apply_transaction(&put(2, 2, "suffix")).await.unwrap().basis.version()));
+    assert_eq!(held(&writer.head()), expected, "the source signs each commit");
+    let from = writer.head().meta.index().addresses_signed_from().unwrap();
+    let image = certified(&source_cell, committed_cut(&source_cell).await).await;
+
+    let cell = partner().await;
+    let cold = cell.storage.import_image(REPLACEMENT, &image, &image.binding([9; 32]), &replacement_realm()).await.unwrap();
+    cell.logs.bear(REPLACEMENT, &cold).await.unwrap();
+    let mut replacement = cell.writer(REPLACEMENT, 1).await;
+    assert_eq!(held(&replacement.head()), expected);
+    expected.push((REPLACEMENT, replacement.apply_transaction(&put(3, 3, "own")).await.unwrap().basis.version()));
+    replacement.flush_writer().flush().await.unwrap().expect("live rows are due");
+    drop(replacement);
+    let reopened = cell.writer(REPLACEMENT, 1).await;
+    assert_eq!(held(&reopened.head()), expected);
+    assert_eq!(reopened.head().meta.index().addresses_signed_from(), Some(from));
+}
+
 /// The replacement is born at its source's time floor, without the versions the source could prune, and its log records no
 /// position floor. The batch times it inherits show a feed from position 0 that the floor passed a version
 /// (`rtdb_database::feeds`, `floor_drops_a_version`).
@@ -903,6 +938,8 @@ async fn a_filtered_fork_of_an_imported_parent_is_born_below_the_parents_last_er
     assert_eq!(child.head().catalog().last_erase(&docs()), None);
     let rows = rows_at(&child, docs(), child.head().cut()).await;
     assert_eq!(rows.len(), 40, "every row but the erased one");
+    assert_eq!(child.head().meta.index().addresses_signed_from(), Some(rtdb_value::coord::Version(fork.at + 1)),
+        "its line goes on from its own log, below the version it inherits");
 }
 
 struct SealAdmission;

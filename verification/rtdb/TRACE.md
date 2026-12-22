@@ -2589,7 +2589,25 @@ A feed that cannot go on says where to start again:
 - `Restored` names the cap and the marker of a restore. `restore_step` ends each page at the next cap, so no page holds a version that a restore undid (`a_page_holds_no_undone_version`), and a cursor at or inside the interval gets no page (`an_undone_cursor_reads_no_page`).
 - A cursor past the applied head, or a history with a missing part, is refused without a new start. Neither is an empty page.
 
-Read off the code: a signed route, a slot or a row history lists each receipt of its versions, and the page's end is no later than the end of any of its scans (`frontier`).
+A page that lists changes by their signed addresses alone needs an address for each commit of its window. This is not true of every version, although this section said so until 2026-12-22. A fork holds no address of the commits it inherits, and a commit from before the schema was admitted signed none.
+The head therefore keeps the first version from which every commit signed (`RowAddressHistory::signed_from`), and its checkpoint carries it. Verus `feed_delivery` proves over `fold-persisted/src/history/signed_line.rs` that each step of a line keeps it true (`a_line_begins_after_all_it_holds`, `a_signed_commit_keeps_it`, `a_restore_keeps_it`, `a_raised_floor_keeps_it`), and that a window it covers misses no commit (`a_covered_window_misses_no_commit`).
+
+| How the line begins or goes on | First signed version |
+|---|---|
+| A new database | 1, since its writer admits the schema before the first transaction |
+| A database that admits the schema late | the one after the last transaction before the admission |
+| A fork, also of a fork or of a replacement, and a restored copy | the one after the cut it inherits |
+| A filtered fork | the first of its own log, which its line is numbered from |
+| A regional replacement | the one its source had, also when the source was a fork |
+| A restore in place | unchanged. The undone addresses are gone, and no commit lies between the cap and the marker |
+| A raised floor | the floor, if that is later |
+
+From an earlier cursor a keyed read is refused `CHANGES_UNSIGNED`, which the wire carries as an incomplete history, so its reader starts again from a new read. `INCOMPLETE` is a busy refusal, and a reader would wait for good. The ordinary feed reads the rows of its ranges instead (`Nomination::signed`, `activity_uncertain`).
+A checkpoint without a start, or with one that no step could have set, does not open (`RowAddressHistory::validate`, `HostRegisters::open`).
+
+A replacement keeps each address under the id of the database whose log signed it, and `continued` names the version through which each of them did. No frame of the replacement vouches for such an address: the certified image does, and the birth record names the root that holds it. An address under the replacement's id at a version its source committed is refused, and so is one under the source's id above the cut.
+
+Read off the code: a commit that signs lists each typed row that it puts or deletes, and the page's end is no later than the end of any of its scans (`frontier`). Also by reading: the writer signs each commit once the schema is admitted (`db_writer.rs` `address_admitted`), and no transaction entry carries an admission.
 
 ## What a read computes on its rows
 

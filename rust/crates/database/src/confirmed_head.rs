@@ -34,15 +34,11 @@ impl ConfirmedHead {
         crate::feeds::read_definition(self.0.registers(), storage, table).await
     }
 
-    /// Refuses unless the database keeps the whole signed receipt history that a keyed interest reads.
+    /// Refuses unless the database signs the receipt history that a keyed interest reads. A page also asks from which
+    /// version it does (`read_adapter_keyed_changes`).
     pub(crate) fn require_keyed_history(&self) -> Result<()> {
-        use rtdb_fold_persisted::sections::RowAddresses;
-        use rtdb_value::schema::Schema;
-
         let meta = &self.0.registers().fold().meta;
-        if meta.placed() || !meta.admitted_schemas().schemas()
-            .any(|(family, id)| family == RowAddresses::NAME && id == RowAddresses::ID)
-        {
+        if meta.placed() || meta.index().addresses_signed_from().is_none() {
             return Err(Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "Keyed Changes requires complete signed receipt history"));
         }
         Ok(())
