@@ -558,6 +558,67 @@ theorem sorted_swap {α : Type} (descending nullsFirst : Bool) (order : α → �
     rw [antisymm a b]
     cases descending <;> rfl
 
+/-! ### The order within each family
+
+Each family orders its keys by one of three orders, and each is reflexive and antisymmetric, the premises of
+`compared_eq_refl` and `compared_eq_symm` and of `ranked_refl` and `ranked_swap`:
+- integers of every width, references, days and nanosecond lengths of time by value (`byValue`);
+- booleans with false first (`boolOrder`);
+- pairs such as an instant's seconds and nanoseconds, and intervals, lexicographically (`Ordering.then`);
+- text, keywords, binary values and UUIDs by the byte order, whose Verus contract (`lex::compare`) has the form of
+  `contracted_refl` and `contracted_swap`.
+Rust refinement: `rtdb_value::scalar_order` (Verus area `scalar_order`, link area `scalar_order`). -/
+
+/-- The order a strict order reads: below, above, or tied. -/
+def byValue {α : Type} [LT α] [DecidableRel (α := α) (· < ·)] (a b : α) : Ordering :=
+  if a < b then .lt else if b < a then .gt else .eq
+
+theorem byValue_refl {α : Type} [LT α] [DecidableRel (α := α) (· < ·)] (irrefl : ∀ a : α, ¬ a < a) (a : α) :
+    byValue a a = .eq := by
+  simp [byValue, irrefl a]
+
+theorem byValue_swap {α : Type} [LT α] [DecidableRel (α := α) (· < ·)] (asymm : ∀ a b : α, a < b → ¬ b < a)
+    (a b : α) : byValue b a = (byValue a b).swap := by
+  by_cases ab : a < b
+  · simp [byValue, ab, asymm a b ab, Ordering.swap]
+  · by_cases ba : b < a
+    · simp [byValue, ab, ba, Ordering.swap]
+    · simp [byValue, ab, ba, Ordering.swap]
+
+theorem int_refl (a : Int) : byValue a a = .eq := byValue_refl (fun a => Int.lt_irrefl a) a
+
+theorem int_swap (a b : Int) : byValue b a = (byValue a b).swap :=
+  byValue_swap (fun _ _ h h' => by omega) a b
+
+/-- Booleans: false before true. -/
+def boolOrder (a b : Bool) : Ordering := byValue (if a then (1 : Int) else 0) (if b then 1 else 0)
+
+theorem bool_refl (a : Bool) : boolOrder a a = .eq := int_refl _
+
+theorem bool_swap (a b : Bool) : boolOrder b a = (boolOrder a b).swap := int_swap _ _
+
+theorem then_refl (first second : Ordering) (h₁ : first = .eq) (h₂ : second = .eq) : first.then second = .eq := by
+  subst h₁; subst h₂; rfl
+
+/-- A lexicographic pair of antisymmetric orders is antisymmetric. -/
+theorem then_swap (first second : Ordering) : first.swap.then second.swap = (first.then second).swap := by
+  cases first <;> cases second <;> rfl
+
+/-- An order given by a contract over a relation `before` is reflexive and antisymmetric: `.lt` exactly when
+`before a b`, `.gt` exactly when `before b a`, `.eq` exactly when the values are equal. This is the contract of the
+byte order (`lex::compare`, carried by `lex_native::compare`) with `before` its lexicographic `lex::before`. -/
+theorem contracted_refl {α : Type} (order : α → α → Ordering) (eq : ∀ a b, order a b = .eq ↔ a = b) (a : α) :
+    order a a = .eq :=
+  (eq a a).mpr rfl
+
+theorem contracted_swap {α : Type} (order : α → α → Ordering) (before : α → α → Prop)
+    (lt : ∀ a b, order a b = .lt ↔ before a b) (gt : ∀ a b, order a b = .gt ↔ before b a)
+    (eq : ∀ a b, order a b = .eq ↔ a = b) (a b : α) : order b a = (order a b).swap := by
+  cases h : order a b with
+  | lt => exact (gt b a).mpr ((lt a b).mp h)
+  | gt => exact (lt b a).mpr ((gt a b).mp h)
+  | eq => exact (eq b a).mpr ((eq a b).mp h).symm
+
 /-- Over keys ranked into families, `=` is `<=` and `>=` for every family: no family has an equality of its own
 (Rust `OrderKey::sql_eq` decides by `OrderKey::cmp`). -/
 theorem key_equality_is_order {β : Type} (rank : β → Nat) (within : β → β → Ordering) (x y : Option β) :

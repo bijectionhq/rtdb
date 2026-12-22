@@ -379,6 +379,13 @@
       "directed": "RTDB.Query.Relational.directed"
     }
   },
+  "scalar_order": {
+    "rust/crates/value/src/scalar_order.rs": {
+      "int_order": "RTDB.Query.Relational.byValue",
+      "bool_order": "RTDB.Query.Relational.boolOrder",
+      "then_order": "Ordering.then"
+    }
+  },
   "seat_ownership": {
     "rust/crates/cell/src/lifecycle/tenure.rs": {
       "admits": "RTDB.System.Multi.SeatOwnership.admits",

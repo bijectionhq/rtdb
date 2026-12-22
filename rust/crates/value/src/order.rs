@@ -24,6 +24,7 @@ use crate::error::Result;
 use crate::id::Iid;
 use crate::instant_text::Instant;
 use crate::key_order;
+use crate::scalar_order;
 use crate::truth::{self, Relation};
 use crate::logical::TimeUnit;
 use crate::zone::ZoneId;
@@ -223,8 +224,8 @@ impl LocalTime {
     /// The place among instants that keeps readings in order: a skipped reading comes just before its transition.
     fn cmp_instant(self, instant: Instant) -> Ordering {
         match self.skipped_at {
-            Some(transition) => transition.cmp(&instant).then(Ordering::Less),
-            None => self.instant.cmp(&instant),
+            Some(transition) => instants(transition, instant).then(Ordering::Less),
+            None => instants(self.instant, instant),
         }
     }
 }
@@ -515,10 +516,10 @@ impl Ord for OrderKey<'_> {
         }
         match (self, other) {
             (Self::Null, Self::Null) => Ordering::Equal,
-            (Self::Bool(a), Self::Bool(b)) => a.cmp(b),
+            (Self::Bool(a), Self::Bool(b)) => scalar_order::bools(*a, *b).into(),
 
             // Unified exact numeric order: Int(i128), Decimal, Float(TotalF64)
-            (Self::Int(a), Self::Int(b)) => a.cmp(b),
+            (Self::Int(a), Self::Int(b)) => scalar_order::integers(*a, *b).into(),
             (Self::Float(a), Self::Float(b)) => a.cmp(b),
             (
                 Self::Decimal { unscaled: a, scale: sa },
@@ -540,41 +541,54 @@ impl Ord for OrderKey<'_> {
             }
 
             // Dates and local times compare by their readings, in whatever zone they were placed.
-            (Self::Day(a), Self::Day(b)) => a.cmp(b),
-            (Self::Local(a), Self::Local(b)) => a.reading.cmp(&b.reading),
+            (Self::Day(a), Self::Day(b)) => scalar_order::integers((*a).into(), (*b).into()).into(),
+            (Self::Local(a), Self::Local(b)) => instants(a.reading, b.reading),
             (Self::Day(day), Self::Local(local)) => compare_day_instant(*day, local.reading),
             (Self::Local(local), Self::Day(day)) => compare_day_instant(*day, local.reading).reverse(),
             // A key outside UTC holds its date as `Local`, so a bare day meets an instant only at UTC midnight.
-            (Self::Instant(a), Self::Instant(b)) => a.cmp(b),
+            (Self::Instant(a), Self::Instant(b)) => instants(*a, *b),
             (Self::Day(d), Self::Instant(inst)) => compare_day_instant(*d, *inst),
             (Self::Instant(inst), Self::Day(d)) => compare_day_instant(*d, *inst).reverse(),
             (Self::Local(local), Self::Instant(instant)) => local.cmp_instant(*instant),
             (Self::Instant(instant), Self::Local(local)) => local.cmp_instant(*instant).reverse(),
 
-            (Self::TimeNanos(a), Self::TimeNanos(b)) => a.cmp(b),
-            (Self::DurationNanos(a), Self::DurationNanos(b)) => a.cmp(b),
-            (Self::IntervalYearMonth(a), Self::IntervalYearMonth(b)) => a.cmp(b),
-            (Self::IntervalDayNanos(a), Self::IntervalDayNanos(b)) => a.cmp(b),
+            (Self::TimeNanos(a), Self::TimeNanos(b))
+            | (Self::DurationNanos(a), Self::DurationNanos(b))
+            | (Self::IntervalDayNanos(a), Self::IntervalDayNanos(b)) => scalar_order::integers(*a, *b).into(),
+            (Self::IntervalYearMonth(a), Self::IntervalYearMonth(b))
+            | (Self::Oid(a), Self::Oid(b))
+            | (Self::RegClass(a), Self::RegClass(b))
+            | (Self::RegProc(a), Self::RegProc(b)) => scalar_order::integers((*a).into(), (*b).into()).into(),
             (
                 Self::IntervalDayTime { days: da, millis: ma },
                 Self::IntervalDayTime { days: db, millis: mb },
-            ) => da.cmp(db).then_with(|| ma.cmp(mb)),
+            ) => scalar_order::then(
+                scalar_order::integers((*da).into(), (*db).into()),
+                scalar_order::integers((*ma).into(), (*mb).into()),
+            ).into(),
             (
                 Self::IntervalMonthDayNano { months: ma, days: da, nanos: na },
                 Self::IntervalMonthDayNano { months: mb, days: db, nanos: nb },
-            ) => ma.cmp(mb).then_with(|| da.cmp(db)).then_with(|| na.cmp(nb)),
-            (Self::Text(a), Self::Text(b)) => a.as_ref().cmp(b.as_ref()),
-            (Self::Binary(a), Self::Binary(b)) => a.as_ref().cmp(b.as_ref()),
-            (Self::Uuid(a), Self::Uuid(b)) => a.cmp(b),
-            (Self::Keyword(a), Self::Keyword(b)) => a.as_ref().cmp(b.as_ref()),
+            ) => scalar_order::then(
+                scalar_order::integers((*ma).into(), (*mb).into()),
+                scalar_order::then(
+                    scalar_order::integers((*da).into(), (*db).into()),
+                    scalar_order::integers((*na).into(), (*nb).into()),
+                ),
+            ).into(),
+            // Text, keywords, binary values and UUIDs order by their bytes.
+            (Self::Text(a), Self::Text(b)) | (Self::Keyword(a), Self::Keyword(b)) =>
+                crate::lex_native::compare(a.as_bytes(), b.as_bytes()),
+            (Self::Binary(a), Self::Binary(b)) => crate::lex_native::compare(a, b),
+            (Self::Uuid(a), Self::Uuid(b)) => crate::lex_native::compare(a, b),
             (Self::Uri(a), Self::Uri(b)) => compare_uris(a, b),
-            (Self::Oid(a), Self::Oid(b)) => a.cmp(b),
-            (Self::RegClass(a), Self::RegClass(b)) => a.cmp(b),
-            (Self::RegProc(a), Self::RegProc(b)) => a.cmp(b),
             (
                 Self::TimestampTzRange { lower: la, upper: ua },
                 Self::TimestampTzRange { lower: lb, upper: ub },
-            ) => la.cmp(lb).then_with(|| ua.cmp(ub)),
+            ) => scalar_order::then(
+                scalar_order::integers((*la).into(), (*lb).into()),
+                scalar_order::integers((*ua).into(), (*ub).into()),
+            ).into(),
             (Self::List(a), Self::List(b)) => a.cmp(b),
             (Self::Set(a), Self::Set(b)) => a.cmp(b),
             (Self::Map(a), Self::Map(b)) => a.cmp(b),
@@ -765,6 +779,14 @@ impl OrderBound {
 // ---------------------------------------------------------------------------
 // Exact numeric and temporal comparison helpers
 // ---------------------------------------------------------------------------
+
+/// Instants order by their seconds, then their nanoseconds (`scalar_order::then`).
+fn instants(left: Instant, right: Instant) -> Ordering {
+    scalar_order::then(
+        scalar_order::integers(left.seconds().into(), right.seconds().into()),
+        scalar_order::integers(left.nanos().into(), right.nanos().into()),
+    ).into()
+}
 
 /// URIs order by their normal form ([`crate::uri::UriParts::compare`]). A spelling that does not parse orders after
 /// every URI, by its bytes.

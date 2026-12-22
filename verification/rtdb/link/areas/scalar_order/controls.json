@@ -1,0 +1,23 @@
+[
+  {
+    "name": "integer_ties_ordered",
+    "file": "rust/crates/value/src/scalar_order.rs",
+    "find": "    } else if right < left {\n        Order::Greater",
+    "replace": "    } else if right <= left {\n        Order::Greater",
+    "theorem": "link_int_order"
+  },
+  {
+    "name": "true_first",
+    "file": "rust/crates/value/src/scalar_order.rs",
+    "find": "    int_order(if left { 1 } else { 0 }, if right { 1 } else { 0 })",
+    "replace": "    int_order(if left { 0 } else { 1 }, if right { 0 } else { 1 })",
+    "theorem": "link_bool_order"
+  },
+  {
+    "name": "second_ignored",
+    "file": "rust/crates/value/src/scalar_order.rs",
+    "find": "        Order::Equal => second,\n        _ => first,",
+    "replace": "        Order::Equal => Order::Equal,\n        _ => first,",
+    "theorem": "link_then_order"
+  }
+]

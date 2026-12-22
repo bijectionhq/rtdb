@@ -58,6 +58,7 @@ pub mod place;
 mod scratch;
 pub mod position;
 pub mod retry_identity;
+pub mod scalar_order;
 #[cfg(feature = "arrow")]
 pub mod scalar_list;
 pub mod settle;

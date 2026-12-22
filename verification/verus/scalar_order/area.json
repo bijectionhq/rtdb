@@ -1,0 +1,57 @@
+{
+  "summary": "The order within each scalar family: integers by value, booleans with false first, and pairs lexicographically.",
+  "caller_sources": [
+    "rust/crates/value/src/order.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "production"
+  ],
+  "required_functions": {
+    "proof::production::integers": "rust/crates/value/src/scalar_order.rs",
+    "proof::production::bools": "rust/crates/value/src/scalar_order.rs",
+    "proof::production::then": "rust/crates/value/src/scalar_order.rs"
+  },
+  "controls": {
+    "integer_ties_ordered": {
+      "defect": "Two equal integers order as if the left were greater, so an integer never equals itself.",
+      "mutate": [{
+        "file": "rust/crates/value/src/scalar_order.rs",
+        "find": "    } else if left > right {\n        Order::Greater",
+        "replace": "    } else if left >= right {\n        Order::Greater"
+      }],
+      "expect": [{
+        "file": "rust/crates/value/src/scalar_order.rs",
+        "function": "integers",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "true_first": {
+      "defect": "True sorts before false.",
+      "mutate": [{
+        "file": "rust/crates/value/src/scalar_order.rs",
+        "find": "    if !left && right {\n        Order::Less",
+        "replace": "    if !left && right {\n        Order::Greater"
+      }],
+      "expect": [{
+        "file": "rust/crates/value/src/scalar_order.rs",
+        "function": "bools",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "second_overrides_first": {
+      "defect": "A pair whose first parts differ is ordered by its second part.",
+      "mutate": [{
+        "file": "rust/crates/value/src/scalar_order.rs",
+        "find": "        Order::Less => Order::Less,\n        Order::Greater => Order::Greater,",
+        "replace": "        Order::Less => second,\n        Order::Greater => Order::Greater,"
+      }],
+      "expect": [{
+        "file": "rust/crates/value/src/scalar_order.rs",
+        "function": "then",
+        "category": "postcondition not satisfied"
+      }]
+    }
+  }
+}
