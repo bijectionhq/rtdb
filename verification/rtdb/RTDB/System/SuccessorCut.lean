@@ -10,14 +10,16 @@ Logkeeper's `SuccessorCut.RtdbContract` asks two clauses of RTDB when it replace
 to `Heads::seal` ends at or after the highest end RTDB recorded as acknowledged.
 
 **Routes.** RTDB constructs no cut. Logkeeper's fence, recovery and repair are
-`pub(in crate::log)`, and RTDB reaches a writer replacement only through
-`DatabaseLog::{seal, seal_hot_at, recover_hot_at}` (`rust/crates/log/src/database_scope.rs`), each of
-which calls `ScopedHeads::seal` (`scoped_head.rs`) and so Logkeeper's `Heads::seal`. No RTDB crate
-builds `SegRequest::Repair` or `SegRequest::Fence` (only the simulated keeper in
-`log/src/memory.rs` dispatches them). `Route` lists exactly those three entry points, so every
-route enters through the seal (`onlySeal`).
+`pub(in crate::log)`. RTDB replaces a head only through the methods of `DatabaseLog`
+(`rust/crates/log/src/database_scope.rs`) that `Route` lists, each of which calls `ScopedHeads::seal`
+(`scoped_head.rs`) and so Logkeeper's `Heads::seal`, and through `Writer::reseal`, which runs the body
+of the same seal for its own writer (`onlySeal`). That the list is complete rests on reading.
 
-**The held seal.** Only `recover_hot_at` passes a recovery seal, and its only caller is the
+RTDB does ask keepers to fence. `keeper_release.rs` sends `SegRequest::Fence` and `SegRequest::Drop`
+when it forgets a segment. Those change no head and choose no cut. Logkeeper's model has them as
+`OutsideMoves`, under each keeper's own checks.
+
+**The held seal.** Two routes pass a recovery seal. `recover_hot_at` is called only by the
 quarantine path (`cell/src/lifecycle/seats/quarantine.rs`, `install_quarantine_successor`), whose
 held seal is the keeper's seal the withdrawn writer reported with its equivocation
 (`writer/src/pipeline/quarantine.rs`, `quarantine_writer`). The writer reports that held seal only
@@ -29,6 +31,11 @@ The quarantine path refuses a held seal ending before the sent batch's `previous
 Together they give `heldBound`. Verus area `quarantine_bound` checks both functions and their
 composition; link area `quarantine_bound` proves them equal to the Lean definitions.
 
+`seal_held_terminal_at` ends the database at the batch that an incident recorded. This module takes
+its bound as a premise. `WriterReplacement.contract_of_run` derives the bound for both routes from
+Logkeeper's native run: a won seal ends at or after every admitted position. The checks of the
+quarantine path are a second line of defence.
+
 The direction is Logkeeper's: a held seal ending *before* the acknowledged end becomes the cut and
 loses acknowledged appends (`Logkeeper.SuccessorCut.heldBound_needed`).
 -/
@@ -37,23 +44,40 @@ namespace RTDB.System.SuccessorCut
 
 open _root_.Logkeeper.SuccessorCut
 
-/-- RTDB's entry points that replace a writer. -/
+/-- RTDB's entry points that replace a head. All but `reseal` are methods of `DatabaseLog`. -/
 inductive Route where
-  /-- `DatabaseLog::seal`. -/
+  /-- `seal`. -/
   | seal
-  /-- `DatabaseLog::seal_hot_at`, the hand-off wake (`seats/wake.rs`). -/
+  /-- `seal_hot_decided`, a takeover of the head whose control section the caller read. -/
+  | sealHotDecided
+  /-- `seal_hot_at`, the hand-off wake (`seats/wake.rs`). -/
   | sealHotAt
-  /-- `DatabaseLog::recover_hot_at` with the held seal ending at `held`, the quarantine path. -/
+  /-- `recover_hot_at` with the held seal ending at `held`, the quarantine path. -/
   | recoverHotAt (held : Nat)
+  /-- `seal_roll`, the writer's change of its own segment. -/
+  | sealRoll
+  /-- `Writer::reseal`, called in `log/src/seat.rs`. -/
+  | reseal
+  /-- `resume_seat_at`, the wake of a prepared Resume. -/
+  | resumeSeatAt
+  /-- `adopt_move_at`, the pool move. -/
+  | adoptMoveAt
+  /-- The park, `seal_park`. -/
+  | sealPark
+  /-- `seal_terminal_at`. -/
+  | sealTerminalAt
+  /-- `seal_held_terminal_at` with the held seal ending at `held`. -/
+  | sealHeldTerminalAt (held : Nat)
   deriving DecidableEq
 
-/-- Every route calls `ScopedHeads::seal`, hence Logkeeper's `Heads::seal`. -/
+/-- Every route enters Logkeeper's seal. -/
 def Route.entry : Route → Entry
   | _ => .seal
 
 /-- The end of the recovery seal a route passes, if any. -/
 def Route.held : Route → Option Nat
   | .recoverHotAt held => some held
+  | .sealHeldTerminalAt held => some held
   | _ => none
 
 /-- `cell/src/lifecycle/quarantine_bound.rs` `reaches_acknowledged`: the held seal ends at or after
@@ -445,10 +469,11 @@ theorem final_needs_withdrawal :
 
 /-- What a route established before it reached the seal: on the quarantine path, the reported
 sent batch whose predecessor end bounds the writer's acknowledgements and which the held seal
-reaches. -/
+reaches. The held End owes the bound itself. -/
 def Admitted {M : Type} (r : Replacement M) : Route → Prop
   | .recoverHotAt held => ∃ sentPrevious,
       reachesAcknowledged held sentPrevious = true ∧ WriterBound r.acked sentPrevious
+  | .sealHeldTerminalAt held => r.acked ≤ held
   | _ => True
 
 /-- The quarantine route is admitted once the writer reported its held seal and the cell's check
@@ -469,13 +494,16 @@ theorem heldBound {M : Type} {r : Replacement M} {route : Route} (admitted : Adm
     ∀ h, route.held = some h → r.acked ≤ h := by
   intro h held
   cases route with
-  | seal => simp [Route.held] at held
-  | sealHotAt => simp [Route.held] at held
   | recoverHotAt last =>
     simp only [Route.held, Option.some.injEq] at held
     subst held
     obtain ⟨sentPrevious, reaches, written⟩ := admitted
     exact Nat.le_trans written (of_decide_eq_true reaches)
+  | sealHeldTerminalAt last =>
+    simp only [Route.held, Option.some.injEq] at held
+    subst held
+    exact admitted
+  | _ => simp [Route.held] at held
 
 /-- RTDB satisfies Logkeeper's contract on every admitted route. -/
 theorem contract {M : Type} {r : Replacement M} {route : Route} (admitted : Admitted r route) :

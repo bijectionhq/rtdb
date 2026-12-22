@@ -61,7 +61,7 @@ theorem Timeline.interval (line : Timeline H d0 key states) {i j : Nat} (le : i 
 
 /-! ## Every run of the ideal keepers is one installed history
 
-`Timeline.ofHistory` takes the adjacent history steps as given. `Timeline.ofSteps` derives them:
+`Timeline.ofHistory` takes the adjacent history steps as given. `Timeline.ofRun` derives them:
 every `Ideal.Step` lifts to a `HistoryStep` continuation over one tenure and sync map. A step that
 installs no segment continues the given history (`HistoryRunSteps.of_same_installations`); the two
 that install one (`sealTo` to `.hot`, `wake`) open a fresh tenure numbered by the installation
@@ -142,45 +142,70 @@ theorem Rooted.init (keyInj : ∀ w1 w2, key w1 = key w2 → w1 = w2) (root : Na
      numbered := fun _ _ h => by simp [Sys.init] at h
      rooted := ⟨root, log0, keyInj, .refl _ _⟩ }⟩
 
-/-- Every state of a run from the initial state is reachable. -/
-theorem reachable_of_steps (born : ∃ root log0, states 0 = Sys.init root log0)
-    (steps : ∀ t, Step H d0 (states t) (states (t + 1)) ∨ states (t + 1) = states t) :
-    ∀ t, Reachable H d0 (states t)
-  | 0 => by
-    obtain ⟨root, log0, h⟩ := born
-    rw [h]
-    exact .init root log0
-  | t + 1 => by
-    rcases steps t with step | same
-    · exact .step (reachable_of_steps born steps t) step
-    · rw [same]
-      exact reachable_of_steps born steps t
+/-- Any number of keeper steps continue a numbered history. -/
+theorem Numbered.nexts (inj : ChainInjective H) {a b : Sys Nat W R X} (reach : Reachable H d0 a)
+    (x : Numbered D a) (run : Steps H d0 a b) :
+    ∃ y : Numbered D b, HistoryRunSteps H d0 a x.tenure x.sync b y.tenure y.sync := by
+  induction run with
+  | refl => exact ⟨x, .refl _ _⟩
+  | tail past step ih =>
+    obtain ⟨y, one⟩ := ih
+    obtain ⟨z, two⟩ := y.next inj (past.reachable reach) (.inl step)
+    exact ⟨z, one.trans two⟩
+
+/-- Every reachable state carries a history. A database born from its parent's image starts at such a
+state, so its history includes its parent's. -/
+theorem Rooted.ofReachable (inj : ChainInjective H) (keyInj : ∀ w1 w2, key w1 = key w2 → w1 = w2)
+    {a : Sys Nat W R X} (reach : Reachable H d0 a) : Nonempty (Rooted H d0 key a) := by
+  induction reach with
+  | init root log0 => exact Rooted.init keyInj root log0
+  | step past step ih =>
+    obtain ⟨x⟩ := ih
+    obtain ⟨y, run⟩ := x.toNumbered.next inj past (.inl step)
+    exact ⟨{ toNumbered := y, rooted := x.rooted.extend run }⟩
+
+/-- Every observed state of a run from a reachable state is reachable. -/
+theorem reachable_of_steps (reach : Reachable H d0 (states 0))
+    (steps : ∀ t, Steps H d0 (states t) (states (t + 1))) : ∀ t, Reachable H d0 (states t)
+  | 0 => reach
+  | t + 1 => (steps t).reachable (reachable_of_steps reach steps t)
 
 /-- The numbered history at each time, each one continuing the last. -/
 noncomputable def numberedRun (inj : ChainInjective H) (start : Numbered D (states 0))
     (reach : ∀ t, Reachable H d0 (states t))
-    (steps : ∀ t, Step H d0 (states t) (states (t + 1)) ∨ states (t + 1) = states t) :
-    (t : Nat) → Numbered D (states t)
+    (steps : ∀ t, Steps H d0 (states t) (states (t + 1))) : (t : Nat) → Numbered D (states t)
   | 0 => start
-  | t + 1 => Classical.choose ((numberedRun inj start reach steps t).next inj (reach t) (steps t))
+  | t + 1 => Classical.choose ((numberedRun inj start reach steps t).nexts inj (reach t) (steps t))
 
-/-- **Every run of the ideal keepers from the initial state is a `Timeline`.** Each adjacent pair
-is a keeper step or a stutter; the history is lifted step by step (`Numbered.next`), so no
-adjacent `HistoryRunSteps` is assumed. -/
+/-- **Every run of the ideal keepers from a reachable state is a `Timeline`.** The history is lifted
+step by step (`Numbered.nexts`), so no adjacent `HistoryRunSteps` is assumed. -/
+noncomputable def Timeline.ofRun (inj : ChainInjective H)
+    (keyInj : ∀ w1 w2, key w1 = key w2 → w1 = w2) (reach : Reachable H d0 (states 0))
+    (steps : ∀ t, Steps H d0 (states t) (states (t + 1))) : Timeline H d0 key states :=
+  let start : Rooted H d0 key (states 0) := Classical.choice (Rooted.ofReachable inj keyInj reach)
+  let all := reachable_of_steps reach steps
+  Timeline.ofHistory (fun t => (numberedRun inj start.toNumbered all steps t).tenure)
+    (fun t => (numberedRun inj start.toNumbered all steps t).sync) start.rooted
+    (fun t => Classical.choose_spec
+      ((numberedRun inj start.toNumbered all steps t).nexts inj (all t) (steps t)))
+
+/-- `Timeline.ofRun` for a run from the empty database in which each adjacent pair is one keeper
+step or a stutter. -/
 noncomputable def Timeline.ofSteps (inj : ChainInjective H)
     (keyInj : ∀ w1 w2, key w1 = key w2 → w1 = w2)
     (born : ∃ root log0, states 0 = Sys.init root log0)
     (steps : ∀ t, Step H d0 (states t) (states (t + 1)) ∨ states (t + 1) = states t) :
     Timeline H d0 key states :=
-  let start : Rooted H d0 key (states 0) := Classical.choice (by
-    obtain ⟨root, log0, h⟩ := born
-    rw [h]
-    exact Rooted.init keyInj root log0)
-  let reach := reachable_of_steps born steps
-  Timeline.ofHistory (fun t => (numberedRun inj start.toNumbered reach steps t).tenure)
-    (fun t => (numberedRun inj start.toNumbered reach steps t).sync) start.rooted
-    (fun t => Classical.choose_spec
-      ((numberedRun inj start.toNumbered reach steps t).next inj (reach t) (steps t)))
+  Timeline.ofRun inj keyInj
+    (by
+      obtain ⟨root, log0, h⟩ := born
+      rw [h]
+      exact .init root log0)
+    (fun t => by
+      rcases steps t with step | same
+      · exact .tail .refl step
+      · rw [same]
+        exact .refl)
 
 open _root_.Logkeeper.Ideal.Export (ExportClaim ExportAttempt export_ideal_faithful)
 

@@ -2765,3 +2765,7 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes the Lean build of `RTDB`, link `--area served_page` with its 3 controls, Verus `primary_walk`, `root_cover` and `visible_slices` with their new controls `a_page_answers_past_its_frontier`, `a_page_reads_the_files_alone` and `a_read_counts_a_version_above_its_cut`, and a regenerated `census.tsv`.
 - verify(replay): the publication step's admission is production's (`roots::refused`, `roots::lease_within`; links `link_publication_facts_admit`, `link_publication_lease_within`), and `version_line::version`/`alignment` are `StreamBasis.version`/`alignedAt` (new link area `version_line`). Nothing was compiled, elaborated, proved or run.
   Owes `cargo check -p rtdb-tx -p rtdb-history`, `cargo test --locked -p rtdb-tx --test boundary_republish`, Verus `fold` (controls `roots_refused_admits_a_dirty_rename`, `roots_lease_above_the_floor`) and `retained_watch_ack`, link `--area fold` and `--area version_line`, `lake build RTDB.System.Multi.PublicationStep`.
+
+- proof(system): state writer replacement over Logkeeper's native run. No Lean file was elaborated.
+  Owes `lake build RTDB.Log.Logkeeper RTDB.System.WriterReplacement RTDB.System.Compose` and the inventory check.
+  `Timeline.ofSteps` keeps its statement and now follows from `Timeline.ofRun`. `SuccessorCut.Route` has eight more constructors. A passing build does not show that production calls are the events of the execution, nor KEEPER-ONLY.

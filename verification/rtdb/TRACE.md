@@ -2681,6 +2681,20 @@ Logkeeper's `replaced_writer` and Bijection's flagship take the head CAS and the
 | The image holds the log's records through its cut | The fold's replay laws | A link from the replay law to the record function of Logkeeper's `Checkpoint`. |
 | Each writer's head is the end of a run of decision steps that agrees with its log (`reads`) | Verus `decided_once` | A proof that production's heads take only those steps and remember their log's decisions. |
 
+### Writer replacement on one native execution
+
+`RTDB.System.WriterReplacement.writer_replacement` states what a replaced writer's clients keep, over Logkeeper's exported `from_native`.
+`one_ideal_run` supplies the run, so `Timeline.ofRun` needs neither a cold birth nor adjacent steps as premises, and a database born from its parent's image is covered.
+`contract_of_run` derives `heldBound` for every route from the same execution.
+
+| Trusted | Where | What would discharge it |
+| --- | --- | --- |
+| Each event of the execution is what `Rule` says (`Native`) | `verification/rtdb/RTDB/System/WriterReplacement.lean` | Logkeeper for its own calls. RTDB owes KEEPER-ONLY: it changes no head, segment, key or keeper file by another route and holds no copy of a writer's key. |
+| The production call of a `Route` is the CAS event of the execution (`Places`, `Looks`) | `rust/crates/log/src/database_scope.rs`, `rust/crates/log/src/seat.rs` | A refinement of these calls to `NativeRun.Trace`. |
+| The image of each checkpoint that RTDB presents holds its log (`RtdbOwes.images`) | `rust/crates/tx/src/replay/chain.rs`, `rust/crates/reclaim-ledger/src/collection/trim.rs` | The recovery lane's replay law, and the published-root law for drops (LK-16). |
+| A seat was confirmed only while the head named its grant (`Installed.observed`) | `matches_segment_tenure`, `matches_owned_tenure` in `rust/crates/log/src/scoped_head.rs` | A contract on each. |
+| A seal that recovers a held batch ends at that batch (`ends`) | Logkeeper `Heads::seal` | Logkeeper's `SealObligations.heldCut`. |
+
 ### What a signature says of the log
 
 Bijection's lost-reply theorem assumes `Faithful`: every signed header names the decision recorded at its position, in the signer's own log.
