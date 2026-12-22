@@ -312,6 +312,67 @@ theorem lookahead_necessary (delay : Nat) :
     rw [ordinary, delayed] at same
     cases same
 
+/-! ### What a publication's digest reads as
+
+`selected_replay` and `recovered_answers` take as a premise that each publication carries the digest of the fold of
+the journal through its cut. `published_of_reads` derives it from how a writer or a replay comes to hold an image. -/
+
+/-- How an engine holds `image` at `cut` of `log`. It is the birth image, or an earlier image with the records up to the
+cut folded into it, or an image opened because it has the digest of one so held (`readback::same_image`). `digest` is
+`BoundedCatalog::fold_digest`, and `view` is the state that an image stores. -/
+inductive Reads {E M I : Type} (F : Fold E M) (digest : Nat → I → D) (view : I → M) (log : List E) : Nat → I → Prop
+  | birth {image : I} (empty : view image = F.unit) : Reads F digest view log 0 image
+  | applied {cut later : Nat} {before image : I} (held : Reads F digest view log cut before) (le : cut ≤ later)
+      (folds : view image = F.op (view before) (F.run ((log.take later).drop cut))) :
+      Reads F digest view log later image
+  | opened {cut : Nat} {before image : I} (held : Reads F digest view log cut before)
+      (same : digest cut image = digest cut before) : Reads F digest view log cut image
+
+/-- An image so held stores the fold of the journal through its cut, however often it was reopened. `reads` says that a
+digest determines the state its image stores: the hash binds the pages, and the pages decode to one state. -/
+theorem Reads.view_eq {E M I : Type} {F : Fold E M} {digest : Nat → I → D} {view : I → M} {interpret : D → M}
+    {log : List E} (reads : ∀ cut image, interpret (digest cut image) = view image) {cut : Nat} {image : I}
+    (held : Reads F digest view log cut image) : view image = F.run (log.take cut) := by
+  induction held with
+  | birth empty => rw [empty, List.take_zero, F.run_nil]
+  | @applied cut later before image _ le folds ih =>
+    have split : log.take cut ++ (log.take later).drop cut = log.take later := by
+      have parts := List.take_append_drop cut (log.take later)
+      rwa [List.take_take, Nat.min_eq_left le] at parts
+    rw [folds, ih, ← F.run_append, split]
+  | @opened cut before image _ same ih =>
+    rw [← reads cut image, same, reads cut before, ih]
+
+/-- The `published` premise of `selected_replay`. Every publication was admitted by an engine that held an image at its
+cut with the digest it names. `Committed::apply_publication` is that admission: `roots::on_stream` puts the cut below the
+record, and `same_image` compares the digest of the image it holds. -/
+theorem published_of_reads {E M I : Type} [DecidableEq D] (F : Fold E M) (digest : Nat → I → D) (view : I → M)
+    (decode : E → Option (Published D)) (interpret : D → M) (log : List E) (rows : List (Tail.Read E))
+    (reads : ∀ cut image, interpret (digest cut image) = view image)
+    (admitted : ∀ row ∈ rows, ∀ p, decode row.entry = some p → p.through < row.position ∧
+      ∃ image top, Reads F digest view log p.through image ∧
+        sameImage top (digest p.through image) p.root p.fold = true) :
+    ∀ row ∈ rows, ∀ p, decode row.entry = some p →
+      p.through < row.position ∧ interpret p.fold = F.run (log.take p.through) := by
+  intro row mem p named
+  obtain ⟨before, image, top, held, same⟩ := admitted row mem p named
+  have fold : digest p.through image = p.fold := (of_decide_eq_true same).2
+  exact ⟨before, by rw [← fold, reads, held.view_eq reads]⟩
+
+/-- Control: with a digest that does not determine the stored state, a reopened image can miss a record of its cut. -/
+theorem unbound_digest_misreads (F : Fold Nat (List Nat)) (run : ∀ log, F.run log = log) :
+    Reads F (fun _ (_ : List Nat) => ()) id [7] 1 [] ∧ id [] ≠ F.run ([7].take 1) := by
+  have unit : F.unit = [] := F.run_nil.symm.trans (run [])
+  have birth : Reads F (fun _ (_ : List Nat) => ()) id [7] 0 [] := .birth unit.symm
+  have one : F.op [] (F.run [7]) = [7] := by
+    have joined := F.run_append [] [7]
+    rw [run [], List.nil_append, run [7]] at joined
+    rw [run [7]]
+    exact joined.symm
+  refine ⟨.opened (before := [7]) (.applied birth (Nat.zero_le 1) one.symm) rfl, ?_⟩
+  rw [run]
+  simp
+
 /-- Derive the retained page cover and all successful decoding work
 from the pass replies. Selection sees the full lookahead before replay
 at the requested cut. The object interpretation is required only at
