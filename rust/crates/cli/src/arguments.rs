@@ -53,7 +53,9 @@ A process whose lease lapsed is listed, because it may still run. One that is mi
 settle_member states that a lapsed process ended, by the pool, node and instance that members prints, and because says how\n\
 that is known: its task was stopped or its host terminated, not that it is silent. The instance can never join again and\n\
 is listed as ended, with who said so. The first statement stays. It decides no authority. A control replica has no record\n\
-to settle. Every process of the pool must run a build that has this command.\n\
+to settle. Before the first statement, every process of the pool and every ingress and control replica of the cell must\n\
+run a build that has this command, and none may go back to an older one after it. The command does not check this. An\n\
+older build cannot read the ended record, so it cannot establish that writer's absence, which fence recovery needs.\n\
 read_stale_work_bound names a founder database UUID and reads its declaration and revision.\n\
 raise_stale_work_bound names founder, expected_revision, bound_micros and retry_key. The key is a JSON array of 32\n\
 byte values. The first eight encode the big-endian Unix millisecond issue time. The rest are the fixed caller nonce.\n\

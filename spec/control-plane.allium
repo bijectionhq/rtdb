@@ -521,6 +521,8 @@ entity MembershipLog {
     -- The first statement stays, and the record is final: the instance's next write conflicts, it finds its record ended and it is displaced.
     -- A population lists that member as ended with the statement.
     -- The statement changes no lease, role or writer key, so no lookup, placement or recovery decision reads it.
+    -- A build without the statement field cannot read an ended record: its census of the pool stays incomplete and that writer stays Unknown to it.
+    -- Every process of the pool and every ingress and control replica of the cell therefore runs a build with the field before the first statement and never an older one after it, which nothing enforces.
     -- A publication, cache or scan negative never establishes a named writer's absence; it only triggers the exact read of that writer's own advertisement key (rule NamedWriterAbsenceSettled).
     through: Integer
     checkpoint: Integer

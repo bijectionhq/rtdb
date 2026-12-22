@@ -1037,7 +1037,11 @@ The member is then listed as `ended` with its evidence, and its node name is not
 The lease, role and writer key stay as the process left them, so placement, writer lookup and recovery treat an ended member exactly as an expired one.
 The statement gives no authority: a process that was wrongly stated as ended can still finish work it already admitted until its own fences stop it.
 Control's role may put a member record only under an observed tag. It can neither create nor delete one.
-A build from before this field cannot read an ended record, so every process of the pool runs a build that has it before the first statement.
+A build from before this field cannot read an ended record.
+The processes of the pool read its member records, and so does every ingress and every control replica of the cell, for every pool.
+All of them therefore run a build that has the field before the first statement in the cell, and none returns to an older build after it.
+Nothing enforces this order, and `settle_member` cannot check it: no record lists the ingress replicas, the control roster forgets lapsed ones, and store admission binds only nodes that write.
+An older build fails closed: its census of the pool stays incomplete, and it answers `Unknown` for that writer, so it cannot take the fence recovery that needs the writer's settled absence.
 A pool's `membership` is its log version when that stood before and after the read, and 0 otherwise.
 The control roster drops expired replicas at its next write, so the control pool always answers 0, and a control replica has no record to settle.
 A member that is missing is not known to have stopped, and a later one can still join.
