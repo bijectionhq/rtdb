@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 pub mod cold_erasure;
+mod condemned;
 pub mod disposal;
 pub mod due;
 pub mod evidence;
@@ -23,8 +24,9 @@ pub use cold_erasure::{
     ColdManifestInventory, ColdManifestRef, CompartmentRetirementDecision, MissingColdEvidence,
     decide_cold_object_removal, plan_compartment_retirement, reach_with_cold,
 };
+pub use condemned::CondemnedSeries;
 pub use disposal::{
-    AwaitReason, CondemnedSeries, DisposalAdmission, DisposalEvidence, DisposalObservation,
+    AwaitReason, DisposalAdmission, DisposalEvidence, DisposalObservation,
     DisposalRead, DisposalVerdict, FinalRetirementPlan, MarkCloseAdmission, OrderedHolds, OwedVerdict, RecordedEnding, UnreadAdmission,
     UnreadEvidence, disposal_verdict, owed_verdict, retention_hold_active,
 };

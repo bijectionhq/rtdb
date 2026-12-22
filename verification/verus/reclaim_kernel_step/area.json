@@ -15,6 +15,8 @@
     "--verify-module",
     "unneeded",
     "--verify-module",
+    "condemned",
+    "--verify-module",
     "reading_order"
   ],
   "foreign_contracts": [
@@ -22,12 +24,14 @@
   ],
   "caller_sources": [
     "rust/crates/reclaim/src/removal.rs",
+    "rust/crates/reclaim/src/disposal.rs",
     "rust/crates/erasure/src/passes/collection/root_objects.rs",
     "rust/crates/erasure/src/passes/collection.rs"
   ],
   "required_functions": {
     "proof::reading_order::again": "rust/crates/reclaim/src/reading_order.rs",
     "proof::reading_order::onward": "rust/crates/reclaim/src/reading_order.rs",
+    "proof::condemned::CondemnedSeries::decide": "rust/crates/reclaim/src/condemned.rs",
     "proof::unneeded::Unneeded::decide": "rust/crates/reclaim/src/unneeded.rs",
     "proof::unneeded::Unneeded::database": "rust/crates/reclaim/src/unneeded.rs",
     "proof::unneeded::Unneeded::object": "rust/crates/reclaim/src/unneeded.rs",
@@ -205,6 +209,23 @@
           "file": "rust/crates/reclaim/src/reading_order.rs",
           "function": "again",
           "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_series_condemned_before_its_database_is_gone": {
+      "defect": "Condemn a key series whatever the kernel step answers.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/condemned.rs",
+          "find": "        if !matches!(step, Disposal::Gone) { return Err(step); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/condemned.rs",
+          "function": "decide",
+          "category": "postcondition not satisfied"
         }
       ]
     },

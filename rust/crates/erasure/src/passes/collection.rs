@@ -3224,7 +3224,7 @@ impl Reclamation<'_> {
                 db_id,
                 rtdb_fold_persisted::catalog::database_id(db_id),
             );
-            db_keys.destroy_series(retirement, &condemned).await?;
+            db_keys.destroy_series(retirement, condemned).await?;
         }
         let mut deleted = 0;
         let lost_predecessor = self.lost_predecessor(db_id).await?;

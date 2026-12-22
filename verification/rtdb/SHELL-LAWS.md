@@ -9,6 +9,12 @@
 | `a frame is punctured only at a position its trim basis covers` | The Verus contract of `TrimCut::release`. The law on `trim_basis.rs` still binds the segment's own check. |
 | `a puncture without a basis exists in tests alone` | `puncture_fixture` needs `ReleasedRecord::fixture`, whose test gate is the one law left. |
 
+| Prior law of `disposal-tombstone` | What enforces it now |
+| --- | --- |
+| The five on the field, the constructors and the `Default` or `From` of `CondemnedSeries` | The type has a module of its own, whose one constructor, `CondemnedSeries::decide`, takes the disposal facts. Its Verus contract condemns a series exactly where the kernel step answers `Gone`. |
+| `CondemnedSeries has no second construction site in disposal` | `disposal.rs` cannot name the private field. |
+| `the Gone branch mints the database's CondemnedSeries` | `reclaim-kernel-step` binds the call with the evidence's own database. |
+
 ## Receipt rows after removal of placed handoff
 
 The former `retaining_places` filter was the only source of a missing receipt row or excluded deadline edits.

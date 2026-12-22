@@ -2,10 +2,11 @@
 
 use std::future::Future;
 
-use rtdb_value::{coord::SpaceId, error::Result, timestamp::Timestamp};
+use rtdb_value::{error::Result, timestamp::Timestamp};
 use uuid::Uuid;
 
 use crate::{
+    condemned::CondemnedSeries,
     evidence::{CheckedEnding, Coverage, EndingKind, LineageEvidence, Witness},
     kernel_step::{self, EndedBranch, LaterHolds},
 };
@@ -124,22 +125,9 @@ pub struct FinalRetirementPlan {
     pub parent_for_tombstone: Option<Option<Uuid>>,
 }
 
-/// Authority to destroy one disposed database's entire generation series.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct CondemnedSeries(SpaceId);
-
-impl CondemnedSeries {
-    fn from_gone(database: Uuid) -> Self {
-        Self(SpaceId::catalog(database.into()))
-    }
-
-    pub fn space(&self) -> SpaceId {
-        self.0
-    }
-}
-
 /// Stateless verdict recomputed on every `Disposer::run(db)` pass (Pass D §3.5, N7b).
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+/// `Gone` carries an authority that serves once, so a verdict is not copied either.
+#[derive(Debug, Eq, PartialEq)]
 pub enum DisposalVerdict {
     Await(AwaitReason),
     /// Everything but the durable incident is proven. The next verdict, with the incident stored, may retire.
@@ -253,8 +241,8 @@ pub fn retention_hold_active(
 
 /// Computes the next disposal step from fresh evidence alone.
 ///
-/// Key destruction happens ONLY on [`DisposalVerdict::Gone`], which is the sole constructor of
-/// [`CondemnedSeries`] (Pass D §2, §3.5, X13-g'').
+/// Key destruction happens ONLY on [`DisposalVerdict::Gone`], whose [`CondemnedSeries`] only the kernel step's own
+/// answer forms (Pass D §2, §3.5, X13-g'').
 pub fn disposal_verdict(evidence: &DisposalEvidence) -> DisposalVerdict {
     let db = evidence.database;
     let observed = &evidence.observation;
@@ -287,7 +275,11 @@ pub fn disposal_verdict(evidence: &DisposalEvidence) -> DisposalVerdict {
         issued_instance: observed.issued_instance,
         unread: observed.unread.facts(),
     };
-    match kernel_step::disposal_step(facts) {
+    let step = match CondemnedSeries::decide(db.into(), facts) {
+        Ok(condemned) => return DisposalVerdict::Gone(condemned),
+        Err(step) => step,
+    };
+    match step {
         kernel_step::Disposal::AwaitHeld(until) => DisposalVerdict::Await(AwaitReason::RetentionHeld { until }),
         kernel_step::Disposal::AwaitSuccessor(Some(successor)) => {
             DisposalVerdict::Await(AwaitReason::SuccessorUnrooted { successor })
@@ -306,7 +298,7 @@ pub fn disposal_verdict(evidence: &DisposalEvidence) -> DisposalVerdict {
             })
         }
         kernel_step::Disposal::Sweep => DisposalVerdict::Sweep,
-        kernel_step::Disposal::Gone => DisposalVerdict::Gone(CondemnedSeries::from_gone(db)),
+        kernel_step::Disposal::Gone => unreachable!("a database that is gone has its series condemned"),
     }
 }
 
@@ -332,6 +324,7 @@ mod tests {
         let unknown = OwedFacts { readers: FamilyReaders::Unknown, impossible: true, recorded: true, ..owed };
         assert_eq!(owed_verdict(DB, &unknown), OwedVerdict::Wait, "nobody knows whom to flag");
     }
+    use rtdb_value::coord::SpaceId;
     use std::{future::ready, pin::pin, task::{Context, Poll, Waker}};
 
     const DB: Uuid = Uuid::from_u128(1);

@@ -1466,45 +1466,11 @@ class ReclamationShellTests(ShellCase):
             ("    if !facts.tombstone_present && !facts.inventory_empty {",),
         )
 
-        series_law = "CondemnedSeries has a private field and only a module-private from_gone constructor"
         self.check_rejected_replacements(
-            "disposal-tombstone",
-            series_law,
-            "fn from_gone(database: Uuid) -> Self {",
-            ("pub fn from_gone(database: Uuid) -> Self {",),
-        )
-        self.check_forbidden_replacements(
-            "disposal-tombstone",
-            "CondemnedSeries cannot expose a public field",
-            "pub struct CondemnedSeries(SpaceId);",
-            ("pub struct CondemnedSeries(pub SpaceId);",),
-        )
-        self.check_forbidden_replacements(
-            "disposal-tombstone",
-            "CondemnedSeries cannot expose a public constructor",
-            "pub fn space(&self) -> SpaceId {\n        self.0\n    }",
-            (
-                "pub fn space(&self) -> SpaceId {\n        self.0\n    }\n\n    pub fn new(id: SpaceId) -> Self {\n        Self(id)\n    }",
-            ),
-        )
-        self.check_forbidden_replacements(
-            "disposal-tombstone",
-            "CondemnedSeries cannot expose a public constructor",
-            "/// Stateless verdict recomputed",
-            ("pub fn make_condemned(id: SpaceId) -> CondemnedSeries { CondemnedSeries(id) }\n\n/// Stateless verdict recomputed",),
-        )
-        gone_arm = "kernel_step::Disposal::Gone => DisposalVerdict::Gone(CondemnedSeries::from_gone(db)),"
-        self.check_rejected_replacements(
-            "disposal-tombstone",
-            "the Gone branch mints the database's CondemnedSeries",
-            gone_arm,
-            ("kernel_step::Disposal::Gone => DisposalVerdict::Sweep,",),
-        )
-        self.check_forbidden_replacements(
-            "disposal-tombstone",
-            "CondemnedSeries has no second construction site in disposal",
-            "kernel_step::Disposal::Sweep => DisposalVerdict::Sweep,",
-            ("kernel_step::Disposal::Sweep => DisposalVerdict::Gone(CondemnedSeries::from_gone(db)),", "kernel_step::Disposal::Sweep => DisposalVerdict::Gone(CondemnedSeries(SpaceId::catalog(db.into()))),",),
+            "reclaim-kernel-step",
+            "disposal_verdict delegates its gate to kernel_step::disposal_step over the fresh evidence",
+            "Ok(condemned) => return DisposalVerdict::Gone(condemned),",
+            ("Ok(_) => return DisposalVerdict::Sweep,",),
         )
 
     def test_pass_d_reclaim_kernel_laws_five_through_eight(self):

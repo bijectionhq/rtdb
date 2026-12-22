@@ -121,13 +121,13 @@ impl DatabaseKeys {
     /// use rtdb_value::coord::SpaceId;
     ///
     /// async fn destroy_with_only_a_space(keys: &DatabaseKeys, retirement: &KeyRetirement, space: SpaceId) {
-    ///     keys.destroy_series(retirement, &space).await.unwrap();
+    ///     keys.destroy_series(retirement, space).await.unwrap();
     /// }
     /// ```
     pub async fn destroy_series(
         &self,
         retirement: &KeyRetirement,
-        grant: &CondemnedSeries,
+        grant: CondemnedSeries,
     ) -> Result<()> {
         self.destroy_series_in(retirement, grant.space()).await
     }

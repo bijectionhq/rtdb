@@ -35,10 +35,9 @@ bind those bodies, and `shells/reclaim-kernel-step.json` binds each function bel
   enforces drop retention holds strictly on keeper-witnessed lower bounds", "every EndKind awaits its coverage
   before Retire, only Unborn and UnsealedFork skip it, and only a drop is excused",
   "disposal_verdict yields Gone only with complete swept evidence and no active holds", "disposal_verdict never reads a
-  local clock"). `LineageEvidence::has_lineage_holds()` is the field `lineageHolds`; `disposal::CondemnedSeries::from_gone` is
-  called only in `verdict`'s swept arm: the rules "CondemnedSeries has a private field and only a
-  module-private from_gone constructor" and "CondemnedSeries has no second construction site in disposal" leave every
-  other reclaim module, a sibling of `disposal`, unable to name `from_gone` or the private field.
+  local clock"). `LineageEvidence::has_lineage_holds()` is the field `lineageHolds`; only
+  `condemned::CondemnedSeries::decide` can name the private field of a `CondemnedSeries`, and its Verus contract forms one
+  exactly where the kernel step answers `Gone`.
 - `reclaim/src/due.rs`: `due_items` is `dueItems` (`shells/disposal-tombstone.json`, "RH hold never defers erasure and
   attaches hold deadlines only to Dropped endings"); its per-issuer earliest erase list, which reads only
   `owed_erases`, is the input `erases`.
