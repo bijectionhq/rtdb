@@ -5,6 +5,8 @@ use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::TableRef};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BoundedCatalogDecision {
     Table(Decision),
+    /// A physical allocation limit, never an unchanged replay decision.
+    PageSpaceExhausted,
     /// The table's leaf pages must be loaded with `BoundedCatalog::tries` before deciding.
     NotResident(TableRef),
     /// No transaction registered the table.
@@ -26,6 +28,7 @@ impl BoundedCatalogDecision {
     pub(super) fn into_table(self) -> Result<Decision> {
         match self {
             Self::Table(decision) => Ok(decision),
+            Self::PageSpaceExhausted => Err(PageLimit.into()),
             Self::NotResident(table) => Err(Anomaly::from_code(crate::errors::CATALOG_NOT_RESIDENT,
                 format!("The catalog has not loaded the leaf pages for {table:?}"))),
             Self::Unregistered(table) => Err(Anomaly::from_code(crate::errors::UNREGISTERED_TABLE,
@@ -42,6 +45,21 @@ impl BoundedCatalogDecision {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CatalogRefusal(pub BoundedCatalogDecision);
+
+#[derive(Debug)]
+pub(super) struct PageLimit;
+
+pub(super) type PageAllocation<T> = std::result::Result<T, PageLimit>;
+
+impl From<PageLimit> for CatalogRefusal {
+    fn from(_: PageLimit) -> Self { Self(BoundedCatalogDecision::PageSpaceExhausted) }
+}
+
+impl From<PageLimit> for Anomaly {
+    fn from(_: PageLimit) -> Self {
+        Self::from_code(crate::errors::PAGE_NUMBERS, "The catalog has exhausted its 62-bit page number space")
+    }
+}
 
 impl From<Decision> for CatalogRefusal {
     fn from(decision: Decision) -> Self {

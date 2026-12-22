@@ -15,7 +15,7 @@ use {
 use serde::Serialize;
 
 use super::{
-    BoundedCatalog, CatalogDelta, ColumnTypes, FoldImage, LEAF_PAGE_SEQ, LeafPage, head, PAGE_FORMAT, PageCache,
+    BoundedCatalog, CatalogDelta, ColumnTypes, FoldImage, LeafPage, head, PAGE_FORMAT, PageCache,
     PageRef, PageStore, SchemaPage, SchemaTable, SketchImages, StatsPage, StatsTable, TablePage, encode_table,
     masks::{MaskPage, MergeImage},
     TopMeta, TopPage, decode_table,
@@ -27,6 +27,7 @@ use rtdb_value::schema::Schema;
 use rtdb_history::Entry;
 use rtdb_catalog::NoSuccessors;
 use crate::HeadExtension;
+use crate::catalog::decision::{PageAllocation, PageLimit};
 use rtdb_history::admission::SchemaInventory;
 use rtdb_catalog::{TableCatalog, TableMeta};
 use super::extension::{missing_admission, required_extension, retired_layout};
@@ -94,27 +95,29 @@ impl RootImage {
 
 
     /// A new name for a page whose bytes are unchanged.
-    fn rename(&mut self, digest: Digest) -> PageRef { PageRef { name: self.next_name(), digest } }
-
-    pub(super) fn name_bytes(&mut self, bytes: &[u8]) -> PageRef { self.rename(sha256(bytes)) }
-
-    /// The next page name of this database id.
-    pub(super) fn next_name(&mut self) -> ObjectName {
-        let name = ObjectName { space: self.database_id.into(), seq: LEAF_PAGE_SEQ | self.next_page };
-        self.next_page += 1;
-        name
+    fn rename(&mut self, digest: Digest) -> PageAllocation<PageRef> {
+        Ok(PageRef { name: self.next_name()?, digest })
     }
 
-    pub(super) fn name_page<T: Serialize>(&mut self, page: &T) -> PageRef {
+    pub(super) fn name_bytes(&mut self, bytes: &[u8]) -> PageAllocation<PageRef> { self.rename(sha256(bytes)) }
+
+    /// Reserve exactly one leaf number, without entering the top subspace.
+    pub(super) fn next_name(&mut self) -> PageAllocation<ObjectName> {
+        let seq = crate::catalog::readback::issue(&mut self.next_page).ok_or(PageLimit)?;
+        Ok(ObjectName { space: self.database_id.into(), seq })
+    }
+
+    pub(super) fn name_page<T: Serialize>(&mut self, page: &T) -> PageAllocation<PageRef> {
         self.name_bytes(&encode(page).expect("catalog pages are plain data and always encode"))
     }
 
-    pub(super) fn ensure_schema(&mut self, schema: &TableCatalog) {
-        if self.schema_page.page.is_none() { self.rename_schema(schema); }
+    pub(super) fn ensure_schema(&mut self, schema: &TableCatalog) -> PageAllocation<()> {
+        if self.schema_page.page.is_none() { self.rename_schema(schema)?; }
+        Ok(())
     }
 
-    /// Names a new schema page when the schema's encoding changed, and reports whether it did.
-    pub(super) fn rename_schema(&mut self, schema: &TableCatalog) -> bool {
+    /// Names a new schema page when the schema's encoding changed.
+    pub(super) fn rename_schema(&mut self, schema: &TableCatalog) -> PageAllocation<()> {
         let page = SchemaPage {
             tables: schema.entries().map(|entry| SchemaTable {
                 oid: entry.oid, table: entry.table.clone(), slug: entry.slug.as_str().to_owned(),
@@ -130,15 +133,15 @@ impl RootImage {
         };
         let bytes = if page.tables.is_empty() && page.registers.is_empty() && page.definitions.is_empty() && page.index_declarations.is_empty() && page.placements.is_empty() { Bytes::new() }
             else { encode_schema(&page).expect("catalog pages are plain data and always encode") };
-        if bytes == self.schema_page.bytes { return false; }
-        self.schema_page.page = (!bytes.is_empty()).then(|| self.rename(sha256(&bytes)));
+        if bytes == self.schema_page.bytes { return Ok(()); }
+        self.schema_page.page = (!bytes.is_empty()).then(|| self.rename(sha256(&bytes))).transpose()?;
         self.schema_page.bytes = bytes;
-        true
+        Ok(())
     }
 
     /// Names a new stats page when the statistics' encoding changed. A table that has counted nothing is left out, and
     /// install reads it back as counting nothing, so a seeded schema needs no stats page.
-    pub(super) fn rename_stats(&mut self, schema: &TableCatalog) {
+    pub(super) fn rename_stats(&mut self, schema: &TableCatalog) -> PageAllocation<()> {
         let page = StatsPage {
             tables: schema.entries().filter_map(|entry| {
                 let meta = schema.metadata(&entry.table)?;
@@ -148,9 +151,10 @@ impl RootImage {
         };
         let bytes = if page.tables.is_empty() { Bytes::new() }
             else { encode(&page).expect("catalog pages are plain data and always encode") };
-        if bytes == self.stats_page.bytes { return; }
-        self.stats_page.page = (!bytes.is_empty()).then(|| self.rename(sha256(&bytes)));
+        if bytes == self.stats_page.bytes { return Ok(()); }
+        self.stats_page.page = (!bytes.is_empty()).then(|| self.rename(sha256(&bytes))).transpose()?;
         self.stats_page.bytes = bytes;
+        Ok(())
     }
 
     /// Records `head` as this image's head: its register snapshots that carry names go to the schema page, and every
@@ -174,14 +178,14 @@ impl RootImage {
             self.schema_page.registers = Arc::new(named);
         }
         // Publication can prune the live registry even when the head registers are unchanged.
-        self.rename_schema(schema);
+        self.rename_schema(schema)?;
         let bytes = valueless.encode()?;
         self.census = self.census.clone().revised(head.census_fold().rows(), self)?;
         if *self.head.bytes == bytes { return Ok(()); }
         let count = head::count(bytes.len());
         let mut pages = Vec::with_capacity(count);
         for slot in 0..count {
-            pages.push(self.name_bytes(&register_page(&bytes, slot)?));
+            pages.push(self.name_bytes(&register_page(&bytes, slot)?)?);
         }
         self.head = HeadImage { bytes: Arc::new(bytes), pages: pages.into() };
         Ok(())
@@ -472,27 +476,27 @@ impl BoundedCatalog {
                 continue;
             }
             let mut localized = |pages: &imbl::OrdMap<Vec<u8>, PageRef>| pages.iter().map(|(prefix, page)| {
-                let page = if page.name.space == own { *page } else { root.rename(page.digest) };
-                (prefix.clone(), page)
-            }).collect::<imbl::OrdMap<_, _>>();
-            let leaves = localized(&body.leaves);
-            let masks = localized(&body.masks);
-            slot.page = root.name_bytes(&encode_table(&TablePage::of(&leaves)));
+                let page = if page.name.space == own { *page } else { root.rename(page.digest)? };
+                Ok((prefix.clone(), page))
+            }).collect::<PageAllocation<imbl::OrdMap<_, _>>>();
+            let leaves = localized(&body.leaves)?;
+            let masks = localized(&body.masks)?;
+            slot.page = root.name_bytes(&encode_table(&TablePage::of(&leaves)))?;
             slot.masks = Arc::new(masks.iter().map(|(prefix, page)| (prefix.clone(), page.edge())).collect());
             slot.body = Some(Arc::new(TableBody { objects: body.objects.clone(), cat: body.cat.clone(), leaves, masks }));
         }
         if let Some(page) = root.schema_page.page.filter(|page| page.name.space != own) {
-            root.schema_page.page = Some(root.rename(page.digest));
+            root.schema_page.page = Some(root.rename(page.digest)?);
         }
         if let Some(page) = root.stats_page.page.filter(|page| page.name.space != own) {
-            root.stats_page.page = Some(root.rename(page.digest));
+            root.stats_page.page = Some(root.rename(page.digest)?);
         }
         let pages = Arc::clone(&root.head.pages);
         root.head.pages = pages.iter().copied().map(|page| {
-            if page.name.space == own { page } else { root.rename(page.digest) }
-        }).collect();
-        root.census = root.census.clone().localize(root);
-        next.sketches.localize(root);
+            if page.name.space == own { Ok(page) } else { root.rename(page.digest) }
+        }).collect::<PageAllocation<_>>()?;
+        root.census = root.census.clone().localize(root)?;
+        next.sketches.localize(root)?;
         Ok(next)
     }
 

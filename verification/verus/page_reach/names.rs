@@ -2,6 +2,64 @@ use crate::readback;
 use vstd::prelude::*;
 
 verus! {
+// A caller stages each allocation in a private image and installs
+// that image only after the last allocation. Select any slot to check
+// the exact name returned to the producer, including the final one.
+fn staged(cursor: &mut u64, count: u64, slot: u64) -> (out: (bool, Option<u64>))
+    requires *old(cursor) <= 0x4000_0000_0000_0000u64,
+    ensures
+        out.0 == (*old(cursor) as int + count as int <= 0x4000_0000_0000_0000u64),
+        out.0 ==> *final(cursor) as int == *old(cursor) as int + count as int,
+        !out.0 ==> *final(cursor) == *old(cursor),
+        out.1.is_some() == (out.0 && slot < count),
+        out.1 matches Some(seq) ==> seq as int ==
+            0x8000_0000_0000_0000u64 + *old(cursor) as int + slot as int,
+{
+    let mut next = *cursor;
+    let mut i = 0u64;
+    let mut selected = None;
+    while i < count
+        invariant
+            i <= count, next <= 0x4000_0000_0000_0000u64,
+            next as int == *old(cursor) as int + i as int,
+            selected.is_some() == (slot < i),
+            selected matches Some(seq) ==> seq as int ==
+                0x8000_0000_0000_0000u64 + *old(cursor) as int + slot as int,
+        decreases count - i,
+    {
+        let seq = match readback::issue(&mut next) {
+            Some(seq) => seq,
+            None => return (false, None),
+        };
+        let fresh = readback::fresh(seq, true, *cursor, next);
+        assert(fresh);
+        if i == slot { selected = Some(seq); }
+        i += 1;
+    }
+    *cursor = next;
+    (true, selected)
+}
+
+// Issuance cannot reuse any previously checked local child. Keep the
+// publication cut and the inherited-page owner completely arbitrary.
+fn allocation(mut next: u64, past: u64, through: u64) {
+    let old_child = readback::child(past, true, next);
+    let was_valid = readback::valid_count(next);
+    let before = next;
+    let issued = readback::issue(&mut next);
+    let is_valid = readback::valid_count(next);
+    assert(was_valid == is_valid);
+    if let Some(seq) = issued {
+        let top = readback::sequence(through);
+        let fresh = readback::fresh(seq, true, before, next);
+        let inherited = readback::fresh(seq, false, before, next);
+        assert(fresh && !inherited && seq < top);
+        assert(old_child ==> past < seq);
+    } else {
+        assert(next == before);
+    }
+}
+
 fn full() {
     let count = 0x4000_0000_0000_0000u64;
     let last = 0xbfff_ffff_ffff_ffffu64;

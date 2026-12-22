@@ -2225,7 +2225,7 @@ impl FlushWriter<'_> {
     ) -> Result<RootRef> {
         // No `SketchesDropped` can precede a root cut with nothing appended, so the root clears the sketches the head
         // cannot encode itself. Nothing replays to this root and compares: a reader opens from it.
-        let cleared = self.database.state().transactions.head().without_pending_sketches();
+        let cleared = self.database.state().transactions.head().without_pending_sketches()?;
         self.database.seat.phase.ready_mut().ok_or_else(no_writer)?.transactions.rebase(cleared)?;
         let state = self.database.state();
         let through = state.stream.version(end)?;

@@ -377,7 +377,7 @@ fn masked_catalog(files: Vec<publication::File>) -> BoundedCatalog {
     let table = TableRef::new("public", "foo");
     let placed = home.table_catalog().as_ref().clone()
         .with_placement(&table, &rtdb_value::id::PlacementClass::PlaceBy { column: "customer".into() }).unwrap();
-    let home = home.with_table_catalog(Arc::new(placed));
+    let home = home.with_table_catalog(Arc::new(placed)).unwrap();
     let upper = rtdb_domain::cell::CellRange::new(1 << 63, None).unwrap();
     let (home, giver) = home.split_candidate(SpaceId([2; 32]), upper).unwrap();
     let home = publish_files(home, files);

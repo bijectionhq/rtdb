@@ -465,7 +465,7 @@ impl BoundedCatalog {
 
     /// Seeds a fork's new table from the file built at its birth cut.
     pub fn with_fork_file(&self, table: &TableRef, file: publication::File, row_count: u32) -> Result<Self> {
-        let mut next = self.with_table_catalog(Arc::new(self.schema.with_fork_row_count(table, i64::from(row_count))));
+        let mut next = self.with_table_catalog(Arc::new(self.schema.with_fork_row_count(table, i64::from(row_count))))?;
         file.require_held_unit_evidence(table)?;
         let file = LiveFile::new(file)?;
         let name = file.meta().object.name;
@@ -473,7 +473,7 @@ impl BoundedCatalog {
         let life = Life { admitted: at, removed: None, first: Version(1), producer: self.database_id(), source_catalog: self.root.version_line };
         let leaf = Leaf { live: OrdMap::unit(name, file), life: OrdMap::unit(name, life), masks: OrdMap::new() };
         let cat = TableCat { leaves: TableLeaves::from_pages(OrdMap::unit(Vec::new(), Arc::new(leaf)))?, flushed: at, last_write: at, ..TableCat::default() };
-        next.tables.put_table(table, cat, &mut next.root, &next.store, &next.cache);
+        next.tables.put_table(table, cat, &mut next.root, &next.store, &next.cache)?;
         Ok(next)
     }
 
@@ -568,20 +568,23 @@ impl BoundedCatalog {
         };
         if Arc::ptr_eq(&schema, &self.schema) || schema == self.schema { return Ok(self.clone()); }
         let mut next = Self { schema, ..self.clone() };
-        next.rename_registry_pages(&self.schema);
+        next.rename_registry_pages(&self.schema)?;
         Ok(next)
     }
-    pub fn with_table_catalog(&self, schema: Arc<TableCatalog>) -> Self {
+
+    pub fn with_table_catalog(&self, schema: Arc<TableCatalog>) -> Result<Self> {
         let mut next = Self { schema: self.pruned(schema), ..self.clone() };
-        next.rename_registry_pages(&self.schema);
-        next
+        next.rename_registry_pages(&self.schema)?;
+        Ok(next)
     }
-    fn rename_registry_pages(&mut self, previous: &TableCatalog) {
-        self.root.rename_schema(&self.schema);
-        if let Some(schema) = self.sketches.rename(previous, &self.schema, &mut self.root) {
+
+    fn rename_registry_pages(&mut self, previous: &TableCatalog) -> Result<()> {
+        self.root.rename_schema(&self.schema)?;
+        if let Some(schema) = self.sketches.rename(previous, &self.schema, &mut self.root)? {
             self.schema = Arc::new(schema);
         }
-        self.root.rename_stats(&self.schema);
+        self.root.rename_stats(&self.schema)?;
+        Ok(())
     }
 
     pub async fn verify_cold_manifest(&self, cold: &rtdb_catalog::ColdReplacement) -> Result<()> {
@@ -628,7 +631,7 @@ impl BoundedCatalog {
                 let table = self.published_table(record)?;
                 let cat = self.tables.table_cat(table, &self.store, &self.cache)?
                     .publish(at, self.root.database_id, self.root.version_line, record, self.merge_fence(table))?;
-                next.tables.put_table(table, cat, &mut next.root, &next.store, &next.cache);
+                next.tables.put_table(table, cat, &mut next.root, &next.store, &next.cache)?;
                 if let Some(horizon) = record.pruning_horizon() {
                     next.tables.edit_scalars(table, |scalars| Scalars {
                         pruned_through: Some(scalars.pruned_through.map_or(horizon, |previous| previous.max(horizon))),
@@ -647,12 +650,12 @@ impl BoundedCatalog {
                 }
                 for (table, cat) in changed {
                     let cat = cat.remove(names)?;
-                    next.tables.put_table(&table, cat, &mut next.root, &next.store, &next.cache);
+                    next.tables.put_table(&table, cat, &mut next.root, &next.store, &next.cache)?;
                 }
             }
             CatalogEvent::BatchTouch { tables, at } => {
                 for table in tables {
-                    next.tables.ensure_table(table, &mut next.root);
+                    next.tables.ensure_table(table, &mut next.root)?;
                     next.tables.edit_scalars(table, |scalars| Scalars { last_write: (*at).max(scalars.last_write), ..scalars });
                 }
             }
@@ -663,7 +666,7 @@ impl BoundedCatalog {
                         erase, applying: at, catalog: self.root.at,
                     }.into());
                 }
-                next.tables.ensure_table(taint.table(), &mut next.root);
+                next.tables.ensure_table(taint.table(), &mut next.root)?;
                 next.tables.edit_scalars(taint.table(), |scalars| Scalars { last_erase: Some(at), ..scalars });
             }
             CatalogEvent::Advance => {}
@@ -685,7 +688,7 @@ impl BoundedCatalog {
                 if *through > at {
                     return Err(Decision::FloorBeyondCut { floor: *through, at }.into());
                 }
-                next.tables.ensure_table(table, &mut next.root);
+                next.tables.ensure_table(table, &mut next.root)?;
                 next.tables.edit_scalars(table, |scalars| Scalars {
                     floor: scalars.floor.max(*through),
                     ..scalars
@@ -694,6 +697,16 @@ impl BoundedCatalog {
         }
         next.tables.clear_prepared();
         Ok(next)
+    }
+
+    /// Resource failure cannot advance replay as an unchanged event.
+    pub(crate) fn resident_step(
+        &self, at: Version, event: &CatalogEvent,
+    ) -> Result<std::result::Result<Self, CatalogRefusal>> {
+        match self.step(at, event) {
+            Err(CatalogRefusal(BoundedCatalogDecision::PageSpaceExhausted)) => Err(super::decision::PageLimit.into()),
+            outcome => Ok(outcome),
+        }
     }
 
     pub async fn step_loaded(
@@ -708,13 +721,13 @@ impl BoundedCatalog {
                 Err(refusal) => return Ok(Err(refusal)),
             },
             CatalogEvent::Removed(names) => return self.remove_loaded(at, names).await,
-            _ => return Ok(self.step(at, event)),
+            _ => return self.resident_step(at, event),
         };
         let mut candidate = self.clone();
         if let Some(body) = self.load_resident(table).await? {
             candidate.tables.get_mut(table).expect("loaded table").body = Some(body);
         }
-        match candidate.step(at, event) {
+        match candidate.resident_step(at, event)? {
             Ok(next) => match event {
                 CatalogEvent::Publish(record) if record.absorbs_erase_rewrite() =>
                     Ok(Ok(next.reading_absorbed_sketches(record, table, reader).await?)),
@@ -784,7 +797,7 @@ impl BoundedCatalog {
     fn retire_table(&mut self, table: &TableRef, retirement: TableRetirement) -> std::result::Result<(), CatalogRefusal> {
         if self.retirement(table).is_none() {
             let cat = self.tables.table_cat(table, &self.store, &self.cache)?.retire(retirement);
-            self.tables.put_table(table, cat, &mut self.root, &self.store, &self.cache);
+            self.tables.put_table(table, cat, &mut self.root, &self.store, &self.cache)?;
         }
         Ok(())
     }
@@ -809,7 +822,7 @@ impl BoundedCatalog {
             let slot = next.tables.get_mut(table).expect("loaded table");
             let Scalars { flushed, last_write, last_erase, floor, retired, .. } = slot.scalars;
             slot.body = Some(body);
-            next.tables.put_table(table, TableCat { flushed, last_write, last_erase, floor, retired, ..cat }, &mut next.root, &next.store, &next.cache);
+            next.tables.put_table(table, TableCat { flushed, last_write, last_erase, floor, retired, ..cat }, &mut next.root, &next.store, &next.cache)?;
         }
         next.root.at = at;
         Ok(Ok(next))
@@ -844,7 +857,7 @@ impl BoundedCatalog {
         if let Some(unregistered) = tables.into_iter().find(|table| self.schema.entry(table).is_none()) {
             return Err(CatalogRefusal(BoundedCatalogDecision::Unregistered(unregistered.clone())));
         }
-        self.root.ensure_schema(&self.schema);
+        self.root.ensure_schema(&self.schema)?;
         Ok(())
     }
 }

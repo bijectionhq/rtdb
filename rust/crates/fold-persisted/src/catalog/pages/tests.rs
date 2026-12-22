@@ -1035,6 +1035,39 @@ async fn a_home_catalog_writes_a_top_page_that_ends_after_its_positional_fields(
     assert!(decode_top(&trailing).is_err(), "an empty tail is not canonical");
 }
 
+#[tokio::test]
+async fn a_full_catalog_reopens_but_never_allocates_a_top_page_as_a_child() -> Result<()> {
+    let store = rtdb_unit_store::memory::writer();
+    let mut empty = BoundedCatalog::empty(
+        database_id(), registry(), Arc::clone(&store), rtdb_keys::memory::object_name_key(),
+        PageCache::new(MemoryBudget::new(0)),
+    );
+    let full = TOP_PAGE_SEQ - LEAF_PAGE_SEQ;
+    empty.root.next_page = full - 1;
+    let publish = flush(0, 1, 100);
+    assert_eq!(empty.step(Version(2), &publish).unwrap_err(), CatalogRefusal(BoundedCatalogDecision::PageSpaceExhausted));
+    assert_eq!(empty.root.next_page, full - 1);
+    assert_eq!(empty.root.schema_page.page, None);
+
+    let last = empty.step(Version(1), &CatalogEvent::Advance).unwrap();
+    assert_eq!(last.root.next_page, full);
+    assert_eq!(last.root.schema_page.page.unwrap().name.seq, TOP_PAGE_SEQ - 1);
+    let reopened = installed(written(&last, &empty, &store).await, &store).await;
+    assert_eq!(reopened.root.next_page, full);
+    let same = reopened.step(Version(2), &CatalogEvent::Advance).unwrap();
+    assert_eq!(same.write_delta(&reopened, Lsn(2))?.pages.len(), 1);
+    let error = reopened.step_loaded(Version(2), &publish, &NeverReadsSketches).await.unwrap_err();
+    assert_eq!(error.code, crate::errors::PAGE_NUMBERS);
+    assert_eq!(reopened.root.next_page, full);
+    assert_eq!(reopened.tables().count(), 0);
+
+    let mut invalid = reopened.root.clone();
+    invalid.next_page = u64::MAX;
+    assert!(invalid.next_name().is_err());
+    assert_eq!(invalid.next_page, u64::MAX);
+    Ok(())
+}
+
 #[test]
 fn the_top_page_checks_its_own_cursor_and_the_subspace_of_every_child() -> Result<()> {
     let full = TOP_PAGE_SEQ - LEAF_PAGE_SEQ;
@@ -1663,7 +1696,7 @@ async fn column_types_row_counts_and_sketches_planning_reads_are_restored_from_t
     let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20)));
     let schema = sketched_into(&registry(), sketched(3, &[0x7eed_5eed]));
     let stats = schema.metadata(&table()).cloned();
-    let catalog = empty.with_table_catalog(Arc::new(schema)).step(Version(2), &flush(0, 1, 100)).unwrap();
+    let catalog = empty.with_table_catalog(Arc::new(schema)).unwrap().step(Version(2), &flush(0, 1, 100)).unwrap();
     let root = written(&catalog, &empty, &store).await;
 
     let installed = BoundedCatalog::install(root, store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20)), &crate::BaseHead).await.unwrap();
@@ -1681,7 +1714,7 @@ async fn no_catalog_page_but_the_tables_sketch_page_holds_a_sketch() {
     let stats = sketched(3, &[0x7eed_5eed, -0x1234_5678]);
     let sketch = stats.hlls["name"].clone();
     let schema = sketched_into(&registry(), stats);
-    let catalog = empty.with_table_catalog(Arc::new(schema)).step(Version(2), &flush(0, 1, 100)).unwrap()
+    let catalog = empty.with_table_catalog(Arc::new(schema)).unwrap().step(Version(2), &flush(0, 1, 100)).unwrap()
         .with_sealed_sketches(store.as_ref()).await.unwrap();
     let delta = catalog.write_delta(&empty, Lsn(2)).unwrap();
     let oid = catalog.table_catalog().entry(&table()).unwrap().oid;
@@ -1703,7 +1736,7 @@ async fn a_reverse_birth_reference_can_find_files_after_its_sketch_is_collected(
     let cache = PageCache::new(MemoryBudget::new(1 << 20));
     let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), names.clone(), Arc::clone(&cache));
     let schema = sketched_into(&registry(), sketched(3, &[17]));
-    let catalog = empty.with_table_catalog(Arc::new(schema)).step(Version(2), &flush(0, 1, 100)).unwrap()
+    let catalog = empty.with_table_catalog(Arc::new(schema)).unwrap().step(Version(2), &flush(0, 1, 100)).unwrap()
         .with_sealed_sketches(store.as_ref()).await.unwrap();
     let oid = catalog.table_catalog().entry(&table()).unwrap().oid;
     let sketch = catalog.sketch_page_key(oid).unwrap().unwrap();
@@ -1724,8 +1757,8 @@ fn a_change_of_statistics_alone_renames_the_stats_page_and_keeps_the_schema_page
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20)));
     let first = sketched_into(&registry(), sketched(3, &[1]));
-    let catalog = empty.with_table_catalog(Arc::new(first.clone()));
-    let next = catalog.with_table_catalog(Arc::new(sketched_into(&first, sketched(2, &[2]))));
+    let catalog = empty.with_table_catalog(Arc::new(first.clone())).unwrap();
+    let next = catalog.with_table_catalog(Arc::new(sketched_into(&first, sketched(2, &[2])))).unwrap();
     assert_eq!(next.root.schema_page.page, catalog.root.schema_page.page, "the column types are unchanged");
     assert_ne!(next.root.stats_page.page, catalog.root.stats_page.page);
     let oid = next.table_catalog().entry(&table()).unwrap().oid;
@@ -1755,7 +1788,7 @@ async fn installed(root: ObjectRef, store: &Arc<UnitStore>) -> BoundedCatalog {
 async fn every_replica_takes_a_sketch_pages_digest_from_the_root_its_writer_stored_it_for() {
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20)));
-    let base = installed(written(&empty.with_table_catalog(Arc::new(sketched_into(&registry(), sketched(3, &[1]))))
+    let base = installed(written(&empty.with_table_catalog(Arc::new(sketched_into(&registry(), sketched(3, &[1])))).unwrap()
         .step(Version(2), &flush(0, 1, 100)).unwrap(), &empty, &store).await, &store).await;
     base.tries(&table()).await.unwrap();
     let replica = punctured(&base);
@@ -1764,7 +1797,7 @@ async fn every_replica_takes_a_sketch_pages_digest_from_the_root_its_writer_stor
 
     let change = |catalog: &BoundedCatalog| {
         let registry = sketched_into(catalog.table_catalog(), sketched(2, &[2]));
-        catalog.with_table_catalog(Arc::new(registry)).step(Version(4), &flush(1, 3, 101)).unwrap()
+        catalog.with_table_catalog(Arc::new(registry)).unwrap().step(Version(4), &flush(1, 3, 101)).unwrap()
     };
     let (writer, reader, follower) = (change(&base), change(&base), change(&replica));
     assert_eq!(follower.root.next_page, writer.root.next_page, "both name the table's next sketch page, whatever they read");
@@ -1795,14 +1828,14 @@ async fn every_replica_takes_a_sketch_pages_digest_from_the_root_its_writer_stor
 async fn a_writer_cannot_store_a_sketch_page_it_cannot_encode() {
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20)));
-    let base = installed(written(&empty.with_table_catalog(Arc::new(sketched_into(&registry(), sketched(3, &[1]))))
+    let base = installed(written(&empty.with_table_catalog(Arc::new(sketched_into(&registry(), sketched(3, &[1])))).unwrap()
         .step(Version(2), &flush(0, 1, 100)).unwrap(), &empty, &store).await, &store).await;
     let replica = punctured(&base);
-    let pending = replica.with_table_catalog(Arc::new(sketched_into(replica.table_catalog(), sketched(1, &[2]))));
+    let pending = replica.with_table_catalog(Arc::new(sketched_into(replica.table_catalog(), sketched(1, &[2])))).unwrap();
     assert!(pending.sketches_pending());
     assert_eq!(pending.with_sealed_sketches(store.as_ref()).await.unwrap_err().code.name, "rtdb.catalog/sketch-unreadable");
     assert!(pending.top_digest(rtdb_value::coord::Lsn(0)).is_err(), "the root's digest is refused, never a digest of nothing");
-    let cleared = pending.without_pending_sketches();
+    let cleared = pending.without_pending_sketches().unwrap();
     assert_eq!(cleared.with_sealed_sketches(store.as_ref()).await.unwrap().top_digest(rtdb_value::coord::Lsn(0)).unwrap(), cleared.top_digest(rtdb_value::coord::Lsn(0)).unwrap());
 }
 
@@ -1825,7 +1858,7 @@ async fn once_a_sketch_page_is_punctured_nothing_a_retained_root_holds_confirms_
     let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20)));
     let erased = sketched(3, &[0x7eed_5eed]);
     let guess = encode(&SketchPage { hlls: erased.hlls.clone() }).unwrap();
-    let catalog = empty.with_table_catalog(Arc::new(sketched_into(&registry(), erased))).step(Version(2), &flush(0, 1, 100)).unwrap();
+    let catalog = empty.with_table_catalog(Arc::new(sketched_into(&registry(), erased))).unwrap().step(Version(2), &flush(0, 1, 100)).unwrap();
     let root = written(&catalog, &empty, &store).await;
     let cache = PageCache::new(MemoryBudget::new(1 << 20));
     let install = || BoundedCatalog::install(root, store.clone(), rtdb_keys::memory::object_name_key(), Arc::clone(&cache), &crate::BaseHead);
@@ -1859,7 +1892,7 @@ async fn install_verifies_each_sketch_page_it_fetches_concurrently_against_the_r
         schema = schema.fold(&BTreeMap::from([(table.clone(), sketched(n as i64 + 1, &[n as i32 + 1, -(n as i32) - 7]))])).unwrap()
             .with_sketches_changed(table);
     }
-    let catalog = empty.with_table_catalog(Arc::new(schema)).step(Version(2), &flush(0, 1, 100)).unwrap();
+    let catalog = empty.with_table_catalog(Arc::new(schema)).unwrap().step(Version(2), &flush(0, 1, 100)).unwrap();
     let root = written(&catalog, &empty, &store).await;
     let install = |fetches: usize| BoundedCatalog::install(root, store.clone(), rtdb_keys::memory::object_name_key(),
         PageCache::fetching_sketches(MemoryBudget::new(1 << 20), MemoryBudget::new(1 << 20), std::num::NonZeroUsize::new(fetches).unwrap()), &crate::BaseHead);
@@ -1896,7 +1929,7 @@ async fn install_verifies_each_sketch_page_it_fetches_concurrently_against_the_r
 async fn a_renewed_oid_takes_its_tables_sketch_page_across_so_a_fresh_install_still_reads_the_sketches() {
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20)));
-    let base = installed(written(&empty.with_table_catalog(Arc::new(sketched_into(&registry(), sketched(3, &[1, 2]))))
+    let base = installed(written(&empty.with_table_catalog(Arc::new(sketched_into(&registry(), sketched(3, &[1, 2])))).unwrap()
         .step(Version(2), &flush(0, 1, 100)).unwrap(), &empty, &store).await, &store).await;
     let held = base.table_catalog().metadata(&table()).unwrap().hlls.clone();
     assert!(!held.is_empty());
@@ -1955,7 +1988,7 @@ async fn a_definition_ended_below_the_published_floor_is_pruned_alike_on_writer_
     let stale = follower.with_allocations_of(&staged).unwrap();
     assert_eq!(stale.top_digest(rtdb_value::coord::Lsn(0)).unwrap(), writer.top_digest(rtdb_value::coord::Lsn(0)).unwrap(),
         "a head's registry from before the floor does not bring the pruned version back");
-    assert_eq!(follower.with_table_catalog(Arc::new(staged.clone())).table_catalog().definition_ordinal(&key(1)), None);
+    assert_eq!(follower.with_table_catalog(Arc::new(staged.clone())).unwrap().table_catalog().definition_ordinal(&key(1)), None);
 
     let meta = crate::history::DbHead::genesis([7; 16]);
     let checkpoint = writer.with_head_image_with(&meta, &crate::BaseHead, &crate::catalog::roots::base_inventory()).unwrap();
@@ -1972,16 +2005,16 @@ async fn a_definition_ended_below_the_published_floor_is_pruned_alike_on_writer_
 fn a_clear_of_the_sketches_brings_a_replica_that_cannot_read_them_back_to_its_writers_image() {
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20)));
-    let mut writer = empty.with_table_catalog(Arc::new(sketched_into(&registry(), sketched(3, &[1]))))
+    let mut writer = empty.with_table_catalog(Arc::new(sketched_into(&registry(), sketched(3, &[1])))).unwrap()
         .step(Version(2), &flush(0, 1, 100)).unwrap();
     let name = match writer.sketches.get(&oid(&table())) { Some(SketchImage::Unsealed { name, .. }) => *name, other => panic!("{other:?}") };
     let bytes = encode(&SketchPage { hlls: writer.table_catalog().metadata(&table()).unwrap().hlls.clone() }).unwrap();
     writer.sketches.insert(oid(&table()), SketchImage::Held { page: PageRef { name, digest: [7; 32] }, bytes });
     let replica = punctured(&writer);
-    let pending = replica.with_table_catalog(Arc::new(sketched_into(replica.table_catalog(), sketched(1, &[2]))));
-    let ahead = writer.with_table_catalog(Arc::new(sketched_into(writer.table_catalog(), sketched(1, &[2]))));
+    let pending = replica.with_table_catalog(Arc::new(sketched_into(replica.table_catalog(), sketched(1, &[2])))).unwrap();
+    let ahead = writer.with_table_catalog(Arc::new(sketched_into(writer.table_catalog(), sketched(1, &[2])))).unwrap();
     let clear = |catalog: &BoundedCatalog| {
-        catalog.with_table_catalog(Arc::new(catalog.table_catalog().with_sketches_dropped(&table(), Version(5), Timestamp(5))))
+        catalog.with_table_catalog(Arc::new(catalog.table_catalog().with_sketches_dropped(&table(), Version(5), Timestamp(5)))).unwrap()
     };
     let (writer, replica) = (clear(&ahead), clear(&pending));
     assert!(!replica.sketches_unavailable());

@@ -125,6 +125,9 @@ The top page's local counter counts allocated names, so a full namespace has a l
 Both writing and decoding the top check that every direct child has a leaf name, strictly below this counter if local.
 Pages retained from the parent of a fork keep their own space.
 A delta writes only local page references in the half-open interval between the base and result counters.
+The allocator refuses a further reservation on the full image without moving the counter.
+A failed registry change, event, fork localization or checkpoint discards the private candidate image.
+The resident fold reports `PageSpaceExhausted`, which loaded replay propagates as a resource error before deciding whether the event changed the catalog.
 
 The [catalog page walk](../../rust/crates/fold-persisted/src/catalog/pages/walk.rs) holds one stack of pending references with their traversal roles.
 The root is emitted first, followed by terminal references, the census subtree and tables in registry order.

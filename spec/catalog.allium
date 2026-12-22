@@ -53,6 +53,9 @@
 -- The local page count may equal 2^62 when full but cannot exceed it.
 -- Every direct child of a top must use a leaf name and every local one must lie strictly below that count.
 -- Inherited pages from another space are independent of this count.
+-- Issuing a local child consumes one ordinal and refuses a full namespace before constructing a new name.
+-- Only a fully staged image replaces its predecessor.
+-- An out-of-space replay cannot settle as an unchanged event or advance its applied frontier.
 -- A delta selects local page ordinals from the base count inclusive to the new count exclusive.
 -- Equal live outputs do not determine the predecessor digest in the retained lifetime.
 -- Reopening the admitted output recognizes the incorporated publication as already applied, while a fold requiring a new application refuses it.

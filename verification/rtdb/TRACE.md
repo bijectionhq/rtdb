@@ -1403,6 +1403,10 @@ The [catalog readback](../../rust/crates/fold-persisted/src/catalog/readback.rs)
 Only 62 bits remain for the cut after the two high tag bits.
 The [page number laws](../verus/page_reach/names.rs) separate every such top name from child addresses.
 `full` distinguishes a legal full namespace from an out-of-range count and a last local page from an unallocated one.
+`allocation` calls the production allocator on any 64-bit input and proves every issued name fresh, strictly after any valid prior local child and below every top name.
+`staged` exercises the allocator on a private counter for an arbitrary request.
+It commits exactly when enough slots remain and returns the precise name of any requested slot.
+The private-image discipline and propagation of exhaustion through the production callers remain separate obligations.
 `delta` characterizes fresh names by the difference in child eligibility between two images.
 `partition` derives additivity across an intermediate cut with no slot charged twice.
 The top encoder and decoder apply the direct-child predicate to all page roles.

@@ -19,6 +19,24 @@ pub(super) fn valid_count(next: u64) -> bool {
     next <= PAGE_CAPACITY
 }
 
+/// Issue the next local ordinal, keeping a full catalog readable.
+/// No invalid input can wrap the counter or enter the top-page range.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out.is_some() == (*old(next) < 0x4000_0000_0000_0000u64),
+        match out {
+            Some(seq) => seq as int == 0x8000_0000_0000_0000u64 + *old(next) as int &&
+                *final(next) as int == *old(next) as int + 1,
+            None => *final(next) == *old(next),
+        },
+))]
+pub(super) fn issue(next: &mut u64) -> Option<u64> {
+    if *next >= PAGE_CAPACITY { return None; }
+    let seq = LEAF_PAGE_SEQ + *next;
+    *next += 1;
+    Some(seq)
+}
+
 /// Every referenced catalog child uses a leaf name. Only a name in
 /// this database's own space is bounded by the local high-water mark.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

@@ -91,7 +91,7 @@ impl BoundedCatalog {
                 own.compose_merge(at, place, self.root.database_id, &table_moved, given)
             };
             if cat == own { continue; }
-            next.tables.put_table(table, cat, &mut next.root, &next.store, &next.cache);
+            next.tables.put_table(table, cat, &mut next.root, &next.store, &next.cache)?;
             next.tables.edit_scalars(table, |scalars| Scalars { pruned_through: None, ..scalars });
         }
         next.root.split = None;

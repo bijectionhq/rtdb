@@ -1031,8 +1031,15 @@ verification/verus/page_reach/schedule.rs	page_reach	verus	keep	r-w3-reclaim	The
 verification/verus/page_reach/visits.rs	-	verus	keep	r-w3-reclaim	Finite-path protection under an arbitrary prefix of the root walk	design	active
 verification/verus/page_reach/visits.rs	page_reach	verus	keep	r-w3-reclaim	Connect published dependencies and directory expansion to ordered candidate subtraction	design	active
 verification/verus/page_reach/names.rs	-	verus	keep	r-w3-reclaim	Catalog namespace separation and exact fresh-page intervals	design	active
-verification/verus/page_reach/names.rs	page_reach	verus	keep	r-w3-reclaim	Delta composition and disjointness for local and inherited catalog pages	design	active
-rust/crates/fold-persisted/src/catalog/readback.rs	page_reach	verus	keep	r-w3-reclaim	Top and leaf address bounds, local high-water mark and delta selection	design	active
+verification/verus/page_reach/names.rs	page_reach	verus	keep	r-w3-reclaim	Exact staged allocation and disjoint delta composition for local and inherited pages	design	active
+rust/crates/fold-persisted/src/catalog/pages/tables.rs	page_reach	verus	keep	r-w3-reclaim	Table and leaf allocation caller	design	active
+rust/crates/fold-persisted/src/catalog/pages/census_pages.rs	page_reach	verus	keep	r-w3-reclaim	Census branch and fork allocation caller	design	active
+rust/crates/fold-persisted/src/catalog/pages/sketch_images.rs	page_reach	verus	keep	r-w3-reclaim	Sketch name allocation and fork caller	design	active
+rust/crates/fold-persisted/src/catalog/pages/compose.rs	page_reach	verus	keep	r-w3-reclaim	Composition propagates table allocation failure	design	active
+rust/crates/fold-persisted/src/catalog/decision.rs	page_reach	verus	keep	r-w3-reclaim	Typed physical exhaustion at the catalog boundary	design	active
+rust/crates/fold-persisted/src/head.rs	page_reach	verus	keep	r-w3-reclaim	Head application propagates physical page exhaustion	design	active
+rust/crates/writer/src/pipeline/flush.rs	page_reach	verus	keep	r-w3-reclaim	Root cutting propagates pending sketch allocation failure	design	active
+rust/crates/fold-persisted/src/catalog/readback.rs	page_reach	verus	keep	r-w3-reclaim	Top and leaf address bounds, allocation, local high-water mark and delta selection	design	active
 rust/crates/fold-persisted/src/catalog/pages/walk.rs	page_reach	verus	keep	r-w3-reclaim	Publication edges, exact LIFO traversal order, optional sketches and descendant expansion	design	active
 rust/crates/fold-persisted/src/catalog/pages.rs	page_reach	verus	keep	r-w3-reclaim	Caller emits checked direct references in publication order	design	active
 rust/crates/fold-persisted/src/catalog/pages/codec.rs	page_reach	verus	keep	r-w3-reclaim	Caller projects authenticated top fields into the dependency list	design	active

@@ -81,8 +81,9 @@ impl CensusPages {
         Ok(Self { rows, tree })
     }
 
-    pub(super) fn localize(&self, names: &mut RootImage) -> Self {
-        Self { rows: self.rows.clone(), tree: self.tree.as_ref().map(|node| Node::localize(node, names)) }
+    pub(super) fn localize(&self, names: &mut RootImage) -> Result<Self> {
+        let tree = self.tree.as_ref().map(|node| Node::localize(node, names)).transpose()?;
+        Ok(Self { rows: self.rows.clone(), tree })
     }
 
     pub(super) fn write(&self, fresh: &impl Fn(&PageRef) -> bool, pages: &mut Vec<(ObjectName, Bytes)>) {
@@ -112,7 +113,7 @@ impl CensusPages {
 impl Node {
     fn record(names: &mut RootImage, value: CensusPage, children: BTreeMap<u8, Arc<Self>>) -> Result<Arc<Self>> {
         let bytes = encode(&value)?;
-        let page = names.name_bytes(&bytes);
+        let page = names.name_bytes(&bytes)?;
         Ok(Arc::new(Self { page, bytes, children }))
     }
 
@@ -195,18 +196,19 @@ impl Node {
         })
     }
 
-    fn localize(node: &Arc<Self>, names: &mut RootImage) -> Arc<Self> {
+    fn localize(node: &Arc<Self>, names: &mut RootImage) -> Result<Arc<Self>> {
         let owned = node.page.name.space == ObjectSpace::from(names.database_id);
         if node.children.is_empty() {
-            if owned { return Arc::clone(node); }
-            let page = names.name_bytes(&node.bytes);
-            return Arc::new(Self { page, bytes: node.bytes.clone(), children: BTreeMap::new() });
+            if owned { return Ok(Arc::clone(node)); }
+            let page = names.name_bytes(&node.bytes)?;
+            return Ok(Arc::new(Self { page, bytes: node.bytes.clone(), children: BTreeMap::new() }));
         }
-        let children = node.children.iter().map(|(&key, child)| (key, Self::localize(child, names))).collect::<BTreeMap<_, _>>();
+        let children = node.children.iter().map(|(&key, child)| Ok((key, Self::localize(child, names)?)))
+            .collect::<Result<BTreeMap<_, _>>>()?;
         if owned && node.children.values().zip(children.values()).all(|(old, new)| Arc::ptr_eq(old, new)) {
-            return Arc::clone(node);
+            return Ok(Arc::clone(node));
         }
-        Self::branch(names, children).expect("catalog pages are plain data and always encode")
+        Self::branch(names, children)
     }
 
     fn write(&self, fresh: &impl Fn(&PageRef) -> bool, pages: &mut Vec<(ObjectName, Bytes)>) {

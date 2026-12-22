@@ -60,6 +60,8 @@ pub const PIN_MISSING: Code = Code::new("rtdb.shard/pin-missing", Kind::Busy(Bus
 pub const PAGE_ENCODE: Code = Code::new("rtdb.catalog/page-encode", Kind::Fault(FaultKind::Internal));
 pub const PAGE_KEY: Code = Code::new("rtdb.catalog/page-key", Kind::Fault(FaultKind::Internal));
 pub const PAGE_METADATA: Code = Code::new("rtdb.query/page-metadata", Kind::Incorrect(IncorrectKind::Invalid));
+pub const PAGE_NUMBERS: Code =
+    Code::new("rtdb.catalog/page-numbers", Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)));
 pub const PAGE_SIZE: Code = Code::new("rtdb.query/page-size", Kind::Incorrect(IncorrectKind::Invalid));
 pub const PART_CUT: Code = Code::new("rtdb.shard/part-cut", Kind::Fault(FaultKind::Internal));
 pub const PLACED_NOT_ID_KEYED: Code =

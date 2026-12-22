@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{BoundedCatalog, PageRef, PageStore, RootImage, corrupt, decode, encode, page_key};
 use rtdb_catalog::TableCatalog;
+use crate::catalog::decision::PageAllocation;
 
 /// One table's sketch page as this replica holds it.
 /// A root names a sketch page by the digest of its bytes as stored, sealed, which only the writer that stores it
@@ -73,7 +74,7 @@ impl SketchImages {
     /// The registry holds no sketch of a table whose page this replica cannot read.
     /// A table whose oid was renewed since `previous` takes its page across to the new oid as it is, held, punctured or
     /// unsealed, so a root names the sketches the registry still holds and every replica names the same page.
-    pub(super) fn rename(&mut self, previous: &TableCatalog, registry: &TableCatalog, root: &mut RootImage) -> Option<TableCatalog> {
+    pub(super) fn rename(&mut self, previous: &TableCatalog, registry: &TableCatalog, root: &mut RootImage) -> PageAllocation<Option<TableCatalog>> {
         let mut schema: Option<TableCatalog> = None;
         for entry in registry.entries() {
             let Some(was) = previous.entry(&entry.table).map(|held| held.oid).filter(|was| *was != entry.oid) else { continue };
@@ -94,7 +95,7 @@ impl SketchImages {
                 continue;
             }
             if unreadable && !meta.sketched.cleared_since(before) {
-                let name = root.next_name();
+                let name = root.next_name()?;
                 self.insert(oid, SketchImage::Unsealed { name, bytes: None });
                 if !meta.hlls.is_empty() {
                     schema.get_or_insert_with(|| (*registry).clone()).set_hlls(table, BTreeMap::new());
@@ -103,11 +104,11 @@ impl SketchImages {
                 self.remove(&oid);
             } else {
                 let bytes = encode(&SketchPage { hlls: meta.hlls.clone() }).expect("catalog pages are plain data and always encode");
-                let name = root.next_name();
+                let name = root.next_name()?;
                 self.insert(oid, SketchImage::Unsealed { name, bytes: Some(bytes) });
             }
         }
-        schema
+        Ok(schema)
     }
 
     #[cfg(test)]
@@ -122,7 +123,7 @@ impl SketchImages {
         for oid in gone { self.0.remove(&oid); }
     }
 
-    pub(super) fn localize(&mut self, root: &mut RootImage) {
+    pub(super) fn localize(&mut self, root: &mut RootImage) -> PageAllocation<()> {
         let inherited: Vec<_> = self.0.iter().filter_map(|(&oid, image)| {
             let page = image.page()?;
             if page.name.space == ObjectSpace::from(root.database_id) { return None; }
@@ -133,8 +134,9 @@ impl SketchImages {
             Some((oid, bytes))
         }).collect();
         for (oid, bytes) in inherited {
-            self.insert(oid, SketchImage::Unsealed { name: root.next_name(), bytes });
+            self.insert(oid, SketchImage::Unsealed { name: root.next_name()?, bytes });
         }
+        Ok(())
     }
 
     /// The stored pages, punctured or not.
@@ -328,7 +330,7 @@ impl BoundedCatalog {
     }
 
     /// This catalog with the sketches of each table whose sketch page it cannot encode cleared, as an erase clears them.
-    pub fn without_pending_sketches(&self) -> Self {
+    pub fn without_pending_sketches(&self) -> Result<Self> {
         let mut registry = (*self.schema).clone();
         for oid in self.sketches.pending() {
             if let Some(table) = self.schema.table_of(oid) { registry = registry.without_sketches(table); }

@@ -7946,7 +7946,7 @@ mod covering_scan_tests {
             .fold(&delta)
             .unwrap()
             .with_sketches_dropped(&t_dropped.table_ref(), Version(5), Timestamp(50));
-        let catalog = empty.catalog().with_table_catalog(Arc::new(table_catalog));
+        let catalog = empty.catalog().with_table_catalog(Arc::new(table_catalog)).unwrap();
         let cut5 = Cut { basis: Basis::new(db_id, 5), system_time: Timestamp(50) };
         let meta = Arc::new(empty.meta.advance(cut5).unwrap());
         let live = LiveIndex::new(None, TrieConfig::default());

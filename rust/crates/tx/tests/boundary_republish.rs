@@ -126,7 +126,7 @@ async fn boundary_cut_republishing_opened_root_uses_cut_meta_and_rejects_stale_o
     let window = meta.readable_window();
     let seeded_catalog = empty
         .catalog()
-        .with_table_catalog(Arc::new(schema))
+        .with_table_catalog(Arc::new(schema)).unwrap()
         .with_published(system_time, window, None);
     let image = seeded_catalog
         .with_head_image_with(&meta, &BaseHead, &roots::base_inventory())
@@ -300,7 +300,7 @@ async fn republished_root_accepts_advanced_readable_from_floor_on_wall_clock() {
         .unwrap();
     let window = meta.readable_window();
     // Root image written BEFORE its own `with_published` folds `readable_from = system_time - window`.
-    let seeded_catalog = empty.catalog().with_table_catalog(Arc::new(schema));
+    let seeded_catalog = empty.catalog().with_table_catalog(Arc::new(schema)).unwrap();
     let image = seeded_catalog
         .with_head_image_with(&meta, &BaseHead, &roots::base_inventory())
         .unwrap();
@@ -450,7 +450,7 @@ async fn republished_root_accepts_definitions_its_own_publication_pruned() {
         })
         .unwrap();
     let window = meta.readable_window();
-    let seeded_catalog = empty.catalog().with_table_catalog(Arc::new(schema));
+    let seeded_catalog = empty.catalog().with_table_catalog(Arc::new(schema)).unwrap();
     let image = seeded_catalog
         .with_head_image_with(&meta, &BaseHead, &roots::base_inventory())
         .unwrap();

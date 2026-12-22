@@ -378,9 +378,9 @@ impl HeadState {
 
     /// This head with the sketches of each table whose page it cannot encode cleared: what a root cut with no record
     /// appended holds, since no `SketchesDropped` can precede it.
-    pub fn without_pending_sketches(&self) -> Self {
-        if !self.catalog().sketches_pending() { return self.clone(); }
-        self.with_statistics_of(self.catalog().without_pending_sketches())
+    pub fn without_pending_sketches(&self) -> Result<Self> {
+        if !self.catalog().sketches_pending() { return Ok(self.clone()); }
+        Ok(self.with_statistics_of(self.catalog().without_pending_sketches()?))
     }
 
     /// This head over `catalog`, which differs from its own only in the statistics planning reads.
@@ -457,7 +457,7 @@ impl HeadState {
         if self.live().row_count() != 0 {
             return Err(Anomaly::from_code(crate::errors::RESTORE_UNFLUSHED, "A restore folds only over a head with every row flushed"));
         }
-        let catalog = Arc::new(self.catalog().step(Version(restore.at), &CatalogEvent::Advance)
+        let catalog = Arc::new(self.catalog().resident_step(Version(restore.at), &CatalogEvent::Advance)?
             .map_err(|CatalogRefusal(decision)| Anomaly::from_code(crate::errors::RESTORE_CATALOG,
                 format!("The catalog refused to advance to a restore: {decision:?}")))?);
         let meta = Arc::new(self.meta.restored(restore)?);
@@ -719,7 +719,7 @@ impl HeadState {
     /// and absorbing on the first would hide the other tables' rows until theirs is folded.
     /// The live index is keyed by version and a tail is a version range, so `hi` is the transaction the cut ends at.
     pub fn step(&self, at: Version, event: &CatalogEvent) -> Result<HeadState> {
-        let catalog = self.with_staged_allocations()?.step(at, event)
+        let catalog = self.with_staged_allocations()?.resident_step(at, event)?
             .map_err(|refusal| Anomaly::from_code(crate::errors::HEAD_STEP, format!("The catalog refused an event: {:?}", refusal.0)))?;
         self.with_catalog_event(catalog, event)
     }
@@ -761,7 +761,7 @@ impl HeadState {
         let sketched = !delta.hlls.is_empty();
         let schema = registry.fold(&std::collections::BTreeMap::from([(table.clone(), delta)]))?;
         let schema = if sketched { schema.with_sketches_changed(table) } else { schema };
-        Ok(catalog.with_table_catalog(Arc::new(schema)))
+        catalog.with_table_catalog(Arc::new(schema))
     }
 
     fn with_catalog_event(&self, catalog: BoundedCatalog, event: &CatalogEvent) -> Result<Self> {
@@ -797,7 +797,7 @@ impl HeadState {
             },
             // Whether or not this replica can read the table's sketches, so that every replica names the same pages.
             CatalogEvent::Erase(taint) if catalog.table_catalog().metadata(taint.table()).is_some() =>
-                catalog.with_table_catalog(Arc::new(catalog.table_catalog().without_sketches(taint.table()))),
+                catalog.with_table_catalog(Arc::new(catalog.table_catalog().without_sketches(taint.table())))?,
             CatalogEvent::DropSketches(tables) => {
                 let mut registry = catalog.table_catalog().as_ref().clone();
                 for dropped in tables {
@@ -805,7 +805,7 @@ impl HeadState {
                         format!("A sketch drop names the unregistered table oid {}", dropped.oid)))?;
                     registry = registry.with_sketches_dropped(&table, catalog.at(), Timestamp(dropped.through));
                 }
-                if registry == **catalog.table_catalog() { catalog } else { catalog.with_table_catalog(Arc::new(registry)) }
+                if registry == **catalog.table_catalog() { catalog } else { catalog.with_table_catalog(Arc::new(registry))? }
             }
             _ => catalog,
         };
@@ -814,7 +814,7 @@ impl HeadState {
                 let absorbed = catalog.absorbed_sketches(record).ok_or_else(|| Anomaly::from_code(crate::errors::HEAD_STEP,
                     "An erase-absorbing publication was folded before its outputs' column sketches were read"))?;
                 let registry = catalog.table_catalog().with_sketches_joined(table, absorbed.sketches())?;
-                if registry == **catalog.table_catalog() { catalog } else { catalog.with_table_catalog(Arc::new(registry)) }
+                if registry == **catalog.table_catalog() { catalog } else { catalog.with_table_catalog(Arc::new(registry))? }
             }
             _ => catalog,
         }.without_absorbed_sketches();
@@ -822,7 +822,7 @@ impl HeadState {
             let mut declarations = self.live().schema_only_through(flushed.tx_id).peekable();
             if declarations.peek().is_some() {
                 let registry = catalog.table_catalog().with_declarations(declarations)?;
-                catalog.with_table_catalog(Arc::new(registry))
+                catalog.with_table_catalog(Arc::new(registry))?
             } else {
                 catalog
             }
@@ -1085,7 +1085,7 @@ mod tests {
         let staged = head.with_snapshot(snapshot).with_applied_version(Version(7)).with_recorded_cut(Some(Default::default()));
         assert!(!staged.snapshot().column_sketches(&docs()).unwrap().is_empty());
         let tables = staged.catalog().table_catalog().without_sketches(&docs());
-        let refreshed = staged.with_statistics_of(staged.catalog().with_table_catalog(Arc::new(tables)));
+        let refreshed = staged.with_statistics_of(staged.catalog().with_table_catalog(Arc::new(tables)).unwrap());
         assert_eq!(refreshed.applied_version(), Version(7));
         assert_eq!(refreshed.recorded_cut, staged.recorded_cut);
         assert!(refreshed.snapshot().column_sketches(&docs()).unwrap().is_empty());

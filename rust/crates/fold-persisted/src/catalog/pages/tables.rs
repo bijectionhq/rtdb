@@ -10,6 +10,7 @@ use super::{
     PageStore, TableRetirement, TableTries, corrupt, encode, encode_table, masks::MaskPage,
 };
 use rtdb_catalog::TableCatalog;
+use crate::catalog::decision::PageAllocation;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct Scalars {
@@ -235,11 +236,12 @@ impl TopTables {
         Ok(TableCat { leaves, flushed, last_write, last_erase, floor, retired })
     }
 
-    pub(super) fn ensure_table(&mut self, table: &TableRef, root: &mut RootImage) {
-        if self.slots.contains_key(table) { return; }
+    pub(super) fn ensure_table(&mut self, table: &TableRef, root: &mut RootImage) -> PageAllocation<()> {
+        if self.slots.contains_key(table) { return Ok(()); }
         let body = TableBody { objects: OrdMap::new(), cat: TableCat::default(), leaves: OrdMap::new(), masks: OrdMap::new() };
-        let page = root.name_bytes(&encode_table(&TablePage::of(&body.leaves)));
+        let page = root.name_bytes(&encode_table(&TablePage::of(&body.leaves)))?;
         self.slots.insert(table.clone(), TableSlot { scalars: Scalars::default(), page, masks: Arc::default(), body: Some(Arc::new(body)) });
+        Ok(())
     }
 
     pub(super) fn edit_scalars(&mut self, table: &TableRef, edit: impl FnOnce(Scalars) -> Scalars) {
@@ -247,8 +249,10 @@ impl TopTables {
     }
 
     /// Installs a table's new fold state, naming a fresh page for every leaf that changed and for the table page.
-    pub(super) fn put_table(&mut self, table: &TableRef, cat: TableCat, root: &mut RootImage, store: &PageStore, cache: &PageCache) {
-        self.ensure_table(table, root);
+    pub(super) fn put_table(
+        &mut self, table: &TableRef, cat: TableCat, root: &mut RootImage, store: &PageStore, cache: &PageCache,
+    ) -> PageAllocation<()> {
+        self.ensure_table(table, root)?;
         let previous = match self.lookup_resident(table, store, cache) {
             ResidentTable::Hit(body) => Some(body),
             ResidentTable::Absent | ResidentTable::Miss => None,
@@ -264,16 +268,19 @@ impl TopTables {
             });
             let page = match unchanged {
                 Some(page) => page,
-                None => root.name_page(&LeafPage::of(leaf)),
+                None => root.name_page(&LeafPage::of(leaf))?,
             };
             leaves.insert(prefix.clone(), page);
             let Some(mask) = MaskPage::of(leaf) else { continue };
             let kept = old.and_then(|(body, old)| {
                 (Arc::ptr_eq(old, leaf) || old.masks.ptr_eq(&leaf.masks)).then(|| body.masks.get(prefix).copied()).flatten()
             });
-            masks.insert(prefix.clone(), kept.unwrap_or_else(|| root.name_page(&mask)));
+            masks.insert(prefix.clone(), match kept {
+                Some(page) => page,
+                None => root.name_page(&mask)?,
+            });
         }
-        let page = root.name_bytes(&encode_table(&TablePage::of(&leaves)));
+        let page = root.name_bytes(&encode_table(&TablePage::of(&leaves)))?;
         let slot = self.slots.get_mut(table).expect("ensured table");
         slot.scalars = Scalars {
             flushed: cat.flushed, last_write: cat.last_write, last_erase: cat.last_erase, floor: cat.floor, retired: cat.retired,
@@ -283,6 +290,7 @@ impl TopTables {
         slot.page = page;
         slot.masks = Arc::new(masks.iter().map(|(prefix, page)| (prefix.clone(), page.edge())).collect());
         slot.body = Some(Arc::new(TableBody::indexed(cat, leaves, masks, previous.as_deref())));
+        Ok(())
     }
 }
 

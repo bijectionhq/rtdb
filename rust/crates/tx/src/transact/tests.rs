@@ -1419,7 +1419,7 @@ fn ordered_erase_replay(
         rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&memory)), rtdb_format::trie::TrieConfig::default(),
         rtdb_keys::memory::lineage_keys(),
     ).with_declared_placements(&BTreeMap::from([(table.clone(), class)]))?;
-    let catalog = head.catalog().with_table_catalog(Arc::new(head.snapshot().table_catalog().clone()));
+    let catalog = head.catalog().with_table_catalog(Arc::new(head.snapshot().table_catalog().clone())).unwrap();
     let head = head.with_catalog(Arc::new(catalog));
     let key = SectionKey { table: table.clone(), identity: [2; 32], generation: 1 };
     let iid = head.snapshot().row_iid(&table, &id, locality.as_ref().map(|(_, cells)| cells))?;
@@ -1509,7 +1509,7 @@ fn an_ordered_erase_replays_text_corrections_without_the_masked_versions() -> Re
         rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&budget)), rtdb_format::trie::TrieConfig::default(),
         rtdb_keys::memory::lineage_keys(),
     ).with_declared_placements(&BTreeMap::from([(table.clone(), rtdb_value::id::PlacementClass::Home)]))?;
-    let catalog = head.catalog().with_table_catalog(Arc::new(head.snapshot().table_catalog().clone()));
+    let catalog = head.catalog().with_table_catalog(Arc::new(head.snapshot().table_catalog().clone())).unwrap();
     let head = head.with_catalog(Arc::new(catalog));
     let mut replay = TransactState::new(head.clone(), budget);
     let id = EntityId::Binary(rtdb_value::place::row_key(&place, b"gone"));
