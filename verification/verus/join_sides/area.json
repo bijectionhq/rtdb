@@ -1,5 +1,5 @@
 {
-  "summary": "Which rows a hash join keeps whole: the kept side is the probe or the build side by which side was built, and a kept probe row nothing matched is extended with NULL.",
+  "summary": "Which rows a hash join keeps whole: the kept side is the probe or the build side by which side was built, a kept probe row nothing matched is extended with NULL, and a semi or anti join keeps a probe row by whether anything matched it.",
   "caller_sources": [
     "rust/crates/query-operators/src/batch_join.rs"
   ],
@@ -11,7 +11,8 @@
   "required_functions": {
     "proof::production::keeps_probe": "rust/crates/query-operators/src/join_sides.rs",
     "proof::production::tracks_build": "rust/crates/query-operators/src/join_sides.rs",
-    "proof::production::extends_probe": "rust/crates/query-operators/src/join_sides.rs"
+    "proof::production::extends_probe": "rust/crates/query-operators/src/join_sides.rs",
+    "proof::production::keeps_member": "rust/crates/query-operators/src/join_sides.rs"
   },
   "controls": {
     "left_kept_on_the_build_side": {
@@ -50,6 +51,19 @@
       "expect": [{
         "file": "rust/crates/query-operators/src/join_sides.rs",
         "function": "extends_probe",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "anti_keeps_matched": {
+      "defect": "An anti join emits the rows a build row matched, as a semi join does.",
+      "mutate": [{
+        "file": "rust/crates/query-operators/src/join_sides.rs",
+        "find": "    matched == semi\n}",
+        "replace": "    matched\n}"
+      }],
+      "expect": [{
+        "file": "rust/crates/query-operators/src/join_sides.rs",
+        "function": "keeps_member",
         "category": "postcondition not satisfied"
       }]
     }

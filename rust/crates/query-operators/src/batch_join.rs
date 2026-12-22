@@ -839,7 +839,7 @@ impl Spec {
         for row in 0..probe.len {
             context.check_cancelled_at(row)?;
             let matched = self.matching_build_rows(table, &probe, candidates, row, &equality, residual, |_, _| Ok(ControlFlow::Break(()))).await?;
-            if matched != (self.kind == JoinKind::Semi) { continue; }
+            if !join_sides::keeps_member(self.kind == JoinKind::Semi, matched) { continue; }
             if span.is_empty() {
                 span = row..row + 1;
             } else if selected.rows.is_empty() && row == span.end {
@@ -1273,7 +1273,7 @@ impl Spec {
     ) -> Result<Vec<ColumnBatch>> {
         let context = self.work.as_ref();
         let memory = context.memory();
-        let want_match = self.kind == JoinKind::Semi;
+        let semi = self.kind == JoinKind::Semi;
 
         if self.morsel_config.should_parallelize(probe.len) {
             let bound = prim.bind_probe(&probe, self.probe_keys[0]).expect("verified primitive probe");
@@ -1291,7 +1291,7 @@ impl Spec {
                         let mut span = 0..0;
                         let mut selected = JoinPositions::new();
                         let mut record_row = |row: usize, matched: bool| -> Result<()> {
-                            if matched != want_match {
+                            if !join_sides::keeps_member(semi, matched) {
                                 return Ok(());
                             }
                             if span.is_empty() {
@@ -1363,7 +1363,7 @@ impl Spec {
         {
             let bound = prim.bind_probe(&probe, self.probe_keys[0]).expect("verified primitive probe");
             let mut record_row = |row: usize, matched: bool| -> Result<()> {
-                if matched != want_match {
+                if !join_sides::keeps_member(semi, matched) {
                     return Ok(());
                 }
                 if span.is_empty() {
@@ -1385,7 +1385,7 @@ impl Spec {
             match bound {
                 BoundProbeCol::AllNull => {
                     // Both Semi and Anti use NullEquality::Unknown: NULL never matches.
-                    if !want_match {
+                    if join_sides::keeps_member(semi, false) {
                         span = 0..probe.len;
                     }
                 }

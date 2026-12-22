@@ -19,5 +19,12 @@
     "find": "    keeps && !matched\n}",
     "replace": "    keeps\n}",
     "theorem": "link_extends_probe"
+  },
+  {
+    "name": "anti_keeps_matched",
+    "file": "rust/crates/query-operators/src/join_sides.rs",
+    "find": "    matched == semi\n}",
+    "replace": "    matched\n}",
+    "theorem": "link_keeps_member"
   }
 ]

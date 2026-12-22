@@ -115,6 +115,63 @@ theorem left_probe_is_left_join {Left Right : Type} (on : Left → Right → Tru
 /-- A left join built from its left side keeps the left rows by tracking them, not by extending probe rows. -/
 theorem left_build_tracks_left : tracksBuild .left true = true ∧ keepsProbe .left true = false := ⟨rfl, rfl⟩
 
+/-! ## Semi and anti joins
+
+A semi join emits a left row once when some right row's ON is true (`EXISTS`), an anti join when none is
+(`NOT EXISTS`). The one decision is `keepsMember` (Rust `join_sides::keeps_member`, link area `join_sides`), which every
+membership probe of `batch_join.rs` calls. The two joins split the left side between them (`semi_anti_partition`), a
+semi join emits exactly the rows with a true match (`mem_semiJoin`), and an unknown ON is no match, so an anti join keeps
+a row whose ON is unknown for every right row (`Controls.anti_keeps_unknown`). -/
+
+/-- Whether a semi (`semi`) or anti join emits a left row, given whether some right row matched it. -/
+def keepsMember : Bool → Bool → Bool
+  | true, matched => matched
+  | false, matched => !matched
+
+/-- Some right row's ON is true for `row`. -/
+def matched {Left Right : Type} (on : Left → Right → Truth) (row : Left) (right : List Right) : Bool :=
+  right.any fun item => accepts (on row item)
+
+def semiJoin {Left Right : Type} (on : Left → Right → Truth) (left : List Left) (right : List Right) : List Left :=
+  left.filter fun row => keepsMember true (matched on row right)
+
+def antiJoin {Left Right : Type} (on : Left → Right → Truth) (left : List Left) (right : List Right) : List Left :=
+  left.filter fun row => keepsMember false (matched on row right)
+
+theorem filter_split {α : Type} (p : α → Bool) :
+    ∀ l : List α, (l.filter p).length + (l.filter fun x => !p x).length = l.length
+  | [] => rfl
+  | x :: xs => by
+    have ih := filter_split p xs
+    cases h : p x
+    · rw [List.filter_cons_of_neg (p := p) (a := x) (l := xs) (by simp [h]),
+        List.filter_cons_of_pos (p := fun y => !p y) (a := x) (l := xs) (by simp [h])]
+      simp only [List.length_cons]
+      omega
+    · rw [List.filter_cons_of_pos (p := p) (a := x) (l := xs) (by simp [h]),
+        List.filter_cons_of_neg (p := fun y => !p y) (a := x) (l := xs) (by simp [h])]
+      simp only [List.length_cons]
+      omega
+
+/-- Every left row goes to exactly one of the semi and the anti join. -/
+theorem semi_anti_partition {Left Right : Type} (on : Left → Right → Truth) (left : List Left) (right : List Right) :
+    (semiJoin on left right).length + (antiJoin on left right).length = left.length :=
+  filter_split (fun row => matched on row right) left
+
+/-- A semi join emits exactly the left rows some right row matches with a true ON. -/
+theorem mem_semiJoin {Left Right : Type} (on : Left → Right → Truth) (left : List Left) (right : List Right)
+    (row : Left) : row ∈ semiJoin on left right ↔ row ∈ left ∧ ∃ item ∈ right, accepts (on row item) = true := by
+  unfold semiJoin
+  simp [List.mem_filter, keepsMember, matched, List.any_eq_true]
+
+namespace Controls
+
+/-- An unknown ON is no match: `NOT EXISTS` keeps the row (the rule that read unknown as a match would drop it). -/
+theorem anti_keeps_unknown : antiJoin (fun (_ : Unit) (_ : Unit) => (none : Truth)) [()] [()] = [()] := by
+  decide
+
+end Controls
+
 theorem preserved_side_group_filter (predicate : Left → Truth) (left : Left) (rows : List (Option Right)) :
     ((rows.map fun matched => (left, matched)).filter (fun pair => accepts (predicate pair.1))) =
       if accepts (predicate left) then rows.map (fun matched => (left, matched)) else [] := by
@@ -229,5 +286,7 @@ theorem left_join_carries {Left Right : Type} (on : Left → Right → Truth) (r
 #print axioms pushes_into_left
 #print axioms select_pushes_into_carried
 #print axioms left_join_carries
+#print axioms semi_anti_partition
+#print axioms mem_semiJoin
 
 end RTDB.Query.OuterJoin

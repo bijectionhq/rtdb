@@ -18,7 +18,13 @@ theorem link_extends_probe (keeps matched : Bool) :
     RTDB.Link.join_sides.extends_probe keeps matched = RTDB.Query.OuterJoin.extendsProbe keeps matched := by
   cases keeps <;> cases matched <;> rfl
 
+/-- `join_sides::keeps_member` is `OuterJoin.keepsMember`. -/
+theorem link_keeps_member (semi matched : Bool) :
+    RTDB.Link.join_sides.keeps_member semi matched = RTDB.Query.OuterJoin.keepsMember semi matched := by
+  cases semi <;> cases matched <;> rfl
+
 #print axioms link_keeps_probe
+#print axioms link_keeps_member
 #print axioms link_tracks_build
 #print axioms link_extends_probe
 

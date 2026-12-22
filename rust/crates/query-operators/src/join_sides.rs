@@ -3,7 +3,8 @@
 //! An outer join keeps the rows of a side whether or not they match. A hash join probes one side against a table built
 //! from the other, so it keeps a probe row by extending it with NULL when nothing matched it (`extends_probe`), and a
 //! build row by tracking whether any probe row matched it (`tracks_build`). Which of the two a kept side is depends on
-//! which side was built (`keeps_probe`).
+//! which side was built (`keeps_probe`). A semi or anti join keeps a probe row by whether anything matched it
+//! (`keeps_member`).
 //!
 //! Lean `RTDB.Query.OuterJoin` states these (`keepsProbe`, `tracksBuild`, `extendsProbe`) and proves that one probe
 //! row's output is `matchFor` (`probe_output_is_match`), so a left join probed from the left is `leftJoin`
@@ -87,6 +88,16 @@ pub fn extends_probe(keeps: bool, matched: bool) -> bool {
     keeps && !matched
 }
 
+/// Whether a semi (`semi`) or anti join emits a probe row, given whether some build row matched it with a true ON: a
+/// semi join keeps the matched rows (`EXISTS`), an anti join the others (`NOT EXISTS`), so an unknown ON counts as no
+/// match. Lean `OuterJoin.keepsMember` (`semi_anti_partition`, `mem_semiJoin`).
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if semi { matched } else { !matched }),
+))]
+pub fn keeps_member(semi: bool, matched: bool) -> bool {
+    matched == semi
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
@@ -100,5 +111,6 @@ mod tests {
         assert!(keeps_probe(Kept::Probe, true) && !tracks_build(Kept::Probe, true));
         assert!(!keeps_probe(Kept::Neither, false) && !tracks_build(Kept::Neither, true));
         assert!(extends_probe(true, false) && !extends_probe(true, true) && !extends_probe(false, false));
+        assert!(keeps_member(true, true) && !keeps_member(true, false) && keeps_member(false, false) && !keeps_member(false, true));
     }
 }
