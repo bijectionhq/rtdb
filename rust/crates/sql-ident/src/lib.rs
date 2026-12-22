@@ -3,6 +3,7 @@
 //! Both the lexer and `quote_ident` read this single table, through the verified lookup `lexicon::position`
 //! (Verus area `sql_ident`). Period pseudo-column names
 //! (`_valid_time`, `_system_time`) are intentionally absent (they belong to `rtdb-format::Period`).
+#![cfg_attr(not(test), deny(clippy::disallowed_types))]
 
 pub mod lexicon;
 pub mod quoting;

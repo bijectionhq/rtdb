@@ -620,14 +620,14 @@ impl<'a> ProgramRun<'a> {
             .collect();
         let wanted = RowMask::Indices(rows.iter().map(|&(_, row)| row).collect());
         let patterns = self.eval_node_masked(pattern, batch, &wanted, ctx)?;
-        let mut compiled = std::collections::HashMap::<&str, RegexProgram>::new();
+        let mut compiled = std::collections::BTreeMap::<&str, RegexProgram>::new();
         let mut matched = Vec::new();
         for ((position, row), pattern) in rows.into_iter().zip(&patterns) {
             let Value::Utf8(pattern) = pattern else {
                 if is_null(pattern) { continue; }
                 return Err(Anomaly::from_code(errors::FUNCTION_TYPE_MISMATCH, "LIKE_REGEX requires a text pattern"));
             };
-            if let std::collections::hash_map::Entry::Vacant(entry) = compiled.entry(pattern.as_str()) {
+            if let std::collections::btree_map::Entry::Vacant(entry) = compiled.entry(pattern.as_str()) {
                 entry.insert(RegexProgram::compile(pattern, flags, ctx.allocation)?);
             }
             matched.push((position, row, pattern.as_str()));

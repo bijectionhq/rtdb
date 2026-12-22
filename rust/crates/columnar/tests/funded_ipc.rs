@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use arrow_array::{ArrayRef, Int64Array, RecordBatch, StringArray};
@@ -78,7 +78,7 @@ fn uncompressed_ipc_decode_stays_zero_copy_on_body_owner() {
         Some(&body_owner),
         ipc_batch,
         source.schema(),
-        &HashMap::new(),
+        &BTreeMap::new(),
         None,
         &message.version(),
         &budget,
@@ -112,7 +112,7 @@ fn compressed_ipc_decode_funds_lz4_and_zstd_directly_and_releases_on_projection(
             body_owner.as_ref(),
             ipc_batch,
             source.schema(),
-            &HashMap::new(),
+            &BTreeMap::new(),
             None,
             &message.version(),
             &budget,
@@ -159,7 +159,7 @@ fn misaligned_ipc_body_realigns_through_funded_allocator() {
         body_owner.as_ref(),
         ipc_batch,
         source.schema(),
-        &HashMap::new(),
+        &BTreeMap::new(),
         None,
         &message.version(),
         &budget,
@@ -200,7 +200,7 @@ fn tight_budget_refuses_compressed_ipc_decode_with_budget_exceeded() {
         body_owner.as_ref(),
         ipc_batch,
         source.schema(),
-        &HashMap::new(),
+        &BTreeMap::new(),
         None,
         &message.version(),
         &tight_budget,
@@ -231,7 +231,7 @@ fn funded_dictionary_and_record_batch_decode_attribute_owners_cleanly() {
 
     let (dict_frames, record_frame) = encode_batch(&batch, Some(CompressionType::LZ4_FRAME));
     let budget = MemoryBudget::new(4 * 1024 * 1024);
-    let mut dictionaries: HashMap<i64, FundedColumn> = HashMap::new();
+    let mut dictionaries: BTreeMap<i64, FundedColumn> = BTreeMap::new();
 
     for frame in &dict_frames {
         let (body, owner) = copy_into_funded_ipc_body(&frame.arrow_data, &budget, None).unwrap();

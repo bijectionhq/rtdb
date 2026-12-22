@@ -1,4 +1,5 @@
 //! Memory admission, allocation scopes, funded credit and weight-budgeted caches.
+#![cfg_attr(not(test), deny(clippy::disallowed_types))]
 
 pub mod allocation;
 pub mod arena;

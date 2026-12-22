@@ -317,7 +317,7 @@ impl WriterCore {
 
 #[cfg(test)]
 mod compact_wal_replay_tests {
-    use std::{collections::HashSet, sync::Arc};
+    use std::{collections::BTreeSet, sync::Arc};
 
     use arrow_array::{ArrayRef, BooleanArray, Int64Array, RecordBatch, StringArray, TimestampMicrosecondArray};
     use bytes::Bytes;
@@ -365,7 +365,7 @@ mod compact_wal_replay_tests {
         assert!(legacy.as_slice().len() - compact1.as_slice().len() > 1_000,
             "legacy={}, compact={}", legacy.as_slice().len(), compact1.as_slice().len());
 
-        let mut emitted = HashSet::new();
+        let mut emitted = BTreeSet::new();
         let (def_frame, _) = codec.encode_record_batch_stream(&row1, &mut emitted, &memory).unwrap();
         let (ref_frame, _) = codec.encode_record_batch_stream(&row2, &mut emitted, &memory).unwrap();
         let mut self_contained = def_frame.into_bytes();

@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
@@ -25,7 +25,7 @@ struct Kept { planned: PlannedStatement, _lookups: Arc<MemoryReservation>, used:
 
 #[derive(Default)]
 struct Plans {
-    entries: HashMap<Box<str>, Kept>,
+    entries: BTreeMap<Box<str>, Kept>,
     clock: u64,
 }
 

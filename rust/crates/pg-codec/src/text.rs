@@ -291,6 +291,7 @@ fn zoned_timestamp(text: &str) -> Result<Value> {
 }
 /// `values` without the later of two equal ones. Values are compared only where a hash seeded per call agrees, so a set
 /// whose members all differ costs one pass whatever a client puts in it.
+#[allow(clippy::disallowed_types, reason = "candidates are looked up by a hash seeded for each call and never walked; the result keeps the order of the input")]
 fn unique(values: Vec<Value>) -> Result<Vec<Value>> {
     let state = std::hash::RandomState::new();
     let mut result: Vec<Value> = Vec::new();

@@ -1,7 +1,7 @@
 //! Arrow IPC file, stream, and schema message readers.
 
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::io::{Cursor, Read, Seek, SeekFrom};
 use std::ops::Range;
 use std::sync::Arc;
@@ -357,7 +357,7 @@ impl ColumnProjection {
     fn prepare(source: &SchemaRef, requested: Option<Vec<usize>>) -> Result<(SchemaRef, Option<Self>)> {
         let Some(requested) = requested else { return Ok((Arc::clone(source), None)); };
         let schema = Arc::new(source.project(&requested).map_err(invalid)?);
-        let mut positions = HashMap::new();
+        let mut positions = BTreeMap::new();
         let mut input_columns = Vec::new();
         let output_columns = requested.iter().map(|&index| {
             *positions.entry(index).or_insert_with(|| {
@@ -684,7 +684,7 @@ impl PageDecoder {
                 let body = align_ipc_body(bytes.slice(body_start));
                 let projection = self.projection.as_ref().map(|projection| projection.input_columns.as_slice());
                 return arrow_ipc::reader::read_record_batch(
-                    &body, record_batch, Arc::clone(&self.decoded_schema), &HashMap::new(), projection, &message.version(),
+                    &body, record_batch, Arc::clone(&self.decoded_schema), &Default::default(), projection, &message.version(),
                 ).map_err(invalid);
             }
             let mut owned = bytes.into_vec::<u8>().unwrap_or_else(|bytes| bytes.to_vec());
@@ -823,12 +823,13 @@ impl<R: Read> StreamInput<R> {
     }
 }
 
+#[allow(clippy::disallowed_types, reason = "Arrow's reader takes its dictionaries in this type, which it looks up by id")]
 pub struct ArrowStream<R = Cursor<Arc<[u8]>>> {
     input: StreamInput<R>,
     schema: SchemaRef,
     projected: SchemaRef,
     projection: Option<ColumnProjection>,
-    dictionaries: HashMap<i64, ArrayRef>,
+    dictionaries: std::collections::HashMap<i64, ArrayRef>,
     body_alignment: usize,
     finished: bool,
 }
@@ -858,7 +859,7 @@ impl<R: Read> ArrowStream<R> {
         };
         let (projected, projection) = ColumnProjection::prepare(&schema, projection)?;
         let body_alignment = stream_body_alignment(&schema);
-        Ok(Self { input, schema, projected, projection, dictionaries: HashMap::new(), body_alignment, finished: false })
+        Ok(Self { input, schema, projected, projection, dictionaries: Default::default(), body_alignment, finished: false })
     }
     pub fn schema(&self) -> SchemaRef { Arc::clone(&self.projected) }
     fn next_batch(&mut self) -> Result<Option<RecordBatch>> {
@@ -1110,9 +1111,10 @@ pub(super) fn align_ipc_block(block: Buffer, body_start: usize) -> Buffer {
     Buffer::from(aligned).slice(padding)
 }
 
+#[allow(clippy::disallowed_types, reason = "Arrow's reader takes its dictionaries in this type, which it looks up by id")]
 pub(super) fn decode_stream_batch(
     mut metadata: Cow<'_, [u8]>, body: Buffer, schema: &SchemaRef,
-    dictionaries: &mut HashMap<i64, ArrayRef>, projection: Option<&[usize]>,
+    dictionaries: &mut std::collections::HashMap<i64, ArrayRef>, projection: Option<&[usize]>,
 ) -> Result<Option<RecordBatch>> {
     let message = arrow_ipc::root_as_message(&metadata).map_err(invalid)?;
     let message = if stream_batch_needs_normalization(&message, &body)? {

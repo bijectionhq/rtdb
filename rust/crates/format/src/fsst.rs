@@ -1,5 +1,7 @@
 //! In-memory FSST-style byte columns. Only the encoder constructs streams,
 //! so every row has a canonical representation under its own table.
+#![allow(clippy::disallowed_types, reason = "codes are looked up by symbol, and the counts are ranked by score and content before anything is taken from them")]
+
 use std::collections::HashMap;
 
 const ESC: u8 = 255;

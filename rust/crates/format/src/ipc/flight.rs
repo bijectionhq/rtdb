@@ -1,6 +1,6 @@
 //! Checked decoding for the Flight profile of Arrow IPC messages.
 
-use std::{collections::HashMap, sync::Arc};
+use std::{collections::BTreeMap, sync::Arc};
 
 use arrow_buffer::Buffer;
 use arrow_schema::{DataType, Schema, SchemaRef};
@@ -59,12 +59,12 @@ impl UploadSchema {
 /// Passive Flight IPC decoder. A dictionary generation changes only after a funded update succeeds.
 pub struct FlightDecoder {
     schema: Option<UploadSchema>,
-    dictionaries: HashMap<i64, FundedColumn>,
+    dictionaries: BTreeMap<i64, FundedColumn>,
     memory: Arc<MemoryBudget>,
 }
 
 impl FlightDecoder {
-    pub fn new(memory: Arc<MemoryBudget>) -> Self { Self { schema: None, dictionaries: HashMap::new(), memory } }
+    pub fn new(memory: Arc<MemoryBudget>) -> Self { Self { schema: None, dictionaries: BTreeMap::new(), memory } }
 
     pub fn empty_batch(&self) -> Option<FundedBatch> {
         let schema = self.schema.as_ref().filter(|schema| !schema.schema.fields().is_empty())?;

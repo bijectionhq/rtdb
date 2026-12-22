@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use arrow_array::ArrayRef;
@@ -142,7 +142,7 @@ pub fn decode_funded_record_batch(
     body_owner: Option<&Arc<FundedAllocation>>,
     batch: arrow_ipc::RecordBatch<'_>,
     schema: SchemaRef,
-    dictionaries: &HashMap<i64, FundedColumn>,
+    dictionaries: &BTreeMap<i64, FundedColumn>,
     projection: Option<&[usize]>,
     metadata: &arrow_ipc::MetadataVersion,
     budget: &Arc<MemoryBudget>,
@@ -177,7 +177,7 @@ pub fn decode_funded_dictionary_values(
     body_owner: Option<&Arc<FundedAllocation>>,
     batch: arrow_ipc::DictionaryBatch<'_>,
     schema: &Schema,
-    dictionaries: &HashMap<i64, FundedColumn>,
+    dictionaries: &BTreeMap<i64, FundedColumn>,
     metadata: &arrow_ipc::MetadataVersion,
     budget: &Arc<MemoryBudget>,
     custody: Option<Arc<dyn FundedCustody>>,
@@ -210,7 +210,7 @@ fn assemble_funded_batch(
     body: &Buffer,
     body_owner: Option<&Arc<FundedAllocation>>,
     allocated: &[(usize, Arc<FundedAllocation>)],
-    dictionaries: &HashMap<i64, FundedColumn>,
+    dictionaries: &BTreeMap<i64, FundedColumn>,
 ) -> Result<FundedBatch> {
     let body_ptr = (body.capacity() != 0).then(|| body.data_ptr().as_ptr() as usize);
     let dict_owners = dict_owner_map(dictionaries);
@@ -224,15 +224,17 @@ fn assemble_funded_batch(
     FundedBatch::from_columns(schema, columns, row_count)
 }
 
-fn dict_array_map(dictionaries: &HashMap<i64, FundedColumn>) -> HashMap<i64, ArrayRef> {
+#[allow(clippy::disallowed_types, reason = "Arrow's reader takes its dictionaries in this type, which it looks up by id")]
+fn dict_array_map(dictionaries: &BTreeMap<i64, FundedColumn>) -> std::collections::HashMap<i64, ArrayRef> {
     dictionaries
         .iter()
         .map(|(&id, column)| (id, Arc::clone(column.array())))
         .collect()
 }
 
-fn dict_owner_map(dictionaries: &HashMap<i64, FundedColumn>) -> HashMap<usize, Vec<Arc<FundedAllocation>>> {
-    let mut map: HashMap<usize, Vec<Arc<FundedAllocation>>> = HashMap::new();
+/// The owners of each dictionary buffer, in the order of the dictionary ids.
+fn dict_owner_map(dictionaries: &BTreeMap<i64, FundedColumn>) -> BTreeMap<usize, Vec<Arc<FundedAllocation>>> {
+    let mut map: BTreeMap<usize, Vec<Arc<FundedAllocation>>> = BTreeMap::new();
     for column in dictionaries.values() {
         visit_data_buffers(&column.array().to_data(), &mut |buffer| {
             if buffer.capacity() == 0 {
@@ -255,7 +257,7 @@ fn attribute_column(
     body_ptr: Option<usize>,
     body_owner: Option<&Arc<FundedAllocation>>,
     allocated: &[(usize, Arc<FundedAllocation>)],
-    dict_owners: &HashMap<usize, Vec<Arc<FundedAllocation>>>,
+    dict_owners: &BTreeMap<usize, Vec<Arc<FundedAllocation>>>,
 ) -> Result<FundedColumn> {
     let mut owners = Vec::new();
     let mut missing = false;
@@ -307,7 +309,8 @@ pub const DEEPEST_TYPE: usize = 60;
 /// Refuses a schema that no reader would open. Reserve before encoding, and retain the guard until the derived schema objects are released.
 pub fn schema_translation_bound(schema: &Schema) -> Result<usize> { Ok(schema_metrics(schema, DEEPEST_TYPE)?.0) }
 
-pub fn schema_metadata_bound(entries: &HashMap<String, String>) -> Result<usize> {
+#[allow(clippy::disallowed_types, reason = "Arrow's metadata type; a sum does not depend on the walk")]
+pub fn schema_metadata_bound(entries: &std::collections::HashMap<String, String>) -> Result<usize> {
     entries.iter().try_fold(0, |bytes, (key, value)| bound_add(bytes, bound_add(512, bound_mul(bound_add(key.len(), value.len())?, 16)?)?))
 }
 
@@ -354,7 +357,7 @@ mod schema_bound_tests {
         let dictionary = Schema::new(vec![Field::new("a", DataType::Dictionary(Box::new(DataType::Int32), Box::new(DataType::Utf8)), true)]);
         let nested = Schema::new(vec![Field::new_list("a", Field::new_list_field(DataType::Int64, true), true)]);
         let described = Schema::new(vec![Field::new("a", DataType::Int64, true)])
-            .with_metadata(HashMap::from([("key".to_string(), "value".to_string())]));
+            .with_metadata([("key".to_string(), "value".to_string())].into());
         let (plain_bytes, plain_dictionaries) = schema_metrics(&plain, 64).unwrap();
         assert_eq!(plain_dictionaries, 0);
         assert_eq!(schema_metrics(&dictionary, 64).unwrap().1, 1);

@@ -1,3 +1,4 @@
+#![cfg_attr(not(test), deny(clippy::disallowed_types))]
 #![recursion_limit = "256"]
 
 //! SQL access claims and readers over captured signed bitemporal index sections.

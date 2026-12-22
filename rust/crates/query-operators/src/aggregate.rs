@@ -1,5 +1,5 @@
 use crate::{BatchInput, BatchShape};
-use std::{collections::{HashMap, HashSet}, mem::size_of, sync::Arc};
+use std::{collections::BTreeSet, mem::size_of, sync::Arc};
 
 use async_trait::async_trait;
 use rtdb_budget::memory::MemoryReservation;
@@ -104,7 +104,7 @@ impl<W: AggregateWork> AggregateCursor<W> {
             let rtdb_plan::Expr::Column { id, .. } = &group.expr else { return None };
             positions.push(schema.position(*id)?);
         }
-        let mut arguments = HashSet::new();
+        let mut arguments = BTreeSet::new();
         let mut add_argument = |argument: &rtdb_plan::Expr| {
             let position = argument_position(argument, schema).ok()?;
             if arguments.insert(position) { positions.push(position); }
@@ -517,9 +517,10 @@ fn pack_scalar_results(
 
 struct AggregateColumn { accumulation: Accumulation, distinct: Option<DistinctSeen> }
 /// The distinct arguments each group has taken so far, by the group and the hash of the argument.
+#[allow(clippy::disallowed_types, reason = "arguments are looked up by group and hash and never walked")]
 enum DistinctSeen {
     FirstBatch,
-    Rows { index: HashMap<(usize, u32), Vec<usize>>, values: Vec<(Value, Arc<rtdb_budget::memory::MemoryReservation>)> },
+    Rows { index: std::collections::HashMap<(usize, u32), Vec<usize>>, values: Vec<(Value, Arc<rtdb_budget::memory::MemoryReservation>)> },
     Columns(Box<BatchKeyIndex>),
 }
 
@@ -531,7 +532,7 @@ impl DistinctSeen {
         if matches!(self, Self::FirstBatch) {
             *self = match (input, argument) {
                 (_, Some(_)) => Self::Columns(Box::new(BatchKeyIndex::groups(execution)?)),
-                _ => Self::Rows { index: HashMap::new(), values: Vec::new() },
+                _ => Self::Rows { index: Default::default(), values: Vec::new() },
             };
         }
         let mut retained_source = None;

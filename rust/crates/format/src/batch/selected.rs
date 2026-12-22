@@ -1,4 +1,4 @@
-use std::{borrow::Cow, collections::HashMap, ops::Range, sync::Arc};
+use std::{borrow::Cow, collections::BTreeMap, ops::Range, sync::Arc};
 
 use arrow_array::{Array, ArrayRef, MapArray, NullArray, TimestampMicrosecondArray, UnionArray,
     cast::AsArray, make_array, types::{ArrowPrimitiveType, Float32Type, Float64Type, Int16Type, Int32Type, Int64Type}};
@@ -89,7 +89,7 @@ pub(super) fn column<E: EncodedEvent>(
     let Plan::Funded(_plan) = reserve_plan(plan_size) else { return Ok(None); };
     let mut cells = Vec::with_capacity(events.len());
     let mut aliases = Vec::new();
-    let mut source_types = HashMap::new();
+    let mut source_types = BTreeMap::new();
     let mut field_charges = Vec::new();
     let mut can_gather = true;
     for event in events {
@@ -98,8 +98,8 @@ pub(super) fn column<E: EncodedEvent>(
             PutColumn::Absent => Cell::Null,
             PutColumn::Stored(field, array, index) => {
                 let reader = match source_types.entry(std::ptr::from_ref(field)) {
-                    std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
-                    std::collections::hash_map::Entry::Vacant(entry) => {
+                    std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
+                    std::collections::btree_map::Entry::Vacant(entry) => {
                         let bytes = field.size().checked_mul(8).ok_or_else(event_size)?;
                         let Plan::Funded(charge) = reserve_plan(bytes) else { return Ok(None); };
                         field_charges.extend(charge);
@@ -355,7 +355,7 @@ fn has_packed_null_payload(item: &Field, values: &dyn Array, start: usize, end: 
 
 fn exact_packed_children(item: &Field, cells: &[Cell<'_>], width: Option<usize>, length: usize) -> Result<Option<ArrayRef>> {
     let mut sources = Vec::new();
-    let mut slots = HashMap::new();
+    let mut slots = BTreeMap::new();
     let mut spans: Vec<(Option<usize>, Range<usize>)> = Vec::new();
     let mut masked = false;
     for &cell in cells {
@@ -764,7 +764,7 @@ fn gather(target: &Field, cells: &[Cell<'_>]) -> Result<Option<ArrayRef>> {
         }
         DataType::Null => Ok(Some(Arc::new(NullArray::new(cells.len())))),
         _ => {
-            let mut slots = HashMap::new();
+            let mut slots = BTreeMap::new();
             let mut sources = Vec::new();
             let mut picks = Vec::with_capacity(cells.len());
             for &cell in cells {
@@ -1091,7 +1091,7 @@ mod tests {
         let item = Arc::new(Field::new("item", endpoints.data_type().clone(), false));
         let ranges = FixedSizeListArray::try_new(item, 2, endpoints, None).unwrap();
         let mut field = Field::new("v", ranges.data_type().clone(), false);
-        field.set_metadata(HashMap::from([(EXTENSION_NAME_KEY.into(), rtdb_columnar::ExtensionType::TimestampTzRange.name().into())]));
+        field.set_metadata([(EXTENSION_NAME_KEY.into(), rtdb_columnar::ExtensionType::TimestampTzRange.name().into())].into());
         let target = LogicalType::List { kind: ListKind::TimestampTzRange, element: Box::new(range_endpoint_type()) };
         let target = LogicalType::RunEndEncoded { width: RunEndWidth::I32, value: Box::new(target) };
         let events = [1, 0, 1, 1].map(|row| ArrowOnly(PutColumn::Stored(&field, &ranges, row)));

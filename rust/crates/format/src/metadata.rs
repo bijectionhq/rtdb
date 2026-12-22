@@ -1,7 +1,7 @@
 pub mod iid_path;
 
 use rtdb_value::ordered::StructFields;
-use std::{collections::{BTreeMap, HashMap, HashSet}, io::{Cursor, Read, Seek, SeekFrom, Write}, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet}, io::{Cursor, Read, Seek, SeekFrom, Write}, sync::Arc};
 
 use arrow_array::{
     Array, ArrayRef, BooleanArray, Int32Array, ListArray, NullArray, RecordBatch, StructArray,
@@ -453,7 +453,7 @@ fn retained_node_bytes(node: &MetadataNode) -> Result<usize> {
 /// Count unique backing allocations. Decoded Arrow buffers can all be views of
 /// the same IPC block, whose capacity would otherwise be counted for each view.
 fn stored_column_bytes(columns: &ArrayRef) -> Result<usize> {
-    let mut allocations = HashMap::new();
+    let mut allocations = BTreeMap::new();
     let data = columns.to_data();
     let mut pending = vec![&data];
     let mut descriptors = 0usize;
@@ -886,7 +886,7 @@ impl MetadataFile {
     }
 
     pub fn from_nodes(nodes: Vec<MetadataNode>, recency_branches: bool) -> Result<Self> {
-        let mut page_layouts = HashSet::new();
+        let mut page_layouts = BTreeSet::new();
         let mut column_types = Vec::new();
         for (parent, node) in nodes.iter().enumerate() {
             match node {

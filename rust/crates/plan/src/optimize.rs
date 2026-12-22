@@ -1041,7 +1041,7 @@ impl<T: JoinTree> JoinInput<T> {
 
 fn has_volatile_input(relation: &Relation) -> bool {
     let mut pending = vec![relation];
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = std::collections::BTreeSet::new();
     while let Some(relation) = pending.pop() {
         if !seen.insert(std::ptr::from_ref(relation)) { continue; }
         if relation.expressions().into_iter().any(|expr| expr.volatility().is_volatile()) { return true; }

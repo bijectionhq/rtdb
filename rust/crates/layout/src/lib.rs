@@ -1,4 +1,5 @@
 //! Page and chunk descriptors for stored plaintext.
+#![cfg_attr(not(test), deny(clippy::disallowed_types))]
 
 #![forbid(unsafe_code)]
 

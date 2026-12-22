@@ -1,6 +1,6 @@
 //! Native authentication, rights-based authorization, and capability admission.
 
-#![cfg_attr(not(test), deny(clippy::disallowed_methods))]
+#![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]
 
 mod oidc;
 mod password;

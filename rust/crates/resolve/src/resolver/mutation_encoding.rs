@@ -281,7 +281,7 @@ fn mutation_layout_batch(
     let bound = input.len().checked_mul(256).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(overflow)?;
     let mut scratch = memory.reserve(bound)?;
     let mut puts = Vec::with_capacity(input.len());
-    let mut layouts = std::collections::HashSet::new();
+    let mut layouts = std::collections::BTreeSet::new();
     let mut declared = StructFields::<LogicalType>::new();
     let mut observed: Option<StructFields<LogicalType>> = None;
     for position in 0..input.len() {

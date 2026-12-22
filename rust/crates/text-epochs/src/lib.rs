@@ -1,4 +1,5 @@
 //! Signed corpus changes and cut-pinned text statistics.
+#![cfg_attr(not(test), deny(clippy::disallowed_types))]
 
 #![forbid(unsafe_code)]
 

@@ -1,3 +1,5 @@
+#![cfg_attr(not(test), deny(clippy::disallowed_types))]
+
 mod batch_input;
 pub use batch_input::{BatchInput, BatchShape};
 

@@ -8,6 +8,7 @@
 //!
 //! Every key and sealed ciphertext is typed by its [`KeySource`], and every operation binds a
 //! consumer-built [`Binding`] into its AAD.
+#![cfg_attr(not(test), deny(clippy::disallowed_types))]
 
 #![forbid(unsafe_code)]
 

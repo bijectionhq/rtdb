@@ -12,6 +12,7 @@
 //! - Single [`Kernel`], [`Operand`], and generic lifts returning `ChargedColumn` in [`kernel`] and
 //!   [`lift`].
 //! - Non-optional [`EvalContext`] and [`StatementInstant`] in [`context`].
+#![cfg_attr(not(test), deny(clippy::disallowed_types))]
 
 pub mod aggregate;
 mod arrow_kernel;

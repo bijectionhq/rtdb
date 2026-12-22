@@ -22,9 +22,9 @@ disallowed-methods = [
     { path = "rand::thread_rng", reason = "draw from `Entropy`", allow-invalid = true },
 ]
 
-# A walk of a hash map is in a random order in each process, so no folded, signed or replayed result may take one. The
-# fold and index crates opt in with `deny(clippy::disallowed_types)`. `purity.py` holds all but `rtdb-fold-persisted`, which
-# keeps hashed lookups under a stated reason, to the same rule without a build.
+# A walk of a hash map is in a random order in each process, so no folded, signed, answered or replayed result may take
+# one. The crates in `DECIDING` of `purity.py` opt in with `deny(clippy::disallowed_types)`, and `purity.py` holds them to
+# the same rule without a build. A lookup stays hashed only under a stated reason.
 disallowed-types = [
     { path = "std::collections::HashMap", reason = "use BTreeMap, or allow a lookup whose walk decides nothing and say why" },
     { path = "std::collections::HashSet", reason = "use BTreeSet, or allow a lookup whose walk decides nothing and say why" },

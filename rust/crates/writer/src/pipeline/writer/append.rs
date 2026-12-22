@@ -87,7 +87,7 @@ pub(in crate::pipeline) struct Authority {
     /// Where the budget's count of erasures past the evidence limit outlives this authority.
     pub(super) erasures_past_limit: super::super::kept_evidence::ErasuresPastLimit,
     pub(super) wal_schemas: Arc<rtdb_format::batch_ipc::SchemaRegistry>,
-    pub(super) wal_emitted: Arc<std::sync::RwLock<std::collections::HashSet<rtdb_format::batch_ipc::SchemaId>>>,
+    pub(super) wal_emitted: Arc<std::sync::RwLock<std::collections::BTreeSet<rtdb_format::batch_ipc::SchemaId>>>,
     /// The writer's runtime port: where a grouped append seals its frames. Sealing can await key assignment, so a
     /// large group is sealed by tasks the port runs beside the writer; a port without an executor (a paused
     /// current-thread runtime) runs none and the writer seals on its own task (RTDB #10).

@@ -1,3 +1,5 @@
+#![cfg_attr(not(test), deny(clippy::disallowed_types))]
+
 mod ast;
 mod bind;
 mod cast;

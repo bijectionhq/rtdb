@@ -6,9 +6,9 @@ network, a thread sleep, a spawned thread, the process environment, a child
 process, or ambient randomness.
 
 The DECIDING crates also hold no hash map or hash set: a walk of one is in a
-random order in each process, and their results reach log bytes, page names and
-replayed decisions. `rtdb-fold-persisted` keeps hashed lookups, so Clippy holds
-the rule there and each allowance says why its walk decides nothing.
+random order in each process, and their results reach log bytes, page names,
+answers and replayed decisions. A lookup may stay hashed in a file that allows
+`clippy::disallowed_types` with a reason. Clippy checks the scope of each allowance.
 
 No crate below the roots may read an OS clock either, except the `CLOCK_READERS`:
 time arrives as data or through the runtime port (`WallClock`, `Monotonic`). Which
@@ -40,10 +40,14 @@ PURE = {
     if band in {'Foundation', 'Index', 'Query engine'}
 } - {'rtdb-effects'}
 
-# The crates whose results are folded, signed or replayed.
-DECIDING = {f'rtdb-{name}' for name in (
-    'catalog', 'cow-tree', 'erase-ledger', 'fold-core', 'history', 'index', 'index-witness', 'row-deadlines',
+# The crates whose results are folded, signed, answered or replayed: the pure ones, the write path, and the
+# deciding crates of the other bands.
+DECIDING = PURE | {name for name, band in ideal.MAP.items() if band == 'Write path'} | {f'rtdb-{name}' for name in (
+    'auth', 'cell-due', 'cow-tree', 'delivery', 'lineage', 'reclaim', 'reclaim-ledger', 'session',
 )}
+HASH_ALLOWANCE = re.compile(
+    r'#!?\s*\[\s*allow\s*\(\s*clippy::disallowed_types\s*,\s*reason\s*=\s*"[^"]+"\s*,?\s*\)\s*\]'
+)
 
 # The crates below the roots that still read an OS clock in production, and what each one reads it for.
 CLOCK_READERS = {
@@ -116,6 +120,8 @@ def matches(code):
 def check_file(crate_name, rel_path, source_file):
     """Return a list of (crate_name, rel_path, line, kind, snippet) violations."""
     kinds = forbidden(crate_name)
+    if 'hash_order' in kinds and HASH_ALLOWANCE.search(source_file.attrs):
+        kinds.discard('hash_order')
     if not kinds:
         return []
     if is_test_region(source_file.region, source_file.features):
@@ -227,6 +233,13 @@ def selftest():
             'hash_order',
         ),
         (
+            'write-path crate allowing a hash set without a reason',
+            'rtdb-tx',
+            'rust/crates/tx/src/replay.rs',
+            '#[allow(clippy::disallowed_types)]\npub struct Emitted(std::collections::HashSet<u8>);\n',
+            'hash_order',
+        ),
+        (
             'pure crate spawning a child process',
             'rtdb-fold-core',
             'rust/crates/fold-core/src/lib.rs',
@@ -312,10 +325,18 @@ def selftest():
             (),
         ),
         (
-            'pure crate outside DECIDING holding a hash map',
-            'rtdb-geometry',
-            'rust/crates/geometry/src/lib.rs',
+            'crate outside DECIDING holding a hash map',
+            'rtdb-unit-store',
+            'rust/crates/unit-store/src/lib.rs',
             'use std::collections::HashMap;\npub fn count(m: &HashMap<u8, u8>) -> usize { m.len() }\n',
+            cg.PROD,
+            (),
+        ),
+        (
+            'deciding crate allowing a hashed lookup with a reason',
+            'rtdb-query-operators',
+            'rust/crates/query-operators/src/keys/batch.rs',
+            '#![allow(clippy::disallowed_types, reason = "never walked")]\nuse std::collections::HashMap;\n',
             cg.PROD,
             (),
         ),

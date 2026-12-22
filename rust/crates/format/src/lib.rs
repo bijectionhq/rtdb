@@ -1,3 +1,5 @@
+#![cfg_attr(not(test), deny(clippy::disallowed_types))]
+
 pub mod alp;
 pub mod dod;
 mod series_pack;

@@ -1,4 +1,4 @@
-use std::{collections::{HashMap, HashSet}, mem::size_of, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet}, mem::size_of, sync::Arc};
 
 use arrow_array::{Array, FixedSizeListArray, ListArray, builder::Int32Builder};
 use arrow_schema::{DataType, Field as ArrowField};
@@ -70,8 +70,8 @@ fn list_column_expansion(len: usize, (list, list_owner): (&Column, &Arc<MemoryRe
     });
     let memory = context.memory();
     let mut selection = memory.reserve(4096)?;
-    let mut inputs = HashMap::new();
-    let mut layouts = HashSet::new();
+    let mut inputs = BTreeMap::new();
+    let mut layouts = BTreeSet::new();
     let mut sources = vec![None];
     let mut runs = UnnestRows::new(memory)?;
     for row in 0..len {

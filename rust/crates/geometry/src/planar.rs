@@ -13,7 +13,7 @@
 //! an area's sides along the cut and around a pole are drawn on the ±180 and
 //! ±90 lines. Cartesian frames already have planar edges, so both are plain
 //! admission there.
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use crate::{
     arcs::{
@@ -341,7 +341,7 @@ fn join(
     }
     work.allocate(edges.len().saturating_mul(64))?;
     // Cancel each edge against an unmatched reverse.
-    let mut open: HashMap<([u64; 3], [u64; 3]), Vec<usize>> = HashMap::new();
+    let mut open: BTreeMap<([u64; 3], [u64; 3]), Vec<usize>> = BTreeMap::new();
     let mut live = vec![true; edges.len()];
     for (index, (p, q, _)) in edges.iter().enumerate() {
         work.charge(1)?;
@@ -352,7 +352,7 @@ fn join(
             open.entry((key(*p), key(*q))).or_default().push(index);
         }
     }
-    let mut outgoing: HashMap<[u64; 3], Vec<usize>> = HashMap::new();
+    let mut outgoing: BTreeMap<[u64; 3], Vec<usize>> = BTreeMap::new();
     for (index, (p, ..)) in edges.iter().enumerate() {
         if live[index] {
             outgoing.entry(key(*p)).or_default().push(index);

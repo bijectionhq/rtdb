@@ -1,5 +1,4 @@
 use rtdb_value::ordered::{OrderedSet, StructFields};
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use arrow_schema::{DataType, Field, Fields, UnionFields, UnionMode};
@@ -111,10 +110,10 @@ pub fn to_field(name: impl Into<String>, logical: &LogicalType) -> Result<Field>
 fn with_extension(field: Field, extension: Option<ExtensionType>) -> Field {
     match extension {
         None => field,
-        Some(extension) => field.with_metadata(HashMap::from([
+        Some(extension) => field.with_metadata([
             (EXTENSION_NAME_KEY.to_owned(), extension.name().to_owned()),
             (EXTENSION_METADATA_KEY.to_owned(), String::new()),
-        ])),
+        ].into()),
     }
 }
 

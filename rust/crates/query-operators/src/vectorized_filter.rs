@@ -9,6 +9,8 @@
 //! A soft miss fills its ordered slot. Only errors may stop the ordered driver
 //! before every slot is filled. Collect the entire attempt before publishing.
 
+#![allow(clippy::disallowed_types, reason = "an IN list is a membership test and is never walked")]
+
 use std::collections::HashSet;
 use std::mem::size_of;
 use std::sync::Arc;

@@ -1,4 +1,4 @@
-use std::{collections::{HashMap, HashSet}, io::{self, Write}, mem::size_of, ops::Range, sync::{Arc, RwLock}};
+use std::{collections::{BTreeMap, BTreeSet}, io::{self, Write}, mem::size_of, ops::Range, sync::{Arc, RwLock}};
 
 use arrow_array::{ArrayRef, RecordBatch, RecordBatchOptions};
 use arrow_buffer::Buffer;
@@ -155,10 +155,11 @@ pub struct SchemaRegistry {
 }
 
 #[derive(Default)]
+#[allow(clippy::disallowed_types, reason = "a schema has no order; schemas are looked up whole and never walked")]
 struct RegistryState {
-    by_id: HashMap<SchemaId, Arc<RegisteredSchema>>,
-    by_schema: HashMap<ArrowSchema, Arc<RegisteredSchema>>,
-    by_table: HashMap<(u64, u64), Arc<RegisteredSchema>>,
+    by_id: BTreeMap<SchemaId, Arc<RegisteredSchema>>,
+    by_schema: std::collections::HashMap<ArrowSchema, Arc<RegisteredSchema>>,
+    by_table: BTreeMap<(u64, u64), Arc<RegisteredSchema>>,
 }
 
 impl SchemaRegistry {
@@ -266,7 +267,8 @@ pub fn canonical_schema_id(schema: &ArrowSchema) -> SchemaId {
     SchemaId(id)
 }
 
-fn hash_metadata(hasher: &mut Sha256, metadata: &HashMap<String, String>) {
+#[allow(clippy::disallowed_types, reason = "Arrow's metadata type; the pairs are sorted before they are hashed")]
+fn hash_metadata(hasher: &mut Sha256, metadata: &std::collections::HashMap<String, String>) {
     let mut pairs: Vec<(&str, &str)> = metadata.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
     pairs.sort_unstable();
     hasher.update((pairs.len() as u64).to_be_bytes());
@@ -507,7 +509,7 @@ pub fn encode_batch_with_registered_schema(
 pub fn encode_batch_with_registered_schema_stream(
     batch: &ColumnBatch,
     registered: &RegisteredSchema,
-    emitted: &mut HashSet<SchemaId>,
+    emitted: &mut BTreeSet<SchemaId>,
     memory: &Arc<MemoryBudget>,
     out: &mut FragmentBytes,
 ) -> Result<()> {
@@ -569,7 +571,7 @@ pub fn is_compact_ref_frame(bytes: &[u8]) -> bool {
 /// 24-byte reference frame (`REF`) with no `Schema` message.
 pub fn encode_batch_compact_stream(
     batch: &ColumnBatch,
-    emitted: &mut HashSet<SchemaId>,
+    emitted: &mut BTreeSet<SchemaId>,
     registry: &SchemaRegistry,
     memory: &Arc<MemoryBudget>,
     out: &mut FragmentBytes,
@@ -749,7 +751,7 @@ fn append_compact_frame(
     batch: &ColumnBatch,
     rows: Range<usize>,
     registry: &SchemaRegistry,
-    emitted: Option<&mut HashSet<SchemaId>>,
+    emitted: Option<&mut BTreeSet<SchemaId>>,
     memory: &Arc<MemoryBudget>,
     out: &mut FragmentBytes,
 ) -> Result<SchemaId> {
@@ -799,7 +801,7 @@ fn encode_compact_frame(
     batch: &ColumnBatch,
     rows: Range<usize>,
     registry: &SchemaRegistry,
-    emitted: Option<&mut HashSet<SchemaId>>,
+    emitted: Option<&mut BTreeSet<SchemaId>>,
     memory: &Arc<MemoryBudget>,
     out: &mut FragmentBytes,
 ) -> Result<SchemaId> {
@@ -943,7 +945,7 @@ fn decode_fragment_frames(
 ) -> Result<Vec<ColumnBatch>> {
     let malformed = |message: &str| invalid(crate::errors::FRAGMENT_DECODE, message);
     let mut batches = Vec::new();
-    let mut stream_schemas: HashMap<SchemaId, Arc<RegisteredSchema>> = HashMap::new();
+    let mut stream_schemas: BTreeMap<SchemaId, Arc<RegisteredSchema>> = BTreeMap::new();
     while !rest.is_empty() {
         let (length, tail) = rest.as_slice().split_first_chunk::<8>()
             .ok_or_else(|| malformed("A fragment frame is truncated"))?;
@@ -969,7 +971,7 @@ fn is_compact_frame(frame: &[u8]) -> bool {
 fn decode_compact_fragment(
     frame: Buffer,
     resolver: &dyn SchemaResolver,
-    stream_schemas: &mut HashMap<SchemaId, Arc<RegisteredSchema>>,
+    stream_schemas: &mut BTreeMap<SchemaId, Arc<RegisteredSchema>>,
     memory: &Arc<MemoryBudget>,
     retain: bool,
     batches: &mut Vec<ColumnBatch>,
@@ -1777,7 +1779,7 @@ mod tests {
         encode_batch_compact(&batch, &registry, &memory, &mut compact).unwrap();
 
         let mut streamed = FragmentBytes::new(&memory).unwrap();
-        let mut emitted = HashSet::new();
+        let mut emitted = BTreeSet::new();
         encode_batch_compact_stream(&batch, &mut emitted, &registry, &memory, &mut streamed).unwrap();
         encode_batch_compact_stream(&batch, &mut emitted, &registry, &memory, &mut streamed).unwrap();
 
@@ -1832,7 +1834,7 @@ mod tests {
         let mut wire = FragmentBytes::new(&reply_memory).unwrap();
         encode_batch(&b1, &memory, &mut wire).unwrap();
         encode_batch_compact(&b2, &registry, &memory, &mut wire).unwrap();
-        let mut emitted = HashSet::new();
+        let mut emitted = BTreeSet::new();
         encode_batch_compact_stream(&b3, &mut emitted, &registry, &memory, &mut wire).unwrap();
         drop((b1, b2, b3));
 
@@ -1870,7 +1872,7 @@ mod tests {
         let ref_bytes = ref_frame.as_slice().to_vec();
 
         let mut def_frame = FragmentBytes::new(&source_memory).unwrap();
-        let mut emitted = HashSet::new();
+        let mut emitted = BTreeSet::new();
         encode_batch_compact_stream(&batch, &mut emitted, &registry, &source_memory, &mut def_frame).unwrap();
         let def_bytes = def_frame.as_slice().to_vec();
 
@@ -1965,7 +1967,7 @@ mod tests {
 
         let mut legacy_stream = FragmentBytes::new(&memory).unwrap();
         let mut compact_stream = FragmentBytes::new(&memory).unwrap();
-        let mut emitted = HashSet::new();
+        let mut emitted = BTreeSet::new();
         for i in 0..10 {
             let batch = oltp_one_row_batch(&memory, i, &format!("user-{i}"));
             encode_batch(&batch, &memory, &mut legacy_stream).unwrap();
@@ -1995,7 +1997,7 @@ mod tests {
         let mut legacy = FragmentBytes::new(&memory).unwrap();
         encode_batch(&row1, &memory, &mut legacy).unwrap();
 
-        let mut emitted = HashSet::new();
+        let mut emitted = BTreeSet::new();
         let mut def_frame = FragmentBytes::new(&memory).unwrap();
         encode_batch_with_registered_schema_stream(&row1, &registered, &mut emitted, &memory, &mut def_frame).unwrap();
         let mut ref_frame = FragmentBytes::new(&memory).unwrap();

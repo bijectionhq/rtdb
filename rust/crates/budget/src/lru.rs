@@ -1,3 +1,5 @@
+#![allow(clippy::disallowed_types, reason = "entries are looked up by key; eviction follows the ordered index, and `retain` judges each entry alone")]
+
 use std::borrow::Borrow;
 use std::collections::{BTreeMap, HashMap};
 use std::hash::Hash;

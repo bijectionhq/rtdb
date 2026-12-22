@@ -258,7 +258,7 @@ impl ProgramRun<'_> {
         ctx: &EvalContext<'_>,
     ) -> Result<BatchValue> {
         use rtdb_lang::regex::RegexProgram;
-        use std::collections::{HashMap, hash_map::Entry};
+        use std::collections::{BTreeMap, btree_map::Entry};
 
         let [text, pattern, flag] = args else {
             return Err(text_mismatch("LIKE_REGEX requires text, pattern and flags"));
@@ -285,7 +285,7 @@ impl ProgramRun<'_> {
             active.len(),
             size_of::<Option<Arc<RegexProgram>>>() + size_of::<(Cow<'_, str>, Arc<RegexProgram>)>(),
         )?)?;
-        let mut compiled = HashMap::<Cow<'_, str>, Arc<RegexProgram>>::new();
+        let mut compiled = BTreeMap::<Cow<'_, str>, Arc<RegexProgram>>::new();
         let mut programs = Vec::with_capacity(active.len());
         for pos in 0..active.len() {
             if pos & 0x3ff == 0 {

@@ -1,3 +1,5 @@
+#![cfg_attr(not(test), deny(clippy::disallowed_types))]
+
 pub mod errors;
 pub mod row_iid;
 mod sign;

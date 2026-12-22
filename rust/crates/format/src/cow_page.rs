@@ -1,5 +1,4 @@
 use std::{
-    collections::HashMap,
     ops::Range,
     sync::{Arc, LazyLock},
 };
@@ -432,7 +431,7 @@ fn decode_batch(bytes: Buffer, height: u8) -> Result<RecordBatch> {
         &body,
         batch,
         actual,
-        &HashMap::new(),
+        &Default::default(),
         None,
         &message.version(),
     )

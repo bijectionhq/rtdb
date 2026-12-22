@@ -1,3 +1,5 @@
+#![cfg_attr(not(test), deny(clippy::disallowed_types))]
+
 mod fragment;
 mod heap_key;
 mod observation;

@@ -1,4 +1,4 @@
-use std::{borrow::Borrow, collections::{HashMap, HashSet}, ops::Range, sync::Arc};
+use std::{borrow::Borrow, collections::{BTreeMap, BTreeSet}, ops::Range, sync::Arc};
 
 use arrow_array::{
     Array, ArrayRef, FixedSizeListArray, ListArray, NullArray, StructArray, UnionArray,
@@ -565,7 +565,7 @@ impl SelectedColumn {
         })?;
         let mut reservation = memory.reserve(bound)?;
         let mut inputs = Vec::with_capacity(sources);
-        let mut positions = HashMap::with_capacity(sources);
+        let mut positions = BTreeMap::new();
         let mut picks = Vec::with_capacity(cells.len());
         for (source, row) in cells {
             let position = *positions.entry(source).or_insert_with(|| {
@@ -1008,7 +1008,7 @@ fn admit_cell_read<'a>(field: &'a ArrowField, array: &dyn Array, logical: Option
 }
 
 pub fn distinct_charges<'a>(leases: impl IntoIterator<Item = &'a Arc<MemoryReservation>>, memory: &Arc<MemoryBudget>) -> Result<usize> {
-    fn count(lease: &Arc<MemoryReservation>, seen: &mut HashSet<*const MemoryReservation>, scratch: &mut MemoryReservation) -> Result<usize> {
+    fn count(lease: &Arc<MemoryReservation>, seen: &mut BTreeSet<*const MemoryReservation>, scratch: &mut MemoryReservation) -> Result<usize> {
         let pointer = Arc::as_ptr(lease);
         if seen.contains(&pointer) { return Ok(0); }
         let bytes = seen.len().checked_add(1).and_then(|count| count.checked_mul(64)).ok_or_else(size_error)?;
@@ -1022,7 +1022,7 @@ pub fn distinct_charges<'a>(leases: impl IntoIterator<Item = &'a Arc<MemoryReser
     let mut leases = leases.into_iter().peekable();
     let Some(first) = leases.next() else { return Ok(0); };
     if first.backing().is_empty() && leases.peek().is_none() { return Ok(first.bytes()); }
-    let mut seen = HashSet::new();
+    let mut seen = BTreeSet::new();
     let mut scratch = memory.reserve(0)?;
     let scratch = Arc::get_mut(&mut scratch).expect("Charge inventory owns its reservation");
     let first = count(first, &mut seen, scratch)?;
@@ -1214,7 +1214,7 @@ pub fn take_arrow_rows<'a>(
     let mut scratch = memory.reserve(base)?;
     let lease = Arc::get_mut(&mut scratch).expect("An Arrow gather owns its reservation");
     let mut sources = Vec::new();
-    let mut positions = HashMap::new();
+    let mut positions = BTreeMap::new();
     let mut cells = Vec::with_capacity(count);
     let mut keep_selection = retain_sources;
     let mut name = "";
@@ -1520,7 +1520,7 @@ impl SelectedColumn {
             .and_then(|bytes| bytes.checked_add(4096)).ok_or_else(size_error)?;
         let mut scratch = memory.reserve(base)?;
         let mut arrays = Vec::new();
-        let mut inputs = HashMap::new();
+        let mut inputs = BTreeMap::new();
         let mut picks = Vec::with_capacity(self.cells.len());
         let mut declined = Vec::new();
         let mut widen = Vec::new();
@@ -1594,7 +1594,7 @@ impl SelectedColumn {
             .and_then(|bytes| bytes.checked_add(field.size().checked_mul(8)?))
             .and_then(|bytes| bytes.checked_add(4096)).ok_or_else(size_error)?;
         let Ok(mut scratch) = memory.reserve(base) else { return Ok(None); };
-        let mut layouts = HashMap::new();
+        let mut layouts = BTreeMap::new();
         let mut arrays = Vec::new();
         let mut picks = Vec::with_capacity(self.cells.len());
         let null_bytes = crate::estimate_null_copy_cell_bytes(field)?;
@@ -1608,8 +1608,8 @@ impl SelectedColumn {
                 let Ok(active) = cell.physical() else { return Ok(None); };
                 let key = (source, std::ptr::from_ref(active.field), std::ptr::from_ref(active.array).addr());
                 let input = match layouts.entry(key) {
-                    std::collections::hash_map::Entry::Occupied(entry) => *entry.get(),
-                    std::collections::hash_map::Entry::Vacant(entry) => {
+                    std::collections::btree_map::Entry::Occupied(entry) => *entry.get(),
+                    std::collections::btree_map::Entry::Vacant(entry) => {
                         let Ok((_, actual)) = cell.logical_position(Some(logical)) else { return Ok(None); };
                         let index = if actual == LogicalType::Null && active.field.data_type() == &DataType::Null && active.field.is_nullable() {
                             None

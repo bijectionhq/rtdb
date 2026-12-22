@@ -1,5 +1,5 @@
 #![recursion_limit = "256"]
-#![cfg_attr(not(test), deny(clippy::disallowed_methods))]
+#![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]
 
 pub mod floor;
 pub mod founder_authority;

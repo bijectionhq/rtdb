@@ -1,3 +1,5 @@
+#![allow(clippy::disallowed_types, reason = "the index is looked up by SQL text and never walked; eviction follows the list")]
+
 use std::{collections::{BTreeMap, HashMap}, sync::{Arc, atomic::{AtomicU64, Ordering}}};
 
 use parking_lot::Mutex;

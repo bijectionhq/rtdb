@@ -1510,8 +1510,7 @@ fn advance_prepared_receipts(pipeline: &SpeculativeHead, queued: &mut [Work]) {
         let (written, staged) = pipeline.staged_since(SnapshotMark { generation, position: min_pos })?;
         let receipts_table = rtdb_fold_core::temporal::time_map::receipts_table();
         let mut unsafe_pos = 0u64;
-        let span = usize::try_from(durable_pos.saturating_sub(min_pos)).unwrap_or(0).min(256);
-        let mut receipt_pos = std::collections::HashMap::with_capacity(span);
+        let mut receipt_pos = std::collections::BTreeMap::new();
         for (footprint, write) in written.into_iter().zip(staged.into_iter()) {
             let pos = footprint.position();
             if pos > durable_pos { break; }

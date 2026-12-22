@@ -1281,27 +1281,27 @@ pub fn frame_transaction(
 #[derive(Clone, Default)]
 pub struct WalBatchCodec {
     registry: std::sync::Arc<rtdb_format::batch_ipc::SchemaRegistry>,
-    emitted: std::sync::Arc<std::sync::RwLock<std::collections::HashSet<rtdb_format::batch_ipc::SchemaId>>>,
+    emitted: std::sync::Arc<std::sync::RwLock<std::collections::BTreeSet<rtdb_format::batch_ipc::SchemaId>>>,
 }
 
 impl WalBatchCodec {
     pub fn new() -> Self {
         Self {
             registry: std::sync::Arc::new(rtdb_format::batch_ipc::SchemaRegistry::new()),
-            emitted: std::sync::Arc::new(std::sync::RwLock::new(std::collections::HashSet::new())),
+            emitted: std::sync::Arc::new(std::sync::RwLock::new(std::collections::BTreeSet::new())),
         }
     }
 
     pub fn with_registry(registry: std::sync::Arc<rtdb_format::batch_ipc::SchemaRegistry>) -> Self {
         Self {
             registry,
-            emitted: std::sync::Arc::new(std::sync::RwLock::new(std::collections::HashSet::new())),
+            emitted: std::sync::Arc::new(std::sync::RwLock::new(std::collections::BTreeSet::new())),
         }
     }
 
     pub fn with_shared_state(
         registry: std::sync::Arc<rtdb_format::batch_ipc::SchemaRegistry>,
-        emitted: std::sync::Arc<std::sync::RwLock<std::collections::HashSet<rtdb_format::batch_ipc::SchemaId>>>,
+        emitted: std::sync::Arc<std::sync::RwLock<std::collections::BTreeSet<rtdb_format::batch_ipc::SchemaId>>>,
     ) -> Self {
         Self { registry, emitted }
     }
@@ -1374,7 +1374,7 @@ impl WalBatchCodec {
     pub fn encode_batch_stream(
         &self,
         batch: &rtdb_columnar::ColumnBatch,
-        emitted: &mut std::collections::HashSet<rtdb_format::batch_ipc::SchemaId>,
+        emitted: &mut std::collections::BTreeSet<rtdb_format::batch_ipc::SchemaId>,
         memory: &std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
     ) -> Result<(rtdb_format::FragmentBytes, Vec<rtdb_format::batch_ipc::SchemaId>)> {
         let mut out = rtdb_format::FragmentBytes::new(memory)?;
@@ -1470,7 +1470,7 @@ impl WalBatchCodec {
     pub fn encode_record_batch_stream(
         &self,
         record: &arrow_array::RecordBatch,
-        emitted: &mut std::collections::HashSet<rtdb_format::batch_ipc::SchemaId>,
+        emitted: &mut std::collections::BTreeSet<rtdb_format::batch_ipc::SchemaId>,
         memory: &std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
     ) -> Result<(rtdb_format::FragmentBytes, Vec<rtdb_format::batch_ipc::SchemaId>)> {
         let batch = column_batch_from_record(record, memory)?;
@@ -1545,7 +1545,7 @@ fn column_batch_from_record(
 
 #[cfg(test)]
 mod wal_batch_codec_tests {
-    use std::{collections::HashSet, sync::Arc};
+    use std::{collections::BTreeSet, sync::Arc};
 
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_columnar::{Column, ColumnBatch};
@@ -1606,7 +1606,7 @@ mod wal_batch_codec_tests {
         assert_eq!(d2[0].columns[2].value(0).unwrap(), Value::Utf8("second".into()));
 
         // Self-contained DEF+REF stream replays on a brand-new cold codec with zero pre-shared state.
-        let mut emitted = HashSet::new();
+        let mut emitted = BTreeSet::new();
         let (def_frame, _) = writer_codec.encode_batch_stream(&row1, &mut emitted, &memory).unwrap();
         let (ref_frame, _) = writer_codec.encode_batch_stream(&row2, &mut emitted, &memory).unwrap();
         let mut combined = def_frame.into_bytes();

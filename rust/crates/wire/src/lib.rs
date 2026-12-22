@@ -1,3 +1,4 @@
+#![cfg_attr(not(test), deny(clippy::disallowed_types))]
 #![forbid(unsafe_code)]
 
 //! Compiled protobuf wire messages for every RTDB protocol (`rtdb.error.v1`, `rtdb.session.v1`,

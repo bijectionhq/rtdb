@@ -520,9 +520,9 @@ impl RetirementSettlement<'_> {
         let Some((bytes, tag)) = self.store.get_tagged(&self.key).await? else { return Ok(false) };
         if tag != self.tag { return Ok(false); }
         let mut record = Retirement::decode(&bytes)?;
-        let added: std::collections::HashSet<&ObjectKey> =
+        let added: std::collections::BTreeSet<&ObjectKey> =
             record.added.iter().map(|entry| entry.key()).collect();
-        let eligible: std::collections::HashSet<&ObjectKey> = record
+        let eligible: std::collections::BTreeSet<&ObjectKey> = record
             .retired
             .iter()
             .map(|entry| entry.key())

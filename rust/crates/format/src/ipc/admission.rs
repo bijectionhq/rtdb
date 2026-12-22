@@ -1,6 +1,6 @@
 //! Arrow IPC layout inspection, memory admission bounds, and stream admission.
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::io::{BufRead, Read, Seek, SeekFrom};
 use std::num::TryFromIntError;
 use std::ops::Range;
@@ -331,12 +331,12 @@ impl AdmittedFrame<'_> {
 }
 
 struct StreamDictionaries {
-    values: HashMap<i64, FundedColumn>,
+    values: BTreeMap<i64, FundedColumn>,
 }
 
 impl StreamDictionaries {
     fn new() -> Self {
-        Self { values: HashMap::new() }
+        Self { values: BTreeMap::new() }
     }
 
     fn install(&mut self, id: i64, values: FundedColumn) {

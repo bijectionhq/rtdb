@@ -1,3 +1,5 @@
+#![cfg_attr(not(test), deny(clippy::disallowed_types))]
+
 mod point_read;
 mod side_indexes;
 mod text_score_admission;

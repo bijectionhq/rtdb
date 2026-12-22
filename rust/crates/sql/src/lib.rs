@@ -1,3 +1,5 @@
+#![cfg_attr(not(test), deny(clippy::disallowed_types))]
+
 mod bind;
 mod column_bindings;
 mod scoping;

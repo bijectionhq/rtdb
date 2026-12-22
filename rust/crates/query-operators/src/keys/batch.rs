@@ -1,3 +1,5 @@
+#![allow(clippy::disallowed_types, reason = "keys are looked up by hash or row and never walked; the rows of one hash stay in row order")]
+
 use crate::BatchShape;
 use std::{borrow::Cow, collections::HashMap, convert::Infallible, mem::size_of, ops::Range, sync::Arc};
 

@@ -1,4 +1,4 @@
-use std::{collections::HashMap, sync::Arc};
+use std::{collections::BTreeMap, sync::Arc};
 
 use arrow_buffer::Buffer;
 use arrow_ipc::{DictionaryBatch, MetadataVersion};
@@ -34,7 +34,7 @@ pub(super) fn field(schema: &Schema, id: i64) -> Option<&Field> {
 pub(super) fn decode(
     message: DictionaryBatch<'_>,
     schema: &Schema,
-    dictionaries: &HashMap<i64, FundedColumn>,
+    dictionaries: &BTreeMap<i64, FundedColumn>,
     body: Bytes,
     body_charge: Option<Arc<MemoryReservation>>,
     version: &MetadataVersion,

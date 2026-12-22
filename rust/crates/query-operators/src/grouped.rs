@@ -1,5 +1,5 @@
 use crate::BatchShape;
-use std::{collections::HashMap, mem::size_of, sync::Arc};
+use std::{collections::BTreeMap, mem::size_of, sync::Arc};
 
 use arrow_array::{cast::AsArray, types::{
     Decimal128Type, TimestampMicrosecondType, TimestampMillisecondType, TimestampNanosecondType, TimestampSecondType,
@@ -58,7 +58,7 @@ impl<'a> Rows<'a> {
         type Layout = (*const arrow_schema::Field, Option<*const LogicalType>);
         let mut first: Option<(Layout, CellReadCheck<'_>)> = None;
         let mut reservation: Option<Arc<MemoryReservation>> = None;
-        let mut additional: HashMap<Layout, CellReadCheck<'_>> = HashMap::new();
+        let mut additional: BTreeMap<Layout, CellReadCheck<'_>> = BTreeMap::new();
         for row in 0..len {
             work.check_cancelled_at(row)?;
             let Some(Some((array, field, logical, offset))) = column.arrow_cell(row) else { continue; };

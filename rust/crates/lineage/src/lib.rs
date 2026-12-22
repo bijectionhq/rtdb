@@ -1,6 +1,6 @@
 //! Fork-family manifests, lineage secrets and descendant hold fencing.
 
-#![cfg_attr(not(test), deny(clippy::disallowed_methods))]
+#![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]
 
 pub mod errors;
 pub mod lineage;

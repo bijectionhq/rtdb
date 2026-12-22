@@ -1,6 +1,6 @@
 //! Durable collection, disposal and sealed receipt evidence.
 
-#![cfg_attr(not(test), deny(clippy::disallowed_methods))]
+#![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]
 
 pub mod collection;
 pub mod errors;

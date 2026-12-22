@@ -5,7 +5,6 @@
 //! parameters, deterministic metadata key order, and standard 8-byte end-of-stream markers.
 
 use std::borrow::Borrow;
-use std::collections::HashMap;
 use std::io::{self, Write};
 
 use arrow_array::{
@@ -375,9 +374,10 @@ fn children(data_type: &DataType) -> Vec<&Field> {
     }
 }
 
+#[allow(clippy::disallowed_types, reason = "Arrow's metadata type; the pairs are sorted before they are written")]
 fn key_values<'b>(
     builder: &mut FlatBufferBuilder<'b>,
-    metadata: &HashMap<String, String>,
+    metadata: &std::collections::HashMap<String, String>,
     field: bool,
 ) -> WIPOffset<Vector<'b, ForwardsUOffset<arrow_ipc::KeyValue<'b>>>> {
     fn rank(key: &str) -> (u8, &str) {

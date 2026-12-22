@@ -1,5 +1,4 @@
 use std::{
-    collections::HashMap,
     ops::Range,
     sync::{Arc, Mutex},
 };
@@ -506,7 +505,7 @@ impl<G> Plan<'_, G> {
     fn read(
         &self, body: &Buffer, batch: arrow_ipc::RecordBatch<'_>, schema: SchemaRef, indices: Option<&[usize]>,
     ) -> Result<RecordBatch> {
-        arrow_ipc::reader::read_record_batch(body, batch, schema, &HashMap::new(), indices, &self.version)
+        arrow_ipc::reader::read_record_batch(body, batch, schema, &Default::default(), indices, &self.version)
             .map_err(invalid)
     }
 }

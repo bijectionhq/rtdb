@@ -1,4 +1,5 @@
 //! Passive values, time, numeric text, and errors.
+#![cfg_attr(not(test), deny(clippy::disallowed_types))]
 
 pub mod algebra;
 pub mod aligned;

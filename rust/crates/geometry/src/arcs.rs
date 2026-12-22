@@ -1104,7 +1104,7 @@ impl ArcIndex {
         visit: &mut dyn FnMut(usize, usize, &mut GeometryWork) -> Result<bool, GeometryRefusal>,
         work: &mut GeometryWork,
     ) -> Result<bool, GeometryRefusal> {
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = std::collections::BTreeSet::new();
         let owners = &self.owners;
         let aliased = self.aliased;
         self.tree.pairs(

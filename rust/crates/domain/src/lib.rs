@@ -1,4 +1,5 @@
 //! Shared cluster, tenancy, authorization, and transaction identities.
+#![cfg_attr(not(test), deny(clippy::disallowed_types))]
 
 pub mod admission;
 pub mod cell;

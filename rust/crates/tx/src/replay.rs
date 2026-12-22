@@ -155,7 +155,7 @@ pub struct Committed {
     head_extension: &'static dyn rtdb_fold_persisted::HeadExtension,
     readable_schemas: SchemaInventory,
     wal_schemas: Arc<rtdb_format::batch_ipc::SchemaRegistry>,
-    wal_emitted: Arc<std::sync::RwLock<std::collections::HashSet<rtdb_format::batch_ipc::SchemaId>>>,
+    wal_emitted: Arc<std::sync::RwLock<std::collections::BTreeSet<rtdb_format::batch_ipc::SchemaId>>>,
     prepared_census: Option<PreparedCensus>,
     erase_reader: Arc<rtdb_erase_ledger::erase_ledger::ErasureReader>,
     /// The buffers the reads a record derives its index entries from are prefetched through
@@ -793,7 +793,7 @@ impl Committed {
     }
 
     /// Segment-scoped emitted schema set for default self-contained compact WAL framing.
-    pub fn wal_emitted(&self) -> &Arc<std::sync::RwLock<std::collections::HashSet<rtdb_format::batch_ipc::SchemaId>>> {
+    pub fn wal_emitted(&self) -> &Arc<std::sync::RwLock<std::collections::BTreeSet<rtdb_format::batch_ipc::SchemaId>>> {
         &self.wal_emitted
     }
 
@@ -1039,7 +1039,7 @@ impl Committed {
             head_extension: catalogs.head_extension,
             readable_schemas: catalogs.schemas()?,
             wal_schemas: Arc::new(rtdb_format::batch_ipc::SchemaRegistry::new()),
-            wal_emitted: Arc::new(std::sync::RwLock::new(std::collections::HashSet::new())),
+            wal_emitted: Arc::new(std::sync::RwLock::new(std::collections::BTreeSet::new())),
             prepared_census: None,
             erase_reader: Arc::clone(&catalogs.erase_reader),
             buffers,

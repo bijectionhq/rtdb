@@ -3,6 +3,7 @@
 //! Uses the shared [`Lexicon`](rtdb_sql_ident::Lexicon) and owns the [`Lexer`], the hand-written recursive-descent + Pratt
 //! [`Parser`], the exact RTDB-only [`ast`], [`ParseBudget`], and furthest-failure [`SyntaxError`].
 //! Depends on Foundation only (`rtdb-budget`, `rtdb-value`).
+#![cfg_attr(not(test), deny(clippy::disallowed_types))]
 
 pub mod ast;
 pub mod budget;

@@ -328,6 +328,7 @@ struct Key { expression: Expr, probe: ColumnId, filter: ColumnFilter<IidEntries>
 
 /// Integer build keys already added with these Bloom hashes, so a repeated key is not hashed into the filter again.
 #[derive(Default)]
+#[allow(clippy::disallowed_types, reason = "the keys are a membership test and are never walked")]
 struct RecordedIntegers { keys: std::collections::HashSet<(i64, i32, i32)>, charge: Option<Arc<MemoryReservation>> }
 
 impl RecordedIntegers {

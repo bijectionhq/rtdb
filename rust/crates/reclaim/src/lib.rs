@@ -1,7 +1,7 @@
 //! Pure reachability, removal, disposal, due-item, history-floor, and physical-erasure decisions (Pass D §2).
 
 #![forbid(unsafe_code)]
-#![cfg_attr(not(test), deny(clippy::disallowed_methods))]
+#![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]
 
 mod admission;
 pub mod cold_erasure;

@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use arrow_array::{Array, ArrayRef, cast::AsArray, types::{Int16Type, Int32Type, Int64Type}};
@@ -35,7 +35,7 @@ pub(super) fn gather_column<E: EncodedEvent>(
         }
         None => None,
     };
-    let mut slots = HashMap::new();
+    let mut slots = BTreeMap::new();
     let mut sources: Vec<Source<'_>> = Vec::new();
     let mut cells = Vec::with_capacity(documents.len());
     for document in documents {

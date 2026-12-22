@@ -1,3 +1,5 @@
+#![allow(clippy::disallowed_types, reason = "the interner is looked up by value and never walked; the dictionary keeps the order of first use")]
+
 use std::collections::HashMap;
 use std::marker::PhantomData;
 use std::panic::RefUnwindSafe;

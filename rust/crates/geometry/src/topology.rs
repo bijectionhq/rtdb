@@ -547,7 +547,7 @@ pub(crate) fn meeting_rings(
     geographic: bool,
     rings: &[&Ring],
     work: &mut GeometryWork,
-) -> Result<std::collections::HashSet<(usize, usize)>, GeometryRefusal> {
+) -> Result<std::collections::BTreeSet<(usize, usize)>, GeometryRefusal> {
     let mut edges = Vec::new();
     let mut owners = Vec::new();
     for (r, ring) in rings.iter().enumerate() {
@@ -564,7 +564,7 @@ pub(crate) fn meeting_rings(
         .map(|(a, b)| arcs::arc_box(geographic, *a, *b))
         .collect();
     let index = ArcIndex::new(geographic, &boxes, work)?;
-    let mut out = std::collections::HashSet::new();
+    let mut out = std::collections::BTreeSet::new();
     index.pairs(
         &mut |i, j, work| {
             let (a, b) = (owners[i], owners[j]);
