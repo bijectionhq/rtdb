@@ -1512,19 +1512,19 @@ theorem PrimarySource.installed {run : Run} {domain target p : Nat} {probe rows 
 /-- A winning Logkeeper seal supplies a different entry to idle follow.
 Its orphan walk never substitutes for RTDB's pre-barrier authorization.
 Take an actual candidate from the sampled page, with the original version
-ceiling and a strong reread of the same installed genesis. This path
+ceiling. A later head is no input to the decision. This path
 needs no timer registration to close the primary. It creates no lease. -/
 theorem orphan_delivery (run : Run) (path : Logkeeper.ProtocolBasis.ProtectionPath)
-    (domain id expected head now read send land s : Nat)
+    (domain id expected head read send land s : Nat)
     (page : List (Nat × Nat)) (probe : Option (Nat × Nat))
     (listed : (id, expected) ∈ page) (bounded : page.length ≤ 8)
     (unnamed : path.names id = false) (older : expected < head)
-    (floor : path.resume head (head - 1) ≤ expected) (version : head ≤ now)
+    (floor : path.resume head (head - 1) ≤ expected)
     (order : read ≤ send) (delayed : send ≤ land)
     (base : (run.h read).primary ≠ .retired)
     (matchesBase : (run.h land).primary = (run.h read).primary)
     (provider : (id, expected) ∈ page → page.length ≤ 8 →
-      path.pageAdmits id expected head (some (now, path.installedId)) = true →
+      path.pageAdmits id expected head = true →
       read ≤ land → (run.h land).primary = (run.h read).primary →
       run.h (land+1) = { run.h land with primary := .retired })
     (actual : probe = some (land+1, s)) (later : land < s) (clean : (run.h s).damaged = false) :
@@ -1532,10 +1532,10 @@ theorem orphan_delivery (run : Run) (path : Logkeeper.ProtocolBasis.ProtectionPa
       rev (run.h land).secondary ≤ run.lagLimit (land+1) ∧
       ∀ rows headAt candidate headRead registeredAndArmed issued,
         PrimarySource run domain id (land+1) probe rows headAt candidate headRead registeredAndArmed issued := by
-  have admitted : path.pageAdmits id expected head (some (now, path.installedId)) = true := by
+  have admitted : path.pageAdmits id expected head = true := by
     simp [Logkeeper.ProtocolBasis.ProtectionPath.pageAdmits,
       Logkeeper.ProtocolBasis.ProtectionPath.projection, Logkeeper.ProtocolBasis.listedOrphanDeletable,
-      unnamed, older, version, floor]
+      unnamed, older, floor]
   have closed : (run.h (land+1)).primary = .retired := by
     rw [provider listed bounded admitted (Nat.le_trans order delayed) matchesBase]
   have lag := (late_delete_cuts run land (by rw [matchesBase]; exact base)).2.2
@@ -1548,9 +1548,9 @@ theorem orphan_delivery (run : Run) (path : Logkeeper.ProtocolBasis.ProtectionPa
 
 /-- Charge actual scoped link deliveries before the final suffix. A timely
 authenticated answer fits selection only under measured scheduling slack.
-The final reread, dispatch, delivery and later probe remain distinct. -/
+Dispatch, delivery and the later probe remain distinct. -/
 theorem interrupted_orphan_delivery (run : Run) (path : Logkeeper.ProtocolBasis.ProtectionPath)
-    (domain id expected head now read send land s : Nat)
+    (domain id expected head read send land s : Nat)
     (page : List (Nat × Nat)) (probe : Option (Nat × Nat))
     (listed : (id, expected) ∈ page) (bounded : page.length ≤ 8)
     (cursor listing overhead response : Nat)
@@ -1564,13 +1564,13 @@ theorem interrupted_orphan_delivery (run : Run) (path : Logkeeper.ProtocolBasis.
         (cuts.foldl (Logkeeper.ProtocolBasis.ProtectionPath.installLink path) depth) path
       Logkeeper.ProtocolBasis.ProtectionPath.survives id tail.1 tail.2 = true)
     (older : expected < head)
-    (floor : path.resume head (head - 1) ≤ expected) (version : head ≤ now)
+    (floor : path.resume head (head - 1) ≤ expected)
     (order : read ≤ send) (delayed : send ≤ land)
     (base : (run.h read).primary ≠ .retired)
     (matchesBase : (run.h land).primary = (run.h read).primary)
     (provider : cursor + listing + response + overhead < 30000000000 →
       (id, expected) ∈ page → page.length ≤ 8 →
-      path.pageAdmits id expected head (some (now, path.installedId)) = true →
+      path.pageAdmits id expected head = true →
       read ≤ land → (run.h land).primary = (run.h read).primary →
       run.h (land+1) = { run.h land with primary := .retired })
     (actual : probe = some (land+1, s)) (later : land < s) (clean : (run.h s).damaged = false) :
@@ -1587,8 +1587,8 @@ theorem interrupted_orphan_delivery (run : Run) (path : Logkeeper.ProtocolBasis.
   have finalLink := last enough
   have unnamed : path.names id = false := by
     simpa using projected.symm.trans kept
-  exact ⟨finalLink, orphan_delivery run path domain id expected head now read send land s
-    page probe listed bounded unnamed older floor version order delayed base matchesBase
+  exact ⟨finalLink, orphan_delivery run path domain id expected head read send land s
+    page probe listed bounded unnamed older floor order delayed base matchesBase
     (provider fits) actual later clean⟩
 
 theorem stale_or_unarmed (id pool d v ceiling hot first fresh : Nat)
