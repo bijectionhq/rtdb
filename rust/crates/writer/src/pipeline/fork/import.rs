@@ -96,7 +96,7 @@ impl WriterCore {
         let catalogs = Catalogs {
             store: staged,
             successors: Arc::new(ImageSuccessors),
-            cache: PageCache::new(Arc::clone(&self.catalogs.memory)),
+            cache: PageCache::new(Arc::clone(&self.catalogs.memory)).ageing(Arc::clone(&self.catalogs.monotonic)),
             ..self.catalogs.clone()
         };
 

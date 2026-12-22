@@ -1,6 +1,6 @@
 //! Keeps the memory of this process out of core dumps. Each binary that holds rows, keys or credentials calls [`disable`]
-//! right after it installs the panic hook, before it starts a thread or reads an argument. A library in another program's
-//! process does not, unless it is asked to keep plaintext in memory.
+//! right after it installs the panic hook, before it starts a thread or reads an argument. The embedded engine calls it
+//! in the process that opens it, before it opens a database.
 
 /// Turns off core dumps for this process: `RLIMIT_CORE` to zero on Unix, and on Linux `PR_SET_DUMPABLE` to zero, which also
 /// keeps other processes of the same user from attaching to it or reading its memory. No other platform has such a
