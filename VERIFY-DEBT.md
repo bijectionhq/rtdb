@@ -1851,3 +1851,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   `a_journalled_drop_resumes_under_the_root_registered_since` and `a_resumed_segment_drop_asks_the_keepers_to_drop_the_bytes_under_its_basis`,
   and the shell gate with the rebound `restorable-floor`, `shard-disposal`, `suspension`, `frame-commitment`, `reverse-birth` and
   `retained-trust-predecessor` laws and mutants.
+
+- docs(verify): refine the trim decision of a segment drop to the replacement's retirement.
+  `RTDB.System.Multi.RegisteredDrop` has not been elaborated. Owes: its Lean build and the inventory and trace checks over its rows.
