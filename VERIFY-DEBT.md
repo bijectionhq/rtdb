@@ -1476,3 +1476,9 @@ Written, not run (no cargo, no terraform under the owner rule):
   dispatcher and all outer callers still require refinement.
   The source fixture for the reserved field is maintained by hand. No generated
   descriptor or runtime release was produced.
+- refactor(database): forward the original transaction receipt through the writer port.
+  Native transaction regressions for request-local guard preservation and
+  frameless projection, plus anchored-receipts, authz-firing-gate and view-cache
+  shell controls, remain unexecuted. Verus checks the typed answer projector
+  given a deterministic error projection. The concrete error kind and the
+  asynchronous call sites have had source review only.

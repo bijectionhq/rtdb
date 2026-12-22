@@ -327,7 +327,7 @@ impl Placed {
             then: effects.into_iter().map(Into::into).collect(),
             otherwise: Effects::default(), requires: Vec::new(), adapter: None, request_digest: None, request_memory: None, client_admission_tag: None, write_admission: None, anchor: Default::default(),
         };
-        self.serving(name).write().transact(request.into(), &CancellationToken::new()).await.unwrap().into_kernel_receipt()
+        self.serving(name).write().transact(request.into(), &CancellationToken::new()).await.unwrap()
     }
 
     /// Puts `documents`, each naming its `_id`, into `public.<table>` of `name`, valid from the transaction on.

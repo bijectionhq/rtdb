@@ -36,7 +36,7 @@ async fn write(placed: &Placed, key: u8, requires: Vec<Guard>, then: Effects) ->
         key, require: Vec::new(), window: Window::default(), guards: Vec::new(), then, otherwise: Effects::default(), requires,
         adapter: None, request_digest: None, request_memory: None, client_admission_tag: None, write_admission: None, anchor: Default::default(),
     };
-    placed.serving("rtdb").write().transact(request.into(), &CancellationToken::new()).await.unwrap().into_kernel_receipt().outcome
+    placed.serving("rtdb").write().transact(request.into(), &CancellationToken::new()).await.unwrap().outcome
 }
 
 async fn scanned(placed: &Placed, table: &str) -> usize {
@@ -218,7 +218,7 @@ async fn aged_compacted_runs_are_read_by_past_guards_if_absent_label_writers_and
     };
     match placed.serving("rtdb").write()
         .transact_scoped(scoped_write(13, past_overwrite.into()).into(), public_scope.clone(), &CancellationToken::new())
-        .await.unwrap().into_kernel_receipt().outcome
+        .await.unwrap().outcome
     {
         Outcome::Refused { error } => assert_eq!(error.code, rtdb_tx::errors::WRITE_SCOPE),
         other => panic!("label-limited past overwrite over aged `top` row must be refused WRITE_SCOPE, got {other:?}"),
@@ -226,7 +226,7 @@ async fn aged_compacted_runs_are_read_by_past_guards_if_absent_label_writers_and
     let erase_aged = RowEffect::Erase { table: table("secret"), ids: vec![EntityId::Integer(1)], permit_digest: None };
     match placed.serving("rtdb").write()
         .transact_scoped(scoped_write(14, erase_aged.into()).into(), public_scope, &CancellationToken::new())
-        .await.unwrap().into_kernel_receipt().outcome
+        .await.unwrap().outcome
     {
         Outcome::Refused { error } => assert_eq!(error.code, rtdb_tx::errors::WRITE_SCOPE),
         other => panic!("label-limited erase of aged `top` row must be refused WRITE_SCOPE, got {other:?}"),

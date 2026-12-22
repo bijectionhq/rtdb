@@ -3342,7 +3342,7 @@ class TransactionShellTests(ShellCase):
     def test_anchored_receipt_recovery_rejects_substitution(self):
         for law, original, mutants in (
             ("recovery compares the exact unexpired adapter receipt at the requested anchor",
-             "&& retired_sources_evidence(&stored.receipt).is_none()", ("",)),
+             "&& !stored.receipt.sources_retired()", ("",)),
             ("retained decoding borrows the body at the checked slot",
              "!same_slot(key.as_bytes(), namespace, stored.receipt.key.as_bytes(), stored.receipt_namespace)",
              ("false", "!same_slot(key.as_bytes(), namespace, key.as_bytes(), stored.receipt_namespace)")),
@@ -3387,9 +3387,10 @@ class TransactionShellTests(ShellCase):
              "self.writes.anchored_receipt(key, None, anchor, rtdb_tx::transact::ReceiptMatch::AdapterFingerprint(fingerprint))",
              ("self.writes.anchored_receipt(key, None, anchor, rtdb_tx::transact::ReceiptMatch::Key)",)),
             ("anchored status carries the recorded coordinator opening into and out of the database port",
-             "Receipt { key, basis, system_time, outcome, replayed, erasure, adapter, reservation_guard: None, extension, cancelled_deadlines, admission }",
-             ("Receipt { key, basis, system_time, outcome, replayed, erasure, adapter, reservation_guard: None, extension: None, cancelled_deadlines, admission }",
-              "Receipt { key, basis, system_time, outcome, replayed, erasure, adapter, reservation_guard: None, extension, cancelled_deadlines, admission: None }")),
+             "self.writes.reopen_adapter_frame(receipt).await",
+             ("self.writes.reopen_adapter_frame(Receipt { extension: None, ..receipt }).await",
+              "self.writes.reopen_adapter_frame(Receipt { admission: None, ..receipt }).await",
+              "self.writes.reopen_adapter_frame(Receipt { reservation_guard: None, ..receipt }).await")),
         ):
             self.check_rejected_replacements("anchored-receipts", law, original, mutants)
 

@@ -14,6 +14,7 @@ pub struct Payload<const FIELD: usize>(Vec<u8>);
 mod hash { pub type Digest = [u8; 32]; }
 mod fence { pub type FenceState = crate::Payload<0>; }
 mod event { pub type EventAdmission = crate::Payload<1>; }
+mod error { pub type Anomaly = crate::Payload<11>; }
 mod submit {
     pub use crate::submission_evidence::Evidence;
     pub type Head = crate::Payload<2>;
@@ -29,7 +30,7 @@ mod submit {
 mod transaction_api {
     pub(crate) mod settlement {
         pub(crate) use crate::settlement::request_only;
-        pub type Outcome = crate::settlement::Ordered<Vec<usize>, crate::Payload<11>>;
+        pub type Outcome = crate::settlement::Ordered<Vec<usize>, crate::error::Anomaly>;
     }
 }
 
@@ -120,6 +121,34 @@ fn replay_observation(a: receipt::Receipt, b: receipt::Receipt, db: [u8; 16], ve
     assert(!a.request_local() && !b.request_local() ==> ((first == second) == (a == b)));
     let again = first.into_replay();
     assert(again == first);
+}
+
+/// An answer may fill in the refusal implied by a frameless decision.
+/// The projector is deterministic on this one error. Its concrete kind
+/// comparison and construction of the boxed error stay outside the proof.
+fn answer_observation<F: Fn(&error::Anomaly) -> Option<submit::Refusal> + Copy>(
+    a: receipt::Receipt, duplicate: receipt::Receipt, project: F,
+    expected: Ghost<Option<submit::Refusal>>, db: [u8; 16], version: u64,
+)
+    requires
+        duplicate == a,
+        a.missing_refusal() matches Some(e) ==> call_requires(project, (&e,)),
+        a.missing_refusal() matches Some(e) ==> forall|r: Option<submit::Refusal>|
+            #[trigger] call_ensures(project, (&e,), r) ==> r == expected@,
+{
+    let before = a.original_at(db, version);
+    let first = a.project_answer(project);
+    let after = first.original_at(db, version);
+    assert(before == after);
+    assert(first != a ==> a.missing_refusal() is Some && first.missing_refusal() is None);
+    let repeated = first.project_answer(project);
+    assert(repeated == first);
+
+    let left = repeated.into_replay();
+    let right = duplicate.into_replay().project_answer(project);
+    assert(left == right);
+    let original = right.original_at(db, version);
+    assert(!original);
 }
 
 /// The transaction may be absent from a physical append. Only a staged

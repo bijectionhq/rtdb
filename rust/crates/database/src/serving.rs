@@ -15,6 +15,7 @@ use std::future::Future;
 use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
 use rtdb_budget::memory::MemoryBudget;
+use rtdb_tx::transact::Receipt;
 use rtdb_value::{
     coord::{Cut as Basis, TimedCut as Cut, Version},
     error::{Anomaly, Result},
@@ -38,7 +39,7 @@ use crate::{
     read_progress::{AppliedProgress, FeedActivity, FeedAdvance, FeedFamilyBasis, FeedTouch, FeedWatch, InflightBasis, ReadCutProgress, READ_CUT_WAIT},
     read_selector::{ReadPoint, ReadSelector},
     read_tokens::ReadTokens,
-    transaction::{AnchorRouter, OrderedReceipt, OrderedTransaction},
+    transaction::{AnchorRouter, OrderedTransaction},
 };
 use work_gate::{GateEntry, WritePermit, closing_anomaly};
 
@@ -436,15 +437,15 @@ impl HostedDatabase {
         self.anchor_router.as_deref().zip(self.capability_scope().map(|(pool, _)| pool))
     }
 
-    pub async fn transact(&self, request: OrderedTransaction) -> Result<OrderedReceipt> {
+    pub async fn transact(&self, request: OrderedTransaction) -> Result<Receipt> {
         self.handle.transact_via(request, self.anchor_route()).await
     }
 
-    pub async fn tx_status_at(&self, key: &rtdb_value::retry_identity::RetryIdentity, namespace: Option<[u8; 32]>, place: rtdb_value::id::Place) -> Result<OrderedReceipt> {
+    pub async fn tx_status_at(&self, key: &rtdb_value::retry_identity::RetryIdentity, namespace: Option<[u8; 32]>, place: rtdb_value::id::Place) -> Result<Receipt> {
         self.handle.tx_status_at_via(key, namespace, place, self.anchor_route()).await
     }
 
-    pub async fn tx_status_anchored(&self, key: &rtdb_value::retry_identity::RetryIdentity, namespace: Option<[u8; 32]>, anchor: &rtdb_tx::transaction_api::request::Anchor) -> Result<OrderedReceipt> {
+    pub async fn tx_status_anchored(&self, key: &rtdb_value::retry_identity::RetryIdentity, namespace: Option<[u8; 32]>, anchor: &rtdb_tx::transaction_api::request::Anchor) -> Result<Receipt> {
         self.handle.tx_status_anchored_via(key, namespace, anchor, self.anchor_route()).await
     }
 
@@ -2000,7 +2001,7 @@ impl HostedDatabase {
     /// Reads the original committing frame of an anchored adapter receipt.
     pub async fn recover_adapter_receipt_at(
         &self, key: &rtdb_value::retry_identity::RetryIdentity, anchor: rtdb_value::id::Place, fingerprint: [u8; 32], cancellation: &CancellationToken,
-    ) -> Result<OrderedReceipt> {
+    ) -> Result<Receipt> {
         self.serve(async {
             cancellation.run_until_cancelled(self.handle.recover_adapter_receipt_at(key, anchor, fingerprint))
                 .await.ok_or_else(|| interrupted().with_prior_use_unknown())?
@@ -2008,7 +2009,7 @@ impl HostedDatabase {
     }
 
     pub async fn reopen_adapter_frame(
-        &self, receipt: OrderedReceipt, cancellation: &CancellationToken,
+        &self, receipt: Receipt, cancellation: &CancellationToken,
     ) -> Result<Option<rtdb_log::sealed_frame::SealedFrame>> {
         self.serve(async {
             cancellation.run_until_cancelled(self.handle.reopen_adapter_frame(receipt)).await.ok_or_else(interrupted)?

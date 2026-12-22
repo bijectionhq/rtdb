@@ -166,7 +166,7 @@ impl KeyBirths for ControlKeyBirths {
             return Err(unknown());
         }
         Ok(match result {
-            Some(receipt) => OriginalReceipt::Recorded(receipt.into()),
+            Some(receipt) => OriginalReceipt::Recorded(receipt.into_answer()),
             None => OriginalReceipt::Absent,
         })
     }

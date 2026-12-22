@@ -19,26 +19,43 @@
         "rust/crates/tx/src/transact/adapter_resolve/receipt_admission.rs"
       ],
       "require": {
-        "a retained frameless sources-retired receipt replays as its recorded re-evaluate refusal": "(?s)Ok\\(Some\\(original\\)\\) => Ok\\(original\\.into_replay\\(\\)\\).*?if receipt\\.adapter\\.is_none\\(\\) && retired_sources_evidence\\(receipt\\)\\.is_none\\(\\) \\{\\s*return Err\\(crate::transact::receipts::conflicting_key\\(\\)\\);\\s*\\}\\s*crate::transact::outcome::check_adapter_receipt\\(receipt\\)\\?;\\s*Ok\\(RetainedReceipt::Comparable \\{ fingerprint: stored\\.fingerprint, recorded: stored\\.receipt \\}\\)",
-        "the projection is decided from the receipt alone": "(?s)\\(None, Outcome::Refused \\{ error \\}\\)\\s*if error\\.is\\(&rtdb_value::error::Kind::Conflict\\(rtdb_value::error::ConflictKind::ReactionSourcesRetired\\)\\) =>"
+        "a retained frameless sources-retired receipt replays as its recorded re-evaluate refusal": "(?s)Ok\\(Some\\(original\\)\\) => Ok\\(original\\.into_replay\\(\\)\\).*?if receipt\\.adapter\\.is_none\\(\\) && !receipt\\.sources_retired\\(\\) \\{\\s*return Err\\(crate::transact::receipts::conflicting_key\\(\\)\\);\\s*\\}\\s*crate::transact::outcome::check_adapter_receipt\\(receipt\\)\\?;\\s*Ok\\(RetainedReceipt::Comparable \\{ fingerprint: stored\\.fingerprint, recorded: stored\\.receipt \\}\\)",
+        "the projection is decided from the receipt alone": "(?s)fn retirement\\(error: &Anomaly\\) -> bool \\{\\s*error\\.is\\(&rtdb_value::error::Kind::Conflict\\(rtdb_value::error::ConflictKind::ReactionSourcesRetired\\)\\)\\s*\\}.*?self\\.frameless_refusal\\(\\)\\.is_some_and\\(retirement\\).*?pub fn into_answer\\(self\\) -> Self \\{\\s*self\\.project_answer\\(\\|error\\| retirement\\(error\\)\\.then\\(\\|\\| Refusal::Reaction\\(Box::new\\(error\\.clone\\(\\)\\)\\)\\)\\)\\s*\\}"
       },
       "forbid": {}
     },
     {
       "paths": [
-        "rust/crates/database/src/transaction.rs"
+        "rust/crates/tx/src/model/receipt.rs"
       ],
       "require": {
-        "every TxStatus answer projects a sources-retired refusal": "(?s)let retired = rtdb_tx::transact::retired_sources_evidence\\(&receipt\\);.*?let adapter = adapter\\.or\\(retired\\);"
+        "only a frameless refusal can invoke the answer projection": "(?s)match \\(&self\\.adapter, &self\\.outcome\\) \\{\\s*\\(None, Outcome::Refused \\{ error \\}\\) => Some\\(error\\),\\s*_ => None,\\s*\\}.*?if let Some\\(error\\) = self\\.frameless_refusal\\(\\) \\{\\s*if let Some\\(refusal\\) = project\\(error\\) \\{\\s*self\\.adapter = Some\\(Evidence::Refused\\(refusal\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/writes.rs"
+      ],
+      "require": {
+        "every TxStatus answer projects a sources-retired refusal": "(?s)self\\.writes\\.tx_status\\(key\\)\\.await\\.map\\(Receipt::into_answer\\).*?return router\\.route\\(self, pool, anchor, AnchoredRequest::Status \\{ key: key\\.clone\\(\\), namespace \\}\\)\\.await\\.map\\(Receipt::into_answer\\);.*?self\\.writes\\.anchored_receipt\\(key, namespace, anchor, rtdb_tx::transact::ReceiptMatch::Key\\)\\.await\\.map\\(Receipt::into_answer\\).*?self\\.writes\\.tx_status_scoped\\(key, labels, receipt_namespace\\)\\.await\\.map\\(Receipt::into_answer\\)",
+        "all writer routes project the same decision at the answer boundary": "(?s)match route\\.filter\\(\\|_\\| routed\\) \\{\\s*Some\\(\\(router, pool\\)\\) => router\\.route\\(self, pool, place, request\\)\\.await,\\s*None => self\\.execute_at_home\\(place, request\\)\\.await,\\s*\\}\\.map\\(Receipt::into_answer\\).*?self\\.writes\\.transact_scoped\\(self\\.kernel_request\\(request\\), labels, receipt_namespace, visibility\\)\\s*\\.await\\.map\\(Receipt::into_answer\\).*?self\\.writes\\.transact_at_epoch\\(self\\.kernel_request\\(request\\), epoch, expiry\\)\\.await\\.map\\(Receipt::into_answer\\)"
       },
       "forbid": {}
+    },
+    {
+      "paths": [
+        "rust/crates/host/src/key_births.rs"
+      ],
+      "require": {
+        "the original birth directory projects the same held answer": "Some\\(receipt\\) => OriginalReceipt::Recorded\\(receipt\\.into_answer\\(\\)\\),"
+      }
     },
     {
       "paths": [
         "rust/crates/database/src/adapter.rs"
       ],
       "require": {
-        "the fresh answer and an exact retry project a sources-retired refusal": "(?s)let retired = rtdb_tx::transact::retired_sources_evidence\\(&receipt\\);\\s*Ok\\(\\(AdapterReceipt \\{\\s*basis: receipt\\.basis, system_time: receipt\\.system_time, adapter: receipt\\.adapter\\.or\\(retired\\),"
+        "the fresh answer and an exact retry project a sources-retired refusal": "(?s)fn adapter_answer\\(receipt: Receipt\\) -> AdapterReceipt \\{\\s*let receipt = receipt\\.into_answer\\(\\);\\s*AdapterReceipt \\{\\s*basis: receipt\\.basis, system_time: receipt\\.system_time, adapter: receipt\\.adapter, reservation_guard: receipt\\.reservation_guard,\\s*extension: receipt\\.extension, admission: receipt\\.admission\\.map\\(\\|admission\\| admission\\.encoded\\(\\)\\.to_vec\\(\\)\\),.*?self\\.writes\\.adapter_submit_with_fences\\(.*?Ok\\(\\(adapter_answer\\(receipt\\), seal\\)\\).*?self\\.writes\\.publish_publication_with_edep\\(.*?Ok\\(\\(adapter_answer\\(receipt\\), seal\\)\\)"
       },
       "forbid": {}
     },

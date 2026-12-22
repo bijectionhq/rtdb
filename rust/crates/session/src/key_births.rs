@@ -8,7 +8,7 @@
 //! decided in, whichever protocol sent it.
 
 use rtdb_auth::Principal;
-use rtdb_database::transaction::OrderedReceipt;
+use rtdb_tx::transact::Receipt;
 use rtdb_tx::transaction_api::request::Anchor;
 use rtdb_value::{coord::DatabaseId as Db, error::{Anomaly, ConflictKind, Kind, NotFoundKind, Result, UnavailableKind}, retry_identity::RetryIdentity};
 
@@ -39,7 +39,7 @@ pub trait KeyBirths: Send + Sync {
 }
 
 pub enum OriginalReceipt {
-    Recorded(OrderedReceipt),
+    Recorded(Receipt),
     Absent,
 }
 
@@ -47,7 +47,7 @@ pub enum OriginalReceipt {
 /// rebound key, or `None` to decide at the named birth.
 pub async fn settle_origin(
     origin: KeyOrigin, births: &dyn KeyBirths, principal: &Principal, key: &RetryIdentity,
-) -> Result<Option<OrderedReceipt>> {
+) -> Result<Option<Receipt>> {
     match origin {
         KeyOrigin::Current | KeyOrigin::Unbound => Ok(None),
         KeyOrigin::Rebound { original } => settle(births.original_receipt(principal, key, original).await).map(Some),
@@ -56,7 +56,7 @@ pub async fn settle_origin(
 
 /// Only a complete lookup that found no receipt releases the key; any failure leaves its prior use unknown. An expired
 /// key keeps its own refusal: no later lookup can settle it.
-fn settle(read: Result<OriginalReceipt>) -> Result<OrderedReceipt> {
+fn settle(read: Result<OriginalReceipt>) -> Result<Receipt> {
     match read {
         Ok(OriginalReceipt::Recorded(receipt)) => Ok(receipt),
         Ok(OriginalReceipt::Absent) => Err(Anomaly::from_code(

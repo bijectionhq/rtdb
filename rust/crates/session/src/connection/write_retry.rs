@@ -5,7 +5,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_format::diagnostic::RetainedAnomaly;
 use rtdb_domain::admission::PermitProvenance;
 use rtdb_tx::transaction_result::TransactionResult;
-use rtdb_database::transaction::OrderedReceipt;
+use rtdb_tx::transact::Receipt;
 use rtdb_database::transaction::{OrderedTransaction, ResolvedEffects};
 use rtdb_tx::transaction_api::settlement::Outcome;
 use logkeeper_contract::effects::{Monotonic, WallClock};
@@ -26,11 +26,11 @@ use crate::txn::{Attempt, Submitting};
 /// Transactions submitted to the attachment's database, and their receipts.
 #[async_trait]
 pub trait Writer: Send + Sync {
-    async fn transact(&self, request: OrderedTransaction, cancellation: &CancellationToken) -> Result<OrderedReceipt>;
+    async fn transact(&self, request: OrderedTransaction, cancellation: &CancellationToken) -> Result<Receipt>;
 
     /// The receipt under `key` in receipt `namespace` its request anchored at `anchor`, which lives at that place
     /// (SHARD-v1 §7): across shards the writer reads it at the shard owning the place.
-    async fn tx_status_at(&self, key: &RetryIdentity, namespace: [u8; 32], anchor: Place, cancellation: &CancellationToken) -> Result<OrderedReceipt>;
+    async fn tx_status_at(&self, key: &RetryIdentity, namespace: [u8; 32], anchor: Place, cancellation: &CancellationToken) -> Result<Receipt>;
 }
 
 /// Resolution rounds under one key, including any supplied first resolution.
@@ -86,7 +86,7 @@ pub async fn complete_write(
 
 /// A session write's answer from the receipt its key was decided under: here, or at the original birth a rebound
 /// name's client key was bound to.
-pub(crate) fn receipt_result(receipt: OrderedReceipt, memory: &Arc<MemoryBudget>) -> Result<TransactionResult> {
+pub(crate) fn receipt_result(receipt: Receipt, memory: &Arc<MemoryBudget>) -> Result<TransactionResult> {
     match receipt.outcome {
         Outcome::Then => Ok(TransactionResult::Committed { tx_key: tx_key(&receipt)? }),
         Outcome::Refused { ref error } => {
@@ -107,7 +107,7 @@ pub struct SubmitClocks<'a> {
 /// How a write's attempts ended: the writer's receipt for one, or the key of one it decided for other operations,
 /// with the place the attempt was anchored at, where that decision's receipt lives.
 enum Decided {
-    Receipt(OrderedReceipt),
+    Receipt(Receipt),
     TakenKey(Place),
 }
 
@@ -187,7 +187,7 @@ fn wrong_receipt() -> Anomaly {
 async fn submit(
     writer: &dyn Writer, submitting: &mut Submitting, request: OrderedTransaction, clocks: SubmitClocks<'_>,
     cancellation: &CancellationToken,
-) -> Result<Option<OrderedReceipt>> {
+) -> Result<Option<Receipt>> {
     loop {
         submitting.admit(clocks.wall, clocks.monotonic, cancellation)?;
         match submitting.send(cancellation, || writer.transact(request.clone(), cancellation)).await? {
@@ -210,7 +210,7 @@ async fn submit(
     }
 }
 
-fn tx_key(receipt: &OrderedReceipt) -> Result<TransactionKey> {
+fn tx_key(receipt: &Receipt) -> Result<TransactionKey> {
     receipt.basis.version().transaction_key(receipt.system_time)
         .ok_or_else(|| Anomaly::from_code(crate::errors::SESSION_OUTCOME, "A receipt's position exceeds a transaction id").with_prior_use_unknown())
 }
@@ -280,7 +280,7 @@ mod tests {
     /// leaves outcomes unknown while `down`.
     #[derive(Default)]
     struct Receipts {
-        decided: BTreeMap<RetryIdentity, ([u8; 32], OrderedReceipt)>,
+        decided: BTreeMap<RetryIdentity, ([u8; 32], Receipt)>,
         decisions: std::collections::VecDeque<Outcome>,
         refusal: Option<Anomaly>,
         status_error: Option<Anomaly>,
@@ -316,7 +316,7 @@ mod tests {
 
     #[async_trait]
     impl Writer for FakeWriter {
-        async fn transact(&self, request: OrderedTransaction, cancellation: &CancellationToken) -> Result<OrderedReceipt> {
+        async fn transact(&self, request: OrderedTransaction, cancellation: &CancellationToken) -> Result<Receipt> {
             let mut writer = self.0.lock().unwrap();
             if std::mem::take(&mut writer.cancel_after_handoff) {
                 writer.held.push(request);
@@ -342,11 +342,11 @@ mod tests {
             if writer.decisions.is_empty() && let Some(reply) = writer.undecided.clone() { return Err(reply); }
             let outcome = writer.decisions.pop_front().unwrap();
             let applies = outcome == Outcome::Then;
-            let receipt: OrderedReceipt = rtdb_tx::transact::Receipt {
+            let receipt = Receipt {
                 key: request.key.clone(), basis: rtdb_value::coord::Cut::new([1; 16], writer.decided.len() as u64 + 1),
                 system_time: Timestamp(1), outcome: outcome.clone(), replayed: false, erasure: None, adapter: None,
                 cancelled_deadlines: Vec::new(), reservation_guard: None, extension: None, admission: None,
-            }.into();
+            };
             if !matches!(outcome, Outcome::Otherwise { .. }) {
                 writer.decided.insert(request.key, (fingerprint, receipt.clone()));
             }
@@ -357,7 +357,7 @@ mod tests {
             Ok(receipt)
         }
 
-        async fn tx_status_at(&self, key: &RetryIdentity, namespace: [u8; 32], anchor: Place, _: &CancellationToken) -> Result<OrderedReceipt> {
+        async fn tx_status_at(&self, key: &RetryIdentity, namespace: [u8; 32], anchor: Place, _: &CancellationToken) -> Result<Receipt> {
             let mut writer = self.0.lock().unwrap();
             writer.anchors.push(anchor);
             writer.namespaces.push(namespace);

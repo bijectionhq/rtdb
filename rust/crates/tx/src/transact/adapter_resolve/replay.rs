@@ -14,7 +14,7 @@ pub(in crate::transact) fn check_record(
     let meta = &view.meta;
     let route = runtime.route(view, &tx.receipt, tx.anchor())?;
     let Some(frame_bytes) = &tx.adapter_frame else {
-        if retired_sources_evidence(&tx.receipt).is_some() {
+        if tx.receipt.sources_retired() {
             let request = tx.request.as_ref().ok_or_else(invalid_record)?.decode()?;
             check_typed_identity(tx, &request, head)?;
         }

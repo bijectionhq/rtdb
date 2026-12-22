@@ -1933,6 +1933,9 @@ invariant ABoundHeldInRowsConservesAndRefusesExactly {
 -- Replayed status, request-local reservation guards and separately disclosed admission do not identify the durable decision.
 -- A replay, a reservation guard, a validation or an unrecorded refusal identifies a request-only reply.
 -- Neither durable writer accepts that reply, and no staged or reopened transaction may apply it.
+-- The database forwards the receipt itself, including its reservation guard, on status and adapter frame lookup.
+-- Its answer adds derived adapter evidence only for a frameless ReactionSourcesRetired refusal.
+-- This projection preserves eligibility at every cut, is idempotent and commutes with the replay marker.
 -- A different decision or ambiguous key is an anomaly, never an empty disclosure.
 -- A refusal, a validation answered without a record, and an entry beyond retention (below the log floor, trimmed, or inherited from a fork parent) disclose no evidence, which means the evidence is not retained there.
 -- Disclosure adds no field to the receipt row, the receipt reply or the outcome protocol.

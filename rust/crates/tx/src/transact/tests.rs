@@ -116,6 +116,7 @@ fn request_local_answers_never_enter_a_record_or_a_retained_row() {
     let mut unrecorded = row;
     unrecorded.receipt.adapter = Some(Evidence::Unrecorded(Refusal::KeyConflict));
     for local in [replay, guarded, unrecorded] {
+        assert_eq!(local.receipt.clone().into_answer(), local.receipt);
         assert!(local.receipt.is_request_local());
         assert!(!local.receipt.original_at([7; 16], 3));
         assert!(super::outcome::receipt_writer(&local.receipt, false).is_err());
@@ -2491,13 +2492,21 @@ fn only_a_frameless_sources_retired_refusal_projects_its_re_evaluate_evidence() 
 
     let retired = Anomaly::from_code(Kind::Conflict(ConflictKind::ReactionSourcesRetired).code(), "retired");
     let refused = |error: Anomaly| Receipt { outcome: Outcome::Refused { error }, erasure: None, ..receipt(b"key") };
-    assert!(matches!(retired_sources_evidence(&refused(retired.clone())),
-        Some(Evidence::Refused(Refusal::Reaction(error))) if *error == retired));
+    let original = refused(retired.clone());
+    assert!(original.sources_retired());
+    let projected = original.clone().into_answer();
+    assert_eq!(projected, Receipt {
+        adapter: Some(Evidence::Refused(Refusal::Reaction(Box::new(retired.clone())))),
+        ..original.clone()
+    });
+    assert_eq!(projected.clone().into_answer(), projected);
+    assert_eq!(original.into_replay().into_answer(), projected.into_replay());
     let other = Anomaly::from_code(Kind::Conflict(ConflictKind::Conflict).code(), "other");
-    assert!(retired_sources_evidence(&refused(other)).is_none());
-    assert!(retired_sources_evidence(&receipt(b"key")).is_none());
+    let other = refused(other);
+    assert_eq!(other.clone().into_answer(), other);
+    assert_eq!(receipt(b"key").into_answer(), receipt(b"key"));
     let framed = Receipt { adapter: Some(Evidence::Refused(Refusal::EvidenceUnavailable)), ..refused(retired) };
-    assert!(retired_sources_evidence(&framed).is_none(), "recorded adapter evidence is answered as stored");
+    assert_eq!(framed.clone().into_answer(), framed, "recorded adapter evidence is answered as stored");
 }
 
 #[tokio::test]
@@ -2700,7 +2709,7 @@ async fn anchored_tx_status_distinguishes_expired_adapter_receipts_from_absence(
     assert_eq!(answer.basis, Basis::new(database, 1));
     let Lookup::Found(repeated) = status(fingerprint)? else { panic!("second retry lost the receipt") };
     assert_eq!(repeated, answer);
-    assert!(answer.replayed && retired_sources_evidence(&answer).is_some());
+    assert!(answer.replayed && answer.sources_retired());
     assert!(!answer.names_committed_entry());
     assert_eq!(status([8; 32]).err().unwrap().code, crate::errors::IDEMPOTENCY_KEY);
 
@@ -2871,7 +2880,7 @@ async fn frameless_refusal_replays_only_with_the_ordered_request() -> Result<()>
     forged.fingerprint[0] ^= 1;
     assert_eq!(seats.follower.clone().apply(2, TransactionRecord::Tx(forged)).unwrap_err().code, invalid_record().code);
     let recovered = seats.follower.clone().apply(2, TransactionRecord::Tx(refused))?.unwrap();
-    assert!(retired_sources_evidence(&recovered).is_some());
+    assert!(recovered.sources_retired());
     Ok(())
 }
 

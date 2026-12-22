@@ -6,6 +6,7 @@ use rtdb_tx::publication::{Part, PartKey, PublicationId};
 use rtdb_typed::submit::HistoryWindow;
 use rtdb_value::{hash::Digest, labels::DecisionVisibility};
 use rtdb_tx::adapter::AdapterSubmitOptions;
+use rtdb_tx::transact::Receipt;
 use rtdb_writer::publication::{PublicationAdmission, StagedPart};
 
 use {
@@ -15,6 +16,14 @@ use {
 };
 
 use super::DatabaseHandle;
+
+fn adapter_answer(receipt: Receipt) -> AdapterReceipt {
+    let receipt = receipt.into_answer();
+    AdapterReceipt {
+        basis: receipt.basis, system_time: receipt.system_time, adapter: receipt.adapter, reservation_guard: receipt.reservation_guard,
+        extension: receipt.extension, admission: receipt.admission.map(|admission| admission.encoded().to_vec()),
+    }
+}
 
 /// The durable erase records of the database `site` writes.
 fn erasure_records(site: &rtdb_writer::EraseSite) -> ErasureRecords<'_> {
@@ -59,11 +68,7 @@ impl DatabaseHandle {
         descendant_reader: Option<Arc<dyn rtdb_typed::erase::binding::DescendantBindingReader>>,
     ) -> Result<(AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         let (receipt, seal) = self.writes.adapter_submit_with_fences(epoch, principal, submit, seal, grant, visibility, turn, work, options, fences, custody_edep, write_admission, descendant_reader).await?;
-        let retired = rtdb_tx::transact::retired_sources_evidence(&receipt);
-        Ok((AdapterReceipt {
-            basis: receipt.basis, system_time: receipt.system_time, adapter: receipt.adapter.or(retired), reservation_guard: receipt.reservation_guard,
-            extension: receipt.extension, admission: receipt.admission.map(|admission| admission.encoded().to_vec()),
-        }, seal))
+        Ok((adapter_answer(receipt), seal))
     }
 
     pub async fn redeem_adapter_conflict(
@@ -91,11 +96,7 @@ impl DatabaseHandle {
         descendant_reader: Option<Arc<dyn rtdb_typed::erase::binding::DescendantBindingReader>>,
     ) -> Result<(AdapterReceipt, Option<SealedFrame>)> {
         let (receipt, seal) = self.writes.publish_publication_with_edep(admission, id, manifest, terminal.cloned(), within, visibility, seal, turn, require_turn_support, custody_edep, write_admission, generation_lease, descendant_reader).await?;
-        let retired = rtdb_tx::transact::retired_sources_evidence(&receipt);
-        Ok((AdapterReceipt {
-            basis: receipt.basis, system_time: receipt.system_time, adapter: receipt.adapter.or(retired), reservation_guard: receipt.reservation_guard,
-            extension: receipt.extension, admission: receipt.admission.map(|admission| admission.encoded().to_vec()),
-        }, seal))
+        Ok((adapter_answer(receipt), seal))
     }
 
     pub(crate) async fn abandon_publication(
@@ -107,14 +108,14 @@ impl DatabaseHandle {
     /// Compares the canonical adapter body at the receipt's committed anchor.
     pub async fn recover_adapter_receipt_at(
         &self, key: &rtdb_value::retry_identity::RetryIdentity, anchor: rtdb_value::id::Place, fingerprint: Digest,
-    ) -> Result<super::transaction::OrderedReceipt> {
+    ) -> Result<Receipt> {
         self.writes.anchored_receipt(key, None, anchor, rtdb_tx::transact::ReceiptMatch::AdapterFingerprint(fingerprint))
-            .await.map(Into::into)
+            .await.map(Receipt::into_answer)
     }
 
     /// Opens the committing frame for a receipt already read from its anchor.
-    pub async fn reopen_adapter_frame(&self, receipt: super::transaction::OrderedReceipt) -> Result<Option<SealedFrame>> {
-        self.writes.reopen_adapter_frame(receipt.into_kernel_receipt()).await
+    pub async fn reopen_adapter_frame(&self, receipt: Receipt) -> Result<Option<SealedFrame>> {
+        self.writes.reopen_adapter_frame(receipt).await
     }
 
     pub async fn adapter_tip_seal(&self) -> Result<Option<WriterSeal>> {

@@ -7,47 +7,13 @@ use rtdb_tx::transact::{CatalogEffect, Effects, Guard, Receipt, RowEffect, Guard
 use rtdb_tx::transaction_api::request::Anchor;
 use rtdb_tx::transaction_api::settlement::Outcome;
 use {
-    rtdb_value::{error::{Anomaly, Result}, retry_identity::RetryIdentity, timestamp::Timestamp, coord::Cut as Basis},
+    rtdb_value::{error::{Anomaly, Result}, retry_identity::RetryIdentity},
     rtdb_budget::memory::{MemoryBudget, MemoryReservation},
-    rtdb_typed::submit::{CancelledDeadline, Evidence},
     rtdb_tx::transaction_api::{NativeOutcome, NativeReceipt},
     rtdb_keys::claims::Claim,
 };
 
-/// The settled transaction observed through the cell's writer port.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct OrderedReceipt {
-    pub key: RetryIdentity,
-    pub basis: Basis,
-    pub system_time: Timestamp,
-    pub outcome: Outcome,
-    pub replayed: bool,
-    pub erasure: Option<Timestamp>,
-    pub adapter: Option<Evidence>,
-    pub extension: Option<Vec<u8>>,
-    pub cancelled_deadlines: Vec<CancelledDeadline>,
-    /// The admission evidence committed with this write's events, released only with this receipt.
-    pub admission: Option<rtdb_format::event::EventAdmission>,
-}
-
-impl From<Receipt> for OrderedReceipt {
-    fn from(receipt: Receipt) -> Self {
-        // A frameless sources-retired refusal stores no adapter evidence; every answer projects it from the receipt.
-        let retired = rtdb_tx::transact::retired_sources_evidence(&receipt);
-        let Receipt { key, basis, system_time, outcome, replayed, erasure, adapter, extension, cancelled_deadlines, admission, .. } = receipt;
-        let adapter = adapter.or(retired);
-        Self { key, basis, system_time, outcome, replayed, erasure, adapter, extension, cancelled_deadlines, admission }
-    }
-}
-
-impl OrderedReceipt {
-    pub fn into_kernel_receipt(self) -> Receipt {
-        let Self { key, basis, system_time, outcome, replayed, erasure, adapter, extension, cancelled_deadlines, admission } = self;
-        Receipt { key, basis, system_time, outcome, replayed, erasure, adapter, reservation_guard: None, extension, cancelled_deadlines, admission }
-    }
-}
-
-pub fn native_receipt(receipt: OrderedReceipt) -> NativeReceipt {
+pub fn native_receipt(receipt: Receipt) -> NativeReceipt {
     let outcome = match receipt.outcome {
         Outcome::Then => NativeOutcome::Then,
         Outcome::Otherwise { failed } => NativeOutcome::Otherwise { failed },
@@ -230,7 +196,7 @@ impl ResolvedEffects {
 fn native_receipt_keeps_the_armed_erase_deadline_and_row_deadline_cancellations() {
     let basis = rtdb_value::coord::Cut::new([2; 16], 9);
     let time = rtdb_value::timestamp::Timestamp(50);
-    let cancelled = CancelledDeadline {
+    let cancelled = rtdb_typed::submit::CancelledDeadline {
         address: rtdb_typed::submit::RowDeadlineAddress {
             key: rtdb_typed::submit::Key { table: rtdb_value::id::TableRef::new("app", "orders"), bytes: vec![1].into() },
             role: "expiry".into(),
@@ -247,7 +213,7 @@ fn native_receipt_keeps_the_armed_erase_deadline_and_row_deadline_cancellations(
         adapter: None,
         cancelled_deadlines: vec![cancelled.clone()],
         reservation_guard: None, extension: None, admission: None,
-    }.into());
+    });
     assert_eq!(receipt.basis, basis);
     assert_eq!(receipt.system_time, time);
     assert_eq!(receipt.unreadable_by, Some(rtdb_value::timestamp::Timestamp(60)));

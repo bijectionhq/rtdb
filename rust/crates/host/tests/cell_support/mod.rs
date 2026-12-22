@@ -1570,7 +1570,7 @@ impl Node {
             then: op.into(), otherwise: Effects::default(),
             requires: vec![],
         };
-        writer.transact(request.into(), &CancellationToken::new()).await.map(rtdb_database::transaction::OrderedReceipt::into_kernel_receipt)
+        writer.transact(request.into(), &CancellationToken::new()).await
     }
 
     /// Declares the search index `name` over `docs.v`.

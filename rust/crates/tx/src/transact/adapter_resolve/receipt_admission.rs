@@ -29,24 +29,26 @@ pub(in crate::transact) fn retry_adapter(
 /// Pass the validated commit image through the judge to its matching request.
 fn retained(stored: StoredReceipt) -> Result<RetainedReceipt<Receipt>> {
     let receipt = &stored.receipt;
-    if receipt.adapter.is_none() && retired_sources_evidence(receipt).is_none() {
+    if receipt.adapter.is_none() && !receipt.sources_retired() {
         return Err(crate::transact::receipts::conflicting_key());
     }
     crate::transact::outcome::check_adapter_receipt(receipt)?;
     Ok(RetainedReceipt::Comparable { fingerprint: stored.fingerprint, recorded: stored.receipt })
 }
 
-/// The adapter evidence of the firing gate's frameless `ReactionSourcesRetired` refusal, decided from the stored
-/// receipt alone: it records no frame, so its stored receipt carries no adapter evidence, and every answer site (the
-/// fresh answer, an exact retry and each `TxStatus`) projects it here without storing it.
-pub fn retired_sources_evidence(receipt: &Receipt) -> Option<Evidence> {
-    match (&receipt.adapter, &receipt.outcome) {
-        (None, Outcome::Refused { error })
-            if error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::ReactionSourcesRetired)) =>
-        {
-            Some(Evidence::Refused(Refusal::Reaction(Box::new(error.clone()))))
-        }
-        _ => None,
+fn retirement(error: &Anomaly) -> bool {
+    error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::ReactionSourcesRetired))
+}
+
+impl Receipt {
+    pub(in crate::transact) fn sources_retired(&self) -> bool {
+        self.frameless_refusal().is_some_and(retirement)
+    }
+
+    /// Only the firing gate's frameless refusal needs derived evidence.
+    /// Answer it from the stored outcome on the first reply and every retry.
+    pub fn into_answer(self) -> Self {
+        self.project_answer(|error| retirement(error).then(|| Refusal::Reaction(Box::new(error.clone()))))
     }
 }
 

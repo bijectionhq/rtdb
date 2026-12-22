@@ -97,7 +97,10 @@
     "proof::receipt::Receipt::is_request_local": "rust/crates/tx/src/model/receipt.rs",
     "proof::receipt::Receipt::timed_cut": "rust/crates/tx/src/model/receipt.rs",
     "proof::receipt::Receipt::into_replay": "rust/crates/tx/src/model/receipt.rs",
-    "proof::replay_observation": "verification/verus/retained_watch_ack/proof.rs"
+    "proof::replay_observation": "verification/verus/retained_watch_ack/proof.rs",
+    "proof::receipt::Receipt::frameless_refusal": "rust/crates/tx/src/model/receipt.rs",
+    "proof::receipt::Receipt::project_answer": "rust/crates/tx/src/model/receipt.rs",
+    "proof::answer_observation": "verification/verus/retained_watch_ack/proof.rs"
   },
   "controls": {
     "accept_a_different_group_head": {
@@ -1777,6 +1780,102 @@
       "expect": [{
         "file": "rust/crates/tx/src/model/receipt.rs",
         "function": "into_replay",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "frameless_overwrite_recorded": {
+      "mutate": [{
+        "file": "rust/crates/tx/src/model/receipt.rs",
+        "find": "match (&self.adapter, &self.outcome) {\n            (None, Outcome::Refused { error }) => Some(error),",
+        "replace": "match (&self.adapter, &self.outcome) {\n            (_, Outcome::Refused { error }) => Some(error),"
+      }],
+      "expect": [{
+        "file": "rust/crates/tx/src/model/receipt.rs",
+        "function": "frameless_refusal",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "frameless_suppress_error": {
+      "mutate": [{
+        "file": "rust/crates/tx/src/model/receipt.rs",
+        "find": "match (&self.adapter, &self.outcome) {\n            (None, Outcome::Refused { error }) => Some(error),",
+        "replace": "match (&self.adapter, &self.outcome) {\n            (None, Outcome::Refused { error: _ }) => None,"
+      }],
+      "expect": [{
+        "file": "rust/crates/tx/src/model/receipt.rs",
+        "function": "frameless_refusal",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "frameless_transient": {
+      "mutate": [{
+        "file": "rust/crates/tx/src/model/receipt.rs",
+        "find": "self.adapter = Some(Evidence::Refused(refusal));",
+        "replace": "self.adapter = Some(Evidence::Unrecorded(refusal));"
+      }],
+      "expect": [{
+        "file": "rust/crates/tx/src/model/receipt.rs",
+        "function": "project_answer",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "frameless_omit": {
+      "mutate": [{
+        "file": "rust/crates/tx/src/model/receipt.rs",
+        "find": "self.adapter = Some(Evidence::Refused(refusal));",
+        "replace": "self.adapter = None;"
+      }],
+      "expect": [{
+        "file": "rust/crates/tx/src/model/receipt.rs",
+        "function": "project_answer",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "answer_loses_guard": {
+      "mutate": [{
+        "file": "rust/crates/tx/src/model/receipt.rs",
+        "find": "if let Some(error) = self.frameless_refusal() {",
+        "replace": "self.reservation_guard = None;\n        if let Some(error) = self.frameless_refusal() {"
+      }],
+      "expect": [{
+        "file": "rust/crates/tx/src/model/receipt.rs",
+        "function": "project_answer",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "answer_loses_admission": {
+      "mutate": [{
+        "file": "rust/crates/tx/src/model/receipt.rs",
+        "find": "if let Some(error) = self.frameless_refusal() {",
+        "replace": "self.admission = None;\n        if let Some(error) = self.frameless_refusal() {"
+      }],
+      "expect": [{
+        "file": "rust/crates/tx/src/model/receipt.rs",
+        "function": "project_answer",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "answer_loses_extension": {
+      "mutate": [{
+        "file": "rust/crates/tx/src/model/receipt.rs",
+        "find": "if let Some(error) = self.frameless_refusal() {",
+        "replace": "self.extension = None;\n        if let Some(error) = self.frameless_refusal() {"
+      }],
+      "expect": [{
+        "file": "rust/crates/tx/src/model/receipt.rs",
+        "function": "project_answer",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "answer_loses_replay": {
+      "mutate": [{
+        "file": "rust/crates/tx/src/model/receipt.rs",
+        "find": "if let Some(error) = self.frameless_refusal() {",
+        "replace": "self.replayed = false;\n        if let Some(error) = self.frameless_refusal() {"
+      }],
+      "expect": [{
+        "file": "rust/crates/tx/src/model/receipt.rs",
+        "function": "project_answer",
         "category": "postcondition not satisfied"
       }]
     }

@@ -898,6 +898,11 @@ Outer length delimiters are separate.
 The [lookup](../../rust/crates/tx/src/transact/receipts.rs) consumes the selected answer in the intent judge.
 [Receipt::into_replay](../../rust/crates/tx/src/model/receipt.rs) moves that receipt into the reply and sets only its replay flag.
 `replay_observation` proves idempotence, distinctness of the replies of distinct originals and exclusion of every replay from every original cut.
+`answer_observation` composes that move with `Receipt::project_answer`.
+Only a frameless refusal can acquire adapter evidence. Every other field survives, including the request-local guard.
+For a deterministic projection on the one stored error the answer is idempotent, commutes with replay and preserves `original_at` at every cut.
+[The concrete projection](../../rust/crates/tx/src/transact/adapter_resolve/receipt_admission.rs) recognizes the retirement conflict.
+Checking its error kind, boxing its payload and routing the answer through the database remain outside this Verus proof.
 The proof treats unread typed payloads as opaque.
 Projection from the validated wire image to those native payloads and selection of the correct receipt by outer callers remain open.
 A refusal requires a positive code in the signed enum range and exactly one details field.
