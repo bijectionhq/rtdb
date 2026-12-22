@@ -12,7 +12,7 @@ type) gets exactly one status:
                 type that covers it), or mechanical when the scope enables
                 `mechanical_glue` (see the section of that name below): a body
                 with no branch, loop, early exit, comparison, arithmetic, cast,
-                indexing, closure or boolean literal, whose every call resolves
+                indexing, closure, boolean literal or bare `None` answer, whose every call resolves
                 to covered code or to a listed decision-free library operation
   trusted       an explicit TCB entry: external_body, verifier::external,
                 admit() or assume( in the body, or a trusted scope entry
@@ -60,6 +60,8 @@ CONTRACT = re.compile(r"\b(?:requires|ensures|returns)\b")
 # `verus` feature): the verified body is not the shipped one.
 SHIPPED_ONLY = re.compile(r"#\s*\[\s*cfg\s*\(\s*not\s*\(\s*verus_keep_ghost\s*\)\s*\)\s*\]"
                           r"|\bcfg!\s*\(\s*not\s*\(\s*verus_keep_ghost\s*\)\s*\)")
+# A contract whose Verus build checks a body the shipped build does not run.
+TWIN_BASIS = "contract checks a Verus-only body; the shipped body differs"
 UNCHECKED_BODY = re.compile(r"\bproof\s*\{[^{}]*(?<![.\w])(?:admit\s*\(\s*\)|assume\s*\()")
 PATH_ATTR = re.compile(r'#\s*\[\s*path\s*=\s*"([^"]+)"\s*\]')
 INCLUDE = re.compile(r'\binclude!\s*\(\s*"([^"]+)"\s*\)')
@@ -263,7 +265,16 @@ def is_external_attr(attrs: str) -> bool:
     return bool(re.search(r"verifier::external\b(?!_)|verifier\s*\(\s*external\s*\)", attrs))
 
 
-def scan(text: str) -> dict:
+def impl_trait(code: str, pos: int) -> str:
+    """The last path segment of the trait an `impl` at `pos` implements, or ''."""
+    head = code[pos:code.find("{", pos)] if code.find("{", pos) >= 0 else ""
+    m = re.search(r"([A-Za-z_][A-Za-z0-9_]*)\s*(?:<[^{}]*>)?\s+for\b", head)
+    return m.group(1) if m else ""
+
+
+def scan(text: str, impl_contracts: dict | None = None) -> dict:
+    """`impl_contracts` maps an attribute macro that emits its impl inside `verus!`
+    to {trait: [methods whose contract the trait declares]}."""
     code = blank(text)
     head = code[:4000]
     file_test = bool(re.search(r"#!\[\s*cfg\s*\(\s*test\s*\)\s*\]", head))
@@ -276,10 +287,18 @@ def scan(text: str) -> dict:
         start, attrs = attributes_before(code, m.start())
         regions.append(Region(brace, matching(code, brace), test=is_test_attr(attrs),
                               ghost=is_ghost_attr(attrs), verus=True))
+    contracted_impls: list[tuple[int, int, set[str]]] = []
     for m in re.finditer(r"\b(mod|impl|trait)\b", code):
         start, attrs = attributes_before(code, m.start())
         if not attrs:
             continue
+        if m.group(1) == "impl" and impl_contracts:
+            for macro, traits in impl_contracts.items():
+                if re.search(rf"#\[\s*(?:[A-Za-z_][A-Za-z0-9_]*\s*::\s*)*{macro}\b", attrs):
+                    methods = traits.get(impl_trait(code, m.end()))
+                    brace, end = item_end(code, m.end())
+                    if methods and brace >= 0:
+                        contracted_impls.append((brace, end, set(methods)))
         test, ghost, external = is_test_attr(attrs), is_ghost_attr(attrs), is_external_attr(attrs)
         if not (test or ghost or external):
             continue
@@ -314,6 +333,11 @@ def scan(text: str) -> dict:
             contract = bool(
                 re.search(r"verus_spec\s*\(", attrs) and CONTRACT.search(attrs)
             ) or (in_verus and bool(CONTRACT.search(sig)))
+            if kind == "fn" and not contract and any(
+                    a < m.start() < b and m.group(1) in methods for a, b, methods in contracted_impls):
+                # The macro emits this impl inside verus!, where Verus checks the
+                # method against the contract its trait declares.
+                contract = True
             if kind == "enum":
                 # A type is in Verus's view when it is declared in verus! or carries a Verus attribute.
                 contract = in_verus or "verus" in attrs
@@ -363,6 +387,19 @@ class Repo:
             if parent == Path("."):
                 return self.scope.get("root_crate", ".")
             parent = parent.parent
+
+    def own_crates(self) -> set[str]:
+        """Package and library names of the repository's crates outside the trusted tier."""
+        names: set[str] = set()
+        for manifest in self.git_files("Cargo.toml", "*/Cargo.toml"):
+            if self.unit_rule(manifest)["tier"] == "trusted":
+                continue
+            text = (self.root / manifest).read_text(errors="replace")
+            for section in ("package", "lib"):
+                m = re.search(rf"(?ms)^\[{section}\]\s*\n(?:[^\[]*?\n)?name\s*=\s*\"([^\"]+)\"", text)
+                if m:
+                    names.add(m.group(1).replace("-", "_"))
+        return names
 
     def unit_rule(self, path: str) -> dict:
         for unit in self.units:
@@ -547,7 +584,7 @@ def census(repo: Repo):
     scanned = {}
     gated_files: dict[str, str] = {}
     for path in files:
-        scanned[path] = scan((repo.root / path).read_text(errors="replace"))
+        scanned[path] = scan((repo.root / path).read_text(errors="replace"), repo.scope.get("impl_contracts"))
         for name, why in scanned[path]["gated_mods"].items():
             for target in resolve_gated(path, name):
                 gated_files[str(Path(target))] = why
@@ -585,7 +622,7 @@ def census(repo: Repo):
                 status = "trusted"
                 basis = "admit/assume in body" if item["unchecked"] else "verifier external"
             elif item.get("divergent") and item["contract"]:
-                status, basis = "open", "contract checks a Verus-only body; the shipped body differs"
+                status, basis = "open", TWIN_BASIS
             elif key in linked and item["kind"] == "fn":
                 status, basis = "linked", linked[key]
             elif (path, name + "_spec") in linked and item["contract"] and areas:
@@ -619,7 +656,7 @@ def census(repo: Repo):
             })
     stale = sorted(set(manual) - used_manual)
     if repo.scope.get("mechanical_glue"):
-        mechanical_glue(rows, repo.scope["mechanical_glue"], repo.root)
+        mechanical_glue(rows, repo.scope["mechanical_glue"], repo)
     return rows, stale
 
 
@@ -636,7 +673,8 @@ def census(repo: Repo):
 # counts. Glue is the greatest fixpoint: a set of branch-free functions that only
 # call each other decides nothing.
 
-# `true` and `false` are rejected too: a constant answer to a question is a decision fixed in code.
+# `true` and `false`, and a body that is only `None`, are rejected too: a constant answer to a
+# question is a decision fixed in code.
 GLUE_KEYWORDS = re.compile(r"\b(?:if|match|while|for|loop|else|unsafe|async|as|continue|break|yield|dyn|impl|true|false)\b")
 USE = re.compile(r"\buse\s+([^;]+);")
 GLUE_OPERATORS = re.compile(r"\?|<|>|\+|-|/|%|\^|\||==|!=|&&")
@@ -659,20 +697,20 @@ STD_DECIDING = re.compile(
     r"wait.*|notify.*|elapsed|now|duration_since)$")
 
 
-def library_imports(code: str, local_roots: tuple[str, ...]) -> set[str]:
+def library_imports(code: str, is_local) -> set[str]:
     """Names a file imports from outside the repository (`use std::future::pending;`)."""
     names: set[str] = set()
     for m in USE.finditer(code):
         tree = re.sub(r"\s+", "", m.group(1))
         root = tree.split("::", 1)[0].lstrip(":")
-        if root in ("crate", "super", "self") or root.startswith(local_roots):
+        if root in ("crate", "super", "self") or is_local(root):
             continue
         for leaf in re.findall(r"([A-Za-z_][A-Za-z0-9_]*)(?:as([A-Za-z_][A-Za-z0-9_]*))?(?=[,}]|$)", tree):
             names.add(leaf[1] or leaf[0])
     return names
 
 
-def glue_calls(item: dict, config: dict, imported: set[str] = frozenset()):
+def glue_calls(item: dict, config: dict, imported: set[str] = frozenset(), is_local=lambda root: False):
     """The calls of a branch-free body as (qualifier, name), or None if the body decides."""
     body, sig = item["body"], item["sig"]
     if not body or item["kind"] != "fn" or item.get("divergent"):
@@ -680,6 +718,8 @@ def glue_calls(item: dict, config: dict, imported: set[str] = frozenset()):
     inner = body[1:-1]
     if "#[cfg" in inner.replace(" ", "") or GLUE_KEYWORDS.search(inner):
         return None
+    if inner.strip() == "None":
+        return None  # an absent answer fixed in code, like a boolean literal
     if TURBOFISH.search(inner):
         return None
     if GLUE_OPERATORS.search(inner.replace("->", "  ").replace("=>", "  ")):
@@ -727,8 +767,7 @@ def glue_calls(item: dict, config: dict, imported: set[str] = frozenset()):
             root = re.search(r"(?:^|[^A-Za-z0-9_:])([A-Za-z_][A-Za-z0-9_]*)(?:\s*::\s*[A-Za-z_][A-Za-z0-9_]*)*\s*$", path)
             root = root.group(1) if root else q
             if root in imported or root in ("std", "core", "alloc") or (
-                    "::" in path[-80:] and root not in ("crate", "super", "self", "Self") and not root.startswith(
-                        tuple(config.get("local_crates", ())))):
+                    "::" in path[-80:] and root not in ("crate", "super", "self", "Self") and not is_local(root)):
                 calls.append(("use:" + q, name))  # a library path
             else:
                 calls.append((q, name))
@@ -741,10 +780,16 @@ def glue_calls(item: dict, config: dict, imported: set[str] = frozenset()):
     return calls
 
 
-def mechanical_glue(rows, config: dict, root: Path) -> None:
+def mechanical_glue(rows, config: dict, repo: "Repo") -> None:
+    root = repo.root
     covered_names: dict[str, list] = defaultdict(list)
     library_names = {r["name"] for r in rows if r["kind"] == "fn" and r["tier"] == "trusted"}
-    local_roots = tuple(config.get("local_crates", []))
+    # A crate root is the repository's own when a listed prefix starts it or a
+    # package outside the trusted tier carries its name.
+    prefixes, own = tuple(config.get("local_crates", [])), repo.own_crates()
+
+    def is_local(name: str) -> bool:
+        return name in own or name.startswith(prefixes)
     imports: dict[str, set[str]] = {}
     for r in rows:
         if r["kind"] == "fn" and r["tier"] not in ("test", "out-of-scope") and r["status"] != "out-of-scope":
@@ -757,8 +802,8 @@ def mechanical_glue(rows, config: dict, root: Path) -> None:
     for i, r in enumerate(rows):
         if r["status"] == "open" and r["kind"] == "fn":
             if r["path"] not in imports:
-                imports[r["path"]] = library_imports(blank((root / r["path"]).read_text(errors="replace")), local_roots)
-            calls = glue_calls(r["item"], config, imports[r["path"]])
+                imports[r["path"]] = library_imports(blank((root / r["path"]).read_text(errors="replace")), is_local)
+            calls = glue_calls(r["item"], config, imports[r["path"]], is_local)
             if calls is not None:
                 candidates[i] = calls
     glue = set(candidates)
@@ -830,7 +875,8 @@ def scoreboard(name: str, rows) -> str:
     return (f"{name}: covered {covered}/{in_scope} in scope = {pct:.2f}% "
             f"(verified {by['verified']}, linked {by['linked']}, glue {by['glue']}; "
             f"trusted {by['trusted']}, open {by['open']}; out of scope {by['out-of-scope']}); "
-            f"kernel tier {kc}/{ki} = {kp:.2f}%")
+            f"kernel tier {kc}/{ki} = {kp:.2f}%; "
+            f"Verus-only twins {sum(r['basis'] == TWIN_BASIS for r in rows)}")
 
 
 def render(rows, name: str) -> tuple[str, str]:
