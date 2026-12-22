@@ -1,6 +1,7 @@
 {
   "summary": "The ordered page's one comparator and heap step, and its continuation: suffixes in the page direction, places ascending, ties to the range number, and any chain of pages equal to one unbounded read at the cut. The encoders of indexed values and ids are injective, prefix-free and order preserving, so a stored suffix is its row's position. Two indexed values compare as their encodings sort.",
   "caller_sources": [
+    "rust/crates/query-operators/src/vectorized_agg.rs",
     "rust/crates/value/src/index_key.rs",
     "rust/crates/typed/src/filter.rs",
     "rust/crates/typed/src/query/tuple_expr.rs",

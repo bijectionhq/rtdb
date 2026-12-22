@@ -16,7 +16,6 @@
 //! - Two-phase morsel-driven parallel global and grouped aggregation with
 //!   deterministic P-way merge preserving exact first-seen group order.
 
-use std::cmp::Ordering;
 use std::mem::size_of;
 use std::sync::Arc;
 
@@ -35,7 +34,7 @@ use rtdb_value::{
     errors::OVERFLOW_ERROR,
     exact_sum::{LinearSum, Total},
     extremum,
-    float_order::cmp_f64,
+    lex_native,
     logical::{LogicalType, ScalarType, TimeUnit},
     scalar_order,
     truth::Order,
@@ -520,13 +519,17 @@ impl VectorizedAccumulator {
                 let arr = array.as_any().downcast_ref::<Int64Array>().expect("Int64Array");
                 let AccStorage::I64 { values, valid } = &mut self.storage else { unreachable!() };
                 let is_min = self.kind == VectorizedKind::MinI64;
-                accumulate_extremum(values, valid, arr.values(), arr.nulls(), mapping, filter, is_min, work, |v: i64, c: i64| v.cmp(&c))?;
+                accumulate_extremum(values, valid, arr.values(), arr.nulls(), mapping, filter, is_min, work, |v: i64, c: i64| {
+                    scalar_order::integers(v.into(), c.into())
+                })?;
             }
             VectorizedKind::MinF64 | VectorizedKind::MaxF64 => {
                 let arr = array.as_any().downcast_ref::<Float64Array>().expect("Float64Array");
                 let AccStorage::F64 { values, valid } = &mut self.storage else { unreachable!() };
                 let is_min = self.kind == VectorizedKind::MinF64;
-                accumulate_extremum(values, valid, arr.values(), arr.nulls(), mapping, filter, is_min, work, cmp_f64)?;
+                accumulate_extremum(values, valid, arr.values(), arr.nulls(), mapping, filter, is_min, work, |v: f64, c: f64| {
+                    scalar_order::floats(v.to_bits(), c.to_bits())
+                })?;
             }
             VectorizedKind::MinUtf8 | VectorizedKind::MaxUtf8 => {
                 let arr = array.as_any().downcast_ref::<StringArray>().expect("StringArray");
@@ -827,7 +830,7 @@ impl VectorizedAccumulator {
                 for (row, &v) in src.iter().enumerate() {
                     work.check_cancelled_at(row)?;
                     if filter.is_none_or(|s| s.contains(row)) && nulls.is_none_or(|n| n.is_valid(row)) {
-                        let candidate = any.then(|| Order::from(cmp_f64(v, best)));
+                        let candidate = any.then(|| scalar_order::floats(v.to_bits(), best.to_bits()));
                         if extremum::replaces(candidate, is_min) {
                             best = v;
                             any = true;
@@ -844,7 +847,7 @@ impl VectorizedAccumulator {
                     work.check_cancelled_at(row)?;
                     if filter.is_none_or(|s| s.contains(row)) && nulls.is_none_or(|n| n.is_valid(row)) {
                         let g = g as usize;
-                        let candidate = (valid[g] != 0).then(|| Order::from(cmp_f64(v, values[g])));
+                        let candidate = (valid[g] != 0).then(|| scalar_order::floats(v.to_bits(), values[g].to_bits()));
                         if extremum::replaces(candidate, is_min) {
                             values[g] = v;
                             valid[g] = 1;
@@ -929,7 +932,7 @@ impl VectorizedAccumulator {
                     }
                     let g = id_map.map_or(lgid, |m| m[lgid] as usize);
                     // The later part's answer is one more value offered to the earlier part's (`extremum_append`).
-                    if extremum::replaces((valid[g] != 0).then(|| Order::from(v.cmp(&values[g]))), is_min) {
+                    if extremum::replaces((valid[g] != 0).then(|| scalar_order::integers(v.into(), values[g].into())), is_min) {
                         values[g] = v;
                         valid[g] = 1;
                     }
@@ -950,9 +953,10 @@ impl VectorizedAccumulator {
                     // the earlier row, as the serial fold does): `extremum_append` over (value, row) pairs.
                     let candidate = (valid[g] != 0).then(|| {
                         let rows = f64_tie.as_ref().map_or(Order::Equal, |(dst_rows, _)| {
-                            Order::from(if is_min { src_row.cmp(&dst_rows[g]) } else { dst_rows[g].cmp(&src_row) })
+                            let earlier = scalar_order::integers(src_row as i128, dst_rows[g] as i128);
+                            if is_min { earlier } else { scalar_order::reversed(earlier) }
                         });
-                        scalar_order::then(Order::from(cmp_f64(v, values[g])), rows)
+                        scalar_order::then(scalar_order::floats(v.to_bits(), values[g].to_bits()), rows)
                     });
                     if extremum::replaces(candidate, is_min) {
                         values[g] = v;
@@ -973,7 +977,7 @@ impl VectorizedAccumulator {
                     let Some(cand) = candidate else { continue; };
                     let g = id_map.map_or(lgid, |m| m[lgid] as usize);
                     let beats = extremum::replaces(
-                        values[g].as_ref().map(|prev| Order::from(cand.as_bytes().cmp(prev.as_bytes()))),
+                        values[g].as_ref().map(|prev| Order::from(lex_native::compare(cand.as_bytes(), prev.as_bytes()))),
                         is_min,
                     );
                     if beats {
@@ -1112,7 +1116,7 @@ fn accumulate_extremum<T: Copy>(
     filter: Option<&PredicateSelection>,
     is_min: bool,
     work: &impl BatchWork,
-    order: impl Fn(T, T) -> Ordering,
+    order: impl Fn(T, T) -> Order,
 ) -> Result<()> {
     let nulls = nulls.filter(|n| n.null_count() > 0);
     for (row, &v) in values.iter().enumerate() {
@@ -1122,7 +1126,7 @@ fn accumulate_extremum<T: Copy>(
                 GroupMapping::Global(_) => 0,
                 GroupMapping::Grouped(groups) => groups[row] as usize,
             };
-            let candidate = (valid[g] != 0).then(|| Order::from(order(v, out[g])));
+            let candidate = (valid[g] != 0).then(|| order(v, out[g]));
             if extremum::replaces(candidate, is_min) {
                 out[g] = v;
                 valid[g] = 1;
@@ -1153,7 +1157,10 @@ fn accumulate_extremum_utf8(
                 work.check_cancelled_at(row)?;
                 if filter.is_none_or(|s| s.contains(row)) && nulls.is_none_or(|n| n.is_valid(row)) {
                     let candidate = arr.value(row);
-                    let beats = extremum::replaces(best.map(|prev| Order::from(candidate.as_bytes().cmp(prev.as_bytes()))), is_min);
+                    let beats = extremum::replaces(
+                        best.map(|prev| Order::from(lex_native::compare(candidate.as_bytes(), prev.as_bytes()))),
+                        is_min,
+                    );
                     if beats {
                         best = Some(candidate);
                         updated = true;
@@ -1174,7 +1181,7 @@ fn accumulate_extremum_utf8(
                     let g = g as usize;
                     let candidate = arr.value(row);
                     let beats = extremum::replaces(
-                        out[g].as_ref().map(|prev| Order::from(candidate.as_bytes().cmp(prev.as_bytes()))),
+                        out[g].as_ref().map(|prev| Order::from(lex_native::compare(candidate.as_bytes(), prev.as_bytes()))),
                         is_min,
                     );
                     if beats {

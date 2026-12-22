@@ -4220,3 +4220,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes `lake build RTDB.Query.Relational`, `cargo test -p rtdb-sql` (sort and window tests) and the acceptance case `direct-sql/ordered-decimal-keys.test`.
 - verify(value): byte order is one proved order: Verus `lex::before_is_precedes` (`before` is the byte-at-a-time spec `precedes`) and link area `lex_order` (`link_precedes`: `precedes` is Lean `Relational.bytesBefore`). Nothing was compiled or run.
   Owes Verus on an area that mounts `value/src/lex.rs` (`ordered_selection`, `contributor_page`, `primary_walk`), link `--area lex_order` (2 controls).
+- verify(query): vectorized MIN/MAX order by the verified owners: integers by `scalar_order::integers`, doubles by `scalar_order::floats` (the merge's earlier-row tie by `integers` and `reversed`), text by `lex_native::compare`; no `cmp` of its own is left in `vectorized_agg.rs`. Nothing was compiled or run.
+  Owes `cargo test -p rtdb-query-operators` (vectorized aggregate tests), Verus `scalar_order` and `ordered_selection` caller sets.

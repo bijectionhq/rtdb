@@ -1,6 +1,7 @@
 {
   "summary": "The order within each scalar family: integers by value, booleans with false first, pairs lexicographically, and binary64 under its two relations, the key order and the IEEE predicate order, related by predicate_coarsens_key. float_bits::arithmetic reads the bitwise specs as numbers (not_number, word_of, number_of), the forms link area float_bits proves equal to Lean RTDB.Query.Binary64. int_float orders an integer against binary64 bits exactly (spec int_float_order over float_bits::scaled_of, the value times 2^1074), never rounding the integer through binary64; link area float_bits proves the spec equal to Lean RTDB.Query.Binary64.intFloat.",
   "caller_sources": [
+    "rust/crates/query-operators/src/vectorized_agg.rs",
     "rust/crates/value/src/order.rs",
     "rust/crates/value/src/float_order.rs",
     "rust/crates/query-operators/src/keys/equality.rs",
