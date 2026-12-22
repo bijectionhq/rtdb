@@ -6,13 +6,17 @@ groups:
         annotations:
           summary: No RTDB memory budget samples arrived in the last five minutes
       - alert: RtdbPoolSilent
-        # Tasks come and go with scaling, so the rule asks for each pool's nodes and workers, not for one task. Followers may be none.
+        # Tasks come and go with scaling, so the rule asks for each pool's nodes and workers and for the control replicas, not for one task. Followers may be none.
         expr: |
-          group by (rtdb_cell, rtdb_pool, rtdb_role) (last_over_time(rtdb_allocator_root_memory_limit_bytes{job="rtdb", rtdb_role=~"node|worker"}[1h]))
+          group by (rtdb_cell, rtdb_pool, rtdb_role) (last_over_time(rtdb_allocator_root_memory_limit_bytes{job="rtdb", rtdb_role=~"node|worker|control"}[1h]))
           unless group by (rtdb_cell, rtdb_pool, rtdb_role) (rtdb_allocator_root_memory_limit_bytes{job="rtdb"})
         for: 5m
         annotations:
-          summary: No node, or no worker, of a pool that sent metrics in the last hour sends any now
+          summary: No node, no worker or no control replica of a pool that sent metrics in the last hour sends any now
+      - alert: RtdbIncidentLogged
+        expr: increase(rtdb_incident_lines_total{job="rtdb"}[15m]) > 0
+        annotations:
+          summary: The {{ $labels.rtdb_role }} {{ $labels.rtdb_node_id }} logged an incident that a person has to look at. Its log has the line under the logger rtdb.incident, at the level ERROR, with the database and what to do
       - alert: RtdbMemoryBudgetNearLimit
         expr: rtdb_allocator_root_memory_allocated_bytes{job="rtdb"} / rtdb_allocator_root_memory_limit_bytes{job="rtdb"} > 0.9
         for: 10m

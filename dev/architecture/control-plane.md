@@ -627,7 +627,7 @@ The fork's disposal, and a loss declared before the attach ended, first write `E
 Every process reads the attach again after it reserved something for it, and gives that back if the attach is over.
 The recovery writes into the `Ended` record when it first saw it. An hour after that time it deletes the record and gives up once more what a process that stopped in between had reserved. Until then the record, which holds the fork's name and audience, outlives the fork, and the pool does not retire.
 No move is reserved for a fork whose attach is open (`require_no_open_attach`), because its head selects the attach's own move until the source is marked.
-An attach that fails for an hour is an incident in the control process's log, and an operator has to bring a node to a preparation pool that has none.
+An attach that fails for an hour is an incident. The control process logs it under `rtdb.incident` and counts the line in `rtdb_incident_lines_total`, on which `RtdbIncidentLogged` alerts where the cell has a metrics workspace. Then an operator has to bring a node to a preparation pool that has none.
 A failed move releases its admission only after the source refuses it.
 An ended source refuses at once.
 A quarantined source first writes the move's keeper id into its standing (`retired_move`), because an operator can clear the quarantine and another desk may still carry the move.

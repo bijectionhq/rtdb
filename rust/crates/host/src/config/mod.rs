@@ -591,6 +591,15 @@ pub fn configured_access(value: Option<Yaml>) -> Result<AuthConfig> {
     }
 }
 
+/// Decodes the engine settings of a control process, which has no engine: only `modules` may be given.
+pub fn control_modules(engine: Yaml) -> Result<Vec<ModuleSettings>> {
+    if engine.is_null() { return Ok(Vec::new()); }
+    let mut fields = YamlFields::new(engine, "engine")?;
+    let modules = fields.sequence("modules")?.unwrap_or_default().into_iter().map(module).collect::<Result<_>>()?;
+    fields.finish()?;
+    Ok(modules)
+}
+
 /// Parses a non-negative ISO-8601 duration of days, hours, minutes and seconds.
 pub fn parse_duration(value: &str) -> Result<Duration> {
     let nanos = duration_nanos(value)?;

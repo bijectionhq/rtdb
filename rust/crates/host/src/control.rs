@@ -15,8 +15,24 @@ use rtdb_value::error::{Anomaly, Result};
 
 use crate::driver::{Addresses, HostDriver, Supervision};
 use crate::handle::HostHandle;
+use crate::metric_export::{MetricsExporter, Process, Role};
+use crate::metrics::Registry;
 use crate::providers::ControlProviders;
 use crate::spec::ControlSections;
+
+/// What the process's metric registry and its export may hold. The process has no other memory budget.
+const TELEMETRY_BYTES: usize = 16 << 20;
+
+/// Opens the process's metrics when a metric module is configured. They carry what this process alone finds, such as a
+/// stopped fork attach that no pass can finish.
+fn telemetry(
+    modules: &[crate::config::ModuleSettings], process: Process, effects: &rtdb_effects::Effects, network: &Arc<dyn rtdb_net::Network>,
+) -> Result<Option<MetricsExporter>> {
+    if modules.is_empty() { return Ok(None); }
+    let memory = rtdb_budget::memory::MemoryBudget::new(TELEMETRY_BYTES);
+    let registry = Registry::new(&process.instance, memory, Arc::clone(effects.monotonic()))?;
+    Ok(MetricsExporter::open(modules, None, registry, process, effects, network)?.map(|(_, exporter)| exporter))
+}
 
 struct RootAdmin(Arc<ControlPlane>);
 
@@ -35,7 +51,7 @@ impl GrantRootAdmin for RootAdmin {
 /// Pass O §3.1: wiring only).
 pub(crate) async fn start_control(sections: ControlSections, providers: ControlProviders, supervision: Supervision) -> Result<(HostHandle, HostDriver)> {
     let ControlSections {
-        peer, operator, advertise_host, home_account, assignment_root, genesis_databases, clock_bounds, legal_erasure_bound, configured_access,
+        peer, operator, advertise_host, home_account, assignment_root, genesis_databases, modules, clock_bounds, legal_erasure_bound, configured_access,
     } = sections;
     let ControlProviders { effects, identity, certification, registers: store, heads, region_recovery, network } = providers;
     if !identity.scope().is_control() {
@@ -50,6 +66,7 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
     let operator_bound = operator_listener.local_addr();
     let bound = listener.local_addr();
     let addr = peer::advertised(&bound, advertise_host.as_deref())?;
+    let exporter = telemetry(&modules, Process::placed(Role::Control, &identity), &effects, &network)?;
     let peer_wall = Arc::clone(effects.wall());
     let dialer = Dialer::new(network.clone(), identity.clone(), ACT_TIMEOUT, Arc::clone(&peer_wall))?;
     let registers = Registers::new(store.clone());
@@ -100,6 +117,13 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
     let admission = rtdb_identity::OperatorAdmission::new(identity.clone(), peer_wall.clone())?;
     let Supervision { mut driver, commands, lifecycle } = supervision;
     let cancellation = driver.cancellation();
+    if let Some(exporter) = exporter {
+        let cancellation = cancellation.clone();
+        driver.spawn(async move {
+            exporter.run_until(cancellation).await;
+            Ok(())
+        });
+    }
     {
         let plane = Arc::clone(&plane);
         let cancellation = cancellation.clone();

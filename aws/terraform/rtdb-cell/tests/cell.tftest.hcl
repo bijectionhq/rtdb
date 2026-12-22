@@ -868,6 +868,35 @@ run "every_pool_takes_the_keepers_metrics_workspace" {
   }
 }
 
+run "control_sends_its_metrics_to_the_keepers_workspace" {
+  command = apply
+  variables {
+    keepers = merge(var.keepers, { metrics = {
+      workspace_arn         = "arn:aws:aps:eu-north-1:123456789012:workspace/ws-11111111"
+      image_repository_name = "prometheus"
+      image_digest          = "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    } })
+  }
+  assert {
+    condition = (
+      { for container in jsondecode(aws_ecs_task_definition.control.container_definitions) : container.name => [container.essential, container.memory] } ==
+      { rtdb = [true, var.control_tasks.memory], metrics = [false, 512] } &&
+      tonumber(aws_ecs_task_definition.control.memory) == var.control_tasks.memory + 1024
+    )
+    error_message = "The agent cannot stop the control process, and takes none of its memory."
+  }
+  assert {
+    condition = (
+      strcontains(one([for entry in jsondecode(aws_ecs_task_definition.control.container_definitions)[0].environment :
+      entry.value if entry.name == "RTDB_MODULES"]), "endpoint: http://[::1]:9090/api/v1/otlp/v1/metrics") &&
+      strcontains(one([for entry in jsondecode(aws_ecs_task_definition.control.container_definitions)[1].environment :
+      entry.value if entry.name == "AGENT_CONFIG"]), "/workspaces/ws-11111111/api/v1/remote_write") &&
+      one(jsondecode(aws_iam_role_policy.control_metrics[0].policy).Statement).Resource == var.keepers.metrics.workspace_arn
+    )
+    error_message = "The process sends to the agent on loopback, and the agent may write to the keepers' workspace only."
+  }
+}
+
 run "the_cell_refuses_fewer_than_three_keeper_zones" {
   command = plan
   variables {

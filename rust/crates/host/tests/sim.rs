@@ -654,7 +654,7 @@ fn sim_control_spec(seed: u64) -> ProcessSpec {
             genesis_databases: vec![database],
             clock_bounds: sim_clock_bounds(),
             legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
-            configured_access: sim_auth(),
+            modules: Vec::new(), configured_access: sim_auth(),
         }),
     }
 }

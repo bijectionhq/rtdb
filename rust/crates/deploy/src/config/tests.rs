@@ -497,6 +497,22 @@ fn a_control_config_carries_the_exact_genesis_database_id_name_and_pool() {
 }
 
 #[test]
+fn a_control_config_takes_its_metric_modules_and_no_other_engine_setting() {
+    let control = |engine: &str| Config::decode(&local(&format!(
+        "  control:\n    peer: '[::1]:3005'\n    operator: '[::1]:3006'\n    legalErasureBound: P2D\n    engine:{engine}\n",
+    ))).and_then(|config| config.spec(UNIX_EPOCH));
+    let modules = |engine: &str| {
+        let ProcessSpec { role: Role::Control(sections), .. } = control(engine).unwrap() else { panic!("expected Role::Control") };
+        sections.modules
+    };
+    assert!(modules("").is_empty());
+    let otlp = modules("\n      modules:\n        - !Otlp\n          endpoint: http://[::1]:9090/api/v1/otlp/v1/metrics\n          interval: PT1M");
+    assert!(matches!(otlp.as_slice(), [rtdb_host::config::ModuleSettings::Otlp(_)]));
+    assert!(format!("{otlp:?}").contains("http://[::1]:9090/api/v1/otlp/v1/metrics"));
+    assert!(control(" {statementTimeout: PT1S}").is_err());
+}
+
+#[test]
 fn a_control_config_carries_the_cells_configured_access_in_the_node_authn_shape() {
     let realm = rtdb_domain::names::CellName::try_from("local".to_owned()).unwrap();
     let node = |authn: &str| NodeConfiguration::from_engine(rtdb_host::config::yaml::parse_yaml(authn).unwrap(), UNIX_EPOCH).unwrap()

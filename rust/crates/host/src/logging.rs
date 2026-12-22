@@ -2,6 +2,7 @@
 
 use std::fmt::{self, Write as _};
 use std::io::Write;
+use std::sync::atomic::{AtomicU64, Ordering};
 use rtdb_value::error::{Anomaly, Result};
 use tracing::field::{Field, Visit};
 use tracing::level_filters::LevelFilter;
@@ -115,6 +116,19 @@ pub(crate) fn logger_name(target: &str) -> String {
     name
 }
 
+/// The target of the lines that a person has to read. RTDB's alert rules watch their number, so they are written at `ERROR`
+/// under every configuration. A line of this target below `ERROR` is only a note.
+const INCIDENT_TARGET: &str = "rtdb::incident";
+
+/// The incident lines that this process wrote, whichever part of it wrote them.
+static INCIDENT_LINES: AtomicU64 = AtomicU64::new(0);
+
+pub(crate) fn incident_lines() -> u64 { INCIDENT_LINES.load(Ordering::Relaxed) }
+
+fn is_incident(metadata: &Metadata<'_>) -> bool {
+    metadata.is_event() && metadata.target() == INCIDENT_TARGET && *metadata.level() == Level::ERROR
+}
+
 enum Sink { Stdout, Stderr, #[cfg(test)] Buffer(std::sync::Arc<parking_lot::Mutex<Vec<u8>>>) }
 impl Sink {
     fn write(&self, line: &[u8]) {
@@ -128,9 +142,9 @@ impl Sink {
 }
 
 /// Writes one line per enabled event and records no spans.
-struct Logger { config: LogConfig, sink: Sink, inserted: std::sync::atomic::AtomicU64 }
+struct Logger { config: LogConfig, sink: Sink, inserted: AtomicU64 }
 impl Logger {
-    fn new(config: LogConfig, sink: Sink) -> Self { Self { config, sink, inserted: std::sync::atomic::AtomicU64::new(0) } }
+    fn new(config: LogConfig, sink: Sink) -> Self { Self { config, sink, inserted: AtomicU64::new(0) } }
 
     fn line(&self, event: &Event<'_>) -> String {
         let metadata = event.metadata();
@@ -147,7 +161,7 @@ impl Logger {
             LogFormat::Json => {
                 let thread = std::thread::current().name().unwrap_or("unnamed").to_owned();
                 let template = &self.config.json_template;
-                let counter = if template.uses_counter() { self.inserted.fetch_add(1, std::sync::atomic::Ordering::Relaxed) } else { 0 };
+                let counter = if template.uses_counter() { self.inserted.fetch_add(1, Ordering::Relaxed) } else { 0 };
                 let event = template::Event {
                     timestamp: chrono::Utc::now(), level: *metadata.level(), logger: &logger, message: &fields.message, thread: &thread,
                     context: &fields.context, file: metadata.file(), line: metadata.line(), module: metadata.module_path(), counter,
@@ -163,12 +177,17 @@ impl Subscriber for Logger {
     fn register_callsite(&self, metadata: &'static Metadata<'static>) -> Interest {
         if self.enabled(metadata) { Interest::always() } else { Interest::never() }
     }
-    fn max_level_hint(&self) -> Option<LevelFilter> { Some(self.config.levels.most_verbose()) }
-    fn enabled(&self, metadata: &Metadata<'_>) -> bool { metadata.is_event() && self.config.enabled(metadata.target(), *metadata.level()) }
+    fn max_level_hint(&self) -> Option<LevelFilter> { Some(self.config.levels.most_verbose().max(LevelFilter::ERROR)) }
+    fn enabled(&self, metadata: &Metadata<'_>) -> bool {
+        is_incident(metadata) || metadata.is_event() && self.config.enabled(metadata.target(), *metadata.level())
+    }
     fn new_span(&self, _: &span::Attributes<'_>) -> span::Id { span::Id::from_u64(1) }
     fn record(&self, _: &span::Id, _: &span::Record<'_>) {}
     fn record_follows_from(&self, _: &span::Id, _: &span::Id) {}
-    fn event(&self, event: &Event<'_>) { self.sink.write(self.line(event).as_bytes()); }
+    fn event(&self, event: &Event<'_>) {
+        if is_incident(event.metadata()) { INCIDENT_LINES.fetch_add(1, Ordering::Relaxed); }
+        self.sink.write(self.line(event).as_bytes());
+    }
     fn enter(&self, _: &span::Id) {}
     fn exit(&self, _: &span::Id) {}
 }
@@ -278,6 +297,23 @@ mod tests {
         let (time, rest) = lines[0].split_once(" | ").unwrap();
         assert_eq!(time.len(), 8);
         assert_eq!(rest, "WARN  rtdb.unit-store.disk-cache | Disk cache eviction failed path=/tmp/x");
+    }
+
+    #[test]
+    fn an_incident_is_written_and_counted_at_every_configured_level() {
+        for level in ["OFF", "error", "trace"] {
+            let before = incident_lines();
+            let output = capture(config(&[("RTDB_LOGGING_LEVEL", level), ("RTDB_LOGGING_LEVEL_INCIDENT", level)]).unwrap(), || {
+                tracing::error!(target: "rtdb::incident", database = "orders", "A fork attach is unfinished");
+            });
+            assert!(output.contains("A fork attach is unfinished"), "{level}: {output}");
+            assert!(incident_lines() > before);
+        }
+        let output = capture(config(&[("RTDB_LOGGING_LEVEL", "OFF")]).unwrap(), || {
+            tracing::warn!(target: "rtdb::incident", "one failed attempt");
+            tracing::error!(target: "rtdb_node::database", "an error that is no incident");
+        });
+        assert_eq!(output, "");
     }
 
     #[test]

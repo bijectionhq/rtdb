@@ -10,13 +10,17 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use logkeeper_contract::effects::{Monotonic, Tick, WallClock};
 use rtdb_effects::Effects;
 use rtdb_net::Network;
-use crate::metrics::Registry;
+use crate::metrics::{MetricRegistration, MetricScope, ObservedSeries, Registry};
 use rtdb_observe::{CatalogMetric, CatalogMetrics};
 use rtdb_value::error::{Anomaly, Result};
 use tokio_util::sync::CancellationToken;
 use crate::config::ModuleSettings;
 
-pub(crate) enum Role { Node, Follower, AnalyticalReader, Worker }
+/// The incident lines of the process's log ([`crate::logging::incident_lines`]). Every process that exports metrics reports
+/// it, so an incident reaches an operator whatever part of the process found it.
+const INCIDENT_LINES_TOTAL: &str = "rtdb_incident_lines_total";
+
+pub(crate) enum Role { Node, Follower, AnalyticalReader, Worker, Control }
 impl Role {
     fn name(&self) -> &'static str {
         match self {
@@ -24,6 +28,7 @@ impl Role {
             Self::Follower => "follower",
             Self::AnalyticalReader => "analytical_reader",
             Self::Worker => "worker",
+            Self::Control => "control",
         }
     }
 }
@@ -69,6 +74,7 @@ pub struct MetricsExporter {
     wall: Arc<dyn WallClock>,
     handle: MetricExportHandle, metrics: Arc<dyn CatalogMetrics>, publishers: Vec<Publisher>,
     cumulative: Vec<otlp::Publisher>,
+    _incidents: Option<MetricRegistration>,
     _reservation: Arc<MemoryReservation>,
 }
 impl MetricsExporter {
@@ -86,6 +92,11 @@ impl MetricsExporter {
         let wall = Arc::clone(effects.wall());
         if modules.is_empty() { return Ok(None); }
         let reservation = memory.reserve(modules.len().checked_mul(4096).and_then(|size| size.checked_add(4096)).ok_or_else(|| invalid("Metric publisher allocation size overflow"))?)?;
+        let incidents = metrics.register_observed_counters(
+            vec![ObservedSeries { name: INCIDENT_LINES_TOTAL, tags: Default::default() }],
+            Arc::new(|| vec![crate::logging::incident_lines()]),
+            MetricScope::Process,
+        )?;
         let origin = monotonic.now();
         let mut publishers = Vec::with_capacity(modules.len());
         let mut cumulative = Vec::new();
@@ -111,7 +122,7 @@ impl MetricsExporter {
             publishers.push(Publisher { value, next: monotonic.now().saturating_add(Duration::from_millis(delay as u64)), busy: false, last_published_step: 0 });
         }
         let handle = MetricExportHandle { stop: CancellationToken::new() };
-        Ok(Some((handle.clone(), Self { handle, metrics, publishers, cumulative, monotonic, origin, wall, _reservation: reservation })))
+        Ok(Some((handle.clone(), Self { handle, metrics, publishers, cumulative, monotonic, origin, wall, _incidents: Some(incidents), _reservation: reservation })))
     }
 
     fn step_ms(&self) -> i64 {
@@ -129,6 +140,21 @@ impl MetricsExporter {
             stream.run(metrics.clone(), clock.clone(), wall.clone(), stop.clone())
         ));
         tokio::join!(self.run_steps(), cumulative);
+    }
+
+    /// Runs until `cancellation`, then drains as [`Self::run`] does.
+    pub(crate) async fn run_until(self, cancellation: CancellationToken) {
+        let handle = self.handle.clone();
+        let run = self.run();
+        tokio::pin!(run);
+        tokio::select! {
+            biased;
+            () = &mut run => {}
+            () = cancellation.cancelled() => {
+                handle.close();
+                run.await;
+            }
+        }
     }
 
     async fn run_steps(&mut self) {
@@ -290,6 +316,7 @@ mod tests {
                 metrics: registry.clone(),
                 cumulative: Vec::new(),
                 publishers: vec![Publisher { value: sink.clone(), next: origin.saturating_add(Duration::from_secs(60)), busy: false, last_published_step: i64::MAX }],
+                _incidents: None,
                 _reservation: memory.reserve(4096).unwrap(),
             };
             handle.close(); exporter.run().await;
@@ -322,6 +349,7 @@ mod tests {
                 metrics: Arc::clone(&metrics),
                 cumulative: Vec::new(),
                 publishers: vec![Publisher { value: sink.clone(), next: origin, busy: true, last_published_step: 0 }],
+                _incidents: None,
                 _reservation: memory.reserve(4096).unwrap(),
             };
             let mut pending = Publications::new();

@@ -24,7 +24,7 @@ use rtdb_value::error::Result;
 use crate::config::NodeConfiguration;
 use crate::driver::{Addresses, HostDriver, Supervision};
 use crate::handle::HostHandle;
-use crate::metric_export::{MetricExportHandle, MetricsExporter, Process, Role};
+use crate::metric_export::{MetricsExporter, Process, Role};
 use crate::metrics::{MetricRegistration, Registry};
 use crate::process::{PeerCache, join, worker_jobs};
 use crate::providers::WorkerProviders;
@@ -35,7 +35,6 @@ const DEFAULT_WORKER_CACHE_BYTES: u64 = 1 << 30;
 
 /// A worker's process telemetry: its registry with its disk cache's series, published by the configured metric modules.
 struct Telemetry {
-    handle: MetricExportHandle,
     exporter: MetricsExporter,
     registrations: Vec<MetricRegistration>,
 }
@@ -58,7 +57,7 @@ fn telemetry(
     let opened = MetricsExporter::open(
         &configuration.modules, configuration.cloudwatch.as_ref(), registry, process, effects, network,
     )?;
-    Ok(opened.map(|(handle, exporter)| Telemetry { handle, exporter, registrations }))
+    Ok(opened.map(|(_, exporter)| Telemetry { exporter, registrations }))
 }
 
 /// Assembles a compaction worker under one [`HostDriver`], delegating membership presence to [`MembershipAgent`]
@@ -114,20 +113,11 @@ pub(crate) async fn start_worker(sections: WorkerSections, providers: WorkerProv
     let addr = rtdb_cell::peer::advertised(&listening, advertise_host.as_deref())?;
     let Supervision { mut driver, commands, lifecycle } = supervision;
     let cancellation = driver.cancellation();
-    if let Some(Telemetry { handle, exporter, registrations }) = telemetry {
+    if let Some(Telemetry { exporter, registrations }) = telemetry {
         driver.hold(registrations);
         let cancellation = cancellation.clone();
         driver.spawn(async move {
-            let run = exporter.run();
-            tokio::pin!(run);
-            tokio::select! {
-                biased;
-                () = &mut run => {}
-                () = cancellation.cancelled() => {
-                    handle.close();
-                    run.await;
-                }
-            }
+            exporter.run_until(cancellation).await;
             Ok(())
         });
     }
@@ -221,11 +211,12 @@ mod tests {
         let network: Arc<dyn Network> = Arc::new(rtdb_net::TcpNetwork::new(effects.monotonic().clone()));
         let settings = format!("modules: [!Otlp {{endpoint: 'http://{}/v1/metrics'}}]", listener.local_addr().unwrap());
         let config = NodeConfiguration::from_engine(crate::config::yaml::parse_yaml(&settings).unwrap(), std::time::UNIX_EPOCH).unwrap();
-        let Telemetry { handle, exporter, .. } = telemetry(&config, Process::fixture(Role::Worker, "worker-1"), &memory, None, &effects, &network).unwrap().unwrap();
+        let Telemetry { exporter, .. } = telemetry(&config, Process::fixture(Role::Worker, "worker-1"), &memory, None, &effects, &network).unwrap().unwrap();
         tokio::time::timeout(Duration::from_secs(3), async {
-            let task = tokio::spawn(exporter.run());
+            let cancellation = tokio_util::sync::CancellationToken::new();
+            let task = tokio::spawn(exporter.run_until(cancellation.clone()));
             let (_stream, _) = listener.accept().await.unwrap();
-            handle.close();
+            cancellation.cancel();
             task.await.unwrap();
         }).await.unwrap();
     }

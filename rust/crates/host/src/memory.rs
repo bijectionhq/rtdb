@@ -259,7 +259,7 @@ impl MemoryMedia {
                 assignment_root: None,
                 genesis_databases: Vec::new(),
                 clock_bounds: logkeeper_contract::ClockBounds::DEFAULT,
-                legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND, configured_access: rtdb_auth::AuthConfig::InsecureLocalRoot,
+                legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND, modules: Vec::new(), configured_access: rtdb_auth::AuthConfig::InsecureLocalRoot,
             }),
         }
     }

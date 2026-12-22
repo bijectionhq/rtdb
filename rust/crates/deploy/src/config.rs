@@ -264,6 +264,9 @@ pub struct ControlProcess {
     /// every configured-grant access. Omission is the default engine `authn`, which configures no account.
     #[serde(default)]
     pub configured_access: Option<Yaml>,
+    /// Only `modules`, in the shape of the node engine's: where the process sends its metrics.
+    #[serde(default)]
+    pub engine: Yaml,
 }
 
 fn enabled() -> bool { true }
@@ -288,9 +291,9 @@ impl Config {
             Process::Node(node) => resolve_engine_secrets(&mut node.engine, environment)?,
             Process::Worker(worker) => resolve_engine_secrets(&mut worker.engine, environment)?,
             Process::Follower(follower) => resolve_engine_secrets(&mut follower.engine, environment)?,
-            Process::Control(control) => control.resolve_configured_access(environment)?,
+            Process::Control(control) => control.resolve_secrets(environment)?,
             Process::Local(local) => {
-                local.control.resolve_configured_access(environment)?;
+                local.control.resolve_secrets(environment)?;
                 resolve_engine_secrets(&mut local.node.engine, environment)?;
             }
             Process::Ingress(_) => {}
@@ -587,11 +590,11 @@ impl ControlProcess {
         Ok(())
     }
 
-    fn resolve_configured_access(&mut self, environment: &Environment) -> Result<()> {
+    fn resolve_secrets(&mut self, environment: &Environment) -> Result<()> {
         if let Some(access) = &mut self.configured_access {
             resolve_authn(access, environment)?;
         }
-        Ok(())
+        resolve_engine_secrets(&mut self.engine, environment)
     }
 
     /// The control process's spec.
@@ -612,6 +615,7 @@ impl ControlProcess {
                 genesis_databases: self.genesis_databases.clone(),
                 clock_bounds,
                 legal_erasure_bound,
+                modules: rtdb_host::config::control_modules(self.engine.clone())?,
                 configured_access: rtdb_host::config::configured_access(self.configured_access.clone())?,
             }),
         })

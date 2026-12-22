@@ -359,6 +359,8 @@ Set `keepers.metrics` to the `workspace_arn` of an Amazon Managed Service for Pr
 Each keeper host then runs that image as an agent under `logkeeper-metrics.service`.
 The agent scrapes the keeper on loopback and sends the samples over HTTPS with the keeper role, which may write to that workspace and read nothing in it.
 The same workspace reaches every pool in `pool_contract.metrics`, and link:../rtdb-pool/README.adoc#metrics[each pool process] then has an agent beside it, from the RTDB image.
+The control replicas have the same agent, so what only a control process finds is alerted on too. Their task grows by 1 GiB, and Fargate must offer `control_tasks.memory` plus that at `control_tasks.cpu`.
+Without `keepers.metrics` a control process exports nothing, and its incidents stand in its log only.
 Changing `keepers.metrics` changes the launch template, so refresh the keepers one zone at a time, as for any launch-template change.
 This module creates no workspace, loads no rule and configures no alert destination.
 Load the rules of link:../../../monitoring/README.adoc#_keeper_metrics[the monitoring guide] in the workspace and give its alert manager a destination.

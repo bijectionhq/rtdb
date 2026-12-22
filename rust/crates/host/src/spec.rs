@@ -193,4 +193,6 @@ pub struct ControlSections {
     /// configured policy revision after the assignment-root genesis. Every node enforcing a different policy refuses
     /// configured-grant access.
     pub configured_access: rtdb_auth::AuthConfig,
+    /// Where the process sends its metrics. It keeps none without a module.
+    pub modules: Vec<crate::config::ModuleSettings>,
 }

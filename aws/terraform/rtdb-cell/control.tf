@@ -61,6 +61,40 @@ locals {
     }
   })
   control_process = "${local.control_settings}    configuredAccess: ${indent(6, local.configured_access)}\n"
+
+  # The metrics agent beside each replica, as beside each pool process (rtdb-pool, "Metrics"): what a control process alone
+  # finds, such as a fork attach that nobody can finish, reaches the workspace that the alert rules read. The process keeps
+  # its memory, in a task made larger by 1 GiB, and never waits for the agent.
+  control_metrics = var.keepers.metrics == null ? null : {
+    port   = 9090
+    cpu    = 64
+    memory = 512
+    region = module.keepers.metrics.region
+    config = jsonencode({
+      otlp = {
+        translation_strategy        = "UnderscoreEscapingWithSuffixes"
+        promote_resource_attributes = ["rtdb.role", "rtdb.cell", "rtdb.pool", "rtdb.node.id"]
+      }
+      remote_write = [{ url = module.keepers.metrics.remote_write_url, sigv4 = { region = module.keepers.metrics.region } }]
+    })
+  }
+  control_modules = local.control_metrics == null ? null : <<-YAML
+    modules:
+      - !Otlp
+        endpoint: http://[::1]:${local.control_metrics.port}/api/v1/otlp/v1/metrics
+        interval: PT1M
+  YAML
+}
+
+# The agent writes samples to the cell's workspace, and reads nothing in it.
+resource "aws_iam_role_policy" "control_metrics" {
+  count = var.keepers.metrics == null ? 0 : 1
+  name  = "rtdb-metrics"
+  role  = aws_iam_role.control.id
+  policy = jsonencode({
+    Version   = "2012-10-17"
+    Statement = [{ Sid = "SendMetrics", Effect = "Allow", Action = "aps:RemoteWrite", Resource = var.keepers.metrics.workspace_arn }]
+  })
 }
 
 # Operator security groups reach only the operator listener.
@@ -93,14 +127,14 @@ resource "aws_ecs_task_definition" "control" {
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
   cpu                      = var.control_tasks.cpu
-  memory                   = var.control_tasks.memory
+  memory                   = var.control_tasks.memory + (local.control_metrics == null ? 0 : 1024)
   task_role_arn            = aws_iam_role.control.arn
   execution_role_arn       = aws_iam_role.execution["control"].arn
   runtime_platform {
     operating_system_family = "LINUX"
     cpu_architecture        = "ARM64"
   }
-  container_definitions = jsonencode([{
+  container_definitions = jsonencode(concat([merge({
     name       = "rtdb"
     image      = var.image
     essential  = true
@@ -113,7 +147,8 @@ resource "aws_ecs_task_definition" "control" {
       RTDB_TRUST      = local.trust
       RTDB_DEPLOYMENT = local.deployment
       RTDB_PROCESS    = local.control_process
-    } : { name = name, value = value }]
+      RTDB_MODULES    = local.control_modules
+    } : { name = name, value = value } if value != null]
     stopTimeout     = 30
     portMappings    = [for port in [local.peer_port, local.operator_port] : { containerPort = port, protocol = "tcp" }]
     linuxParameters = { capabilities = { drop = ["ALL"] } }
@@ -122,7 +157,39 @@ resource "aws_ecs_task_definition" "control" {
       awslogs-region        = local.region
       awslogs-stream-prefix = "control"
     } }
-  }])
+    }, {
+    # Beside an agent, the process keeps the memory that it has without one.
+    for name, value in { cpu = var.control_tasks.cpu - 64, memory = var.control_tasks.memory } :
+    name => value if local.control_metrics != null
+    })], [for agent in local.control_metrics == null ? [] : [local.control_metrics] : {
+    name       = "metrics"
+    image      = var.image
+    essential  = false
+    user       = "20000:20000"
+    cpu        = agent.cpu
+    memory     = agent.memory
+    entryPoint = ["/bin/sh", "-ec"]
+    command = [<<-SH
+      printf '%s' "$AGENT_CONFIG" > /tmp/agent.json
+      exec /usr/local/bin/rtdb-metrics-agent --agent --config.file=/tmp/agent.json --storage.agent.path=/tmp/agent \
+        --storage.agent.wal-truncate-frequency=5m --storage.agent.retention.min-time=1m --storage.agent.retention.max-time=30m \
+        --web.enable-otlp-receiver --web.listen-address='[::1]:${agent.port}' --log.level=warn
+    SH
+    ]
+    environment = [
+      { name = "AGENT_CONFIG", value = agent.config },
+      { name = "AWS_REGION", value = agent.region },
+      { name = "GOMAXPROCS", value = "1" },
+      { name = "GOMEMLIMIT", value = "400MiB" },
+    ]
+    restartPolicy   = { enabled = true, restartAttemptPeriod = 60 }
+    linuxParameters = { capabilities = { drop = ["ALL"] } }
+    logConfiguration = { logDriver = "awslogs", options = {
+      awslogs-group         = aws_cloudwatch_log_group.control.name
+      awslogs-region        = local.region
+      awslogs-stream-prefix = "control"
+    } }
+  }]))
   tags = var.tags
 }
 
@@ -149,6 +216,7 @@ resource "aws_ecs_service" "control" {
     aws_s3_bucket_lifecycle_configuration.registers,
     aws_iam_role_policy.control_issuance,
     aws_iam_role_policy.control_due_signing,
+    aws_iam_role_policy.control_metrics,
     aws_iam_role_policy_attachment.execution,
     aws_vpc_security_group_egress_rule.role_ipv6,
     aws_vpc_security_group_egress_rule.role_aws_https,
