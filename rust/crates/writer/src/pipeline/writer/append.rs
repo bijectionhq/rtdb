@@ -775,9 +775,9 @@ impl Writes<'_> {
         }) {
             return Err((waiters, missing_receipt()));
         }
-        let (first, end) = accepted.batch.interval();
+        let interval = accepted.batch.interval();
         match self.publish_staged_with_evidence(writer_epoch, accepted, true).await {
-            Ok((receipts, full_evidence)) => Ok((waiters, AppliedGroup::new(receipts, first..=end, full_evidence))),
+            Ok((receipts, full_evidence)) => Ok((waiters, AppliedGroup::new(receipts, interval, full_evidence))),
             Err(error) => Err((waiters, error)),
         }
     }

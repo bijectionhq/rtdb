@@ -1403,3 +1403,8 @@ Written, not run (no cargo, no terraform under the owner rule):
   regression and serial issuance tests, plus group-commit source mutations,
   remain unexecuted. The Verus selector assumes the caller supplies the real
   basis, replay flag and key equality result for each receipt.
+- refactor(writer): merge sparse fresh receipts with the acknowledged interval.
+  The native publication cases and group-commit source mutations are unexecuted.
+  Verus covers the actual iterator and arbitrary waiter ordinals. Projection of
+  the receipt, Vec-to-VecDeque conversion, zip and final reply dispatch remain
+  separate from that proof.

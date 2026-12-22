@@ -24,6 +24,8 @@ mod frame_header {
 
 #[path = "../../../rust/crates/writer/src/pipeline/writer/stages/reply.rs"]
 mod reply;
+#[path = "../../../rust/crates/writer/src/pipeline/writer/stages/sparse.rs"]
+mod sparse;
 
 #[path = "../../../rust/crates/value/src/big_endian.rs"]
 mod big_endian;
@@ -42,9 +44,58 @@ mod acknowledged;
 mod queue;
 
 use acknowledged::{Cut, Frame, admits_entry, belongs_to, bind, projects};
-use vstd::prelude::*;
+use vstd::{prelude::*, std_specs::iter::IteratorSpec};
 
 verus! {
+
+/// For any confirmed writer interval, advance the actual iterator through
+/// an arbitrary number of waiting callers. The last call cannot produce a
+/// spurious extra answer. Every malformed projection suppresses every slot.
+fn sparse_waiter<W, R, P: Fn(&R) -> (cut::Cut, bool) + Copy>(
+    accepted: acknowledged::Acknowledged<W>, epoch: u64, through: u64, count: usize,
+    rows: std::collections::VecDeque<R>, database: [u8; 16], offset: i64,
+    project: P, fields: Ghost<reply::Fields<R>>, ordinal: usize,
+)
+    requires reply::reads(project, fields@),
+{
+    if !accepted.confirms(epoch, through, count) { return; }
+    let (first, end) = accepted.interval();
+    let mut answers = sparse::slots(rows, first, end, database, offset, project, fields);
+    let ghost expected = answers.remaining();
+    assert(expected.len() == count);
+    let mut consumed = 0usize;
+    while consumed < ordinal && consumed < count
+        invariant
+            consumed <= ordinal,
+            consumed <= count,
+            expected.len() == count,
+            answers.remaining() == expected.skip(consumed as int),
+        decreases ordinal - consumed,
+    {
+        let next = answers.next();
+        assert(next.is_some());
+        consumed += 1;
+        assert(answers.remaining() =~= expected.skip(consumed as int));
+    }
+    let next = answers.next();
+    if ordinal >= count {
+        assert(next.is_none());
+        return;
+    }
+    let (position, answer) = next.unwrap();
+    assert(position == first + ordinal);
+    let ghost valid = sparse::ordered(rows@, rows@.len() as int,
+        database, offset, fields@, first as int, end as int);
+    proof {
+        if valid {
+            sparse::lookup_exact(rows@, database, offset, fields@, first as int, end as int, position as int);
+        }
+        assert(answer.is_some() == (valid &&
+            exists|i: int| #[trigger] sparse::hit(rows@, fields@, offset, position as int, i)));
+        assert forall|i: int| valid && #[trigger] sparse::hit(rows@, fields@, offset, position as int, i)
+            implies answer == Some(rows@[i]) by {}
+    }
+}
 
 /// The key predicate denotes the exact caller key test. This instantiation
 /// reaches the production selector with arbitrary payloads, choices of that

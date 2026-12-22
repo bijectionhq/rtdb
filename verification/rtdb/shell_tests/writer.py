@@ -1079,7 +1079,7 @@ class WriterShellTests(ShellCase):
             ("sealed chunks carry each write with its stored charge and identity in submission order",
              "Frame::new(frame.write, &frame.record.bytes, frame.digest)", "Frame::new(frame.write, &[], frame.digest)"),
             ("the staged transaction binds its scoped waiter before application",
-             "AppliedGroup::new(receipts, first..=end, full_evidence)", "AppliedGroup::new(receipts, end..=end, full_evidence)"),
+             "AppliedGroup::new(receipts, interval, full_evidence)", "AppliedGroup::new(receipts, (interval.1, interval.1), full_evidence)"),
             ("the logged handoff returns every waiter unless the acknowledged interval matches",
              "accepted.confirms(writer_epoch, through, waiters.len())", "true"),
             ("the waiter count is checked against the issued epoch and exact end",
@@ -1325,6 +1325,10 @@ class WriterShellTests(ShellCase):
             ("database.state().stream.offset, position.0", "database.state().stream.offset, 1"),
             ("receipts, database.database_id(), database.state().stream.offset",
              "receipts, [0; 16], database.state().stream.offset"),
+            ("VecDeque::from(receipts), first, end", "VecDeque::from(receipts), end, end"),
+            ("|receipt| (receipt.basis, receipt.replayed),\n    )\n}",
+             "|receipt| (receipt.basis, false),\n    )\n}"),
+            ("receipt.filter(|row| row.key == key.key)", "receipt"),
         ):
             self.check_rejected_replacements("group-commit", law, original, (mutant,))
 

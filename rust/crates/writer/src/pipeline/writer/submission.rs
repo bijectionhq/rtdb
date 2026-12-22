@@ -1,7 +1,7 @@
 //! Orders queued submissions, stages distinct requests and settles exact append groups.
 
 use super::*;
-use super::stages::{queue, reply};
+use super::stages::{queue, reply, sparse};
 use super::submission_time::{BurstTime, FrontierEvent};
 
 pub(super) type Staged = queue::Staged<Work, Append>;
@@ -443,26 +443,13 @@ pub(super) fn applied_receipt(
 /// Validate the entire ordered projection before giving any caller credit.
 /// A later receipt stays pending until its own physical position is visited.
 fn burst_receipts(
-    database: &WriterCore, positions: std::ops::RangeInclusive<u64>, receipts: Vec<Receipt>,
-) -> impl Iterator<Item = (Lsn, Option<Receipt>)> + use<> {
-    let stream = database.state().stream;
-    let mut previous = None;
-    let ordered = receipts.iter().all(|receipt| {
-        let Some(at) = stream.lsn(receipt.basis.version()) else { return false };
-        if receipt.replayed || receipt.basis.database_id() != database.database_id()
-            || !positions.contains(&at.0) || previous.is_some_and(|prior| prior >= at.0)
-        {
-            return false;
-        }
-        previous = Some(at.0);
-        true
-    });
-    let mut pending = receipts.into_iter();
-    positions.map(move |p| {
-        let at = Lsn(p);
-        let matches = ordered && pending.as_slice().first().is_some_and(|row| stream.lsn(row.basis.version()) == Some(at));
-        (at, if matches { pending.next() } else { None })
-    })
+    database: &WriterCore, (first, end): (u64, u64), receipts: Vec<Receipt>,
+) -> impl Iterator<Item = (u64, Option<Receipt>)> + use<> {
+    sparse::slots(
+        VecDeque::from(receipts), first, end,
+        database.database_id(), database.state().stream.offset,
+        |receipt| (receipt.basis, receipt.replayed),
+    )
 }
 
 async fn drive(
@@ -759,8 +746,8 @@ async fn drive(
                 return;
             }
         };
-        let (receipts, positions, full_evidence) = applied.into_parts();
-        let answers = burst_receipts(database, positions, receipts);
+        let (receipts, interval, full_evidence) = applied.into_parts();
+        let answers = burst_receipts(database, interval, receipts);
         if let Some(work) = full_evidence {
             evidence.enqueue(work);
         }
@@ -2421,15 +2408,17 @@ mod tests {
         let stream = writer.state().stream;
         let left = stream.lsn(first.version()).unwrap();
         let right = stream.lsn(second.version()).unwrap();
-        let answers = |rows| burst_receipts(&writer, left.0..=right.0, rows).collect::<Vec<_>>();
-        assert_eq!(answers(vec![a.clone(), b.clone()]), vec![(left, Some(a.clone())), (right, Some(b.clone()))]);
-        assert_eq!(answers(vec![b.clone()]), vec![(left, None), (right, Some(b.clone()))]);
-        assert_eq!(answers(vec![a.clone()]), vec![(left, Some(a.clone())), (right, None)]);
+        let answers = |rows| burst_receipts(&writer, (left.0, right.0), rows).collect::<Vec<_>>();
+        assert_eq!(answers(vec![a.clone(), b.clone()]), vec![(left.0, Some(a.clone())), (right.0, Some(b.clone()))]);
+        assert_eq!(answers(vec![b.clone()]), vec![(left.0, None), (right.0, Some(b.clone()))]);
+        assert_eq!(answers(vec![a.clone()]), vec![(left.0, Some(a.clone())), (right.0, None)]);
         for rows in [
             vec![], vec![b.clone(), a.clone()], vec![a.clone(), b.clone(), b.clone()],
+            vec![a.clone(), Receipt { basis: Basis::new([0xff; 16], b.basis.position()), ..b.clone() }],
+            vec![a.clone(), Receipt { basis: Basis::new(b.basis.database_id(), b.basis.position() + 1), ..b.clone() }],
             vec![a, Receipt { replayed: true, ..b }],
         ] {
-            assert_eq!(answers(rows), vec![(left, None), (right, None)]);
+            assert_eq!(answers(rows), vec![(left.0, None), (right.0, None)]);
         }
         let view = writer.write_view();
         let first_frame = view.original_home_frame(first, view.cut_lsn(first.version()).unwrap(), HomeFrameLookup::Acknowledged, None)

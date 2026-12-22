@@ -1517,6 +1517,10 @@ entity CensusFencedAppend {
 -- A serial caller receives the unique fresh receipt with its original key and database whose version equals
 -- the physical write position plus the signed stream offset. Unrelated receipts do not count.
 -- A missing or ambiguous match leaves prior use unknown even after publication.
+-- A burst may have missing fresh receipts after recovery. Validate every receipt against the database,
+-- replay flag, signed position map, increasing physical order and confirmed interval before releasing any.
+-- If the list is malformed, no waiter receives a receipt. Otherwise each waiter receives only the row
+-- at its own position with its own key. A gap does not consume any later row.
 -- A burst may run full-pack seal archiving concurrently in an owned background task that coalesces newer pack boundaries, while rolls, flushes, parks and recovery archive synchronously from the first unarchived record.
 -- Writer recovery after a non-expired write failure rolls an unfenced forced-reseal capability in place onto a fresh segment in the same epoch, and withdraws a fenced capability without rolling in place.
 -- Recovery withdraws before catch-up if the fresh head falls below either the acknowledged head or the installed recovered end.
