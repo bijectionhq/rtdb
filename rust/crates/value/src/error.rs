@@ -378,6 +378,9 @@ pub enum BusyKind {
     EraseStagingHeld,
     /// An open family legal-hold fence prevents the operation from committing.
     ErasureFenced,
+    /// The erase that a legal hold keeps is not decided yet. This attempt stored a further part of the held copies, so the
+    /// next one has less to do: repeat it at once. An attempt that advances nothing is refused otherwise.
+    EraseAdvanced,
     /// The writer's unflushed log bytes are at its flush threshold: it flushes before it admits more.
     FlushPressure,
     /// The log refused an append because the database's log quota is full.
@@ -619,6 +622,7 @@ impl Kind {
                 | ConflictKind::LayoutGenerationStale,
             ) => Retry::Never,
             Self::Busy(BusyKind::Overloaded(_)) => Retry::Now,
+            Self::Busy(BusyKind::EraseAdvanced) => Retry::Now,
             Self::Busy(
                 BusyKind::Busy
                 | BusyKind::ResourceExhausted
@@ -839,6 +843,7 @@ impl Kind {
             Self::Busy(BusyKind::ErasureBehind) => "rtdb.error/busy-erasure-behind",
             Self::Busy(BusyKind::EraseStagingHeld) => "rtdb.error/busy-erase-staging-held",
             Self::Busy(BusyKind::ErasureFenced) => "rtdb.error/busy-erasure-fenced",
+            Self::Busy(BusyKind::EraseAdvanced) => "rtdb.error/busy-erase-advanced",
             Self::Busy(BusyKind::FlushPressure) => "rtdb.error/busy-flush-pressure",
             Self::Busy(BusyKind::LogFull) => "rtdb.error/busy-log-full",
             Self::Busy(BusyKind::NeedReads) => "rtdb.error/busy-need-reads",
@@ -1501,6 +1506,9 @@ mod tests {
         let overloaded = Anomaly::overloaded(Overload::UnpublishedBytes, "full");
         assert_eq!((overloaded.overload(), overloaded.code.name), (Some(Overload::UnpublishedBytes), "rtdb/overloaded-unpublished-bytes"));
         assert_eq!(overloaded.retry(), Retry::Now);
+        let advanced = Kind::Busy(BusyKind::EraseAdvanced);
+        assert_eq!((advanced.retry(), advanced.effect()), (Retry::Now, OutcomeEffect::NotApplied), "the next attempt has less to do");
+        assert_eq!(Kind::Busy(BusyKind::ErasureFenced).retry(), Retry::Later, "a fence says nothing about progress");
         assert!(!Anomaly::from_code(Code::new("rtdb/overloaded-unpublished-bytes", Kind::Busy(BusyKind::Busy)), "").is_overloaded());
         let gone = Anomaly::gone("ended");
         assert!(gone.is_gone());

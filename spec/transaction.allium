@@ -1113,6 +1113,8 @@ invariant ALapsedTurnEndsExpiredWithNoEffect {
 -- No bound on a pending writer call, repeated client calls or retained receipts follows from this admission rule.
 -- Wall time advancing during the same wait does not charge it twice.
 -- UnitErasedSinceDecision requires re-planning, ErasureBehind leaves write backoff to the caller, and EraseStagingHeld is retried by reading receipt status.
+-- EraseAdvanced applied nothing of the erase, and says that the attempt stored a further part of the copies that a legal hold keeps, so the caller repeats the erase at once.
+-- No erase is refused so yet: the pages of held copies that will raise it are not built.
 -- A bound put resolves its points only in the selected arm and appends the carrier with any create-only live bindings in one decision.
 -- An existing carrier premise and its registration let the carrier owner decide the attachment from its own fold.
 -- A binding verdict records the binding point on the carrier share when installing positive fold state.

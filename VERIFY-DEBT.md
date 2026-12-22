@@ -4108,3 +4108,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes Verus `live_install` (and the new control) and `cargo test -p rtdb-fold-persisted live`. Not compiled.
 - verify(value): decimals with `i128` coefficients order through verified `rtdb_value::decimal_order::decimals` (spec `decimal_order`, Lean `Relational.decimalOrder`, `decimalOrder_rescale`, control `coefficients_misorder`); `order.rs` `compare_decimals` keeps only the big-integer fallback. Nothing was compiled or run.
   Owes `lake build RTDB.Query.Relational`, Verus `decimal_order` (3 controls), link `--area decimal_order` (2 controls), `cargo test -p rtdb-value` (`decimals_order_by_value_at_the_larger_scale`, order tests).
+- feat(value, wire, adapter-api, adapter-server, pgwire): `erase_advanced` (166) refuses an erase whose attempt stored a further part of its held copies. Nothing was compiled, generated, tested or run.
+  Owes the builds and tests of `rtdb-value`, `rtdb-wire`, `rtdb-adapter-api`, `rtdb-adapter-server` and `rtdb-pgwire`, and the regeneration of `tools/crate-graph/persisted-names.json`.
+  Open: nothing raises it yet. The pages of held copies will, in a later change.
