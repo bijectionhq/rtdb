@@ -404,8 +404,7 @@ theorem Seat.Owned.step {s : Seat} (inv : s.Owned) : ∀ ev, (s.step ev).Owned
     split
     · next h =>
       have se := inv.held e h
-      show Seat.Owned { s with held := fun x => x != e && s.held x,
-        serving := if fits && s.serving.isNone then some e else s.serving }
+      show Seat.Owned { s with held := fun x => x != e && s.held x, serving := if fits && s.serving.isNone then some e else s.serving }
       refine ⟨fun x hx => ?_, fun x hx => ?_⟩
       · dsimp only at hx
         split at hx
@@ -463,8 +462,7 @@ theorem Seat.Gone.step {epoch : Nat} {s : Seat} (gone : s.Gone epoch) : ∀ ev, 
         rintro rfl
         rw [gone.untaken] at h
         cases h
-      show Seat.Gone epoch { s with held := fun x => x != e && s.held x,
-        serving := if fits && s.serving.isNone then some e else s.serving }
+      show Seat.Gone epoch { s with held := fun x => x != e && s.held x, serving := if fits && s.serving.isNone then some e else s.serving }
       refine ⟨gone.spent, ?_, ?_⟩
       · show (if fits && s.serving.isNone then some e else s.serving) ≠ some epoch
         split

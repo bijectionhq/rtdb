@@ -191,7 +191,7 @@ theorem spent_forever {digest : Access → Nat} {w later : World} (steps : Steps
     (gone : w.spent db) : later.spent db := by
   induction steps with
   | refl => exact gone
-  | tail _ step ih => exact step_spent step (ih gone)
+  | tail _ step ih => exact step_spent step ih
 
 /-- **Fixed audience.** Whatever happens to a database after its first publication, a later record of its id is the
 birth it was published with: the same audience and the same statement. Otherwise the id is spent. -/
@@ -201,7 +201,7 @@ theorem fixed {digest : Access → Nat} {w later : World} (steps : Steps digest 
   induction steps with
   | refl => exact Or.inl held
   | tail _ step ih =>
-    rcases ih held with kept | gone
+    rcases ih with kept | gone
     · exact step_keeps step kept published
     · exact Or.inr (step_spent step gone)
 
@@ -260,7 +260,7 @@ theorem steps_sound {digest : Access → Nat} {w : World} (steps : Steps digest 
     subst origin
     intro db born held
     cases held
-  | tail _ step ih => exact step_sound step (ih origin)
+  | tail _ step ih => exact step_sound step ih
 
 /-- **The birth signs the audience.** Whatever was done in a Cell, the audience stored for a published database has the
 digest that the database's birth signed. -/

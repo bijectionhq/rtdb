@@ -286,8 +286,8 @@ theorem outranks_iff_later (a b : NativeOrdinal) (x y : Key) (s t : Int) (op nex
     have small := i.isLt
     cases b with
     | commit j =>
-      simp only [Outranks, NativeOrdinal.rank, NativeOrdinal.event, Event.time, Event.ordinal]
-      omega
+      simp only [Outranks, NativeOrdinal.rank, NativeOrdinal.event, Event.time, Event.ordinal,
+        Nat.lt_irrefl, false_or, true_and]
     | operation ty j =>
       have low := ty.property.1
       simp only [Outranks, NativeOrdinal.rank, NativeOrdinal.event, positionedEvent, Event.time, Event.ordinal]
