@@ -1519,7 +1519,11 @@ For a fixed alphabet of n token values, `bit_capacity` proves that exactly n bit
 This counts information across every legal subset and allows arbitrary decoding work.
 When the decoder also knows the prefix length k, `known_count` gives exactly n choose k distinguishable classes.
 The prior set marks k positions in the fixed alphabet.
-The [checkpoint interleaving](RTDB/Recovery/RegisterPlacement.lean) code ranks those positions by the same gap counts as an interleaving of k registers with n - k others.
+[Subset.ranking](RTDB/Core/Subset.lean) gives both code directions for any nonempty family of admissible cardinalities.
+At each position the absent and present branches get consecutive intervals, including a zero-width interval when no legal completion uses that branch.
+`capacity` transports this ranking to all allowed token histories without assuming a chosen inverse.
+`Charges.subset_count` gives the same binomial count as an interleaving of k registers with n - k others.
+These are finite code sizes, with unconstrained arithmetic and decoder work.
 `unbounded` shows why a count alone cannot cover even one prior token if the alphabet itself is unbounded.
 A production provider may impose its own limit on token length and allowed characters.
 

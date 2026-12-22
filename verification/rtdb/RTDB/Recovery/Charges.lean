@@ -1,4 +1,4 @@
-import RTDB.Core.Encoding
+import RTDB.Core.Subset
 import RTDB.Recovery.Tail
 
 set_option autoImplicit false
@@ -246,6 +246,35 @@ theorem states_positive (n b : Nat) : 0 < states n b := by
     cases b with
     | zero => simp [states]
     | succ b => rw [states]; exact Nat.add_pos_left (ih _) _
+
+open Core.Encoding.Subset in
+/-- Selecting k distinct positions from n slots is the same binomial
+coefficient as distributing k units among n-k retained positions with
+a residual. The left side now has a constructive subset decoder. -/
+theorem subset_count (n k : Nat) :
+    Core.Encoding.Subset.count n (Core.Encoding.Subset.hasSize k) =
+      if k ≤ n then states (n - k) k else 0 := by
+  induction n generalizing k with
+  | zero =>
+    cases k <;> simp [count, hasSize, states, -Nat.right_eq_add, -Nat.add_eq_right]
+  | succ n ih =>
+    rw [count]
+    cases k with
+    | zero =>
+      have shift : more (hasSize 0) = fun _ => false := by funext i; simp [more, hasSize]
+      rw [shift, empty, ih]
+      cases n <;> simp [states, -Nat.right_eq_add, -Nat.add_eq_right]
+    | succ k =>
+      have shift : more (hasSize (k + 1)) = hasSize k := by funext i; simp [more, hasSize]
+      rw [shift, ih, ih]
+      by_cases le : k < n
+      · rw [ite_eq_left (show k + 1 ≤ n from le), ite_eq_left (by omega), ite_eq_left (by omega)]
+        rw [show (n + 1 - (k + 1)) = (n - (k + 1)) + 1 by omega, states]
+        rw [show n - (k + 1) + 1 = n - k by omega]
+      · by_cases eq : k = n
+        · subst k
+          simp [states, -Nat.right_eq_add, -Nat.add_eq_right]
+        · rw [ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_right (by omega)]
 
 /-- Zero at the front selects the first block. A positive charge selects
 the second block, paying one unit before encoding the rest. -/
