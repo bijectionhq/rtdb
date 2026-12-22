@@ -4678,3 +4678,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   By reading only: that `next_range` keeps the last lower and the first upper cut, that `successor` cuts after every entry of a value, and that no lower cut means a start past the nulls.
 - fix(session): a handle inserted while a registry closes keeps its count. `Registry::close` emptied the entries and set the count of live ones to zero in two steps. Nothing was compiled or run.
   Owes `cargo test -p rtdb-session --lib node_runtime::registry` (new: `a_handle_inserted_while_the_registry_closes_keeps_its_count`, which races two threads and so can miss the fault it looks for).
+- fix(flight-sql): no call begins after the Flight SQL service reported that it stopped. Logkeeper's `DrainGate` admits and counts a call in one step, and the driver closes the handles again once the calls have drained. Nothing was compiled or run.
+  Owes `cargo test -p rtdb-flight-sql --lib` (new: `a_closed_service_lets_no_call_in_and_waits_for_those_inside`, `an_open_service_without_calls_has_not_drained`), `cargo clippy -p rtdb-flight-sql --all-targets`, and the Flight tests of `rtdb-host`, which read `ServerStatus`.
+  Not covered: no test holds a login open across a shutdown of the whole service, and none opens a session between the two closes.

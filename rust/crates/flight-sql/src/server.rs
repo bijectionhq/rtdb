@@ -71,11 +71,10 @@ impl ServerDriver {
             }
         }
         self.service.close();
-        let mut status = self.service.0.status.subscribe();
-        while status.borrow_and_update().active_calls != 0 {
-            if status.changed().await.is_err() { break; }
-        }
-        self.service.0.status.send_modify(|status| status.stopped = true);
+        self.service.0.calls.drained().await;
+        // A call that was inside at the first close can have opened a session after it.
+        self.service.close();
+        self.service.0.calls.report_stopped();
         Ok(())
     }
 }

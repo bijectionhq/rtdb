@@ -27,7 +27,9 @@ The caller owns `run`, requests shutdown, and joins the driver before closing th
 Dropping a running driver future does not satisfy that join obligation.
 
 The Active Object is the service driver, which sweeps idle sessions, transactions and prepared statements until the service is shut down.
-It then closes the service and waits for the admitted-call monitor to reach zero before reporting the service stopped.
+It then closes the service, waits for the admitted calls to end, closes the handles that those calls opened meanwhile, and reports the service stopped.
+Logkeeper's `DrainGate` admits and counts a call in one step.
+A call whose login ends after the service closed is refused as cancelled, so no call begins after the service reported that it stopped.
 The gRPC listener's driver serves the connections and stops them when the listener shuts down.
 
 Service methods and response streams are passive caller-owned work.

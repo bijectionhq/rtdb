@@ -1,5 +1,5 @@
 use rtdb_session::node_runtime::registry::{Leased, Lookup, Registry, lease_duration};
-use std::{pin::Pin, sync::Arc};
+use std::{pin::Pin, sync::{Arc, Mutex}};
 use arrow_flight::{self as flight, flight_service_server::FlightService, sql::{Any, Command, ProstMessageExt, TicketStatementQuery}};
 use bytes::Bytes;
 use futures::Stream;
@@ -8,7 +8,7 @@ use rtdb_auth::Authenticator;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_session::{host::SessionHost, node_runtime::Node};
 use rtdb_auth::{AnswerRelease, Right};
-use logkeeper_contract::effects::WallClock;
+use logkeeper_contract::{DrainGate, GateEntry, effects::WallClock};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
 use tokio_util::sync::CancellationToken;
 use tonic::{Request, Response, Status, Streaming};
@@ -59,7 +59,42 @@ pub(crate) struct Inner {
     lease_shares: Arc<ActorShares>,
     analytical_memory: Option<Arc<MemoryBudget>>,
     analytical_router: Arc<dyn AnalyticalEndpointRouter>,
-    pub status: watch::Sender<ServerStatus>,
+    pub(crate) calls: Calls,
+}
+
+/// The calls that the service let in, and the status that reports them. One step of the gate looks whether the service
+/// still takes calls and counts the call, so a call that was logging in while the service stopped is waited for or
+/// refused, and none begins after the service reported that it stopped.
+pub(crate) struct Calls { gate: Mutex<DrainGate>, status: watch::Sender<ServerStatus> }
+impl Calls {
+    fn new(status: watch::Sender<ServerStatus>) -> Self { Self { gate: Mutex::new(DrainGate::new()), status } }
+    /// `None` once the service closes.
+    fn enter(&self) -> Option<GateEntry> {
+        let mut gate = self.gate.lock().expect("call gate lock");
+        let entry = gate.admit()?;
+        self.report(&gate);
+        Some(entry)
+    }
+    fn leave(&self, entry: GateEntry) {
+        let mut gate = self.gate.lock().expect("call gate lock");
+        gate.leave(entry);
+        self.report(&gate);
+    }
+    fn close(&self) { self.gate.lock().expect("call gate lock").close(); }
+    /// Reports the count under the gate's lock, so that the reports keep the order of the changes.
+    fn report(&self, gate: &DrainGate) {
+        self.status.send_modify(|status| status.active_calls = usize::try_from(gate.inside()).unwrap_or(usize::MAX));
+    }
+    /// Waits until the closed service has no call left.
+    pub(crate) async fn drained(&self) {
+        let mut status = self.status.subscribe();
+        loop {
+            status.mark_unchanged();
+            if self.gate.lock().expect("call gate lock").drained() { return; }
+            status.changed().await.expect("the calls hold the status sender");
+        }
+    }
+    pub(crate) fn report_stopped(&self) { self.status.send_modify(|status| status.stopped = true); }
 }
 
 /// One leased handle's place among the service's leases and in its caller's share of them.
@@ -92,11 +127,20 @@ pub(crate) struct Call {
     routed_delivery: bool,
 }
 
-struct Admission { service: Service, permit: Option<OwnedSemaphorePermit> }
+struct Admission { service: Service, entry: Option<GateEntry>, permit: Option<OwnedSemaphorePermit> }
 impl Admission {
-    fn new(service: Service, permit: Option<OwnedSemaphorePermit>) -> Self { service.0.status.send_modify(|status| status.active_calls += 1); Self { service, permit } }
+    fn new(service: Service, permit: OwnedSemaphorePermit) -> Result<Self, Status> {
+        let entry = service.0.calls.enter().ok_or_else(cancelled)?;
+        Ok(Self { service, entry: Some(entry), permit: Some(permit) })
+    }
 }
-impl Drop for Admission { fn drop(&mut self) { self.permit.take(); self.service.0.status.send_modify(|status| status.active_calls -= 1); self.service.publish(); } }
+impl Drop for Admission {
+    fn drop(&mut self) {
+        self.permit.take();
+        if let Some(entry) = self.entry.take() { self.service.0.calls.leave(entry); }
+        self.service.publish();
+    }
+}
 struct AcquiredSession { service: Service, session: Arc<FlightClientSession> }
 impl Drop for AcquiredSession { fn drop(&mut self) { self.service.0.sessions.release(&self.session.id); self.service.publish(); } }
 impl Drop for Call {
@@ -186,7 +230,7 @@ impl Service {
         let call_shares = actor_shares(transport.maximum_concurrent_calls, &auth, chains.is_some());
         let lease_shares = actor_shares(transport.maximum_leases, &auth, chains.is_some());
         Ok(Self(Arc::new(Inner {
-            sessions: Registry::new(clock.clone(), memory.clone(), Arc::clone(&monotonic)), transactions: Registry::new(clock.clone(), memory.clone(), Arc::clone(&monotonic)), prepared: Registry::new(clock, memory, monotonic), auth: Authentication::new(auth, keyring), permits: Arc::new(Semaphore::new(transport.maximum_concurrent_calls)), logins: login::LoginPlaces::new(transport.maximum_concurrent_calls), shares: call_shares, leases: Arc::new(Semaphore::new(transport.maximum_leases)), lease_shares, analytical_memory, analytical_router, node, transport, forwarded_peer, chains, cancellation, status })))
+            sessions: Registry::new(clock.clone(), memory.clone(), Arc::clone(&monotonic)), transactions: Registry::new(clock.clone(), memory.clone(), Arc::clone(&monotonic)), prepared: Registry::new(clock, memory, monotonic), auth: Authentication::new(auth, keyring), permits: Arc::new(Semaphore::new(transport.maximum_concurrent_calls)), logins: login::LoginPlaces::new(transport.maximum_concurrent_calls), shares: call_shares, leases: Arc::new(Semaphore::new(transport.maximum_leases)), lease_shares, analytical_memory, analytical_router, node, transport, forwarded_peer, chains, cancellation, calls: Calls::new(status) })))
     }
     pub(crate) fn check_attachment(&self, call: &Call, database: &Arc<rtdb_session::node_runtime::Database>) -> Result<(), Status> {
         rtdb_session::check_attachment(&call.session.caller.principal, database, &self.0.node, &call.cancellation)
@@ -258,14 +302,17 @@ impl Service {
         let transactions = self.0.transactions.live();
         futures::future::join_all(transactions.iter().map(|transaction| transaction.connection.judge_held_read())).await;
     }
+    /// Lets no further call in, cancels those inside and closes the handles. A call that is inside can still open a
+    /// session, so the driver closes again once the calls have drained.
     pub fn close(&self) {
+        self.0.calls.close();
         self.0.cancellation.cancel();
         self.0.prepared.close(); self.0.transactions.close(); self.0.sessions.close();
         self.publish();
     }
     pub fn publish(&self) {
         let counts = (self.0.sessions.len(), self.0.transactions.len(), self.0.prepared.len());
-        self.0.status.send_if_modified(|status| {
+        self.0.calls.status.send_if_modified(|status| {
             let changed = (status.sessions, status.transactions, status.prepared_statements) != counts;
             (status.sessions, status.transactions, status.prepared_statements) = counts;
             changed
@@ -298,7 +345,7 @@ impl Service {
             let share = self.0.shares.take(principal.receipt_namespace().into_bytes())
                 .ok_or_else(|| Status::resource_exhausted("The caller's share of the concurrent Flight calls is in use"))?;
             let permit = Arc::clone(&self.0.permits).try_acquire_owned().map_err(|_| full())?;
-            let admission = Arc::new(Admission::new(self.clone(), Some(permit)));
+            let admission = Arc::new(Admission::new(self.clone(), permit)?);
             Ok::<_, Status>((share, admission, memory.reserve(call_bytes).map_err(status)?))
         };
         let requested_database = request.metadata().get("x-rtdb-database").map(|value| value.to_str().map_err(arrow)).transpose()?;
@@ -663,10 +710,41 @@ pub(crate) fn query_ticket(ticket: Bytes, memory: &Arc<MemoryBudget>) -> Result<
 
 #[cfg(test)]
 mod tests {
-    use super::{Any, MemoryBudget, TicketStatementQuery, query_ticket, wire};
+    use super::{Any, Calls, MemoryBudget, ServerStatus, TicketStatementQuery, query_ticket, wire};
     use arrow_flight::sql::ProstMessageExt;
     use bytes::Bytes;
+    use futures::FutureExt;
     use prost::Message;
+    use tokio::sync::watch;
+
+    /// A call that logged in while the service stopped was once counted after the service had reported that it stopped.
+    #[test]
+    fn a_closed_service_lets_no_call_in_and_waits_for_those_inside() {
+        let (sender, status) = watch::channel(ServerStatus::default());
+        let calls = Calls::new(sender);
+        let first = calls.enter().expect("an open service");
+        let second = calls.enter().expect("an open service");
+        assert_eq!(status.borrow().active_calls, 2);
+        calls.close();
+        assert!(calls.enter().is_none());
+        calls.leave(first);
+        assert_eq!(status.borrow().active_calls, 1);
+        let mut drained = Box::pin(calls.drained());
+        assert!(drained.as_mut().now_or_never().is_none());
+        calls.leave(second);
+        assert!(drained.as_mut().now_or_never().is_some());
+        assert!(calls.enter().is_none());
+        assert_eq!(status.borrow().active_calls, 0);
+    }
+
+    #[test]
+    fn an_open_service_without_calls_has_not_drained() {
+        let (sender, _status) = watch::channel(ServerStatus::default());
+        let calls = Calls::new(sender);
+        assert!(calls.drained().now_or_never().is_none());
+        calls.close();
+        assert!(calls.drained().now_or_never().is_some());
+    }
 
     #[test]
     fn query_ticket_writes_the_protobuf_envelope_under_its_final_size_budget() {
