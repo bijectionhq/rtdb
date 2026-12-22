@@ -1,0 +1,73 @@
+{
+  "summary": "The decision a frame header commits. The writer's header names exactly the commitment of the decision its body records, and an opening accepts no other header, so no header names a decision the record does not hold and no restore or idle evidence passes for a decision.",
+  "caller_sources": [
+    "rust/crates/history/src/frame_header.rs",
+    "rust/crates/log/src/segment_log.rs",
+    "rust/crates/tx/src/log_entry.rs",
+    "rust/crates/adapter-api/src/evidence/certificate.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::commitment::decision": "rust/crates/history/src/frame_header/commitment.rs",
+    "proof::commitment::names_decision": "rust/crates/history/src/frame_header/commitment.rs",
+    "proof::commitment::of_decision": "rust/crates/history/src/frame_header/commitment.rs",
+    "proof::laws::opened_names_recorded": "verification/verus/header_commitment/laws.rs",
+    "proof::laws::written_opens": "verification/verus/header_commitment/laws.rs",
+    "proof::laws::foreign_is_refused": "verification/verus/header_commitment/laws.rs"
+  },
+  "controls": {
+    "evidence_passes_for_no_decision": {
+      "defect": "A frame that records no decision opens under a header that commits something.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/commitment.rs",
+          "find": "(None, None) => true,",
+          "replace": "(_, None) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/commitment.rs",
+          "function": "names_decision",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "decision_goes_unnamed": {
+      "defect": "The writer signs a typed decision without naming it, so no reply can prove it.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/commitment.rs",
+          "find": "Some(digest) => Some(Commitment::Decision(digest)),",
+          "replace": "Some(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/commitment.rs",
+          "function": "of_decision",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "restore_reads_as_decision": {
+      "defect": "A reader takes a restore's digest for a decision.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/commitment.rs",
+          "find": "Some(Commitment::Decision(digest)) => Some(*digest),",
+          "replace": "Some(Commitment::Decision(digest) | Commitment::Restore(digest)) => Some(*digest),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/commitment.rs",
+          "function": "decision",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

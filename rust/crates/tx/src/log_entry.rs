@@ -5,7 +5,7 @@ use rtdb_value::coord::{Cut as Basis, HOME_OWNER};
 use rtdb_format::log_record::{AlignedRecordFacts, Record as Operation, RecordFacts, RecordProjection, ContinuingRecord as Record, record_projection, reservation::ReservationRecord, TransactionPayloadRef};
 use {rtdb_value::coord::WriterEpoch, rtdb_log::segment_log::{SegmentLog, Entry, CapturedFrame, PreparedFrame, commitment::StoredFrame}};
 use logkeeper_contract::Lsn;
-use rtdb_history::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameStream, HeaderInput};
+use rtdb_history::frame_header::{ContinuingTime, FrameCoordinates, FrameHeader, FrameStream, HeaderInput, commitment::names_decision};
 use rtdb_value::schema::Schema;
 use rtdb_history::{Entry as HistoryEntry, lineage::{Birth, ForkCatalog, ForkFilterOpening, ForkGenesis}};
 use crate::{record_effect::{Effect, written_units}, transact::{EntryBatch, TransactionRecord}};
@@ -371,11 +371,6 @@ pub(crate) fn sections_facts(
     Ok((ContinuingTime::Untimed, None))
 }
 
-/// Whether the header's commitment is exactly the recorded decision's, and absent without one.
-fn commits_decision(header: &ContinuingHeader, decision: Option<[u8; 32]>) -> bool {
-    header.decision_digest() == decision && (decision.is_some() || header.commitment.is_none())
-}
-
 pub fn payload_body(plain: &[u8], header: &FrameHeader, at: Lsn) -> Result<(WriterEpoch, OpenedBody)> {
     let framed = rtdb_log::segment_log::unframe_frame_payload(plain, header)?;
     let body = decode_body(&framed.record, header, at)?;
@@ -518,12 +513,12 @@ pub fn agrees_with_header(
             if let Some(fields) = restored_control_fields(Lsn(at), next.coordinates, sections)? {
                 return Ok(next.restore_digest() == Some(restore_digest(&fields)?));
             }
-            Ok(commits_decision(next, decision))
+            Ok(names_decision(&next.commitment, decision))
         }
         (OpenedBody::Reservation(_, sections), FrameHeader::Continuing(next)) => {
             let basis = Basis::new(database.into_bytes(), next.coordinates.version(Lsn(at))?.0);
             let (time, decision) = sections_facts(sections, &AlignedRecordFacts, basis)?;
-            Ok(next.time == time && commits_decision(next, decision))
+            Ok(next.time == time && names_decision(&next.commitment, decision))
         }
         _ => Ok(false),
     }

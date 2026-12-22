@@ -2338,3 +2338,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   Nothing was compiled, proved or run. Owes `cargo test --locked -p rtdb-erasure`, `cargo test --locked -p rtdb-writer --test erasure_suite`, `lake build RTDB.Erase.Answers RTDB.Erase.ForkScope`,
   and the `answer-guard` and `page-successors` shell gates with their mutants (patterns matched by eye only).
   No test drives either race: an answer held for a lost predecessor with no image, and a fork born between a pass's two scope reads.
+- verify(history): a frame header names exactly the recorded decision, by one verified rule for the writer and every opening.
+  Nothing was compiled, proved or run. Owes `cargo test --locked -p rtdb-history -p rtdb-log -p rtdb-tx`, `run_area.py header_commitment` with its 3 controls,
+  `lake build RTDB.System.Compose.SignedLog`, and the shell gate `frame-commitment` with its mutants in `shell_tests/history.py`.

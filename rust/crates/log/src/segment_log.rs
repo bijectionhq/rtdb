@@ -1218,7 +1218,7 @@ impl SegmentLog {
             }
             HeaderInput::Continuing { time, decision } => {
                 let encode = |digest| Ok(FrameHeader::Continuing(ContinuingHeader { segment, idle_rounds: Vec::new(),
-                    time, coordinates, digest, commitment: decision.map(HeaderCommitment::Decision),
+                    time, coordinates, digest, commitment: rtdb_history::frame_header::commitment::of_decision(decision),
                 }));
                 protection.seal(lsn, address, SealHeader::Continuing(&encode), plain.bytes()).await?
             }

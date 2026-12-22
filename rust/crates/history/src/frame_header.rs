@@ -319,16 +319,10 @@ pub struct IdleEvidence {
     pub tail: BTreeMap<SegmentId, SegmentHeader>,
 }
 
+pub mod commitment;
+
 /// Additional evidence carried by a continuing frame's public commitment.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum HeaderCommitment {
-    /// `HEADER_RESTORE`: a `Restored` marker's control fields, opened through [`RestoredRecordOpening`]. Untimed only.
-    Restore([u8; 32]),
-    /// The widening floor and membership headers for earlier segments whose rounds the idle Beacon folds.
-    IdleTail(IdleEvidence),
-    /// `HEADER_DECISION`: the salted commitment to the outcome a typed decision recorded at this frame's cut. Committed only.
-    Decision([u8; 32]),
-}
+pub type HeaderCommitment = commitment::Commitment<IdleEvidence>;
 
 impl HeaderCommitment {
     pub fn idle_tail(tail: BTreeMap<SegmentId, SegmentHeader>) -> Option<Self> {
@@ -358,10 +352,7 @@ impl ContinuingHeader {
 
     /// The decision commitment, where the frame records a typed decision.
     pub fn decision_digest(&self) -> Option<[u8; 32]> {
-        match &self.commitment {
-            Some(HeaderCommitment::Decision(digest)) => Some(*digest),
-            Some(HeaderCommitment::IdleTail(_) | HeaderCommitment::Restore(_)) | None => None,
-        }
+        commitment::decision(&self.commitment)
     }
 
     pub fn idle_only_commitment(&self) -> bool {
