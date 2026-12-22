@@ -553,11 +553,6 @@ impl LiveRelation {
     pub fn last_started(&self, row: u32) -> Option<(usize, u32)> {
         relation::locate(&self.starts, row)
     }
-    /// Puts `batch` after every row of the relation. `start` is the number of rows before it. `pack` joins small
-    /// neighbours. No edit moves, drops or repeats a row ([`relation`]).
-    pub fn push(&mut self, start: u32, batch: Arc<IndexBatch>, pack: bool) {
-        relation::add_group(&mut self.batches, &mut self.starts, &[(start, batch)], pack, packing());
-    }
     /// Puts the batches of `writes` after the `count` rows of the relation, as [`relation::append`] says.
     pub(super) fn append<W>(
         &mut self, count: u32, writes: &[W], batch: impl Fn(&W) -> Option<(usize, Arc<IndexBatch>)>, pack: bool,

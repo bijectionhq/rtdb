@@ -30,10 +30,6 @@ impl BinaryKeys {
             || *table == rtdb_fold_core::temporal::time_map::receipts_table()).then(Self::default)
     }
 
-    pub(super) fn append(&mut self, batch: &IndexBatch) -> Result<bool> {
-        self.append_batches(std::slice::from_ref(&batch))
-    }
-
     pub(super) fn append_batches(&mut self, batches: &[&IndexBatch]) -> Result<bool> {
         for run in batches.chunk_by(|a, b| {
             Arc::ptr_eq(a.arrow_reservation().budget(), b.arrow_reservation().budget())
@@ -309,7 +305,7 @@ impl LiveTable {
         Ok(self.relation.get(chunk as usize).ok_or_else(|| invalid("Live table chunk is absent"))?.0.checked_add(offset))
     }
     pub fn append(&self, write: &TableWrite, system_time: Timestamp) -> Result<Self> {
-        self.append_with_layout(write, system_time, false)
+        self.append_group(&[(write, system_time)], false)
     }
 
     /// This table with every non-erase version `erased` hides replaced by a payload-free erase of the same iid at the
@@ -390,27 +386,9 @@ impl LiveTable {
         Ok(Some((rebuilt, tombstones)))
     }
 
-    pub(super) fn append_with_layout(&self, write: &TableWrite, system_time: Timestamp, pack: bool) -> Result<Self> {
-        let mut next = self.with_appended_schema(&write.column_types, system_time)?;
-        if !write.declared_columns.is_empty() {
-            rtdb_format::relation_types::add_declarations(Arc::make_mut(&mut next.declared_columns), &write.declared_columns);
-        }
-        if let Some(batch) = &write.batch {
-            self.validate_append(std::iter::once(batch.as_ref()), system_time)?;
-            next.append_relation_batch(Arc::clone(batch), pack)?;
-        }
-        Ok(next)
-    }
-
     /// Appends a contiguous group of writes to this table in one clone, one bulk trie insertion,
     /// one binary-key reservation, and one coalesced relation push.
     pub(crate) fn append_group(&self, writes: &[(&TableWrite, Timestamp)], pack: bool) -> Result<Self> {
-        let Some(&(first_write, first_time)) = writes.first() else {
-            return Ok(self.clone());
-        };
-        if writes.len() == 1 {
-            return self.append_with_layout(first_write, first_time, pack);
-        }
         let mut prev_time = self.last_system_time;
         let mut column_types = Arc::clone(&self.column_types);
         let mut declared_columns = Arc::clone(&self.declared_columns);
@@ -441,24 +419,7 @@ impl LiveTable {
             last_system_time: prev_time,
             located: LocatedLeaves::default(),
         };
-        let first_new_row = next.row_count;
-        let (incoming, end) = next.relation.append(first_new_row, writes, |(write, _)| {
-            write.batch.as_ref().map(|batch| (batch.len(), Arc::clone(batch)))
-        }, pack).ok_or_else(|| invalid("Live table exceeds u32 row address space"))?;
-        let batch_refs: Vec<&IndexBatch> = incoming.iter().map(|(_, batch)| batch.as_ref()).collect();
-        let total_added = end - first_new_row;
-        if total_added == 0 {
-            return Ok(next);
-        }
-        if let Some(keys) = &mut next.binary_keys && !keys.append_batches(&batch_refs)? {
-            next.binary_keys = None;
-        }
-        next.row_count = end;
-        let flat_chunks: Vec<(u32, &[EventHeader])> = next.relation.iter()
-            .map(|(start, batch)| (*start, batch.headers()))
-            .collect();
-        next.trie = next.trie.add_range(&FlatIids(&flat_chunks), first_new_row, total_added)?;
-        next.lineage.append(next.row_count);
+        next.append_batches(writes, |(write, _)| write.batch.as_ref().map(|batch| (batch.len(), Arc::clone(batch))), pack)?;
         Ok(next)
     }
 
@@ -469,9 +430,8 @@ impl LiveTable {
         if !newer.declared_columns.is_empty() {
             rtdb_format::relation_types::add_declarations(Arc::make_mut(&mut next.declared_columns), &newer.declared_columns);
         }
-        for (_, batch) in newer.relation.iter() {
-            next.append_relation_batch(Arc::clone(batch), false)?;
-        }
+        let batches: Vec<_> = newer.relation.iter().map(|(_, batch)| batch).collect();
+        next.append_batches(&batches, |batch| Some((batch.len(), Arc::clone(batch))), false)?;
         Ok(next)
     }
 
@@ -505,19 +465,28 @@ impl LiveTable {
         Ok(())
     }
 
-    pub(super) fn append_relation_batch(&mut self, batch: Arc<IndexBatch>, pack: bool) -> Result<()> {
-        let count = u32::try_from(batch.len()).map_err(invalid)?;
-        if count == 0 { return Ok(()); }
-        let first_new_row = self.row_count;
-        let row_count = first_new_row.checked_add(count).ok_or_else(|| invalid("Live table exceeds u32 row address space"))?;
-        let trie = self.trie.add_range(&AppendIids { table: self, batch: &batch }, first_new_row, count)?;
-        if let Some(keys) = &mut self.binary_keys && !keys.append(&batch)? {
+    /// Puts the batches of `writes` after every row of this table, as [`crate::live::relation::append`] says, and names
+    /// exactly the new addresses to the trie, the binary keys and the lineage. It is the one edit of a table's rows. An
+    /// error leaves `self` unfit for use, so every caller edits a copy and drops it.
+    fn append_batches<W>(
+        &mut self, writes: &[W], batch: impl Fn(&W) -> Option<(usize, Arc<IndexBatch>)>, pack: bool,
+    ) -> Result<()> {
+        let first = self.row_count;
+        let (incoming, end) = self.relation.append(first, writes, batch, pack)
+            .ok_or_else(|| invalid("Live table exceeds u32 row address space"))?;
+        if end == first { return Ok(()); }
+        self.row_count = end;
+        self.trie = if let [(_, batch)] = incoming.as_slice() {
+            self.trie.add_range(&AppendIids { table: self, first, batch }, first, end - first)?
+        } else {
+            let chunks: Vec<(u32, &[EventHeader])> = self.relation.iter().map(|(start, batch)| (*start, batch.headers())).collect();
+            self.trie.add_range(&FlatIids(&chunks), first, end - first)?
+        };
+        let batches: Vec<&IndexBatch> = incoming.iter().map(|(_, batch)| batch.as_ref()).collect();
+        if let Some(keys) = &mut self.binary_keys && !keys.append_batches(&batches)? {
             self.binary_keys = None;
         }
-        self.relation.push(first_new_row, batch, pack);
-        self.row_count = row_count;
-        self.trie = trie;
-        self.lineage.append(self.row_count);
+        self.lineage.append(end);
         Ok(())
     }
     pub fn ordered_events(&self) -> Result<Vec<EventRow<RowSource>>> {
@@ -613,14 +582,16 @@ impl IidReader for LiveTable {
     fn iid(&self, row: u32) -> Result<Iid> { self.header(row).map(|header| header.iid) }
 }
 
-pub(super) struct AppendIids<'a> {
-    pub(super) table: &'a LiveTable,
-    pub(super) batch: &'a IndexBatch,
+/// The IIDs of a table whose rows from `first` on are those of `batch`, read there without a search.
+struct AppendIids<'a> {
+    table: &'a LiveTable,
+    first: u32,
+    batch: &'a IndexBatch,
 }
 
 impl IidReader for AppendIids<'_> {
     fn iid(&self, row: u32) -> Result<Iid> {
-        if let Some(offset) = row.checked_sub(self.table.row_count) {
+        if let Some(offset) = row.checked_sub(self.first) {
             return self.batch.header(offset as usize).map(|header| header.iid);
         }
         self.table.iid(row)

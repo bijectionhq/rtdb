@@ -1,7 +1,7 @@
 //! The rows of a live table as a sequence of batches: every row has one address, its place in that sequence, and neither
 //! an append nor the joining of small batches moves, drops or repeats one.
 //!
-//! [`append`] and [`add_group`] under it are the only edits of a `LiveRelation`. It works on two stacks, the batches with their first addresses
+//! [`append`] is the only edit of a `LiveRelation`, and [`add_group`] does its work. It works on two stacks, the batches with their first addresses
 //! and those addresses alone, which a lookup searches. Production gives a persistent vector for the one and a shared
 //! vector for the other, and [`Stack`] is what is asked of them.
 //!
