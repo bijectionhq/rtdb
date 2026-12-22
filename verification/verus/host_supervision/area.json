@@ -1,0 +1,52 @@
+{
+  "summary": "The supervisor of a process: it never serves again once it stops, it stops for the first cause that it heard and only after all its components, and only an ended drain makes a drained process. `rank` and `posture` have no contract here: what a state does and hears is checked over the exported states in `verification/tla/Supervision`.",
+  "caller_sources": [
+    "rust/crates/host/src/driver.rs",
+    "rust/crates/effects/src/actor.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::supervision::Supervising::turn": "rust/crates/host/src/driver/supervision.rs",
+    "proof::laws::a_stopped_process_stays_stopped": "verification/verus/host_supervision/laws.rs"
+  },
+  "controls": {
+    "a_kill_drains": {
+      "defect": "A process that is told to stop at once drains first.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/driver/supervision.rs",
+          "find": "HostEvent::Stop(cause)) => Self::Stopping(cause),",
+          "replace": "HostEvent::Stop(cause)) => Self::Draining,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/driver/supervision.rs",
+          "function": "turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_stop_forgets_its_cause": {
+      "defect": "A process that failed reports that it drained.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/driver/supervision.rs",
+          "find": "(Self::Stopping(cause), HostEvent::AllStopped) => Self::Stopped(cause),",
+          "replace": "(Self::Stopping(cause), HostEvent::AllStopped) => Self::Stopped(Cause::Drained),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/driver/supervision.rs",
+          "function": "turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

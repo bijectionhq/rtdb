@@ -123,7 +123,7 @@
       ],
       "require": {
         "no component starts before the process entered its pool": "pub\\(crate\\) fn spawn\\([\\s\\S]*?\\(\\) = stopped\\.cancelled\\(\\) => return Ok\\(\\(\\)\\),\\s*\\(\\) = entered\\.cancelled\\(\\) => \\{\\}\\s*\\}\\s*component\\.await",
-        "only an entry, or a process that enters no pool, lets the components start": "if entry\\.await\\? \\{ entered\\.cancel\\(\\); \\}[\\s\\S]*?if !self\\.enters \\{ self\\.entered\\.cancel\\(\\); \\}[\\s\\S]*?if !serving && entered\\.is_cancelled\\(\\)"
+        "only an entry, or a process that enters no pool, lets the components start": "(?s)if\\s+entry\\.await\\?\\s+\\{\\s+entered\\.cancel\\(\\);\\s+\\}.*?if\\s+!self\\.enters\\s+\\{\\s+self\\.entered\\.cancel\\(\\);\\s+\\}.*?entered\\.cancelled\\(\\)\\.await;\\s+HostNews::Ready\\(ready\\.await\\)"
       }
     },
     {

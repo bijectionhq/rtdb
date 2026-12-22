@@ -1,0 +1,147 @@
+//! What a process's supervisor does next.
+//!
+//! It serves once its addresses are known, and stops for the first cause that reaches it. Only a requested shutdown drains
+//! first. Its components are then stopped and joined, and nothing changes the cause any more.
+//!
+//! `verification/verus/host_supervision` proves the step, and `verification/tla/Supervision` checks its liveness.
+
+#![allow(unexpected_cfgs)]
+
+use rtdb_effects::actor::exclusive::{ExclusiveCore, Posture};
+#[cfg(verus_keep_ghost)]
+use rtdb_effects::actor::exclusive::ExclusiveLaw;
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// What made the process stop.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) enum Cause {
+    Drained,
+    Killed,
+    Requested,
+    Failed,
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) enum Supervising {
+    Starting,
+    Serving,
+    Draining,
+    Stopping(Cause),
+    Stopped(Cause),
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) enum HostSource {
+    /// The addresses, once the process may serve.
+    Ready,
+    /// The process's handle.
+    Commands,
+    /// The process's own request to exit.
+    Exit,
+    Components,
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) enum HostEvent {
+    Ready,
+    Shutdown,
+    Stop(Cause),
+    /// A component ended as it may.
+    ComponentEnded,
+    DrainEnded,
+    AllStopped,
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) enum HostAct {
+    Drain,
+    StopComponents,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    impl Supervising {
+        pub open spec fn runs(self) -> bool { self is Starting || self is Serving }
+    }
+
+    impl ExclusiveLaw for Supervising {
+        /// Every state is one that the process can be in.
+        open spec fn holds(&self) -> bool { true }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Supervising {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            // The way of a process: it never serves again, and it stops once.
+            out is Starting ==> self is Starting,
+            out is Serving ==> self.runs(),
+            out is Draining ==> self.runs() && event is Shutdown || self is Draining,
+            // It has stopped only after all its components have, and for the cause that it stopped for.
+            self matches Supervising::Stopping(cause) ==> (event is AllStopped ==> out == Supervising::Stopped(cause)),
+            self is Stopping && !(event is AllStopped) || self is Stopped ==> out == self,
+            out is Stopped ==> self is Stopped || self is Stopping,
+            // Whatever ends the process does so from both states in which it runs.
+            event matches HostEvent::Stop(cause) ==> (self.runs() ==> out == Supervising::Stopping(cause)),
+            event is Shutdown && self.runs() ==> out is Draining,
+            // Only a drain that ended makes the process a drained one.
+            self is Draining && event is DrainEnded ==> out == Supervising::Stopping(Cause::Drained),
+    ))]
+    pub(super) fn turn(self, event: HostEvent) -> Self {
+        match (self, event) {
+            (Self::Starting, HostEvent::Ready) => Self::Serving,
+            (Self::Starting | Self::Serving, HostEvent::Shutdown) => Self::Draining,
+            (Self::Starting | Self::Serving, HostEvent::Stop(cause)) => Self::Stopping(cause),
+            (Self::Draining, HostEvent::DrainEnded) => Self::Stopping(Cause::Drained),
+            (Self::Stopping(cause), HostEvent::AllStopped) => Self::Stopped(cause),
+            (state, _) => state,
+        }
+    }
+
+    pub(super) fn cause(&self) -> Option<Cause> {
+        match self {
+            Self::Stopping(cause) | Self::Stopped(cause) => Some(*cause),
+            Self::Starting | Self::Serving | Self::Draining => None,
+        }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl ExclusiveCore for Supervising {
+    type Source = HostSource;
+    type Message = HostEvent;
+    type Act = HostAct;
+
+    fn step(self, message: HostEvent) -> Self {
+        self.turn(message)
+    }
+
+    fn posture(&self) -> Posture<HostAct> {
+        match self {
+            Self::Starting | Self::Serving => Posture::Resting,
+            Self::Draining => Posture::Acting(HostAct::Drain),
+            Self::Stopping(_) => Posture::Acting(HostAct::StopComponents),
+            Self::Stopped(_) => Posture::Ended,
+        }
+    }
+
+    fn rank(&self, source: HostSource) -> Option<u8> {
+        match (self, source) {
+            (Self::Starting, HostSource::Ready) => Some(0),
+            (Self::Starting | Self::Serving, HostSource::Commands) => Some(1),
+            (Self::Starting | Self::Serving, HostSource::Exit) => Some(2),
+            (Self::Starting | Self::Serving, HostSource::Components) => Some(3),
+            (_, _) => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

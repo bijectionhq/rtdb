@@ -1,4 +1,4 @@
-//! One process's supervision (Pass O §2, §3.1): the [`HostDriver`] Active Object owns the process's one select over its
+//! One process's supervision (Pass O §2, §3.1): the [`HostDriver`] Active Object owns the process's one choice among its
 //! component futures, its drain, its kill and the agent's exit request, and is the only writer of the
 //! [`HostLifecycle`] Monitor Object that health, the ready file, embedding and tests wait on.
 //! [`HostHandle`](crate::handle::HostHandle) is the passive side callers hold.
@@ -6,12 +6,16 @@
 use std::any::Any;
 use std::time::Duration;
 
-use futures::future::BoxFuture;
+use futures::{FutureExt, future::BoxFuture};
+use rtdb_effects::actor::{Desk, Sources, drive_exclusive};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
+use supervision::{Cause, HostAct, HostEvent, HostSource, Supervising};
+
+mod supervision;
 #[cfg(test)]
 mod tests;
 
@@ -218,59 +222,22 @@ impl HostDriver {
     }
 
     /// Runs the process to its end. `Err` when it failed to start or a component failed.
-    pub fn run(mut self) -> impl Future<Output = Result<()>> + Send {
+    pub fn run(self) -> impl Future<Output = Result<()>> + Send {
         async move {
             if !self.enters { self.entered.cancel(); }
-            let entered = self.entered.clone();
-            let mut ready = std::mem::replace(&mut self.ready, Box::pin(std::future::pending()));
-            let mut probe = None;
-            let mut serving = false;
-            let exit = loop {
-                tokio::select! {
-                    biased;
-                    addresses = &mut ready, if !serving && entered.is_cancelled() => match addresses {
-                        Ok(mut addresses) => {
-                            if let Some((handle, listener)) = self.probe.take() {
-                                addresses.probe = Some(handle.address().clone());
-                                self.spawn(listener.run());
-                                probe = Some(handle);
-                            }
-                            serving = true;
-                            self.status.send_replace(HostStatus::Serving(addresses));
-                        }
-                        Err(error) => break HostExit::Failed(error),
-                    },
-                    Some(command) = self.commands.recv() => break match command {
-                        Command::Shutdown => {
-                            if let Some(listener) = probe { listener.shutdown(); }
-                            self.status.send_replace(HostStatus::Draining);
-                            if entered.is_cancelled() && let Some(drain) = self.drain.take() {
-                                let _ = tokio::time::timeout(self.drain_within, drain).await;
-                            }
-                            HostExit::Drained
-                        }
-                        Command::Kill => HostExit::Killed,
-                    },
-                    () = self.exit.cancelled() => break HostExit::Requested,
-                    Some(joined) = self.components.join_next() => match joined {
-                        Ok(Ok(())) => {}
-                        Ok(Err(error)) if error.category() == AnomalyCategory::Interrupted => {}
-                        Ok(Err(error)) => break HostExit::Failed(error),
-                        Err(panicked) => break HostExit::Failed(Anomaly::from_code(crate::errors::COMPONENT, rtdb_effects::task_stopped(&panicked))),
-                    },
-                }
+            let mut desk = HostDesk { host: self, probe: None, failure: None };
+            let stopped = drive_exclusive(Supervising::Starting, &mut desk, &mut ()).await;
+            let HostDesk { mut host, failure, .. } = desk;
+            // A failure while the components stop makes any other exit a failed one.
+            let exit = match (failure, stopped.cause().expect("the process has stopped")) {
+                (Some(error), _) => HostExit::Failed(error),
+                (None, Cause::Drained) => HostExit::Drained,
+                (None, Cause::Killed) => HostExit::Killed,
+                (None, Cause::Requested) => HostExit::Requested,
+                (None, Cause::Failed) => unreachable!("a failure keeps its error"),
             };
-            let failure = self.stop_components().await;
-            if let Some(cleanup) = self.after_stop.take() {
-                cleanup.await;
-            }
-            let exit = match (exit, failure) {
-                (HostExit::Failed(error), _) => HostExit::Failed(error),
-                (_, Some(error)) => HostExit::Failed(error),
-                (exit, None) => exit,
-            };
-            self.held.clear();
-            self.status.send_replace(HostStatus::Stopped(exit.clone()));
+            host.held.clear();
+            host.status.send_replace(HostStatus::Stopped(exit.clone()));
             match exit {
                 HostExit::Failed(error) => Err(error),
                 HostExit::Drained | HostExit::Killed | HostExit::Requested => Ok(()),
@@ -290,5 +257,100 @@ impl HostDriver {
             }
         }
         failure
+    }
+}
+
+enum HostNews {
+    Ready(Result<Addresses>),
+    Command(Command),
+    Exit,
+    Joined(std::result::Result<Result<()>, tokio::task::JoinError>),
+}
+
+/// Holds what the process runs, and does what its [`Supervising`] decides.
+struct HostDesk {
+    host: HostDriver,
+    /// The probe's handle, once the process serves.
+    probe: Option<crate::health::HealthHandle>,
+    /// The first failure.
+    failure: Option<Anomaly>,
+}
+
+impl Sources<Supervising, HostNews> for HostDesk {
+    fn sources(&mut self, _: &Supervising) -> Vec<(HostSource, BoxFuture<'_, HostNews>)> {
+        let HostDriver { entered, ready, commands, exit, components, .. } = &mut self.host;
+        vec![
+            (HostSource::Ready, async move {
+                entered.cancelled().await;
+                HostNews::Ready(ready.await)
+            }.boxed()),
+            (HostSource::Commands, async move {
+                match commands.recv().await {
+                    Some(command) => HostNews::Command(command),
+                    None => std::future::pending().await,
+                }
+            }.boxed()),
+            (HostSource::Exit, exit.cancelled().map(|()| HostNews::Exit).boxed()),
+            (HostSource::Components, async move {
+                match components.join_next().await {
+                    Some(joined) => HostNews::Joined(joined),
+                    None => std::future::pending().await,
+                }
+            }.boxed()),
+        ]
+    }
+}
+
+impl Desk<Supervising, HostNews> for HostDesk {
+    fn hear(&mut self, news: HostNews) -> HostEvent {
+        match news {
+            HostNews::Ready(Ok(mut addresses)) => {
+                if let Some((handle, listener)) = self.host.probe.take() {
+                    addresses.probe = Some(handle.address().clone());
+                    self.host.spawn(listener.run());
+                    self.probe = Some(handle);
+                }
+                self.host.status.send_replace(HostStatus::Serving(addresses));
+                HostEvent::Ready
+            }
+            HostNews::Command(Command::Shutdown) => HostEvent::Shutdown,
+            HostNews::Command(Command::Kill) => HostEvent::Stop(Cause::Killed),
+            HostNews::Exit => HostEvent::Stop(Cause::Requested),
+            HostNews::Joined(Ok(Ok(()))) => HostEvent::ComponentEnded,
+            HostNews::Joined(Ok(Err(error))) if error.category() == AnomalyCategory::Interrupted => HostEvent::ComponentEnded,
+            HostNews::Ready(Err(error)) | HostNews::Joined(Ok(Err(error))) => self.failed(error),
+            HostNews::Joined(Err(panicked)) => {
+                self.failed(Anomaly::from_code(crate::errors::COMPONENT, rtdb_effects::task_stopped(&panicked)))
+            }
+        }
+    }
+
+    async fn carry_out(&mut self, act: HostAct) -> HostEvent {
+        match act {
+            HostAct::Drain => {
+                if let Some(listener) = &self.probe { listener.shutdown(); }
+                self.host.status.send_replace(HostStatus::Draining);
+                if self.host.entered.is_cancelled() && let Some(drain) = self.host.drain.take() {
+                    let _ = tokio::time::timeout(self.host.drain_within, drain).await;
+                }
+                HostEvent::DrainEnded
+            }
+            HostAct::StopComponents => {
+                if let Some(error) = self.host.stop_components().await {
+                    self.failure.get_or_insert(error);
+                }
+                if let Some(cleanup) = self.host.after_stop.take() {
+                    cleanup.await;
+                }
+                HostEvent::AllStopped
+            }
+        }
+    }
+}
+
+impl HostDesk {
+    fn failed(&mut self, error: Anomaly) -> HostEvent {
+        self.failure.get_or_insert(error);
+        HostEvent::Stop(Cause::Failed)
     }
 }
