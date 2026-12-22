@@ -428,9 +428,8 @@ impl RootRegister {
                 format!("Root register format {format} is not known to this node"),
             ));
         }
-        let (register, write) = Self::from_bytes(bytes).ok_or_else(malformed)?;
+        let (register, write) = Self::stored(bytes).ok_or_else(malformed)?;
         let write = WriteId::from_uuid(Uuid::from_bytes(write)).ok_or_else(malformed)?;
-        register.validate()?;
         Ok((register, write))
     }
 }

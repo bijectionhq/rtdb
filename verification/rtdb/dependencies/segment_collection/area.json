@@ -346,6 +346,7 @@
     "proof::validation::identity": "rust/crates/reclaim-ledger/src/collection/validation.rs",
     "proof::validation::words": "rust/crates/reclaim-ledger/src/collection/validation.rs",
     "proof::register::RootRegister::valid_entries": "rust/crates/reclaim-ledger/src/collection/validation.rs",
+    "proof::register::RootRegister::stored": "rust/crates/reclaim-ledger/src/collection/validation.rs",
     "proof::register::CoveredRoot::from_checkpoint": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
     "proof::installed_checkpoint": "verification/rtdb/dependencies/segment_collection/proof.rs",
     "proof::register::RootRegister::park": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
@@ -4564,6 +4565,40 @@
           "file": "rust/crates/reclaim-ledger/src/collection/validation.rs",
           "function": "valid_entries",
           "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "stored_unvalidated": {
+      "defect": "Read a register from its bytes without checking that it is consistent.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/validation.rs",
+          "find": "        if !register.valid_entries() {\n            #[cfg(verus_keep_ghost)]",
+          "replace": "        if false {\n            #[cfg(verus_keep_ghost)]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/validation.rs",
+          "function": "stored",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "stored_refuses_consistent": {
+      "defect": "Refuse every register, even a consistent one, and claim no encoding was consistent.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/validation.rs",
+          "find": "        Some((register, write))\n    }\n}",
+          "replace": "        None\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/validation.rs",
+          "function": "stored",
+          "category": "postcondition not satisfied"
         }
       ]
     },

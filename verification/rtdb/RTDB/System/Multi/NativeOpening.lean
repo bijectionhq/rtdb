@@ -37,8 +37,11 @@ Premises that remain, by owner:
 * unit store: `StoreRead` (the object and the pages `put_root` wrote are returned) and the
   content addressing behind `Completion.matched`;
 * codecs: `Decoded` (the header and pages decode);
-* RTDB, still a premise: `Projected.winner` (the store's register *is* the decoded
-  `RootRegister`: a modelling identity of the abstract `Store.register`).
+* unit store: `UnitStoreRegister` (the abstract `Store.register` names the winner of the
+  register whose bytes `read_root_register` returned). The decoding is RTDB's own and verified:
+  `RootRegister::stored` (`collection/validation.rs`) admits the bytes only as the writer's
+  exact encoding of a consistent register (`StoredRegister`), so `Projected.positioned` is a
+  contract and `Projected.winner` rests on the store alone (`Projected.ofStored`).
 -/
 
 namespace RTDB.System.Multi.NativeOpening
@@ -111,6 +114,24 @@ theorem publication_unique [DecidableEq D] {covered : Covered D} (pos : Position
 structure Projected (store : Store A D) (db n : Nat) (covered : Covered D) : Prop where
   positioned : Positioned covered
   winner : (store.register db n).winner = occupant covered n
+
+/-- What `CollectionRecords::read_root_register` decodes. The verified `RootRegister::stored`
+(reclaim-ledger `collection/validation.rs`, Verus area `segment_collection`) takes stored bytes
+only as `to_bytes`'s exact encoding of a register whose `consistent()` holds, and the first
+clause of `consistent()` is `positioned`. `covered` projects its covered entries. -/
+structure StoredRegister (D : Type) where
+  covered : Covered D
+  positioned : Positioned covered
+
+/-- Unit store (trusted): the store's register for `db` at `n` names the winner of the register
+whose bytes `read_root_register(db)` returned. -/
+def UnitStoreRegister (store : Store A D) (db n : Nat) (read : StoredRegister D) : Prop :=
+  (store.register db n).winner = occupant read.covered n
+
+/-- `Projected` from the verified register read and the unit store alone. -/
+theorem Projected.ofStored {store : Store A D} {db n : Nat} (read : StoredRegister D)
+    (held : UnitStoreRegister store db n read) : Projected store db n read.covered :=
+  ⟨read.positioned, held⟩
 
 section General
 

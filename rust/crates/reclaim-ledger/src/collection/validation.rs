@@ -242,4 +242,28 @@ impl RootRegister {
         }
         true
     }
+
+    /// The register and write identity stored bytes carry: the writer's encoding of a consistent register, the only
+    /// register a reader ever takes from a stored root register. Bytes that encode no register, or only an inconsistent
+    /// one, read as nothing. `RTDB.System.Multi.NativeOpening.Projected` takes the store's register from this answer.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out matches Some((register, write)) ==> data@ == register.encoded(write) && register.consistent(),
+        out is None ==> forall|register: RootRegister, write: [u8; 16]|
+            #[trigger] register.encoded(write) == data@ ==> !register.consistent(),
+    ))]
+    pub(super) fn stored(data: &[u8]) -> Option<(Self, [u8; 16])> {
+        let (register, write) = Self::from_bytes(data)?;
+        if !register.valid_entries() {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert forall|other: RootRegister, peer: [u8; 16]|
+                    #[trigger] other.encoded(peer) == data@ implies !other.consistent() by {
+                    register.injective(&other, write, peer);
+                    assert(register.covered@ == other.covered@ && register.pending@ == other.pending@);
+                }
+            }
+            return None;
+        }
+        Some((register, write))
+    }
 }
