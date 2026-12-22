@@ -39,6 +39,12 @@ impl RootPublish {
     pub fn covers_version(&self, version: Version) -> bool {
         version <= self.frontier
     }
+
+    /// Whether the version of the root is its log position, as in every line that no import began. A birth takes the one for
+    /// the other in three places, so a root where they differ has no child yet.
+    pub fn is_aligned(&self) -> bool {
+        self.frontier.0 == self.through.0
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

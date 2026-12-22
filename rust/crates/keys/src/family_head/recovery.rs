@@ -35,7 +35,7 @@ const CHAIN: &[u8] = b"rtdb.recovery-issuer-chain/v1\0";
 
 /// The owner releases this gate after the qualification recorded in VERIFY-DEBT.
 ///
-/// Two defects must be fixed first.
+/// Three defects must be fixed first.
 ///
 /// - A replacement roots its fork family in its own storage domain (`inherit_birth`), so the
 ///   family register of the source's domain does not list it. A dropped sibling there is then judged to have no living relative,
@@ -45,6 +45,9 @@ const CHAIN: &[u8] = b"rtdb.recovery-issuer-chain/v1\0";
 ///   disposal of the first destroys the founder's key, and the other cannot be read any more. Record every imported root
 ///   under the founder before its birth record (`inherit_birth`, `rejoin_birth`), and destroy the key only once that list is
 ///   closed and empty.
+/// - The versions of an import run ahead of its log positions, and a birth takes the one for the other. Until births tell them
+///   apart, no such database has a child: a fork, a filtered fork and the successor of a declared loss are refused
+///   (`rtdb/fork-offset-source`). An imported database that is lost would then have no successor.
 pub struct RecoveryActivation(());
 
 impl RecoveryActivation {

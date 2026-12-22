@@ -1747,8 +1747,16 @@ impl HostedDatabase {
     pub async fn adapter_witness_head(&self) -> Result<AdapterWitnessHead> {
         self.serve(async {
             let head = self.admitted_feed_head().await?;
-            Ok(AdapterWitnessHead { cut: head.cut(), head })
+            let cut = head.cut();
+            let system_time = self.judged_time(&head, cut.basis.position()).await?;
+            Ok(AdapterWitnessHead { cut: Cut { system_time, ..cut }, head })
         }).await
+    }
+
+    /// The time that `position`, the head's own, has in the history that stands. After a restore the head still carries the
+    /// time of the last undone batch until the next commit, and a deadline between the two times has not passed.
+    async fn judged_time(&self, head: &CapturedHead, position: u64) -> Result<Timestamp> {
+        Ok(self.storage.recorded_time(head, position).await?.unwrap_or(Timestamp::MIN))
     }
 
     pub async fn adapter_changes_progress(
@@ -1808,9 +1816,7 @@ impl HostedDatabase {
         self.serve(async {
             let system_time = match at {
                 Version(0) => Timestamp::MIN,
-                at if at == observed.cut.basis.version() => {
-                    self.storage.recorded_time(&observed.head, at.0).await?.unwrap_or(Timestamp::MIN)
-                }
+                at if at == observed.cut.basis.version() => observed.cut.system_time,
                 at => self.storage.batch_time(&observed.head, at.0).await?,
             };
             Ok(Cut { basis: Basis::new(observed.cut.basis.database_id(), at.0), system_time })
@@ -1873,13 +1879,14 @@ impl HostedDatabase {
                 }
                 let head = self.handle.feed_head().await?;
                 let fold = head.registers().state();
-                let local = fold.ordering_position().max(head.cut().basis.position());
+                let position = head.cut().basis.position();
+                let local = fold.ordering_position().max(position);
                 // Let the page report restoration or refuse a regressed witness window.
                 if witnessed.is_some_and(|after| local < after || fold.meta.placed()) {
                     return Ok(FeedAdvance::Applied);
                 }
                 // An unrelated commit can cross a stable witness deadline before its node-clock wake.
-                if next_premise.is_some_and(|at| at <= head.cut().system_time) {
+                if let Some(due) = next_premise && due <= self.judged_time(head.registers(), position).await? {
                     return Ok(FeedAdvance::Applied);
                 }
                 if local > observed && (

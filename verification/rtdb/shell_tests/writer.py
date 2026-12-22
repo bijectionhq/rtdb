@@ -1034,6 +1034,14 @@ class WriterShellTests(ShellCase):
                 ('                        if position > at { return Err(malformed("outside the root")); }\n' + original,),
             )
 
+    def test_a_source_whose_versions_run_ahead_of_its_log_has_no_child(self):
+        law = "a source whose versions run ahead of its log has no child, and is refused before the edge is written"
+        for original, mutant in (
+            ("        require_aligned(&source.root_publish)?;\n", ""),
+            ("if source.is_aligned() { return Ok(()); }", "return Ok(());"),
+        ):
+            self.check_rejected_replacements("registered-retained-roots", law, original, (mutant,))
+
     def test_a_timed_fork_and_awake_restore_check_the_registered_root_version(self):
         for law, original, mutant in (
             ("timed fork and awake restore check the registered publication frontier",

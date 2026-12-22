@@ -670,6 +670,8 @@ impl Forks<'_> {
     async fn open_pinned_fork(
         &mut self, registered: RegisteredRetainedRoot, child: Uuid, from: ForkFrom, ceiling: Option<Version>,
     ) -> Result<PinnedFork> {
+        let (_, source) = registered.image(self.database.store.as_ref()).await?;
+        require_aligned(&source.root_publish)?;
         let (owner, registered) = registered.pin_fork(self.database.store.as_ref(), child, self.database.options.wall.now().as_micros()).await?;
         // Once the edge is recorded, disposal will see it before removing a reachable page.
         // A disposal that already passed its last reachability check has written the tombstone.
@@ -770,6 +772,16 @@ pub struct PinnedRoot {
 /// The code of a fork whose inherited root carries no checkpoint. A child
 /// cannot be born on it.
 pub const FORK_UNCHECKPOINTED: &str = "rtdb/fork-unchecked";
+
+/// Refuses every child of a source whose versions run ahead of its log: a fork, a filtered fork and the successor of a loss.
+/// A filtered child would number its line from the log position, below the versions of its source, and an unfiltered one
+/// would hide the rows above that position until its first commit. Asked before the edge to the child is written.
+/// It goes away once births tell the version and the log position of their root apart (TRACE.md).
+fn require_aligned(source: &RootPublish) -> Result<()> {
+    if source.is_aligned() { return Ok(()); }
+    Err(Anomaly::from_code(crate::errors::FORK_OFFSET_SOURCE,
+        "A database recovered from another region cannot be forked or succeeded yet, because its versions run ahead of its log"))
+}
 
 fn unrooted() -> Anomaly {
     Anomaly::from_code(crate::errors::FORK_UNROOTED, "A database forks once it has a root of its own")

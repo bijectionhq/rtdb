@@ -2170,7 +2170,7 @@ Only a shorter compressed candidate including its four-byte expanded length can 
 The inverse assumes a selected compressed candidate inflates correctly, allocation succeeds and the projected witness pairs are ordered.
 The production conversions between those pairs and `FoldedWitness`, Zstd and the decision to request compression require separate correspondence.
 The version-window model in this Verus area concerns checkpoint images only.
-A filtered fork seals at the staged unit. An unfiltered point may have a positive offset.
+A filtered fork seals at the staged unit. The rule admits an unfiltered point with a positive offset, which production refuses for now (`require_aligned`).
 For catalog-free import at position one, `import_iff` accepts exactly predecessor versions from one through the signed maximum and `imported_successor` recovers the successor version.
 These are coordinate checks after validating the birth and any fork catalog and filter. The byte decoders and their arguments are separate obligations.
 It never searches backward to evade the floor check.
@@ -2585,7 +2585,8 @@ Verus `feed_delivery` takes the time of a cursor from that line (`a_later_batch_
 Read off the code: the batch table holds the key of every applied batch, also of those that a restore took back.
 A version has one time, that of the newest batch at or below it that the history still holds. `surviving_data_time` is the only function that answers it, and a decision reads the same through `ReadKey::BatchTime`. So a restore marker has the time of the cut it went back to, and a fork at an earlier cut has the time of that cut at every version up to the root it was made from. The shell `version-time` keeps the raw lookup inside its module.
 Until 2026-12-22 this section said that the raw lookup answered it. It did not: after a restore, once a later batch was applied, a guard at the marker took the time of the newest undone batch, and so did not see a row expire between the two times.
-A fork, an import and a new root continue the line of their source, except a filtered fork, whose own line is numbered from its log position. That is wrong where the versions of the source run ahead of its log, which only an import makes, and no import can be activated (`RecoveryActivation::require`).
+A fork, an import and a new root continue the line of their source, except a filtered fork, whose own line is numbered from its log position. That is wrong where the versions of the source run ahead of its log, which only an import makes. Such a source has no child: `require_aligned` refuses a fork, a filtered fork and the successor of its loss before the edge is written (`rtdb/fork-offset-source`, shell `registered-retained-roots`). An unfiltered child is refused too, since until its first commit it would hide the rows above the log position of its root. No import can be activated either (`RecoveryActivation::require`), and that gate stays shut until births tell version and log position apart.
+The live witnesses of a feed are judged at that same time, and so is the deadline that ends its wait (`HostedDatabase::judged_time`, shell `change-feed`). Until 2026-12-22 both took the time of the head, which after a restore is that of the last undone batch until the next commit, so a witness could lapse before its time and a waiting feed woke without end.
 The archive of another owner has a line of its own, and its feed compares that owner's time of the cursor with the later of the two floors.
 The batch times that a fork or an import inherits reach below the floor. A batch row is the only version of its key, so no newer version replaces it and a merge keeps it whenever it was written (`a_version_from_the_floor_on_stays`). Read off the code: the key of a batch row is made of its position, no erase names one, and a filtered fork copies every batch time up to its cut and leaves out labels only (`filtered_batch_times`).
 Once a root moved the time floor, the head annex names the first version as the position floor (`RetentionSnapshot::project`). The live feed then refuses position 0, also when nothing was pruned. That is safe, and stricter than the model needs.
@@ -2604,7 +2605,7 @@ The head therefore keeps the first version from which every commit signed (`RowA
 | A new database | 1, since its writer admits the schema before the first transaction |
 | A database that admits the schema late | the one after the last transaction before the admission |
 | A fork, also of a fork or of a replacement, and a restored copy | the one after the cut it inherits |
-| A filtered fork | the first of its own log, which its line is numbered from. Known defect: this is right only where the source has no version above its log position |
+| A filtered fork | the first of its own log, which its line is numbered from. This is right only where the source has no version above its log position, so a source that has one is refused |
 | A regional replacement | the one its source had, also when the source was a fork |
 | A restore in place | unchanged. The undone addresses are gone, and no commit lies between the cap and the marker |
 | A raised floor | the floor, if that is later |

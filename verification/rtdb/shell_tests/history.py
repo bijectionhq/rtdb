@@ -2762,6 +2762,15 @@ class HistoryShellTests(ShellCase):
         ):
             self.check_forbidden_replacements("sealed-changes", law, original, (replacement,))
 
+    def test_a_restored_database_judges_a_witness_at_the_time_that_stands(self):
+        for law, original, replacement in (
+            ("a witness is judged at the time its version has in the history that stands",
+             "cut: Cut { system_time, ..cut }, head", "cut, head"),
+            ("an applied ordered deadline wakes before skipping a disjoint window",
+             "due <= self.judged_time(head.registers(), position).await?", "due <= head.cut().system_time"),
+        ):
+            self.check_rejected_replacements("change-feed", law, original, (replacement,))
+
     def test_durable_cursor_pin_generation_progress_and_expiry(self):
         law = "a durable cursor pin moves a live generation forward without changing its deadline"
         for original, replacement in (

@@ -5735,6 +5735,7 @@ fn a_reader_delayed_between_capture_and_hold_cannot_recreate_a_purged_answer() {
         let current = restored.hold_answer(&tokens, &record).await.unwrap();
         restored.confirm_answers(&tokens).await.unwrap();
         let current_head = driver.adapter_witness_head().await.unwrap();
+        assert_eq!(current_head.cut().system_time, receipt.system_time, "a witness is judged at the time that the restore went back to");
         let (opened, _) = tokens.open_held_answer_witness(
             &current.sealed, Some(&current.recipe), &current_head, &scope, Arc::get_mut(&mut charge).unwrap(),
         ).await.unwrap();

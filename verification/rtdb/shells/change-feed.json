@@ -38,7 +38,8 @@
       ],
       "require": {
         "placed histories force judgment and wake the single-owner wait even without matching rows": "(?s)pub async fn adapter_witness_activity.*?if observed\\.head\\.fold\\(\\)\\.meta\\.placed\\(\\).*?activity\\.require_judgment\\(\\);.*?return activity;.*?pub async fn adapter_wait_applied.*?witnessed\\.is_some_and\\(\\|after\\| local < after \\|\\| fold\\.meta\\.placed\\(\\)\\)",
-        "an applied ordered deadline wakes before skipping a disjoint window": "(?s)pub async fn adapter_wait_applied.*?next_premise\\.is_some_and\\(\\|at\\| at <= head\\.cut\\(\\)\\.system_time\\) \\{\\s*return Ok\\(FeedAdvance::Applied\\);.*?scanned = scanned\\.max\\(local\\);",
+        "a witness is judged at the time its version has in the history that stands": "let system_time = self\\.judged_time\\(&head, cut\\.basis\\.position\\(\\)\\)\\.await\\?;\\s*Ok\\(AdapterWitnessHead \\{ cut: Cut \\{ system_time, \\.\\.cut \\}, head \\}\\)[\\s\\S]*?async fn judged_time\\([\\s\\S]*?Ok\\(self\\.storage\\.recorded_time\\(head, position\\)\\.await\\?\\.unwrap_or\\(Timestamp::MIN\\)\\)",
+        "an applied ordered deadline wakes before skipping a disjoint window": "(?s)pub async fn adapter_wait_applied.*?if let Some\\(due\\) = next_premise && due <= self\\.judged_time\\(head\\.registers\\(\\), position\\)\\.await\\? \\{\\s*return Ok\\(FeedAdvance::Applied\\);.*?scanned = scanned\\.max\\(local\\);",
         "the activity producer preserves router origin and refuses to skip uncertainty": "(?s)match self\\.feed_router_places.*?activity\\.record\\(FeedTouch::Router\\(table, place\\)\\);.*?Err\\(_\\) => activity\\.require_judgment\\(\\)"
       }
     },
