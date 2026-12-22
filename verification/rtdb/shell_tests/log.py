@@ -563,6 +563,18 @@ class LogShellTests(ShellCase):
         ):
             self.check_rejected_replacements("lost-roots", law, original, (replacement,))
 
+    def test_an_error_is_told_neither_as_absent_nor_as_no(self):
+        self.check_forbidden_replacements(
+            "error-as-answer", "an unread thing is not told as absent",
+            "        let head = self.head().await?;\n        self.check_head(&head.value)?;\n        if head.pool == self.db.pool &&",
+            ("        let head = self.head().await.ok().flatten();\n        if head.pool == self.db.pool &&",),
+        )
+        self.check_forbidden_replacements(
+            "error-as-answer", "a refusal that finds nothing is not a yes or a no",
+            "Err(Refusal::NotFound) => return Ok(LossRead::NoHead),",
+            ("Err(Refusal::NotFound) => return Ok(false),", "Err(Refusal::NotFound | Refusal::Lapsed) => true,"),
+        )
+
     def test_loss_release_cannot_sweep_a_databases_prefix(self):
         manifest = RULES / "lost-roots.json"
         check = next(check for check in json.loads(manifest.read_text())["checks"] if "forbid" in check)

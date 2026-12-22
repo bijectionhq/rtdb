@@ -1,0 +1,69 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/**/*.rs",
+        "rust/crates/cell/src/**/*.rs",
+        "rust/crates/cell-due/src/**/*.rs",
+        "rust/crates/cell-membership/src/**/*.rs",
+        "rust/crates/cell-records/src/**/*.rs",
+        "rust/crates/erase-ledger/src/**/*.rs",
+        "rust/crates/erasure/src/**/*.rs",
+        "rust/crates/host/src/**/*.rs",
+        "rust/crates/keys/src/**/*.rs",
+        "rust/crates/lineage/src/**/*.rs",
+        "rust/crates/log/src/**/*.rs",
+        "rust/crates/maintenance/src/**/*.rs",
+        "rust/crates/pool-feed/src/**/*.rs",
+        "rust/crates/reclaim/src/**/*.rs",
+        "rust/crates/reclaim-ledger/src/**/*.rs",
+        "rust/crates/session/src/**/*.rs",
+        "rust/crates/unit-store/src/**/*.rs",
+        "rust/crates/writer/src/**/*.rs"
+      ],
+      "exclude": [
+        "rust/crates/unit-store/src/unit_store.rs",
+        "rust/crates/writer/src/pipeline/replay.rs",
+        "rust/crates/log/src/held_votes.rs",
+        "rust/crates/log/src/scoped_head.rs",
+        "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs",
+        "rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription.rs",
+        "rust/crates/cell/src/lifecycle/pool_heads.rs",
+        "rust/crates/cell/src/head_access/footprint.rs"
+      ],
+      "forbid": {
+        "an unread thing is not told as absent": "\\.ok\\(\\)\\s*\\.flatten\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/**/*.rs",
+        "rust/crates/cell/src/**/*.rs",
+        "rust/crates/cell-due/src/**/*.rs",
+        "rust/crates/cell-membership/src/**/*.rs",
+        "rust/crates/cell-records/src/**/*.rs",
+        "rust/crates/erase-ledger/src/**/*.rs",
+        "rust/crates/erasure/src/**/*.rs",
+        "rust/crates/host/src/**/*.rs",
+        "rust/crates/keys/src/**/*.rs",
+        "rust/crates/lineage/src/**/*.rs",
+        "rust/crates/log/src/**/*.rs",
+        "rust/crates/maintenance/src/**/*.rs",
+        "rust/crates/pool-feed/src/**/*.rs",
+        "rust/crates/reclaim/src/**/*.rs",
+        "rust/crates/reclaim-ledger/src/**/*.rs",
+        "rust/crates/session/src/**/*.rs",
+        "rust/crates/unit-store/src/**/*.rs",
+        "rust/crates/writer/src/**/*.rs"
+      ],
+      "exclude": [
+        "rust/crates/cell/src/head_access.rs",
+        "rust/crates/cell/src/lifecycle/seats/restore.rs",
+        "rust/crates/cell/src/node_dues.rs"
+      ],
+      "forbid": {
+        "a refusal that finds nothing is not a yes or a no": "Err\\([^)]*\\bRefusal::NotFound\\b[^)]*\\)\\s*=>\\s*(?:\\{\\s*)?(?:return\\s+)?(?:Ok\\(\\s*)?(?:true|false)\\b"
+      }
+    }
+  ]
+}

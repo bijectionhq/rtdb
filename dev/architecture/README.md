@@ -49,6 +49,7 @@ External connectors submit data through RTDB's transaction surface and own upstr
 ## Evidence types
 
 [Evidence types](evidence.md) states the one shape of a value that permits a step which cannot be undone, and lists each such type with its constructor, kind and consumer.
+[Errors and answers](errors-and-answers.md) lists each place on the deletion, close and reply paths where an error becomes an answer, with its verdict.
 
 ## 1. Foundation
 

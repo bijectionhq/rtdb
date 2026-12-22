@@ -2867,6 +2867,7 @@ verification/rtdb/shells/share-kind-strict.json	-	shell	retire	s3e	GONE-WITH-MEC
 verification/rtdb/shells/share-row-addresses.json	-	shell	keep	r-shard-xact	owner metadata sections keep the selected text and row addresses and default the other fields [rtdb-tx]	design	active
 verification/rtdb/shells/shared-reach.json	-	shell	keep	r-w2-fold	sealed and root sends, registered transfer and physical retirement use the same file reach across all shards (SHARD-v2 §2, K11) [rtdb-fold-persisted, rtdb-erasure, rtdb-unit-store]	design	active
 verification/rtdb/shells/complete-listing.json	-	shell	keep	r-w3-reclaim	a deletion rests on whole listings read after its probe [rtdb-blob, rtdb-unit-store, rtdb-lineage, rtdb-erasure]	design	active
+verification/rtdb/shells/error-as-answer.json	-	shell	keep	r-w3-reclaim	an unread thing is told neither as absent nor as a yes or a no [rtdb-log, rtdb-cell, rtdb-writer, rtdb-erasure]	design	active
 verification/rtdb/shells/slice-handoff.json	-	shell	keep	r-shard-xact	a handoff moves a row, its deadline slot and its index entries by the cell of the base row, never by file prefix (SHARD-v2 R57 §7, §1) [rtdb-tx]	design	active
 verification/rtdb/shells/snapshot-under-attempt.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/sort-cutoff.json	-	shell	keep	r-w4-query	a sorted run stops early only when its prefix precedes the remaining bound [rtdb-query-operators, rtdb-sql-indexes, rtdb-text]	design	active
