@@ -3193,3 +3193,5 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(log,writer): an idle writer that cannot read its segment key again refuses the write as not applied (`rtdb/segment-key-unavailable`) and keeps its seat, without a write recovery. Nothing was compiled, proved or run, except the text scan of one shell rule.
   Owes the tests of `rtdb-log` (new: `a_send_that_waits_for_the_segment_key_is_definite_and_names_no_lost_write`) and `rtdb-writer` (new: `a_write_that_finds_the_key_home_out_is_not_applied_and_costs_the_writer_no_recovery`), Verus `retained_watch_ack` (its source file is unchanged) and the shell gate `group-commit` with its mutants. `persisted.py --write` has one new error code to record.
   A later group of a batch whose first group was sent still ends unknown and recovers.
+- fix(log)!: pin Logkeeper 72415d05. Nothing was compiled, proved or run, and both locks were edited by hand. It owes what the bullet of the pin f3afdae3 lists, at this revision.
+  No test of RTDB meets a takeover that Logkeeper refuses `Equivocated` because of a rival batch found by a repair.

@@ -2795,7 +2795,7 @@ deployment's object store (`Compose.RecoveryStore`); NO-OTHER-HAND for keeper re
 8. Writer carves: the `CutLifecycle` phase machine is verified (`cut_next`, `IdleSlot`, Lean `checkpoint_follows_files`); `advance_cut`'s result shape stays call-site reading.
 
 **Owed by Logkeeper** (`#logkeeper-trusted-base`): seal obligations (`SealObligations`), `cp.Verified`, the ideal-step
-refinement of the keeper code (`Execution.born/next`), the head register plus quorum read. The pin f3afdae3 has contracts
+refinement of the keeper code (`Execution.born/next`), the head register plus quorum read. The pin 72415d05 has contracts
 for the head put of a seal, the signed commit and the line that a segment key signs. The rows below name them and what is left.
 None of them has been checked.
 
