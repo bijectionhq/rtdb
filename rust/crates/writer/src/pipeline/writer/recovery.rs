@@ -495,6 +495,10 @@ impl Writes<'_> {
                 SeatRecoveryStep::CheckUnfenced => {
                     let seat = seat.as_ref().expect("CheckUnfenced requires a seat");
                     self.database.require_locally_clear()?;
+                    if seat.log.quarantined().await.map_err(rtdb_log::log_error)? {
+                        self.withdraw_writer();
+                        return Err(no_writer());
+                    }
                     let unfenced = seat.writer.unfenced(seat.log.segments.as_ref()).await == Ok(true);
                     let fence_seen = !unfenced && seat.stand().fence_seen();
                     step = machine.advance(StepOutcome::Unfenced { unfenced, fence_seen });
@@ -517,6 +521,7 @@ impl Writes<'_> {
                         Err(logkeeper_contract::WriteError::Definite(
                             logkeeper_contract::Refusal::HeadMoved { .. } | logkeeper_contract::Refusal::Fenced,
                         )) => RollOutcome::FencedOrHeadMoved,
+                        Err(error) if rtdb_log::refusal::refused_by_quarantine(&error) => RollOutcome::FencedOrHeadMoved,
                         Err(error) => {
                             pending_roll_error = Some(error);
                             RollOutcome::OtherError

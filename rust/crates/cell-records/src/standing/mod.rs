@@ -23,7 +23,7 @@ use rtdb_writer::{ScopeRef, WriterAdmission};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-const STANDING_TAG: &[u8] = b"rtdb/standing/v1\0";
+use rtdb_log::head_annex::STANDING_TAG;
 
 /// Identity of a held suspension, preserved across pool moves and returned on CAS mismatches
 /// (Amendment 8).
@@ -860,6 +860,17 @@ mod tests {
             quarantine: Some(Quarantine { evidence_digest: [1; 32], verified_through: None }),
         };
         assert_eq!(quarantined.require_reader_scope(&db, 7, 7).unwrap_err().code.name, rtdb_value::error::WRITER_QUARANTINED);
+        // The log refuses a seal over this mark, and reads it from the same bytes.
+        let suspended_too = suspended.step(StandingEvent::RecordQuarantine(Quarantine {
+            evidence_digest: [1; 32], verified_through: None,
+        }));
+        for (standing, marked) in [(&quarantined, true), (&suspended, false), (&Standing::default(), false),
+            (&Standing::Ended(TerminalDecision::Dropped { end_position: 1 }), false)]
+        {
+            assert_eq!(rtdb_log::head_annex::quarantined(&standing.encode().unwrap()), Some(marked), "{standing:?}");
+        }
+        assert_eq!(rtdb_log::head_annex::quarantined(&suspended_too.unwrap().encode().unwrap()), Some(true));
+        assert_eq!(rtdb_log::head_annex::quarantined(b"unknown"), None);
     }
 
     #[test]

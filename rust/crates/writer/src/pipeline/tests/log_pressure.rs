@@ -146,6 +146,25 @@ async fn full_evidence_admits_an_erase_until_erasures_spend_their_reserve() {
     assert_eq!(writer.apply_transaction(&erase(4, None)).await.unwrap_err().code, crate::errors::EVIDENCE_FULL);
 }
 
+/// Another node quarantines the head of a serving writer. The roll for space seals nothing over it, and the writer is
+/// withdrawn, so the loop has no settled prefix to relieve again.
+#[tokio::test]
+async fn a_roll_for_space_of_a_quarantined_head_withdraws_the_writer_and_ends_relief() {
+    let cell = small(256 << 10);
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let first = active(&cell).await;
+    let log = cell.logs.observer(DATABASE);
+    let mark = [rtdb_log::head_annex::STANDING_TAG, br#"{"Live":{"service":"s","quarantine":{}}}"#].concat();
+    let marked = log.compare_control_annex(log.head().await.unwrap(), mark.into()).await.unwrap();
+
+    assert_eq!(writer.seat_lifecycle().roll_for_space().await.unwrap(), crate::Roll::Lost);
+    assert!(writer.settled_prefix().is_err());
+    assert_eq!(writer.log_relief(false), None);
+    assert_eq!(active(&cell).await, first);
+    assert_eq!(log.head().await.unwrap(), marked, "the roll sent no seal");
+}
+
 /// One append above a quarter of the quota is accepted, and the segment that holds it rolls.
 #[tokio::test]
 async fn an_append_larger_than_the_roll_threshold_is_accepted_and_released() {

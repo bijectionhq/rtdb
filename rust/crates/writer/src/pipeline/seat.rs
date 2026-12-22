@@ -45,7 +45,7 @@ pub enum Roll {
     Resumed(Lsn),
     /// Its segment may be fenced: it rolled nothing, and seals onward by teardown.
     Fenced,
-    /// The roll failed after its fence went out: the seat holds no capability.
+    /// The seat writes no more: the roll failed after its fence went out, or another node quarantined the head.
     Lost,
 }
 
@@ -1160,6 +1160,9 @@ impl SeatLifecycle<'_> {
     /// Any other refusal decided before any fence leaves the writer on its old segment and fails; after any other, the
     /// seat holds no capability and appends nothing more ([`Roll::Lost`]).
     ///
+    /// A quarantined head is not rolled: the writer is withdrawn and the roll answers [`Roll::Lost`], which no caller
+    /// retries. The register refuses a mark that lands after the check here, and the check repeats on the fresh segment.
+    ///
     /// A roll the segment's age alone calls for waits while any flush cut is unpublished, since the new segment's
     /// boundary cut would supersede it and discard its upload; a forced roll never waits.
     /// Once rolled, the writer's first record on the fresh segment is its boundary cut, which the roll reserves ahead of
@@ -1181,6 +1184,10 @@ impl SeatLifecycle<'_> {
         }
         let seat = self.database.db_log.seat().cloned().ok_or_else(rtdb_log::no_writer)?;
         self.database.check_quarantine(&seat.log).await?;
+        if seat.log.quarantined().await.map_err(log_anomaly)? {
+            self.database.writes().withdraw_writer();
+            return Ok(Roll::Lost);
+        }
         let segment = seat.segment();
         let writer_epoch = self.database.seat.phase.epoch().ok_or_else(rtdb_log::no_writer)?;
         let rolled = if seat.stand().unknown_seen() {
@@ -1215,15 +1222,22 @@ impl SeatLifecycle<'_> {
                     // An interrupted append may have left this epoch recovering. Settle the durable prefix
                     // after the roll before reporting a serving writer that can cover the old segment.
                     self.database.writes().recover_writer().await?;
-                    self.database.flush_writer().cut_owed_boundary(cause == RollCause::Segment).await
+                    self.database.flush_writer().cut_owed_boundary(cause == RollCause::Segment).await?;
+                    seat.log.quarantined().await.map_err(log_anomaly)
                 }.await;
-                if let Err(error) = opened {
-                    // The fresh continuing segment is already installed on the seat; withdraw so no
-                    // later append can open it without its boundary cut (`rtdb/multi-replay`).
-                    self.database.writes().withdraw_writer();
-                    return Err(error);
+                match opened {
+                    Ok(false) => Ok(Roll::InPlace(end)),
+                    Ok(true) => {
+                        self.database.writes().withdraw_writer();
+                        Ok(Roll::Lost)
+                    }
+                    Err(error) => {
+                        // The fresh continuing segment is already installed on the seat; withdraw so no
+                        // later append can open it without its boundary cut (`rtdb/multi-replay`).
+                        self.database.writes().withdraw_writer();
+                        Err(error)
+                    }
                 }
-                Ok(Roll::InPlace(end))
             }
             Ok(None) => Ok(Roll::NotDue),
             // The fence of the segment read a fork. The act that rolled takes the report.
@@ -1231,6 +1245,10 @@ impl SeatLifecycle<'_> {
                 Err(self.database.writes().equivocated(held.map(|held| *held), *sent).await)
             }
             Err(_) if !seat.writer.holds().await => Ok(Roll::Lost),
+            Err(error) if rtdb_log::refusal::refused_by_quarantine(&error) => {
+                self.database.writes().withdraw_writer();
+                Ok(Roll::Lost)
+            }
             // A fencer's seal won the head, or a call drained after the check was answered `Fenced` or `Unknown`: final,
             // the writer tears down rather than roll in place.
             Err(WriteError::Definite(Refusal::HeadMoved { .. } | Refusal::Fenced)) => Ok(Roll::Fenced),

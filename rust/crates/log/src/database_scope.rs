@@ -1998,6 +1998,16 @@ impl DatabaseLog {
         }
     }
 
+    /// Whether the Hot head carries a quarantine mark. A head that is not Hot has no segment to roll.
+    pub async fn quarantined(&self) -> ReadResult<bool> {
+        let head = self.observe_head().await?.head;
+        if !matches!(&head.value, Head::Hot { .. }) {
+            return Ok(false);
+        }
+        self.require_not_moving(&head).await?;
+        crate::head_annex::quarantined(&self.control_annex(&head).await?).ok_or(Refusal::Corrupted)
+    }
+
     /// Marks a namespace in its ledger's head before appending its first lineage stamp.
     pub async fn mark_lineage_stamp(&self, writer_epoch: u64, namespace: Digest32) -> WriteResult<()> {
         let mut sends = SealSends::default();

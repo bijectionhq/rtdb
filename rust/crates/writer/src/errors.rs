@@ -128,8 +128,7 @@ pub const WORKLOAD_GRANT: Code =
 pub const WRITER_EPOCH_STALE: Code =
     Code::new(rtdb_value::error::WRITER_EPOCH_STALE, Kind::Conflict(ConflictKind::WriterEpochStale));
 pub const WRITER_EQUIVOCATED: Code = rtdb_log::errors::WRITER_EQUIVOCATED;
-pub const WRITER_QUARANTINED: Code =
-    Code::new(rtdb_value::error::WRITER_QUARANTINED, Kind::Conflict(ConflictKind::Quarantined));
+pub const WRITER_QUARANTINED: Code = rtdb_log::errors::WRITER_QUARANTINED;
 /// A write whose log append may or may not have landed: the caller resolves it by key before re-running it.
 pub const WRITE_OUTCOME_UNKNOWN: Code =
     Code::new("rtdb.writer/write-outcome-unknown", Kind::Interrupted(InterruptedKind::CompletionUnknown));

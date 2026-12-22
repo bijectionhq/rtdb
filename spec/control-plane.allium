@@ -758,6 +758,7 @@ rule SeatKeepsTheStandingItWasDecidedOn {
     -- A seat never writes Standing, so it cannot erase an incident, a suspension or a retired epoch.
     -- A held seat answers a wake or settles a forwarded act only while its writer occupies it, the head names its tenure and the head is not quarantined.
     -- A roll of a quarantined head releases the writer before it seals, and a mark that lands during the roll refuses the reopened writer.
+    -- The rolls the writer starts itself, for log space, after a failed append or for a fork, take the same check (log.allium NoAppendWhileQuarantined).
     when: WriterSeat(decided, current, seal)
     requires: current.control == decided.control
         and current.last_seal == decided.last_seal

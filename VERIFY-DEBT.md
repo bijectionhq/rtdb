@@ -2589,3 +2589,8 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes the build of every crate that depends on `rtdb-log` with and without `test-fixtures`, `cargo test --locked -p rtdb-log -p rtdb-writer -p rtdb-host -p rtdb-adapter-server`, dependency areas `append_groups` and `packet_cover`, and the shell gates `append-witness`, `seat-roll` and `frame-commitment` with their mutants. Nothing was compiled, proved or run.
 - refactor(query): hash join null extension decided by verified `join_sides` (`keeps_probe`, `tracks_build`, `extends_probe`) linked to `OuterJoin`; residual join keys fold through `truth::and`/`absent_equality`; groups hash URIs by normal form and both zeros alike (raw-hash URI gate deleted). Nothing was compiled, proved or run.
   Owes Verus `join_sides` (3 controls), link `--area join_sides` (3 theorems, 3 controls), `lake build RTDB.Query.OuterJoin` (`probe_output_is_match`, `left_probe_is_left_join`), `cargo test --locked -p rtdb-query-operators keys batch_join`, `-p rtdb-query --test join_keys`, `-p rtdb-sql --test uri`.
+
+- fix(log): refuse every roll, takeover and park over a quarantined Hot head at the register.
+  Owes `cargo test --locked -p rtdb-log no_roll_or_park_passes_a_quarantined_hot_head`, `-p rtdb-writer a_roll_for_space_of_a_quarantined_head` and `-p rtdb-cell-records standing`, and the full suites of those crates and `rtdb-cell`.
+  The register check is enforced by the code and its tests only: no Lean or Verus law states it. A Cold quarantined head is refused by the wake's Standing check, not by the register.
+  Nothing was compiled, proved or run.

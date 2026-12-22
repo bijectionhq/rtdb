@@ -35,6 +35,11 @@ pub fn moving(id: uuid::Uuid) -> Anomaly {
         .with_context("move-id", id.to_string().into())
 }
 
+/// The head register refused a seal because its predecessor is quarantined. It is final: the head waits for its resolution.
+pub fn refused_by_quarantine(error: &WriteError) -> bool {
+    matches!(error, WriteError::Definite(Refusal::JudgeRefused { code, .. }) if code == crate::errors::WRITER_QUARANTINED.name)
+}
+
 pub(crate) fn judge_anomaly(code: &str, detail: String) -> Anomaly {
     if code == crate::errors::MOVING.name {
         return match uuid::Uuid::parse_str(&detail) {
@@ -44,7 +49,7 @@ pub(crate) fn judge_anomaly(code: &str, detail: String) -> Anomaly {
     }
     let known = CUT_JUDGE_CODES.into_iter()
         .chain([
-            crate::errors::HISTORY_LOST, crate::errors::RESUMING, LOG_MALFORMED_REQUEST, LOG_SCOPE, REFUSED_BUSY, REFUSED_CONFLICT, REFUSED_FORBIDDEN, REFUSED_INCORRECT,
+            crate::errors::HISTORY_LOST, crate::errors::RESUMING, crate::errors::WRITER_QUARANTINED, LOG_MALFORMED_REQUEST, LOG_SCOPE, REFUSED_BUSY, REFUSED_CONFLICT, REFUSED_FORBIDDEN, REFUSED_INCORRECT,
             REFUSED_NOT_FOUND, REFUSED_UNAVAILABLE,
         ])
         .find(|known| judge_code(known) == code);

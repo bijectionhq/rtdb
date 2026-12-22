@@ -1500,6 +1500,42 @@ async fn a_takeover_refuses_a_head_whose_standing_changed_after_it_was_read() {
     assert_eq!(log.control_annex(&sealed).await.unwrap(), Bytes::from_static(b"quarantined"));
 }
 
+/// The register refuses a roll and a park over a quarantined Hot head, whoever sends them, and keeps the head for its
+/// resolution. An unreadable Standing refuses too.
+#[tokio::test(start_paused = true)]
+async fn no_roll_or_park_passes_a_quarantined_hot_head() {
+    use crate::{CellLimits, PoolLog, head_annex::STANDING_TAG};
+
+    let cell = CellId::new("cell").unwrap();
+    let keepers = MemoryKeepers::new(3, 3, 1000).in_cell(cell.clone()).unwrap();
+    let pool = logkeeper_testkit::test_pool("pool");
+    let tier = tier(&keepers, &cell, &pool, &cell);
+    let log = PoolLog::new(tier.log().unwrap(), keepers.identities(), CellLimits::TEST_DEFAULT, Scope { cell, pool })
+        .with_scoped_heads(tier.scoped_heads()).database(uuid::Uuid::from_u128(53));
+    let standing = |body: &str| Bytes::from([STANDING_TAG, body.as_bytes()].concat());
+    let cold = log.create(Bytes::from_static(b"root")).await.unwrap();
+    let hot = log.seal_hot_decided(&cold).await.unwrap().into_head();
+    let from = hot.value.segment().unwrap().id;
+    assert!(!log.quarantined().await.unwrap());
+
+    let marked = log.compare_control_annex(hot, standing(r#"{"Live":{"service":"s","quarantine":{"evidence_digest":[]}}}"#))
+        .await.unwrap();
+    assert!(log.quarantined().await.unwrap());
+    let refused = log.seal_roll(marked.version, from).await.err().unwrap();
+    assert!(crate::refusal::refused_by_quarantine(&refused), "{refused:?}");
+    let refused = log.seal_hot_decided(&marked).await.err().unwrap();
+    assert!(crate::refusal::refused_by_quarantine(&refused), "{refused:?}");
+    assert_eq!(log.head().await.unwrap(), marked);
+
+    let unreadable = log.compare_control_annex(marked, Bytes::from_static(b"unknown")).await.unwrap();
+    assert!(log.quarantined().await.is_err());
+    assert!(log.seal_roll(unreadable.version, from).await.is_err());
+    assert_eq!(log.head().await.unwrap(), unreadable);
+
+    let cleared = log.compare_control_annex(unreadable, standing(r#"{"Live":{"service":"s","quarantine":null}}"#)).await.unwrap();
+    assert!(log.seal_roll(cleared.version, from).await.unwrap().into_head().version > cleared.version);
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_controlled_park_selects_the_standing_at_the_epoch_ending_seal() {
     use crate::{CellLimits, PoolLog, head_annex::HeadAnnex, scoped_head::RecordedCut};

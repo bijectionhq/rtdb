@@ -826,6 +826,17 @@ impl ScopedHeadRegisters {
         }
     }
 
+    /// Whether the Standing that `head` carries marks it quarantined.
+    async fn quarantined(&self, head: &HeadRecord) -> Result<bool, RegisterError> {
+        let annex = HeadAnnex::decode(&head.annex).ok_or_else(malformed)?;
+        let control = match annex.control_digest {
+            Some(control) if control.kind == ControlKind::Standing => self.open_control(&head.db, control).await?,
+            Some(_) => return Err(malformed()),
+            None => annex.control,
+        };
+        crate::head_annex::quarantined(&control).ok_or_else(malformed)
+    }
+
     async fn write_head(&self, key: &str, before: &[u8], tag: Tag, bytes: Bytes) -> Result<(Bytes, Tag), RegisterError> {
         let (base, _) = restore::select(before, true).ok_or_else(malformed)?;
         let (head, _, _, raw, _) = decode(base).ok_or_else(malformed)?;
@@ -1873,6 +1884,17 @@ impl ScopedHeadRegisters {
                 && let Some((current, ..)) = before.as_ref()
             {
                 self.require_unfenced_write(private.as_ref().map_or(current, |(_, base, _)| base)).await?;
+                // Every roll, takeover and park of a Hot head compares here, whoever sends it. A quarantined one waits for
+                // its resolution: the End of a Drop, or the seal that recovers the held batch.
+                let judged = private.as_ref().map_or(current, |(_, base, _)| base);
+                if matches!(&judged.head, Head::Hot { .. }) && !matches!(&next.head, Head::End { .. })
+                    && envelope.and_then(SealEnvelope::recovery).is_none() && self.quarantined(judged).await?
+                {
+                    return Err(RegisterError::Refused {
+                        code: crate::errors::WRITER_QUARANTINED.name.to_owned(),
+                        detail: "The head is quarantined after a writer equivocation".into(),
+                    });
+                }
             }
             if let Some((pending, _, restore_epoch)) = private {
                 if resumed { return Err(malformed()); }
