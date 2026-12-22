@@ -117,6 +117,10 @@ impl LineageKeys {
 
     pub fn change_place(&self, table: &TableRef, place: &[u8]) -> Iid { self.0.ids.iid.change_place(table, place) }
 
+    pub fn change_range(&self, table: &TableRef, start: &[u8], end: &[u8]) -> [u8; 32] {
+        self.0.ids.iid.change_range(table, start, end)
+    }
+
     pub fn change_column_coordinate(&self, table: &TableRef, column: &str, value: &[u8]) -> u32 {
         self.0.ids.iid.change_column_coordinate(table, column, value)
     }
@@ -476,6 +480,17 @@ mod iid_tests {
     #[test]
     fn lineage_keys_do_not_print_their_material() {
         assert_eq!(format!("{:?}", LineageKeys::derive(&TEST_SECRET).unwrap()), "LineageKeys(..)");
+    }
+
+    #[test]
+    fn a_change_range_is_named_by_the_lineage_key_and_both_bounds() {
+        let keys = LineageKeys::derive(&TEST_SECRET).unwrap();
+        let range = keys.change_range(&docs(), b"ada", b"adb");
+        assert_eq!(range, LineageKeys::derive(&TEST_SECRET).unwrap().change_range(&docs(), b"ada", b"adb"));
+        assert_ne!(range, keys.change_range(&docs(), b"adaa", b"db"));
+        assert_ne!(range, keys.change_range(&docs(), b"ada", b""));
+        assert_ne!(range, keys.change_range(&TableRef::new("public", "other"), b"ada", b"adb"));
+        assert_ne!(range, LineageKeys::derive(&[0xa5; 32]).unwrap().change_range(&docs(), b"ada", b"adb"));
     }
 
     #[test]

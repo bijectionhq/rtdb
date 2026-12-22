@@ -34,6 +34,12 @@ impl RowIidKey {
         self.derive_iid(b"rtdb/change-place/v1\0", table, 0, place)
     }
 
+    /// The identity of an erased key range in the typed change feed. The start is length-prefixed.
+    pub fn change_range(&self, table: &TableRef, start: &[u8], end: &[u8]) -> [u8; 32] {
+        let bounds = [&(start.len() as u64).to_be_bytes()[..], start, end].concat();
+        self.derive_digest(b"rtdb/change-range/v1\0", table, 0, &bounds)
+    }
+
     /// The reaction coordinate of a canonical typed value, separated by table and column.
     pub fn change_column_coordinate(&self, table: &TableRef, column: &str, value: &[u8]) -> u32 {
         let mut context = self.hmac.context();

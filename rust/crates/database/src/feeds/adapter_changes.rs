@@ -28,7 +28,7 @@ use crate::ordered_reads::{EraseLine, RangeErasures, SeenRangeErase};
 use rtdb_fold_core::erasure::Slot;
 use crate::read_files::{DatabaseFiles, ReadBudget};
 use {
-    rtdb_value::{labels::{ReaderScope, RowAccess}, error::{Anomaly, Result}, id::{Iid, TableRef}, ordered::StructFields, place::{place_key_range, places_of_ranges, row_key, split_key}, time::Interval, timestamp::Timestamp, value::Value, coord::Cut as Basis},
+    rtdb_value::{labels::{ReaderScope, RowAccess}, error::{Anomaly, Result}, id::{EntityId, Iid, TableIids, TableRef}, ordered::StructFields, place::{place_key_range, places_of_ranges, row_key, split_key}, time::Interval, timestamp::Timestamp, value::Value, coord::Cut as Basis},
 };
 
 /// What a key's touch did at its position.
@@ -703,8 +703,9 @@ impl Nomination {
     ) -> Result<Self> {
         if let Some(signed) = Self::signed(head, order, request, through, budget)? { return Ok(signed); }
         let index = order.fold().meta.index().as_ref();
+        let iids = head.fold().snapshot().iids(&request.table);
         Ok(Self {
-            frontier: request.scan_events.and_then(|limit| local_slot_frontier(index, request, through, limit)),
+            frontier: request.scan_events.and_then(|limit| local_slot_frontier(index, &iids, request, through, limit)),
             ..Self::default()
         })
     }
@@ -775,9 +776,16 @@ impl Nomination {
     }
 }
 
+/// The receipt of a series edit. It names the series by its keyed IID, so a reader who keeps the receipt cannot check a
+/// guess of the address.
+fn series_change_key(iids: &TableIids, ordinal: u64, edit: &rtdb_typed::instant::Edit) -> [u8; 32] {
+    let iid = iids.of(&EntityId::Binary(edit.row_key()));
+    change_event_key(iids.table(), ChangeEventOrder::Writer(ordinal), &[b"instant", &iid.0])
+}
+
 /// The page end of a scan over the table's writer slots, which name no place.
 fn local_slot_frontier(
-    index: &IndexHead, request: &AdapterChangesRequest, through: u64, requested: usize,
+    index: &IndexHead, iids: &TableIids, request: &AdapterChangesRequest, through: u64, requested: usize,
 ) -> Option<EventPosition> {
     let first = request.after.saturating_add(u64::from(request.after_event.is_none()));
     if first > through { return None; }
@@ -786,8 +794,7 @@ fn local_slot_frontier(
         let mut positions = manifest.events.range(Version(first)..=Version(through))
             .flat_map(|(&at, edits)| edits.iter().filter_map(move |(ordinal, edit)| {
                 if edit.table.table_ref() != request.table { return None; }
-                let address = rtdb_value::place::row_key(&edit.place, &edit.series_id);
-                let key = change_event_key(&request.table, ChangeEventOrder::Writer(*ordinal), &[b"instant", &address]);
+                let key = series_change_key(iids, *ordinal, edit);
                 request.retains_event(at.0, key).then_some(EventPosition { at, key })
             }));
         let last = positions.nth(requested.max(1))?;
@@ -943,6 +950,7 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
         }
         let mut touches = Vec::new();
         let masks = head.fold().snapshot().lineage_erasures();
+        let iids = head.fold().snapshot().iids(table);
         for (&version, edits) in manifest.events.range(Version(after)..=Version(through)) {
             if !includes(version.0) { continue; }
             let visibility = crate::visibility::visibility_at_cut(head, table, Basis::new(current.basis.database_id(), version.0));
@@ -950,11 +958,11 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
                 if edit.table.table_ref() != *table
                     || !rtdb_typed::changes::admits_series_event(edit, scope, visibility)
                 { continue; }
-                let key = rtdb_value::place::row_key(&edit.place, &edit.series_id);
+                let key = edit.row_key();
                 if !ranges.iter().any(|(lo, hi)| lo <= &key && hi.as_ref().is_none_or(|end| end.is_empty() || &key < end)) {
                     continue;
                 }
-                let event_key = change_event_key(table, ChangeEventOrder::Writer(*ordinal), &[b"instant", &key]);
+                let event_key = series_change_key(&iids, *ordinal, edit);
                 if !request.retains_event(version.0, event_key) || !within_frontier(version.0, event_key) { continue; }
                 charge_touch(budget, &key, rtdb_typed::changes::series_event_bytes(edit))?;
                 let mut event = edit.clone();
@@ -1017,6 +1025,7 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
         {
             return Err(Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "An erased range has no retained key within the certified owner scope"));
         }
+        let range = head.fold().snapshot().lineage_keys().change_range(table, lo, hi.as_deref().unwrap_or_default());
         for (at, line) in range_erases {
             let t_e = erase_time(&mut erase_times, &mut scratch, time_at, at).await?;
             let position = Some(at);
@@ -1024,7 +1033,7 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
             let range_end = hi.as_deref().unwrap_or_default();
             let within_one_place = within_one_place(lo, hi.as_deref());
             let visible = reads_range(head, table, scope, lo, within_one_place, t_e, position);
-            let receipt = change_event_key(table, ChangeEventOrder::RangeErase, &[lo, range_end]);
+            let receipt = change_event_key(table, ChangeEventOrder::RangeErase, &[&range]);
             if request.retains_event(at, receipt) && within_frontier(at, receipt) {
                 let place = lo.as_slice();
                 if erase_ends_feed(head, storage, request, &scratch, &mut erase_times, within_one_place.then_some(place), t_e, (at, line), visible).await? {
@@ -1045,7 +1054,7 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
                 // The erase clears the key over all valid time, so each slice it still holds is put again.
                 for (slice, event) in erasures.surviving(events, |event| event_at_or_before(event, t_e, position)) {
                     let receipt = change_event_key(table, ChangeEventOrder::RangeImage,
-                        &[lo, range_end, &event.iid.0, &slice.from.to_be_bytes()]);
+                        &[&range, &event.iid.0, &slice.from.to_be_bytes()]);
                     if !request.retains_event(at, receipt) || !within_frontier(at, receipt) { continue; }
                     let StoredOperation::Put(cells) = &event.operation else { continue };
                     charge_touch(budget, key, 0)?;
@@ -1744,7 +1753,7 @@ async fn position_at(
 mod tests {
     use super::*;
     use rtdb_keys::lineage::LineageKeys;
-    use rtdb_value::{id::{EntityId, KEY_PLACE_COLUMN, PlacementClass, RowIids}, place::row_key};
+    use rtdb_value::{id::{KEY_PLACE_COLUMN, PlacementClass, RowIids}, place::row_key};
 
     #[test]
     fn retained_images_charge_only_selected_payloads_before_copying() {
@@ -2684,8 +2693,8 @@ mod tests {
         let iid = &[7; 16];
         let ledger = change_event_key(&table, ChangeEventOrder::Ledger, &[iid]);
         let write = |ordinal| change_event_key(&table, ChangeEventOrder::Writer(ordinal), &[iid]);
-        let reset = change_event_key(&table, ChangeEventOrder::RangeErase, &[b"lo", b"hi"]);
-        let repair = change_event_key(&table, ChangeEventOrder::RangeImage, &[b"lo", b"hi", iid]);
+        let reset = change_event_key(&table, ChangeEventOrder::RangeErase, &[&[9; 32]]);
+        let repair = change_event_key(&table, ChangeEventOrder::RangeImage, &[&[9; 32], iid]);
         let survivor = change_event_key(&table, ChangeEventOrder::ExactImage, &[iid]);
         assert!(ledger < write(1));
         assert!(write(1) < write(256));
@@ -2697,6 +2706,25 @@ mod tests {
             1, 0, 0, 0, 0, 0, 0, 1, 0, 179, 66, 144, 226, 169, 231, 126,
             161, 203, 65, 43, 225, 228, 178, 1, 151, 169, 154, 211, 167, 81, 202, 74,
         ]);
+    }
+
+    #[test]
+    fn a_series_receipt_names_its_series_by_the_lineage_key_alone() {
+        use rtdb_typed::instant::{Edit, Op};
+
+        let edit = |place: &[u8]| Edit {
+            table: rtdb_typed::model::TableName::new("app", "rows").unwrap(), place: place.to_vec(), series_id: b"s".to_vec(),
+            label: b"l".to_vec(), key_payload: vec![], op: Op::Point(1),
+        };
+        let table = TableRef::new("app", "rows");
+        let iids = |secret| LineageKeys::derive(&[secret; 32]).unwrap().table(&table);
+        let receipt = series_change_key(&iids(1), 7, &edit(b"ada"));
+        assert_eq!(receipt, series_change_key(&iids(1), 7, &edit(b"ada")), "a reopened database and a fork give the same receipt");
+        assert_ne!(receipt, series_change_key(&iids(1), 7, &edit(b"adb")));
+        assert_ne!(receipt, series_change_key(&iids(2), 7, &edit(b"ada")), "another lineage gives another receipt");
+        assert_ne!(receipt, change_event_key(&table, ChangeEventOrder::Writer(7), &[b"instant", &row_key(b"ada", b"s")]));
+        assert!(is_writer_change_key(&receipt));
+        assert_eq!(receipt[1..9], 7u64.to_be_bytes());
     }
 
     #[test]
