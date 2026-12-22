@@ -70,7 +70,7 @@
         "rust/crates/log/src/seal_pack.rs"
       ],
       "require": {
-        "the archive encoder accepts a birth only in the first singleton batch": "let birth = openings\\.first\\(\\)\\.is_some_and\\(\\|opening\\| opening\\.header\\.is_genesis\\(\\)\\);\\s*if birth && \\(first != genesis\\.base \\|\\| first_batch\\.last != first\\) \\{ return Err\\(malformed\\(\\)\\); \\}\\s*if openings\\.iter\\(\\)\\.skip\\(1\\)\\.any\\(\\|opening\\| opening\\.header\\.is_genesis\\(\\)\\) \\{ return Err\\(malformed\\(\\)\\); \\}"
+        "the archive encoder accepts a birth only in the first singleton batch": "(?s)let birth = openings\\.first\\(\\)\\.is_some_and\\(\\|opening\\| opening\\.header\\.is_genesis\\(\\)\\);.*?window\\.collect\\(seals,.*?openings\\.get\\(from\\.\\.end\\).*?if opening\\.header\\.segment\\(\\) != segment \\|\\| opening\\.batch_position\\(genesis, batch, index as u64\\)\\.is_none\\(\\) \\{\\s+return Err\\(malformed\\(\\)\\);"
       }
     },
     {
@@ -176,6 +176,18 @@
       ],
       "require": {
         "DISPOSED_MARK_LOST is declared rtdb.erasure/disposed-mark-lost with kind Kind::Fault(FaultKind::DisposedMarkLost)": "pub\\s+const\\s+DISPOSED_MARK_LOST:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb\\.erasure/disposed\\-mark\\-lost\",\\s*Kind::Fault\\(FaultKind::DisposedMarkLost\\),?\\s*\\);"
+      }
+    },
+    {
+      "paths": ["rust/crates/history/src/frame_header.rs"],
+      "require": {
+        "an archived opening selects its birth flag and the exact batch bounds": "(?s)pub fn batch_position\\(.*?let birth = self\\.header\\.birth\\(\\);.*?placement::origin\\(.*?placement::position\\(\\s+genesis\\.base\\.0, genesis\\.last_allowed\\.0, seal\\.previous_last\\.0, seal\\.last\\.0, index, birth\\.is_some\\(\\),\\s+\\)\\.map\\(Lsn\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/history/src/frame_header/placement.rs"],
+      "require": {
+        "a birth can only occupy the first singleton of its segment": "if base == 0 \\|\\| previous < base - 1 \\|\\| previous >= last \\|\\| last > allowed\\s+\\|\\| index >= last - previous \\|\\| \\(birth && last != base\\)\\s+\\{\\s+return None;"
       }
     }
   ]

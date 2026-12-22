@@ -3,9 +3,13 @@
 use std::ops::Range;
 
 use bytes::Bytes;
-use logkeeper_contract::{BATCH_SEAL_BYTES, BatchSeal, Lsn, Replication, SegmentGenesis, chain_base};
+use logkeeper_contract::{BATCH_SEAL_BYTES, BatchSeal, Lsn, Replication, SegmentGenesis};
+use rtdb_history::writer_evidence::VerifiedSeal;
 
 use {rtdb_value::error::{Anomaly, Result}, rtdb_history::frame_header::FrameOpening, crate::writer_seal::WriterSeal};
+
+mod window;
+use window::Window;
 
 const MAGIC: &[u8] = b"RTDB-SEALS\x04";
 const INDEX_STRIDE: u32 = 256;
@@ -156,14 +160,9 @@ pub fn encode(genesis: &SegmentGenesis, seals: &[BatchSeal], openings: &[FrameOp
     let birth = openings.first().is_some_and(|opening| opening.header.is_genesis());
     let segment = genesis.id();
     let start = first_batch.previous_last;
-    let mut previous_last = start;
-    let mut previous = if first == genesis.base { chain_base(segment) } else { first_batch.previous };
-    for batch in seals {
-        if batch.previous_last != previous_last || batch.previous != previous
-            || !batch.span_valid(genesis.base) || !batch.verifies_batch(&genesis.header())
-        {
-            return Err(malformed());
-        }
+    let window = Window { before: start, at: first, through: last };
+    window.collect(seals, |batch| VerifiedSeal::verify(genesis, batch).ok(), |verified| {
+        let batch = verified.seal();
         let from = usize::try_from(batch.previous_last.0 - start.0).map_err(|_| malformed())?;
         let end = usize::try_from(batch.last.0 - start.0).map_err(|_| malformed())?;
         let commits = openings.get(from..end).ok_or_else(malformed)?.iter().enumerate().map(|(index, opening)| {
@@ -173,8 +172,8 @@ pub fn encode(genesis: &SegmentGenesis, seals: &[BatchSeal], openings: &[FrameOp
             opening.commitment()
         }).collect::<Result<Vec<_>>>()?;
         if !batch.matches_plain_commits(commits.into_iter()) { return Err(malformed()); }
-        (previous_last, previous) = (batch.last, batch.chain);
-    }
+        Ok(())
+    }, malformed)?;
 
     let genesis_bytes = genesis.bytes();
     let mut payload = Vec::new();
@@ -223,19 +222,13 @@ pub fn evidence(
     let first = batches.partition_point(|batch| {
         BatchSeal::decode(batch).is_some_and(|seal| seal.last < position)
     });
-    let mut previous = None;
-    let window = batches.get(first..).filter(|window| !window.is_empty()).ok_or_else(malformed)?;
-    window.iter().take(max).map(|bytes| {
-        let batch = BatchSeal::decode(bytes).ok_or_else(malformed)?;
-        if !batch.span_valid(genesis.base) || batch.last > header.last || !batch.verifies_batch(&genesis.header())
-            || batch.previous_last.0 < header.first.0 - 1
-            || !previous.as_ref().map_or_else(|| batch.holds(position), |before| batch.links_onto(before))
-        {
-            return Err(malformed());
-        }
-        previous = Some(batch);
-        Ok(WriterSeal { genesis: genesis.clone(), seal: Some(batch) })
-    }).collect()
+    let suffix = batches.get(first..).filter(|words| !words.is_empty()).ok_or_else(malformed)?;
+    let window = Window { before: Lsn(header.first.0 - 1), at: position, through: header.last };
+    window.collect(&suffix[..max.min(suffix.len())], |bytes| {
+        VerifiedSeal::verify(&genesis, &BatchSeal::decode(bytes)?).ok()
+    }, |verified| {
+        Ok(WriterSeal { genesis: genesis.clone(), seal: Some(*verified.seal()) })
+    }, malformed)
 }
 
 pub fn malformed() -> Anomaly {
@@ -246,7 +239,7 @@ pub fn malformed() -> Anomaly {
 pub(crate) mod tests {
     use logkeeper_contract::{
         CellId, DbId, DbRef, FeedKey, KeeperId, LOG_FORMAT, Member, NodeId, Predecessor,
-        Signer, Zone, plain_root,
+        Signer, Zone, chain_base, plain_root,
     };
     use rtdb_history::lineage::Birth;
     use rtdb_value::coord::{DatabaseId, WriterEpoch};
@@ -378,6 +371,28 @@ pub(crate) mod tests {
         let packed = encode(&genesis, &[first_seal, second_seal], &[birth_opening.clone(), untimed_opening.clone()], Replication::Standard).unwrap();
         let decoded_header = Header::decode(&packed[..HEADER_BYTES as usize]).unwrap();
         assert!(decoded_header.birth);
+        let page = |seals: &[BatchSeal], at, max| {
+            let mut encoded = Vec::new();
+            for batch in seals { batch.put(&mut encoded); }
+            evidence(&decoded_header, &genesis.bytes(), &encoded, crate::log_address::database(&genesis.db),
+                genesis.id().0, Lsn(at), max, Replication::Standard)
+        };
+        let pair = [first_seal, second_seal];
+        let opened = page(&pair, 1, 2).unwrap();
+        assert_eq!(opened.iter().map(|w| w.seal.unwrap()).collect::<Vec<_>>(), pair);
+        assert_eq!(page(&pair, 2, 1).unwrap()[0].seal, Some(second_seal));
+        assert!(page(&[second_seal], 1, 1).is_err());
+        assert!(page(&[first_seal, first_seal, second_seal], 1, 3).is_err());
+        let bad_end = BatchSeal::sign_batch(&signer, genesis.id(), Lsn(2), Lsn(1), first_seal.chain,
+            second_seal.chain, second_seal.plain_root, Lsn(genesis.last_allowed.0 + 1));
+        let bad_link = BatchSeal::sign_batch(&signer, genesis.id(), Lsn(2), Lsn(1), [6; 32],
+            second_seal.chain, second_seal.plain_root, Lsn(2));
+        for second in [bad_end, bad_link] {
+            let seals = [first_seal, second];
+            assert!(encode(&genesis, &seals, &[birth_opening.clone(), untimed_opening.clone()], Replication::Standard).is_err());
+            assert!(page(&seals, 1, 2).is_err());
+            assert_eq!(page(&seals, 1, 1).unwrap()[0].seal, Some(first_seal));
+        }
         let offsets_range = decoded_header.opening_offsets(Lsn(1), Lsn(2)).unwrap();
         let slots = decoded_header.opening_ranges(Lsn(1), Lsn(2), &packed[offsets_range.start as usize..offsets_range.end as usize]).unwrap();
         assert_eq!(slots.len(), 2);

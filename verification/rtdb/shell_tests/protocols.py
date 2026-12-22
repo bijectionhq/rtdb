@@ -830,6 +830,8 @@ class ProtocolsShellTests(ShellCase):
             ("whole packets compare every opening with the shared commitment tree",
              "if frames.len() != batch.commits().len() { return Err(malformed()); }", ""),
             ("archive encoding checks every opening against its own signed span",
+             "VerifiedSeal::verify(genesis, batch).ok()", "None"),
+            ("archive encoding checks every opening against its own signed span",
              "opening.batch_position(genesis, batch, index as u64).is_none()", "false"),
             ("the archived point verifies its own indexed opening",
              "frame.verify(&witness, at)?;", ""),
@@ -1051,7 +1053,11 @@ class ProtocolsShellTests(ShellCase):
             self.check_rejected_replacements("archive-floor-coordinates", law, original, (mutant,))
         self.check_rejected_replacements(
             "seal-evidence", "archived Exact evidence requires the frame signed batch",
-            "|| batch.last > header.last", ("|| false",),
+            "at: position, through: header.last", ("at: position, through: Lsn(u64::MAX)", "at: header.first, through: header.last"),
+        )
+        self.check_rejected_replacements(
+            "seal-evidence", "archived Exact evidence requires the frame signed batch",
+            "VerifiedSeal::verify(&genesis, &BatchSeal::decode(bytes)?).ok()", ("None",),
         )
 
     def test_fork_filter_opening_requires_the_original_signed_birth_and_current_authority(self):

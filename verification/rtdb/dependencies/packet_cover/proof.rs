@@ -68,6 +68,8 @@ use path as writer_evidence;
 mod advance;
 #[path = "../../../../rust/crates/log/src/writer_seal/codec.rs"]
 mod codec;
+#[path = "../../../../rust/crates/log/src/seal_pack/window.rs"]
+mod window;
 mod handoff;
 
 fn main() {}

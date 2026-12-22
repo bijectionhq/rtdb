@@ -1925,6 +1925,9 @@ rust/crates/cell/src/head_access.rs	packet_cover	verus	keep	r-w1-log-link	RTDB.L
 rust/crates/cell/src/head_evidence.rs	packet_cover	verus	keep	r-w1-log-link	RTDB.Log.PacketCover bounded signed seal admission and exact path residual	design	active
 rust/crates/cell/src/lifecycle/seats/fork.rs	packet_cover	verus	keep	r-w1-log-link	RTDB.Log.PacketCover bounded signed seal admission and exact path residual	design	active
 rust/crates/log/src/deadline.rs	packet_cover	verus	keep	r-w1-log-link	RTDB.Log.PacketCover bounded signed seal admission and exact path residual	design	active
+rust/crates/log/src/seal_pack.rs	packet_cover	verus	keep	r-w1-log-link	Use one signed admission rule for encoding and the indexed range reply	design	active
+rust/crates/log/src/seal_pack/window.rs	packet_cover	verus	keep	r-w1-log-link	Exact ordered window admission, first rejection cost and unique per-position coverage	design	active
+rust/crates/reclaim-ledger/src/seal_archive.rs	packet_cover	verus	keep	r-w1-log-link	Bind the selected segment, window limits and archive reply to storage reads	design	active
 rust/crates/history/src/writer_evidence.rs	packet_cover	verus	keep	r-w1-log-link	RTDB.Log.PacketCover bounded signed seal admission and exact path residual	design	active
 rust/crates/history/src/writer_evidence/path.rs	packet_cover	verus	keep	r-w1-log-link	RTDB.Log.PacketCover bounded signed seal admission and exact path residual	design	active
 rust/crates/log/src/database_scope.rs	packet_cover	verus	keep	r-w1-log-link	RTDB.Log.PacketCover bounded signed seal admission and exact path residual	design	active

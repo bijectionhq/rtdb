@@ -1,5 +1,5 @@
 {
-  "summary": "Check packet overlap against the selected Logkeeper expectation and re-signature operations. The ordered settlement loop rejects the first incompatible pair, retires outstanding predecessor paths at rolls and preserves the longer unspent suffix. The streaming selector refines the same history for every prefix. Each incoming link is charged once to a comparison, a roll or the final path on success. Compose the production selector and roll traversal from two verified replies. Handle identity, authentication, opening and custody projections and binding those operations to the asynchronous caller remain external. The signed batch end and its reported commit must each fit the same inclusive segment cutoff. A re-signature can advance a commit beyond the batch end without widening that cutoff. The path checker constructs the signed message for the supplied segment, invokes the verifier on that exact message, signing domain, key and signature, and proves admission and refusal, exact endpoint equality, first mismatched link and the number of links visited. For nonempty batches, acceptance of every suffix and target requires exactly the batch span, segment, chains and plain root. Genesis extraction and signature verification stay external. The keeper's in_segment combines the exclusive upper successor, initial seed and stable empty beacon. For deterministic signature and seed callbacks the RTDB verdict is exact, with signature refusal first. The same source closure checks full segment fencing and the original signed recovery source. The public native wrapper and actual identity, key and seed operations remain external. The complete genesis and signed batch determine the kept seal uniquely and cost exactly their combined length. The production encoder and parser compose with any genesis decoder accepting the given language and recovering the submitted genesis. Prefix freedom of nonempty genesis words is necessary and sufficient for rejecting all proper truncations and extensions. The concrete genesis decoder remains external. Replaying the two held nonempty seals decides all same-segment classifier replies. The extra distinction over path acceptance is exactly the commit point. Given a stable authentication verdict, replay traverses the unique valid prefix or rejects at the first incorrect edge. Splitting a reply before the target preserves its answer, cursor and total number of inspected batches. Feed addressing, native verification and the asynchronous request loop remain external. For a checked committed checkpoint, an exact kept seal admitted at any held position under the same header is interchangeable for every later path decision, and conversely. A fenced checkpoint checks only position and chain. Header identity and checkpoint verification are native inputs.",
+  "summary": "Check packet overlap against the selected Logkeeper expectation and re-signature operations. The ordered settlement loop rejects the first incompatible pair, retires outstanding predecessor paths at rolls and preserves the longer unspent suffix. The streaming selector refines the same history for every prefix. Each incoming link is charged once to a comparison, a roll or the final path on success. Compose the production selector and roll traversal from two verified replies. Handle identity, authentication, opening and custody projections and binding those operations to the asynchronous caller remain external. The signed batch end and its reported commit must each fit the same inclusive segment cutoff. A re-signature can advance a commit beyond the batch end without widening that cutoff. The path checker constructs the signed message for the supplied segment, invokes the verifier on that exact message, signing domain, key and signature, and proves admission and refusal, exact endpoint equality, first mismatched link and the number of links visited. For nonempty batches, acceptance of every suffix and target requires exactly the batch span, segment, chains and plain root. Genesis extraction and signature verification stay external. The keeper's in_segment combines the exclusive upper successor, initial seed and stable empty beacon. For deterministic signature and seed callbacks the RTDB verdict is exact, with signature refusal first. The same source closure checks full segment fencing and the original signed recovery source. The public native wrapper and actual identity, key and seed operations remain external. The complete genesis and signed batch determine the kept seal uniquely and cost exactly their combined length. The production encoder and parser compose with any genesis decoder accepting the given language and recovering the submitted genesis. Prefix freedom of nonempty genesis words is necessary and sufficient for rejecting all proper truncations and extensions. The concrete genesis decoder remains external. Replaying the two held nonempty seals decides all same-segment classifier replies. The extra distinction over path acceptance is exactly the commit point. Given a stable authentication verdict, replay traverses the unique valid prefix or rejects at the first incorrect edge. Splitting a reply before the target preserves its answer, cursor and total number of inspected batches. Feed addressing, native verification and the asynchronous request loop remain external. For a checked committed checkpoint, an exact kept seal admitted at any held position under the same header is interchangeable for every later path decision, and conversely. A fenced checkpoint checks only position and chain. Header identity and checkpoint verification are native inputs. Both archive encoding and indexed evidence use the same verified window traversal. Given the per-word authentication and per-packet consumption results, it returns exactly the ordered values or stops at the first rejection. Every position from the first opening to the last admitted end belongs to precisely one packet of the same segment. The number of admitted packets is bounded by the covered span from the requested cut. The index, opening and storage callbacks remain outside this proof.",
   "flags": [
     "--edition",
     "2024",
@@ -56,7 +56,9 @@
     "rust/crates/cell/src/head_access.rs",
     "rust/crates/cell/src/head_evidence.rs",
     "rust/crates/cell/src/lifecycle/seats/fork.rs",
-    "rust/crates/log/src/deadline.rs"
+    "rust/crates/log/src/deadline.rs",
+    "rust/crates/log/src/seal_pack.rs",
+    "rust/crates/reclaim-ledger/src/seal_archive.rs"
   ],
   "required_functions": {
     "proof::handoff::receive": "verification/rtdb/dependencies/packet_cover/handoff.rs",
@@ -133,7 +135,13 @@
     "proof::batch_wire::BatchSeal::links_after": "verification/rtdb/dependencies/packet_cover/batch_seal.rs",
     "proof::lineage::SegmentRef::check_watermarks": "verification/rtdb/dependencies/packet_cover/installation.rs",
     "proof::path::checkpoint_path": "rust/crates/history/src/writer_evidence/path.rs",
-    "proof::path::VerifiedSeal::opens_checkpoint": "rust/crates/history/src/writer_evidence/path.rs"
+    "proof::path::VerifiedSeal::opens_checkpoint": "rust/crates/history/src/writer_evidence/path.rs",
+    "proof::window::Window::joins": "rust/crates/log/src/seal_pack/window.rs",
+    "proof::window::Window::collect": "rust/crates/log/src/seal_pack/window.rs",
+    "proof::window::Window::ordered": "rust/crates/log/src/seal_pack/window.rs",
+    "proof::window::Window::locate": "rust/crates/log/src/seal_pack/window.rs",
+    "proof::window::Window::coverage": "rust/crates/log/src/seal_pack/window.rs",
+    "proof::path::VerifiedSeal::endpoint": "rust/crates/history/src/writer_evidence/path.rs"
   },
   "controls": {
     "skip_older_path": {
@@ -1301,6 +1309,159 @@
         {
           "file": "rust/crates/history/src/writer_evidence/path.rs",
           "function": "checked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "window_low": {
+      "defect": "Accept a batch beginning below the first retained opening.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seal_pack/window.rs",
+          "find": "batch.previous_last.0 < self.before.0 || ",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seal_pack/window.rs",
+          "function": "joins",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "window_high": {
+      "defect": "Accept a packet ending beyond the requested archive.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seal_pack/window.rs",
+          "find": " || batch.last.0 > self.through.0",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seal_pack/window.rs",
+          "function": "joins",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "window_cover": {
+      "defect": "Treat a covering seal as the exact packet at the cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seal_pack/window.rs",
+          "find": "None => next.holds(self.at),",
+          "replace": "None => batch.last.0 >= self.at.0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seal_pack/window.rs",
+          "function": "joins",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "window_foreign": {
+      "defect": "Splice the adjacent packet of a different segment.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seal_pack/window.rs",
+          "find": "next.end().segment.0 == end.segment.0 && ",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seal_pack/window.rs",
+          "function": "joins",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "window_chain": {
+      "defect": "Compare the incoming predecessor with itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seal_pack/window.rs",
+          "find": "batch.links_after(end.last, &end.chain)",
+          "replace": "batch.links_after(end.last, &batch.previous)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seal_pack/window.rs",
+          "function": "joins",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "window_repeat": {
+      "defect": "Permit an archive packet to repeat its predecessor endpoint.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seal_pack/window.rs",
+          "find": "batch.links_after(end.last, &end.chain)",
+          "replace": "(batch.last.0 == end.last.0 || batch.links_after(end.last, &end.chain))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seal_pack/window.rs",
+          "function": "joins",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "window_stop": {
+      "defect": "Return a prefix when the final packet has not been inspected.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seal_pack/window.rs",
+          "find": "while i < words.len() {",
+          "replace": "while i < words.len() && words.len() - i > 1 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seal_pack/window.rs",
+          "function": "collect",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "window_overcharge": {
+      "defect": "Charge a second read for the last accepted packet.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seal_pack/window.rs",
+          "find": "*inspected = Ghost(i as nat);",
+          "replace": "*inspected = Ghost(i as nat + 1);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seal_pack/window.rs",
+          "function": "collect",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "window_unmetered_refusal": {
+      "defect": "Ignore the failed attempt at the first incorrect edge.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seal_pack/window.rs",
+          "find": "*inspected = Ghost(i as nat + 1);",
+          "replace": "*inspected = Ghost(i as nat);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seal_pack/window.rs",
+          "function": "collect",
           "category": "postcondition not satisfied"
         }
       ]

@@ -419,6 +419,10 @@
 -- Seal packs open frames in physical order without comparing the times of Home and Control.
 -- Seal pack endpoints and the requested frame position are on the physical log line.
 -- Point reads, packet reads and archive writes bind each opening to the same segment and physical member, previous end + 1 + path index, within the authorized span.
+-- An archive window starts with the exact signed packet holding the requested position and remains within the pack bounds.
+-- Each later packet strictly extends the same segment at the previous end and chain. Re-signing the same packet does not advance an archive window.
+-- Every position between its first opening and its final packet end has exactly one signed owner.
+-- Window authentication stops at the first malformed or unopenable packet and refuses the complete selection there.
 -- A birth must name this segment's database and occupy the singleton at its base. Fresh creation also requires the Empty predecessor, a nonzero database and a positive initial writer epoch.
 -- Continuing frames can occupy the base. For fixed stream coordinates a representable version selects a unique packet slot (RTDB.Log.FrameAddress.packet_version_iff, packet_slot_unique).
 -- The decoder projects those positions into byte ranges only within the encoded pack.

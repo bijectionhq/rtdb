@@ -50,6 +50,10 @@ impl VerifiedSeal {
     pub closed spec fn tip(self) -> BatchEnd {
         BatchEnd { segment: self.segment, last: self.seal.last, chain: self.seal.chain }
     }
+
+    pub proof fn endpoint(self)
+        ensures self.tip().last == self.value().last, self.tip().chain == self.value().chain,
+    {}
 }
 
 pub open spec fn step(start: BatchEnd, path: Seq<VerifiedSeal>, i: int) -> bool {
