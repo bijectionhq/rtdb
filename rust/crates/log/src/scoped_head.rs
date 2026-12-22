@@ -1733,6 +1733,11 @@ impl ScopedHeadRegisters {
                 ) {
                     return Err(RegisterError::Lost);
                 }
+                // An immediate seal must be distinguishable from an
+                // annex update, even when it carries identical bytes.
+                if envelope.is_some() && head.prepare_nonce(next.nonce).is_none() {
+                    return Err(malformed());
+                }
                 Ok((head, epoch, cut, last_seal))
             }).transpose()?;
             let private = if turn.is_some() {
@@ -2332,6 +2337,7 @@ mod tests {
             let invalid = HeadRecord { annex: annex.clone(), ..next.clone() };
             assert_eq!(direct(&invalid).await, Err(malformed()));
             if kind != ControlKind::Resume {
+                let invalid = HeadRecord { nonce: 2, ..invalid };
                 let request = SealEnvelope::new(&db, current.version, Next::Hot { checkpoint: None, last_allowed: None })
                     .with_annex(annex);
                 assert_eq!(registers.put_for_seal(
@@ -2676,6 +2682,10 @@ mod tests {
             &request.clone().with_annex(forged.annex.clone()),
         ).await, Err(malformed()));
         assert_eq!(registers.read(&db, None).await.unwrap().head, current.clone().into());
+        let repeated = HeadRecord { nonce: current.nonce, ..end.clone() };
+        assert_eq!(logkeeper::HeadRegister::put_for_seal(
+            &registers, &key, repeated.bytes().into(), Condition::Matches(tag.clone()), &request.clone().with_annex(annex.clone()),
+        ).await, Err(malformed()));
         let sealed = logkeeper::HeadRegister::put_for_seal(
             &registers, &key, end.bytes().into(), Condition::Matches(tag), &request.with_annex(annex.clone()),
         ).await.unwrap();

@@ -858,36 +858,109 @@ fn annex_delivery<D: PartialEq, K: PartialEq, H: PartialEq, S: Fn(&H) -> HeadSha
     Ok((accepted, reply))
 }
 
-fn cold_shape(through: &u64) -> (s: HeadShape)
-    ensures s == (HeadShape::Cold { through: *through }),
+fn open_shape(parked: &Option<u64>) -> (s: HeadShape)
+    ensures s == match parked { Some(at) => HeadShape::Cold { through: *at }, None => HeadShape::Hot },
 {
-    HeadShape::Cold { through: *through }
+    match parked { Some(at) => HeadShape::Cold { through: *at }, None => HeadShape::Hot }
 }
 
-/// The exact same empty annex at version two admits both a win and a
-/// loss. A sender forgetting its predecessor's seal cannot decide.
-fn seal_probe(source: u128, observed: u128) -> (reply: Verdict<CasDecision>)
-    ensures reply == Verdict::Decided(
-        if observed == source { CasDecision::Won } else { CasDecision::Lost }
-    ),
+/// The two receiver paths have opposite nonce requirements. For any
+/// immediate successor passing its identity check the Logkeeper sender
+/// can decide the outcome using the original proposal. Other admission
+/// gates may veto a well-identified proposal before its conditional put.
+fn competing_successor<D: PartialEq, K: PartialEq, H: PartialEq, S: Fn(&H) -> HeadShape + Copy>(
+    current: HeadRecord<D, K, H, Vec<u8>>, observed: HeadRecord<D, K, H, Vec<u8>>,
+    requested: Vec<u8>, sealed: bool, shape: S, Ghost(view): Ghost<spec_fn(H) -> HeadShape>,
+) -> (out: Result<(bool, Verdict<CasDecision>), Refusal>)
+    requires
+        head_record::exact::<D>(), head_record::exact::<K>(), head_record::exact::<H>(),
+        reflects_shape(shape, view),
+    ensures
+        out.is_ok() == (!(view(current.head) is End) && current.version.0 < u64::MAX
+            && requested@.len() <= head::MAX_HEAD_ANNEX),
+        out matches Ok((accepted, reply)) ==> {
+            &&& accepted == (observed.version.0 == current.version.0 + 1 && if sealed {
+                observed.nonce != current.nonce
+            } else {
+                observed.nonce == current.nonce && observed.db == current.db
+                    && observed.feed_key == current.feed_key && observed.head == current.head
+            })
+            &&& accepted ==> reply == Verdict::Decided(
+                if !sealed && observed.annex@ == requested@ { CasDecision::Won } else { CasDecision::Lost }
+            )
+            &&& answers((current.version.0 + 1) as u64, current.nonce, requested@, observed, view, reply)
+        },
 {
-    let ghost cold = |through: u64| HeadShape::Cold { through };
+    let ended = matches!(shape(&current.head), HeadShape::End { .. });
+    let accepted = if sealed {
+        annex_step::successor(current.version.0, observed.version.0, ended)
+            && current.prepare_nonce(observed.nonce).is_some()
+    } else {
+        annex_step::accepts(
+            (current.version.0, current.nonce), (observed.version.0, observed.nonce), ended,
+            current.db == observed.db, current.feed_key == observed.feed_key, current.head == observed.head,
+        )
+    };
+    let expected = current.version;
+    let mut proposal = current;
+    proposal.stage(expected, requested, shape, annex_len)?;
+    let reply = annex_reply(&proposal, observed, shape, Ghost(view));
+    Ok((accepted, reply))
+}
+
+/// A cold wake preserves placement and a cold rehome preserves the
+/// image. Each can carry the same version and annex as a direct write.
+/// A repeated nonce would turn either into a false win. Both ends deny
+/// exactly that draw. Any projection of the nonce supporting this
+/// readback language must separate every unequal pair.
+fn seal_probe<I>(
+    source: u128, draw: u128, through: u64, wake: bool,
+    Ghost(project): Ghost<spec_fn(u128) -> I>,
+    Ghost(answer): Ghost<spec_fn(I) -> Verdict<CasDecision>>,
+) -> (out: (bool, bool, Verdict<CasDecision>))
+    requires !wake || through < u64::MAX - 1,
+    ensures
+        out.0 == (draw != source) && out.1 == out.0,
+        out.2 == Verdict::Decided(if draw == source { CasDecision::Won } else { CasDecision::Lost }),
+        out.1 && answer(project(source)) == Verdict::Decided(CasDecision::Won)
+            && answer(project(draw)) == out.2 ==> project(source) != project(draw),
+{
+    let ghost view = |parked: Option<u64>| match parked {
+        Some(through) => HeadShape::Cold { through },
+        None => HeadShape::Hot,
+    };
     let original = HeadRecord {
-        db: 3u64, feed_key: 5u64, version: HeadVersion(1), nonce: source, head: 0u64, annex: Vec::new(),
+        db: 3u64, feed_key: 5u64, version: HeadVersion(1), nonce: source, head: Some(through), annex: Vec::new(),
     };
     let current = HeadRecord {
-        db: 3u64, feed_key: 5u64, version: HeadVersion(1), nonce: source, head: 0u64, annex: Vec::new(),
+        db: 3u64, feed_key: 5u64, version: HeadVersion(1), nonce: source, head: Some(through), annex: Vec::new(),
     };
-    let after = HeadRecord {
-        db: 3u64, feed_key: 5u64, version: HeadVersion(2), nonce: observed, head: 0u64, annex: Vec::new(),
+    let direct = HeadRecord {
+        db: 3u64, feed_key: 5u64, version: HeadVersion(2), nonce: source, head: Some(through), annex: Vec::new(),
     };
     let none = History { floor: 0, collected: 0, held: None };
     let result = annex_delivery(
-        original, HeadVersion(1), Vec::new(), &current, after, cold_shape, Ghost(cold), none, none,
+        original, HeadVersion(1), Vec::new(), &current, direct, open_shape, Ghost(view), none, none,
     );
-    let Ok((accepted, reply)) = result else { return Verdict::Pending; };
-    assert(accepted);
-    reply
+    assert(result == Ok::<_, Refusal>((true, Verdict::Decided(CasDecision::Won))));
+    let next = if wake { head::NextShape::Hot { handover: None } } else { head::NextShape::Move };
+    let plan = head::transition(open_shape(&current.head), next, head::Recovered::NotRun);
+    assert(plan == Ok::<_, Refusal>(if wake {
+        head::Transition::Install { base: (through + 1) as u64 }
+    } else {
+        head::Transition::Rehome { through }
+    }));
+    let ready = current.prepare_nonce(draw).is_some();
+    let rival = HeadRecord {
+        db: if wake { 3u64 } else { 4u64 }, feed_key: 5u64, version: HeadVersion(2), nonce: draw,
+        head: if wake { None } else { Some(through) }, annex: Vec::new(),
+    };
+    let Ok((accepted, reply)) = competing_successor(
+        current, rival, Vec::new(), true, open_shape, Ghost(view),
+    ) else {
+        return (false, false, Verdict::Pending);
+    };
+    (ready, accepted, reply)
 }
 
 /// This is the journal admission check, before a fresh head witness.

@@ -3128,6 +3128,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - regression source (authored, not run): `rtdb-log` `a_write_sent_before_a_cancelled_restore_never_lands_after_it`.
 - maps-to: `P5-02-annex-settlement` (limit).
 - Verus `segment_collection` checked `restore_readback`, `cancel_original` and `two_restore_segments`. The latter separates an empty fence arriving before cancellation from the same observation after a fresh segment replaces it. The `cancel_position_only` control removes segment identity in code and contract and fails both cancellation proofs.
+- Verus `competing_successor` checks annex readback over both adjacent identity gates. `seal_probe` derives competing wake and move plans from the pinned Logkeeper transition.
+  Both ends must reject an immediately repeated seal nonce even when the annex bytes match exactly. Nonadjacent identities remain a separate obligation.
 - Verus `evidence_readback` carries the exact nonzero writer epoch through `revision::stamp`, retaining the predecessor digest only for that epoch.
   `evidence::canonical` reconstructs every accepted scoped header including its unconsumed suffix.
 - Verus `revision::stamp` refuses short inputs and overflow before mutation. `rollback::prepare` and `extend` derive admissibility for each production update after arbitrary delay. `no_crossing` rules out a stale delivery after any successful change. `readback` identifies a single intervening installation, even when equivalent senders propose the same bytes. `claim_and_cancel` carries the encoded base through a private claim, readback and release.

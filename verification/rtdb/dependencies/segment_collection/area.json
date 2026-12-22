@@ -175,11 +175,13 @@
     "proof::head::prepare_annex": "verification/rtdb/dependencies/segment_collection/head.rs",
     "proof::head::settle_annex": "verification/rtdb/dependencies/segment_collection/head.rs",
     "proof::acceptance::bytes_eq": "verification/rtdb/dependencies/segment_collection/acceptance.rs",
+    "proof::head_record::HeadRecord::prepare_nonce": "verification/rtdb/dependencies/segment_collection/head_record.rs",
     "proof::head_record::HeadRecord::stage": "verification/rtdb/dependencies/segment_collection/head_record.rs",
     "proof::head_record::HeadRecord::judge": "verification/rtdb/dependencies/segment_collection/head_record.rs",
     "proof::annex_len": "verification/rtdb/dependencies/segment_collection/proof.rs",
     "proof::annex_view": "verification/rtdb/dependencies/segment_collection/proof.rs",
-    "proof::cold_shape": "verification/rtdb/dependencies/segment_collection/proof.rs",
+    "proof::open_shape": "verification/rtdb/dependencies/segment_collection/proof.rs",
+    "proof::competing_successor": "verification/rtdb/dependencies/segment_collection/proof.rs",
     "proof::seal_probe": "verification/rtdb/dependencies/segment_collection/proof.rs",
     "proof::restore::issue": "rust/crates/log/src/scoped_head/restore.rs",
     "proof::rollback::binding": "verification/rtdb/dependencies/segment_collection/rollback.rs",
@@ -717,6 +719,79 @@
           "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
           "function": "annex_delivery",
           "category": "assertion failed"
+        },
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "function": "competing_successor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "receive_repeat_nonce": {
+      "defect": "Admit an adjacent seal that keeps the original installation nonce.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "find": "            && current.prepare_nonce(observed.nonce).is_some()",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "function": "competing_successor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "draw_repeated_nonce": {
+      "defect": "Release a cold rehome to the sender on a repeated installation draw.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "find": "let ready = current.prepare_nonce(draw).is_some();",
+          "replace": "let ready = true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "function": "seal_probe",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "move_as_annex": {
+      "defect": "Judge a wake or rehome on the direct annex path instead of the seal path.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "find": "current, rival, Vec::new(), true, open_shape, Ghost(view),",
+          "replace": "current, rival, Vec::new(), false, open_shape, Ghost(view),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "function": "seal_probe",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lose_successor_annex": {
+      "defect": "Stage the predecessor bytes instead of the requested annex when judging a successor.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "find": "proposal.stage(expected, requested, shape, annex_len)?;",
+          "replace": "proposal.stage(expected, Vec::new(), shape, annex_len)?;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "function": "competing_successor",
+          "category": "postcondition not satisfied"
         }
       ]
     },

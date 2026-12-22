@@ -342,12 +342,20 @@ If the write has an unknown outcome, Logkeeper can settle it from the exact succ
 An open successor with the original nonce and the proposed bytes witnesses a win.
 Another successor at that version proves a loss.
 Matching bytes after intervening changes leave the outcome unknown.
+The Logkeeper sender rejects a nonce equal to the current installation before releasing the writer or fencing its segment.
+The register applies that same `HeadRecord::prepare_nonce` check to an incoming seal over the matched predecessor.
+A cold wake can retain the placement and a cold move can retain the image.
+Both can carry exactly the bytes proposed by the annex writer at the same next version.
+The [successor proof](../../verification/rtdb/dependencies/segment_collection/proof.rs) shows how a repeated nonce would cause a false win in either case.
+For a reader given the previous nonce and the observed open status, version and annex bytes, a projection of the observed nonce alone must distinguish any two possible values.
+This lower bound is specific to those inputs. The scoped control path can observe the last seal revision directly.
 The [joint proof](../../verification/rtdb/dependencies/segment_collection/proof.rs) runs the pinned Logkeeper record mutation, the scoped receive checks and the record's ambiguous readback on one proposal.
 The caller's expected version, the sender's source read, the receiver's current head and the eventual readback are independent inputs.
 The proof derives the new version and preserved fields, including the nonce, from the mutation.
 It compares the actual byte sequences and checks each annex preparation refusal before the write.
 The model uses owned byte vectors and assumes faithful native projections of identities, head shapes, bytes and collection sections.
-The async callers, seal nonce freshness and the single-register compare-and-set contract remain separate obligations.
+The adjacent check needs no randomness assumption.
+The async callers, nonadjacent seal identities and the single-register compare-and-set contract remain separate obligations.
 An indistinguishable write of the very same annex witnesses the proposed result without identifying a network delivery.
 
 An empty head annex is encoded as zero bytes.
