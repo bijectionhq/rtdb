@@ -1947,3 +1947,8 @@ Written, not run (no cargo, no terraform under the owner rule):
   Build `RTDB.Core.Timeline` with `lake build RTDB` and audit its axioms.
   Run the `bound-judge`, `generation-floor` and `host-maintenance-authority` shell rules and their mutation tests.
   A passing test does not show how long an ended generation waits on a busy writer, nor reclamation in an embedded database, which has none.
+
+- verify(lean): state the reader floor and the trim basis as `Logkeeper.Licence`.
+  Unbuilt.
+  Owes: Lean `RTDB.Reclaim.ReleaseBeforeDeletion` (`Closed.licence`, `sent`, `late_session_loses`), `RTDB.System.Multi.RegisteredDrop` (`reachingStable`, `Trim.licence`, `unregisteredLoses`) and `check_inventory.py`.
+  Open: no contract shows that `RootRegister::for_writer` at a new epoch, or `RootRegister::park`, releases a covered entry only behind one at or beyond its cut.

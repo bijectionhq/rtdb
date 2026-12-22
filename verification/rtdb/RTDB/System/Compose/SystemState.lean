@@ -371,7 +371,7 @@ theorem Step.keeper (step : Step s t) : Steps H d0 s.log.keeper t.log.keeper := 
     exact Steps.refl
 
 /-- The reader projection: a step leaves the stored graph alone or is one of
-its moves (`ReleaseBeforeDeletion.History`). Its head and floor move only by
+its moves (`ReleaseBeforeDeletion.Move`). Its head and floor move only by
 the writer's commits. -/
 theorem Step.readers (step : Step s t) (stored : s.store.ledgers db = some l) :
     ∃ l', t.store.ledgers db = some l' ∧

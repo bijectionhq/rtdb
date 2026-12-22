@@ -1,4 +1,5 @@
 import RTDB.System.Multi.ReplacementCustody
+import Logkeeper.Licence
 
 /-!
 See spec/reclamation.allium and dev/architecture/reclamation.md.
@@ -30,6 +31,22 @@ A sealed entry names the whole object, a logged one only the catalog. The two
 forms are not interchangeable: a logged entry admits every object of its
 catalog (`loggedOnly`), so it never stands for a park's own seal.
 
+The decision reads the register once and the drop lands later, perhaps after a
+lost reply. `Shelf` is what can move in between: the register's entries and the
+stored objects. `Trim.licence` says that the one reading suffices for every
+later landing (`Logkeeper.Licence`). It does not say that the entry stays. A
+later writer releases it behind a further one (`ownEntryEnds`), and what stays
+is that some registered object reaches the cut. An object that opens without
+an entry is no licence: a collection may take it before the drop lands
+(`unregisteredLoses`).
+
+`Move.release` carries what production owes. `RootRegister::for_writer` at a
+new epoch keeps a logged entry only through the recovered history, and
+`RootRegister::park` keeps the park's own entry alone. That the history holds
+the entry or a further one, and that a park is the furthest, is shown by
+neither contract. Removing the register of a disposed database is not a move
+here, because nothing recovers that database.
+
 Scope. The entries are one decoded observation of the register. `RootRegister`
 also requires covered roots to ascend strictly by position, so it holds at most
 one for each cut. These results do not use that. `TrimBasis::covers` also
@@ -49,6 +66,7 @@ namespace RTDB.System.Multi.RegisteredDrop
 open _root_.Logkeeper.Ideal _root_.Logkeeper.Composition
 open _root_.Logkeeper.Composition.Published
 open RecoveredImage RootPublication ReplacementCustody
+open _root_.Logkeeper.Licence (Later Stable Duty World)
 
 noncomputable section
 
@@ -231,4 +249,108 @@ theorem movedOn :
     simp at cut
 
 end
+
+/-! ## Between the decision and the drop -/
+
+section Landing
+
+variable {A D : Type}
+
+/-- The register's covered entries and the objects that are stored. -/
+structure Shelf (D : Type) where
+  registered : Entry D → Prop
+  stored : Entry D → Prop
+
+/-- One change. An entry leaves the register only behind another at or beyond
+its cut, and an object is collected only once no entry names it. -/
+inductive Move (s : Shelf D) : Shelf D → Prop
+  | upload (e : Entry D) : Move s ⟨s.registered, fun x => s.stored x ∨ x = e⟩
+  | register (e : Entry D) (there : s.stored e) : Move s ⟨fun x => s.registered x ∨ x = e, s.stored⟩
+  | release (e further : Entry D) (named : s.registered further) (there : s.stored further)
+      (other : further ≠ e) (beyond : e.cut ≤ further.cut) :
+      Move s ⟨fun x => s.registered x ∧ x ≠ e, s.stored⟩
+  | collect (e : Entry D) (free : ¬ s.registered e) :
+      Move s ⟨s.registered, fun x => s.stored x ∧ x ≠ e⟩
+
+/-- A replacement writer needs every record. A stored object at or beyond the
+record's position answers for it. -/
+def recovery : Duty (Shelf D) Nat :=
+  ⟨fun _ _ => True, fun s p => ∃ e, s.stored e ∧ p ≤ e.cut⟩
+
+/-- Some registered object reaches `n`. -/
+def Reaching (n : Nat) (s : Shelf D) : Prop :=
+  ∃ e, s.registered e ∧ s.stored e ∧ n ≤ e.cut
+
+theorem reachingStable (n : Nat) : Stable Move (Reaching (D := D) n) := by
+  intro s t held move
+  obtain ⟨x, named, there, reaches⟩ := held
+  cases move with
+  | upload _ => exact ⟨x, named, Or.inl there, reaches⟩
+  | register _ _ => exact ⟨x, Or.inl named, there, reaches⟩
+  | release e further next stored other beyond =>
+    rcases Classical.em (x = e) with same | differs
+    · have low : n ≤ e.cut := by
+        rw [← same]
+        exact reaches
+      exact ⟨further, ⟨next, other⟩, stored, Nat.le_trans low beyond⟩
+    · exact ⟨x, ⟨named, differs⟩, there, reaches⟩
+  | collect e free =>
+    refine ⟨x, named, ⟨there, fun same => free ?_⟩, reaches⟩
+    rw [← same]
+    exact named
+
+theorem licensed {s : Shelf D} {n : Nat} (held : Reaching n s) :
+    recovery.Licence Move (fun p => p ≤ n) s := by
+  refine Duty.licence_of (reachingStable n) ?_ held
+  intro u kept p within _
+  obtain ⟨e, _, there, reaches⟩ := kept
+  exact ⟨e, there, Nat.le_trans within reaches⟩
+
+/-- **The trim basis is a licence.** The decision read `book` from the register
+and opened its object. Every record through the basis may then go, whenever
+the drop lands and however often it is sent. -/
+theorem Trim.licence {book : List (Entry D)} {store : Store A D} {ref : RootRef Nat D}
+    (trim : Trim book store ref) {s : Shelf D} (read : ∀ e, e ∈ book → s.registered e)
+    (opened : Opened store ref → ∀ e, e ∈ book → e.cut = ref.through → s.stored e) :
+    recovery.Licence Move (fun p => p ≤ ref.through) s := by
+  obtain ⟨object⟩ := trim.opens
+  cases trim.registered with
+  | parked h =>
+    obtain ⟨e, mem, cut, _⟩ := h
+    exact licensed ⟨e, read e mem, opened object e mem cut, Nat.le_of_eq cut.symm⟩
+  | logged _ h =>
+    obtain ⟨e, mem, cut, _⟩ := h
+    exact licensed ⟨e, read e mem, opened object e mem cut, Nat.le_of_eq cut.symm⟩
+
+/-- The entry a drop was decided on can leave the register before the drop
+lands. The licence stands, because a further entry took its place. -/
+theorem ownEntryEnds {s : Shelf D} {e further : Entry D} (named : s.registered e)
+    (there : s.stored e) (next : s.registered further) (stored : s.stored further)
+    (other : further ≠ e) (beyond : e.cut ≤ further.cut) :
+    ∃ t, Move s t ∧ ¬ t.registered e ∧ recovery.Licence Move (fun p => p ≤ e.cut) t := by
+  have move : Move s ⟨fun x => s.registered x ∧ x ≠ e, s.stored⟩ :=
+    .release e further next stored other beyond
+  have given : recovery.Licence Move (fun p => p ≤ e.cut) s :=
+    licensed ⟨e, named, there, Nat.le_refl _⟩
+  exact ⟨⟨fun x => s.registered x ∧ x ≠ e, s.stored⟩, move, fun still => still.2 rfl, given.later (Later.one move)⟩
+
+/-- The object opens and no entry names it. The drop is harmless in the state
+that was read. The object is collected before the drop lands, and the records
+through its cut are gone with nothing to answer for them. -/
+theorem unregisteredLoses (e : Entry D) :
+    let s : Shelf D := ⟨fun _ => False, fun x => x = e⟩
+    recovery.Met (fun p => p ≤ e.cut) s ∧
+      ∃ w : World (Shelf D) Nat,
+        Later (_root_.Logkeeper.Licence.Step Move (fun p => p ≤ e.cut)) (World.intact s) w ∧
+          w.gone e.cut ∧ recovery.asks w.state e.cut ∧ ¬ recovery.holds w.state e.cut := by
+  intro s
+  have move : Move s ⟨s.registered, fun x => s.stored x ∧ x ≠ e⟩ := .collect e (fun named => named)
+  refine ⟨fun p within _ => ⟨e, rfl, within⟩,
+    Duty.loses (Later.one move) (Nat.le_refl _) trivial ?_⟩
+  intro held
+  obtain ⟨x, there, _⟩ := held
+  exact there.2 there.1
+
+end Landing
+
 end RTDB.System.Multi.RegisteredDrop

@@ -1,4 +1,5 @@
 import RTDB.Reclaim.Log
+import Logkeeper.Licence
 
 /-!
 Readers leave, the floor rises, and only then is a segment's key destroyed.
@@ -13,6 +14,9 @@ lowers the floor (`Closed.kept`). So whenever the deletion lands, no live root r
 can start to (`sent`). An unknown outcome, a repeated send and a competing sweep are all covered, because `sent`
 speaks of every state after the one the deletion was licensed in.
 
+Both are readings of the catalog's `Logkeeper.Licence`. `TrimSafe` is its duty met in one state (`met_iff`) and
+`Closed` gives the licence (`Closed.licence`). `late_session_loses` is the loss between the two.
+
 The order is forced. A live root that needs a row through the cut refuses the raise (`raise_refused`), whether
 its release was delayed or lost. A release that took effect and lost its reply can be sent again
 (`release_again`).
@@ -26,6 +30,8 @@ destroyed.
 -/
 
 namespace RTDB.Reclaim.ReleaseBeforeDeletion
+
+open _root_.Logkeeper.Licence (Later Stable Duty World)
 
 variable {s t : State} {n : Position}
 
@@ -129,31 +135,32 @@ theorem Closed.late (closed : Closed s n) {owner : Owner} {id : RootId} {target 
 
 /-! ## The deletion, whenever it lands -/
 
-/-- A history of the graph. Each step leaves it alone or moves it. -/
-def History (graph : Nat → State) : Prop :=
-  ∀ k, graph (k + 1) = graph k ∨ Move (graph k) (graph (k + 1))
+/-- What a reader can still ask of the log: a row that a live root reaches. This graph records no other owner
+that would answer for the row. -/
+def readers : Duty State Position := ⟨fun s p => 0 < p ∧ s.reach (.pos p), fun _ _ => False⟩
 
-theorem Closed.along {graph : Nat → State} (history : History graph) {k j : Nat}
-    (closed : Closed (graph k) n) (later : k ≤ j) : Closed (graph j) n := by
-  induction later with
-  | refl => exact closed
-  | step _ held =>
-    rcases history _ with same | move
-    · rw [same]
-      exact held
-    · exact held.kept move
+/-- `TrimSafe` is the duty met in one state. -/
+theorem met_iff : readers.Met (fun p => p ≤ n) s ↔ TrimSafe s n :=
+  ⟨fun met p positive within reached => met p within ⟨positive, reached⟩,
+    fun safe p within asked => safe p asked.1 within asked.2⟩
 
-/-- A deletion licensed at `k` is harmless in every later state `j`: no live root reads a row through `n`, and
+theorem Closed.stable : Stable Move (fun s => Closed s n) :=
+  fun _ _ closed move => closed.kept move
+
+/-- The floor in force is a licence to delete the rows through it. -/
+theorem Closed.licence (closed : Closed s n) : readers.Licence Move (fun p => p ≤ n) s :=
+  Duty.licence_of Closed.stable (fun _ held => met_iff.mpr held.safe) closed
+
+/-- A deletion licensed in `s` is harmless in every later state `t`: no live root reads a row through `n`, and
 no root accepted there starts at one. Nothing is asked about how often it was sent, by whom, or what was
 answered. -/
-theorem sent {graph : Nat → State} (history : History graph) {k j : Nat}
-    (licensed : Closed (graph k) n) (later : k ≤ j) :
-    TrimSafe (graph j) n ∧
+theorem sent (licensed : Closed s n) (later : Later Move s t) :
+    TrimSafe t n ∧
       ∀ {owner : Owner} {id : RootId} {target : Target} {epoch : Option Epoch} {next : State},
-        apply (graph j) epoch (.retain owner id target) = .ok next →
+        apply t epoch (.retain owner id target) = .ok next →
           (∀ first, target.suffix = some first → n < first) ∧
             ∀ p, (.pos p : Name) ∈ target.names → n < p :=
-  have closed := licensed.along history later
+  have closed : Closed t n := Closed.stable.later licensed later
   ⟨closed.safe, fun accepted => closed.late accepted⟩
 
 /-! ## Without the floor, the order fails -/
@@ -236,5 +243,19 @@ theorem late_session {image : RTDB.Core.ObjectName} {prior cut head : Nat}
     simp [draft, active, fresh, free, valid, ordinary] <;> rfl
   have live : entered.live 2 root := ⟨rfl, rfl, rfl⟩
   exact ⟨safe, ⟨entered, accepted, suffix_blocker live rfl advance applied⟩, path.stale⟩
+
+/-- That history loses rows. Before the raise the deletion is harmless in the state that was read, there is no
+licence, and in some history a live root asks for a row that is gone. -/
+theorem late_session_loses {image : RTDB.Core.ObjectName} {prior cut head : Nat}
+    (path : Handoff image prior cut head) (advance : prior < cut) (applied : cut ≤ head) :
+    readers.Met (fun p => p ≤ cut) (drained image prior cut head) ∧
+      ¬ ∀ w : World State Position,
+        Later (_root_.Logkeeper.Licence.Step Move (fun p => p ≤ cut))
+          (World.intact (drained image prior cut head)) w → readers.Answered w := by
+  obtain ⟨safe, ⟨entered, accepted, blocked⟩, _⟩ := late_session path advance applied
+  refine ⟨met_iff.mpr safe, fun answered => blocked ?_⟩
+  have licence : readers.Licence Move (fun p => p ≤ cut) (drained image prior cut head) :=
+    Duty.never_loses_iff.mp answered
+  exact met_iff.mp (licence entered (Later.one (.op accepted)))
 
 end RTDB.Reclaim.ReleaseBeforeDeletion
