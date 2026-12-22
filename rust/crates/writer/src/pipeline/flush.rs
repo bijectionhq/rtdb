@@ -686,6 +686,30 @@ pub(super) struct PreparedTables {
     upload_expires: u64,
 }
 
+fn prepared_publication(entry: &rtdb_history::Entry) -> Result<CatalogEvent> {
+    if entry.sections().len() == 1
+        && let Some(section) = entry.decode_section::<rtdb_fold_persisted::sections::CatalogPublish>()?
+    {
+        return Ok(CatalogEvent::Publish(section.0));
+    }
+    Err(Anomaly::from_code(crate::errors::FLUSH, "A prepared table position must hold one publication"))
+}
+
+/// Each table can consume the last available page number. Fold the
+/// actual sections on one private head, in physical order, before
+/// reserving any positions. The final lease check follows these reads.
+async fn preview_tables(state: &Committed, entries: &[rtdb_history::Entry]) -> Result<()> {
+    let mut at = state.head;
+    let mut candidate = state.transactions.head().clone();
+    for entry in entries {
+        at = next(at)?;
+        let event = prepared_publication(entry)?;
+        let resident = candidate.make_event_resident(&event).await?;
+        candidate = resident.step(state.stream.version(at)?, &event)?;
+    }
+    Ok(())
+}
+
 impl TablePlan {
     /// Finish immutable files and their keyrings in upload order. Only the actor can order the group.
     pub(super) async fn prepare(self) -> Result<PreparedTables> {
@@ -967,6 +991,10 @@ impl ForkScan {
             || self.head.meta.fork_edge().is_some() && rtdb_maintenance::inherited_files_remain(catalog).await?
         {
             return Ok(None);
+        }
+        if self.head.meta.fork_edge().is_some() {
+            // Replay will rename every inherited page at this marker.
+            self.head.localize_fork_pages().await?;
         }
         let section = rtdb_value::schema::Framed::encode(&rtdb_history::lineage::ForkMaterialized {
             at: Version(self.at),
@@ -1269,6 +1297,7 @@ impl FlushWriter<'_> {
                 "The catalog or erase ledgers changed while preparing the flush tables"));
         }
         if !prepared.entries.is_empty() {
+            preview_tables(self.database.state(), &prepared.entries).await?;
             if !self.database.flush_read().has_upload_lease_margin(prepared.upload_expires).await? {
                 return Err(Anomaly::from_code(
                     crate::errors::ROOT_OVERTAKEN,
@@ -1309,6 +1338,9 @@ impl FlushWriter<'_> {
         self.database.erasure_work().refresh_ledgers_now().await?;
         let tables = self.database.state().transactions.head().catalog().sketch_drops(&self.database.erasure_reader.current());
         if tables.is_empty() { return Ok(false) }
+        let state = self.database.state();
+        let at = state.stream.version(next(state.head)?)?;
+        state.transactions.head().step(at, &CatalogEvent::DropSketches(tables.clone()))?;
         let sections = rtdb_history::Entry::single(&rtdb_fold_persisted::sections::SketchesDropped { tables })?;
         self.database.writes().append_section_group(writer_epoch, vec![sections]).await?;
         Ok(true)
@@ -1643,6 +1675,9 @@ impl FlushWriter<'_> {
             if let Some(cold) = sectioned {
                 resident.check_cold_successor(&cold)?;
             }
+            // The prepared pages are pinned on this resident head. Check the
+            // actual encoded publication before the tail claim and final ledger read.
+            resident.step(at, &prepared_publication(&sections)?)?;
             // Confirm the lease still covered every claim write. After this handoff the
             // tail protects the objects even if the final ledger read stalls.
             CollectionRecords::new(self.database.store.as_ref()).claim_log_tail(self.database.options.database, successor, &keys).await?;
@@ -2816,6 +2851,30 @@ mod publication_tests {
         ) -> Result<JobReply> {
             unreachable!("no remote workers")
         }
+    }
+
+    #[tokio::test]
+    async fn a_second_publication_refused_on_the_private_head_reserves_no_position() {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        writer.apply_transaction(&put(1, 1, "first")).await.unwrap();
+        writer.apply_transaction(&put(2, 2, "second")).await.unwrap();
+        let epoch = writer.authority().unwrap();
+        let upload = writer.flush_writer().begin_cut(epoch, Trigger::Policy).await.unwrap().unwrap();
+        let plan = writer.flush_writer().plan_tables(upload.upload().await.unwrap()).await.unwrap().unwrap();
+        let mut prepared = plan.prepare().await.unwrap();
+        let first = prepared.entries[0].clone();
+        prepared.entries = vec![first.clone(), first];
+        let before = writer.state().head;
+        preview_tables(writer.state(), &prepared.entries[..1]).await.unwrap();
+        let error = writer.flush_writer().commit_tables(epoch, prepared).await.err().unwrap();
+        assert_eq!(error.code, rtdb_fold_persisted::errors::HEAD_STEP);
+        assert_eq!(writer.state().head, before);
+        assert!(writer.state().cut.is_some());
+        assert_eq!(writer.flush_read().settled_authority().unwrap().unwrap().epoch, epoch.epoch);
+        writer.flush_writer().flush().await.unwrap().unwrap();
+        assert!(writer.state().cut.is_none());
     }
 
     #[tokio::test]

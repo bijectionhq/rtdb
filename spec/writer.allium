@@ -1042,6 +1042,11 @@ rule FlushOnBytesOrAge {
     -- That one resolution supplies both the plan's observed erase mark and the masks of any repeated upload, with no ledger read between them.
     -- A policy worker repeats an overtaken upload under those masks, records every selected keyring's names in order and encodes the whole table group before any table append.
     -- Only the writer orders that group, under the same writer epoch, cut position, tip, frozen metadata, catalog and observed erase mark.
+    -- The writer folds each prepared table section at its prospective version on a single private head before reserving any position.
+    -- A later failure, including exhaustion of catalog page numbers, rejects the whole group.
+    -- Check the upload lease margin after the last page read.
+    -- A sketch drop must fold at its proposed successor before append.
+    -- Before a fork materialization marker, check that its inherited catalog pages can be renamed on the same captured catalog and metadata.
     -- A failed preparation appends no table entry and leaves the logged cut recoverable.
     -- After ordering the table publications the actor admits later writes while one worker prepares the frozen checkpoint, its frame chain, immutable pages and retirement evidence.
     -- For policy cuts the actor pairs an applied prefix with a keeper observation between groups.
@@ -1229,6 +1234,7 @@ rule AdmitDerivationWork {
     -- A changed section predecessor, erase dependency or missing current page sends the original job back for preparation under its original ledger mark.
     -- The writer accepts a prepared decision only at the identical predecessor with the same metadata, catalog and held compaction horizon.
     -- Otherwise a file rewrite is decided again over current live inputs, restore bounds and the held compaction horizon at that successor.
+    -- For an Applied decision the exact encoded section must fold on the selected resident head before the log tail is claimed.
     -- Only an Applied decision can claim the actual log tail.
     -- Derived publications claim the physical successor while deciding at its mapped version.
     -- Flush uploads capture the inverse physical position of the frozen frontier on the same aligned stream.

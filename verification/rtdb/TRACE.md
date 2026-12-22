@@ -1407,7 +1407,11 @@ The [page number laws](../verus/page_reach/names.rs) separate every such top nam
 `allocation` calls the production allocator on any 64-bit input and proves every issued name fresh, strictly after any valid prior local child and below every top name.
 `staged` exercises the allocator on a private counter for an arbitrary request.
 It commits exactly when enough slots remain and returns the precise name of any requested slot.
-The private-image discipline and propagation of exhaustion through the production callers remain separate obligations.
+The [flush writer](../../rust/crates/writer/src/pipeline/flush.rs) checks the encoded table group on a private head before the final lease check and the first reservation.
+It checks a derived publication on the prepared resident head before claiming the tail.
+Sketch drops check the proposed successor and fork scans check the page localization that replay will perform.
+These previews may repeat the fold or page reads later executed by replay.
+The private-image discipline, version selection and propagation of exhaustion through those production callers remain separate obligations.
 `delta` characterizes fresh names by the difference in child eligibility between two images.
 `partition` derives additivity across an intermediate cut with no slot charged twice.
 The top encoder and decoder apply the direct-child predicate to all page roles.
