@@ -154,6 +154,8 @@ impl Leaving {
 /// A segment holds rows from its first position to its last. One without a row has no positions.
 pub type Span = Option<(u64, u64)>;
 
+pub type SpanOf<S> = spec_fn(S) -> Option<(u64, u64)>;
+
 /// The segment lies on one side of the cut.
 pub open spec fn aside(span: Span, cut: u64) -> bool {
     match span { Some((first, last)) => !(first <= cut < last), None => true }
@@ -210,7 +212,7 @@ impl Leaving {
     /// Which segments stay: those above the cut. A segment that the cut would split refuses the step, since its rows
     /// leave together.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        with Ghost(span_of): Ghost<spec_fn(S) -> Option<(u64, u64)>>
+        with Ghost(span_of): Ghost<SpanOf<S>>
         requires
             forall|segment: &S| #[trigger] span.requires((segment,)),
             forall|segment: &S, found: Option<(u64, u64)>| #[trigger] span.ensures((segment,), found)

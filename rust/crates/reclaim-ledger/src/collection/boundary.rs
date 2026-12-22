@@ -25,11 +25,16 @@ pub(super) open spec fn positioned(entries: Seq<RegisteredEntry>) -> bool {
         #[trigger] entries[i].root.0 < #[trigger] entries[j].root.0
 }
 
+// Some covered entry of `new` reaches `at`.
+pub(super) open spec fn covers_cut(new: Seq<RegisteredEntry>, at: u64) -> bool {
+    exists|j: int| #![trigger new[j]] 0 <= j < new.len() && at <= new[j].root.0
+}
+
 // Every covered cut has one at or beyond it after the edit. A trim decided
 // on an old entry then still has a covered root that answers for it.
 pub(super) open spec fn reaches(old: Seq<RegisteredEntry>, new: Seq<RegisteredEntry>) -> bool {
-    forall|i: int| 0 <= i < old.len() ==> exists|j: int| 0 <= j < new.len()
-        && (#[trigger] old[i]).root.0 <= (#[trigger] new[j]).root.0
+    forall|i: int| #![trigger covers_cut(new, old[i].root.0)] #![trigger old[i]]
+        0 <= i < old.len() ==> covers_cut(new, old[i].root.0)
 }
 
 // The same statement over the cuts alone. It is linked to the Lean contract
@@ -40,22 +45,46 @@ pub(super) open spec fn cuts_kept(old: Seq<u64>, new: Seq<u64>) -> bool {
         exists|j: int| #![trigger new[j]] 0 <= j < new.len() && old[i] <= new[j]
 }
 
+proof fn max_entry(s: Seq<RegisteredEntry>) -> (k: int)
+    requires s.len() > 0,
+    ensures
+        0 <= k < s.len(),
+        forall|i: int| 0 <= i < s.len() ==> (#[trigger] s[i]).root.0 <= s[k].root.0,
+    decreases s.len(),
+{
+    if s.len() == 1 {
+        0
+    } else {
+        let rest = s.drop_last();
+        let m = max_entry(rest);
+        assert(rest[m] == s[m]);
+        let last = s.len() - 1;
+        let k = if s[last].root.0 >= s[m].root.0 { last } else { m };
+        assert forall|i: int| 0 <= i < s.len() implies (#[trigger] s[i]).root.0 <= s[k].root.0 by {
+            if i < last { assert(rest[i] == s[i]); }
+        }
+        k
+    }
+}
+
 pub(super) proof fn kept_by_cuts(old: Seq<RegisteredEntry>, new: Seq<RegisteredEntry>)
     ensures reaches(old, new) == cuts_kept(positions(old), positions(new)),
 {
     let a = positions(old);
     let b = positions(new);
     if reaches(old, new) {
-        assert forall|i: int| #![trigger a[i]] 0 <= i < a.len() implies
-            exists|j: int| #![trigger b[j]] 0 <= j < b.len() && a[i] <= b[j] by {
-            assert(a[i] == old[i].root.0);
-            let j = choose|j: int| 0 <= j < new.len() && old[i].root.0 <= (#[trigger] new[j]).root.0;
+        if old.len() > 0 {
+            let k = max_entry(old);
+            assert(covers_cut(new, old[k].root.0));
+            let j = choose|j: int| #![trigger new[j]] 0 <= j < new.len() && old[k].root.0 <= new[j].root.0;
             assert(b[j] == new[j].root.0);
+            assert forall|i: int| 0 <= i < a.len() implies (#[trigger] a[i]) <= b[j] by {
+                assert(a[i] == old[i].root.0);
+            }
         }
     }
     if cuts_kept(a, b) {
-        assert forall|i: int| 0 <= i < old.len() implies exists|j: int| 0 <= j < new.len()
-            && (#[trigger] old[i]).root.0 <= (#[trigger] new[j]).root.0 by {
+        assert forall|i: int| 0 <= i < old.len() implies #[trigger] covers_cut(new, old[i].root.0) by {
             assert(a[i] == old[i].root.0);
             let j = choose|j: int| #![trigger b[j]] 0 <= j < b.len() && a[i] <= b[j];
             assert(b[j] == new[j].root.0);
@@ -104,8 +133,7 @@ pub(super) proof fn extended(old: Seq<RegisteredEntry>, new: Seq<RegisteredEntry
     requires old.len() <= new.len(), forall|i: int| 0 <= i < old.len() ==> #[trigger] new[i] == old[i],
     ensures reaches(old, new),
 {
-    assert forall|i: int| 0 <= i < old.len() implies exists|j: int| 0 <= j < new.len()
-        && (#[trigger] old[i]).root.0 <= (#[trigger] new[j]).root.0 by {
+    assert forall|i: int| 0 <= i < old.len() implies #[trigger] covers_cut(new, old[i].root.0) by {
         assert(new[i] == old[i]);
         assert(old[i].root.0 <= new[i].root.0);
     }
@@ -964,7 +992,7 @@ impl RootRegister {
             forall|r: RegisteredRoot| #[trigger] final(self).withheld(r) ==
                 (old(self).withheld(r) || (r == root && old(self).lookup(root).is_none())),
     ))]
-    fn protect(&mut self, root: RegisteredRoot) -> Option<RegisteredRoot> {
+    pub(super) fn protect(&mut self, root: RegisteredRoot) -> Option<RegisteredRoot> {
         let winner = self.winner(root.0, false).unwrap();
         self.hold(root);
         winner

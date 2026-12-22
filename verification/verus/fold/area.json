@@ -549,6 +549,11 @@
       "expect": [
         {
           "file": "verification/verus/fold/journal_checkpoint.rs",
+          "function": "packet_point",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/fold/journal_checkpoint.rs",
           "function": "packet_trace",
           "category": "postcondition not satisfied"
         },
@@ -921,6 +926,11 @@
           "file": "verification/verus/fold/journal_checkpoint.rs",
           "function": "installed_opening",
           "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/fold/journal_checkpoint.rs",
+          "function": "opens_the_newest_announcement",
+          "category": "assertion failed"
         }
       ]
     },
@@ -1278,6 +1288,11 @@
       ],
       "expect": [
         {
+          "file": "rust/crates/log/src/segment_log/retained/reading.rs",
+          "function": "trimmed",
+          "category": "postcondition not satisfied"
+        },
+        {
           "file": "verification/verus/fold/journal_pages.rs",
           "function": "retained_retry_covers_partial_read",
           "category": "postcondition not satisfied"
@@ -1389,6 +1404,11 @@
         }
       ],
       "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/chain.rs",
+          "function": "extended",
+          "category": "postcondition not satisfied"
+        },
         {
           "file": "verification/verus/fold/journal_checkpoint.rs",
           "function": "link_resident_suffix",
@@ -2791,6 +2811,11 @@
           "file": "verification/verus/fold/journal_checkpoint.rs",
           "function": "installed_opening",
           "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/fold/journal_checkpoint.rs",
+          "function": "opens_the_newest_announcement",
+          "category": "assertion failed"
         }
       ]
     },
@@ -2846,11 +2871,6 @@
         {
           "file": "rust/crates/tx/src/replay/visit.rs",
           "function": "next",
-          "category": "postcondition not satisfied"
-        },
-        {
-          "file": "rust/crates/tx/src/replay/visit.rs",
-          "function": "next",
           "category": "constructed value may fail to meet its declared type invariant"
         }
       ]
@@ -2885,11 +2905,6 @@
         {
           "file": "rust/crates/tx/src/replay/visit.rs",
           "function": "opened",
-          "category": "postcondition not satisfied"
-        },
-        {
-          "file": "rust/crates/tx/src/replay/visit.rs",
-          "function": "opened",
           "category": "constructed value may fail to meet its declared type invariant"
         }
       ]
@@ -2904,11 +2919,6 @@
         }
       ],
       "expect": [
-        {
-          "file": "rust/crates/tx/src/replay/visit.rs",
-          "function": "replayed",
-          "category": "postcondition not satisfied"
-        },
         {
           "file": "rust/crates/tx/src/replay/visit.rs",
           "function": "replayed",
@@ -2935,11 +2945,6 @@
           "file": "rust/crates/tx/src/replay/visit.rs",
           "function": "covering",
           "category": "postcondition not satisfied"
-        },
-        {
-          "file": "rust/crates/tx/src/replay/visit.rs",
-          "function": "covering",
-          "category": "constructed value may fail to meet its declared type invariant"
         }
       ]
     },
@@ -2956,17 +2961,12 @@
         {
           "file": "rust/crates/tx/src/replay/visit.rs",
           "function": "replayed",
-          "category": "postcondition not satisfied"
-        },
-        {
-          "file": "rust/crates/tx/src/replay/visit.rs",
-          "function": "replayed",
           "category": "assertion failed"
         },
         {
           "file": "rust/crates/tx/src/replay/visit.rs",
           "function": "replayed",
-          "category": "constructed value may fail to meet its declared type invariant"
+          "category": "postcondition not satisfied"
         }
       ]
     },
@@ -3119,7 +3119,7 @@
         {
           "file": "rust/crates/tx/src/replay/roots.rs",
           "function": "names",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },
@@ -3188,6 +3188,11 @@
           "file": "rust/crates/tx/src/replay/roots.rs",
           "function": "keeps_older",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/tx/src/replay/roots.rs",
+          "function": "keeps_older",
+          "category": "possible arithmetic underflow/overflow"
         }
       ]
     },
@@ -3354,11 +3359,6 @@
         }
       ],
       "expect": [
-        {
-          "file": "rust/crates/tx/src/replay/standing.rs",
-          "function": "folded",
-          "category": "postcondition not satisfied"
-        },
         {
           "file": "rust/crates/tx/src/replay/standing.rs",
           "function": "folded",

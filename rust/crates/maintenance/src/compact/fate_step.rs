@@ -55,6 +55,7 @@ impl CellsSeen {
 
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl CellsSeen {
     /// Before any cell. `last_prunable` is the last time before the first readable one.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.tells(Seq::empty(), last_prunable)))]

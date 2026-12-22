@@ -195,6 +195,7 @@ impl<S> KeptRows<S> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == one_more(count)))]
 fn more(count: u64) -> u64 { if count < u64::MAX { count + 1 } else { count } }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Tally {
     /// `rows` more rows were read.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -300,6 +301,7 @@ pub fn closes(tallies: &[Tally], recorded: u64) -> bool {
     kept == recorded
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Grants {
     /// No row may be left out.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -350,6 +352,7 @@ impl Grants {
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<S> Accounted<S> {
     /// The account of no source of `database`.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -398,6 +401,7 @@ impl<S> Accounted<S> {
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<S> Written<S> {
     /// The account of a flush: `rows` rows of `source` were written, of the `frozen` it holds. A flush is granted no
     /// reason, so it leaves out no row.
@@ -431,6 +435,7 @@ impl<S> Written<S> {
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<S> KeptRows<S> {
     /// The sources that the publication may retire, and what became of the rows of each, in the same order.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.0@ == self.sources_of(), out.1@ == self.tallies_of()))]

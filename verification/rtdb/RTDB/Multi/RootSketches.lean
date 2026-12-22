@@ -54,8 +54,7 @@ theorem a_raised_drop_is_not_stale (dropped : Option Int) (erase : Int) : stale 
   cases dropped with
   | none => simp [stale, raised]
   | some last =>
-    simp only [stale, raised, decide_eq_false_iff_not]
-    split <;> omega
+    by_cases h : last < erase <;> simp [stale, raised, h]
 
 /-- A table's sketches must go: an inherited erase names it, the catalog registers it, and its last drop does not cover
 the erase. -/

@@ -295,6 +295,7 @@ fn record(out: &mut Vec<Moved>, slice: Slice, index: usize) {
         ordered(final(view)@),
         all_known(final(view)@, final(out)@, basis@, index + 1),
         extends(final(out)@, old(out)@),
+        forall|j: int| old(out)@.len() <= j < final(out)@.len() ==> (#[trigger] final(out)@[j]).edit == index,
         forall|at: int, source: Source| #[trigger] finds(final(view)@, at, source)
             == (if edit.covers(at) { edit.puts && source == Source::Put(index) } else { finds(old(view)@, at, source) }),
         forall|j: int| 0 <= j < old(view)@.len() && meets((#[trigger] old(view)@[j]).slice.lo, old(view)@[j].slice.hi, edit)
@@ -334,6 +335,7 @@ fn apply(
             view@.len() <= was.len(),
             view@ == was.take(view@.len() as int),
             extends(out@, had),
+            forall|j: int| had.len() <= j < out@.len() ==> (#[trigger] out@[j]).edit == index,
             falling(after@),
             all_known(was, out@, basis@, index + 1),
             all_known(after@, out@, basis@, index + 1),
@@ -389,7 +391,8 @@ fn apply(
             proof! {
                 kept(noted, out@, basis@, index + 1, index + 1);
                 if slice.source is Basis {
-                    assert(recorded(out@, basis_slice(basis@, slice.source->Basis_0 as int), index + 1));
+                    let bi = match slice.source { Source::Basis(bi) => bi as int, Source::Put(_) => 0 };
+                    assert(recorded(out@, basis_slice(basis@, bi), index + 1));
                 }
             }
             #[cfg(verus_keep_ghost)]
@@ -557,7 +560,7 @@ pub fn moved(basis: &[(i64, i64)], edits: &[Change]) -> Vec<Moved> {
         }
         assert forall|at: int, source: Source| #[trigger] finds(view@, at, source) == shows(basis@, edits@, 0, at, source) by {
             if shows(basis@, edits@, 0, at, source) {
-                let j = source->Basis_0 as int;
+                let j = match source { Source::Basis(j) => j as int, Source::Put(_) => 0 };
                 assert(found(view@[j], at, source));
             }
             if finds(view@, at, source) {
@@ -591,6 +594,9 @@ pub fn moved(basis: &[(i64, i64)], edits: &[Change]) -> Vec<Moved> {
         #[cfg(verus_keep_ghost)]
         proof! {
             kept(had, out@, basis@, k as int, k + 1);
+            assert forall|j: int| 0 <= j < out@.len() implies (#[trigger] out@[j]).edit < k + 1 by {
+                if j < had.len() { assert(out@[j] == had[j]); }
+            }
             assert forall|j: int| 0 <= j < basis@.len() && met(#[trigger] basis@[j], edits@, k + 1) implies
                 recorded(out@, basis_slice(basis@, j), k + 1) by {
                 if !met(basis@[j], edits@, k as int) {

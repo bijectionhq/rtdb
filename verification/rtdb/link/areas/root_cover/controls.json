@@ -4,14 +4,16 @@
     "file": "rust/crates/fold-persisted/src/live/coverage.rs",
     "find": "    match oldest { Some(at) => at <= cut, None => false }",
     "replace": "    match oldest { Some(at) => at < cut, None => false }",
-    "theorem": "link_lives"
+    "theorem": "link_lives",
+    "also_fails": ["link_owes"]
   },
   {
     "name": "reaches_strict",
     "file": "rust/crates/fold-persisted/src/live/coverage.rs",
     "find": "    match flushed { Some(at) => cut <= at, None => false }",
     "replace": "    match flushed { Some(at) => cut < at, None => false }",
-    "theorem": "link_reaches"
+    "theorem": "link_reaches",
+    "also_fails": ["link_owes"]
   },
   {
     "name": "owes_whatever_is_flushed",

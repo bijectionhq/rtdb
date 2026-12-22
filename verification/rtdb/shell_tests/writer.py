@@ -194,7 +194,8 @@ class WriterShellTests(ShellCase):
             ('hold-private-rewind', 'a restore order is recorded under its own retry key, so another order for the same cut is another restore',
              'serde_json::to_vec(&(key, db, target,', ('serde_json::to_vec(&(db, target,',)),
             ('hold-private-rewind', 'a suspension is read after the restore that may have ended it is finished',
-             '                self.settle_hidden_restore(db).await?;\n', ('',)),
+             '            LifecycleRead::Suspension { db } => {\n                self.settle_hidden_restore(db).await?;\n',
+             ('            LifecycleRead::Suspension { db } => {\n',)),
             ('hold-private-rewind', 'a suspension and a resume take the dues of the version they replace, after they ended a pending restore under the same turn',
              'self.heads.settle_standing_restore(db).await?;\n        let (version, _, current)', ('let (version, _, current)',)),
             ('hold-private-rewind', 'a suspension and a resume take the dues of the version they replace, after they ended a pending restore under the same turn',
@@ -308,9 +309,9 @@ class WriterShellTests(ShellCase):
             self.check_rejected_replacements(shell, law, original, mutants)
         for shell, law, original, mutants in (
             ('hold-issuer-handoff', 'G7 births are never refused by an instance: the edge a birth opens reads no fence slot (§2.10-H.19 G7)',
-             "lineage.edges.insert(child.clone(), ForkEdge { opened: now, newest, roots: Vec::new(), owner });",
+             "lineage.edges.insert(child.clone(), ForkEdge { opened: now, newest, roots: Vec::new(), owner, loss });",
              (("if hold_fence::SlotRecord::default().instances.iter().any(|i| i.phase == hold_fence::FencePhase::Captured) { return Err(unlinked()); }\n"
-               "        lineage.edges.insert(child.clone(), ForkEdge { opened: now, newest, roots: Vec::new(), owner });"),)),
+               "        lineage.edges.insert(child.clone(), ForkEdge { opened: now, newest, roots: Vec::new(), owner, loss });"),)),
         ):
             self.check_forbidden_replacements(shell, law, original, mutants)
 
@@ -2024,8 +2025,8 @@ class WriterShellTests(ShellCase):
         shell = "stage-leases"
         laws = [law for check in json.loads((RULES / f"{shell}.json").read_text())["checks"] for law in check.get("require", {})]
         for prefix, original, mutants in (
-            ("a stage lease is admitted at the writer", "until <= witnessed.upper() || until.0 > witnessed.lower().0.saturating_add(MAX_LEASE_MICROS)",
-             ("until <= witnessed.lower()", "until <= witnessed.upper()")),
+            ("a stage lease is admitted at the writer", "!rtdb_value::lapse::before(until, witnessed.upper()) || until.0 > witnessed.lower().0.saturating_add(MAX_LEASE_MICROS)",
+             ("!rtdb_value::lapse::before(until, witnessed.lower())", "!rtdb_value::lapse::before(until, witnessed.upper())")),
             ("Stage append rechecks", "self.require_live_publication_time(at, cutoff).await?;",
              ("self.require_live_publication_time(witnessed.upper(), cutoff).await?;", "let _ = cutoff;")),
             ("lapse requires a committed cut", "if at < cutoff {",

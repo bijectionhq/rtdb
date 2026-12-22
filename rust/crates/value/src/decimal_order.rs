@@ -588,6 +588,10 @@ fn magnitudes(left: &[u8], left_first: usize, left_scale: i64, right: &[u8], rig
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             at <= length,
+            left_first <= left@.len(),
+            right_first <= right@.len(),
+            left_first + left_length == left@.len(),
+            right_first + right_length == right@.len(),
             left_length == x.len(),
             right_length == y.len(),
             x == left@.subrange(left_first as int, left.len() as int),

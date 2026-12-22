@@ -252,10 +252,15 @@ fn same_commit(left: &[u8; 32], right: &[u8; 32]) -> bool {
     same
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+    pub type RecordReader<R> = spec_fn(R) -> (Lsn, [u8; 32]);
+}
+
 /// Whether the frames are exactly the records the log settled, in order. The position and the epoch of a frame say
 /// which entry was judged; only the commitment says that this entry's bytes are the ones the keepers hold.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(stamps): Ghost<Seq<Stamp>>, Ghost(model): Ghost<spec_fn(R) -> (Lsn, [u8; 32])>
+    with Ghost(stamps): Ghost<Seq<Stamp>>, Ghost(model): Ghost<RecordReader<R>>
     requires
         projects(frames@, project, stamps),
         reads(records@, read, model),

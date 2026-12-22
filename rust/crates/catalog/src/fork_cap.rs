@@ -122,6 +122,7 @@ pub open spec fn stands(found: Option<ForkCap>, caps: Seq<ForkCap>, n: int, capp
 
 } // verus!
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl ForkCap {
     /// Whether the row recorded at `(time, position)` lies at or below the cut. A row without a position is judged by its
     /// time alone.
@@ -209,6 +210,25 @@ impl ForkCap {
             let cap = caps[i];
             if capped_at <= cap.at {
                 found = Some(match found { Some(held) => held.within(cap), None => cap });
+            }
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert forall|time: Timestamp, position: u64|
+                    #[trigger] admitted(caps@, i + 1, capped_at, time, position)
+                        <==> (found matches Some(c) ==> c.admits(time, position)) by {
+                    assert(admitted(caps@, i + 1, capped_at, time, position) == (
+                        admitted(caps@, i as int, capped_at, time, position)
+                            && (capped_at <= caps@[i as int].at ==> caps@[i as int].admits(time, position))
+                    ));
+                }
+                assert forall|at: int|
+                    #[trigger] reached(caps@, i + 1, capped_at, at)
+                        <==> (found matches Some(c) ==> c.reaches(at)) by {
+                    assert(reached(caps@, i + 1, capped_at, at) == (
+                        reached(caps@, i as int, capped_at, at)
+                            && (capped_at <= caps@[i as int].at ==> caps@[i as int].reaches(at))
+                    ));
+                }
             }
             i += 1;
         }

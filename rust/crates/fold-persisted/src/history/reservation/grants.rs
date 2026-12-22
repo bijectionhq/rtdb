@@ -145,6 +145,7 @@ pub(crate) trait Book<K: Placed, P, F>: Held<K, P, F> + Sized {
 #[cfg(verus_keep_ghost)]
 verus! {
     /// The book as the log sees it: its maps, the highest turn a record named, and the highest turn a restore ended.
+    #[verifier::reject_recursive_types(K)]
     pub(crate) ghost struct Grants<K, P, F> {
         pub turns: spec_fn(u64) -> Option<LiveReservation<P, F>>,
         pub receipts: spec_fn(K) -> Option<ReservationRedemption<P>>,
@@ -180,6 +181,7 @@ verus! {
     }
 
     /// What every book that [`fold`] built satisfies, and what [`reopened`] asks of an image.
+    #[verifier::opaque]
     pub(crate) open spec fn sound<K, P, F>(book: Grants<K, P, F>) -> bool {
         &&& forall|s: u64| (#[trigger] (book.turns)(s)) is Some ==> 0 < s <= book.through && !fenced(book.fence, s)
         &&& forall|k: K| (#[trigger] (book.receipts)(k)) matches Some(receipt)
@@ -228,6 +230,7 @@ verus! {
     }
 
     /// `turns` and `receipts` list the maps of `book`, each entry once and each turn without its charge.
+    #[verifier::opaque]
     pub(crate) open spec fn lists<K, P, F>(
         turns: Seq<(u64, LiveReservation<P, F>)>, receipts: Seq<(K, ReservationRedemption<P>)>, book: Grants<K, P, F>,
     ) -> bool {
@@ -270,6 +273,8 @@ pub(crate) fn fold<K: Placed, P: Copy, F, B: Book<K, P, F>, Same: Fn(&P, &P) -> 
 ) -> bool {
     #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost before = grants_of::<K, P, F, B>(*book, *through, fence); }
+    #[cfg(verus_keep_ghost)]
+    proof! { reveal(sound); }
     if sequence == 0 { return false; }
     match edit {
         Edit::Reserved { principal, lapse, footprint } => {
@@ -280,16 +285,29 @@ pub(crate) fn fold<K: Placed, P: Copy, F, B: Book<K, P, F>, Same: Fn(&P, &P) -> 
             #[cfg(verus_keep_ghost)]
             proof! {
                 let after = grants_of::<K, P, F, B>(*book, *through, fence);
+                assert forall|s: u64| (#[trigger] (after.turns)(s)) is Some implies 0 < s <= after.through && !fenced(after.fence, s) by {
+                    if s != sequence {
+                        assert((before.turns)(s) == (after.turns)(s));
+                    }
+                }
+                assert forall|k: K| match #[trigger] (after.receipts)(k) {
+                    Some(receipt) => 0 < receipt.sequence <= after.through && receipt.lease_micros > 0
+                        && ((after.turns)(receipt.sequence) matches Some(turn) ==> tied(turn, receipt)),
+                    None => true,
+                } by {
+                    if let Some(receipt) = (after.receipts)(k) {
+                        assert((before.receipts)(k) == Some(receipt));
+                        assert((after.turns)(receipt.sequence) == (before.turns)(receipt.sequence));
+                    }
+                }
                 assert forall|s: u64| (#[trigger] (after.turns)(s)) matches Some(turn)
                     && turn.lease_micros is Some implies redeems(after.receipts, s) by {
                     assert(s != sequence && (after.turns)(s) == (before.turns)(s));
                     same_redeemed(before.receipts, after.receipts, s);
                 }
-                assert forall|k: K| (#[trigger] (after.receipts)(k)) matches Some(receipt)
-                    implies ((after.turns)(receipt.sequence) matches Some(turn) ==> tied(turn, receipt)) by {
-                    let receipt = (after.receipts)(k)->Some_0;
-                    assert((before.receipts)(k) == Some(receipt));
-                    assert((after.turns)(receipt.sequence) == (before.turns)(receipt.sequence));
+                assert forall|a: K, b: K| a != b && (#[trigger] (after.receipts)(a)) is Some && (#[trigger] (after.receipts)(b)) is Some
+                    implies (after.receipts)(a)->Some_0.sequence != (after.receipts)(b)->Some_0.sequence by {
+                    assert((before.receipts)(a) == (after.receipts)(a) && (before.receipts)(b) == (after.receipts)(b));
                 }
             }
             true
@@ -311,16 +329,31 @@ pub(crate) fn fold<K: Placed, P: Copy, F, B: Book<K, P, F>, Same: Fn(&P, &P) -> 
             proof! {
                 let after = grants_of::<K, P, F, B>(*book, *through, fence);
                 assert(!redeems(before.receipts, sequence));
+                assert forall|s: u64| (#[trigger] (after.turns)(s)) is Some implies 0 < s <= after.through && !fenced(after.fence, s) by {
+                    if s != sequence {
+                        assert((before.turns)(s) == (after.turns)(s));
+                    }
+                }
                 assert forall|k: K| k != conflict && (#[trigger] (after.receipts)(k)) is Some implies
                     (before.receipts)(k) == (after.receipts)(k) && (after.receipts)(k)->Some_0.sequence != sequence by {
                     assert((after.receipts)(k) == kept(k, (before.receipts)(k), |s: u64| old(book).turn_at(s), closed));
                 }
-                assert forall|k: K| (#[trigger] (after.receipts)(k)) matches Some(receipt)
-                    implies ((after.turns)(receipt.sequence) matches Some(turn) ==> tied(turn, receipt)) by {
+                assert forall|a: K, b: K| a != b && (#[trigger] (after.receipts)(a)) is Some && (#[trigger] (after.receipts)(b)) is Some
+                    implies (after.receipts)(a)->Some_0.sequence != (after.receipts)(b)->Some_0.sequence by {
+                    if a != conflict && b != conflict {
+                        assert((before.receipts)(a) == (after.receipts)(a) && (before.receipts)(b) == (after.receipts)(b));
+                    }
+                }
+                assert forall|k: K| match #[trigger] (after.receipts)(k) {
+                    Some(receipt) => 0 < receipt.sequence <= after.through && receipt.lease_micros > 0
+                        && ((after.turns)(receipt.sequence) matches Some(turn) ==> tied(turn, receipt)),
+                    None => true,
+                } by {
                     if k != conflict {
-                        let receipt = (after.receipts)(k)->Some_0;
-                        assert((before.receipts)(k) == Some(receipt));
-                        assert((after.turns)(receipt.sequence) == (before.turns)(receipt.sequence));
+                        if let Some(receipt) = (after.receipts)(k) {
+                            assert((before.receipts)(k) == Some(receipt));
+                            assert((after.turns)(receipt.sequence) == (before.turns)(receipt.sequence));
+                        }
                     }
                 }
                 assert forall|s: u64| (#[trigger] (after.turns)(s)) matches Some(turn)
@@ -350,18 +383,29 @@ pub(crate) fn fold<K: Placed, P: Copy, F, B: Book<K, P, F>, Same: Fn(&P, &P) -> 
             #[cfg(verus_keep_ghost)]
             proof! {
                 let after = grants_of::<K, P, F, B>(*book, *through, fence);
+                assert forall|s: u64| (#[trigger] (after.turns)(s)) is Some implies 0 < s <= after.through && !fenced(after.fence, s) by {
+                    assert((before.turns)(s) == (after.turns)(s));
+                }
                 assert forall|s: u64| (#[trigger] (after.turns)(s)) matches Some(turn)
                     && turn.lease_micros is Some implies redeems(after.receipts, s) by {
                     assert((after.turns)(s) == (before.turns)(s));
                     same_redeemed(before.receipts, after.receipts, s);
                 }
-                assert forall|k: K| (#[trigger] (after.receipts)(k)) matches Some(receipt)
-                    implies ((after.turns)(receipt.sequence) matches Some(turn) ==> tied(turn, receipt)) by {
-                    let receipt = (after.receipts)(k)->Some_0;
-                    assert((before.receipts)(k) == Some(receipt));
-                    if receipt.sequence != sequence {
-                        assert((after.turns)(receipt.sequence) == (before.turns)(receipt.sequence));
+                assert forall|k: K| match #[trigger] (after.receipts)(k) {
+                    Some(receipt) => 0 < receipt.sequence <= after.through && receipt.lease_micros > 0
+                        && ((after.turns)(receipt.sequence) matches Some(turn) ==> tied(turn, receipt)),
+                    None => true,
+                } by {
+                    if let Some(receipt) = (after.receipts)(k) {
+                        assert((before.receipts)(k) == Some(receipt));
+                        if receipt.sequence != sequence {
+                            assert((after.turns)(receipt.sequence) == (before.turns)(receipt.sequence));
+                        }
                     }
+                }
+                assert forall|a: K, b: K| a != b && (#[trigger] (after.receipts)(a)) is Some && (#[trigger] (after.receipts)(b)) is Some
+                    implies (after.receipts)(a)->Some_0.sequence != (after.receipts)(b)->Some_0.sequence by {
+                    assert((before.receipts)(a) == (after.receipts)(a) && (before.receipts)(b) == (after.receipts)(b));
                 }
             }
             true
@@ -414,11 +458,41 @@ verus! {
             ==> exists|i: int| from <= i < receipts.len() && (#[trigger] receipts[i]).1.sequence == s)
     }
 
+    #[verifier::opaque]
     pub(crate) open spec fn checked_from<K, P>(receipts: Seq<(K, ReservationRedemption<P>)>, from: int, through: u64) -> bool {
         &&& forall|i: int| from <= i < receipts.len()
             ==> 0 < (#[trigger] receipts[i]).1.sequence <= through && receipts[i].1.lease_micros > 0
         &&& forall|i: int, j: int| from <= i < j < receipts.len()
             ==> (#[trigger] receipts[i]).1.sequence != (#[trigger] receipts[j]).1.sequence
+    }
+
+    proof fn checked_from_empty<K, P>(receipts: Seq<(K, ReservationRedemption<P>)>, through: u64)
+        ensures checked_from(receipts, receipts.len() as int, through),
+    {
+        reveal(checked_from);
+    }
+
+    proof fn checked_from_step<K, P>(receipts: Seq<(K, ReservationRedemption<P>)>, at: int, through: u64)
+        requires
+            0 <= at < receipts.len(),
+            checked_from(receipts, at + 1, through),
+            0 < receipts[at].1.sequence <= through && receipts[at].1.lease_micros > 0,
+            forall|j: int| at < j < receipts.len() ==> (#[trigger] receipts[j]).1.sequence != receipts[at].1.sequence,
+        ensures checked_from(receipts, at, through),
+    {
+        reveal(checked_from);
+    }
+
+    #[verifier::opaque]
+    pub(crate) open spec fn base_ok<P, F>(
+        base: spec_fn(u64) -> Option<LiveReservation<P, F>>,
+        all: Seq<(u64, LiveReservation<P, F>)>,
+        through: u64,
+        fence: Option<u64>,
+    ) -> bool {
+        &&& forall|i: int| 0 <= i < all.len() ==> base((#[trigger] all[i]).0) == Some(all[i].1)
+        &&& forall|s: u64| (#[trigger] base(s)) is Some ==> 0 < s <= through && !fenced(fence, s)
+        &&& forall|s: u64| (#[trigger] base(s)) is Some ==> exists|i: int| 0 <= i < all.len() && (#[trigger] all[i]).0 == s
     }
 
     /// A book rebuilt from the whole list is sound, and it is the one the list was made from.
@@ -436,17 +510,24 @@ verus! {
             sound(saved) && lists(turns, receipts, saved) && saved.through == through && saved.fence == fence
                 ==> alike(grants_of::<K, P, F, B>(book, through, fence), saved),
     {
+        reveal(sound);
+        reveal(lists);
+        reveal(checked_from);
         let made = grants_of::<K, P, F, B>(book, through, fence);
         assert forall|s: u64| (#[trigger] (made.turns)(s)) is Some implies 0 < s <= through && !fenced(fence, s) by {
             assert(book.turn_at(s) is Some && base(s) is Some);
         }
-        assert forall|k: K| (#[trigger] (made.receipts)(k)) matches Some(receipt)
-            implies 0 < receipt.sequence <= through && receipt.lease_micros > 0
-                && ((made.turns)(receipt.sequence) matches Some(turn) ==> tied(turn, receipt)) by {
-            assert(book.receipt_of(k) is Some);
-            let i = choose|i: int| 0 <= i < receipts.len() && (#[trigger] receipts[i]).0 == k;
-            assert(receipts[i].1 == (made.receipts)(k)->Some_0);
-            assert((made.turns)(receipts[i].1.sequence) == book.turn_at(receipts[i].1.sequence));
+        assert forall|k: K| match #[trigger] (made.receipts)(k) {
+            Some(receipt) => 0 < receipt.sequence <= through && receipt.lease_micros > 0
+                && ((made.turns)(receipt.sequence) matches Some(turn) ==> tied(turn, receipt)),
+            None => true,
+        } by {
+            if let Some(receipt) = (made.receipts)(k) {
+                assert(book.receipt_of(k) is Some);
+                let i = choose|i: int| 0 <= i < receipts.len() && (#[trigger] receipts[i]).0 == k;
+                assert(receipts[i].1 == receipt);
+                assert((made.turns)(receipts[i].1.sequence) == book.turn_at(receipts[i].1.sequence));
+            }
         }
         assert forall|a: K, b: K| a != b && (#[trigger] (made.receipts)(a)) is Some && (#[trigger] (made.receipts)(b)) is Some
             implies (made.receipts)(a)->Some_0.sequence != (made.receipts)(b)->Some_0.sequence by {
@@ -491,6 +572,8 @@ verus! {
             charged_from(book, base, receipts, 0), sound(saved), lists(turns, receipts, saved),
         ensures book.turn_at(s) == (saved.turns)(s),
     {
+        reveal(sound);
+        reveal(lists);
         match (saved.turns)(s) {
             Some(was) => {
                 let i = choose|i: int| 0 <= i < turns.len() && (#[trigger] turns[i]).0 == s;
@@ -541,42 +624,44 @@ pub(crate) fn reopened<K: Placed + Copy, P: Copy, F, B: Book<K, P, F>, Same: Fn(
     receipts: Vec<(K, ReservationRedemption<P>)>, same: Same,
 ) -> Option<B> {
     let mut book = book;
-    let mut turns = turns;
-    let mut receipts = receipts;
+    let mut cur_turns = turns;
+    let mut cur_receipts = receipts;
     #[cfg(verus_keep_ghost)]
     proof_decl! {
-        let ghost all = turns@;
-        let ghost given = receipts@;
+        let ghost all = cur_turns@;
+        let ghost given = cur_receipts@;
         let ghost faithful = sound(saved) && lists(all, given, saved) && saved.through == through && saved.fence == fence;
     }
     #[cfg(verus_keep_ghost)]
     proof! { assert(all.take(all.len() as int) =~= all); }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            turns@.len() <= all.len(), turns@ == all.take(turns@.len() as int), given == receipts@,
+            all == turns@, given == receipts@,
+            cur_turns@.len() <= all.len(), cur_turns@ == all.take(cur_turns@.len() as int), given == cur_receipts@,
             faithful == (sound(saved) && lists(all, given, saved) && saved.through == through && saved.fence == fence),
             forall|i: int| 0 <= i < all.len() ==> (#[trigger] all[i]).1.lease_micros is None,
             forall|k: K| (#[trigger] book.receipt_of(k)) is None,
-            holds_from(book, all, turns@.len() as int),
-            forall|i: int| turns@.len() <= i < all.len()
+            holds_from(book, all, cur_turns@.len() as int),
+            forall|i: int| cur_turns@.len() <= i < all.len()
                 ==> 0 < (#[trigger] all[i]).0 <= through && !fenced(fence, all[i].0),
-        ensures turns@.len() == 0,
-        decreases turns@.len(),
+        ensures cur_turns@.len() == 0,
+        decreases cur_turns@.len(),
     ))]
     loop {
-        let Some((sequence, turn)) = turns.pop() else { break };
+        let Some((sequence, turn)) = cur_turns.pop() else { break };
         #[cfg(verus_keep_ghost)]
-        proof_decl! { let ghost at = turns@.len() as int; }
+        proof_decl! { let ghost at = cur_turns@.len() as int; }
         #[cfg(verus_keep_ghost)]
         proof! {
             assert(all[at] == (sequence, turn));
-            assert(turns@ =~= all.take(at));
-            if faithful { assert((saved.turns)(all[at].0) is Some); }
+            assert(cur_turns@ =~= all.take(at));
+            if faithful { reveal(sound); reveal(lists); assert((saved.turns)(all[at].0) is Some); }
         }
         if sequence == 0 || sequence > through || is_fenced(fence, sequence) { return None; }
         if book.turn(sequence).is_some() {
             #[cfg(verus_keep_ghost)]
             proof! {
+                reveal(lists);
                 let j = choose|j: int| at < j < all.len() && (#[trigger] all[j]).0 == sequence;
                 assert(all[at].0 == all[j].0);
             }
@@ -627,39 +712,45 @@ pub(crate) fn reopened<K: Placed + Copy, P: Copy, F, B: Book<K, P, F>, Same: Fn(
                 assert(bare(book.turn_at(s)->Some_0) == book.turn_at(s)->Some_0);
             }
         }
+        reveal(base_ok);
+        assert(base_ok(base, all, through, fence));
+        checked_from_empty(given, through);
     }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             decides(same),
-            receipts@.len() <= given.len(), receipts@ == given.take(receipts@.len() as int),
+            all == turns@, given == receipts@,
+            cur_receipts@.len() <= given.len(), cur_receipts@ == given.take(cur_receipts@.len() as int),
             faithful == (sound(saved) && lists(all, given, saved) && saved.through == through && saved.fence == fence),
-            forall|i: int| 0 <= i < all.len() ==> base((#[trigger] all[i]).0) == Some(all[i].1),
-            forall|s: u64| (#[trigger] base(s)) is Some ==> 0 < s <= through && !fenced(fence, s),
-            forall|s: u64| (#[trigger] base(s)) is Some ==> exists|i: int| 0 <= i < all.len() && (#[trigger] all[i]).0 == s,
-            records_from(book, given, receipts@.len() as int),
-            checked_from(given, receipts@.len() as int, through),
-            charged_from(book, base, given, receipts@.len() as int),
-        ensures receipts@.len() == 0,
-        decreases receipts@.len(),
+            base_ok(base, all, through, fence),
+            records_from(book, given, cur_receipts@.len() as int),
+            checked_from(given, cur_receipts@.len() as int, through),
+            charged_from(book, base, given, cur_receipts@.len() as int),
+        ensures cur_receipts@.len() == 0,
+        decreases cur_receipts@.len(),
     ))]
     loop {
-        let Some((conflict, receipt)) = receipts.pop() else { break };
+        let Some((conflict, receipt)) = cur_receipts.pop() else { break };
         let sequence = receipt.sequence;
         #[cfg(verus_keep_ghost)]
         proof_decl! {
-            let ghost at = receipts@.len() as int;
+            let ghost at = cur_receipts@.len() as int;
             let ghost earlier = book;
         }
         #[cfg(verus_keep_ghost)]
         proof! {
             assert(given[at] == (conflict, receipt));
-            assert(receipts@ =~= given.take(at));
-            if faithful { assert((saved.receipts)(given[at].0) == Some(receipt)); }
+            assert(cur_receipts@ =~= given.take(at));
         }
-        if sequence == 0 || sequence > through || receipt.lease_micros == 0 { return None; }
+        if sequence == 0 || sequence > through || receipt.lease_micros == 0 {
+            #[cfg(verus_keep_ghost)]
+            proof! { if faithful { reveal(sound); reveal(lists); assert((saved.receipts)(given[at].0) == Some(receipt)); } }
+            return None;
+        }
         if book.receipt(&conflict).is_some() {
             #[cfg(verus_keep_ghost)]
             proof! {
+                reveal(lists);
                 let j = choose|j: int| at < j < given.len() && (#[trigger] given[j]).0 == conflict;
                 assert(given[at].0 == given[j].0);
             }
@@ -674,6 +765,9 @@ pub(crate) fn reopened<K: Placed + Copy, P: Copy, F, B: Book<K, P, F>, Same: Fn(
                 let j = choose|j: int| at < j < given.len() && (#[trigger] given[j]).0 == k;
                 assert(book.receipt_of(given[j].0) == Some(given[j].1));
                 if faithful {
+                    reveal(sound);
+                    reveal(lists);
+                    assert((saved.receipts)(given[at].0) == Some(receipt));
                     assert((saved.receipts)(given[j].0) == Some(given[j].1));
                     assert((saved.receipts)(k) is Some && (saved.receipts)(conflict) is Some);
                 }
@@ -690,6 +784,10 @@ pub(crate) fn reopened<K: Placed + Copy, P: Copy, F, B: Book<K, P, F>, Same: Fn(
                     #[cfg(verus_keep_ghost)]
                     proof! {
                         if faithful {
+                            reveal(sound);
+                            reveal(lists);
+                            reveal(base_ok);
+                            assert((saved.receipts)(given[at].0) == Some(receipt));
                             let i = choose|i: int| 0 <= i < all.len() && (#[trigger] all[i]).0 == sequence;
                             assert(base(all[i].0) == Some(all[i].1));
                             assert((saved.turns)(all[i].0) is Some);
@@ -710,8 +808,15 @@ pub(crate) fn reopened<K: Placed + Copy, P: Copy, F, B: Book<K, P, F>, Same: Fn(
                 assert(earlier.receipt_of(given[j].0) == Some(given[j].1));
                 assert(held(given[j].0) == Some(given[j].1));
             }
+            checked_from_step(given, at, through);
         }
         if live { book.charge(sequence, receipt.lease_micros); }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            if live {
+                assert(book.turn_at(sequence) matches Some(turn) && tied(turn, receipt));
+            }
+        }
         book.record(conflict, receipt);
         #[cfg(verus_keep_ghost)]
         proof! {
@@ -753,6 +858,6 @@ pub(crate) fn reopened<K: Placed + Copy, P: Copy, F, B: Book<K, P, F>, Same: Fn(
         }
     }
     #[cfg(verus_keep_ghost)]
-    proof! { rebuilt(book, all, base, given, through, fence, saved); }
+    proof! { reveal(base_ok); rebuilt(book, all, base, given, through, fence, saved); }
     Some(book)
 }

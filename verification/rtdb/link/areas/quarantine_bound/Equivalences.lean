@@ -31,37 +31,34 @@ theorem held_bound {acked held_last sent_previous_last : Nat} {acknowledged : Op
 
 /-! `cell/src/lifecycle/dispute.rs`. The emitted records map to the Lean ones with the digest as `D`. -/
 
-def endOf (left : HistoryEnd) : System.SuccessorCut.HistoryEnd (Vector UInt8 32) := ⟨left.last, left.chain⟩
+abbrev endOf (left : HistoryEnd) : System.SuccessorCut.HistoryEnd (Vector UInt8 32) := ⟨left.last, left.chain⟩
 
-def batchOf (batch : Batch) : System.SuccessorCut.Batch (Vector UInt8 32) := ⟨endOf batch.previous, endOf batch.«end»⟩
+abbrev batchOf (batch : Batch) : System.SuccessorCut.Batch (Vector UInt8 32) := ⟨endOf batch.previous, endOf batch.«end»⟩
 
-def disputeOf (dispute : Dispute) : System.SuccessorCut.Dispute (Vector UInt8 32) :=
+abbrev disputeOf (dispute : Dispute) : System.SuccessorCut.Dispute (Vector UInt8 32) :=
   ⟨dispute.held.map batchOf, batchOf dispute.sent⟩
 
 theorem same_iff (a b : HistoryEnd) : same_spec a b ↔ endOf a = endOf b := by
-  simp [same_spec, endOf, Vector.toList_inj]
+  simp [same_spec, Vector.toList_inj]
 
-theorem link_own (left : HistoryEnd) (dispute : Dispute) :
+theorem link_own_spec (left : HistoryEnd) (dispute : Dispute) :
     own_spec left dispute ↔ System.SuccessorCut.Dispute.own (endOf left) (disputeOf dispute) = true := by
-  simp [own_spec, System.SuccessorCut.Dispute.own, disputeOf, batchOf, same_iff]
+  simp [own_spec, System.SuccessorCut.Dispute.own, same_iff]
 
-theorem link_excluded (left : HistoryEnd) (dispute : Dispute) :
+theorem link_excluded_spec (left : HistoryEnd) (dispute : Dispute) :
     excluded_spec left dispute ↔ System.SuccessorCut.Dispute.excludes (endOf left) (disputeOf dispute) = true := by
-  have position : (endOf left).last = left.last := rfl
   obtain ⟨held, sent⟩ := dispute
   cases held with
-  | none => simpa [excluded_spec, System.SuccessorCut.Dispute.excludes, disputeOf] using link_own left ⟨none, sent⟩
+  | none => simpa [excluded_spec, System.SuccessorCut.Dispute.excludes] using link_own_spec left ⟨none, sent⟩
   | some held =>
-    have own := link_own left ⟨some held, sent⟩
-    have reached : (endOf held.«end»).last = held.«end».last := rfl
-    have before : (endOf held.previous).last = held.previous.last := rfl
-    simp only [disputeOf, Option.map_some] at own
-    simp [excluded_spec, System.SuccessorCut.Dispute.excludes, disputeOf, batchOf, same_iff, own, position, reached, before]
+    have own := link_own_spec left ⟨some held, sent⟩
+    by_cases h : left.last = held.«end».last <;>
+      simp [excluded_spec, System.SuccessorCut.Dispute.excludes, same_iff, own, h]
 
 #print axioms link_reaches_acknowledged
 #print axioms link_bounds
 #print axioms held_bound
-#print axioms link_own
-#print axioms link_excluded
+#print axioms link_own_spec
+#print axioms link_excluded_spec
 
 end RTDB.Link.quarantine_bound

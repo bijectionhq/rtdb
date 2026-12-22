@@ -370,7 +370,7 @@ this kind. A single-row join takes none: its build must not evaluate rows past t
 Rust `join_push::condition_moves`; `Semantics.condition_on_left` and `condition_on_right` prove the moves sound. -/
 def JoinKind.conditionMoves : JoinKind → Bool → Bool
   | .single, _ => false
-  | kind, left => conditionPushesInto kind.conditionKeeps left
+  | kind, isLeft => conditionPushesInto kind.conditionKeeps isLeft
 
 /-- A selection on the left side moves below exactly the joins that never extend the left side. -/
 theorem pushes_into_left (preserved : Preserved) :

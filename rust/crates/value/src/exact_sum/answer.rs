@@ -7,7 +7,7 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
-use vstd::{arithmetic::power2::{lemma2_to64, lemma_pow2_pos, pow2}, prelude::*};
+use vstd::{arithmetic::power2::{lemma2_to64, lemma2_to64_rest, lemma_pow2_pos, pow2}, prelude::*};
 
 use super::magnitude::{highest, magnitude, rounded};
 use super::nearest::INFINITE;
@@ -119,7 +119,7 @@ impl ExactSum {
         let (negative, size) = magnitude(self.limbs);
         #[cfg(verus_keep_ghost)]
         proof! {
-            lemma2_to64();
+            lemma2_to64(); lemma2_to64_rest();
             low_is_below_its_place(size@, LIMBS as nat);
             place_is_a_power(LIMBS as nat);
             assert forall|tally: Tally| #[trigger] self.stands(tally) && tally.fits() && spans(tally.sum)
@@ -222,7 +222,7 @@ impl LinearSum {
                 let size = if sum < 0 { -(sum + 1) as u128 + 1 } else { sum as u128 };
                 #[cfg(verus_keep_ghost)]
                 proof! {
-                    lemma2_to64();
+                    lemma2_to64(); lemma2_to64_rest();
                     vstd::arithmetic::power2::lemma_pow2_adds(64, 64);
                     vstd::arithmetic::power2::lemma_pow2_strictly_increases(128, 2240);
                     lemma_pow2_pos(1074);

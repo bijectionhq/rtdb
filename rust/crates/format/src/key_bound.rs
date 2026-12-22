@@ -161,8 +161,11 @@ pub proof fn a_page_encloses_its_keys(values: Seq<Seq<u8>>, after: Seq<(Seq<u8>,
 {
     assert(added(values, after, n));
     if i < n {
+        let prev = Some(after[n - 1]);
+        assert(widens(prev, values[n], after[n]));
+        assert(prev->0 == after[n - 1]);
         a_page_encloses_its_keys(values, after, i, n - 1);
-        assert(encloses(after[n - 1], values[i]));
+        assert(encloses(prev->0, values[i]));
     }
 }
 
@@ -188,6 +191,7 @@ fn copied(bytes: &[u8]) -> Vec<u8> {
     out
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl ByteBounds {
     /// The bounds once `value` is on the page as well.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>

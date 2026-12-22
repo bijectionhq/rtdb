@@ -35,7 +35,11 @@ theorem keeper_quiet_samples_expire_the_predecessor
     (floor : KeeperQuietCoversLease lease params.rateErrorPpm quietMs) : now < grant := by
   have elapsed := floorMillis_elapsed_lower_bound observed
   exact Serve.Lease.quiet_claim_excludes_prior_service
-    (shared.clockRate predecessor) (shared.clockRate keeper) requestRead useRead quietRead grantRead
+    (Serve.Lease.toServingRate params.rateErrorPpm (env.clockRead predecessor) (env.monotonicReading predecessor)
+      fun start finish first last ordered => (shared.aRate predecessor start finish first last ordered).2)
+    (Serve.Lease.toServingRate params.rateErrorPpm (env.clockRead keeper) (env.monotonicReading keeper)
+      fun start finish first last ordered => (shared.aRate keeper start finish first last ordered).2)
+    requestRead useRead quietRead grantRead
     requestBeforeQuiet quietBeforeGrant requestBeforeUse leased
     (shared.aRate keeper _ _ quietRead grantRead quietBeforeGrant).1 elapsed floor
 

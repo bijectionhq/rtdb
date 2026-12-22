@@ -51,7 +51,7 @@ pub open spec fn within(limit: Option<u64>, at: u64) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Open ==> reaches(listed, end),
     out is WalkOlder ==> link is Segment && !reaches(listed, end),
-    out is ReadParked <==> link matches Link::Parked(at) && within(limit, at) && (other || !reaches(listed, end)),
+    out is ReadParked <==> (link matches Link::Parked(at) && within(limit, at) && (other || !reaches(listed, end))),
     out is Missing ==> !(link is Segment) && !reaches(listed, end),
 ))]
 pub(crate) fn next(end: u64, listed: Option<u64>, link: Link, limit: Option<u64>, other: bool) -> Step {

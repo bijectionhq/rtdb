@@ -673,7 +673,7 @@ class ReclamationShellTests(ShellCase):
             self.check_rejected_replacements("segment-unit-filter", law, original, (replacement,))
 
     def test_scoped_birth_proof_survives_archive_collection(self):
-        retired = "manifest.packs[..manifest.seek(floor)].iter()"
+        retired = "manifest.packs[..manifest.seek(floor)].iter().map(|pack| self.key(pack.range))"
         for law, original, replacement in (
             ("closing the first fork edge leaves the separate reverse reference",
              "drop_edge(store, birth, None).await?;",
@@ -708,7 +708,7 @@ class ReclamationShellTests(ShellCase):
              "writes.puncture_segment_records(log, &segment, end, basis).await",
              ""),
             ("archive retirement applies to birth packs", retired,
-             f"{retired}.filter(|pack| !pack.birth)"),
+             "manifest.packs[..manifest.seek(floor)].iter().filter(|pack| !pack.birth).map(|pack| self.key(pack.range))"),
             ("disposal sweeps the archive under the tombstone, after every leased swap claim of it is closed", "if outstanding.values().flatten().any(leased_swap_claim)",
              "if false"),
             ("orphan collection uses the committed archive floor or disposal", "expired.contains(*key) || family.disposed ||",
@@ -1112,8 +1112,8 @@ class ReclamationShellTests(ShellCase):
              "Err(error) => Err(Anomaly::from_code(rtdb_fold_core::errors::ERASED_SINCE_BASIS,",
              "Err(error) => Err(Anomaly::from_code(rtdb_store::errors::CONTENDED,"),
             ("suspension", "the cold restore checks suspension against the head it will replace",
-             'Anomaly::suspended(\n                *identity.database_id.as_bytes(), identity.writer_epoch, Some((cut.head_position, cut.time_micros)),',
-             'Anomaly::suspended(\n                *identity.database_id.as_bytes(), identity.writer_epoch, None,'),
+             'Anomaly::from_code(STANDING_STATE, format!("{db} is suspended at the cut to restore; resume it"))',
+             'Anomaly::from_code(rtdb_cell_records::errors::RESTORE_SCOPE, format!("{db} is suspended at the cut to restore; resume it"))'),
             ("terminal-split", "each split binds every child's fork lineage and signed birth to the selected source and filter",
              "Anomaly::from_code(rtdb_cell_records::errors::SPLIT_CHILD_WRONG_CUT,",
              "Anomaly::from_code(rtdb_cell_records::errors::SPLIT_CHILD_NOT_RESERVED,"),
@@ -1278,8 +1278,8 @@ class ReclamationShellTests(ShellCase):
              "            coverage: Coverage::Known,\n            has_root_objects: generations.newest_root().is_some(),"),
             ("            coverage,\n            has_root_objects: generations.newest_root().is_some(),",
              "            coverage: rtdb_reclaim::Coverage::Known,\n            has_root_objects: generations.newest_root().is_some(),"),
-            ("root_set: RootSet::default(), coverage: Coverage::Unknown,",
-             "root_set: RootSet::default(), coverage: Coverage::Known,"),
+            ("            return Coverage::Unknown;\n",
+             "            return Coverage::Known;\n"),
         ):
             self.check_forbidden_replacements(shell, literal, original, (replacement,))
 
@@ -1389,8 +1389,8 @@ class ReclamationShellTests(ShellCase):
              "let Some(read_roots) = evidence.member_roots.get(&member) else { return Ok(None); };"),
             ("let objs = self.root_objects.get(root).ok_or(MissingEvidence::RootObjects(*root))?;",
              "let Some(objs) = self.root_objects.get(root) else { continue; };"),
-            ("let objs = self.birth_historical_objects.get(&root).ok_or(MissingEvidence::BirthHistoricalObjects(root))?;",
-             "let Some(objs) = self.birth_historical_objects.get(&root) else { return Ok(false); };"),
+            ("let objs = self.birth_historical_objects.get(&root).ok_or(MissingEvidence::BirthHistoricalObjects(root))?;\n        Ok(objs.is_gapped() || objs.seen().contains(key))",
+             "let Some(objs) = self.birth_historical_objects.get(&root) else { return Ok(false); };\n        Ok(objs.is_gapped() || objs.seen().contains(key))"),
         ):
             self.check_rejected_replacements("reverse-birth", pure_reach_law, original, (replacement,))
 

@@ -69,6 +69,7 @@ impl RunEnds {
 
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl RunEnds {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.rows() == 0, out.holds(Seq::empty())))]
     pub fn new() -> RunEnds { RunEnds { closed: Vec::new(), rows: 0 } }

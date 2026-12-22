@@ -648,6 +648,11 @@
           "file": "rust/crates/tx/src/transact/receipts/retained.rs",
           "function": "above_floor",
           "category": "Call to non-static function fails to satisfy `callee.requires(args)`"
+        },
+        {
+          "file": "rust/crates/tx/src/transact/receipts/retained.rs",
+          "function": "above_floor",
+          "category": "postcondition not satisfied"
         }
       ]
     },

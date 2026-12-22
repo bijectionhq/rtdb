@@ -156,6 +156,7 @@ fn accounts_for(tally: &RebuildTally, scope: &RebuildScope, held: u64) -> bool {
         && (tally.masked == 0 || !scope.receipts)
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl RebuildAccount {
     /// The account of a table with `sources` sources, none of them settled.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures

@@ -1994,6 +1994,11 @@
       ],
       "expect": [
         {
+          "file": "verification/verus/page_reach/mounted.rs",
+          "function": "named",
+          "category": "precondition not satisfied"
+        },
+        {
           "file": "verification/verus/page_reach/names.rs",
           "function": "component",
           "category": "assertion failed"

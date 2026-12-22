@@ -29,7 +29,7 @@ class StorageShellTests(ShellCase):
             ('hold-lease-settle', 'H.19 U1 a ticket raises the sent extent before its guard is released',
              'self.sent_through.fetch_max(last.0, Ordering::AcqRel);', ('',)),
             ('hold-lease-settle', 'H.19 G11 a pending private rewind settles by fencing its working segment, never by the restorer',
-             'let (end, _) = self.restore_end(&segment, erase_fence_refused).await?;', ('let end = base.recorded();',)),
+             'let (end, ..) = self.restore_end(&segment, erase_fence_refused).await?;', ('let end = base.recorded();',)),
             ('hold-lease-before-fence', 'HG3 the settle reads the lease after the instance is written and before the keeper cut, and an Opening lease settles only by (d) (\u00a72.10-H.8, H.19.3 HG3\u2032)',
              'let lease = HoldLease::read(store, family, log.database()).await?.map(|(lease, _)| lease);', ('let lease: Option<HoldLease> = None;',)),
             ('hold-lease-before-fence', 'HG3 the slot is read before any ancestor mark, never in parallel (\u00a72.10-H.19 G5)',
@@ -182,7 +182,7 @@ class StorageShellTests(ShellCase):
         for law, original in (
             ("prepared reads acquire their opening after the ciphertext", "let sealed = read.await?;"),
             ("range reads acquire their opening after the ciphertext", "let sealed = source.read_range(key, header.physical(&frames)).await?;"),
-            ("stream comparison reacquires per ciphertext window", "let sealed = source.read_range(key, header.physical(&chunks)).await?;"),
+            ("stream comparison reacquires per ciphertext window", "\n            let sealed = source.read_range(key, header.physical(&chunks)).await?;"),
             ("chunk reads check cached and fresh authority", "lease.live().then_some(ring)"),
             ("chunk reads check cached and fresh authority", "opening.current(self.object)?"),
         ):
@@ -247,7 +247,7 @@ class StorageShellTests(ShellCase):
              "let mut tombstone = Lineage::default();", "let mut tombstone = lineage.clone();"),
             ("disposal leaves nothing but the spent id in the register",
              "Ending::Held => return Err(", "Ending::Held => drop("),
-            ("a birth is refused for a spent id",
+            ("a birth is refused for a spent id and for one whose birth was refused for good",
              "edit: self.child_edit, edges: !self.edges.is_empty(),", "edit: self.child_edit, edges: false,"),
             ("a lineage register changes only by a swap of the revision that was read",
              "Some(tag) => matches!(store.replace(&key, tag, bytes).await?, ReplaceOutcome::Replaced(_)),",

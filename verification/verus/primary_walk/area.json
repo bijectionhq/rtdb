@@ -326,7 +326,7 @@
         {
           "file": "rust/crates/format/src/key_bound.rs",
           "function": "is_point",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },

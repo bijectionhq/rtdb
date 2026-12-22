@@ -145,6 +145,7 @@ fn packet_trace(previous: u64, last: u64, count: usize, pages: Vec<Response>)
     while i < total
         invariant
             i <= total == pages@.len(),
+            forall |n: int| 0 <= n < pages@.len() ==> dense((#[trigger] pages@[n]).1@),
             replies.remaining() == pages@.skip(i as int),
             valid(previous, last, pages@, i as int),
             rows(pages@, i as int).len() == opened@.len() <= count,
@@ -169,6 +170,7 @@ fn packet_trace(previous: u64, last: u64, count: usize, pages: Vec<Response>)
         let Ok(Some(r)) = packet::next(previous, last, count, opened.len()) else { return None };
         let from = if records.len() == 0 { r.from } else { records[0].0 };
         let check = packet::page(r, last, head, from, records.len());
+        assert(dense(pages@[i as int].1@));
         assert(dense(records@));
         proof {
             if valid(previous, last, pages@, i + 1) { assert(records@[0].0 == previous + opened@.len() + 1 + 0); }
@@ -800,6 +802,8 @@ proof fn newest_below_target<F, T, E>(frames: Seq<F>, project: Projection<F, T, 
 }
 
 /// What `CheckpointReadback.announcements` reads of a frame: its position, and the root its payload decodes to.
+#[verifier::reject_recursive_types(F)]
+#[verifier::reject_recursive_types(T)]
 pub struct Decoder<F, T> {
     pub at: spec_fn(F) -> u64,
     pub root: spec_fn(F) -> Option<T>,
@@ -888,7 +892,7 @@ struct Kept {
     exact: bool,
 }
 
-spec fn projected(frame: Kept) -> Result<Option<Announcement<Published>>, u8> {
+spec fn projected_kept(frame: Kept) -> Result<Option<Announcement<Published>>, u8> {
     match frame.published {
         None => Ok(None),
         Some(root) => if frame.exact { Ok(Some(Announcement { through: root.through, at: frame.at, root })) } else { Err(1u8) },
@@ -899,7 +903,7 @@ spec fn projected(frame: Kept) -> Result<Option<Announcement<Published>>, u8> {
 /// image an opening installs is the newest publication that the retained rows announce, as `Reinstalled.found` asks.
 fn opens_the_newest_announcement(frames: &mut Vec<Kept>, predecessor: u64, target: u64, extension: Option<u64>) {
     let decode = |frame: &Kept| -> (found: Result<Option<Announcement<Published>>, u8>)
-        ensures found == projected(*frame),
+        ensures found == projected_kept(*frame),
     {
         let exact = frame.exact;
         crate::checkpoint::announced(
@@ -909,7 +913,7 @@ fn opens_the_newest_announcement(frames: &mut Vec<Kept>, predecessor: u64, targe
             || -> (error: u8) ensures error == 1u8 { 1 },
         )
     };
-    let ghost project: Projection<Kept, Published, u8> = |frame: Kept| projected(frame);
+    let ghost project: Projection<Kept, Published, u8> = |frame: Kept| projected_kept(frame);
     let ghost original = old(frames)@;
     let prepared = #[verus_spec(with Ghost(project))]
         crate::checkpoint::prepare(frames, predecessor, target, extension, decode);

@@ -8,6 +8,7 @@ Lean `SuccessorCut.Seat.step` on which `final_acknowledgement` and `Final.ofSeat
 credentials is the Lean `held` predicate. `ack_step`, beside it, is `SeatEvent.ackStep`. -/
 
 namespace RTDB.Link.seat_machine
+open Classical
 
 /-- The Lean seat as the emitted machine sees it. -/
 def modelOf (s : RTDB.System.SuccessorCut.Seat) : SeatEpochs × Option Nat × PredSet Nat :=
@@ -22,29 +23,68 @@ def eventOf : RTDB.System.SuccessorCut.SeatEvent → SeatEvent
   | .ack through epoch => .Ack through epoch
 
 theorem link_admits (marks : RTDB.System.SuccessorCut.SeatEpochs) (epoch : Nat) :
-    admits ⟨marks.served⟩ epoch ↔ marks.admits epoch = true := by
+    epoch_admits ⟨marks.served⟩ epoch ↔ marks.admits epoch = true := by
   rcases marks with ⟨_ | high⟩ <;>
-    simp [admits, RTDB.System.SuccessorCut.SeatEpochs.admits]
+    simp [epoch_admits, RTDB.System.SuccessorCut.SeatEpochs.admits]
 
 theorem link_seat_step (s : RTDB.System.SuccessorCut.Seat) (ev : RTDB.System.SuccessorCut.SeatEvent) :
     seat_step (modelOf s) (eventOf ev) = modelOf (s.step ev) := by
   rcases s with ⟨⟨served⟩, serving, held⟩
   cases ev with
   | occupy epoch =>
-    rcases served with _ | high <;> cases serving <;>
-      simp [seat_step, modelOf, eventOf, RTDB.System.SuccessorCut.Seat.step, admits, occupied,
-        RTDB.System.SuccessorCut.SeatEpochs.admits, RTDB.System.SuccessorCut.SeatEpochs.occupied] <;>
-      split <;> simp_all
-  | withdraw => simp [seat_step, modelOf, eventOf, RTDB.System.SuccessorCut.Seat.step]
+    rcases served with _ | high
+    · cases serving
+      · unfold seat_step modelOf eventOf RTDB.System.SuccessorCut.Seat.step epoch_occupied
+          RTDB.System.SuccessorCut.SeatEpochs.occupied epoch_admits RTDB.System.SuccessorCut.SeatEpochs.admits
+        dsimp only
+        rw [ite_eq_left (by simp), ite_eq_left rfl, ite_eq_left (by simp), ite_eq_left rfl]
+      · unfold seat_step modelOf eventOf RTDB.System.SuccessorCut.Seat.step epoch_admits
+          RTDB.System.SuccessorCut.SeatEpochs.admits
+        dsimp only
+        rw [ite_eq_right (by simp), ite_eq_right (by simp)]
+    · by_cases h : high < epoch
+      · cases serving
+        · unfold seat_step modelOf eventOf RTDB.System.SuccessorCut.Seat.step epoch_occupied
+            RTDB.System.SuccessorCut.SeatEpochs.occupied epoch_admits RTDB.System.SuccessorCut.SeatEpochs.admits
+          dsimp only
+          rw [ite_eq_left (by simp [h]), ite_eq_left h, ite_eq_left (by simp [h]), ite_eq_left (by simp [h])]
+        · unfold seat_step modelOf eventOf RTDB.System.SuccessorCut.Seat.step epoch_admits
+            RTDB.System.SuccessorCut.SeatEpochs.admits
+          dsimp only
+          rw [ite_eq_right (by simp), ite_eq_right (by simp)]
+      · cases serving
+        · unfold seat_step modelOf eventOf RTDB.System.SuccessorCut.Seat.step epoch_admits
+            RTDB.System.SuccessorCut.SeatEpochs.admits
+          dsimp only
+          rw [ite_eq_right (by simp [h]), ite_eq_right (by simp [h])]
+        · unfold seat_step modelOf eventOf RTDB.System.SuccessorCut.Seat.step epoch_admits
+            RTDB.System.SuccessorCut.SeatEpochs.admits
+          dsimp only
+          rw [ite_eq_right (by simp), ite_eq_right (by simp)]
+  | withdraw => rfl
   | take =>
-    cases serving <;>
-      simp [seat_step, modelOf, eventOf, RTDB.System.SuccessorCut.Seat.step, setContains] <;>
-      funext x <;> simp
+    cases serving
+    · rfl
+    · unfold seat_step modelOf eventOf RTDB.System.SuccessorCut.Seat.step setContains; dsimp only [id_eq]
+      congr 2; funext x; simp
   | reoccupy epoch fits =>
-    by_cases taken : held epoch = true <;> cases fits <;> cases serving <;>
-      simp [seat_step, modelOf, eventOf, RTDB.System.SuccessorCut.Seat.step, setContains, taken] <;>
-      funext x <;> simp [and_comm]
-  | ack through epoch => simp [seat_step, modelOf, eventOf, RTDB.System.SuccessorCut.Seat.step]
+    by_cases taken : held epoch = true
+    · cases fits <;> cases serving
+      · unfold seat_step modelOf eventOf RTDB.System.SuccessorCut.Seat.step setContains; dsimp only
+        rw [ite_eq_left taken, ite_eq_right (fun x => Bool.false_ne_true x.1), ite_eq_left taken, ite_eq_right (by simp)]
+        congr 2; funext x; simp [and_comm]
+      · unfold seat_step modelOf eventOf RTDB.System.SuccessorCut.Seat.step setContains; dsimp only
+        rw [ite_eq_left taken, ite_eq_right (fun x => Bool.false_ne_true x.1), ite_eq_left taken, ite_eq_right (by simp)]
+        congr 2; funext x; simp [and_comm]
+      · unfold seat_step modelOf eventOf RTDB.System.SuccessorCut.Seat.step setContains; dsimp only
+        rw [ite_eq_left taken, ite_eq_left ⟨rfl, trivial⟩, ite_eq_left taken, ite_eq_left (by simp)]
+        congr 2; funext x; simp [and_comm]
+      · unfold seat_step modelOf eventOf RTDB.System.SuccessorCut.Seat.step setContains; dsimp only
+        rw [ite_eq_left taken, ite_eq_right (fun x => x.2), ite_eq_left taken, ite_eq_right (by simp)]
+        congr 2; funext x; simp [and_comm]
+    · unfold seat_step modelOf eventOf RTDB.System.SuccessorCut.Seat.step setContains; dsimp only
+      rw [ite_eq_right taken, ite_eq_right taken]
+  | ack through epoch => rfl
 
 /-- The Lean acknowledgement step as the emitted triple. -/
 def stepOf (a : RTDB.System.SuccessorCut.AckStep) : Option Nat × Nat × Nat := (a.serving, a.through, a.epoch)

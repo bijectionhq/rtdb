@@ -70,7 +70,7 @@ verus! {
 pub open spec fn defines(past: Past, at: int) -> bool { past.erases || (past.lo <= at && at < past.hi) }
 
 /// What two erases of one version leave together.
-// lean-link: unchanged_guard = RTDB.Transaction.StoredHistory.joined
+// lean-link: unchanged_guard = RTDB.System.Compose.StoredHistory.joined
 pub open spec fn joined(first: Left, second: Left) -> Left {
     if first == Left::Nothing || second == Left::Nothing { Left::Nothing }
     else if first == Left::Empty || second == Left::Empty { Left::Empty }

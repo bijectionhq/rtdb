@@ -2,36 +2,36 @@
   {
     "name": "left_kept_on_the_build_side",
     "file": "rust/crates/query-operators/src/join_sides.rs",
-    "find": "pub fn keeps_probe(kept: Kept, build_left: bool) -> bool {\n    match kept {\n        Kept::Neither => false,\n        Kept::Left => !build_left,",
-    "replace": "pub fn keeps_probe(kept: Kept, build_left: bool) -> bool {\n    match kept {\n        Kept::Neither => false,\n        Kept::Left => build_left,",
+    "find": "pub open spec fn probe_kept(kept: Kept, build_left: bool) -> bool {\n    match kept {\n        Kept::Neither => false,\n        Kept::Left => !build_left,",
+    "replace": "pub open spec fn probe_kept(kept: Kept, build_left: bool) -> bool {\n    match kept {\n        Kept::Neither => false,\n        Kept::Left => build_left,",
     "theorem": "link_keeps_probe"
   },
   {
     "name": "right_tracked_when_built_right",
     "file": "rust/crates/query-operators/src/join_sides.rs",
-    "find": "pub fn tracks_build(kept: Kept, build_left: bool) -> bool {\n    match kept {\n        Kept::Neither => false,\n        Kept::Left => build_left,\n        Kept::Right => !build_left,",
-    "replace": "pub fn tracks_build(kept: Kept, build_left: bool) -> bool {\n    match kept {\n        Kept::Neither => false,\n        Kept::Left => build_left,\n        Kept::Right => build_left,",
+    "find": "pub open spec fn build_tracked(kept: Kept, build_left: bool) -> bool {\n    match kept {\n        Kept::Neither => false,\n        Kept::Left => build_left,\n        Kept::Right => !build_left,",
+    "replace": "pub open spec fn build_tracked(kept: Kept, build_left: bool) -> bool {\n    match kept {\n        Kept::Neither => false,\n        Kept::Left => build_left,\n        Kept::Right => build_left,",
     "theorem": "link_tracks_build"
   },
   {
     "name": "matched_row_extended",
     "file": "rust/crates/query-operators/src/join_sides.rs",
-    "find": "    keeps && !matched\n}",
-    "replace": "    keeps\n}",
+    "find": "    ensures out == (keeps && !matched),",
+    "replace": "    ensures out == keeps,",
     "theorem": "link_extends_probe"
   },
   {
     "name": "anti_keeps_matched",
     "file": "rust/crates/query-operators/src/join_sides.rs",
-    "find": "    matched == semi\n}",
-    "replace": "    matched\n}",
+    "find": "    ensures out == (if semi { matched } else { !matched }),",
+    "replace": "    ensures out == matched,",
     "theorem": "link_keeps_member"
   },
   {
     "name": "numbers_kept_apart",
     "file": "rust/crates/query-operators/src/join_sides.rs",
-    "find": "        KeyFamily::Signed => match probe {\n            KeyFamily::Null => true,\n            KeyFamily::Signed => true,\n            KeyFamily::Float => true,",
-    "replace": "        KeyFamily::Signed => match probe {\n            KeyFamily::Null => true,\n            KeyFamily::Signed => true,\n            KeyFamily::Float => false,",
+    "find": "        KeyFamily::Signed => 2,\n        KeyFamily::Float => 2,",
+    "replace": "        KeyFamily::Signed => 2,\n        KeyFamily::Float => 3,",
     "theorem": "link_shares_buckets"
   }
 ]

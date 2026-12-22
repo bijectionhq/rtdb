@@ -497,7 +497,7 @@ private def retire : Run (published row) :=
   let k := push (start (published row))
     (.dropKey _ 1 (root row) «seal» rfl (verified row) (Nat.le_refl 3))
   push k (.drop _ 1 (root row) «seal» rfl
-    ⟨rfl, «seal», rfl, rfl, rfl⟩ (Nat.le_refl 3) rfl)
+    ⟨rfl, ⟨«seal», rfl, rfl, rfl⟩, compared _ _ _ _⟩ (Nat.le_refl 3) rfl)
 
 def retired := (retire row).now
 
@@ -572,7 +572,7 @@ theorem release_steps : Steps link seed (coverageState row) (keyDropped row) :=
 /-- Process loss after the key step leaves the covered successor intact. -/
 theorem resume_release :
     ∃ t, Step link seed (keyDropped row) t ∧ history t 11 = row 11 ∧ history t 12 = row 12 :=
-  ⟨_, .drop _ 1 (root row) «seal» rfl ⟨rfl, «seal», rfl, rfl, rfl⟩ (Nat.le_refl 3) rfl, rfl, rfl⟩
+  ⟨_, .drop _ 1 (root row) «seal» rfl ⟨rfl, ⟨«seal», rfl, rfl, rfl⟩, compared _ _ _ _⟩ (Nat.le_refl 3) rfl, rfl, rfl⟩
 
 theorem committed : Committed (restart row) 2 13 :=
   counted rfl (Nat.le_refl 13) (Nat.le_refl 13)

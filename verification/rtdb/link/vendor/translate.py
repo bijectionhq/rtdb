@@ -101,7 +101,7 @@ INFIX = {
     "==>": 1, "implies": 1, "<==>": 1,
     "||": 2, "&&": 3, "==": 4, "!=": 4, "=~=": 4,
     "<": 5, "<=": 5, ">": 5, ">=": 5,
-    "+": 6, "-": 6, "*": 7, "/": 7, "as": 8,
+    "+": 6, "-": 6, "*": 7, "/": 7, "%": 7, "as": 8,
 }
 ORDER = {"<", "<=", ">", ">="}
 
@@ -263,13 +263,15 @@ class Parser:
             self.need("{")
 
             def arm():
-                pattern = self.pattern()
+                patterns = [self.pattern()]
+                while self.accept("|"):
+                    patterns.append(self.pattern())
                 guard = self.expr(allow_record=False) if self.accept("if") else None
                 self.need("=>")
                 result = self.block() if self.peek() == "{" else self.expr()
-                return pattern, guard, result
+                return [(pattern, guard, result) for pattern in patterns]
 
-            return ("match", value, self.separated(arm, "}"))
+            return ("match", value, tuple(item for group in self.separated(arm, "}") for item in group))
         if self.peek() in ("forall", "exists", "|"):
             quantifier = "lambda" if self.peek() == "|" else self.take()
             self.need("|")
@@ -547,6 +549,7 @@ def postcondition(tokens, offset, path, aliases=None):
         contract.need(")")
     contract.need("]")
     contract.visibility()
+    contract.accept("const")
     if contract.peek() != "<eof>" or signature.peek() != "{":
         contract.fail("expected one unconditional result postcondition")
     return Definition(name, params, inputs, (), output, body, None, path, tokens[start].line)
@@ -726,12 +729,14 @@ class Emitter:
                 return INT
             return operand
         if tag == "binary":
-            if p[0] == "/":
+            if p[0] in ("/", "%"):
                 divisor = p[2]
-                if (self.infer(p[1], env) == NAT and divisor[0] == "literal"
-                        and divisor[2] in (None, "nat") and int(divisor[1]) > 0):
+                if self.infer(p[1], env) == NAT and (
+                    (divisor[0] == "literal" and divisor[2] in (None, "nat") and int(divisor[1]) > 0)
+                    or self.infer(divisor, env) == NAT
+                ):
                     return NAT
-                raise Unsupported("division requires a nat dividend and a positive nat literal divisor")
+                raise Unsupported(f"{p[0]} requires nat operands")
             if p[0] in ("+", "-", "*"):
                 left, right = (self.infer(e, env) for e in p[1:])
                 if left and left.name == "Seq" and p[0] == "+":
@@ -965,8 +970,8 @@ class Emitter:
         if expected == BOOL and observed == PROP:
             return parenthesize(f"decide {value}")
         if observed and observed.name in INTEGER and expected.name in INTEGER:
-            if expected == INT:
-                if observed == I64:
+            if expected in (INT, I64):
+                if observed in (INT, I64):
                     return value
                 return parenthesize(f"↑{value + '.toNat' if observed == BYTE else value} : Int")
             if observed not in (INT, BYTE, I64) and expected not in (BYTE, I64):
@@ -1184,7 +1189,7 @@ class Emitter:
                 result = PROP
             else:
                 kind = self.join(self.infer(left, env), self.infer(right, env))
-                if op in ("+", "-", "*", "/"):
+                if op in ("+", "-", "*", "/", "%"):
                     result = observed or expected
                     if result is None:
                         raise Unsupported(f"ambiguous operands of {op}")
@@ -1283,7 +1288,7 @@ class Emitter:
             code += (
                 "decreasing_by\n"
                 "  all_goals\n"
-                "    simp_all <;> first\n"
+                "    (try simp_all) <;> first\n"
                 "    | omega\n"
                 "    | unfold asNatural; split <;> omega\n"
                 "    | apply Nat.lt_of_not_ge; solve_by_elim only [not_or.mp, And.right]\n"

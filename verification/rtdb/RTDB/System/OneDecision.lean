@@ -252,7 +252,8 @@ theorem lapsed_in_run (hash : ChainInjective H) {t : Execution W R X} {G : Nat â
     settled (fun S L lost => by
       have clash := hot.symm.trans (inv.lost_ok S L lost).1
       cases clash)
-  have low := RecoveredState.covered_below inv hot unused still
+  have low : origin + n â‰¤ (inRun t G later).frontier :=
+    RecoveredState.covered_below inv hot unused still
   have equal : RecoveredState.span (history (inRun t G later)) origin n =
       RecoveredState.span (history (inRun t G earlier)) origin n :=
     span_agree _ _ n origin fun p above high => same p (by omega) high

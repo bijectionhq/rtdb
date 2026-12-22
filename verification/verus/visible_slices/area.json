@@ -247,6 +247,16 @@
       "expect": [
         {
           "file": "verification/verus/visible_slices/laws.rs",
+          "function": "an_insertion_keeps_the_newest_first",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/visible_slices/laws.rs",
+          "function": "an_insertion_keeps_the_newest_first",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/visible_slices/laws.rs",
           "function": "the_first_definer_wins",
           "category": "assertion failed"
         }

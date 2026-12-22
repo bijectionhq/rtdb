@@ -270,7 +270,8 @@ theorem a_removal_after_an_emptied_source_takes_no_later_timer {i j : Index} (af
             rw [armed]
             refine And.intro (Nat.le_succ_of_le ih.1) (fun g new => ?_)
             have same : m.next = g := Option.some.inj new
-            exact same.symm.subst (motive := fun g => i.next ≤ g) ih.1
+            rw [← same]
+            exact ih.1
     | empties m _ ih => exact And.intro ih.1 (fun _ held => by simp [Index.empty] at held)
   unfold Index.remove
   split

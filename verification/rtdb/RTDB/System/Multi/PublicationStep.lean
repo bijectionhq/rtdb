@@ -94,7 +94,8 @@ theorem Admission.read_admits {D : Type} [DecidableEq D]
         publishedFold).admits = true ↔
       factsAdmit positioned rowsLive conflicting renamesDirty chainMatches timeMatches = true ∧ lease ≤ floor ∧
         top = root ∧ fold = publishedFold := by
-  simp [Admission.read, Admission.admits, leaseWithin, RTDB.Recovery.CheckpointReadback.sameImage]
+  simp [Admission.read, Admission.admits, leaseWithin, RTDB.Recovery.CheckpointReadback.sameImage, Bool.and_eq_true,
+    and_assoc]
 
 /-- The replay's publication state: the held roots, the open cut and whether a publication is still owed. -/
 structure State (R : Type) where
@@ -127,10 +128,10 @@ theorem step_newest (stepped : step s a newest renames = some t) :
   split at stepped
   · cases stepped
     cases h : s.held with
-    | none => exact ⟨⟨none, by simp [rotated, h]⟩, rfl, rfl⟩
+    | none => exact ⟨⟨none, by simp [rotated]⟩, rfl, rfl⟩
     | some pair =>
       obtain ⟨older, current⟩ := pair
-      exact ⟨⟨if renames then older else some current, by simp [rotated, h]⟩, rfl, rfl⟩
+      exact ⟨⟨if renames then older else some current, by simp [rotated]⟩, rfl, rfl⟩
   · cases stepped
 
 /-- The held roots never name one root: a publication that renames the newest replaces it, any other demotes it. -/

@@ -25,20 +25,20 @@
     "file": "rust/crates/cell/src/lifecycle/dispute.rs",
     "find": "        Some(held) => !same_spec(left, held.end) && (",
     "replace": "        Some(held) => (",
-    "theorem": "link_excluded"
+    "theorem": "link_excluded_spec"
   },
   {
     "name": "unlinked_fork_excluded",
     "file": "rust/crates/cell/src/lifecycle/dispute.rs",
     "find": "            || (same_spec(held.previous, dispute.sent.previous) && left.last <= held.previous.last)",
     "replace": "            || left.last <= held.previous.last",
-    "theorem": "link_excluded"
+    "theorem": "link_excluded_spec"
   },
   {
     "name": "sent_end_not_own",
     "file": "rust/crates/cell/src/lifecycle/dispute.rs",
     "find": "    same_spec(left, dispute.sent.previous) || same_spec(left, dispute.sent.end)",
     "replace": "    same_spec(left, dispute.sent.previous)",
-    "theorem": "link_own"
+    "theorem": "link_own_spec"
   }
 ]

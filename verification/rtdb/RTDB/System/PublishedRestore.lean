@@ -291,7 +291,8 @@ example : ((seen fun i => (stored i).shown).state 3).head = parked 4 :=
   (published_premises history restored).2.1 3 (by decide) (by decide)
 
 example : ((seen fun i => (stored i).working).state 3).head = parked 5 :=
-  published_head history restored rfl (fun same => absurd (Head.cold.inj same).1 (by decide)) (fun same => Head.noConfusion same)
+  published_head history restored rfl (fun same => absurd (Head.cold.inj same).1 (by decide))
+    (fun same => by cases (show parked 5 = .done from same))
 
 /-- Negative control: no write changes the public head of a pending restore. -/
 example : ¬ Write (fun _ => True) (.pending 7 4 9) (.pending 7 5 9) := fun write => by cases write

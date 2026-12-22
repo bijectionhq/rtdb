@@ -74,7 +74,7 @@ lean-leaf-runs-baseline
 lean-leaf-runs-omit-pending-on-overflow
 lean-leaf-runs-rank
 lean-leaf-runs-reuse-stale-cache
-lean-leaf-runs-skip-adjacent-comparison
+# Retired under 21a7d30622: lean-leaf-runs-skip-adjacent-comparison
 lean-leaf-runs-skip-bucket-filter
 lean-limit-open-baseline
 lean-limit-open-coerce-direct-negative-to-zero

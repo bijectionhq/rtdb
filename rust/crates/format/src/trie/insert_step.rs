@@ -7,9 +7,8 @@
 
 #![allow(unexpected_cfgs)]
 
-use super::leaf_sort_step::{merge_overflow_rows, merge_pending_rows};
-use super::leaf_split_step::{split_subtree, SplitContents};
-use super::partition_step::{base4_bucket, group_base4_rows};
+use super::leaf_split_step::SplitContents;
+use super::partition_step::base4_bucket;
 
 #[cfg(verus_keep_ghost)]
 use super::{
@@ -170,6 +169,8 @@ verus! {
             },
         }
     }
+
+    pub(crate) type ReadIid<E> = spec_fn(u32) -> Result<[u8; 16], E>;
 
     pub(crate) open spec fn model_of<E, N: Layer>(
         read: spec_fn(u32) -> Result<[u8; 16], E>, iid_at: IidAt,
@@ -433,7 +434,7 @@ verus! {
 
 /// `node` with `rows` added.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(read): Ghost<spec_fn(u32) -> Result<[u8; 16], E>>, Ghost(iid_at): Ghost<IidAt>
+    with Ghost(read): Ghost<ReadIid<E>>, Ghost(iid_at): Ghost<IidAt>
     requires
         well(*node, iid_at), usable::<E, N, F, D, G, C>(insert, read, iid_at),
         all_in_path(rows@, path_of(*node), iid_at),
@@ -466,7 +467,7 @@ where
     let iter = rows.into_iter();
     #[cfg(verus_keep_ghost)]
     proof_with! { Ghost(input) }
-    let [first, second, third, fourth] = group_base4_rows(iter, path.len(), read_iid, depth_error)?;
+    let [first, second, third, fourth] = super::partition_step::group_base4_rows(iter, path.len(), read_iid, depth_error)?;
     #[cfg(verus_keep_ghost)]
     proof_decl! {
         let ghost first_rows = first@;
@@ -512,7 +513,7 @@ where
 
 /// The child in `bucket` with the rows of that bucket added, or nothing when no row goes there.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(read): Ghost<spec_fn(u32) -> Result<[u8; 16], E>>, Ghost(iid_at): Ghost<IidAt>
+    with Ghost(read): Ghost<ReadIid<E>>, Ghost(iid_at): Ghost<IidAt>
     requires
         path@.len() < 64, valid_path(path@), bucket < 4, usable::<E, N, F, D, G, C>(insert, read, iid_at),
         *child matches Some(node) ==> path_of(node) == path@.push(bucket) && well(node, iid_at),
@@ -568,7 +569,7 @@ fn single(row: u32) -> Vec<u32> {
 
 /// `node` with one row added, whose IID the caller has read. It reads no IID on the way down.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(read): Ghost<spec_fn(u32) -> Result<[u8; 16], E>>, Ghost(iid_at): Ghost<IidAt>
+    with Ghost(read): Ghost<ReadIid<E>>, Ghost(iid_at): Ghost<IidAt>
     requires
         well(*node, iid_at), usable::<E, N, F, D, G, C>(insert, read, iid_at),
         iid@ == iid_at(row), row_in_path(row, path_of(*node), iid_at),
@@ -647,7 +648,7 @@ where
 
 /// The leaf `node` with `rows` added: to its log, or in order when the log is full, split when it is too large.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(read): Ghost<spec_fn(u32) -> Result<[u8; 16], E>>, Ghost(iid_at): Ghost<IidAt>
+    with Ghost(read): Ghost<ReadIid<E>>, Ghost(iid_at): Ghost<IidAt>
     requires
         well(*node, iid_at), node.shape() is Leaf, usable::<E, N, F, D, G, C>(insert, read, iid_at),
         all_in_path(rows@, path_of(*node), iid_at),
@@ -694,7 +695,7 @@ where
         let arriving = rows.into_iter();
         #[cfg(verus_keep_ghost)]
         proof_with! { Ghost(log@), Ghost(added), Ghost(iid_at) }
-        let merged = merge_overflow_rows(data, waiting, arriving, read_iid)?;
+        let merged = super::leaf_sort_step::merge_overflow_rows(data, waiting, arriving, read_iid)?;
         merged
     } else {
         pending.extend_from_slice(rows.as_slice());
@@ -714,7 +715,7 @@ where
         let waiting = pending.into_iter();
         #[cfg(verus_keep_ghost)]
         proof_with! { Ghost(log@ + added), Ghost(iid_at) }
-        let merged = merge_pending_rows(data, waiting, read_iid)?;
+        let merged = super::leaf_sort_step::merge_pending_rows(data, waiting, read_iid)?;
         merged
     };
     let buckets = node.buckets();
@@ -732,7 +733,7 @@ where
     proof_decl! { let ghost settled = merged@; }
     #[cfg(verus_keep_ghost)]
     proof_with! { Ghost(model) }
-    let out = split_subtree(path, merged, read_iid, depth_error, store, page_limit, overflows)?;
+    let out = super::leaf_split_step::split_subtree(path, merged, read_iid, depth_error, store, page_limit, overflows)?;
     #[cfg(verus_keep_ghost)]
     proof! {
         assert forall |row: u32| #[trigger] holds(out, row) == holds(*node, row) + times(added, row) by {

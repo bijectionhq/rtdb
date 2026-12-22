@@ -190,7 +190,7 @@ theorem evicted_reads {E M : Type} (step : M → E → M) (at_ : E → Nat) (bas
     retained step at_ (step base oldest) cut (Logkeeper.Spending.evict n (oldest :: kept) newest) =
       retained step at_ base cut ((oldest :: kept) ++ [newest]) := by
   unfold Logkeeper.Spending.evict
-  rw [if_neg full]
+  rw [ite_eq_right full]
   show ((kept ++ [newest]).filter (fun e => decide (at_ e ≤ cut))).foldl step (step base oldest) =
     ((oldest :: (kept ++ [newest])).filter (fun e => decide (at_ e ≤ cut))).foldl step base
   rw [List.filter_cons_of_pos (p := fun e => decide (at_ e ≤ cut)) (decide_eq_true reached), List.foldl_cons]

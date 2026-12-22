@@ -82,6 +82,7 @@ pub(super) fn unit_postings<Table>(units: Vec<(Table, [u8; 32])>, place: &[u8], 
     #[cfg(verus_keep_ghost)]
     proof! { assert(all.skip(0) =~= all); }
     #[cfg_attr(verus_keep_ghost, verus_spec(invariant
+        all == units@,
         entries@.len() <= all.len(),
         IteratorSpec::remaining(&pending) == all.skip(entries@.len() as int),
         IteratorSpec::obeys_prophetic_iter_laws(&pending),
@@ -94,7 +95,14 @@ pub(super) fn unit_postings<Table>(units: Vec<(Table, [u8; 32])>, place: &[u8], 
         decreases IteratorSpec::decrease(&pending)->Some_0,
     ))]
     loop {
-        let Some((index, digest)) = pending.next() else { return entries };
+        let Some((index, digest)) = pending.next() else {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(all.skip(entries@.len() as int).len() == 0);
+                assert(entries@.len() == all.len());
+            }
+            return entries;
+        };
         #[cfg(verus_keep_ghost)]
         proof! { assert((index, digest) == all[entries@.len() as int]); }
         let entry = unit_entry(&digest, key);

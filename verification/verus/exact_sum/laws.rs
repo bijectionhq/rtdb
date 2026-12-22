@@ -51,8 +51,10 @@ pub proof fn order_is_free(front: Seq<(Contributor, i64)>, a: (Contributor, i64)
     reveal_with_fuel(tally, 4);
     assert(front.push(a).push(b).drop_last() =~= front.push(a));
     assert(front.push(b).push(a).drop_last() =~= front.push(b));
+    reveal_with_fuel(tally, 3);
     assert(front.push(a).drop_last() =~= front);
     assert(front.push(b).drop_last() =~= front);
+    assert(tally(front.push(a).push(b)) == tally(front.push(b).push(a)));
 }
 
 /// EXACT-SUM-3: a state that took the changes one by one stands for their tally.

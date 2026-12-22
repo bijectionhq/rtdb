@@ -803,6 +803,11 @@
       ],
       "expect": [
         {
+          "file": "rust/crates/fold-persisted/src/meta/clock.rs",
+          "function": "grant_predecessor",
+          "category": "postcondition not satisfied"
+        },
+        {
           "file": "verification/verus/system_time/laws.rs",
           "function": "granted_cut_iff",
           "category": "assertion failed"
@@ -1960,6 +1965,16 @@
         {
           "file": "verification/verus/system_time/laws.rs",
           "function": "retirement_replay",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "function": "settled",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/system_time/laws.rs",
+          "function": "grant_follows_inherited_erases",
           "category": "assertion failed"
         }
       ]

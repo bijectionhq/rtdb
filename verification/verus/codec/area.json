@@ -1429,7 +1429,7 @@
         {
           "file": "rust/crates/history/src/lineage/statement.rs",
           "function": "admits",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },

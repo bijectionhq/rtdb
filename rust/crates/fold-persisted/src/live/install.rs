@@ -152,6 +152,16 @@ verus! {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg(verus_keep_ghost)]
+verus! {
+    pub type BuildModel<K, W, L> = spec_fn(K, Seq<W>, L) -> bool;
+    pub type NamesModel<S, K, W> = spec_fn(S) -> Seq<(K, W)>;
+    pub type RowsModel<W> = spec_fn(W) -> Seq<int>;
+    pub type ShowsModel<L> = spec_fn(L) -> Seq<int>;
+    pub type BatchModel<W, B> = spec_fn(W) -> Option<(usize, B)>;
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<K, W> ByTable<K, W> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.groups(Seq::empty())))]
     fn new() -> Self {
@@ -249,7 +259,7 @@ impl<K, W> ByTable<K, W> {
     /// Each table of the group as `append` builds it from all of that table's writes. A refused table refuses the group,
     /// so no caller sees some of the tables.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        with Ghost(builds): Ghost<spec_fn(K, Seq<W>, L) -> bool>
+        with Ghost(builds): Ghost<BuildModel<K, W, L>>
         requires
             self.keys().len() == self.lists(),
             forall|held: Option<&L>, table: &K, writes: &Vec<W>| #[trigger] append.requires((held, table, writes)),
@@ -265,7 +275,7 @@ impl<K, W> ByTable<K, W> {
         &self, tables: &M, append: Append,
     ) -> Result<Vec<(K, L)>, E>
     where K: Copy {
-        let mut built = Vec::with_capacity(self.tables.len());
+        let mut built: Vec<(K, L)> = Vec::with_capacity(self.tables.len());
         let mut i = 0usize;
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
@@ -359,8 +369,8 @@ verus! {
 /// hold for it, in order. So a table that no write names shows what it showed. A refused table refuses the group, and
 /// `tables` is left as it was. `named` lists the tables of one write with what it holds for each.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(names_of): Ghost<spec_fn(S) -> Seq<(K, W)>>, Ghost(rows_of): Ghost<spec_fn(W) -> Seq<int>>,
-        Ghost(shows): Ghost<spec_fn(L) -> Seq<int>>
+    with Ghost(names_of): Ghost<NamesModel<S, K, W>>, Ghost(rows_of): Ghost<RowsModel<W>>,
+        Ghost(shows): Ghost<ShowsModel<L>>
     requires
         decides(same), appends(append, rows_of, shows),
         forall|write: &S| #[trigger] named.requires((write,)),
@@ -494,7 +504,7 @@ pub(super) fn install<
 /// The batches one table takes from `writes`, each at the row address right after the rows before it, and the address
 /// after the last. `None` when the addresses run out. A write with no batch, or with an empty one, adds no row.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(model): Ghost<spec_fn(W) -> Option<(usize, B)>>
+    with Ghost(model): Ghost<BatchModel<W, B>>
     requires
         forall|write: &W| #[trigger] batch.requires((write,)),
         forall|write: &W, held: Option<(usize, B)>| #[trigger] batch.ensures((write,), held) ==> held == model(*write),

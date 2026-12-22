@@ -22,7 +22,7 @@
       "mutate": [
         {
           "file": "rust/crates/value/src/id/placed.rs",
-          "find": "    expected == stated\n",
+          "find": "    same\n",
           "replace": "    true\n"
         }
       ],
@@ -64,7 +64,7 @@
         {
           "file": "rust/crates/value/src/id/placed.rs",
           "function": "at",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     }

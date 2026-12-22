@@ -28,8 +28,8 @@ use vstd::prelude::*;
 verus! {
 
 pub ghost struct Table {
-    pub live: Set<nat>,
-    pub held: Set<nat>,
+    pub live: ISet<nat>,
+    pub held: ISet<nat>,
     pub flushed: Option<u64>,
 }
 
@@ -40,8 +40,8 @@ pub ghost struct Head {
 
 /// Everything ever written: the batch times, and the rows of each table.
 pub ghost struct Wrote {
-    pub times: Set<nat>,
-    pub tables: Seq<Set<nat>>,
+    pub times: ISet<nat>,
+    pub tables: Seq<ISet<nat>>,
 }
 
 pub open spec fn low(t: Table, cut: u64) -> bool {
@@ -61,7 +61,7 @@ pub open spec fn views(times: Extent, tables: Seq<Extent>, h: Head, cut: u64) ->
 }
 
 /// Every row is live or in a file, and what the table counts as flushed is in a file.
-pub open spec fn kept(t: Table, wrote: Set<nat>) -> bool {
+pub open spec fn kept(t: Table, wrote: ISet<nat>) -> bool {
     &&& forall|p: nat| #[trigger] wrote.contains(p) ==> t.live.contains(p) || t.held.contains(p)
     &&& forall|p: nat| #[trigger] wrote.contains(p) && t.flushed is Some && p <= t.flushed->0 ==> t.held.contains(p)
 }
@@ -341,7 +341,7 @@ pub fn owed_times(database: DatabaseId, times: Extent, tables: &[Extent], cut: u
 }
 
 /// One applied row keeps every row of its table. The rows of a group are these steps, in any order and any number.
-pub proof fn row_safe(t: Table, next: Table, cut: u64, wrote: Set<nat>)
+pub proof fn row_safe(t: Table, next: Table, cut: u64, wrote: ISet<nat>)
     requires kept(t, wrote), landed(t, next, cut),
     ensures kept(next, wrote),
 {
@@ -547,7 +547,7 @@ pub proof fn tip(h: Head, cut: u64, tip: u64)
 }
 
 /// A cold start at `cut`: the files the root names, and the rows the log holds above it.
-pub open spec fn opened(t: Table, next: Table, wrote: Set<nat>, cut: u64) -> bool {
+pub open spec fn opened(t: Table, next: Table, wrote: ISet<nat>, cut: u64) -> bool {
     &&& next.held == t.held
     &&& next.flushed == t.flushed
     &&& forall|p: nat| #[trigger] next.live.contains(p) == (wrote.contains(p) && cut < p)
@@ -583,7 +583,7 @@ pub fn cold(database: DatabaseId, times: Extent, tables: &[Extent], cut: u64, Gh
     out
 }
 
-proof fn reopened(t: Table, next: Table, wrote: Set<nat>, cut: u64)
+proof fn reopened(t: Table, next: Table, wrote: ISet<nat>, cut: u64)
     requires kept(t, wrote), !low(t, cut), opened(t, next, wrote, cut),
     ensures kept(next, wrote),
 {
@@ -595,20 +595,20 @@ proof fn reopened(t: Table, next: Table, wrote: Set<nat>, cut: u64)
 /// The live rows of one table by segment: the span of the segment, and the positions where it holds a row of the table.
 pub struct Piece {
     pub span: Span,
-    pub ghost rows: Set<nat>,
+    pub ghost rows: ISet<nat>,
 }
 
 pub open spec fn within(piece: Piece) -> bool {
-    forall|p: nat| #[trigger] piece.rows.contains(p) ==> piece.span is Some && piece.span->0.0 <= p <= piece.span->0.1
+    forall|p: nat| #[trigger] piece.rows.contains(p) ==> piece.span is Some && (piece.span->0).0 <= p <= (piece.span->0).1
 }
 
-pub open spec fn rows_of(pieces: Seq<Piece>) -> Set<nat> {
-    Set::new(|p: nat| exists|i: int| 0 <= i < pieces.len() && (#[trigger] pieces[i]).rows.contains(p))
+pub open spec fn rows_of(pieces: Seq<Piece>) -> ISet<nat> {
+    ISet::new(|p: nat| exists|i: int| 0 <= i < pieces.len() && (#[trigger] pieces[i]).rows.contains(p))
 }
 
 /// The rows of the segments that `stays` keeps.
-pub open spec fn rows_kept(pieces: Seq<Piece>, stays: Seq<bool>) -> Set<nat> {
-    Set::new(|p: nat| exists|i: int| 0 <= i < pieces.len() && stays[i] && (#[trigger] pieces[i]).rows.contains(p))
+pub open spec fn rows_kept(pieces: Seq<Piece>, stays: Seq<bool>) -> ISet<nat> {
+    ISet::new(|p: nat| exists|i: int| 0 <= i < pieces.len() && stays[i] && (#[trigger] pieces[i]).rows.contains(p))
 }
 
 /// `left` for the rows of a table: the segments that `stays` keeps hold exactly its rows above the cut.
@@ -622,7 +622,7 @@ pub fn segments_leave(leaving: &Leaving, pieces: &[Piece]) -> (out: Option<Vec<b
     let out = #[verus_spec(with Ghost(span_of))]
         leaving.stays(pieces, |piece: &Piece| -> (found: Option<(u64, u64)>) ensures found == piece.span { piece.span });
     proof {
-        if let Some(stays) = out {
+        if let Some(stays) = &out {
             assert forall|p: nat| #[trigger] rows_kept(pieces@, stays@).contains(p)
                 == (rows_of(pieces@).contains(p) && leaving.cut() < p) by {
                 if rows_kept(pieces@, stays@).contains(p) {
@@ -645,9 +645,9 @@ pub fn segments_leave(leaving: &Leaving, pieces: &[Piece]) -> (out: Option<Vec<b
 /// What `LiveIndex::oldest_rows` answers for a table: the first position of the first segment that holds a row of it.
 pub open spec fn lists(oldest: Option<u64>, pieces: Seq<Piece>) -> bool {
     &&& forall|i: int, p: nat| 0 <= i < pieces.len() && #[trigger] pieces[i].rows.contains(p) && pieces[i].span is Some
-        ==> oldest is Some && oldest->0 <= pieces[i].span->0.0
+        ==> oldest is Some && oldest->0 <= (pieces[i].span->0).0
     &&& oldest is Some ==> exists|i: int, p: nat| 0 <= i < pieces.len() && #[trigger] pieces[i].rows.contains(p)
-        && pieces[i].span is Some && pieces[i].span->0.0 == oldest->0
+        && pieces[i].span is Some && (pieces[i].span->0).0 == oldest->0
 }
 
 /// `views` for a table of the live index, when the cut splits no segment. A cut that splits one is refused by `stays`,
@@ -665,7 +665,7 @@ pub proof fn segments_view(pieces: Seq<Piece>, e: Extent, t: Table, cut: u64)
     }
     if e.oldest is Some && e.oldest->0 <= cut {
         let (i, p) = choose|i: int, p: nat| 0 <= i < pieces.len() && #[trigger] pieces[i].rows.contains(p)
-            && pieces[i].span is Some && pieces[i].span->0.0 == e.oldest->0;
+            && pieces[i].span is Some && (pieces[i].span->0).0 == e.oldest->0;
         assert(within(pieces[i]) && aside(pieces[i].span, cut));
         assert(p <= cut);
         assert(t.live.contains(p));
@@ -686,7 +686,7 @@ pub open spec fn sound(h: Head, w: Wrote, at: nat) -> bool {
     &&& !w.times.contains(0)
 }
 
-pub open spec fn grows(t: Table, next: Table, wrote: Set<nat>, then: Set<nat>, at: nat) -> bool {
+pub open spec fn grows(t: Table, next: Table, wrote: ISet<nat>, then: ISet<nat>, at: nat) -> bool {
     &&& next.held == t.held
     &&& next.flushed == t.flushed
     &&& forall|p: nat| #[trigger] then.contains(p) ==> wrote.contains(p) || p == at
@@ -718,7 +718,7 @@ pub open spec fn absorbed_as(
     absorbed(landing, next, leaving, cut)
 }
 
-pub open spec fn lets_go(t: Table, next: Table, then: Set<nat>, wrote: Set<nat>) -> bool {
+pub open spec fn lets_go(t: Table, next: Table, then: ISet<nat>, wrote: ISet<nat>) -> bool {
     &&& next.live == t.live
     &&& next.flushed == t.flushed
     &&& forall|p: nat| #[trigger] then.contains(p) ==> wrote.contains(p) && (t.held.contains(p) ==> next.held.contains(p))
@@ -809,7 +809,7 @@ pub proof fn every_row_stays_live_or_stored(run: Seq<Moment>, k: int)
 
 /// Separating case. A step that drops the rows of a table without a file of theirs loses them: the head after it is not
 /// sound. So `decided` is needed in `published_at`.
-pub proof fn rows_that_leave_early_are_lost(t: Table, next: Table, wrote: Set<nat>, p: nat, cut: nat)
+pub proof fn rows_that_leave_early_are_lost(t: Table, next: Table, wrote: ISet<nat>, p: nat, cut: nat)
     requires left(t, next, cut), wrote.contains(p), p <= cut, !t.held.contains(p),
     ensures !kept(next, wrote),
 {

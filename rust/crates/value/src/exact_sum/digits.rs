@@ -5,7 +5,7 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
-use vstd::{arithmetic::power2::{lemma2_to64, lemma_pow2_adds, lemma_pow2_pos, lemma_pow2_unfold, pow2}, prelude::*};
+use vstd::{arithmetic::power2::{lemma2_to64, lemma2_to64_rest, lemma_pow2_adds, lemma_pow2_pos, lemma_pow2_unfold, pow2}, prelude::*};
 
 use super::{magnitude::{highest, window}, state::LIMBS};
 #[cfg(verus_keep_ghost)]
@@ -49,7 +49,7 @@ fn lowest(limbs: &[u64; LIMBS]) -> Option<u32> {
             let mut left = limb;
             let mut at = 0u32;
             #[cfg(verus_keep_ghost)]
-            proof! { lemma2_to64(); }
+            proof! { lemma2_to64(); lemma2_to64_rest(); }
             #[cfg_attr(verus_keep_ghost, verus_spec(
                 invariant left > 0, limb == left * pow2(at as nat), at < 64,
                 decreases left,
@@ -59,7 +59,7 @@ fn lowest(limbs: &[u64; LIMBS]) -> Option<u32> {
                 #[cfg(verus_keep_ghost)]
                 proof! {
                     let unit = pow2(at as nat) as int;
-                    lemma2_to64();
+                    lemma2_to64(); lemma2_to64_rest();
                     lemma_pow2_unfold(at as nat + 1);
                     assert(limb == left * (2 * unit)) by (nonlinear_arith) requires limb == (2 * left) * unit;
                     if at == 63 {
@@ -75,7 +75,7 @@ fn lowest(limbs: &[u64; LIMBS]) -> Option<u32> {
                 let (unit, small, wide) = (place(k), pow2(at as nat) as int, pow2((63 - at) as nat) as int);
                 split_at(limbs@, k + 1, all);
                 place_is_a_power(k);
-                lemma2_to64();
+                lemma2_to64(); lemma2_to64_rest();
                 lemma_pow2_adds(at as nat, (63 - at) as nat);
                 lemma_pow2_unfold(64);
                 lemma_pow2_adds(at as nat, 64 * k);
@@ -156,7 +156,7 @@ pub(super) fn odd_part(limbs: &[u64; LIMBS]) -> Option<(Vec<u64>, u32)> {
             let (unit, before) = (pow2(p) as int, joined(digits@));
             let above = choose|above: int| #[trigger] shows(limbs@, p, above, digit);
             let rest = under(limbs@, p);
-            lemma2_to64();
+            lemma2_to64(); lemma2_to64_rest();
             lemma_pow2_pos(p);
             lemma_pow2_adds(64, p);
             assert(64 + p == (at + 64 * (left + 1)) as nat);

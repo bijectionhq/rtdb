@@ -25,13 +25,14 @@
     "file": "rust/crates/value/src/truth.rs",
     "find": "        None => 1,",
     "replace": "        None => 3,",
-    "theorem": "link_and"
+    "theorem": "link_and",
+    "also_fails": ["link_or"]
   },
   {
     "name": "negation_keeps_its_operand",
     "file": "rust/crates/value/src/truth.rs",
-    "find": "        Some(held) => Some(!held),\n        None => None,\n    }\n}\n\npub open spec fn passes",
-    "replace": "        Some(held) => Some(held),\n        None => None,\n    }\n}\n\npub open spec fn passes",
+    "find": "pub open spec fn negation(truth: Option<bool>) -> Option<bool> {\n    match truth {\n        Some(held) => Some(!held),\n        None => None,\n    }\n}",
+    "replace": "pub open spec fn negation(truth: Option<bool>) -> Option<bool> {\n    match truth {\n        Some(held) => Some(held),\n        None => None,\n    }\n}",
     "theorem": "link_not"
   },
   {
@@ -39,7 +40,8 @@
     "file": "rust/crates/value/src/truth.rs",
     "find": "        Order::Equal => match relation {\n            Relation::Eq => true,",
     "replace": "        Order::Equal => match relation {\n            Relation::Lt => true,\n            Relation::Eq => true,",
-    "theorem": "link_compared"
+    "theorem": "link_compared",
+    "also_fails": ["link_holds_partial"]
   },
   {
     "name": "absent_operand_is_false",

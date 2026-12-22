@@ -57,7 +57,7 @@ theorem fresh_segment (shape : Prefixed G) {s : Sys Nat W R X} (inv : Inv s) {S 
   obtain ⟨-, -, ⟨g, gen, base⟩, agree⟩ := ok
   have size : s.wlen S = s.frontier := by
     rw [start g gen, base]
-    exact Nat.add_sub_cancel
+    exact Nat.add_sub_cancel _ _
   rw [size]
   exact shape.agrees agree past
 

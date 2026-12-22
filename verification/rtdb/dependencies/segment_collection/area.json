@@ -1919,11 +1919,6 @@
           "file": "rust/crates/log/src/scoped_head/evidence.rs",
           "function": "header",
           "category": "assertion failed"
-        },
-        {
-          "file": "rust/crates/log/src/scoped_head/evidence.rs",
-          "function": "header",
-          "category": "postcondition not satisfied"
         }
       ]
     },

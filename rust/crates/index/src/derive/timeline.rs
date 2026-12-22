@@ -54,6 +54,7 @@ pub struct Timeline {
     erased: bool,
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Timeline {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures out.wf(), forall|at: int| !#[trigger] out.taken(at),

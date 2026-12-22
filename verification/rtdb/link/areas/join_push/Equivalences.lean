@@ -6,12 +6,14 @@ namespace RTDB.Link.join_push
 /-- `join_push::null_extends` is `OuterJoin.nullExtends`. -/
 theorem link_null_extends (preserved : RTDB.Query.OuterJoin.Preserved) (left : Bool) :
     RTDB.Link.join_push.null_extends preserved left = RTDB.Query.OuterJoin.nullExtends preserved left := by
-  cases preserved <;> cases left <;> rfl
+  cases preserved <;> cases left <;>
+    simp [RTDB.Link.join_push.null_extends, RTDB.Link.join_push.null_extended, RTDB.Query.OuterJoin.nullExtends]
 
 /-- `join_push::pushes_into` is `OuterJoin.pushesInto`. -/
 theorem link_pushes_into (preserved : RTDB.Query.OuterJoin.Preserved) (left : Bool) :
     RTDB.Link.join_push.pushes_into preserved left = RTDB.Query.OuterJoin.pushesInto preserved left := by
-  cases preserved <;> cases left <;> rfl
+  cases preserved <;> cases left <;>
+    simp [RTDB.Link.join_push.pushes_into, RTDB.Link.join_push.null_extended, RTDB.Query.OuterJoin.pushesInto, RTDB.Query.OuterJoin.nullExtends]
 
 /-- `join_push::condition_pushes_into` is `OuterJoin.conditionPushesInto`. -/
 theorem link_condition_pushes_into (preserved : RTDB.Query.OuterJoin.Preserved) (left : Bool) :

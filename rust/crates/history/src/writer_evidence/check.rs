@@ -152,7 +152,15 @@ pub fn admit_segment<E>(
     }
     #[cfg(verus_keep_ghost)]
     proof! { assert(*named_database =~= *database); }
-    certify()
+    let certified = certify();
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if let Ok(unit) = certified {
+            let () = unit;
+            assert(certified == Ok::<(), E>(()));
+        }
+    }
+    certified
 }
 
 /// The verdict on a reply that states a decision.
@@ -198,7 +206,16 @@ pub fn check<F, E>(
     };
     #[cfg(verus_keep_ghost)]
     proof! { assert(open.ensures((), Ok((frame, signed)))); }
-    if let Err(error) = certify(&frame) { return Err(error); }
+    let certified = certify(&frame);
+    if let Err(error) = certified { return Err(error); }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if let Ok(unit) = certified {
+            let () = unit;
+            assert(certified == Ok::<(), E>(()));
+        }
+        assert(certify.ensures((&frame,), Ok(())));
+    }
     let stated = match state() {
         Ok(stated) => stated,
         Err(error) => return Err(error),
@@ -212,7 +229,17 @@ pub fn check<F, E>(
     #[cfg(verus_keep_ghost)]
     proof! { assert(show.ensures((&frame,), Ok(shown))); }
     match settle(signed, &stated, shown, replayed) {
-        Ok(standing) => Ok((frame, standing)),
+        Ok(standing) => {
+            let out: Result<(F, Standing), E> = Ok((frame, standing));
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(open.ensures((), Ok((out->Ok_0.0, signed))));
+                assert(certify.ensures((&out->Ok_0.0,), Ok(())));
+                assert(state.ensures((), Ok(stated)));
+                assert(show.ensures((&out->Ok_0.0,), Ok(shown)));
+            }
+            out
+        }
         Err(Unsettled::Other) => Err(other),
         Err(Unsettled::Unshown) => Err(unshown),
     }

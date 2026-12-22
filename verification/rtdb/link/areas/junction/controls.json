@@ -2,8 +2,8 @@
   {
     "name": "every_disjoins",
     "file": "rust/crates/value/src/junction.rs",
-    "find": "        Some(previous) => if every { previous && value } else { previous || value },",
-    "replace": "        Some(previous) => if every { previous || value } else { previous || value },",
+    "find": "        Some(p) => if every { p && value } else { p || value },",
+    "replace": "        Some(p) => if every { p || value } else { p || value },",
     "theorem": "link_joins"
   }
 ]

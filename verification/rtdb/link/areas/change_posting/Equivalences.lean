@@ -1,6 +1,6 @@
 import RTDB.Link.Generated
 import RTDB.Core.ChangePosting
-import RTDB.Transaction.StoredHistory
+import RTDB.System.Compose.StoredHistory
 
 namespace RTDB.Link.change_posting
 
@@ -97,14 +97,14 @@ theorem link_every_row_posted (rows : List (Option Bytes)) (puts : List (Option 
 /-- **What `StoredHistory` asks of a batch**, from the type invariant of `RowBatch` (`all_posted`, which
 `RowBatch::into_steps` hands on). -/
 theorem a_production_batch_posts {Rec V : Type}
-    {means : RTDB.Transaction.StoredHistory.Meaning Rec RTDB.Transaction.StoredHistory.KeysOfATable.Key V} {record : Rec}
+    {means : RTDB.System.Compose.StoredHistory.Meaning Rec RTDB.System.Compose.StoredHistory.KeysOfATable.Key V} {record : Rec}
     {p : Nat} {rows : List (Option Bytes)} {puts : List (Option (Bytes × Bytes))} (contract : every_row_posted rows puts p)
     (edits : ∀ key write, write ∈ means.rows record → write.key = .row key → some key ∈ rows)
     (erases : ∀ key v, means.takes record (.row key) v ≠ .whole → some key ∈ rows)
     (written : ∀ posted row, some (posted, row) ∈ puts → ∃ write, write ∈ means.rows record ∧ write.key = .change posted) :
-    RTDB.Transaction.StoredHistory.Posts means RTDB.Transaction.StoredHistory.KeysOfATable.rowOf
-      RTDB.Transaction.StoredHistory.KeysOfATable.entryOf p record :=
-  RTDB.Transaction.StoredHistory.KeysOfATable.a_batch_posts ((link_every_row_posted _ _ _).mp contract) edits erases written
+    RTDB.System.Compose.StoredHistory.Posts means RTDB.System.Compose.StoredHistory.KeysOfATable.rowOf
+      RTDB.System.Compose.StoredHistory.KeysOfATable.entryOf p record :=
+  RTDB.System.Compose.StoredHistory.KeysOfATable.a_batch_posts ((link_every_row_posted _ _ _).mp contract) edits erases written
 
 #print axioms link_row_key_spec
 #print axioms link_change_of

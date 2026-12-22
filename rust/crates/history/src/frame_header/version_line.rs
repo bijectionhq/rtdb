@@ -26,7 +26,11 @@ verus! {
 /// The version of the frame at log position `at` (Lean `StreamBasis.version` at a supported Home basis; link area
 /// `version_line`, `link_version`).
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (if 0 <= at + offset && at + offset <= u64::MAX { Some((at + offset) as u64) } else { None }),
+    ensures out == (if 0 <= (at as int) + (offset as int) && (at as int) + (offset as int) <= u64::MAX {
+        Some(((at as int) + (offset as int)) as u64)
+    } else {
+        None
+    }),
 ))]
 // lean-link: version_line = RTDB.StreamBasis.version
 pub(super) fn version(at: u64, offset: i64) -> Option<u64> {

@@ -130,14 +130,14 @@
     "file": "rust/crates/log/src/scoped_head/ownership.rs",
     "find": "hot.opened_node == node && database && opened,\n",
     "replace": "hot.opened_node == node && database,\n",
-    "theorem": "link_binds"
+    "theorem": "link_binds_spec"
   },
   {
     "name": "replaced_epoch_named",
     "file": "rust/crates/log/src/scoped_head/ownership.rs",
     "find": "    in_pool && (!scoped || recorded == epoch) && match hot {",
     "replace": "    in_pool && match hot {",
-    "theorem": "link_names"
+    "theorem": "link_names_spec"
   },
   {
     "name": "published_fork_ends_by_itself",

@@ -27,6 +27,11 @@
         {
           "file": "rust/crates/typed/src/read/series/step.rs",
           "function": "rest",
+          "category": "possible arithmetic underflow/overflow"
+        },
+        {
+          "file": "rust/crates/typed/src/read/series/step.rs",
+          "function": "rest",
           "category": "postcondition not satisfied"
         }
       ]

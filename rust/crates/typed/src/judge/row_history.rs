@@ -74,7 +74,7 @@ pub struct Changed<'a, W> {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-// lean-link: unchanged_guard = RTDB.Transaction.StoredHistory.leftLater
+// lean-link: unchanged_guard = RTDB.System.Compose.StoredHistory.leftLater
 pub open spec fn left_later(masks: Masks) -> Left {
     match masks.later {
         None => Left::Whole,
@@ -101,19 +101,19 @@ pub open spec fn ends_row(kind: Kind) -> bool {
 }
 
 /// The version's erases are all told. A version that shows no row is judged by what is left of it alone.
-// lean-link: unchanged_guard = RTDB.Transaction.StoredHistory.Explained
+// lean-link: unchanged_guard = RTDB.System.Compose.StoredHistory.Explained
 pub open spec fn explained(kind: Kind, masks: Masks) -> bool {
     is_put(kind) ==> masks.now == joined(masks.basis, left_later(masks))
 }
 
 /// The version was gone at the basis, with every older one of its row, and no reader of either end takes it.
-// lean-link: unchanged_guard = RTDB.Transaction.StoredHistory.gone
+// lean-link: unchanged_guard = RTDB.System.Compose.StoredHistory.gone
 pub open spec fn gone(kind: Kind, masks: Masks) -> bool {
     !ends_row(kind) && masks.basis == Left::Nothing && masks.now == Left::Nothing
 }
 
 /// The version as the comparison reads it. A row that is dead at `clock` stays dead, so neither end shows it.
-// lean-link: unchanged_guard = RTDB.Transaction.StoredHistory.past
+// lean-link: unchanged_guard = RTDB.System.Compose.StoredHistory.past
 pub open spec fn past_of(lo: i64, hi: i64, kind: Kind, masks: Masks, clock: i64) -> Past {
     Past {
         lo: lo,
@@ -142,7 +142,7 @@ pub open spec fn kept<W>(stored: Seq<Stored<W>>) -> Seq<Stored<W>>
 }
 
 /// The kept versions as the comparison reads them.
-// lean-link: unchanged_guard = RTDB.Transaction.StoredHistory.pasts
+// lean-link: unchanged_guard = RTDB.System.Compose.StoredHistory.pasts
 pub open spec fn pasts<W>(stored: Seq<Stored<W>>, clock: i64) -> Seq<Past>
     decreases stored.len(),
 {
@@ -156,7 +156,7 @@ pub open spec fn pasts<W>(stored: Seq<Stored<W>>, clock: i64) -> Seq<Past>
 }
 
 /// How many of the kept versions the basis holds.
-// lean-link: unchanged_guard = RTDB.Transaction.StoredHistory.settled
+// lean-link: unchanged_guard = RTDB.System.Compose.StoredHistory.settled
 pub open spec fn settled<W>(stored: Seq<Stored<W>>) -> nat
     decreases stored.len(),
 {

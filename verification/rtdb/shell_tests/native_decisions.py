@@ -117,8 +117,8 @@ class NativeDecisions(ShellCase):
     def test_root_publication(self):
         law = "the cut binds both digests even when its publication repeats"
         for before, after in (
-            ("image.matches_publication(&publish).ok() != Some(true)", "false"),
-            ("image.for_publication(base, &publish)", "image.for_publication(0, &publish)"),
+            ("image.matches_publication(publish).ok() != Some(true)", "false"),
+            ("image.for_publication(base, publish)", "image.for_publication(0, publish)"),
             ("head.with_checkpoint_image(&image,", "head.with_checkpoint_image(head.catalog(),"),
         ):
             self.check_rejected_replacements("boundary-basis", law, before, (after,))
@@ -282,7 +282,7 @@ class NativeDecisions(ShellCase):
             ("the judge supplies the unread arm",
              "predecessor.read_arm(adapter, branch, assigned, answer_replays)?;", ""),
             ("a retained adapter request bypasses fresh judgment",
-             "return adapter_resolve::retry_adapter(view.cut, view.meta(), request, stored, adapter_receipt_retention)\n                .map(Decision::Answer);", ""),
+             "return adapter_resolve::retry_adapter(view.cut, view.meta(), request, stored, adapter_receipt_retention)\n                    .map(Decision::Answer);", ""),
             ("adapter retry checks the slot before comparison and refuses an impossible miss",
              "check_slot(cut, adapter, &request.key).and_then", "Ok(()).and_then"),
             ("receipt history includes sought rows", "self.ranges.iter().chain(&self.seeks)", "self.ranges.iter()"),

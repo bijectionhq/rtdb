@@ -4,13 +4,13 @@
     "file": "rust/crates/log/src/segment_log/image_end.rs",
     "find": "segment != prior.segment || chain@ == prior.chain@,",
     "replace": "true,",
-    "theorem": "link_continues"
+    "theorem": "link_continues_spec"
   },
   {
     "name": "position_alone",
     "file": "rust/crates/log/src/segment_log/image_end.rs",
     "find": "{ chain@ == tip.chain@ }",
     "replace": "{ true }",
-    "theorem": "link_names"
+    "theorem": "link_names_spec"
   }
 ]

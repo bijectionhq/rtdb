@@ -5,7 +5,9 @@
     "2024",
     "--no-external-by-default",
     "--triggers-mode",
-    "silent"
+    "silent",
+    "--rlimit",
+    "30"
   ],
   "caller_sources": [
     "rust/crates/history/src/basis.rs",

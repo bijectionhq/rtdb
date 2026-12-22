@@ -31,6 +31,7 @@ mod checkpoint_record;
 use clock_bounds as clock;
 use identity_fields as identity;
 pub use acceptance::{FenceEnd, FenceReply, certificate_admits, digest_eq, fence_end, store_answer_counts};
+pub use head::held_fence_reply;
 pub use segment::{
     ResealAdmission, SealSpan, cutoff_valid, reseal_admission, seal_holds, seal_link,
     seal_span_valid, seals_equivocate, stamp_in_ends,
@@ -971,8 +972,10 @@ fn replayed_object(
     let image = history.checkpoint(through, required);
     proof {
         history.checkpoint_result(through, required, &image);
-        assert forall|p: u64| (#[trigger] coverage::lookup(image.covered@, p)) matches Some(held) implies
-            coverage::lookup(history.covered@, p) == Some(held) by {
+        assert forall|p: u64|
+            (#[trigger] coverage::lookup(image.covered@, p)) is Some implies
+            coverage::lookup(history.covered@, p) == coverage::lookup(image.covered@, p) by {
+            let held = coverage::lookup(image.covered@, p)->Some_0;
             assert(projection::visible(history.covered@, through, p) == Some(held));
         }
         if image.covered@.len() > 0 {
@@ -1675,12 +1678,11 @@ proof fn an_end_names_one_object(judged: Seq<u8>, later: Seq<u8>)
 {
     let (first, second) = (judged.subrange(21, 37), later.subrange(21, 37));
     if first == second {
-        assert forall|i: int| 0 <= i < 16 implies judged[21 + i] == later[21 + i] by {
-            assert(first[i] == judged[21 + i] && second[i] == later[21 + i]);
+        assert forall|i: int| 0 <= i < 8 implies #[trigger] judged.skip(21)[i] == later.skip(21)[i] by {
+            assert(first[i] == judged.skip(21)[i] && second[i] == later.skip(21)[i]);
         }
-        assert forall|i: int| 0 <= i < 8 implies judged.skip(21)[i] == later.skip(21)[i]
-            && judged.skip(29)[i] == later.skip(29)[i] by {
-            assert(judged[21 + i] == later[21 + i] && judged[21 + (i + 8)] == later[21 + (i + 8)]);
+        assert forall|i: int| 0 <= i < 8 implies #[trigger] judged.skip(29)[i] == later.skip(29)[i] by {
+            assert(first[8 + i] == judged.skip(29)[i] && second[8 + i] == later.skip(29)[i]);
         }
         assert(big_endian::value(judged.skip(21)) == big_endian::value(later.skip(21)));
         assert(big_endian::value(judged.skip(29)) == big_endian::value(later.skip(29)));

@@ -97,7 +97,7 @@ fn addresses_are_whole<W, B, Batch: Fn(&W) -> Option<(usize, B)>>(
         forall|write: &W| #[trigger] batch.requires((write,)),
         forall|write: &W, held: Option<(usize, B)>| #[trigger] batch.ensures((write,), held) ==> held == model(*write),
 {
-    let out = #[verus_spec(with Ghost(model))] laid(writes, first, batch);
+    let out = #[verus_spec(with Ghost(model))] crate::install::laid(writes, first, batch);
     if let Some((runs, end)) = out {
         let ghost held = holding(writes@, model);
         assert(follows(runs@, held, first, end));
@@ -136,6 +136,7 @@ fn a_row_is_found<B>(
 {
     let out = locate(starts, row);
     proof {
+        reveal(crate::relation::follows_on);
         assert(batches.len() > 0);
         assert(starts@[0] == batches[0].0);
         assert(batches.take(0).len() == 0);

@@ -47,6 +47,7 @@ pub open spec fn may_state(same_audience: bool, sent: bool, same_statement: bool
 }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl BirthStatement {
     /// `None` for all zeros, which is what an unset field would read as.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -68,6 +69,7 @@ impl BirthStatement {
     pub fn bytes(self) -> [u8; 32] { self.0 }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl AudienceDigest {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]
     pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }

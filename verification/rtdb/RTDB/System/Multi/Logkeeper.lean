@@ -1263,7 +1263,7 @@ private def sampleRead (s : Sys Nat Nat Nat Nat) («seal» : SealRec Nat) (p : N
   else none
 
 theorem witnessed_installations :
-    let hash := fun (d : List Nat) (x : Nat) => x :: d
+    let hash := ChainHash.all fun (d : List Nat) (x : Nat) => x :: d
     ∃ (s short full : Sys Nat Nat Nat Nat) (a b : SealRec Nat),
       Reachable hash [] s ∧ Acked s 1 3 ∧ s.aacc 1 1 = 6 ∧
       Steps hash [] s short ∧ short.sealed 1 = some a ∧ a.E = 3 ∧

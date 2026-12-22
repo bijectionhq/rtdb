@@ -477,7 +477,7 @@ theorem stands_of_faithful (hash : ChainInjective H) {t : Execution W R X} {G : 
     rw [acked, span_take (history (inRun t G m)) (image.cut r) d.acked.length origin low] at state
     rw [split, List.foldl_append, ← state]
   · intro p x above durable
-    have high := covered_below inv hot unused durable.covered
+    have high : p ≤ (inRun t G m).frontier := covered_below inv hot unused durable.covered
     have held := span_holds (history (inRun t G m)) ((inRun t G m).frontier - origin) origin (p - origin - 1)
       (by omega)
     rw [show origin + (p - origin - 1) + 1 = p by omega, durable.record] at held

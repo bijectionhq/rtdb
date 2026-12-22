@@ -44,12 +44,12 @@ makes the guard conflict (`TableChanges::wholesale`), and an erase of a row whos
 Lean was not run on this file.
 -/
 
-namespace RTDB.Transaction.StoredHistory
+namespace RTDB.System.Compose.StoredHistory
 
 open RTDB.Read.VisibleWindow (Version show_)
 open RTDB.Read.KeyLog (Write recordLog)
 open RTDB.System.CommittedRead
-open UnchangedAnswer GuardAnswers RowHistory
+open RTDB.Transaction.UnchangedAnswer RTDB.Transaction.GuardAnswers RTDB.Transaction.RowHistory
 
 /-! ## One version, as production hands it over (`judge/row_history.rs`) -/
 
@@ -333,7 +333,7 @@ theorem an_entry_is_read [DecidableEq K] {entry : R → Nat → K} {f : Nat → 
     {p floor through : Nat} {held : List (Version V)} {old : Version V → Bool}
     (keeps : ∀ q, 0 < q → Keeps means entry basis (f q)) (plain : ∀ q, basis < q → q ≤ n → means.undo (f q) = none)
     (above : basis < p) (within : p ≤ n) (posted : Posted means entry p (f p) r) (fresh : ∀ v, old v = false)
-    (store : Store means.undo means.rows (hides means) old f (entry r p) n floor through held) (reached : through ≤ mark) :
+    (store : RTDB.System.CommittedRead.Store means.undo means.rows (hides means) old f (entry r p) n floor through held) (reached : through ≤ mark) :
     ∃ v, shown (hidden old (hides means) f (entry r p) mark) n held 0 = some v := by
   have only : ∀ v, v ∈ committed means.undo means.rows f (entry r p) n → v.erases = false ∧ v.lo ≤ 0 ∧ 0 < v.hi := by
     intro v member
@@ -350,7 +350,7 @@ theorem an_entry_is_read [DecidableEq K] {entry : R → Nat → K} {f : Nat → 
         rw [committed_record (plain (last + 1) above within), ← key]
         exact List.mem_append.mpr (Or.inl (is_written own))
       obtain ⟨m, size⟩ := Nat.exists_eq_add_of_le within
-      refine ⟨_, ?_⟩
+      refine ⟨write.version (last + 1), ?_⟩
       rw [size]
       exact stays_committed means here m fun q later inside => plain q (Nat.lt_trans above later) (by omega)
   have found : ∃ v, show_ (committed means.undo means.rows f (entry r p) n) 0 = some v ∧ v.erases = false := by
@@ -369,7 +369,7 @@ theorem an_entry_is_read [DecidableEq K] {entry : R → Nat → K} {f : Nat → 
   refine ⟨v, ?_⟩
   obtain ⟨low, _, same⟩ := store.reads
   rw [same n low (Nat.le_refl n) mark reached 0]
-  unfold shown
+  unfold RTDB.System.CommittedRead.shown
   rw [upto_committed (Nat.le_refl n), newest]
   have free : hidden old (hides means) f (entry r p) mark v = false := by
     show (old v || erased (hides means) f (entry r p) mark v) = false
@@ -390,15 +390,15 @@ one of the guard's ranges of the change index holds a key, and `listed` that the
 structure Reads [DecidableEq K] (row : R → K) (entry : R → Nat → K) (f : Nat → Rec) (basis m mark : Nat)
     (old : K → Version V → Left) (held : K → List (Version V)) (floor through : K → Nat) (sought listed : K → Prop) :
     Prop where
-  stores : ∀ k, Store means.undo means.rows (hides means) (oldHides old k) f k (basis + m) (floor k) (through k) (held k)
+  stores : ∀ k, RTDB.System.CommittedRead.Store means.undo means.rows (hides means) (oldHides old k) f k (basis + m) (floor k) (through k) (held k)
   reached : ∀ k, through k ≤ mark
   posts : ∀ p, basis < p → p ≤ basis + m → Posts means row entry p (f p)
   keeps : ∀ p, 0 < p → Keeps means entry basis (f p)
   plain : ∀ p, basis < p → p ≤ basis + m → means.undo (f p) = none
   fresh : ∀ r p v, basis < p → old (entry r p) v = .whole
-  sought : ∀ r p, basis < p → sought (entry r p)
+  soughtEntry : ∀ r p, basis < p → sought (entry r p)
   seeks : ∀ k, sought k →
-    (∃ v, shown (hidden (oldHides old k) (hides means) f k mark) (basis + m) (held k) 0 = some v) → listed k
+    (∃ v, RTDB.System.CommittedRead.shown (hidden (oldHides old k) (hides means) f k mark) (basis + m) (held k) 0 = some v) → listed k
 
 /-- The versions of a row as the guard reads them, oldest first. -/
 def events (row : R → K) (f : Nat → Rec) (basis m : Nat) (old : K → Version V → Left) (held : K → List (Version V)) (r : R) :
@@ -441,7 +441,7 @@ theorem an_unnamed_row_is_untouched [DecidableEq K] {row : R → K} {entry : R �
     (pasts clock (events means row f basis m old held r)).length = settled (events means row f basis m old held r) ∧
       ∀ found, found ∈ pasts clock (events means row f basis m old held r) → Untouched found := by
   have silent : ∀ p, basis < p → p ≤ basis + m → ¬ Posted means entry p (f p) r := fun p above within posted =>
-    unnamed ⟨p, above, within, reads.seeks _ (reads.sought r p above)
+    unnamed ⟨p, above, within, reads.seeks _ (reads.soughtEntry r p above)
       (an_entry_is_read means reads.keeps reads.plain above within posted
         (fun v => decide_eq_false fun taken => taken (reads.fresh r p v above)) (reads.stores _) (reads.reached _))⟩
   obtain ⟨written, same⟩ := an_unposted_row_is_untouched means (old (row r)) m
@@ -536,7 +536,7 @@ theorem an_erase_that_posts_nothing_is_missed :
     ¬ Posted means (fun _ p => p) 2 2 (0 : Nat) ∧
       pasts 0 [stored means (fun _ => .whole) id 0 1 1 version] = [⟨0, 9, true, false, .empty⟩] := by
   refine ⟨fun ⟨_, member, _⟩ => absurd member List.not_mem_nil, ?_⟩
-  decide
+  rfl
 
 #print axioms unreached_versions_are_untouched
 #print axioms every_mask_is_explained
@@ -548,4 +548,4 @@ theorem an_erase_that_posts_nothing_is_missed :
 #print axioms KeysOfATable.a_batch_posts
 #print axioms an_erase_that_posts_nothing_is_missed
 
-end RTDB.Transaction.StoredHistory
+end RTDB.System.Compose.StoredHistory

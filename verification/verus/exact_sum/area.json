@@ -230,6 +230,11 @@
           "file": "rust/crates/value/src/exact_sum/ratio.rs",
           "function": "rounded_ratio",
           "category": "precondition not satisfied"
+        },
+        {
+          "file": "rust/crates/value/src/exact_sum/ratio.rs",
+          "function": "rounded_ratio",
+          "category": "requires not satisfied"
         }
       ]
     }

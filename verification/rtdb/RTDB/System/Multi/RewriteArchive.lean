@@ -138,7 +138,7 @@ theorem gate
       (roots (basis r).through).winner = some (r.material.tag r.initial.id.digest) := won
   refine ⟨⟨rfl, by decide, ⟨liveGen, 39, rfl, rfl, rfl⟩,
     ⟨⟨6, HistoryA.votes, 39⟩, rfl, rfl⟩, rfl, rfl,
-    ⟨rfl, ⟨6, HistoryA.votes, 39⟩, rfl, rfl, rfl⟩,
+    ⟨rfl, ⟨⟨6, HistoryA.votes, 39⟩, rfl, rfl, rfl⟩, NativeHistory.compared _ _ _ _⟩,
     promoted (MultiRoot.Advance.book r codec mark u issued checked).value.roots
       (boundary r codec mark u issued checked).1, fits, rfl, ⟨1, rfl⟩,
     covered r codec control signed auth⟩, rfl, ?_⟩

@@ -40,7 +40,9 @@ pub use acceptance::{
     CommittedVerdict, FenceEnd, FenceReply, certificate_admits, committed_verdict, digest_eq,
     fence_end, store_answer_counts,
 };
+pub use head::held_fence_reply;
 pub use append_claim::{AppendCommitment, AppendExpectation, Digest32, MAX_APPEND_RECORDS};
+pub type SegmentHeader = ();
 pub use append_packet::{Appended, VerifiedPacket};
 pub use batch_wire::{BATCH_SEAL_BYTES, BatchSeal};
 pub use identity::Replication;

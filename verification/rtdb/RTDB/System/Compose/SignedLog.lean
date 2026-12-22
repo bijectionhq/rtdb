@@ -142,7 +142,7 @@ def Batches.signer {r : Execution H d0 W X} {B Hd T O : Type} {signed : B → Na
 
 /-- Control: a header that names a commitment its record does not state is made by neither case. -/
 theorem foreign_header_is_not_made {T : Type} (read : Database.Slot V → Option T) (back : T) (slot : Database.Slot V)
-    (reads : read slot = some back) : ¬ Made (some : Nat → Option Nat) read (fun _ => some 0) 1 slot := by
+    (_reads : read slot = some back) : ¬ Made (some : Nat → Option Nat) read (fun _ => some 0) 1 slot := by
   intro made
   obtain ⟨_, _, stated⟩ := made.names 1 rfl
   cases stated

@@ -30,6 +30,12 @@ fn gathered(pages: &[Page]) -> (out: bool)
                 assert(before.last() == pages@[i as int - 1]);
                 assert(after[i as int - 1] == pages@[i as int - 1]);
             }
+            if !(progress is Open) && whole(after) {
+                assert forall|j: int| 0 <= j < i implies #[trigger] pages@[j] is More by {
+                    assert(after[j] == pages@[j]);
+                }
+                assert(false);
+            }
         }
         progress = after_page(progress, pages[i]);
         i += 1;

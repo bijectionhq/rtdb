@@ -460,7 +460,7 @@ variable {logs : Nat → Service W V X}
 
 /-- Isolation along a run: every database but the served one has an empty history and observes
 nothing, at every time. -/
-theorem Trace.isolated (tr : Trace H d0 home logs) :
+theorem Trace.isolated (_tr : Trace H d0 home logs) :
     ∀ time target, target ≠ home →
       (journalFor H d0 home others (logs time) target).view.history = [] ∧
         ∀ session o, ¬ (journalFor H d0 home others (logs time) target).observed session o := by
@@ -527,7 +527,7 @@ theorem Trace.emptyAtStart (tr : Trace H d0 home logs) (db : DatabaseId) :
 
 /-- Bijection `RTDBSubstrate.frameAtPosition`: a frame in slot `index` sits at position
 `index + 1`, the position the keeper holds it at. -/
-theorem Trace.frameAtPosition (tr : Trace H d0 home logs) :
+theorem Trace.frameAtPosition (_tr : Trace H d0 home logs) :
     ∀ db time index {frame : Core.Framed V},
       (journalFor H d0 home others (logs time) db).view.history[index]? = some (some frame) →
         frame.pos = index + 1 := by
@@ -607,7 +607,7 @@ theorem Trace.journal_step (inj : ChainInjective H) (tr : Trace H d0 home logs)
 
 /-- An observed claim reply names the hot segment the keeper holds as head, with the cover its
 genesis continues from. -/
-theorem Trace.claimHeld (tr : Trace H d0 home logs) :
+theorem Trace.claimHeld (_tr : Trace H d0 home logs) :
     ∀ db time session epoch cover proposal,
       (journalFor H d0 home others (logs time) db).observed session (.claimed epoch cover proposal) →
         ClaimHeld (logs time).keeper cover := by
@@ -619,7 +619,7 @@ theorem Trace.claimHeld (tr : Trace H d0 home logs) :
 
 /-- An observed sampled head reply reports the keeper's register version and installed journal
 head. -/
-theorem Trace.headSampled (tr : Trace H d0 home logs) :
+theorem Trace.headSampled (_tr : Trace H d0 home logs) :
     ∀ db time session epoch position applied invocation,
       (journalFor H d0 home others (logs time) db).observed session
           (.head epoch position applied false invocation) →
@@ -661,7 +661,7 @@ theorem Trace.headFresh (inj : ChainInjective H) (tr : Trace H d0 home logs) :
 /-- Every head reply answers a head inquiry the service served: its round was invoked by the
 step that served an inquiry of the reply's session with the reply's applied position and
 invocation. The binding is the service's, never the caller's `others`. -/
-theorem Trace.headBound (tr : Trace H d0 home logs) :
+theorem Trace.headBound (_tr : Trace H d0 home logs) :
     ∀ db time session epoch position applied linearizable invocation,
       (journalFor H d0 home others (logs time) db).observed session
           (.head epoch position applied linearizable invocation) →

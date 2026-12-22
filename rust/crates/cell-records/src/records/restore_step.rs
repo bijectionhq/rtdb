@@ -113,14 +113,14 @@ pub struct AdmittedRestore {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-pub open spec fn same_suspension(a: Frozen, b: Frozen) -> bool {
+pub(super) open spec fn same_suspension(a: Frozen, b: Frozen) -> bool {
     &&& a.epoch == b.epoch
     &&& a.retry_key@ == b.retry_key@
     &&& a.position == b.position
     &&& a.time_micros == b.time_micros
 }
 
-pub open spec fn holds_good(ground: Ground, stand: Stand) -> bool {
+pub(super) open spec fn holds_good(ground: Ground, stand: Stand) -> bool {
     match (ground, stand) {
         (Ground::Suspension { named, by }, Stand::Suspended { standing, began_by, relied_on }) => {
             same_suspension(named, standing) && may_undo(by, began_by, relied_on)
@@ -130,14 +130,14 @@ pub open spec fn holds_good(ground: Ground, stand: Stand) -> bool {
     }
 }
 
-pub open spec fn same_order(a: Named, b: Named) -> bool {
+pub(crate) open spec fn same_order(a: Named, b: Named) -> bool {
     &&& a.database == b.database
     &&& a.epoch == b.epoch
     &&& a.retry_key@ == b.retry_key@
 }
 
 /// A hosted caller resumes only what its own order froze.
-pub open spec fn may_lift(by: Party, began_by: Party, relied_on: bool) -> bool {
+pub(crate) open spec fn may_lift(by: Party, began_by: Party, relied_on: bool) -> bool {
     match (by, began_by) {
         (Party::Cell, _) => true,
         (Party::Caller(asks), Party::Caller(began)) => asks@ == began@ && !relied_on,
@@ -147,7 +147,7 @@ pub open spec fn may_lift(by: Party, began_by: Party, relied_on: bool) -> bool {
 
 /// A hosted caller restores under the freeze of any hosted caller. The one that froze the database and read its holds need
 /// not be the one that restores it.
-pub open spec fn may_undo(by: Party, began_by: Party, relied_on: bool) -> bool {
+pub(crate) open spec fn may_undo(by: Party, began_by: Party, relied_on: bool) -> bool {
     by is Cell || (began_by is Caller && !relied_on)
 }
 

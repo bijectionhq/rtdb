@@ -122,19 +122,12 @@ fn earlier(a: Vec<u8>, b: Vec<u8>) -> Vec<u8> {
 ))]
 fn clip(range: (Vec<u8>, Vec<u8>), bound: Vec<u8>, above: bool, ties: bool) -> (Vec<u8>, Vec<u8>) {
     #[cfg(verus_keep_ghost)]
-    proof! {
-        assert forall|key: Seq<u8>| #[trigger] within(range, key) implies
-            (extends(key, bound@) ==> !lex::before(key, bound@))
-            && (!extends(key, bound@) ==> lex::before(bound@, key) == !lex::before(key, bound@))
-            && (successor_spec(bound@).len() == 0 || lex::before(key, successor_spec(bound@)))
-                == (extends(key, bound@) || lex::before(key, bound@)) by {
-            lex::order(key, bound@);
-            below_successor(key, bound@);
-            if extends(key, bound@) { extension_is_not_before(key, bound@); }
-        }
+    proof_decl! {
+        let ghost orig = range;
+        let ghost bound_seq = bound@;
     }
     let (lo, hi) = range;
-    if above == ties {
+    let out = if above == ties {
         // Above with its ties, or below without them: the bound itself is the edge.
         if above { (later(lo, bound), hi) } else { (lo, earlier(hi, bound)) }
     } else {
@@ -142,10 +135,6 @@ fn clip(range: (Vec<u8>, Vec<u8>), bound: Vec<u8>, above: bool, ties: bool) -> (
         if end.is_empty() {
             // No key lies above everything the bound begins.
             if above {
-                #[cfg(verus_keep_ghost)]
-                proof! {
-                    assert forall|key: Seq<u8>| !lex::before(key, Seq::<u8>::empty()) by {}
-                }
                 (hi, Vec::new())
             } else {
                 (lo, hi)
@@ -155,7 +144,21 @@ fn clip(range: (Vec<u8>, Vec<u8>), bound: Vec<u8>, above: bool, ties: bool) -> (
         } else {
             (lo, earlier(hi, end))
         }
+    };
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|key: Seq<u8>| #[trigger] within(out, key) || within(orig, key) implies
+            (extends(key, bound_seq) ==> !lex::before(key, bound_seq))
+            && (!extends(key, bound_seq) ==> lex::before(bound_seq, key) == !lex::before(key, bound_seq))
+            && (successor_spec(bound_seq).len() == 0 || lex::before(key, successor_spec(bound_seq)))
+                == (extends(key, bound_seq) || lex::before(key, bound_seq))
+            && (out.1@.len() == 0 ==> !lex::before(key, out.1@)) by {
+            lex::order(key, bound_seq);
+            below_successor(key, bound_seq);
+            if extends(key, bound_seq) { extension_is_not_before(key, bound_seq); }
+        }
     }
+    out
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

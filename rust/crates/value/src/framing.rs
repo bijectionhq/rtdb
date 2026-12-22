@@ -161,10 +161,10 @@ pub proof fn framed_ends(a: Seq<u8>, b: Seq<u8>, x: Seq<u8>, y: Seq<u8>)
     assert(left.take(8) =~= word(a.len() as u64));
     assert(right.take(8) =~= word(b.len() as u64));
     assert(a.len() == b.len());
-    assert(left.subrange(8, 8 + a.len()) =~= a);
-    assert(right.subrange(8, 8 + b.len()) =~= b);
-    assert(left.skip(8 + a.len()) =~= x);
-    assert(right.skip(8 + b.len()) =~= y);
+    assert(left.subrange(8, 8 + a.len() as int) =~= a);
+    assert(right.subrange(8, 8 + b.len() as int) =~= b);
+    assert(left.skip(8 + a.len() as int) =~= x);
+    assert(right.skip(8 + b.len() as int) =~= y);
 }
 }
 
@@ -188,6 +188,7 @@ pub const fn apart(left: &[u8], right: &[u8]) -> bool {
     false
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Framing {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == domain@))]
     pub fn new(domain: &[u8]) -> Self {

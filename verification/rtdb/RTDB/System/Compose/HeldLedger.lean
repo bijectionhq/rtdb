@@ -24,8 +24,9 @@ does not give; `above` is `DbHead::with_ancestors`, by which a child records its
 `holds` and `closed` are the contract of `closure` (Verus `lineage_chain`); `held` starts empty, and later entries lie above the held ones (`LedgerCount.opened_in_order`).
 -/
 
-namespace RTDB.Erase.HeldLedger
+namespace RTDB.System.Compose.HeldLedger
 
+open RTDB.Erase
 open RTDB.System.Compose.EraseMark
 
 structure Entry where
@@ -95,11 +96,13 @@ theorem a_new_reader_holds_every_counted_entry {ledger listing : List Entry} {ma
 /-- **A child reads every ledger that its parent reads.** The losses are those that the child's walk found. -/
 theorem a_child_reads_every_ledger_of_its_parent {parent child : Nat} {chain ofParent ofChild : Nat → Prop}
     {lost : Nat → Nat → Prop} (above : ∀ a, a = parent ∨ ofParent a → ofChild a)
-    (holds : ∀ a, ofChild a → LineageChain.Knows child chain a)
-    (closed : ∀ a b, lost a b → (LineageChain.Knows child chain a ↔ LineageChain.Knows child chain b)) {issuer : Nat}
-    (joined : LineageChain.Joined lost (fun a => a = parent ∨ ofParent a) issuer) :
-    LineageChain.Knows child chain issuer := by
-  refine LineageChain.chain_reads_all holds closed ?_
+    (holds : ∀ a, ofChild a → RTDB.System.Compose.LineageChain.Knows child chain a)
+    (closed : ∀ a b, lost a b →
+      (RTDB.System.Compose.LineageChain.Knows child chain a ↔ RTDB.System.Compose.LineageChain.Knows child chain b))
+    {issuer : Nat}
+    (joined : RTDB.System.Compose.LineageChain.Joined lost (fun a => a = parent ∨ ofParent a) issuer) :
+    RTDB.System.Compose.LineageChain.Knows child chain issuer := by
+  refine RTDB.System.Compose.LineageChain.chain_reads_all holds closed ?_
   induction joined with
   | start first => exact .start (Or.inr (above _ first))
   | successor _ link ih => exact .successor ih link
@@ -146,4 +149,4 @@ theorem a_remembered_mark_leaves_an_entry_out :
     alreadyHolds (some 3) (some 3) none = true ∧ alreadyHolds (some 3) (some 5) none = false := by
   decide
 
-end RTDB.Erase.HeldLedger
+end RTDB.System.Compose.HeldLedger

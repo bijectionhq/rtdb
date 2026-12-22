@@ -9,25 +9,25 @@ namespace RTDB.Link.image_end
 
 open RTDB.System.Compose
 
-def endOf (e : PacketEnd) : ImageChain.End (Vector UInt8 32) := ⟨e.segment, e.last, e.chain⟩
+abbrev endOf (e : PacketEnd) : ImageChain.End (Vector UInt8 32) := ⟨e.segment, e.last, e.chain⟩
 
-def startOf (s : PacketStart) : ImageChain.Start (Vector UInt8 32) :=
+abbrev startOf (s : PacketStart) : ImageChain.Start (Vector UInt8 32) :=
   ⟨s.last, match s.opens with
     | .Fresh => none
     | .Of segment chain => some (segment, chain)⟩
 
-theorem link_continues (last : PacketEnd) (start : PacketStart) (prior : PacketEnd) :
+theorem link_continues_spec (last : PacketEnd) (start : PacketStart) (prior : PacketEnd) :
     continues_spec last start prior <-> ImageChain.continues (endOf last) (startOf start) (endOf prior) = true := by
   obtain ⟨at_, opens⟩ := start
-  cases opens <;> simp [continues_spec, ImageChain.continues, endOf, startOf, Vector.toList_inj]
+  cases opens <;> simp [continues_spec, ImageChain.continues, Vector.toList_inj]
 
-theorem link_names (last : PacketEnd) (segment base through : Nat) (chain : Vector UInt8 32) :
+theorem link_names_spec (last : PacketEnd) (segment base through : Nat) (chain : Vector UInt8 32) :
     names_spec last segment base through chain <->
       ImageChain.names (endOf last) segment base through chain = true := by
   by_cases same : segment = last.segment <;>
-    simp [names_spec, ImageChain.names, endOf, same, Vector.toList_inj]
+    simp [names_spec, ImageChain.names, same, Vector.toList_inj]
 
-#print axioms link_continues
-#print axioms link_names
+#print axioms link_continues_spec
+#print axioms link_names_spec
 
 end RTDB.Link.image_end

@@ -2021,11 +2021,6 @@
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
           "function": "serving",
-          "category": "postcondition not satisfied"
-        },
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "function": "serving",
           "category": "constructed value may fail to meet its declared type invariant"
         }
       ]
@@ -2155,11 +2150,6 @@
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
           "function": "serving",
-          "category": "postcondition not satisfied"
-        },
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "function": "serving",
           "category": "constructed value may fail to meet its declared type invariant"
         }
       ]
@@ -2254,7 +2244,7 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "find": "if round.epoch() == epoch.0 && fenced <= round.head() {",
+          "find": "if holds(epoch.0, round.epoch(), fenced, round.head()) {",
           "replace": "if fenced <= round.head() {"
         }
       ],
@@ -2271,16 +2261,11 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "find": "if round.epoch() == epoch.0 && fenced <= round.head() {",
+          "find": "if holds(epoch.0, round.epoch(), fenced, round.head()) {",
           "replace": "if round.epoch() == epoch.0 {"
         }
       ],
       "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "function": "claimed",
-          "category": "postcondition not satisfied"
-        },
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
           "function": "claimed",
@@ -2352,11 +2337,6 @@
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
           "function": "opening",
-          "category": "postcondition not satisfied"
-        },
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "function": "opening",
           "category": "constructed value may fail to meet its declared type invariant"
         }
       ]
@@ -2371,11 +2351,6 @@
         }
       ],
       "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "function": "serving",
-          "category": "postcondition not satisfied"
-        },
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
           "function": "serving",
@@ -2396,6 +2371,16 @@
         {
           "file": "verification/verus/segment_boundary/laws.rs",
           "function": "a_group_continues_the_line",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/segment_boundary/laws.rs",
+          "function": "room",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/segment_boundary/laws.rs",
+          "function": "tight_capacity",
           "category": "assertion failed"
         }
       ]

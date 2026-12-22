@@ -69,7 +69,7 @@
         {
           "file": "rust/crates/typed/src/seek/reach.rs",
           "function": "family_entries",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },
@@ -96,7 +96,7 @@
         {
           "file": "rust/crates/typed/src/seek/row_postings.rs",
           "find": "    if let Some((index, at)) = expires {\n        entries.push(",
-          "replace": "    if let Some((index, at)) = expires && at > 0 {\n        entries.push("
+          "replace": "    if let Some((index, at)) = match expires { Some((i, a)) if a > 0 => Some((i, a)), _ => None } {\n        entries.push("
         }
       ],
       "expect": [
@@ -164,7 +164,7 @@
         {
           "file": "rust/crates/typed/src/seek/reach.rs",
           "find": "        Some(to) => expires_key(place, to, &[]),",
-          "replace": "        Some(to) => expires_key(place, to.saturating_add(1), &[]),"
+          "replace": "        Some(to) => expires_key(place, if to < i64::MAX { to + 1 } else { to }, &[]),"
         }
       ],
       "expect": [

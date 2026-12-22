@@ -189,7 +189,10 @@ def born : Config := Sys.init records (fun _ => records)
 /-- The state before event `n`. After the last event it stays. -/
 def state : Nat → Config
   | 0 => born
-  | n + 1 => (ops[n]?.map (Op.after (state n))).getD (state n)
+  | n + 1 =>
+    match ops[n]? with
+    | some o => o.after (state n)
+    | none => state n
 
 def event (n : Nat) : _root_.Logkeeper.NativeRun.Event Nat Nat := (ops[n]?.map Op.event).getD .rest
 
@@ -204,9 +207,8 @@ section
 variable {n : Nat} {o : Op}
 
 theorem state_next (here : ops[n]? = some o) : run.state (n + 1) = o.after (run.state n) := by
-  show (ops[n]?.map (Op.after (state n))).getD (state n) = o.after (state n)
+  change (match ops[n]? with | some o => o.after (state n) | none => state n) = o.after (state n)
   rw [here]
-  rfl
 
 theorem event_of (here : ops[n]? = some o) : run.event n = o.event := by
   show (ops[n]?.map Op.event).getD .rest = o.event
@@ -246,7 +248,7 @@ theorem calm (n : Nat) : Calm (state n) := by
   induction n with
   | zero => exact ⟨fun _ _ => rfl, fun _ => rfl, fun _ => rfl, fun _ => rfl⟩
   | succ n ih =>
-    show Calm ((ops[n]?.map (Op.after (state n))).getD (state n))
+    change Calm (match ops[n]? with | some o => o.after (state n) | none => state n)
     generalize ops[n]? = next
     cases next with
     | none => exact ih
@@ -265,8 +267,8 @@ theorem logs_digest (n T S E : Nat) :
 
 theorem ver_step (n : Nat) :
     (state (n + 1)).ver = (state n).ver ∨ (state (n + 1)).ver = (state n).ver + 1 := by
-  show ((ops[n]?.map (Op.after (state n))).getD (state n)).ver = (state n).ver ∨
-    ((ops[n]?.map (Op.after (state n))).getD (state n)).ver = (state n).ver + 1
+  change (match ops[n]? with | some o => o.after (state n) | none => state n).ver = (state n).ver ∨
+    (match ops[n]? with | some o => o.after (state n) | none => state n).ver = (state n).ver + 1
   generalize ops[n]? = next
   cases next with
   | none => exact .inl rfl
@@ -275,6 +277,142 @@ theorem ver_step (n : Nat) :
     | wake S => exact .inr rfl
     | close q S E T => exact .inr rfl
     | _ => exact .inl rfl
+
+private theorem state_zero : state 0 = born := rfl
+private theorem state_succ (n : Nat) :
+    state (n + 1) = match ops[n]? with | some o => o.after (state n) | none => state n := rfl
+
+private theorem state_gen (n S : Nat) : (state (n + 1)).gen S =
+    match ops[n]? with | some o => (o.after (state n)).gen S | none => (state n).gen S := by
+  rw [state_succ]; cases ops[n]? <;> rfl
+private theorem state_keys (n S : Nat) : (state (n + 1)).keys S =
+    match ops[n]? with | some o => (o.after (state n)).keys S | none => (state n).keys S := by
+  rw [state_succ]; cases ops[n]? <;> rfl
+private theorem state_keyExpected (n S : Nat) : (state (n + 1)).keyExpected S =
+    match ops[n]? with | some o => (o.after (state n)).keyExpected S | none => (state n).keyExpected S := by
+  rw [state_succ]; cases ops[n]? <;> rfl
+private theorem state_drawn (n : Nat) : (state (n + 1)).drawn =
+    match ops[n]? with | some o => (o.after (state n)).drawn | none => (state n).drawn := by
+  rw [state_succ]; cases ops[n]? <;> rfl
+private theorem state_created (n k S : Nat) : (state (n + 1)).created k S =
+    match ops[n]? with | some o => (o.after (state n)).created k S | none => (state n).created k S := by
+  rw [state_succ]; cases ops[n]? <;> rfl
+private theorem state_gone (n k S : Nat) : (state (n + 1)).gone k S =
+    match ops[n]? with | some o => (o.after (state n)).gone k S | none => (state n).gone k S := by
+  rw [state_succ]; cases ops[n]? <;> rfl
+private theorem state_head (n : Nat) : (state (n + 1)).head =
+    match ops[n]? with | some o => (o.after (state n)).head | none => (state n).head := by
+  rw [state_succ]; cases ops[n]? <;> rfl
+private theorem state_ver (n : Nat) : (state (n + 1)).ver =
+    match ops[n]? with | some o => (o.after (state n)).ver | none => (state n).ver := by
+  rw [state_succ]; cases ops[n]? <;> rfl
+private theorem state_installed (n S : Nat) : (state (n + 1)).installed S =
+    match ops[n]? with | some o => (o.after (state n)).installed S | none => (state n).installed S := by
+  rw [state_succ]; cases ops[n]? <;> rfl
+private theorem state_hotAt (n v : Nat) : (state (n + 1)).hotAt v =
+    match ops[n]? with | some o => (o.after (state n)).hotAt v | none => (state n).hotAt v := by
+  rw [state_succ]; cases ops[n]? <;> rfl
+private theorem state_wlen (n S : Nat) : (state (n + 1)).wlen S =
+    match ops[n]? with | some o => (o.after (state n)).wlen S | none => (state n).wlen S := by
+  rw [state_succ]; cases ops[n]? <;> rfl
+private theorem state_wcommit (n S : Nat) : (state (n + 1)).wcommit S =
+    match ops[n]? with | some o => (o.after (state n)).wcommit S | none => (state n).wcommit S := by
+  rw [state_succ]; cases ops[n]? <;> rfl
+private theorem state_acc (n k S : Nat) : (state (n + 1)).acc k S =
+    match ops[n]? with | some o => (o.after (state n)).acc k S | none => (state n).acc k S := by
+  rw [state_succ]; cases ops[n]? <;> rfl
+private theorem state_aacc (n k S : Nat) : (state (n + 1)).aacc k S =
+    match ops[n]? with | some o => (o.after (state n)).aacc k S | none => (state n).aacc k S := by
+  rw [state_succ]; cases ops[n]? <;> rfl
+private theorem state_fenced (n k S : Nat) : (state (n + 1)).fenced k S =
+    match ops[n]? with | some o => (o.after (state n)).fenced k S | none => (state n).fenced k S := by
+  rw [state_succ]; cases ops[n]? <;> rfl
+private theorem state_sealed (n S : Nat) : (state (n + 1)).sealed S =
+    match ops[n]? with | some o => (o.after (state n)).sealed S | none => (state n).sealed S := by
+  rw [state_succ]; cases ops[n]? <;> rfl
+private theorem state_erased (n S : Nat) : (state (n + 1)).erased S =
+    match ops[n]? with | some o => (o.after (state n)).erased S | none => (state n).erased S := by
+  rw [state_succ]; cases ops[n]? <;> rfl
+private theorem state_dropped (n S : Nat) : (state (n + 1)).dropped S =
+    match ops[n]? with | some o => (o.after (state n)).dropped S | none => (state n).dropped S := by
+  rw [state_succ]; cases ops[n]? <;> rfl
+private theorem state_frontier (n : Nat) : (state (n + 1)).frontier =
+    match ops[n]? with | some o => (o.after (state n)).frontier | none => (state n).frontier := by
+  rw [state_succ]; cases ops[n]? <;> rfl
+private theorem state_pool (n : Nat) : (state (n + 1)).pool =
+    match ops[n]? with | some o => (o.after (state n)).pool | none => (state n).pool := by
+  rw [state_succ]; cases ops[n]? <;> rfl
+private theorem state_now (n : Nat) : (state (n + 1)).now =
+    match ops[n]? with | some o => (o.after (state n)).now | none => (state n).now := by
+  rw [state_succ]; cases ops[n]? <;> rfl
+
+private theorem Op.after_gen (s : Config) (o : Op) (S : Nat) : (o.after s).gen S =
+    match o with | .declare T g => upd s.gen T (some g) S | _ => s.gen S := by cases o <;> rfl
+private theorem Op.after_keys (s : Config) (o : Op) (S : Nat) : (o.after s).keys S =
+    match o with | .key T x _ => upd s.keys T (.live x) S | .erase T => upd s.keys T .deleted S | _ => s.keys S := by cases o <;> rfl
+private theorem Op.after_keyExpected (s : Config) (o : Op) (S : Nat) : (o.after s).keyExpected S =
+    match o with | .key T _ e => upd s.keyExpected T (some e) S | _ => s.keyExpected S := by cases o <;> rfl
+private theorem Op.after_drawn (s : Config) (o : Op) : (o.after s).drawn =
+    match o with | .key _ x _ => x :: s.drawn | _ => s.drawn := by cases o <;> rfl
+private theorem Op.after_created (s : Config) (o : Op) (k S : Nat) : (o.after s).created k S =
+    match o with | .declare T _ => if S = T then false else s.created k S | .create k' T => if k = k' ∧ S = T then true else s.created k S | _ => s.created k S := by cases o <;> rfl
+private theorem Op.after_gone (s : Config) (o : Op) (k S : Nat) : (o.after s).gone k S =
+    match o with | .lose k' T => if k = k' ∧ S = T then true else s.gone k S | _ => s.gone k S := by cases o <;> rfl
+private theorem Op.after_head (s : Config) (o : Op) : (o.after s).head =
+    match o with | .wake S => .hot S | .close _ _ _ T => .hot T | _ => s.head := by cases o <;> rfl
+private theorem Op.after_ver (s : Config) (o : Op) : (o.after s).ver =
+    match o with | .wake _ => s.ver + 1 | .close _ _ _ _ => s.ver + 1 | _ => s.ver := by cases o <;> rfl
+private theorem Op.after_installed (s : Config) (o : Op) (S : Nat) : (o.after s).installed S =
+    match o with | .wake T => upd s.installed T (some s.now) S | .close _ _ _ T => upd s.installed T (some s.now) S | _ => s.installed S := by cases o <;> rfl
+private theorem Op.after_hotAt (s : Config) (o : Op) (v : Nat) : (o.after s).hotAt v =
+    match o with | .wake T => upd s.hotAt s.ver (some T) v | .close _ _ _ T => upd s.hotAt s.ver (some T) v | _ => s.hotAt v := by cases o <;> rfl
+private theorem Op.after_wlen (s : Config) (o : Op) (S : Nat) : (o.after s).wlen S =
+    match o with | .declare T g => upd s.wlen T (g.base - 1) S | .write T => upd s.wlen T (s.wlen T + 1) S | _ => s.wlen S := by cases o <;> rfl
+private theorem Op.after_wcommit (s : Config) (o : Op) (S : Nat) : (o.after s).wcommit S =
+    match o with | .declare T _ => upd s.wcommit T 0 S | .count T p => upd s.wcommit T p S | _ => s.wcommit S := by cases o <;> rfl
+private theorem Op.after_acc (s : Config) (o : Op) (k S : Nat) : (o.after s).acc k S =
+    match o with | .declare T g => if S = T then g.base - 1 else s.acc k S | .packet k' T => if k = k' ∧ S = T then s.acc k' T + 1 else s.acc k S | _ => s.acc k S := by cases o <;> rfl
+private theorem Op.after_aacc (s : Config) (o : Op) (k S : Nat) : (o.after s).aacc k S =
+    match o with | .declare T g => if S = T then g.base - 1 else s.aacc k S | .packet k' T => if k = k' ∧ S = T then s.acc k' T + 1 else s.aacc k S | _ => s.aacc k S := by cases o <;> rfl
+private theorem Op.after_fenced (s : Config) (o : Op) (k S : Nat) : (o.after s).fenced k S =
+    match o with | .declare T _ => if S = T then false else s.fenced k S | .fence k' T => if k = k' ∧ S = T then true else s.fenced k S | _ => s.fenced k S := by cases o <;> rfl
+private theorem Op.after_sealed (s : Config) (o : Op) (S : Nat) : (o.after s).sealed S =
+    match o with | .close _ T E _ => upd s.sealed T (some ⟨E, answerers (votes E), s.now⟩) S | _ => s.sealed S := by cases o <;> rfl
+private theorem Op.after_erased (s : Config) (o : Op) (S : Nat) : (o.after s).erased S =
+    match o with | .erase T => upd s.erased T true S | _ => s.erased S := by cases o <;> rfl
+private theorem Op.after_dropped (s : Config) (o : Op) (S : Nat) : (o.after s).dropped S =
+    match o with | .release T => upd s.dropped T true S | _ => s.dropped S := by cases o <;> rfl
+private theorem Op.after_frontier (s : Config) (o : Op) : (o.after s).frontier =
+    match o with | .close _ _ E _ => E | _ => s.frontier := by cases o <;> rfl
+private theorem Op.after_pool (s : Config) (o : Op) : (o.after s).pool =
+    match o with | .close _ _ _ _ => 0 | _ => s.pool := by cases o <;> rfl
+
+attribute [local irreducible] state
+
+local macro "state_ev" : tactic =>
+  `(tactic| (
+    simp only [
+      inRun, _root_.Logkeeper.NativeRun.dress, run,
+      Nat.min_self,
+      ↓state_gen, ↓state_keys, ↓state_keyExpected, ↓state_drawn,
+      ↓state_created, ↓state_gone, ↓state_head, ↓state_ver,
+      ↓state_installed, ↓state_hotAt, ↓state_wlen, ↓state_wcommit,
+      ↓state_acc, ↓state_aacc, ↓state_fenced, ↓state_sealed,
+      ↓state_erased, ↓state_dropped, ↓state_frontier, ↓state_pool,
+      Op.after_gen, Op.after_keys, Op.after_keyExpected, Op.after_drawn,
+      Op.after_created, Op.after_gone, Op.after_head, Op.after_ver,
+      Op.after_installed, Op.after_hotAt, Op.after_wlen, Op.after_wcommit,
+      Op.after_acc, Op.after_aacc, Op.after_fenced, Op.after_sealed,
+      Op.after_erased, Op.after_dropped, Op.after_frontier, Op.after_pool,
+      state_zero, born, Sys.init, ops,
+      List.getElem?_cons_succ, List.getElem?_cons_zero,
+      upd,
+      ite_true, ite_false, and_true, true_and, and_false, false_and,
+      Nat.reduceEqDiff, Nat.reduceAdd, Nat.reduceSub, Nat.add_zero, Nat.zero_add,
+      beq_self_eq_true, decide_true, decide_false
+    ]
+    try simp only [g1, g2, g3]
+    try first | rfl | decide | omega))
 
 /-! ## The checkpoint and the calls -/
 
@@ -369,8 +507,8 @@ theorem held : Held H 0 run calls where
       intro i j p shown _
       have same : p = ck := shown
       subst same
-      show Compared H 0 records ((state j).log 1) 1
-      rw [(calm j).log 1]
+      show Compared H 0 records ((state i).log 1) 1
+      rw [(calm i).log 1]
       exact .inl (Agree.refl _ _) }
   answers := {
     fence := fun _ _ _ _ gave => gave
@@ -641,55 +779,59 @@ theorem fine_reopen {k S : Nat} (here : ops[n]? = some (.reopen k S)) : Fine n :
 
 end
 
-theorem ended_24 : Ended 24 := ⟨_, rfl, rfl⟩
-theorem ended_25 : Ended 25 := ⟨_, rfl, rfl⟩
+theorem ended_24 : Ended 24 := ⟨⟨1, answerers (votes 1), (state 19).now⟩, by state_ev, rfl⟩
+theorem ended_25 : Ended 25 := ⟨⟨1, answerers (votes 1), (state 19).now⟩, by state_ev, rfl⟩
 
-theorem f0 : Fine 0 := fine_declare rfl rfl (by decide)
-theorem f1 : Fine 1 := fine_key rfl rfl (by decide)
-theorem f2 : Fine 2 := fine_create g1 rfl rfl (by decide) rfl rfl
-theorem f3 : Fine 3 := fine_create g1 rfl rfl (by decide) rfl rfl
-theorem f4 : Fine 4 := fine_wake (x := 11) g1 rfl rfl rfl rfl rfl rfl rfl
-theorem f5 : Fine 5 := fine_write g1 rfl rfl rfl (by decide)
-theorem f6 : Fine 6 := fine_packet g1 rfl rfl rfl rfl rfl (by decide)
-theorem f7 : Fine 7 := fine_packet g1 rfl rfl rfl rfl rfl (by decide)
-theorem f8 : Fine 8 := fine_count g1 rfl rfl rfl rfl rfl rfl rfl rfl (by decide) (by decide)
-theorem f9 : Fine 9 := fine_declare rfl rfl (by decide)
-theorem f10 : Fine 10 := fine_key rfl rfl (by decide)
-theorem f11 : Fine 11 := fine_create g2 rfl rfl (by decide) rfl rfl
-theorem f12 : Fine 12 := fine_create g2 rfl rfl (by decide) rfl rfl
-theorem f13 : Fine 13 := fine_create g2 rfl rfl (by decide) rfl rfl
-theorem f14 : Fine 14 := fine_fence rfl rfl rfl
-theorem f15 : Fine 15 := fine_fence rfl rfl rfl
+theorem f0 : Fine 0 := fine_declare rfl (by state_ev) (by decide)
+theorem f1 : Fine 1 := fine_key rfl (by state_ev) (by state_ev)
+theorem f2 : Fine 2 := fine_create g1 rfl (by state_ev) (by decide) (by state_ev) (by state_ev)
+theorem f3 : Fine 3 := fine_create g1 rfl (by state_ev) (by decide) (by state_ev) (by state_ev)
+theorem f4 : Fine 4 := fine_wake (x := 11) g1 rfl (by state_ev) (by state_ev) (by state_ev) rfl (by state_ev) (by state_ev)
+theorem f5 : Fine 5 := fine_write g1 rfl (by state_ev) (by state_ev) (by state_ev)
+theorem f6 : Fine 6 := fine_packet g1 rfl (by state_ev) (by state_ev) (by state_ev) (by state_ev) (by state_ev)
+theorem f7 : Fine 7 := fine_packet g1 rfl (by state_ev) (by state_ev) (by state_ev) (by state_ev) (by state_ev)
+theorem f8 : Fine 8 := fine_count g1 rfl (by state_ev) rfl (by state_ev) (by state_ev) (by state_ev) (by state_ev) (by state_ev) (by decide) (by state_ev)
+theorem f9 : Fine 9 := fine_declare rfl (by state_ev) (by decide)
+theorem f10 : Fine 10 := fine_key rfl (by state_ev) (by state_ev)
+theorem f11 : Fine 11 := fine_create g2 rfl (by state_ev) (by decide) (by state_ev) (by state_ev)
+theorem f12 : Fine 12 := fine_create g2 rfl (by state_ev) (by decide) (by state_ev) (by state_ev)
+theorem f13 : Fine 13 := fine_create g2 rfl (by state_ev) (by decide) (by state_ev) (by state_ev)
+theorem f14 : Fine 14 := fine_fence rfl (by state_ev) (by state_ev)
+theorem f15 : Fine 15 := fine_fence rfl (by state_ev) (by state_ev)
 theorem f16 : Fine 16 := fine_ask rfl (by decide)
-theorem f17 : Fine 17 := fine_look (a := 16) rfl rfl rfl (by decide) rfl
-theorem f18 : Fine 18 := fine_look (a := 16) rfl rfl rfl (by decide) rfl
-theorem f19 : Fine 19 := fine_close (a := 16) (x := 12) g1 g2 rfl (by decide) rfl rfl rfl rfl rfl (by decide)
-  ⟨17, by decide, by decide, rfl, rfl, rfl, rfl⟩ ⟨18, by decide, by decide, rfl, rfl, rfl, rfl⟩ rfl rfl rfl rfl
-theorem f20 : Fine 20 := fine_write g2 rfl rfl rfl (by decide)
-theorem f21 : Fine 21 := fine_packet g2 rfl rfl rfl rfl rfl (by decide)
-theorem f22 : Fine 22 := fine_packet g2 rfl rfl rfl rfl rfl (by decide)
-theorem f23 : Fine 23 := fine_count g2 rfl rfl rfl rfl rfl rfl rfl rfl (by decide) (by decide)
-theorem f24 : Fine 24 := fine_erase rfl (by decide) rfl ⟨_, rfl⟩ ended_24
-theorem f25 : Fine 25 := fine_release rfl (by decide) rfl ⟨_, rfl⟩ ended_25 rfl
-theorem f26 : Fine 26 := fine_write g2 rfl rfl rfl (by decide)
-theorem f27 : Fine 27 := fine_packet g2 rfl rfl rfl rfl rfl (by decide)
-theorem f28 : Fine 28 := fine_packet g2 rfl rfl rfl rfl rfl (by decide)
-theorem f29 : Fine 29 := fine_declare rfl rfl (by decide)
-theorem f30 : Fine 30 := fine_key rfl rfl (by decide)
-theorem f31 : Fine 31 := fine_create g3 rfl rfl (by decide) rfl rfl
-theorem f32 : Fine 32 := fine_create g3 rfl rfl (by decide) rfl rfl
-theorem f33 : Fine 33 := fine_fence rfl rfl rfl
-theorem f34 : Fine 34 := fine_fence rfl rfl rfl
+theorem f17 : Fine 17 := fine_look (a := 16) rfl (by state_ev) (by state_ev) (by decide) rfl
+theorem f18 : Fine 18 := fine_look (a := 16) rfl (by state_ev) (by state_ev) (by decide) rfl
+theorem f19 : Fine 19 := fine_close (q := 0) (S := 1) (E := 1) (T := 2) (a := 16) (x := 12) g1 g2 rfl (by decide)
+  (by state_ev) (by state_ev) (by state_ev) (by state_ev) rfl (by decide)
+  ⟨17, by decide, by decide, rfl, rfl, by state_ev, by state_ev⟩
+  ⟨18, by decide, by decide, rfl, rfl, by state_ev, by state_ev⟩
+  (by state_ev) rfl (by state_ev) (by state_ev)
+theorem f20 : Fine 20 := fine_write g2 rfl (by state_ev) (by state_ev) (by state_ev)
+theorem f21 : Fine 21 := fine_packet g2 rfl (by state_ev) (by state_ev) (by state_ev) (by state_ev) (by state_ev)
+theorem f22 : Fine 22 := fine_packet g2 rfl (by state_ev) (by state_ev) (by state_ev) (by state_ev) (by state_ev)
+theorem f23 : Fine 23 := fine_count g2 rfl (by state_ev) rfl (by state_ev) (by state_ev) (by state_ev) (by state_ev) (by state_ev) (by decide) (by state_ev)
+theorem f24 : Fine 24 := fine_erase rfl (by decide) (by state_ev) ⟨(state 4).now, by state_ev⟩ ended_24
+theorem f25 : Fine 25 := fine_release rfl (by decide) (by state_ev) ⟨(state 4).now, by state_ev⟩ ended_25 (by state_ev)
+theorem f26 : Fine 26 := fine_write g2 rfl (by state_ev) (by state_ev) (by state_ev)
+theorem f27 : Fine 27 := fine_packet g2 rfl (by state_ev) (by state_ev) (by state_ev) (by state_ev) (by state_ev)
+theorem f28 : Fine 28 := fine_packet g2 rfl (by state_ev) (by state_ev) (by state_ev) (by state_ev) (by state_ev)
+theorem f29 : Fine 29 := fine_declare rfl (by state_ev) (by decide)
+theorem f30 : Fine 30 := fine_key rfl (by state_ev) (by state_ev)
+theorem f31 : Fine 31 := fine_create g3 rfl (by state_ev) (by decide) (by state_ev) (by state_ev)
+theorem f32 : Fine 32 := fine_create g3 rfl (by state_ev) (by decide) (by state_ev) (by state_ev)
+theorem f33 : Fine 33 := fine_fence rfl (by state_ev) (by state_ev)
+theorem f34 : Fine 34 := fine_fence rfl (by state_ev) (by state_ev)
 theorem f35 : Fine 35 := fine_ask rfl (by decide)
-theorem f36 : Fine 36 := fine_look (a := 35) rfl rfl rfl (by decide) rfl
-theorem f37 : Fine 37 := fine_look (a := 35) rfl rfl rfl (by decide) rfl
+theorem f36 : Fine 36 := fine_look (a := 35) rfl (by state_ev) (by state_ev) (by decide) rfl
+theorem f37 : Fine 37 := fine_look (a := 35) rfl (by state_ev) (by state_ev) (by decide) rfl
 
-theorem shut_one : Shut 38 35 1 1 2 3 := ⟨36, by decide, by decide, rfl, rfl, rfl, rfl⟩
-theorem shut_two : Shut 38 35 1 2 2 3 := ⟨37, by decide, by decide, rfl, rfl, rfl, rfl⟩
+theorem shut_one : Shut 38 35 1 1 2 3 := ⟨36, by decide, by decide, rfl, rfl, by state_ev, by state_ev⟩
+theorem shut_two : Shut 38 35 1 2 2 3 := ⟨37, by decide, by decide, rfl, rfl, by state_ev, by state_ev⟩
 
-theorem f38 : Fine 38 := fine_close (a := 35) (x := 13) g2 g3 rfl (by decide) rfl rfl rfl rfl rfl (by decide)
-  shut_one shut_two rfl rfl rfl rfl
-theorem f39 : Fine 39 := fine_lose g2 rfl rfl
+theorem f38 : Fine 38 := fine_close (q := 1) (S := 2) (E := 3) (T := 3) (a := 35) (x := 13) g2 g3 rfl (by decide)
+  (by state_ev) (by state_ev) (by state_ev) (by state_ev) rfl (by decide)
+  shut_one shut_two (by state_ev) rfl (by state_ev) (by state_ev)
+theorem f39 : Fine 39 := fine_lose g2 rfl (by state_ev)
 theorem f40 : Fine 40 := fine_reopen rfl
 
 /-- `P` holds below `m`. -/
@@ -734,18 +876,19 @@ theorem by_call {n : Nat} {call : Call} {op : Operation} (low : n < 41) (who : c
   .operation call op sent ⟨low, call, who, sent⟩
 
 /-- Keeper 2 had synced the packet with the record 9. It restarts and shows it. -/
-theorem made_recovered : Made run calls Produces 28 :=
-  .recovered rfl (congrArg Sys.sealed (state_next (n := 28) (o := .packet 2 2) rfl))
-    ⟨2, 2, 3, 1, 0, rfl, rfl, rfl, ⟨g2, rfl, by decide⟩, Nat.one_pos, by decide, Nat.zero_le _,
-      state_next (n := 28) (o := .packet 2 2) rfl⟩
+theorem made_recovered : Made run calls Produces 28 := by
+  have next := state_next (n := 28) (o := .packet 2 2) rfl
+  refine .recovered rfl (by rw [next]; rfl)
+    ⟨2, 2, 3, 1, 0, by state_ev, by dsimp [calls]; state_ev, by state_ev, ⟨g2, by state_ev, by state_ev⟩, Nat.one_pos,
+      by state_ev, Nat.zero_le _, next⟩
 
-theorem made_lost : Made run calls Produces 39 :=
-  .device rfl (congrArg Sys.sealed (state_next (n := 39) (o := .lose 0 2) rfl))
-    ⟨0, 2, g2, rfl, state_next (n := 39) (o := .lose 0 2) rfl⟩
+theorem made_lost : Made run calls Produces 39 := by
+  have next := state_next (n := 39) (o := .lose 0 2) rfl
+  exact .device rfl (by rw [next]; rfl) ⟨0, 2, g2, by state_ev, next⟩
 
 theorem made_reopened : Made run calls Produces 40 := by
   have next := state_next (n := 40) (o := .reopen 1 2) rfl
-  refine .keeper rfl (congrArg Sys.sealed next) ?_
+  refine .keeper rfl (by rw [next]; rfl) ?_
   rw [next]
   exact .reopened 1 2 0 (Nat.zero_le _)
 
@@ -774,7 +917,7 @@ theorem hands : ∀ n, n < 41 → Made run calls Produces n := by
   exact e.all
 
 theorem performed : Performed .standard H 0 run calls Produces where
-  start := ⟨.blank, Begins.empty (root := records) (log0 := fun _ => records) rfl⟩
+  start := ⟨.blank, Begins.empty (root := records) (log0 := fun _ => records) state_zero⟩
   quiet := fun n q k => (calm n).resp q k
   silent := fun n q => (calm n).ans q
   hands := hands
@@ -832,7 +975,7 @@ theorem in_order : InOrder .standard H 0 run calls Produces step 0 [] shown wher
 def version (n : Nat) : Nat := (state n).ver + 1
 
 theorem counted : Counted run version where
-  first := by decide
+  first := by show (state 0).ver ≤ (state 0).ver + 1 + 1; omega
   next := by
     intro n _ moved
     rcases ver_step n with same | up
@@ -848,7 +991,8 @@ theorem counted : Counted run version where
 def epoch (S : Nat) : Nat := if S = 3 then 4 else 2
 
 theorem installs (v : Nat) : (state 41).hotAt v =
-    if v = 2 then some 3 else if v = 1 then some 2 else if v = 0 then some 1 else none := rfl
+    if v = 2 then some 3 else if v = 1 then some 2 else if v = 0 then some 1 else none := by
+  state_ev
 
 section
 variable {G : Nat → Ledger Nat Nat Nat}
@@ -856,13 +1000,13 @@ variable {G : Nat → Ledger Nat Nat Nat}
 theorem rolls (b : Built H 0 run run.length G) : Rolls (inRun run G run.length) 1 2 := by
   have shut := b.closed 19 (by decide) 0 1 (answerers (votes 1)) 1 (.hot 2) 0 rfl
   have one : (inRun run G 20).sealed 1 = some ⟨1, answerers (votes 1), (G 19).now⟩ :=
-    (congrFun (congrArg Sys.sealed shut) 1).trans (upd_same _ _ _)
+    (congrArg (fun s => s.sealed 1) shut).trans (by simp [sealedOver, upd_same])
   have two : (inRun run G 20).installed 2 = some (G 19).now :=
-    (congrFun (congrArg Sys.installed shut) 2).trans (upd_same _ _ _)
+    (congrArg (fun s => s.installed 2) shut).trans (by simp [sealedOver, Next.install, upd_same])
   have early : 20 ≤ run.length := by decide
   have later : Steps H 0 (inRun run G 20) (inRun run G run.length) := b.between early (Nat.le_refl _)
   have kept := (later.keeps_birth injective (b.reachable early) one (Agree.refl _ _)).2.1
-  exact ⟨⟨_, kept, later.keeps_installed two⟩, g1, g2, rfl, rfl, rfl⟩
+  exact ⟨⟨_, kept, later.keeps_installed two⟩, g1, g2, by state_ev, by state_ev, rfl⟩
 
 theorem recorded (b : Built H 0 run run.length G) :
     Recorded (opens run version) epoch (inRun run G run.length) where
@@ -872,7 +1016,8 @@ theorem recorded (b : Built H 0 run run.length G) :
     by_cases two : v = 2
     · subst two
       obtain rfl : 3 = T := Option.some.inj won
-      exact ⟨none, 0, rfl, fun no => by cases no⟩
+      refine ⟨none, 0, ?_, fun no => by cases no⟩
+      simp only [opens, version, epoch, RTDB.Log.RecordedEpochs.sealedEpoch]; state_ev
     · by_cases one : v = 1
       · subst one
         obtain rfl : 2 = T := Option.some.inj won
@@ -880,7 +1025,8 @@ theorem recorded (b : Built H 0 run run.length G) :
       · by_cases zero : v = 0
         · subst zero
           obtain rfl : 1 = T := Option.some.inj won
-          exact ⟨none, 0, rfl, fun no => by cases no⟩
+          refine ⟨none, 0, ?_, fun no => by cases no⟩
+          simp only [opens, version, epoch, RTDB.Log.RecordedEpochs.sealedEpoch]; state_ev
         · rw [ite_eq_right two, ite_eq_right one, ite_eq_right zero] at won
           cases won
 
@@ -923,29 +1069,29 @@ theorem one_run_holds : ∃ G, Built H 0 run run.length G ∧
 `Holds` has premises of its own. They are met too. -/
 
 theorem ack_one : Acknowledged .standard calls 8 1 g1 (votes 1) 1 where
-  body := rfl
-  won := ⟨8, Nat.le_refl 8, rfl⟩
+  body := by dsimp [calls]; state_ev
+  won := ⟨8, Nat.le_refl 8, by state_ev⟩
   width := wide rfl
   taken := takes rfl 1
-  each := tallied (n := 8) (g := g1) rfl rfl rfl rfl rfl (Nat.le_refl 8)
+  each := tallied (n := 8) (S := 1) (g := g1) (by state_ev) (by state_ev) (by state_ev) (by state_ev) (by state_ev) (Nat.le_refl 8)
 
 theorem ack_two : Acknowledged .standard calls 23 2 g2 (votes 2) 2 where
-  body := rfl
-  won := ⟨23, Nat.le_refl 23, rfl⟩
+  body := by dsimp [calls]; state_ev
+  won := ⟨23, Nat.le_refl 23, by state_ev⟩
   width := wide rfl
   taken := takes rfl 2
-  each := tallied (n := 23) (g := g2) rfl rfl rfl rfl rfl (Nat.le_refl 23)
+  each := tallied (n := 23) (S := 2) (g := g2) (by state_ev) (by state_ev) (by state_ev) (by state_ev) (by state_ev) (Nat.le_refl 23)
 
 /-- The append of 9, whose reply was lost. -/
 def claim : Claim Nat := ⟨3, 3, records, by decide, by decide⟩
 
 /-- Its first retry, while segment 2 is the head. -/
 theorem settled_live : SettledLive .standard H 0 run calls 29 2 g2 claim records 3 (votes 3) where
-  current := ⟨29, Nat.le_refl 29, rfl⟩
-  body := rfl
+  current := ⟨29, Nat.le_refl 29, by state_ev⟩
+  body := by dsimp [calls]; state_ev
   width := wide rfl
   polled := polled rfl 3
-  each := fun v row => ⟨tallied (n := 29) (g := g2) rfl rfl rfl rfl rfl (Nat.le_refl 29) v row,
+  each := fun v row => ⟨tallied (n := 29) (S := 2) (g := g2) (by state_ev) (by state_ev) (by state_ev) (by state_ev) (by state_ev) (Nat.le_refl 29) v row,
     (takes (g := g2) rfl 3).covers v row⟩
   sent := Agree.refl _ _
   inside := Nat.le_refl 3
@@ -1002,12 +1148,12 @@ theorem walked_both : WalkedAt 41 [new, old] := by
   refine ⟨?_, unhanded rfl, unhanded rfl, trivial⟩
   intro e inside
   rcases List.mem_cons.mp inside with rfl | inside
-  · refine ⟨_, rfl, rfl, ?_⟩
+  · refine ⟨⟨3, answerers (votes 3), (state 38).now⟩, by state_ev, rfl, ?_⟩
     show chainTo H 0 ((state 41).log 2) 3 = 24
     rw [(calm 41).log 2]
     exact digest_three
   · obtain rfl := List.mem_singleton.mp inside
-    refine ⟨_, rfl, rfl, ?_⟩
+    refine ⟨⟨1, answerers (votes 1), (state 19).now⟩, by state_ev, rfl, ?_⟩
     show chainTo H 0 ((state 41).log 1) 1 = 7
     rw [(calm 41).log 1]
     exact digest_one
@@ -1026,8 +1172,11 @@ theorem worked : _root_.Logkeeper.Keeper.Publication.Reach
   have f := e.step (.applyOne _ 2 [3] rfl)
   exact f.step (.applyOne _ 3 [] rfl)
 
-theorem three_admitted : Committed (state 41) 2 3 :=
-  ⟨g2, rfl, answerers (votes 3), by unfold Quorum; decide, by decide⟩
+theorem three_admitted : Committed (state 41) 2 3 := by
+  refine ⟨g2, by state_ev, answerers (votes 3), by unfold Quorum; decide, ?_⟩
+  intro k mem yes
+  have h : k = 1 ∨ k = 2 := by simpa [answerers, votes] using yes
+  rcases h with rfl | rfl <;> state_ev
 
 section
 variable {G : Nat → Ledger Nat Nat Nat}
@@ -1055,13 +1204,13 @@ theorem folded : _root_.Logkeeper.ReplacedWriter.Folded H 0 (setting G) where
 
 theorem given : Given (setting G) (trace G) where
   shown := rfl
-  body := ⟨35, by decide, rfl, rfl⟩
-  won := ⟨38, 38, by decide, rfl, rfl, Nat.le_refl 38, rfl, rfl⟩
+  body := ⟨35, by decide, rfl, by dsimp [setting, calls]; state_ev⟩
+  won := ⟨38, 38, by decide, rfl, rfl, Nat.le_refl 38, by dsimp [setting]; state_ev, by dsimp [setting]; state_ev⟩
   tallied := by
     intro p heard v row
     obtain rfl : p = 2 := heard
     exact ⟨run.length, Nat.le_refl _, rfl,
-      tallied (n := 23) (g := g2) rfl rfl rfl rfl rfl (by decide) v row⟩
+      tallied (n := 23) (S := 2) (g := g2) (by state_ev) (by state_ev) (by state_ev) (by state_ev) (by state_ev) (by decide) v row⟩
   fenced := fun v row => ⟨35, 38, by decide, rfl, rfl,
     each_vote (P := FencedAt 35 38 2) shut_one.fence shut_two.fence v row⟩
   held := fun k member => ⟨38, by decide, rfl, two_hold shut_one shut_two k member⟩
@@ -1074,7 +1223,7 @@ theorem computed (b : Built H 0 run run.length G) : Computed H 0 (setting G) (tr
     intro p heard
     obtain rfl : p = 2 := heard
     exact taken_to (0 : Digest) (takes (g := g2) rfl 2)
-  selected := chosen_to (g := g2) (0 : Digest) (by decide) (chosen (g := g2) rfl (by decide))
+  selected := chosen_to (g := g2) (0 : Digest) (by decide) (chosen (g := g2) rfl (by dsimp [setting]; decide))
   marks := fun _ _ => ⟨fun yes => of_decide_eq_true yes, fun inside => decide_eq_true inside⟩
   ends := by
     intro r row
@@ -1085,15 +1234,13 @@ theorem computed (b : Built H 0 run run.length G) : Computed H 0 (setting G) (tr
   held := held_to (holders (g := g2) rfl)
   asked := (holders (g := g2) rfl).member
   successor := prepared_in_run (c := calls) (i := 38) (by decide)
-    (prepared (n := 38) (S := 2) (E := 3) (T := 3) (x := 13) g3 calls.presented rfl rfl rfl rfl)
+    (prepared (n := 38) (S := 2) (E := 3) (T := 3) (x := 13) g3 calls.presented (by state_ev) rfl (by state_ev) (by state_ev))
   worker := fun _ _ _ => worked
   appliedFirst := by
     intro k _ yes s t one since gen _
     refine ⟨applied, .of_reach worked, .refl, ?_⟩
     refine Nat.le_trans (since.keeps_accepted (one.keeps_genesis gen)) ?_
-    rcases live_two yes with rfl | rfl
-    · exact Nat.le_of_eq rfl
-    · exact Nat.le_of_eq rfl
+    rcases live_two yes with rfl | rfl <;> (dsimp [setting]; state_ev)
   walked := by
     intro _ S kind
     obtain rfl : 1 = S := Evidence.sealed.inj kind
@@ -1120,9 +1267,7 @@ theorem available : Available (setting G) where
     decide
   present := by
     intro k _ yes
-    rcases live_two yes with rfl | rfl
-    · rfl
-    · rfl
+    rcases live_two yes with rfl | rfl <;> (dsimp [setting]; state_ev)
 
 end
 
@@ -1164,11 +1309,16 @@ theorem cut_birth (x : Bool) (named : x = false) : image.cut x ≤ image.cut fal
 section
 variable {G : Nat → Ledger Nat Nat Nat}
 
-theorem history_is (p : Nat) : history (inRun run G run.length) p = records p :=
-  congrFun ((calm 41).log 3) p
+theorem history_is (p : Nat) : history (inRun run G run.length) p = records p := by
+  unfold history
+  rw [show (inRun run G run.length).head = .hot 3 by state_ev]
+  exact congrFun ((calm 41).log 3) p
 
-theorem covered {p : Nat} (low : p ≤ 3) : journalCovered (inRun run G run.length) p :=
-  .inl (show p ≤ (state 41).frontier from low)
+theorem covered {p : Nat} (low : p ≤ 3) : journalCovered (inRun run G run.length) p := by
+  refine .inl ?_
+  have hf : (state 41).frontier = 3 := by state_ev
+  show p ≤ (state 41).frontier
+  omega
 
 theorem stored : Stored (inRun run G run.length) 0 image step [] false root disk := by
   have a : Stored (inRun run G run.length) 0 image step [] false root one :=
@@ -1195,9 +1345,12 @@ theorem stored : Stored (inRun run G run.length) 0 image step [] false root disk
 lost, so it is durable too. -/
 theorem writes : DurableWrites.Writes H 0 run calls step 0 [] image false run.length disk := by
   have a : DurableWrites.Writes H 0 run calls step 0 [] image false 8 one :=
-    .append (d := birth Nat false) (r := 7) (S := 1) (.later .born (Nat.zero_le 8)) ⟨8, Nat.le_refl 8, rfl⟩
-      (show Committed (state 8) 1 1 from
-        ⟨g1, rfl, answerers (votes 1), by unfold Quorum; decide, by decide⟩) (congrFun ((calm 8).log 1) 1)
+    .append (d := birth Nat false) (r := 7) (S := 1) (.later .born (Nat.zero_le 8)) ⟨8, Nat.le_refl 8, by state_ev⟩
+      (show Committed (state 8) 1 1 from by
+        refine ⟨g1, by state_ev, answerers (votes 1), by unfold Quorum; decide, ?_⟩
+        intro k _ yes
+        have h : k = 1 ∨ k = 2 := by simpa [answerers, votes] using yes
+        rcases h with rfl | rfl <;> state_ev) (congrFun ((calm 8).log 1) 1)
   have b : DurableWrites.Writes H 0 run calls step 0 [] image false 24 staged := by
     refine .other (.later a (by decide)) (.edit (fun x => x = true) (fun x => x = false) ?_ ?_ ?_) rfl
       fun _ there => there
@@ -1214,10 +1367,13 @@ theorem writes : DurableWrites.Writes H 0 run calls step 0 [] image false run.le
   have e : DurableWrites.Writes H 0 run calls step 0 [] image false 24 trimmed :=
     .other d (.trim 1 true rfl (Nat.le_refl 1)) rfl fun _ there => there
   have f : DurableWrites.Writes H 0 run calls step 0 [] image false 24 two :=
-    .append (d := trimmed) (r := 8) (S := 2) e ⟨23, by decide, rfl⟩
-      (show Committed (state 24) 2 2 from
-        ⟨g2, rfl, answerers (votes 2), by unfold Quorum; decide, by decide⟩) (congrFun ((calm 24).log 2) 2)
-  exact .append (d := two) (r := 9) (S := 2) (.later f (by decide)) ⟨23, by decide, rfl⟩ three_admitted
+    .append (d := trimmed) (r := 8) (S := 2) e ⟨23, by decide, by state_ev⟩
+      (show Committed (state 24) 2 2 from by
+        refine ⟨g2, by state_ev, answerers (votes 2), by unfold Quorum; decide, ?_⟩
+        intro k _ yes
+        have h : k = 1 ∨ k = 2 := by simpa [answerers, votes] using yes
+        rcases h with rfl | rfl <;> state_ev) (congrFun ((calm 24).log 2) 2)
+  exact .append (d := two) (r := 9) (S := 2) (.later f (by decide)) ⟨23, by decide, by state_ev⟩ three_admitted
     (congrFun ((calm 41).log 2) 3)
 
 theorem base : Base image disk true :=
@@ -1266,10 +1422,16 @@ theorem from_log (b : Built H 0 run run.length G) : ∀ i x, ([8, 9] : List Nat)
   | i + 2, there => exact absurd there (by simp)
 
 /-- One record is settled when the reclaim of segment 1 starts, and it is the 7. -/
-theorem settled_one : journalCovered (inRun run G 24) (0 + 1) :=
-  .inl (show 1 ≤ (state 24).frontier from Nat.le_refl 1)
+theorem settled_one : journalCovered (inRun run G 24) (0 + 1) := by
+  refine .inl ?_
+  have hf : (state 24).frontier = 1 := by state_ev
+  show 0 + 1 ≤ (state 24).frontier
+  omega
 
-theorem first_is : history (inRun run G 24) 1 = 7 := congrFun ((calm 24).log 2) 1
+theorem first_is : history (inRun run G 24) 1 = 7 := by
+  unfold history
+  rw [show (inRun run G 24).head = .hot 2 by state_ev]
+  exact congrFun ((calm 24).log 2) 1
 
 /-- Its state has the bound 1, so key 7 is over. -/
 theorem seven_lapsed : RTDB.Core.DecidedOnce.Reached (horizon 7)
@@ -1289,10 +1451,15 @@ theorem bound_rises (held : List Nat) (r : Nat) : RTDB.Core.DecidedOnce.Covers (
 theorem decided_two (b : Built H 0 run run.length G) :
     DecidedAt (R := Nat) (A := Nat) (Y := Nat) some id (inRun run G 24) 8 2 := by
   have inv := reachable_inv injective (b.reachable (i := 24) (by decide))
-  have admitted : Committed (state 24) 2 2 :=
-    ⟨g2, rfl, answerers (votes 2), by unfold Quorum; decide, by decide⟩
-  have inside := (journal_head_iff inv 2).mpr (.inr ⟨2, rfl, admitted⟩)
+  have admitted : Committed (state 24) 2 2 := by
+    refine ⟨g2, by state_ev, answerers (votes 2), by unfold Quorum; decide, ?_⟩
+    intro k mem yes
+    have h : k = 1 ∨ k = 2 := by simpa [answerers, votes] using yes
+    rcases h with rfl | rfl <;> state_ev
+  have inside := (journal_head_iff inv 2).mpr (.inr ⟨2, by state_ev, admitted⟩)
   refine ⟨by decide, _, 8, journal_slot (by decide) inside, ?_, rfl⟩
+  unfold history
+  rw [show (inRun run G 24).head = .hot 2 by state_ev]
   show some ((state 24).log 2 2) = some 8
   rw [(calm 24).log 2]
   rfl
@@ -1332,10 +1499,11 @@ theorem every_promise_applies : ∃ G, Built H 0 run run.length G ∧
     rw [none_] at lost
     cases lost
   have recovered : Recovered (inRun run G run.length) 0 image step [] disk true [8, 9] :=
-    (promises.recovered Nat Bool full (birthRoot := false) (root := root) (T := 3) rfl rfl roots stored rfl
+    (promises.recovered Nat Bool full (birthRoot := false) (root := root) (T := 3) rfl rfl roots stored (by state_ev)
       (fun g gen => by
-        obtain rfl : g3 = g := Option.some.inj gen
-        rfl)).2 true [8, 9] base (from_log b) rfl
+        have h : (inRun run G run.length).gen 3 = some g3 := by state_ev
+        obtain rfl : g3 = g := Option.some.inj (h.symm.trans gen)
+        state_ev)).2 true [8, 9] base (from_log b) (by dsimp [image]; state_ev)
   refine ⟨G, b, ?_, ?_, ?_, rfl, ?_, ?_, recovered, rfl, ?_⟩
   · have answered := promises.committed (n := 8) (by decide) full ack_one (by decide : 0 < 1) (Nat.le_refl 1)
       (unlost_native 1 1)
@@ -1356,13 +1524,14 @@ theorem every_promise_applies : ∃ G, Built H 0 run run.length G ∧
       (scopedA := true) (scopedB := true)
       (seatA := .tenure 0 5 true true) (seatB := .tenure 1 6 true true)
       (occupiedA := some 2) (occupiedB := some 4)
-      ⟨fun _ => rfl, fun h found => by
+      ⟨fun _ => by rw [show min 29 run.length = 29 by decide]; state_ev, fun h found => by
         obtain rfl := Option.some.inj found
-        exact ⟨rfl, rfl, g2, rfl, rfl⟩⟩
+        rw [show min 29 run.length = 29 by decide]
+        exact ⟨by state_ev, rfl, g2, by state_ev, rfl⟩⟩
       (by decide) (by decide)
-      ⟨fun _ => rfl, fun h found => by
+      ⟨fun _ => by state_ev, fun h found => by
         obtain rfl := Option.some.inj found
-        exact ⟨rfl, rfl, g3, rfl, rfl⟩⟩
+        exact ⟨by state_ev, rfl, g3, by state_ev, rfl⟩⟩
       (by decide) (by decide) (by decide)
     have same : min run.length run.length = run.length := Nat.min_self _
     rw [same] at never
@@ -1370,10 +1539,11 @@ theorem every_promise_applies : ∃ G, Built H 0 run run.length G ∧
   · intro last
     exact promises.once (earlier := 24) (by decide) full (decided_two b) (unlost b 2)
   · intro present answer looked
-    exact promises.lapsed (earlier := 24) (n := 1) (T := 3) (more := []) (by decide) full recovered rfl
+    exact promises.lapsed (earlier := 24) (n := 1) (T := 3) (more := []) (by decide) full recovered (by state_ev)
       (fun g gen => by
-        obtain rfl : g3 = g := Option.some.inj gen
-        rfl) settled_one bound_rises seven_lapsed looked
+        have h : (inRun run G run.length).gen 3 = some g3 := by state_ev
+        obtain rfl : g3 = g := Option.some.inj (h.symm.trans gen)
+        state_ev) settled_one bound_rises seven_lapsed looked
 
 /-- The two retries of the append whose reply was lost, over the same execution. The first settles it from the
 keepers, and the end that the replacement recorded agrees. -/
@@ -1391,7 +1561,7 @@ theorem lost_reply_settles :
 theorem what_happened :
     (state 41).erased 1 = true ∧ (state 41).dropped 1 = true ∧ (state 41).gone 0 2 = true ∧
       (state 41).head = .hot 3 ∧ (state 41).ver = 3 ∧ g1.writer = g2.writer ∧ g2.writer ≠ g3.writer := by
-  refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, by decide⟩
+  refine ⟨by state_ev, by state_ev, by state_ev, by state_ev, by state_ev, rfl, by decide⟩
 
 #print axioms in_order
 #print axioms one_run_holds

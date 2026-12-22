@@ -1636,7 +1636,7 @@ theorem reached_park (row : Nat → PublicOpening) (prior catalog parked : D) (l
     rw [ite_eq_left admitted] <;> rfl
   · have key := Step.dropKey (cold row) 3 (coldRoot row) coldSeal rfl (verified_cold row) (Nat.le_refl 15)
     have steps := (Steps.tail Steps.refl key).tail
-      (.drop _ 3 (coldRoot row) coldSeal rfl ⟨rfl,coldSeal,rfl,rfl,rfl⟩ (Nat.le_refl 15) rfl)
+      (.drop _ 3 (coldRoot row) coldSeal rfl (verified_cold row) (Nat.le_refl 15) rfl)
     exact ⟨_,steps,rfl,rfl,fun _ => key_deleted_not_openable rfl,rfl,(parked_point row).2.1⟩
 
 /-! A stale nomination may walk older genesis headers while they can still be fetched.
@@ -1696,11 +1696,11 @@ theorem two_successors (row : Nat → PublicOpening) :
     (show 2 ≤ 11 by decide)
   have older : Steps NativeHistory.link NativeHistory.seed (applied row) (afterFirstDrop row) :=
     (Steps.tail Steps.refl k).tail (.drop _ 1 (root row) firstSeal rfl
-      ⟨rfl,middleSeal,rfl,rfl,rfl⟩ (show 2 ≤ 11 by decide) rfl)
+      (verified_applied row) (show 2 ≤ 11 by decide) rfl)
   have newer : Steps NativeHistory.link NativeHistory.seed (afterFirstDrop row) (retired row) :=
     (Steps.tail Steps.refl (.dropKey (afterFirstDrop row) 2 (root row) middleSeal rfl
-      ⟨rfl,middleSeal,rfl,rfl,rfl⟩ (Nat.le_refl 11))).tail
-      (.drop _ 2 (root row) middleSeal rfl ⟨rfl,middleSeal,rfl,rfl,rfl⟩ (Nat.le_refl 11) rfl)
+      (verified_applied row) (Nat.le_refl 11))).tail
+      (.drop _ 2 (root row) middleSeal rfl (verified_applied row) (Nat.le_refl 11) rfl)
   have point : late = some (some ⟨1,1,1,2,1,2,1,row 2⟩) := by
     have result := alternatePoints_eq row
     unfold alternatePoints at result

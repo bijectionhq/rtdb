@@ -51,7 +51,7 @@ pub open spec fn operator_layout(root: Seq<u8>, key: Seq<u8>) -> Seq<u8> {
 }
 
 /// The first three owners are actors. The other two are credentials that name no actor, under a domain of their own.
-pub open spec fn owner_layout(actor: Seq<u8>, credential: Seq<u8>, owner: Parts<'_>) -> Seq<u8> {
+pub(super) open spec fn owner_layout(actor: Seq<u8>, credential: Seq<u8>, owner: Parts<'_>) -> Seq<u8> {
     match owner {
         Parts::Account { name, incarnation } => actor + account_layout(
             name@, match incarnation { None => None, Some(incarnation) => Some(incarnation@) },

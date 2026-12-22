@@ -4,7 +4,8 @@
     "file": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
     "find": "    match cap { Some(marker) => capped_at <= marker, None => false }",
     "replace": "    match cap { Some(marker) => capped_at < marker, None => false }",
-    "theorem": "link_reached"
+    "theorem": "link_reached",
+    "also_fails": ["link_needs"]
   },
   {
     "name": "needs_whatever_the_edge",

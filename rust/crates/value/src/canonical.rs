@@ -43,9 +43,14 @@ pub fn is_encoding(stored: &[u8], encoded: &[u8]) -> bool {
     true
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+    pub type DecoderModel<T> = spec_fn(Seq<u8>) -> Option<T>;
+}
+
 /// Whether `encoded` decodes to `value`, by the decoder its readers use.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(model): Ghost<spec_fn(Seq<u8>) -> Option<T>>
+    with Ghost(model): Ghost<DecoderModel<T>>
     requires
         forall|bytes: &[u8]| #[trigger] decode.requires((bytes,)),
         forall|bytes: &[u8], read: Option<T>| #[trigger] decode.ensures((bytes,), read) ==> read == model(bytes@),

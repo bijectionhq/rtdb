@@ -5,7 +5,7 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
-use vstd::{arithmetic::power2::{lemma2_to64, lemma_pow2_adds, lemma_pow2_pos, lemma_pow2_strictly_increases, lemma_pow2_unfold, pow2}, prelude::*};
+use vstd::{arithmetic::power2::{lemma2_to64, lemma2_to64_rest, lemma_pow2_adds, lemma_pow2_pos, lemma_pow2_strictly_increases, lemma_pow2_unfold, pow2}, prelude::*};
 
 use super::{nearest::nearest, wide::{at_least, bits, divided, shifted, Wide}};
 #[cfg(verus_keep_ghost)]
@@ -59,7 +59,7 @@ proof fn units_lie(n: int, d: int, n_bits: nat, d_bits: nat, up: nat, reaches: b
     let one = if reaches { 1nat } else { 0nat };
     let (x, y) = (n * pow2(less), d * pow2(over));
     let (fu, fl, whole) = (pow2(up) as int, pow2(less) as int, pow2(over + up + one) as int);
-    lemma2_to64();
+    lemma2_to64(); lemma2_to64_rest();
     lemma_pow2_adds(over, up);
     lemma_pow2_adds(over + up, one);
     lemma_pow2_pos(up);
@@ -111,7 +111,7 @@ proof fn kept_bits(n: int, d: int, kept: int, rest: Rest, place: nat, high: nat)
 {
     scale_pow2(place);
     lemma_pow2_pos(place);
-    lemma2_to64();
+    lemma2_to64(); lemma2_to64_rest();
     lemma_pow2_adds(32, 21);
     let (step, unit) = (d * scale(place), scale(place) as int);
     let over = n - kept * step;
@@ -124,6 +124,9 @@ proof fn kept_bits(n: int, d: int, kept: int, rest: Rest, place: nat, high: nat)
                 n == kept * step + over, 0 <= over < step, step == d * unit,
                 n < d * (unit * 0x20_0000_0000_0000), 2 * n >= d * (unit * 0x20_0000_0000_0000);
     } else {
+        assert(scale(0) == 1);
+        assert(step == d) by (nonlinear_arith) requires step == d * scale(0), scale(0) == 1;
+        assert(pow2(53) == 0x20_0000_0000_0000);
         if high < 53 { lemma_pow2_strictly_increases(high, 53); }
         assert(scale(0) == 1);
         assert(step == d) by (nonlinear_arith) requires step == d * unit, unit == 1;
@@ -162,7 +165,7 @@ pub(super) fn rounded_ratio(numerator: &Wide, denominator: &Wide, up: u32) -> u6
     #[cfg(verus_keep_ghost)]
     proof! {
         units_lie(n, d, n_bits as nat, d_bits as nat, up as nat, reaches, high as nat);
-        lemma2_to64();
+        lemma2_to64(); lemma2_to64_rest();
         lemma_pow2_pos(place as nat);
         lemma_pow2_pos(up as nat);
         lemma_pow2_adds(place as nat, 53);

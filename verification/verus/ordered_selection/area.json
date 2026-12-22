@@ -224,6 +224,11 @@
           "file": "rust/crates/typed/src/ordered_merge/selection.rs",
           "function": "advance",
           "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/typed/src/ordered_merge/selection.rs",
+          "function": "advance",
+          "category": "postcondition not satisfied"
         }
       ]
     },

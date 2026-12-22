@@ -329,6 +329,7 @@ fn gap(expected: Option<u64>, base: u64) -> bool {
 
 /// Every returned ordinal names the requested predecessor in the same
 /// immutable journal. Check the origin and span before extending the chain.
+#[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires count == links@.len(), observes(link_at, links@),
     ensures

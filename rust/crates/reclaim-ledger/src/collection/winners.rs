@@ -331,7 +331,10 @@ proof fn decide(
     }
     assert forall|p: u64| p < at + 1 && #[trigger] winner(prior, all, replay, p).is_some() implies
         crest(next, later).is_some() && p <= crest(next, later).unwrap() by {
-        if winner(prior, all, replay, at).is_none() { assert(p < cut); }
+        if winner(prior, all, replay, at).is_none() {
+            assert(!winner(prior, all, replay, p).is_none());
+            assert(p < cut);
+        }
     }
 }
 
@@ -400,7 +403,7 @@ fn retain(
     let mut i = 0;
     let mut j = 0;
     #[cfg(verus_keep_ghost)]
-    let mut cut = verus_exec_expr! { Ghost(0int) };
+    proof_decl! { let ghost mut cut = 0int; }
     #[cfg(verus_keep_ghost)]
     proof! {
         projection::key_order();
@@ -410,8 +413,8 @@ fn retain(
         invariant
             positioned(prior@), coverage::ordered(replay@), btree_set_inv(wanted),
             obeys_cmp::<u64>(), obeys_cmp_concrete_eq::<u64>(),
-            split(prior@, i as int, cut@), split(replay@, j as int, cut@),
-            decided(prior@, all, replay@, wanted@, out@, aside, cut@),
+            split(prior@, i as int, cut), split(replay@, j as int, cut),
+            decided(prior@, all, replay@, wanted@, out@, aside, cut),
         decreases prior@.len() - i + replay@.len() - j,
     ))]
     while i < prior.len() || j < replay.len() {
@@ -432,8 +435,8 @@ fn retain(
         }
         #[cfg(verus_keep_ghost)]
         proof! {
-            advance(prior@, i as int, cut@, at);
-            advance(replay@, j as int, cut@, at);
+            advance(prior@, i as int, cut, at);
+            advance(replay@, j as int, cut, at);
             assert(record == winner(prior@, all, replay@, at));
         }
         if let Some(record) = record {
@@ -449,8 +452,8 @@ fn retain(
         }
         #[cfg(verus_keep_ghost)]
         proof! {
-            decide(prior@, all, replay@, wanted@, earlier, held, cut@, at, out@, aside);
-            cut = Ghost(at as int + 1);
+            decide(prior@, all, replay@, wanted@, earlier, held, cut, at, out@, aside);
+            cut = at as int + 1;
         }
         if stored { i += 1; }
         if replayed { j += 1; }
@@ -462,7 +465,7 @@ fn retain(
     }
     if let Some(record) = aside { out.push(record); }
     #[cfg(verus_keep_ghost)]
-    proof! { finish(prior@, all, replay@, wanted@, earlier, held, cut@, out@); }
+    proof! { finish(prior@, all, replay@, wanted@, earlier, held, cut, out@); }
     out
 }
 

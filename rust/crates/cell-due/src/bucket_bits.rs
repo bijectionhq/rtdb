@@ -63,19 +63,19 @@ pub fn child_digit(hash: u64, depth: usize) -> usize {
 }
 
 /// Whether a bucket of `depth` digits has a parent: every bucket deeper than a root.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (depth > ROOT_BITS)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (depth > 4)))]
 pub fn has_parent(depth: usize) -> bool {
     depth > ROOT_BITS
 }
 
 /// Whether a bucket of `depth` digits may split into two children: every bucket short of the deepest.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (depth < MAX_BUCKET_BITS)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (depth < 32)))]
 pub fn has_children(depth: usize) -> bool {
     depth < MAX_BUCKET_BITS
 }
 
 /// Whether `depth` digits name a bucket at all: a root, the deepest bucket or any depth between.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (ROOT_BITS <= depth && depth <= MAX_BUCKET_BITS)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (4 <= depth && depth <= 32)))]
 pub fn is_bucket_depth(depth: usize) -> bool {
     ROOT_BITS <= depth && depth <= MAX_BUCKET_BITS
 }

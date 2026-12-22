@@ -21,7 +21,7 @@ use super::leaf;
 use rtdb_value::hashing::sha256;
 #[cfg(verus_keep_ghost)]
 use rtdb_value::framing::{
-    all, count_layout, each, each_push, framed_layout, half, half_binds, joined_layout, many_layout, option_layout,
+    all, count_layout, each, each_push, framed_layout, half, half_binds, joined_layout, joined_push, many_layout, option_layout,
     tagged_layout, word,
 };
 #[cfg(verus_keep_ghost)]
@@ -298,7 +298,7 @@ pub open spec fn outcome_bytes(outcome: Outcome<'_>) -> Seq<u8> {
                 seq![branch_code(branch)] + batch_digest@, all(adds@, add_bytes()), all(condition_adds@, add_bytes()),
                 all(row_deadlines@, edited_bytes()), all(cancelled@, cancelled_bytes()), all(erasures@, erasure_bytes()),
                 all(fit_denials@, group_bytes()), all(fences@, fence_bytes()),
-                match admission { None => None, Some(admission) => Some(admission@) },
+                match admission { None => None, Some(admission) => Some(framed_layout(admission@)) },
             ),
             _ => Seq::empty(),
         },
@@ -308,6 +308,12 @@ pub open spec fn outcome_bytes(outcome: Outcome<'_>) -> Seq<u8> {
 
 pub open spec fn statement(binding: Binding, key: Seq<u8>, outcome: Outcome<'_>) -> Seq<u8> {
     statement_layout(binding.salt@ + binding.request@, key, outcome_bytes(outcome))
+}
+
+proof fn seq_assoc<T>(a: Seq<T>, b: Seq<T>, c: Seq<T>)
+    ensures (a + b) + c == a + (b + c),
+{
+    assert((a + b) + c =~= a + (b + c));
 }
 
 /// Two fence keys of one encoding are one key, whatever follows them.
@@ -760,6 +766,18 @@ fn encoding(domain: &[u8], binding: &Binding, key: &[u8], outcome: &Outcome<'_>)
     to.fixed(salt);
     to.fixed(request);
     to.bytes(key);
+    #[cfg(verus_keep_ghost)]
+    proof_decl! {
+        let ghost bind_bytes = binding.salt@ + binding.request@;
+        let ghost key_bytes = framed_layout(key@);
+        let ghost header = to@;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        seq_assoc(domain@, binding.salt@, binding.request@);
+        seq_assoc(domain@, bind_bytes, key_bytes);
+        assert(header == domain@ + (bind_bytes + key_bytes));
+    }
     match outcome {
         Outcome::Applied { evidence, admission } => match *evidence {
             Evidence::Applied {
@@ -768,19 +786,92 @@ fn encoding(domain: &[u8], binding: &Binding, key: &[u8], outcome: &Outcome<'_>)
                 to.tag(1);
                 to.tag(match branch { Branch::Primary => 0, Branch::Alternative => 1 });
                 to.fixed(batch_digest);
+                #[cfg(verus_keep_ghost)]
+                proof_decl! {
+                    let ghost tag_prefix = header + seq![1u8];
+                    let ghost mut body = seq![branch_code(*branch)] + batch_digest@;
+                }
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    seq_assoc(tag_prefix, seq![branch_code(*branch)], batch_digest@);
+                    assert(to@ == tag_prefix + body);
+                }
                 put_adds(&mut to, adds.as_slice());
                 put_adds(&mut to, condition_adds.as_slice());
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    let p1 = many_layout(all(adds@, add_bytes()));
+                    seq_assoc(tag_prefix, body, p1);
+                    body = body + p1;
+                    let p2 = many_layout(all(condition_adds@, add_bytes()));
+                    seq_assoc(tag_prefix, body, p2);
+                    body = body + p2;
+                    assert(to@ == tag_prefix + body);
+                }
                 put_deadlines(&mut to, row_deadlines.as_slice());
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    let part = many_layout(all(row_deadlines@, edited_bytes()));
+                    seq_assoc(tag_prefix, body, part);
+                    body = body + part;
+                    assert(to@ == tag_prefix + body);
+                }
                 put_cancelled(&mut to, cancelled.as_slice());
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    let part = many_layout(all(cancelled@, cancelled_bytes()));
+                    seq_assoc(tag_prefix, body, part);
+                    body = body + part;
+                    assert(to@ == tag_prefix + body);
+                }
                 put_erasures(&mut to, erasures.as_slice());
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    let part = many_layout(all(erasures@, erasure_bytes()));
+                    seq_assoc(tag_prefix, body, part);
+                    body = body + part;
+                    assert(to@ == tag_prefix + body);
+                }
                 put_groups(&mut to, fit_denials.as_slice());
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    let part = many_layout(all(fit_denials@, group_bytes()));
+                    seq_assoc(tag_prefix, body, part);
+                    body = body + part;
+                    assert(to@ == tag_prefix + body);
+                }
                 put_fences(&mut to, fences.as_slice());
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    let part = many_layout(all(fences@, fence_bytes()));
+                    seq_assoc(tag_prefix, body, part);
+                    body = body + part;
+                    assert(to@ == tag_prefix + body);
+                }
                 match *admission {
-                    None => to.tag(0),
+                    None => {
+                        to.tag(0);
+                        #[cfg(verus_keep_ghost)]
+                        proof! { assert(option_layout(None) =~= seq![0u8]); }
+                    }
                     Some(admission) => {
                         to.tag(1);
                         to.bytes(admission);
+                        #[cfg(verus_keep_ghost)]
+                        proof! {
+                            seq_assoc(tag_prefix + body, seq![1u8], framed_layout(admission@));
+                            assert(option_layout(Some(framed_layout(admission@))) == seq![1u8] + framed_layout(admission@));
+                        }
                     }
+                }
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    let adm = match *admission { None => None, Some(admission) => Some(framed_layout(admission@)) };
+                    let part = option_layout(adm);
+                    seq_assoc(tag_prefix, body, part);
+                    body = body + part;
+                    seq_assoc(header, seq![1u8], body);
+                    assert(to@ == header + outcome_bytes(*outcome));
                 }
             }
             _ => return None,
@@ -788,9 +879,17 @@ fn encoding(domain: &[u8], binding: &Binding, key: &[u8], outcome: &Outcome<'_>)
         Outcome::Refused(class) => {
             to.tag(2);
             to.tag(class.code());
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                seq_assoc(header, seq![2u8], seq![class_code(*class)]);
+                assert(to@ == header + outcome_bytes(*outcome));
+            }
         }
     }
     #[cfg(verus_keep_ghost)]
-    proof! { assert(to@ =~= domain@ + statement(*binding, key@, *outcome)); }
+    proof! {
+        seq_assoc(domain@, bind_bytes + key_bytes, outcome_bytes(*outcome));
+        assert(to@ == domain@ + statement(*binding, key@, *outcome));
+    }
     Some(to.into_bytes())
 }

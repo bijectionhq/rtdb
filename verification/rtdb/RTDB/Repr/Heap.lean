@@ -124,7 +124,7 @@ theorem take_keeps_pages_ordered (step : Take pages row advanced)
 
 theorem any_eligible_head_lower_bounds_the_input (least : eligible key pages row)
     (sorted : ordered key pages) (held : later ∈ pages.flatten) : key row ≤ key later :=
-  a_least_head_bounds_the_input (key_order_is_lawful key) least sorted held
+  a_least_head_bounds_the_input (noLater := fun left right => key left ≤ key right) (key_order_is_lawful key) least sorted held
 
 theorem drain_preserves_all_occurrences (merged : Drain key pages output) :
     output.Perm pages.flatten :=

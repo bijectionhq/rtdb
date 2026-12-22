@@ -40,6 +40,10 @@ pub(super) fn addresses(place: Option<[u8; 4]>, home: &[u8; 16], stated: &[u8; 1
         assert(stated@ =~= stated@.subrange(0, 4) + stated@.subrange(4, 16));
         if place is None { assert(prefix@ =~= stated@.subrange(0, 4)); }
     }
-    let (expected, stated) = (expected.as_slice(), stated.as_slice());
-    expected == stated
+    let same = expected == *stated;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if same { assert(expected@ =~= stated@); }
+    }
+    same
 }

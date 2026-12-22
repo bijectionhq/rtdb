@@ -203,6 +203,10 @@
         "file": "rust/crates/value/src/truth.rs",
         "function": "and_words",
         "category": "assertion failed"
+      }, {
+        "file": "rust/crates/value/src/truth.rs",
+        "function": "and_words",
+        "category": "postcondition not satisfied"
       }]
     },
     "and_words_trusts_unknown_values": {
@@ -216,6 +220,10 @@
         "file": "rust/crates/value/src/truth.rs",
         "function": "and_words",
         "category": "assertion failed"
+      }, {
+        "file": "rust/crates/value/src/truth.rs",
+        "function": "and_words",
+        "category": "postcondition not satisfied"
       }]
     },
     "or_words_knows_any_false": {
@@ -229,6 +237,10 @@
         "file": "rust/crates/value/src/truth.rs",
         "function": "or_words",
         "category": "assertion failed"
+      }, {
+        "file": "rust/crates/value/src/truth.rs",
+        "function": "or_words",
+        "category": "postcondition not satisfied"
       }]
     },
     "not_words_flips_unknown_rows": {
@@ -242,6 +254,10 @@
         "file": "rust/crates/value/src/truth.rs",
         "function": "not_words",
         "category": "assertion failed"
+      }, {
+        "file": "rust/crates/value/src/truth.rs",
+        "function": "not_words",
+        "category": "postcondition not satisfied"
       }]
     },
     "is_unknown_reads_values": {

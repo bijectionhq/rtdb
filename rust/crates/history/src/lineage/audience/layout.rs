@@ -73,7 +73,7 @@ pub open spec fn restricted_layout(identities: Seq<Seq<u8>>, ceilings: Seq<Seq<u
     tagged_layout(2u8, many_layout(identities) + many_layout(ceilings))
 }
 
-pub open spec fn identity_bytes<'a>() -> spec_fn(Identity<'a>) -> Seq<u8> {
+pub(super) open spec fn identity_bytes<'a>() -> spec_fn(Identity<'a>) -> Seq<u8> {
     |identity: Identity<'a>| match identity {
         Identity::Local { realm, subject, incarnation } => local_member_layout(realm@, subject@, incarnation@),
         Identity::Oidc { issuer, subject } => oidc_member_layout(issuer@, subject@),
@@ -81,11 +81,11 @@ pub open spec fn identity_bytes<'a>() -> spec_fn(Identity<'a>) -> Seq<u8> {
     }
 }
 
-pub open spec fn ceiling_bytes<'a>() -> spec_fn(Ceiling<'a>) -> Seq<u8> {
+pub(super) open spec fn ceiling_bytes<'a>() -> spec_fn(Ceiling<'a>) -> Seq<u8> {
     |ceiling: Ceiling<'a>| ceiling_layout(identity_bytes()(ceiling.identity), rights_code(ceiling.erase, ceiling.export))
 }
 
-pub open spec fn admits_bytes(admits: Admits<'_>) -> Seq<u8> {
+pub(super) open spec fn admits_bytes(admits: Admits<'_>) -> Seq<u8> {
     match admits {
         Admits::None => seq![0u8],
         Admits::Every => seq![1u8],

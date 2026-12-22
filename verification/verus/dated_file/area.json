@@ -42,6 +42,11 @@
           "file": "rust/crates/format/src/dated_file.rs",
           "function": "may_hold",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/dated_file/laws.rs",
+          "function": "a_skipped_file_answers_nothing",
+          "category": "postcondition not satisfied"
         }
       ]
     },
@@ -63,6 +68,11 @@
         {
           "file": "rust/crates/format/src/dated_file.rs",
           "function": "may_hold",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/dated_file/laws.rs",
+          "function": "a_skipped_file_answers_nothing",
           "category": "postcondition not satisfied"
         }
       ]

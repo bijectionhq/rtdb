@@ -72,24 +72,24 @@ theorem link_cancels (held fenced : Nat × Nat) (stop : Nat) (same_genesis same_
   cases same_genesis <;> cases same_writer <;>
     simp [cancels, RTDB.System.PrivateRestore.cancels, cast, and_assoc]
 
-def hotOf (hot : HotHead) : SeatOwnership.HotHead (Vector UInt8 32) :=
+abbrev hotOf (hot : HotHead) : SeatOwnership.HotHead (Vector UInt8 32) :=
   ⟨hot.segment, hot.writer, hot.opened_segment, hot.opened_writer, hot.opened_node⟩
 
-def seatOf : SeatName -> SeatOwnership.SeatName (Vector UInt8 32)
+abbrev seatOf : SeatName -> SeatOwnership.SeatName (Vector UInt8 32)
   | .Segment segment genesis => .segment segment genesis
   | .Tenure writer node database opened => .tenure writer node database opened
 
-theorem link_binds (hot : HotHead) (seat : SeatName) :
+theorem link_binds_spec (hot : HotHead) (seat : SeatName) :
     binds_spec hot seat <-> SeatOwnership.binds (hotOf hot) (seatOf seat) = true := by
   cases seat <;>
-    simp [binds_spec, SeatOwnership.binds, hotOf, seatOf, Vector.toList_inj, and_assoc]
+    simp [binds_spec, SeatOwnership.binds, Vector.toList_inj, and_assoc]
 
-theorem link_names (in_pool scoped : Bool) (recorded epoch : Nat) (hot : Option HotHead) (seat : SeatName) :
-    names_spec in_pool scoped recorded epoch hot seat <->
-      SeatOwnership.names in_pool scoped recorded epoch (hot.map hotOf) (seatOf seat) = true := by
+theorem link_names_spec (in_pool scoped_ : Bool) (recorded epoch : Nat) (hot : Option HotHead) (seat : SeatName) :
+    names_spec in_pool scoped_ recorded epoch hot seat <->
+      SeatOwnership.names in_pool scoped_ recorded epoch (hot.map hotOf) (seatOf seat) = true := by
   cases hot with
   | none => simp [names_spec, SeatOwnership.names]
-  | some head => cases scoped <;> simp [names_spec, SeatOwnership.names, link_binds, and_assoc]
+  | some head => cases scoped_ <;> simp [names_spec, SeatOwnership.names, link_binds_spec, and_assoc]
 
 theorem link_covers (subject version : Nat) (same_writer : Bool) :
     covers subject version same_writer <-> SeatOwnership.covers subject version same_writer = true := by
@@ -268,8 +268,8 @@ theorem link_move_refusal (ended retired quarantined : Bool) :
 #print axioms link_sealed_epoch
 #print axioms link_unsealed
 #print axioms link_cancels
-#print axioms link_binds
-#print axioms link_names
+#print axioms link_binds_spec
+#print axioms link_names_spec
 #print axioms link_covers
 #print axioms link_stand
 #print axioms link_end_route

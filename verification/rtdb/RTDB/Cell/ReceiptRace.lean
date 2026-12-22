@@ -808,7 +808,8 @@ theorem join_is_lawful : RTDB.Algebra.Joins (fun wide narrow => covers wide narr
   left _ _ := decide_eq_true ⟨Nat.le_max_left _ _, Nat.le_max_left _ _, Nat.le_max_left _ _⟩
   right _ _ := decide_eq_true ⟨Nat.le_max_right _ _, Nat.le_max_right _ _, Nat.le_max_right _ _⟩
   least a b high above_a above_b := by
-    simp only [covers, join, decide_eq_true_eq] at above_a above_b ⊢
+    simp only [covers, decide_eq_true_eq] at above_a above_b ⊢
+    simp only [join]
     omega
 
 theorem joined_covers_both (a b : Bounds) :

@@ -42,6 +42,7 @@ impl UnionPlaces {
 
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl UnionPlaces {
     /// No row yet in any of `legs` legs.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.legs() == legs, out.holds(Seq::empty())))]

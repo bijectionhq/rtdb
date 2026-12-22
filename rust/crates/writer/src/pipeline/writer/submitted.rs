@@ -109,7 +109,7 @@ fn on_line(frames: &[Frame<Append>], offset: i64) -> bool {
 /// sealed from the frame at its place, so the entry acknowledged is the entry judged. Each frame must also hold its granted
 /// version on the cut's own line.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(model): Ghost<spec_fn(R) -> (Lsn, [u8; 32])>
+    with Ghost(model): Ghost<acknowledged::RecordReader<R>>
     requires acknowledged::reads(records@, read, model),
     ensures
         out.is_some() == (frames@.len() == records@.len()

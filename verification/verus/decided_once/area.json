@@ -324,6 +324,11 @@
         {
           "file": "rust/crates/tx/src/transact/held.rs",
           "function": "then",
+          "category": "constructed value may fail to meet its declared type invariant"
+        },
+        {
+          "file": "rust/crates/tx/src/transact/held.rs",
+          "function": "then",
           "category": "postcondition not satisfied"
         }
       ]
@@ -443,6 +448,11 @@
         {
           "file": "verification/verus/decided_once/proof.rs",
           "function": "a_head_that_stands_remembers_its_log",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/decided_once/proof.rs",
+          "function": "judged_projects_to_the_link",
           "category": "postcondition not satisfied"
         }
       ]

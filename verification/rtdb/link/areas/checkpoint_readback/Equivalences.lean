@@ -72,7 +72,7 @@ theorem link_covered_head (applied frontier : Nat) (recorded published : Int) :
 theorem link_admits_masking (own named through : Nat) (committed : Bool) :
     admits_masking own named through committed ↔
       CheckpointReadback.admitsMasking own named through committed = true := by
-  cases committed <;> simp [admits_masking, CheckpointReadback.admitsMasking]
+  cases committed <;> simp [admits_masking, CheckpointReadback.admitsMasking, and_assoc]
 
 theorem link_digest_match (held : Option (Vector UInt8 32)) (observed : Vector UInt8 32) :
     digest_match held observed =

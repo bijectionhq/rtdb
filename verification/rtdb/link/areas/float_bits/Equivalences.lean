@@ -46,8 +46,8 @@ theorem link_number_of (bits : Nat) :
     rw [ite_eq_left g, ite_eq_left n]
   · have g : ¬ RTDB.Link.float_bits.not_number bits := by rw [same]; exact n
     by_cases z : bits = 9223372036854775808
-    · rw [ite_eq_right g, ite_eq_right n, ite_eq_left z, ite_eq_left z]
-    · rw [ite_eq_right g, ite_eq_right n, ite_eq_right z, ite_eq_right z]
+    · rw [ite_eq_right g, ite_eq_right n, ite_eq_left z]
+    · rw [ite_eq_right g, ite_eq_right n, ite_eq_right z]
 
 /-- `float_bits::field_of` is `Binary64.field`. -/
 theorem link_field_of (bits : Nat) :

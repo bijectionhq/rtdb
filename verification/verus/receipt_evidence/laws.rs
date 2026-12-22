@@ -20,38 +20,38 @@ use vstd::prelude::*;
 verus! {
 
 /// `rows` holds each row with the append that sent it. `open` holds the last position of each append in flight.
-pub ghost struct World {
+pub(crate) ghost struct World {
     pub rows: Set<(int, nat)>,
     pub open: Map<int, nat>,
 }
 
 /// Every row is at or below the known end, or belongs to an append in flight, unless the seat says it does not know.
-pub open spec fn tracks(owed: Owed, w: World) -> bool {
+pub(crate) open spec fn tracks(owed: Owed, w: World) -> bool {
     &&& owed.2 || owed.1 as nat == w.open.dom().len()
     &&& owed.2 || forall|r: (int, nat)| #[trigger] w.rows.contains(r) ==>
         r.1 <= owed.0 || (w.open.dom().contains(r.0) && r.1 <= w.open[r.0])
 }
 
-pub open spec fn claimed(w: World, id: int, last: nat) -> World {
+pub(crate) open spec fn claimed(w: World, id: int, last: nat) -> World {
     World { rows: w.rows, open: w.open.insert(id, last) }
 }
 
-pub open spec fn landed(w: World, id: int, at: nat) -> World {
+pub(crate) open spec fn landed(w: World, id: int, at: nat) -> World {
     World { rows: w.rows.insert((id, at)), open: w.open }
 }
 
-pub open spec fn closed_append(w: World, id: int) -> World {
+pub(crate) open spec fn closed_append(w: World, id: int) -> World {
     World { rows: w.rows, open: w.open.remove(id) }
 }
 
 /// A settled history: nothing in flight, and no row past its end.
-pub open spec fn ends(w: World, end: nat) -> bool {
+pub(crate) open spec fn ends(w: World, end: nat) -> bool {
     &&& w.open == Map::<int, nat>::empty()
     &&& forall|r: (int, nat)| #[trigger] w.rows.contains(r) ==> r.1 <= end
 }
 
 /// A new seat, over a predecessor that ends at `end`.
-pub proof fn opening_tracks(end: u64, w: World)
+pub(crate) proof fn opening_tracks(end: u64, w: World)
     requires ends(w, end as nat),
     ensures tracks((end, 0u64, false), w),
 {
@@ -59,12 +59,12 @@ pub proof fn opening_tracks(end: u64, w: World)
 }
 
 /// A seat without a capability tracks whatever its segment's writer does.
-pub proof fn foreign_tracks(w: World)
+pub(crate) proof fn foreign_tracks(w: World)
     ensures tracks((0u64, 0u64, true), w),
 {
 }
 
-pub proof fn send_tracks(owed: Owed, w: World, id: int, last: nat)
+pub(crate) proof fn send_tracks(owed: Owed, w: World, id: int, last: nat)
     requires tracks(owed, w), !w.open.dom().contains(id),
         forall|at: nat| !w.rows.contains((id, at)),
     ensures tracks(sent(owed), claimed(w, id, last)),
@@ -81,13 +81,13 @@ pub proof fn send_tracks(owed: Owed, w: World, id: int, last: nat)
 }
 
 /// A row can land at any moment while its append is in flight, before the seat learns of it.
-pub proof fn landing_tracks(owed: Owed, w: World, id: int, at: nat)
+pub(crate) proof fn landing_tracks(owed: Owed, w: World, id: int, at: nat)
     requires tracks(owed, w), w.open.dom().contains(id), at <= w.open[id],
     ensures tracks(owed, landed(w, id, at)),
 {
 }
 
-pub proof fn stored_tracks(owed: Owed, w: World, id: int, last: u64)
+pub(crate) proof fn stored_tracks(owed: Owed, w: World, id: int, last: u64)
     requires tracks(owed, w), w.open.dom().contains(id), w.open[id] == last,
     ensures tracks(replied(owed, Reply::Stored(last)), closed_append(w, id)),
 {
@@ -95,7 +95,7 @@ pub proof fn stored_tracks(owed: Owed, w: World, id: int, last: u64)
 }
 
 /// The premise is `reply_of`: a refused append stored no row.
-pub proof fn refused_tracks(owed: Owed, w: World, id: int)
+pub(crate) proof fn refused_tracks(owed: Owed, w: World, id: int)
     requires tracks(owed, w), w.open.dom().contains(id),
         forall|at: nat| !w.rows.contains((id, at)),
     ensures tracks(replied(owed, Reply::Refused), closed_append(w, id)),
@@ -111,7 +111,7 @@ pub proof fn refused_tracks(owed: Owed, w: World, id: int)
 }
 
 /// A lost append needs no premise: its rows may be there, and the seat stops answering.
-pub proof fn lost_tracks(owed: Owed, w: World, id: int)
+pub(crate) proof fn lost_tracks(owed: Owed, w: World, id: int)
     requires tracks(owed, w), w.open.dom().contains(id),
     ensures tracks(replied(owed, Reply::Lost), closed_append(w, id)),
 {
@@ -129,7 +129,7 @@ proof fn closing(owed: Owed, w: World, id: int)
 }
 
 /// A roll and a resumption alike, under the exclusive capability. `after` is the history they leave.
-pub proof fn settle_tracks(owed: Owed, after: World, end: u64)
+pub(crate) proof fn settle_tracks(owed: Owed, after: World, end: u64)
     requires ends(after, end as nat),
     ensures tracks(settled(owed, end), after),
 {
@@ -137,7 +137,7 @@ pub proof fn settle_tracks(owed: Owed, after: World, end: u64)
 }
 
 /// **A seat that owes nothing above a prefix has no row there.**
-pub fn covered_prefix(seat: &OwedRows, head: u64, Ghost(w): Ghost<World>) -> (covered: bool)
+pub(crate) fn covered_prefix(seat: &OwedRows, head: u64, Ghost(w): Ghost<World>) -> (covered: bool)
     requires tracks(seat.owed(), w),
     ensures covered ==> forall|r: (int, nat)| #[trigger] w.rows.contains(r) ==> r.1 <= head,
 {
@@ -156,7 +156,7 @@ pub fn covered_prefix(seat: &OwedRows, head: u64, Ghost(w): Ghost<World>) -> (co
 }
 
 /// **The unfinished replay.** A new seat whose prefix is behind the predecessor's end forms no evidence.
-pub fn unfinished_replay_has_no_evidence(database: DatabaseId, end: u64, applied: u64)
+pub(crate) fn unfinished_replay_has_no_evidence(database: DatabaseId, end: u64, applied: u64)
     requires applied < end,
 {
     let seat = OwedRows::opened(database, end);
@@ -168,7 +168,7 @@ pub fn unfinished_replay_has_no_evidence(database: DatabaseId, end: u64, applied
 }
 
 /// **The reader's seat** never gives evidence by itself, whatever it applied.
-pub fn foreign_seat_has_no_evidence(database: DatabaseId, applied: u64) {
+pub(crate) fn foreign_seat_has_no_evidence(database: DatabaseId, applied: u64) {
     let seat = OwedRows::foreign(database);
     let owed = seat.lend(applied);
     if let Some(head) = HeadOwnedNow::judged(database, true) {
@@ -178,7 +178,7 @@ pub fn foreign_seat_has_no_evidence(database: DatabaseId, applied: u64) {
 }
 
 /// **The lost append.** It ends the evidence at every position until a settled end, and then below that end.
-pub fn lost_append_has_no_evidence_until_it_is_applied(database: DatabaseId, start: u64, end: u64, applied: u64)
+pub(crate) fn lost_append_has_no_evidence_until_it_is_applied(database: DatabaseId, start: u64, end: u64, applied: u64)
     requires applied < end,
 {
     let mut seat = OwedRows::opened(database, start);

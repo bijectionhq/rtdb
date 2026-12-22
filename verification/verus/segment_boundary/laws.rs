@@ -540,13 +540,13 @@ pub fn staged(clock: BatchClock, predecessor: Option<TransactionKey>, key: Trans
     }
 }
 
-pub open spec fn applied(orders: Seq<BatchOrder>, count: int) -> Seq<TransactionKey> {
+pub(crate) open spec fn applied(orders: Seq<BatchOrder>, count: int) -> Seq<TransactionKey> {
     Seq::new(count as nat, |i: int| orders[i].pair().1)
 }
 
 /// The batches that `BatchClock::group` applies continue the line whose last batch the clock completed. So the times of the
 /// whole log do not fall from one version to the next, whatever its length.
-pub proof fn a_group_continues_the_line(line: Seq<TransactionKey>, clock: BatchClock, orders: Seq<BatchOrder>, count: int)
+pub(crate) proof fn a_group_continues_the_line(line: Seq<TransactionKey>, clock: BatchClock, orders: Seq<BatchOrder>, count: int)
     requires
         rises(line),
         clock.accepted(orders, count),
@@ -920,7 +920,7 @@ pub fn opening(flushed: Option<TransactionKey>, end: Lsn, root: Version, frame: 
 // applied position is not newer than h, and a head's applied basis never lies below its row cut, so no durable decision
 // lies beyond the head: the cursor resumes at h + 1, and when the seat's fresh segment continues there, the boundary
 // cut it owes is placed at h and is the successor's first record.
-pub fn succession(
+pub(crate) fn succession(
     acknowledged: u64, installed: Option<SettledEnd>, database: DatabaseId, segment: u128, head: u64, writer_epoch: u64,
     fenced: u64, replayed: Replayed, own_replayed: Replayed, start: crate::cursor::Opening,
     current: u64, applied: crate::basis_head::AppliedBasis, recorded: Option<crate::scoped_head::RecordedCut>,
@@ -999,7 +999,7 @@ pub fn succession(
 // publication refuses and the writer withdraws, serving nothing more (`Publication::install`, `follow_successors`).
 // Folding a control frame and rebasing the representation keep the durable cut. So every durable position the serving
 // successor reads at lies at or above the serving head. `installs` are the durable positions the publications reach.
-pub fn durable_after_succession(serving: &crate::cursor::Serving, prefix_head: u64, installs: &Vec<u64>) -> (out: Option<u64>)
+pub(crate) fn durable_after_succession(serving: &crate::cursor::Serving, prefix_head: u64, installs: &Vec<u64>) -> (out: Option<u64>)
     ensures out matches Some(durable) ==> serving.ends().1 <= durable,
 {
     if !serving.captures(prefix_head) {

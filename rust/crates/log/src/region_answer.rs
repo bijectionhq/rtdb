@@ -12,7 +12,8 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub enum RegionAnswer {
     Served,
     /// The cell's writer generation is retired: another region replaced this one, for good.
@@ -24,7 +25,7 @@ pub enum RegionAnswer {
 /// Evidence that a cell's region was asked for and still answers. Only [`admit_region`] makes one, and each clears one
 /// answer: whatever hands out a value that an erase can reach takes it by value, so a path that never asks for the
 /// region does not compile. A caller asks after it computed the value.
-#[derive(Debug)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
 pub struct RegionServed(());
 
 #[cfg(verus_keep_ghost)]

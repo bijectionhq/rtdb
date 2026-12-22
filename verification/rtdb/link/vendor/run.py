@@ -169,9 +169,14 @@ def generate(project, areas, replacements=None):
                     raise Unsupported(f"{path}: missing definition {name}")
                 if name in functions:
                     raise Unsupported(f"{area.name}: ambiguous spec name {name}")
-                if len(found[name]) != 1:
-                    raise Unsupported(f"{path}: ambiguous definition {name}")
-                (is_spec, offset, line), = found[name]
+                entries = found[name]
+                if len(entries) != 1:
+                    specs = [entry for entry in entries if entry[0]]
+                    if len(specs) == 1:
+                        entries = specs
+                    else:
+                        raise Unsupported(f"{path}: ambiguous definition {name}")
+                (is_spec, offset, line), = entries
                 try:
                     spec = (Parser(tokens[offset:], path, aliases).definition() if is_spec
                             else postcondition(tokens, offset, path, aliases))

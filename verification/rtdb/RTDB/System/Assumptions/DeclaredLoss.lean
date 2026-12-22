@@ -199,7 +199,11 @@ theorem predecessor_lease_precedes_successor
       (env.monotonicReading declarer published) lease.microseconds params.rateErrorPpm) :
     now < published :=
   Serve.Lease.declared_successor_closes_acks
-    (shared.clockRate predecessor) (shared.clockRate declarer) requestRead useRead observationRead publicationRead
+    (Serve.Lease.toServingRate params.rateErrorPpm (env.clockRead predecessor) (env.monotonicReading predecessor)
+      fun start finish first last ordered => (shared.aRate predecessor start finish first last ordered).2)
+    (Serve.Lease.toServingRate params.rateErrorPpm (env.clockRead declarer) (env.monotonicReading declarer)
+      fun start finish first last ordered => (shared.aRate declarer start finish first last ordered).2)
+    requestRead useRead observationRead publicationRead
     requestedBeforeClosure observedAfterClosure observedBeforePublish requestBeforeUse leased drained
 
 end RTDB.System.Assumptions

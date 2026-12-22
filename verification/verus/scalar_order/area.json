@@ -180,15 +180,15 @@
       "mutate": [
         {
           "file": "rust/crates/value/src/scalar_order.rs",
-          "find": "        if shift >= 53 {",
-          "replace": "        if shift >= 52 {"
+          "find": "            order_scaled(lifted, significand as int, part);\n        };\n        if shift >= 53 {",
+          "replace": "            order_scaled(lifted, significand as int, part);\n        };\n        if shift >= 52 {"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/value/src/scalar_order.rs",
           "function": "magnitudes",
-          "category": "postcondition not satisfied"
+          "category": "precondition not satisfied"
         }
       ]
     },

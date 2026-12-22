@@ -13,7 +13,7 @@ use vstd::prelude::*;
 
 /// The valid time of one write, its end excluded.
 #[derive(Clone, Copy)]
-pub(super) struct Span {
+pub(crate) struct Span {
     pub from: i64,
     pub to: i64,
 }
@@ -24,7 +24,7 @@ verus! {
 // lean-link: batch_order = RTDB.Read.BatchOrder.covers
 pub open spec fn covers(from: i64, to: i64, at: i64) -> bool { from <= at && at < to }
 
-pub open spec fn superseded_by(later: Seq<Span>, at: i64) -> bool {
+pub(crate) open spec fn superseded_by(later: Seq<Span>, at: i64) -> bool {
     exists|i: int| 0 <= i < later.len() && covers((#[trigger] later[i]).from, later[i].to, at)
 }
 

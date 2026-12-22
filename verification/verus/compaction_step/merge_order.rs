@@ -8,7 +8,7 @@
 //! question of a row in turn until one decides, and writes a row where it is kept, is read in the source.
 
 use crate::account::Tally;
-use crate::row_fate::{excuses, fits, judge, Fate, Found};
+use crate::row_fate::{excuses, fits, judge, keeps, Fate, Found};
 use vstd::prelude::*;
 
 verus! {
@@ -184,28 +184,34 @@ fn asked(answers: &Vec<Found>, tally: Tally) -> (out: (Tally, Fate))
         ends(answers@, out.1),
         out.0.kept == if out.1 is Kept { crate::account::one_more(tally.kept) } else { tally.kept },
 {
-    let ghost start = tally;
-    let mut tally = tally;
+    let mut cur = tally;
+    let len = answers.len();
     let mut count: usize = 0;
     loop
         invariant
-            count < answers@.len(), decidable(answers@), tally.kept == start.kept,
+            count < len, len == answers@.len(), decidable(answers@), cur.kept == tally.kept,
             forall|k: int| 0 <= k < count ==> fits(Fate::Stays, #[trigger] answers@[k]),
         decreases answers@.len() - count,
     {
-        let (next, out) = judge(tally, &answers[count]);
+        let (next, out) = judge(cur, &answers[count]);
         match out {
             Fate::Stays => {
                 assert(fits(Fate::Stays, answers@[count as int]));
                 assert(count != answers@.len() - 1);
-                tally = next;
+                assert(count + 1 < answers@.len());
+                assert(!keeps(answers@[count as int]));
+                cur = next;
                 count += 1;
             }
             Fate::Kept(until) => {
+                assert(fits(Fate::Kept(until), answers@[count as int]));
+                assert(keeps(answers@[count as int]));
                 assert(decided_at(answers@, Fate::Kept(until), count as int));
                 return (next, Fate::Kept(until));
             }
             Fate::Left(why) => {
+                assert(fits(Fate::Left(why), answers@[count as int]));
+                assert(!keeps(answers@[count as int]));
                 assert(decided_at(answers@, Fate::Left(why), count as int));
                 return (next, Fate::Left(why));
             }
@@ -261,19 +267,20 @@ fn every_row_is_written_or_left_for_a_true_reason(rows: &[Vec<Found>]) -> (out: 
         tally = next;
         row += 1;
     }
+    let out = (written, fates, tally);
     proof {
-        assert forall|r: int| 0 <= r < rows@.len() implies #[trigger] fates@[r] is Left
-            || exists|i: int| 0 <= i < written@.len() && #[trigger] written@[i] == r by {
-            assert(ends(rows@[r]@, fates@[r]));
-            if !(fates@[r] is Left) {
-                assert(kept_of(fates@)[r]);
-                as_many_as_were_kept_are_all_of_them(written@, kept_of(fates@), 0, r);
-                let i = choose|i: int| 0 <= i < written@.len() && #[trigger] written@[i] == 0 + r;
-                assert(written@[i] == r);
+        assert forall|r: int| 0 <= r < rows@.len() implies #[trigger] out.1@[r] is Left
+            || exists|i: int| 0 <= i < out.0@.len() && #[trigger] out.0@[i] == r by {
+            assert(ends(rows@[r]@, out.1@[r]));
+            if !(out.1@[r] is Left) {
+                assert(kept_of(out.1@)[r]);
+                as_many_as_were_kept_are_all_of_them(out.0@, kept_of(out.1@), 0, r);
+                let i = choose|i: int| 0 <= i < out.0@.len() && #[trigger] out.0@[i] == 0 + r;
+                assert(out.0@[i] == r);
             }
         }
     }
-    (written, fates, tally)
+    out
 }
 
 }

@@ -26,22 +26,25 @@ theorem readVarint_exact (bytes : List Nat) :
   | cons b rest ih =>
     intro n tail found
     simp only [readVarint] at found
-    split at found
-    · next small =>
-      cases found
+    by_cases small : b < 128
+    · simp only [small, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at found
+      rcases found with ⟨rfl, rfl⟩
       rw [varintBytes]
       simp [small]
-    · next big =>
-      split at found
-      · cases found
-      · split at found
-        · cases found
-        · next high more read =>
-          split at found
-          · cases found
-          · next nonzero =>
-            cases found
-            have same := ih high more read
+    · simp only [small, ↓reduceIte] at found
+      by_cases big : 256 ≤ b
+      · simp [big] at found
+      · simp only [big, ↓reduceIte] at found
+        cases h : readVarint rest with
+        | none => simp [h] at found
+        | some p =>
+          obtain ⟨high, more⟩ := p
+          simp only [h] at found
+          by_cases zero : high = 0
+          · simp [zero] at found
+          · simp only [zero, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at found
+            rcases found with ⟨rfl, rfl⟩
+            have same := ih high more h
             have large : ¬ 128 * high + (b - 128) < 128 := by omega
             have low : 128 + (128 * high + (b - 128)) % 128 = b := by omega
             have up : (128 * high + (b - 128)) / 128 = high := by omega
@@ -68,10 +71,10 @@ def Field.refine (field : Field) {α : Type} (ofValue : α → field.Carrier) (t
     obtain ⟨b, value, same⟩ := Option.map_eq_some_iff.mp found
     cases same
     rw [back v a value]
-    exact field.write_read bytes v rest read
+    exact field.write_read bytes v tail read
 
 /-- A minimal varint of any size. -/
-def varint : Field where
+abbrev varint : Field where
   Carrier := Nat
   write := varintBytes
   read := readVarint
@@ -244,7 +247,7 @@ theorem Slot.write_read (slot : Slot) (bytes : List Nat) (v : slot.Carrier) (res
         subst same
         obtain ⟨⟨w, more⟩, read, pair⟩ := Option.map_eq_some_iff.mp found
         cases pair
-        exact congrArg (b :: ·) (field.write_read tail w rest read)
+        exact congrArg (b :: ·) (field.write_read tail w more read)
       · cases found; rfl
 
 @[reducible] def Row : List Slot → Type

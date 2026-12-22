@@ -1208,7 +1208,7 @@ fn a_definition_that_ends_a_bound_records_its_generation_and_deletes_no_ledger_r
     assert!(ledger_puts(&lowered).is_empty() && deleted(&lowered).is_empty(),
         "a moved maximum binds at the bound's next movement: no row is rewritten");
     assert!(lowered.iter().any(|write| matches!(write, Write::Define { lineage: rtdb_typed::submit::Lineage::Evolves { bounds, .. }, .. }
-        if *bounds == [("charges".to_owned(), 0)].into())), "the bound keeps its generation");
+        if *bounds == BTreeMap::from([("charges".to_owned(), 0)]))), "the bound keeps its generation");
 }
 
 #[test]

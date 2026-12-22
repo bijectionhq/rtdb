@@ -202,7 +202,7 @@ import RTDB.Transaction.StagedPresent
 import RTDB.Transaction.GuardCorrespondence
 import RTDB.Transaction.UnchangedAnswer
 import RTDB.Transaction.RowHistory
-import RTDB.Transaction.StoredHistory
+import RTDB.System.Compose.StoredHistory
 import RTDB.Transaction.GuardAnswers
 import RTDB.Transaction.Retry
 import RTDB.Transaction.AppendedNothing

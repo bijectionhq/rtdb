@@ -80,7 +80,7 @@ pub open spec fn tells(mark: Option<nat>, owed: Option<nat>, at: nat) -> bool {
 }
 
 /// A ledger that a reader holds through `newest` has each entry that the mark counts, and nothing was retired above it.
-// lean-link: held_ledger = RTDB.Erase.HeldLedger.alreadyHolds
+// lean-link: held_ledger = RTDB.System.Compose.HeldLedger.alreadyHolds
 pub open spec fn already_holds(newest: Option<nat>, mark: Option<nat>, retired: Option<nat>) -> bool {
     passes(newest, mark) && passes(newest, retired)
 }
@@ -293,8 +293,8 @@ fn is_accounted(positions: &[u64], retired: Option<u64>, at: u64) -> bool {
         &&& proved.owner() == told.owner()
         &&& covers(positions@, positions@.len() as int, told.cut(), natural(owed), proved.mark())
         &&& taken(positions@, positions@.len() as int, told.cut(), retired, proved.mark())
-        &&& retired matches Some(retired) ==> proved.mark() matches Some(mark) && retired <= mark
-        &&& forall|i: int| 0 <= i < remembered@.len() ==> proved.mark() matches Some(mark) && (#[trigger] remembered@[i]) <= mark
+        &&& retired matches Some(retired) ==> (proved.mark() matches Some(mark) && retired <= mark)
+        &&& forall|i: int| 0 <= i < remembered@.len() ==> (proved.mark() matches Some(mark) && (#[trigger] remembered@[i]) <= mark)
         &&& proved.owing() == match owed {
             Some(at) => if reaches(natural(proved.mark()), at as nat) { None } else { owed },
             None => None,
@@ -311,7 +311,7 @@ pub fn proved_mark(
             n <= positions@.len(),
             covers(positions@, n as int, told.cut(), natural(owed), erase),
             taken(positions@, n as int, told.cut(), retired, erase),
-            retired matches Some(retired) ==> erase matches Some(mark) && retired <= mark,
+            retired matches Some(retired) ==> (erase matches Some(mark) && retired <= mark),
         decreases positions@.len() - n,
     ))]
     while n < positions.len() {
@@ -329,8 +329,9 @@ pub fn proved_mark(
             n <= remembered@.len(),
             covers(positions@, positions@.len() as int, told.cut(), natural(owed), erase),
             taken(positions@, positions@.len() as int, told.cut(), retired, erase),
-            retired matches Some(retired) ==> erase matches Some(mark) && retired <= mark,
-            forall|i: int| 0 <= i < n ==> erase matches Some(mark) && (#[trigger] remembered@[i]) <= mark,
+            retired matches Some(retired) ==> (erase matches Some(mark) && retired <= mark),
+            n > 0 ==> erase is Some,
+            forall|i: int| 0 <= i < n ==> (erase matches Some(mark) && (#[trigger] remembered@[i]) <= mark),
         decreases remembered@.len() - n,
     ))]
     while n < remembered.len() {

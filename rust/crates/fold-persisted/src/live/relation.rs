@@ -88,9 +88,17 @@ verus! {
     }
 
     /// The batches take consecutive addresses from `first` on.
+    #[verifier::opaque]
     pub open spec fn follows_on<B>(batches: Seq<(u32, B)>, first: int, rows_of: RowsOf<B>) -> bool {
         forall|i: int| 0 <= i < batches.len() ==>
             (#[trigger] batches[i]).0 == first + table_rows(batches.take(i), rows_of).len()
+    }
+
+    proof fn follows_at<B>(batches: Seq<(u32, B)>, first: int, rows_of: RowsOf<B>, i: int)
+        requires follows_on(batches, first, rows_of), 0 <= i < batches.len(),
+        ensures batches[i].0 == first + table_rows(batches.take(i), rows_of).len(),
+    {
+        reveal(follows_on);
     }
 
     pub proof fn rows_push<B>(batches: Seq<(u32, B)>, one: (u32, B), rows_of: RowsOf<B>)
@@ -121,6 +129,7 @@ verus! {
         requires placed(batches, starts, rows_of), one.0 == table_rows(batches, rows_of).len(),
         ensures placed(batches.push(one), starts.push(one.0), rows_of),
     {
+        reveal(follows_on);
         let next = batches.push(one);
         assert forall|i: int| 0 <= i < next.len() implies
             (#[trigger] next[i]).0 == 0 + table_rows(next.take(i), rows_of).len() by {
@@ -136,6 +145,7 @@ verus! {
         requires placed(batches, starts, rows_of), 0 <= count <= batches.len(),
         ensures placed(batches.take(count), starts.take(count), rows_of),
     {
+        reveal(follows_on);
         let kept = batches.take(count);
         assert forall|i: int| 0 <= i < kept.len() implies
             (#[trigger] kept[i]).0 == 0 + table_rows(kept.take(i), rows_of).len() by {
@@ -246,6 +256,7 @@ verus! {
         requires counted(model, rows_of), follows(runs, holding(writes, model), first, end),
         ensures follows_on(runs, first as int, rows_of),
     {
+        reveal(follows_on);
         assert forall|i: int| 0 <= i < runs.len() implies
             (#[trigger] runs[i]).0 == first + table_rows(runs.take(i), rows_of).len() by {
             prefix_rows(writes, runs, i, model, rows_of);
@@ -373,6 +384,7 @@ fn pack_tail<
     }
     #[cfg(verus_keep_ghost)]
     proof! {
+        follows_at(before, 0, rows_of, first as int);
         assert(before.take(first as int) + before.skip(first as int) =~= before);
         rows_join(before.take(first as int), before.skip(first as int), rows_of);
         rows_alike(tail@, before.skip(first as int), rows_of);
@@ -426,7 +438,7 @@ pub(super) struct Packing<Weigh, Bytes, Alike, Join, Share> {
 #[cfg(verus_keep_ghost)]
 verus! {
     /// What [`add_group`] asks of the functions it is given.
-    pub open spec fn packs<
+    pub(super) open spec fn packs<
         B, Weigh: Fn(&B) -> (usize, u8), Bytes: Fn(&B) -> usize, Alike: Fn(&B, &B) -> bool,
         Join: Fn(&[(u32, B)]) -> Option<B>, Share: Fn(&B) -> B,
     >(packing: Packing<Weigh, Bytes, Alike, Join, Share>, rows_of: RowsOf<B>) -> bool {
@@ -552,10 +564,11 @@ pub(super) fn add_group<
             assert(rows_of(batch) == table_rows(part, rows_of));
             assert(incoming@.take(from) + part =~= incoming@.take(end as int));
             rows_join(incoming@.take(from), part, rows_of);
+            follows_at(incoming@, held.len() as int, rows_of, from);
             assert(start == held.len() + table_rows(incoming@.take(from), rows_of).len());
-        }
-        #[cfg(verus_keep_ghost)]
-        proof! {
+            let prev_rows = table_rows(incoming@.take(from), rows_of);
+            let added_rows = table_rows(part, rows_of);
+            assert((held + prev_rows) + added_rows =~= held + (prev_rows + added_rows));
             placed_push(batches.contents(), starts.contents(), (start, batch), rows_of);
             rows_push(batches.contents(), (start, batch), rows_of);
         }
@@ -564,7 +577,7 @@ pub(super) fn add_group<
         #[cfg(verus_keep_ghost)]
         proof! {
             assert(table_rows(batches.contents(), rows_of)
-                =~= held + table_rows(incoming@.take(end as int), rows_of));
+                == held + table_rows(incoming@.take(end as int), rows_of));
         }
         let mut packing = pack;
         #[cfg_attr(verus_keep_ghost, verus_spec(
@@ -590,7 +603,7 @@ pub(super) fn add_group<
 /// addresses they had, and then every row of the writes in order. Gives the batches with their addresses and the new row
 /// count, or nothing when the addresses run out, before any edit. A write with no row adds none.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(model): Ghost<spec_fn(W) -> Option<(usize, B)>>, Ghost(rows_of): Ghost<RowsOf<B>>
+    with Ghost(model): Ghost<super::install::BatchModel<W, B>>, Ghost(rows_of): Ghost<RowsOf<B>>
     requires
         counted(model, rows_of),
         placed(old(batches).contents(), old(starts).contents(), rows_of),
@@ -621,7 +634,7 @@ pub(super) fn append<
     packing: Packing<Weigh, Bytes, Alike, Join, Share>,
 ) -> Option<(Vec<(u32, B)>, u32)> {
     #[cfg_attr(verus_keep_ghost, verus_spec(with Ghost(model)))]
-    let placing = laid(writes, count, batch);
+    let placing = super::install::laid(writes, count, batch);
     let Some((incoming, end)) = placing else { return None; };
     #[cfg(verus_keep_ghost)]
     proof! {

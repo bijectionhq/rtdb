@@ -488,7 +488,8 @@ pub fn test_words(value: u64, known: u64, test: Definite) -> u64 {
                 by (bit_vector);
             assert((((known & !value) >> row) & 1 == 1) == (((known >> row) & 1 == 1) && !((value >> row) & 1 == 1)))
                 by (bit_vector);
-            assert((((!known) >> row) & 1 == 1) == !((known >> row) & 1 == 1)) by (bit_vector);
+            assert((((!known) >> row) & 1 == 1) == !((known >> row) & 1 == 1)) by (bit_vector)
+                requires row < 64;
         }
     }
     out

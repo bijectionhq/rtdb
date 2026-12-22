@@ -45,7 +45,7 @@
       "directory": "lean-leaf-runs-rank",
       "lean_path": "lean-leaf-runs-rank/verification/rtdb",
       "expect": {
-        "axiom_reports": 17
+        "axiom_reports": 16
       }
     },
     {

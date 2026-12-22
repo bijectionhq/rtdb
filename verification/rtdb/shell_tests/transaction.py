@@ -892,7 +892,8 @@ class TransactionShellTests(ShellCase):
             ("embedded positioned pages judge the witness and drain its selected rows at the observed cut",
              "interest.rows(), interest.evidence.selection().valid, scope", ("interest.rows(), ValidSelect::All, scope",)),
             ("positioned pages without row interests preserve the cursor and read progress at the witness head",
-             "request.after, request.after_event.is_some()", ("request.after, false",)),
+             "adapter_changes_progress(head, request.after, request.after_event.is_some()",
+             ("adapter_changes_progress(head, request.after, false",)),
             ("positioned pages judge a witnessed interest independently of its row receipt",
              "if request.interests.has_witnesses() {",
              ("if request.after_event.is_none() && request.interests.has_witnesses() {",)),
@@ -3778,7 +3779,9 @@ class TransactionShellTests(ShellCase):
         for law, original, mutants in (
             (disposition, "self.authority != BoundAuthority::Write && entries.iter().any(|debit| debit.disposition == BoundDisposition::OweDebt)",
              ("false",)),
-            (disposition, "dispositions.get(&group.key).copied(), tested,", ("Some(BoundDisposition::OweDebt), tested,", "dispositions.get(&group.key).copied(), false,")),
+            (disposition, "debit.delta, table.is_some(), dispositions.get(&group.key).copied(), tested,",
+             ("debit.delta, table.is_some(), Some(BoundDisposition::OweDebt), tested,",
+              "debit.delta, table.is_some(), dispositions.get(&group.key).copied(), false,")),
             ("a cleared group has positive presence and full token support (R64)",
              "self.presence > 0 && self.support == self.presence",
              ("self.support == self.presence", "self.support > 0", "self.presence > 0")),
@@ -3818,11 +3821,16 @@ class TransactionShellTests(ShellCase):
 
     def test_a_bound_lives_as_long_as_the_definition_that_declares_it(self):
         shell = "bound-judge"
+        self.check_rejected_replacements(
+            shell,
+            "an ended bound leaves one row naming its generation, and none of its ledger rows is read or deleted (SHARD-v2 R59)",
+            "ends.push(Write::Put { table: bound::bound_ends_table().table, row });",
+            ("let _ = row;",),
+            occurrences=2,
+        )
         for law, original, mutants in (
             ("a definition records every bound generation it ends in its own commit (SHARD-v2 R59)",
              "let ended = bounds::ended(judged, &overlay, &writes)?;", ("let ended: Vec<Write> = Vec::new();",)),
-            ("an ended bound leaves one row naming its generation, and none of its ledger rows is read or deleted (SHARD-v2 R59)",
-             "ends.push(Write::Put { table: bound::bound_ends_table().table, row });", ("let _ = row;",)),
             ("a reclamation deletes a ledger row only under the stored end of its generation (SHARD-v2 R59)",
              "view.view.versions(&ends, &end)?.is_empty() || ", ("",)),
             ("a define begins a bound on stored rows only under a seed that counts them all (P11)",
@@ -4125,8 +4133,7 @@ class TransactionShellTests(ShellCase):
              "if let Ok(error) = failed_input.try_recv() {\n                Err(error)?;",
              ("if let Ok(error) = failed_input.try_recv() {\n                let _ = error;",)),
         ):
-            occurrences = 2 if original.startswith("check_request_fields::<M>") else 1
-            self.check_rejected_replacements("generation-floor", law, original, mutants, occurrences=occurrences)
+            self.check_rejected_replacements("generation-floor", law, original, mutants)
 
     def test_every_held_put_requires_its_hold_and_accepts_only_image_generations(self):
         shell = "held-copy-subject-erase"
@@ -4574,17 +4581,18 @@ class TransactionShellTests(ShellCase):
             ("the same held erasure premise applies to staged-free recipe registration",
              "check_erasure(&self.erasure)?;", ""),
             ("the family purge retires held ranges before recording settlement",
-             "|unit| closed_units.contains(&unit.0)", "|_| true"),
+             "|unit| erased.closed_units.contains(&unit.0)", "|_| true"),
         ):
             self.check_rejected_replacements("answer-guard", law, original, (replacement,))
 
     def test_answer_ranges_omit_live_summary_values(self):
-        for law, original in (
-            ("answer guards retain candidate ranges without the live summary values", ".into_answer_ranges()"),
+        for law, original, replacement in (
+            ("answer guards retain candidate ranges without the live summary values",
+             "footprint.into_answer_ranges()", "footprint"),
             ("answer range projection drops summary values and retains original keys and clocks",
-             "projection.sections = Arc::new(Sections::OrderedRanges(section.clone()));"),
+             "projection.sections = Arc::new(Sections::OrderedRanges(section.clone()));", ""),
         ):
-            self.check_rejected_replacements("answer-guard", law, original, ("",))
+            self.check_rejected_replacements("answer-guard", law, original, (replacement,))
 
     def test_embedded_held_answers_follow_the_answer_units(self):
         for law, original, replacement in (
@@ -4869,7 +4877,8 @@ class TransactionShellTests(ShellCase):
             (reader, "keyed[trie].event_page_with_order(page, &self.memory, None, window)", "keyed[trie].event_page_with_order(page, &self.memory, None, None)"),
             (page, "window.read_persisted(opened.file.page_rows(page)?)?;", ""),
             (page, "window.read_persisted(self.opened_page_rows(page, memory, reader).await?)?;", ""),
-            (reader, "allowance.retain()?;", "let _ = allowance;"),
+            (reader, "if let Some(allowance) = allowance.as_deref_mut() { allowance.retain()?; }\n            charge(event)",
+             "if let Some(allowance) = allowance.as_deref_mut() { let _ = allowance; }\n            charge(event)"),
             (reader, "allowance.examine_history_header()?;", "let _ = allowance;"),
         ):
             self.check_rejected_replacements("primary-row-page", law, original, (replacement,))

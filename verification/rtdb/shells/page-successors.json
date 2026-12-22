@@ -156,7 +156,7 @@
         "rust/crates/writer/src/pipeline/writer/ports.rs"
       ],
       "require": {
-        "one confirmed head supplies the builder view and its planned ledger mark": "let mut seat = database\\.seat_lifecycle\\(\\);\\s*let read = seat\\.confirm_cut\\(cut\\)\\.await\\?;\\s*seat\\.confirmed_head\\(read\\)"
+        "one confirmed head supplies the builder view and its planned ledger mark": "let mut seat = database\\.seat_lifecycle\\(\\);\\s*let read = seat\\.confirm_cut\\(cut\\)\\.await\\?;\\s*seat\\.confirmed_head\\(read\\)\\s*\\}"
       }
     },
     {

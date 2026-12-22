@@ -29,6 +29,7 @@ impl Frame {
 }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Frame {
     /// A frame that builds nothing.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures

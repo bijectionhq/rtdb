@@ -10,6 +10,7 @@ use crate::primary_order::{Coordinate, before};
 
 use crate::primary_order::primary_cmp;
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const PAGE_OCCURRENCES: usize = 128;
 
 /// The last contributor a page delivered, in primary order: its storage key and effective valid start,

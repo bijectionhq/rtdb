@@ -5,7 +5,7 @@ use vstd::prelude::*;
 verus! {
 
 /// A write another write of the batch covers later leaves the instant to it.
-pub fn a_covered_write_does_not_report(later: &[Span], i: usize, at: i64)
+fn a_covered_write_does_not_report(later: &[Span], i: usize, at: i64)
     requires i < later@.len(), covers(later@[i as int].from, later@[i as int].to, at),
 {
     let answer = superseded(later, at);
@@ -13,7 +13,7 @@ pub fn a_covered_write_does_not_report(later: &[Span], i: usize, at: i64)
 }
 
 /// A write no later one covers reports the instant.
-pub fn the_last_covering_write_reports(later: &[Span], at: i64)
+fn the_last_covering_write_reports(later: &[Span], at: i64)
     requires forall|k: int| 0 <= k < later@.len() ==> !covers((#[trigger] later@[k]).from, later@[k].to, at),
 {
     let answer = superseded(later, at);

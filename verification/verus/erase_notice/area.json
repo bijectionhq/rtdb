@@ -87,6 +87,16 @@
           "file": "verification/verus/erase_notice/laws.rs",
           "function": "a_reader_from_genesis_is_never_ended",
           "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/typed/src/changes/past_restore.rs",
+          "function": "new",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/typed/src/changes/past_restore.rs",
+          "function": "new",
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     },

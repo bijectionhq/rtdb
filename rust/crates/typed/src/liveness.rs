@@ -7,7 +7,7 @@ use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {
-// lean-link: unchanged_guard = RTDB.Transaction.StoredHistory.live
+// lean-link: unchanged_guard = RTDB.System.Compose.StoredHistory.live
 pub open spec fn live(expires: Option<i64>, at: i64) -> bool {
     match expires {
         None => true,

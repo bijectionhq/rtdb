@@ -6,27 +6,32 @@ namespace RTDB.Link.join_sides
 /-- `join_sides::keeps_probe` is `OuterJoin.keepsProbe`. -/
 theorem link_keeps_probe (kept : RTDB.Query.OuterJoin.Kept) (buildLeft : Bool) :
     RTDB.Link.join_sides.keeps_probe kept buildLeft = RTDB.Query.OuterJoin.keepsProbe kept buildLeft := by
-  cases kept <;> cases buildLeft <;> rfl
+  cases kept <;> cases buildLeft <;>
+    simp [RTDB.Link.join_sides.keeps_probe, RTDB.Link.join_sides.probe_kept, RTDB.Query.OuterJoin.keepsProbe]
 
 /-- `join_sides::tracks_build` is `OuterJoin.tracksBuild`. -/
 theorem link_tracks_build (kept : RTDB.Query.OuterJoin.Kept) (buildLeft : Bool) :
     RTDB.Link.join_sides.tracks_build kept buildLeft = RTDB.Query.OuterJoin.tracksBuild kept buildLeft := by
-  cases kept <;> cases buildLeft <;> rfl
+  cases kept <;> cases buildLeft <;>
+    simp [RTDB.Link.join_sides.tracks_build, RTDB.Link.join_sides.build_tracked, RTDB.Query.OuterJoin.tracksBuild]
 
 /-- `join_sides::extends_probe` is `OuterJoin.extendsProbe`. -/
 theorem link_extends_probe (keeps matched : Bool) :
     RTDB.Link.join_sides.extends_probe keeps matched = RTDB.Query.OuterJoin.extendsProbe keeps matched := by
-  cases keeps <;> cases matched <;> rfl
+  cases keeps <;> cases matched <;>
+    simp [RTDB.Link.join_sides.extends_probe, RTDB.Query.OuterJoin.extendsProbe]
 
 /-- `join_sides::keeps_member` is `OuterJoin.keepsMember`. -/
 theorem link_keeps_member (semi matched : Bool) :
     RTDB.Link.join_sides.keeps_member semi matched = RTDB.Query.OuterJoin.keepsMember semi matched := by
-  cases semi <;> cases matched <;> rfl
+  cases semi <;> cases matched <;>
+    simp [RTDB.Link.join_sides.keeps_member, RTDB.Query.OuterJoin.keepsMember]
 
 /-- `join_sides::shares_buckets` is `OuterJoin.sharesBuckets`. -/
 theorem link_shares_buckets (build probe : RTDB.Query.OuterJoin.KeyFamily) :
     RTDB.Link.join_sides.shares_buckets build probe = RTDB.Query.OuterJoin.sharesBuckets build probe := by
-  cases build <;> cases probe <;> rfl
+  cases build <;> cases probe <;>
+    simp [RTDB.Link.join_sides.shares_buckets, RTDB.Link.join_sides.family_rank, RTDB.Query.OuterJoin.sharesBuckets]
 
 #print axioms link_shares_buckets
 #print axioms link_keeps_probe

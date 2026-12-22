@@ -11,7 +11,7 @@ pub fn an_admitted_slice_indexes_inside_its_source(start: usize, length: usize, 
 {
     let fits = within(start, length, total);
     if fits {
-        assert(start as int + i as int < total as int);
+        assert((start as int) + (i as int) < (total as int));
     }
 }
 

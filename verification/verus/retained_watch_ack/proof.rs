@@ -826,7 +826,7 @@ fn staged_publication<R, Read: Fn(&R) -> (Lsn, [u8; 32]), I: Fn(&InFlight) -> ap
 )
     requires order::ordered(q@), obs@.describes(inspect), acknowledged::reads(settled@, read, model@),
 {
-    let bound = #[verus_spec(with model)] bind_settled(cut, observed, frames, tail, settled, read);
+    let bound = #[verus_spec(with model)] pipeline::bind_settled(cut, observed, frames, tail, settled, read);
     let Some(batch) = bound else {
         assert(!(stamped(cut, observed, frames@) && sealed_as(frames@, settled@, model@)));
         return;
@@ -884,7 +884,7 @@ fn installed_is_acknowledged<R, Read, I, Matches>(
             ==> yes == (same@)(*row.batch, *row.entry),
         forall|i: int| 0 <= i < frames@.len() ==> (sealed@)((#[trigger] frames@[i]).write.opened().2, frames@[i].commit),
 {
-    let acknowledged = #[verus_spec(with model)] bind_settled(cut, observed, frames, tail, settled, read);
+    let acknowledged = #[verus_spec(with model)] pipeline::bind_settled(cut, observed, frames, tail, settled, read);
     let Some(batch) = acknowledged else { return; };
     let (_, mut records, _) = batch.into_parts();
     let Some(rows) = promotion::pair(q, records.as_mut_slice(), inspect, obs) else { return; };
@@ -974,7 +974,9 @@ fn answered_is_judged<R, Read: Fn(&R) -> (Lsn, [u8; 32])>(
             &&& serving == Some(cut.epoch) && acknowledged.0 <= cut.through.0
         },
 {
-    let bound = #[verus_spec(with model)] bind_settled(cut, head, frames, tail, settled, read);
+    let ghost cut_v = cut;
+    let ghost receipt_v = receipt;
+    let bound = #[verus_spec(with model)] pipeline::bind_settled(cut, head, frames, tail, settled, read);
     let batch = match bound { Some(batch) => batch, None => return None };
     let group = batch.settled();
     let confirmed = match publish_stages(&group, first, current, group.before(), segment, base, rolled, full, second) {
@@ -989,11 +991,11 @@ fn answered_is_judged<R, Read: Fn(&R) -> (Lsn, [u8; 32])>(
     let answer = Answer::acknowledged(&released, receipt);
     proof {
         if answer.is_some() {
-            let i = receipt.basis.version.0 - cut.offset - (cut.through.0 - frames@.len()) - 1;
+            let i = receipt_v.basis.version.0 - cut_v.offset - (cut_v.through.0 - frames@.len()) - 1;
             assert(0 <= i < frames@.len());
-            assert(frames@[i].write.opened().0.0 + frames@.len() == cut.through.0 + i + 1);
+            assert(frames@[i].write.opened().0.0 + frames@.len() == cut_v.through.0 + i + 1);
             assert(model@(settled@[i]) == (frames@[i].write.opened().0, frames@[i].commit));
-            assert(pipeline::placed(frames@[i].write, cut.offset));
+            assert(pipeline::placed(frames@[i].write, cut_v.offset));
         }
     }
     answer
@@ -1055,11 +1057,11 @@ fn failed_append_answers(kind: failure::AttemptFailureKind) {
 pub type AckStep = (Option<u64>, (u64, u64));
 
 /// The end and epoch of a group, as a step of the acknowledged end takes them.
-pub(crate) open spec fn step_of(group: Settled) -> (u64, u64) { (group.end().0, group.tenure().0) }
+spec fn step_of(group: Settled) -> (u64, u64) { (group.end().0, group.tenure().0) }
 
 /// The acknowledged end of the writer of epoch `epoch` after the run: the left fold of production's one step
 /// `publish_order::ack_move` (Lean `SuccessorCut.ackedEnd`, the fold of `ackMove`, link area `acknowledged_end`).
-pub open spec fn acked_end(start: u64, epoch: u64, run: Seq<AckStep>) -> u64
+spec fn acked_end(start: u64, epoch: u64, run: Seq<AckStep>) -> u64
     decreases run.len(),
 {
     if run.len() == 0 {
@@ -1125,14 +1127,14 @@ proof fn acked_frozen(start: u64, epoch: u64, before: Seq<AckStep>, after: Seq<A
 }
 
 /// The seat after a run of events.
-pub open spec fn seat_after(s: SeatModel, evs: Seq<SeatEvent>) -> SeatModel
+spec fn seat_after(s: SeatModel, evs: Seq<SeatEvent>) -> SeatModel
     decreases evs.len(),
 {
     if evs.len() == 0 { s } else { seat_step(seat_after(s, evs.drop_last()), evs.last()) }
 }
 
 /// The acknowledgement steps of a run of events, one per event.
-pub open spec fn seat_trace(s: SeatModel, evs: Seq<SeatEvent>) -> Seq<AckStep>
+spec fn seat_trace(s: SeatModel, evs: Seq<SeatEvent>) -> Seq<AckStep>
     decreases evs.len(),
 {
     if evs.len() == 0 {
@@ -1144,13 +1146,13 @@ pub open spec fn seat_trace(s: SeatModel, evs: Seq<SeatEvent>) -> Seq<AckStep>
 
 /// Every live writer is unique and spent: the serving writer's epoch lies at or below the mark and no taken token holds
 /// it, and every taken token's epoch lies at or below the mark.
-pub open spec fn seat_owned(s: SeatModel) -> bool {
+spec fn seat_owned(s: SeatModel) -> bool {
     &&& match s.1 { Some(e) => s.0.spent(e) && !s.2.contains(e), None => true }
     &&& forall|e: u64| #[trigger] s.2.contains(e) ==> s.0.spent(e)
 }
 
 /// The writer of `epoch` is gone: its epoch is spent, no writer serves under it and no token holds it.
-pub open spec fn seat_gone(s: SeatModel, epoch: u64) -> bool {
+spec fn seat_gone(s: SeatModel, epoch: u64) -> bool {
     s.0.spent(epoch) && s.1 != Some(epoch) && !s.2.contains(epoch)
 }
 
@@ -1409,3 +1411,5 @@ fn an_owed_resolution_gets_its_turn(start: u64, next: u64, writes: usize)
 }
 
 }
+
+fn main() {}

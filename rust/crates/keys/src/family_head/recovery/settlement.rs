@@ -15,7 +15,8 @@ use vstd::prelude::*;
 
 /// One region's outcome for a bucket, with an outage's start in microseconds (`RegionalSettlement`).
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
 pub(crate) enum Regional {
     Pending,
     UnavailableSince(i64),
@@ -25,7 +26,8 @@ pub(crate) enum Regional {
 /// What the journal read of one registered bucket (`BucketSettlement`): its primary and secondary region, the escrow's
 /// irreversible expiry and the other issued material.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
 pub(crate) struct Facts {
     pub primary: Regional,
     pub secondary: Regional,
@@ -35,7 +37,8 @@ pub(crate) struct Facts {
 
 /// The decision without the outages' starts, which the caller gathers for an unavailable answer.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
 pub(crate) enum Answer {
     Pending,
     Unavailable,
@@ -45,7 +48,7 @@ pub(crate) enum Answer {
 #[cfg(verus_keep_ghost)]
 verus! {
     /// A region that keeps the answer pending: one still pending, or one unavailable since an extreme time.
-    pub open spec fn pending(region: Regional) -> bool {
+    pub(crate) open spec fn pending(region: Regional) -> bool {
         match region {
             Regional::Pending => true,
             Regional::UnavailableSince(since) => since == i64::MIN || since == i64::MAX,
@@ -53,18 +56,18 @@ verus! {
         }
     }
 
-    pub open spec fn settled(region: Regional) -> bool {
+    pub(crate) open spec fn settled(region: Regional) -> bool {
         region == Regional::Settled
     }
 
     /// A bucket that keeps the whole answer pending (Bijection `BucketSettlement.holds`).
-    pub open spec fn holds(bucket: Facts) -> bool {
+    pub(crate) open spec fn holds(bucket: Facts) -> bool {
         !(bucket.escrow_expired && bucket.issued_settled) || pending(bucket.primary) || pending(bucket.secondary)
     }
 
     /// Bijection's `replicaAnswer`: pending when some bucket holds, settled when every region of every bucket is,
     /// unavailable otherwise.
-    pub open spec fn answer_of(buckets: Seq<Facts>) -> Answer {
+    pub(crate) open spec fn answer_of(buckets: Seq<Facts>) -> Answer {
         if exists|i: int| 0 <= i < buckets.len() && holds(#[trigger] buckets[i]) {
             Answer::Pending
         } else if forall|i: int| 0 <= i < buckets.len() ==>

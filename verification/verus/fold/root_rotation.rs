@@ -19,8 +19,8 @@ fn applied_publication_keeps_two_distinct_roots(
         out.1 == newest,
         distinct(Some(out), |root: (u64, [u8; 32])| root_name(root)),
         held is None ==> out.0 is None,
-        held matches Some((_, current)) && !same_root(current.0, current.1, newest.0, newest.1) ==> out.0 == Some(current),
-        held matches Some((older, current)) && same_root(current.0, current.1, newest.0, newest.1) ==> out.0 == older,
+        held matches Some((_, current)) ==> (!same_root(current.0, current.1, newest.0, newest.1) ==> out.0 == Some(current)),
+        held matches Some((older, current)) ==> (same_root(current.0, current.1, newest.0, newest.1) ==> out.0 == older),
 {
     let renames = match &held {
         Some((_, current)) => names(current.0, &current.1, newest.0, &newest.1),

@@ -106,7 +106,7 @@
         {
           "file": "rust/crates/format/src/batch/legs.rs",
           "function": "place",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },

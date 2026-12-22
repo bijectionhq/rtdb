@@ -9,7 +9,10 @@ theorem ten_to_pow : ∀ exponent : Nat, RTDB.Link.decimal_order.ten_to exponent
     rw [RTDB.Link.decimal_order.ten_to]
     simp
   | exponent + 1 => by
-    rw [RTDB.Link.decimal_order.ten_to, ten_to_pow exponent]
+    rw [RTDB.Link.decimal_order.ten_to]
+    rw [ite_eq_right (Nat.succ_ne_zero exponent), asNatural_of_nonneg _ (by omega)]
+    have back : (((exponent + 1 : Nat) : Int) - 1).toNat = exponent := by omega
+    rw [back, ten_to_pow exponent]
     simp [Int.pow_succ, Int.mul_comm]
 
 /-- `decimal_order::decimal_order`, the contract of `decimals`, is `Relational.decimalOrder`. -/

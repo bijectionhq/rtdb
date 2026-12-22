@@ -33,6 +33,9 @@
 use crate::float_bits;
 use crate::truth::Order;
 #[cfg(verus_keep_ghost)]
+pub use crate::float_bits::scale_pow2;
+
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 use vstd::arithmetic::div_mod::{lemma_fundamental_div_mod, lemma_mod_multiples_basic, lemma_mod_pos_bound};
@@ -124,6 +127,8 @@ pub proof fn scale_adds(a: nat, b: nat)
         assert(2 * (rest * other) == (2 * rest) * other) by (nonlinear_arith);
     } else {
         assert(a + b == b);
+        assert(float_bits::scale(0) == 1);
+        assert(1nat * float_bits::scale(b) == float_bits::scale(b)) by (nonlinear_arith);
     }
 }
 
@@ -288,6 +293,8 @@ pub fn int_float(integer: i128, bits: u64) -> Order {
         // A zero of either sign: the integer's sign decides.
         #[cfg(verus_keep_ghost)]
         proof! {
+            assert(float_bits::significand_of(bits) == 0);
+            assert(0nat * float_bits::scale(float_bits::place_of(bits)) == 0) by (nonlinear_arith);
             assert(float_bits::scaled_of(bits) == 0);
             order_scaled(integer as int, 0, float_bits::scale(1074) as int);
         };

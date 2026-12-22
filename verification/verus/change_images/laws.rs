@@ -34,7 +34,7 @@ fn a_filter_that_selects_no_image_did_not_change(
             assert forall|slice: Slice| #[trigger] whole_run(basis@, edits@, slice) && selects@(slice) implies
                 exists|i: int| 0 <= i < basis@.len() && slice == #[trigger] basis_slice(basis@, i) by {
                 assert(!recorded(out@, slice, count));
-                let i = slice.source->Basis_0 as int;
+                let i = match slice.source { Source::Basis(i) => i as int, Source::Put(_) => 0 };
                 assert(slice == basis_slice(basis@, i));
             }
             assert forall|i: int| 0 <= i < basis@.len() && selects@(#[trigger] basis_slice(basis@, i)) implies
@@ -75,7 +75,7 @@ fn every_moved_slice_is_an_image(basis: &[(i64, i64)], edits: &[Change]) -> (out
         assert forall|slice: Slice| #[trigger] whole_run(basis@, edits@, slice) && !shown_before(basis@, slice)
             implies recorded(out@, slice, count) by {
             if !recorded(out@, slice, count) {
-                let i = slice.source->Basis_0 as int;
+                let i = match slice.source { Source::Basis(i) => i as int, Source::Put(_) => 0 };
                 assert(slice == basis_slice(basis@, i));
             }
         }

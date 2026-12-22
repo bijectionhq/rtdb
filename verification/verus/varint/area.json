@@ -98,8 +98,8 @@
       "mutate": [
         {
           "file": "rust/crates/value/src/varint.rs",
-          "find": "if limit < 128 { return Err(Issue::Overflow); }",
-          "replace": "if limit < 128 { return Err(Issue::Truncated); }"
+          "find": "    if limit < 128 { return Err(Issue::Overflow); }\n    let (high, rest) = take(&input[1..], limit / 128)?;",
+          "replace": "    if limit < 128 { return Err(Issue::Truncated); }\n    let (high, rest) = take(&input[1..], limit / 128)?;"
         }
       ],
       "expect": [
@@ -217,8 +217,8 @@
       "mutate": [
         {
           "file": "rust/crates/value/src/varint.rs",
-          "find": "else { -1 - half }",
-          "replace": "else { -half }"
+          "find": "let half = (code / 2) as i64;\n    if code % 2 == 0 { half } else { -1 - half }",
+          "replace": "let half = (code / 2) as i64;\n    if code % 2 == 0 { half } else { -half }"
         }
       ],
       "expect": [
@@ -234,8 +234,8 @@
       "mutate": [
         {
           "file": "rust/crates/value/src/varint.rs",
-          "find": "if code % 2 == 0 { half }",
-          "replace": "if true { half }"
+          "find": "let half = (code / 2) as i64;\n    if code % 2 == 0 { half }",
+          "replace": "let half = (code / 2) as i64;\n    if true { half }"
         }
       ],
       "expect": [

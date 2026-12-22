@@ -31,7 +31,9 @@ theorem epoch_key_lease_expires_after_forget
         (env.monotonicReading keeper now) (lease.microseconds + 1) :=
       ⟨(shared.aRate keeper _ _ requestRead useRead requestBeforeUse).1, live⟩
     have measured := Serve.Lease.stale_service_bounded
-      (shared.clockRate keeper) requestRead useRead permitted requestBeforeUse
+      (Serve.Lease.toServingRate params.rateErrorPpm (env.clockRead keeper) (env.monotonicReading keeper)
+        fun start finish first last ordered => (shared.aRate keeper start finish first last ordered).2)
+      requestRead useRead permitted requestBeforeUse
     exact Nat.not_lt_of_ge (Nat.le_trans elapsed span) measured
   rw [requestSample, useSample] at localElapsed
   have nanos := floorMicros_elapsed_lower_bound localElapsed

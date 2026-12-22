@@ -27,6 +27,7 @@ impl<S> FencedTail<S> {
 
 } // verus!
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<S> FencedTail<S> {
     /// Nothing walked yet, below a segment whose first position is `top`.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>

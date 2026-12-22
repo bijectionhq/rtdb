@@ -2,22 +2,24 @@
   {
     "name": "left_join_extends_left",
     "file": "rust/crates/plan/src/join_push.rs",
-    "find": "pub fn null_extends(preserved: Preserved, left: bool) -> bool {\n    match preserved {\n        Preserved::Neither => false,\n        Preserved::Left => !left,",
-    "replace": "pub fn null_extends(preserved: Preserved, left: bool) -> bool {\n    match preserved {\n        Preserved::Neither => false,\n        Preserved::Left => left,",
-    "theorem": "link_null_extends"
+    "find": "pub open spec fn null_extended(preserved: Preserved, left: bool) -> bool {\n    match preserved {\n        Preserved::Neither => false,\n        Preserved::Left => !left,",
+    "replace": "pub open spec fn null_extended(preserved: Preserved, left: bool) -> bool {\n    match preserved {\n        Preserved::Neither => false,\n        Preserved::Left => left,",
+    "theorem": "link_null_extends",
+    "also_fails": ["link_pushes_into"]
   },
   {
     "name": "full_join_extends_nothing",
     "file": "rust/crates/plan/src/join_push.rs",
-    "find": "        Preserved::Right => left,\n        Preserved::Both => true,\n    }\n}\n\n/// Whether a selection",
-    "replace": "        Preserved::Right => left,\n        Preserved::Both => false,\n    }\n}\n\n/// Whether a selection",
-    "theorem": "link_null_extends"
+    "find": "        Preserved::Right => left,\n        Preserved::Both => true,\n    }\n}\n\n}",
+    "replace": "        Preserved::Right => left,\n        Preserved::Both => false,\n    }\n}\n\n}",
+    "theorem": "link_null_extends",
+    "also_fails": ["link_pushes_into"]
   },
   {
     "name": "pushes_onto_the_extended_side",
     "file": "rust/crates/plan/src/join_push.rs",
-    "find": "    !null_extends(preserved, left)\n}",
-    "replace": "    null_extends(preserved, left)\n}",
+    "find": "    ensures out == !null_extended(preserved, left),",
+    "replace": "    ensures out == null_extended(preserved, left),",
     "theorem": "link_pushes_into"
   },
   {

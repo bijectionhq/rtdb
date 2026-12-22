@@ -86,9 +86,10 @@ theorem later_than : ∀ (h : List (Database.Slot V)) (t : Int) (n : Nat), Stamp
       rw [ite_eq_left batch] at member
       rcases List.mem_cons.mp member with same | later
       · subst same
-        omega
-      · have := later_than rest (frameTime f) (n + 1) after (positioned_tail placed) g later
-        omega
+        rw [here]
+        exact ⟨strict, Nat.lt_succ_self n⟩
+      · have h := later_than rest (frameTime f) (n + 1) after (positioned_tail placed) g later
+        exact ⟨Int.lt_trans strict h.1, Nat.lt_trans (Nat.lt_succ_self n) h.2⟩
     · simp only [Stamped] at stamped
       rw [ite_eq_right batch] at stamped
       simp only [batchFrames] at member
@@ -112,8 +113,9 @@ theorem monotone : ∀ (h : List (Database.Slot V)) (previous : Option Int) (n :
       rw [ite_eq_left batch]
       refine List.pairwise_cons.mpr ⟨fun g member => ?_,
         monotone rest (some (frameTime f)) (n + 1) after (positioned_tail placed)⟩
-      have := later_than rest (frameTime f) (n + 1) after (positioned_tail placed) g member
-      omega
+      have h := later_than rest (frameTime f) (n + 1) after (positioned_tail placed) g member
+      rw [here]
+      exact ⟨h.1, h.2⟩
     · simp only [Stamped] at stamped
       rw [ite_eq_right batch] at stamped
       simp only [batchFrames]
@@ -152,7 +154,6 @@ theorem stamps (iidOf : Iid → Nat) (table : TableRef) (f : Framed V) :
     try dsimp only
     intro e member
     obtain ⟨_op, _, made⟩ := List.mem_filterMap.mp member
-    dsimp only at made
     split at made
     · split at made
       · cases made

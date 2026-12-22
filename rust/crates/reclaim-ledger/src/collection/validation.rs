@@ -101,22 +101,31 @@ pub(super) proof fn same_members(a: Seq<RegisteredRoot>, b: Seq<RegisteredRoot>)
         assert(a[n] == b[m]);
         let x = a.drop_last();
         let y = b.drop_last();
+        assert(x.len() == n && y.len() == m);
         assert forall|r: RegisteredRoot| #[trigger] x.contains(r) == #[trigger] y.contains(r) by {
             if x.contains(r) {
-                let k = choose|k: int| 0 <= k < x.len() && x[k] == r;
-                assert(a[k] == r);
-                assert(a.contains(r) && b.contains(r));
+                let k = x.index_of(r);
+                assert(0 <= k < n && x[k] == r);
+                assert(0 <= k < a.len() && a[k] == r);
+                assert(a.contains(r));
+                assert(b.contains(r));
                 compared(a[k], a[n]);
-                let l = choose|l: int| 0 <= l < b.len() && b[l] == r;
+                let l = b.index_of(r);
+                assert(0 <= l < b.len() && b[l] == r);
                 assert(l < m && y[l] == r);
+                assert(y.contains(r));
             }
             if y.contains(r) {
-                let k = choose|k: int| 0 <= k < y.len() && y[k] == r;
-                assert(b[k] == r);
-                assert(b.contains(r) && a.contains(r));
+                let k = y.index_of(r);
+                assert(0 <= k < m && y[k] == r);
+                assert(0 <= k < b.len() && b[k] == r);
+                assert(b.contains(r));
+                assert(a.contains(r));
                 compared(b[k], b[m]);
-                let l = choose|l: int| 0 <= l < a.len() && a[l] == r;
+                let l = a.index_of(r);
+                assert(0 <= l < a.len() && a[l] == r);
                 assert(l < n && x[l] == r);
+                assert(x.contains(r));
             }
         }
         same_members(x, y);

@@ -322,7 +322,7 @@ theorem contract_of_run {t : Execution W R X} (native : Native H d0 t) (hash : C
     (acked : Committed (t.state e) S r.acked) (ends : ∀ h, route.held = some h → E = h) :
     _root_.Logkeeper.SuccessorCut.RtdbContract r route.held route.entry :=
   ⟨SuccessorCut.onlySeal route, fun h held =>
-    Nat.le_of_le_of_eq (seal_keeps_admitted native hash inside won acked) (ends h held)⟩
+    Nat.le_trans (seal_keeps_admitted native hash inside won acked) (Nat.le_of_eq (ends h held))⟩
 
 #print axioms replaced_of_built
 #print axioms writer_replacement

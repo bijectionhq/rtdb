@@ -45,10 +45,10 @@ pub(super) open spec fn covers(clip: Clip, at: int) -> bool { clip.first <= at <
 pub(super) open spec fn block_of(at: int) -> int { at / 128 }
 
 /// Where the part of block `index` in `first..` starts.
-pub(super) open spec fn clip_first(index: int, first: int) -> int { if index * 128 < first { first } else { index * 128 } }
+pub open spec fn clip_first(index: int, first: int) -> int { if index * 128 < first { first } else { index * 128 } }
 
 /// Where the part of block `index` in `..past` ends.
-pub(super) open spec fn clip_past(index: int, past: int) -> int { if index * 128 + 128 < past { index * 128 + 128 } else { past } }
+pub open spec fn clip_past(index: int, past: int) -> int { if index * 128 + 128 < past { index * 128 + 128 } else { past } }
 
 /// The part of block `index` in `first..past`, of a section of `len` entries.
 pub(super) open spec fn clipped(clip: Clip, index: int, first: int, past: int, len: int) -> bool {
@@ -77,6 +77,146 @@ pub(super) open spec fn ordered<T>(deltas: Seq<(u64, T)>) -> bool {
 pub(super) open spec fn cuts<T>(deltas: Seq<(u64, T)>, prefix: (u64, usize)) -> bool {
     0 < prefix.1 <= deltas.len() && deltas[prefix.1 - 1].0 == prefix.0
         && forall|i: int| 0 <= i < deltas.len() ==> ((#[trigger] deltas[i]).0 <= prefix.0) == (i < prefix.1)
+}
+
+#[verifier::opaque]
+spec fn all_cuts<T>(deltas: Seq<(u64, T)>, out: Seq<(u64, usize)>, taken: usize) -> bool {
+    forall|k: int| 0 <= k < out.len() ==> cuts(deltas, #[trigger] out[k]) && out[k].1 <= taken
+}
+
+#[verifier::opaque]
+spec fn strict_inc(out: Seq<(u64, usize)>) -> bool {
+    forall|j: int, k: int| 0 <= j < k < out.len() ==> (#[trigger] out[j]).0 < (#[trigger] out[k]).0
+}
+
+#[verifier::opaque]
+spec fn same_run<T>(deltas: Seq<(u64, T)>, out: Seq<(u64, usize)>) -> bool {
+    &&& out.len() > 0 ==> forall|i: int| 0 <= i < out[0].1 ==> (#[trigger] deltas[i]).0 == out[0].0
+    &&& forall|k: int, i: int| 0 < k < out.len() && out[k - 1].1 <= i < out[k].1
+        ==> (#[trigger] deltas[i]).0 == (#[trigger] out[k]).0
+}
+
+#[verifier::opaque]
+spec fn prefixes_inv<T>(deltas: Seq<(u64, T)>, out: Seq<(u64, usize)>, taken: usize) -> bool {
+    &&& ordered(deltas)
+    &&& taken <= deltas.len()
+    &&& all_cuts(deltas, out, taken)
+    &&& strict_inc(out)
+    &&& out.len() == 0 ==> forall|i: int| 0 <= i < taken ==> (#[trigger] deltas[i]).0 == deltas[0].0
+    &&& out.len() > 0 ==> forall|i: int| out[out.len() - 1].1 <= i < taken
+        ==> (#[trigger] deltas[i]).0 == deltas[taken - 1].0
+    &&& taken == deltas.len() && taken > 0 ==> out.len() > 0 && out[out.len() - 1].1 == taken
+    &&& 0 < taken < deltas.len() && (out.len() == 0 || out[out.len() - 1].1 < taken)
+        ==> deltas[taken as int].0 == deltas[taken - 1].0
+    &&& same_run(deltas, out)
+}
+
+proof fn prefixes_init<T>(deltas: Seq<(u64, T)>)
+    requires ordered(deltas),
+    ensures prefixes_inv(deltas, Seq::empty(), 0),
+{
+    reveal(all_cuts);
+    reveal(strict_inc);
+    reveal(same_run);
+    reveal(prefixes_inv);
+}
+
+proof fn prefixes_step_push<T>(deltas: Seq<(u64, T)>, prev: Seq<(u64, usize)>, taken: usize, at: u64)
+    requires
+        0 < taken <= deltas.len(),
+        prefixes_inv(deltas, prev, (taken - 1) as usize),
+        deltas[taken - 1].0 == at,
+        taken == deltas.len() || deltas[taken as int].0 != at,
+    ensures
+        prefixes_inv(deltas, prev.push((at, taken)), taken),
+{
+    reveal(prefixes_inv);
+    let out = prev.push((at, taken));
+    assert(all_cuts(deltas, out, taken)) by {
+        reveal(all_cuts);
+        assert forall|i: int| 0 <= i < deltas.len() implies ((#[trigger] deltas[i]).0 <= at) == (i < taken) by {
+            if i < taken {
+                assert(deltas[i].0 <= deltas[taken - 1].0);
+            } else {
+                assert(deltas[taken - 1].0 <= deltas[taken as int].0);
+                assert(deltas[taken as int].0 <= deltas[i].0);
+            }
+        }
+        assert(cuts(deltas, (at, taken)));
+        assert forall|k: int| 0 <= k < out.len() implies cuts(deltas, #[trigger] out[k]) && out[k].1 <= taken by {
+            if k < prev.len() { assert(out[k] == prev[k]); }
+        }
+    }
+    assert(strict_inc(out)) by {
+        reveal(strict_inc);
+        reveal(all_cuts);
+        assert forall|j: int, k: int| 0 <= j < k < out.len() implies (#[trigger] out[j]).0 < (#[trigger] out[k]).0 by {
+            if k < prev.len() {
+                assert(out[j] == prev[j] && out[k] == prev[k]);
+            } else {
+                assert(out[j] == prev[j]);
+                assert(cuts(deltas, prev[j]));
+                assert(prev[j].1 <= taken - 1);
+                assert(deltas[taken - 1].0 > prev[j].0);
+            }
+        }
+    }
+    assert(same_run(deltas, out)) by {
+        reveal(same_run);
+        if prev.len() == 0 {
+            assert forall|i: int| 0 <= i < out[0].1 implies (#[trigger] deltas[i]).0 == out[0].0 by {
+                if i < taken - 1 {
+                    assert(deltas[i].0 == deltas[0].0);
+                    assert(deltas[taken - 1].0 == deltas[taken - 2].0);
+                    assert(deltas[taken - 2].0 == deltas[0].0);
+                }
+            }
+        } else {
+            assert(out[0] == prev[0]);
+            assert forall|i: int| 0 <= i < out[0].1 implies (#[trigger] deltas[i]).0 == out[0].0 by {}
+            assert forall|k: int, i: int| 0 < k < out.len() && out[k - 1].1 <= i < out[k].1
+                implies (#[trigger] deltas[i]).0 == (#[trigger] out[k]).0 by {
+                if k < prev.len() {
+                    assert(out[k] == prev[k] && out[k - 1] == prev[k - 1]);
+                } else {
+                    assert(out[k - 1] == prev[prev.len() - 1]);
+                    if i < taken - 1 {
+                        assert(deltas[i].0 == deltas[taken - 2].0);
+                        assert(deltas[taken - 1].0 == deltas[taken - 2].0);
+                    }
+                }
+            }
+        }
+    }
+}
+
+proof fn prefixes_step_skip<T>(deltas: Seq<(u64, T)>, prev: Seq<(u64, usize)>, taken: usize, at: u64)
+    requires
+        0 < taken < deltas.len(),
+        prefixes_inv(deltas, prev, (taken - 1) as usize),
+        deltas[taken - 1].0 == at,
+        deltas[taken as int].0 == at,
+    ensures
+        prefixes_inv(deltas, prev, taken),
+{
+    reveal(prefixes_inv);
+    assert(all_cuts(deltas, prev, taken)) by { reveal(all_cuts); }
+    if prev.len() == 0 {
+        assert forall|i: int| 0 <= i < taken implies (#[trigger] deltas[i]).0 == deltas[0].0 by {
+            if i == taken - 1 && taken > 1 {
+                assert(deltas[taken - 1].0 == deltas[taken - 2].0);
+                assert(deltas[taken - 2].0 == deltas[0].0);
+            }
+        }
+    } else {
+        assert forall|i: int| prev[prev.len() - 1].1 <= i < taken
+            implies (#[trigger] deltas[i]).0 == deltas[taken - 1].0 by {
+            if i < taken - 1 {
+                assert(deltas[i].0 == deltas[taken - 2].0);
+                assert(deltas[taken - 1].0 == deltas[taken - 2].0);
+            }
+        }
+    }
 }
 
 /// How long a slice is shown inside a window at the instant `now`.
@@ -132,9 +272,10 @@ pub(super) fn live_width(from: i64, to: i64, window_from: i64, window_to: i64, n
     if now < expiry && low < high { high as i128 - low as i128 } else { 0 }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Reach {
     /// The bounds of no entry.
-    pub fn nothing() -> Self {
+    pub(super) fn nothing() -> Self {
         Self { first_at: u64::MAX, last_at: 0, first_system: i64::MAX, from: i64::MAX, to: i64::MIN, last_expiry: i64::MIN }
     }
 
@@ -146,7 +287,7 @@ impl Reach {
             forall|system: i64, from: i64, to: i64, expiry: i64|
                 #[trigger] out.holds_slice(system, from, to, expiry) == self.holds_slice(system, from, to, expiry),
     ))]
-    pub fn with(self, at: u64) -> Self {
+    pub(super) fn with(self, at: u64) -> Self {
         Self {
             first_at: if at < self.first_at { at } else { self.first_at },
             last_at: if self.last_at < at { at } else { self.last_at },
@@ -161,7 +302,7 @@ impl Reach {
             forall|at: u64| #[trigger] out.holds(at) == self.holds(at),
             forall|s: i64, f: i64, t: i64, e: i64| self.holds_slice(s, f, t, e) ==> #[trigger] out.holds_slice(s, f, t, e),
     ))]
-    pub fn with_slice(self, system: i64, from: i64, to: i64, expiry: i64) -> Self {
+    pub(super) fn with_slice(self, system: i64, from: i64, to: i64, expiry: i64) -> Self {
         Self {
             first_system: if system < self.first_system { system } else { self.first_system },
             from: if from < self.from { from } else { self.from },
@@ -186,27 +327,35 @@ impl Reach {
 pub(super) fn prefixes<T>(deltas: &[(u64, T)]) -> Vec<(u64, usize)> {
     let mut out: Vec<(u64, usize)> = Vec::new();
     let mut taken = 0;
+    #[cfg(verus_keep_ghost)]
+    proof! { prefixes_init(deltas@); }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            ordered(deltas@),
             taken <= deltas@.len(),
-            forall|k: int| 0 <= k < out@.len() ==> cuts(deltas@, #[trigger] out@[k]) && out@[k].1 <= taken,
-            forall|j: int, k: int| 0 <= j < k < out@.len() ==> (#[trigger] out@[j]).0 < (#[trigger] out@[k]).0,
-            out@.len() == 0 ==> forall|i: int| 0 <= i < taken ==> (#[trigger] deltas@[i]).0 == deltas@[0].0,
-            out@.len() > 0 ==> forall|i: int| out@[out@.len() - 1].1 <= i < taken
-                ==> (#[trigger] deltas@[i]).0 == deltas@[taken - 1].0,
-            taken == deltas@.len() && taken > 0 ==> out@.len() > 0 && out@[out@.len() - 1].1 == taken,
-            0 < taken < deltas@.len() && (out@.len() == 0 || out@[out@.len() - 1].1 < taken)
-                ==> deltas@[taken as int].0 == deltas@[taken - 1].0,
-            out@.len() > 0 ==> forall|i: int| 0 <= i < out@[0].1 ==> (#[trigger] deltas@[i]).0 == out@[0].0,
-            forall|k: int, i: int| 0 < k < out@.len() && out@[k - 1].1 <= i < out@[k].1
-                ==> (#[trigger] deltas@[i]).0 == (#[trigger] out@[k]).0,
+            prefixes_inv(deltas@, out@, taken),
         decreases deltas@.len() - taken,
     ))]
     while taken < deltas.len() {
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost prev = out@; }
         let at = deltas[taken].0;
         taken += 1;
         if taken == deltas.len() || deltas[taken].0 != at { out.push((at, taken)); }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            if out@.len() > prev.len() && (taken == deltas.len() || deltas[taken as int].0 != at) {
+                prefixes_step_push(deltas@, prev, taken, at);
+            } else if out@.len() == prev.len() && taken < deltas.len() && deltas[taken as int].0 == at {
+                prefixes_step_skip(deltas@, prev, taken, at);
+            }
+        }
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        reveal(prefixes_inv);
+        reveal(all_cuts);
+        reveal(strict_inc);
+        reveal(same_run);
     }
     out
 }

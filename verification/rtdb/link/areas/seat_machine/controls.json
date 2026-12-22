@@ -16,22 +16,22 @@
   {
     "name": "seat_take_keeps_serving",
     "file": "rust/crates/writer/src/pipeline/seat/phase.rs",
-    "find": "            Some(e) => (marks, None, Set::new(|x: u64| x == e || held.contains(x))),",
-    "replace": "            Some(e) => (marks, Some(e), Set::new(|x: u64| x == e || held.contains(x))),",
+    "find": "            Some(e) => (marks, None, ISet::new(|x: u64| x == e || held.contains(x))),",
+    "replace": "            Some(e) => (marks, Some(e), ISet::new(|x: u64| x == e || held.contains(x))),",
     "theorem": "link_seat_step"
   },
   {
     "name": "seat_reoccupy_keeps_token",
     "file": "rust/crates/writer/src/pipeline/seat/phase.rs",
-    "find": "(marks, if fits && serving is None { Some(e) } else { serving }, Set::new(|x: u64| x != e && held.contains(x)))",
+    "find": "(marks, if fits && serving is None { Some(e) } else { serving }, ISet::new(|x: u64| x != e && held.contains(x)))",
     "replace": "(marks, if fits && serving is None { Some(e) } else { serving }, held)",
     "theorem": "link_seat_step"
   },
   {
     "name": "seat_occupy_over_serving",
     "file": "rust/crates/writer/src/pipeline/seat/phase.rs",
-    "find": "        SeatEvent::Occupy(e) => if serving is None && marks.admits(e) {",
-    "replace": "        SeatEvent::Occupy(e) => if marks.admits(e) {",
+    "find": "        SeatEvent::Occupy(e) => if serving is None && epoch_admits(marks, e) {",
+    "replace": "        SeatEvent::Occupy(e) => if epoch_admits(marks, e) {",
     "theorem": "link_seat_step"
   },
   {

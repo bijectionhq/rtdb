@@ -103,11 +103,11 @@ theorem roll24 : Step H d0 (r24 c) (r25 c) :=
 
 theorem roll26 : Step H d0 (r26 c third) (r27 c third) :=
   Step.accept _ 1 2 1 3 ((r26 c third).log 2 3) rolled rfl (by decide) rfl ⟨rfl, rfl⟩ rfl rfl
-    (by decide) rfl
+    (Nat.le_of_ble_eq_true rfl) rfl
 
 theorem roll27 : Step H d0 (r27 c third) (r28 c third) :=
   Step.accept _ 2 2 1 3 ((r27 c third).log 2 3) rolled rfl (by decide) rfl ⟨rfl, rfl⟩ rfl rfl
-    (by decide) rfl
+    (Nat.le_of_ble_eq_true rfl) rfl
 
 theorem roll28 : Step H d0 (r28 c third) (r29 c third) :=
   Step.commit _ 2 3 votes rolled 24 rfl rfl majority
@@ -178,11 +178,11 @@ theorem moves : ∀ n, Moves hash [] c.home id (states c third n) (acts c third 
   | 3 => Moves.keep _ _ step3 (quiet rfl rfl)
   | 4 => Moves.keep _ _ step4 (quiet rfl rfl)
   | 5 => Moves.claim _ c.writer Writer.Guard.none 0 k6 1 (served5 c).step rfl rfl (fun h => by cases h)
-  | 6 => Moves.append _ c.writer 0 c.first.stored.digest 1 genesis1 5 c.first rfl rfl rfl (by decide) rfl
+  | 6 => Moves.append _ c.writer 0 c.first.stored.digest 1 genesis1 5 c.first rfl rfl rfl (Nat.le_of_ble_eq_true rfl) rfl
   | 7 => Moves.keep _ _ (step7 c) (quiet rfl rfl)
   | 8 => Moves.keep _ _ (step8 c) (quiet rfl rfl)
   | 9 => Moves.keep _ _ (step9 c) (quiet rfl rfl)
-  | 10 => Moves.append _ c.writer 0 c.second.stored.digest 1 genesis1 5 c.second rfl rfl rfl (by decide) rfl
+  | 10 => Moves.append _ c.writer 0 c.second.stored.digest 1 genesis1 5 c.second rfl rfl rfl (Nat.le_of_ble_eq_true rfl) rfl
   | 11 => Moves.keep _ _ (step11 c) (quiet rfl rfl)
   | 12 => Moves.keep _ _ (step12 c) (quiet rfl rfl)
   | 13 => Moves.keep _ _ (step13 c) (quiet rfl rfl)
@@ -197,7 +197,7 @@ theorem moves : ∀ n, Moves hash [] c.home id (states c third n) (acts c third 
   | 22 => Moves.keep _ _ (roll22 c) (quiet rfl rfl)
   | 23 => Moves.keep _ _ (roll23 c) (quiet rfl rfl)
   | 24 => Moves.roll _ (r25 c) 1 2 genesis1 rolled (roll24 c) rfl rfl rfl rfl rfl rfl (fun h => by cases h)
-  | 25 => Moves.append _ c.writer 0 third.stored.digest 2 rolled 24 third rfl rfl rfl (by decide) rfl
+  | 25 => Moves.append _ c.writer 0 third.stored.digest 2 rolled 24 third rfl rfl rfl (Nat.le_of_ble_eq_true rfl) rfl
   | 26 => Moves.keep _ _ (roll26 c third) (quiet rfl rfl)
   | 27 => Moves.keep _ _ (roll27 c third) (quiet rfl rfl)
   | 28 => Moves.keep _ _ (roll28 c third) (quiet rfl rfl)

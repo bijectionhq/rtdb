@@ -71,10 +71,23 @@ def timeOf : AppendWitness.Time → WitnessTime
 
 theorem link_witness_time (before horizon : Option Int) (lower ceiling : Int) :
     witness_time before horizon lower ceiling = timeOf (AppendWitness.time before horizon lower ceiling) := by
-  cases before <;> cases horizon <;>
-    simp only [witness_time, witness_horizon, AppendWitness.time, AppendWitness.timeUnder,
-      AppendWitness.unwitnessed] <;>
-    (repeat' split) <;> first | rfl | (exfalso; omega)
+  cases before with
+  | none =>
+    cases horizon with
+    | none => rfl
+    | some h =>
+      simp only [witness_time, witness_horizon, AppendWitness.time, AppendWitness.timeUnder, AppendWitness.unwitnessed]
+      by_cases h1 : (-9223372036854775808 : Int) < lower ∧ ceiling < h <;> simp [h1, timeOf]
+  | some b =>
+    simp only [witness_time, AppendWitness.time]
+    by_cases hb : b ≤ ceiling
+    · simp [hb, timeOf]
+    · simp only [hb, ↓reduceIte]
+      cases horizon with
+      | none => rfl
+      | some h =>
+        simp only [witness_horizon, AppendWitness.timeUnder, AppendWitness.unwitnessed]
+        by_cases h1 : (-9223372036854775808 : Int) < lower ∧ ceiling < h <;> simp [h1, timeOf]
 
 #print axioms link_witness_time
 

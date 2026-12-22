@@ -497,7 +497,7 @@
         "rust/crates/adapter-server/src/verbs/directory.rs"
       ],
       "require": {
-        "a failed scope recheck removes its recovery coverage and returns only a refusal": "match\\s+backend\\.release_scope\\(database,\\s+scope\\)\\.await\\s+\\{\\s+Ok\\(release\\)\\s+=>\\s+Ok\\(UnaryAnswer::cleared\\(Cleared::unerasable\\(reply, NoErasable::Directory\\), release\\)\\),\\s+Err\\(reason\\)\\s+=>\\s+Ok\\(UnaryAnswer::refused\\(refused_scope\\(reply\\.database_id,\\s+verb,\\s+reason\\)\\)\\)"
+        "a failed scope recheck removes its recovery coverage and returns only a refusal": "fn\\s+refused_scope\\([^)]*\\)\\s*->\\s*proto::ServingScopeReply\\s*\\{\\s*proto::ServingScopeReply\\s*\\{\\s*database_id,\\s*recovery_coverage:\\s*None,\\s*class:\\s*None,\\s*birth:\\s*None,\\s*outcome:\\s*Some\\(proto::serving_scope_reply::Outcome::Refusal\\(proto::Refusal::for_verb\\(verb,\\s*reason,\\s*true\\)\\)\\),?\\s*\\}\\s*\\}[\\s\\S]*?match\\s+backend\\.release_scope\\(database,\\s+scope\\)\\.await\\s+\\{\\s+Ok\\(release\\)\\s+=>\\s+Ok\\(UnaryAnswer::cleared\\(Cleared::unerasable\\(reply, NoErasable::Directory\\), release\\)\\),\\s+Err\\(reason\\)\\s+=>\\s+Ok\\(UnaryAnswer::refused\\(refused_scope\\(reply\\.database_id,\\s+verb,\\s+reason\\)\\)\\)"
       }
     },
     {

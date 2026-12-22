@@ -54,9 +54,13 @@ pub(super) fn gathered<'a, T>(parts: &[&'a [T]]) -> Vec<&'a T> {
             decreases part@.len() - j,
         ))]
         while j < part.len() {
+            #[cfg(verus_keep_ghost)]
+            proof_decl! { let ghost before = out@; }
             out.push(&part[j]);
             #[cfg(verus_keep_ghost)]
             proof! {
+                assert(rows(out@) =~= rows(before).push(part@[j as int]));
+                assert(part@.take(j as int + 1) =~= part@.take(j as int).push(part@[j as int]));
                 assert(rows(out@) =~= joined(parts@.take(i as int)) + part@.take(j + 1));
             };
             j += 1;

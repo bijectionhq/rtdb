@@ -56,7 +56,7 @@ structure Head (C S R Meta : Type) where
   statistics : S
   rows : R
   catalog : C
-  meta : Meta
+  «meta» : Meta
 
 /-- A read floor `next` passes the floor `held` (`fold-persisted/src/history/retention/floor.rs` `floor_passes`).
 Floors are the signed microseconds of a `Timestamp`. -/
@@ -75,7 +75,7 @@ def withStatisticsOf (h : Head C S R Meta) (image : C) : Head C S R Meta :=
 def withCatalog (h : Head C S R Meta) (c : C) : Head C S R Meta :=
   { h with
     catalog := c
-    meta := if passes (parts.floor h.catalog) (parts.floor c) then parts.compact (parts.floor c) h.meta else h.meta }
+    «meta» := if passes (parts.floor h.catalog) (parts.floor c) then parts.compact (parts.floor c) h.«meta» else h.«meta» }
 
 /-- `HeadState::with_checkpoint_image`; `shared` is `Arc::ptr_eq` of the two table catalogs. -/
 def withCheckpointImage (h : Head C S R Meta) (image : C) (shared : Bool) (mark : P) : Head C S R Meta :=
@@ -105,10 +105,10 @@ theorem consistent_kept (lawful : parts.Lawful) (h : Head C S R Meta) (image : C
 /-- The metadata is the head's, compacted below the published floor only when it passes the floor of the catalog the
 head held just before the install. -/
 theorem meta_compacted (h : Head C S R Meta) (image : C) (shared : Bool) (mark : P) :
-    (withCheckpointImage parts h image shared mark).meta =
+    (withCheckpointImage parts h image shared mark).«meta» =
       let before := if shared then parts.floor h.catalog else parts.floor image
       let after := parts.floor (parts.publish image mark)
-      if before < after then parts.compact after h.meta else h.meta := by
+      if before < after then parts.compact after h.«meta» else h.«meta» := by
   cases shared <;> simp [withCheckpointImage, withCatalog, withStatisticsOf, passes]
 
 /-- The install changes nothing else: the installed head keeps the old rows and statistics (or takes the image's when
@@ -118,7 +118,7 @@ theorem only_marks_change (h : Head C S R Meta) (image : C) (shared : Bool) (mar
       { statistics := if shared then h.statistics else parts.statistics image
         rows := h.rows
         catalog := parts.publish image mark
-        meta := (withCheckpointImage parts h image shared mark).meta } := by
+        «meta» := (withCheckpointImage parts h image shared mark).«meta» } := by
   cases shared <;> simp [withCheckpointImage, withCatalog, withStatisticsOf]
 
 /-- Fault control: an install that never restatistics (always `if true`) leaves a head whose planner reads statistics
@@ -134,7 +134,7 @@ theorem stale_statistics_inconsistent (lawful : parts.Lawful) (h : Head C S R Me
 metadata stays as it was although the floor passed the head's previous catalog. -/
 theorem compaction_judged_on_the_image (h : Head C S R Meta) (image : C) (mark : P)
     (unraised : parts.floor (parts.publish image mark) = parts.floor image) :
-    (withCheckpointImage parts h image false mark).meta = h.meta := by
+    (withCheckpointImage parts h image false mark).«meta» = h.«meta» := by
   simp [withCheckpointImage, withCatalog, withStatisticsOf, passes, unraised]
 
 end RTDB.System.Compose.HeadImage

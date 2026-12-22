@@ -400,8 +400,8 @@ fn a_same_time_row_goes_only_without_a_part(
     cells: &[(i64, i64, i64)], system_from: i64, behind: bool, whole: bool, tally: Tally,
 ) -> (out: Fate)
     ensures
-        out is Left ==> out->Left_0 == Reason::Marked && behind
-            || out->Left_0 == Reason::Overwritten && !behind && !whole && forall|at: int| !part_left(cells@, system_from, at),
+        out matches Fate::Left(why) ==> (why == Reason::Marked && behind)
+            || (why == Reason::Overwritten && !behind && !whole && forall|at: int| !part_left(cells@, system_from, at)),
 {
     let mut seen = PartsSeen::none(system_from);
     let mut count: usize = 0;

@@ -607,7 +607,8 @@ theorem numeric_coarsens_key (adjacent : NumericAdjacent key num) :
 theorem zeros_sql_equal (refl : ∀ a, key a a = .eq) (a b : α) (same : num a = num b) :
     compared (sqlRelation key num) .eq (some (.finite a)) (some (.finite b)) = some true := by
   show some (key (num a) (num b) == .eq) = some true
-  exact congrArg (fun o => some (o == Ordering.eq)) (by rw [same]; exact refl (num b))
+  have h : key (num a) (num b) = .eq := by rw [same]; exact refl (num b)
+  exact congrArg (fun o => some (o == Ordering.eq)) h
 
 end Relations
 

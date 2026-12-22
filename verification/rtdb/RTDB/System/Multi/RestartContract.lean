@@ -165,7 +165,7 @@ theorem openCut
   have physical : retainedPages before object decode = some pages := by
     rw [retainedPages, present]; exact decoded
   let fetched : Opened store ref :=
-    ⟨got, publication.evidence, base, stored, loss, lookup, completed, Nat.le_of_eq mask,
+    ⟨got, stored, loss, lookup, completed.matched, Nat.le_of_eq mask,
       fun lt => False.elim ((Nat.ne_of_lt lt) mask), pages, media.trans physical,
       checked, valid, canonical⟩
   have samePages : pages = writePages ⟨m, Retained.project (events xs)⟩ :=

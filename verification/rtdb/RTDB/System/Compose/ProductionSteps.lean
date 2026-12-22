@@ -161,7 +161,7 @@ theorem quiet_step {backend : Backend Value} {d e : Deployed backend} {a : Step 
   intro node boot stopped db
   cases moved with
   | keeper _ _ => exact quiet node boot stopped db
-  | @seat _ node' _ _ live =>
+  | @seat node' _ _ live =>
     dsimp only at stopped ⊢
     obtain ⟨_, _, running⟩ := live
     by_cases same : node = node'
@@ -170,7 +170,7 @@ theorem quiet_step {backend : Backend Value} {d e : Deployed backend} {a : Step 
     · rw [update_elsewhere _ same]
       exact quiet node boot stopped db
   | cut _ _ => exact quiet node boot stopped db
-  | @writer _ _ node' _ _ _ _ _ _ _ =>
+  | @writer _ node' _ _ _ _ _ _ _ =>
     dsimp only at stopped ⊢
     rw [applyCommand_nodes] at stopped
     by_cases same : node = node'
@@ -180,14 +180,14 @@ theorem quiet_step {backend : Backend Value} {d e : Deployed backend} {a : Step 
       exact quiet node boot stopped db
   | ledger _ _ _ _ => exact quiet node boot stopped db
   | object _ _ => exact quiet node boot stopped db
-  | @crash _ node' _ _ _ =>
+  | @crash node' _ _ _ =>
     dsimp only at stopped ⊢
     by_cases same : node = node'
     · simp [same]
     · rw [update_elsewhere _ same] at stopped
       rw [update_elsewhere _ same]
       exact quiet node boot stopped db
-  | @restart _ node' _ _ =>
+  | @restart node' _ _ =>
     dsimp only at stopped ⊢
     by_cases same : node = node'
     · rw [same, update_at] at stopped

@@ -97,6 +97,7 @@ pub open spec fn reaching(now: Option<u64>, applied: Option<u64>) -> bool {
 
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl EventMask {
     /// The mask of a version of `op`. It leaves out only what an erase of the whole row covers, and a version keeps its
     /// payload only where no erase and no closed unit reaches it.

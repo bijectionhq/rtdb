@@ -534,6 +534,11 @@
           "file": "rust/crates/fold-persisted/src/live/coverage.rs",
           "function": "stays",
           "category": "invariant not satisfied at end of loop body"
+        },
+        {
+          "file": "rust/crates/fold-persisted/src/live/coverage.rs",
+          "function": "stays",
+          "category": "possible arithmetic underflow/overflow"
         }
       ]
     },
@@ -551,6 +556,16 @@
           "file": "verification/verus/root_cover/laws.rs",
           "function": "a_step_is_sound",
           "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/root_cover/laws.rs",
+          "function": "a_step_is_sound",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/root_cover/laws.rs",
+          "function": "a_step_is_sound",
+          "category": "precondition not satisfied"
         }
       ]
     },

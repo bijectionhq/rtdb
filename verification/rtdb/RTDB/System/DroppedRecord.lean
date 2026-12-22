@@ -156,6 +156,7 @@ def Accounts (t : Execution W R X) (index : Nat → Index) (base : Nat → Nat) 
     ∃ seen sr, seen ≤ n ∧ (t.state n).sealed S = some sr ∧
       ∀ q, base S ≤ q → q ≤ sr.E → (index seen).Accounted S q
 
+omit [DecidableEq E] in
 /-- **Nothing that is still needed goes with a segment.** The key of `S` went at event `n`. For every position
 that a quorum had admitted on `S`, at every later instant, a recovery has a live root that reaches it, and its
 frame is in a pack or was let go once nobody could ask for it. -/

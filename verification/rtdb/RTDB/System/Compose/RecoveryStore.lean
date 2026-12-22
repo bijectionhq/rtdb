@@ -51,7 +51,7 @@ def Reading.rootKey (r : Reading A D) (ref : RootRef Nat D) : ObjectKey :=
   Multi.HistoryReclamation.rootPlacement r.space ref.db ref.through ref.root
 
 /-- The recovery store an object store holds under a reading. -/
-def Reading.store (r : Reading A D) (objects : ObjectKey → Option ByteArray) : Store A D where
+def Reading.store (r : Reading A D) (objects : ObjectKey → Option ByteArray) : Multi.RecoveredImage.Store A D where
   digest := r.digest
   hash := r.hash
   noRoot := r.noRoot
@@ -63,7 +63,7 @@ def Reading.store (r : Reading A D) (objects : ObjectKey → Option ByteArray) :
   validPages := r.validPages
 
 /-- The recovery store of a deployment state. -/
-def State.recoveryStore {Value : Type} {backend : Backend Value} (r : Reading A D) (s : State backend) : Store A D :=
+def State.recoveryStore {Value : Type} {backend : Backend Value} (r : Reading A D) (s : State backend) : Multi.RecoveredImage.Store A D :=
   r.store s.store.objects
 
 /-- The root a reference reads is the decoding of the bytes at its placement. -/

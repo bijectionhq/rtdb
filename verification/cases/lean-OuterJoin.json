@@ -13,7 +13,7 @@
       "order": 112,
       "name": "lean-outer-join-baseline",
       "expect": {
-        "axiom_reports": 5
+        "axiom_reports": 12
       }
     },
     {
@@ -21,7 +21,10 @@
       "name": "lean-outer-join-lose-null-extension",
       "expect": {
         "failed_theorems": [
-          "moving_nullable_side_where_can_create_a_row"
+          "left_join_keeps_every_left_row",
+          "moving_nullable_side_where_can_create_a_row",
+          "probe_output_is_match",
+          "unmatched_left_row_is_null_extended"
         ]
       },
       "mutations": [
@@ -37,14 +40,17 @@
       "name": "lean-outer-join-accept-unknown",
       "expect": {
         "failed_theorems": [
-          "an_unknown_predicate_does_not_accept"
+          "accepts_conjunction",
+          "an_unknown_predicate_does_not_accept",
+          "anti_keeps_unknown",
+          "preserved_side_group_filter"
         ]
       },
       "mutations": [
         {
           "file": "verification/rtdb/RTDB/Query/OuterJoin.lean",
-          "find": "| .yes => true",
-          "replace": "| .yes | .unknown => true"
+          "find": "abbrev accepts : Truth → Bool := RTDB.Query.Relational.admits",
+          "replace": "abbrev accepts : Truth → Bool := fun t => t != some false"
         }
       ]
     }

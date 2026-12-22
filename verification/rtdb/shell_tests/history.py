@@ -1123,7 +1123,8 @@ class HistoryShellTests(ShellCase):
              "ErasedSubjects { t_e: entry.t_e, version: position, tables, versions };",
              "ErasedSubjects { t_e: entry.t_e, version: position, tables: BTreeMap::new(), versions };"),
             ("predicate-erasure", "the entry captures admission time scope and configured bound",
-             "versions: owed.versions(),", "versions: &[],"),
+             "erase_by, erased: owed.erased(), versions: owed.versions(),",
+             "erase_by, erased: owed.erased(), versions: &[]," ),
             ("predicate-erasure", "the entry captures admission time scope and configured bound",
              "part_of: owed.part_of(), scope,", "part_of: owed.part_of(), scope: vec![database],"),
             ("placed-row-keys", "a placed delete never masks",
@@ -1440,7 +1441,7 @@ class HistoryShellTests(ShellCase):
         statistic = f"no consumer reads a text statistic from one partial by label ({law_ref})"
         holder = f"no consumer holds an OwnerPartial: partials are consumed only as a sum ({law_ref})"
         counts = f"no consumer reads a kept count's own or absorbed partial on its own, only the merged timeline or the sum over every owner ({law_ref})"
-        read_for = "        self.range.text_statistics(key, place, terms, access, limit)"
+        read_for = "        published_text_statistics_at_clock(head, head.snapshot().lineage_erasures(), key, place, terms, access,"
         for law, original, mutants in (
             (accessor, read_for,
              ("        let _own = head.meta.own_text_partial(key, place)?;\n" + read_for,

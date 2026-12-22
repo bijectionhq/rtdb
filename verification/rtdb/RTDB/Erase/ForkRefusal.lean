@@ -164,7 +164,7 @@ inductive Disposal : Registers → Registers → Prop where
 def ownerKnown (r : Registers) : Prop := r.birth = true ∨ r.kept = true
 
 /-- **The owner can be told at every point**, also after a crash between the two writes. -/
-theorem the_owner_stays_known {r s : Registers} (step : Disposal r s) (known : ownerKnown r) : ownerKnown s := by
+theorem the_owner_stays_known {r s : Registers} (step : Disposal r s) (_known : ownerKnown r) : ownerKnown s := by
   cases step with
   | record => exact .inr rfl
   | forget recorded => exact .inr recorded

@@ -179,6 +179,8 @@ fn joined(page: &Page<'_>, terms: &Vec<Filter>, want: bool, every: bool) -> Resu
                     one_is(terms@, kernels::row(*page, i), terms@.len(), want)
                 } by {
                     let row = kernels::row(*page, i);
+                    assert(acc.bits().len() == kernels::rows(*page));
+                    assert(acc.bits()[i] == !every);
                     if every {
                         if each_is(terms@, row, terms@.len(), want) { assert(each_is(terms@, row, at as nat, want)); }
                     } else {

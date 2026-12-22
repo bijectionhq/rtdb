@@ -3136,7 +3136,8 @@ theorem controls_lastTx (s : Retained.State A) (tail : Chunk V A)
       ih _ (fun x hx => controls x (List.mem_cons_of_mem _ hx))]
     cases c with
     | erase units command =>
-      exact congrArg Retained.State.lastTx (Multi.Record.erased_units (V := V) s v units command)
+      rw [Multi.Record.erased_units (V := V) s v units command]
+      rfl
     | _ => rfl
 
 /-- Serialized freshness makes the final keyed item decisive even with zero writes. -/

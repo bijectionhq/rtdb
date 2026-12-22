@@ -25,7 +25,8 @@
     "file": "rust/crates/lineage/src/lineage/chain.rs",
     "find": "-> bool { ancestors || (succeeds && !abroad) }\n\n/// The register of a database",
     "replace": "-> bool { ancestors || succeeds }\n\n/// The register of a database",
-    "theorem": "link_born_here"
+    "theorem": "link_born_here",
+    "also_fails": ["link_born_above"]
   },
   {
     "name": "takes_a_missing_record_for_a_founder",

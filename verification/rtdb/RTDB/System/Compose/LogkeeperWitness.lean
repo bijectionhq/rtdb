@@ -157,7 +157,7 @@ def fenceAt (s : Keeper V) (k S : Nat) : Keeper V :=
     fenced := fun k' T => if k' = k ∧ T = S then true else s.fenced k' T,
     now := s.now + 1 }
 
-def sealToAt (s : Keeper V) (S : Nat) (F : Nat → Bool) (E : Nat) (nx : Next (Database.Slot V))
+def sealToAt (s : Keeper V) (S : Nat) (F : Nat → Bool) (E : Nat) (nx : _root_.Logkeeper.Ideal.Next (Database.Slot V))
     (destination : Nat) : Keeper V :=
   { s with
     head := nx.toHead E, pool := nx.poolAfter s.pool destination, ver := s.ver + 1,
@@ -243,7 +243,7 @@ section Steps
 variable (c : Scene V) {H : ChainHash D (Database.Slot V)} {d0 : D}
 
 theorem step0 : Step H d0 (k0 (V := V)) k1 :=
-  Step.createKey _ 1 0 none rfl (List.not_mem_nil _)
+  Step.createKey _ 1 0 none rfl (by simp [k0, Sys.init])
 
 theorem step1 : Step H d0 (k1 (V := V)) k2 :=
   Step.genesis _ 1 genesis1 (fun _ => none) rfl (by decide)
@@ -266,16 +266,16 @@ theorem served5 : Serves H d0 (claimRequest c) (k5 (V := V)) k6 :=
     rfl rfl (fun h => by cases h) rfl
 
 theorem served6 : Serves H d0 (firstAppend c) (k6 (V := V)) (k7 c) :=
-  Serves.append c.home c.writer 1 0 c.first.stored.digest _ 1 genesis1 5 c.first rfl rfl rfl
-    (by decide) rfl rfl
+  Serves.append c.home c.writer 1 0 c.first.stored.digest (k6 (V := V)) 1 genesis1 5 c.first rfl rfl rfl
+    (show 0 + 1 ≤ 7 by decide) rfl rfl
 
 theorem step7 : Step H d0 (k7 c) (k8 c) :=
   Step.accept _ 1 1 1 1 ((k7 c).log 1 1) genesis1 rfl (by decide) rfl ⟨rfl, rfl⟩ rfl rfl
-    (by decide) rfl
+    (Nat.le_refl _) rfl
 
 theorem step8 : Step H d0 (k8 c) (k9 c) :=
   Step.accept _ 2 1 1 1 ((k8 c).log 1 1) genesis1 rfl (by decide) rfl ⟨rfl, rfl⟩ rfl rfl
-    (by decide) rfl
+    (Nat.le_refl _) rfl
 
 theorem step9 : Step H d0 (k9 c) (k10 c) :=
   Step.commit _ 1 1 votes genesis1 5 rfl rfl majority
@@ -285,23 +285,23 @@ theorem step9 : Step H d0 (k9 c) (k10 c) :=
     (Nat.le_refl _) (Nat.zero_le _)
 
 theorem served10 : Serves H d0 (secondAppend c) (k10 c) (k11 c) :=
-  Serves.append c.home c.writer 1 0 c.second.stored.digest _ 1 genesis1 5 c.second rfl rfl rfl
-    (by decide) rfl rfl
+  Serves.append c.home c.writer 1 0 c.second.stored.digest (k10 c) 1 genesis1 5 c.second rfl rfl rfl
+    (show 1 + 1 ≤ 7 by decide) rfl rfl
 
 theorem step11 : Step H d0 (k11 c) (k12 c) :=
   Step.accept _ 1 1 1 2 ((k11 c).log 1 2) genesis1 rfl (by decide) rfl ⟨rfl, rfl⟩ rfl rfl
-    (by decide) rfl
+    (Nat.le_refl _) rfl
 
 theorem step12 : Step H d0 (k12 c) (k13 c) :=
   Step.accept _ 2 1 1 2 ((k12 c).log 1 2) genesis1 rfl (by decide) rfl ⟨rfl, rfl⟩ rfl rfl
-    (by decide) rfl
+    (Nat.le_refl _) rfl
 
 theorem step13 : Step H d0 (k13 c) (k14 c) :=
   Step.commit _ 1 2 votes genesis1 5 rfl rfl majority
     (by
       intro k _ voted
       rcases of_decide_eq_true voted with rfl | rfl <;> exact Nat.le_refl _)
-    (by decide) (by decide)
+    (Nat.le_succ _) (Nat.le_succ _)
 
 theorem served14 : Serves H d0 (headRequest c) (k14 c) (k15 c) :=
   Serves.head c.home c.successor 0 0 0 _ 0 rfl
@@ -319,7 +319,7 @@ theorem step17 : Step H d0 (k17 c) (k18 c) :=
       rcases of_decide_eq_true voted with rfl | rfl <;> exact ⟨_, rfl, rfl, rfl, rfl⟩)
 
 theorem step18 : Step H d0 (k18 c) (k19 c) :=
-  Step.createKey _ 2 1 none rfl (by decide)
+  Step.createKey _ 2 1 none rfl (show 1 ∉ [0] by decide)
 
 theorem step19 : Step H d0 (k19 c) (k20 c) :=
   Step.genesis _ 2 genesis2 ((k19 c).log 1) rfl (by decide)
@@ -365,11 +365,11 @@ theorem checkpoint_verified24 : (checkpoint c H d0).Verified H d0 (k24 c) := by
 
 theorem step23 : Step H d0 (k23 c) (k24 c) :=
   Step.trim _ 1 1 (checkpoint c H d0) 2 genesis1 rfl (by decide) ⟨rfl, rfl⟩ (checkpoint_verified c)
-    (Nat.le_refl _) (Nat.le_refl _) (by decide)
+    (Nat.le_refl _) (Nat.le_refl _) (show 1 ≤ 3 by decide)
 
 theorem step24 : Step H d0 (k24 c) (k25 c) :=
   Step.trim _ 2 1 (checkpoint c H d0) 2 genesis1 rfl (by decide) ⟨rfl, rfl⟩ (checkpoint_verified24 c)
-    (Nat.le_refl _) (Nat.le_refl _) (by decide)
+    (Nat.le_refl _) (Nat.le_refl _) (show 1 ≤ 3 by decide)
 
 /-- The answered head round's state is reachable. -/
 theorem reach18 : Reachable H d0 (k18 c) :=
@@ -401,11 +401,11 @@ section Trace
 variable (c : Scene V)
 
 def sv0 : Svc V := { keeper := k0, floor := 0, heads := fun _ => none }
-def sv1 : Svc V := { sv0 with keeper := k1 }
-def sv2 : Svc V := { sv1 with keeper := k2 }
-def sv3 : Svc V := { sv2 with keeper := k3 }
-def sv4 : Svc V := { sv3 with keeper := k4 }
-def sv5 : Svc V := { sv4 with keeper := k5 }
+def sv1 : Svc V := { sv0 (V := V) with keeper := k1 }
+def sv2 : Svc V := { sv1 (V := V) with keeper := k2 }
+def sv3 : Svc V := { sv2 (V := V) with keeper := k3 }
+def sv4 : Svc V := { sv3 (V := V) with keeper := k4 }
+def sv5 : Svc V := { sv4 (V := V) with keeper := k5 }
 def sv6 : Svc V := (sv5 (V := V)).serving (claimRequest c) k6
 def sv7 : Svc V := (sv6 c).serving (firstAppend c) (k7 c)
 def sv8 : Svc V := { sv7 c with keeper := k8 c }
@@ -526,8 +526,8 @@ theorem head_covers :
   refine ⟨fun _ _ _ acked before =>
       t2i_fresh_read_covers_acks inj (reach18 (d0 := []) c) (rfl : (k18 c).ans 0 = some (2, 17))
         (rfl : (k18 c).inv 0 = some 14) acked before,
-    ⟨_, ⟨_, List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _)), rfl, rfl, rfl, rfl⟩, by decide⟩,
-    ⟨_, ⟨_, List.Mem.tail _ (List.Mem.head _), rfl, rfl, rfl, rfl⟩, by decide⟩, rfl, rfl⟩
+    ⟨_, ⟨_, List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _)), rfl, rfl, rfl, rfl⟩, show 9 < 14 by decide⟩,
+    ⟨_, ⟨_, List.Mem.tail _ (List.Mem.head _), rfl, rfl, rfl, rfl⟩, show 13 < 14 by decide⟩, rfl, rfl⟩
 
 /-- The head reply gives the successor register version 1, the proposal of `successorClaim`. -/
 theorem successor_learns_version : (k18 c).ver = 1 := rfl

@@ -208,6 +208,11 @@
       "expect": [
         {
           "file": "verification/verus/client_write/laws.rs",
+          "function": "a_typed_write_reaches_only_typed_storage",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/client_write/laws.rs",
           "function": "no_client_writes_the_engine_s_tables",
           "category": "assertion failed"
         }

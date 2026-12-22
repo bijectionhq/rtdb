@@ -36,6 +36,7 @@ theorem cutN_length {α : Type} (w : Nat) (pos : 0 < w) : ∀ (fuel : Nat) (xs :
     (xs.length + w - 1) / w ≤ fuel → (cutN w fuel xs).length = (xs.length + w - 1) / w
   | 0, xs, room => by
     simp only [cutN, List.length_nil]
+    have h0 : (xs.length + w - 1) / w = 0 := Nat.eq_zero_of_le_zero room
     omega
   | fuel + 1, [], _ => by
     simp only [cutN, List.length_nil]
@@ -141,7 +142,8 @@ theorem balanced_places {α : Type} (M : Nat) (xs : List α) (k : Nat) (inside :
       rcases Nat.eq_zero_or_pos b with zero | some
       · -- with `base = 0` every item is in the first part
         have split := Nat.div_add_mod xs.length (pageTotal xs.length M)
-        unfold base extra at hb he
+        unfold base at hb
+        unfold extra at he
         rw [hb, he, zero, Nat.mul_zero, Nat.zero_add] at split
         rw [zero, Nat.zero_add, Nat.mul_one] at front
         omega

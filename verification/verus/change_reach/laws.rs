@@ -51,6 +51,7 @@ fn a_put_is_found_by_its_unit_and_its_expiry<Table>(
 {
     let ghost named = sought@;
     let ghost all = units@;
+    let ghost exp = expires;
     let by_unit = prefixed(sought);
     let by_expiry = expiring_at(place, from, to);
     let under = family_entries(family);
@@ -60,7 +61,7 @@ fn a_put_is_found_by_its_unit_and_its_expiry<Table>(
             implies #[trigger] reaches(by_unit, units_spec(all[u].1@, key@)) by {
             assert(super::index_key::extends(units_spec(all[u].1@, key@), named));
         }
-        if let Some((_, at)) = expires {
+        if let Some((_, at)) = exp {
             let tail = super::big_endian::bytes(super::index_key::signed_spec(at)) + id@;
             assert(expires_spec(place@, at, id@) =~= ordered_spec(place@) + tail);
         }

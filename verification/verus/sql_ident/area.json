@@ -87,14 +87,14 @@
         {
           "file": "rust/crates/sql-ident/src/unquoted.rs",
           "find": "    while at < text.len() && text[at] != b'.' {",
-          "replace": "    while at < text.len() && text[at] != b',' {"
+          "replace": "    while at < text.len() {"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/sql-ident/src/unquoted.rs",
           "function": "part_end",
-          "category": "postcondition not satisfied"
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     },
@@ -125,6 +125,11 @@
         }
       ],
       "expect": [
+        {
+          "file": "rust/crates/sql-ident/src/unquoted.rs",
+          "function": "admits",
+          "category": "invariant not satisfied at end of loop body"
+        },
         {
           "file": "rust/crates/sql-ident/src/unquoted.rs",
           "function": "admits",
@@ -172,7 +177,7 @@
         {
           "file": "rust/crates/sql-ident/src/lexicon.rs",
           "find": "    while k < word.len() {\n        if upper_byte(word[k]) != spelling[k] {",
-          "replace": "    while k + 1 < word.len() {\n        if upper_byte(word[k]) != spelling[k] {"
+          "replace": "    while word.len() > 0 && k < word.len() - 1 {\n        if upper_byte(word[k]) != spelling[k] {"
         }
       ],
       "expect": [

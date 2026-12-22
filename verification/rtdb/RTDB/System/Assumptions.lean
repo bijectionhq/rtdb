@@ -166,12 +166,6 @@ namespace Assumptions
 
 variable {params : Params} {env : Environment}
 
-/-- X-5 read: a process's clock as the serving-lease laws take it. -/
-abbrev clockRate (assumptions : Assumptions params env) (process : env.Process) :
-    Serve.Lease.Rate params.rateErrorPpm :=
-  Serve.Lease.toServingRate params.rateErrorPpm (env.clockRead process) (env.monotonicReading process)
-    fun start finish first last ordered => (assumptions.aRate process start finish first last ordered).2
-
 theorem one_zone_loss_leaves_majority [DecidableEq env.Zone]
     (assumptions : Assumptions params env)
     {window : FaultWindow env.Keeper env.Zone} (governing : window ∈ env.faultWindows) (zone : env.Zone)

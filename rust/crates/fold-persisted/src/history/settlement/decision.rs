@@ -86,7 +86,7 @@ impl Settled {
 impl Held {
     /// Whether this still needs the highest cap or the birth edge.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.waits(cap, edge)))]
-    pub fn needs(self, cap: Option<u64>, edge: Option<u64>) -> bool {
+    pub fn waits_for(self, cap: Option<u64>, edge: Option<u64>) -> bool {
         let reached = match cap { Some(marker) => self.capped_at <= marker, None => false };
         reached || (edge.is_some() && self.inherited)
     }
@@ -136,14 +136,21 @@ pub fn decide(caps: &[u64], edge: Option<u64>, masked: bool, held: &[Held]) -> S
     if masked { return Settlement::Waiting; }
     let mut i: usize = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant i <= held@.len(), clear(held@, i as int, top, edge),
+        invariant
+            i <= held@.len(),
+            clear(held@, i as int, top, edge),
+            highest(top, caps@, caps@.len() as int),
+            top is Some || edge is Some,
         decreases held@.len() - i,
     ))]
     while i < held.len() {
         let next = held[i];
-        if next.needs(top, edge) {
+        if next.waits_for(top, edge) {
             #[cfg(verus_keep_ghost)]
-            proof! { assert(held@[i as int].waits(top, edge)); }
+            proof! {
+                assert(held@[i as int].waits(top, edge));
+                assert(!clear(held@, held@.len() as int, top, edge));
+            }
             return Settlement::Waiting;
         }
         i += 1;

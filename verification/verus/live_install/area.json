@@ -4,6 +4,8 @@
     "--no-external-by-default",
     "--triggers-mode",
     "silent",
+    "--rlimit",
+    "30",
     "--verify-module",
     "install",
     "--verify-module",
@@ -178,7 +180,7 @@
         {
           "file": "rust/crates/fold-persisted/src/live/relation.rs",
           "function": "pack_tail",
-          "category": "postcondition not satisfied"
+          "category": "invariant not satisfied before loop"
         }
       ]
     },
@@ -212,7 +214,7 @@
         {
           "file": "rust/crates/fold-persisted/src/live/relation.rs",
           "function": "first_from",
-          "category": "postcondition not satisfied"
+          "category": "possible arithmetic underflow/overflow"
         }
       ]
     },

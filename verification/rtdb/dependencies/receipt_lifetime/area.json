@@ -2318,8 +2318,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/transact/failed_guards.rs",
-          "find": "if n > usize::MAX as u64 { return None; }",
-          "replace": "if false { return None; }"
+          "find": "let next = n as usize;",
+          "replace": "let next = (n as u32) as usize;"
         }
       ],
       "expect": [
@@ -2332,6 +2332,11 @@
           "file": "rust/crates/tx/src/transact/failed_guards.rs",
           "function": "decode",
           "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/tx/src/transact/failed_guards.rs",
+          "function": "decode",
+          "category": "postcondition not satisfied"
         }
       ]
     },

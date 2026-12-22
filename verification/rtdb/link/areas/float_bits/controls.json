@@ -23,8 +23,8 @@
   {
     "name": "negative_value_kept_positive",
     "file": "rust/crates/value/src/float_bits.rs",
-    "find": "            -(significand_of(bits) * scale(place_of(bits)))",
-    "replace": "            significand_of(bits) * scale(place_of(bits))",
+    "find": "            -((significand_of(bits) * scale(place_of(bits))) as int)",
+    "replace": "            (significand_of(bits) * scale(place_of(bits))) as int",
     "theorem": "link_scaled_of"
   },
   {

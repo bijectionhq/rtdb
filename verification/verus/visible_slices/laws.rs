@@ -376,8 +376,11 @@ proof fn a_gathered_version_loses_none(
     requires holds_of(offered, held, settled, from, to), !spare(held, settled, offer), gathers(held, offer, next, now, from, to),
     ensures holds_of(|seen: Offer| seen == offer || offered(seen), next, now, from, to),
 {
-    assert(held.contains(offer) || !held.contains(offer));
-    assert(next.contains(offer) || spare(next, now, offer));
+    if held.contains(offer) {
+        assert(next.contains(offer) || spare(next, now, offer));
+    } else {
+        assert(next.contains(offer) || spare(next, now, offer));
+    }
     if next.contains(offer) {
         let i = choose|i: int| 0 <= i < next.len() && next[i] == offer;
         assert(next.len() > 0);

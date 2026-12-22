@@ -26,7 +26,7 @@ theorem link_reads_owned (owner serves covered : Bool) :
 theorem link_owes_none (stored sending : Nat) (unsettled : Bool) (head : Nat) :
     owes_none stored sending unsettled head ↔
       SuccessionTokens.owesNone stored sending unsettled head = true := by
-  cases unsettled <;> simp [owes_none, SuccessionTokens.owesNone, and_assoc]
+  cases unsettled <;> simp [owes_none, SuccessionTokens.owesNone]
 
 /-- The seat's production guard gives the premise of `checked_answer` that the writer applied its rows. -/
 theorem owned_settled {E : Type} {me stored sending : Nat} {unsettled : Bool}

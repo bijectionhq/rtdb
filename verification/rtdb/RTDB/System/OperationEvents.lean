@@ -1,3 +1,4 @@
+import Logkeeper.AppendCalls
 import Logkeeper.DropCalls
 import Logkeeper.FreshCalls
 import Logkeeper.SealCalls
@@ -275,11 +276,11 @@ theorem covered_act {named read left S : Nat} {p : Checkpoint D R} {lands : Nat 
   cases held : (t.state n).installed S with
   | some time =>
     have after := delete.erases n landed ⟨time, held⟩
-    exact act_of_landed (delete.event n landed) (congrArg Sys.sealed after)
+    exact act_of_landed (delete.event n landed) (by rw [after]; try rfl)
       (.erased S named read left p order admitted.shown admitted.name admitted.dead made ⟨time, held⟩ after)
   | none =>
     have after := delete.discards n landed held
-    exact act_of_landed (delete.event n landed) (congrArg Sys.sealed after)
+    exact act_of_landed (delete.event n landed) (by rw [after]; try rfl)
       (.discarded S named read left p order admitted.shown admitted.name admitted.dead made held after)
 
 /-- `made` of a `covered` event holds, once the events before its departure are known to follow their rules. -/
@@ -300,40 +301,40 @@ theorem Event.act {kind : Kind} (made : Event policy H d0 t c n kind) (silent : 
   | batch sent wrote => exact sent.act wrote
   | packet event still taken => exact act_of_move event still taken.moved
   | note event slot store after =>
-    refine act_of_move event (congrArg Sys.sealed after) ?_
+    refine act_of_move event (by rw [after]; try rfl) ?_
     rw [after]
     exact .keeper (.noted _ _ slot store)
   | count raised => exact raised.act
   | declare event fresh base after =>
-    refine act_of_move event (congrArg Sys.sealed after) ?_
+    refine act_of_move event (by rw [after]; try rfl) ?_
     rw [after]
     exact .log (.declared _ _ _ fresh base)
   | create event body member store absent after =>
-    refine act_of_move event (congrArg Sys.sealed after) ?_
+    refine act_of_move event (by rw [after]; try rfl) ?_
     rw [after]
     exact .keeper (.created _ _ _ body member store absent)
   | key event slot fresh after =>
-    refine act_of_move event (congrArg Sys.sealed after) ?_
+    refine act_of_move event (by rw [after]; try rfl) ?_
     rw [after]
     exact .log (.keyed _ _ _ slot fresh)
   | close departed put landed => exact put.act departed landed
   | wake event order head record after =>
-    exact act_of_landed event (congrArg Sys.sealed after)
+    exact act_of_landed event (by rw [after]; try rfl)
       (_root_.Logkeeper.SealCalls.woke order record.saw head record.reads record.ends record.follows record.key
         record.body record.segment record.base record.source after)
   | endParked event head after =>
-    refine act_of_move event (congrArg Sys.sealed after) ?_
+    refine act_of_move event (by rw [after]; try rfl) ?_
     rw [after]
     exact .log (.ended _ _ _ head)
   | movePool event head after =>
-    refine act_of_move event (congrArg Sys.sealed after) ?_
+    refine act_of_move event (by rw [after]; try rfl) ?_
     rw [after]
     exact .log (.moved _ _ _ _ head)
   | lose event order head body width enough gone others basis covers after =>
-    exact act_of_landed event (congrArg Sys.sealed after)
+    exact act_of_landed event (by rw [after]; try rfl)
       (.lost _ _ _ _ _ _ _ order head body width enough gone others basis covers after)
   | annex event head live after =>
-    refine act_of_move event (congrArg Sys.sealed after) ?_
+    refine act_of_move event (by rw [after]; try rfl) ?_
     rw [after]
     exact .log (.annexed _ _ head live)
   | covered admitted made delete landed => exact covered_act admitted made delete landed
@@ -341,12 +342,12 @@ theorem Event.act {kind : Kind} (made : Event policy H d0 t c n kind) (silent : 
     cases closed : (t.state n).sealed S with
     | some sr =>
       have after := erases ⟨sr, closed⟩
-      exact act_of_landed event (congrArg Sys.sealed after) (.finished S read left version order saw ⟨sr, closed⟩ after)
+      exact act_of_landed event (by rw [after]; try rfl) (.finished S read left version order saw ⟨sr, closed⟩ after)
     | none =>
       have after := discards closed
-      exact act_of_landed event (congrArg Sys.sealed after) (.closed S read left version order saw closed after)
+      exact act_of_landed event (by rw [after]; try rfl) (.closed S read left version order saw closed after)
   | sweep event order walk lost made after =>
-    exact act_of_landed event (congrArg Sys.sealed after) (.swept _ _ _ _ order walk lost made after)
+    exact act_of_landed event (by rw [after]; try rfl) (.swept _ _ _ _ order walk lost made after)
   | bytes released gave => exact released.act gave
 
 /-! ## A head write lands at most once -/

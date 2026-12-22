@@ -46,6 +46,7 @@ impl PartsSeen {
 
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl PartsSeen {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.tells(Seq::empty(), system_from), out.count() == 0))]
     pub(crate) fn none(system_from: i64) -> PartsSeen { PartsSeen { system_from, staying: 0 } }

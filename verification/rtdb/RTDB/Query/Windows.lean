@@ -196,6 +196,7 @@ theorem window_same (order : Order α) (key : α → κ) (value : List α → Na
     RTDB.Query.IndexBounds.sort_same order members
   exact Same.of_eq .bag (congrArg (overPartition value) sorted)
 
+omit [DecidableEq κ] in
 /-- A selection on the key of a partitioned answer keeps the partitions whose key it admits. -/
 private theorem select_partitions (key : α → κ) (p : κ → Truth) (answer : κ → List (α × γ))
     (carried : ∀ k, ∀ x ∈ answer k, key x.1 = k) :

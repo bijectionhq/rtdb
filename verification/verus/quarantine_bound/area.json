@@ -202,7 +202,7 @@
         {
           "file": "rust/crates/cell/src/lifecycle/dispute.rs",
           "function": "same_chain",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },

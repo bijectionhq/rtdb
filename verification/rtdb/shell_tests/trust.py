@@ -307,10 +307,10 @@ class TrustShellTests(ShellCase):
              "json(&mut h, census)?;\n                json(&mut h, audience)?;",
              ("json(&mut h, census)?;",)),
             ("the node cell heads receive the cell registers without a node fallback",
-             "let registers = DueStore::new(store.clone());",
+             "let registers = DueStore::on(rtdb_cell_records::registers::Registers::new(store.clone()), effects.entropy().clone());",
              ("let registers = DueStore::in_memory();",)),
             ("the follower cell heads receive the cell registers without a node fallback",
-             "let registers = DueStore::new(store.clone());",
+             "let registers = DueStore::on(rtdb_cell_records::registers::Registers::new(store.clone()), effects.entropy().clone());",
              ("let registers = DueStore::in_memory();",)),
             ("key-only tenant identity comes from the admitted capability",
              "capability.tenant_member_key().map(|key_digest| TenantMember::CapabilityKey {",
@@ -503,14 +503,16 @@ class TrustShellTests(ShellCase):
              "self.writes.tx_status_scoped(key, labels, receipt_namespace).await"),
             ("all writer routes project the same decision at the answer boundary",
              "}.map(Receipt::into_answer)", "}"),
-            ("the original birth directory projects the same held answer",
-             "OriginalReceipt::Recorded(receipt.into_answer())", "OriginalReceipt::Recorded(receipt)"),
             ("the fresh answer and an exact retry project a sources-retired refusal",
              "let receipt = receipt.into_answer();", "let receipt = receipt;"),
             ("the fresh answer and an exact retry project a sources-retired refusal",
              "reservation_guard: receipt.reservation_guard,", "reservation_guard: None,"),
         ):
             self.check_rejected_replacements("authz-firing-gate", law, original, (mutant,))
+        self.check_rejected_replacements(
+            "authz-firing-gate", "the original birth directory projects the same held answer",
+            "OriginalReceipt::Recorded(receipt.into_answer())", ("OriginalReceipt::Recorded(receipt)",), occurrences=2,
+        )
 
     def test_firing_gate_call_site_mutants(self):
         for law, original, mutant in (
@@ -1033,11 +1035,11 @@ class TrustShellTests(ShellCase):
              "released: self.released",
              "released: None"),
             ("encoding and batching preserve every successful unary release",
-             ".reduce(AnswerRelease::and)",
+             ".reduce(|(release, closure), (next, checked)| (release.and(next), closure.and(checked)))",
              ".next()"),
             ("a footprint directory answer spends its release without opening a writer",
-             "released_reply(answer, Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall))",
-             "Ok(answer.into_parts().0)"),
+             "            released_reply(answer, Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall))\n",
+             "            Ok(answer.into_parts().0)\n"),
             ("a footprint directory answer spends its release without opening a writer",
              "self.unary_directory(verb, request, None,",
              "self.unary_directory(verb, request, epoch,"),
@@ -1251,7 +1253,7 @@ class TrustShellTests(ShellCase):
             ('ingress requires the witness of every writer-port read',
              ' | data_paths::READ_GLOBAL_GENERATIONS', ''),
             ('a unary answer announces a cutoff within its custody and its release',
-             'Some(release) => window.bounded_by(release),', 'Some(_) => Some(window),'),
+             'custody.bounded_by(release)', 'Some(custody)'),
         ):
             self.check_rejected_replacements("authz-read-release", law, original, (mutant,))
 
@@ -1408,7 +1410,7 @@ class TrustShellTests(ShellCase):
             ("no frame of a batch enters its stream after the release lapses",
              "if !self.cutoff.is_live() {", "if false {"),
             ("no frame of a batch enters its stream after the release lapses",
-             "            self.frames.clear();\n", ""),
+             "            self.frames.clear();\n            return Some(Err(lapsed()));\n", "            return Some(Err(lapsed()));\n"),
             ("rows, cuts, floors and witness state are change feed answers",
              "Outcome::Page(_) | Outcome::WitnessInvalidated(_) | Outcome::Restored(_)",
              "Outcome::Page(_) | Outcome::Restored(_)"),

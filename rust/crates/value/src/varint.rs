@@ -378,6 +378,7 @@ pub fn append(out: &mut Vec<u8>, n: u64) {
     out.push(value as u8);
 }
 
+#[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out matches Ok((n, rest)) ==> parse(input@, limit) == Ok((n, rest@)) && n <= limit,

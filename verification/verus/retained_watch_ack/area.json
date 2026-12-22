@@ -567,6 +567,10 @@
         "category": "assertion failed"
       }, {
         "file": "verification/verus/retained_watch_ack/proof.rs",
+        "function": "installed_is_acknowledged",
+        "category": "assertion failed"
+      }, {
+        "file": "verification/verus/retained_watch_ack/proof.rs",
         "function": "drain_and_confirm",
         "category": "assertion failed"
       }, {
@@ -1426,8 +1430,8 @@
     "drop_canonical_bytes": {
       "mutate": [{
         "file": "rust/crates/tx/src/family/request/canonical.rs",
-        "find": "impl CanonicalRequest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire()))]",
-        "replace": "impl CanonicalRequest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@.len() == self.wire().len()))]"
+        "find": "impl RecordedRequest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire()))]",
+        "replace": "impl RecordedRequest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@.len() == self.wire().len()))]"
       }],
       "expect": [{
         "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
@@ -2032,7 +2036,7 @@
       "mutate": [{
         "file": "rust/crates/tx/src/model/receipt.rs",
         "find": "self.replayed = true;",
-        "replace": "self.replayed = true;\n        self.extension = None;"
+        "replace": "self.replayed = true;\n        self.decision = None;"
       }],
       "expect": [{
         "file": "rust/crates/tx/src/model/receipt.rs",
@@ -2116,7 +2120,7 @@
       "mutate": [{
         "file": "rust/crates/tx/src/model/receipt.rs",
         "find": "if let Some(error) = self.frameless_refusal() {",
-        "replace": "self.extension = None;\n        if let Some(error) = self.frameless_refusal() {"
+        "replace": "self.decision = None;\n        if let Some(error) = self.frameless_refusal() {"
       }],
       "expect": [{
         "file": "rust/crates/tx/src/model/receipt.rs",
@@ -3667,8 +3671,8 @@
       "mutate": [
         {
           "file": "verification/verus/retained_watch_ack/proof.rs",
-          "find": "let bound = #[verus_spec(with model)] bind_settled(cut, observed, frames, tail, settled, read);",
-          "replace": "let bound = #[verus_spec(with model)] bind_settled(cut, Lsn(0), frames, tail, settled, read);"
+          "find": "let bound = #[verus_spec(with model)] pipeline::bind_settled(cut, observed, frames, tail, settled, read);",
+          "replace": "let bound = #[verus_spec(with model)] pipeline::bind_settled(cut, Lsn(0), frames, tail, settled, read);"
         }
       ],
       "expect": [
@@ -3856,7 +3860,7 @@
     "packs_archived_unread": {"mutate": [{"file": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs", "find": "Some(first) => span.through.0 < first.0 || (!span.closed && span.through.0 - first.0 < PACK_RECORDS - 1),", "replace": "Some(_) => !span.closed,"}], "expect": [{"file": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs", "function": "archived", "category": "postcondition not satisfied"}]},
     "packs_archived_short_closed_segment": {"mutate": [{"file": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs", "find": "(!span.closed && span.through.0 - first.0 < PACK_RECORDS - 1),", "replace": "(span.through.0 - first.0 < PACK_RECORDS - 1),"}], "expect": [{"file": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs", "function": "archived", "category": "postcondition not satisfied"}]},
     "packs_archived_one_record_late": {"mutate": [{"file": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs", "find": "span.through.0 - first.0 < PACK_RECORDS - 1),", "replace": "span.through.0 - first.0 < PACK_RECORDS),"}], "expect": [{"file": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs", "function": "archived", "category": "postcondition not satisfied"}]},
-    "packs_rolled_missing_segment": {"mutate": [{"file": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs", "find": "if kept.len() != fenced.len() { return None; }", "replace": "if kept.len() < fenced.len() { return None; }"}], "expect": [{"file": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs", "function": "kept", "category": "postcondition not satisfied"}]},
+    "packs_rolled_missing_segment": {"mutate": [{"file": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs", "find": "if kept.len() != fenced.len() { return None; }", "replace": "if kept.len() < fenced.len() { return None; }"}], "expect": [{"file": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs", "function": "kept", "category": "invariant not satisfied before loop"}]},
     "packs_span_any_database": {"mutate": [{"file": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs", "find": "self.database.same(other.database) && self.epoch.0 == other.epoch.0 && self.segment", "replace": "self.epoch.0 == other.epoch.0 && self.segment"}], "expect": [{"file": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs", "function": "same", "category": "postcondition not satisfied"}]},
     "publish_kept_rolled_other_database": {"mutate": [{"file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs", "find": "evidence.database().same(group.database()) && evidence.epoch().0 == group.epoch().0", "replace": "evidence.epoch().0 == group.epoch().0"}], "expect": [{"file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs", "function": "kept", "category": "postcondition not satisfied"}]},
     "publish_kept_rolled_other_segment": {"mutate": [{"file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs", "find": "                    && evidence.segment() == self.segment => {}", "replace": "                    => {}"}], "expect": [{"file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs", "function": "kept", "category": "postcondition not satisfied"}]},
@@ -3982,11 +3986,6 @@
           "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
           "function": "acknowledge",
           "category": "postcondition not satisfied"
-        },
-        {
-          "file": "verification/verus/retained_watch_ack/proof.rs",
-          "function": "acknowledge_step",
-          "category": "postcondition not satisfied"
         }
       ]
     },
@@ -4047,7 +4046,7 @@
         {
           "file": "verification/verus/retained_watch_ack/proof.rs",
           "function": "seat_gone_step",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },
@@ -4086,7 +4085,7 @@
         {
           "file": "verification/verus/retained_watch_ack/proof.rs",
           "function": "seat_owned_step",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         },
         {
           "file": "rust/crates/writer/src/pipeline/seat/phase.rs",
@@ -4856,6 +4855,11 @@
         {
           "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
           "function": "acknowledge",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/retained_watch_ack/proof.rs",
+          "function": "acked_monotone",
           "category": "postcondition not satisfied"
         }
       ]

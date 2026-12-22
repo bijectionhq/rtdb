@@ -329,7 +329,8 @@ theorem the_loss_waits_leave_the_call_room {wait real counted : Nat}
     (slept : real * (Serve.Lease.scale - 5000) ≤ 2 * (wait + 2) * Serve.Lease.scale)
     (clock : counted * Serve.Lease.scale ≤ real * (Serve.Lease.scale + 5000) + 2 * Serve.Lease.scale) :
     100 * counted ≤ 51 * Serve.Lease.defaultDeadline := by
-  simp only [lossWaitsFit, decide_eq_true_eq, Serve.Lease.defaultDeadline, Serve.Lease.scale] at *
+  have hfit : 4 * wait ≤ Serve.Lease.defaultDeadline := of_decide_eq_true fits
+  simp only [Serve.Lease.defaultDeadline, Serve.Lease.scale] at hfit slept clock ⊢
   omega
 
 /-- **The other half of the call** (premise X-29). `rest` is what the control process counts for everything but the two
@@ -681,14 +682,19 @@ theorem every_quarantine_can_be_dropped {r : Reg K} (marked : r.marked = true) (
     | ended => exact absurd stage live
   · cases control : r.control with
     | standing =>
-      exact ⟨[(r.version, .seal .ended false)], by simp,
-        by simp [Reg.run, Reg.step, Reg.apply, live, control, refusedByQuarantine, Head.stage]⟩
+      refine ⟨[(r.version, .seal .ended false)], by simp, ?_⟩
+      cases h : r.head with
+      | hot _ => simp [Reg.run, Reg.step, Reg.apply, h, control, refusedByQuarantine, Head.stage]
+      | cold => simp [Reg.run, Reg.step, Reg.apply, h, control, refusedByQuarantine, Head.stage]
+      | ended => exact absurd (by simp [h, Head.stage]) live
     | resume => exact absurd control (released marked)
     | move =>
-      exact ⟨[(r.version, .annex true .standing), (r.version + 1, .seal .ended false)], by simp,
-        by simp [Reg.run, Reg.step, Reg.apply, live, refusedByQuarantine, Head.stage]⟩
+      refine ⟨[(r.version, .annex true .standing), (r.version + 1, .seal .ended false)], by simp, ?_⟩
+      cases h : r.head with
+      | hot _ => simp [Reg.run, Reg.step, Reg.apply, h, refusedByQuarantine, Head.stage]
+      | cold => simp [Reg.run, Reg.step, Reg.apply, h, refusedByQuarantine, Head.stage]
+      | ended => exact absurd (by simp [h, Head.stage]) live
 
-/-- An unmarked serving head has no route to an End: its writer parks first. -/
 /-- A fork that a route reaches, or that no incident marks, never ends by itself. One that does has a way to its End. -/
 theorem fork_that_ends_by_itself {quarantined placedElsewhere routed : Bool}
     (ends : endsUnplaced quarantined placedElsewhere routed = true) :

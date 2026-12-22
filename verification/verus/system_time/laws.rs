@@ -629,12 +629,16 @@ pub fn before_bound(last: u64, first: u64, previous: Option<Timestamp>, floor: T
         == (assigned matches Ok(at) && at.0 < end.0));
 }
 
+pub open spec fn in_claim(lo: u64, x: u64, hi: u64) -> bool {
+    lo <= x < hi
+}
+
 // The events of a transaction take rising ordinals: a claim starts where the last one ended, so no ordinal is given
 // twice and a later write of a key is the newer version.
 pub fn later_events_take_later_ordinals(next: u64, first: u64, second: u64) -> (out: Option<(u64, u64)>)
     ensures out matches Some((middle, end)) ==> {
         &&& middle == next + first && end == middle + second
-        &&& forall|a: u64, b: u64| next <= a < middle && middle <= b < end ==> a < b
+        &&& forall|a: u64, b: u64| #[trigger] in_claim(next, a, middle) && #[trigger] in_claim(middle, b, end) ==> a < b
     },
 {
     let Some(middle) = event_revision::claim(next, first) else { return None };

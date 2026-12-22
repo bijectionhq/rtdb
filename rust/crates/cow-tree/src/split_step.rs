@@ -216,6 +216,10 @@ pub(crate) fn cut_balanced<T>(items: Vec<T>, max: usize) -> Vec<Vec<T>> {
         decreases pages - page,
     ))]
     while page < pages {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(base <= base * pages) by (nonlinear_arith) requires pages >= 1, base >= 0;
+        }
         let take = base + if page < extra { 1 } else { 0 };
         #[cfg(verus_keep_ghost)]
         proof! {

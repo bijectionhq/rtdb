@@ -132,7 +132,9 @@ proof fn member_begins(family: Seq<u8>, place: Seq<u8>, tail: Seq<u8>)
 
 /// The keys that `prefix` begins, and no other.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures forall|key: Seq<u8>| #[trigger] reaches(out, key) == extends(key, prefix@),
+    ensures
+        out.0@ == prefix@,
+        forall|key: Seq<u8>| #[trigger] reaches(out, key) == extends(key, prefix@),
 ))]
 pub(super) fn prefixed(prefix: Vec<u8>) -> KeyRange {
     let end = successor(&prefix);

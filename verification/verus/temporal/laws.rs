@@ -55,6 +55,18 @@ pub fn a_stored_version_that_ended_below_the_floor_is_never_read(
     requires lo < hi, began < ended,
 {
     if let Some(window) = basis::from_floor(floor, lo, hi) {
+        proof {
+            if began < window.1 && window.0 < ended {
+                let at = if began >= window.0 { began } else { window.0 };
+                assert(basis::holds(window, at));
+            }
+            if ended > floor && began < hi && lo < ended {
+                let lo_floor = if lo >= floor { lo } else { floor };
+                let at = if began >= lo_floor { began } else { lo_floor };
+                assert(basis::holds((lo, hi), at) && floor <= at);
+                assert(basis::holds(window, at));
+            }
+        }
         assert(ended <= floor ==> !(began < window.1 && window.0 < ended));
         assert(ended > floor ==> ((began < window.1 && window.0 < ended) <==> (began < hi && lo < ended)));
     }

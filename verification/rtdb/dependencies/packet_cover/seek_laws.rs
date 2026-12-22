@@ -380,6 +380,8 @@ proof fn restriction(
         &&& k - 256 * j <= latest(n, b - a, x, h.birth && j == 0)
     }),
 {
+    hide(stored);
+    hide(coarse);
     let start = 256 * j;
     let end = boundary(h, j + 1);
     block(h, words, cuts, pos, j, a, b);

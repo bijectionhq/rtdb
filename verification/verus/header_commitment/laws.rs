@@ -92,7 +92,8 @@ fn names_what_its_body_reads<T, D, B, E, Idle, Encode: FnOnce(&T, &D) -> Result<
     assert(held.decision() == decision);
     let sealed = sealed_header::<T, D, B, E, Idle, State>(held, state);
     proof {
-        if let Some((header, body)) = sealed {
+        let ghost sealed_g = sealed;
+        if let Some((header, body)) = sealed_g {
             assert(keeps_the_statement(decision, body, read, statement));
             let digest = choose|digest: Option<[u8; 32]>|
                 #[trigger] state.ensures((&decision,), Ok(digest)) && commits(header, digest);

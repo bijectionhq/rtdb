@@ -119,6 +119,7 @@ impl Legs {
 }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Legs {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures out.has_put() == has_put, out.holds(Seq::empty()),

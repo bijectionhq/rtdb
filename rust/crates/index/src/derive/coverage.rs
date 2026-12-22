@@ -86,6 +86,7 @@ pub struct ValidCoverage {
     runs: Vec<(i64, i64)>,
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl ValidCoverage {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures out.wf(), forall|at: int| !#[trigger] out.defines(at),

@@ -5,6 +5,8 @@
     "2024",
     "--triggers-mode",
     "silent",
+    "--rlimit",
+    "30",
     "--no-external-by-default",
     "--verify-module",
     "production",
@@ -139,7 +141,7 @@
         {
           "file": "rust/crates/reclaim-ledger/src/collection/release.rs",
           "find": "    while at < members.len() {",
-          "replace": "    while at + 1 < members.len() {"
+          "replace": "    while at < members.len().saturating_sub(1) {"
         }
       ],
       "expect": [

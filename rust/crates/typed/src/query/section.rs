@@ -98,7 +98,7 @@ mod tests {
         let section = SectionKey { table: table.table_ref(), identity: [7; 32], generation: 11 };
         let scope = [3; 32];
         let erasures = [5; 32];
-        let incarnation = 19;
+        let incarnation: u64 = 19;
 
         let mut expected_scan = Sha256::new_with_prefix(b"rtdb.read/strict-scan-position/v1\0");
         expected_scan.update(incarnation.to_be_bytes());

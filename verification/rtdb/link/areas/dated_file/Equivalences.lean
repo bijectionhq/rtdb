@@ -8,7 +8,7 @@ namespace RTDB.Link.dated_file
 theorem link_meets (validFrom validTo startFrom date lo hi since till : Int) :
     RTDB.Link.dated_file.meets validFrom validTo startFrom date lo hi since till ↔
       RTDB.Read.FileReach.meets validFrom validTo startFrom date lo hi since till := by
-  rfl
+  simp only [RTDB.Link.dated_file.meets, RTDB.Read.FileReach.meets, and_assoc]
 
 /-- `reach_step::supersedes`, the contract of `may_supersede`, is `FileReach.Supersedes`. -/
 theorem link_supersedes (newest oldest : Int) (stale : Bool) :

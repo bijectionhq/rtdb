@@ -104,6 +104,8 @@ fn recover(world: &World) -> (out: Vec<Row>)
     ensures out@ == world.rows@,
 {
     hide(shows);
+    hide(recorded);
+    hide(behind);
     proof { reveal(World::sound); }
     let mut out = copied(&world.image);
     let ghost rows = world.rows@;
@@ -234,6 +236,8 @@ fn reclaim(world: World, through: u64) -> (out: World)
     ensures out.sound(), out.rows == world.rows, out.serving == world.serving, out.end == world.end,
 {
     hide(shows);
+    hide(recorded);
+    hide(behind);
     proof { reveal(World::sound); }
     let folded = recover(&world);
     if !matches!(debt(&world.head, &folded), RestoreDebt::Settled) { return world; }
@@ -388,6 +392,9 @@ fn resume(world: World, installed: bool) -> (out: World)
     ensures out.sound(), out.serving, out.rows == world.rows, out.end == world.end,
 {
     hide(shows);
+    hide(recorded);
+    hide(behind);
+    hide(above);
     proof { reveal(World::sound); }
     let (database, epoch) = (DatabaseId([0; 16]), WriterEpoch(world.epoch));
     let claim = cursor::claimed(epoch, Some(FreshEnd::answered(database, 0, epoch, world.end)), world.covered);
@@ -411,6 +418,8 @@ fn replace(world: World) -> (out: World)
     ensures out.sound(), shows(out.head, out.rows@), out.serving, out.rows == world.rows, out.end == world.end,
 {
     hide(shows);
+    hide(recorded);
+    hide(behind);
     proof { reveal(World::sound); }
     let folded = recover(&world);
     let settled = settle(world, &folded);
@@ -427,6 +436,9 @@ fn run(plan: &[Row], steps: &[Step]) -> (out: (Option<Held>, usize))
     ensures out.1 <= plan@.len(), shows(out.0, plan@.take(out.1 as int)),
 {
     hide(shows);
+    hide(recorded);
+    hide(behind);
+    hide(above);
     let mut world = World {
         head: None, log: Vec::new(), floor: 0, image: Vec::new(), covered: 0, end: 0, acknowledged: 0,
         epoch: 1, prefix_epoch: 1, serving: true, rows: Ghost(Seq::empty()),
@@ -434,12 +446,17 @@ fn run(plan: &[Row], steps: &[Step]) -> (out: (Option<Held>, usize))
     let mut done = 0;
     let mut i = 0;
     proof {
-        reveal(legal);
-        reveal(World::sound);
-        reveal(shows);
+        assert(world.sound()) by {
+            reveal(legal);
+            reveal(World::sound);
+            reveal(shows);
+            reveal(recorded);
+            reveal(behind);
+            reveal(above);
+            assert(world.log@ =~= Seq::<Row>::empty().skip(0));
+            assert(world.image@ =~= Seq::<Row>::empty().take(0));
+        }
         assert(plan@.take(0) =~= Seq::empty());
-        assert(world.log@ =~= Seq::<Row>::empty().skip(0));
-        assert(world.image@ =~= Seq::<Row>::empty().take(0));
         upto(plan@, 0);
     }
     while i < steps.len()
@@ -458,6 +475,7 @@ fn run(plan: &[Row], steps: &[Step]) -> (out: (Option<Held>, usize))
                         assert(plan@.take(done + 1) =~= plan@.take(done as int).push(plan@[done as int]));
                         if done < plan@.len() - 1 { ascending(plan@, done as int, plan@.len() - 1); }
                         if done > 0 { ascending(plan@, done - 1, done as int); }
+                        else { assert(plan@[0].slot > 0) by { reveal(recorded); } }
                     }
                     world = restore(world, plan[done], lived);
                     done += 1;

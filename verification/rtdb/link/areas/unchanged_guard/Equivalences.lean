@@ -1,5 +1,5 @@
 import RTDB.Link.Generated
-import RTDB.Transaction.StoredHistory
+import RTDB.System.Compose.StoredHistory
 
 /-! The premises of an admitted `unchanged` guard. `only_images_moved` is what the area `change_images` concludes of
 `rtdb_typed::judge::row_history::changed_slices`, and `saw_nothing` and `none_picked` what `judge::unchanged::unchanged_conflict`
@@ -8,7 +8,7 @@ builds its evidence from the log. -/
 
 namespace RTDB.Link.unchanged_guard
 
-open RTDB.Transaction
+open RTDB.Transaction RTDB.System.Compose
 
 theorem link_only_images_moved {S : Type} [Nonempty S] (before after image : S → Bool) :
     only_images_moved before after image ↔

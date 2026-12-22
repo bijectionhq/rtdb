@@ -26,15 +26,15 @@ theorem link_serves (writer_epoch prefix_epoch acknowledged floor : Nat) (instal
       SeatRecovery.Recovery.prefixAdmits
         ⟨acknowledged, installed, head, writer_epoch, prefix_epoch, floor⟩ = true := by
   simp [serves, SeatRecovery.Recovery.prefixAdmits]
+  omega
 
 /-- Both production guards pass exactly when the Lean recovery admits: the successor serves only on a recovery that
 `SeatRecovery.restart` describes. -/
 theorem recovery_admits (r : SeatRecovery.Recovery) :
     (admits r.acknowledged r.installed r.head ∧ serves r.writerEpoch r.prefixEpoch r.acknowledged r.floor) ↔
       r.admits = true := by
-  unfold SeatRecovery.Recovery.admits SeatRecovery.Recovery.headAdmits SeatRecovery.Recovery.prefixAdmits
-  rw [Bool.and_eq_true, ← link_admits]
-  simp [serves]
+  unfold SeatRecovery.Recovery.admits SeatRecovery.Recovery.headAdmits
+  rw [Bool.and_eq_true, ← link_admits, ← link_serves (installed := r.installed) (head := r.head)]
 
 /-- The Lean `Kept` token forms exactly when the production guard `admits` passes. -/
 theorem kept_token (acknowledged : Nat) (installed : Option Nat) (head : Nat) :

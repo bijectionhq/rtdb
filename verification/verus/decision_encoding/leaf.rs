@@ -34,10 +34,10 @@ pub open spec fn field_name(fields: Fields, i: int) -> Text { fields.0@[i].0 }
 
 pub open spec fn field_value(fields: Fields, i: int) -> TypedValue { fields.0@[i].1 }
 
-pub fn text(text: &Text) -> (out: &[u8])
-    ensures out@ == text_bytes(*text),
+pub fn text(value: &Text) -> (out: &[u8])
+    ensures out@ == text_bytes(*value),
 {
-    text.0.as_slice()
+    value.0.as_slice()
 }
 
 pub fn row_key(key: &RowKey) -> (out: &[u8])

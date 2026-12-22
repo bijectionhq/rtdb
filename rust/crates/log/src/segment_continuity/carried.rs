@@ -39,7 +39,7 @@ pub(crate) enum Carried<C> {
 verus! {
 /// What `carried_end` decides: the first refusal in the order `continuation_of` checks (predecessor identity, members,
 /// gap), otherwise the carried end and chain.
-pub open spec fn carried_end_spec<C>(carried: Carried<C>, base: u64) -> Result<(u64, C), ContinuityRefusal> {
+pub(crate) open spec fn carried_end_spec<C>(carried: Carried<C>, base: u64) -> Result<(u64, C), ContinuityRefusal> {
     match carried {
         Carried::Segment { names_prior, same_members, end, chain } =>
             if !names_prior { Err(ContinuityRefusal::OtherPredecessor) }
@@ -54,7 +54,7 @@ pub open spec fn carried_end_spec<C>(carried: Carried<C>, base: u64) -> Result<(
 
 /// The record carries `end` and `chain` for the prior genesis: a fenced segment naming the prior with its members, or a
 /// checkpoint of the prior.
-pub open spec fn carries<C>(carried: Carried<C>, end: u64, chain: C) -> bool {
+pub(crate) open spec fn carries<C>(carried: Carried<C>, end: u64, chain: C) -> bool {
     match carried {
         Carried::Segment { names_prior, same_members, end: e, chain: c } =>
             names_prior && same_members && e == end && c == chain,
@@ -65,7 +65,7 @@ pub open spec fn carries<C>(carried: Carried<C>, end: u64, chain: C) -> bool {
 
 /// **The returned end is the carried one, and the successor begins right after it.** Conversely, a record that carries
 /// an end the successor follows is never refused.
-pub proof fn carried_end_is_carried<C>(carried: Carried<C>, base: u64)
+pub(crate) proof fn carried_end_is_carried<C>(carried: Carried<C>, base: u64)
     ensures
         match carried_end_spec(carried, base) {
             Ok((end, chain)) => carries(carried, end, chain) && end as int + 1 == base as int,

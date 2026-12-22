@@ -39,6 +39,7 @@ proof fn beside(slices: Seq<(i64, i64)>, part: Ended, lo: i64, hi: i64)
     }
 }
 
+#[verifier::rlimit(30)]
 proof fn leaves(slices: Seq<(i64, i64)>, part: Ended, lo: i64, hi: i64)
     requires
         separate(slices), lo < hi, part.start < part.end <= slices.len(),

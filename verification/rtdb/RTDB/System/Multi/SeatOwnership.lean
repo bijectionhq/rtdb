@@ -74,9 +74,9 @@ def binds {S : Type} [DecidableEq S] (hot : HotHead S) (seat : SeatName S) : Boo
     | .tenure writer node database opened =>
       decide (hot.writer = writer) && decide (hot.openedNode = node) && database && opened
 
-def names {S : Type} [DecidableEq S] (inPool scoped : Bool) (recorded epoch : Nat) (hot : Option (HotHead S))
+def names {S : Type} [DecidableEq S] (inPool scoped_ : Bool) (recorded epoch : Nat) (hot : Option (HotHead S))
     (seat : SeatName S) : Bool :=
-  inPool && (!scoped || decide (recorded = epoch)) &&
+  inPool && (!scoped_ || decide (recorded = epoch)) &&
     match hot with
     | some head => binds head seat
     | none => false
@@ -152,9 +152,9 @@ structure Reads {S : Type} {s : Sys Nat W R X} (wf : WriterFaithfulTenure s) (ke
 /-- A head that names a seat gives that seat's grant: its pool, its segment or its writer, and the recorded epoch, which
 is the seat's own where the register records epochs. -/
 theorem named_seat_matches {S : Type} [DecidableEq S] {s : Sys Nat W R X} {wf : WriterFaithfulTenure s} {key : S → Nat}
-    {pool recorded epoch : Nat} {inPool scoped : Bool} {hot : Option (HotHead S)} {seat : SeatName S}
-    (read : Reads wf key pool inPool recorded hot) (named : names inPool scoped recorded epoch hot seat = true) :
-    ∃ grant, Matches wf grant ∧ grant.pool = pool ∧ (scoped = true → grant.epoch = epoch) ∧
+    {pool recorded epoch : Nat} {inPool scoped_ : Bool} {hot : Option (HotHead S)} {seat : SeatName S}
+    (read : Reads wf key pool inPool recorded hot) (named : names inPool scoped_ recorded epoch hot seat = true) :
+    ∃ grant, Matches wf grant ∧ grant.pool = pool ∧ (scoped_ = true → grant.epoch = epoch) ∧
       match seat with
       | .segment id _ => grant.segment = id
       | .tenure writer _ _ _ => grant.owner = key writer := by
@@ -178,10 +178,10 @@ theorem named_seat_matches {S : Type} [DecidableEq S] {s : Sys Nat W R X} {wf : 
 
 /-- The seat a residency installs from that read. It holds where the writer occupies the seat at the epoch named. -/
 theorem installed_of_read {S : Type} [DecidableEq S] {s : Sys Nat W R X} {wf : WriterFaithfulTenure s} {key : S → Nat}
-    {pool recorded epoch : Nat} {inPool scoped : Bool} {hot : Option (HotHead S)} {seat : SeatName S} {occupied : Option Nat}
-    (read : Reads wf key pool inPool recorded hot) (named : names inPool scoped recorded epoch hot seat = true)
+    {pool recorded epoch : Nat} {inPool scoped_ : Bool} {hot : Option (HotHead S)} {seat : SeatName S} {occupied : Option Nat}
+    (read : Reads wf key pool inPool recorded hot) (named : names inPool scoped_ recorded epoch hot seat = true)
     (admitted : serves occupied (some epoch) = true) :
-    ∃ grant, Nonempty (Installed wf grant) ∧ grant.pool = pool ∧ (scoped = true → occupied = some grant.epoch) := by
+    ∃ grant, Nonempty (Installed wf grant) ∧ grant.pool = pool ∧ (scoped_ = true → occupied = some grant.epoch) := by
   obtain ⟨grant, found, pooled, epochs, _⟩ := named_seat_matches read named
   refine ⟨grant, ⟨⟨occupied, some epoch, admitted, fun _ => found⟩⟩, pooled, fun on => ?_⟩
   rw [epochs on]

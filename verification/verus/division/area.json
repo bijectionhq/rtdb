@@ -32,6 +32,11 @@
           "file": "rust/crates/value/src/division.rs",
           "function": "quotient",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/value/src/division.rs",
+          "function": "quotient",
+          "category": "precondition not satisfied"
         }
       ]
     },

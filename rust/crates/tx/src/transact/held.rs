@@ -87,6 +87,12 @@ impl Records {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg(verus_keep_ghost)]
+verus! {
+    pub type CutModel<H> = spec_fn(H) -> TimedCut;
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<H> Held<H> {
     /// The head a state starts from: a birth, or a root opened from storage.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.image() == head))]
@@ -97,7 +103,7 @@ impl<H> Held<H> {
 
     /// `next` in this head's place, at the same cut.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        with Ghost(at): Ghost<spec_fn(H) -> TimedCut>
+        with Ghost(at): Ghost<CutModel<H>>
         requires
             reads(cut, at),
             keep.requires((next, &self.image())),
@@ -114,7 +120,7 @@ impl<H> Held<H> {
 
     /// `next`, which applies `records` to this head.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        with Ghost(at): Ghost<spec_fn(H) -> TimedCut>
+        with Ghost(at): Ghost<CutModel<H>>
         requires
             reads(cut, at),
             keep.requires((next, &self.image())),
@@ -137,7 +143,7 @@ impl<H> Held<H> {
     /// nothing moves the cut: a control record goes through [`Self::replaced`], which refuses a moved one. The caller
     /// owes that the log decides nothing after this head through `record`.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        with Ghost(at): Ghost<spec_fn(H) -> TimedCut>
+        with Ghost(at): Ghost<CutModel<H>>
         requires
             reads(cut, at),
             keep.requires((next, &self.image())),

@@ -97,6 +97,7 @@ variable {policy : _root_.Logkeeper.QuorumMeet.Policy} {t : Execution W R X}
   {c : CallsAt Nat Nat W R D X} {Produces : LogCalls.Operation → Nat → Prop}
   {past : Nat → Past E} {givenUp : Nat → Prop} {n m S p : Nat}
 
+omit [DecidableEq E] in
 /-- The register answers for the whole segment at every later instant, whatever happened to the entry that
 the drop was decided on. -/
 theorem Rested.answered (rested : Rested t c past n S) (kept : Kept past givenUp) (later : n ≤ m)
@@ -125,6 +126,7 @@ theorem acknowledged_below (performed : Performed policy H d0 t c Produces) (bac
   have low := (reachable_inv back.hash (b.reachable (Nat.le_refl n))).committed_le_E found there
   omega
 
+omit [DecidableEq E] in
 /-- **The published point.** The key of `S` went at event `n`. Every position that a quorum had admitted on
 `S` is, at every later instant `m`, at or below a covered root that was never released and whose object is
 stored. -/

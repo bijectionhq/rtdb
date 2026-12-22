@@ -225,7 +225,7 @@ theorem an_adopted_move_waits_for_a_retry {s : State} (held : s.head = .adopted)
   | nil => exact ⟨held, rfl⟩
   | cons act rest ih =>
     have one := of_decide_eq_true (of_everyStep all s act (alone act (by simp))) held
-    have more := ih one.1 fun later among => alone later (by simp [among])
+    have more := ih one.1 fun hlater among => alone hlater (by simp [among])
     exact ⟨more.1, more.2.trans one.2⟩
 
 /-! ## The refusal that a clearance undid -/

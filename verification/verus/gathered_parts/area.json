@@ -24,7 +24,7 @@
         {
           "file": "rust/crates/tx/src/publication/gathered.rs",
           "find": "        while j < part.len() {",
-          "replace": "        while j + 1 < part.len() {"
+          "replace": "        while j < part.len().saturating_sub(1) {"
         }
       ],
       "expect": [

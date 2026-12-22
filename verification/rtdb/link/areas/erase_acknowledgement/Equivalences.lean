@@ -14,21 +14,22 @@ theorem link_in_reserve (time upper : Int) (recorded margin : Nat) :
       time + (recorded : Int) ≤ Logkeeper.DurableTime.i64Max ∧
         Inflight.acknowledgeable ⟨time, recorded⟩ margin (some upper) := by
   have bound : (Inflight.Entry.mk time recorded).cutoff = Inflight.deadline time recorded := rfl
+  have hmax : Logkeeper.DurableTime.i64Max = 9223372036854775807 := by decide
   rw [Inflight.acknowledgeable_iff, Inflight.acknowledgeBy, bound]
   constructor
   · intro held
     unfold in_reserve at held
     have fits : time + (recorded : Int) ≤ Logkeeper.DurableTime.i64Max := by
-      unfold Logkeeper.DurableTime.i64Max
-      omega
+      rw [hmax]
+      exact held.1
     refine ⟨fits, ?_⟩
     rw [Inflight.deadline_of_fit fits]
-    omega
+    exact held.2
   · rintro ⟨fits, before⟩
     rw [Inflight.deadline_of_fit fits] at before
-    unfold Logkeeper.DurableTime.i64Max at fits
+    rw [hmax] at fits
     unfold in_reserve
-    omega
+    exact ⟨fits, before⟩
 
 #print axioms link_in_reserve
 

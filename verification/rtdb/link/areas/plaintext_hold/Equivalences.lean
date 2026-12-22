@@ -21,7 +21,7 @@ theorem link_hold_seconds (place : PlaintextPlace) :
     hold_seconds place = PlaintextPlaces.seconds (placeOf place) := by
   cases place <;> rfl
 
-theorem link_still_held (age hold : Nat) :
+theorem link_still_held_spec (age hold : Nat) :
     still_held_spec age hold ↔ PlaintextPlaces.stillHeld age hold = true := by
   simp [still_held_spec, PlaintextPlaces.stillHeld]
 
@@ -50,7 +50,7 @@ theorem shipped_place_is_empty {window start T : Nat} {s : PlaintextPlaces.State
   decide
 
 #print axioms link_hold_seconds
-#print axioms link_still_held
+#print axioms link_still_held_spec
 #print axioms every_bound_is_shipped
 #print axioms shipped_place_is_empty
 

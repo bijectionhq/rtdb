@@ -71,9 +71,14 @@ pub proof fn once(spans: Seq<(u64, u64)>, low: u64, top: u64, i: int, j: int, at
     }
 }
 
+/// Position `at` is held by some segment of `tail`.
+pub open spec fn covered_at(tail: Seq<(u64, u64)>, at: int) -> bool {
+    exists|i: int| 0 <= i < tail.len() && #[trigger] holds(tail[i], at)
+}
+
 /// The positions above `through` and below `top` are each in exactly one segment of `tail`.
 pub open spec fn complete(tail: Seq<(u64, u64)>, through: u64, top: u64) -> bool {
-    &&& forall|at: int| through < at < top ==> exists|i: int| 0 <= i < tail.len() && #[trigger] holds(tail[i], at)
+    &&& forall|at: int| through < at < top ==> #[trigger] covered_at(tail, at)
     &&& forall|i: int, j: int, at: int| 0 <= i < j < tail.len() && #[trigger] holds(tail[i], at)
         ==> !(#[trigger] holds(tail[j], at))
 }
@@ -102,8 +107,7 @@ pub fn recovers(top: u64, offered: &Vec<(u64, u64)>, through: u64) -> (out: Opti
     let (_, tail) = match walk.opened((), through) { Some(opened) => opened, None => return None };
     proof {
         let count = spans.len() as int;
-        assert forall|at: int| through < at < top implies
-            exists|i: int| 0 <= i < tail@.len() && #[trigger] holds(tail@[i], at) by
+        assert forall|at: int| through < at < top implies #[trigger] covered_at(tail@, at) by
         {
             let i = holder(spans, low, top, at);
             assert(tail@[count - 1 - i] == spans[i]);

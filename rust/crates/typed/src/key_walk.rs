@@ -54,7 +54,7 @@ pub open spec fn owed(reverse: bool, cursor: Seq<u8>, again: bool, key: Seq<u8>)
 }
 
 impl KeyIs {
-    pub open spec fn meets(self, held: Seq<u8>, key: Seq<u8>) -> bool {
+    pub(crate) open spec fn meets(self, held: Seq<u8>, key: Seq<u8>) -> bool {
         match self {
             KeyIs::At => held == key,
             KeyIs::Above => lex::before(key, held),

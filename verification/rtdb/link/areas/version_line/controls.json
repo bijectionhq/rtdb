@@ -2,15 +2,15 @@
   {
     "name": "version_ignores_the_offset",
     "file": "rust/crates/history/src/frame_header/version_line.rs",
-    "find": "    ensures out == (if 0 <= at + offset && at + offset <= u64::MAX { Some((at + offset) as u64) } else { None }),",
-    "replace": "    ensures out == (if 0 <= at + offset && at + offset <= u64::MAX { Some(at) } else { None }),",
+    "find": "        Some(((at as int) + (offset as int)) as u64)",
+    "replace": "        Some(at)",
     "theorem": "link_version"
   },
   {
     "name": "version_wraps_past_the_word",
     "file": "rust/crates/history/src/frame_header/version_line.rs",
-    "find": "    ensures out == (if 0 <= at + offset && at + offset <= u64::MAX { Some((at + offset) as u64) } else { None }),",
-    "replace": "    ensures out == (if 0 <= at + offset { Some((at + offset) as u64) } else { None }),",
+    "find": "    ensures out == (if 0 <= (at as int) + (offset as int) && (at as int) + (offset as int) <= u64::MAX {",
+    "replace": "    ensures out == (if 0 <= (at as int) + (offset as int) {",
     "theorem": "link_version"
   },
   {

@@ -200,6 +200,14 @@ theorem link_later_code_with_an_end (database : Nat) (founder parent writer : Op
     by_cases named : branch = database <;> by_cases recorded : original = source <;>
       simp [later_code, RTDB.Reclaim.Kernel.laterHolds, laterCode, named, recorded]
 
+/-- `later_holds_step` is `laterHolds`. -/
+theorem link_later_code (database : Nat) (founder parent writer : Option Nat) (ended : Bool) (branch original : Nat) :
+    later_code database founder parent ended writer.isSome branch original =
+      laterCode (RTDB.Reclaim.Kernel.laterHolds ⟨database, founder, parent, if ended then some ⟨branch, original⟩ else none, writer⟩) := by
+  cases ended with
+  | false => exact link_later_code_without_an_end database founder parent writer branch original
+  | true => exact link_later_code_with_an_end database founder parent writer branch original
+
 /-- `drop_writer_step` is `dropWriter`. -/
 theorem link_writer_code (named current : Nat) (suspended : Option Nat) (barred : Bool) :
     writer_code named current suspended barred =
@@ -207,8 +215,14 @@ theorem link_writer_code (named current : Nat) (suspended : Option Nat) (barred 
   cases suspended with
   | none => cases barred <;> by_cases same : named = current <;> simp [writer_code, RTDB.Reclaim.Kernel.dropWriter, same]
   | some epoch =>
-    cases barred <;> by_cases same : named = current <;> by_cases frozen : epoch = named <;>
-      simp_all [writer_code, RTDB.Reclaim.Kernel.dropWriter, eq_comm]
+    by_cases same : named = current
+    · subst same
+      by_cases frozen : epoch = named
+      · subst frozen; cases barred <;> simp [writer_code, RTDB.Reclaim.Kernel.dropWriter]
+      · cases barred <;> simp [writer_code, RTDB.Reclaim.Kernel.dropWriter, frozen, Ne.symm frozen]
+    · by_cases frozen : epoch = named
+      · subst frozen; cases barred <;> simp [writer_code, RTDB.Reclaim.Kernel.dropWriter, same]
+      · cases barred <;> simp [writer_code, RTDB.Reclaim.Kernel.dropWriter, same, frozen, Ne.symm frozen]
 
 /-- `drop_fence_step` is `dropFence`. -/
 theorem link_fence_code (told read fence : Option Nat) (barred : Bool) :

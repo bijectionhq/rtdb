@@ -362,8 +362,8 @@
       "mutate": [
         {
           "file": "verification/verus/receipt_evidence/laws.rs",
-          "find": "pub proof fn refused_tracks(owed: Owed, w: World, id: int)\n    requires tracks(owed, w), w.open.dom().contains(id),\n        forall|at: nat| !w.rows.contains((id, at)),",
-          "replace": "pub proof fn refused_tracks(owed: Owed, w: World, id: int)\n    requires tracks(owed, w), w.open.dom().contains(id),"
+          "find": "pub(crate) proof fn refused_tracks(owed: Owed, w: World, id: int)\n    requires tracks(owed, w), w.open.dom().contains(id),\n        forall|at: nat| !w.rows.contains((id, at)),",
+          "replace": "pub(crate) proof fn refused_tracks(owed: Owed, w: World, id: int)\n    requires tracks(owed, w), w.open.dom().contains(id),"
         }
       ],
       "expect": [
@@ -384,6 +384,11 @@
         }
       ],
       "expect": [
+        {
+          "file": "verification/verus/receipt_evidence/laws.rs",
+          "function": "covered_prefix",
+          "category": "assertion failed"
+        },
         {
           "file": "verification/verus/receipt_evidence/laws.rs",
           "function": "covered_prefix",

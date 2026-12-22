@@ -17,7 +17,8 @@
 use vstd::prelude::*;
 
 /// Where an erase stands.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub(super) enum PurgeStanding {
     /// A line of this storage domain is pending, or settled with no recorded time.
     Owed,

@@ -25,6 +25,8 @@ pub(crate) struct BoundRows<'a> {
 
 #[cfg(verus_keep_ghost)]
 verus! {
+    pub type BatchMatcher = spec_fn(StagedBatch, Entry<Record>) -> bool;
+
     impl<'a> BoundRows<'a> {
         pub(crate) closed spec fn rows(&self) -> Seq<&'a StagedWrite> { self.writes@ }
     }
@@ -39,7 +41,7 @@ impl<'a> BoundRows<'a> {
 /// Lends each frame's own staged rows when every frame's entry matches the decision beside it and that decision still holds
 /// the rows staged from it. `matches` compares the entry's exact sections with those the decision emitted.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(model): Ghost<spec_fn(StagedBatch, Entry<Record>) -> bool>
+    with Ghost(model): Ghost<BatchMatcher>
     requires
         forall|i: int| 0 <= i < frames@.len() ==> #[trigger] call_requires(matches, (&frames@[i],)),
         forall|i: int, same: bool| 0 <= i < frames@.len()
@@ -55,7 +57,7 @@ impl<'a> BoundRows<'a> {
 pub(super) fn bound<'a, Matches: Fn(&StagedFrame<'a>) -> bool>(
     frames: &[StagedFrame<'a>], matches: Matches,
 ) -> Option<BoundRows<'a>> {
-    let mut writes = Vec::with_capacity(frames.len());
+    let mut writes: Vec<&'a StagedWrite> = Vec::with_capacity(frames.len());
     let mut i = 0usize;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant

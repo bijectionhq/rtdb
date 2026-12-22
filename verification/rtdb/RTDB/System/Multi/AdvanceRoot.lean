@@ -553,7 +553,7 @@ theorem guarded
   have previous := MultiRoot.opened r [] priorKeys policy noRoot codec FrozenClock.first
     FrozenClock.second priorAdmits priorNamed priorReceived lineage 11 (Nat.le_refl 11)
     trees objects access pages old tail first second direct
-  obtain ⟨_, authorized, _, _, _, made, _, _, _⟩ :=
+  obtain ⟨_, authorized, _, _, made, _, _, _⟩ :=
     GuardedClock.install r codec previous s rfl grants grant ledger active born held allocated
       safe 15 ends stable (by decide : 14 ≤ 15) (by decide : 14 + 900000000 < 2 ^ 63)
       (by decide : 15 + 300000000 < 14 + 900000000) (objects lineage)

@@ -336,7 +336,7 @@ later instant `m` a published root is listed, has each file that it names, reach
 the fold of the records below its cut. No record above that cut was trimmed. -/
 theorem a_presented_image_stays {birthRoot : R} (first : image.cut birthRoot = 0)
     (empty : image.state birthRoot = init) {start : R → Prop} (sound : Sound names (trace 0) start)
-    (born : Reach True image step init birthRoot ((trace 0).disk start)) {a m : Nat} (later : a ≤ m)
+    (hborn : Reach True image step init birthRoot ((trace 0).disk start)) {a m : Nat} (later : a ≤ m)
     (moves : ∀ i, i < m → Move image step init names trace i) {r : R} (there : (trace a).published r) :
     ∃ t, (trace m).published t ∧ (trace m).listed t ∧ image.cut r ≤ image.cut t ∧
       (∀ f, names t f → (trace m).stored f) ∧ (trace m).floor ≤ image.cut t ∧
@@ -344,7 +344,7 @@ theorem a_presented_image_stays {birthRoot : R} (first : image.cut birthRoot = 0
   obtain ⟨whole, origin, full, runs⟩ := runs_of_moves sound m moves
   have opened : Reach True image step init birthRoot ((trace 0).disk (whole 0)) := by
     rw [origin]
-    exact born
+    exact hborn
   have inv := reach_inv first empty (reach_on opened (runs 0 m (Nat.zero_le m) (Nat.le_refl m)))
   obtain ⟨t, top⟩ := inv.top
   obtain ⟨u, named, high⟩ := (runs a m later (Nat.le_refl m)).published there
