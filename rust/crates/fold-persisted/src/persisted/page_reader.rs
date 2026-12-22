@@ -274,6 +274,11 @@ fn invalid(code: rtdb_value::error::Code, message: impl std::fmt::Display) -> An
     Anomaly::from_code(code, message.to_string())
 }
 
+/// The refusal for a persisted data file whose leading bytes name no format ([`rtdb_format::detect_format`]).
+fn unrecognized_magic() -> Anomaly {
+    invalid(crate::errors::FILE_SIZE, "Persisted event data file has unrecognized leading magic (expected ARROW1 or PAR1)")
+}
+
 /// One persisted object and its funded page layout for the life of a read.
 pub struct PageReader {
     storage: Arc<BufferPool>,
@@ -476,7 +481,9 @@ impl PageReader {
 
     /// Detects whether this persisted data file is Arrow IPC or Apache Parquet.
     /// Already-opened Arrow directories, L0/warm Arrow tries, and explicit `.arrow`/`.parquet` keys
-    /// resolve with zero I/O; content-addressed `~objects/...` cold runs peek the leading 6-byte magic.
+    /// resolve with zero I/O; content-addressed `~objects/...` cold runs peek the leading 6-byte magic and
+    /// decide by [`rtdb_format::detect_format`]: a file shorter than four bytes or with an unknown magic is
+    /// refused, never read as Arrow.
     pub async fn detect_format(&self, memory: &Arc<MemoryBudget>) -> Result<rtdb_format::DataFormat> {
         #[cfg(test)]
         FORMAT_DETECTIONS.with(|calls| calls.set(calls.get() + 1));
@@ -494,11 +501,11 @@ impl PageReader {
             None => self.storage.scan_length(&self.key).await?,
         };
         if file_size < 4 {
-            return Ok(rtdb_format::DataFormat::ArrowIpc);
+            // `rtdb_format::detect_format` names no format for fewer than four bytes (Lean `formatOf_short`).
+            return Err(unrecognized_magic());
         }
         let prefix = self.read_range(0..file_size.min(6), memory).await?;
-        Ok(rtdb_format::DataFormat::from_magic(prefix.as_slice())
-            .unwrap_or(rtdb_format::DataFormat::ArrowIpc))
+        rtdb_format::detect_format(prefix.as_slice()).ok_or_else(unrecognized_magic)
     }
 
     /// Returns `true` iff this persisted data file is encoded as Apache Parquet (`PAR1`).
@@ -557,12 +564,7 @@ impl PageReader {
             Some(length) => self.storage.scan_known_range(&self.key, length, 0..length, memory).await?,
             None => self.storage.get_or(&self.key, memory).await?,
         };
-        let format = rtdb_format::DataFormat::from_magic(lease.as_slice()).ok_or_else(|| {
-            invalid(
-                crate::errors::FILE_SIZE,
-                "Persisted event data file has unrecognized leading magic (expected ARROW1 or PAR1)",
-            )
-        })?;
+        let format = rtdb_format::detect_format(lease.as_slice()).ok_or_else(unrecognized_magic)?;
         match format {
             rtdb_format::DataFormat::ArrowIpc => {
                 rtdb_catalog::io::open_event_input_with_format(

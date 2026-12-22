@@ -5,7 +5,7 @@ use rtdb_blob::{key::ObjectKey, read_reservation::{ReadReservation, RetainedByte
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_catalog::{ForkCap, io::{open_event_input, open_event_input_with_format}};
 use rtdb_format::{
-    DataFormat, EventFile,
+    DataFormat, EventFile, detect_format,
     event::EventPositionLayout,
     event_file::sniff_reader_format,
     ipc::{ArrowFile, inspect_file_reserved},
@@ -344,7 +344,7 @@ impl PrimaryData {
                 }
             }
             Self::Retained { bytes, spill } => {
-                match DataFormat::from_magic(bytes.as_ref()) {
+                match detect_format(bytes.as_ref()) {
                     Some(DataFormat::Parquet) => {
                         let inspected = ParquetEventFile::inspect_reader_reserved(
                             &mut Cursor::new(bytes.as_ref()),
@@ -359,7 +359,10 @@ impl PrimaryData {
                             if let Some(value) = if_memory_available(result)? { return Ok(value); }
                         }
                     }
-                    _ => {
+                    None => {
+                        return Err(crate::invalid("A merge input names no data format (expected ARROW1 or PAR1)"));
+                    }
+                    Some(DataFormat::ArrowIpc) => {
                         let inspected = inspect_file_reserved(&mut Cursor::new(bytes.as_ref()), |bytes| memory.reserve(bytes));
                         if let Some(layout) = if_memory_available(inspected)?
                             && layout.dictionary_encoded_bytes == 0

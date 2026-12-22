@@ -2069,7 +2069,7 @@ async fn compaction_merges_mixed_arrow_and_parquet_inputs_and_seals_cold_parquet
         assert!(stored.length > 12);
 
         let opened_bytes = store.read_object(&unit_key, rtdb_store::ObjectRead::Whole).await?;
-        assert_eq!(DataFormat::from_magic(&opened_bytes), Some(DataFormat::Parquet));
+        assert_eq!(rtdb_format::detect_format(&opened_bytes), Some(DataFormat::Parquet));
         let mut event_file = EventFile::open(Arc::from(opened_bytes.as_ref()))?;
         assert_eq!(event_file.format(), DataFormat::Parquet);
         assert_eq!(event_file.page_count(), 1);
