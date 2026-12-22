@@ -48,6 +48,7 @@ impl FenceRebuildDrain<'_> {
 
     pub async fn publish(self, stamp: &LineageStamp) -> Result<()> {
         self.lineages.publish_rebuilt(self.namespace, stamp).await?;
+        self.lineages.settle_installation(self.namespace).await?;
         self.lineages.complete_rebuild(self.namespace, self.rebuild, &self.tag, stamp).await
     }
 }
@@ -72,7 +73,6 @@ impl FenceLineages {
     }
 
     async fn start_rebuild(&self, namespace: FenceNamespace, rebuild: Uuid) -> Result<Tagged<RebuildStatus>> {
-        self.require_installed_or_unseen(namespace).await?;
         let key = self.rebuilds.key(self.cell.as_str(), &[&hex_bytes(&namespace.0)])?;
         loop {
             let held = self.rebuilds.read(&key).await.map_err(register_error)?;

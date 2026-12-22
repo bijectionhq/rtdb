@@ -62,6 +62,7 @@
         "rust/crates/cell-records/src/fences.rs"
       ],
       "require": {
+        "a pending installation passes to the next ledger only while no lineage exists": "Some\\(Tagged \\{ value: InstallationState::Installing \\{ first: held \\}, tag \\}\\) => \\{\\s*if self\\.store\\.read\\(&key\\)\\.await\\.map_err\\(register_error\\)\\?\\.is_some\\(\\) \\{[^{}]*return self\\.current\\(namespace\\)\\.await;\\s*\\}\\s*if held == first \\{ break tag; \\}\\s*if let CasOutcome::Applied\\(tag\\) = self\\.installs\\.cas\\(&admission, Some\\(&tag\\), &installing\\)",
         "first installation cannot recreate a lost lineage object (R84 Appendix F TH10)": "Some\\(Tagged \\{ value: InstallationState::Installed, \\.\\. \\}\\) => \\{\\s*return self\\.current\\(namespace\\)\\.await;"
       }
     },

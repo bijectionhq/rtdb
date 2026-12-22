@@ -66,6 +66,8 @@
 -- Verification uses the anchor set recorded in the committed trust revision independently of process configuration reload.
 -- Signing fresh founder bodies requires the current recorded anchor set and a Control member identity certified by that set.
 -- The saved signer chain is the exact chain checked by the recorded anchors.
+-- An act that signs a founder entry answers only after it read the trust history again over the landed entry and found the signing revision current. A later revision signs the same body anew first.
+-- A Control that the current revision does not certify leaves such an entry unsettled, and the next certified Control that acts on the founder settles it.
 -- A historical signer check applies only to a committed record and supplies no authority for a fresh caller.
 -- A family member names its founder in its immutable UnitStore birth record.
 -- The family authority read uses that founder's current signed entry for ordinary forks and declared-loss successors, including after an intermediate parent is disposed.
@@ -220,6 +222,8 @@
 -- Reading a fence actor digest grants no authority: only the operator's forced swap and register rebuild accept a named digest, and only on the operator listener.
 -- The first lineage becomes visible only after a separate installation record is settled, and loss of its lineage object never authorizes fresh installation.
 -- An installation record still pending beside a lineage object is settled by the next installation, which keeps that lineage.
+-- An installation record still pending without a lineage object passes to the next installer of any ledger, because no reader saw a lineage under it and its first ledger may be gone.
+-- A rebuild starts over a pending installation and records its lineage as installed before it opens the lineage to readers.
 -- A successful swap returns the entire register content for the winning ledger to stamp before it acts.
 -- Every successful non-idempotent swap advances generation once and retains the sealed ledger identities and any applicable sealed-prefix floor.
 -- No swap, including an operator switch, can reintroduce a sealed ledger identity.

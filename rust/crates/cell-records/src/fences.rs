@@ -442,11 +442,27 @@ impl FenceLineages {
         }
     }
 
+    /// Records the installation of a rebuilt lineage, over an installation left pending or none. An installer that read
+    /// the identity before the rebuild finds this record and answers the rebuilt lineage.
+    async fn settle_installation(&self, namespace: FenceNamespace) -> Result<()> {
+        let admission = self.installation_key(namespace)?;
+        loop {
+            let held = self.installs.read(&admission).await.map_err(register_error)?;
+            if matches!(&held, Some(Tagged { value: InstallationState::Installed, .. })) {
+                return Ok(());
+            }
+            self.installs.cas(&admission, held.as_ref().map(|held| &held.tag), &InstallationState::Installed)
+                .await.map_err(register_error)?;
+        }
+    }
+
     /// Registers the first lineage during installation of a fresh identity.
     ///
     /// A lineage already in the register completes any pending installation, also one of another first lineage: a rebuild
-    /// can publish between the availability read below and the installation record. Left pending, that record would
-    /// refuse every read, swap and later rebuild of the identity.
+    /// can publish between the availability read below and the installation record. Without a lineage, the next installer
+    /// takes the pending installation over, whichever ledger asks. No reader ever saw the lineage that the first
+    /// installer proposed, and its ledger may never ask again. If that installer still runs, one of the two creates the
+    /// lineage, and both answer it.
     async fn install(&self, namespace: FenceNamespace, first: FenceLineage) -> Result<LineageStamp> {
         self.require_available(namespace).await?;
         let admission = self.installation_key(namespace)?;
@@ -471,8 +487,10 @@ impl FenceLineages {
                         self.installs.cas(&admission, Some(&tag), &InstallationState::Installed).await.map_err(register_error)?;
                         return self.current(namespace).await;
                     }
-                    if held != first { return Err(registers_unavailable()); }
-                    break tag;
+                    if held == first { break tag; }
+                    if let CasOutcome::Applied(tag) = self.installs.cas(&admission, Some(&tag), &installing).await.map_err(register_error)? {
+                        break tag;
+                    }
                 }
             }
         };
@@ -788,27 +806,48 @@ mod tests {
                    rtdb_typed::errors::FENCE_REGISTERS_UNAVAILABLE);
     }
 
-    /// An installer read the identity as available, a rebuild published its lineage, and only then did the installer
-    /// record its installation. The next installation completes over the rebuilt lineage, whichever ledger asks.
+    /// The first installer died before it created a lineage, and its ledger is gone. The next ledger installs its own.
     #[tokio::test]
-    async fn an_installation_recorded_after_a_rebuild_completes_over_the_rebuilt_lineage() {
+    async fn a_pending_installation_without_a_lineage_passes_to_the_next_ledger() {
+        let lineages = FenceLineages::new(RegisterStore::in_memory(), Cell::new("cell"));
+        let namespace = FenceNamespace([5; 32]);
+        let [gone, next] = [1, 2].map(|ledger| FenceLineage::first(DatabaseId([ledger; 16])));
+        let admission = lineages.installation_key(namespace).unwrap();
+        lineages.installs.create(&admission, &InstallationState::Installing { first: gone }).await.unwrap().applied().unwrap();
+        assert!(lineages.current(namespace).await.is_err());
+
+        let installed = lineages.install(namespace, next).await.unwrap();
+        assert_eq!(installed.issuer().lineage, next);
+        assert_eq!(lineages.current(namespace).await.unwrap(), installed);
+        assert_eq!(lineages.install(namespace, gone).await.unwrap(), installed, "the first installer answers the lineage that stands");
+    }
+
+    /// An installation is pending when a rebuild starts. The rebuild settles it, so its lineage is read at once, and the
+    /// loss of that lineage's object authorizes no fresh installation.
+    #[tokio::test]
+    async fn a_rebuild_settles_a_pending_installation_and_records_its_own() {
         let registers = Registers::in_memory();
         let lineages = FenceLineages::new(registers.objects().clone(), Cell::new("cell"));
         let namespace = FenceNamespace([5; 32]);
         let [stalled, other] = [1, 2].map(|ledger| FenceLineage::first(DatabaseId([ledger; 16])));
         let rebuild = Uuid::from_u128(7);
+        let admission = lineages.installation_key(namespace).unwrap();
+        lineages.installs.create(&admission, &InstallationState::Installing { first: stalled }).await.unwrap().applied().unwrap();
         let rebuild::FenceRebuild::Draining(drain) = lineages.begin_rebuild(namespace, rebuild).await.unwrap() else { panic!() };
         let rebuilt = LineageStamp::new(
             FenceIssuer { store_epoch: 1, generation: NonZeroU64::MIN, lineage: other }, BTreeSet::new(), other,
         ).unwrap();
         drain.publish(&rebuilt).await.unwrap();
-        let admission = lineages.installation_key(namespace).unwrap();
-        lineages.installs.create(&admission, &InstallationState::Installing { first: stalled }).await.unwrap().applied().unwrap();
-        assert!(lineages.current(namespace).await.is_err(), "the pending record hides the lineage");
-
-        assert_eq!(lineages.install(namespace, other).await.unwrap(), rebuilt);
         assert_eq!(lineages.current(namespace).await.unwrap(), rebuilt);
-        assert_eq!(lineages.install(namespace, stalled).await.unwrap(), rebuilt);
+        for ledger in [other, stalled] {
+            assert_eq!(lineages.install(namespace, ledger).await.unwrap(), rebuilt);
+        }
+
+        let key = lineages.store.key("cell", &[&hex_bytes(&namespace.0)]).unwrap();
+        registers.objects().delete(key.as_str()).await.unwrap();
+        for ledger in [other, stalled] {
+            assert_eq!(lineages.install(namespace, ledger).await.unwrap_err().code, rtdb_typed::errors::FENCE_REGISTERS_UNAVAILABLE);
+        }
     }
 
     #[test]

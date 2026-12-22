@@ -140,6 +140,9 @@ impl FounderTrust {
 #[serde(deny_unknown_fields)]
 struct FounderRegister {
     authority: SignedFounder,
+    /// Whether the trust revision that signed `authority` was seen current after `authority` landed. The act that wrote
+    /// it answers only then ([`ControlRecords::settle_founder`]).
+    settled: bool,
     receipt_pool: Pool,
     decisions: Vec<FounderDecision>,
 }
@@ -291,19 +294,55 @@ impl ControlRecords {
         let key = register.key(cell.as_str(), &[&db.to_string()])?;
         if let Some(existing) = register.read(&key).await.map_err(register_error)? {
             self.open_birth_entry(cell, db, pool, &existing.value).await?;
-            return Ok(());
+            return self.settle_founder(cell, db, control).await;
         }
         let trust = self.commission_founder_trust(cell, control).await?;
         let value = FounderAuthority::birth(CellName::try_from(cell.as_str().to_owned())?, *db.0.as_bytes(), initial_bound)?;
         let fresh = FounderRegister {
             authority: SignedFounder::sign(&value, trust.current()?, control)?,
+            settled: false,
             receipt_pool: pool.clone(),
             decisions: Vec::new(),
         };
         if let CasOutcome::Conflict = register.create(&key, &fresh).await? {
             self.open_founder_birth(cell, db, pool).await?;
         }
-        Ok(())
+        self.settle_founder(cell, db, control).await
+    }
+
+    /// Finishes the last write of a founder entry. The trust history is another register, so a rotation can land between
+    /// a signature and its entry. The trust is read again once the entry stands: the same revision was still current when
+    /// the entry landed, because revisions only grow. A later revision signs the entry anew. A Control that the current
+    /// revision does not certify cannot finish, and its caller gets no answer.
+    async fn settle_founder(&self, cell: &Cell, db: Db, control: &NodeIdentity) -> Result<()> {
+        let register = self.founders();
+        let key = register.key(cell.as_str(), &[&db.to_string()])?;
+        for _ in 0..DEFAULT_CAS_BUDGET {
+            let record = self.read_founder(cell, db).await?;
+            if record.value.settled {
+                return Ok(());
+            }
+            let trust = self.require_founder_trust(cell).await?;
+            let current = trust.current()?;
+            let mut next = record.value;
+            if next.authority.trust_revision == current.revision {
+                next.settled = true;
+            } else {
+                let signed = SignedFounder::sign(&next.authority.verify(cell, db, &trust)?, current, control).map_err(|_| {
+                    Anomaly::from_code(rtdb_store::errors::OUTCOME_UNKNOWN,
+                        "The founder entry landed after a trust rotation that does not certify this Control; retry through a certified one")
+                })?;
+                for decision in &mut next.decisions {
+                    if let FounderOutcome::Accepted(accepted) = &mut decision.outcome && *accepted == next.authority {
+                        *accepted = signed.clone();
+                    }
+                }
+                next.authority = signed;
+            }
+            // Whichever write won is judged again.
+            register.cas(&key, Some(&record.tag), &next).await?;
+        }
+        Err(unavailable("Unable to settle the founder entry under the current trust revision"))
     }
 
     /// Re-establishes an inherited family's founder entry in this Cell at the bound its certified source history
@@ -324,14 +363,20 @@ impl ControlRecords {
                 let value = FounderAuthority::birth(CellName::try_from(cell.as_str().to_owned())?, *founder.0.as_bytes(), certified)?;
                 let fresh = FounderRegister {
                     authority: SignedFounder::sign(&value, trust.current()?, control)?,
+                    settled: false,
                     receipt_pool: pool.clone(),
                     decisions: Vec::new(),
                 };
                 if let CasOutcome::Applied(_) = register.create(&key, &fresh).await? {
+                    self.settle_founder(cell, founder, control).await?;
                     return Ok(value);
                 }
                 continue;
             };
+            if !record.value.settled {
+                self.settle_founder(cell, founder, control).await?;
+                continue;
+            }
             let trust = self.require_founder_trust(cell).await?;
             let held = record.value.authority.verify(cell, founder, &trust)?;
             let StaleWorkBound::Declared(bound) = certified else { return Ok(held) };
@@ -341,7 +386,9 @@ impl ControlRecords {
             trust.current()?.require_signer(cell, control)?;
             let mut next = record.value;
             next.authority = SignedFounder::sign(&raised, trust.current()?, control)?;
+            next.settled = false;
             if let CasOutcome::Applied(_) = register.cas(&key, Some(&record.tag), &next).await? {
+                self.settle_founder(cell, founder, control).await?;
                 return Ok(raised);
             }
         }
@@ -402,6 +449,10 @@ impl ControlRecords {
         let mut observed: Option<(FounderAuthority, Pool)> = None;
         for _ in 0..DEFAULT_CAS_BUDGET {
             let record = self.read_founder(cell, db).await?;
+            if !record.value.settled {
+                self.settle_founder(cell, db, control).await?;
+                continue;
+            }
             let mut next = record.value;
             let trust = self.require_founder_trust(cell).await?;
             let current = next.authority.verify(cell, db, &trust)?;
@@ -427,6 +478,7 @@ impl ControlRecords {
                 match FounderEdit::RaiseStaleWorkBound(request.bound_micros).apply(&current)? {
                     FounderEditOutcome::Raised(raised) => {
                         next.authority = SignedFounder::sign(&raised, trust.current()?, control)?;
+                        next.settled = false;
                         FounderOutcome::Accepted(next.authority.clone())
                     }
                     FounderEditOutcome::Unchanged => FounderOutcome::Accepted(next.authority.clone()),
@@ -438,6 +490,7 @@ impl ControlRecords {
             next.decisions.retain(|decision| decision.key.issued_at_millis > watermark);
             next.decisions.push(FounderDecision { key: receipt.clone(), request, decided_at: current.entry_revision(), outcome });
             if let CasOutcome::Applied(_) = register.cas(&key, Some(&record.tag), &next).await? {
+                self.settle_founder(cell, db, control).await?;
                 return next.decisions.last().expect("the installed decision").open(cell, db, &trust);
             }
             observed = Some((current, next.receipt_pool));
@@ -625,6 +678,58 @@ mod tests {
         });
     }
 
+    /// The founder trust rotates after a write signed its entry and before that entry lands. The write never answered,
+    /// and its retry signs the entry under the revision it stands over.
+    #[test]
+    fn a_founder_entry_that_lands_after_a_trust_rotation_is_signed_again_before_its_act_answers() {
+        let effects = DeterministicEffects::new(Seed(1), FaultPlan::empty()).unwrap();
+        effects.block_on(async {
+            let old = control_identity(&effects).await;
+            let new = control_identity(&effects).await;
+            let records = ControlRecords::on(RegisterStore::in_memory());
+            let cell = Cell::new("c1");
+            let [founder, late] = [2, 3].map(|id| Db(Uuid::from_u128(id)));
+            let pool = Pool::new("commissioning");
+            let undeclared = StaleWorkBound::Undeclared;
+            records.create_founder_authority(&cell, founder, &pool, undeclared, &old).await.unwrap();
+            let retry = ReceiptKey { issued_at_millis: 100, principal: "operator".into(), key: "raise".into() };
+            let request = FounderRaise { expected_revision: NonZeroU64::MIN, bound_micros: 10 };
+            let raised = records.raise_stale_work_bound(&cell, founder, request, &retry, 101, 1000, &old).await.unwrap();
+
+            // Both entries as their writes left them: the raise crashed before it settled, and the birth had only signed.
+            let register = records.founders();
+            let raise_key = register.key(cell.as_str(), &[&founder.to_string()]).unwrap();
+            let mut unsettled = register.read(&raise_key).await.unwrap().unwrap();
+            assert!(unsettled.value.settled);
+            unsettled.value.settled = false;
+            register.cas(&raise_key, Some(&unsettled.tag), &unsettled.value).await.unwrap().applied().unwrap();
+            let trust = records.require_founder_trust(&cell).await.unwrap();
+            let value = FounderAuthority::birth(CellName::try_from("c1".to_owned()).unwrap(), *late.0.as_bytes(), undeclared).unwrap();
+            let signed = FounderRegister {
+                authority: SignedFounder::sign(&value, trust.current().unwrap(), &old).unwrap(),
+                settled: false, receipt_pool: pool.clone(), decisions: Vec::new(),
+            };
+            let roots = new.trust().anchors().iter().map(|anchor| anchor.as_ref().to_vec()).collect();
+            let rotated = records.rotate_founder_trust(&cell, NonZeroU64::MIN, roots, &old).await.unwrap();
+            let late_key = register.key(cell.as_str(), &[&late.to_string()]).unwrap();
+            register.create(&late_key, &signed).await.unwrap().applied().unwrap();
+
+            // The entry stands, so the refusal says that the act may have applied.
+            let unsettled = Kind::Unavailable(rtdb_value::error::UnavailableKind::OutcomeUnknown);
+            assert!(records.create_founder_authority(&cell, late, &pool, undeclared, &old).await.unwrap_err().is(&unsettled));
+            records.create_founder_authority(&cell, late, &pool, undeclared, &new).await.unwrap();
+            assert!(records.raise_stale_work_bound(&cell, founder, request, &retry, 102, 1000, &old).await.unwrap_err().is(&unsettled));
+            assert_eq!(records.raise_stale_work_bound(&cell, founder, request, &retry, 102, 1000, &new).await.unwrap(), raised);
+            for db in [founder, late] {
+                let stored = records.read_founder(&cell, db).await.unwrap().value;
+                assert!(stored.settled);
+                assert_eq!(stored.authority.trust_revision, rotated);
+            }
+            // A settled entry keeps its signature, so a repeated act needs no certified Control.
+            records.create_founder_authority(&cell, late, &pool, undeclared, &old).await.unwrap();
+        });
+    }
+
     #[test]
     fn a_loss_successor_reads_the_live_founder_bound_after_its_parent_is_disposed() {
         let effects = DeterministicEffects::new(Seed(1), FaultPlan::empty()).unwrap();
@@ -755,7 +860,8 @@ mod tests {
             domain: "blob".into(),
             operation: Some("replace".into()),
             detail: None,
-            occurrence: Occurrence::At(0),
+            // The birth's settlement is the first replacement.
+            occurrence: Occurrence::At(1),
             fault: CallFault::LoseAck,
         });
         let effects = DeterministicEffects::new(Seed(1), faults).unwrap();
