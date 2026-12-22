@@ -1,0 +1,276 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/*/src/**/*.rs"
+      ],
+      "exclude": [
+        "rust/crates/*/src/**/tests.rs",
+        "rust/crates/*/src/**/*_tests.rs",
+        "rust/crates/*/src/**/tests/**/*.rs",
+        "rust/crates/*/src/**/test_support/**/*.rs",
+        "rust/crates/*/src/**/test_support.rs",
+        "rust/crates/fold-persisted/src/durable_roots.rs",
+        "rust/crates/fold-persisted/src/durable_roots/*.rs",
+        "rust/crates/reclaim-ledger/src/collection.rs",
+        "rust/crates/unit-store/src/passthrough.rs"
+      ],
+      "forbid": {
+        "only durable_roots names a root object or a birth root, beside the withdrawal of a late birth": "\\A(?:(?!^\\s*#\\[cfg\\(test\\)\\]\\n\\s*(?:pub(?:\\(\\w+\\))? )?mod \\w+ \\{)[\\s\\S])*?\\b(?:Passthrough::(?:root_object|birth_copy|birth_root)|birth_object_path|durable_roots::root_object)\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/durable_roots.rs"
+      ],
+      "forbid": {
+        "durable_roots writes a birth root and its copy, and no other object": "\\A(?:(?!^\\s*#\\[cfg\\(test\\)\\]\\n\\s*(?:pub(?:\\(\\w+\\))? )?mod \\w+ \\{)[\\s\\S])*?(?:\\.\\s*write\\((?:(?!^\\s*#\\[cfg\\(test\\)\\]\\n\\s*(?:pub(?:\\(\\w+\\))? )?mod \\w+ \\{)[\\s\\S])*?){3}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/durable_roots/publication.rs"
+      ],
+      "forbid": {
+        "one write puts the object of a published root": "\\A(?:(?!^\\s*#\\[cfg\\(test\\)\\]\\n\\s*(?:pub(?:\\(\\w+\\))? )?mod \\w+ \\{)[\\s\\S])*?(?:\\.\\s*write\\((?:(?!^\\s*#\\[cfg\\(test\\)\\]\\n\\s*(?:pub(?:\\(\\w+\\))? )?mod \\w+ \\{)[\\s\\S])*?){2}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/reclaim-ledger/src/collection/parked.rs"
+      ],
+      "forbid": {
+        "one write puts the object of a parked root": "\\A(?:(?!^\\s*#\\[cfg\\(test\\)\\]\\n\\s*(?:pub(?:\\(\\w+\\))? )?mod \\w+ \\{)[\\s\\S])*?(?:\\.\\s*write\\((?:(?!^\\s*#\\[cfg\\(test\\)\\]\\n\\s*(?:pub(?:\\(\\w+\\))? )?mod \\w+ \\{)[\\s\\S])*?){2}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/*/src/**/*.rs"
+      ],
+      "exclude": [
+        "rust/crates/*/src/**/tests.rs",
+        "rust/crates/*/src/**/*_tests.rs",
+        "rust/crates/*/src/**/tests/**/*.rs",
+        "rust/crates/*/src/**/test_support/**/*.rs",
+        "rust/crates/*/src/**/test_support.rs",
+        "rust/crates/fold-persisted/src/durable_roots/publication.rs",
+        "rust/crates/reclaim-ledger/src/collection/codec.rs",
+        "rust/crates/writer/src/pipeline/flush.rs",
+        "rust/crates/writer/src/pipeline/fork/boundary.rs"
+      ],
+      "forbid": {
+        "a published root is put by the flush and by the boundary without a writer": "\\A(?:(?!^\\s*#\\[cfg\\(test\\)\\]\\n\\s*(?:pub(?:\\(\\w+\\))? )?mod \\w+ \\{)[\\s\\S])*?\\bput_root(?:_leased)?\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/*/src/**/*.rs"
+      ],
+      "exclude": [
+        "rust/crates/*/src/**/tests.rs",
+        "rust/crates/*/src/**/*_tests.rs",
+        "rust/crates/*/src/**/tests/**/*.rs",
+        "rust/crates/*/src/**/test_support/**/*.rs",
+        "rust/crates/*/src/**/test_support.rs",
+        "rust/crates/fold-persisted/src/durable_roots/publication.rs",
+        "rust/crates/reclaim-ledger/src/collection/parked.rs",
+        "rust/crates/writer/src/pipeline/park.rs",
+        "rust/crates/writer/src/pipeline/restore.rs",
+        "rust/crates/writer/src/pipeline/seat.rs"
+      ],
+      "forbid": {
+        "a parked root is put by the park, a restore and the wake": "\\A(?:(?!^\\s*#\\[cfg\\(test\\)\\]\\n\\s*(?:pub(?:\\(\\w+\\))? )?mod \\w+ \\{)[\\s\\S])*?\\b(?:put_cold(?:_if_missing)?|store_parked)\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/*/src/**/*.rs"
+      ],
+      "exclude": [
+        "rust/crates/*/src/**/tests.rs",
+        "rust/crates/*/src/**/*_tests.rs",
+        "rust/crates/*/src/**/tests/**/*.rs",
+        "rust/crates/*/src/**/test_support/**/*.rs",
+        "rust/crates/*/src/**/test_support.rs",
+        "rust/crates/writer/src/pipeline/flush.rs",
+        "rust/crates/writer/src/pipeline/park.rs",
+        "rust/crates/writer/src/pipeline/restore.rs"
+      ],
+      "forbid": {
+        "a parked root is cut by the park and by a restore": "\\A(?:(?!^\\s*#\\[cfg\\(test\\)\\]\\n\\s*(?:pub(?:\\(\\w+\\))? )?mod \\w+ \\{)[\\s\\S])*?\\bcut_root\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/*/src/**/*.rs"
+      ],
+      "exclude": [
+        "rust/crates/*/src/**/tests.rs",
+        "rust/crates/*/src/**/*_tests.rs",
+        "rust/crates/*/src/**/tests/**/*.rs",
+        "rust/crates/*/src/**/test_support/**/*.rs",
+        "rust/crates/*/src/**/test_support.rs",
+        "rust/crates/log/src/seat.rs",
+        "rust/crates/log/src/memory.rs",
+        "rust/crates/log/src/memory/**/*.rs",
+        "rust/crates/host/src/memory.rs",
+        "rust/crates/host/src/memory/**/*.rs",
+        "rust/crates/log/src/keeper/faulty.rs",
+        "rust/crates/writer/src/pipeline/restore.rs"
+      ],
+      "forbid": {
+        "a record is appended by the seat and by a restore": "\\A(?:(?!^\\s*#\\[cfg\\(test\\)\\]\\n\\s*(?:pub(?:\\(\\w+\\))? )?mod \\w+ \\{)[\\s\\S])*?\\.\\s*append_with_ceiling\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/*/src/**/*.rs"
+      ],
+      "exclude": [
+        "rust/crates/*/src/**/tests.rs",
+        "rust/crates/*/src/**/*_tests.rs",
+        "rust/crates/*/src/**/tests/**/*.rs",
+        "rust/crates/*/src/**/test_support/**/*.rs",
+        "rust/crates/*/src/**/test_support.rs",
+        "rust/crates/tx/src/replay.rs",
+        "rust/crates/writer/src/pipeline/writer/append.rs",
+        "rust/crates/writer/src/pipeline/restore.rs",
+        "rust/crates/writer/src/pipeline/fork/import.rs"
+      ],
+      "forbid": {
+        "a state takes a record in a replay, after an acknowledgement, in a restore and in an import": "\\A(?:(?!^\\s*#\\[cfg\\(test\\)\\]\\n\\s*(?:pub(?:\\(\\w+\\))? )?mod \\w+ \\{)[\\s\\S])*?\\.\\s*apply_log\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/*/src/**/*.rs"
+      ],
+      "exclude": [
+        "rust/crates/*/src/**/tests.rs",
+        "rust/crates/*/src/**/*_tests.rs",
+        "rust/crates/*/src/**/tests/**/*.rs",
+        "rust/crates/*/src/**/test_support/**/*.rs",
+        "rust/crates/*/src/**/test_support.rs",
+        "rust/crates/log/src/segment_log.rs",
+        "rust/crates/log/src/segment_log/commitment.rs",
+        "rust/crates/log/src/database_scope.rs",
+        "rust/crates/log/src/memory.rs",
+        "rust/crates/log/src/memory/**/*.rs",
+        "rust/crates/pool-feed/src/lib.rs",
+        "rust/crates/writer/src/runtime.rs",
+        "rust/crates/writer/src/pipeline/cut_evidence.rs",
+        "rust/crates/writer/src/pipeline/restore.rs",
+        "rust/crates/writer/src/pipeline/fork/boundary.rs"
+      ],
+      "forbid": {
+        "these modules read a segment beside SegmentLog::page, and none of them replays": "\\A(?:(?!^\\s*#\\[cfg\\(test\\)\\]\\n\\s*(?:pub(?:\\(\\w+\\))? )?mod \\w+ \\{)[\\s\\S])*?\\bsegments\\s*\\.\\s*read(?:_sealed)?\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/fork/boundary.rs"
+      ],
+      "forbid": {
+        "the boundary without a writer reads the sealed segment once, for its masking position": "\\A(?:(?!^\\s*#\\[cfg\\(test\\)\\]\\n\\s*(?:pub(?:\\(\\w+\\))? )?mod \\w+ \\{)[\\s\\S])*?(?:\\bsegments\\s*\\.\\s*read(?:_sealed)?\\((?:(?!^\\s*#\\[cfg\\(test\\)\\]\\n\\s*(?:pub(?:\\(\\w+\\))? )?mod \\w+ \\{)[\\s\\S])*?){2}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/segment_log.rs"
+      ],
+      "forbid": {
+        "page is the one segment read of SegmentLog itself": "\\A(?:(?!^\\s*#\\[cfg\\(test\\)\\]\\n\\s*(?:pub(?:\\(\\w+\\))? )?mod \\w+ \\{)[\\s\\S])*?(?:\\bsegments\\s*\\.\\s*read(?:_sealed)?\\((?:(?!^\\s*#\\[cfg\\(test\\)\\]\\n\\s*(?:pub(?:\\(\\w+\\))? )?mod \\w+ \\{)[\\s\\S])*?){2}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/**/*.rs"
+      ],
+      "exclude": [
+        "rust/crates/*/src/**/tests.rs",
+        "rust/crates/*/src/**/*_tests.rs",
+        "rust/crates/*/src/**/tests/**/*.rs",
+        "rust/crates/*/src/**/test_support/**/*.rs",
+        "rust/crates/*/src/**/test_support.rs"
+      ],
+      "forbid": {
+        "a replay holds no segment reader": "\\A(?:(?!^\\s*#\\[cfg\\(test\\)\\]\\n\\s*(?:pub(?:\\(\\w+\\))? )?mod \\w+ \\{)[\\s\\S])*?\\b(?:dyn (?:\\w+::)*SegmentReads|\\.frame_batch\\()"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/segment_log/scan.rs"
+      ],
+      "require": {
+        "a replay reads its records through page": "pub fn records_for_replay\\(&self, range: RangeInclusive<Lsn>\\) -> Records<\\'_> \\{\\s*records_from\\(Demand::Through\\(range\\), \\|stood, from, limit\\| self\\.page\\(stood, from, limit, OpeningPurpose::OrderedReplay\\)\\)\\s*\\}[\\s\\S]*?fn probe_for_replay\\(&self, at: Lsn\\) -> Records<\\'_> \\{\\s*records_from\\(Demand::Probe\\(at\\), \\|stood, from, limit\\| self\\.page\\(stood, from, limit, OpeningPurpose::OrderedReplay\\)\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/segment_log/retained.rs"
+      ],
+      "require": {
+        "the retained log is read through the same two calls": "let mut records = match reading\\.span\\(newest\\) \\{\\s*Span::Probe => self\\.probe_for_replay\\(from\\),\\s*Span::Through\\(n\\) => self\\.records_for_replay\\(from\\.\\.=Lsn\\(n\\)\\),\\s*\\};"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/replay.rs"
+      ],
+      "require": {
+        "a warm replay applies what it read": "let mut records = db_log\\.records_for_replay\\(from\\.\\.=end\\);\\s*while let Some\\(record\\) = records\\.next\\(\\)\\.await \\{[\\s\\S]*?db_log\\.decode_charged\\(lsn, &bytes\\)[\\s\\S]*?state\\.apply_log\\(db_log, lsn, opening\\.entry, opening\\.charge\\)\\.await",
+        "a cold replay decodes only the retained log": "let \\(floor, mut decoded, retained_end\\) = db_log\\.read_retained_prefix\\(end, \\|lsn, bytes\\| db_log\\.decode_charged\\(lsn, bytes\\)\\)\\.await",
+        "one place moves the applied head, to what the state was shown": "fn reach\\(&mut self, shown: standing::Shown\\) \\{\\s*self\\.head = Lsn\\(shown\\.head\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/replay.rs"
+      ],
+      "forbid": {
+        "nothing else moves the applied head": "\\A(?:(?!^\\s*#\\[cfg\\(test\\)\\]\\n\\s*(?:pub(?:\\(\\w+\\))? )?mod \\w+ \\{)[\\s\\S])*?(?:\\bself\\.head = (?:(?!^\\s*#\\[cfg\\(test\\)\\]\\n\\s*(?:pub(?:\\(\\w+\\))? )?mod \\w+ \\{)[\\s\\S])*?){2}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/acknowledged.rs"
+      ],
+      "require": {
+        "a settled writer has applied exactly what the log acknowledged": "pub\\(crate\\) fn settled\\(head: Lsn, acknowledged: Lsn, next: Lsn, in_flight: usize\\) -> bool \\{\\s*in_flight == 0 && acknowledged\\.0 == head\\.0 && head\\.0\\.checked_add\\(1\\) == Some\\(next\\.0\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/flush.rs"
+      ],
+      "require": {
+        "a root is prepared at a cut of a settled writer": "async fn checkpoint\\(&mut self, writer_epoch: AppendAuthority, cut: &RootCut, upload_expires: u64\\) -> Result<Checkpoint> \\{[^\\n]*\\n[^\\n]*\\n\\s*self\\.database\\.flush_read\\(\\)\\.require_settled_root\\(writer_epoch\\)\\?;\\s*let state = self\\.database\\.require_prefix\\(\\)\\?;[\\s\\S]*?let Cover::Complete\\(covered\\) = head\\.coverage\\(through\\)\\?\\.root else",
+        "a root is put by a settled writer, on a checkpoint of the records that it consumed": "async fn stage_prepared_root\\([\\s\\S]*?self\\.database\\.flush_read\\(\\)\\.require_settled_root\\(writer_epoch\\)\\?;[\\s\\S]*?read\\.register_pending\\(writer_epoch, &root_publish, retirement\\)\\.await\\?;\\s*let stored = read\\.put_root_object_leased\\([\\s\\S]*?async fn certify_root\\([\\s\\S]*?if !cut_names \\|\\| !consumed\\.admits\\(&checkpoint\\) \\{\\s*return Err\\([\\s\\S]*?let checkpoint = certify_root\\(seat, tip, consumed, &root\\)\\.await\\?;\\s*self\\.store_certified\\(writer_epoch, &root, checkpoint, upload_expires\\)\\.await[\\s\\S]*?crate::acknowledged::settled\\(state\\.head, writer\\.acknowledged, writer\\.next, writer\\.pipeline\\.in_flight\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/park.rs"
+      ],
+      "require": {
+        "a park cuts its root when it is settled and puts it once the seal holds that end": "if !self\\.database\\.flush_read\\(\\)\\.settled_for_flush\\(writer_epoch\\)\\? \\{\\s*return Err\\([\\s\\S]*?let end = self\\.database\\.require_prefix\\(\\)\\?\\.head;[\\s\\S]*?\\.cut_root\\(writer_epoch, end, chain,[\\s\\S]*?if fenced\\.end\\(\\) != end \\{\\s*return Err\\(tail_moving\\(\\)\\);[\\s\\S]*?match sealed \\{\\s*Ok\\(head\\) => \\{[\\s\\S]*?ColdImage::of_cold_head\\(&head\\.value\\)[\\s\\S]*?put_cold\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/restore.rs"
+      ],
+      "require": {
+        "a restore folds its record first and cuts a root only once the fence holds that record": "async fn land\\([\\s\\S]*?pending\\.resolve_verified\\([\\s\\S]*?if verified\\.end\\(\\) != at \\|\\| end != at \\|\\| verified\\.chain\\(\\) != chain \\{ return Err\\([\\s\\S]*?log\\.restored_end\\(&segment, parked\\.through, at, keeper_chain\\)\\.await[\\s\\S]*?\\.cut_root\\(epoch, at, chain, at,[\\s\\S]*?log\\.restored_end\\(&segment, through, at, keeper_chain\\)\\.await[\\s\\S]*?\\.cut_root\\(\\s*epoch, at, chain,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/fork/boundary.rs"
+      ],
+      "require": {
+        "the boundary without a writer is the sealed end that its reader consumed": "if self\\.require_prefix\\(\\)\\?\\.head != end \\{\\s*return Err\\([\\s\\S]*?Checkpoint::boundary\\(hot, &sealed, digest, last_masking, log\\.verifier\\.as_ref\\(\\)\\)[\\s\\S]*?if !self\\.require_prefix\\(\\)\\?\\.consumed\\(\\)\\.admits\\(&checkpoint\\) \\{\\s*return Err\\([\\s\\S]*?records\\.stage_boundary\\([\\s\\S]*?put_root\\(store\\.as_ref\\(\\), database, epoch\\.epoch\\.0, &root, checkpoint\\.clone\\(\\)\\)\\.await\\?;\\s*self\\.cover_boundary\\(\\)\\.await\\?;"
+      }
+    }
+  ]
+}

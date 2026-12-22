@@ -24,6 +24,37 @@ class HistoryShellTests(ShellCase):
             "self.retention.closed.rejects(&name, request.until, self.retention.witnessed_lo)", ("false",),
         )
 
+    def test_the_writes_that_recovery_reads_are_the_listed_ones(self):
+        shell = "durable-writes"
+        for law, original, mutant in (
+            ("a replay reads its records through page",
+             "records_from(Demand::Probe(at), |stood, from, limit| self.page(stood, from, limit, OpeningPurpose::OrderedReplay))",
+             "records_from(Demand::Probe(at), |stood, from, limit| self.raw_page(stood, from, limit))"),
+            ("the retained log is read through the same two calls",
+             "Span::Probe => self.probe_for_replay(from),", "Span::Probe => self.records(from..=from),"),
+            ("one place moves the applied head, to what the state was shown",
+             "self.head = Lsn(shown.head());", "self.head = Lsn(shown.head() + 1);"),
+            ("a settled writer has applied exactly what the log acknowledged",
+             "in_flight == 0 && acknowledged.0 == head.0 && head.0.checked_add(1) == Some(next.0)",
+             "in_flight == 0 && head.0.checked_add(1) == Some(next.0)"),
+            ("a root is put by a settled writer, on a checkpoint of the records that it consumed",
+             "if !cut_names || !consumed.admits(&checkpoint) {", "if !cut_names {"),
+            ("a park cuts its root when it is settled and puts it once the seal holds that end",
+             "if fenced.end() != end {", "if false {"),
+            ("a restore folds its record first and cuts a root only once the fence holds that record",
+             "if verified.end() != at || end != at || verified.chain() != chain {", "if verified.end() != at {"),
+            ("the boundary without a writer is the sealed end that its reader consumed",
+             "if self.require_prefix()?.head != end {", "if self.require_prefix()?.head > end {"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
+        for law, original, mutant in (
+            ("one write puts the object of a published root", "    root.write(store, bytes).await?;\n",
+             "    root.write(store, bytes.clone()).await?;\n    root.write(store, bytes).await?;\n"),
+            ("nothing else moves the applied head", "        self.head = Lsn(shown.head());\n",
+             "        self.head = Lsn(shown.head());\n        self.head = Lsn(0);\n"),
+        ):
+            self.check_forbidden_replacements(shell, law, original, (mutant,))
+
     def test_copy_opening_mutants(self):
         for law, original, mutant in (
             ("COPY file reserves before refusing footer disagreement",

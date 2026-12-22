@@ -13,17 +13,22 @@ statement about the final history among the premises of the writes.
 
 | Write | What it checked | Source |
 | --- | --- | --- |
-| `append` | A quorum of the segment that the head named admitted the next position. | `VerifiedAppend`. `Writes.acknowledged` takes it from `Acknowledged`. An append whose reply was lost can have been admitted too. |
-| `put` | The register holds the root as pending. The folds behind it each ended on the digest that a checked certificate names. Its cut is at or below the records that were stored. | `stage_prepared_root`, `certify_root`, `park_cold`, `writerless_boundary` |
+| `append` | A quorum of the segment that the head named admitted the next position. | `VerifiedAppend`, from the seat or from a restore. `Writes.acknowledged` takes it from `Acknowledged`. An append whose reply was lost can have been admitted too. |
+| `put` | The register holds the root as pending. The folds behind it each ended on the digest that a checked certificate names. Its cut is at or below the records that were stored. | `put_root_leased`, called by the flush, and `put_root`, called by `writerless_boundary`. `put_cold`, called by a park, a restore and a wake. |
 | `other` | The guard of `CrashRecovery.Step` for a register edit, a deletion or a trim. It stores no record and lists no root. | `RootRegister::edited`, `reclaim::removal_step`, `TrimCut` |
 
 `put` takes the state of the root to be the fold of its records, so it says nothing of what a snapshot lists.
 
 ## Not proved here
 
-* That the Rust code makes only these writes, in the order of the instants. Each row above is read from the source.
-* `cut_low` of `put`: the cut of a root is a position that its writer applied, and a writer applies a record only
-  after the quorum answered.
+* That the Rust code makes only these writes, in the order of the instants. The source rule `durable-writes` lists the
+  functions that append a record, that put a root object and that hand a record to a state, and refuses any other. It
+  reads the text of the code, and it does not list the deletions and the trims.
+* `cut_low` of `put`. The rule binds the checks behind it. The writer cuts and puts a root only when it has applied
+  exactly what the log acknowledged (`acknowledged::settled`, which has a Verus contract) and the checkpoint names the
+  packet that it consumed. A park puts its root after the seal, whose fence ended at the cut. A restore applies its one
+  record before it sends it, because a record that the head refuses must not commit. It cuts the root only after a fence
+  found that record. The boundary without a writer is the end of a sealed segment, which its reader reached.
 * That one object is one root `r`. In the store, two objects can hold one root, and one of them can be damaged. A wake
   that finds the object of its head damaged stores the root again beside it.
 
