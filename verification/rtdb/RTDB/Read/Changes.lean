@@ -393,6 +393,48 @@ theorem limitedPage_progress (requested most : Nat) (items : List α) (positive 
   · omega
   · exact remaining none
 
+/-! ### Admitted page requests
+
+A protocol request that names its page size is admitted by the refusing form of the rule
+(`rtdb_typed::request_limit::admitted_limit`, Verus area `request_limit`; adapter-server's route, armed and fired
+deadline pages and the fence-rebuild census page): a zero request asks for the page's fallback, a request past the
+bound is refused rather than cut, and any other request is answered exactly. -/
+
+def admittedLimit (requested fallback most : Nat) : Option Nat :=
+  if most < requested then none else if requested = 0 then some fallback else some requested
+
+/-- A request is refused exactly when it exceeds the bound; nothing within the bound is refused. -/
+theorem admittedLimit_refused_iff (requested fallback most : Nat) :
+    admittedLimit requested fallback most = none ↔ most < requested := by
+  unfold admittedLimit
+  by_cases past : most < requested <;> by_cases zero : requested = 0 <;> simp [past, zero]
+
+theorem admittedLimit_zero (fallback most : Nat) : admittedLimit 0 fallback most = some fallback := by
+  simp [admittedLimit]
+
+theorem admittedLimit_exact (requested fallback most : Nat) (asked : requested ≠ 0) (within : requested ≤ most) :
+    admittedLimit requested fallback most = some requested := by
+  have notPast : ¬ most < requested := by omega
+  simp [admittedLimit, notPast, asked]
+
+/-- With its fallback within the bound, an admitted page never exceeds the bound. -/
+theorem admittedLimit_le_most (requested fallback most limit : Nat) (fits : fallback ≤ most)
+    (admitted : admittedLimit requested fallback most = some limit) : limit ≤ most := by
+  unfold admittedLimit at admitted
+  by_cases past : most < requested <;> by_cases zero : requested = 0 <;> simp [past, zero] at admitted <;> omega
+
+/-- When the fallback is the bound, admitting agrees with `requestLimit` on every request it does not refuse. -/
+theorem admittedLimit_agrees (requested most : Nat) (within : requested ≤ most) :
+    admittedLimit requested most most = some (requestLimit requested most) := by
+  have notPast : ¬ most < requested := by omega
+  unfold admittedLimit requestLimit
+  by_cases zero : requested = 0 <;> simp [notPast, zero] <;> omega
+
+/-- Control: the cutting rule never refuses, so it cannot stand in for admission past the bound. -/
+theorem requestLimit_never_refuses_past_bound :
+    admittedLimit 2 1 1 = none ∧ requestLimit 2 1 = 1 := by
+  decide
+
 /-! ### Answer egress
 
 An answer stream may carry several delivery cutoffs (the relay's, each release's window, each grant's transport

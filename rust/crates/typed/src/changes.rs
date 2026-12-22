@@ -6,7 +6,7 @@ use rtdb_value::{coord::{Cut, TimedCut, Version}, timestamp::Timestamp};
 
 use rtdb_value::error::{Anomaly, Kind, NotFoundKind, Result};
 use rtdb_index::derive::{Edit, Timeline};
-use crate::{filter::ValidSelect, interest::{ChangeProjection, Selection}, model::{Row, TableDef, TableName, ValidTime, Value}};
+use crate::{filter::ValidSelect, request_limit::request_limit, interest::{ChangeProjection, Selection}, model::{Row, TableDef, TableName, ValidTime, Value}};
 
 mod transition;
 pub use transition::{ChangeTransition, transition_binding, transition_columns, transition_image};
@@ -32,9 +32,7 @@ pub enum KeySelector {
     DeclaredColumn(String),
 }
 
-pub fn group_limit(requested: u32) -> usize {
-    std::num::NonZeroUsize::new(requested as usize).map_or(MAX_GROUPS, |limit| limit.get().min(MAX_GROUPS))
-}
+pub fn group_limit(requested: u32) -> usize { request_limit(requested, MAX_GROUPS) }
 
 /// An exclusive cursor. An ordinal is assigned before selection and erase masking.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -135,12 +133,8 @@ pub struct ChangeLimits {
 }
 
 impl ChangeLimits {
-    pub fn event_limit(self) -> usize { bounded(self.events, MAX_EVENTS) }
-    pub fn byte_limit(self) -> usize { bounded(self.bytes, MAX_BYTES) }
-}
-
-fn bounded(requested: u32, max: usize) -> usize {
-    if requested == 0 { max } else { (requested as usize).min(max) }
+    pub fn event_limit(self) -> usize { request_limit(self.events, MAX_EVENTS) }
+    pub fn byte_limit(self) -> usize { request_limit(self.bytes, MAX_BYTES) }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

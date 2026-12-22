@@ -67,11 +67,8 @@ fn database_id(wire: &[u8]) -> Result<DatabaseId, Status> {
 }
 
 fn page_limit(wire: u32) -> Result<usize, Status> {
-    match usize::try_from(wire).unwrap_or(usize::MAX) {
-        0 => Ok(MAX_CENSUS_PAGE),
-        limit if limit <= MAX_CENSUS_PAGE => Ok(limit),
-        _ => Err(invalid_request_status("A census page holds at most 1024 members")),
-    }
+    rtdb_typed::request_limit::admitted_limit(wire, MAX_CENSUS_PAGE, MAX_CENSUS_PAGE)
+        .ok_or_else(|| invalid_request_status("A census page holds at most 1024 members"))
 }
 
 fn rebuild_reply(page: CensusPage, stamp: Option<&LineageStamp>) -> proto::FenceRebuildReply {

@@ -18,7 +18,7 @@ use rtdb_value::{coord::{DatabaseId, TerminalCut}, error::Anomaly, id::TableRef}
 use tonic::Status;
 
 use crate::protocol::proto;
-use crate::protocol::fields::{MAX_HEADS, require, require_limit, retry_key};
+use crate::protocol::fields::{MAX_HEADS, admit_page_limit, require, require_limit, retry_key};
 
 /// The typed selector a wire selector carries, refusing an absent kind and a place named twice.
 pub(crate) fn selector(selector: Option<&proto::Selector>) -> std::result::Result<rtdb_value::place::Selector, &'static str> {
@@ -208,8 +208,7 @@ fn route_pool(pool: Option<&str>) -> Result<Pool, Status> {
 }
 
 fn route_limit(limit: u32, message: &'static str) -> Result<usize, Status> {
-    require_limit(limit <= 1024, proto::refusal::LimitKind::PageSize, 1024, message)?;
-    Ok(if limit == 0 { 256 } else { limit as usize })
+    admit_page_limit(limit, 256, 1024, message)
 }
 
 pub struct DecodedSealsAfter {
@@ -437,7 +436,7 @@ impl TryFrom<proto::ArmedDeadlinesRequest> for DecodedArmedDeadlines {
         require(request.row_key_prefix.len() <= 4096, "invalid armed deadline row key prefix")?;
         require(request.purpose.is_empty() || rtdb_history::row_deadline::valid_role(&request.purpose), "invalid armed deadline purpose")?;
         require(request.not_before_micros <= request.through_micros, "an armed deadline window ends at or after its start")?;
-        require_limit(request.limit <= 128, proto::refusal::LimitKind::PageSize, 128, "invalid armed deadline page size")?;
+        let limit = admit_page_limit(request.limit, 64, 128, "invalid armed deadline page size")?;
         require(request.continuation.as_ref().is_none_or(|bytes| !bytes.is_empty() && bytes.len() <= *ARMED_DEADLINES_CURSOR_BYTES),
             "invalid armed deadline continuation")?;
         Ok(Self {
@@ -446,7 +445,7 @@ impl TryFrom<proto::ArmedDeadlinesRequest> for DecodedArmedDeadlines {
             purpose: (!request.purpose.is_empty()).then_some(request.purpose),
             row_key_prefix: request.row_key_prefix,
             window: (request.not_before_micros, request.through_micros),
-            limit: if request.limit == 0 { 64 } else { request.limit as usize },
+            limit,
             continuation: request.continuation,
         })
     }
@@ -484,8 +483,8 @@ impl TryFrom<proto::FiredDeadlinesRequest> for DecodedFiredDeadlines {
         };
         require(valid_role(&request.purpose), "a fired deadline page names one valid purpose")?;
         require(request.row_key_prefix.len() <= 4096, "invalid fired deadline row key prefix")?;
-        require_limit(request.limit <= MAX_FIRED_PAGE_SIZE, proto::refusal::LimitKind::PageSize,
-            u64::from(MAX_FIRED_PAGE_SIZE), "invalid fired deadline page size")?;
+        let limit = admit_page_limit(request.limit, DEFAULT_FIRED_PAGE_SIZE, MAX_FIRED_PAGE_SIZE,
+            "invalid fired deadline page size")?;
         require(request.continuation.as_ref().is_none_or(|bytes| !bytes.is_empty() && bytes.len() <= *FIRED_DEADLINES_CURSOR_BYTES),
             "invalid fired deadline continuation")?;
         Ok(Self {
@@ -493,7 +492,7 @@ impl TryFrom<proto::FiredDeadlinesRequest> for DecodedFiredDeadlines {
             table,
             purpose: request.purpose,
             row_key_prefix: request.row_key_prefix,
-            limit: if request.limit == 0 { DEFAULT_FIRED_PAGE_SIZE } else { request.limit as usize },
+            limit,
             continuation: request.continuation,
         })
     }

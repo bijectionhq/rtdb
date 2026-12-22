@@ -1,5 +1,5 @@
 {
-  "summary": "Every typed page (answer rows, ranked hits, change groups and change bytes) is sized by one rule: a zero request asks for the page bound, any other request is cut to it, so a page never exceeds its bound or a nonzero request and is never empty under a positive bound (RTDB Read.Changes requestLimit, limitedPage_progress).",
+  "summary": "Every typed page (answer rows, ranked hits, change groups and change bytes) is sized by one rule: a zero request asks for the page bound, any other request is cut to it, so a page never exceeds its bound or a nonzero request and is never empty under a positive bound (RTDB Read.Changes requestLimit, limitedPage_progress); a protocol page request is admitted by the refusing form: zero takes the page default, past the bound is refused, otherwise exact (admittedLimit).",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -15,7 +15,12 @@
     "proof::laws::a_nonzero_request_is_never_exceeded": "verification/verus/request_limit/laws.rs",
     "proof::laws::a_request_within_the_bound_is_exact": "verification/verus/request_limit/laws.rs",
     "proof::laws::a_zero_request_asks_for_the_bound": "verification/verus/request_limit/laws.rs",
-    "proof::laws::a_positive_bound_never_sizes_an_empty_page": "verification/verus/request_limit/laws.rs"
+    "proof::laws::a_positive_bound_never_sizes_an_empty_page": "verification/verus/request_limit/laws.rs",
+    "proof::request_limit::admitted_limit": "rust/crates/typed/src/request_limit.rs",
+    "proof::laws::a_request_past_the_bound_is_refused": "verification/verus/request_limit/laws.rs",
+    "proof::laws::a_zero_request_takes_the_fallback": "verification/verus/request_limit/laws.rs",
+    "proof::laws::an_admitted_request_is_exact": "verification/verus/request_limit/laws.rs",
+    "proof::laws::an_admitted_page_never_exceeds_its_bound": "verification/verus/request_limit/laws.rs"
   },
   "controls": {
     "zero_reads_as_an_empty_page": {
@@ -85,6 +90,72 @@
         {
           "file": "verification/verus/request_limit/laws.rs",
           "function": "a_positive_bound_never_sizes_an_empty_page",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "oversized_request_cut": {
+      "defect": "A request past the page bound is cut to the bound instead of refused, so the client never learns its page size was invalid.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/request_limit.rs",
+          "find": "    if requested > most {\n        None\n",
+          "replace": "    if requested > most {\n        Some(most)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/request_limit.rs",
+          "function": "admitted_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "zero_admitted_as_zero": {
+      "defect": "A zero request is admitted as an empty page instead of the page default.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/request_limit.rs",
+          "find": "    } else if requested == 0 {\n        Some(fallback)\n",
+          "replace": "    } else if requested == 0 {\n        Some(0)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/request_limit.rs",
+          "function": "admitted_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "admitted_contract_dropped": {
+      "defect": "The admitted limit promises nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/request_limit.rs",
+          "find": "verus_spec(out => ensures out == admitted_limit_of(requested, fallback, most))",
+          "replace": "verus_spec(out => ensures true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/request_limit/laws.rs",
+          "function": "a_request_past_the_bound_is_refused",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/request_limit/laws.rs",
+          "function": "a_zero_request_takes_the_fallback",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/request_limit/laws.rs",
+          "function": "an_admitted_request_is_exact",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/request_limit/laws.rs",
+          "function": "an_admitted_page_never_exceeds_its_bound",
           "category": "assertion failed"
         }
       ]

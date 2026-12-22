@@ -35,6 +35,14 @@ pub(crate) fn require_limit(
         .ok_or_else(|| limit_exceeded_status(kind, Some(limit), message))
 }
 
+/// A request's page size, admitted by the verified `rtdb_typed::request_limit::admitted_limit` (Lean
+/// `RTDB.Read.Changes.admittedLimit`): zero takes `fallback`, a size within `most` is exact, and a size past `most`
+/// is refused with a page-size limit refusal.
+pub(crate) fn admit_page_limit(requested: u32, fallback: usize, most: u32, message: &'static str) -> Result<usize, Status> {
+    rtdb_typed::request_limit::admitted_limit(requested, fallback, most as usize)
+        .ok_or_else(|| limit_exceeded_status(proto::refusal::LimitKind::PageSize, Some(u64::from(most)), message))
+}
+
 pub fn internal(message: &'static str) -> Status {
     internal_status(message, RefusalEffect::NotApplied)
 }
