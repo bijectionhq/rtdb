@@ -263,16 +263,15 @@ impl ScalarGroups {
                 }
             }
             A::VariancePopulation | A::VarianceSample | A::StddevPopulation | A::StddevSample => {
-                let squares = square_column(page, argument, types.input(), scope, work)?;
+                let inputs = variance_inputs(page, argument, types.input(), scope, work)?;
                 let sum_type = LogicalType::Scalar(ScalarType::F64);
                 let summer = SumFactory::new(types.input(), &sum_type)?;
                 self.ensure(group_count)?;
                 self.sum_page(page, mapping, selected, argument, &summer, work)?;
-                for (row, (value, group)) in squares.into_iter().zip(mapping.iter()).enumerate() {
+                for (row, (value, group)) in inputs.into_iter().zip(mapping.iter()).enumerate() {
                     work.check_cancelled()?;
                     if selected(row) && let Some(value) = value {
-                        let state = &mut self.values[group];
-                        state.squares = Some(state.squares.map_or(value, |previous| previous + value));
+                        self.values[group].add_square(value, &self.state)?;
                     }
                 }
                 self.count_page(page, mapping, selected, argument, work)?;
@@ -361,7 +360,8 @@ impl ScalarGroups {
 }
 
 #[doc(hidden)]
-pub fn square_column(
+/// A page's variance inputs as doubles, NULL as `None`; `ScalarAccumulator::add_square` squares each one exactly.
+pub fn variance_inputs(
     page: Rows<'_>, argument: Option<usize>, input: &LogicalType,
     scope: &rtdb_budget::allocation::AllocationScope, work: &impl BatchWork,
 ) -> Result<Vec<Option<f64>>> {
@@ -373,9 +373,9 @@ pub fn square_column(
     }
     scope.reserve(
         page.len().checked_mul(std::mem::size_of::<Option<f64>>())
-            .ok_or_else(|| invalid(crate::errors::AGGREGATE_SIZE, "Variance square column capacity overflow"))?,
+            .ok_or_else(|| invalid(crate::errors::AGGREGATE_SIZE, "Variance input column capacity overflow"))?,
     )?;
-    let mut squares = Vec::with_capacity(page.len());
+    let mut inputs = Vec::with_capacity(page.len());
     for row in 0..page.len() {
         work.check_cancelled()?;
         let value = if let Some(cell) = page.numeric_cell(row, argument) {
@@ -387,7 +387,7 @@ pub fn square_column(
                 value => Some(vector_double(value)?),
             }
         };
-        squares.push(value.map(|value| value * value));
+        inputs.push(value);
     }
-    Ok(squares)
+    Ok(inputs)
 }

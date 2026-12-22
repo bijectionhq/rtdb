@@ -8,6 +8,7 @@ use rtdb_plan::EmissionMode;
 use rtdb_value::{
     decimal_float::decimal_bytes_to_f64,
     decimal_text::decimal_text,
+    division,
     error::Result,
     errors::OVERFLOW_ERROR,
     exact_sum::{LinearSum, Total},
@@ -131,7 +132,9 @@ pub enum ScalarState {
     I64(i64),
     F32(f32),
     F64(f64),
-    Duration(i64, TimeUnit),
+    /// The exact sum of a duration SUM or AVG in its unit (an `i128`, kept as bytes like `Decimal128` so the state
+    /// stays eight-byte aligned). Only the finished value narrows to a duration.
+    Duration([u8; 16], TimeUnit),
     Decimal128([u8; 16]),
     TemporalExtremum(i64),
     Boolean(bool),
@@ -198,9 +201,28 @@ fn linear_value(sum: &LinearSum, output: &LogicalType) -> Result<Value> {
     })
 }
 
+/// One aggregate's state. `squares` is the exact sum of squares a variance reads (`ScalarState::Linear`), empty
+/// otherwise.
 #[derive(Default)]
-pub struct ScalarAccumulator { pub count: i64, pub accumulator: ScalarState, pub squares: Option<f64> }
+pub struct ScalarAccumulator { pub count: i64, pub accumulator: ScalarState, pub squares: ScalarState }
 impl ScalarAccumulator {
+    /// Adds `value * value` to the exact sum of squares: the rounded product and its rounding error
+    /// (`value.mul_add(value, -square)`, exact unless it underflows) both enter the exact sum, so row order, batching
+    /// and grouping cannot change it (spec `sql.allium`, Aggregates). A non-finite square enters alone.
+    pub fn add_square(&mut self, value: f64, memory: &Arc<rtdb_budget::memory::MemoryBudget>) -> Result<()> {
+        let square = value * value;
+        let (mut sum, reservation) = match std::mem::take(&mut self.squares) {
+            ScalarState::Empty => (LinearSum::default(), None),
+            ScalarState::Linear(sum, reservation) => (sum, reservation),
+            _ => return Err(sum_state()),
+        };
+        sum.add_float(square, 1);
+        if square.is_finite() { sum.add_float(value.mul_add(value, -square), 1); }
+        let reservation = charge_fraction(&sum, reservation, memory)?;
+        self.squares = ScalarState::Linear(sum, reservation);
+        Ok(())
+    }
+
     pub fn add_decimal128(&mut self, coefficient: i128) -> Result<()> {
         let sum = match self.accumulator {
             ScalarState::Empty => coefficient,
@@ -274,15 +296,19 @@ impl ScalarAccumulator {
         replaces(previous.map(|previous| days.cmp(&previous).into()), minimum)
     }
 
+    /// Adds one duration to the exact sum, in the output unit. The sum never wraps: a SUM or AVG refuses overflow
+    /// only when its finished value leaves the duration range (spec `sql.allium`, Aggregates).
     pub fn add_duration(&mut self, value: i64, input: TimeUnit, output: TimeUnit) -> Result<()> {
         if input > output { return Err(sum_state()); }
-        let value = value.wrapping_mul(output.units_per_second() / input.units_per_second());
+        // An i64 times a unit ratio of at most 10^9 fits an i128.
+        let value = i128::from(value) * i128::from(output.units_per_second() / input.units_per_second());
         let sum = match self.accumulator {
             ScalarState::Empty => value,
-            ScalarState::Duration(previous, unit) if unit == output => previous.wrapping_add(value),
+            ScalarState::Duration(previous, unit) if unit == output =>
+                i128::from_ne_bytes(previous).checked_add(value).ok_or_else(overflow)?,
             _ => return Err(sum_state()),
         };
-        self.accumulator = ScalarState::Duration(sum, output);
+        self.accumulator = ScalarState::Duration(sum.to_ne_bytes(), output);
         Ok(())
     }
 
@@ -422,17 +448,27 @@ impl ScalarAccumulator {
         }
     }
 
+    /// The variance `(squares - sum * sum / n) / (n - sample)` from the two exact sums, each rounded once, so the
+    /// answer depends on the bag of inputs only (Lean `Aggregates.spread_perm`). The exact numerator is never negative
+    /// (`Aggregates.spread_nonneg`), so a negative difference is rounding, and the variance is zero there: a standard
+    /// deviation is never NaN unless an input is.
     pub fn variance_double(&self, function: &AggregateFunction) -> Option<f64> {
         use AggregateFunction as A;
         let sample = matches!(function, A::VarianceSample | A::StddevSample);
-        let ScalarState::Linear(sum, _) = &self.accumulator else { return None; };
-        let sum = match sum.total() {
-            Total::Empty => return None,
-            Total::Integer(sum) => sum as f64,
-            Total::Float(sum) => sum,
+        let rounded = |state: &ScalarState| {
+            let ScalarState::Linear(sum, _) = state else { return None; };
+            match sum.total() {
+                Total::Empty => None,
+                Total::Integer(sum) => Some(sum as f64),
+                Total::Float(sum) => Some(sum),
+            }
         };
+        let sum = rounded(&self.accumulator)?;
+        let squares = rounded(&self.squares)?;
         if self.count < if sample { 2 } else { 1 } { return None; }
-        let variance = (self.squares? - sum * sum / self.count as f64) / (self.count - i64::from(sample)) as f64;
+        let difference = (squares - sum * sum / self.count as f64) / (self.count - i64::from(sample)) as f64;
+        // `NaN < 0.0` is false, so a NaN input stays NaN.
+        let variance = if difference < 0.0 { 0.0 } else { difference };
         Some(if matches!(function, A::StddevPopulation | A::StddevSample) { variance.sqrt() } else { variance })
     }
 
@@ -442,7 +478,13 @@ impl ScalarAccumulator {
         let value = match &aggregate.function {
             A::Average if self.count == 0 => Value::Null,
             A::Average => match self.accumulator {
-                ScalarState::Duration(value, unit) => Value::Duration { value: value.wrapping_div(self.count), unit },
+                // The exact sum over the count, truncated toward zero (verified `division::quotient`, Lean
+                // `Aggregates.averageQuotient`). A mean lies within its inputs' bounds (`averageQuotient_between`),
+                // so it narrows unless an input, converted to the output unit, already leaves the duration range.
+                ScalarState::Duration(sum, unit) => {
+                    let mean = division::quotient(i128::from_ne_bytes(sum), i128::from(self.count)).map_err(|_| overflow())?;
+                    Value::Duration { value: duration_narrowed(mean)?, unit }
+                }
                 _ => self.average_double().map_or(Value::Null, Value::F64),
             },
             A::VariancePopulation | A::VarianceSample | A::StddevPopulation | A::StddevSample =>
@@ -455,7 +497,7 @@ impl ScalarAccumulator {
                 ScalarState::I64(sum) => Value::I64(*sum),
                 ScalarState::F32(sum) => Value::F32(*sum),
                 ScalarState::F64(sum) => Value::F64(*sum),
-                ScalarState::Duration(value, unit) => Value::Duration { value: *value, unit: *unit },
+                ScalarState::Duration(sum, unit) => Value::Duration { value: duration_narrowed(i128::from_ne_bytes(*sum))?, unit: *unit },
                 ScalarState::TemporalExtremum(value) => match without_nullability(ty) {
                     LogicalType::Scalar(ScalarType::Timestamp { unit, timezone }) => {
                         if let Some(zone) = timezone { output.reserve(zone.len())?; }
@@ -479,6 +521,12 @@ impl ScalarAccumulator {
         };
         Ok(value)
     }
+}
+
+/// A finished duration SUM or AVG: the exact value narrowed once to the duration range (verified `sum_total::narrow`,
+/// Lean `Aggregates.sumNarrowed`), else overflow.
+fn duration_narrowed(value: i128) -> Result<i64> {
+    sum_total::narrow(value, i64::MIN.into(), i64::MAX.into()).map(|value| value as i64).ok_or_else(overflow)
 }
 
 fn date_days(ticks: i64, millis: bool) -> i64 {

@@ -11,6 +11,8 @@ SQL's integer `/` truncates toward zero and `%` is the remainder of that quotien
 * `remainder a b = a - b * quotient a b` (`division_identity`).
 * `quotient_within`: a quotient is no larger in size than its dividend, so narrowing it to the operands' width refuses
   only `MIN / -1` (`Controls.min_by_minus_one`).
+* `quotient_between`: a truncated mean of values in `[low, high]` lies in `[low, high]`, so `AVG` over durations
+  (`reduction::ScalarAccumulator::finish`) divides its exact sum and narrows without refusing.
 * `Controls.floored_differs`: the floored rule, whose remainder takes the divisor's sign, answers `-7 / 2 = -4`.
 -/
 
@@ -48,7 +50,7 @@ theorem quotient_truncates (a b : Int) (h : b ≠ 0) : truncates a b (quotient a
   generalize a.natAbs / b.natAbs = Q at split ⊢
   generalize a.natAbs % b.natAbs = R at split small
   by_cases ca : a < 0 <;> by_cases cb : b < 0
-  · rw [if_pos ca, if_pos cb]
+  · rw [ite_eq_left ca, ite_eq_left cb]
     have ea : (a.natAbs : Int) = -a := Int.ofNat_natAbs_of_nonpos (by omega)
     have eb : (b.natAbs : Int) = -b := Int.ofNat_natAbs_of_nonpos (by omega)
     rw [ea, eb] at split
@@ -56,7 +58,7 @@ theorem quotient_truncates (a b : Int) (h : b ≠ 0) : truncates a b (quotient a
     rw [Int.neg_mul] at split
     generalize b * (Q : Int) = P at split ⊢
     exact ⟨h, fun _ => by omega, fun _ => by omega, fun _ => ⟨by omega, by omega⟩, fun _ => ⟨by omega, by omega⟩⟩
-  · rw [if_pos ca, if_neg cb]
+  · rw [ite_eq_left ca, ite_eq_right cb]
     have ea : (a.natAbs : Int) = -a := Int.ofNat_natAbs_of_nonpos (by omega)
     have eb : (b.natAbs : Int) = b := Int.natAbs_of_nonneg (by omega)
     rw [ea, eb] at split
@@ -64,7 +66,7 @@ theorem quotient_truncates (a b : Int) (h : b ≠ 0) : truncates a b (quotient a
     rw [Int.mul_neg]
     generalize b * (Q : Int) = P at split ⊢
     exact ⟨h, fun _ => by omega, fun _ => by omega, fun _ => ⟨by omega, by omega⟩, fun _ => ⟨by omega, by omega⟩⟩
-  · rw [if_neg ca, if_pos cb]
+  · rw [ite_eq_right ca, ite_eq_left cb]
     have ea : (a.natAbs : Int) = a := Int.natAbs_of_nonneg (by omega)
     have eb : (b.natAbs : Int) = -b := Int.ofNat_natAbs_of_nonpos (by omega)
     rw [ea, eb] at split
@@ -73,7 +75,7 @@ theorem quotient_truncates (a b : Int) (h : b ≠ 0) : truncates a b (quotient a
     rw [Int.mul_neg]
     generalize b * (Q : Int) = P at split ⊢
     exact ⟨h, fun _ => by omega, fun _ => by omega, fun _ => ⟨by omega, by omega⟩, fun _ => ⟨by omega, by omega⟩⟩
-  · rw [if_neg ca, if_neg cb]
+  · rw [ite_eq_right ca, ite_eq_right cb]
     have ea : (a.natAbs : Int) = a := Int.natAbs_of_nonneg (by omega)
     have eb : (b.natAbs : Int) = b := Int.natAbs_of_nonneg (by omega)
     rw [ea, eb] at split
@@ -127,10 +129,10 @@ theorem remainder_truncates (a b : Int) (h : b ≠ 0) :
   obtain ⟨_, s1, s2, s3, s4⟩ := quotient_truncates a b h
   unfold remainder size
   by_cases cb : b < 0
-  · rw [if_pos cb]
+  · rw [ite_eq_left cb]
     have r := s4 cb
     exact ⟨s1, s2, by omega, by omega⟩
-  · rw [if_neg cb]
+  · rw [ite_eq_right cb]
     have r := s3 (by omega)
     exact ⟨s1, s2, by omega, by omega⟩
 
@@ -143,20 +145,48 @@ theorem quotient_within (a b : Int) : -size a ≤ quotient a b ∧ quotient a b 
   by_cases ca : a < 0
   · have ea : (a.natAbs : Int) = -a := Int.ofNat_natAbs_of_nonpos (by omega)
     rw [ea] at le
-    rw [if_pos ca, if_pos ca]
+    rw [ite_eq_left ca, ite_eq_left ca]
     by_cases cb : b < 0
-    · rw [if_pos cb]
+    · rw [ite_eq_left cb]
       exact ⟨by omega, by omega⟩
-    · rw [if_neg cb]
+    · rw [ite_eq_right cb]
       exact ⟨by omega, by omega⟩
   · have ea : (a.natAbs : Int) = a := Int.natAbs_of_nonneg (by omega)
     rw [ea] at le
-    rw [if_neg ca, if_neg ca]
+    rw [ite_eq_right ca, ite_eq_right ca]
     by_cases cb : b < 0
-    · rw [if_pos cb]
+    · rw [ite_eq_left cb]
       exact ⟨by omega, by omega⟩
-    · rw [if_neg cb]
+    · rw [ite_eq_right cb]
       exact ⟨by omega, by omega⟩
+
+/-- A truncated mean stays within the bounds of what it averages: when `n * low ≤ s ≤ n * high` for a positive count
+`n`, the quotient `s / n` lies in `[low, high]`. So an `AVG` that divides an exact sum of values of one width by
+their count lands in that width (`Aggregates.averageQuotient_between`). -/
+theorem quotient_between (s n low high : Int) (pos : 0 < n) (below : n * low ≤ s) (above : s ≤ n * high) :
+    low ≤ quotient s n ∧ quotient s n ≤ high := by
+  obtain ⟨_, nonneg, nonpos, small, _⟩ := quotient_truncates s n (by omega)
+  have bound := small pos
+  generalize quotient s n = q at nonneg nonpos bound ⊢
+  have lower : n * (low - 1) < n * q := by
+    rw [Int.mul_sub, Int.mul_one]
+    generalize n * q = P at nonneg nonpos bound ⊢
+    by_cases c : 0 ≤ s
+    · have := nonneg c
+      omega
+    · have := nonpos (by omega)
+      omega
+  have upper : n * q < n * (high + 1) := by
+    rw [Int.mul_add, Int.mul_one]
+    generalize n * q = P at nonneg nonpos bound ⊢
+    by_cases c : 0 ≤ s
+    · have := nonneg c
+      omega
+    · have := nonpos (by omega)
+      omega
+  have l := Int.lt_of_mul_lt_mul_left lower (by omega)
+  have u := Int.lt_of_mul_lt_mul_left upper (by omega)
+  exact ⟨by omega, by omega⟩
 
 namespace Controls
 

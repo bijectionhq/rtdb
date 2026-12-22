@@ -1,3 +1,5 @@
+import RTDB.Query.Arithmetic
+
 /-!
 # Aggregates and window functions
 
@@ -11,7 +13,12 @@ executes over a sorted partition (spec `sql.allium`, Aggregates, Window function
   refusal depends on the final sum alone (`sumNarrowed_perm`, `sumNarrowed_empty`), as `reduction::linear_value` does
   over `exact_sum::LinearSum`. The two rules are Rust's (`measured`, `fits`; `sum_total::integer_total`/`narrow`,
   link area `sum_total`): `SUM` is `measured` over the present count and exact total (`sum_measured`).
-  `AVG` is the exact sum over the present count, NULL over none (`average_none_iff`, `average_perm`).
+  `AVG` is the exact sum over the present count, NULL over none (`average_none_iff`, `average_perm`). Over durations
+  it truncates toward zero (`averageQuotient`, Rust `division::quotient`) and lies within its inputs' bounds
+  (`averageQuotient_between`), so narrowing it refuses nothing the inputs did not.
+* The variance numerator `n * squares - total * total` (`spread`) is the sum of squared differences of the inputs,
+  one value at a time (`spread_cons`), so it is never negative (`spread_nonneg`) and depends on the bag only
+  (`spread_perm`). Rust `variance_double` reads it from the two exact sums and answers zero for a negative rounding.
 * `MIN` and `MAX` fold one rule (`replaces`, Rust `extremum::replaces`, link area `extremum`): the first value is taken,
   and a later one only when it is strictly below (MIN) or above (MAX) the candidate. The answer is NULL exactly when
   no input is present (`extremum_none_iff`), is one of the inputs (`extremum_mem`), and is at or below every input for
@@ -194,6 +201,108 @@ theorem average_none_iff (xs : List (Option Int)) : average xs = none ↔ count 
 theorem average_perm {xs ys : List (Option Int)} (h : xs.Perm ys) : average xs = average ys := by
   unfold average
   rw [count_perm h, total_perm (present_perm h)]
+
+/-- The inputs' bounds bound their exact total: `n` values in `[low, high]` total within `[n * low, n * high]`. -/
+theorem total_between (low high : Int) : ∀ xs : List Int, (∀ x ∈ xs, low ≤ x ∧ x ≤ high) →
+    (xs.length : Int) * low ≤ total xs ∧ total xs ≤ (xs.length : Int) * high
+  | [], _ => by simp [total]
+  | x :: xs, h => by
+    have ih := total_between low high xs (fun y m => h y (by simp [m]))
+    have hx := h x (by simp)
+    have e : ((xs.length + 1 : Nat) : Int) = (xs.length : Int) + 1 := by omega
+    show ((xs.length + 1 : Nat) : Int) * low ≤ x + total xs ∧ x + total xs ≤ ((xs.length + 1 : Nat) : Int) * high
+    rw [e, Int.add_mul, Int.add_mul, Int.one_mul, Int.one_mul]
+    omega
+
+/-- `AVG` of integers counted in one unit (durations): the exact sum over the count of present inputs, truncated
+toward zero, NULL when none is present. Rust `reduction::ScalarAccumulator::finish` through `division::quotient`. -/
+def averageQuotient (xs : List (Option Int)) : Option Int :=
+  if count xs = 0 then none else some (Arithmetic.quotient (total (present xs)) (count xs))
+
+/-- A truncated `AVG` lies within the bounds of its present inputs, so narrowing it to their width never refuses. -/
+theorem averageQuotient_between (low high : Int) (xs : List (Option Int)) {q : Int}
+    (h : ∀ x ∈ present xs, low ≤ x ∧ x ≤ high) (m : averageQuotient xs = some q) : low ≤ q ∧ q ≤ high := by
+  unfold averageQuotient at m
+  by_cases e : count xs = 0
+  · rw [ite_eq_left e] at m
+    exact nomatch m
+  · rw [ite_eq_right e] at m
+    cases m
+    have pos : (0 : Int) < (count xs : Int) := by omega
+    have b : (count xs : Int) * low ≤ total (present xs) ∧ total (present xs) ≤ (count xs : Int) * high :=
+      total_between low high (present xs) h
+    exact Arithmetic.quotient_between _ _ low high pos b.1 b.2
+
+/-! ### Variance -/
+
+/-- The exact sum of squares. -/
+def squares : List Int → Int
+  | [] => 0
+  | x :: xs => x * x + squares xs
+
+theorem squares_perm {xs ys : List Int} (h : xs.Perm ys) : squares xs = squares ys := by
+  induction h with
+  | nil => rfl
+  | cons x _ ih =>
+    show x * x + squares _ = x * x + squares _
+    rw [ih]
+  | swap x y l =>
+    show y * y + (x * x + squares l) = x * x + (y * y + squares l)
+    omega
+  | trans _ _ ih1 ih2 => exact ih1.trans ih2
+
+/-- `n · Σx² − (Σx)²`: `n²` times the population variance of `n` values, `n · (n − 1)` times the sample variance. -/
+def spread (xs : List Int) : Int := (xs.length : Int) * squares xs - total xs * total xs
+
+/-- The squared deviations from `c`: `Σ (x − c)²`. -/
+def deviations (c : Int) : List Int → Int
+  | [] => 0
+  | x :: xs => (x - c) * (x - c) + deviations c xs
+
+theorem square_nonneg (d : Int) : 0 ≤ d * d := by
+  by_cases h : 0 ≤ d
+  · exact Int.mul_nonneg h h
+  · have n := Int.mul_nonneg (a := -d) (b := -d) (by omega) (by omega)
+    rw [Int.neg_mul_neg] at n
+    exact n
+
+theorem deviations_nonneg (c : Int) : ∀ xs : List Int, 0 ≤ deviations c xs
+  | [] => by simp [deviations]
+  | x :: xs => Int.add_nonneg (square_nonneg (x - c)) (deviations_nonneg c xs)
+
+theorem deviations_expand (c : Int) : ∀ xs : List Int,
+    deviations c xs = squares xs - 2 * c * total xs + (xs.length : Int) * (c * c)
+  | [] => by simp [deviations, squares, total]
+  | x :: xs => by
+    have ih := deviations_expand c xs
+    have e : ((xs.length + 1 : Nat) : Int) = (xs.length : Int) + 1 := by omega
+    show (x - c) * (x - c) + deviations c xs =
+      (x * x + squares xs) - 2 * c * (x + total xs) + ((xs.length + 1 : Nat) : Int) * (c * c)
+    rw [ih, e]
+    grind
+
+/-- One more value adds its squared deviations from every earlier value: the Lagrange identity, one value at a time. -/
+theorem spread_cons (x : Int) (xs : List Int) : spread (x :: xs) = spread xs + deviations x xs := by
+  rw [deviations_expand]
+  have e : ((xs.length + 1 : Nat) : Int) = (xs.length : Int) + 1 := by omega
+  show ((xs.length + 1 : Nat) : Int) * (x * x + squares xs) - (x + total xs) * (x + total xs) =
+    ((xs.length : Int) * squares xs - total xs * total xs) +
+      (squares xs - 2 * x * total xs + (xs.length : Int) * (x * x))
+  rw [e]
+  grind
+
+/-- The variance numerator is never negative, so a variance is at least zero and a standard deviation exists. Rust
+`ScalarAccumulator::variance_double` answers zero where rounding the two exact sums leaves a negative difference. -/
+theorem spread_nonneg : ∀ xs : List Int, 0 ≤ spread xs
+  | [] => by simp [spread, squares, total]
+  | x :: xs => by
+    rw [spread_cons]
+    exact Int.add_nonneg (spread_nonneg xs) (deviations_nonneg x xs)
+
+/-- The variance numerator depends on the bag of inputs only. -/
+theorem spread_perm {xs ys : List Int} (h : xs.Perm ys) : spread xs = spread ys := by
+  unfold spread
+  rw [h.length_eq, squares_perm h, total_perm h]
 
 /-! ### MIN and MAX -/
 
