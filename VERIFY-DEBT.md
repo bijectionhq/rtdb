@@ -3968,3 +3968,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes Verus `due_bucket` (5 functions, 3 laws, 4 controls) and `cargo test -p rtdb-cell-due` (bucket_bits, due_queue split and route tests).
 - verify(cell-due): the T34 backoff and escalation are the verified `cell_due::backoff::{escalated, backoff_factor}`; `firing.rs` `record_failure`, `retry_delay` and the failed-fire branch call them (three copies of `attempts >= max_attempts` and the shift rule gone). Nothing was compiled, proved or run.
   Owes Verus `due_backoff` (2 functions, 5 laws, 4 controls), `cargo test -p rtdb-cell-due` (backoff, due_runner record_failure tests) and the shell gate `due-report` (regex moved to `crate::backoff::escalated`).
+- verify(cell-due): `armed_row_deadlines` asks each list for the verified `cell_due::scan_step::scan_request` and ends a shard by `list_reached_end`, so a page examines at most its scan budget. Nothing was compiled, proved or run.
+  Owes Verus `due_scan` (2 functions, 2 laws, 3 controls) and `cargo test -p rtdb-cell-due` plus the cell armed-deadline window tests.

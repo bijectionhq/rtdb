@@ -1,0 +1,81 @@
+{
+  "summary": "A page of armed row deadlines asks each list for the smaller of a page and what its scan budget has left, stops once the budget is spent or a list comes back short, and so never examines more index keys than its budget, however its lists come back.",
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "scan_step",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::scan_step::scan_request": "rust/crates/cell-due/src/scan_step.rs",
+    "proof::scan_step::list_reached_end": "rust/crates/cell-due/src/scan_step.rs",
+    "proof::laws::a_page_examines_at_most_its_budget": "verification/verus/due_scan/laws.rs",
+    "proof::laws::a_whole_list_continues_only_within_budget": "verification/verus/due_scan/laws.rs"
+  },
+  "controls": {
+    "asks_a_whole_page_past_the_budget": {
+      "defect": "The last list asks for a whole page even when the budget has less left.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/scan_step.rs",
+          "find": "    if left < page { left } else { page }\n",
+          "replace": "    page\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/scan_step.rs",
+          "function": "scan_request",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_whole_list_reads_as_the_end": {
+      "defect": "A list that returned all it asked for is taken as the end of its index.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/scan_step.rs",
+          "find": "    listed < requested\n}",
+          "replace": "    listed <= requested\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/scan_step.rs",
+          "function": "list_reached_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "budget_contract_dropped": {
+      "defect": "The scan request promises nothing about the budget it has left.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/scan_step.rs",
+          "find": "        examined as int + out as int <= scan as int || out == 0,\n",
+          "replace": ""
+        },
+        {
+          "file": "rust/crates/cell-due/src/scan_step.rs",
+          "find": "        examined < scan ==> out as int == (if scan - examined < page { scan - examined } else { page as int }),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/due_scan/laws.rs",
+          "function": "a_page_examines_at_most_its_budget",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/due_scan/laws.rs",
+          "function": "a_whole_list_continues_only_within_budget",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

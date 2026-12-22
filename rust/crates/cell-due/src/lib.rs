@@ -9,4 +9,5 @@ pub mod due_runner;
 pub mod due_store;
 pub mod fired_dues;
 pub mod pacing;
+pub mod scan_step;
 pub mod selected_move;

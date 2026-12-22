@@ -1278,12 +1278,12 @@ impl DueRegisters<'_> {
                 None => format!("{prefix}{from:020}"),
             };
             'shard: loop {
-                let budget = scan.saturating_sub(examined);
-                if budget == 0 {
+                let request = crate::scan_step::scan_request(scan, examined, REPAIR_PAGE);
+                if request == 0 {
                     return Ok(ArmedDeadlinePage { deadlines, resume: Some(ArmedDeadlinePosition { shard, after }) });
                 }
-                let keys = self.store.list(&prefix, Some(&after), budget.min(REPAIR_PAGE)).await?;
-                let complete = keys.len() < budget.min(REPAIR_PAGE);
+                let keys = self.store.list(&prefix, Some(&after), request).await?;
+                let complete = crate::scan_step::list_reached_end(keys.len(), request);
                 for key in keys {
                     examined += 1;
                     let work = DueWork::select(pool, &shard, &key)?;
