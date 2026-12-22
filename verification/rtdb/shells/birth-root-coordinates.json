@@ -73,8 +73,8 @@
         "rust/crates/writer/src/runtime.rs"
       ],
       "require": {
-        "a parked fork's stream is the line of its birth": "ColdRoot::Fork\\(fork\\)\\s*=>\\s*fork\\.line\\(\\)\\.map_err\\(\\|_\\|\\s*unreadable_stream\\(\\)\\),",
-        "a fork's position is judged on the line that the parent's birth fixed while its new segment is empty": "if\\s*newest\\s*<\\s*segment\\.genesis\\.base\\s*\\{[\\s\\S]*?return\\s*match\\s*observed\\.birth\\(\\&log\\.db\\)\\.map_err\\(log_error\\)\\?\\s*\\{\\s*Some\\(birth\\)\\s*=>\\s*birth\\.version_line\\(log\\.facts\\(\\)\\),"
+        "a parked fork's stream is the line of its birth": "fn root_line\\(root: ColdRoot\\)[^{]*\\{\\s*match root \\{[\\s\\S]*?ColdRoot::Fork\\(fork\\)\\s*=>\\s*fork\\.line\\(\\),\\s*ColdRoot::Empty \\{ \\.\\. \\}\\s*=>\\s*Ok\\(FrameCoordinates::default\\(\\)\\),\\s*\\}\\.map_err\\(\\|_\\|\\s*unreadable_stream\\(\\)\\)",
+        "a fork's position is judged on the line that the parent's birth fixed while its new segment is empty": "if\\s*newest\\s*<\\s*segment\\.genesis\\.base\\s*\\{[\\s\\S]*?if\\s*let\\s*Some\\(birth\\)\\s*=\\s*observed\\.birth\\(\\&log\\.db\\)\\.map_err\\(log_error\\)\\?\\s*\\{\\s*return\\s*birth\\.version_line\\(log\\.facts\\(\\)\\);\\s*\\}"
       }
     },
     {
