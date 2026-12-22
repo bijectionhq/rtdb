@@ -2551,18 +2551,19 @@ Floats have two profiles, and each read has one.
 |---|---|---|
 | The two zeros | Two values, `-0` first | One number |
 | NaN | One value, equal to itself and above `+inf` | The same |
-| Decided by | `tuple_expr::compare_values`, for a predicate, a key, a group, a distinct count and an extremum | `OrderKey`, and `OrderKey::same_sql_group` for a group |
+| Decided by | `tuple_expr::compare_values`, for a row filter, a key, a group, a distinct count and an extremum | `OrderKey`, and `OrderKey::same_sql_group` for a group |
 | Lean | `Binary64.word` | `Binary64.numeric` |
 
 `a_typed_group_keeps_the_zeros_apart` states the difference, and the test `a_typed_group_keeps_the_two_zeros_apart_and_a_sql_group_joins_them` checks it.
 In both, null groups with null, and integers and decimals are compared exactly at any scale.
 
 `GroupKey` and `CountDistinct` keep each value through `RelationValue::canonical`, which gives every NaN one form. A maintained grouping and a grouped join take their keys through it too.
-A predicate of a joined read compares as the row filter does (`compare_truth`): `x = 0` does not match `-0`, `x = NaN` matches a NaN, and beside a null it is unknown.
-The minimum and maximum of a series bucket order the zeros so too (`series_buckets::Number::compare`).
+Two native reads do not use this order, and Bijection relies on both.
+The tuple predicate of a joined read compares under IEEE 754 (`compare_truth`, `Compare::holds_partial`), as Bijection's guards do, so a guard is never narrower than the read it protects.
+The minimum and maximum of a series bucket take both zeros as one number and keep the earliest sample (`series_buckets::Number::compare`), as Bijection's own series fold does.
 An index follows the same order, so `Total` answers for the one zero that its request names, and a caller that wants both asks twice.
 
-Two other users of the SQL order are outside a native read's answer.
+Two more users of the SQL order are outside a native read's answer.
 `format::ordered_index_key` serves the indexes of SQL tables alone. It gives a zero and a NaN no bound, so a scan decides them.
 `index::router` compares distances of vectors with it, never keys, and stops only when the next cell's bound is strictly greater.
 
@@ -2919,7 +2920,7 @@ SQL truth has three values, with conjunction the minimum and disjunction the max
 `within_true`, `within_false` and `not_within_absent` give `IN` and `NOT IN` over absent values.
 Equality is the comparison order's, as in PostgreSQL: `compared_eq_refl` makes every present value equal itself, so `nan_equals_nan` holds over the extended binary64 order (`-inf < finite < +inf < NaN`, `extended`), and `ieee_equality_is_no_order` shows that IEEE equality, where a NaN equals nothing, is the `=` of no reflexive order, so a sort, `MIN`/`MAX` or grouping would disagree with it. `compared_ne` and `compared_eq_le_ge` tie `<>` and `=` to the order.
 
-One relation serves every comparison site (`Relational`, section "The two relations"). The key relation (`keyRelation`, Rust [`scalar_order::floats`](../../rust/crates/value/src/scalar_order.rs) over `float_bits::key`) is the binary64 total order with negative zero first and one greatest NaN: native typed predicates, keys, groups, orders and extrema read it (`read.allium`). The relation of IEEE 754 (`predicateRelation`, Rust `scalar_order::ieee`), unordered beside a NaN and with equal zeros, is stated beside it, and no comparison of a read uses it. SQL reads one order for predicates and keys alike, the key relation over numeric forms (`sqlRelation`, Rust `TotalF64` over `float_bits::numeric`; `sql.allium`), so a SQL predicate is `compared` (`predicated_total`) and `KeyHash` hashes numeric forms. The law relating them is `predicate_coarsens_key` (strict predicate decisions are key decisions, from `NumericAdjacent`, which Verus `float_bits::numeric_key` and `scalar_order::predicate_coarsens_key` prove of the order words); `key_tie_is_predicate_tie`, `zeros_predicate_equal`, `nan_equals_nothing` and `sql_agrees` place the differences. A typed predicate decides through `Compare::holds` over `compare_values`. `truth::holds_partial` (link `link_holds_partial`) has no caller in a read.
+Two relations serve every comparison site (`Relational`, section "The two relations"). The key relation (`keyRelation`, Rust [`scalar_order::floats`](../../rust/crates/value/src/scalar_order.rs) over `float_bits::key`) is the binary64 total order with negative zero first and one greatest NaN: typed keys, groups, orders and extrema read it. The predicate relation (`predicateRelation`, Rust `scalar_order::ieee`) is IEEE 754: unordered beside a NaN, the zeros equal; the typed relation IR's predicates read it (`read.allium`). SQL reads one order for predicates and keys alike, the key relation over numeric forms (`sqlRelation`, Rust `TotalF64` over `float_bits::numeric`; `sql.allium`), so a SQL predicate is `compared` (`predicated_total`) and `KeyHash` hashes numeric forms. The law relating them is `predicate_coarsens_key` (strict predicate decisions are key decisions, from `NumericAdjacent`, which Verus `float_bits::numeric_key` and `scalar_order::predicate_coarsens_key` prove of the order words); `key_tie_is_predicate_tie`, `zeros_predicate_equal`, `nan_equals_nothing` and `sql_agrees` place the differences. Typed predicates read the predicate relation through `float_order::ieee_f64` (`try_compare_values`) and decide a comparison by the verified `truth::holds_partial` (`typed::filter::Compare::holds_partial`; link `link_holds_partial` to `Comparison.holdsPartial`, so unordered operands satisfy only `<>`).
 `index_scan_exact` composes the range contract of `ordered_selection`'s `compared_range` with an order-preserving key: the rows an index range nominates are exactly the rows `WHERE column op bound` keeps.
 That the column's values share the bound's variant and that SQL compares them as the key orders them remain caller obligations of `rtdb-sql-indexes`.
 The module has not been built.

@@ -7,10 +7,9 @@
 //! `crate::lex_native::compare` carries for the vectorized comparison).
 //!
 //! Binary64 has two relations (spec `read.allium`, `sql.allium`). The key relation (`floats`) is the total order of the
-//! order words (`crate::float_bits::key`): negative zero before positive zero, every NaN one greatest value. The native typed
-//! profile uses it for predicates, keys, groups, orders and extrema, and SQL uses it over numeric values
-//! (`crate::float_bits::numeric`), where the zeros tie. The predicate relation (`ieee`) is IEEE 754: a NaN leaves its
-//! operands unordered and the zeros are equal. It is stated for comparison, and no comparison of a read uses it.
+//! order words (`crate::float_bits::key`): negative zero before positive zero, every NaN one greatest value. Typed keys,
+//! groups, orders and extrema use it, and SQL uses it over numeric values (`crate::float_bits::numeric`), where the zeros
+//! tie. The predicate relation (`ieee`) is IEEE 754: a NaN leaves its operands unordered and the zeros are equal.
 //! Wherever it orders two values strictly, the key relation orders them the same way (`predicate_coarsens_key`), and a
 //! key tie of numbers is a predicate tie. Lean `Relational.keyRelation`, `predicateRelation` and
 //! `predicate_coarsens_key` state the same over an abstract binary64, and `RTDB.Query.Binary64` instantiates them on

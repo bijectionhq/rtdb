@@ -14,8 +14,8 @@ A relation is a bag of rows held as a list. Unless a law says otherwise, the ord
 `WHERE` keeps a row exactly when its predicate is true (`select`).
 A comparison with an absent operand is unknown (`compared`), and `IN` is the disjunction of its equalities (`within`).
 Equality is the comparison order's, so in SQL a NaN equals a NaN (`nan_equals_nan`).
-One relation serves every comparison site, the key relation, a total order. SQL reads it over numeric forms. The IEEE
-relation is stated beside it, related by `predicate_coarsens_key` (section "The two relations").
+Two relations serve every comparison site: the key relation, a total order, and the IEEE predicate relation of the
+typed relation IR, related by `predicate_coarsens_key` (section "The two relations").
 Every family has that one comparison semantics (`key_equality_is_order`): a normal form or a conversion orders too
 (`via_eq`), and an equality of its own would break `=` as `<=` and `>=` (`own_equality_breaks_eq_le_ge`).
 IEEE equality is the equality of no reflexive order (`ieee_equality_is_no_order`).
@@ -492,8 +492,7 @@ greatest value.
 The predicate relation (`predicateRelation`) is IEEE 754: a NaN leaves its operands unordered, and values whose
 numeric forms (`num`, which identifies the zeros) tie are equal. Unordered operands satisfy only `<>`
 (`Comparison.holdsPartial`), and an absent operand leaves a comparison unknown (`predicated`).
-No comparison of a read uses it. The predicates of a native typed read are `conj`, `disj` and `neg` of comparisons under
-the key relation (`read.allium`), so `x = 0` does not hold of negative zero, and a NaN equals a NaN.
+The typed relation IR reads it (`read.allium`), and its tuple predicates are `conj`, `disj` and `neg` of such comparisons.
 SQL reads one total order for every comparison, the key relation over numeric forms (`sqlRelation`; `sql.allium`:
 NaN is the greatest number and equals itself, the zeros are equal), so a SQL predicate is `compared` over it
 (`predicated_total`). The predicate relation is that order wherever it orders at all (`sql_agrees`).
@@ -505,7 +504,7 @@ relation orders them the same way, because identifying the zeros moves no strict
 (`zeros_predicate_equal`), and NaN, unordered as a predicate (`nan_equals_nothing`), which no total order allows
 (`ieee_equality_is_no_order`).
 Rust: `rtdb_value::scalar_order::{floats, ieee}` over `float_bits::{key, numeric}` (Verus area `scalar_order`,
-`predicate_coarsens_key`); `float_order::cmp_f64` and `order::TotalF64` call the first.
+`predicate_coarsens_key`); `float_order::{cmp_f64, ieee_f64}` and `order::TotalF64` call them.
 `RTDB.Query.Binary64` instantiates both relations on the 64 bits and discharges `NumericAdjacent` there. -/
 
 /-- Whether an order, or no order (`none`: unordered operands), satisfies a comparison. Unordered operands satisfy
