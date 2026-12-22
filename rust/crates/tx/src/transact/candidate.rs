@@ -10,6 +10,7 @@ use super::state::{Rows, View, current_generation};
 use super::*;
 use crate::erased_units;
 
+mod counted_row;
 mod tally;
 
 /// The entity's versions this arm wrote, in write order; an erase hides everything before it.
@@ -136,13 +137,9 @@ impl Rows for Candidate<'_> {
                 Some(iid) => in_range(&current_generation(&self.meta, table, self.view.reads.history_iid(table, iid)?)),
                 None => false,
             };
-            let before = vacated || in_range(&self.view.history(table, id)?);
+            let head = !vacated && in_range(&self.view.history(table, id)?);
             let after = in_range(&self.history(table, id)?);
-            count = match (before, after) {
-                (false, true) => count + 1,
-                (true, false) => count.saturating_sub(1),
-                _ => count,
-            };
+            count = counted_row::recount(count, vacated, head, after);
         }
         Ok(count)
     }

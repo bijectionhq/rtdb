@@ -5,6 +5,20 @@ use rtdb_value::timestamp::Timestamp;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// The instant `at` lies at or past the window's end.
+// lean-link: window_opening = RTDB.Writer.Window.Window.expired
+pub open spec fn ended(before: Option<Timestamp>, at: Timestamp) -> bool {
+    match before {
+        Some(end) => end.0 <= at.0,
+        None => false,
+    }
+}
+
+} // verus!
+
 /// How an instant sits against a window.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, Default, PartialEq, Eq))]
@@ -35,9 +49,8 @@ impl TimeWindow {
     /// is possible.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
-            (out == WindowFit::Late) == (self.before matches Some(b) && b.0 <= at.0),
-            (out == WindowFit::Early) == (!(self.before matches Some(b) && b.0 <= at.0)
-                && (self.not_before matches Some(b) && at.0 < b.0)),
+            (out == WindowFit::Late) == ended(self.before, at),
+            (out == WindowFit::Early) == (!ended(self.before, at) && (self.not_before matches Some(b) && at.0 < b.0)),
     ))]
     pub fn fit(self, at: Timestamp) -> WindowFit {
         match (self.before, self.not_before) {

@@ -18,6 +18,7 @@ pub enum Issue {
 
 #[cfg(verus_keep_ghost)]
 verus! {
+    // lean-link: canonical_number = RTDB.Recovery.CanonicalPages.varintBytes
     pub open spec fn bytes(n: u64) -> Seq<u8>
         decreases n,
     {

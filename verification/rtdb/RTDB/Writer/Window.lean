@@ -15,7 +15,7 @@ same key conflicts only against a durable receipt (a key still being decided is 
 
 Production correspondence (`shells/window-pending.json`):
 - `rust/crates/tx/src/time_window.rs`: `check_not_before` (`checkNotBefore`), `is_empty` (`Window.empty`), `window_pending`. The link
-  area `window_opening` binds both rules to `time_window/opening.rs`.
+  area `window_opening` binds both rules to `time_window/opening.rs`, and `Window.expired` to `time_window/fit.rs`.
 - `rust/crates/tx/src/decide.rs`: `Dispatched::NotYet`.
 - `rust/crates/tx/src/transact/decide.rs`: `decide_request` (`decideRequest`): the ledger lookup, then the window
   check on `now` (the witnessed `lo`), skipped for an empty window that `decide_ops` refuses, then the decision at the

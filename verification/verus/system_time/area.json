@@ -1776,13 +1776,8 @@
         },
         {
           "file": "rust/crates/tx/src/time_window/fit.rs",
-          "find": "(out == WindowFit::Late) == (self.before matches Some(b) && b.0 <= at.0)",
-          "replace": "(out == WindowFit::Late) == (self.before matches Some(b) && b.0 < at.0)"
-        },
-        {
-          "file": "rust/crates/tx/src/time_window/fit.rs",
-          "find": "(out == WindowFit::Early) == (!(self.before matches Some(b) && b.0 <= at.0)",
-          "replace": "(out == WindowFit::Early) == (!(self.before matches Some(b) && b.0 < at.0)"
+          "find": "Some(end) => end.0 <= at.0,",
+          "replace": "Some(end) => end.0 < at.0,"
         }
       ],
       "expect": [

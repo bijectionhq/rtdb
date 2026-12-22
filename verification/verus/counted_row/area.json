@@ -1,0 +1,50 @@
+{
+  "summary": "A row that a decision wrote is counted once in a range: at the place it left or the place it has before the decision, and where it stands after it. Link area counted_row proves the rule equal to Lean RTDB.Writer.PlacedMove.tally.",
+  "caller_sources": [
+    "rust/crates/tx/src/transact/candidate.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::counted_row::recount": "rust/crates/tx/src/transact/candidate/counted_row.rs",
+    "proof::laws::a_moved_row_counts_where_it_was": "verification/verus/counted_row/laws.rs",
+    "proof::laws::a_row_counted_in_and_out_changes_nothing": "verification/verus/counted_row/laws.rs"
+  },
+  "controls": {
+    "a_moved_row_counts_twice": {
+      "defect": "A row that moved inside the range counts at both places.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/candidate/counted_row.rs",
+          "find": "    match (vacated || head, after) {",
+          "replace": "    match (head, after) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/candidate/counted_row.rs",
+          "function": "recount",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_that_left_still_counts": {
+      "defect": "A row that left the range is still counted.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/candidate/counted_row.rs",
+          "find": "(true, false) => if count > 0 { count - 1 } else { 0 },",
+          "replace": "(true, false) => count,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/candidate/counted_row.rs",
+          "function": "recount",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

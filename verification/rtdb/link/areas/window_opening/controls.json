@@ -12,5 +12,12 @@
     "find": "Some(ends) => ends <= opens,\n            None",
     "replace": "Some(ends) => ends < opens,\n            None",
     "theorem": "link_crossed"
+  },
+  {
+    "name": "a_window_holds_its_end",
+    "file": "rust/crates/tx/src/time_window/fit.rs",
+    "find": "Some(end) => end.0 <= at.0,",
+    "replace": "Some(end) => end.0 < at.0,",
+    "theorem": "link_ended"
   }
 ]

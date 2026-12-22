@@ -1,0 +1,9 @@
+[
+  {
+    "name": "a_vacated_place_is_not_counted",
+    "file": "rust/crates/tx/src/transact/candidate/counted_row.rs",
+    "find": "    if vacated || head {\n        if after",
+    "replace": "    if head {\n        if after",
+    "theorem": "link_tallied"
+  }
+]

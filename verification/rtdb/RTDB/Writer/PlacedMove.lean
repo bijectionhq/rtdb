@@ -11,7 +11,7 @@ Source, bound in `shells/placed-row-keys.json`:
   `vacated_iid`: within one decision a row is keyed at one iid, except that a put at a new iid is admitted once, only
   after a delete at the keyed iid, after which the row lies at the new iid with the old one vacated (`keyAll`).
 - `tx/src/transact/candidate.rs` `key_placed` (a put keys as `PlacedWrite::Put`), `key_placed_delete` (a delete as
-  `PlacedWrite::Delete`) and `Rows::count` (`tally`): the row a decision moved away counts as present before where its
+  `PlacedWrite::Delete`) and `Rows::count` (`tally`, link area `counted_row` over `candidate/counted_row.rs`): the row a decision moved away counts as present before where its
   vacated place held it.
 - `resolve/src/resolver/mutation_encoding.rs` `stage_put` and `stage_moves` (`stageBatch`): for a table placed by a
   column, an update's put first stages, for each row whose new iid (`_iid`) differs from the iid it was read at
