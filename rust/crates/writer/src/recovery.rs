@@ -16,6 +16,9 @@ use uuid::Uuid;
 
 use rtdb_fold_persisted::durable_roots::{ColdImage, RootNamed, StoredRoots, newest_replay_base, object_at, publication::PublishedCheckpoint};
 
+mod tail;
+use tail::FencedTail;
+
 /// A `Hot` head this node's CAS installed, with the capability to write its segment that the seal returned: the one
 /// writer that appends to it.
 pub struct Won {
@@ -129,16 +132,22 @@ fn check_anchor(log: &DatabaseLog, genesis: &logkeeper_contract::SegmentGenesis)
 }
 
 /// Validate both the returned reference and the link carried by the
-/// successor before a read, tail insertion or retirement can use its id.
-fn check_predecessor(log: &DatabaseLog, segment: &SegmentRef, older: &SegmentRef) -> Result<()> {
+/// successor before a read, tail insertion or retirement can use its id. Returns the end the successor's fence proves.
+fn check_predecessor(log: &DatabaseLog, segment: &SegmentRef, older: &SegmentRef) -> Result<Lsn> {
     if !older.consistent() {
         return Err(Anomaly::from_code(crate::errors::PREDECESSOR_UNSIGNED, "The predecessor disagrees with its genesis"));
     }
-    segment.genesis.continuation_of(&older.genesis, None, Some(log.verifier.as_ref())).map_err(|reason| {
+    let fenced = segment.genesis.continuation_of(&older.genesis, None, Some(log.verifier.as_ref())).map_err(|reason| {
         Anomaly::from_code(crate::errors::PREDECESSOR_UNSIGNED, "The segment's recorded predecessor evidence failed verification")
             .with_context("reason", format!("{reason:?}").into())
     })?;
-    Ok(())
+    Ok(fenced.last)
+}
+
+/// Adds a checked predecessor, whose last record is at `end`, below the segments already walked.
+fn extend_tail(tail: &mut FencedTail<SegmentRef>, older: &SegmentRef, end: Lsn) -> Result<()> {
+    if tail.extend(older.clone(), older.genesis.base.0, end.0) { return Ok(()); }
+    Err(Anomaly::from_code(crate::errors::PREDECESSOR_UNSIGNED, "A walked segment does not end where its successor begins"))
 }
 
 /// Check a boundary supplied independently of the replay walk.
@@ -198,7 +207,7 @@ async fn walk_through_mode(
     }
     let through = if mode == WalkMode::Recorded { Some(current.genesis.predecessor_end()) } else { through };
     let newest = newest_replay_base(store, log.database(), through).await?;
-    let mut tail = Vec::new();
+    let mut tail = FencedTail::below(current.genesis.base.0);
     let mut segment = current.clone();
     let root = loop {
         let covering = newest.as_ref().filter(|image| image.through >= segment.genesis.predecessor_end());
@@ -254,8 +263,8 @@ async fn walk_through_mode(
                     }
                     Err(error) => return Err(log_anomaly(error)),
                 };
-                check_predecessor(log, &segment, &older)?;
-                tail.push(older.clone());
+                let end = check_predecessor(log, &segment, &older)?;
+                extend_tail(&mut tail, &older, end)?;
                 segment = older;
             }
             // A database's birth root carries its window, so only its root object, written before its first append,
@@ -265,8 +274,10 @@ async fn walk_through_mode(
             }
         }
     };
-    tail.reverse();
-    Ok((root, tail))
+    let through = root.through;
+    tail.opened(root, through.0).ok_or_else(|| {
+        Anomaly::from_code(rtdb_fold_persisted::errors::ROOT_MISMATCH, "The replay image ends below the walked segments")
+    })
 }
 
 /// Walks covered predecessors below `anchor` (both `Predecessor::Segment` chains and same-database
@@ -281,7 +292,7 @@ pub(crate) async fn walk_covered_predecessors(
     log: &DatabaseLog,
     store: &UnitStore,
     anchor: &SegmentRef,
-    mut tail: Option<&mut Vec<SegmentRef>>,
+    mut tail: Option<&mut FencedTail<SegmentRef>>,
 ) -> Result<bool> {
     let records = CollectionRecords::new(store);
     let database = log.database();
@@ -321,9 +332,9 @@ pub(crate) async fn walk_covered_predecessors(
                         check_predecessor(log, &above, &older)?;
                         has_unretired = true;
                         if !tail_stopped && matches!(key, SegmentKeyState::Live)
-                            && let Some(tail_vec) = tail.as_deref_mut()
+                            && let Some(tail) = tail.as_deref_mut()
                         {
-                            tail_vec.push(older.clone());
+                            extend_tail(tail, &older, pred_end)?;
                         } else {
                             tail_stopped = true;
                             let extent = SegmentExtent::fenced(&older.genesis, pred_end);

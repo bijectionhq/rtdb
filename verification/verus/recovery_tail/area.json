@@ -1,0 +1,60 @@
+{
+  "summary": "The fenced tail a recovery replays. A walk from the segment a writer continues takes an older segment only when it ends right before the oldest one held, and opens only with a root that reaches the oldest segment. So for any walk every position above the root and below the writer's own segment is in exactly one segment of the tail: recovery misses no record and applies none twice.",
+  "caller_sources": [
+    "rust/crates/writer/src/recovery.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "tail",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::tail::FencedTail::below": "rust/crates/writer/src/recovery/tail.rs",
+    "proof::tail::FencedTail::extend": "rust/crates/writer/src/recovery/tail.rs",
+    "proof::tail::FencedTail::opened": "rust/crates/writer/src/recovery/tail.rs",
+    "proof::laws::holder": "verification/verus/recovery_tail/laws.rs",
+    "proof::laws::above": "verification/verus/recovery_tail/laws.rs",
+    "proof::laws::once": "verification/verus/recovery_tail/laws.rs",
+    "proof::laws::recovers": "verification/verus/recovery_tail/laws.rs"
+  },
+  "controls": {
+    "a_gap_is_walked_over": {
+      "defect": "A segment that ends below the walk is taken, so the records between are never replayed.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/recovery/tail.rs",
+          "find": "        if base == 0 || base > self.low || end.checked_add(1) != Some(self.low) { return false; }",
+          "replace": "        if base == 0 || base > self.low || end >= self.low { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/recovery/tail.rs",
+          "function": "extend",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_root_short_of_the_tail_opens": {
+      "defect": "A root that ends below the oldest walked segment opens, so the records between are lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/recovery/tail.rs",
+          "find": "        if self.low == 0 || through < self.low - 1 { return None; }",
+          "replace": "        if self.low == 0 { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/recovery/tail.rs",
+          "function": "opened",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

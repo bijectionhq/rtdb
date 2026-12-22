@@ -2267,3 +2267,5 @@ Written, not run (no cargo, no terraform under the owner rule):
 - refactor(cell): a residency holds a seat only under a `Tenure` that a verified check constructs (`lifecycle/tenure.rs`), and the writer absence verdict is `membership/absence_step.rs`. Nothing was compiled, proved or run.
   Owes Verus `seat_ownership` (baseline + 10 controls), its link area (6 theorems, 6 controls), `lake build RTDB.System.Multi.SeatOwnership`, `cargo test --locked -p rtdb-cell -p rtdb-cell-membership -p rtdb-host`,
   the `multi-replay`, `suspension` and `tenure-fences` shell gates with their mutants, and a regenerated `census.tsv`.
+- refactor(writer): the replay walk hands out its fenced tail only from `recovery::tail::FencedTail`, which takes adjacent segments and a root that reaches them. Nothing was compiled or run.
+  Owes Verus `recovery_tail` (baseline and 2 controls), the `seal-evidence` shell gate (three patterns moved with the code), `cargo test --locked -p rtdb-writer recovery`, and `check_inventory.py`.
