@@ -71,8 +71,8 @@ impl Seats {
                     rtdb_fold_persisted::durable_roots::put_birth_root(buffers.object_store().as_ref(), db.0, &cold, None).await?;
                     Ok((cold.root, RootBasis::Empty))
                 }
-                BirthPlan::Forked { parent, cut_position, filter, window, custody_edep } => {
-                    self.fork_root(parent.db(), db, *cut_position, filter.as_ref(), *window, *custody_edep, terms).await
+                BirthPlan::Forked { parent, cut_position, filter, window, custody_edep, kept_by } => {
+                    self.fork_root(parent.db(), db, *cut_position, filter.as_ref(), *window, *custody_edep, terms, *kept_by).await
                 }
                 BirthPlan::LossSuccessor { lost, custody_edep, .. } =>
                     self.loss_successor_root(lost.db(), db, *custody_edep, terms).await,

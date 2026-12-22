@@ -8,7 +8,7 @@
 
 use rtdb_cell_records::standing::errors::STANDING_STATE;
 use rtdb_store::register::Db;
-use rtdb_value::coord::{Lsn, Version};
+use rtdb_value::coord::Lsn;
 use rtdb_value::error::{Anomaly, Result};
 use super::{ActDispatch, LifecycleActs, PostSealRecord, PreparedFork, TerminalSeal};
 use rtdb_cell_due::due::{Disposition, DueSet};
@@ -54,8 +54,8 @@ impl LifecycleActs {
             LifecycleAct::Attach { name, db } => self.attach(db, name.as_ref()).await,
             LifecycleAct::DiscardFork { child, order, target } => self.discard_fork(child, order, target).await,
             LifecycleAct::Drop { name, db, record, scope } => self.drop_database(db, &name, record, scope).await,
-            LifecycleAct::Restore { db, target_position, keep_as, window, retry_digest, custody_edep, .. } => {
-                self.restore(db, Version(target_position), keep_as, window, retry_digest, custody_edep).await
+            LifecycleAct::Restore { db, target, statement, keep_as, window, retry_digest, custody_edep } => {
+                self.restore(db, super::RestoreOrder { target, statement, keep_as, window, retry_digest, custody_edep }).await
             }
             LifecycleAct::Suspend { db, identity, .. } => {
                 let parked = self.heads.derive(db, Disposition::Parked).await?;

@@ -226,7 +226,11 @@
     "proof::ends::SettledEnd::segment": "rust/crates/log/src/ends.rs",
     "proof::ends::SettledEnd::end": "rust/crates/log/src/ends.rs",
     "proof::cursor::Serving::segment": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-    "proof::cursor::Serving::settled": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs"
+    "proof::cursor::Serving::settled": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+    "proof::marks::shown": "rust/crates/log/src/scoped_head/marks.rs",
+    "proof::marks::same": "rust/crates/log/src/scoped_head/marks.rs",
+    "proof::marks::dropped_is_covered": "rust/crates/log/src/scoped_head/marks.rs",
+    "proof::marks::covered_stays": "rust/crates/log/src/scoped_head/marks.rs"
   },
   "controls": {
     "reverse_slot": {
@@ -1957,6 +1961,40 @@
           "file": "verification/verus/restore_spans/reclaim.rs",
           "function": "recover",
           "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "hidden_restore_counts_as_shown": {
+      "defect": "A stored receipt answers for a restore that no head ever listed.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/marks.rs",
+          "find": "    if covers { RestoreShown::Covered } else { RestoreShown::Absent }",
+          "replace": "    if covers { RestoreShown::Covered } else { RestoreShown::Listed }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/marks.rs",
+          "function": "shown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_dropped_restore_is_denied": {
+      "defect": "A restore that a later one dropped from the list is answered as one that never happened.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/marks.rs",
+          "find": "    if covers { RestoreShown::Covered } else { RestoreShown::Absent }",
+          "replace": "    RestoreShown::Absent"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/marks.rs",
+          "function": "shown",
+          "category": "postcondition not satisfied"
         }
       ]
     }

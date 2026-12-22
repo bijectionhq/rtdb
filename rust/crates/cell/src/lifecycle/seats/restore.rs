@@ -44,14 +44,17 @@ impl Seats {
         Ok(Some(cold))
     }
 
-    /// Restores `db`, parked at `version`, to `target_position`: storage rewinds the cold cut and seals the
+    /// Restores `db`, parked at `version`, to `target`: storage rewinds the cold cut and seals the
     /// restored head (`Cold{R} → Cold{R′}`), recording the scope change under `retry_digest` (carrying `kept`
-    /// when a pre-restore fork was preserved), so a retry finds the restore and its cut proof.
+    /// when a pre-restore fork was preserved), so a retry finds the restore and its cut proof. The suspension that
+    /// `admitted` rests on ends in the same write that shows the restored head.
+    #[allow(clippy::too_many_arguments)]
     pub async fn restore(
         &self,
         db: Db,
         version: u64,
-        target_position: Version,
+        target: TerminalCut,
+        admitted: AdmittedRestore,
         retry_digest: [u8; 32],
         kept: Option<Db>,
         custody_edep: Option<u64>,
@@ -63,8 +66,17 @@ impl Seats {
         if !matches!(observed.head.value, Head::Cold(..)) {
             return Err(Anomaly::from_code(rtdb_database::errors::DATABASE_NOT_HELD, format!("{db} is not parked; its writer parks it first")));
         }
-        let time_micros = self.cut_time(db, target_position).await?;
-        let to = TerminalCut { position: target_position.0, time_micros };
+        let log = self.log(db);
+        let standing = restored_standing(&log, &observed.head, observed.writer_epoch).await?;
+        if admitted.database() != db.0.as_u128() || admitted.ends_suspension() != standing.is_some() {
+            return Err(head_moved(db, "the standing that admitted the restore changed"));
+        }
+        // The writer compares a named time with the recorded one before it writes the restore record.
+        let time_micros = match target.time_micros {
+            Some(named) => Some(named),
+            None => self.cut_time(db, Version(target.position)).await?,
+        };
+        let to = TerminalCut { time_micros, ..target };
         let successor_epoch = version.checked_add(1)
             .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::RESTORE_EPOCH, "The restore head version is exhausted"))?;
         let scope_change = RestoreScopeChange {
@@ -78,9 +90,8 @@ impl Seats {
             proof: None,
             kept_database: kept.map(|k| k.0.into_bytes()),
         };
-        let log = self.log(db);
         let reader = self.databases.reader_database(DatabaseId::from(db.0)).await?;
-        let (head, restored) = reader.restore_cold_cut(&log, to, HeadVersion(version), scope_change, custody_edep).await?;
+        let (head, restored) = reader.restore_cold_cut(&log, to, HeadVersion(version), scope_change, custody_edep, standing).await?;
         if restored.is_some() {
             self.reconcile_restored_row_deadlines(db).await?;
             self.arm_restored_row_expiry(db).await?;
@@ -94,8 +105,14 @@ impl Seats {
     pub async fn settle_standing_restore(&self, db: Db) -> Result<()> {
         let log = self.log(db);
         if log.end_unrecorded_restore().await?.is_none() { return Ok(()); }
+        // The order was admitted before its record. Its parked base alone says whether the restored head ends a suspension.
+        let base = match &log.scoped_heads {
+            Some(registers) => registers.observe_restore_basis(&log.db).await,
+            None => log.observe_head().await,
+        }.map_err(log_error)?;
+        let standing = restored_standing(&log, &base.head, base.writer_epoch).await?;
         let reader = self.databases.reader_database(DatabaseId::from(db.0)).await?;
-        if reader.settle_standing_restore(&log).await?.is_some() {
+        if reader.settle_standing_restore(&log, standing).await?.is_some() {
             self.reconcile_restored_row_deadlines(db).await?;
             self.arm_restored_row_expiry(db).await?;
         }
@@ -135,7 +152,7 @@ impl Seats {
                 marker_home_lsn: Some(rtdb_value::coord::Lsn(recorded.at)),
             })));
         }
-        let Some(recorded) = reader.recorded_restore(retry_digest).await? else {
+        let Some(recorded) = reader.recorded_restore(self.log(db), retry_digest).await? else {
             return Ok(None);
         };
         let local = self.log(db);
@@ -288,6 +305,12 @@ impl Seats {
             restorable: RestorableRange { from_micros: range.from.0, through_micros: range.through.0 },
         })
     }
+}
+
+/// The standing bytes of a restored head that replaces the parked `base` of `writer_epoch`. `None` keeps the standing of the
+/// base. Every caller that shows this restore computes the same answer, since nothing else goes in.
+async fn restored_standing(log: &DatabaseLog, base: &Versioned<Head>, writer_epoch: u64) -> Result<Option<Bytes>> {
+    Standing::read_live(log, base).await?.after_restore(writer_epoch)?.map(|next| next.encode()).transpose()
 }
 
 #[cfg(test)]

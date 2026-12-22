@@ -83,16 +83,6 @@ impl NodeHeads {
             _ => Ok(expected_version),
         }
     }
-
-    /// Commits `next` on the head a seal left at `outcome`, unless it already carries it.
-    async fn with_standing(&self, db: Db, outcome: SealOutcome, next: &Standing) -> Result<SealOutcome> {
-        let SealOutcome::Sealed { version, .. } = outcome else { return Ok(outcome) };
-        let (_, _, current) = self.heads.read_standing(db).await?;
-        if current == *next {
-            return Ok(outcome);
-        }
-        self.heads.commit_standing(db, version, next).await
-    }
 }
 
 fn written_elsewhere(db: Db) -> Anomaly {
@@ -195,15 +185,19 @@ impl HeadAuthority for NodeHeads {
                 self.seats.require_parked_home_history(db, expected_version).await?;
                 self.heads.end_parked(db, expected_version, &decision).await
             }
-            SealOp::Restore { expected_version, target_position, next_standing, retry_digest, kept, custody_edep, source } => {
+            SealOp::Restore { expected_version, target_position, target_time, admitted, retry_digest, kept, custody_edep, source } => {
                 require_source(source, db)?;
                 let version = if matches!(self.seats.locate(db).await?, Some((_, Place::Here))) {
-                    self.seats.park_selected(db, logkeeper_contract::HeadVersion(expected_version), &next_standing).await?.version.0
+                    let (found, _, standing) = self.heads.read_standing(db).await?;
+                    if found != expected_version {
+                        return Err(Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, format!("{db}'s head moved before its restore parked it")));
+                    }
+                    self.seats.park_selected(db, logkeeper_contract::HeadVersion(expected_version), &standing).await?.version.0
                 } else {
                     self.parked_version(db, expected_version).await?
                 };
-                let restored = self.seats.restore(db, version, target_position, retry_digest, kept, custody_edep).await?;
-                self.with_standing(db, restored, &next_standing).await
+                let target = rtdb_value::coord::TerminalCut { position: target_position.0, time_micros: target_time };
+                self.seats.restore(db, version, target, admitted, retry_digest, kept, custody_edep).await
             }
             SealOp::PrepareMove { to_pool, authority } => {
                 self.seats.prepare_pool_move(db, &to_pool, authority, Arc::clone(&self.pools)).await

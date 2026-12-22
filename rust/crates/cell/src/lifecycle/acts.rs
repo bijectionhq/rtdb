@@ -26,7 +26,8 @@ use rtdb_cell_due::due::{Disposition, DueReporter, DueSet, ReportPosition};
 use rtdb_cell_records::name::DatabaseName;
 use rtdb_cell_records::records::{
     ControlRecords, DropRecord, ForkDiscard, ForkDiscardTarget, LifecycleOutcome,
-    MoveAuthority, MoveGuard, MovePhase, QuarantineEvidenceRecord, Rebuildable, RestoreReceipt, TerminalSealEvidenceRecord,
+    AdmittedRestore, MoveAuthority, MoveGuard, MovePhase, QuarantineEvidenceRecord, Rebuildable, RestoreReceipt, RestoreStatement,
+    TerminalSealEvidenceRecord,
 };
 use crate::decide::{LossEvidence, Place};
 use crate::lifecycle::desk::{HeadView, LostErases};
@@ -116,12 +117,14 @@ pub enum SealOp {
     Drop { expected_version: u64, standing: Standing, evidence: DropEvidence },
     /// Seal a terminal `End` carrying `Standing::Ended(decision)`.
     End { expected_version: u64, decision: TerminalDecision },
-    /// Restore the database to `target_position` under `next_standing`: an append under the seated
-    /// writer when hot, `Cold{R} -> Cold{R'}` when parked.
+    /// Restore the database to `target_position`, `Cold{R} -> Cold{R'}` once its writer has parked. `admitted` says that
+    /// the order was judged over this head, and whether the restored head ends its suspension. `target_time` is the time
+    /// that the order names for the cut. Another recorded time refuses the restore before its record.
     Restore {
         expected_version: u64,
         target_position: Version,
-        next_standing: Standing,
+        target_time: Option<i64>,
+        admitted: AdmittedRestore,
         retry_digest: [u8; 32],
         kept: Option<Db>,
         custody_edep: Option<u64>,
@@ -170,13 +173,30 @@ pub struct PreparedFork {
     pub purpose: ForkPurpose,
 }
 
+/// An order to restore a database in place.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RestoreOrder {
+    pub target: TerminalCut,
+    pub statement: RestoreStatement,
+    /// The name and the id of the fork that keeps the undone head.
+    pub keep_as: Option<(DatabaseName, Db)>,
+    pub window: Duration,
+    /// Names the order, not only what it asks: two orders for the same cut are two restores.
+    pub retry_digest: [u8; 32],
+    pub custody_edep: Option<u64>,
+}
+
 /// What a birth seals: the database is born `Cold` with no writer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BirthPlan {
     /// A new empty database, born with its class and census register.
     Created { founder: rtdb_cell_records::records::OpenedFounder, window: Duration, class: rtdb_history::lineage::DatabaseClass, census: CensusRegister, custody_edep: Option<u64> },
     /// A child of `parent` at its `cut_position`, optionally filtered to admitted key ranges.
-    Forked { parent: Rebuildable, cut_position: u64, filter: Option<ForkFilter>, window: Duration, custody_edep: Option<u64> },
+    /// `kept_by` is the restore whose undone head the child keeps. It alone may copy the suspended database it restores.
+    Forked {
+        parent: Rebuildable, cut_position: u64, filter: Option<ForkFilter>, window: Duration, custody_edep: Option<u64>,
+        kept_by: Option<AdmittedRestore>,
+    },
     /// The successor of a database declared lost, inheriting its newest durable root.
     LossSuccessor { lost: Rebuildable, window: Duration, custody_edep: Option<u64> },
 }

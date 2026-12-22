@@ -462,6 +462,8 @@ It answers a `CommittedRestore` when the segment holds the record, and only that
 The keepers are the cheap question whether the writer still answers: they refuse the fence while they heard it within the quiet window.
 A mark without a segment carries no name, so a running restore that has not reserved its segment yet cannot be asked and loses its work.
 It is refused at its next step, and its retry starts again.
+Whoever finishes a committed restore derives the standing of the restored head from the parked base alone, so every finisher ends the same suspension with the same bytes.
+`HeadObservation::shows_restore` says whether a visible head lists a restore, never listed it, or lists a later one that may have dropped it.
 
 An explicit seal always follows seal admission.
 A [bounded control](../../rust/crates/log/src/head_annex/control.rs) uses one kind byte in the annex and the immutable record.

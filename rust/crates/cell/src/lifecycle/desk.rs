@@ -36,7 +36,7 @@ pub use genesis::{GenesisCreator, GenesisDatabase};
 use rtdb_cell_records::standing::ReceiptKey;
 use rtdb_cell_records::records::{
     ControlRecords, DropRecord, ForkDiscard, ForkDiscardTarget, ForkDisposition, ForkPublication, ForkSource,
-    HistoryPolicy, LifecycleOutcome, MoveAuthority, ReceiptRecord, Relocation, RouteGeneration,
+    HistoryPolicy, LifecycleOutcome, MoveAuthority, ReceiptRecord, Relocation, RestoreStatement, RouteGeneration,
     TerminalSealEvidenceRecord,
 };
 use rtdb_format::census::CensusRegister;
@@ -222,7 +222,9 @@ pub enum LifecycleRequest {
         name: Option<DatabaseName>,
         pool: Pool,
         db: Db,
-        target_position: u64,
+        target: TerminalCut,
+        /// What was decided about the legal holds, and the suspension it was decided under.
+        statement: RestoreStatement,
         keep_as: Option<DatabaseName>,
         history_window: Option<Duration>,
     },
@@ -453,9 +455,10 @@ impl LifecycleRequest {
                 h.update((seal.len() as u64).to_be_bytes());
                 h.update(seal);
             }
-            Self::Restore { db, target_position, keep_as, history_window, .. } => {
+            Self::Restore { db, target, statement, keep_as, history_window, .. } => {
                 h.update(db.0.as_bytes());
-                h.update(target_position.to_be_bytes());
+                json(&mut h, target)?;
+                json(&mut h, statement)?;
                 if let Some(keep_name) = keep_as {
                     h.update([1]);
                     h.update(keep_name.as_str().as_bytes());
@@ -543,6 +546,18 @@ impl LifecycleRequest {
         }
         Ok(h.finalize().into())
     }
+
+    /// What the database's own log and records know this restore order by. It covers the retry key, since two orders can ask
+    /// for the same cut and each is a restore of its own. It leaves the pool out, so a repeat after a pool move finds its
+    /// record. Refused for any other request.
+    pub(super) fn restore_digest(&self, key: &ReceiptKey) -> Result<[u8; 32]> {
+        let Self::Restore { db, target, statement, keep_as, history_window, custody_edep, name: _, pool: _ } = self else {
+            return Err(rtdb_cell_records::extension::unsupported());
+        };
+        let order = serde_json::to_vec(&(key, db, target, statement, keep_as, history_window, custody_edep))
+            .map_err(|error| Anomaly::from_code(rtdb_cell_records::errors::REQUEST_FINGERPRINT, error.to_string()))?;
+        Ok(Sha256::new_with_prefix(b"rtdb.restore-order/v1\0").chain_update(order).finalize().into())
+    }
 }
 
 /// The ordinary Create either declares its founder bound at receipt admission or presents its exact existing reservation.
@@ -605,7 +620,8 @@ pub enum LifecycleAct {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         custody_edep: Option<u64>,
         db: Db,
-        target_position: u64,
+        target: TerminalCut,
+        statement: RestoreStatement,
         keep_as: Option<(DatabaseName, Db)>,
         window: Duration,
         retry_digest: [u8; 32],
@@ -700,6 +716,11 @@ pub enum LifecycleRead {
     RestoreTime { db: Db, as_of_micros: i64 },
     /// Replays whatever terminal decision stands for `db` without mutating state or writing a receipt.
     ReplayTerminal { db: Db },
+    /// What became of the restore order `retry_digest`. A restore whose record is committed is finished first. This starts
+    /// none.
+    ReplayRestore { db: Db, retry_digest: [u8; 32] },
+    /// The committed head of `db`, answered as a [`LifecycleReadAnswer::Head`] once a restore that hides it is settled.
+    Suspension { db: Db },
     /// The erases of dropped relatives that `db` never got.
     LostErases { db: Db },
 }
@@ -728,7 +749,7 @@ impl LifecycleRead {
     pub fn db(&self) -> Option<&Db> {
         match self {
             Self::Head { db } | Self::Basis { db } | Self::RestorePoints { db } | Self::RestoreTime { db, .. }
-            | Self::ReplayTerminal { db } | Self::LostErases { db } => Some(db),
+            | Self::ReplayTerminal { db } | Self::ReplayRestore { db, .. } | Self::Suspension { db } | Self::LostErases { db } => Some(db),
             Self::ForkBirth { child, .. } => Some(child),
             Self::ForkTime { .. } => None,
         }
@@ -770,6 +791,8 @@ pub enum LifecycleReadAnswer {
     },
     RestoreTime { writer_epoch: u64, cut: rtdb_value::coord::TerminalCut },
     Terminal(TerminalReplay),
+    /// `None` when no head shows a restore by that order.
+    Restore(Option<Box<LifecycleOutcome>>),
     LostErases(LostErases),
 }
 

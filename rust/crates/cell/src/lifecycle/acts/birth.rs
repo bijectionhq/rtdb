@@ -184,6 +184,22 @@ impl LifecycleActs {
         window: Duration,
         custody_edep: Option<u64>,
     ) -> Result<LifecycleOutcome> {
+        self.fork_kept_by(parent, child, name, cut_position, filter, window, custody_edep, None).await
+    }
+
+    /// [`Self::fork`], or with `kept_by` the fork that keeps the head this restore undoes.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) async fn fork_kept_by(
+        &self,
+        parent: Db,
+        child: Db,
+        name: &DatabaseName,
+        cut_position: u64,
+        filter: Option<ForkFilter>,
+        window: Duration,
+        custody_edep: Option<u64>,
+        kept_by: Option<AdmittedRestore>,
+    ) -> Result<LifecycleOutcome> {
         if let Some(filter) = &filter {
             admit_fork_filter(filter)?;
         }
@@ -198,7 +214,7 @@ impl LifecycleActs {
             }),
             ..NamedRecord::new(name.as_str(), statement)
         };
-        let plan = BirthPlan::Forked { parent: source, cut_position, filter, window, custody_edep };
+        let plan = BirthPlan::Forked { parent: source, cut_position, filter, window, custody_edep, kept_by };
         let born = self.execute_birth(child, plan, named, IdClaim::Again).await?;
         Ok(LifecycleOutcome::Forked {
             child,

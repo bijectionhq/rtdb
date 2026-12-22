@@ -197,7 +197,8 @@ pub(crate) fn restore_done(
         _ => false,
     };
     let invalid = || internal("adapter restore returned invalid scopes or cut evidence");
-    if predecessor.writer_epoch != scope.writer_epoch || !placement || !kept {
+    // An erase during the suspension can have moved the head past the epoch that was suspended.
+    if predecessor.writer_epoch < scope.writer_epoch || !placement || !kept {
         return Err(invalid());
     }
     let matches_target = |cut: &proto::Cut| cut.database_id.as_ref() == database.as_slice()
@@ -348,6 +349,13 @@ mod restore_tests {
             to: Some(to.clone()),
             retry_key: vec![8; 16].into(),
             keep_undone: None,
+            suspension_retry_key: vec![9; 16].into(),
+            fence_cut: Some(proto::Cut { position: 12, ..to.clone() }),
+            holds: Some(proto::RestoreHolds {
+                restored_database_id: to.database_id.clone(),
+                decision: Some(proto::restore_holds::Decision::NoneStands(proto::restore_holds::NoneStands {})),
+            }),
+            mode: proto::LifecycleMode::Order.into(),
         }).unwrap();
         let scope = proto::ServingScope::placed(reference.clone(), "p", "c");
         let mut done = proto::RestoreDone { predecessor: Some(scope.clone()), successor: Some(scope), ..Default::default() };

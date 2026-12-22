@@ -939,7 +939,8 @@ async fn a_desk_refuses_a_fork_restore_or_declared_loss_of_a_ledger_before_any_r
         name: Some(journal.clone()),
         pool: Pool::new("p1"),
         db: ledger,
-        target_position: 4,
+        target: TerminalCut { position: 4, time_micros: None },
+        statement: no_installation(ledger),
         keep_as: None,
         history_window: None,
     };
@@ -1225,6 +1226,31 @@ fn pure_receipt_step_functions_enforce_watermark_conflict_replay_and_race_winner
     assert_eq!(finish_receipt_step(LifecycleOutcome::Dropped { database: Db(Uuid::from_u128(1)), end_position: 7, record: rtdb_cell_records::records::DropRecord::stamp(0, std::time::Duration::ZERO, Default::default(), rtdb_cell_records::records::DropHolds::Unbound) }, false, Some(&pending)), FinishReceiptStep::Unavailable);
 }
 
+fn no_installation(restored: Db) -> RestoreStatement {
+    RestoreStatement { restored, basis: rtdb_cell_records::records::RestoreBasis::NoInstallation }
+}
+
+/// Two orders for the same cut are two restores. The record of the first must not answer the second.
+#[test]
+fn a_restore_order_is_known_by_its_key_and_not_by_its_pool() {
+    let db = Db(Uuid::from_u128(72));
+    let order = |pool: &str, time_micros| LifecycleRequest::Restore {
+        custody_edep: None, name: None, pool: Pool::new(pool), db, target: TerminalCut { position: 15, time_micros },
+        statement: no_installation(db), keep_as: None, history_window: None,
+    };
+    let key = |key: &str| ReceiptKey { issued_at_millis: 10, principal: "alice".into(), key: key.into() };
+    let first = order("p1", None).restore_digest(&key("first")).unwrap();
+    assert_ne!(first, order("p1", None).restore_digest(&key("second")).unwrap());
+    assert_eq!(first, order("p2", None).restore_digest(&key("first")).unwrap(), "a repeat finds its record after a pool move");
+    assert_ne!(first, order("p1", Some(5)).restore_digest(&key("first")).unwrap());
+    assert_ne!(order("p1", None).fingerprint().unwrap(), order("p1", Some(5)).fingerprint().unwrap());
+    let elsewhere = LifecycleRequest::Restore {
+        custody_edep: None, name: None, pool: Pool::new("p1"), db, target: TerminalCut { position: 15, time_micros: None },
+        statement: no_installation(Db(Uuid::from_u128(73))), keep_as: None, history_window: None,
+    };
+    assert_ne!(order("p1", None).fingerprint().unwrap(), elsewhere.fingerprint().unwrap());
+}
+
 #[tokio::test]
 async fn restore_and_prepare_fork_reuse_the_durable_plan_after_an_unsettled_dispatch() {
     #[derive(Default)]
@@ -1277,7 +1303,8 @@ async fn restore_and_prepare_fork_reuse_the_durable_plan_after_an_unsettled_disp
     );
     let parent = Db(Uuid::from_u128(70));
     let restore = LifecycleRequest::Restore {
-        custody_edep: None, name: None, pool: pool.clone(), db: parent, target_position: 15,
+        custody_edep: None, name: None, pool: pool.clone(), db: parent, target: TerminalCut { position: 15, time_micros: None },
+        statement: no_installation(parent),
         keep_as: Some(DatabaseName::parse("before-restore").unwrap()), history_window: None,
     };
     let restore_key = ReceiptKey { issued_at_millis: 10, principal: "alice".into(), key: "restore".into() };

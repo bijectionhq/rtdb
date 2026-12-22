@@ -68,7 +68,7 @@ use rtdb_cell_due::due::{Disposition, DuePurpose, DueReporter, DueSet, EndDispos
 use rtdb_cell_due::due_queue::{DueKind, DueMarker};
 use crate::fresh::FreshProbes;
 use rtdb_cell_records::records::{
-    ControlRecords, ForkDiscardTarget, MoveAuthority, MoveGuard, MovePhase, ParkedSeal, RestoreReceipt, RestoredCut, ScopeRef, ServingScope,
+    AdmittedRestore, ControlRecords, ForkDiscardTarget, MoveAuthority, MoveGuard, MovePhase, ParkedSeal, RestoreReceipt, RestoredCut, ScopeRef, ServingScope,
 };
 use rtdb_cell_due::due_store::DueStore;
 use crate::residency::{Opened, Residency, Seated, Tenancy, TenancyState};

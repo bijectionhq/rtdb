@@ -271,6 +271,9 @@ pub enum StandingEvent {
     /// that has not completed: the register refuses every seal while a Resume is selected, so a mark that kept it
     /// could be neither dropped nor, without a corroborated held batch, cleared.
     RecordQuarantine(Quarantine),
+    /// Show the head of a restore in place of the head that `replaced_epoch` wrote. A suspension ends with the history it
+    /// fixed, so it retires that epoch as a resume does.
+    Restore { replaced_epoch: u64 },
     /// Quarantine a Resume whose successor has not seated, retaining the parked suspension.
     QuarantineUnseatedResume { mark: Quarantine, next_head_version: u64 },
     /// Advance the verified recovery bound.
@@ -487,6 +490,15 @@ impl Standing {
                 Ok(Self::Live { service: next_service, quarantine: *quarantine })
             }
 
+            StandingEvent::Restore { replaced_epoch } => match service {
+                Service::Serving { .. } => Ok(self.clone()),
+                Service::Suspended { retired_through, .. } => Ok(Self::Live {
+                    service: Service::Serving { retired_through: (*retired_through).max(replaced_epoch), resumed: None },
+                    quarantine: *quarantine,
+                }),
+                _ => Err(StandingRefusal::InvalidState { expected: "serving or suspended" }),
+            },
+
             StandingEvent::BeginResume { expected_head, retire_through, selected } => {
                 if quarantine.is_some() {
                     return Err(StandingRefusal::Quarantined);
@@ -609,6 +621,12 @@ impl Standing {
             return Err(StandingRefusal::ResumeBusy { fingerprint: selected.order.fingerprint }.into_anomaly());
         }
         Ok(())
+    }
+
+    /// The standing of a restored head that replaces this one, written by `replaced_epoch`. `None` keeps this one.
+    pub fn after_restore(&self, replaced_epoch: u64) -> Result<Option<Self>> {
+        let next = self.step(StandingEvent::Restore { replaced_epoch }).map_err(StandingRefusal::into_anomaly)?;
+        Ok((next != *self).then_some(next))
     }
 
     pub fn is_ended(&self) -> bool { matches!(self, Self::Ended(_)) }

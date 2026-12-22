@@ -329,17 +329,25 @@ impl LifecycleApi {
                 }
             }
             Request::Restore(req) => {
-                let db = req.scope.database_id;
+                let mode = req.mode.ok_or_else(|| Reason::Unsupported(Unsupported { feature: "mode".into() }))?;
                 let (now, key) = self.receipt_key(caller, &req.retry_key)?;
                 let cell_req = LifecycleRequest::Restore {
                     name: None,
                     pool: self.pool.clone(),
-                    db,
-                    target_position: req.target.position,
+                    db: req.scope.database_id,
+                    target: req.target,
+                    statement: req.statement,
                     custody_edep: req.custody_edep,
                     keep_as: req.keep_name,
                     history_window: None,
                 };
+                if mode == proto::LifecycleMode::ReplayOnly {
+                    return match self.desk.replay_restore(caller, &key, &cell_req).await {
+                        Ok(Some(outcome)) => self.render_outcome(&outcome).await.unwrap_or_else(|e| Err(refusal(&e))),
+                        Ok(None) => Err(Reason::NoDecision(Empty {})),
+                        Err(error) => Err(refusal(&error)),
+                    };
+                }
                 match self.desk.admit(caller, &key, now, cell_req).await {
                     Ok(outcome) => self.render_outcome(&outcome).await.unwrap_or_else(|e| Err(refusal(&e))),
                     Err(error) => Err(refusal(&error)),
@@ -402,11 +410,11 @@ impl LifecycleApi {
                 let read_req = LifecycleReadRequest {
                     name,
                     pool: self.pool.clone(),
-                    read: LifecycleRead::Head { db: scope.database_id },
+                    read: LifecycleRead::Suspension { db: scope.database_id },
                 };
                 match self.desk.read(caller, read_req).await {
                     Ok(LifecycleReadAnswer::Head(Some(view))) => {
-                        render_standing_read(scope.database_id, view.writer_epoch, &view.standing, &self.pool, self.desk.cell())
+                        render_standing_read(scope, &view.standing, &self.pool, self.desk.cell())
                             .unwrap_or_else(|error| Err(refusal(&error)))
                     }
                     Ok(LifecycleReadAnswer::Head(None)) => Err(gone(GoneCause::Unspecified)),
@@ -659,14 +667,22 @@ impl LifecycleApi {
     }
 }
 
-fn render_standing_read(
-    db: Db,
-    writer_epoch: u64,
-    standing: &Standing,
-    pool: &Pool,
-    cell: &Cell,
-) -> Result<Reply<Done>> {
+/// Answers for the scope `asked`. A retired epoch is gone, whatever stands now, unless it is the suspended one: a caller that
+/// asks what became of its suspension must not be told that its scope still runs. A suspension of another epoch is refused
+/// with its own scope.
+fn render_standing_read(asked: ScopeRef, standing: &Standing, pool: &Pool, cell: &Cell) -> Result<Reply<Done>> {
+    if let Standing::Live { service, .. } = standing
+        && asked.writer_epoch <= service.retired_through()
+        && service.suspension_identity().is_none_or(|identity| identity.writer_epoch != asked.writer_epoch)
+    {
+        return Ok(Err(gone(GoneCause::Unspecified)));
+    }
     Ok(match standing {
+        Standing::Live { service: Service::Suspended { identity, fence: cut, .. }, .. } if identity.writer_epoch != asked.writer_epoch => {
+            Err(refusal(&Anomaly::suspended(
+                *identity.database_id.as_bytes(), identity.writer_epoch, Some((cut.head_position, cut.time_micros)),
+            ).with_context("pool", pool.as_str().into()).with_context("cell", cell.as_str().into())))
+        }
         Standing::Live {
             service: Service::Suspended { identity, fence, fence_sealed, .. },
             ..
@@ -681,8 +697,7 @@ fn render_standing_read(
             )?)))
         }
         Standing::Live { service: Service::Serving { .. }, .. } => {
-            let scope = placed_scope(ScopeRef { database_id: db, writer_epoch }, pool, cell);
-            Ok(Done::SuspensionRead(SuspensionRead::Running(scope)))
+            Ok(Done::SuspensionRead(SuspensionRead::Running(placed_scope(asked, pool, cell))))
         }
         Standing::Ended(_) => Err(gone(GoneCause::Ended)),
     })
@@ -841,7 +856,7 @@ mod tests {
             service: Service::Suspended { identity, fence: cut, cut, verified_through: 7, non_erase_at: None, retired_through: 0, fence_sealed: kept.bytes() },
             quarantine: None,
         };
-        let read = render_standing_read(db, 4, &suspended, &pool, &cell).unwrap().unwrap();
+        let read = render_standing_read(ScopeRef { database_id: db, writer_epoch: 4 }, &suspended, &pool, &cell).unwrap().unwrap();
         let Done::SuspensionRead(SuspensionRead::Suspended(receipt)) = read else {
             panic!("expected suspended read");
         };
@@ -852,7 +867,15 @@ mod tests {
         })));
         assert_eq!(super::super::placed_ref(receipt.scope.as_ref()).map(|s| s.writer_epoch), Some(4));
 
-        let running = render_standing_read(db, 5, &Standing::default(), &pool, &cell).unwrap().unwrap();
+        let other = render_standing_read(ScopeRef { database_id: db, writer_epoch: 3 }, &suspended, &pool, &cell).unwrap();
+        assert!(matches!(other, Err(Reason::Suspended(_))), "a scope that is not the suspended one gets no receipt");
+
+        let resumed = suspended.after_restore(4).unwrap().expect("a restore ends the suspension");
+        let ended = render_standing_read(ScopeRef { database_id: db, writer_epoch: 4 }, &resumed, &pool, &cell).unwrap();
+        assert!(matches!(ended, Err(Reason::Gone(_))), "the suspended epoch is retired, so its scope does not run");
+
+        let asked = ScopeRef { database_id: db, writer_epoch: 5 };
+        let running = render_standing_read(asked, &resumed, &pool, &cell).unwrap().unwrap();
         let Done::SuspensionRead(SuspensionRead::Running(scope)) = running else {
             panic!("expected running read");
         };

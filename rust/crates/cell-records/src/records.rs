@@ -65,6 +65,8 @@ mod quarantine;
 mod rebuildable;
 pub use rebuildable::Rebuildable;
 mod restore;
+mod restore_step;
+pub use restore_step::AdmittedRestore;
 mod reservation_limits;
 pub use reservation_limits::{ReservationLimitEdit, ReservationLimitRecord};
 mod store_admission;
@@ -73,7 +75,7 @@ pub use drop::{DropHolds, DropOrigin, DropRecord, HoldDecision, HoldStatement, M
 pub use fork::{DiscardedBirth, ForkDiscard, ForkDiscardFence, ForkDiscardTarget, ForkDisposition};
 pub use loss::{LostHome, LossCut, LossRecord, LossStage, SurvivingCut, UndoneInterval};
 pub use quarantine::{QuarantineBound, QuarantineEvidenceRecord, QuarantineRecord, QuarantineStatus};
-pub use restore::{RestoreReceipt, RestoredCut};
+pub use restore::{RestoreBasis, RestoreReceipt, RestoreStatement, RestoredCut};
 mod routes;
 mod terminal_principal_revocations;
 pub(crate) use terminal_principal_revocations::AcceptedRevocations;

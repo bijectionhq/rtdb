@@ -29,7 +29,7 @@ use rtdb_cell_records::name::DatabaseName;
 use rtdb_cell_records::standing::ReceiptKey;
 use rtdb_cell_records::records::{
     ControlRecords, ForkDiscard, ForkDiscardFence, ForkDiscardTarget, ForkDisposition, HistoryPolicy,
-    LifecycleOutcome, NamedRecord, QuarantineEvidenceRecord, RestoreReceipt, RestoredCut, ScopeRef,
+    LifecycleOutcome, NamedRecord, QuarantineEvidenceRecord, RestoreBasis, RestoreReceipt, RestoreStatement, RestoredCut, ScopeRef,
     ServingScope, TerminalSealEvidenceRecord,
 };
 use rtdb_cell::residency::Residency;
@@ -168,13 +168,13 @@ impl HeadAuthority for FakeHeads {
                 entry.0 += 1;
                 entry.3 = Standing::Ended(decision);
             }
-            SealOp::Restore { target_position, next_standing, retry_digest, kept, .. } => {
+            SealOp::Restore { target_position, retry_digest, kept, .. } => {
                 let pred_epoch = entry.2;
                 let source_through = entry.1;
                 entry.0 += 1;
                 entry.1 = source_through + 1;
                 entry.2 += 1;
-                entry.3 = next_standing;
+                if let Some(next) = entry.3.after_restore(pred_epoch)? { entry.3 = next; }
                 let receipt = RestoreReceipt {
                     predecessor: ServingScope {
                         r#ref: ScopeRef { database_id: db, writer_epoch: pred_epoch },
@@ -908,7 +908,7 @@ async fn quarantine_blocks_split_terminal_seal() {
 }
 
 #[tokio::test]
-async fn restore_returns_cut_proof_receipt_handles_at_head_and_refuses_while_suspended() {
+async fn restore_returns_cut_proof_receipt_handles_at_head_and_ends_only_the_suspension_it_names() {
     let (records, heads, _, _, desk) = harness();
     let db = Db(Uuid::from_u128(400));
     records.create_named(&Cell::new("c1"), db, &NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
@@ -927,7 +927,8 @@ async fn restore_returns_cut_proof_receipt_handles_at_head_and_refuses_while_sus
                 name: Some(DatabaseName::parse("orders").unwrap()),
                 pool: Pool::new("p1"),
                 db,
-                target_position: 15,
+                target: TerminalCut { position: 15, time_micros: None },
+                statement: RestoreStatement { restored: db, basis: RestoreBasis::NoInstallation },
                 keep_as: None,
                 history_window: None,
             },
@@ -953,7 +954,8 @@ async fn restore_returns_cut_proof_receipt_handles_at_head_and_refuses_while_sus
                 name: Some(DatabaseName::parse("orders").unwrap()),
                 pool: Pool::new("p1"),
                 db,
-                target_position: 8,
+                target: TerminalCut { position: 8, time_micros: None },
+                statement: RestoreStatement { restored: db, basis: RestoreBasis::NoInstallation },
                 keep_as: None,
                 history_window: None,
             },
@@ -972,7 +974,7 @@ async fn restore_returns_cut_proof_receipt_handles_at_head_and_refuses_while_sus
     assert_eq!(cut.mark.at, rtdb_value::coord::Version(56));
     assert_eq!(cut.source_root, [7; 32]);
 
-    // A suspended database refuses restore.
+    // A suspended database takes only the restore that names its suspension.
     let suspended_db = Db(Uuid::from_u128(401));
     let id = rtdb_cell_records::standing::SuspensionId { database_id: suspended_db.0, writer_epoch: 1, retry_key: b"s".to_vec() };
     let cut = rtdb_cell_records::standing::SuspensionCut { head_position: 5, head_version: 2, time_micros: None, frame_digest: None };
@@ -983,24 +985,32 @@ async fn restore_returns_cut_proof_receipt_handles_at_head_and_refuses_while_sus
     heads.heads.lock().insert(suspended_db, (2, 5, 1, standing));
     records.create_named(&Cell::new("c1"), suspended_db, &NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
     let susp_key = ReceiptKey { issued_at_millis: 4_020, principal: "alice".into(), key: "rest-susp".into() };
-    let err = desk
-        .admit(
-            &caller,
-            &susp_key,
-            4_020,
-            LifecycleRequest::Restore {
-                custody_edep: None,
-                name: Some(DatabaseName::parse("orders").unwrap()),
-                pool: Pool::new("p1"),
-                db: suspended_db,
-                target_position: 2,
-                keep_as: None,
-                history_window: None,
-            },
-        )
-        .await
-        .unwrap_err();
+    let order = |basis| LifecycleRequest::Restore {
+        custody_edep: None,
+        name: Some(DatabaseName::parse("orders").unwrap()),
+        pool: Pool::new("p1"),
+        db: suspended_db,
+        target: TerminalCut { position: 2, time_micros: None },
+        statement: RestoreStatement { restored: suspended_db, basis },
+        keep_as: None,
+        history_window: None,
+    };
+    let err = desk.admit(&caller, &susp_key, 4_020, order(RestoreBasis::NoInstallation)).await.unwrap_err();
     assert_eq!(err.code.name, rtdb_value::error::SUSPENDED);
+    assert!(heads.heads.lock()[&suspended_db].3.is_suspended());
+
+    let named = order(RestoreBasis::NoneStands {
+        writer_epoch: 1, retry_key: b"s".to_vec(), fence: TerminalCut { position: 5, time_micros: None },
+    });
+    let named_key = ReceiptKey { issued_at_millis: 4_030, principal: "alice".into(), key: "rest-named".into() };
+    assert_eq!(desk.replay_restore(&caller, &named_key, &named).await.unwrap(), None, "a replay starts no restore");
+    assert!(heads.heads.lock()[&suspended_db].3.is_suspended());
+    let done = desk.admit(&caller, &named_key, 4_030, named.clone()).await.unwrap();
+    assert!(!heads.heads.lock()[&suspended_db].3.is_suspended());
+    assert_eq!(desk.replay_restore(&caller, &named_key, &named).await.unwrap(), Some(done));
+    let again = ReceiptKey { key: "rest-again".into(), ..named_key };
+    let late = desk.admit(&caller, &again, 4_040, named).await.unwrap_err();
+    assert_eq!(late.code, rtdb_writer::errors::WRITER_EPOCH_STALE, "another order for the same cut is not answered from the first");
 }
 
 #[tokio::test]
@@ -1016,7 +1026,8 @@ async fn an_applied_restore_replays_its_unfinished_receipt_after_suspension() {
         name: Some(DatabaseName::parse("orders").unwrap()),
         pool: pool.clone(),
         db,
-        target_position: 8,
+        target: TerminalCut { position: 8, time_micros: None },
+        statement: RestoreStatement { restored: db, basis: RestoreBasis::NoInstallation },
         keep_as: None,
         history_window: None,
     };
@@ -1027,7 +1038,9 @@ async fn an_applied_restore_replays_its_unfinished_receipt_after_suspension() {
     let stored_key = records.receipt_key(&pool, &key).unwrap();
     let pending = records.receipts().read(&stored_key).await.unwrap().unwrap().value;
     assert!(pending.outcome.is_none());
-    let (kept, receipt) = heads.recorded_restore(db, pending.request_fingerprint).await.unwrap().unwrap();
+    let (kept, receipt) = heads.restores.lock().values().next().cloned().unwrap();
+    let recorded = desk.replay_restore(&caller, &key, &request).await.unwrap();
+    assert!(matches!(recorded, Some(LifecycleOutcome::Restored { writer_epoch: 4, .. })), "the record answers a repeat whose reply was lost");
 
     let id = SuspensionId { database_id: db.0, writer_epoch: 4, retry_key: b"suspend".to_vec() };
     assert!(matches!(acts.suspend(db, id, DueSet::empty()).await.unwrap(), LifecycleOutcome::Suspended { .. }));

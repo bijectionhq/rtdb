@@ -29,7 +29,7 @@ use crate::decide::{self, Place};
 use rtdb_cell_due::due_queue::{DueKind, DueMarker};
 use crate::lifecycle::acts::{Born, PreparedFork};
 use rtdb_cell_records::standing::Standing;
-use rtdb_cell_records::records::ParkedSeal;
+use rtdb_cell_records::records::{AdmittedRestore, ParkedSeal};
 
 /// How long a birth's edge on the parent may stay open before its due item or collection closes it, when the node
 /// that opened it did not. Bound is measured in keeper time (`expires_at = keeper_upper + FORK_EDGE_BOUND`), never
@@ -50,8 +50,11 @@ fn evidence_mismatch() -> Anomaly {
 }
 
 impl Seats {
+    /// Whether the parent moves. A suspended parent is refused, except to the restore that this suspension admitted: it
+    /// keeps the head it is about to undo.
     pub(super) async fn require_fork_parent(
         &self, log: &DatabaseLog, observed: &rtdb_log::scoped_head::HeadObservation, version: Version,
+        kept_by: Option<AdmittedRestore>,
     ) -> Result<bool> {
         if matches!(&observed.head.value, Head::End { .. }) { return Ok(false); }
         if let Some((fence, _)) = crate::lifecycle::move_fence::MoveFence::open(log, observed).await? {
@@ -65,7 +68,10 @@ impl Seats {
         }
         let standing = Standing::read_live(log, &observed.head).await?;
         standing.require_unquarantined(Db(log.database()))?;
-        standing.writer_admission().require_unsuspended(&log.db)?;
+        let keeps = kept_by.is_some_and(|restore| restore.ends_suspension() && restore.database() == log.database().as_u128());
+        if !keeps {
+            standing.writer_admission().require_unsuspended(&log.db)?;
+        }
         Ok(false)
     }
 
@@ -110,7 +116,7 @@ impl Seats {
         let observed = self.observe(parent).await?.ok_or_else(|| {
             Anomaly::from_code(rtdb_cell_records::errors::UNKNOWN_DATABASE, format!("{parent} does not exist"))
         })?;
-        let moving = self.require_fork_parent(&parent_log, &observed, version).await?;
+        let moving = self.require_fork_parent(&parent_log, &observed, version, None).await?;
         let current = observed.head.clone();
         let place = decide::place(&current, self.me, &self.pool);
         match &place {
@@ -763,10 +769,10 @@ impl Seats {
     #[allow(clippy::too_many_arguments)]
     pub(super) async fn fork_root(
         &self, parent: Db, child: Db, cut_position: u64, filter: Option<&ForkFilter>, window: Duration,
-        custody_edep: Option<u64>, terms: rtdb_history::lineage::BirthTerms,
+        custody_edep: Option<u64>, terms: rtdb_history::lineage::BirthTerms, kept_by: Option<AdmittedRestore>,
     ) -> Result<(Bytes, RootBasis)> {
         let observed = self.observe(parent).await?.ok_or_else(no_head)?;
-        let moving = self.require_fork_parent(&self.log(parent), &observed, Version(cut_position)).await?;
+        let moving = self.require_fork_parent(&self.log(parent), &observed, Version(cut_position), kept_by).await?;
         let move_parent = moving.then_some(&observed);
         let selection = match filter {
             Some(filter) => {

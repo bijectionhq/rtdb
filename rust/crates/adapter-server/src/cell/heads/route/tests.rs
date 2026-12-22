@@ -491,7 +491,7 @@ async fn private_restore_retry() {
     };
     *store.after.lock().unwrap() = Some(predecessor.version);
     let restorer = storage.reader_database(db).await.unwrap();
-    let failed = restorer.restore_cold_cut(&log, to, predecessor.version, change.clone(), None).await.unwrap_err();
+    let failed = restorer.restore_cold_cut(&log, to, predecessor.version, change.clone(), None, None).await.unwrap_err();
     assert!(store.after.lock().unwrap().is_none(), "the restore failed before publication: {failed:?}");
     drop(restorer);
     assert_eq!(log.head_with_epoch().await, Err(Refusal::Busy));
@@ -500,14 +500,13 @@ async fn private_restore_retry() {
 
     let other = connect(2);
     let restarted = storage.reader_database(db).await.unwrap();
-    let saved = restarted.recorded_restore(retry).await.unwrap().unwrap();
-    let recorded_marker = {
-        assert_eq!(saved.restore.at, prepared.value.recorded().0);
-        saved.marker.frame_digest
-    };
-    let (published, replayed) = restarted.restore_cold_cut(&other, to, predecessor.version, change.clone(), None).await.unwrap();
+    // The receipt is stored already. No head shows the restore yet, so the receipt alone answers nothing.
+    let hidden = restarted.recorded_restore(other.clone(), retry).await.unwrap_err();
+    assert!(hidden.prior_use_unknown());
+    let (published, replayed) = restarted.restore_cold_cut(&other, to, predecessor.version, change.clone(), None, None).await.unwrap();
+    let saved = restarted.recorded_restore(other.clone(), retry).await.unwrap().expect("the head shows the restore");
     assert_eq!(replayed, Some(saved.clone()));
-    assert_eq!(recorded_marker, saved.marker.frame_digest);
+    assert_eq!(saved.restore.at, prepared.value.recorded().0);
     assert_eq!(published, prepared);
     let observed = other.observe_head().await.unwrap();
     assert_eq!((observed.head, observed.writer_epoch), (published, change.successor_epoch));

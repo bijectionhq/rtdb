@@ -47,7 +47,7 @@ the keepers' writer silence q, and keepers.zones the cell's keeper zones, where 
 OPERATOR is --trust FILE and either --identity-url URL --identity-ca FILE (the issuance function and its pinned CA bundle) or --certificate FILE --private-key FILE\n\
 (a PKCS#8 DER key; the certificate is not renewed).\n\
 An admin JSON request is one of {\"operation\":\"create\",\"name\":N,\"pool\":P} (window_secs, tenant_grants), drop (writer_epoch, holds), fork\n\
-(tier, window_secs), restore (keep_undone), move (to_pool), declare_loss (keepers, terminated, statement, confirmed, retry_key),\n\
+(tier, window_secs), restore (holds, keep_undone), move (to_pool), declare_loss (keepers, terminated, statement, confirmed, retry_key),\n\
 route, set_history_window (window_secs, bounded by the pool's HistoryPolicy)\n\
 resolve, restore_points, pool_signer (pool), members (pool) or settle_member (pool, node, instance, because); see `admin::Request`.\n\
 drop needs three steps in this order. Suspend the database with the Suspend call of rtdb.cell.v1. Then look at its legal\n\
@@ -55,6 +55,11 @@ holds. Then send drop with writer_epoch, the epoch in the suspension receipt, an
 decided. RTDB refuses a drop without an epoch, and one whose epoch has moved because the database was resumed: suspend it\n\
 and look at the holds again. It cannot check that no hold was placed between the look and the suspension, so never look\n\
 first. A quarantined database cannot be suspended: read_quarantine (name) answers the writer_epoch to name.\n\
+restore undoes commits, and a legal hold is a commit. holds is what the owner of the holds decided, with the id of the\n\
+database: {\"restored\":DB,\"basis\":\"no_installation\"} for a database of no installation, or the basis\n\
+{\"released\":{\"statement\":[32 bytes]}} for holds that a signed statement released. RTDB cannot check it. A suspended\n\
+database takes only {\"none_stands\":{\"writer_epoch\":E,\"retry_key\":[bytes],\"fence\":{\"position\":P,\"time_micros\":T}}}\n\
+with the values of its suspension receipt: no hold stood while that suspension stood, and the restore ends it.\n\
 declare_loss needs a retry_key, a JSON array of 32 bytes: first the time you make it, in Unix milliseconds as 8 big-endian\n\
 bytes, then 24 random bytes. A digest is refused. Keep the key before you send. When no answer came, repeat the same request\n\
 with the same key: it answers the one outcome, for any operator, and never makes a second successor. Each repeated call\n\

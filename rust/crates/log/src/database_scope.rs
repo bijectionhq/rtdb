@@ -1714,10 +1714,20 @@ impl DatabaseLog {
         self.seal_park(version, next, cut, Some(control), None, None).await
     }
 
-    pub async fn seal_parked_with_row_deadlines(
-        &self, version: HeadVersion, next: Next, cut: RecordedCut, row_deadlines: Option<RowDeadlineRoots>,
+    /// Parks a rewind with the row deadlines it returns. `standing` replaces the standing of the parked base, in the write
+    /// that parks the rewind, so the head that shows the restored state never shows the old standing.
+    pub async fn seal_parked_rewind(
+        &self, version: HeadVersion, next: Next, cut: RecordedCut, row_deadlines: Option<RowDeadlineRoots>, standing: Option<Bytes>,
     ) -> WriteResult<Versioned<Head>> {
-        self.seal_park(version, next, cut, None, row_deadlines, None).await
+        let control = match standing {
+            None => None,
+            Some(standing) => {
+                self.restore_owner()?;
+                let registers = self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
+                Some(registers.prepare_control(&self.db, ControlKind::Standing, standing).await.map_err(crate::scoped_head::read_error)?)
+            }
+        };
+        self.seal_park(version, next, cut, control, row_deadlines, None).await
     }
 
     /// A stamp can be the first frame in the database. Its birth
@@ -1734,16 +1744,20 @@ impl DatabaseLog {
         row_deadlines: Option<RowDeadlineRoots>, birth: Option<&crate::sealed_frame::SealedBirth>,
     ) -> WriteResult<Versioned<Head>> {
         let Next::Park { through, .. } = &next else { return Err(Refusal::InvalidBasis.into()); };
-        if control.is_some() && self.restore.is_some() { return Err(Refusal::InvalidBasis.into()); }
+        if control.is_some_and(|control| self.restore.is_some() && control.kind != ControlKind::Standing) {
+            return Err(Refusal::InvalidBasis.into());
+        }
+        // A restore reserved its versions before its record. A refusal here would leave a committed record hidden for ever.
+        let decides = control.is_some() && self.restore.is_none();
         let mut observed = self.observe_head().await?;
         for _ in 0..MAX_ANNEX_RETRY {
-            if control.is_some() {
+            if decides {
                 check_seal_predecessor(&observed.head, version)?;
             } else {
                 Self::require_same_seal(&observed, version)?;
             }
             self.require_open_seal(&observed.head).await?;
-            if control.is_some() { Self::require_move_room(&observed.head)?; }
+            if decides { Self::require_move_room(&observed.head)?; }
             let expected = observed.head.version;
             let mut envelope = self.seal_envelope(expected, next.clone());
             if let Some(registers) = &self.scoped_heads {
@@ -1765,7 +1779,7 @@ impl DatabaseLog {
                 envelope = envelope.with_annex(observed.head.annex.clone());
             }
             match self.heads.replace(Route::Park, envelope).await {
-                Err(WriteError::Definite(Refusal::HeadMoved { current })) if control.is_none() => {
+                Err(WriteError::Definite(Refusal::HeadMoved { current })) if !decides => {
                     observed = self.refresh_seal_predecessor(observed, current).await?;
                 }
                 result => return result.map(Sealed::into_head),

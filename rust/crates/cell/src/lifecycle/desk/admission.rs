@@ -118,6 +118,50 @@ impl LifecycleDesk {
         Ok(())
     }
 
+    async fn authorize(&self, caller: &CallerScope, receipt_key: &ReceiptKey, request: &LifecycleRequest) -> Result<()> {
+        let pool = request.pool();
+        if receipt_key.principal != caller.principal() {
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::ACCESS_DENIED, "Caller does not own this lifecycle receipt"));
+        }
+        if !caller.admits_pool(pool) {
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::POOL_SCOPE, format!("Caller is not authorized to act on pool {pool}")));
+        }
+        let verb = request.base_verb().ok_or_else(rtdb_cell_records::extension::unsupported)?;
+        if !self.authorizer.admits(caller.principal(), request.target(), verb).await? {
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::ACCESS_DENIED, "Caller is not authorized for this lifecycle verb"));
+        }
+        Ok(())
+    }
+
+    /// What became of the restore that `request` ordered under `receipt_key`: its receipt, else what the head shows. `None`
+    /// when neither knows it. The order can then still be on its way, and only a repeat of it decides. Writes no receipt and
+    /// starts no restore.
+    pub async fn replay_restore(
+        &self, caller: &CallerScope, receipt_key: &ReceiptKey, request: &LifecycleRequest,
+    ) -> Result<Option<LifecycleOutcome>> {
+        self.authorize(caller, receipt_key, request).await?;
+        let retry_digest = request.restore_digest(receipt_key)?;
+        let db = request.base_rebuilds().ok_or_else(rtdb_cell_records::extension::unsupported)?;
+        let pool = request.pool();
+        let receipt = self.records.receipts().read(&self.records.receipt_key(pool, receipt_key)?).await?.map(|record| record.value);
+        let planned = match receipt {
+            Some(receipt) if receipt.request_fingerprint != request.fingerprint()? => {
+                return Err(Anomaly::from_code(rtdb_cell_records::errors::RETRY_CONFLICT, "Retry key was already used for a different lifecycle request"));
+            }
+            Some(ReceiptRecord { outcome: Some(outcome), .. }) => return Ok(Some(outcome)),
+            Some(receipt) => receipt.planned,
+            None => None,
+        };
+        let budget = DispatchBudget::standard(&self.monotonic);
+        match self.dispatcher.read(pool, LifecycleRead::ReplayRestore { db, retry_digest }, &budget).await? {
+            LifecycleReadAnswer::Restore(done) => Ok(done.map(|mut done| {
+                if let LifecycleOutcome::Restored { kept: kept @ None, .. } = &mut *done { *kept = planned; }
+                *done
+            })),
+            _ => Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "The pool did not answer what became of the restore")),
+        }
+    }
+
     /// Admits `request` under `caller` and `receipt_key`, returning its idempotent
     /// [`LifecycleOutcome`].
     pub async fn admit(
@@ -146,18 +190,8 @@ impl LifecycleDesk {
         copy: Option<crate::lifecycle::copy_export::CopyAttachPermit>,
         budget: &DispatchBudget,
     ) -> Result<LifecycleOutcome> {
+        self.authorize(caller, receipt_key, &request).await?;
         let pool = request.pool().clone();
-        if receipt_key.principal != caller.principal() {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::ACCESS_DENIED, "Caller does not own this lifecycle receipt"));
-        }
-        if !caller.admits_pool(&pool) {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::POOL_SCOPE, format!("Caller is not authorized to act on pool {pool}")));
-        }
-        let verb = request.base_verb().ok_or_else(rtdb_cell_records::extension::unsupported)?;
-        if !self.authorizer.admits(caller.principal(), request.target(), verb).await? {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::ACCESS_DENIED, "Caller is not authorized for this lifecycle verb"));
-        }
-
         let mut fingerprint = request.fingerprint()?;
         let export = match (&request, copy) {
             (_, None) => None,
@@ -227,7 +261,8 @@ impl LifecycleDesk {
                 },
             ).await;
         }
-        if let LifecycleRequest::Restore { db, target_position, keep_as, history_window, custody_edep, .. } = &request {
+        if let LifecycleRequest::Restore { db, target, statement, keep_as, history_window, custody_edep, .. } = &request {
+            let retry_digest = request.restore_digest(receipt_key)?;
             let window = self.policy.resolve(*history_window)?;
             return self.with_receipt(pool_ref, receipt_key, now_millis, fingerprint, ReceiptClaim::Ordinary(planned),
                 |_, _, selected| async move {
@@ -239,10 +274,11 @@ impl LifecycleDesk {
                     self.dispatch(pool_ref, LifecycleAct::Restore {
                         custody_edep: *custody_edep,
                         db: *db,
-                        target_position: *target_position,
+                        target: *target,
+                        statement: statement.clone(),
                         keep_as,
                         window,
-                        retry_digest: fingerprint,
+                        retry_digest,
                     }, budget).await
                 },
             ).await;

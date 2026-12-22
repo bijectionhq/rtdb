@@ -409,12 +409,19 @@ message KeepUndone {
   string keep_as = 1;
 }
 
-// Restore is the same-database Rewind operation.
-// The scope identifies the writer epoch to rewind, and to names an exact committed, surviving cut of the same database.
+// Restore is the same-database Rewind operation. It undoes commits, and a legal hold is a commit, so it runs on a
+// suspended database only: scope, suspension_retry_key and fence_cut name the suspension under which the caller looked at
+// the holds. RTDB compares all of them with the standing suspension before it undoes or records anything. Any other
+// standing is refused, with Suspended or WriterEpochStale, and changes nothing. A suspended database stays suspended.
+// A restore that undoes commits ends the suspension in the write that shows the restored head, and retires every epoch
+// through the one it replaces. A restore to the head undoes nothing and leaves the suspension for a Resume.
+// The scope identifies the writer epoch that was suspended, and to names an exact committed, surviving cut of the same database.
 // A position that was never written returns CutUnsealable, and a cut outside the surviving history returns CutRetired.
 // The database keeps its id, and a rewind replies with evidence for exactly the requested cut.
 // A rewind commits a Restored record as the first batch of the successor epoch.
 // The retry receipt is durable before the successor becomes visible, and feeds report the record with ChangesRestored.
+// A repeat of the same request under the same retry key answers the first outcome, also after the reply was lost, the
+// database has moved on or its pool has changed. It counts a stored receipt only when the head shows that restore.
 
 message RestoreRequest {
   reserved 1, 3;
@@ -426,7 +433,29 @@ message RestoreRequest {
   KeepUndone keep_undone = 4;
   reserved 7;
   reserved "edep_stamp";
+  // Refused when the restore would undo nothing on a suspended database.
   optional uint64 custody_edep = 8;
+  // Required: the retry key and the fence of the suspension of scope, as its receipt answers them.
+  bytes suspension_retry_key = 9;
+  rtdb.data.v1.Cut fence_cut = 10;
+  // Required. RTDB cannot check it, and refuses an order without one.
+  RestoreHolds holds = 11;
+  // LIFECYCLE_MODE_REPLAY_ONLY answers what became of this order and starts no restore. NoDecision means that no receipt
+  // and no head knows it. The order can still arrive, so only a repeat in LIFECYCLE_MODE_ORDER decides it.
+  LifecycleMode mode = 12;
+}
+
+// What the owner of the legal holds decided before it ordered a Restore. The owner orders none while a hold stands, or
+// while it cannot tell.
+message RestoreHolds {
+  // Required: the 16-byte id of the database that the decision allows to restore. The issuer states it where it decides.
+  bytes restored_database_id = 1;
+  // No legal hold stood in this database, nor in the ledger that records its holds, while it was in the suspension that
+  // the order names.
+  message NoneStands {}
+  oneof decision {
+    NoneStands none_stands = 2;
+  }
 }
 
 message RestoreDone {
@@ -438,6 +467,8 @@ message RestoreDone {
   optional bytes kept_database_id = 2;
   // The scopes immediately before the restore and at its installed head.
   // They are identical for a restore that undoes nothing.
+  // The predecessor is the head that was replaced. An erase during the suspension can have given it a later writer epoch than
+  // the suspended one.
   rtdb.data.v1.ServingScope predecessor = 3;
   rtdb.data.v1.ServingScope successor = 4;
   RestoreCutEvidence cut_evidence = 5;
@@ -609,10 +640,9 @@ message SuspendReply {
   }
 }
 
-// ReadSuspension. Reads the suspension register alone,
-// waking nothing: the receipt while the scope is suspended, else the scope
-// as asked, which nothing suspends. A scope a resume retired is refused
-// Gone.
+// ReadSuspension. Reads the suspension alone, waking nothing: the receipt while a suspension stands, else the scope
+// as asked, which nothing suspends. A scope that a resume or a restore retired is refused Gone, also while a later
+// suspension stands. Another scope than the suspended one is refused Suspended. A restore whose record is committed is finished first, so the answer is never older than it.
 
 message ReadSuspensionRequest {
   rtdb.data.v1.ScopeRef scope = 1;

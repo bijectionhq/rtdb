@@ -53,9 +53,13 @@ pub enum Request {
     },
     /// Resolve `as_of_micros` to a surviving cut and restore `name` in place.
     /// With `keep_undone`, the undone head is first kept as a fork bound to that name in the same pool.
+    /// A restore undoes commits, and a legal hold is a commit. `holds` is what the owner of the holds decided, with the id of
+    /// the database it decided about, and RTDB refuses the order for another database. A serving database takes
+    /// `no_installation` or `released`. A suspended one takes `none_stands` with exactly its suspension, which the restore ends.
     Restore {
         name: String,
         as_of_micros: i64,
+        holds: rtdb_cell_records::records::RestoreStatement,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         keep_undone: Option<String>,
     },
@@ -243,8 +247,15 @@ mod tests {
 
     #[test]
     fn admin_requests_read_as_operators_write_them() {
-        let request: Request = serde_json::from_str(r#"{"operation":"restore","name":"orders","as_of_micros":5,"keep_undone":"orders-undone"}"#).unwrap();
-        assert_eq!(request, Request::Restore { name: "orders".into(), as_of_micros: 5, keep_undone: Some("orders-undone".into()) });
+        let request: Request = serde_json::from_str(r#"{"operation":"restore","name":"orders","as_of_micros":5,"keep_undone":"orders-undone","holds":{"restored":"00000000-0000-0000-0000-000000000005","basis":"no_installation"}}"#).unwrap();
+        assert_eq!(request, Request::Restore {
+            name: "orders".into(), as_of_micros: 5, keep_undone: Some("orders-undone".into()),
+            holds: rtdb_cell_records::records::RestoreStatement {
+                restored: Db(uuid::Uuid::from_u128(5)), basis: rtdb_cell_records::records::RestoreBasis::NoInstallation,
+            },
+        });
+        assert!(serde_json::from_str::<Request>(r#"{"operation":"restore","name":"orders","as_of_micros":5}"#).is_err(),
+            "a restore without a hold decision is no order");
         let key = serde_json::to_string(&[7u8; 32]).unwrap();
         let wire = format!(r#"{{"operation":"declare_loss","name":"orders","keepers":["1","2"],"terminated":["i-1"],"statement":"console","confirmed":true,"retry_key":{key}}}"#);
         let request: Request = serde_json::from_str(&wire).unwrap();

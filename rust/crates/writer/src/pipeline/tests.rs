@@ -4611,7 +4611,7 @@ async fn a_released_loss_is_collected_when_its_last_child_leaves_the_lineage() {
     };
     let to = TerminalCut { position: kept.basis.position(), time_micros: Some(kept.system_time.0) };
     let mut restorer = cell.reader(DATABASE).await;
-    let (_, recorded) = restorer.forks().restore_cold_cut(&log, to, base.version, scope, None).await.unwrap();
+    let (_, recorded) = restorer.forks().restore_cold_cut(&log, to, base.version, scope, None, None).await.unwrap();
     assert!(recorded.is_some());
 
     let durable = rtdb_fold_persisted::durable_roots::newest_root(cell.store.as_ref(), DATABASE).await.unwrap().unwrap();

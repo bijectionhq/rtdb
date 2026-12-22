@@ -123,17 +123,18 @@ pub(super) enum WriterControl {
     ForkLost { log: DatabaseLog, durable: Checkpoint, child: Uuid, birth_time: Timestamp, custody_edep: Option<u64>, terms: rtdb_history::lineage::BirthTerms, reply: Reply<(ColdImage, RootBasis)> },
     ResolveRestoreTime { log: DatabaseLog, observed: HeadObservation, time: Timestamp, reply: Reply<TerminalCut> },
     RecordedHeadRestore { log: DatabaseLog, retry: [u8; 32], reply: Reply<Option<RecordedHeadRestore>> },
-    RecordedRestore { retry: [u8; 32], reply: Reply<Option<RecordedRestore>> },
+    RecordedRestore { log: DatabaseLog, retry: [u8; 32], reply: Reply<Option<RecordedRestore>> },
     CheckRestoreAtHead { log: DatabaseLog, to: TerminalCut, reply: Reply<bool> },
     RestoreColdCut {
         custody_edep: Option<u64>,
+        standing: Option<bytes::Bytes>,
         log: DatabaseLog,
         to: TerminalCut,
         expected: HeadVersion,
         scope: RestoreScopeChange,
         reply: Reply<(Versioned<Head>, Option<RecordedRestore>)>,
     },
-    SettleStandingRestore { log: DatabaseLog, reply: Reply<Option<RecordedRestore>> },
+    SettleStandingRestore { log: DatabaseLog, standing: Option<bytes::Bytes>, reply: Reply<Option<RecordedRestore>> },
     RestoreCold { log: DatabaseLog, time: Timestamp, expected: HeadVersion, reply: Reply<(Versioned<Head>, Restored)> },
     RecordedCensusAt { time: Option<Timestamp>, reply: Reply<(Aggregate, Timestamp)> },
     ConfirmRecordedMasks { recorded: u64, reply: Reply<bool> },
@@ -577,8 +578,8 @@ impl WriterControl {
                 let result = db.fork_history().visible_stamped_head(&log, retry).await;
                 finish(db, status, reply, result);
             }
-            Self::RecordedRestore { retry, reply } => {
-                let result = db.fork_history().recorded_restore(retry).await;
+            Self::RecordedRestore { log, retry, reply } => {
+                let result = db.fork_history().visible_restore(&log, retry).await;
                 finish(db, status, reply, result);
             }
             Self::CheckRestoreAtHead { log, to, reply } => {
@@ -590,12 +591,12 @@ impl WriterControl {
                 .await;
                 finish(db, status, reply, result);
             }
-            Self::RestoreColdCut { log, to, expected, scope, custody_edep, reply } => {
-                let result = db.forks().restore_cold_cut(&log, to, expected, scope, custody_edep).await;
+            Self::RestoreColdCut { log, to, expected, scope, custody_edep, standing, reply } => {
+                let result = db.forks().restore_cold_cut(&log, to, expected, scope, custody_edep, standing).await;
                 finish(db, status, reply, result);
             }
-            Self::SettleStandingRestore { log, reply } => {
-                let result = db.forks().settle_standing_restore(&log).await;
+            Self::SettleStandingRestore { log, standing, reply } => {
+                let result = db.forks().settle_standing_restore(&log, standing).await;
                 finish(db, status, reply, result);
             }
             Self::RestoreCold { log, time, expected, reply } => {
@@ -1347,8 +1348,9 @@ impl WriterHandle {
         self.call_control(|reply| WriterControl::RecordedHeadRestore { log, retry, reply }).await
     }
 
-    pub async fn recorded_restore(&self, retry: [u8; 32]) -> Result<Option<RecordedRestore>> {
-        self.call_control(|reply| WriterControl::RecordedRestore { retry, reply }).await
+    /// The restore that `retry` recorded, if the head of `log`'s database shows it.
+    pub async fn recorded_restore(&self, log: DatabaseLog, retry: [u8; 32]) -> Result<Option<RecordedRestore>> {
+        self.call_control(|reply| WriterControl::RecordedRestore { log, retry, reply }).await
     }
 
     pub async fn check_restore_at_head(&self, log: &DatabaseLog, to: TerminalCut) -> Result<bool> {
@@ -1358,16 +1360,17 @@ impl WriterHandle {
 
     pub async fn restore_cold_cut(
         &self, log: &DatabaseLog, to: TerminalCut, expected: HeadVersion, scope: RestoreScopeChange, custody_edep: Option<u64>,
+        standing: Option<bytes::Bytes>,
     ) -> Result<(Versioned<Head>, Option<RecordedRestore>)> {
         let log = log.clone();
-        self.call_control(|reply| WriterControl::RestoreColdCut { log, to, expected, scope, custody_edep, reply }).await
+        self.call_control(|reply| WriterControl::RestoreColdCut { log, to, expected, scope, custody_edep, standing, reply }).await
     }
 
     /// Ends the restore that another caller left pending on the parked head of `log`'s database, and answers the rewind it
     /// finished. `None` leaves the head without a pending restore too.
-    pub async fn settle_standing_restore(&self, log: &DatabaseLog) -> Result<Option<RecordedRestore>> {
+    pub async fn settle_standing_restore(&self, log: &DatabaseLog, standing: Option<bytes::Bytes>) -> Result<Option<RecordedRestore>> {
         let log = log.clone();
-        self.call_control(|reply| WriterControl::SettleStandingRestore { log, reply }).await
+        self.call_control(|reply| WriterControl::SettleStandingRestore { log, standing, reply }).await
     }
 
     pub async fn restore_cold(

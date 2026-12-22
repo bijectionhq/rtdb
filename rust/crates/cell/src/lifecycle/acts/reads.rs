@@ -1,5 +1,6 @@
-//! The lifecycle reads [`LifecycleActs`] answers on the holding node (Pass C §3.2): no receipt, no seal; a read
-//! that needs the folded head (restore points) or a head this node may seal (a restore's time) runs under the turn.
+//! The lifecycle reads [`LifecycleActs`] answers on the holding node (Pass C §3.2): no receipt and no seal. The two reads
+//! that follow a Restore whose reply was lost settle a pending restore first. A read that needs the folded head (restore
+//! points) or a head this node may seal (a restore's time) runs under the turn.
 
 use rtdb_cell_records::standing::errors::STANDING_STATE;
 use rtdb_store::register::Db;
@@ -7,7 +8,7 @@ use rtdb_value::error::{Anomaly, Result};
 
 use super::LifecycleActs;
 use crate::lifecycle::desk::{LifecycleRead, LifecycleReadAnswer, TerminalReplay};
-use rtdb_cell_records::standing::{Service, Standing, TerminalDecision};
+use rtdb_cell_records::standing::{Standing, TerminalDecision};
 
 impl LifecycleActs {
     /// Answers one [`LifecycleRead`] dispatched by the control process's `LifecycleDesk`.
@@ -37,6 +38,13 @@ impl LifecycleActs {
                 LifecycleReadAnswer::RestoreTime { writer_epoch, cut }
             }
             LifecycleRead::ReplayTerminal { db } => LifecycleReadAnswer::Terminal(self.replay_terminal(db).await?),
+            LifecycleRead::ReplayRestore { db, retry_digest } => {
+                LifecycleReadAnswer::Restore(self.replay_restore(db, retry_digest).await?.map(Box::new))
+            }
+            LifecycleRead::Suspension { db } => {
+                self.settle_hidden_restore(db).await?;
+                LifecycleReadAnswer::Head(self.heads.head_view(db).await?)
+            }
             LifecycleRead::LostErases { db } => LifecycleReadAnswer::LostErases(self.heads.lost_erases(db).await?),
         })
     }
@@ -73,8 +81,8 @@ impl LifecycleActs {
         Ok(evidence)
     }
 
-    /// The cut `db` restores to as of `as_of_micros`, under the turn: a suspended database restores nothing, and
-    /// an ended one has nothing to restore.
+    /// The cut `db` restores to as of `as_of_micros`, under the turn. A suspended database answers too, since a restore can
+    /// name its suspension. An ended one has nothing to restore.
     async fn restore_time(
         &self,
         db: Db,
@@ -85,7 +93,6 @@ impl LifecycleActs {
             let _turn = tenancy.lock_turn().await;
             match self.heads.basis_view(db).await?.ok_or_else(rtdb_log::no_head)?.standing {
                 Standing::Ended(_) => Err(Anomaly::from_code(STANDING_STATE, format!("{db} has ended"))),
-                Standing::Live { service: Service::Suspending { .. } | Service::Suspended { .. }, .. } => Err(Anomaly::from_code(rtdb_writer::errors::SUSPENDED, format!("{db} is suspended; it restores nothing until it resumes"))),
                 Standing::Live { .. } => self.heads.resolve_restore_time(db, as_of_micros).await,
             }
         };

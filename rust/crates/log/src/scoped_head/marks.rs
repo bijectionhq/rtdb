@@ -569,6 +569,114 @@ pub(super) fn prune(mut prior: Vec<RestoreMark>, last: RestoreMark, cap: u64) ->
     Some(prior)
 }
 
+/// What a head's restores say of one restore whose record is committed.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum RestoreShown {
+    /// The head lists it.
+    Listed,
+    /// The head does not list it, and lists a later restore to its cut or below. Such a restore drops the marks above its
+    /// cut from the list, so the list no longer says whether this one was ever shown.
+    Covered,
+    /// The head never showed it.
+    Absent,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+pub(super) open spec fn covered(full: Seq<RestoreMark>, mark: RestoreMark) -> bool {
+    exists|i: int| 0 <= i < full.len() && (#[trigger] full[i]).position <= mark.position && mark.at < full[i].at
+}
+
+/// The restore that drops a mark covers it.
+pub(super) proof fn dropped_is_covered(
+    full: Seq<RestoreMark>, next: RestoreMark, kept: Seq<RestoreMark>, i: int,
+)
+    requires
+        ordered(full), retained(full, next.position, kept), kept.len() <= i < full.len(), full.last().at < next.at,
+    ensures covered(kept.push(next), full[i]),
+{
+    if i < full.len() - 1 {
+        assert(full[i].at <= full[full.len() - 1].position);
+        assert(canonical(full[full.len() - 1]));
+    }
+    let shown = kept.push(next);
+    assert(shown[kept.len() as int] == next);
+}
+
+/// A covered mark stays covered by every later list.
+pub(super) proof fn covered_stays(
+    full: Seq<RestoreMark>, next: RestoreMark, kept: Seq<RestoreMark>, mark: RestoreMark,
+)
+    requires
+        ordered(full), retained(full, next.position, kept), full.len() > 0, full.last().at < next.at, covered(full, mark),
+    ensures covered(kept.push(next), mark),
+{
+    let i = choose|i: int| 0 <= i < full.len() && (#[trigger] full[i]).position <= mark.position && mark.at < full[i].at;
+    let shown = kept.push(next);
+    if i < kept.len() {
+        assert(shown[i] == full[i]);
+    } else {
+        if i < full.len() - 1 {
+            assert(full[i].at <= full[full.len() - 1].position);
+            assert(canonical(full[full.len() - 1]));
+        }
+        assert(shown[kept.len() as int] == next);
+    }
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (a == b)))]
+fn same(a: RestoreMark, b: RestoreMark) -> bool {
+    a.position == b.position && a.at == b.at && a.cap.0 == b.cap.0
+}
+
+/// Whether the head that lists `prior` and then `last` shows the restore of `mark`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Listed <==> prior@.push(last).contains(mark),
+        out is Covered <==> !prior@.push(last).contains(mark) && covered(prior@.push(last), mark),
+))]
+pub(super) fn shown(prior: &[RestoreMark], last: RestoreMark, mark: RestoreMark) -> RestoreShown {
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(prior@.push(last)[prior@.len() as int] == last); }
+    if same(last, mark) { return RestoreShown::Listed; }
+    let mut covers = last.position <= mark.position && mark.at < last.at;
+    let mut i = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= prior@.len(), last != mark,
+            forall|j: int| 0 <= j < i ==> (#[trigger] prior@[j]) != mark,
+            covers ==> covered(prior@.push(last), mark),
+            !covers ==> !(last.position <= mark.position && mark.at < last.at),
+            !covers ==> forall|j: int| 0 <= j < i
+                ==> !((#[trigger] prior@[j]).position <= mark.position && mark.at < prior@[j].at),
+        decreases prior@.len() - i,
+    ))]
+    while i < prior.len() {
+        let row = prior[i];
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(prior@.push(last)[i as int] == row); }
+        if same(row, mark) { return RestoreShown::Listed; }
+        if row.position <= mark.position && mark.at < row.at { covers = true; }
+        i += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        let full = prior@.push(last);
+        assert forall|j: int| 0 <= j < full.len() implies (#[trigger] full[j]) != mark by {
+            if j < prior@.len() { assert(full[j] == prior@[j]); }
+        }
+        if !covers {
+            assert forall|j: int| 0 <= j < full.len()
+                implies !((#[trigger] full[j]).position <= mark.position && mark.at < full[j].at) by {
+                if j < prior@.len() { assert(full[j] == prior@[j]); }
+            }
+        }
+    }
+    if covers { RestoreShown::Covered } else { RestoreShown::Absent }
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 pub(super) open spec fn projected_mark(link: RestoreLink) -> RestoreMark {

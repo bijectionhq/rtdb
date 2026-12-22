@@ -21,6 +21,7 @@ pub(crate) use restore::{RestoreObservation, capture as capture_restore, empty a
 pub(crate) use annex_step::ControlBasis;
 pub use annex_records::{checked_control_body, control_record_key};
 pub use cut::RecordedCut;
+pub use marks::RestoreShown;
 pub use ownership::{HeldTenure, Named};
 pub use restore_debt::{RestoreDebt, restore_debt};
 
@@ -415,6 +416,19 @@ impl HeadObservation {
     pub fn undone_restore(&self, db: &DbRef, version: rtdb_value::coord::Version) -> rtdb_value::error::Result<Option<RestoreMark>> {
         Ok(decode_restores(db, self.evidence().map_err(crate::log_error)?.restores, self.facts(), self.replication)?
             .and_then(|head| marks::undone(&head.prior, head.last.mark(), version.0)))
+    }
+
+    /// Whether this head shows `restore`, a restore of `db` whose record is committed. A stored receipt cannot say it: it is
+    /// written before the head, and the head's list of restores is written with it.
+    pub fn shows_restore(&self, db: &DbRef, restore: &SealedRestore) -> rtdb_value::error::Result<RestoreShown> {
+        let Some(head) = decode_restores(db, self.evidence().map_err(crate::log_error)?.restores, self.facts(), self.replication)? else {
+            return Ok(RestoreShown::Absent);
+        };
+        let (last, mark) = (head.last.mark(), restore.mark());
+        if last == mark && head.last.frame.opening.header.digest() != restore.frame.opening.header.digest() {
+            return Ok(RestoreShown::Absent);
+        }
+        Ok(marks::shown(&head.prior, last, mark))
     }
 
     /// Revalidates the parked head whose complete envelope the move CAS will preserve.
@@ -2249,6 +2263,24 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_restore_dropped_by_a_later_one_is_covered_and_one_never_listed_is_absent() {
+        use rtdb_value::timestamp::Timestamp;
+        let a = RestoreMark { position: 2, at: 4, cap: Timestamp(3) };
+        let b = RestoreMark { position: 5, at: 7, cap: Timestamp(9) };
+        let c = RestoreMark { position: 8, at: 10, cap: Timestamp(20) };
+        for mark in [a, b, c] { assert_eq!(marks::shown(&[a, b], c, mark), RestoreShown::Listed); }
+        let low = RestoreMark { position: 4, at: 12, cap: Timestamp(3) };
+        let kept = marks::prune(vec![a, b], c, low.position).unwrap();
+        assert_eq!(kept, [a]);
+        assert_eq!(marks::shown(&kept, low, a), RestoreShown::Listed);
+        for dropped in [b, c] { assert_eq!(marks::shown(&kept, low, dropped), RestoreShown::Covered); }
+        let private = RestoreMark { position: 6, at: 14, cap: Timestamp(12) };
+        assert_eq!(marks::shown(&kept, low, private), RestoreShown::Absent, "its marker lies above every listed one");
+        let other = RestoreMark { position: 3, ..b };
+        assert_eq!(marks::shown(&[a, b], c, other), RestoreShown::Absent, "no later restore reached its cut");
     }
 
     #[test]

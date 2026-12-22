@@ -162,6 +162,24 @@ class WriterShellTests(ShellCase):
             ('hold-private-rewind', 'an error after the record says that the restore may have been applied',
              'self.expose_landed_restore((ordinary_log, log), &base, landed, prepared, saved).await.map_err(Anomaly::with_prior_use_unknown)',
              ('self.expose_landed_restore((ordinary_log, log), &base, landed, prepared, saved).await',)),
+            ('hold-private-rewind', 'a stored restore receipt answers only while the visible head shows the restore, and one that a later restore covered is unknown',
+             'RestoreShown::Absent => Ok(false),', ('RestoreShown::Absent => Ok(true),',)),
+            ('hold-private-rewind', 'a stored restore receipt answers only while the visible head shows the restore, and one that a later restore covered is unknown',
+             'Ok(recorded.shown_by(log, &observed)?.then_some(recorded))', ('Ok(Some(recorded))',)),
+            ('hold-private-rewind', 'a retry whose restore was given up is refused, never answered from its receipt',
+             '        if !shown {', ('        if false {',)),
+            ('hold-private-rewind', 'the order of a restore is judged by the database and the whole suspension that its hold decision names',
+             'admit_restore(self.restored.0.as_u128(), id.0.as_u128(), ground, stand)', ('admit_restore(id.0.as_u128(), id.0.as_u128(), ground, stand)',)),
+            ('hold-private-rewind', 'the order of a restore is judged by the database and the whole suspension that its hold decision names',
+             'epoch: identity.writer_epoch, retry_key: &identity.retry_key,', ('epoch: current.r#ref.writer_epoch, retry_key: &identity.retry_key,',)),
+            ('hold-private-rewind', 'a restore order is recorded under its own retry key, so another order for the same cut is another restore',
+             'serde_json::to_vec(&(key, db, target,', ('serde_json::to_vec(&(db, target,',)),
+            ('hold-private-rewind', 'a suspension is read after the restore that may have ended it is finished',
+             '                self.settle_hidden_restore(db).await?;\n', ('',)),
+            ('hold-private-rewind', 'the restored head ends the suspension that admitted it, and every finisher derives that from the parked base alone',
+             'restored_standing(&log, &base.head, base.writer_epoch).await?;', ('None;',)),
+            ('hold-private-rewind', 'a suspended parent keeps its undone head only for the restore that its suspension admitted',
+             '        if !keeps {', ('        if kept_by.is_none() {',)),
             ('hold-private-rewind', 'a wake settles a pending restore before it reads the head it seals over',
              'if handed.is_none() { self.heads.settle_standing_restore(db).await?; }',
              ('',)),
@@ -880,7 +898,7 @@ class WriterShellTests(ShellCase):
             ("an unchanged restore and its optional kept fork use the recorded frontier version",
              "if target_position == frontier && custody_edep.is_none() {", "if target_position.0 == lsn && custody_edep.is_none() {"),
             ("an unchanged restore and its optional kept fork use the recorded frontier version",
-             "self.fork(db, kept, &name, frontier.0, None, window, None)", "self.fork(db, kept, &name, lsn, None, window, None)"),
+             "self.fork_kept_by(db, kept, &name, frontier.0, None, window, None, Some(admitted))", "self.fork_kept_by(db, kept, &name, lsn, None, window, None, Some(admitted))"),
         ):
             self.check_rejected_replacements("restore-scales", law, original, (mutant,))
 
@@ -2952,7 +2970,7 @@ class WriterShellTests(ShellCase):
             "        let observed = self.observe(parent).await?.ok_or_else(|| {\n"
             '            Anomaly::from_code(rtdb_cell_records::errors::UNKNOWN_DATABASE, format!("{parent} does not exist"))\n'
             "        })?;\n"
-            "        let moving = self.require_fork_parent(&parent_log, &observed, version).await?;"
+            "        let moving = self.require_fork_parent(&parent_log, &observed, version, None).await?;"
         )
         start = source.index(reopen, source.index("pub async fn prepare_fork("))
         end = source.index(parent, start)

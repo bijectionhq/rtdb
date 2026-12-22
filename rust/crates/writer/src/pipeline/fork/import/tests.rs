@@ -1181,7 +1181,7 @@ async fn restore_unwoken_fork(
     };
     let to = TerminalCut { position: inherited.0, time_micros: None };
     let mut restorer = cell.storage.reader_state(CHILD).await.unwrap();
-    let (head, rewind) = restorer.forks().restore_cold_cut(&child, to, born.version, scope, Some(11)).await.unwrap();
+    let (head, rewind) = restorer.forks().restore_cold_cut(&child, to, born.version, scope, Some(11), None).await.unwrap();
     assert!(rewind.is_none(), "the restore stamped the head");
     let restored = ColdImage::of_cold_head(&head.value).unwrap();
     let ColdRoot::Root(root) = restored.decode().unwrap() else { panic!("a root of its own") };

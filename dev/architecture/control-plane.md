@@ -146,7 +146,18 @@ Restore re-arms inspection from the restored head.
 Lifecycle seals record the exact due set at the committed head version and LSN from the seal outcome.
 A writer-derived exact report uses the applied LSN for ordering within a head version, including on an offset log.
 For a cold restore that LSN identifies the restore marker; the requested historical version identifies the surviving cut.
-Cell.Restore decodes the serving scope, same-database target, retry key and optional kept name before lifecycle dispatch.
+Cell.Restore decodes the suspended scope, same-database target, retry key, the suspension's retry key and fence, the hold decision and the optional kept name before lifecycle dispatch.
+A restore undoes commits, and a legal hold is a commit.
+The caller therefore suspends the database, looks at its holds, and orders the restore for exactly that suspension.
+[`admit_restore`](../../rust/crates/cell-records/src/records/restore_step.rs) compares the whole suspension under the database's turn, before the kept fork and before the record, and only its token reaches the seal.
+RTDB cannot check the decision itself, since it keeps no record of the holds in force. It checks that nothing was committed after it.
+An order that arrives after a `Resume` is refused `WriterEpochStale`, one that meets another suspension is refused `Suspended`, and neither undoes anything.
+A refused restore leaves the suspension. The register write that shows the restored head ends it, and retires every epoch through the replaced head.
+An operator can state `no_installation` or the digest of a signed release instead. Either covers a serving database only.
+The digest that the log and the records know a restore by covers the retry key, so a second order for the same cut is never answered by the first.
+A caller whose reply was lost repeats the order. The answer comes from the record, also when another caller finished the restore.
+A stored receipt is written before the head shows the restore, so it counts only while the head lists that restore.
+If a later restore to the same cut or below dropped it from the list, the answer is an unknown outcome.
 The recorded head's fold supplies the version for cold-restore admission, the no-op check and the kept fork.
 The adapter checks the returned predecessor scope and signed rewind evidence against that admission.
 For an in-place rewind, the full-coverage Mark authenticates the surviving version, the undone interval ending at the marker version, and the home LSN that identifies the new incarnation within the same serving epoch.

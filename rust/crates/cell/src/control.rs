@@ -937,7 +937,7 @@ impl ControlPlane {
                     other => Err(unexpected_outcome(&other)),
                 }
             }
-            Request::Restore { name, as_of_micros, keep_undone } => {
+            Request::Restore { name, as_of_micros, holds, keep_undone } => {
                 let db_name = DatabaseName::parse(&name)?;
                 let pool = self.edge.route(&name).await?;
                 let Some(db) = self.bound(&pool, &name).await? else { return Ok(Reply::Gone) };
@@ -969,7 +969,8 @@ impl ControlPlane {
                             name: Some(db_name),
                             pool,
                             db,
-                            target_position: to.position,
+                            target: to,
+                            statement: holds,
                             keep_as,
                             history_window: None,
                         },

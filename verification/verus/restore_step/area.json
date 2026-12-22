@@ -1,0 +1,111 @@
+{
+  "summary": "An order from outside the cell may undo commits only while exactly the suspension stands that its hold decision names: the same writer epoch, retry key and fence. An operator's order runs only over a database that serves. A decision about another database is refused.",
+  "caller_sources": [
+    "rust/crates/cell-records/src/records/restore.rs",
+    "rust/crates/cell-records/src/records.rs",
+    "rust/crates/cell/src/lifecycle/acts.rs",
+    "rust/crates/cell/src/lifecycle/acts/restoration.rs",
+    "rust/crates/cell/src/lifecycle/acts/birth.rs",
+    "rust/crates/cell/src/lifecycle/node_heads.rs",
+    "rust/crates/cell/src/lifecycle/seats/fork.rs",
+    "rust/crates/cell/src/lifecycle/seats/restore.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::restore_step::AdmittedRestore::database": "rust/crates/cell-records/src/records/restore_step.rs",
+    "proof::restore_step::AdmittedRestore::ends_suspension": "rust/crates/cell-records/src/records/restore_step.rs",
+    "proof::restore_step::same_bytes": "rust/crates/cell-records/src/records/restore_step.rs",
+    "proof::restore_step::same_time": "rust/crates/cell-records/src/records/restore_step.rs",
+    "proof::restore_step::same": "rust/crates/cell-records/src/records/restore_step.rs",
+    "proof::restore_step::admit_restore": "rust/crates/cell-records/src/records/restore_step.rs"
+  },
+  "controls": {
+    "delayed_order_undoes_later_commits": {
+      "defect": "An order that names a suspension runs after a resume and undoes what was committed since.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/restore_step.rs",
+          "find": "        _ => Err(Refusal::OtherStanding),",
+          "replace": "        _ => Ok(AdmittedRestore { database, ends_suspension: false }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/restore_step.rs",
+          "function": "admit_restore",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "any_suspension_will_do": {
+      "defect": "An order runs under a later suspension, whose holds nobody judged.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/restore_step.rs",
+          "find": "            if same(named, standing) {",
+          "replace": "            if true {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/restore_step.rs",
+          "function": "admit_restore",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_retry_key_is_ignored": {
+      "defect": "Two suspensions of one epoch and one cut are taken for the same one.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/restore_step.rs",
+          "find": "\n        && same_bytes(a.retry_key, b.retry_key)",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/restore_step.rs",
+          "function": "same",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_decision_about_another_database_counts": {
+      "defect": "A hold decision about another database allows the restore.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/restore_step.rs",
+          "find": "    if restored != database {",
+          "replace": "    if false {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/restore_step.rs",
+          "function": "admit_restore",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_admission_hides_the_suspension": {
+      "defect": "The admission of a suspended database does not say that it ends the suspension.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/restore_step.rs",
+          "find": "Ok(AdmittedRestore { database, ends_suspension: true })",
+          "replace": "Ok(AdmittedRestore { database, ends_suspension: false })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/restore_step.rs",
+          "function": "admit_restore",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

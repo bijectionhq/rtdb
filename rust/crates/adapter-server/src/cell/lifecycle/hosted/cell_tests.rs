@@ -82,13 +82,14 @@ impl ActDispatcher for RecordingDispatcher {
                 policy_floor: rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT,
                 effective_bounds: rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT,
             }),
-            LifecycleRead::Head { .. } => Ok(LifecycleReadAnswer::Head(Some(HeadView {
+            LifecycleRead::Head { .. } | LifecycleRead::Suspension { .. } => Ok(LifecycleReadAnswer::Head(Some(HeadView {
                 version: 3,
                 position: 5,
                 time_micros: None,
                 writer_epoch: 2,
                 standing: Standing::default(),
             }))),
+            LifecycleRead::ReplayRestore { .. } => Ok(LifecycleReadAnswer::Restore(None)),
             LifecycleRead::ReplayTerminal { .. } => Ok(LifecycleReadAnswer::Terminal(TerminalReplay::NoDecision)),
             other => panic!("unexpected read in hosted lifecycle test: {other:?}"),
         }

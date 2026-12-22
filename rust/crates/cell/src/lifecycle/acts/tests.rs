@@ -253,11 +253,13 @@ impl HeadAuthority for Trace {
                 state.2 = Standing::Ended(decision);
                 self.events.lock().push(format!("end:v{}", state.0));
             }
-            SealOp::Restore { expected_version, target_position, next_standing, .. } => {
+            SealOp::Restore { expected_version, target_position, admitted, .. } => {
                 assert_eq!(state.0, expected_version, "restore expected_version mismatch");
+                let restored = state.2.after_restore(*self.epoch.lock())?;
+                assert_eq!(restored.is_some(), admitted.ends_suspension());
                 state.0 += 1;
                 state.1 = (*self.restore_marker_lsn.lock()).unwrap_or(target_position.0);
-                state.2 = next_standing;
+                if let Some(next) = restored { state.2 = next; }
                 self.events.lock().push(format!("restore:v{}:@{target_position}", state.0));
             }
             SealOp::PrepareMove { .. } => {
@@ -306,6 +308,7 @@ impl HeadAuthority for Trace {
                 filter: fork.filter,
                 window: fork.window,
                 custody_edep: fork.custody_edep,
+                kept_by: None,
             },
             fork.terms,
             BirthAdmission::Replay,
@@ -702,6 +705,20 @@ fn harness_for_pool(
     (trace, acts, residency)
 }
 
+/// An operator's order to restore `db`, a database of no installation, to `position`.
+fn restore_to(db: Db, position: u64, retry: u8) -> super::RestoreOrder {
+    super::RestoreOrder {
+        target: TerminalCut { position, time_micros: None },
+        statement: RestoreStatement { restored: db, basis: rtdb_cell_records::records::RestoreBasis::NoInstallation },
+        keep_as: None, window: Duration::from_secs(60), retry_digest: [retry; 32], custody_edep: None,
+    }
+}
+
+fn restore_act(db: Db, position: u64, retry: u8, keep_as: Option<(rtdb_cell_records::name::DatabaseName, Db)>) -> LifecycleAct {
+    let super::RestoreOrder { target, statement, window, retry_digest, custody_edep, .. } = restore_to(db, position, retry);
+    LifecycleAct::Restore { custody_edep, db, target, statement, keep_as, window, retry_digest }
+}
+
 fn name(text: &str) -> rtdb_cell_records::name::DatabaseName { rtdb_cell_records::name::DatabaseName::parse(text).unwrap() }
 
 async fn founder_control() -> rtdb_identity::NodeIdentity {
@@ -839,18 +856,11 @@ async fn a_ledger_is_born_with_its_class_and_refuses_fork_restore_and_declared_l
         .await
         .unwrap_err();
     let restore = acts
-        .act(LifecycleAct::Restore { custody_edep: None, db: ledger, target_position: 4, keep_as: None, window, retry_digest: [0; 32] })
+        .act(restore_act(ledger, 4, 0, None))
         .await
         .unwrap_err();
     let kept = acts
-        .act(LifecycleAct::Restore {
-            custody_edep: None,
-            db: ledger,
-            target_position: 4,
-            keep_as: Some((name("journal-before"), Db(Uuid::from_u128(27)))),
-            window,
-            retry_digest: [0; 32],
-        })
+        .act(restore_act(ledger, 4, 0, Some((name("journal-before"), Db(Uuid::from_u128(27))))))
         .await
         .unwrap_err();
     let lost = acts
@@ -882,28 +892,17 @@ async fn fork_records_its_parent_cut_and_a_restore_with_keep_as_forks_before_it_
     let (trace, acts, records, _) = harness((4, 10, Standing::default()));
     let parent = Db(Uuid::from_u128(30));
     let kept = Db(Uuid::from_u128(31));
-    let restore = |target_position| LifecycleAct::Restore {
-        custody_edep: None, db: parent, target_position, keep_as: Some((name("orders-before"), kept)),
-        window: Duration::from_secs(60), retry_digest: [1; 32],
-    };
     let fork = LifecycleAct::Fork {
         custody_edep: None, child: name("orders-before"), db: kept, parent, cut_position: 6, filter: None, window: Duration::from_secs(60),
     };
-    for unrecorded in [fork, restore(6)] {
+    for unrecorded in [fork, restore_act(parent, 6, 1, Some((name("orders-before"), kept)))] {
         assert_eq!(acts.act(unrecorded).await.unwrap_err().code, rtdb_cell_records::errors::CLASS_UNRECORDED);
     }
     assert!(trace.events.lock().is_empty(), "a database of unknown class is never rebuilt");
     records.create_named(acts.cell(), parent, &rtdb_cell_records::records::NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
 
     let restored = acts
-        .act(LifecycleAct::Restore {
-            custody_edep: None,
-            db: parent,
-            target_position: 6,
-            keep_as: Some((name("orders-before"), kept)),
-            window: Duration::from_secs(60),
-            retry_digest: [1; 32],
-        })
+        .act(restore_act(parent, 6, 1, Some((name("orders-before"), kept))))
         .await
         .unwrap();
     assert_eq!(
@@ -921,7 +920,7 @@ async fn fork_records_its_parent_cut_and_a_restore_with_keep_as_forks_before_it_
     assert!(matches!(trace.births.lock()[0].1.0, BirthPlan::Forked { parent: p, cut_position: 10, .. } if p.db() == parent));
 
     let past = acts
-        .act(LifecycleAct::Restore { custody_edep: None, db: parent, target_position: 99, keep_as: None, window: Duration::from_secs(60), retry_digest: [2; 32] })
+        .act(restore_act(parent, 99, 2, None))
         .await
         .unwrap_err();
     assert_eq!(past.code.name, "rtdb.multi/restore-target");
@@ -934,7 +933,7 @@ async fn restore_due_report_is_sealed_at_the_confirmed_marker_lsn() {
     records.create_named(acts.cell(), db, &rtdb_cell_records::records::NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
     *trace.restore_marker_lsn.lock() = Some(11);
 
-    acts.restore(db, Version(6), None, Duration::from_secs(60), [1; 32], None).await.unwrap();
+    acts.restore(db, restore_to(db, 6, 1)).await.unwrap();
 
     assert_eq!(*trace.reports.lock(), [ReportPosition::cover(5), ReportPosition::sealed(5, Lsn(11))]);
 }
@@ -944,22 +943,71 @@ async fn restore_judges_the_target_and_kept_fork_on_the_recorded_version_line() 
     let (trace, acts, records, _) = harness((4, 10, Standing::default()));
     let db = Db(Uuid::from_u128(31));
     let kept = Db(Uuid::from_u128(32));
-    let window = Duration::from_secs(60);
     records.create_named(acts.cell(), db, &rtdb_cell_records::records::NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
     *trace.restore_frontier.lock() = Some(Version(50));
     *trace.restore_marker_lsn.lock() = Some(11);
 
-    let unchanged = acts.restore(db, Version(50), None, window, [1; 32], None).await.unwrap();
+    let unchanged = acts.restore(db, restore_to(db, 50, 1)).await.unwrap();
     assert!(matches!(unchanged, LifecycleOutcome::Restored { marker_position: 10, receipt: Some(_), .. }));
     assert!(trace.events.lock().is_empty());
 
-    let past = acts.restore(db, Version(51), None, window, [2; 32], None).await.unwrap_err();
+    let past = acts.restore(db, restore_to(db, 51, 2)).await.unwrap_err();
     assert_eq!(past.code, rtdb_cell_records::errors::RESTORE_TARGET);
 
-    let restored = acts.restore(db, Version(40), Some((name("orders-before"), kept)), window, [3; 32], None).await.unwrap();
+    let restored = acts.restore(db, super::RestoreOrder { keep_as: Some((name("orders-before"), kept)), ..restore_to(db, 40, 3) }).await.unwrap();
     assert!(matches!(restored, LifecycleOutcome::Restored { marker_position: 11, kept: Some(kept_db), .. } if kept_db == kept));
     let binding = records.binding(&Cell::new("c1"), kept).await.unwrap().unwrap();
     assert_eq!(binding.birth.fork_source.unwrap().cut.position, 50);
+}
+
+/// A hosted order names the suspension under which its sender looked at the legal holds. It runs under exactly that one.
+#[tokio::test]
+async fn a_restore_runs_only_under_the_suspension_it_names_and_ends_it() {
+    use rtdb_cell_records::records::RestoreBasis;
+    use rtdb_value::error::{ConflictKind, Kind};
+
+    let db = Db(Uuid::from_u128(33));
+    let fence = SuspensionCut { head_position: 10, head_version: 4, time_micros: Some(700), frame_digest: Some([7; 32]) };
+    let suspended = |epoch: u64, key: &[u8]| Standing::default().suspend_at(
+        SuspensionId { database_id: db.0, writer_epoch: epoch, retry_key: key.to_vec() }, fence, None,
+    ).unwrap();
+    let order = |position| super::RestoreOrder {
+        statement: RestoreStatement { restored: db, basis: RestoreBasis::NoneStands {
+            writer_epoch: 3, retry_key: b"looked".to_vec(), fence: TerminalCut { position: 10, time_micros: Some(700) },
+        } },
+        ..restore_to(db, position, 1)
+    };
+    let started = |standing: Standing| async move {
+        let (trace, acts, records, _) = harness((4, 10, standing));
+        records.create_named(acts.cell(), db, &NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
+        (trace, acts)
+    };
+
+    let resumed = suspended(3, b"looked").after_restore(3).unwrap().unwrap();
+    for (standing, kind) in [
+        (Standing::default(), ConflictKind::WriterEpochStale),
+        (resumed, ConflictKind::WriterEpochStale),
+        (suspended(5, b"looked"), ConflictKind::Suspended),
+        (suspended(3, b"later"), ConflictKind::Suspended),
+    ] {
+        let (trace, acts) = started(standing.clone()).await;
+        let late = acts.restore(db, order(6)).await.unwrap_err();
+        assert!(late.is(&Kind::Conflict(kind)), "{late:?}");
+        assert!(trace.events.lock().is_empty(), "a refused order undoes and reports nothing");
+        assert_eq!(*trace.standing.lock(), (4, 10, standing), "a refusal leaves the suspension as it was");
+    }
+
+    let (trace, acts) = started(suspended(3, b"looked")).await;
+    let stamp = acts.restore(db, super::RestoreOrder { custody_edep: Some(9), ..order(10) }).await.unwrap_err();
+    assert_eq!(stamp.code, STANDING_STATE);
+    let unchanged = acts.restore(db, order(10)).await.unwrap();
+    assert!(matches!(unchanged, LifecycleOutcome::Restored { marker_position: 10, .. }));
+    assert!(trace.standing.lock().2.is_suspended(), "a restore to the head undoes nothing and leaves the suspension");
+
+    acts.restore(db, order(6)).await.unwrap();
+    assert_eq!(trace.standing.lock().2, Standing::Live {
+        service: Service::Serving { retired_through: 3, resumed: None }, quarantine: None,
+    });
 }
 
 #[tokio::test]
@@ -1677,7 +1725,14 @@ async fn a_wake_a_restore_and_a_drop_settle_the_restore_another_caller_left() {
     assert_eq!(woken, rtdb_cell_membership::outcome::Outcome::Writing { db });
 
     let (_, acts, _) = hidden();
-    acts.restore(db, Version(6), None, Duration::from_secs(60), [1; 32], None).await.unwrap();
+    acts.restore(db, restore_to(db, 6, 1)).await.unwrap();
+
+    let (trace, acts, _) = hidden();
+    let read = acts.read(LifecycleRead::Suspension { db }).await.unwrap();
+    assert!(matches!(read, LifecycleReadAnswer::Head(Some(_))) && !*trace.pending_restore.lock(), "a suspension is read under no hidden head");
+    let (trace, acts, _) = hidden();
+    assert_eq!(acts.read(LifecycleRead::ReplayRestore { db, retry_digest: [1; 32] }).await.unwrap(), LifecycleReadAnswer::Restore(None));
+    assert!(!*trace.pending_restore.lock());
 
     let (_, acts, records) = hidden();
     records.bind_name(&Cell::new("c1"), &Pool::new("p1"), "orders", db, RouteClaim::Claim).await.unwrap();
@@ -1866,9 +1921,7 @@ async fn reads_answer_from_the_committed_head_and_a_suspended_database_resolves_
     let id = SuspensionId { database_id: db.0, writer_epoch: 4, retry_key: b"read".to_vec() };
     acts.suspend(db, id, DueSet::empty()).await.unwrap();
     trace.events.lock().clear();
-    let refused = acts.read(LifecycleRead::RestoreTime { db, as_of_micros: 55 }).await.unwrap_err();
-    assert_eq!(refused.code.name, rtdb_value::error::SUSPENDED);
-    assert!(trace.events.lock().is_empty());
+    assert!(acts.read(LifecycleRead::RestoreTime { db, as_of_micros: 55 }).await.is_ok(), "a restore can name the suspension");
 }
 
 #[tokio::test]

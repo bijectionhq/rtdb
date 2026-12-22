@@ -143,6 +143,8 @@ pub const REQUEST_FINGERPRINT: Code = Code::new("rtdb.multi/request-fingerprint"
 pub const RESERVED_POOL: Code = Code::new("rtdb.multi/reserved-pool", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 pub const RESTORE_EPOCH: Code = Code::new("rtdb.multi/restore-epoch", Kind::Fault(FaultKind::Internal));
 pub const RESTORE_SCOPE: Code = Code::new("rtdb.multi/restore-scope", Kind::Fault(FaultKind::Internal));
+/// A restore order whose hold decision allows the restore of another database.
+pub const RESTORE_STATEMENT: Code = Code::new("rtdb.cell/restore-statement", Kind::Incorrect(IncorrectKind::Invalid));
 /// A scoped-erase job's owner has work left a later fire does (SHARD-v2 §5.1 R56): a compaction whose erase has not purged yet,
 /// a scan that deferred a file, a switch waiting on another owner's scan, or a freeze younger than its bound.
 pub const SCOPE_JOB_PENDING: Code = Code::new("rtdb.cell/scope-job-pending", Kind::Busy(BusyKind::Busy));

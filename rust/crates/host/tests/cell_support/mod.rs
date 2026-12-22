@@ -70,18 +70,18 @@ use rtdb_cell::lifecycle::LifecycleLogs;
 use rtdb_cell::decide::LossEvidence;
 use rtdb_cell_membership::outcome::Outcome;
 use rtdb_cell_membership::dispatch::DispatchBudget;
-use rtdb_cell::lifecycle::acts::{LifecycleActs, PreparedFork};
+use rtdb_cell::lifecycle::acts::{LifecycleActs, PreparedFork, RestoreOrder};
 use rtdb_cell::lifecycle::desk::{ActDispatcher, AllowAuthorized, CallerScope, DropScope, LifecycleAct, LifecycleDesk, LifecycleRead, LifecycleReadAnswer, LifecycleRequest};
 use rtdb_cell::lifecycle::seats::Seats;
 use rtdb_cell_records::name::DatabaseName;
 use rtdb_cell_records::records::{
-    ControlFamily, DropRecord, DueReportRecord, LifecycleOutcome, RestoreReceipt,
+    ControlFamily, DropRecord, DueReportRecord, LifecycleOutcome, RestoreBasis, RestoreReceipt, RestoreStatement,
     ScopeRef, ServingScope,
 };
 use rtdb_cell_records::standing::{ReceiptKey, SuspensionId};
 use rtdb_cell::databases::catalog_name;
 use rtdb_cell::peer::{self, Verdict, node::NodeHandler};
-use rtdb_value::coord::{DatabaseId, Version};
+use rtdb_value::coord::{DatabaseId, TerminalCut};
 use rtdb_cell::databases::WriterDatabases;
 use rtdb_host::assemble::assemble;
 use rtdb_host::config::NodeConfiguration;
@@ -1484,7 +1484,11 @@ impl Node {
             d[..16].copy_from_slice(uuid::Uuid::new_v4().as_bytes());
             d
         });
-        match self.acts().restore(db, Version(target_position), None, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, digest, None).await? {
+        match self.acts().restore(db, RestoreOrder {
+            target: TerminalCut { position: target_position, time_micros: None },
+            statement: RestoreStatement { restored: db, basis: RestoreBasis::NoInstallation },
+            keep_as: None, window: rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, retry_digest: digest, custody_edep: None,
+        }).await? {
             LifecycleOutcome::Restored { receipt, .. } => Ok(receipt.map(|r| *r)),
             other => Err(Anomaly::from_code(RESTORE, format!("restore answered {other:?}"))),
         }

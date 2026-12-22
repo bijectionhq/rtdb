@@ -1539,7 +1539,8 @@ rule AdmitLifecycleReceipt {
 }
 
 rule LifecycleReadWritesNoReceipt {
-    -- LifecycleDesk answers LifecycleRead queries (Head, RestorePoints, ForkBirth, ForkTime, RestoreTime, ReplayTerminal) under the same pool scope and AccessAuthorizer check without writing a receipt.
+    -- LifecycleDesk answers LifecycleRead queries (Head, Suspension, RestorePoints, ForkBirth, ForkTime, RestoreTime, ReplayRestore, ReplayTerminal) under the same pool scope and AccessAuthorizer check without writing a receipt.
+    -- Suspension and ReplayRestore finish a restore whose record is committed before they answer, so neither is older than that restore.
     when: LifecycleReadDispatched(desk)
 
     ensures:
@@ -1905,7 +1906,15 @@ rule RestoreDatabaseAdvancesWriterEpoch {
     -- The receipt selects a kept child identity once for the caller's kept name.
     -- Completion and retry report the cold marker's physical successor of the authenticated source checkpoint, and the proof reports the signed marker version separately.
     -- Cell.Restore admits a typed serving scope, a target in that database, the retry key, and the optional kept name before lifecycle dispatch.
-    -- Restore replays the receipt for its original retry digest before suspension can refuse a new restore.
+    -- The order names the suspension under which its sender looked at the legal holds: writer epoch, retry key and fence. It carries the decision that no hold stood, and that decision names the database.
+    -- It is judged under the database's turn before its record is written. A fresh order runs only while exactly that suspension stands, so no commit and no hold lies between the decision and the cut that it undoes. An order that arrives after a resume undoes nothing.
+    -- An operator of the cell can state instead that the database belongs to no installation, or that a signed statement released its holds. Either covers a serving database only.
+    -- A refusal leaves the suspension as it was. The write that shows the restored head ends it and retires every epoch through the head that it replaced.
+    -- A restore to the head undoes nothing and leaves the suspension. With a custody dependency it is refused on a suspended database.
+    -- The kept fork of a suspended database is born only for the restore that this suspension admitted.
+    -- The retry digest covers the retry key, the cut, the decision and the kept name, and not the pool. Two orders for one cut are two restores.
+    -- A repeat is answered from the record of its own order before it is judged. A record counts only while the head lists its restore. If a later restore to that cut or below dropped it from the list, the outcome is unknown and never a refusal.
+    -- A repeat that may start nothing (REPLAY_ONLY) finishes a committed record first, and answers no decision when nothing is recorded.
     -- The adapter checks the returned rewind evidence against the admitted scope and target.
     -- An in-place rewind retains the serving epoch and certifies the surviving version and the undone interval through the signed marker version.
     -- Its home LSN names the signed incarnation.
@@ -1920,6 +1929,9 @@ rule RestoreDatabaseAdvancesWriterEpoch {
 
     ensures:
         db.restored_in_place = true
+        if db.standing == suspended:
+            db.standing = live
+            db.suspension = null
         db.writer_epoch.epoch = db.writer_epoch.epoch + 1
         db.head_version = marker_version
         for d in db.row_deadlines:
