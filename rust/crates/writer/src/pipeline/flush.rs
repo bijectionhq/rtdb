@@ -1911,8 +1911,8 @@ impl FlushWriter<'_> {
                 (published.checkpoint(), Some(reference))
             }
             None => match parked_fallback_checkpoint {
-                Some(cp) => (cp.as_ref(), None),
-                None => return resumed,
+                Some(cp) if root_register.as_ref().is_some_and(|register| register.selects_seal(cp)) => (cp.as_ref(), None),
+                Some(_) | None => return resumed,
             },
         };
         let protected_bases: BTreeSet<_> = root_register.iter()

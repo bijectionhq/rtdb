@@ -453,4 +453,11 @@ impl RootRegister {
     pub fn root_published(&self) -> impl Iterator<Item = RegisteredRoot> + '_ {
         self.published_objects().map(PublishedRoot::root)
     }
+
+    /// Whether a covered entry holds the whole-image seal of `checkpoint`'s own object at its cut. A pending root,
+    /// another object at that cut and a catalog-only entry do not.
+    pub fn selects_seal(&self, checkpoint: &logkeeper_contract::Checkpoint) -> bool {
+        self.published_objects()
+            .any(|entry| entry.root().0 == checkpoint.through.0 && entry.object() == Some(checkpoint.root))
+    }
 }

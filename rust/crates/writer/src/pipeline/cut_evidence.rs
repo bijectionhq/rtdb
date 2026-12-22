@@ -351,7 +351,19 @@ impl WriteView<'_> {
             .feed(options.database, WriterEpoch(epoch.epoch.0))
     }
 
+    /// The head's seal publishes the parked root, but only the register protects its files past the writer epoch that
+    /// uploaded them. The parked records may go once the register selects that exact sealed object.
+    async fn require_registered_seal(&self, coverage: &logkeeper_contract::Checkpoint) -> Result<()> {
+        let register = rtdb_reclaim_ledger::collection::CollectionRecords::new(self.database.store.as_ref())
+            .read_root_register(self.database.options.database).await?;
+        if register.is_some_and(|register| register.selects_seal(coverage)) {
+            return Ok(());
+        }
+        Err(Anomaly::from_code(crate::errors::PARK_TAIL_RETAINED, "The root register does not select the parked segment's replacement"))
+    }
+
     pub async fn puncture_parked_records(&self, log: &DatabaseLog, segment: &SegmentRef, coverage: &logkeeper_contract::Checkpoint) -> Result<()> {
+        self.require_registered_seal(coverage).await?;
         let roots = std::sync::Arc::clone(&self.database.options.parent_roots);
         logkeeper_contract::admit_drop(log.head_reads.as_ref(), log.segments.as_ref(), segment, coverage, log.verifier.as_ref(), roots.as_ref())
             .await.map_err(log_error)?;
@@ -363,6 +375,7 @@ impl WriteView<'_> {
     ) -> Result<()> {
         use rtdb_log::segment_log::{DropCoveredError, DropDisposition, segment_log_error};
 
+        self.require_registered_seal(coverage).await?;
         let roots = &self.database.options.parent_roots;
         let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(self.database.store.as_ref());
         let drop = records.drop_journalled_segment(log, segment, coverage.through, (coverage, roots.as_ref()),

@@ -362,7 +362,7 @@ A collection due that finds outstanding retirement records stays armed for anoth
 A registered Live key can also require a writer pass after a crash between registration and deletion.
 The node restores the invitation from the lease directory as described in [control-plane.md](control-plane.md).
 Maintenance flushes under current tenure even without a new transaction.
-With no rolled tail, pending identities still lead to a seated pass that can use a verified parked predecessor.
+With no rolled tail, pending identities still lead to a seated pass that can use a verified parked predecessor whose exact sealed object the root register selects.
 An incompatible sweep scope loses its saved offset.
 Absent a covering checkpoint, eligible listing, purged barrier, fresh ownership or collection reporter, the live key remains held.
 A delayed primary landing instead permits regional follow and independent confirmation by name.

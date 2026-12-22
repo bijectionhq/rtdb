@@ -608,6 +608,12 @@ impl Forks<'_> {
                             "An older segment predecessor is still unretired ahead of the parked restore segment",
                         ));
                     }
+                    // A park that stopped between its seal and its register write left this root pending.
+                    if !records.read_root_register(log.database()).await?.is_some_and(|register| register.selects_seal(checkpoint)) {
+                        rtdb_fold_persisted::durable_roots::register_woken_root(
+                            self.database.store.as_ref(), log.database(), successor_epoch(base.version)?, checkpoint,
+                        ).await?;
+                    }
                     self.database.write_view().drop_parked_history(log, &segment, checkpoint).await?;
                 }
                 Some(rtdb_log::SegmentRetirementProbe::Undropped { segment, key }) => {

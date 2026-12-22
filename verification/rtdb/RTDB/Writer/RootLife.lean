@@ -199,6 +199,17 @@ theorem resume_seals (id winner : RootId) (s : Positioned) (tail : List Observat
       project (replay id (observe id s (.seal winner)) tail) := by
   rw [seal_projection id winner _ same, seal_survives_log id winner s tail same hot]
 
+/-- An installed seal covers its root with no cover row in the log. It does not
+supply an applied publication, and the seal of another object covers nothing here. -/
+theorem seal_without_cover (id other : RootId)
+    (same : id.through = other.through) (diff : id ≠ other) :
+    project (replay id {} [.seal id]) = true ∧
+    (replay id {} [.seal id]).publishedAt = none ∧
+    project (replay id {} [.seal other]) = false := by
+  refine ⟨(seal_projection id id {} rfl).trans (decide_eq_true rfl), ?_,
+    (seal_projection id other {} same).trans (decide_eq_false diff)⟩
+  simp [replay, observe]
+
 theorem competing_seal_orders :
     let a : RootId := ⟨7, 1⟩
     let b : RootId := ⟨7, 2⟩

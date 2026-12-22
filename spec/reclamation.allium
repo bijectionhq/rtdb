@@ -121,8 +121,10 @@
 -- A surviving hold starting at seven can allow trimming through six while still blocking eleven.
 -- A pending upload at the append lease margin cannot supply the replacement winner.
 -- A sealed predecessor whose positions the reader census still needs is retired only through custody of an installed replacement: the register selects the publication's own reference, the delivery completed, and the keeper retains the publication's own evidence.
--- A drop pass takes a published replacement as coverage only once the writer's committed fold records its cover and the register selects its reference.
--- That cover stays committed through the retirement and every later keeper step.
+-- A drop pass takes a published replacement as coverage only once the writer's fold covers its exact root and the register selects its reference.
+-- The fold covers that root either by a committed cover row above its publication or by an installed seal of its whole object.
+-- A seal stands in for the cover row alone: it supplies no applied publication, reach or reader release, and the pass still requires each of them.
+-- A committed cover row stays committed through the retirement and every later keeper step.
 -- That replacement's cut reaches the sealed end; with the predecessor's fence as evidence the reach is derived, never supplied.
 -- An upload the register does not select, an object whose catalog is not the register winner, custody before the cover acknowledgement, a selected reference whose durable name is missing, and a citation whose cut stops below the sealed end each refuse that retirement.
 -- Key deletion keeps every member's bytes, segment removal then drops the slot, and members other than the trimmed ones keep their copies.
@@ -362,6 +364,10 @@ entity SegmentRetirement {
     -- A certified root object whose RootPublish never landed (an erase overtook it) is listed with the others, but leaves with its writer epoch's upload tag, so it covers no drop.
     -- The dropped extent also ends at or below a predecessor end the root register records as covered.
     -- A parked drop rests on the Cold head's own checkpoint, whose root object must be readable before the segment's records are punctured.
+    -- That head's seal is the publication, so a parked drop needs neither a RootPublish nor a RootCovered row.
+    -- It still needs the register to select that checkpoint's exact sealed object, and a pending root, another object at the cut or a catalog-only entry does not.
+    -- A park that stopped between its seal and its register write leaves the root pending, so a wake or a restore registers the seal before it drops the parked segment.
+    -- The writer's own pass over a deferred parked segment requires the same selection before its first root is published.
     -- For a drop, Logkeeper authenticates the checkpoint before lookup and checks the independently stored basis and bytes against that exact request (K6).
     -- Neither a completed miss nor an unavailable lookup authorizes a drop.
     -- RTDB separately establishes publication from its register.

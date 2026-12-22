@@ -1003,6 +1003,84 @@ async fn a_segment_a_failed_parked_drop_left_drops_before_the_woken_writer_admit
     assert_eq!(super::visible_docs(&woken).await, 2);
 }
 
+/// Seals `writer`'s parked root and stores its object, then stops before the register write that ends a park.
+async fn park_stopped_before_registration(cell: &Cell, writer: &mut WriterCore) -> Versioned<Head> {
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    let seat = writer.db_log.seat().cloned().unwrap();
+    let version = seat.log.head().await.unwrap().version;
+    let next = parked.root.park(parked.chain).unwrap();
+    let sealed = seat.log.seal_parked(version, next, parked.recorded).await.unwrap();
+    let image = ColdImage::of_cold_head(&sealed.value).unwrap();
+    rtdb_fold_persisted::durable_roots::publication::put_cold(cell.store.as_ref(), DATABASE, seat.epoch.0, &image).await.unwrap();
+    sealed
+}
+
+async fn register_selects(cell: &Cell, sealed: &Versioned<Head>) -> bool {
+    rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref())
+        .read_root_register(DATABASE).await.unwrap()
+        .is_some_and(|register| register.selects_seal(sealed.value.checkpoint().unwrap()))
+}
+
+#[tokio::test]
+async fn a_parked_segment_outlives_a_seal_the_register_does_not_select() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.apply_transaction(&put(1, 1, "before the park")).await.unwrap();
+    let parked_on = segment(&handle).await;
+    let sealed = park_stopped_before_registration(&cell, &mut writer).await;
+    let coverage = sealed.value.checkpoint().unwrap();
+    assert!(!register_selects(&cell, &sealed).await);
+
+    let refused = writer.write_view().drop_parked_history(&handle, &parked_on, coverage).await.unwrap_err();
+    assert_eq!(refused.code, crate::errors::PARK_TAIL_RETAINED);
+    let refused = writer.write_view().puncture_parked_records(&handle, &parked_on, coverage).await.unwrap_err();
+    assert_eq!(refused.code, crate::errors::PARK_TAIL_RETAINED);
+    assert!(log.holds_key(parked_on.id));
+    assert!(rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref())
+        .segment_retirements(DATABASE).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_wake_registers_the_parked_seal_before_it_drops_the_parked_segment() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.apply_transaction(&put(1, 1, "before the park")).await.unwrap();
+    let parked_on = segment(&handle).await;
+    let sealed = park_stopped_before_registration(&cell, &mut writer).await;
+    assert!(!register_selects(&cell, &sealed).await);
+
+    let (won, capability) = seal_hot(&handle, sealed.version).await;
+    let mut won = woken(&handle, capability, won.version, &sealed.value);
+    let faults = Arc::new(FaultLog::new(log.handle(&cell, KEY)));
+    faults.inject(LogCall::DropSegment, WriteError::unknown(UnknownCause::Keepers));
+    won.log.maintenance = faults;
+    let mut reopened = writer_database(&cell).await;
+    assert_eq!(reopened.seat_lifecycle().open_writer(won).await.unwrap_err().code, rtdb_log::errors::LOG_UNAVAILABLE);
+    assert!(log.holds_key(parked_on.id));
+    assert!(register_selects(&cell, &sealed).await, "the replacement is registered while the segment it replaces still opens");
+}
+
+#[tokio::test]
+async fn a_wake_drops_a_parked_segment_covered_by_its_seal_alone() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.apply_transaction(&put(1, 1, "before the park")).await.unwrap();
+    let parked_on = segment(&handle).await;
+    let sealed = park_stopped_before_registration(&cell, &mut writer).await;
+
+    let woken = wake(&cell, &handle, sealed.clone()).await;
+    assert_eq!(woken.state().head, sealed.value.checkpoint().unwrap().through, "no cover row follows the seal");
+    assert!(register_selects(&cell, &sealed).await);
+    assert!(!log.holds_key(parked_on.id));
+    assert_eq!(super::visible_docs(&woken).await, 1);
+}
+
 #[tokio::test]
 async fn a_reopening_writer_whose_drop_of_the_parked_segment_fails_admits_nothing() {
     let cell = Cell::new();

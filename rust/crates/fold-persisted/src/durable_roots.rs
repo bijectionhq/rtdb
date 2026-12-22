@@ -1331,13 +1331,14 @@ pub async fn newest_root(store: &UnitStore, db: Uuid) -> Result<Option<RootRef>>
 
 /// Registers, under `epoch`, the root a wake of `db` continued from `parked`, the checkpoint its hot segment's genesis
 /// names. The parked head published that root, and a park or a wake that stopped before its register write left it
-/// pending. A checkpoint whose root object names no root of `db`'s own is malformed.
+/// pending. A checkpoint whose root object names no root of `db`'s own is malformed, and a cut whose registered winner is
+/// another root is refused.
 pub async fn register_woken_root(store: &UnitStore, db: Uuid, epoch: u64, parked: &Checkpoint) -> Result<()> {
     let image = object_at(store, db, parked.through, RootNamed::Checkpoint(&parked.reference())).await?;
     let registered = image.parked_publication(db)?;
     rtdb_reclaim_ledger::collection::CollectionRecords::new(store)
         .wake_checkpoint(db, epoch, registered, parked)
-        .await?.ok_or_else(retained::unregistered)?;
+        .await?.filter(|winner| *winner == registered).ok_or_else(retained::unregistered)?;
     Ok(())
 }
 
@@ -2463,6 +2464,23 @@ pub(crate) mod tests {
             absent.root = [1; 32];
             assert!(register_woken_root(store, db, 2, &absent).await.is_err(), "a checkpoint whose root object is gone registers nothing");
             assert_eq!(point_of(store, db).await, Some((7, [8; 32])));
+        }
+
+        #[tokio::test]
+        async fn a_wake_refuses_a_cut_whose_registered_winner_is_another_root() {
+            use crate::durable_roots::{publication, register_woken_root};
+            use rtdb_reclaim_ledger::collection::CollectionRecords;
+
+            let db = Uuid::from_u128(1);
+            let (store, _log, writer) = seven_records(db).await;
+            let store = store.as_ref();
+            let parked = root_at(7, 8);
+            let checkpoint = certified(writer.as_ref(), &parked);
+            publication::put_root(store, db, 1, &parked, checkpoint.clone()).await.unwrap();
+            CollectionRecords::new(store).write_root_register(db, 1, [(7, [9; 32])], None).await.unwrap();
+            let refused = register_woken_root(store, db, 2, &checkpoint).await.unwrap_err();
+            assert_eq!(refused.code, crate::errors::BASIS_RETIRED);
+            assert!(!CollectionRecords::new(store).read_root_register(db).await.unwrap().unwrap().selects_seal(&checkpoint));
         }
 
         /// C10-1 (spec/reclamation.allium `DropRestsOnAPublishedRoot`): a root certified at 7 whose `RootPublish` never

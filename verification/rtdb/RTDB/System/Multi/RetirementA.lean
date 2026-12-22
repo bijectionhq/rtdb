@@ -825,41 +825,42 @@ structure LiveDropGate (issued : Issued R) (catalog : D) (s : Sys Nat Nat R Nat)
   manifestCovered : ManifestCovers issued s gPred seg manifest
 
 /-- Parked (`Cold`) retirement gate: requires actual `Head.cold cp.through cp.root` provenance
-    bound to the exact sealed segment and verified checkpoint, independent of a live writer's
-    root register, while still enforcing reader floor, oldest-first order, live key, and
-    complete pre-drop manifest coverage. -/
-structure ParkedDropGate (issued : Issued R) (s : Sys Nat Nat R Nat)
+    bound to the exact sealed segment and verified checkpoint, and the register's selection of
+    the parked catalog at that cut. No publication or cover row is asked for. It still enforces
+    reader floor, oldest-first order, live key, and complete pre-drop manifest coverage. -/
+structure ParkedDropGate (issued : Issued R) (catalog : D) (s : Sys Nat Nat R Nat)
     (seg : TailSegment) (gPred : Genesis Nat Nat)
-    (cp : Checkpoint (NativeHistory.Digest R) R)
+    (cp : Checkpoint (NativeHistory.Digest R) R) (regAt : Nat → Register D)
     (readerFloor : Nat) (olderPending : Bool) (manifest : List (PublishedPack R)) : Prop where
   isCold : s.head = .cold cp.through cp.root
   sealed : ∃ sr, s.sealed seg.id = some sr ∧ sr.E = seg.«end»
   cpEvidence : cp.evidence = .sealed seg.id
   cpExact : cp.through = seg.«end»
   verifiedCp : cp.Verified NativeHistory.link NativeHistory.seed s
+  promoted : (regAt cp.through).winner = some catalog
   readerCovered : seg.«end» ≤ readerFloor
   noOlderPending : olderPending = false
   keyLive : ∃ k, s.keys seg.id = .live k
   manifestCovered : ManifestCovers issued s gPred seg manifest
 
 /-- Live (`Hot`) and parked (`Cold`) drop authority are strictly disjoint on every state. -/
-theorem hot_cold_gates_disjoint (row : Nat → R) (catalog : D) (s : Sys Nat Nat R Nat)
+theorem hot_cold_gates_disjoint (row : Nat → R) (catalog parked : D) (s : Sys Nat Nat R Nat)
     (seg : TailSegment) (gPred : Genesis Nat Nat) (succId : Nat)
-    (cp : Checkpoint (NativeHistory.Digest R) R) (regAt : Nat → Register D)
+    (cp : Checkpoint (NativeHistory.Digest R) R) (regAt parkedAt : Nat → Register D)
     (readerFloor : Nat) (olderPending : Bool) (manifest : List (PublishedPack R))
     (hLive : LiveDropGate (NativeHistory.signed row) catalog s seg gPred succId cp regAt readerFloor olderPending manifest) :
-    ¬ ParkedDropGate (NativeHistory.signed row) s seg gPred cp readerFloor olderPending manifest := by
+    ¬ ParkedDropGate (NativeHistory.signed row) parked s seg gPred cp parkedAt readerFloor olderPending manifest := by
   intro hParked
   have eq := hLive.isHot.symm.trans hParked.isCold
   cases eq
 
 /-- On the actual `Hot` recording `NativeHistory.published row`, the parked Cold gate is refused. -/
-theorem hot_refuses_parked_gate (row : Nat → R)
+theorem hot_refuses_parked_gate (row : Nat → R) (parked : D)
     (seg : TailSegment) (gPred : Genesis Nat Nat)
-    (cp : Checkpoint (NativeHistory.Digest R) R)
+    (cp : Checkpoint (NativeHistory.Digest R) R) (regAt : Nat → Register D)
     (readerFloor : Nat) (olderPending : Bool) (manifest : List (PublishedPack R)) :
-    ¬ ParkedDropGate (NativeHistory.signed row) (NativeHistory.published row) seg gPred cp
-        readerFloor olderPending manifest := by
+    ¬ ParkedDropGate (NativeHistory.signed row) parked (NativeHistory.published row) seg gPred cp
+        regAt readerFloor olderPending manifest := by
   intro hParked
   have eq : Head.hot 2 = Head.cold cp.through cp.root := hParked.isCold
   cases eq
@@ -1565,11 +1566,28 @@ theorem alternate_retirement (row : Nat → R) (prior catalog : D)
     cases m
 
 /-- The sealed head supplies authority. The matching fetched root is a
-separate X-3 input. A successful seal reply alone cannot supply the object. -/
-def parkedAdmission (row : Nat → R) (got : Option (Checkpoint (NativeHistory.Digest R) R))
+separate X-3 input. A successful seal reply alone cannot supply the object,
+and neither supplies the register's selection of the parked catalog. -/
+def parkedAdmission (row : Nat → R) (parked : D) (regAt : Nat → Register D) (got : Option (Checkpoint (NativeHistory.Digest R) R))
     (manifest : List (PublishedPack R)) : Prop :=
   got = some (coldRoot row) ∧
-  ParkedDropGate (signed row) (cold row) ⟨3,12,15⟩ liveGen (coldRoot row) 15 false manifest
+  ParkedDropGate (signed row) parked (cold row) ⟨3,12,15⟩ liveGen (coldRoot row) regAt 15 false manifest
+
+/-- A park interrupted after its seal, with or without its stored object, leaves
+the catalog pending. The Cold head and its checkpoint are the ones a finished
+park has, and the last segment may not be dropped until the seal is registered. -/
+theorem unregistered_park_keeps_segment (row : Nat → R) (prior catalog parked : D)
+    (got : Option (Checkpoint (NativeHistory.Digest R) R)) (manifest : List (PublishedPack R)) :
+    let book := (NativePublication.park row prior catalog parked).book
+    ¬ parkedAdmission row parked (NativePublication.localAt (book .sealed)) got manifest ∧
+    ¬ parkedAdmission row parked (NativePublication.localAt (book .stored)) got manifest := by
+  intro book
+  obtain ⟨_,_,atSeal,_,_,atStore,_⟩ := NativePublication.parkInterrupted row prior catalog parked
+  refine ⟨fun h => ?_, fun h => ?_⟩
+  · have bad : (none : Option D) = some parked := atSeal.symm.trans h.2.promoted
+    cases bad
+  · have bad : (none : Option D) = some parked := atStore.symm.trans h.2.promoted
+    cases bad
 
 def parkOpening (row : Nat → R) : PublishedPack R :=
   storedSlice (retired row) 3 liveGen (batch14 row)
@@ -1601,19 +1619,23 @@ The two actual Logkeeper steps retain no decryption ability for this fresh reade
 theorem reached_park (row : Nat → PublicOpening) (prior catalog parked : D) (lease : Nat) :
     Reachable NativeHistory.link NativeHistory.seed (cold row) ∧
     (cold row).head = .cold 15 (coldRoot row).root ∧
-    ¬ parkedAdmission row none (parkManifest row) ∧
-    ¬ parkedAdmission row (some (root row)) (parkManifest row) ∧
-    ¬ parkedAdmission row (some (coldRoot row)) [] ∧
+    ¬ parkedAdmission row parked (NativePublication.parkedRoots row prior catalog parked) none (parkManifest row) ∧
+    ¬ parkedAdmission row parked (NativePublication.parkedRoots row prior catalog parked)
+      (some (root row)) (parkManifest row) ∧
+    ¬ parkedAdmission row parked (NativePublication.parkedRoots row prior catalog parked) (some (coldRoot row)) [] ∧
     (NativePublication.parkedRegister row prior catalog parked).winner = some parked ∧
-    journalledDisposition (parkedAdmission row (some (coldRoot row)) (parkManifest row))
+    journalledDisposition (parkedAdmission row parked (NativePublication.parkedRoots row prior catalog parked)
+        (some (coldRoot row)) (parkManifest row))
       .absent (.retired lease) = (.dropped,.settled lease) ∧
     ∃ t, Steps NativeHistory.link NativeHistory.seed (cold row) t ∧
       t.keys 3 = .deleted ∧ t.dropped 3 = true ∧
       (∀ p, ¬ SegmentOpenable t 3 p) ∧ liveRead t 3 14 = none ∧
       archivePoint (signed row) 3 liveGen 14 (parkOpening row) =
         some ⟨3,3,12,14,12,14,12,row 14⟩ := by
-  have admitted : parkedAdmission row (some (coldRoot row)) (parkManifest row) :=
-    ⟨rfl,rfl,⟨coldSeal,rfl,rfl⟩,rfl,rfl,verified_cold row,Nat.le_refl 15,rfl,⟨3,rfl⟩,parked_manifest row⟩
+  have admitted : parkedAdmission row parked (NativePublication.parkedRoots row prior catalog parked)
+      (some (coldRoot row)) (parkManifest row) :=
+    ⟨rfl,rfl,⟨coldSeal,rfl,rfl⟩,rfl,rfl,verified_cold row,
+      NativePublication.parkedWon row prior catalog parked,Nat.le_refl 15,rfl,⟨3,rfl⟩,parked_manifest row⟩
   refine ⟨cold_reachable row,rfl,?_,?_,?_,NativePublication.parkedWon row prior catalog parked,?_,?_⟩
   · intro h
     cases h.1
@@ -1705,6 +1727,7 @@ end
 
 #print axioms alternate_retirement
 #print axioms parked_point
+#print axioms unregistered_park_keeps_segment
 #print axioms reached_park
 #print axioms two_successors
 #print axioms keeper_vector_refused
