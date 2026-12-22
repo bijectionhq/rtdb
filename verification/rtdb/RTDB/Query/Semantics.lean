@@ -901,7 +901,9 @@ theorem mem_except (x : α) (a b : List α) : x ∈ except a b ↔ x ∈ a ∧ �
 
 /-! `INTERSECT ALL` and `EXCEPT ALL` pair each row of the first input with one equal row of the second that no earlier
 row took. `INTERSECT ALL` keeps the paired rows and `EXCEPT ALL` the others, in the order of the first input.
-Rust `batches::BatchSet` decides each row this way (`BatchKeyIndex::matches` with `all`). That reading is not linked. -/
+Rust `batches::BatchSet` decides each row by `join_sides::keeps_member`, linked to `OuterJoin.keepsMember`
+(`intersectAll_step`, `exceptAll_step`). That `BatchKeyIndex::matches` with `all` finds a row of the second input
+exactly when an equal one is left, and takes it, is by reading. -/
 
 def intersectAll : List α → List α → List α
   | [], _ => []
@@ -910,6 +912,40 @@ def intersectAll : List α → List α → List α
 def exceptAll : List α → List α → List α
   | [], _ => []
   | a :: l, r => if a ∈ r then exceptAll l (r.erase a) else a :: exceptAll l r
+
+/-- One row of the scan: the row is kept as a semi join keeps it, and the row it matched is taken. -/
+theorem intersectAll_step (a : α) (l r : List α) :
+    intersectAll (a :: l) r =
+      if keepsMember true (decide (a ∈ r)) = true then a :: intersectAll l (r.erase a)
+      else intersectAll l (r.erase a) := by
+  by_cases h : a ∈ r
+  · have step : intersectAll (a :: l) r = a :: intersectAll l (r.erase a) := by
+      show (if a ∈ r then a :: intersectAll l (r.erase a) else intersectAll l r) = _
+      exact ite_eq_left h
+    rw [step, decide_eq_true h]
+    try rfl
+  · have step : intersectAll (a :: l) r = intersectAll l r := by
+      show (if a ∈ r then a :: intersectAll l (r.erase a) else intersectAll l r) = _
+      exact ite_eq_right h
+    rw [step, decide_eq_false h, List.erase_of_not_mem h]
+    try rfl
+
+/-- One row of the scan: the row is kept as an anti join keeps it, and the row it matched is taken. -/
+theorem exceptAll_step (a : α) (l r : List α) :
+    exceptAll (a :: l) r =
+      if keepsMember false (decide (a ∈ r)) = true then a :: exceptAll l (r.erase a)
+      else exceptAll l (r.erase a) := by
+  by_cases h : a ∈ r
+  · have step : exceptAll (a :: l) r = exceptAll l (r.erase a) := by
+      show (if a ∈ r then exceptAll l (r.erase a) else a :: exceptAll l r) = _
+      exact ite_eq_left h
+    rw [step, decide_eq_true h]
+    try rfl
+  · have step : exceptAll (a :: l) r = a :: exceptAll l r := by
+      show (if a ∈ r then exceptAll l (r.erase a) else a :: exceptAll l r) = _
+      exact ite_eq_right h
+    rw [step, decide_eq_false h, List.erase_of_not_mem h]
+    try rfl
 
 /-- `INTERSECT ALL` keeps the smaller number of copies. -/
 theorem count_intersectAll (x : α) : ∀ l r : List α, (intersectAll l r).count x = min (l.count x) (r.count x)
@@ -1371,6 +1407,8 @@ end Slice
 #print axioms left_is_inner
 #print axioms distinct_same
 #print axioms distinct_where
+#print axioms intersectAll_step
+#print axioms exceptAll_step
 #print axioms count_intersectAll
 #print axioms count_exceptAll
 #print axioms intersectAll_exceptAll

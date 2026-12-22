@@ -1,4 +1,4 @@
-use crate::{BatchInput, BatchShape};
+use crate::{BatchInput, BatchShape, join_sides};
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -212,6 +212,9 @@ struct SetRun {
     built: BatchKeyIndex,
 }
 
+/// `INTERSECT` and `EXCEPT`. Each left row is kept or dropped by `join_sides::keeps_member`, as a semi or an anti join
+/// decides it, given whether a right row equals it. With `all`, a right row matches one left row only, so copies are
+/// counted (Lean `Semantics.intersectAll_step`, `exceptAll_step`). Without it, the first copy of a row is decided.
 pub struct BatchSet {
     state: SetState,
     shape: [BatchShape; 2],
@@ -282,12 +285,12 @@ impl BatchSet {
                 if self.all {
                     for row in 0..batch.len {
                         context.check_cancelled_at(row)?;
-                        bits.append(run.built.matches(&batch, row, self.shape[0], true, context)? == intersect);
+                        bits.append(join_sides::keeps_member(intersect, run.built.matches(&batch, row, self.shape[0], true, context)?));
                     }
                     Ok(())
                 } else {
                     run.seen.distinct(&batch, self.shape[0], bits, context, self.runtime.child(0)?.schema(), |hash, key| {
-                        Ok(run.built.matches_key(hash, key, false, context)? == intersect)
+                        Ok(join_sides::keeps_member(intersect, run.built.matches_key(hash, key, false, context)?))
                     })
                 }
             })?;

@@ -1,7 +1,8 @@
 {
   "summary": "Which rows a hash join keeps whole: the kept side is the probe or the build side by which side was built, a kept probe row nothing matched is extended with NULL, a semi or anti join keeps a probe row by whether anything matched it, and an anti join probes hash buckets only for key families of one order rank (or a NULL key).",
   "caller_sources": [
-    "rust/crates/query-operators/src/batch_join.rs"
+    "rust/crates/query-operators/src/batch_join.rs",
+    "rust/crates/query-operators/src/batches.rs"
   ],
   "flags": [
     "--no-external-by-default",

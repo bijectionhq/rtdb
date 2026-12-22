@@ -161,7 +161,8 @@ pub fn extends_probe(keeps: bool, matched: bool) -> bool {
 
 /// Whether a semi (`semi`) or anti join emits a probe row, given whether some build row matched it with a true ON: a
 /// semi join keeps the matched rows (`EXISTS`), an anti join the others (`NOT EXISTS`), so an unknown ON counts as no
-/// match. Lean `OuterJoin.keepsMember` (`semi_anti_partition`, `mem_semiJoin`).
+/// match. `INTERSECT` and `EXCEPT` keep a left row the same way (`batches::BatchSet`).
+/// Lean `OuterJoin.keepsMember` (`semi_anti_partition`, `mem_semiJoin`).
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (if semi { matched } else { !matched }),
 ))]
