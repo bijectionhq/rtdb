@@ -245,6 +245,29 @@ async fn a_reserved_birth_is_hidden_and_can_publish_once_after_drain_starts() {
 }
 
 #[tokio::test]
+async fn an_ended_forks_placement_frees_its_name_and_lets_its_pool_retire() {
+    let (records, cell) = records();
+    let pool = Pool::new("destination");
+    let child = db(1);
+    records.reserve_birth_pool(&cell, &pool, child).await.unwrap();
+    records.reserve_create_name(&cell, &pool, "fork", child).await.unwrap();
+    assert!(records.reserve_create_name(&cell, &pool, "fork", db(2)).await.is_err());
+
+    records.release_fork_placement(&cell, child, Some("fork")).await.unwrap();
+    records.release_fork_placement(&cell, child, Some("fork")).await.unwrap();
+    records.reserve_create_name(&cell, &pool, "fork", db(2)).await.unwrap();
+    records.drain_route_pool(&cell, &pool).await.unwrap();
+    records.retire_route_pool(&cell, &pool).await.unwrap();
+
+    // A published placement is no longer the attach's to give up.
+    let live = Pool::new("live");
+    records.reserve_birth_pool(&cell, &live, db(3)).await.unwrap();
+    records.bind_name(&cell, &live, "attached", db(3), RouteClaim::Claim).await.unwrap();
+    records.release_fork_placement(&cell, db(3), Some("attached")).await.unwrap();
+    assert_eq!(records.read_named_route(&cell, "attached").await.unwrap().unwrap().value.database, db(3));
+}
+
+#[tokio::test]
 async fn a_pool_move_reserves_the_source_then_admits_and_publishes_on_the_destination() {
     let (records, cell) = records();
     let (from, to) = (Pool::new("p1"), Pool::new("p2"));

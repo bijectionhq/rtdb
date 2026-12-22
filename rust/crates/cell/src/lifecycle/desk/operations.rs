@@ -403,7 +403,16 @@ impl LifecycleDesk {
         }
         let authority = MoveAuthority::PreparedFork(binding.owner.clone());
         if destination != *pool && self.records.read_route(&self.cell, child).await?.is_none() {
-            let moved = self.execute_admitted_pool_move(pool, None, child, destination.clone(), authority.clone(), budget).await?;
+            let moved = match self.execute_admitted_pool_move(
+                pool, None, child, destination.clone(), authority.clone(), budget,
+            ).await {
+                Err(error) if error.code == rtdb_cell_records::errors::FORK_DISCARD_SELECTED => {
+                    // The source ended the quarantined fork. A retry answers the same until the fork's disposal.
+                    self.records.release_fork_placement(&self.cell, child, name.as_ref().map(DatabaseName::as_str)).await?;
+                    return Err(error);
+                }
+                moved => moved?,
+            };
             if !matches!(moved, LifecycleOutcome::PoolMoved { .. }) {
                 return Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "The prepared fork was not adopted"));
             }

@@ -143,6 +143,11 @@ impl HeadAuthority for Trace {
     }
 
     async fn apply_seal(&self, _db: Db, op: SealOp) -> Result<SealOutcome> {
+        if matches!(&op, SealOp::PrepareMove { .. }) {
+            let standing = &self.standing.lock().2;
+            if standing.is_ended() { return Err(Anomaly::ended()); }
+            standing.require_unquarantined(_db)?;
+        }
         if matches!(&op, SealOp::End { .. }) {
             let gate = self.terminal_cas_gate.lock().take();
             if let Some(gate) = gate {
@@ -1438,6 +1443,61 @@ async fn discard_retires_the_unborn_child_once_and_records_the_fence() {
         records.fork_disposition(&Pool::new("p1"), child).await.unwrap().unwrap().value,
         ForkDisposition::Discarded { .. }
     ));
+}
+
+/// The attach chose pool `p2`, and the fork is marked while its head is still in `p1`. No Move takes a marked head and no
+/// name reaches the fork, so the mark would stand for good: the attach ends the fork instead.
+#[tokio::test]
+async fn a_fork_quarantined_before_its_move_is_ended_by_its_attach_or_its_expiry() {
+    use rtdb_cell_records::records::{ForkPublication, MoveAuthority};
+    use rtdb_cell_records::standing::ReceiptKey;
+
+    let quarantined = Standing::default()
+        .step(StandingEvent::RecordQuarantine(Quarantine { evidence_digest: [9; 32], verified_through: None })).unwrap();
+    let (cell, from, to) = (Cell::new("c1"), Pool::new("p1"), Pool::new("p2"));
+    let child = Db(Uuid::from_u128(81));
+    let owner = ReceiptKey { issued_at_millis: 1, principal: "owner".into(), key: "fork".into() };
+    for expired in [false, true] {
+        let (trace, acts, records, _) = harness((4, 10, quarantined.clone()));
+        let claim = ForkDisposition::Attaching { binding: ForkPublication {
+            name: Some("fork".into()), owner: owner.clone(), birth_bytes: Vec::new(), export: None, ceilings: Default::default(),
+            audience: rtdb_domain::tenant::TenantSelectors::for_local(
+                "c1".to_owned().try_into().unwrap(), "owner", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None,
+            ).unwrap(),
+        } };
+        records.put_fork_disposition(&from, child, None, &claim).await.unwrap();
+        let moved = LifecycleAct::MovePool { db: child, to_pool: to.clone(), authority: MoveAuthority::PreparedFork(owner.clone()) };
+        if expired {
+            // Before the attach reserved a pool, it may still publish the fork where it is, as it publishes a marked one there.
+            assert!(!acts.expire_fork(child).await.unwrap());
+            records.reserve_birth_pool(&cell, &to, child).await.unwrap();
+            assert!(acts.expire_fork(child).await.unwrap());
+        } else {
+            records.reserve_birth_pool(&cell, &to, child).await.unwrap();
+            for _ in 0..2 {
+                let ended = acts.act(moved.clone()).await.unwrap_err();
+                assert_eq!(ended.code, rtdb_cell_records::errors::FORK_DISCARD_SELECTED);
+            }
+        }
+        assert!(trace.standing.lock().2.is_ended());
+        assert!(matches!(&*trace.drop_evidence.lock(), Some(DropEvidence::Unbound { .. })));
+        assert_eq!(trace.events.lock().iter().filter(|event| event.starts_with("end:")).count(), 1, "a retry ends nothing twice");
+        assert!(records.dropped(&from, child).await.unwrap().is_some());
+    }
+}
+
+/// No tenant can name this database, so only the timer that ends unbound databases reaches its mark.
+#[tokio::test]
+async fn a_quarantined_unnamed_database_is_dropped_by_its_timer() {
+    let quarantined = Standing::default()
+        .step(StandingEvent::RecordQuarantine(Quarantine { evidence_digest: [9; 32], verified_through: None })).unwrap();
+    let (trace, acts, records, _) = harness((4, 10, quarantined));
+    let db = Db(Uuid::from_u128(82));
+    assert!(acts.end_unbound(db).await.unwrap());
+    assert_eq!(*trace.events.lock(), vec!["cover:v5", "end:v5", "exact:v5", "hygiene"]);
+    assert!(matches!(&*trace.drop_evidence.lock(), Some(DropEvidence::Unbound { .. })));
+    assert!(records.dropped(&Pool::new("p1"), db).await.unwrap().is_some());
+    assert!(!acts.end_unbound(db).await.unwrap(), "it ended once");
 }
 
 #[tokio::test]

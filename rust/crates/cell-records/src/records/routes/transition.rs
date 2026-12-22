@@ -92,6 +92,7 @@ impl ControlRecords {
                     (to.clone(), RouteWrite::Finish)
                 }
                 (RouteStep::Vacate, RouteState::Routed(placed)) => (placed.route.pool.clone(), RouteWrite::Vacate),
+                (RouteStep::Vacate, RouteState::BirthReserved(reference)) => (reference.pool.clone(), RouteWrite::Vacate),
                 _ => return Err(conflict(database)),
             };
             if local_pool.is_some_and(|local| *local != pool) {
@@ -198,6 +199,10 @@ impl RouteIntent {
                     admitted: reference.admitted,
                 });
                 return Ok((RouteEvent::Route { database, generation, change: RouteChange::Claimed { pool } }, state));
+            }
+            (RouteWrite::Vacate, RouteState::BirthReserved(reference)) => {
+                let change = RouteChange::Gone { pool: reference.pool.clone() };
+                return Ok((RouteEvent::Route { database, generation: RouteGeneration::FIRST, change }, RouteState::Vacant));
             }
             (RouteWrite::Replace { database }, RouteState::Routed(placed)) => {
                 (RouteChange::Gone { pool: self.pool.clone() },

@@ -105,3 +105,72 @@ fn outside_bound(db: Db, through: Lsn) -> Anomaly {
     Anomaly::from_code(rtdb_cell_records::errors::QUARANTINE_OUTSIDE_BOUND, format!("Logkeeper cannot install an exact successor of {db} at the verified bound {}", through.0))
     .with_context("through", through.0.into())
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use logkeeper_contract::Head;
+    use rtdb_cell_due::due_store::DueStore;
+    use rtdb_log::database_scope::HistoryRead;
+    use rtdb_store::register::{Cell, NodeId, Pool};
+    use rtdb_tx::transact::{Effects, GuardedWrite, Row, RowEffect, Window};
+    use rtdb_value::{id::{EntityId, TableRef}, value::Value};
+    use uuid::Uuid;
+
+    use super::*;
+    use super::super::{SeatsParts, movement::tests::TestDatabases};
+    use crate::{residency::Residency, test_support::hosted_cell::HostedCell};
+
+    /// The writer that replaced the reporting one, or the reporting one itself, parked at the held batch. The Cold head
+    /// carries the certificate of that end, so Clear accepts it as it stands, and no other batch.
+    #[tokio::test]
+    async fn a_clear_accepts_a_cold_head_that_ends_at_the_held_batch_and_no_other() {
+        let cell = HostedCell::new(Arc::new(|| rtdb_value::timestamp::Timestamp(10))).with_scoped_heads();
+        let db = Db(Uuid::from_u128(0x70a));
+        cell.create(db.0).await;
+        let writer = cell.writer(db.0, 1).await;
+        writer.transact(GuardedWrite {
+            key: rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(),
+            require: vec![], window: Window::default(), requires: vec![], guards: vec![],
+            then: Effects::rows(vec![RowEffect::Put {
+                table: TableRef::new("public", "docs"),
+                rows: vec![Row {
+                    id: EntityId::Integer(1), valid: None,
+                    cells: [("note".into(), rtdb_tx::transact::Cell::Value(Value::Utf8("held".into())))].into(),
+                }],
+                if_absent: false,
+            }]),
+            otherwise: Effects::default(), adapter: None, request_digest: None, request_memory: None,
+            client_admission_tag: None, write_admission: None, anchor: Default::default(),
+        }.into()).await.unwrap();
+        let cold = writer.park_cold().await.unwrap();
+        writer.seal_parked(cold).await.unwrap();
+        drop(writer);
+        let log = cell.logs().observer(db.0);
+        let before = log.observe_head().await.unwrap().head;
+        assert!(matches!(&before.value, Head::Cold(_)));
+        let HistoryRead::Held((genesis, held)) = log.seal_holding(before.value.recorded()).await.unwrap()
+            else { panic!("the keepers still hold the parked segment") };
+        let bytes = |batch: &BatchSeal| { let mut bytes = Vec::new(); batch.put(&mut bytes); bytes };
+        let evidence = |batch: &BatchSeal| QuarantineEvidenceRecord {
+            database: db, genesis: genesis.bytes(), held: Some(bytes(batch)), sent: bytes(&held),
+        };
+        let seats = Seats::new(SeatsParts {
+            cell: Cell::new("cell"), pool: Pool::new("pool"), node: NodeId::new("node-2"), me: [2; 32],
+            own: cell.logs().observer_pool(), databases: Arc::new(TestDatabases::of(&cell)),
+            registers: DueStore::in_memory(), residency: Arc::new(Residency::new(8, 4)),
+        });
+
+        let accepted = evidence(&held);
+        assert_eq!(seats.verify_quarantine_bound(db, &accepted, &bytes(&held)).await.unwrap(), held.last.0);
+        let version = before.version.0;
+        assert_eq!(seats.install_quarantine_successor(db, &accepted, &bytes(&held), version).await.unwrap(), version);
+        assert!(seats.install_quarantine_successor(db, &accepted, &bytes(&held), version - 1).await.is_err());
+
+        let rival = BatchSeal { chain: [9; 32], ..held };
+        let refused = seats.install_quarantine_successor(db, &evidence(&rival), &bytes(&rival), version).await.unwrap_err();
+        assert_eq!(refused.code, rtdb_cell_records::errors::QUARANTINE_OUTSIDE_BOUND);
+        assert_eq!(log.observe_head().await.unwrap().head, before, "a Clear over a Cold head seals nothing before it clears");
+    }
+}

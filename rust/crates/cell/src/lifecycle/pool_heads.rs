@@ -1024,27 +1024,31 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn a_recorded_quarantine_cancels_only_the_unadopted_move() {
+    struct TestPools(Pool, PoolLog, PoolLog);
+
+    #[async_trait::async_trait]
+    impl PoolLogs for TestPools {
+        async fn of(&self, pool: &Pool) -> Result<PoolLog> {
+            Ok(if pool == &self.0 { self.1.clone() } else { self.2.clone() })
+        }
+    }
+
+    /// Two pools over one cell's registers and keepers.
+    struct TwoPools {
+        cell: Cell,
+        source: Pool,
+        destination: Pool,
+        source_log: PoolLog,
+        destination_log: PoolLog,
+        pools: Arc<TestPools>,
+        records: rtdb_cell_records::records::ControlRecords,
+    }
+
+    fn two_pools() -> TwoPools {
         use logkeeper::LogConfig;
         use logkeeper_contract::{CellId, NodeId, NoRoots, Scope};
         use logkeeper_testkit::{MemoryKeepers, MemorySegmentKeys};
         use rtdb_log::keeper::{LogTier, Placement};
-        use rtdb_cell_records::records::{
-            MoveAdmission, MoveAuthority, MoveReservation, NamedRecord, QuarantineEvidenceRecord,
-            Relocation, RouteClaim, RouteGeneration,
-        };
-        use rtdb_cell_records::standing::Quarantine;
-        use uuid::Uuid;
-
-        struct TestPools(Pool, PoolLog, PoolLog);
-
-        #[async_trait::async_trait]
-        impl PoolLogs for TestPools {
-            async fn of(&self, pool: &Pool) -> Result<PoolLog> {
-                Ok(if pool == &self.0 { self.1.clone() } else { self.2.clone() })
-            }
-        }
 
         let cell = Cell::new("cell");
         let cell_id = CellId::new(cell.as_str()).unwrap();
@@ -1070,6 +1074,19 @@ mod tests {
         let destination_log = open(&destination, 2);
         let pools = Arc::new(TestPools(source.clone(), source_log.clone(), destination_log.clone()));
         let records = rtdb_cell_records::registers::Registers::in_memory().control_records();
+        TwoPools { cell, source, destination, source_log, destination_log, pools, records }
+    }
+
+    #[tokio::test]
+    async fn a_recorded_quarantine_cancels_only_the_unadopted_move() {
+        use rtdb_cell_records::records::{
+            MoveAdmission, MoveAuthority, MoveReservation, NamedRecord, QuarantineEvidenceRecord,
+            Relocation, RouteClaim, RouteGeneration,
+        };
+        use rtdb_cell_records::standing::Quarantine;
+        use uuid::Uuid;
+
+        let TwoPools { cell, source, destination, source_log, destination_log, pools, records } = two_pools();
         let heads = PoolHeads::new(cell.clone(), source.clone(), source_log.clone(), pools, records.clone());
 
         for (database, already_adopted) in [(12, false), (13, true)] {
@@ -1128,6 +1145,64 @@ mod tests {
                     Err(WriteError::Definite(Refusal::HeadMoved { .. }))));
             }
         }
+    }
+
+    /// The mark lands after the destination adopted the prepared fork. The attach still publishes the fork, which ends the
+    /// Move and gives an operator a way to it, and the Drop then ends it.
+    #[tokio::test]
+    async fn a_fork_quarantined_after_its_adoption_attaches_and_is_dropped() {
+        use rtdb_cell_records::records::{ForkDisposition, ForkPublication, MoveAuthority, QuarantineEvidenceRecord, ReceiptKey};
+        use rtdb_cell_records::standing::{Quarantine, StandingEvent};
+
+        let TwoPools { cell, source, destination, source_log, destination_log, pools, records } = two_pools();
+        let db = Db(uuid::Uuid::from_u128(14));
+        let (from, to) = (source_log.database(db.0), destination_log.database(db.0));
+        from.create(Bytes::new()).await.unwrap();
+        let before = from.observe_head().await.unwrap();
+        let owner = ReceiptKey { issued_at_millis: 1, principal: "owner".into(), key: "fork".into() };
+        let claim = ForkDisposition::Attaching { binding: ForkPublication {
+            name: None, owner: owner.clone(), birth_bytes: Vec::new(), export: None, ceilings: Default::default(),
+            audience: rtdb_domain::tenant::TenantSelectors::for_local(
+                "cell".to_owned().try_into().unwrap(), "owner", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None,
+            ).unwrap(),
+        } };
+        records.put_fork_disposition(&source, db, None, &claim).await.unwrap();
+        records.reserve_birth_pool(&cell, &destination, db).await.unwrap();
+        let fence = MoveFence {
+            database: db, source: source.clone(), destination: destination.clone(), original_digest: None,
+            authority: MoveAuthority::PreparedFork(owner), predecessor_head_version: before.head.version.0,
+            cut: SuspensionCut { head_version: before.head.version.0 + 1, head_position: 0, time_micros: None, frame_digest: None },
+            standing: Standing::default(),
+        };
+        let id = fence.id().unwrap();
+        from.fence_parked_for_move(&before, id, fence.encode().unwrap()).await.unwrap();
+        to.adopt_move_at(&from.observe_head().await.unwrap(), id).await.unwrap();
+
+        let incident = QuarantineEvidenceRecord { database: db, genesis: vec![1], held: Some(vec![2]), sent: vec![3] };
+        let mark = Quarantine { evidence_digest: incident.digest(), verified_through: None };
+        let key = records.quarantine_evidence_key(&cell, db, &mark.evidence_digest).unwrap();
+        records.quarantine_evidence().create(&key, &incident).await.unwrap();
+        let heads = PoolHeads::new(cell.clone(), destination.clone(), destination_log, pools, records.clone());
+        heads.record_quarantine(db, mark).await.unwrap();
+
+        assert!(heads.read_for_attach(db).await.unwrap().unwrap().standing.is_quarantined());
+        records.publish_unnamed_route(&cell, &destination, db).await.unwrap();
+        assert!(heads.read_for_attach(db).await.unwrap().unwrap().standing.is_quarantined(), "a repeated attach reads it too");
+        let adopted = to.observe_head().await.unwrap();
+        let (marked, _) = MoveFence::open(&to, &adopted).await.unwrap().unwrap();
+        let next_head_version = adopted.head.version.0 + 1;
+        let standing = marked.standing.step(StandingEvent::PoolMove { next_head_version }).unwrap();
+        to.finish_move(&adopted, id, standing.encode().unwrap()).await.unwrap();
+
+        let settled = heads.read(db).await.unwrap().unwrap();
+        assert!(settled.standing.is_quarantined());
+        let version = settled.version();
+        let evidence = DropEvidence::Named {
+            name: rtdb_cell_records::name::DatabaseName::parse("fork").unwrap(), record: Disputed::drop_record(77),
+            scope: DropScope::Quarantined { version, evidence_digest: mark.evidence_digest },
+        };
+        heads.drop_selected(db, version, evidence.clone()).await.unwrap();
+        assert_eq!(heads.selected_drop(db, version + 1).await.unwrap(), evidence);
     }
 
     /// A register store that answers the next put of one armed key `Ambiguous` without applying it, and applies it
@@ -1589,6 +1664,22 @@ mod tests {
         disputed.heads(1).drop_selected(db, disputed.version, disputed.evidence(Disputed::drop_record(77))).await.unwrap();
         let (head, _, batch) = disputed.selected().await;
         assert_eq!((head.value.recorded(), batch), (disputed.segment.genesis.predecessor_end(), None));
+    }
+
+    /// No operator can name this database, so the Drop carries no order. It ends the disputed segment all the same.
+    #[tokio::test(start_paused = true)]
+    async fn an_unnamed_quarantined_database_is_dropped_without_an_order() {
+        let (world, db, log, writer) = hot().await;
+        let segment = writer.segment().clone();
+        let seals = commit_two_frames(writer.as_ref()).await;
+        drop(writer);
+        let disputed = Disputed::record(world, db, log, segment, seals[0].clone()).await;
+        Disputed::silence().await;
+        let evidence = DropEvidence::Unbound { record: Disputed::drop_record(77) };
+        disputed.heads(2).drop_selected(db, disputed.version, evidence.clone()).await.unwrap();
+        let (head, _, batch) = disputed.selected().await;
+        assert_eq!(batch.unwrap().last, Lsn(2));
+        assert_eq!(disputed.heads(1).selected_drop(db, head.version.0).await.unwrap(), evidence);
     }
 
     #[tokio::test(start_paused = true)]

@@ -172,6 +172,18 @@ impl ControlRecords {
         }))
     }
 
+    /// Gives up the placement and the name an attach held for `child`, whose prepared fork ended before any route named it.
+    pub async fn release_fork_placement(&self, cell: &Cell, child: Db, name: Option<&str>) -> Result<()> {
+        self.transit_route(cell, child, None, |current| Ok(match current {
+            RouteState::BirthReserved(_) => RouteStep::Vacate,
+            _ => RouteStep::Done(()),
+        })).await?;
+        match name {
+            Some(name) => self.forget_route_name(cell, name, child).await,
+            None => Ok(()),
+        }
+    }
+
     /// The route exists independently of a name.
     async fn claim_database_route(&self, cell: &Cell, pool: &Pool, db: Db) -> Result<RouteRecord> {
         self.transit_route(cell, db, Some(pool), |current| Ok(match current {

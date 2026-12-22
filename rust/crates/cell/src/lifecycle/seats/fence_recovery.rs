@@ -69,8 +69,7 @@ impl Seats {
             return Err(registers_unavailable());
         };
         absence.trace_nomination();
-        let absent = Permit::Absent { version: absence.subject().version(), writer: absence.subject().writer() };
-        let over = self.seal_over(db, &observed.head, absent)?;
+        let over = self.seal_over(db, &observed.head, Permit::from(&absence))?;
         let sealed = self.seal_hot(db, over, &observed.head, None).await?.map_err(log_error)?.into_head();
         Ok(sealed.value.recorded())
     }

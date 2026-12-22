@@ -59,7 +59,7 @@ impl WakeBasis {
         match self {
             Self::Ordinary | Self::Reevaluate => Permit::Own,
             Self::UnpublishedChild { version } => Permit::Unborn { version: *version },
-            Self::Absent(absence) => Permit::Absent { version: absence.subject().version(), writer: absence.subject().writer() },
+            Self::Absent(absence) => Permit::from(absence),
         }
     }
 }

@@ -1,7 +1,7 @@
 //! Lifecycle authority for handing a database between pools.
 
 use rtdb_store::register::{Db, Pool};
-use rtdb_value::error::Result;
+use rtdb_value::error::{Anomaly, Result};
 use super::*;
 use rtdb_cell_due::due::{Disposition, DueSet};
 use rtdb_cell_records::name::DatabaseName;
@@ -16,9 +16,16 @@ impl LifecycleActs {
         MoveGuard::new(
             &self.records, &self.cell, db, &self.pool, &to_pool, authority, MovePhase::Adopt,
         ).check().await?;
-        match self.heads.apply_seal(db, SealOp::PrepareMove { to_pool: to_pool.clone(), authority: authority.clone() }).await? {
-            SealOutcome::Sealed { lsn, .. } => Ok(LifecycleOutcome::Moved { database: db, to_pool, end_position: lsn }),
-            SealOutcome::Equivocated(_) => Err(quarantined_during("pool move")),
+        match self.heads.apply_seal(db, SealOp::PrepareMove { to_pool: to_pool.clone(), authority: authority.clone() }).await {
+            Ok(SealOutcome::Sealed { lsn, .. }) => Ok(LifecycleOutcome::Moved { database: db, to_pool, end_position: lsn }),
+            Ok(SealOutcome::Equivocated(_)) => Err(quarantined_during("pool move")),
+            Err(refused) => {
+                if matches!(authority, MoveAuthority::PreparedFork(_)) && self.end_unplaceable_fork_locked(db, &tenancy).await? {
+                    return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_DISCARD_SELECTED,
+                        format!("The prepared fork {db} was quarantined before it reached its pool, and it ended; fork again")));
+                }
+                Err(refused)
+            }
         }
     }
 

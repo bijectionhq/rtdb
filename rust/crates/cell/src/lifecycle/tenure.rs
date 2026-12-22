@@ -126,6 +126,14 @@ pub enum Permit {
     Unborn { version: u64 },
 }
 
+/// The only production source of [`Permit::Absent`]: a settled absence, at the exact predecessor it names.
+#[cfg(not(verus_keep_ghost))]
+impl From<&rtdb_cell_membership::membership::WriterAbsence> for Permit {
+    fn from(absence: &rtdb_cell_membership::membership::WriterAbsence) -> Self {
+        Self::Absent { version: absence.subject().version(), writer: absence.subject().writer() }
+    }
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 

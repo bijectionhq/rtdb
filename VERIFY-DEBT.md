@@ -2430,7 +2430,8 @@ Written, not run (no cargo, no terraform under the owner rule):
   No test drives a streaming feed under an open pool signer through `pool_page`, nor across a signer rotation.
 - fix(cell): record every equivocation before its writer is let go, quarantine a replaced writer's successor only if its history can hold the disputed batch, and make every quarantine resolvable. Nothing was compiled, proved or run.
   Owes Verus `quarantine_bound` (baseline + 11 controls; new `dispute` module and 2 laws), `cargo test --locked -p rtdb-cell -p rtdb-host`, and the `standing`, `terminal-successor`, `drop-deadline`, `route-journal`, `seal-evidence`, `due-report` and `membership` shell gates with their mutants, and a regenerated `census.tsv`.
-  No test drives Clear over a Cold head or the Drop of a quarantined unnamed database.
+  Also unrun: `a_clear_accepts_a_cold_head_that_ends_at_the_held_batch_and_no_other`, `an_unnamed_quarantined_database_is_dropped_without_an_order`, `a_quarantined_unnamed_database_is_dropped_by_its_timer`,
+  `a_fork_quarantined_after_its_adoption_attaches_and_is_dropped`, `a_fork_quarantined_before_its_move_is_ended_by_its_attach_or_its_expiry`, and `an_ended_forks_placement_frees_its_name_and_lets_its_pool_retire` in `rtdb-cell-records`.
   The Lean link area covers neither `excludes` nor its laws.
 - verify(recovery): a root object decodes only from its own encoding, and NativeOpening `Decoded` is the theorem `Decoded.ofCodecs` over the canonical decoders.
   `RootObject::decode` and `checked_root` end with the shared verified `catalog::is_encoding` (re-exported from `catalog/pages/canonical.rs`, no copy). Nothing was compiled or proved.

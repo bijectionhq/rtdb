@@ -1410,6 +1410,8 @@ invariant EveryQuarantineCanBeResolved {
     -- The end of an unnamed database, an expired fork or a discarded fork uses the same Drop.
     -- Both need a keeper quorum that answers and is silent toward the old writer; without one they refuse and can be retried.
     -- A mark releases a Resume that has not completed, because no seal passes a selected Resume.
+    -- A prepared fork whose attach chose another pool, quarantined before that pool adopted it, is ended by its attach or its expiry: no Move takes a marked head, and no name reaches the fork (`cell/src/lifecycle/acts/terminal.rs` `end_unplaceable_fork_locked`).
+    -- The attach then gives up the fork's placement and name, and its owner forks again. The parent still holds everything the fork held.
     -- A prepared fork quarantined after its destination adopted it still attaches, because only that ends its move, and then waits for its resolution.
 }
 
