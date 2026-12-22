@@ -1,0 +1,16 @@
+[
+  {
+    "name": "a_put_moves_a_live_row",
+    "file": "rust/crates/tx/src/transact/keyed_row.rs",
+    "find": "write == PlacedWrite::Put && held.deleted && held.vacated is None",
+    "replace": "write == PlacedWrite::Put && held.vacated is None",
+    "theorem": "link_noted"
+  },
+  {
+    "name": "a_moved_row_forgets_its_place",
+    "file": "rust/crates/tx/src/transact/keyed_row.rs",
+    "find": "Some(PlacedRow { iid: iid, deleted: false, vacated: Some(held.iid) })",
+    "replace": "Some(PlacedRow { iid: iid, deleted: false, vacated: None })",
+    "theorem": "link_noted"
+  }
+]

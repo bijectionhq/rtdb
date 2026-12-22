@@ -1,7 +1,8 @@
 //! One arm of a decision: its operations as effects, read back through its own writes.
 
 use rtdb_value::{coord::TimedCut as Cut, labels::DecisionVisibility};
-use super::db_writer::{DbHead, PlacedWrite, Reads, Version, visible};
+use super::db_writer::{DbHead, Reads, Version, visible};
+use super::keyed_row::PlacedWrite;
 use crate::record_effect::{Effect, KeptCount};
 use super::decide::author::{Author, ClearedArm};
 use super::state::{Rows, View, current_generation};

@@ -1,0 +1,68 @@
+{
+  "summary": "Where one decision keys a placed row. The first write keys it at the iid it names; a later write at that iid keeps it there, a put marking it live and a delete marking it deleted; a put at another iid moves it once, and only after a delete; any other second iid is refused. Link area keyed_row proves the transition equal to Lean RTDB.Writer.PlacedDelete.noteKeyed.",
+  "caller_sources": [
+    "rust/crates/tx/src/transact/db_writer.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::keyed_row::note": "rust/crates/tx/src/transact/keyed_row.rs",
+    "proof::laws::a_delete_then_a_put_moves_the_row": "verification/verus/keyed_row/laws.rs",
+    "proof::laws::a_put_at_a_second_place_without_a_delete_is_refused": "verification/verus/keyed_row/laws.rs",
+    "proof::laws::a_second_move_is_refused": "verification/verus/keyed_row/laws.rs"
+  },
+  "controls": {
+    "a_put_moves_a_live_row": {
+      "defect": "A put at a second place is taken while the row still lies at the first, which leaves two live rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/keyed_row.rs",
+          "find": "matches!(write, PlacedWrite::Put) && held.deleted && held.vacated.is_none()",
+          "replace": "matches!(write, PlacedWrite::Put) && held.vacated.is_none()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/keyed_row.rs",
+          "function": "note",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_moves_twice": {
+      "defect": "A row moves a second time, and the place it left first is forgotten.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/keyed_row.rs",
+          "find": "matches!(write, PlacedWrite::Put) && held.deleted && held.vacated.is_none()",
+          "replace": "matches!(write, PlacedWrite::Put) && held.deleted"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/keyed_row.rs",
+          "function": "note",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_put_leaves_the_row_deleted": {
+      "defect": "A put after a delete at one place leaves the row marked deleted there.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/keyed_row.rs",
+          "find": "            PlacedWrite::Put => false,\n            PlacedWrite::Delete => true,\n            PlacedWrite::Other => held.deleted,\n        };",
+          "replace": "            PlacedWrite::Put => held.deleted,\n            PlacedWrite::Delete => true,\n            PlacedWrite::Other => held.deleted,\n        };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/keyed_row.rs",
+          "function": "note",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

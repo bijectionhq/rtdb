@@ -2318,10 +2318,8 @@ class TransactionShellTests(ShellCase):
         keyed = "note_keyed leaves the row keyed at the iid it accepts"
         moves = "a row keyed at an iid other than the one it was read at is deleted there over its put's valid interval"
         for law, original, replacement in (
-            (keyed, "if write == PlacedWrite::Put && row.deleted && row.vacated.is_none() {",
-             "if write == PlacedWrite::Put && row.vacated.is_none() {"),
-            (keyed, "if write == PlacedWrite::Put && row.deleted && row.vacated.is_none() {",
-             "if write == PlacedWrite::Put && row.deleted {"),
+            (keyed, "let same = held.is_some_and(|row| row.iid == iid);", "let same = held.is_some();"),
+            (keyed, "        placed.insert(key, row);\n", ""),
             ("a put keys its row as a put, every other write as neither put nor delete",
              "let write = if cells.is_some() { PlacedWrite::Put } else { PlacedWrite::Other };",
              "let write = PlacedWrite::Other;"),

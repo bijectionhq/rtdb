@@ -51,6 +51,7 @@ mod candidate;
 mod cut_step;
 mod fences;
 mod failed_guards;
+mod keyed_row;
 mod answer;
 mod answer_writer;
 mod opened;

@@ -6,7 +6,7 @@ set_option linter.unusedVariables false
 A placed row is deleted at its place (SHARD-v1 §7 iid row, §6.1, V6, §11 F5).
 
 Source, bound in `shells/placed-row-keys.json`:
-- `tx/src/transact/db_writer.rs` `Reads::note_keyed` (`noteKeyed`): the first write of a row keys it at the iid it
+- `tx/src/transact/keyed_row.rs` `note` (`noteKeyed`, link area `keyed_row`), which `Reads::note_keyed` applies: the first write of a row keys it at the iid it
   names; a later write at the same iid keeps it there, a put marking the row live and a delete marking it deleted; a put
   at another iid is admitted once, only after a delete at the keyed iid, and vacates it; any other second iid is
   refused `PLACEMENT_LOCALITY`.

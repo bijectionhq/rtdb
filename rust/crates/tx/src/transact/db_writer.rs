@@ -31,6 +31,7 @@ use rtdb_typed::{
     submit::reaction::DeclaredReactionKeys,
 };
 use crate::{record_effect::{Effect, KeptCount}, typed::derive::RowHistories};
+use super::keyed_row::{PlacedRow, PlacedWrite, note};
 use super::row_step::RowStep;
 use rtdb_fold_persisted::persisted::CountRange as CountKey;
 use rtdb_fold_core::temporal::time_map::{RECEIPT_ADMISSION, RECEIPT_BODY, RECEIPT_DECISION, RECEIPT_KEY, RECEIPT_NAMESPACE, RECEIPT_UNITS, anchored_receipt_id, is_receipts_table, receipt_anchor, receipts_columns};
@@ -207,25 +208,6 @@ pub(crate) fn visible(history: &[Version], at: Timestamp) -> Option<&Version> {
     history.iter().find(|version| version.valid.contains(at)).filter(|version| version.cells.is_some())
 }
 
-/// What a decision's write of a placed row does there, which decides whether it may key the row at a second place.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum PlacedWrite {
-    Put,
-    Delete,
-    /// A read, an erase, or any other write.
-    Other,
-}
-
-/// Where a decision keyed one placed row.
-struct PlacedRow {
-    /// The place the row lies at as the decision stands.
-    iid: Iid,
-    /// Whether the decision's last write at `iid` deleted the row there.
-    deleted: bool,
-    /// The place the decision moved the row from, which it deleted the row at.
-    vacated: Option<Iid>,
-}
-
 /// A decision's reads include every key it asked for that the set lacks.
 /// A receipt lookup returns its own missing key. Other reads check first.
 pub(crate) struct Reads<'a> {
@@ -235,7 +217,7 @@ pub(crate) struct Reads<'a> {
     /// The head's table catalog, whose placement classes say where an entity's row is keyed.
     catalog: Arc<TableCatalog>,
     /// Where the decision keyed each placed row from its locality value, by table and `_id`.
-    placed: RefCell<BTreeMap<(TableRef, EntityId), PlacedRow>>,
+    placed: RefCell<BTreeMap<(TableRef, EntityId), PlacedRow<Iid>>>,
     misses: RefCell<BTreeSet<ReadKey>>,
 }
 
@@ -280,24 +262,15 @@ impl<'a> Reads<'a> {
     /// [`PLACEMENT_LOCALITY`] any other second iid, and a third.
     pub(crate) fn note_keyed(&self, table: &TableRef, id: &EntityId, iid: Iid, write: PlacedWrite) -> Result<()> {
         let mut placed = self.placed.borrow_mut();
-        let Some(row) = placed.get_mut(&(table.clone(), id.clone())) else {
-            placed.insert((table.clone(), id.clone()), PlacedRow { iid, deleted: write == PlacedWrite::Delete, vacated: None });
-            return Ok(());
-        };
-        if row.iid == iid {
-            match write {
-                PlacedWrite::Put => row.deleted = false,
-                PlacedWrite::Delete => row.deleted = true,
-                PlacedWrite::Other => {}
-            }
-            return Ok(());
-        }
-        if write == PlacedWrite::Put && row.deleted && row.vacated.is_none() {
-            *row = PlacedRow { iid, deleted: false, vacated: Some(row.iid) };
-            return Ok(());
-        }
-        Err(Anomaly::from_code(rtdb_fold_persisted::errors::PLACEMENT_LOCALITY, format!(
-            "One transaction writes one _id of {table} at two locality values, except as a move: a delete at the old one, then a put at the new one")))
+        let key = (table.clone(), id.clone());
+        let held = placed.get(&key).copied();
+        let same = held.is_some_and(|row| row.iid == iid);
+        let row = note(held, same, iid, write).ok_or_else(|| {
+            Anomaly::from_code(rtdb_fold_persisted::errors::PLACEMENT_LOCALITY, format!(
+                "One transaction writes one _id of {table} at two locality values, except as a move: a delete at the old one, then a put at the new one"))
+        })?;
+        placed.insert(key, row);
+        Ok(())
     }
 
     /// The iid the decision keyed `id`'s row of placed `table` at, if it keyed it: after a move, its new place's.
