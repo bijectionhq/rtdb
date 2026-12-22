@@ -239,6 +239,15 @@ The [scope readback proof](../../verification/verus/restore_spans/storage.rs) fo
 It recovers the opaque bytes unchanged and derives the same marker lookup from the authenticated cap and predecessor.
 The authenticator and its projection remain separate obligations.
 
+Both the checkpoint scan and scoped publication use [the same prefix decision](../../rust/crates/history/src/basis/interval.rs).
+A cap at a marker keeps the older interval.
+A cap at its start subsumes it.
+A cap in the open interval fails because that version has already been undone.
+The scan runs from the newest interval backwards, examining the removed suffix and at most one surviving interval.
+Across successful checkpoint steps each removed interval leaves the stack once.
+Scoped publication truncates the opened vector in place and appends the previous signed marker only if it survives.
+Writing the retained bytes still takes work proportional to their length.
+
 A history of `n` earlier marks with `t` timed caps occupies `16n + 8t` bytes after the count.
 It admits disjoint intervals in increasing order and no surviving marker above the newest cap.
 When the signed predecessor lies at or below that cap it must end the stored prefix.

@@ -113,6 +113,54 @@ impl UndoneSpan {
         if self.contains(position) { self.marker } else { position }
     }
 
+    /// Partition disjoint, oldest-first intervals at a valid restore cap.
+    /// A marker equal to the cap survives. An interval beginning at the
+    /// cap is subsumed. A cap strictly inside an interval is unavailable.
+    /// Each invocation examines the discarded suffix and at most one
+    /// surviving interval.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires
+            projects(records@, project, history@),
+            forall|i: int| 0 <= i < history@.len()
+                ==> (#[trigger] history@[i]).cap < history@[i].marker,
+            forall|i: int, j: int| 0 <= i < j < history@.len()
+                ==> (#[trigger] history@[i]).marker <= (#[trigger] history@[j]).cap,
+        ensures
+            out is Some <==> clear(history@, cap, 0),
+            out matches Some(keep) ==> {
+                &&& keep <= records@.len()
+                &&& forall|i: int| 0 <= i < keep ==> (#[trigger] history@[i]).marker <= cap
+                &&& forall|i: int| keep <= i < records@.len() ==> cap <= (#[trigger] history@[i]).cap
+            },
+    ))]
+    pub fn retained_prefix<'a, E: 'a, Project: Fn(&'a E) -> Self>(
+        records: &'a [E], cap: u64, project: Project,
+        #[cfg(verus_keep_ghost)] history: Ghost<Seq<UndoneSpan>>,
+    ) -> Option<usize> {
+        let mut keep = records.len();
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                keep <= records@.len(),
+                projects(records@, project, history@),
+                forall|i: int| keep <= i < records@.len() ==> cap <= (#[trigger] history@[i]).cap,
+            ensures keep == 0 || history@[keep - 1].marker <= cap,
+            decreases keep,
+        ))]
+        while keep > 0 {
+            let older = project(&records[keep - 1]);
+            if older.marker <= cap { break; }
+            if older.cap < cap { return None; }
+            keep -= 1;
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|i: int| 0 <= i < keep implies (#[trigger] history@[i]).marker <= cap by {
+                assert(history@[keep - 1].marker <= cap);
+            }
+        }
+        Some(keep)
+    }
+
     /// Search oldest-first storage backwards. No ordering or nesting
     /// premise is needed to choose the last covering entry.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -221,6 +269,24 @@ impl RestoreLink {
 #[cfg(test)]
 mod tests {
     use super::{RestoreMark, Timestamp, UndoneSpan};
+
+    #[test]
+    fn retained_prefix_uses_open_intervals_at_both_sides_of_a_shared_endpoint() {
+        let spans = [
+            UndoneSpan { cap: 2, marker: 4 },
+            UndoneSpan { cap: 4, marker: 7 },
+            UndoneSpan { cap: 9, marker: 10 },
+        ];
+        let keep = |cap| UndoneSpan::retained_prefix(&spans, cap, |span| *span);
+        assert_eq!(keep(0), Some(0));
+        assert_eq!(keep(2), Some(0));
+        assert_eq!(keep(3), None);
+        assert_eq!(keep(4), Some(1));
+        assert_eq!(keep(6), None);
+        assert_eq!(keep(7), Some(2));
+        assert_eq!(keep(9), Some(2));
+        assert_eq!(keep(10), Some(3));
+    }
 
     #[test]
     fn nested_and_adjacent_markers_preserve_both_endpoints() {

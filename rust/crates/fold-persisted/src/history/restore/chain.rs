@@ -98,31 +98,16 @@ fn extend(
 ) -> bool {
     if !next.follows(last, name) { return false; }
     if next.cap.0 + 1 == next.marker.0 { return true; }
-    let mut keep = stack.len();
-    #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant
-            ordered(stack@, last),
-            stack@ == old(stack)@,
-            RestoreLink::successor(last, name, next),
-            next.cap.0 + 1 < next.marker.0,
-            keep <= stack@.len(),
-            forall|i: int| keep <= i < stack@.len() ==> next.cap.0 <= (#[trigger] stack@[i]).cap,
-        ensures keep == 0 || stack@[keep - 1].marker <= next.cap.0,
-        decreases keep,
-    ))]
-    while keep > 0 {
-        let older = stack[keep - 1];
-        if older.marker <= next.cap.0 { break; }
-        if older.cap < next.cap.0 { return false; }
-        keep -= 1;
-    }
+    let project = {
+        #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == *span))]
+        |span: &UndoneSpan| -> UndoneSpan { *span }
+    };
+    let Some(keep) = UndoneSpan::retained_prefix(
+        stack, next.cap.0, project,
+        #[cfg(verus_keep_ghost)] verus_exec_expr! { Ghost(stack@) },
+    ) else { return false; };
     #[cfg(verus_keep_ghost)]
-    proof! {
-        assert forall|i: int| 0 <= i < keep implies (#[trigger] stack@[i]).marker <= next.cap.0 by {
-            assert(stack@[keep - 1].marker <= next.cap.0);
-        }
-        subsumed(stack@, keep as int, last, next);
-    }
+    proof! { subsumed(stack@, keep as int, last, next); }
     stack.truncate(keep);
     stack.push(next.span());
     true

@@ -358,4 +358,124 @@ fn scope_lookup(
     Some((raw.len(), reply))
 }
 
+
+// This is Register.publish in RTDB.Serve.RestoreChain, on the oldest-first
+// physical vector. Only an interval entirely covered by the new mark can go.
+spec fn visible(next: RestoreMark) -> spec_fn(RestoreMark) -> bool {
+    |m: RestoreMark| !(next.position <= m.position && m.at <= next.at)
+}
+
+proof fn projected(
+    full: Seq<RestoreMark>, next: RestoreMark, kept: Seq<RestoreMark>, end: int,
+)
+    requires
+        marks::ordered(full), marks::retained(full, next.position, kept),
+        forall|i: int| 0 <= i < full.len() ==> (#[trigger] full[i]).at < next.at,
+        0 <= end <= full.len(),
+    ensures
+        full.take(end).filter(visible(next))
+            == full.take(if end <= kept.len() { end } else { kept.len() as int }),
+    decreases end,
+{
+    if end == 0 { reveal(Seq::filter); return; }
+    projected(full, next, kept, end - 1);
+    let earlier = full.take(end - 1);
+    let m = full[end - 1];
+    assert(canonical(m));
+    assert(earlier.push(m) =~= full.take(end));
+    earlier.lemma_filter_push(m, visible(next));
+}
+
+proof fn preserved(
+    full: Seq<RestoreMark>, next: RestoreMark, kept: Seq<RestoreMark>, p: u64,
+    result: Option<RestoreMark>,
+)
+    requires
+        marks::retained(full, next.position, kept),
+        forall|i: int| 0 <= i < full.len() ==> (#[trigger] full[i]).at < next.at,
+        answers(kept, next, p, result),
+    ensures answers(full, next, p, result),
+{
+    if covers(span(next), p) { return; }
+    let old = history(full);
+    let compact = history(kept);
+    assert forall|i: int| 0 <= i < full.len() implies
+        (covers(#[trigger] old[i], p) == (i < kept.len() && covers(compact[i], p))) by {
+        assert(old[i] == span(full[i]));
+        if i < kept.len() {
+            assert(kept[i] == full[i]);
+            assert(compact[i] == span(kept[i]));
+        }
+    }
+    assert(crate::interval::clear(old, p, 0) == crate::interval::clear(compact, p, 0)) by {
+        assert forall|i: int| 0 <= i < compact.len()
+            implies !covers(#[trigger] compact[i], p) || !crate::interval::clear(old, p, 0) by {
+            assert(kept[i] == full[i] && old[i] == compact[i]);
+        }
+    }
+    assert forall|i: int| #[trigger] wins(old, p, i) implies result == Some(full[i]) by {
+        assert(i < kept.len());
+        assert forall|j: int| i + 1 <= j < compact.len()
+            implies !covers(#[trigger] compact[j], p) by {
+            assert(kept[j] == full[j] && old[j] == compact[j]);
+        }
+        assert(wins(compact, p, i));
+        assert(kept[i] == full[i]);
+    }
+}
+
+
+/// A decoded current history and a strictly newer authenticated marker.
+/// The physical stamp and encoded size can independently prevent the
+/// installation. Successful publication answers the same query as a
+/// full append, including the time of any older winning mark.
+fn published_lookup(
+    before: Option<&[u8]>, epoch: u64, birth: &[u8], predecessor: Option<(u64, [u8; 32])>,
+    prior: Vec<RestoreMark>, previous: u64, last: RestoreMark,
+    seal: &[u8], next: RestoreMark, suffix: &[u8], p: u64,
+) -> (out: Option<(usize, Option<RestoreMark>)>)
+    requires
+        marks::admitted(prior@, previous, last.position),
+        canonical(last), canonical(next), last.at < next.at,
+    ensures
+        out is Some <==> {
+            let full = prior@.push(last);
+            let kept = full.filter(visible(next));
+            let history_size = 8 + seal@.len() + 16 * kept.len() + 8 * marks::timed(kept);
+            let extra = if predecessor matches Some((bound, _)) && bound == epoch { 32int } else { 0int };
+            &&& crate::interval::clear(history(full), next.position, 0)
+            &&& epoch > 0 && birth@.len() <= u32::MAX && history_size <= u32::MAX
+            &&& 53 + birth@.len() + history_size + extra <= isize::MAX
+            &&& revision::readable(before) && revision::start(before) < u128::MAX
+        },
+        out matches Some((size, result)) ==> {
+            let full = prior@.push(last);
+            let kept = full.filter(visible(next));
+            let extra = if predecessor matches Some((bound, _)) && bound == epoch { 32int } else { 0int };
+            &&& size == 61 + birth@.len() + seal@.len() + 16 * kept.len()
+                + 8 * marks::timed(kept) + extra + suffix@.len()
+            &&& answers(full, next, p, result)
+        },
+{
+    let ghost full = prior@.push(last);
+    proof {
+        marks::extend(prior@, last);
+        if prior@.len() > 0 { assert(prior@[prior@.len() - 1].at <= last.position); }
+        assert forall|i: int| 0 <= i < full.len() implies (#[trigger] full[i]).at < next.at by {
+            if i < prior@.len() { assert(full[i] == prior@[i]); }
+        }
+    }
+    let kept = marks::prune(prior, last, next.position)?;
+    proof {
+        projected(full, next, kept@, full.len() as int);
+        assert(full.take(full.len() as int) =~= full);
+        assert(full.filter(visible(next)) == kept@);
+    }
+    let (size, result) = scope_lookup(
+        before, epoch, birth, predecessor, seal, &kept, last.at, next, suffix, p,
+    )?;
+    proof { preserved(full, next, kept@, p, result); }
+    Some((size, result))
+}
+
 }

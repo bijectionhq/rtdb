@@ -1245,16 +1245,11 @@ fn encode_restores(
     }
     let reopened = SealedRestore::decode_with_replication(&sealed_bytes, facts, replication).map_err(restore_read_error)?;
     if &reopened != next { return Err(crate::log_error(Refusal::Corrupted)); }
-    let mut prior = Vec::new();
-    if let Some(existing) = existing {
-        for mark in existing.prior.into_iter().chain(std::iter::once(existing.last.mark())) {
-            // A nested restore whose cap is at or below an earlier restore's cap subsumes its interval.
-            if next.cap_position().0 <= mark.position {
-                continue;
-            }
-            prior.push(mark);
-        }
-    }
+    let prior = match existing {
+        None => Vec::new(),
+        Some(head) => marks::prune(head.prior, head.last.mark(), next.cap_position().0)
+            .ok_or_else(|| crate::log_error(Refusal::Corrupted))?,
+    };
     let previous = next.previous_marker().map_or(0, |marker| marker.0);
     marks::pack(&sealed_bytes, &prior, previous, next.cap_position().0)
         .map(Some).ok_or_else(|| crate::log_error(Refusal::Corrupted))
@@ -2170,6 +2165,31 @@ mod tests {
         assert_eq!(marks::read(&bytes, 2, 8, 8), None);
         assert_eq!(marks::read(&bytes, 2, 8, 7), Some(vec![a, b]));
         assert!(!marks::write(&mut Vec::new(), &[a, RestoreMark { position: 3, ..b }], 7, 7));
+    }
+
+    #[test]
+    fn a_nested_restore_reopens_the_same_surviving_holes_with_their_cap_times() {
+        use rtdb_value::timestamp::Timestamp;
+        let a = RestoreMark { position: 0, at: 4, cap: Timestamp(i64::MIN) };
+        let b = RestoreMark { position: 4, at: 7, cap: Timestamp(9) };
+        let last = RestoreMark { position: 8, at: 10, cap: Timestamp(20) };
+        for cap in 0..=11 {
+            let next = RestoreMark { position: cap, at: 12, cap: Timestamp(i64::MIN) };
+            let kept = marks::prune(vec![a, b], last, cap);
+            if marks::undone(&[a, b], last, cap).is_some() {
+                assert!(kept.is_none());
+                continue;
+            }
+            let bytes = marks::pack(b"seal", &kept.unwrap(), last.at, cap).unwrap();
+            let (_, count, body) = marks::unpack(&bytes).unwrap();
+            let reopened = marks::read(body, count, last.at, cap).unwrap();
+            for p in 0..=13 {
+                assert_eq!(
+                    marks::undone(&reopened, next, p),
+                    marks::undone(&[a, b, last], next, p),
+                );
+            }
+        }
     }
 
     #[test]

@@ -225,7 +225,7 @@ proof fn boundary(rows: Seq<RestoreMark>, previous: u64, cap: u64)
     }
 }
 
-proof fn extend(rows: Seq<RestoreMark>, mark: RestoreMark)
+pub(super) proof fn extend(rows: Seq<RestoreMark>, mark: RestoreMark)
     ensures
         ordered(rows.push(mark)) == (ordered(rows) && frontier(rows) <= mark.position && canonical(mark)),
         frontier(rows.push(mark)) == mark.at,
@@ -585,4 +585,101 @@ pub(super) fn pack(seal: &[u8], rows: &[RestoreMark], previous: u64, cap: u64) -
         assert(bytes@ =~= framed(seal@, rows@));
     }
     Some(bytes)
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+pub(super) open spec fn retained(
+    full: Seq<RestoreMark>, cap: u64, kept: Seq<RestoreMark>,
+) -> bool {
+    &&& kept.len() <= full.len()
+    &&& kept == full.take(kept.len() as int)
+    &&& forall|i: int| 0 <= i < kept.len() ==> (#[trigger] full[i]).at <= cap
+    &&& forall|i: int| kept.len() <= i < full.len() ==> cap <= (#[trigger] full[i]).position
+}
+
+proof fn surviving(full: Seq<RestoreMark>, cap: u64, kept: Seq<RestoreMark>)
+    requires full.len() > 0, ordered(full), retained(full, cap, kept),
+    ensures
+        clear(history(full), cap, 0),
+        admitted(kept, full.last().at, cap),
+{
+    assert forall|i: int| 0 <= i < full.len()
+        implies !covers(#[trigger] history(full)[i], cap) by {
+        assert(history(full)[i] == span(full[i]));
+    }
+    assert forall|i: int| 0 <= i < kept.len()
+        implies (#[trigger] kept[i]).at <= cap && kept[i].at <= full.last().at by {
+        assert(kept[i] == full[i]);
+        if i < full.len() - 1 { assert(full[i].at <= full[full.len() - 1].position); }
+    }
+    assert forall|i: int, j: int| 0 <= i < j < kept.len()
+        implies (#[trigger] kept[i]).at <= (#[trigger] kept[j]).position by {
+        assert(kept[i] == full[i] && kept[j] == full[j]);
+    }
+    if full.last().at <= cap {
+        assert(canonical(full[full.len() - 1]));
+        assert(kept.len() == full.len());
+        assert(kept =~= full);
+    }
+}
+}
+
+/// Reuse the opened list. A newly subsumed last mark never has to
+/// enter the vector, even temporarily.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires ordered(prior@), frontier(prior@) <= last.position, canonical(last),
+    ensures
+        out is Some <==> clear(history(prior@.push(last)), cap, 0),
+        out matches Some(kept) ==> retained(prior@.push(last), cap, kept@)
+            && admitted(kept@, last.at, cap),
+))]
+pub(super) fn prune(mut prior: Vec<RestoreMark>, last: RestoreMark, cap: u64) -> Option<Vec<RestoreMark>> {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        extend(prior@, last);
+        let full = prior@.push(last);
+        assert(history(full)[prior@.len() as int] == span(last));
+        assert forall|i: int| 0 <= i < prior@.len()
+            implies (#[trigger] history(prior@)[i]) == history(full)[i] by {
+            assert(full[i] == prior@[i]);
+        }
+    }
+    if last.at <= cap {
+        prior.push(last);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(prior@.take(prior@.len() as int) =~= prior@);
+            assert forall|i: int| 0 <= i < prior@.len() implies (#[trigger] prior@[i]).at <= cap by {
+                if i < prior@.len() - 1 { assert(prior@[i].at <= prior@[prior@.len() - 1].position); }
+            }
+            surviving(prior@, cap, prior@);
+        }
+        return Some(prior);
+    }
+    if last.position < cap { return None; }
+    let project = {
+        #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == span(*mark)))]
+        |mark: &RestoreMark| -> UndoneSpan { mark.span() }
+    };
+    let keep = UndoneSpan::retained_prefix(
+        &prior, cap, project,
+        #[cfg(verus_keep_ghost)] verus_exec_expr! { Ghost(history(prior@)) },
+    )?;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        let full = prior@.push(last);
+        assert(full.take(keep as int) =~= prior@.take(keep as int));
+        assert forall|i: int| 0 <= i < keep implies (#[trigger] full[i]).at <= cap by {
+            assert(full[i] == prior@[i] && history(prior@)[i] == span(prior@[i]));
+        }
+        assert forall|i: int| keep <= i < full.len() implies cap <= (#[trigger] full[i]).position by {
+            if i < prior@.len() {
+                assert(full[i] == prior@[i] && history(prior@)[i] == span(prior@[i]));
+            }
+        }
+        surviving(full, cap, prior@.take(keep as int));
+    }
+    prior.truncate(keep);
+    Some(prior)
 }

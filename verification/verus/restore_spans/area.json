@@ -46,8 +46,13 @@
     "proof::marks::pack": "rust/crates/log/src/scoped_head/marks.rs",
     "proof::marks::unpack": "rust/crates/log/src/scoped_head/marks.rs",
     "proof::marks::recover_history": "rust/crates/log/src/scoped_head/marks.rs",
+    "proof::storage::projected": "verification/verus/restore_spans/storage.rs",
+    "proof::storage::preserved": "verification/verus/restore_spans/storage.rs",
+    "proof::storage::published_lookup": "verification/verus/restore_spans/storage.rs",
     "proof::storage::body_lookup": "verification/verus/restore_spans/storage.rs",
     "proof::storage::scope_lookup": "verification/verus/restore_spans/storage.rs",
+    "proof::marks::prune": "rust/crates/log/src/scoped_head/marks.rs",
+    "proof::marks::surviving": "rust/crates/log/src/scoped_head/marks.rs",
     "proof::marks::boundary": "rust/crates/log/src/scoped_head/marks.rs",
     "proof::marks::extend": "rust/crates/log/src/scoped_head/marks.rs",
     "proof::marks::append_image": "rust/crates/log/src/scoped_head/marks.rs",
@@ -86,6 +91,7 @@
     "proof::nested_intervals": "verification/verus/restore_spans/proof.rs",
     "proof::interval::UndoneSpan::contains": "rust/crates/history/src/basis/interval.rs",
     "proof::interval::UndoneSpan::advance": "rust/crates/history/src/basis/interval.rs",
+    "proof::interval::UndoneSpan::retained_prefix": "rust/crates/history/src/basis/interval.rs",
     "proof::interval::UndoneSpan::newest": "rust/crates/history/src/basis/interval.rs",
     "proof::interval::RestoreMark::span": "rust/crates/history/src/basis/interval.rs",
     "proof::interval::RestoreMark::cap_time_micros": "rust/crates/history/src/basis/interval.rs",
@@ -795,19 +801,104 @@
         }
       ]
     },
-    "crossing": {
-      "defect": "A cap inside a discarded restore interval passes the scan.",
+    "marker_at_cut": {
+      "defect": "Discard an interval whose marker is exactly the new cap.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/history/restore/chain.rs",
-          "find": "if older.cap < next.cap.0 { return false; }",
-          "replace": "if older.cap < next.cap.0 { return true; }"
+          "file": "rust/crates/history/src/basis/interval.rs",
+          "find": "if older.marker <= cap { break; }",
+          "replace": "if older.marker < cap { break; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/history/restore/chain.rs",
-          "function": "extend",
+          "file": "rust/crates/history/src/basis/interval.rs",
+          "function": "retained_prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "prune_equal": {
+      "defect": "Refuse a new restore at the signed tip\u2019s own cap.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/marks.rs",
+          "find": "if last.position < cap { return None; }",
+          "replace": "if last.position <= cap { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/marks.rs",
+          "function": "prune",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "prune_truncate": {
+      "defect": "Erase surviving intervals before packing a nested restore.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/marks.rs",
+          "find": "prior.truncate(keep);",
+          "replace": "prior.truncate(0);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/marks.rs",
+          "function": "prune",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "prune_predecessor": {
+      "defect": "Forget the authenticated predecessor on a compacted publication.",
+      "mutate": [
+        {
+          "file": "verification/verus/restore_spans/storage.rs",
+          "find": "predecessor, seal, &kept, last.at, next, suffix, p,",
+          "replace": "predecessor, seal, &kept, 0, next, suffix, p,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restore_spans/storage.rs",
+          "function": "published_lookup",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "prune_query": {
+      "defect": "Look up the new cap instead of the requested version after reopening.",
+      "mutate": [
+        {
+          "file": "verification/verus/restore_spans/storage.rs",
+          "find": "predecessor, seal, &kept, last.at, next, suffix, p,",
+          "replace": "predecessor, seal, &kept, last.at, next, suffix, next.position,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restore_spans/storage.rs",
+          "function": "published_lookup",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "crossing": {
+      "defect": "A cap inside a discarded restore interval passes the scan.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/basis/interval.rs",
+          "find": "if older.cap < cap { return None; }",
+          "replace": "if older.cap < cap { return Some(keep); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/basis/interval.rs",
+          "function": "retained_prefix",
           "category": "postcondition not satisfied"
         }
       ]
@@ -816,15 +907,15 @@
       "defect": "A nested restore may no longer share its cap with an older one.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/history/restore/chain.rs",
-          "find": "if older.cap < next.cap.0 { return false; }",
-          "replace": "if older.cap <= next.cap.0 { return false; }"
+          "file": "rust/crates/history/src/basis/interval.rs",
+          "find": "if older.cap < cap { return None; }",
+          "replace": "if older.cap <= cap { return None; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/history/restore/chain.rs",
-          "function": "extend",
+          "file": "rust/crates/history/src/basis/interval.rs",
+          "function": "retained_prefix",
           "category": "postcondition not satisfied"
         }
       ]

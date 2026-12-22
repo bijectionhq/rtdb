@@ -103,6 +103,7 @@
     "proof::event::Operation::document": "rust/crates/format/src/event/operation.rs",
     "proof::interval::UndoneSpan::contains": "rust/crates/history/src/basis/interval.rs",
     "proof::interval::UndoneSpan::advance": "rust/crates/history/src/basis/interval.rs",
+    "proof::interval::UndoneSpan::retained_prefix": "rust/crates/history/src/basis/interval.rs",
     "proof::interval::UndoneSpan::newest": "rust/crates/history/src/basis/interval.rs",
     "proof::interval::RestoreMark::span": "rust/crates/history/src/basis/interval.rs",
     "proof::interval::RestoreMark::cap_time_micros": "rust/crates/history/src/basis/interval.rs",

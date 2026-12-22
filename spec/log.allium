@@ -394,6 +394,10 @@
 -- Every compact restore marker follows its cap. Ascending words store the cap and marker without an instant.
 -- Descending words store the marker and cap followed by a signed instant at a positive cap.
 -- Equal endpoints and an explicit lower timestamp endpoint have no representation.
+-- Checkpoint admission and publication retain the same prefix at a new cap.
+-- An older marker at the cap survives. A cap equal to the old interval start subsumes it.
+-- A cap strictly inside an older interval cannot be restored.
+-- After reopening, every lookup returns the same marker and cap time as a full append.
 -- Every compact restore ends at or below the next cap. A signed predecessor at or below the last cap must be present.
 -- The compact payload has exactly its declared number of markers. No trailing or missing bytes are valid.
 -- The private wrapper's 73-byte header holds a 20-byte private tag, a phase, a 16-byte revision, a 32-byte retry and a four-byte base length.
