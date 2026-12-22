@@ -5,7 +5,8 @@
 
 use crate::interval::{RestoreLink, RestoreMark, covers, wins};
 use crate::{evidence, marks, revision};
-use marks::{answers, canonical, history, span};
+use marks::{answers, history, span};
+use crate::marker_bytes::{self, canonical};
 use crate::timestamp::Timestamp;
 use vstd::prelude::*;
 use vstd::set_lib::{lemma_int_range, lemma_len_subset, lemma_map_size, set_int_range};
@@ -280,9 +281,9 @@ fn omitted_interval() {
         assert(written);
         assert(bytes@ =~= marks::image(long@));
         reveal_with_fuel(marks::image, 3);
-        marks::recover(a, seq![]);
-        marks::recover(b, seq![]);
-        assert(bytes@ =~= marks::frame(a) + marks::frame(b));
+        marker_bytes::recover(a, seq![]);
+        marker_bytes::recover(b, seq![]);
+        assert(bytes@ =~= marker_bytes::frame(a) + marker_bytes::frame(b));
         assert(bytes@.take(16) =~= marks::image(short@));
         assert(marks::represents(long@, bytes@, 2, 11, 8));
         assert(marks::represents(short@, bytes@.take(16), 1, 11, 8));

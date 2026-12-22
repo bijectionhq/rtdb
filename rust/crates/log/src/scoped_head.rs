@@ -2119,28 +2119,6 @@ mod tests {
     }
 
     #[test]
-    fn compact_restore_times_follow_only_descending_endpoint_words() {
-        use rtdb_value::timestamp::Timestamp;
-        let first = RestoreMark { position: 0, at: 4, cap: Timestamp(i64::MIN) };
-        let second = RestoreMark { position: 5, at: 8, cap: Timestamp(-3) };
-        let mut bytes = Vec::new();
-        assert!(marks::append(&mut bytes, first));
-        assert!(marks::append(&mut bytes, second));
-        assert_eq!(bytes.len(), 40);
-        let (a, rest) = marks::split(&bytes).unwrap();
-        assert_eq!((a, rest.len()), (first, 24));
-        assert_eq!(&rest[..8], &8u64.to_be_bytes());
-        assert_eq!(marks::split(rest), Some((second, &[][..])));
-        for n in 0..24 { assert_eq!(marks::split(&rest[..n]), None); }
-        bytes[32..].copy_from_slice(&i64::MIN.to_be_bytes());
-        assert_eq!(marks::split(&bytes[16..]), None);
-        bytes[32..].copy_from_slice(&0i64.to_be_bytes());
-        bytes[24..32].copy_from_slice(&0u64.to_be_bytes());
-        assert_eq!(marks::split(&bytes[16..]), None);
-        assert_eq!(marks::split(&[0; 16]), None);
-    }
-
-    #[test]
     fn counted_restore_history_rejects_a_gap_or_trailing_mark() {
         use rtdb_value::timestamp::Timestamp;
         let a = RestoreMark { position: 0, at: 4, cap: Timestamp(i64::MIN) };

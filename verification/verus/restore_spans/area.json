@@ -87,9 +87,9 @@
     "proof::storage::capacity_gap": "verification/verus/restore_spans/storage.rs",
     "proof::storage::minimum_width": "verification/verus/restore_spans/storage.rs",
     "proof::compact_field": "verification/verus/restore_spans/proof.rs",
-    "proof::marks::recover": "rust/crates/log/src/scoped_head/marks.rs",
-    "proof::marks::append": "rust/crates/log/src/scoped_head/marks.rs",
-    "proof::marks::split": "rust/crates/log/src/scoped_head/marks.rs",
+    "proof::marker_bytes::recover": "rust/crates/history/src/basis/marker_bytes.rs",
+    "proof::marker_bytes::append": "rust/crates/history/src/basis/marker_bytes.rs",
+    "proof::marker_bytes::split": "rust/crates/history/src/basis/marker_bytes.rs",
     "proof::head_word::encode": "rust/crates/value/src/big_endian.rs",
     "proof::head_word::split": "rust/crates/value/src/big_endian.rs",
     "proof::head_word::value_bytes": "rust/crates/value/src/big_endian.rs",
@@ -766,14 +766,14 @@
       "defect": "Treat equal endpoints as the untimed form.",
       "mutate": [
         {
-          "file": "rust/crates/log/src/scoped_head/marks.rs",
+          "file": "rust/crates/history/src/basis/marker_bytes.rs",
           "find": "    if a < b {\n        let mark",
           "replace": "    if a <= b {\n        let mark"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/log/src/scoped_head/marks.rs",
+          "file": "rust/crates/history/src/basis/marker_bytes.rs",
           "function": "split",
           "category": "postcondition not satisfied"
         }
@@ -783,14 +783,14 @@
       "defect": "Admit a data time at version zero.",
       "mutate": [
         {
-          "file": "rust/crates/log/src/scoped_head/marks.rs",
+          "file": "rust/crates/history/src/basis/marker_bytes.rs",
           "find": "if a == b || b == 0 { return None; }",
           "replace": "if a == b { return None; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/log/src/scoped_head/marks.rs",
+          "file": "rust/crates/history/src/basis/marker_bytes.rs",
           "function": "split",
           "category": "postcondition not satisfied"
         }
@@ -800,14 +800,14 @@
       "defect": "Alias an explicit lower timestamp endpoint to an untimed mark.",
       "mutate": [
         {
-          "file": "rust/crates/log/src/scoped_head/marks.rs",
+          "file": "rust/crates/history/src/basis/marker_bytes.rs",
           "find": "if time as i64 == i64::MIN { return None; }",
           "replace": "if false { return None; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/log/src/scoped_head/marks.rs",
+          "file": "rust/crates/history/src/basis/marker_bytes.rs",
           "function": "split",
           "category": "assertion failed"
         }
@@ -817,14 +817,14 @@
       "defect": "Keep a timestamp after ascending endpoints, which mark the end of an untimed record.",
       "mutate": [
         {
-          "file": "rust/crates/log/src/scoped_head/marks.rs",
+          "file": "rust/crates/history/src/basis/marker_bytes.rs",
           "find": "bytes.extend_from_slice(&word::encode(mark.at));\n        bytes.extend_from_slice(&word::encode(mark.position));",
           "replace": "bytes.extend_from_slice(&word::encode(mark.position));\n        bytes.extend_from_slice(&word::encode(mark.at));"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/log/src/scoped_head/marks.rs",
+          "file": "rust/crates/history/src/basis/marker_bytes.rs",
           "function": "append",
           "category": "assertion failed"
         }
@@ -834,14 +834,14 @@
       "defect": "Consume the next marker along with this one.",
       "mutate": [
         {
-          "file": "rust/crates/log/src/scoped_head/marks.rs",
+          "file": "rust/crates/history/src/basis/marker_bytes.rs",
           "find": "return Some((mark, tail));",
           "replace": "return Some((mark, &tail[..0]));"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/log/src/scoped_head/marks.rs",
+          "file": "rust/crates/history/src/basis/marker_bytes.rs",
           "function": "split",
           "category": "postcondition not satisfied"
         }

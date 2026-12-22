@@ -16,6 +16,7 @@ pub enum BasisSelector {
 }
 
 pub(crate) mod interval;
+pub mod marker_bytes;
 pub(crate) mod reverse;
 pub use interval::{RestoreLink, UndoneSpan};
 pub use reverse::{RestoreBoundary, RestoreStep};

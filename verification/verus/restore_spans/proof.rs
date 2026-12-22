@@ -21,6 +21,10 @@ pub mod lineage {
 
 #[path = "../../../rust/crates/value/src/big_endian.rs"]
 mod head_word;
+pub(crate) use head_word as big_endian;
+
+#[path = "../../../rust/crates/history/src/basis/marker_bytes.rs"]
+mod marker_bytes;
 
 #[path = "../../../rust/crates/log/src/scoped_head/revision.rs"]
 mod revision;
@@ -33,6 +37,7 @@ mod marks;
 
 pub mod basis {
     pub use super::interval::{RestoreLink, UndoneSpan};
+    pub(crate) use super::marker_bytes;
 }
 
 #[path = "../../../rust/crates/fold-persisted/src/history/restore/chain.rs"]
@@ -60,15 +65,15 @@ fn compact_field(mark: RestoreMark, suffix: &[u8]) -> (out: Option<(RestoreMark,
             && count == if mark.cap.0 == i64::MIN { 16int } else { 24int },
 {
     let mut bytes = Vec::new();
-    if !marks::append(&mut bytes, mark) { return None; }
-    assert(bytes@ =~= marks::frame(mark));
+    if !marker_bytes::append(&mut bytes, mark) { return None; }
+    assert(bytes@ =~= marker_bytes::frame(mark));
     let count = bytes.len();
     bytes.extend_from_slice(suffix);
     proof {
-        assert(bytes@ =~= marks::frame(mark) + suffix@);
-        marks::recover(mark, suffix@);
+        assert(bytes@ =~= marker_bytes::frame(mark) + suffix@);
+        marker_bytes::recover(mark, suffix@);
     }
-    let (read, rest) = marks::split(&bytes)?;
+    let (read, rest) = marker_bytes::split(&bytes)?;
     assert(rest@ == suffix@);
     Some((read, count))
 }

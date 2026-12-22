@@ -959,6 +959,7 @@ rust/crates/typed/src/judge/judge_step.rs	receipt_visibility	verus	keep	r-w1-cor
 rust/crates/log/src/scoped_head/evidence.rs	restore_spans	verus	keep	r-w1-core	Restore boundary and exact lookup after installing a scope revision [N-T, A9]	design	active
 rust/crates/log/src/scoped_head/revision.rs	restore_spans	verus	keep	r-w1-core	Restore boundary and exact lookup after installing a scope revision [N-T, A9]	design	active
 rust/crates/log/src/sealed_frame.rs	restore_spans	verus	keep	r-w1-core	Restore boundary and exact lookup after installing a scope revision [N-T, A9]	design	active
+rust/crates/history/src/basis/marker_bytes.rs	restore_spans	verus	keep	r-w1-core	Ordered restore marker bytes preserve the exact cap, marker and optional cap instant [N-T, A9]	design	active
 rust/crates/log/src/scoped_head/marks.rs	restore_spans	verus	keep	r-w1-core	Ordered restore marker bytes preserve the exact cap, marker and optional cap instant [N-T, A9]	design	active
 rust/crates/value/src/big_endian.rs	restore_spans	verus	keep	r-w1-core	Ordered restore marker bytes preserve the exact cap, marker and optional cap instant [N-T, A9]	design	active
 rust/crates/history/src/basis/reverse.rs	restore_spans	verus	keep	r-w1-core	A reverse restore continuation keeps exactly the unresolved newer caps [N-T, A9]	design	active
