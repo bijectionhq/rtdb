@@ -164,12 +164,7 @@ pub enum Role {
     Writer(WriterEpoch),
 }
 
-/// The Writer epoch this database appends under: the epoch its own seal of the head installed.
-/// The keepers fence it; nothing here can renew it.
-#[derive(Clone, Copy)]
-pub struct AppendAuthority {
-    epoch: WriterEpoch,
-}
+pub use rtdb_log::AppendAuthority;
 
 #[derive(Clone, Copy)]
 struct LogBudget {

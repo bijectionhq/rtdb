@@ -34,13 +34,13 @@
 
 use std::sync::Arc;
 
-use logkeeper_contract::{Checkpoint, Head, Lsn, Predecessor, RootBasis, SegmentGenesis, Versioned, root_digest};
+use logkeeper_contract::{Checkpoint, Head, Lsn, Predecessor, RootBasis, SegmentGenesis, root_digest};
 use rtdb_fold_persisted::{
     catalog::roots,
     durable_roots::{ColdRoot, RootRef, publication::put_root, retained::RegisteredRetainedRoot},
 };
 use rtdb_keys::family_head::recovery::image::AppliedClosure;
-use rtdb_log::{DatabaseLog, segment_continuity::SegmentContinuation};
+use rtdb_log::{DatabaseLog, scoped_head::HeadObservation, segment_continuity::SegmentContinuation};
 use rtdb_reclaim_ledger::collection::CollectionRecords;
 use rtdb_fold_core::erasure::LedgerMark;
 use rtdb_unit_store::publication::{UploadTag, WriterEpoch};
@@ -55,16 +55,17 @@ use crate::pipeline::{AppendAuthority, erasure::HotTenure, flush::DROP_ATTEMPTS}
 
 impl WriterCore {
     /// Derives, publishes and returns the writerless boundary checkpoint at the end `E` of the sealed segment the `Hot`
-    /// `head` continues, under `epoch`, the writer epoch `head` was observed at. This database must be a
-    /// reader opened at `head`'s recorded cut ([`crate::DatabaseOpener::writerless_boundary`]). Refuses [`crate::errors::LOSS_BOUNDARY_AMBIGUOUS`] when
-    /// `head` is not awake on a segment continuing a sealed one, the reader did not reach exactly `E`, or the carried
+    /// `observed` head continues, under the writer epoch it was observed at. This database must be a
+    /// reader opened at that head's recorded cut ([`crate::DatabaseOpener::writerless_boundary`]). Refuses [`crate::errors::LOSS_BOUNDARY_AMBIGUOUS`] when
+    /// the head is not awake on a segment continuing a sealed one, the reader did not reach exactly `E`, or the carried
     /// fence does not certify the root at `E`; [`crate::errors::LOSS_BOUNDARY_PENDING`] when the sealed segment's
-    /// records through `E` cannot be read now, or the head left `head`'s segment before an erase below `E` was marked;
+    /// records through `E` cannot be read now, or the head left that segment before an erase below `E` was marked;
     /// and [`crate::errors::ROOT_OVERTAKEN`] when erases kept landing while the root was derived. An owed erase whose
     /// entry, family fence or mark cannot be written refuses with that store's own code, and the next attempt resumes
     /// it. Return only the register winner, even after a competing recovery. If reading the winner fails
     /// after publication, a retry resumes from the register.
-    pub(crate) async fn writerless_boundary(&mut self, log: &DatabaseLog, head: &Versioned<Head>, epoch: u64) -> Result<Checkpoint> {
+    pub(crate) async fn writerless_boundary(&mut self, log: &DatabaseLog, observed: &HeadObservation) -> Result<Checkpoint> {
+        let (head, epoch) = (&observed.head, observed.authority());
         let Head::Hot { genesis: hot, .. } = &head.value else {
             return Err(ambiguous("The database is not awake: a seal already fixed its durable point"));
         };
@@ -106,7 +107,7 @@ impl WriterCore {
                 Anomaly::from_code(crate::errors::LOSS_BOUNDARY_PENDING, "The lineage chain's erase ledgers have not been read")
             })?;
             self.require_boundary_masked(&masked_under)?;
-            let root = self.boundary_root(log, end, epoch, last_masking).await?;
+            let root = self.boundary_root(log, end, epoch.epoch.0, last_masking).await?;
             let digest = root_digest(&ColdRoot::Root(root.clone()).encode()?);
             let checkpoint = Checkpoint::boundary(hot, &sealed, digest, last_masking, log.verifier.as_ref())
                 .map_err(|refused| ambiguous(format!("The carried fence does not certify the boundary root: {refused}")))?;
@@ -117,7 +118,7 @@ impl WriterCore {
             self.options.reclaim.admit_pending(database, registered.0, registered.1).await?;
 
             if !self.erasure_work().masking_current(&masked_under).await? { continue; }
-            put_root(store.as_ref(), database, epoch, &root, checkpoint.clone()).await?;
+            put_root(store.as_ref(), database, epoch.epoch.0, &root, checkpoint.clone()).await?;
             self.cover_boundary().await?;
             records.cover_boundary(database, epoch, registered, &checkpoint).await?
                 .ok_or_else(|| ambiguous("The staged boundary was retired or overtaken before promotion"))?;
@@ -158,9 +159,8 @@ impl WriterCore {
     /// committed is in no sealed record and folds no notice, so nothing is published for it. The hold instance a
     /// writer below the observed tenure left is settled first, as that tenure's own writer would: the seal at the end
     /// fixed whether its erase committed.
-    async fn settle_sealed_erasure(&mut self, log: &DatabaseLog, head: &Head, epoch: u64) -> Result<()> {
+    async fn settle_sealed_erasure(&mut self, log: &DatabaseLog, head: &Head, epoch: AppendAuthority) -> Result<()> {
         let segment = head.segment().ok_or_else(|| ambiguous("The database is not awake on a segment"))?.id;
-        let epoch = AppendAuthority { epoch: rtdb_value::coord::WriterEpoch(epoch) };
         self.settle_fenced_family_hold(epoch).await?;
         self.erasure_work().finish_sealed_erasure(&HotTenure { log, segment, epoch }).await
     }

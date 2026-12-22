@@ -220,6 +220,9 @@ Every root-register edit goes through one passive command, `CollectionRecords::e
 An equal register written by another edit therefore never shares stored bytes or a content-derived tag, so a delayed send scheduled against an earlier revision (for example a first-split release against a hold that was released and taken again) is refused.
 A lost reply is settled by one read-back of the same key through Logkeeper's `settle_tagged_mutation`: the edit's own stored bytes return its answer, another write or absence recomputes the edit, and a still-standing predecessor surfaces `OUTCOME_UNKNOWN`.
 The command never credits an edit from an equal decoded register.
+A caller names its writer epoch with `rtdb_log::AppendAuthority`, which other crates obtain only from an observed head or from the head a seal replaces.
+A fenced writer still holds the lower epoch it installed, so the register compares the epoch on every pass.
+`WriterRoots` carries the history, newest root, proposed upload and required positions of one opened writer, so an edit cannot combine two openings.
 Collection and disposal refuse `rtdb.erasure/owner-reference` when a stored entry remains in the retired owner-reference directory.
 Collection checks the observed head against its log and takes the target database from that same log.
 An ordinary retirement can be recorded before the writer registers a pending root and before it appends the publication.
@@ -260,7 +263,7 @@ A pending upload keeps its claim until a covered catalog or independent admitted
 A physical certification can prove a generation range without proving publication.
 
 `RootHistory::projection` seeks in a vector ordered by physical cut.
-The certified checkpoint keeps the last publication and the newest visible winner plus the bases computed by `FlushRead::required_roots` from both floors and the surviving predecessor ends.
+The certified checkpoint keeps the last publication and the newest visible winner plus the bases computed by `WriterRoots::opened` from both floors and the surviving predecessor ends.
 A sparse selection seeks each required earlier position, excluding controls beyond the frozen cut.
 Dense requests use the full filter.
 For H winners, P publications, K requested cuts and S skipped later controls, sparse selection takes O(log(P+1) + (K+1) log(H+1) + S) work.

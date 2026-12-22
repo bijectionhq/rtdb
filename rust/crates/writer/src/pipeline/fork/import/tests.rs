@@ -902,7 +902,7 @@ async fn a_boundary_recovery_hands_an_unresolved_imported_erase_to_the_loss_succ
         drop(writer);
 
         let observed = log.observe_head().await.unwrap();
-        let recovered = cell.storage.writerless_boundary(log.clone(), observed.head.clone(), observed.writer_epoch).await.unwrap();
+        let recovered = cell.storage.writerless_boundary(log.clone(), &observed).await.unwrap();
         let object = rtdb_fold_persisted::durable_roots::newest_object(cell.store.as_ref(), REPLACEMENT).await.unwrap().unwrap();
         let ColdRoot::Root(root) = object.decode().unwrap() else { panic!("a root of the replacement's own") };
         assert_eq!((object.through, &root.owed), (recovered.through, &imported.owed));

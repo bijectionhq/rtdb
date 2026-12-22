@@ -1,0 +1,62 @@
+//! What one opened writer proposes to the root register.
+
+use std::collections::BTreeSet;
+
+use rtdb_log::seat::Stand;
+use rtdb_value::error::{Anomaly, Result};
+
+use super::RegisteredRoot;
+use crate::root_history::{RootCheckpoint, RootHistory};
+
+/// The roots one opened writer accounts for: the publications its applied prefix replayed, the newest root it opened
+/// from or published, and the positions its floors and live segments still need.
+///
+/// All of them are read at once from that writer's state and stand, so a register edit and a root's checkpoint cannot
+/// combine the inputs of two openings. Rival openings differ here, and the register orders them by epoch.
+pub struct WriterRoots<'a> {
+    pub(super) history: &'a RootHistory,
+    pub(super) newest: Option<RegisteredRoot>,
+    pub(super) staging: Option<RegisteredRoot>,
+    pub(super) required: BTreeSet<u64>,
+    head: u64,
+}
+
+impl<'a> WriterRoots<'a> {
+    /// `head` ends the applied prefix that `history` and `newest` come from, and `log_floor` is its retained start.
+    pub fn opened(
+        history: &'a RootHistory, newest: Option<RegisteredRoot>, head: u64, log_floor: u64, stand: Option<&Stand>,
+    ) -> Self {
+        let mut required = BTreeSet::from([log_floor.saturating_sub(1)]);
+        if let Some(stand) = stand {
+            required.insert(stand.floor().0.saturating_sub(1));
+            required.extend(stand.tail.iter().skip(1).chain(std::iter::once(&stand.segment))
+                .map(|segment| segment.genesis.predecessor_end().0));
+        }
+        Self { history, newest, staging: None, required, head }
+    }
+
+    /// Adds the root this writer is about to upload, which cannot lie past the prefix it was cut from.
+    pub fn staging(self, root: RegisteredRoot) -> Result<Self> {
+        if root.0 > self.head {
+            return Err(Anomaly::from_code(crate::errors::ROOT_REGISTRY,
+                format!("A root at {} lies past the applied prefix, which ends at {}", root.0, self.head)));
+        }
+        Ok(Self { staging: Some(root), ..self })
+    }
+
+    pub fn checkpoint(&self, through: u64) -> RootCheckpoint {
+        self.history.checkpoint(through, &self.required)
+    }
+
+    /// Whether `winner`, the register's answer, contradicts the root this opening saw covered.
+    pub fn overtaken_by(&self, winner: Option<RegisteredRoot>) -> bool {
+        self.newest.is_some_and(|root| self.history.covers(root) && winner != Some(root))
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn fixture(
+        history: &'a RootHistory, newest: Option<RegisteredRoot>, staging: Option<RegisteredRoot>, required: &BTreeSet<u64>,
+    ) -> Self {
+        Self { history, newest, staging, required: required.clone(), head: u64::MAX }
+    }
+}

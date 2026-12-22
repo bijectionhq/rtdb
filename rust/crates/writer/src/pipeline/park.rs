@@ -211,9 +211,8 @@ impl SeatLifecycle<'_> {
         &mut self, parked: ColdParked, prepared: Option<ParkControl>,
     ) -> Result<Versioned<Head>> {
         let seat = self.database.db_log.seat().cloned().ok_or_else(no_writer)?;
-        self.database.seat.phase.opened().ok_or_else(no_writer)?;
+        let own = self.database.seat.phase.opened().ok_or_else(no_writer)?.authority;
         let version = super::seat::seat_version(&seat).await?;
-        let writer_epoch = AppendAuthority { epoch: rtdb_value::coord::WriterEpoch(version.0) };
         let next = parked.root.park(parked.chain)?;
         let sealed = match prepared {
             Some(ParkControl::Suspension { expected, standing }) => {
@@ -230,8 +229,7 @@ impl SeatLifecycle<'_> {
                 // The seal expects the head's current version, which an annex change (a raised restorable floor) or a
                 // roll in place moves past the seat's own. The parked root and its certification are this writer's, so
                 // they go under the epoch it installed, as every record it certified did.
-                debug_assert!(writer_epoch.epoch.0 >= seat.epoch.0, "head versions only grow");
-                let own = AppendAuthority { epoch: seat.epoch };
+                debug_assert!(version.0 >= own.epoch.0, "head versions only grow");
                 let image = ColdImage::of_cold_head(&head.value)
                     .ok_or_else(|| Anomaly::from_code(crate::errors::PARK_HEAD, "A park's seal installed no Cold head"))?;
                 put_cold(self.database.store.as_ref(), self.database.options.database, own.epoch.0, &image).await?;

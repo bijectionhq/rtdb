@@ -5,7 +5,7 @@
         "rust/crates/reclaim-ledger/src/collection.rs"
       ],
       "require": {
-        "home keeps its scan root in the collection union across a new root in the same epoch only (R87 §8(b))": "(?s)self\\.covered\\.iter\\(\\)\\.map\\(\\|record\\|\\s+&record\\.root\\)\\.chain\\(&self\\.pending\\)\\.chain\\(&self\\.first_split_scan\\).*?let\\s+\\(next,\\s+answer\\)\\s+=\\s+current\\.for_writer\\(epoch,\\s+history,\\s+newest,\\s+staging,\\s+required\\);.*?\\*current\\s+=\\s+RootRegister::successor\\(current,\\s+epoch,\\s+covered\\.clone\\(\\),\\s+pending\\.clone\\(\\)\\);.*?self\\.edit_roots\\(database,\\s+epoch,\\s+\\|current\\|\\s+\\{\\s+if\\s+!current\\.edit_scan\\(epoch,\\s+expected,\\s+next\\)\\s+\\{"
+        "home keeps its scan root in the collection union across a new root in the same epoch only (R87 §8(b))": "(?s)self\\.covered\\.iter\\(\\)\\.map\\(\\|record\\|\\s+&record\\.root\\)\\.chain\\(&self\\.pending\\)\\.chain\\(&self\\.first_split_scan\\).*?let\\s+\\(next,\\s+answer\\)\\s+=\\s+current\\.for_writer\\(epoch,\\s+roots\\.history,\\s+roots\\.newest,\\s+roots\\.staging,\\s+&roots\\.required\\);.*?\\*current\\s+=\\s+RootRegister::successor\\(current,\\s+epoch,\\s+covered\\.clone\\(\\),\\s+pending\\.clone\\(\\)\\);.*?self\\.edit_roots\\(database,\\s+epoch,\\s+\\|current\\|\\s+\\{\\s+if\\s+!current\\.edit_scan\\(epoch,\\s+expected,\\s+next\\)\\s+\\{"
       }
     },
     {

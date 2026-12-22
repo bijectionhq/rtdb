@@ -1337,15 +1337,17 @@ pub async fn newest_root(store: &UnitStore, db: Uuid) -> Result<Option<RootRef>>
     })
 }
 
-/// Registers, under `epoch`, the root a wake of `db` continued from `parked`, the checkpoint its hot segment's genesis
+/// Registers, under `authority`, the root a wake of `db` continued from `parked`, the checkpoint its hot segment's genesis
 /// names. The parked head published that root, and a park or a wake that stopped before its register write left it
 /// pending. A checkpoint whose root object names no root of `db`'s own is malformed, and a cut whose registered winner is
 /// another root is refused.
-pub async fn register_woken_root(store: &UnitStore, db: Uuid, epoch: u64, parked: &Checkpoint) -> Result<()> {
+pub async fn register_woken_root(
+    store: &UnitStore, db: Uuid, authority: rtdb_log::AppendAuthority, parked: &Checkpoint,
+) -> Result<()> {
     let image = object_at(store, db, parked.through, RootNamed::Checkpoint(&parked.reference())).await?;
     let registered = image.parked_publication(db)?;
     rtdb_reclaim_ledger::collection::CollectionRecords::new(store)
-        .wake_checkpoint(db, epoch, registered, parked)
+        .wake_checkpoint(db, authority, registered, parked)
         .await?.filter(|winner| *winner == registered).ok_or_else(retained::unregistered)?;
     Ok(())
 }
@@ -1711,6 +1713,9 @@ async fn record_birth(store: &UnitStore, database: Uuid, root: &ColdRoot) -> Res
 #[cfg(test)]
 pub(crate) mod tests {
     use std::sync::Arc;
+
+    use rtdb_log::AppendAuthority;
+    use rtdb_reclaim_ledger::collection::WriterRoots;
 
     use super::*;
 
@@ -2168,7 +2173,7 @@ pub(crate) mod tests {
             let root = root_at(7, 3);
             let checkpoint = certified(writer.as_ref(), &root);
             let registered = (7, root.root_publish.root);
-            assert_eq!(records.stage_boundary(db, 1, registered).await.unwrap(), Some(registered));
+            assert_eq!(records.stage_boundary(db, AppendAuthority::fixture(1), registered).await.unwrap(), Some(registered));
             let staged = records.read_root_register(db).await.unwrap().unwrap();
             assert_eq!(staged.pending(), &[registered]);
             assert!(staged.publication(registered).is_none());
@@ -2183,16 +2188,16 @@ pub(crate) mod tests {
                     other
                 },
             ] {
-                assert_eq!(records.cover_boundary(db, 1, registered, &bad).await.unwrap_err().code, ROOT_REGISTRY);
-                assert_eq!(records.wake_checkpoint(db, 2, registered, &bad).await.unwrap_err().code, ROOT_REGISTRY);
-                assert_eq!(records.park_checkpoint(db, 2, registered, &bad).await.unwrap_err().code, ROOT_REGISTRY);
+                assert_eq!(records.cover_boundary(db, AppendAuthority::fixture(1), registered, &bad).await.unwrap_err().code, ROOT_REGISTRY);
+                assert_eq!(records.wake_checkpoint(db, AppendAuthority::fixture(2), registered, &bad).await.unwrap_err().code, ROOT_REGISTRY);
+                assert_eq!(records.park_checkpoint(db, AppendAuthority::fixture(2), registered, &bad).await.unwrap_err().code, ROOT_REGISTRY);
                 assert_eq!(records.read_root_register(db).await.unwrap().unwrap(), staged);
                 assert_eq!(history.observe_seal(db, registered, &bad).unwrap_err().code, ROOT_REGISTRY);
                 assert_eq!(history, RootHistory::default());
             }
             publication::put_root(&store, db, 1, &root, checkpoint.clone()).await.unwrap();
             for _ in 0..2 {
-                assert_eq!(records.cover_boundary(db, 1, registered, &checkpoint).await.unwrap(), Some(registered));
+                assert_eq!(records.cover_boundary(db, AppendAuthority::fixture(1), registered, &checkpoint).await.unwrap(), Some(registered));
                 history.observe_seal(db, registered, &checkpoint).unwrap();
             }
             let landed = records.read_root_register(db).await.unwrap().unwrap();
@@ -2211,12 +2216,12 @@ pub(crate) mod tests {
             let records = CollectionRecords::new(&store);
             for digest in [3, 4] {
                 let root = root_at(7, digest);
-                records.stage_boundary(db, 1, (7, root.root_publish.root)).await.unwrap().unwrap();
+                records.stage_boundary(db, AppendAuthority::fixture(1), (7, root.root_publish.root)).await.unwrap().unwrap();
                 publication::put_root(&store, db, 1, &root, certified(writer.as_ref(), &root)).await.unwrap();
             }
             let winner = (7, [3; 32]);
             for digest in [3, 4] {
-                assert_eq!(records.cover_boundary(db, 1, (7, [digest; 32]), &certified(writer.as_ref(), &root_at(7, digest))).await.unwrap(), Some(winner));
+                assert_eq!(records.cover_boundary(db, AppendAuthority::fixture(1), (7, [digest; 32]), &certified(writer.as_ref(), &root_at(7, digest))).await.unwrap(), Some(winner));
             }
             let held = RegisteredRetainedRoot::require(&store, db, Lsn(7), [4; 32]).await.unwrap();
             let (image, _) = held.image(&store).await.unwrap();
@@ -2310,8 +2315,8 @@ pub(crate) mod tests {
             let checkpoint = certified(writer.as_ref(), &root);
             publication::put_root(&store, db, 1, &root, checkpoint.clone()).await.unwrap();
             let records = CollectionRecords::new(&store);
-            records.stage_boundary(db, 1, (7, [3; 32])).await.unwrap().unwrap();
-            records.cover_boundary(db, 1, (7, [3; 32]), &checkpoint).await.unwrap().unwrap();
+            records.stage_boundary(db, AppendAuthority::fixture(1), (7, [3; 32])).await.unwrap().unwrap();
+            records.cover_boundary(db, AppendAuthority::fixture(1), (7, [3; 32]), &checkpoint).await.unwrap().unwrap();
             let registered = RegisteredRetainedRoot::require(&store, db, Lsn(7), [3; 32]).await.unwrap();
             let selected = registered.at_checkpoint(&checkpoint).unwrap();
             let mut twin = root.clone();
@@ -2414,7 +2419,7 @@ pub(crate) mod tests {
             let install = async |at: u64, digest: [u8; 32], pending: Option<(u64, [u8; 32])>| {
                 records.write_root_register(db, 1, [], pending).await.unwrap();
                 let checkpoint = certified(writer.as_ref(), &root_at(at, digest[0]));
-                assert_eq!(records.wake_checkpoint(db, 1, (at, digest), &checkpoint).await.unwrap(), Some((at, digest)));
+                assert_eq!(records.wake_checkpoint(db, AppendAuthority::fixture(1), (at, digest), &checkpoint).await.unwrap(), Some((at, digest)));
             };
             assert_eq!(point_of(store, db).await, None, "three certified objects and no registered root: the birth is the point");
             for (published, overtaken) in [([8; 32], [9; 32]), ([9; 32], [8; 32])] {
@@ -2460,9 +2465,7 @@ pub(crate) mod tests {
             let mut history = rtdb_reclaim_ledger::root_history::RootHistory::default();
             history.publish(5, registered).unwrap();
             history.cover(6, 5, registered).unwrap();
-            CollectionRecords::new(&store).register_writer_roots(
-                db, 2, &history, Some(registered), None, &Default::default(),
-            ).await.unwrap();
+            CollectionRecords::new(&store).register_writer_roots(db, AppendAuthority::fixture(2), &WriterRoots::fixture(&history, Some(registered), None, &Default::default())).await.unwrap();
             let segment = writer.segment().id;
             assert_eq!(PublishedCheckpoint::of(&store, db, &exact.root_publish).await.unwrap().unwrap().checkpoint(), &checkpoint);
             let handover = PublishedCheckpoint::newest_in(&store, db, segment).await.unwrap().unwrap();
@@ -2486,7 +2489,7 @@ pub(crate) mod tests {
             root.root_publish.through = rtdb_value::coord::Lsn(6);
             let checkpoint = certified(writer.as_ref(), &root);
             publication::put_root(&store, db, 1, &root, checkpoint.clone()).await.unwrap();
-            assert!(register_woken_root(&store, db, 2, &checkpoint).await.is_err());
+            assert!(register_woken_root(&store, db, AppendAuthority::fixture(2), &checkpoint).await.is_err());
             assert!(rtdb_reclaim_ledger::collection::CollectionRecords::new(&store)
                 .read_root_register(db).await.unwrap().is_none());
         }
@@ -2507,12 +2510,12 @@ pub(crate) mod tests {
             CollectionRecords::new(store).write_root_register(db, 1, [], Some((7, [8; 32]))).await.unwrap();
             assert_eq!(point_of(store, db).await, None);
             for _ in 0..2 {
-                register_woken_root(store, db, 2, &checkpoint).await.unwrap();
+                register_woken_root(store, db, AppendAuthority::fixture(2), &checkpoint).await.unwrap();
                 assert_eq!(point_of(store, db).await, Some((7, [8; 32])));
             }
             let mut absent = checkpoint;
             absent.root = [1; 32];
-            assert!(register_woken_root(store, db, 2, &absent).await.is_err(), "a checkpoint whose root object is gone registers nothing");
+            assert!(register_woken_root(store, db, AppendAuthority::fixture(2), &absent).await.is_err(), "a checkpoint whose root object is gone registers nothing");
             assert_eq!(point_of(store, db).await, Some((7, [8; 32])));
         }
 
@@ -2528,7 +2531,7 @@ pub(crate) mod tests {
             let checkpoint = certified(writer.as_ref(), &parked);
             publication::put_root(store, db, 1, &parked, checkpoint.clone()).await.unwrap();
             CollectionRecords::new(store).write_root_register(db, 1, [(7, [9; 32])], None).await.unwrap();
-            let refused = register_woken_root(store, db, 2, &checkpoint).await.unwrap_err();
+            let refused = register_woken_root(store, db, AppendAuthority::fixture(2), &checkpoint).await.unwrap_err();
             assert_eq!(refused.code, crate::errors::BASIS_RETIRED);
             assert!(!CollectionRecords::new(store).read_root_register(db).await.unwrap().unwrap().selects_seal(&checkpoint));
         }
@@ -2564,7 +2567,7 @@ pub(crate) mod tests {
             let later = (7, [9; 32]);
             history.publish(5, first).unwrap();
             history.cover(6, 5, first).unwrap();
-            records.register_writer_roots(db, 1, &history, Some(first), Some(later), &Default::default()).await.unwrap();
+            records.register_writer_roots(db, AppendAuthority::fixture(1), &WriterRoots::fixture(&history, Some(first), Some(later), &Default::default())).await.unwrap();
 
             assert_eq!(newest_checkpoint(store.as_ref(), db).await.unwrap().map(|checkpoint| checkpoint.through), Some(Lsn(7)));
             assert_eq!(of(&published.root_publish).await.map(PublishedCheckpoint::into_checkpoint), Some(covering.clone()));
@@ -2576,7 +2579,7 @@ pub(crate) mod tests {
             assert_eq!(handover(logkeeper_contract::SegmentId(segment.0 ^ 1)).await, None, "another segment's root hands nothing over");
 
             let stale = of(&twin.root_publish).await.unwrap();
-            records.park_checkpoint(db, 2, first, &covering).await.unwrap();
+            records.park_checkpoint(db, AppendAuthority::fixture(2), first, &covering).await.unwrap();
             let register = records.read_root_register(db).await.unwrap().unwrap();
             assert_eq!(stale.published_reference(&register), None);
             assert_eq!(of(&twin.root_publish).await, None);
@@ -2585,7 +2588,7 @@ pub(crate) mod tests {
 
             history.publish(8, later).unwrap();
             history.cover(9, 8, later).unwrap();
-            records.register_writer_roots(db, 3, &history, Some(later), None, &Default::default()).await.unwrap();
+            records.register_writer_roots(db, AppendAuthority::fixture(3), &WriterRoots::fixture(&history, Some(later), None, &Default::default())).await.unwrap();
             assert_eq!(of(&overtaken.root_publish).await.map(|published| published.checkpoint().through), Some(Lsn(7)));
             assert_eq!(handover(segment).await.map(|published| published.checkpoint().through), Some(Lsn(7)));
         }

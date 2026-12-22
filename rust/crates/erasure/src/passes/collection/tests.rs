@@ -6,7 +6,7 @@ use bytes::Bytes;
 use logkeeper_proto::{Bucket, Condition, Objects, RegisterError, Tag, Versioning};
 use logkeeper_contract::{CellId, EndCause, Head, KeyDigest, NodeId, PoolId, RootFetch, Scope};
 use logkeeper_testkit::{MemoryLog, MemoryLogWorld};
-use rtdb_log::lost_end::LostEnd;
+use rtdb_log::{AppendAuthority, lost_end::LostEnd};
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::passthrough::delete_missing_ok;
 
@@ -697,7 +697,7 @@ async fn a_listed_root_the_register_does_not_publish_discharges_no_log_tail() {
     assert!(matches!(super::covered_image(&store, CHILD, &family.root_set).await.unwrap(), Some(ColdRoot::Empty { .. })));
     records.write_root_register(CHILD, 1, [(4, [2; 32])], Some((7, [1; 32]))).await.unwrap();
     assert_eq!(super::read_cut(&store, CHILD).await.unwrap().published.last().map(|root| root.0), Some(4));
-    assert_eq!(records.cover_boundary(CHILD, 1, (7, [1; 32]), &cp).await.unwrap(), Some((7, [1; 32])));
+    assert_eq!(records.cover_boundary(CHILD, AppendAuthority::fixture(1), (7, [1; 32]), &cp).await.unwrap(), Some((7, [1; 32])));
     family.refresh(CHILD).await.unwrap();
     assert!(matches!(pass.root_custody(&family, CHILD, &key).await.unwrap(), super::RootCustody::Covered));
     let competing = writer.checkpoint(Lsn(7), root_digest(&twin.encode().unwrap()), Lsn(0)).unwrap();
@@ -1196,12 +1196,12 @@ async fn home_reclamation_walks_the_scan_snapshot_after_the_current_root_changes
     let snapshot = (10, [1; 32]);
     let compacted = (20, [2; 32]);
     records.write_root_register(DATABASE, 1, [snapshot], None).await.unwrap();
-    records.hold_first_split_root(DATABASE, 1, snapshot).await.unwrap();
+    records.hold_first_split_root(DATABASE, AppendAuthority::fixture(1), snapshot).await.unwrap();
     records.write_root_register(DATABASE, 1, [compacted], None).await.unwrap();
     let roots = super::current_roots(store.as_ref(), DATABASE, false).await.unwrap();
     assert!(roots.cut.live.contains(&(DATABASE, snapshot.0, snapshot.1)));
     assert!(roots.cut.live.contains(&(DATABASE, compacted.0, compacted.1)));
-    records.release_first_split_root(DATABASE, 1, snapshot).await.unwrap();
+    records.release_first_split_root(DATABASE, AppendAuthority::fixture(1), snapshot).await.unwrap();
     let roots = super::current_roots(store.as_ref(), DATABASE, false).await.unwrap();
     assert!(!roots.cut.live.contains(&(DATABASE, snapshot.0, snapshot.1)));
 }

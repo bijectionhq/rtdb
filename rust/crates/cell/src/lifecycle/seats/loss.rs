@@ -113,7 +113,7 @@ impl Seats {
                 Predecessor::Checkpoint(parked) => {
                     let buffers = self.databases.opener().buffers();
                     rtdb_fold_persisted::durable_roots::register_woken_root(
-                        buffers.object_store().as_ref(), db.0, observed.writer_epoch, parked,
+                        buffers.object_store().as_ref(), db.0, observed.authority(), parked,
                     ).await?;
                 }
                 Predecessor::Empty | Predecessor::Root { .. } => {}
@@ -132,7 +132,7 @@ impl Seats {
     /// with no root object written when the evidence is ambiguous or the sealed keepers do not answer.
     async fn recover_boundary(&self, db: Db, observed: &HeadObservation) -> Result<()> {
         let checkpoint = self.databases.opener()
-            .writerless_boundary(self.log(db), observed.head.clone(), observed.writer_epoch).await?;
+            .writerless_boundary(self.log(db), observed).await?;
         tracing::warn!(target: "rtdb_multi::cell", %db, through = checkpoint.through.0,
             "A declared loss recovered the lost database's boundary checkpoint from its sealed predecessor, with no writer");
         Ok(())

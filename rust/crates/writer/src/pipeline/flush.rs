@@ -28,7 +28,7 @@ use rtdb_maintenance::jobs::{JobReply, JobRequest, JobRoot, RetirementOwner};
 use crate::flush_cut::{FlushPolicy, PublicationStores, flush_cut};
 use rtdb_fold_persisted::catalog::roots::write_root;
 use rtdb_blob::key::ObjectKey;
-use rtdb_reclaim_ledger::collection::{CollectionRecords, Retirement, RetirementWrite};
+use rtdb_reclaim_ledger::collection::{CollectionRecords, RegisteredRoot, Retirement, RetirementWrite, WriterRoots};
 use rtdb_unit_store::publication::UploadTag;
 use rtdb_unit_store::publication::WriterEpoch;
 use rtdb_unit_store::unit_store::LineageStore;
@@ -2300,6 +2300,8 @@ async fn last_masking(log: &rtdb_log::segment_log::SegmentLog) -> Result<Lsn> {
     }
 }
 
+fn registered(publish: &RootPublish) -> RegisteredRoot { (publish.through.0, publish.root) }
+
 fn boundary_end(tip: CutTip) -> Option<Lsn> {
     match tip {
         CutTip::Boundary { end } => Some(end),
@@ -2679,31 +2681,28 @@ impl FlushRead<'_> {
     }
 
     pub(super) fn root_checkpoint(&self, through: Lsn) -> rtdb_reclaim_ledger::root_history::RootCheckpoint {
-        self.database.state().root_history.checkpoint(through.0, &self.required_roots())
+        self.opened_roots().checkpoint(through.0)
     }
 
-    fn required_roots(&self) -> BTreeSet<u64> {
+    /// The applied prefix and the current stand, read together for one register edit or one root's checkpoint.
+    fn opened_roots(&self) -> WriterRoots<'_> {
         let state = self.database.state();
-        let mut required = BTreeSet::from([state.log_floor.0.saturating_sub(1)]);
-        if let Some(seat) = self.database.db_log.seat() {
-            let stand = seat.stand();
-            required.insert(stand.floor().0.saturating_sub(1));
-            required.extend(stand.tail.iter().skip(1).chain(std::iter::once(&stand.segment))
-                .map(|segment| segment.genesis.predecessor_end().0));
-        }
-        required
+        let newest = state.newest_root().map(|root| registered(&root.root_publish));
+        let stand = self.database.db_log.seat().map(|seat| seat.stand());
+        WriterRoots::opened(&state.root_history, newest, state.head.0, state.log_floor.0, stand.as_deref())
     }
 
     /// Project the applied log together with exact retained segment bases.
     pub(super) async fn register_roots(&self, writer_epoch: AppendAuthority, extra: Option<&RootPublish>) -> Result<()> {
-        let registered = |publish: &RootPublish| (publish.through.0, publish.root);
-        let state = self.database.state();
-        let newest = state.newest_root().map(|root| registered(&root.root_publish));
-        let required = self.required_roots();
+        let opened = self.opened_roots();
+        let roots = match extra {
+            Some(publish) => opened.staging(registered(publish))?,
+            None => opened,
+        };
         let winner = CollectionRecords::new(self.database.store.as_ref()).register_writer_roots(
-            self.database.options.database, writer_epoch.epoch.0, &state.root_history, newest, extra.map(registered), &required,
+            self.database.options.database, writer_epoch, &roots,
         ).await?;
-        if newest.is_some_and(|root| state.root_history.covers(root) && winner != Some(root)) {
+        if roots.overtaken_by(winner) {
             return Err(Anomaly::from_code(crate::errors::ROOT_OVERTAKEN, "A sealed boundary already names another catalog"));
         }
         Ok(())
@@ -2716,7 +2715,7 @@ impl FlushRead<'_> {
             .ok_or_else(|| Anomaly::from_code(crate::errors::PARK_HEAD, "The sealed head has no Cold image"))?;
         let published = image.parked_publication(db)?;
         CollectionRecords::new(self.database.store.as_ref())
-            .park_checkpoint(db, writer_epoch.epoch.0, published, image.basis.checkpoint()
+            .park_checkpoint(db, writer_epoch, published, image.basis.checkpoint()
                 .ok_or_else(|| Anomaly::from_code(crate::errors::PARK_HEAD, "The sealed head has no checkpoint"))?).await
     }
 }

@@ -396,12 +396,13 @@ impl Forks<'_> {
         let log = bound.as_ref().unwrap_or(ordinary_log);
         rtdb_log::head_annex::HeadAnnex::decode(&base.annex).ok_or_else(|| log_anomaly(Refusal::Corrupted))?;
         let scope = RestoreScopeChange { successor_epoch: successor_epoch(base.version)?, ..scope };
+        let epoch = AppendAuthority::succeeding(&base).ok_or_else(invalid_restore)?;
         if working.version > base.version && matches!(working.value, Head::Cold(..)) {
             if let Some(recorded) = &saved_head {
                 if recorded.publication_epoch != scope.successor_epoch || recorded.serving_epoch != scope.predecessor_epoch {
                     return Err(invalid_restore());
                 }
-                self.expose_stamped_head(log, &working, recorded).await?;
+                self.expose_stamped_head(log, epoch, &working, recorded).await?;
                 return Ok((working, None));
             }
             if saved.is_none() {
@@ -410,7 +411,7 @@ impl Forks<'_> {
             let recorded = saved.as_ref().ok_or_else(invalid_restore)?;
             let bound = recorded.restore.scope_change.as_ref().ok_or_else(invalid_restore)?;
             if !matches_restore(&scope, to, recorded.restore.position, bound) { return Err(invalid_restore()); }
-            self.expose_restore(log, &working, recorded).await?;
+            self.expose_restore(log, epoch, &working, recorded).await?;
             return Ok((working, saved));
         }
 
@@ -523,7 +524,6 @@ impl Forks<'_> {
                 let census = head.census_at_restore(
                     &restore, time, &self.database.buffers, &self.database.options.memory,
                 ).await?;
-                let epoch = AppendAuthority { epoch: WriterEpoch(scope.successor_epoch) };
                 let stored_census = self.database.persist_census_snapshot(epoch, at, &census).await?;
                 let restored_section = rtdb_history::lineage::Restored {
                     cap: cap_time.0, position: rtdb_value::coord::Version(to.position), at: parked.root_publish.through,
@@ -610,7 +610,6 @@ impl Forks<'_> {
         };
         if saved.as_ref().is_some_and(|saved| saved != &recorded) { return Err(invalid_restore()); }
 
-        let epoch = AppendAuthority { epoch: WriterEpoch(successor_epoch(base.version)?) };
         let chain = rtdb_fold_core::digest::chain_link(parked.root_publish.chain, digest);
         // The restored root answers for the history the head it replaces held: the floor in force before the restore.
         let history_floor = RestorableFloor::from_head(&base).map_err(log_anomaly)?.position;
@@ -643,7 +642,7 @@ impl Forks<'_> {
         let cut = parked_restore_cut(at, &sealed_restore.opening, recorded.marker.frame_digest)?;
         let sealed = log.seal_parked_with_row_deadlines(hot.version, root.park(keeper_chain)?, cut, restored_deadlines)
             .await.map_err(write_anomaly)?;
-        self.expose_restore(log, &sealed, &recorded).await?;
+        self.expose_restore(log, epoch, &sealed, &recorded).await?;
         let sealed = if log.scoped_heads.is_none()
             && let Some(roots) = restored_deadlines
         {
@@ -714,7 +713,8 @@ impl Forks<'_> {
                     // A park that stopped between its seal and its register write left this root pending.
                     if !records.read_root_register(log.database()).await?.is_some_and(|register| register.selects_seal(checkpoint)) {
                         rtdb_fold_persisted::durable_roots::register_woken_root(
-                            self.database.store.as_ref(), log.database(), successor_epoch(base.version)?, checkpoint,
+                            self.database.store.as_ref(), log.database(),
+                            AppendAuthority::succeeding(base).ok_or_else(invalid_restore)?, checkpoint,
                         ).await?;
                     }
                     self.database.write_view().drop_parked_history(log, &segment, checkpoint).await?;
@@ -813,7 +813,7 @@ impl Forks<'_> {
             return Err(invalid_restore());
         }
 
-        let epoch = AppendAuthority { epoch: WriterEpoch(scope.successor_epoch) };
+        let epoch = AppendAuthority::succeeding(base).ok_or_else(invalid_restore)?;
         let chain = rtdb_fold_core::digest::chain_link(seed, digest);
         let floor = RestorableFloor::from_head(base).map_err(log_anomaly)?.position;
         let lane = self.require_restorable_lane_history(log, base, cut, floor).await?;
@@ -851,19 +851,20 @@ impl Forks<'_> {
             Some(proof) => log.seal_parked_with_birth(hot.version, park, recorded.cut(), &proof).await,
             None => log.seal_parked(hot.version, park, recorded.cut()).await,
         }.map_err(write_anomaly)?;
-        self.expose_stamped_head(log, &sealed, &recorded).await?;
+        self.expose_stamped_head(log, epoch, &sealed, &recorded).await?;
         Ok(sealed)
     }
 
-    async fn expose_stamped_head(&self, log: &DatabaseLog, head: &Versioned<Head>, recorded: &RecordedHeadRestore) -> Result<()> {
-        if head.value.recorded().0 != recorded.at {
+    async fn expose_stamped_head(
+        &self, log: &DatabaseLog, epoch: AppendAuthority, head: &Versioned<Head>, recorded: &RecordedHeadRestore,
+    ) -> Result<()> {
+        if head.value.recorded().0 != recorded.at || recorded.publication_epoch != epoch.epoch.0 {
             return Err(invalid_restore());
         }
         let image = ColdImage::of_cold_head(&head.value).ok_or_else(invalid_restore)?;
         rtdb_fold_persisted::durable_roots::publication::put_cold_if_missing(
-            self.database.store.as_ref(), log.database(), recorded.publication_epoch, &image,
+            self.database.store.as_ref(), log.database(), epoch.epoch.0, &image,
         ).await?;
-        let epoch = AppendAuthority { epoch: WriterEpoch(recorded.publication_epoch) };
         self.database.flush_read().register_parked_root(epoch, head).await?;
         if log.scoped_heads.is_some() {
             log.expose_restore(recorded.retry, head, recorded.cut(), None).await?;
@@ -1055,15 +1056,17 @@ impl Forks<'_> {
         Ok((head, segment, chain))
     }
 
-    async fn expose_restore(&self, log: &DatabaseLog, head: &Versioned<Head>, recorded: &RecordedRestore) -> Result<()> {
+    async fn expose_restore(
+        &self, log: &DatabaseLog, epoch: AppendAuthority, head: &Versioned<Head>, recorded: &RecordedRestore,
+    ) -> Result<()> {
         let scope = recorded.restore.scope_change.as_ref().ok_or_else(invalid_restore)?;
+        if scope.successor_epoch != epoch.epoch.0 { return Err(invalid_restore()); }
         let last_restore = SealedRestore::decode_with_replication(&recorded.sealed_restore, log.facts(), log.verifier.replication()).map_err(restore_proof_error)?;
         let evidence = parked_restore_cut(head.value.recorded(), &last_restore.opening, recorded.marker.frame_digest)?;
         rtdb_reclaim_ledger::collection::CollectionRecords::new(&self.database.store)
             .raise_held_answer_floor(self.database.options.database, recorded.restore.at).await?;
         let image = ColdImage::of_cold_head(&head.value).ok_or_else(invalid_restore)?;
-        rtdb_fold_persisted::durable_roots::publication::put_cold_if_missing(self.database.store.as_ref(), log.database(), scope.successor_epoch, &image).await?;
-        let epoch = AppendAuthority { epoch: WriterEpoch(scope.successor_epoch) };
+        rtdb_fold_persisted::durable_roots::publication::put_cold_if_missing(self.database.store.as_ref(), log.database(), epoch.epoch.0, &image).await?;
         self.database.flush_read().register_parked_root(epoch, head).await?;
         if log.scoped_heads.is_some() {
             log.expose_restore(scope.retry_digest, head, evidence, Some(&last_restore)).await?;

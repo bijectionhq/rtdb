@@ -4705,7 +4705,7 @@ async fn a_boundary_root_is_recovered_from_the_sealed_predecessor_with_no_writer
     let cell = Cell::new();
     let log = Mem::new();
     let (handle, cold) = born(&cell, &log).await;
-    let parked = cell.storage.writerless_boundary(handle.clone(), cold.clone(), cold.version.0).await.unwrap_err();
+    let parked = cell.storage.writerless_boundary(handle.clone(), &handle.observe_head().await.unwrap()).await.unwrap_err();
     assert_eq!(parked.code, crate::errors::LOSS_BOUNDARY_AMBIGUOUS, "a head that is not awake has no boundary to recover");
     let mut first = wake(&cell, &handle, cold).await;
     first.apply_transaction(&put(1, 1, "flushed")).await.unwrap();
@@ -4740,7 +4740,7 @@ async fn a_boundary_root_is_recovered_from_the_sealed_predecessor_with_no_writer
         .write(cell.store.as_ref(), bytes).await.unwrap();
     assert_eq!(newest_object(cell.store.as_ref(), DATABASE).await.unwrap().unwrap().last_masking, opened.through);
 
-    let recovered = reader.writerless_boundary(&handle, &observed.head, observed.writer_epoch).await.unwrap();
+    let recovered = reader.writerless_boundary(&handle, &observed).await.unwrap();
     assert_eq!(recovered.through, end);
     assert_eq!(recovered.last_masking, hot.genesis.masking_base);
     drop(reader);
@@ -4781,7 +4781,7 @@ async fn a_boundary_root_is_recovered_from_the_sealed_predecessor_with_no_writer
         .expect("the recovered root is registered, so a loss successor inherits it");
 
     // C02-5: a recovery that judged the point before this one published runs to its end. The first published root stays.
-    let retry = cell.storage.writerless_boundary(handle.clone(), observed.head.clone(), observed.writer_epoch).await.unwrap();
+    let retry = cell.storage.writerless_boundary(handle.clone(), &observed).await.unwrap();
     assert_eq!(retry, recovered, "a retry returns the verified winner even when the opening root covers the tail");
     let (again, _) = durable_point(cell.store.as_ref(), DATABASE).await.unwrap().expect("a durable point");
     assert_eq!(again, point, "the successor's birth and a later End name one root");
@@ -4796,7 +4796,7 @@ async fn a_boundary_root_is_recovered_from_the_sealed_predecessor_with_no_writer
     assert_eq!(*base, hot.genesis.base);
     assert_eq!(rolled.genesis.predecessor_end(), end);
     assert_ne!(*chain, recovered.chain);
-    let still = cell.storage.writerless_boundary(handle, next.head, next.writer_epoch).await.unwrap();
+    let still = cell.storage.writerless_boundary(handle, &next).await.unwrap();
     assert_eq!(still, recovered);
 }
 
@@ -5101,7 +5101,7 @@ async fn takeover_after_the_boundary_control_lands_before_promotion() {
     assert!(inherited.epoch > before.epoch);
     assert!(inherited.pending().contains(&point));
     assert_eq!(third.withheld_root(), Some(point));
-    assert_eq!(records.stage_boundary(DATABASE, before.epoch, point).await.unwrap_err().code,
+    assert_eq!(records.stage_boundary(DATABASE, AppendAuthority::fixture(before.epoch), point).await.unwrap_err().code,
         rtdb_reclaim_ledger::errors::WRITER_FENCED);
     third.flush_writer().flush().await.unwrap().unwrap();
     let replacement = third.state().newest_root().unwrap();
@@ -5288,7 +5288,7 @@ async fn a_recovered_boundary_root_holds_no_row_an_erase_past_the_sealed_end_hid
 
         let before = super::unit_names(&cell).await;
         let observed = handle.observe_head().await.unwrap();
-        let recovered = cell.storage.writerless_boundary(handle.clone(), observed.head.clone(), observed.writer_epoch).await.unwrap();
+        let recovered = cell.storage.writerless_boundary(handle.clone(), &observed).await.unwrap();
         assert_eq!(recovered.through, segment(&handle).await.genesis.predecessor_end());
         let holding = written_holding_subject(&cell, &before).await;
         assert_eq!(holding.is_empty(), erased, "the recovery wrote the row into {holding:?}");
@@ -5313,7 +5313,7 @@ async fn a_recovered_boundary_root_holds_no_row_an_erase_below_the_sealed_end_re
 
     let before = super::unit_names(&cell).await;
     let observed = handle.observe_head().await.unwrap();
-    cell.storage.writerless_boundary(handle.clone(), observed.head, observed.writer_epoch).await.unwrap();
+    cell.storage.writerless_boundary(handle.clone(), &observed).await.unwrap();
     assert_eq!(written_holding_subject(&cell, &before).await, Vec::<String>::new());
 }
 
@@ -5330,7 +5330,7 @@ async fn an_erase_acknowledged_while_a_boundary_root_is_derived_is_not_published
     second.apply_transaction(&erase_subject(2)).await.unwrap();
     drop(second);
 
-    reader.writerless_boundary(&handle, &observed.head, observed.writer_epoch).await.unwrap();
+    reader.writerless_boundary(&handle, &observed).await.unwrap();
     let (published, walked) = registered_at(&cell, end).await;
     assert_eq!((published.len(), walked), (1, 2), "the overtaken attempt stays registered, pending, for the erase job to reach");
     let newest = rtdb_fold_persisted::durable_roots::newest_object(cell.store.as_ref(), DATABASE).await.unwrap().unwrap();
@@ -5389,7 +5389,7 @@ async fn a_boundary_recovery_finishes_a_committed_erase_whose_mark_never_rose() 
         let before = super::unit_names(&cell).await;
         let observed = handle.observe_head().await.unwrap();
 
-        let recovered = cell.storage.writerless_boundary(handle.clone(), observed.head.clone(), observed.writer_epoch).await.unwrap();
+        let recovered = cell.storage.writerless_boundary(handle.clone(), &observed).await.unwrap();
         assert_eq!(recovered.through, end);
         let mark = marked(&cell).await.expect("the recovery raised the owed mark");
         let listed = rtdb_erase_ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap();
@@ -5398,7 +5398,7 @@ async fn a_boundary_recovery_finishes_a_committed_erase_whose_mark_never_rose() 
         let reader = cell.storage.recorded_reader_state_at_head(handle.clone(), observed.head.clone()).await.unwrap();
         assert_eq!(super::visible_docs(&reader).await, 1);
 
-        cell.storage.writerless_boundary(handle.clone(), observed.head, observed.writer_epoch).await.unwrap();
+        cell.storage.writerless_boundary(handle.clone(), &observed).await.unwrap();
         assert_eq!(marked(&cell).await, Some(mark));
         assert_eq!(registered_at(&cell, end).await.0.len(), 1, "one root is published at the sealed end");
     }
@@ -5414,9 +5414,9 @@ async fn two_recoveries_of_one_unmarked_erase_publish_one_mark_and_one_root() {
     let observed = handle.observe_head().await.unwrap();
     let mut one = cell.storage.recorded_reader_state_at_head(handle.clone(), observed.head.clone()).await.unwrap();
     let mut two = cell.storage.recorded_reader_state_at_head(handle.clone(), observed.head.clone()).await.unwrap();
-    let winner = one.writerless_boundary(&handle, &observed.head, observed.writer_epoch).await.unwrap();
+    let winner = one.writerless_boundary(&handle, &observed).await.unwrap();
     let mark = marked(&cell).await;
-    let other = two.writerless_boundary(&handle, &observed.head, observed.writer_epoch).await.unwrap();
+    let other = two.writerless_boundary(&handle, &observed).await.unwrap();
     assert_eq!(other, winner, "a competing recovery must return the published checkpoint");
     assert_eq!(marked(&cell).await, mark);
     assert_eq!(registered_at(&cell, end).await.0.len(), 1);
@@ -5435,7 +5435,7 @@ async fn a_recovery_of_a_superseded_tenure_marks_nothing() {
     let (_, replaced) = seal_hot(&handle, observed.head.version).await;
     drop(replaced);
 
-    let refused = stalled.writerless_boundary(&handle, &observed.head, observed.writer_epoch).await.unwrap_err();
+    let refused = stalled.writerless_boundary(&handle, &observed).await.unwrap_err();
     assert_eq!(refused.code, crate::errors::LOSS_BOUNDARY_PENDING);
     assert_eq!(marked(&cell).await, None);
     let register = rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref()).read_root_register(DATABASE).await.unwrap();
@@ -5457,12 +5457,12 @@ async fn a_boundary_root_is_withheld_while_its_erase_coverage_cannot_be_read() {
     let handle = sealed_over_an_unmarked_erase(&cell, &log, true).await;
     let observed = handle.observe_head().await.unwrap();
     cell.marks.failing.store(true, Ordering::SeqCst);
-    assert!(cell.storage.writerless_boundary(handle.clone(), observed.head.clone(), observed.writer_epoch).await.is_err());
+    assert!(cell.storage.writerless_boundary(handle.clone(), &observed).await.is_err());
     cell.marks.failing.store(false, Ordering::SeqCst);
     assert_eq!(marked(&cell).await, None);
     let base = segment(&handle).await.genesis.base;
     assert!(!durable_point(cell.store.as_ref(), DATABASE).await.unwrap().is_some_and(|(point, _)| point.covers(base)));
-    cell.storage.writerless_boundary(handle.clone(), observed.head, observed.writer_epoch).await.unwrap();
+    cell.storage.writerless_boundary(handle.clone(), &observed).await.unwrap();
     assert!(durable_point(cell.store.as_ref(), DATABASE).await.unwrap().is_some_and(|(point, _)| point.covers(base)));
 
     let cell = Cell::new();
@@ -5475,7 +5475,7 @@ async fn a_boundary_root_is_withheld_while_its_erase_coverage_cannot_be_read() {
         cell.plant(&entry.key, bytes::Bytes::from_static(b"not a ledger entry")).await;
     }
     let observed = handle.observe_head().await.unwrap();
-    assert!(cell.storage.writerless_boundary(handle.clone(), observed.head, observed.writer_epoch).await.is_err());
+    assert!(cell.storage.writerless_boundary(handle.clone(), &observed).await.is_err());
     let base = segment(&handle).await.genesis.base;
     assert!(!durable_point(cell.store.as_ref(), DATABASE).await.unwrap().is_some_and(|(point, _)| point.covers(base)));
 }
@@ -5493,12 +5493,12 @@ async fn a_recovery_stopped_at_its_root_object_leaves_a_masked_pending_root_and_
     let observed = handle.observe_head().await.unwrap();
     let end = segment(&handle).await.genesis.predecessor_end();
     cell.faults.fail_next_write("/roots/");
-    assert!(cell.storage.writerless_boundary(handle.clone(), observed.head.clone(), observed.writer_epoch).await.is_err());
+    assert!(cell.storage.writerless_boundary(handle.clone(), &observed).await.is_err());
     let (published, walked) = registered_at(&cell, end).await;
     assert_eq!((published.len(), walked), (0, 1));
     assert_eq!(written_holding_subject(&cell, &before).await, Vec::<String>::new());
 
-    cell.storage.writerless_boundary(handle.clone(), observed.head, observed.writer_epoch).await.unwrap();
+    cell.storage.writerless_boundary(handle.clone(), &observed).await.unwrap();
     assert_eq!(registered_at(&cell, end).await.0.len(), 1);
     assert_eq!(written_holding_subject(&cell, &before).await, Vec::<String>::new());
 }

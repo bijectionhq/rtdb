@@ -491,10 +491,10 @@ impl DatabaseOpener {
     /// `GENESIS_MISSING` or the log's). A failed read of the register winner after publication leaves a
     /// retryable published point. Only a verified winner is returned.
     pub async fn writerless_boundary(
-        &self, log: rtdb_log::DatabaseLog, head: logkeeper_contract::Versioned<logkeeper_contract::Head>, epoch: u64,
+        &self, log: rtdb_log::DatabaseLog, observed: &rtdb_log::scoped_head::HeadObservation,
     ) -> Result<logkeeper_contract::Checkpoint> {
-        let mut reader = self.recorded_reader_state_at_head(log.clone(), head.clone()).await?;
-        reader.writerless_boundary(&log, &head, epoch).await
+        let mut reader = self.recorded_reader_state_at_head(log.clone(), observed.head.clone()).await?;
+        reader.writerless_boundary(&log, observed).await
     }
 
     /// Arms the erase job of every issuer of `child`'s lineage chain through `ancestors` that has erased anything, once

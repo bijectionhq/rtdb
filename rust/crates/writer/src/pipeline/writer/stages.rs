@@ -148,7 +148,7 @@ mod tests {
         cell.create(DATABASE).await;
         let writer = cell.writer(DATABASE, 1).await;
         let seat = writer.db_log.seat().unwrap();
-        let epoch = AppendAuthority { epoch: WriterEpoch(5) };
+        let epoch = AppendAuthority::fixture(5);
 
         let accepted = Accepted::for_stage(seat, vec![test_append(10, 5), test_append(11, 5)], 5, 11);
         let (returned, _) = LoggedGroup::confirm(

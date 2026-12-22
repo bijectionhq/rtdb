@@ -152,10 +152,10 @@ impl Health {
     }
 }
 
-/// The writer epoch and opened root position of the seat this database's open won.
+/// The writer epoch and opened root position of the seat this database's open won. A parked seat still publishes under it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct SeatOpened {
-    pub(super) epoch: WriterEpoch,
+    pub(super) authority: AppendAuthority,
     pub(super) at: Lsn,
 }
 
@@ -883,7 +883,7 @@ impl SeatLifecycle<'_> {
         let segment = writer.segment();
         // Head versions only grow and a tenure keeps its first, so epochs order this writer's entries after every
         // earlier tenure's.
-        let writer_epoch = AppendAuthority { epoch: WriterEpoch(observed.writer_epoch) };
+        let writer_epoch = observed.authority();
         self.database.seat.admission.suspension = self.database.seat.grant
             .to_admission(rtdb_store::register::Db(self.database.options.database), writer_epoch.epoch.0);
         let cold = root.decode()?;
@@ -917,7 +917,7 @@ impl SeatLifecycle<'_> {
                 .with_archive_limit(rtdb_log::seal_pack::MAX_RECORDS)), epoch: writer_epoch.epoch,
             witnessed: Arc::clone(&self.database.seat.witnessed),
         });
-        self.database.seat.phase.open_seat(super::seat::SeatOpened { epoch: writer_epoch.epoch, at: opened })?;
+        self.database.seat.phase.open_seat(super::seat::SeatOpened { authority: writer_epoch, at: opened })?;
         let prewarmed_root = self.database.seat.opening_root.take();
         self.database.seat.writer_opening = None;
         let mut opening = None;
