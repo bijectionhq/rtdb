@@ -393,6 +393,8 @@
 -- That input contains the retry identity, predecessor epoch and physical revision of the stored parked base. Private rolls retain it.
 -- Cancellation invalidates this input even if a later claim repeats the retry identity and epoch. A malformed wrapper is never public.
 -- A private read or seal cannot use a public head, including a public Resume. Private seals always update the existing wrapper.
+-- Before wake a refusal releases only the captured claim. After wake the same working segment must be fenced empty.
+-- An unchanged retry reports the restored public base. A landed frame remains pending until it is exposed.
 -- A wake requires an untouched base or a private writer at the same starting position and masking base.
 -- It needs two remaining head versions and a segment base below the reserved final position.
 -- A fresh claim reserves four physical revisions for claim, wake, Park and exposure. Recovery reuses a held claim.

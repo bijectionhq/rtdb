@@ -258,6 +258,10 @@ This 56-byte input is unchanged across working edits because they retain that ba
 Changing the outer revision after cancellation changes the revision in the next parked base, even at the same logical version.
 The owner check compares the full input and database before a private read or seal.
 A delayed private request cannot fall back to a public head or use a subsequent claim.
+A refusal before the first wake releases the exact captured claim.
+Once the working head names a segment, the writer keeps that segment's authenticated fence through every early refusal and unchanged result.
+The working head alone is identical immediately before and after the singleton append.
+An empty fence permits a return to the public base. A landed frame must be recovered and exposed.
 A private claim needs a new segment base strictly below the final log position reserved by Logkeeper.
 It needs two logical versions, one for the hot writer and one for the parked seal.
 The register also needs four physical revisions for the claim, wake, Park and exposure.

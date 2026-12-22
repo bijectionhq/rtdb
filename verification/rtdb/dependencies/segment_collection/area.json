@@ -153,6 +153,7 @@
     "proof::restore::unstarted": "rust/crates/log/src/scoped_head/restore.rs",
     "proof::rollback::delayed_release": "verification/rtdb/dependencies/segment_collection/rollback.rs",
     "proof::rollback::untouched": "verification/rtdb/dependencies/segment_collection/rollback.rs",
+    "proof::rollback::retry_refusal": "verification/rtdb/dependencies/segment_collection/rollback.rs",
     "proof::rollback::claim_round": "verification/rtdb/dependencies/segment_collection/rollback.rs",
     "proof::head::prepare_annex": "verification/rtdb/dependencies/segment_collection/head.rs",
     "proof::head::settle_annex": "verification/rtdb/dependencies/segment_collection/head.rs",
@@ -1739,6 +1740,40 @@
         {
           "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
           "function": "untouched",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retry_unstarted": {
+      "defect": "Send an edited empty retry to the unstarted release path, which cannot release it.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
+          "find": "    Some((unstarted, empty, landed))",
+          "replace": "    Some((unstarted, unstarted, landed))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
+          "function": "retry_refusal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retry_false_empty": {
+      "defect": "Reuse the empty end for a singleton that already landed.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
+          "find": "    let landed = super::cancel_original(write, pending, &turn, true, held, held, at, true, true)?;",
+          "replace": "    let landed = super::cancel_original(write, pending, &turn, true, held, held, at - 1, true, true)?;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
+          "function": "retry_refusal",
           "category": "postcondition not satisfied"
         }
       ]

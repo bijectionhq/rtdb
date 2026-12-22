@@ -44,6 +44,25 @@ pub struct Restored {
     pub root: [u8; 32],
 }
 
+/// Keep the evidence for a retry through every early refusal. Once a
+/// segment has been installed, only its own empty fence can release it.
+enum RestoreAttempt<'a> {
+    Unscoped,
+    Claimed(&'a rtdb_log::scoped_head::RestoreClaim<'a>),
+    Fenced(rtdb_log::RestoreFence<'a>),
+}
+
+impl RestoreAttempt<'_> {
+    async fn decline(&self) -> Result<()> {
+        match self {
+            Self::Unscoped => Ok(()),
+            Self::Claimed(claim) => claim.cancel_unstarted().await,
+            Self::Fenced(fence) if fence.is_empty() => fence.cancel_empty().await,
+            Self::Fenced(_) => Err(Refusal::Busy),
+        }.map_err(log_anomaly)
+    }
+}
+
 impl Forks<'_> {
 
     /// Restores this database in place to system time `time` in its restorable range. A database of more than one shard restores
@@ -292,40 +311,45 @@ impl Forks<'_> {
             return Ok((working, saved));
         }
 
-        let opened = self.open_restore_base(log, &base).await;
-        if opened.is_ok() && self.database.fork_history().at_restore_head(Version(to.position)) && let Some(cover) = custody_edep {
-            let exact = self.database.fork_history().exact_restore_cut(log, to).await;
-            if exact.as_ref().is_err_and(|error| matches!(error.category(), AnomalyCategory::NotFound | AnomalyCategory::Incorrect))
-                && let Some(claim) = &claim
-            {
-                claim.cancel_unstarted().await.map_err(log_anomaly)?;
+        let opened = match self.open_restore_base(log, &base).await {
+            Err(error) if claim.is_none()
+                || !matches!(error.category(), AnomalyCategory::Unsupported | AnomalyCategory::Incorrect) => return Err(error),
+            opened => opened,
+        };
+        let segment = working.value.segment();
+        let attempt = match (&claim, segment.as_ref()) {
+            (None, _) => RestoreAttempt::Unscoped,
+            (Some(claim), None) => RestoreAttempt::Claimed(claim),
+            (Some(_), Some(segment)) => {
+                if segment.genesis.base != next(base.value.recorded())? { return Err(invalid_restore()); }
+                RestoreAttempt::Fenced(log.fence_restore(segment).await?)
             }
-            let (time, _) = exact?;
-            let head = self.append_stamped_head(log, &base, working, opened?.as_ref(), &scope, Version(to.position), time, cover.clone()).await?;
-            return Ok((head, None));
-        }
-        let parked = match opened {
-            Ok(Some(parked)) => parked,
-            Ok(None) => {
-                let exact = self.database.fork_history().exact_restore_cut(log, to).await;
-                if let Some(claim) = &claim {
-                    claim.cancel_unstarted().await.map_err(log_anomaly)?;
-                }
-                exact?;
-                return Ok((base, None));
-            }
+        };
+        let opened = match opened {
+            Ok(parked) => parked,
             Err(error) => {
-                if matches!(error.category(), AnomalyCategory::Unsupported | AnomalyCategory::Incorrect)
-                    && let Some(claim) = &claim
-                {
-                    claim.cancel_unstarted().await.map_err(log_anomaly)?;
-                }
+                attempt.decline().await?;
                 return Err(error);
             }
         };
+        if self.database.fork_history().at_restore_head(Version(to.position)) && let Some(cover) = custody_edep {
+            let exact = self.database.fork_history().exact_restore_cut(log, to).await;
+            if exact.as_ref().is_err_and(|error| matches!(error.category(), AnomalyCategory::NotFound | AnomalyCategory::Incorrect)) {
+                attempt.decline().await?;
+            }
+            let (time, _) = exact?;
+            let head = self.append_stamped_head(log, &base, working, &attempt, opened.as_ref(), &scope, Version(to.position), time, cover.clone()).await?;
+            return Ok((head, None));
+        }
+        let Some(parked) = opened else {
+            let exact = self.database.fork_history().exact_restore_cut(log, to).await;
+            attempt.decline().await?;
+            exact?;
+            return Ok((base, None));
+        };
         let at = next(parked.through)?;
         let hold_gate = self.database.family_hold_gate(log.database(), scope.successor_epoch, parked.through);
-        let recovered = Self::recover_restore_frame(log, &working, at, hold_gate.as_deref()).await?;
+        let recovered = Self::recover_restore_frame(log, &attempt, at, hold_gate.as_deref()).await?;
         let mut private = None;
         let (frame, accepted, restore_opening) = match &recovered {
             Some((segment, _, frame)) => {
@@ -347,13 +371,11 @@ impl Forks<'_> {
                 }.await;
                 let unchanged = history.at_restore_head(Version(to.position));
                 if exact.is_err() || unchanged {
-                    if let Some(claim) = &claim
-                        && (unchanged || exact.as_ref().is_err_and(|error| matches!(error.category(), AnomalyCategory::NotFound | AnomalyCategory::Incorrect)))
-                    {
-                        claim.cancel_unstarted().await.map_err(log_anomaly)?;
+                    if unchanged || exact.as_ref().is_err_and(|error| matches!(error.category(), AnomalyCategory::NotFound | AnomalyCategory::Incorrect)) {
+                        attempt.decline().await?;
                     }
                     exact?;
-                    return Ok((working, None));
+                    return Ok((base, None));
                 }
                 let (time, proof) = exact?;
                 let proof = proof.ok_or_else(invalid_restore)?;
@@ -612,7 +634,7 @@ impl Forks<'_> {
     #[allow(clippy::too_many_arguments)]
     async fn append_stamped_head(
         &mut self, log: &DatabaseLog, base: &Versioned<Head>, working: Versioned<Head>,
-        parked: Option<&rtdb_fold_persisted::durable_roots::RootRef>, scope: &RestoreScopeChange,
+        attempt: &RestoreAttempt<'_>, parked: Option<&rtdb_fold_persisted::durable_roots::RootRef>, scope: &RestoreScopeChange,
         cut: Version, time: Option<Timestamp>, cover: u64,
     ) -> Result<Versioned<Head>> {
         use rtdb_fold_persisted::history::custody_edep::EdepHeadRestore;
@@ -628,7 +650,7 @@ impl Forks<'_> {
         let marker = EdepHeadRestore { cut, retry_digest: scope.retry_digest };
         let sections = marker.entry(cover.clone())?;
         let gate = self.database.family_hold_gate(log.database(), scope.successor_epoch, through);
-        let recovered = Self::recover_restore_frame(log, &working, at, gate.as_deref()).await?;
+        let recovered = Self::recover_restore_frame(log, attempt, at, gate.as_deref()).await?;
         let mut private = None;
         let (frame, accepted) = if let Some((segment, _, frame)) = &recovered {
             let batch = log.segments.plain_batch(segment, at).await.map_err(log_anomaly)?;
@@ -873,12 +895,12 @@ impl Forks<'_> {
     /// §2.10-H.19 G11 step 4. Gate the resend of an empty segment.
     /// A frame already recovered from that segment must be exposed.
     async fn recover_restore_frame(
-        log: &DatabaseLog, working: &Versioned<Head>, at: Lsn,
+        log: &DatabaseLog, attempt: &RestoreAttempt<'_>, at: Lsn,
         hold_gate: Option<&rtdb_lineage::lineage::hold_fence::HoldGate>,
     ) -> Result<Option<(SegmentRef, [u8; 32], logkeeper_contract::Record)>> {
-        let Some(segment) = working.value.segment() else { return Ok(None) };
+        let RestoreAttempt::Fenced(fence) = attempt else { return Ok(None) };
+        let segment = fence.segment();
         if segment.genesis.base != at { return Err(invalid_restore()); }
-        let fence = log.fence_restore(&segment).await?;
         if fence.is_empty() {
             if let Some(gate) = hold_gate {
                 match rewind_ticket(gate, at).await {
@@ -893,10 +915,10 @@ impl Forks<'_> {
         }
         let (end, chain) = fence.recovered();
         if end != at { return Err(invalid_restore()); }
-        let page = log.segments.read(&segment, at, 1).await.map_err(log_anomaly)?;
+        let page = log.segments.read(segment, at, 1).await.map_err(log_anomaly)?;
         let mut records = page.records.into_iter();
         match (records.next(), records.next()) {
-            (Some((found, frame)), None) if found == at => Ok(Some((segment, chain, frame))),
+            (Some((found, frame)), None) if found == at => Ok(Some((segment.clone(), chain, frame))),
             _ => Err(invalid_restore()),
         }
     }

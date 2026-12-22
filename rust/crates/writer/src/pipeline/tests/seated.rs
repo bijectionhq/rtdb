@@ -1147,6 +1147,22 @@ async fn stamped_head_restore_appends_one_beacon_and_replays_its_receipt() {
         reader.forks().restore_cold_cut(&handle, to, base.version, scope.clone(), None).await.unwrap(),
         (base.clone(), None),
     );
+    // Lose the writer after its private wake, before the first append.
+    // The unchanged retry must release the empty segment and report the
+    // parked head, even though its working head has already changed.
+    {
+        let registers = handle.scoped_heads.as_ref().unwrap();
+        let (_, _, claim) = registers.begin_restore(&handle.db, base.version, scope.retry_digest, epoch).await.unwrap();
+        let private = handle.for_restore(&claim).unwrap();
+        let Sealed::Hot { writer, .. } = private.seal(base.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap()
+            else { panic!("expected a private writer"); };
+        drop(writer);
+    }
+    assert_eq!(
+        reader.forks().restore_cold_cut(&handle, to, base.version, scope.clone(), None).await.unwrap(),
+        (base.clone(), None),
+    );
+    assert_eq!(handle.head().await.unwrap(), base);
     let cover = 11;
     let (head, rewind) = reader.forks().restore_cold_cut(&handle, to, base.version, scope.clone(), Some(cover.clone())).await.unwrap();
     assert!(rewind.is_none());

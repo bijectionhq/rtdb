@@ -905,7 +905,8 @@ impl RestoreFence<'_> {
         crate::scoped_head::empty_restore(self.segment.genesis.base.0, self.end.0)
     }
 
-    pub(crate) fn segment(&self) -> &SegmentRef { self.segment }
+    /// The segment whose fence supplied this end and chain.
+    pub fn segment(&self) -> &SegmentRef { self.segment }
 
     /// Roll back only a refused, still-empty private attempt. A later
     /// working segment may already occupy the same position.

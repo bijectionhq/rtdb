@@ -1014,4 +1014,33 @@ fn untouched(write: [u8; 16], pending: &restore::PendingRestore<'_>) -> (out: Op
     Some(base.is_some())
 }
 
+/// The register bytes are identical just before and just after the
+/// singleton append. A caller that sees only the wrapper cannot decide
+/// whether it may give up this attempt, even with its exact current tag.
+fn retry_refusal<I>(
+    write: [u8; 16], pending: &restore::PendingRestore<'_>, id: u128, at: u64,
+    Ghost(project): Ghost<spec_fn(u64) -> I>,
+    Ghost(release): Ghost<spec_fn(I) -> bool>,
+) -> (out: Option<(bool, bool, bool)>)
+    requires
+        0 < at,
+        37 <= pending.base@.len() <= u32::MAX,
+        pending.working@.len() > 0,
+        pending.base@ != pending.working@,
+        81 + pending.base@.len() + pending.working@.len() <= isize::MAX,
+    ensures
+        out == Some((false, true, false)),
+        out matches Some((_, empty, landed))
+            && release(project((at - 1) as u64)) == empty && release(project(at)) == landed
+            ==> project((at - 1) as u64) != project(at),
+{
+    let unstarted = untouched(write, pending)?;
+    let turn = restore::issue(pending)?;
+    let held = (id, at);
+    let empty = restore::empty(at, at - 1)
+        && super::cancel_original(write, pending, &turn, true, held, held, at - 1, true, true)?;
+    let landed = super::cancel_original(write, pending, &turn, true, held, held, at, true, true)?;
+    Some((unstarted, empty, landed))
+}
+
 } // verus!
