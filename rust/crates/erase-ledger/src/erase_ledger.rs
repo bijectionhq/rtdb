@@ -778,20 +778,59 @@ fn each_once<T: Ord + Copy>(items: &[T]) -> Vec<T> {
     items.iter().copied().collect::<BTreeSet<_>>().into_iter().collect()
 }
 
-/// One page of an entry at its place in it. Equal digests stand for equal pages.
-fn page_digest(table: usize, page: u32, bytes: &[u8]) -> [u8; 32] {
+/// What an erase names in one table: whole subjects with their ordinals, exact versions and places.
+type TableRows = (BTreeMap<Iid, u64>, BTreeSet<(Iid, EraseMark)>, BTreeSet<Iid>);
+
+fn rows_by_table(rows: Rows<'_>) -> BTreeMap<TableRef, TableRows> {
+    let mut by_table: BTreeMap<TableRef, TableRows> = BTreeMap::new();
+    for (table, iid, ordinal) in rows.erased {
+        let latest = by_table.entry(table.clone()).or_default().0.entry(*iid).or_insert(*ordinal);
+        *latest = (*latest).max(*ordinal);
+    }
+    for (table, iid, version) in rows.versions {
+        by_table.entry(table.clone()).or_default().1.insert((*iid, *version));
+    }
+    for (table, place) in rows.places {
+        by_table.entry(table.clone()).or_default().2.insert(*place);
+    }
+    by_table
+}
+
+/// One digest for each table and all that `rows` name in it, whatever pages held them. Equal digests stand for equal rows.
+/// No digest is stored: one program forms both sides of a comparison.
+fn table_digests(rows: &BTreeMap<TableRef, TableRows>) -> Vec<[u8; 32]> {
     use sha2::{Digest, Sha256};
 
-    let mut hash = Sha256::new();
-    hash.update(b"rtdb.erase-ledger-page.v1\0");
-    hash.update((table as u64).to_be_bytes());
-    hash.update(page.to_be_bytes());
-    hash.update(bytes);
-    hash.finalize().into()
+    rows.iter().map(|(table, (whole, exact, places))| {
+        let mut hash = Sha256::new();
+        for name in [&table.schema, &table.table] {
+            hash.update((name.len() as u64).to_be_bytes());
+            hash.update(name.as_bytes());
+        }
+        hash.update((whole.len() as u64).to_be_bytes());
+        for (iid, ordinal) in whole {
+            hash.update(iid.0);
+            hash.update(ordinal.to_be_bytes());
+        }
+        hash.update((exact.len() as u64).to_be_bytes());
+        for (iid, version) in exact {
+            hash.update(iid.0);
+            hash.update(version.time.0.to_be_bytes());
+            hash.update(version.version.to_be_bytes());
+            hash.update(version.ordinal.to_be_bytes());
+        }
+        hash.update((places.len() as u64).to_be_bytes());
+        for place in places {
+            hash.update(place.0);
+        }
+        hash.finalize().into()
+    }).collect()
 }
 
 /// Publishes the keys of a written entry and answers its number in the ledger. Refused where the entry or a page of it says
-/// anything else than the record: a descendant reads nothing but them, so a row they lack would come back there.
+/// anything else than the record: a descendant reads nothing but them, so a row they lack would come back there. The pages are
+/// read as a descendant reads them, and only what they say counts. So a program that splits, orders or encodes pages in
+/// another way still marks an erase that an older one stored.
 async fn publish_entry_keys(
     units: &UnitStore, domain: &str, issuer: Uuid, position: u64, issued: Issued<'_>,
 ) -> Result<u64> {
@@ -802,25 +841,20 @@ async fn publish_entry_keys(
     if !closes_the_record(&each_once(issued.units), &written.units) || each_once(issued.resolves) != written.resolves {
         return Err(corrupt("The sealed erase differs from the units or the family erases of its committed record"));
     }
-    let pages = ledger_pages(issued.rows)?;
-    let named = |((table, pages), (standing, count)): (&(TableRef, Vec<Bytes>), &(TableRef, u32))| {
-        table == standing && u32::try_from(pages.len()).is_ok_and(|pages| pages == *count)
-    };
-    if pages.len() != written.tables.len() || !pages.iter().zip(&written.tables).all(named) {
-        return Err(corrupt("The sealed erase names other tables or pages than its committed record"));
-    }
     let mut keys = vec![entry_key(domain, issuer, position)?];
-    let (mut recorded, mut standing) = (Vec::new(), Vec::new());
-    for (table, (_, pages)) in pages.iter().enumerate() {
-        for (page, bytes) in (0..).zip(pages) {
-            let key = page_key(domain, issuer, position, table, page)?;
-            recorded.push(page_digest(table, page, bytes));
-            standing.push(page_digest(table, page, &units.read_object(&key, ObjectRead::Whole).await?));
-            keys.push(key);
+    let mut standing: BTreeMap<TableRef, TableRows> = BTreeMap::new();
+    for (index, (table, pages)) in written.tables.iter().enumerate() {
+        let (whole, exact, places) = standing.entry(table.clone()).or_default();
+        for number in 0..*pages {
+            let read = page(units, domain, issuer, position, index, number).await?;
+            whole.extend(read.whole);
+            exact.extend(read.exact);
+            places.extend(read.places);
+            keys.push(page_key(domain, issuer, position, index, number)?);
         }
     }
-    if !closes_the_record(&recorded, &standing) {
-        return Err(corrupt("A page of the sealed erase differs from the rows of its committed record"));
+    if !closes_the_record(&table_digests(&rows_by_table(issued.rows)), &table_digests(&standing)) {
+        return Err(corrupt("The pages of the sealed erase name other rows than its committed record"));
     }
     units.publish_erase_closure(keys).await?;
     Ok(written.number)
@@ -972,37 +1006,6 @@ pub fn family_mask_digest(issuer: Uuid, units: &[[u8; 32]], subjects: &ErasedSub
     hash.finalize().into()
 }
 
-/// The pages of each table that an entry naming `rows` has, ascending. Every writer of one record forms the same bytes.
-fn ledger_pages(rows: Rows<'_>) -> Result<Vec<(TableRef, Vec<Bytes>)>> {
-    type Subjects = (BTreeMap<Iid, u64>, BTreeSet<(Iid, EraseMark)>, BTreeSet<Iid>);
-    let mut by_table: BTreeMap<TableRef, Subjects> = BTreeMap::new();
-    for (table, iid, ordinal) in rows.erased {
-        let latest = by_table.entry(table.clone()).or_default().0.entry(*iid).or_insert(*ordinal);
-        *latest = (*latest).max(*ordinal);
-    }
-    for (table, iid, version) in rows.versions {
-        by_table.entry(table.clone()).or_default().1.insert((*iid, *version));
-    }
-    for (table, place) in rows.places {
-        by_table.entry(table.clone()).or_default().2.insert(*place);
-    }
-    by_table.into_iter().map(|(table, (subjects, exact, places))| {
-        let subjects: Vec<([u8; 16], u64)> = subjects.into_iter().map(|(iid, ordinal)| (iid.0, ordinal)).collect();
-        let exact: Vec<([u8; 16], i64, u64, u64)> = exact.into_iter().map(|(iid, version)| (iid.0, version.time.0, version.version, version.ordinal)).collect();
-        let places: Vec<[u8; 16]> = places.into_iter().map(|place| place.0).collect();
-        let pages = subjects.chunks(LEDGER_PAGE_SUBJECTS)
-            .map(|chunk| Page { subjects: chunk.to_vec(), versions: Vec::new(), places: Vec::new() })
-            .chain(exact.chunks(LEDGER_PAGE_SUBJECTS).map(|chunk| Page { subjects: Vec::new(), versions: chunk.to_vec(), places: Vec::new() }))
-            .chain(places.chunks(LEDGER_PAGE_SUBJECTS).map(|chunk| Page { subjects: Vec::new(), versions: Vec::new(), places: chunk.to_vec() }))
-            .map(|page| {
-                let mut bytes = Vec::new();
-                ciborium::into_writer(&page, &mut bytes).map_err(corrupt)?;
-                Ok(Bytes::from(bytes))
-            }).collect::<Result<Vec<_>>>()?;
-        Ok((table, pages))
-    }).collect()
-}
-
 /// Writes `issuer`'s entry for its erase at `position` through `sealing`, a writer under a publication keyring of the
 /// issuer's fork family; the pages go first, so that a listed entry is complete. A retry rewrites the same bytes, and a
 /// writer that races another to the entry adopts the one sealed first, its own bound and scope unwritten.
@@ -1033,10 +1036,20 @@ async fn write_entry(
     custody_edep: Option<u64>, erase_ordinals: BTreeSet<u32>,
 ) -> Result<()> {
     let mut tables = Vec::new();
-    for (index, (table, pages)) in ledger_pages(Rows { erased, versions, places })?.into_iter().enumerate() {
+    for (index, (table, (subjects, exact, places))) in rows_by_table(Rows { erased, versions, places }).into_iter().enumerate() {
+        let subjects: Vec<([u8; 16], u64)> = subjects.into_iter().map(|(iid, ordinal)| (iid.0, ordinal)).collect();
+        let exact: Vec<([u8; 16], i64, u64, u64)> = exact.into_iter().map(|(iid, version)| (iid.0, version.time.0, version.version, version.ordinal)).collect();
+        let places: Vec<[u8; 16]> = places.into_iter().map(|place| place.0).collect();
+        let pages: Vec<Page> = subjects.chunks(LEDGER_PAGE_SUBJECTS)
+            .map(|chunk| Page { subjects: chunk.to_vec(), versions: Vec::new(), places: Vec::new() })
+            .chain(exact.chunks(LEDGER_PAGE_SUBJECTS).map(|chunk| Page { subjects: Vec::new(), versions: chunk.to_vec(), places: Vec::new() }))
+            .chain(places.chunks(LEDGER_PAGE_SUBJECTS).map(|chunk| Page { subjects: Vec::new(), versions: Vec::new(), places: chunk.to_vec() }))
+            .collect();
         let count = u32::try_from(pages.len()).map_err(corrupt)?;
         for (number, page) in (0..count).zip(pages) {
-            put_unit(sealing, page_key(domain, issuer, position, index, number)?, page).await?;
+            let mut bytes = Vec::new();
+            ciborium::into_writer(&page, &mut bytes).map_err(corrupt)?;
+            put_unit(sealing, page_key(domain, issuer, position, index, number)?, Bytes::from(bytes)).await?;
         }
         tables.push((table, count));
     }
@@ -1825,7 +1838,7 @@ mod tests {
     /// A descendant learns of an erased row from the pages alone. So an entry that names fewer rows than the record, or another
     /// one, raises no mark, and a repeat over the right record does.
     #[tokio::test]
-    async fn a_mark_is_raised_only_over_the_pages_of_the_record() {
+    async fn a_mark_is_raised_only_over_the_rows_of_the_record() {
         let (_raw, units) = sealed_store().await;
         let issuer = Uuid::from_u128(113);
         let (_, sealing) = sealing_handle(&units, issuer).await;
@@ -1859,6 +1872,42 @@ mod tests {
             assert_eq!(refused.code, crate::errors::ERASE_LEDGER);
             assert_eq!(marks.read(issuer).await.unwrap().erase, None);
         }
+        assert_eq!(ledger.publish_and_mark(9, None, issued).await.unwrap(), 9);
+    }
+
+    /// The form of the pages is no part of what is compared. An older program that sealed one row a page, in another order,
+    /// left an entry that says the same, so its mark is raised.
+    #[tokio::test]
+    async fn a_mark_is_raised_over_pages_of_another_form() {
+        let (_raw, units) = sealed_store().await;
+        let issuer = Uuid::from_u128(114);
+        let (_, sealing) = sealing_handle(&units, issuer).await;
+        let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
+        let ledger = EraseLedger::new(Arc::clone(&units) as Arc<UnitStore>, units.as_ref().clone(), "test".into(), issuer, Some(marks));
+        let docs = TableRef::new("public", "docs");
+        let cbor = |value: &dyn Fn(&mut Vec<u8>)| { let mut bytes = Vec::new(); value(&mut bytes); Bytes::from(bytes) };
+        let pages = [
+            Page { subjects: Vec::new(), versions: Vec::new(), places: vec![[4; 16]] },
+            Page { subjects: vec![([2; 16], 0)], versions: Vec::new(), places: Vec::new() },
+            Page { subjects: vec![([1; 16], 0)], versions: Vec::new(), places: Vec::new() },
+        ];
+        for (number, page) in (0..).zip(&pages) {
+            let bytes = cbor(&|out| ciborium::into_writer(page, out).unwrap());
+            put_unit(sealing.as_ref(), page_key("test", issuer, 9, 0, number).unwrap(), bytes).await.unwrap();
+        }
+        let standing = Entry {
+            number: 1, erase_ordinals: BTreeSet::new(), tables: vec![(docs.clone(), 3)], t_e: Timestamp(60), erase_by: Timestamp(95), scope: vec![*issuer.as_bytes()], recovery_bucket: None,
+            inflight_micros: 3_600_000_000, units: Vec::new(), purged_generations: Default::default(),
+            custody_edep: None, resolves: Vec::new(), kept_totals: BTreeSet::new(),
+        };
+        let bytes = cbor(&|out| ciborium::into_writer(&standing, out).unwrap());
+        put_unit(sealing.as_ref(), entry_key("test", issuer, 9).unwrap(), bytes).await.unwrap();
+
+        let erased = [(docs.clone(), Iid([1; 16]), 0), (docs.clone(), Iid([2; 16]), 0)];
+        let places = BTreeSet::from([(docs, Iid([4; 16]))]);
+        let issued = Issued {
+            time: Timestamp(60), ordinals: &BTreeSet::new(), units: &[], resolves: &[], rows: Rows { erased: &erased, versions: &[], places: &places },
+        };
         assert_eq!(ledger.publish_and_mark(9, None, issued).await.unwrap(), 9);
     }
 
