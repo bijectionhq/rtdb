@@ -1513,12 +1513,21 @@ If the quiescent open revision matches a prior sample, the entire register, incl
 `capacity` derives send admission from the ability to record all replies, and `last` exhibits the failure at one remaining position.
 `lost` excludes closing after arbitrarily many answered or capacity-refused retries of a prior unresolved send.
 Bucket identifiers denote nonempty destinations with exact equality.
-The model stops before retirement payment and treats a failed conditional installation as a stutter.
+An uninstalled conditional edit leaves this register unchanged.
 For a local open register, `probe_exact` asks whether k successive admissions or k successive replies could fit.
 These are tests of the internal transition, with no external authority to fabricate replies.
 `distinguish` recovers the revision and debt from the two thresholds.
 `records` bijects the legal pairs at limit 2m − 1 with an m by (m + 1) rectangle by reflecting the high revisions.
 `exact_codes` and `counter_bits` give the minimum of 127 fixed bits for 64-bit counters, excluding the target and the open or closed tag.
+
+The [retirement program](RTDB/Reclaim/AdmissionPayment.lean) starts at one decoded admission read in `ObjectRetirement::pay`.
+`refinement` derives `Reservation.paidAt` from the order of the calls, with separate failure points for both cache evictions and a lost payment reply.
+`wrong_mount` rules out either erase when the recorded destination differs from the effective mount.
+`settled` separates the skipped scan from the fresh primary absence required on an explicit retry.
+`installed_iff` identifies the entire path, including any recovery bucket and the original tag.
+`bound` and `exact_cost` count at most seven caller operations and require exactly six for local settlement or seven with recovery.
+These counts include the read and stop at each provider boundary.
+The model assumes that a reported effect occurs at its named provider and that a successful comparison installs the marker.
 
 The [physical admission proof](../verus/physical_admission/proof.rs) follows the [register transition](../../rust/crates/unit-store/src/retirement/admission.rs) before creating or retiring one name.
 `changed` admits a send exactly when two positions fit beyond the revision and its existing debt.
