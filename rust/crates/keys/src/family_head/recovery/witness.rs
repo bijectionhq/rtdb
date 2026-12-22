@@ -43,6 +43,7 @@ use super::{
         WriterGeneration, WriterJournal,
     },
 };
+use record_step::GrantStep;
 use crate::{
     errors::KEY_HOME,
     family_head::{FamilyAddress, FamilyWitness, FamilyWitnessRead, HeadIdentity},
@@ -51,6 +52,7 @@ use crate::{
 pub mod authority;
 #[cfg(any(test, feature = "test-support"))]
 pub mod memory;
+mod record_step;
 pub mod tenure;
 
 /// The largest value the witness writes in one item, below DynamoDB's 400 KB item limit with room for the key and version
@@ -749,9 +751,10 @@ impl RecoveryWitness {
                 && newest.cut.covered_version == cut.covered_version => Ok(Step::Done(newest.revision)),
             Some(newest) => {
                 let previous = &newest.cut;
-                if previous.bucket.class != cut.bucket.class || cut.bucket.expires_at < previous.bucket.expires_at
-                    || cut.covered_position <= previous.covered_position
-                {
+                if !record_step::publication_advances(
+                    previous.bucket.class == cut.bucket.class,
+                    (previous.bucket.expires_at.0, previous.covered_position), (cut.bucket.expires_at.0, cut.covered_position),
+                ) {
                     return Err(fault("A recovery publication does not advance its database's newest publication"));
                 }
                 let revision = newest.revision.checked_add(1).ok_or_else(|| fault("Recovery publication revision exhausted"))?;
@@ -900,16 +903,16 @@ impl WriterJournal for RecoveryWitness {
         let reader_expires_at = *reader_expires_at;
         let admitted = AdmittedRecord { loss: loss.clone(), reader_expires_at };
         self.change_cell(&loss.source_cell, |record, now| {
-            let renewal = match &record.writer {
-                WriterRecord::Serving { generation, admitted: None }
-                    if *generation == loss.expected_writer_generation && now < reader_expires_at => false,
-                WriterRecord::Serving { generation, admitted: Some(current) }
-                    if *generation == loss.expected_writer_generation && current.loss == *loss
-                        && current.reader_expires_at < reader_expires_at && now < reader_expires_at => true,
-                _ => return Err(writer_fenced()),
+            let WriterRecord::Serving { generation, admitted: held } = &record.writer else { return Err(writer_fenced()) };
+            let held = held.as_ref().map(|current| (current.loss == *loss, current.reader_expires_at.0));
+            let change = match record_step::grant_step(
+                generation.get(), loss.expected_writer_generation.get(), held, reader_expires_at.0, now.0,
+            ) {
+                GrantStep::Admit => CellChange::AdmitLoss(&admitted),
+                GrantStep::Renew => CellChange::RenewReader(&admitted),
+                GrantStep::Refuse => return Err(writer_fenced()),
             };
             record.writer = WriterRecord::Serving { generation: loss.expected_writer_generation, admitted: Some(admitted.clone()) };
-            let change = if renewal { CellChange::RenewReader(&admitted) } else { CellChange::AdmitLoss(&admitted) };
             record.link(&change, now)?;
             Ok(())
         }, |record| match &record.writer {

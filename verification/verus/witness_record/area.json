@@ -1,0 +1,69 @@
+{
+  "summary": "The recovery witness's record changes. A loss of the serving writer generation is admitted once, another loss is refused, and the admitted one only extends its reader grant to a later expiry that has not passed (grant_step). A database's newest certificate publication gives way only to one of the same class that covers more and expires no earlier, so an expired newest publication rules out every older one (publication_advances).",
+  "caller_sources": [
+    "rust/crates/keys/src/family_head/recovery/witness.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::record_step::grant_step": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+    "proof::record_step::publication_advances": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+    "proof::laws::no_renewal_shortens_a_grant": "verification/verus/witness_record/laws.rs",
+    "proof::laws::another_loss_is_refused": "verification/verus/witness_record/laws.rs",
+    "proof::laws::an_expired_newest_rules_out_the_older": "verification/verus/witness_record/laws.rs"
+  },
+  "controls": {
+    "a_passed_grant_is_admitted": {
+      "defect": "A grant whose expiry has already passed is recorded.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "find": " || now >= until {",
+          "replace": " {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "function": "grant_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_loss_renews": {
+      "defect": "Any loss may take over the grant of the admitted one.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "find": "if same_loss && held_until < until",
+          "replace": "if held_until < until"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "function": "grant_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_publication_may_expire_earlier": {
+      "defect": "A newer publication may expire before the one it replaces, which then still counts as ruled out.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "find": "same_class && next.0 >= held.0 && next.1 > held.1",
+          "replace": "same_class && next.1 > held.1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "function": "publication_advances",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
