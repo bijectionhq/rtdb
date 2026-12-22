@@ -73,9 +73,6 @@ pub(crate) struct FlushCut {
     memory: Arc<MemoryBudget>,
     /// The oldest erase-ledger state under which versions still outside a published root were written.
     pub(super) unrooted: Option<rtdb_fold_core::erasure::LedgerMark>,
-    /// A root dropped sketches, and an erase job of the chain that has to cover it is not armed yet. No `RootCovered` is
-    /// written meanwhile, so a successor that finds the root withheld runs the jobs itself.
-    pub(super) rerun_owed: bool,
     /// Holds each cut's upload until a test releases a permit.
     #[cfg(test)]
     pub(super) upload_gate: Option<Arc<tokio::sync::Semaphore>>,
@@ -113,7 +110,7 @@ impl FlushCut {
         Self {
             flow: super::flow::Flow::default(),
             l0_limit: limits.l0_files_per_table,
-            policy: FlushPolicy::for_budget(limits.unpublished_bytes, max_age), memory, unrooted: None, rerun_owed: false,
+            policy: FlushPolicy::for_budget(limits.unpublished_bytes, max_age), memory, unrooted: None,
             #[cfg(test)]
             upload_gate: None,
             #[cfg(test)]
@@ -1550,6 +1547,11 @@ impl FlushWriter<'_> {
         if !self.root_erasure_current(planned).await? { return Ok(None); }
         let root = (stored.named().through.0, stored.named().root);
         let Some(root_published) = self.database.writes().append_root_record(writer_epoch, stored).await? else { return Ok(None) };
+        // A job that cannot be armed is run here. While it is owed, neither the log shrinks nor the database parks, so that
+        // must not wait for a pool that refuses.
+        if dropped && !self.database.flush_read().rerun_erasures().await {
+            self.database.erasure_work().masked_under(&rtdb_fold_core::erasure::LedgerMark::empty());
+        }
         if let Err(error) = self.database.erasure_work().cover_unrooted().await {
             tracing::error!(code = %error.code, database = %self.database.options.database,
                 "An erase newer than the versions a root holds could not be run for it");
@@ -1561,11 +1563,8 @@ impl FlushWriter<'_> {
         if retires {
             self.database.flush_read().arm_collect().await;
         }
-        if dropped || self.database.flush_cut.rerun_owed {
-            self.database.flush_cut.rerun_owed = !self.database.flush_read().rerun_erasures().await;
-        }
         // Without this record the root is withheld, for this writer's next root and for a successor alike.
-        if self.database.flush_cut.unrooted.is_none() && !self.database.flush_cut.rerun_owed {
+        if self.database.flush_cut.unrooted.is_none() {
             let covered = rtdb_fold_persisted::sections::RootCovered {
                 publication: root_published.0, through: root.0, root: root.1,
             };
@@ -2680,7 +2679,7 @@ impl FlushRead<'_> {
     }
 
     /// Arms each erase job of the lineage chain, so that a pass covers the root that follows the drop. `false`: one is not
-    /// armed, and the next root arms them again. A domain with no due reporter arms no erase job at all.
+    /// armed, and the caller runs them for the root. A domain with no due reporter arms no erase job at all.
     async fn rerun_erasures(&self) -> bool {
         if self.database.options.due_reporter.is_none() { return true; }
         let chain = match self.database.durable_transactions().map(|transactions| transactions.head().meta.descent()) {
@@ -2695,7 +2694,7 @@ impl FlushRead<'_> {
             }
             Err(error) => {
                 tracing::warn!(code = %error.code, database = %self.database.options.database,
-                    "The erase jobs of a root that dropped sketches could not be armed; the next root arms them");
+                    "The erase jobs of a root that dropped sketches could not be armed; this writer runs them");
                 false
             }
         }

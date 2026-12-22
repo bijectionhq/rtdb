@@ -179,8 +179,8 @@ fn a_cold_timer_owner_reads_the_fired_index_and_split_retires_the_remaining_arme
         slots.edit(&armed.role, Edit::Set { at_micros: 0 }, || armed.event_id).unwrap();
         let roots = index.stage_rows(RowDeadlineRoots::default(), BTreeMap::from([(row.clone(), slots)])).await.unwrap();
         log.compare_row_deadline_roots(created, roots).await.unwrap();
-        arm(&registers, &pool, db, &ready, "test").await.unwrap();
-        arm(&registers, &pool, db, &armed, "test").await.unwrap();
+        arm(&registers, &Cell::new("cell"), &pool, db, &ready, "test").await.unwrap();
+        arm(&registers, &Cell::new("cell"), &pool, db, &armed, "test").await.unwrap();
         fail_publication.store(true, Ordering::SeqCst);
         assert!(fire(&registers, &logs, &marker).await.is_err());
         assert!(matches!(log.head().await.unwrap().value, Head::Cold(_)));
@@ -470,7 +470,7 @@ fn a_pool_move_preserves_pending_dues_and_only_the_destination_fires_the_armed_e
     let mut slots = Slots::default();
     for timer in [&ready, &armed] {
         slots.edit(&timer.role, Edit::Set { at_micros: timer.at_micros }, || timer.event_id).unwrap();
-        arm(&registers, &from, db, timer, "test").await.unwrap();
+        arm(&registers, &Cell::new("cell"), &from, db, timer, "test").await.unwrap();
     }
     let index = RowDeadlineIndex::new(registers.directory().shared().objects(), &cell.memory, "cell", db);
     let roots = index.stage_rows(RowDeadlineRoots::default(), BTreeMap::from([(row, slots)])).await.unwrap();
@@ -633,7 +633,7 @@ async fn a_due_row_deadline_does_not_advance_a_suspended_parked_head() {
     slots.edit(&ready.role, Edit::Set { at_micros: 0 }, || ready.event_id).unwrap();
     let roots = index.stage_rows(RowDeadlineRoots::default(), BTreeMap::from([(row, slots)])).await.unwrap();
     let parked = log.compare_row_deadline_roots(created, roots).await.unwrap();
-    arm(&registers, &pool, db, &ready, "test").await.unwrap();
+    arm(&registers, &Cell::new("cell"), &pool, db, &ready, "test").await.unwrap();
     let marker = DueMarker::of_row_deadline(pool.clone(), db, &ready);
 
     let identity = SuspensionId { database_id: db.0, writer_epoch: parked.version.0, retry_key: vec![9; 16], began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") };
@@ -685,7 +685,7 @@ async fn the_copies_of_an_ended_deadline_are_cleared_and_a_live_one_keeps_its_ow
     let head = log.compare_row_deadline_roots(created, armed).await.unwrap();
     let ended = index.stage_rows(armed, BTreeMap::from([(address(&erased), Slots::default())])).await.unwrap();
     log.compare_row_deadline_roots(head, ended).await.unwrap();
-    for timer in [&erased, &live] { arm(&registers, &pool, db, timer, "test").await.unwrap(); }
+    for timer in [&erased, &live] { arm(&registers, &Cell::new("cell"), &pool, db, timer, "test").await.unwrap(); }
     registers.fired_dues().record(&pool, &FiredDue { db, timer: erased.clone() }).await.unwrap();
 
     use rtdb_log::{KeeperTime, deadline::{CopyBasis, EndedCopies, UnreadHead}};
@@ -903,7 +903,7 @@ fn a_due_row_deadline_is_deferred_while_suspended_reported_by_pending_row_dues_a
     let mut slots = Slots::default();
     for item in [&earlier_fired, &due_during, &future_after] {
         slots.edit(&item.role, Edit::Set { at_micros: item.at_micros }, || item.event_id).unwrap();
-        arm(&registers, &pool, db, item, "test").await.unwrap();
+        arm(&registers, &Cell::new("cell"), &pool, db, item, "test").await.unwrap();
     }
     let index = RowDeadlineIndex::new(registers.directory().shared().objects(), &cell.memory, "cell", db);
     let roots = index.stage_rows(RowDeadlineRoots::default(), BTreeMap::from([(row, slots)])).await.unwrap();
@@ -1312,7 +1312,7 @@ async fn the_pool_lists_fired_unclaimed_deadlines_by_table_purpose_and_prefix_un
         let mut slots = Slots::default();
         slots.edit(&timer.role, Edit::Set { at_micros: 0 }, || timer.event_id).unwrap();
         rows.insert(row_of(timer), slots);
-        arm(&registers, &pool, db, timer, "test").await.unwrap();
+        arm(&registers, &Cell::new("cell"), &pool, db, timer, "test").await.unwrap();
     }
     let roots = index.stage_rows(RowDeadlineRoots::default(), rows).await.unwrap();
     log.compare_row_deadline_roots(created, roots).await.unwrap();
@@ -1329,14 +1329,14 @@ async fn the_pool_lists_fired_unclaimed_deadlines_by_table_purpose_and_prefix_un
         let placed = RowDeadlineTimer { target: rtdb_cell_due::due::DueTarget::Shard(2), ..candidate };
         let marker = DueMarker::of_row_deadline(pool.clone(), db, &placed);
         registers.timers().clear(&marker).await.unwrap();
-        arm(&registers, &pool, db, &placed, "test").await.unwrap();
+        arm(&registers, &Cell::new("cell"), &pool, db, &placed, "test").await.unwrap();
         assert_eq!(fire(&registers, &logs, &marker).await.unwrap_err().code, rtdb_cell_records::errors::EXTENSION_UNSUPPORTED);
         assert_eq!(registers.timers().invitation(&marker).await.unwrap(), rtdb_cell_due::due_queue::Invitation::Armed { claim: None });
         assert_eq!(log.head().await.unwrap(), before);
         registers.timers().clear(&marker).await.unwrap();
     }
     assert_eq!(registers.fired_dues().of_database(&pool, db, 16).await.unwrap(), indexed_before);
-    arm(&registers, &pool, db, &armed, "test").await.unwrap();
+    arm(&registers, &Cell::new("cell"), &pool, db, &armed, "test").await.unwrap();
     let retired = FiredDue { db, timer: RowDeadlineTimer {
         target: rtdb_cell_due::due::DueTarget::Shard(2), ..timer(b"range/absent", "owner", 7)
     }};
@@ -1399,7 +1399,7 @@ async fn the_pool_lists_fired_unclaimed_deadlines_by_table_purpose_and_prefix_un
             slots.edit("lease", Edit::Set { at_micros: 0 }, || due.event_id).unwrap();
             let roots = index.stage_rows(RowDeadlineRoots::default(), BTreeMap::from([(row_of(&due), slots)])).await.unwrap();
             log.compare_row_deadline_roots(created, roots).await.unwrap();
-            arm(&registers, &pool, other, &due, "test").await.unwrap();
+            arm(&registers, &Cell::new("cell"), &pool, other, &due, "test").await.unwrap();
             assert!(fire(&registers, &logs, &DueMarker::of_row_deadline(pool.clone(), other, &due)).await.unwrap());
         }
     }

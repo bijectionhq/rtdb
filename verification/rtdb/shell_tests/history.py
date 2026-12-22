@@ -1228,9 +1228,9 @@ class HistoryShellTests(ShellCase):
             ("the publication fold resumes and trims at the requested cuts",
              "coverage::trim(&mut self.covered, floor);", ""),
             ("the writer withholds before append and clears only for its covered winner",
-             "if self.database.flush_cut.unrooted.is_none() && !self.database.flush_cut.rerun_owed {", "if true {"),
+             "if self.database.flush_cut.unrooted.is_none() {", "if true {"),
             ("the writer withholds before append and clears only for its covered winner",
-             "if self.database.flush_cut.unrooted.is_none() && !self.database.flush_cut.rerun_owed {", "if self.database.flush_cut.unrooted.is_none() {"),
+             "if dropped && !self.database.flush_read().rerun_erasures().await {", "if false {"),
             ("one opening derives its required positions from both floors and every live segment",
              "self.history.covers(root) && winner != Some(root)", "false"),
             ("wake and takeover resume the installed predecessor after catch up",
@@ -3567,7 +3567,7 @@ class HistoryShellTests(ShellCase):
         self.check_rejected_replacements(shell, "conversion seeks from each exclusive window of surviving history (R74)",
             "(range, after.unconsumed())", ("(lane.range(), lane.retained_after().unconsumed())",))
         self.check_rejected_replacements(shell, "conversion reserves successors before the head CAS (R74)",
-            'arm(registers, pool, db, successor, "keyed-reaction-conversion").await?;', ("",))
+            'arm(registers, &Cell::new(log.db.cell.as_str()), pool, db, successor, "keyed-reaction-conversion").await?;', ("",))
         self.check_rejected_replacements(shell, "restore preserves progress and changes the layout generation without reusing its guard (R74)",
             "entry.reopen(marker);", ("",))
         self.check_rejected_replacements(shell, "exact pending authentication requires a fired slot with the supplied UUID (R74)",

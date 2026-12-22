@@ -530,7 +530,7 @@ pub async fn convert_reaction_due(
         }).await? else { return Ok(true); };
         // Arm first. A lost CAS can leave an invitation for an absent exact UUID, which is a quiet fire.
         for successor in &converted.armed {
-            arm(registers, pool, db, successor, "keyed-reaction-conversion").await?;
+            arm(registers, &Cell::new(log.db.cell.as_str()), pool, db, successor, "keyed-reaction-conversion").await?;
         }
         rtdb_cell_records::standing::Standing::read_live(log, &observed).await?.require_due_work(log)?;
         // The head CAS below ends the slot, so what was listed before it is all that this conversion may forget.

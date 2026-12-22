@@ -866,13 +866,13 @@ async fn reconciling_row_deadlines_keeps_a_claimed_deadline_and_clears_only_one_
     let claim = timers.retime(&work, 60_000, Attempt::Claim { by: &NodeId::new("n") }).await.unwrap().unwrap();
 
     let stored = timers.listed_row_deadlines(&pool, db).await.unwrap();
-    row_deadlines::reconcile_timers(&registers, &pool, db, &stored, std::slice::from_ref(&row), "n").await.unwrap();
+    row_deadlines::reconcile_timers(&registers, &Cell::new("cell"), &pool, db, &stored, std::slice::from_ref(&row), "n").await.unwrap();
     assert_eq!(timers.markers_of(&pool, &marker.id).await.unwrap(), [claim.work.marker.clone()], "the claimed successor stands");
     assert!(matches!(timers.invitation(&claim.work.marker).await.unwrap(),
         crate::due_queue::Invitation::Armed { claim: Some(held) } if held.rearmed));
 
     let stored = timers.listed_row_deadlines(&pool, db).await.unwrap();
-    row_deadlines::reconcile_timers(&registers, &pool, db, &stored, &[], "n").await.unwrap();
+    row_deadlines::reconcile_timers(&registers, &Cell::new("cell"), &pool, db, &stored, &[], "n").await.unwrap();
     assert!(timers.markers_of(&pool, &marker.id).await.unwrap().is_empty());
 }
 
@@ -897,7 +897,7 @@ async fn a_review_does_not_clear_a_deadline_that_a_restore_armed_again_since() {
     // The timer already stands, so this arm changes nothing but the register's write.
     row_deadlines::arm(&registers, &Cell::new("cell"), &pool, db, &row, "n").await.unwrap();
     assert!(!timers.clear_listed(listed).await.unwrap());
-    row_deadlines::reconcile_timers(&registers, &pool, db, &review, &[], "n").await.unwrap();
+    row_deadlines::reconcile_timers(&registers, &Cell::new("cell"), &pool, db, &review, &[], "n").await.unwrap();
     assert_eq!(timers.markers_of(&pool, &marker.id).await.unwrap(), [marker.clone()], "an older reconciliation keeps it too");
 
     let review = timers.listed_row_deadlines(&pool, db).await.unwrap();
