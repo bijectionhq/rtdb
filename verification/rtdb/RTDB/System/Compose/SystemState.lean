@@ -238,6 +238,27 @@ theorem retain_above {before after : Reclaim.State} {epoch : Option Nat} {owner 
         have valid : target.valid before := Classical.byContradiction accepted
         exact valid.1 first suffix
 
+/-- A retain that is accepted leaves its root live, at the same head. -/
+theorem retain_live {before after : Reclaim.State} {epoch : Option Nat} {owner : Reclaim.Owner}
+    {id : Reclaim.RootId} {target : Reclaim.Target}
+    (applied : Reclaim.apply before epoch (.retain owner id target) = .ok after) :
+    after.live id ⟨owner, target⟩ ∧ after.head = before.head := by
+  have drafted := (Reclaim.apply_sound applied).2.2
+  simp only [Reclaim.draft] at drafted
+  split at drafted
+  · contradiction
+  · rename_i active
+    split at drafted
+    · contradiction
+    · rename_i unused
+      split at drafted
+      · contradiction
+      · split at drafted
+        · contradiction
+        · cases drafted
+          exact ⟨⟨Reclaim.put_here _ _ _, active,
+            Classical.byContradiction fun used => unused (Or.inr used)⟩, rfl⟩
+
 /-- What one system step may do to the reader graph. -/
 inductive Reads (before : Reclaim.State) : Reclaim.State → Prop
   | same : Reads before before
@@ -524,15 +545,16 @@ theorem Lawful.separation (law : Lawful s l) {node boot S first : Nat} {o : Recl
     {replicas : DatabaseId → Database.Replica} {sr : SealRec Nat} {g : Genesis Nat W}
     (running : s.nodes node = .running boot replicas)
     (accepted : Reclaim.apply l.image none (.retain (.session o) id target) = .ok after)
-    (suffix : target.suffix = some first) (live : after.live id ⟨.session o, target⟩)
+    (suffix : target.suffix = some first)
     (seal : s.log.keeper.sealed S = some sr) (gen : s.log.keeper.gen S = some g)
-    (base : g.base ≤ first) (inside : first ≤ sr.E) (applied : first ≤ after.head)
+    (base : g.base ≤ first) (inside : first ≤ sr.E) (applied : first ≤ l.image.head)
     (steps : Steps H d0 s.log.keeper (eraseSegment s.log.keeper S)) :
     let t := Ledger.place s ⟨l.version + 1, after⟩
     Step s t ∧ Lawful t ⟨l.version + 1, after⟩ ∧
     Next t (.log Reacquisition.Move.keeper) (erased t S) ∧
     after.reach (.pos first) ∧ Forgotten (erased t S).log first ∧ ¬ Step t (erased t S) := by
   intro t
+  obtain ⟨live, head⟩ := retain_live accepted
   have turn : Ledger.Next (s.store.ledgers db)
       (.update l.version none (.retain (.session o) id target)) (some ⟨l.version + 1, after⟩) := by
     rw [law.stored]
@@ -546,7 +568,7 @@ theorem Lawful.separation (law : Lawful s l) {node boot S first : Nat} {o : Recl
   have same : l' = ⟨l.version + 1, after⟩ := Option.some.inj (held.stored.symm.trans stored)
   rw [same] at held
   have needed : after.reach (.pos first) := .seed (.inr (.inr
-    ⟨id, _, live, .inr (.inr ⟨first, first, suffix, rfl, Nat.le_refl _, applied⟩)⟩))
+    ⟨id, _, live, .inr (.inr ⟨first, first, suffix, rfl, Nat.le_refl _, head.symm ▸ applied⟩)⟩))
   have gone : Forgotten (erased t S).log first := Or.inr ⟨S, g, gen, base, Or.inl ⟨by
     show upd s.log.keeper.erased S true S = true
     simp [upd], sr, seal, inside⟩⟩
