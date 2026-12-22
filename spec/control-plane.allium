@@ -1509,6 +1509,14 @@ rule DropAndLossSelectOriginalEvidence {
     -- The plan includes the label, original keeper-witnessed unreadability deadline, and original authority.
     -- The local writer can park for Drop across annex-only revisions that preserve its selected writer and Standing.
     -- A Drop selects its immutable evidence in the exact End CAS, including when it disposes an occupied fork reservation.
+    -- A Drop parks a Hot head first, on the node that writes it.
+    -- A Hot head with only its terminal reserve of two versions left admits no roll, wake or takeover, so an expired segment or a lost writer leaves it no Park.
+    -- When such a head has no writer on this node, or its writer needs a roll that does not fit, the Drop fences the segment and seals End from Hot at the recovered end.
+    -- Its envelope binds the predecessor, database, cut and the last segment's final batch, or no batch when that segment is empty.
+    -- Any other failed Park that leaves its writer held returns its error for a retry, and another node's writer that the keepers still hear keeps the Drop for its own node.
+    -- The direct End carries no root, so disposal certifies the last segment from that batch and needs stored coverage for every earlier generation.
+    -- Without a fence quorum the head has no Drop, and only a declared loss can end it.
+    -- Suspend, Restore, Move, a successor seal and a split need the parked root and stay refused on such a head.
     -- A Drop that finds its End already selected completes its post-seal steps under the same held database turn.
     -- A declared loss selects the admitted operator evidence and original successor birth in the exact End CAS after the keeper's quorum-loss decision.
     -- The keeper head selects the original evidence before the name or disposal projection can complete.

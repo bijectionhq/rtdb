@@ -226,6 +226,43 @@ async fn a_drop_seals_end_and_reports_disposal() {
     assert!(report.set.entries.iter().any(|purpose| matches!(purpose, DuePurpose::Dispose { .. })));
 }
 
+/// At `u64::MAX - 2` no wake or takeover fits. A Hot head whose writer is gone can then neither park nor be seated,
+/// so the drop ends it directly, on its own node or on another. With one more version left the same drop is refused.
+#[tokio::test]
+async fn a_drop_ends_a_hot_head_that_no_node_can_seat_or_park() {
+    for elsewhere in [false, true] {
+        let registers = registers();
+        let storage = Arc::new(FakeStorage::default());
+        let p = pool("p");
+        let logs = ScopedLogs::new();
+        let x = logs.node(&registers, &storage, vec![p.clone()], "x", key(1));
+        let y = logs.node(&registers, &storage, vec![p.clone()], "y", key(2));
+        let db = created(&registers, &x, "n").await;
+        assert_eq!(x.wake(db).await.expect("wake"), Outcome::Writing { db });
+        x.seats.append_history_window(db, Duration::from_secs(60 * 60)).await.unwrap();
+        x.seats.release(db).await;
+        tokio::time::sleep(Duration::from_secs(1)).await;
+
+        let dropper = if elsewhere { &y } else { &x };
+        let name = DatabaseName::parse("n").unwrap();
+        let record = || DropRecord { unreadable_by_micros: wall_millis() * 1_000 + 60_000_000, origin: Default::default() };
+        let address = x.log.database(db.0).db.clone();
+        logs.advance_head(&address, HeadVersion(u64::MAX - 3)).await;
+        let refused = dropper.acts.drop_database(db, &name, record(), DropScope::Ordinary).await.unwrap_err();
+        assert_eq!(refused.code, rtdb_database::errors::DATABASE_NOT_HELD);
+        assert!(matches!(head(&x.log, db).await.value, Head::Hot { .. }));
+
+        logs.advance_head(&address, HeadVersion(u64::MAX - 2)).await;
+        assert!(dropper.wake(db).await.is_err());
+        let outcome = dropper.acts.drop_database(db, &name, record(), DropScope::Ordinary).await.expect("the direct End");
+        assert!(matches!(outcome, LifecycleOutcome::Dropped { database, .. } if database == db));
+        let ended = head(&x.log, db).await;
+        assert_eq!(ended.version, HeadVersion(u64::MAX - 1));
+        assert!(matches!(ended.value, Head::End { root: None, cause: EndCause::Terminal { last: Some(_), .. }, .. }));
+        assert!(registers.control_records().dropped(&p, db).await.unwrap().is_some());
+    }
+}
+
 /// §2.10-H.19 U7 (HC7): an End is refused, retryable `hold-draining`, while the family slot holds an instance its database
 /// issued, and goes through once that instance is removed. GUESSED fixture: a created database's birth record names it the
 /// founder of its own family, so its slot is keyed by its own id.

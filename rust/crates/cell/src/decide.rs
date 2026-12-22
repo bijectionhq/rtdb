@@ -334,7 +334,7 @@ pub fn successor_unrecorded(successor: Db) -> Anomaly {
 // Drop, pool move
 
 /// The `End` a drop seals from the parked head at `through`: terminal, with no memo (API-v1 OQ-13). Every `End`'s
-/// basis is a checkpoint (IDEAL §0.2), so a `Hot` head is parked first and ends on that root, which carries over.
+/// basis is a checkpoint (IDEAL §0.2). A parked head ends on its root, which carries over.
 pub fn end(through: Lsn) -> Next {
     Next::End(Ending::Terminal { expected_end: through, memo: Bytes::new() })
 }

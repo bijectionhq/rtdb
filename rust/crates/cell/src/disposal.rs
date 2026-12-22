@@ -21,12 +21,15 @@ pub(crate) struct DisposalRunner {
 
 /// Only the winning publication admits a fresh walk. A timer may race
 /// the post-seal write, including after a lost End reply.
+/// A discarded fork publishes no Drop record, so its selected End alone admits the walk.
 pub(crate) async fn published_held_tail(
     records: &rtdb_cell_records::records::ControlRecords, pool: &Pool,
-    selected: &rtdb_cell_records::records::DropRecord, ended: LogEnded, log: &rtdb_log::DatabaseLog,
+    selected: Option<&rtdb_cell_records::records::DropRecord>, ended: LogEnded, log: &rtdb_log::DatabaseLog,
     head: &Versioned<Head>, batch: &logkeeper_contract::BatchSeal,
 ) -> Result<Option<LogEnded>> {
-    if records.dropped(pool, Db(ended.db())).await?.as_ref() != Some(selected) {
+    if let Some(selected) = selected
+        && records.dropped(pool, Db(ended.db())).await?.as_ref() != Some(selected)
+    {
         return Ok(None);
     }
     ended.certify_held_tail(log, head, batch).await.map(Some)
@@ -60,12 +63,17 @@ impl DisposalRunner {
                     .await.map_err(log_error)?;
                 let (selected, held) = crate::lifecycle::pool_heads::decode_drop_envelope(&log.db, &head, &bytes)?;
                 if let Some(batch) = held {
-                    let crate::lifecycle::acts::DropEvidence::Named {
-                        record, scope: crate::lifecycle::desk::DropScope::Quarantined { evidence_digest, .. }, ..
-                    } = selected else {
-                        return Err(log_error(logkeeper_contract::Refusal::InvalidBasis));
+                    use crate::lifecycle::{acts::DropEvidence, desk::DropScope};
+                    let record = match &selected {
+                        DropEvidence::Named { record, scope, .. } => {
+                            if let DropScope::Quarantined { evidence_digest, .. } = scope {
+                                selected_incident = Some(*evidence_digest);
+                            }
+                            Some(record)
+                        }
+                        DropEvidence::Unbound { record } => Some(record),
+                        DropEvidence::ForkDiscard { .. } => None,
                     };
-                    selected_incident = Some(evidence_digest);
                     let opener = self.databases.opener();
                     let store = opener.store();
                     let ledger = rtdb_reclaim_ledger::collection::CollectionRecords::new(store.as_ref());
@@ -73,7 +81,7 @@ impl DisposalRunner {
                     // same segment may already have lost its key on retry.
                     if !ledger.has_final_retirement(db.0).await? && !ledger.disposal_admitted(db.0).await? {
                         let Some(checked) = published_held_tail(
-                            &self.registers.control_records(), &self.pool, &record, ended, &log, &head, &batch,
+                            &self.registers.control_records(), &self.pool, record, ended, &log, &head, &batch,
                         ).await? else {
                             self.page_unfinished_drop(db.0).await;
                             return Ok(Some(rtdb_cell_records::timing::wall_millis(self.wall.as_ref()) + DISPOSAL_RETRY_MS));

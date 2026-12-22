@@ -3,7 +3,7 @@
 //!
 //! [`PoolHeads`] owns every act on `head/<domain>/<hh>/<db>` that needs no seated writer: reading the
 //! committed [`Standing`], the versioned CAS of `Standing` in the head annex's control section, the
-//! `End` seal of a parked (`Cold`) head, reading the `Live` standing carried by a rehome, the retirement of an unborn fork child, and the declared-loss quiet window. The writer-bound half (seat, park of a `Hot` head,
+//! `End` seal of a parked (`Cold`) head or a Drop's from `Hot`, reading the `Live` standing carried by a rehome, the retirement of an unborn fork child, and the declared-loss quiet window. The writer-bound half (seat, park of a `Hot` head,
 //! restore, declared loss, births and derivation over a seated writer) composes with it in the node's
 //! `HeadAuthority`.
 //!
@@ -19,7 +19,7 @@ use std::sync::Arc;
 use bytes::Bytes;
 use logkeeper_contract::{
     BatchSeal, DbId, DbRef, EndCause, Ending, FeedKey, Head, HeadVersion, Lsn, Next, Refusal, RetireUnborn,
-    RetireUnbornOutcome, SealSends, SealSettlement, Sealed, Versioned, WriteError,
+    RetireUnbornOutcome, SealSends, SealSettlement, Sealed, SegmentRef, Versioned, WriteError,
 };
 use rtdb_cell_records::standing::errors::STANDING_STATE;
 use rtdb_log::terminal_memo::TerminalMemo;
@@ -143,6 +143,9 @@ pub(super) enum PreparedTerminal {
     Successor { predecessor: u64, evidence: rtdb_cell_records::records::TerminalSealEvidenceRecord },
     Drop { predecessor: u64, database: Db, cut: u64, evidence: super::acts::DropEvidence },
     HeldDrop { predecessor: u64, held: Vec<u8>, sent: Vec<u8>, evidence: DropEvidence },
+    /// An undisputed Drop sealed straight from `Hot` ([`only_ends`]). `held` is the last segment's final batch, or
+    /// `None` if nothing was appended to it.
+    HotDrop { predecessor: u64, database: Db, cut: u64, held: Option<Vec<u8>>, evidence: DropEvidence },
     Loss {
         predecessor: u64,
         database: Db,
@@ -186,6 +189,21 @@ pub(crate) fn decode_drop_envelope(address: &DbRef, head: &Versioned<Head>, byte
             }
             Ok((evidence, Some(batch)))
         }
+        (PreparedTerminal::HotDrop { predecessor, database, cut, held, evidence }, None, Some(last))
+            if database == db && predecessor.checked_add(1) == Some(head.version.0) && cut == end.0
+                && !matches!(&evidence, DropEvidence::Named { scope: DropScope::Quarantined { .. }, .. }) =>
+        {
+            let Some(held) = held else {
+                return if selected.is_none() && last.db == *address && *end == last.predecessor_end() {
+                    Ok((evidence, None))
+                } else {
+                    Err(terminal_unsettled())
+                };
+            };
+            let batch = BatchSeal::decode(&held).ok_or_else(terminal_unsettled)?;
+            if !head.value.matches_held_terminal(address, &batch) { return Err(terminal_unsettled()); }
+            Ok((evidence, Some(batch)))
+        }
         _ => Err(terminal_unsettled()),
     }
 }
@@ -227,6 +245,30 @@ pub(crate) async fn open_sealed_terminal(log: &DatabaseLog, db: Db, head: &Versi
             "The sealed terminal decision and its retention deadline disagree"));
     }
     Ok(Some(evidence))
+}
+
+/// Whether `head` is `Hot` with only its terminal reserve left, so that no roll, wake or takeover can install another
+/// segment. If its segment then expires, or its writer is gone, no Park can run either.
+fn only_ends(head: &Versioned<Head>) -> bool {
+    matches!(&head.value, Head::Hot { .. })
+        && matches!(
+            head.seal_over(head.version, &Next::Hot { checkpoint: None, last_allowed: None }),
+            Err(Refusal::Exhausted)
+        )
+}
+
+/// Fences `segment` and answers its end, with the batch that ends there unless nothing was appended.
+async fn fenced_tail(log: &DatabaseLog, db: Db, segment: &SegmentRef) -> Result<(Lsn, Option<BatchSeal>)> {
+    let certificate = log.maintenance.fence(segment).await.map_err(|error| match error {
+        WriteError::Definite(refusal) => super::seats::seat_refused(db, refusal),
+        unknown => rtdb_log::write_error(unknown),
+    })?;
+    let (end, chain) = rtdb_log::fenced_end(log.verifier.as_ref(), segment, certificate)?;
+    if end == segment.genesis.predecessor_end() { return Ok((end, None)); }
+    let batch = log.segments.latest_seal(segment).await.map_err(log_error)?
+        .filter(|batch| batch.last == end && batch.chain == chain)
+        .ok_or_else(|| log_error(Refusal::Busy))?;
+    Ok((end, Some(batch)))
 }
 
 fn terminal_unsettled() -> Anomaly {
@@ -416,6 +458,12 @@ impl PoolHeads {
         self.open_drop(db, &committed.head).await
     }
 
+    /// Whether a Drop of `db` at `version` must end its `Hot` head directly ([`only_ends`]).
+    pub(super) async fn only_ends(&self, db: Db, version: u64) -> Result<bool> {
+        Ok(self.read(db).await?.is_some_and(|committed| committed.version() == version && only_ends(&committed.head)))
+    }
+
+    /// Seals `db`'s Drop over its parked head. A quarantined head, and one that [`only_ends`], ends straight from `Hot`.
     pub(super) async fn drop_selected(&self, db: Db, version: u64, evidence: super::acts::DropEvidence) -> Result<SealOutcome> {
         let committed = self.expect(db, version).await?;
         let selected = DropScope::observed(version, &committed.standing);
@@ -440,10 +488,19 @@ impl PoolHeads {
                 if genesis.db != log.db || genesis.bytes() != incident.genesis {
                     return Err(head_moved(db, "the held segment is no longer current"));
                 }
-                let segment = logkeeper_contract::SegmentRef::new(genesis.clone());
+                let segment = SegmentRef::new(genesis.clone());
                 let verified = log.segments.recovery_bound(&segment, &batch).await.map_err(log_error)?;
                 if verified != batch { return Err(terminal_unsettled()); }
                 (batch.last, PreparedTerminal::HeldDrop { predecessor: version, held, sent: incident.sent, evidence }, Some(batch))
+            }
+            (Head::Hot { genesis, .. }, DropScope::Ordinary) if only_ends(&committed.head) => {
+                let (through, batch) = fenced_tail(&log, db, &SegmentRef::new(genesis.clone())).await?;
+                let held = batch.map(|batch| {
+                    let mut bytes = Vec::new();
+                    batch.put(&mut bytes);
+                    bytes
+                });
+                (through, PreparedTerminal::HotDrop { predecessor: version, database: db, cut: through.0, held, evidence }, batch)
             }
             _ => return Err(not_parked(db)),
         };
@@ -1025,28 +1082,24 @@ mod tests {
         exercise_held_drop(true).await;
     }
 
-    async fn exercise_held_drop(lose_after_apply: bool) {
-        use logkeeper_contract::{Record, SegmentKeyRetirement};
-        use rtdb_cell_records::records::{DropOrigin, DropRecord, QuarantineEvidenceRecord};
-        use rtdb_cell_records::standing::Quarantine;
+    struct Local(PoolLog);
+
+    #[async_trait::async_trait]
+    impl PoolLogs for Local {
+        async fn of(&self, _: &Pool) -> Result<PoolLog> { Ok(self.0.clone()) }
+    }
+
+    /// Commits one frame at each of positions 1 and 2, and answers the two batch seals.
+    async fn commit_two_frames(writer: &dyn logkeeper_contract::Writer) -> Vec<Vec<u8>> {
+        use logkeeper_contract::Record;
         use rtdb_history::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening};
-        use rtdb_log::{ended::{EndWitness, LogEnded}, segment_log::commitment::StoredFrame};
+        use rtdb_log::segment_log::commitment::StoredFrame;
         use rtdb_value::timestamp::Timestamp;
 
-        struct Local(PoolLog);
-        #[async_trait::async_trait]
-        impl PoolLogs for Local {
-            async fn of(&self, _: &Pool) -> Result<PoolLog> { Ok(self.0.clone()) }
-        }
-
-        let (store, db, log, cold, keys) = delayed_end().await;
-        *store.armed.lock().unwrap() = None;
-        let Sealed::Hot { writer, .. } = log.seal_hot_at(cold).await.unwrap() else { panic!() };
-        let segment = writer.segment().clone();
         let mut seals = Vec::new();
         for position in 1..=2 {
             let header = FrameHeader::Continuing(ContinuingHeader {
-                segment: segment.id, idle_rounds: Vec::new(), time: ContinuingTime::Committed(Timestamp(position as i64)),
+                segment: writer.segment().id, idle_rounds: Vec::new(), time: ContinuingTime::Committed(Timestamp(position as i64)),
                 coordinates: FrameCoordinates::aligned(0), digest: [3; 32], commitment: None,
             });
             let opening = FrameOpening { header, record_leaf: [7; 32] };
@@ -1057,6 +1110,20 @@ mod tests {
             writer.committed_seal(Lsn(position)).unwrap().put(&mut bytes);
             seals.push(bytes);
         }
+        seals
+    }
+
+    async fn exercise_held_drop(lose_after_apply: bool) {
+        use logkeeper_contract::SegmentKeyRetirement;
+        use rtdb_cell_records::records::{DropOrigin, DropRecord, QuarantineEvidenceRecord};
+        use rtdb_cell_records::standing::Quarantine;
+        use rtdb_log::ended::{EndWitness, LogEnded};
+
+        let (store, db, log, cold, keys) = delayed_end().await;
+        *store.armed.lock().unwrap() = None;
+        let Sealed::Hot { writer, .. } = log.seal_hot_at(cold).await.unwrap() else { panic!() };
+        let segment = writer.segment().clone();
+        let seals = commit_two_frames(writer.as_ref()).await;
         drop(writer);
         let cell = Cell::new("cell");
         let records = rtdb_cell_records::registers::Registers::in_memory().control_records();
@@ -1112,11 +1179,11 @@ mod tests {
         let DropEvidence::Named { record, .. } = &evidence else { panic!() };
         let pool = Pool::new("pool");
         use crate::disposal::published_held_tail;
-        assert_eq!(published_held_tail(&records, &pool, record, ended, &log, &head, &batch).await.unwrap(), None);
+        assert_eq!(published_held_tail(&records, &pool, Some(record), ended, &log, &head, &batch).await.unwrap(), None);
         records.record_drop(&pool, db, record).await.unwrap();
         let other = DropRecord { unreadable_by_micros: 78, ..record.clone() };
-        assert_eq!(published_held_tail(&records, &pool, &other, ended, &log, &head, &batch).await.unwrap(), None);
-        let ended = published_held_tail(&records, &pool, record, ended, &log, &head, &batch).await.unwrap().unwrap();
+        assert_eq!(published_held_tail(&records, &pool, Some(&other), ended, &log, &head, &batch).await.unwrap(), None);
+        let ended = published_held_tail(&records, &pool, Some(record), ended, &log, &head, &batch).await.unwrap().unwrap();
         assert_eq!(ended.certified_from(), Some(Lsn(1)));
         let rtdb_log::database_scope::TerminalSegments::Local { segments, .. } = log.terminal_segments(ended.end()).await.unwrap()
             else { panic!() };
@@ -1128,6 +1195,74 @@ mod tests {
         log.drop_terminal_segment(&segments[0]).await.unwrap();
         assert_eq!(keys.deletes(), 1);
         assert_eq!(heads.selected_drop(db, head.version.0).await.unwrap(), evidence);
+    }
+
+    /// Rewrites `log`'s stored head at `version`, as if that many head writes had preceded it.
+    async fn advance_head(store: &DelayedPut, log: &DatabaseLog, version: HeadVersion) {
+        let key = logkeeper::head_key(&log.db);
+        let (stored, tag) = logkeeper::Objects::get(store, &key).await.unwrap().unwrap();
+        let mut record = rtdb_log::scoped_head::decode_head_record(&stored).unwrap();
+        let mut advanced = stored.strip_suffix(record.bytes().as_slice()).unwrap().to_vec();
+        record.version = version;
+        advanced.extend_from_slice(&record.bytes());
+        logkeeper::Objects::put_if(store, &key, advanced.into(), logkeeper::Condition::Matches(tag)).await.unwrap();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_drop_ends_a_hot_head_directly_once_only_its_terminal_reserve_is_left() {
+        use rtdb_cell_records::records::{DropOrigin, DropRecord};
+        use rtdb_log::ended::{EndWitness, LogEnded};
+
+        for appended in [false, true] {
+            let (store, db, log, cold, _) = delayed_end().await;
+            *store.armed.lock().unwrap() = None;
+            let Sealed::Hot { writer, .. } = log.seal_hot_at(cold).await.unwrap() else { panic!() };
+            let seals = if appended { commit_two_frames(writer.as_ref()).await } else { Vec::new() };
+            drop(writer);
+            let records = rtdb_cell_records::registers::Registers::in_memory().control_records();
+            let pool = Pool::new("pool");
+            let heads = PoolHeads::new(Cell::new("cell"), pool.clone(), log.pool(), Arc::new(Local(log.pool())), records.clone());
+            let record = DropRecord { unreadable_by_micros: 77, origin: DropOrigin::default() };
+            let evidence = DropEvidence::Named {
+                name: rtdb_cell_records::name::DatabaseName::parse("orders").unwrap(),
+                record: record.clone(), scope: DropScope::Ordinary,
+            };
+            tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+
+            let rollable = HeadVersion(u64::MAX - 3);
+            advance_head(&store, &log, rollable).await;
+            assert!(!heads.only_ends(db, rollable.0).await.unwrap());
+            let refused = heads.drop_selected(db, rollable.0, evidence.clone()).await.unwrap_err();
+            assert_eq!(refused.code, rtdb_database::errors::DATABASE_NOT_HELD);
+
+            let last = HeadVersion(u64::MAX - 2);
+            advance_head(&store, &log, last).await;
+            assert!(heads.only_ends(db, last.0).await.unwrap());
+            let roll = log.seal(last, Next::Hot { checkpoint: None, last_allowed: None }).await;
+            assert!(matches!(roll, Err(WriteError::Definite(Refusal::Exhausted))));
+            heads.drop_selected(db, last.0, evidence.clone()).await.unwrap();
+
+            let head = log.head().await.unwrap();
+            assert_eq!(head.version, HeadVersion(u64::MAX - 1));
+            assert_eq!(heads.selected_drop(db, head.version.0).await.unwrap(), evidence);
+            let bytes = log.scoped_heads.as_ref().unwrap().read_control_record(
+                &log.db, &head.annex, rtdb_log::head_annex::ControlKind::Terminal,
+            ).await.unwrap();
+            let (_, batch) = decode_drop_envelope(&log.db, &head, &bytes).unwrap();
+            assert_eq!(batch, seals.last().map(|seal| BatchSeal::decode(seal).unwrap()));
+
+            let mut replaced: PreparedTerminal = serde_json::from_slice(&bytes).unwrap();
+            let PreparedTerminal::HotDrop { held, .. } = &mut replaced else { panic!() };
+            *held = if appended { None } else { Some(vec![1]) };
+            assert!(decode_drop_envelope(&log.db, &head, &encode_terminal(&replaced).unwrap()).is_err());
+
+            let Some(batch) = batch else { continue };
+            let ended = LogEnded::checked(db.0, EndWitness::Drop(&head.value)).unwrap();
+            records.record_drop(&pool, db, &record).await.unwrap();
+            let ended = crate::disposal::published_held_tail(&records, &pool, Some(&record), ended, &log, &head, &batch)
+                .await.unwrap().unwrap();
+            assert_eq!(ended.certified_from(), Some(Lsn(1)));
+        }
     }
 
     fn act(expected: HeadVersion, name: &str) -> Bytes {

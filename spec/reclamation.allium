@@ -1007,7 +1007,9 @@ rule DestroyDisposedGenerationSeries {
     -- The sweeper reads the individual names afresh before deletion.
     -- The sweep must clear its stored roots, upload claims, owned objects, progress records, and erase ledger.
     -- The collector also checks stored generation coverage, fork staging writers, and lineage holds before destruction.
-    -- Before admission the held Drop requires the published winning Drop record and checked End.
+    -- Before admission a Drop that ended from Hot over a held batch requires the published winning Drop record and checked End.
+    -- A discarded fork publishes no Drop record, so its selected End alone admits the walk.
+    -- A Drop from Hot over an empty last segment has no batch to walk and requires stored coverage through its End.
     -- A contiguous walk of authenticated openings from the last genesis through the held batch certifies only that segment.
     -- Require every generation above the compacted prefix and strictly below the opened segment base in the archive.
     -- Reject gaps or stored evidence beyond the End.

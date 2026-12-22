@@ -724,6 +724,17 @@ impl ScopedLogs {
         self.node_with_registers(registers, storage, pools, name, me, self.heads.clone())
     }
 
+    /// Rewrites `db`'s stored head at `version`, as if that many head writes had preceded it.
+    pub async fn advance_head(&self, db: &DbRef, version: HeadVersion) {
+        let key = logkeeper::head_key(db);
+        let (stored, tag) = logkeeper::Objects::get(self.heads.as_ref(), &key).await.unwrap().unwrap();
+        let mut record = rtdb_log::scoped_head::decode_head_record(&stored).unwrap();
+        let mut advanced = stored.strip_suffix(record.bytes().as_slice()).unwrap().to_vec();
+        record.version = version;
+        advanced.extend_from_slice(&record.bytes());
+        logkeeper::Objects::put_if(self.heads.as_ref(), &key, advanced.into(), logkeeper::Condition::Matches(tag)).await.unwrap();
+    }
+
     pub fn forged_move_view(&self) -> Arc<ForgedMoveView> {
         Arc::new(ForgedMoveView { inner: self.heads.clone(), state: Mutex::new(MoveView::Original) })
     }

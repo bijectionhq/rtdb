@@ -1904,3 +1904,10 @@ Written, not run (no cargo, no terraform under the owner rule):
   Stored databases that declare a bound must be reset: ledger identities grow from 32 to 48 bytes and a stored definition without `bounds` cannot be charged.
   A passing test does not show that the resolver reads every visible slice of a bounded row, that a family erase settles a `Period` table (no test drives `resolution_ops` over one), or the read rounds of a deep timeline.
   The ledger rows of ended generations are not reclaimed.
+
+- fix(cell): a Drop ends a Hot head directly when no Hot install fits and its writer cannot park.
+  Unbuilt and unrun. A new Terminal control body, `HotDrop`, that an older node cannot decode.
+  Owes `cargo test --locked -p rtdb-cell`, including `a_drop_ends_a_hot_head_directly_once_only_its_terminal_reserve_is_left`,
+  `a_drop_ends_a_hot_head_that_no_node_can_seat_or_park` and the two `held_drop_reopens_*` tests, and the shell gate with
+  `terminal-successor`, `standing`, `drop-deadline` and `seal-evidence`.
+  No test covers a temporary Park error at the last versions.

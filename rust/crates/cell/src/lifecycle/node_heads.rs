@@ -2,8 +2,9 @@
 //! [`Seats`] (Pass C §3.2, §4 `seam` row: "one injected storage port stays").
 //!
 //! Each [`SealOp`] goes to the half that owns it. A seal that ends or restores a head this node holds `Hot`
-//! parks it first through [`Seats`], then seals from the parked version, except for a held quarantine Drop which fences directly. A restore seals a
-//! `Cold` head; a `Standing` the seal carries is then committed by the annex CAS on the head it left.
+//! parks it first through [`Seats`], then seals from the parked version. A Drop fences the head directly instead when it is
+//! quarantined, or when it cannot park and no Hot install fits. A restore seals a `Cold` head; a `Standing` the seal
+//! carries is then committed by the annex CAS on the head it left.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -49,7 +50,7 @@ impl NodeHeads {
     async fn parked_version(&self, db: Db, expected_version: u64) -> Result<u64> {
         match self.seats.locate(db).await? {
             Some((version, Place::Here)) if version == expected_version => Ok(self.seats.park(db).await?.version.0),
-            Some((_, Place::Writer(_))) => Err(Anomaly::from_code(rtdb_database::errors::DATABASE_NOT_HELD, format!("{db}: another node writes it; its writer acts on it"))),
+            Some((_, Place::Writer(_))) => Err(written_elsewhere(db)),
             _ => Ok(expected_version),
         }
     }
@@ -63,6 +64,10 @@ impl NodeHeads {
         }
         self.heads.commit_standing(db, version, next).await
     }
+}
+
+fn written_elsewhere(db: Db) -> Anomaly {
+    Anomaly::from_code(rtdb_database::errors::DATABASE_NOT_HELD, format!("{db}: another node writes it; its writer acts on it"))
 }
 
 #[async_trait]
@@ -115,18 +120,40 @@ impl HeadAuthority for NodeHeads {
             }
             SealOp::Drop { expected_version, standing, evidence } => {
                 self.seats.require_hold_drained(db).await?;
+                let place = self.seats.locate(db).await?.map(|(_, place)| place);
                 let version = if standing.is_quarantined() {
                     // Park would replay the disputed history and replace the selected revision.
                     expected_version
-                } else if matches!(self.seats.locate(db).await?, Some((_, Place::Here))) {
-                    self.seats.park_selected(db, logkeeper_contract::HeadVersion(expected_version), &standing).await?.version.0
                 } else {
-                    self.parked_version(db, expected_version).await?
+                    let parked = if matches!(place, Some(Place::Here)) {
+                        self.seats.park_selected(db, logkeeper_contract::HeadVersion(expected_version), &standing).await
+                            .map(|parked| parked.version.0)
+                    } else {
+                        self.parked_version(db, expected_version).await
+                    };
+                    match parked {
+                        Ok(version) => version,
+                        Err(error) => {
+                            // A writer still held can park on a retry, unless it needs a roll and none fits.
+                            let retries = self.seats.held(db).is_some() && error.code != rtdb_log::errors::LOG_EXHAUSTED;
+                            if retries || !self.heads.only_ends(db, expected_version).await.unwrap_or(false) {
+                                return Err(error);
+                            }
+                            // No roll, wake or takeover can give this head a segment to park from.
+                            self.seats.release(db).await;
+                            expected_version
+                        }
+                    }
                 };
                 let due = self.seats.derive(db, Disposition::Ended(EndDisposition::Dropped)).await?;
                 let successor = version.checked_add(1).ok_or_else(|| rtdb_log::log_error(logkeeper_contract::Refusal::Exhausted))?;
                 self.seats.report_due(db, ReportPosition::cover(successor), &due).await?;
-                self.heads.drop_selected(db, version, evidence).await
+                match self.heads.drop_selected(db, version, evidence).await {
+                    // The keepers still hear that writer, and it can park.
+                    Err(error) if error.code == rtdb_cell_records::errors::WRITER_NOT_SILENT
+                        && matches!(place, Some(Place::Writer(_))) => Err(written_elsewhere(db)),
+                    sealed => sealed,
+                }
             }
             SealOp::End { expected_version, decision } => {
                 self.seats.require_hold_drained(db).await?;
