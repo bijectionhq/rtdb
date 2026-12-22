@@ -1,6 +1,6 @@
 use rtdb_erase_ledger::{erase_ledger::MaskingMarks, masking_mark::{ClosedMark, MarkStanding}};
 use rtdb_keys::KeyRetirement;
-use rtdb_log::{DatabaseLog, KeeperTime, deadline::EndedCopies};
+use rtdb_log::{DatabaseLog, KeeperTime, deadline::{CopyBasis, EndedCopies, UnreadHead}};
 use rtdb_reclaim_ledger::{collection::CollectionRecords, collection::DisposalEnd};
 use rtdb_reclaim::{AwaitReason, CheckedEnding, DisposalVerdict, MarkCloseAdmission, OrderedHolds, Witness, retention_hold_active};
 use rtdb_lineage::{lineage, lineage_secrets};
@@ -132,7 +132,7 @@ impl Collector {
         // From these verdicts on nothing reads the database again. Its deadline copies name its rows, so they go before a
         // settled disposal can discharge an erase.
         if matches!(verdict, DisposalVerdict::Gone(_) | DisposalVerdict::Retire(_) | DisposalVerdict::Sweep)
-            && self.storage.clear_ended_deadlines(log.db.cell.as_str(), database, Some(log), None).await? != EndedCopies::Cleared
+            && self.storage.clear_ended_deadlines(log.db.cell.as_str(), database, Some(log), CopyBasis::Unread(UnreadHead::of_ended(&ended))).await? != EndedCopies::Cleared
         {
             return reclamation.disposal_progress(database).await;
         }

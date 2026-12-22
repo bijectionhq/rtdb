@@ -936,22 +936,32 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "row-deadline-move", "the destination arms what the moved head owes only after it adopted it",
-            "self.stage_moved_dues(&guard, &log, &adopted.head).await?;",
+            "self.stage_moved_dues(&guard, fence.id()?, &log, &adopted.head).await?;",
             ("",),
         )
         for mutant in ("", "self.registers.timers().stage_database_move(&guard, db).await?;"):
             self.check_rejected_replacements(
                 "pool-due-move", "a retried move arms what an earlier attempt left out",
-                "self.stage_moved_dues(&guard, &log, &old.head).await?;", (mutant,),
+                "self.stage_moved_dues(&guard, fence.id()?, &log, &old.head).await?;", (mutant,),
             )
         for law, original, mutant in (
             ("a stager checks its move again after its last write and takes back what a finished move left",
              "if staged.is_err() || current.is_err() {", "if staged.is_err() {"),
             ("a review waits until no move is selected",
              "if log.move_control(&observed).await.map_err(rtdb_log::log_error)?.is_some() { return Ok(EndedCopies::Stored); }", ""),
-            ("a whole index goes only for a head that names none of it again",
-             "let Some(unread) = UnreadHead::of(head.as_ref().map(|head| &head.value)) else { return Ok(EndedCopies::Stored) };",
-             "let Some(unread) = UnreadHead::of(None) else { return Ok(EndedCopies::Stored) };"),
+            ("a whole index goes only on a record that nothing reads this database again",
+             "if unread.database() != db.0 { return", "if false { return"),
+            ("what a late stager left is judged against the head that was read after the listing",
+             "        let (timers, fired) = named.unnamed(&copies);\n", "        return Ok(());\n"),
+            ("a removal at a move asks the head that selects it",
+             "if self.head.selects().await? { return Ok(()); }", "return Ok(());"),
+            ("a finisher removes only the write it read before it checked the move",
+             "                guard.check().await?;\n                self.store.delete_tagged(&key, &tag).await?;",
+             "                self.store.delete_tagged(&key, &tag).await?;"),
+            ("a move is taken off the head only after the source's copies are gone",
+             "        selected.check().await?;\n", "        guard.check().await?;\n"),
+            ("a settled disposal is proof only once its writer's last write has landed",
+             "(leases.after_late_writes().judge(now)", "(leases.judge(now)"),
         ):
             self.check_rejected_replacements("deadline-copies", law, original, (mutant,))
 

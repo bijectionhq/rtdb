@@ -30,6 +30,16 @@ use rtdb_blob::{
     Tag as BlobTag, UploadToken, error::Result as StoreResult,
 };
 
+/// A head that selects the move for the given number of reads, and then no longer.
+struct FinishedAfter(std::sync::atomic::AtomicUsize);
+
+#[async_trait::async_trait]
+impl rtdb_cell_due::selected_move::MoveHead for FinishedAfter {
+    async fn selects(&self) -> Result<bool> {
+        Ok(self.0.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| left.checked_sub(1)).is_ok())
+    }
+}
+
 struct FireStore {
     inner: logkeeper::MemoryRegisters,
     fail_publication: Arc<AtomicBool>,
@@ -544,6 +554,24 @@ fn a_pool_move_preserves_pending_dues_and_only_the_destination_fires_the_armed_e
     assert!(heads.fired_row_deadlines_of(from.as_str(), db, 8).await.unwrap().dues.is_empty(), "the pool it left can no longer claim it");
     assert!(registers.fired_dues().of_database(&from, db, 8).await.unwrap().is_empty(), "and forgets it");
 
+    // A stager that read the slots before an erase passed its last check, and woke after another call finished the move.
+    let erased = RowDeadlineTimer { row_key: b"erased".to_vec(), ..timer("armed", 20_000, 20) };
+    let mut late = Slots::default();
+    late.edit(&erased.role, Edit::Set { at_micros: erased.at_micros }, || erased.event_id).unwrap();
+    let address = RowAddress { table: erased.table.clone(), row_key: erased.row_key.clone() };
+    let RowDeadlineHead::Open(current) = RowDeadlineHead::from_head(&to_db.head().await.unwrap()).unwrap() else { panic!("expected an open head"); };
+    let stale = index.stage_rows(current, BTreeMap::from([(address, late)])).await.unwrap();
+    let guard = rtdb_cell_records::records::MoveGuard::new(
+        &records, &cell_name, db, &from, &to, &authority, rtdb_cell_records::records::MovePhase::MarkSource,
+    );
+    // Its two arms and its fired entry pass the check, and the look after the last write finds the move finished.
+    let finished = FinishedAfter(std::sync::atomic::AtomicUsize::new(3));
+    let stalled = rtdb_cell_due::selected_move::SelectedMove::new(&guard, &finished);
+    assert!(stage_move(&registers, &stalled, &to_db, stale, "late", &cell.memory).await.is_err());
+    assert!(!timers.armed(&DueMarker::of_row_deadline(to.clone(), db, &erased)).await.unwrap(), "the head names no such row");
+    assert!(timers.armed(&staged).await.unwrap(), "a deadline that the head names keeps its timer");
+    assert_eq!(registers.fired_dues().of_database(&to, db, 8).await.unwrap().len(), 1);
+
     let (old_fire, new_fire) = futures::join!(fire(&registers, &from_log, &original), fire(&registers, &to_log, &staged));
     assert!(old_fire.unwrap());
     assert!(new_fire.unwrap());
@@ -658,10 +686,11 @@ async fn the_copies_of_an_ended_deadline_are_cleared_and_a_live_one_keeps_its_ow
     for timer in [&erased, &live] { arm(&registers, &pool, db, timer, "test").await.unwrap(); }
     registers.fired_dues().record(&pool, &FiredDue { db, timer: erased.clone() }).await.unwrap();
 
-    use rtdb_log::deadline::EndedCopies;
+    use rtdb_log::deadline::{CopyBasis, EndedCopies};
     let places = rtdb_row_deadlines::ErasedPlaces::of(rtdb_keys::memory::lineage_keys(), []);
-    let kept = Some((rtdb_log::deadline::KeptHistory { oldest: rtdb_value::coord::Version(1), erased: rtdb_value::coord::Version(1) }, &places));
-    assert_eq!(clear_ended_copies(&registers, &pool, "cell", db, Some(&log), None, &memory).await.unwrap(), EndedCopies::Stored, "a live head is never forgotten");
+    let kept = CopyBasis::Kept(rtdb_log::deadline::KeptHistory { oldest: rtdb_value::coord::Version(1), erased: rtdb_value::coord::Version(1) }, &places);
+    let other = CopyBasis::Unread(rtdb_log::deadline::UnreadHead::of_released_loss(Uuid::from_u128(20)));
+    assert!(clear_ended_copies(&registers, &pool, "cell", db, Some(&log), other, &memory).await.is_err(), "the end of another database forgets nothing here");
     assert_eq!(clear_ended_copies(&registers, &pool, "cell", db, Some(&log), kept, &memory).await.unwrap(), EndedCopies::Cleared);
 
     let timers = registers.timers();

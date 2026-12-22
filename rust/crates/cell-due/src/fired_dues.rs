@@ -30,7 +30,8 @@ use rtdb_store::register::{CasOutcome, Db, Pool, RegisterStore, check_component,
 use rtdb_typed::model::typed_table;
 use rtdb_value::{error::Result, id::TableRef};
 
-use rtdb_cell_records::records::{ControlFamily, MoveGuard};
+use rtdb_cell_records::records::ControlFamily;
+use crate::selected_move::SelectedMove;
 
 const FIRED_FORMAT: u32 = 1;
 
@@ -250,7 +251,7 @@ impl FiredDues<'_> {
         Ok(())
     }
 
-    pub(crate) async fn reconcile_move(&self, guard: &MoveGuard<'_>, pending: &[RowDeadlineTimer]) -> Result<()> {
+    pub(crate) async fn reconcile_move(&self, guard: &SelectedMove<'_>, pending: &[RowDeadlineTimer]) -> Result<()> {
         let db = guard.database();
         for timer in pending {
             guard.check().await?;
@@ -264,14 +265,15 @@ impl FiredDues<'_> {
         Ok(())
     }
 
-    pub async fn retire_database_move(&self, guard: &MoveGuard<'_>, db: Db) -> Result<()> {
+    pub async fn retire_database_move(&self, guard: &SelectedMove<'_>, db: Db) -> Result<()> {
         for indexed in self.of_database(guard.source(), db, usize::MAX).await? {
             self.forget_at_move(guard, guard.source(), &indexed).await?;
         }
         Ok(())
     }
 
-    async fn forget_at_move(&self, guard: &MoveGuard<'_>, pool: &Pool, due: &FiredDue) -> Result<()> {
+    /// Forgets `due` at the writes that were read before the move was checked. An entry that a later fire recorded is another write.
+    async fn forget_at_move(&self, guard: &SelectedMove<'_>, pool: &Pool, due: &FiredDue) -> Result<()> {
         let family = family_key(pool, due)?;
         let row = row_key(pool, due)?;
         let database = db_key(pool, due.db, due.timer.event_id)?;

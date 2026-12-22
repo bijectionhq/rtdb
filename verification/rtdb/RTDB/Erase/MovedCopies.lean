@@ -9,7 +9,10 @@ the head. So no other pool may hold a copy once no move is selected.
 A copy is written only by a stager. It starts in the pool that holds the head (`Seats::stage_moved_dues` after
 `adopt_move_at`). The selected move in the head is the durable record of the pool that the database left, and
 `finish_move` takes it off only after that pool was cleared. A stager looks at its move once more after its last write,
-and clears its pool when the database left it (`stage_move`, `clear_left_pool`). The deadline index is not here: it is
+and when the move is over it clears what the head does not name (`stage_move`, `clear_unselected`). That is every copy when
+the database left the pool, and the copies of ended deadlines when it stayed (`Late`). A finisher removes only the write
+that it read before it saw the head select its move (`Finisher`). A whole index goes only on a record that nothing reads
+the database again, and never because no head was found (`Unread`). The deadline index is not here: it is
 stored by database, so a move copies no page.
 
 A stager can stop at any point before the database leaves its pool. The premise that remains is `dies`: one that is
@@ -163,5 +166,83 @@ theorem a_late_stager_that_does_not_look_again_leaves_a_copy :
   refine ⟨_, Run.next (Run.next moved (Step.write 0 (by decide))) (Step.settle 0 (by decide)), rfl, fun p => ?_,
     ⟨Or.inl rfl, fun looks => absurd looks.1 (by decide)⟩, rfl⟩
   by_cases same : p = 0 <;> simp [same]
+
+/-! ## Late: a stager that wakes in the pool that still holds the head -/
+
+/-- What one pool stores for the database, and what the head names now. Both are sets of deadlines. -/
+structure Pool where
+  named : Nat → Prop
+  copies : Nat → Prop
+
+/-- A stager writes what it read, which can be older than an erase. -/
+def Pool.staged (pool : Pool) (read : Nat → Prop) : Pool :=
+  { pool with copies := fun d => read d ∨ pool.copies d }
+
+/-- `clear_unselected`: the listed copies that the head does not name go. -/
+def Pool.judged (pool : Pool) : Pool :=
+  { pool with copies := fun d => pool.copies d ∧ pool.named d }
+
+/-- Whatever a late stager read, no copy of an ended deadline is left, and every named copy stays. -/
+theorem a_late_stager_leaves_only_what_the_head_names (pool : Pool) (read : Nat → Prop) (d : Nat) :
+    ((pool.staged read).judged.copies d → pool.named d) ∧
+    (pool.named d → pool.copies d → (pool.staged read).judged.copies d) :=
+  ⟨fun held => held.2, fun named held => ⟨Or.inr held, named⟩⟩
+
+/-- Control 3. A stager that returns because the head is in its pool leaves the row that an erase ended. -/
+theorem a_stager_that_trusts_a_head_in_its_pool_leaves_an_ended_row :
+    ∃ (pool : Pool) (read : Nat → Prop) (d : Nat), (pool.staged read).copies d ∧ ¬ pool.named d :=
+  ⟨⟨fun _ => False, fun _ => False⟩, fun d => d = 7, 7, Or.inl rfl, id⟩
+
+/-! ## Finisher: a call that wakes after another one finished its move -/
+
+/-- The times of one move, in the order of the head's writes, and one removal at its source. A copy enters the source before
+the database left it (`left`), or after a later adoption, which waits for the finish (`finished`). -/
+structure Removal where
+  left : Nat
+  finished : Nat
+  written : Nat
+  read : Nat
+  checked : Nat
+  order : left < finished
+  copy : written < left ∨ finished < written
+  readsWritten : written ≤ read
+  readFirst : read ≤ checked
+
+/-- A copy that was read before the head was seen to select the move belongs to the stay that the move ended. The removal
+names the write that was read, so it takes nothing else, however late it lands. -/
+theorem a_finisher_takes_only_what_its_move_left (r : Removal) (selected : r.checked < r.finished) : r.written < r.left := by
+  have := r.copy
+  have := r.readsWritten
+  have := r.readFirst
+  omega
+
+/-- Control 4. The route's record of the move stays true after the finish. A finisher that asks only it takes a later copy. -/
+theorem a_finisher_that_asks_only_the_route_takes_a_later_copy : ∃ r : Removal, r.finished < r.written :=
+  ⟨⟨1, 2, 3, 3, 3, by decide, Or.inr (by decide), by decide, by decide⟩, by decide⟩
+
+/-! ## Unread: what lets a whole index go -/
+
+/-- Whether a database has a head, and whether a record says that nothing reads it again. -/
+structure Life where
+  head : Bool
+  ended : Bool
+
+inductive Lives : Life → Life → Prop where
+  | refl {l : Life} : Lives l l
+  /-- A birth publishes a head over pages that it staged before. -/
+  | born {l m : Life} (rest : Lives l m) (unended : m.ended = false) : Lives l ⟨true, false⟩
+  /-- The End, its settled disposal or the release after a loss is recorded, and the head can be gone. -/
+  | ends {l m : Life} (rest : Lives l m) : Lives l ⟨false, true⟩
+
+theorem nothing_reads_a_recorded_end_again {l m : Life} (lives : Lives l m) (ended : l.ended = true) (gone : l.head = false) :
+    m.ended = true ∧ m.head = false := by
+  induction lives with
+  | refl => exact ⟨ended, gone⟩
+  | born _ unended ih => rw [ih.1] at unended; cases unended
+  | ends _ _ => exact ⟨rfl, rfl⟩
+
+/-- Control 5. A database with no head yet can still get one that names its staged pages. -/
+theorem no_head_yet_is_no_end : ∃ l m : Life, l.head = false ∧ Lives l m ∧ m.head = true :=
+  ⟨⟨false, false⟩, ⟨true, false⟩, rfl, Lives.born Lives.refl rfl, rfl⟩
 
 end RTDB.Erase.MovedCopies

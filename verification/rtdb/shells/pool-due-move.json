@@ -63,7 +63,7 @@
         "rust/crates/cell/src/lifecycle/seats/movement.rs"
       ],
       "require": {
-        "a retried move arms what an earlier attempt left out": "if step == MoveStep::Adopted \\{\\s*self\\.stage_moved_dues\\(&guard, &log, &old\\.head\\)\\.await\\?;\\s*return Ok\\(SealOutcome::Sealed"
+        "a retried move arms what an earlier attempt left out": "if step == MoveStep::Adopted \\{\\s*self\\.stage_moved_dues\\(&guard, fence\\.id\\(\\)\\?, &log, &old\\.head\\)\\.await\\?;\\s*return Ok\\(SealOutcome::Sealed"
       }
     }
   ]

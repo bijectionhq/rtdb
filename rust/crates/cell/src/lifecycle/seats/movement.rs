@@ -1,6 +1,7 @@
 //! Fences and hands off a writer during a pool move.
 
 use super::*;
+use rtdb_cell_due::selected_move::{AdoptedHead, SelectedMove};
 
 impl Seats {
     /// Fences the held writer and returns its checked predecessor only after the fence confirms. This node stops serving
@@ -68,7 +69,7 @@ impl Seats {
         }
         expected_version.checked_add(1).ok_or_else(|| log_error(Refusal::Exhausted))?;
         if step == MoveStep::Adopted {
-            self.stage_moved_dues(&guard, &log, &old.head).await?;
+            self.stage_moved_dues(&guard, fence.id()?, &log, &old.head).await?;
             return Ok(SealOutcome::Sealed {
                 version: old.head.version.0,
                 lsn: fence.cut.head_position,
@@ -130,7 +131,7 @@ impl Seats {
         };
         match adoption(landing, committed) {
             Adoption::Adopted => {
-                self.stage_moved_dues(&guard, &log, &adopted.head).await?;
+                self.stage_moved_dues(&guard, fence.id()?, &log, &adopted.head).await?;
                 Ok(SealOutcome::Sealed {
                     version: adopted.head.version.0, lsn: adopted.head.value.recorded().0, writer_epoch: adopted.writer_epoch,
                 })
@@ -142,14 +143,17 @@ impl Seats {
 
     /// Arms in the destination what the `adopted` head owes. The route is published, and the move taken off the head, only
     /// after this answered, so the head's dues and reads wait for it.
-    async fn stage_moved_dues(&self, guard: &MoveGuard<'_>, destination: &DatabaseLog, adopted: &Versioned<Head>) -> Result<()> {
+    async fn stage_moved_dues(
+        &self, guard: &MoveGuard<'_>, id: uuid::Uuid, destination: &DatabaseLog, adopted: &Versioned<Head>,
+    ) -> Result<()> {
         let rtdb_log::deadline::RowDeadlineHead::Open(roots) =
             rtdb_log::deadline::RowDeadlineHead::from_head(adopted).map_err(log_error)?
         else {
             return Err(log_error(Refusal::InvalidBasis));
         };
+        let head = AdoptedHead::new(destination, id);
         rtdb_cell_due::due_runner::row_deadlines::stage_move(
-            &self.registers, guard, destination, roots, self.node.as_str(), &self.databases.opener().settings().memory,
+            &self.registers, &SelectedMove::new(guard, &head), destination, roots, self.node.as_str(), &self.databases.opener().settings().memory,
         ).await
     }
 
@@ -275,13 +279,17 @@ impl Seats {
         };
         fence.require_order(guard.source(), guard.destination(), guard.authority())?;
         if phase != MoveStep::Adopted { return Err(log_error(Refusal::Busy)); }
-        self.registers.timers().retire_database_move(guard, db).await?;
-        self.registers.fired_dues().retire_database_move(guard, db).await?;
+        let id = fence.id()?;
+        // Another finisher can take the move off the head at any time, and then the source's copies belong to a later stay of
+        // the database there. So the head is read again before each removal, and once more after the last.
+        let head = AdoptedHead::new(&destination, id);
+        let selected = SelectedMove::new(guard, &head);
+        self.registers.timers().retire_database_move(&selected, db).await?;
+        self.registers.fired_dues().retire_database_move(&selected, db).await?;
         let version = adopted.head.version.0.checked_add(1).ok_or_else(|| log_error(Refusal::Exhausted))?;
         let standing = fence.standing.step(rtdb_cell_records::standing::StandingEvent::PoolMove { next_head_version: version })
             .map_err(rtdb_cell_records::standing::StandingRefusal::into_anomaly)?;
-        guard.check().await?;
-        let id = fence.id()?;
+        selected.check().await?;
         let Err(error) = destination.finish_move(&adopted, id, standing.encode()?).await else { return Ok(()) };
         // Another control can end the same move between this read and this write. A head that no longer selects it is done.
         if let Ok(now) = destination.observe_head().await

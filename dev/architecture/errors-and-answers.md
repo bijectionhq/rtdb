@@ -208,7 +208,7 @@ A row can name several functions that ask one question.
 | `cell-due/src/due_queue.rs` | `holds_after_erase_claim` | `from_str(..).ok()` | Is the claim held? | safe | Not held, so the act that needs it does not run. |
 | `cell-due/src/due_runner/firing.rs` | `fire_marker` | `.ok()` | Which fork does the marker name? | safe | A malformed marker is an error. The marker stays. |
 | `cell-due/src/due_runner/row_deadlines.rs` | `reconcile_timers` | `from_str(..).ok()` | May this timer be cleared? | safe | An unreadable timer stays. |
-| `cell-due/src/due_runner/row_deadlines.rs` | `clear_ended_copies` | `Err(NotFound or RetiredUnborn) => None` | Is there a head? | safe | Copies are forgotten without a head only after a full purge. Otherwise the answer is `Stored` and the erase waits. |
+| `cell-due/src/due_runner/row_deadlines.rs` | `clear_ended_copies` | `Err(NotFound or RetiredUnborn) => None` | Is there a head? | safe | Copies are forgotten without a head only on a record that nothing reads the database again. Otherwise the answer is `Stored` and the erase waits. |
 | `cell-records/src/records/routes.rs` | `recover_moves_page` | error as `None` | Is this move unfinished? | safe | The move stays in its slot, and the next pass reads it again. |
 
 ### Maintenance

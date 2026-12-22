@@ -39,7 +39,7 @@ use rtdb_unit_store::keyrings::{KeyringRead, PublicationKeys, Successor};
 use rtdb_reclaim_ledger::collection::{Claim, CollectionRecords};
 use rtdb_unit_store::retirement::RetirementState;
 use {rtdb_value::{error::{Anomaly, ConflictKind, Kind, Result}, timestamp::Timestamp}, rtdb_value::object::ObjectName, rtdb_keys::names::UnitSeal};
-use rtdb_log::{DeadlineVerdict, KeeperTime, deadline::EndedCopies};
+use rtdb_log::{DeadlineVerdict, KeeperTime, deadline::{CopyBasis, EndedCopies}};
 use uuid::Uuid;
 
 use self::audit::{AuditRecord, EraseAudit, ErasureAudit, record_coverage};
@@ -1349,13 +1349,15 @@ impl Collector {
         if receipts.is_empty() { return Ok(Some(BTreeMap::new())) }
         let now = self.time.witness_scope().await?;
         if !receipts.iter().all(|(_, receipt)| receipt.lease_deadline.judge(now) == DeadlineVerdict::Past) { return Ok(None); }
-        // A writer that the End cut off can still store an index page that no head names. It loses its keys and then its last
-        // request ends, so the listing that discharges the erase comes after both.
-        if self.storage.keeps_deadline_copies()
-            && receipts.iter().any(|(_, receipt)| receipt.lease_deadline.after_late_writes().judge(now) != DeadlineVerdict::Past)
-        { return Ok(None); }
-        for (database, _) in &receipts {
-            if self.storage.clear_ended_deadlines(self.time.cell().as_str(), *database, None, None).await? != EndedCopies::Cleared { return Ok(None); }
+        if self.storage.keeps_deadline_copies() {
+            for (database, receipt) in &receipts {
+                // A writer that the End cut off can still store an index page that no head names. It loses its keys and then its
+                // last request ends, so the listing that discharges the erase comes after both.
+                let Some(unread) = receipt.unread(*database, now) else { return Ok(None) };
+                if self.storage.clear_ended_deadlines(self.time.cell().as_str(), *database, None, CopyBasis::Unread(unread)).await? != EndedCopies::Cleared {
+                    return Ok(None);
+                }
+            }
         }
         Ok(Some(receipts.into_iter().map(|(database, receipt)| (database, receipt.end)).collect()))
     }

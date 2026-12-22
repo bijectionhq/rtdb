@@ -554,7 +554,9 @@ An in-flight due keeps its claim until it returns or the claim expires.
 The destination first adopts the single Home head, and only then arms the database's pending invitations under their original identities and deadlines and records its pending fires.
 A move that is given up before the adoption therefore leaves no row key in the destination.
 The head's selected move names both pools until the source's copies are gone, so without one only the head's pool holds timers and fired entries (`RTDB.Erase.MovedCopies`).
-A stager checks its move again after its last write, and clears its pool if the database has left it.
+A stager checks its move again after its last write, against the head that must still select it.
+When the move is over, the stager clears from its pool what the head does not name.
+A finisher reads a source copy, checks that the head still selects the move, and removes only the write it read.
 The row-deadline index belongs to the cell and the database, not to a pool, so a move copies and deletes no page.
 Timers and fired entries stay by pool: a pool finds its work by listing its own queue, and a node may list and write only its own pool.
 The row keys in the index are not sealed by a key of the database.

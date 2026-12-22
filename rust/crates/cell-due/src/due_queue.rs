@@ -6,7 +6,8 @@ use std::{collections::BTreeMap, sync::Arc};
 use parking_lot::Mutex;
 
 use crate::due_runner::LocalTimerNotices;
-use rtdb_cell_records::records::{ControlFamily, MoveGuard};
+use crate::selected_move::SelectedMove;
+use rtdb_cell_records::records::ControlFamily;
 
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -740,7 +741,7 @@ impl DueRegisters<'_> {
         self.arm_indexed(marker, MarkerBody { failures: 0, name: name.map(str::to_owned), deadline: marker.at, armed_by: armed_by.into(), claim: None }, ArmSchedule::Keep, None).await
     }
 
-    pub(crate) async fn arm_at_move(&self, marker: &DueMarker, armed_by: &str, name: Option<&str>, guard: &MoveGuard<'_>) -> Result<()> {
+    pub(crate) async fn arm_at_move(&self, marker: &DueMarker, armed_by: &str, name: Option<&str>, guard: &SelectedMove<'_>) -> Result<()> {
         let body = MarkerBody {
             failures: 0, name: name.map(str::to_owned), deadline: marker.at, armed_by: armed_by.into(), claim: None,
         };
@@ -763,7 +764,7 @@ impl DueRegisters<'_> {
     /// clear judged before it finds another write ([`Self::clear_listed`]). An ordinary report never changes the scheduled
     /// instant. A scope advance can replace an unclaimed invitation with an earlier one in the same index CAS.
     async fn arm_indexed(
-        &self, marker: &DueMarker, body: MarkerBody, schedule: ArmSchedule, guard: Option<&MoveGuard<'_>>,
+        &self, marker: &DueMarker, body: MarkerBody, schedule: ArmSchedule, guard: Option<&SelectedMove<'_>>,
     ) -> Result<()> {
         let key = subject_key(&marker.pool, marker.subject())?;
         let item = marker.index_key();
@@ -1316,16 +1317,17 @@ impl DueRegisters<'_> {
     }
 
     /// Stages the queue of a sealed database or shard database before its destination is published.
-    pub async fn stage_database_move(&self, guard: &MoveGuard<'_>, db: Db) -> Result<()> {
+    pub async fn stage_database_move(&self, guard: &SelectedMove<'_>, db: Db) -> Result<()> {
         self.move_invitations(guard, db, MoveInvitations::StageIn(guard.destination())).await
     }
 
-    /// Retires source invitations after the destination is authoritative.
-    pub async fn retire_database_move(&self, guard: &MoveGuard<'_>, db: Db) -> Result<()> {
+    /// Retires source invitations after the destination is authoritative. Each goes by the generation that was read before
+    /// the move was checked, and no later arm uses a generation again.
+    pub async fn retire_database_move(&self, guard: &SelectedMove<'_>, db: Db) -> Result<()> {
         self.move_invitations(guard, db, MoveInvitations::RetireFromSource).await
     }
 
-    async fn move_invitations(&self, guard: &MoveGuard<'_>, db: Db, operation: MoveInvitations<'_>) -> Result<()> {
+    async fn move_invitations(&self, guard: &SelectedMove<'_>, db: Db, operation: MoveInvitations<'_>) -> Result<()> {
         let from = guard.source();
         let subject = db.to_string();
         self.move_subject(guard, db, &subject, &operation).await?;
@@ -1343,7 +1345,7 @@ impl DueRegisters<'_> {
         }
     }
 
-    async fn move_subject(&self, guard: &MoveGuard<'_>, db: Db, subject: &str, operation: &MoveInvitations<'_>) -> Result<()> {
+    async fn move_subject(&self, guard: &SelectedMove<'_>, db: Db, subject: &str, operation: &MoveInvitations<'_>) -> Result<()> {
         let from = guard.source();
         let key = subject_key(from, subject)?;
         while let Some(index) = read_env::<MarkerIndex>(self.store, &key, DUE_FORMAT).await? {
@@ -1567,6 +1569,7 @@ mod tests {
     use super::*;
     use crate::due::{HoldFenceClose, ScopeJobDue};
     use crate::due_store::DueStore;
+    use rtdb_cell_records::records::MoveGuard;
     use rtdb_blob::{
         BlobMeta, BlobStore, CreateOutcome, ListContinuation, ListPage, NamespaceId, ReadContext, ReplaceOutcome,
         StagePayload, StorageRoot, Tag, UploadToken, key::ObjectKey, error::Result as StoreResult, memory::MemoryBlobStore,
@@ -2030,6 +2033,14 @@ mod tests {
         }
     }
 
+    /// A head that selects the move while it holds `true`.
+    struct FixedHead(std::sync::atomic::AtomicBool);
+
+    #[async_trait::async_trait]
+    impl crate::selected_move::MoveHead for FixedHead {
+        async fn selects(&self) -> Result<bool> { Ok(self.0.load(std::sync::atomic::Ordering::SeqCst)) }
+    }
+
     #[tokio::test]
     async fn a_pool_move_copies_one_occurrence_and_waits_out_a_source_claim() {
         let registers = DueStore::in_memory();
@@ -2048,6 +2059,8 @@ mod tests {
         let guard = MoveGuard::new(
             &records, &cell, home, &from, &to, &authority, rtdb_cell_records::records::MovePhase::Adopt,
         );
+        let head = FixedHead(std::sync::atomic::AtomicBool::new(true));
+        let guard = SelectedMove::new(&guard, &head);
         let collect = DueMarker::of_db(from.clone(), 20, DueKind::Collect, home);
         let awake = DueMarker::of_db(from.clone(), 20, DueKind::Awake, home);
         let family = DueMarker::of_db(from.clone(), 17, DueKind::RowExpiry, shard);
@@ -2077,6 +2090,12 @@ mod tests {
         let guard = MoveGuard::new(
             &records, &cell, home, &from, &to, &authority, rtdb_cell_records::records::MovePhase::MarkSource,
         );
+        let guard = SelectedMove::new(&guard, &head);
+        // The route still admits a move that its head no longer selects. What the pool holds then is not the move's.
+        head.0.store(false, std::sync::atomic::Ordering::SeqCst);
+        assert!(timers.retire_database_move(&guard, home).await.is_err());
+        assert!(timers.armed(&retimed.work.marker).await.unwrap());
+        head.0.store(true, std::sync::atomic::Ordering::SeqCst);
         for _ in 0..2 {
             timers.retire_database_move(&guard, home).await.unwrap();
             timers.retire_database_move(&guard, shard).await.unwrap();

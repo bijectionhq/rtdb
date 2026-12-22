@@ -60,21 +60,42 @@ impl RowDeadlineAppend {
     pub fn next(self) -> RowDeadlineRoots { self.next }
 }
 
-/// A head that names no deadline index and never will: the database ended, or it has no head any more. Only such a reading
-/// gives one, so no live database can lose its whole index.
+/// A database that nothing reads again, so its whole deadline index can go. It is built from a record of that and never from
+/// a head: a database with no head yet can be a birth that staged its pages, and an End can keep a root that a restore or a
+/// successor still reads.
+///
+/// ```compile_fail
+/// let unread = rtdb_log::deadline::UnreadHead { database: uuid::Uuid::nil() };
+/// ```
 #[derive(Clone, Copy, Debug)]
-pub struct UnreadHead(());
+pub struct UnreadHead {
+    database: uuid::Uuid,
+}
 
 impl UnreadHead {
-    /// `head` is the database's as it was read last, `None` when it has none or when its disposal is settled.
-    pub fn of(head: Option<&Head>) -> Option<Self> {
-        match head {
-            None | Some(Head::End { .. }) => Some(Self(())),
-            Some(Head::Hot { .. } | Head::Cold(_)) => None,
-        }
+    /// The database was dropped, or it was retired before its birth.
+    pub fn of_ended(ended: &crate::ended::LogEnded) -> Self { Self { database: ended.db() } }
+
+    /// The disposal of `database` is settled and its key leases end by `leases`. `None` until the last write of its writer
+    /// can no longer land, so a listing under this value finds every copy.
+    pub fn of_settled(database: uuid::Uuid, leases: crate::WitnessedDeadline, now: crate::Witnessed) -> Option<Self> {
+        (leases.after_late_writes().judge(now) == crate::DeadlineVerdict::Past).then_some(Self { database })
     }
 
-    pub fn of_ended(_ended: &crate::ended::LogEnded) -> Self { Self(()) }
+    /// The roots of `database` were released after its declared loss, once its successor had its own root or had ended.
+    /// Only the record of that release may ask (`FinalRetirement::unread_loss`).
+    pub fn of_released_loss(database: uuid::Uuid) -> Self { Self { database } }
+
+    pub fn database(self) -> uuid::Uuid { self.database }
+}
+
+/// Why a review may take stored deadline copies.
+#[derive(Clone, Copy, Debug)]
+pub enum CopyBasis<P> {
+    /// The database still answers from this history. `P` names the places of the rows that its erase ended.
+    Kept(KeptHistory, P),
+    /// Nothing reads the database again.
+    Unread(UnreadHead),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

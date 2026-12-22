@@ -5,13 +5,14 @@ use logkeeper_contract::{Head, Refusal, WriteError};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_row_deadlines::{ErasedPlaces, RowDeadlineIndex, RowDeadlineTimer};
 use rtdb_history::row_deadline::{RowAddress, RowRange};
-use rtdb_log::{DatabaseLog, KeeperTime, PoolLog, deadline::{EndedCopies, KeptHistory, RowDeadlineHead, RowDeadlineRoots, UnreadHead}};
+use rtdb_log::{DatabaseLog, KeeperTime, PoolLog, deadline::{CopyBasis, EndedCopies, KeptHistory, RowDeadlineHead, RowDeadlineRoots, UnreadHead}};
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::due_queue::{DueMarker, ListedDeadline, pacing_millis};
 use crate::fired_dues::{FiredDue, ListedFired};
 use crate::due_store::DueStore;
+use crate::selected_move::SelectedMove;
 
 pub async fn arm(registers: &DueStore, pool: &Pool, db: Db, row: &RowDeadlineTimer, armed_by: &str) -> Result<()> {
     let payload = serde_json::to_string(row).map_err(|error| invalid(error.to_string()))?;
@@ -102,22 +103,23 @@ pub async fn arm_fork(
 /// taken off only once the source's copies are gone. So a move that ends before the adoption leaves nothing in the
 /// destination, and while no move is selected only the head's own pool holds copies (`RTDB.Erase.MovedCopies`).
 ///
-/// A caller that was suspended can write after another one finished the move and the database left this pool again. So the
-/// move is checked once more after the last write, and when it is over this pool gives back what it holds.
+/// A caller that was suspended can write after another one finished the move, whether the database then left this pool or
+/// stayed. So the move is checked once more after the last write, against the head that must still select it, and when it is
+/// over this pool gives back what the head does not name.
 pub async fn stage_move(
-    registers: &DueStore, guard: &rtdb_cell_records::records::MoveGuard<'_>, log: &DatabaseLog, roots: RowDeadlineRoots, armed_by: &str,
+    registers: &DueStore, guard: &SelectedMove<'_>, log: &DatabaseLog, roots: RowDeadlineRoots, armed_by: &str,
     memory: &Arc<MemoryBudget>,
 ) -> Result<()> {
     let staged = stage_copies(registers, guard, log, roots, armed_by, memory).await;
     let current = guard.check().await;
     if staged.is_err() || current.is_err() {
-        clear_left_pool(registers, log, guard.destination(), guard.database()).await?;
+        clear_unselected(registers, log, guard.destination(), guard.database(), memory).await?;
     }
     staged.and(current)
 }
 
 async fn stage_copies(
-    registers: &DueStore, guard: &rtdb_cell_records::records::MoveGuard<'_>, log: &DatabaseLog, roots: RowDeadlineRoots, armed_by: &str,
+    registers: &DueStore, guard: &SelectedMove<'_>, log: &DatabaseLog, roots: RowDeadlineRoots, armed_by: &str,
     memory: &Arc<MemoryBudget>,
 ) -> Result<()> {
     let db = guard.database();
@@ -147,23 +149,79 @@ async fn stage_copies(
     registers.fired_dues().reconcile_move(guard, &pending).await
 }
 
-/// Clears `db`'s copies in `pool` when its head is in another pool or ended, and no move brings it here. They are listed
-/// first, so what a later move arms here is another write and stays.
-async fn clear_left_pool(registers: &DueStore, log: &DatabaseLog, pool: &Pool, db: Db) -> Result<()> {
-    let copies = StoredCopies::list(registers, pool, db).await?;
-    let cell = Cell::new(log.db.cell.as_str());
-    if registers.control_records().holds_incoming_dues(&cell, pool, db).await? { return Ok(()); }
-    let head = log.head().await.map_err(rtdb_log::log_error)?;
-    if head.pool.name.as_str() == pool.as_str() && !matches!(head.value, Head::End { .. }) { return Ok(()); }
-    let (timers, fired): (Vec<_>, Vec<_>) = (copies.timers.iter().collect(), copies.fired.iter().collect());
-    clear_unnamed(registers, &timers, &fired).await.map(drop)
+/// Clears `db`'s copies in `pool` that its head does not name: every one when the head is in another pool or ended, and
+/// otherwise each whose deadline ended, as a review does. They are listed first, and only the listed writes go, so what an
+/// adoption, a fire or a publication writes here later stays.
+async fn clear_unselected(registers: &DueStore, log: &DatabaseLog, pool: &Pool, db: Db, memory: &Arc<MemoryBudget>) -> Result<()> {
+    for _ in 0..8 {
+        let copies = StoredCopies::list(registers, pool, db).await?;
+        let observed = log.head().await.map_err(rtdb_log::log_error)?;
+        if observed.pool.name.as_str() != pool.as_str() || matches!(observed.value, Head::End { .. }) {
+            if clear_unnamed(registers, &copies.timers.iter().collect::<Vec<_>>(), &copies.fired.iter().collect::<Vec<_>>()).await? { return Ok(()); }
+            continue;
+        }
+        log.check_head(&observed.value).map_err(rtdb_log::log_error)?;
+        let annex = log.read_annex(&observed).await.map_err(rtdb_log::log_error)?;
+        if annex.has_pending_row_deadline_append() {
+            match log.settle_row_deadline_append(observed).await {
+                Ok(_) | Err(WriteError::Definite(Refusal::HeadMoved { .. } | Refusal::Ended { .. })) => continue,
+                Err(error) => return Err(rtdb_log::write_error(error)),
+            }
+        }
+        let index = RowDeadlineIndex::new(registers.directory().shared().objects(), memory, log.db.cell.as_str(), db);
+        let named = NamedCopies::read(&index, pool, db, annex.row_deadlines, false).await?;
+        // A selected move freezes the head, so nothing can publish then. Otherwise the head moves first, as in a review.
+        if log.move_control(&observed).await.map_err(rtdb_log::log_error)?.is_none() {
+            let before = observed.version;
+            match log.compare_row_deadline_roots(observed, annex.row_deadlines).await {
+                Ok(moved) if rtdb_row_deadlines::fences_publication(before.0, moved.version.0) => {}
+                Ok(_) | Err(WriteError::Definite(Refusal::HeadMoved { .. } | Refusal::Ended { .. })) => continue,
+                Err(error) => return Err(rtdb_log::write_error(error)),
+            }
+        }
+        let (timers, fired) = named.unnamed(&copies);
+        if clear_unnamed(registers, &timers, &fired).await? { return Ok(()); }
+    }
+    Err(rtdb_log::log_error(Refusal::Busy))
+}
+
+/// What the slots of one head keep in its pool.
+struct NamedCopies {
+    /// The armed deadlines, each by its marker and the time it is armed for.
+    timers: std::collections::BTreeSet<(String, rtdb_store::register::Millis)>,
+    /// The events fired and not yet claimed, and the armed ones, because a fire records its entry before the head CAS that publishes it.
+    events: std::collections::BTreeSet<uuid::Uuid>,
+}
+
+impl NamedCopies {
+    async fn read(index: &RowDeadlineIndex<'_>, pool: &Pool, db: Db, roots: RowDeadlineRoots, ended: bool) -> Result<Self> {
+        let armed = if ended { Vec::new() } else { rtdb_row_deadlines::armed_timers(&index.all_slots(roots).await?) };
+        let timers = armed.iter().map(|timer| {
+            let marker = DueMarker::of_row_deadline(pool.clone(), db, timer);
+            (marker.id, marker.at)
+        }).collect();
+        let mut events: std::collections::BTreeSet<_> = armed.iter().map(|timer| timer.event_id).collect();
+        index.visit_fired(roots.fired, RowRange { table: None, start: b"", end: None }, None, |slot| {
+            events.insert(slot.slot.armed.event_id);
+            Ok(true)
+        }).await?;
+        Ok(Self { timers, events })
+    }
+
+    /// The listed copies that the head does not name.
+    fn unnamed<'c>(&self, copies: &'c StoredCopies) -> (Vec<&'c ListedDeadline>, Vec<&'c ListedFired>) {
+        let timers = copies.timers.iter()
+            .filter(|listed| !self.timers.contains(&(listed.marker.id.clone(), listed.deadline))).collect();
+        let fired = copies.fired.iter().filter(|listed| !self.events.contains(&listed.due.timer.event_id)).collect();
+        (timers, fired)
+    }
 }
 
 /// Clears the stored copies of `db`'s ended deadlines, whose payloads and names hold row keys, and answers whether none
 /// is left. The database has resolved every erase the caller asks for, so its committed slots name no erased row.
 ///
-/// `kept` is the history the database still answers from. Without one nothing reads the database again, and all its
-/// copies go. A copy written after this read names a row the resolved slots name, except by a process that read the slots
+/// `basis` is the history the database still answers from, or the record that nothing reads it again: then all its copies
+/// go. A copy written after this read names a row the resolved slots name, except by a process that read the slots
 /// before the erase and then stopped: [`fire_timer`] and the writer's reservation withdraw what such a read recorded.
 ///
 /// A reaction wake from the erase or before it can name the place of a row the erase ended, which `kept` gives by keyed
@@ -176,7 +234,7 @@ async fn clear_left_pool(registers: &DueStore, log: &DatabaseLog, pool: &Pool, d
 ///
 /// Anything but [`EndedCopies::Cleared`] leaves the review owed, so the erase stays pending and its deadline pages.
 pub async fn clear_ended_copies(
-    registers: &DueStore, local: &Pool, cell: &str, db: Db, log: Option<&DatabaseLog>, kept: Option<(KeptHistory, &ErasedPlaces)>,
+    registers: &DueStore, local: &Pool, cell: &str, db: Db, log: Option<&DatabaseLog>, basis: CopyBasis<&ErasedPlaces>,
     memory: &Arc<MemoryBudget>,
 ) -> Result<EndedCopies> {
     let head = match log {
@@ -187,12 +245,17 @@ pub async fn clear_ended_copies(
         },
         None => None,
     };
-    let Some((kept, places)) = kept else {
-        // No End passes a selected move, and a finished move left copies in the head's pool only.
-        let Some(unread) = UnreadHead::of(head.as_ref().map(|head| &head.value)) else { return Ok(EndedCopies::Stored) };
-        let pool = head.map_or_else(|| local.clone(), |head| Pool::new(head.pool.name.as_str()));
-        forget_copies(registers, &pool, cell, db, unread, memory).await?;
-        return Ok(EndedCopies::Cleared);
+    let (kept, places) = match basis {
+        CopyBasis::Kept(kept, places) => (kept, places),
+        CopyBasis::Unread(unread) => {
+            if unread.database() != db.0 { return Err(invalid("The record that nothing reads a database names another one")); }
+            // No End passes a selected move, and a finished move left copies in the head's pool only. A caller without the
+            // log clears the index, which is stored by database. A node can list only its own pool, so when the head was in
+            // another one, the disposal there lists the timers for the last time.
+            let pool = head.map_or_else(|| local.clone(), |head| Pool::new(head.pool.name.as_str()));
+            forget_copies(registers, &pool, cell, unread, memory).await?;
+            return Ok(EndedCopies::Cleared);
+        }
     };
     let (Some(log), Some(mut head)) = (log, head) else { return Ok(EndedCopies::Stored) };
     let route_cell = Cell::new(cell);
@@ -220,21 +283,7 @@ pub async fn clear_ended_copies(
             continue;
         }
         let roots = annex.row_deadlines;
-        let slots = index.all_slots(roots).await?;
-        let armed = if ended { Vec::new() } else { rtdb_row_deadlines::armed_timers(&slots) };
-        let live: std::collections::BTreeSet<_> = armed.iter().map(|timer| {
-            let marker = DueMarker::of_row_deadline(pool.clone(), db, timer);
-            (marker.id, marker.at)
-        }).collect();
-        let unnamed: Vec<_> = copies.timers.iter()
-            .filter(|listed| !live.contains(&(listed.marker.id.clone(), listed.deadline))).collect();
-        // An armed event is kept with the pending ones: its fire records the entry before the head CAS that publishes it.
-        let mut held: std::collections::BTreeSet<_> = armed.iter().map(|timer| timer.event_id).collect();
-        index.visit_fired(roots.fired, RowRange { table: None, start: b"", end: None }, None, |slot| {
-            held.insert(slot.slot.armed.event_id);
-            Ok(true)
-        }).await?;
-        let unfired: Vec<_> = copies.fired.iter().filter(|listed| !held.contains(&listed.due.timer.event_id)).collect();
+        let (unnamed, unfired) = NamedCopies::read(&index, &pool, db, roots, ended).await?.unnamed(&copies);
         if ended {
             // An end takes no further publication, so it fences the listing by itself.
             let retained = RowDeadlineRoots { slots: annex.retained_deadline_slots, fired: None };
@@ -288,8 +337,9 @@ async fn clear_unnamed(registers: &DueStore, unnamed: &[&ListedDeadline], unfire
 
 /// Removes the deadline index of a database that nothing reads any more, and its copies in `pool`. A repeat finds the rest.
 pub async fn forget_copies(
-    registers: &DueStore, pool: &Pool, cell: &str, db: Db, unread: UnreadHead, memory: &Arc<MemoryBudget>,
+    registers: &DueStore, pool: &Pool, cell: &str, unread: UnreadHead, memory: &Arc<MemoryBudget>,
 ) -> Result<()> {
+    let db = Db(unread.database());
     let timers = registers.timers();
     for (marker, _) in timers.row_deadline_markers_of(pool, db).await? { timers.clear_disposed(&marker).await?; }
     registers.fired_dues().forget_database(pool, db).await?;

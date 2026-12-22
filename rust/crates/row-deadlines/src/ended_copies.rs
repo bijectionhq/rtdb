@@ -207,7 +207,7 @@ mod tests {
         assert!(!stores(&objects, b"erased-row-key").await);
         assert_eq!(index.slots(live, &kept).await.unwrap(), armed(2));
         assert_eq!(index.reaction_cut(live, Version(9)).await.unwrap().unwrap().0, Version(3));
-        index.delete_all(UnreadHead::of(None).unwrap()).await.unwrap();
+        index.delete_all(UnreadHead::of_released_loss(Uuid::from_u128(1))).await.unwrap();
         assert!(!stores(&objects, b"kept-row-key").await);
     }
 

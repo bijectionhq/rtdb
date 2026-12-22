@@ -8,7 +8,7 @@
 //! object moves through them, so an object that moves during the review is seen in at least one.
 
 use rtdb_keys::lineage::ErasedPlaces;
-use rtdb_log::{DatabaseLog, Witnessed, deadline::EndedCopies};
+use rtdb_log::{DatabaseLog, Witnessed, deadline::{CopyBasis, EndedCopies}};
 use sha2::{Digest, Sha256};
 use rtdb_fold_persisted::{catalog::{BoundedCatalog, PageCache, database_id, page_directory, root_ref}, history::DbHead};
 use rtdb_reclaim_ledger::collection::Claim;
@@ -231,8 +231,9 @@ impl Collector {
             Ok((through, reflected_at, inventory)) => {
                 // Every kept root reflects the erase, so the committed deadlines name no erased row, and what they left
                 // behind can go. The record below covers both, so it waits for both.
-                let disposed = CollectionRecords::new(self.storage.store().as_ref()).disposal_settled(member).await?.is_some();
-                let kept = (!disposed && through > 0).then_some(rtdb_log::deadline::KeptHistory {
+                let records = CollectionRecords::new(self.storage.store().as_ref());
+                let disposed = records.disposal_settled(member).await?;
+                let kept = (disposed.is_none() && through > 0).then_some(rtdb_log::deadline::KeptHistory {
                     oldest: rtdb_value::coord::Version(through), erased: rtdb_value::coord::Version(reflected_at),
                 });
                 let kept = match kept {
@@ -242,7 +243,18 @@ impl Collector {
                     }
                     None => None,
                 };
-                match self.storage.clear_ended_deadlines(self.time.cell().as_str(), member, log, kept.as_ref().map(|(kept, places, _)| (*kept, places))).await? {
+                // A database that keeps no root and has no record of its end is still being disposed of, which clears its copies.
+                let basis = match (&kept, disposed) {
+                    (Some((kept, places, _)), _) => Some(CopyBasis::Kept(*kept, places)),
+                    (None, Some(receipt)) => receipt.unread(member, now).map(CopyBasis::Unread),
+                    (None, None) => records.final_retirement(member).await?.and_then(|record| record.unread_loss()).map(CopyBasis::Unread),
+                };
+                let copies = match basis {
+                    Some(basis) => self.storage.clear_ended_deadlines(self.time.cell().as_str(), member, log, basis).await?,
+                    None if self.storage.keeps_deadline_copies() => EndedCopies::Stored,
+                    None => EndedCopies::Cleared,
+                };
+                match copies {
                     EndedCopies::Cleared => {}
                     EndedCopies::Stored => return Ok(Standing::owed(ImagesHeld::Deadlines, entry.erase_by, now)),
                     EndedCopies::Wake { enrollment } => {

@@ -230,7 +230,7 @@ impl DisposalRunner {
         }
         let unread = rtdb_log::deadline::UnreadHead::of_ended(&ended);
         rtdb_cell_due::due_runner::row_deadlines::forget_copies(
-            &self.registers, &self.pool, self.cell.as_str(), db, unread, &opener.settings().memory,
+            &self.registers, &self.pool, self.cell.as_str(), unread, &opener.settings().memory,
         ).await?;
         let next = collect_drop_record(&self.registers, &self.pool, db, now, &time).await?;
         if next.is_none()
