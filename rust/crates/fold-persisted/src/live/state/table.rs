@@ -407,7 +407,7 @@ impl LiveTable {
                 self.validate_append(std::iter::once(batch.as_ref()), system_time)?;
             }
         }
-        let mut next = Self {
+        let next = Self {
             table: self.table.clone(),
             relation: self.relation.clone(),
             row_count: self.row_count,
@@ -419,8 +419,7 @@ impl LiveTable {
             last_system_time: prev_time,
             located: LocatedLeaves::default(),
         };
-        next.append_batches(writes, |(write, _)| write.batch.as_ref().map(|batch| (batch.len(), Arc::clone(batch))), pack)?;
-        Ok(next)
+        next.append_batches(writes, |(write, _)| write.batch.as_ref().map(|batch| (batch.len(), Arc::clone(batch))), pack)
     }
 
     /// This table followed by every batch of `newer`, a later segment's rows of the same table, in apply order.
@@ -431,8 +430,7 @@ impl LiveTable {
             rtdb_format::relation_types::add_declarations(Arc::make_mut(&mut next.declared_columns), &newer.declared_columns);
         }
         let batches: Vec<_> = newer.relation.iter().map(|(_, batch)| batch).collect();
-        next.append_batches(&batches, |batch| Some((batch.len(), Arc::clone(batch))), false)?;
-        Ok(next)
+        next.append_batches(&batches, |batch| Some((batch.len(), Arc::clone(batch))), false)
     }
 
     pub(super) fn with_appended_schema(&self, column_types: &StructFields<LogicalType>, system_time: Timestamp) -> Result<Self> {
@@ -466,18 +464,18 @@ impl LiveTable {
     }
 
     /// Puts the batches of `writes` after every row of this table, as [`crate::live::relation::append`] says, and names
-    /// exactly the new addresses to the trie, the binary keys and the lineage. It is the one edit of a table's rows. An
-    /// error leaves `self` unfit for use, so every caller edits a copy and drops it.
+    /// exactly the new addresses to the trie, the binary keys and the lineage. It is the one edit of a table's rows. It
+    /// takes the table, so an error drops a table that is half changed and no caller can keep it.
     fn append_batches<W>(
-        &mut self, writes: &[W], batch: impl Fn(&W) -> Option<(usize, Arc<IndexBatch>)>, pack: bool,
-    ) -> Result<()> {
+        mut self, writes: &[W], batch: impl Fn(&W) -> Option<(usize, Arc<IndexBatch>)>, pack: bool,
+    ) -> Result<Self> {
         let first = self.row_count;
         let (incoming, end) = self.relation.append(first, writes, batch, pack)
             .ok_or_else(|| invalid("Live table exceeds u32 row address space"))?;
-        if end == first { return Ok(()); }
+        if end == first { return Ok(self); }
         self.row_count = end;
         self.trie = if let [(_, batch)] = incoming.as_slice() {
-            self.trie.add_range(&AppendIids { table: self, first, batch }, first, end - first)?
+            self.trie.add_range(&AppendIids { table: &self, first, batch }, first, end - first)?
         } else {
             let chunks: Vec<(u32, &[EventHeader])> = self.relation.iter().map(|(start, batch)| (*start, batch.headers())).collect();
             self.trie.add_range(&FlatIids(&chunks), first, end - first)?
@@ -487,7 +485,7 @@ impl LiveTable {
             self.binary_keys = None;
         }
         self.lineage.append(end);
-        Ok(())
+        Ok(self)
     }
     pub fn ordered_events(&self) -> Result<Vec<EventRow<RowSource>>> {
         self.trie.sorted_rows(self)?.into_iter().map(|row| {

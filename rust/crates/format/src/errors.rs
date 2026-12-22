@@ -82,10 +82,6 @@ pub const INVALID_LOG_ENVELOPE: Code = Code::new(
     "rtdb.format/invalid-log-envelope",
     Kind::Fault(FaultKind::Internal),
 );
-pub const INVALID_MEMORY_TRIE: Code = Code::new(
-    "rtdb.format/invalid-memory-trie",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
 pub const INVALID_TRIE_KEY: Code = Code::new(
     "rtdb.format/invalid-trie-key",
     Kind::Incorrect(IncorrectKind::Invalid),
@@ -150,10 +146,6 @@ pub const ALLOCATION_FAILED: Code = Code::new(
     "rtdb/allocation-failed",
     Kind::Busy(BusyKind::ResourceExhausted),
 );
-pub const TRIE_BRANCH: Code = Code::new(
-    "rtdb/trie-branch",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
 pub const TRIE_DEPTH: Code = Code::new(
     "rtdb/trie-depth",
     Kind::Incorrect(IncorrectKind::Invalid),
@@ -170,21 +162,9 @@ pub const TRIE_PATH: Code = Code::new(
     "rtdb/trie-path",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const TRIE_ROOT_PATH: Code = Code::new(
-    "rtdb/trie-root-path",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
-pub const TRIE_ROW_ORDER: Code = Code::new(
-    "rtdb/trie-row-order",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
 pub const TRIE_ROW_OVERFLOW: Code = Code::new(
     "rtdb/trie-row-overflow",
     Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)),
-);
-pub const TRIE_ROW_PATH: Code = Code::new(
-    "rtdb/trie-row-path",
-    Kind::Incorrect(IncorrectKind::Invalid),
 );
 pub const TRIE_SIZE: Code = Code::new(
     "rtdb/trie-size",

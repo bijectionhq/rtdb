@@ -207,29 +207,6 @@ theorem after_any_leaf_history_read_orders_every_occurrence (rank : Row → Nat)
   have result := visible_rows_represent_compacted_and_pending_rows rank _ after.1
   exact independently_sorted_occurrences_have_one_sequence rank injective ⟨result.1, result.2.trans after.2⟩
 
-def adjacentOrdered (rank : Row → Nat) : List Row → Prop
-  | [] => True
-  | first :: tail =>
-      (∀ second, tail.head? = some second → rowLE rank first second = true) ∧ adjacentOrdered rank tail
-
-theorem adjacent_validation_implies_leaf_order (rank : Row → Nat) (rows : List Row)
-    (checked : adjacentOrdered rank rows) : ordered rank rows := by
-  induction rows with
-  | nil => exact .nil
-  | cons first tail prior =>
-      obtain ⟨checkedHead, checkedTail⟩ := checked
-      have orderedTail := prior checkedTail
-      apply List.Pairwise.cons _ orderedTail
-      intro other present
-      cases tail with
-      | nil => simp at present
-      | cons next rest =>
-          have pair := checkedHead next rfl
-          rcases List.mem_cons.mp present with same | later
-          · subst other
-            exact pair
-          · exact rowLE_trans rank _ _ _ pair (List.rel_of_pairwise_cons orderedTail later)
-
 theorem stable_iid_leaf_history_returns_the_exact_rank_sequence
     (iidAt : Fin 4294967296 → List Core.Values.Byte) (leaf : Leaf (Fin 4294967296))
     (edits : List (Edit (Fin 4294967296)))
@@ -249,7 +226,6 @@ theorem stable_iid_leaf_history_returns_the_exact_rank_sequence
 #print axioms child_represents_the_matching_occurrences
 #print axioms edit_refines_history
 #print axioms after_any_leaf_history_read_orders_every_occurrence
-#print axioms adjacent_validation_implies_leaf_order
 
 #print axioms rowLE_trans
 #print axioms rowLE_total

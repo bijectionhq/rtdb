@@ -35,6 +35,7 @@ A perishable value becomes permanent only through a step whose contract says so.
 - Versions of two databases are not comparable. A version without its database is no evidence.
 - A value can be dropped, so evidence never proves that a cleanup finishes.
 - Nothing in memory survives a crash. Recovery decides its evidence again from stored facts.
+- Evidence ends at the log. A writer forms a record from evidence, and a node that replays the log has only the record, so what it may conclude rests on the record. A step that both of them run asks the folded state, not a value that only the writer had. The model is `coverage::Leaving`: the step that lets rows leave the live tables asks the catalog, and `KeptRows` is asked for where the writer forms the file record.
 - `Now` marks a fact that can end. The name does not check it.
 
 There is no common trait. The rule is the name, the private fields and the contract.
@@ -103,6 +104,7 @@ It does not compare the segment of `Serving`: the token keeps the segment of its
 
 | Type | Made by | Kind | Taken by |
 | --- | --- | --- | --- |
+| `coverage::Leaving` | `coverage::decide`, on the catalog after a file record | permanent, consumed at once, on the writer and on every replaying node | `LiveIndex::leave`, the one exit of a live row |
 | `coverage::Covered` | `coverage::decide`, `coverage::rebuilt` | permanent | `RootImage::publish`, which compares its database with that of the fold metadata |
 | `publication::Stored` | `put_root_leased`, `FileRecords::claimed` | permanent: the put was confirmed under this claim | `Stored::outlasting` |
 | `publication::PublishableNow` | `Stored::outlasting`, by a fresh keeper ceiling | perishable: the claim ends at its deadline or with its writer epoch | `PublishableNow::append_by`, in `append_files` and `append_root_record` |

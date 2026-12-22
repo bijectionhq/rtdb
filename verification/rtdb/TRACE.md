@@ -2445,7 +2445,7 @@ A transaction's rows and runs are staged in the order they came (`a_row_is_last`
 The trie leads a search for a key to each of its rows (`a_row_is_found_by_its_key`), and the leaf gives exactly those rows, newest first (Verus `rows_of_iid`).
 The live segments and the files below them are the log (`files_and_live`), since `fold` takes the records in order without a gap.
 An insertion keeps every row once and puts each new row into the leaf its key leads to (Verus `insert_rows`, `insert_row`), and a search that follows the key of a row ends at that leaf (`a_held_row_is_reached`, area `trie_insert`).
-That holds for a tree that was sound before. A new trie is empty, `from_persisted` checks each row's path and order, and `compact_logs` rebuilds each leaf with `split_subtree`. These three are read off the code.
+That holds for a tree that was sound before. A new trie is empty, and only an insertion makes another one. This is read off the code.
 Read off the code: `assemble_since`, `iid_rows` and `LiveIndex::apply` have the shape of these definitions.
 
 `keyLog 0` numbers the records of a journal from one, and RTDB numbers them by version.

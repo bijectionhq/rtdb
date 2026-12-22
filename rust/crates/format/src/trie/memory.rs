@@ -2,15 +2,13 @@ use std::convert::Infallible;
 use std::sync::{Arc, OnceLock};
 
 use {rtdb_value::{error::{Anomaly, Result}, id::{Iid, IidReader}}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
-use serde::{Deserialize, Serialize};
 
 use super::bucketer::invalid_bucket_depth;
 use super::leaf_find_step::rows_of_iid;
-use super::leaf_load_step::validate_persisted_order;
 use super::insert_step::{insert_row, insert_rows, Insert, Node, Opened};
 use super::leaf_sort_step::{merge_pending_rows, KeyedRow};
-use super::leaf_split_step::{split_subtree, SplitContents};
-use super::{Bucketer, Path};
+use super::leaf_split_step::SplitContents;
+use super::Path;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TrieConfig { log_limit: usize, page_limit: usize }
@@ -108,10 +106,6 @@ pub struct MemoryHashTrie { root: Arc<TrieNode>, config: TrieConfig }
 
 impl MemoryHashTrie {
     pub fn new(config: TrieConfig) -> Self { Self { root: Arc::new(TrieNode::Leaf(Leaf::empty(Path::default()))), config } }
-    pub fn with_root_path(config: TrieConfig, path: Path) -> Result<Self> {
-        Bucketer::DEFAULT.validate(&path)?;
-        Ok(Self { root: Arc::new(TrieNode::Leaf(Leaf::empty(path))), config })
-    }
     pub fn root(&self) -> &Arc<TrieNode> { &self.root }
     pub fn config(&self) -> TrieConfig { self.config }
 
@@ -145,13 +139,12 @@ impl MemoryHashTrie {
     ///
     /// An exclusive end outside `u32` returns `rtdb/trie-row-overflow` before any IID lookup.
     /// Reader errors propagate.
-    /// Validation stops with `rtdb/trie-root-path` at the first IID outside this root's path.
     pub fn add_range<R: IidReader + ?Sized>(&self, reader: &R, start: u32, count: u32) -> Result<Self> {
         let end = start.checked_add(count).ok_or_else(|| Anomaly::from_code(crate::errors::TRIE_ROW_OVERFLOW, "Trie row range exceeds u32"))?;
         self.add_rows(reader, start..end)
     }
 
-    fn add_rows<R: IidReader + ?Sized>(&self, reader: &R, mut rows: impl ExactSizeIterator<Item = u32> + Clone) -> Result<Self> {
+    fn add_rows<R: IidReader + ?Sized>(&self, reader: &R, mut rows: impl ExactSizeIterator<Item = u32>) -> Result<Self> {
         if rows.len() == 0 { return Ok(self.clone()); }
         let insert = Insert {
             read_iid: |row: u32| reader.iid(row).map(|iid| iid.0),
@@ -164,44 +157,15 @@ impl MemoryHashTrie {
         if rows.len() == 1 {
             let row = rows.next().unwrap();
             let iid = reader.iid(row)?;
-            self.validate_root(iid)?;
             return Ok(Self { root: insert_row(&self.root, row, &iid.0, insert)?, config: self.config });
         }
-        for row in rows.clone() {
-            self.validate_root(reader.iid(row)?)?;
-        }
         Ok(Self { root: insert_rows(&self.root, rows.collect(), insert)?, config: self.config })
-    }
-
-    fn validate_root(&self, iid: Iid) -> Result<()> {
-        if !Bucketer::DEFAULT.contains(self.root.path(), iid)? {
-            return Err(Anomaly::from_code(crate::errors::TRIE_ROOT_PATH, "Added IID lies outside the trie's root path"));
-        }
-        Ok(())
-    }
-
-    pub fn compact_logs<R: IidReader + ?Sized>(&self, reader: &R) -> Result<Self> {
-        Ok(Self { root: compact(&self.root, reader, self.config)?, config: self.config })
     }
 
     pub fn sorted_rows<R: IidReader + ?Sized>(&self, reader: &R) -> Result<Vec<u32>> {
         let mut rows = Vec::new();
         for leaf in self.leaves() { rows.extend_from_slice(&leaf.sorted_rows(reader)?); }
         Ok(rows)
-    }
-
-    /// Compacts pending logs before exporting nodes for a protobuf codec.
-    pub fn persisted<R: IidReader + ?Sized>(&self, reader: &R) -> Result<PersistedTrie> {
-        let compacted = self.compact_logs(reader)?;
-        Ok(PersistedTrie { log_limit: self.config.log_limit, page_limit: self.config.page_limit,
-            root_path: self.root.path().as_slice().to_vec(), root: export(&compacted.root) })
-    }
-
-    /// Validates every persisted row against its reconstructed path and sort order.
-    pub fn from_persisted<R: IidReader + ?Sized>(value: PersistedTrie, reader: &R) -> Result<Self> {
-        let config = TrieConfig::new(value.log_limit, value.page_limit)?;
-        let path = Path::new(value.root_path, Bucketer::DEFAULT)?;
-        Ok(Self { root: import(value.root, path, reader)?, config })
     }
 }
 
@@ -239,63 +203,92 @@ fn stored(buckets: Vec<u8>, contents: SplitContents<Arc<TrieNode>>) -> Arc<TrieN
     })
 }
 
-fn compact<R: IidReader + ?Sized>(node: &Arc<TrieNode>, reader: &R, config: TrieConfig) -> Result<Arc<TrieNode>> {
-    match node.as_ref() {
-        TrieNode::Leaf(leaf) if leaf.log.is_empty() => Ok(Arc::clone(node)),
-        TrieNode::Leaf(leaf) => split_subtree(
-            leaf.path.clone().into_buckets(), leaf.sorted_rows(reader)?.to_vec(), |row| reader.iid(row).map(|iid| iid.0),
-            invalid_bucket_depth, stored, config.page_limit, false,
-        ),
-        TrieNode::Branch { path, children } => {
-            let mut next = children.clone();
-            for (i, child) in children.iter().enumerate() {
-                if let Some(child) = child { next[i] = Some(compact(child, reader, config)?); }
-            }
-            Ok(Arc::new(TrieNode::Branch { path: path.clone(), children: next }))
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+
+    use super::*;
+
+    fn iid(value: u32) -> Iid {
+        let mut iid = [0; 16];
+        iid[..4].copy_from_slice(&value.to_be_bytes());
+        Iid(iid)
+    }
+
+    /// A trie of one leaf that holds `rows`, which are in leaf order, and no pending row.
+    fn settled(config: TrieConfig, rows: Vec<u32>) -> MemoryHashTrie {
+        MemoryHashTrie { root: stored(Vec::new(), SplitContents::Leaf(rows)), config }
+    }
+
+    #[test]
+    fn failed_merge_lookup_can_be_retried_before_the_leaf_is_cached() {
+        struct Reader<'a> {
+            iids: &'a [Iid],
+            rejected: Option<u32>,
+            visited: RefCell<Vec<u32>>,
         }
-    }
-}
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum PersistedNode { Branch(Vec<Option<PersistedNode>>), Leaf(Vec<u32>) }
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PersistedTrie {
-    pub log_limit: usize,
-    pub page_limit: usize,
-    pub root_path: Vec<u8>,
-    pub root: PersistedNode,
-}
-
-fn export(node: &TrieNode) -> PersistedNode {
-    match node {
-        TrieNode::Leaf(leaf) => PersistedNode::Leaf(leaf.data.to_vec()),
-        TrieNode::Branch { children, .. } => PersistedNode::Branch(children.iter().map(|child| child.as_ref().map(|node| export(node))).collect()),
-    }
-}
-
-fn import<R: IidReader + ?Sized>(node: PersistedNode, path: Path, reader: &R) -> Result<Arc<TrieNode>> {
-    match node {
-        PersistedNode::Leaf(rows) => {
-            for row in &rows {
-                if !Bucketer::DEFAULT.contains(&path, reader.iid(*row)?)? {
-                    return Err(Anomaly::from_code(crate::errors::TRIE_ROW_PATH, "Persisted row lies outside its trie path"));
+        impl IidReader for Reader<'_> {
+            fn iid(&self, row: u32) -> Result<Iid> {
+                self.visited.borrow_mut().push(row);
+                if self.rejected == Some(row) {
+                    return Err(Anomaly::from_code(rtdb_value::error::Code::new("test/iid-read", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid)), "IID lookup failed"));
                 }
+                self.iids.iid(row)
             }
-            validate_persisted_order(&rows, |row| reader.iid(row).map(|iid| iid.0), || {
-                Anomaly::from_code(crate::errors::TRIE_ROW_ORDER, "Persisted trie rows are out of IID/newest-first order")
-            })?;
-            Ok(Arc::new(TrieNode::Leaf(Leaf::new(path, rows.into(), Box::default()))))
         }
-        PersistedNode::Branch(children) => {
-            if children.len() != 4 || path.len() == Bucketer::DEFAULT.max_depth() {
-                return Err(Anomaly::from_code(crate::errors::TRIE_BRANCH, "Persisted IID branch requires four children below maximum depth"));
-            }
-            let mut nodes = std::array::from_fn(|_| None);
-            for (bucket, child) in children.into_iter().enumerate() {
-                if let Some(child) = child { nodes[bucket] = Some(import(child, path.child(bucket as u8, Bucketer::DEFAULT)?, reader)?); }
-            }
-            Ok(Arc::new(TrieNode::Branch { path, children: nodes }))
+
+        let iids = [iid(1), iid(3), iid(2)];
+        let trie = settled(TrieConfig::new(4, 4).unwrap(), vec![0, 1])
+            .add(&iids[..], 2).unwrap();
+        let mut reader = Reader { iids: &iids, rejected: Some(0), visited: RefCell::new(Vec::new()) };
+
+        assert_eq!(trie.sorted_rows(&reader).unwrap_err().code.name, "test/iid-read");
+        assert_eq!(reader.visited.get_mut().as_slice(), &[2, 0]);
+
+        reader.rejected = None;
+        assert_eq!(trie.sorted_rows(&reader).unwrap(), [0, 2, 1]);
+
+        reader.rejected = Some(0);
+        reader.visited.get_mut().clear();
+        assert_eq!(trie.sorted_rows(&reader).unwrap(), [0, 2, 1]);
+        assert!(reader.visited.get_mut().is_empty());
+    }
+
+    #[test]
+    fn pending_and_bulk_sorts_preserve_duplicate_rows_after_a_lookup_retry() {
+        struct Reader<'a> {
+            iids: &'a [Iid],
+            reject_at: usize,
+            visited: RefCell<Vec<u32>>,
         }
+
+        impl IidReader for Reader<'_> {
+            fn iid(&self, row: u32) -> Result<Iid> {
+                let mut visited = self.visited.borrow_mut();
+                visited.push(row);
+                if visited.len() == self.reject_at {
+                    return Err(Anomaly::from_code(rtdb_value::error::Code::new("test/iid-read", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid)), "IID lookup failed"));
+                }
+                self.iids.iid(row)
+            }
+        }
+
+        let iids = [iid(2), iid(0), iid(2), iid(1), iid(3)];
+        let base = settled(TrieConfig::new(5, 10).unwrap(), vec![3, 4])
+            .add_all(&iids[..], &[2, 0, 2]).unwrap();
+        let mut reader = Reader { iids: &iids, reject_at: 2, visited: RefCell::new(Vec::new()) };
+
+        assert_eq!(base.sorted_rows(&reader).unwrap_err().code.name, "test/iid-read");
+        assert_eq!(reader.visited.get_mut().as_slice(), &[2, 0]);
+        assert_eq!(base.sorted_rows(&iids[..]).unwrap(), [3, 2, 2, 0, 4]);
+
+        reader.visited.get_mut().clear();
+        let inserted = [1, 2, 1];
+        assert_eq!(base.add_all(&reader, &inserted).unwrap_err().code.name, "test/iid-read");
+        assert_eq!(reader.visited.get_mut().as_slice(), &[1, 2]);
+        assert_eq!(base.sorted_rows(&iids[..]).unwrap(), [3, 2, 2, 0, 4]);
+        let retried = base.add_all(&iids[..], &inserted).unwrap();
+        assert_eq!(retried.sorted_rows(&iids[..]).unwrap(), [1, 1, 3, 2, 2, 2, 0, 4]);
     }
 }

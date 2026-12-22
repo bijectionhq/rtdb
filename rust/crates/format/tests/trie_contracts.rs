@@ -1,6 +1,6 @@
 use std::{cell::RefCell, cmp::Reverse, convert::Infallible, sync::Arc};
 
-use rtdb_format::trie::{Bucketer, ColumnSummary, Comparison, MemoryHashTrie, PageSummary, Path, PersistedNode, PersistedTrie, PruningOptions, ScalarBounds, TemporalSummary, TrieConfig, TrieNode, select_pages};
+use rtdb_format::trie::{Bucketer, ColumnSummary, Comparison, MemoryHashTrie, PageSummary, Path, PruningOptions, ScalarBounds, TemporalSummary, TrieConfig, TrieNode, select_pages};
 use rtdb_value::{id::{Iid, IidReader}, time::{EventHeader, EventOp, Interval, TemporalBounds}, error::Result, timestamp::Timestamp, value::Value};
 
 fn iid(value: u32) -> Iid {
@@ -121,7 +121,7 @@ fn independent_derivations_cannot_overwrite_each_others_pending_rows() {
 }
 
 #[test]
-fn adding_a_range_stops_at_the_first_outside_iid_and_checks_overflow_before_lookup() {
+fn adding_a_range_checks_overflow_before_lookup() {
     struct Reader<'a> {
         iids: &'a [Iid],
         visited: RefCell<Vec<u32>>,
@@ -134,8 +134,8 @@ fn adding_a_range_stops_at_the_first_outside_iid_and_checks_overflow_before_look
         }
     }
 
-    let trie = MemoryHashTrie::with_root_path(TrieConfig::new(1, 1).unwrap(), Path::new(vec![0], Bucketer::DEFAULT).unwrap()).unwrap();
-    let iids = [iid(0), iid(0x1000_0000), iid(0x4000_0000), iid(0x2000_0000)];
+    let trie = MemoryHashTrie::new(TrieConfig::new(1, 1).unwrap());
+    let iids = [iid(0)];
     let reader = Reader { iids: &iids, visited: RefCell::new(Vec::new()) };
 
     let unchanged = trie.add_range(&reader, u32::MAX, 0).unwrap();
@@ -143,12 +143,6 @@ fn adding_a_range_stops_at_the_first_outside_iid_and_checks_overflow_before_look
     let overflow = trie.add_range(&reader, u32::MAX, 1).unwrap_err();
     assert_eq!(overflow.code.name, "rtdb/trie-row-overflow");
     assert!(reader.visited.borrow().is_empty());
-
-    let outside = trie.add_range(&reader, 1, 3).unwrap_err();
-    assert_eq!(outside.code.name, "rtdb/trie-root-path");
-    assert_eq!(reader.visited.borrow().as_slice(), &[1, 2]);
-    assert!(trie.root().as_ref().path().as_slice() == [0]);
-    assert!(trie.sorted_rows(&iids[..]).unwrap().is_empty());
 }
 
 #[test]
@@ -177,8 +171,7 @@ fn a_single_append_routes_with_one_iid_read_and_shares_other_branches() {
         assert!(Arc::ptr_eq(before[bucket].as_ref().unwrap(), after[bucket].as_ref().unwrap()));
     }
     assert_eq!(prefix.sorted_rows(&iids[..]).unwrap(), [0, 1, 2, 3, 4]);
-    let restored = MemoryHashTrie::from_persisted(next.persisted(&iids[..]).unwrap(), &iids[..]).unwrap();
-    assert_eq!(restored.sorted_rows(&iids[..]).unwrap(), [0, 5, 1, 2, 3, 4]);
+    assert_eq!(next.sorted_rows(&iids[..]).unwrap(), [0, 5, 1, 2, 3, 4]);
 }
 
 #[test]
@@ -202,7 +195,7 @@ fn batch_chunks_and_one_batch_contain_identical_rows() {
 }
 
 #[test]
-fn mixed_insertions_and_compaction_match_flat_history_for_every_iid() {
+fn mixed_insertions_match_flat_history_for_every_iid() {
     let iids = [
         iid(0xc000_0000),
         iid(0),
@@ -246,9 +239,6 @@ fn mixed_insertions_and_compaction_match_flat_history_for_every_iid() {
         assert_history(&prefix, &history[..5]);
         assert_history(&mixed, &history);
         assert_history(&single, &history);
-        assert_history(&mixed.compact_logs(&iids[..]).unwrap(), &history);
-        let restored = MemoryHashTrie::from_persisted(mixed.persisted(&iids[..]).unwrap(), &iids[..]).unwrap();
-        assert_history(&restored, &history);
     }
 }
 
@@ -274,91 +264,6 @@ fn leaf_order_matches_unsigned_iids_and_descending_row_indices() {
 }
 
 #[test]
-fn failed_merge_lookup_can_be_retried_before_the_leaf_is_cached() {
-    struct Reader<'a> {
-        iids: &'a [Iid],
-        rejected: Option<u32>,
-        visited: RefCell<Vec<u32>>,
-    }
-
-    impl IidReader for Reader<'_> {
-        fn iid(&self, row: u32) -> Result<Iid> {
-            self.visited.borrow_mut().push(row);
-            if self.rejected == Some(row) {
-                return Err(rtdb_value::error::Anomaly::from_code(rtdb_value::error::Code::new("test/iid-read", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid)), "IID lookup failed"));
-            }
-            self.iids.iid(row)
-        }
-    }
-
-    let iids = [iid(1), iid(3), iid(2)];
-    let persisted = PersistedTrie {
-        log_limit: 4,
-        page_limit: 4,
-        root_path: vec![],
-        root: PersistedNode::Leaf(vec![0, 1]),
-    };
-    let trie = MemoryHashTrie::from_persisted(persisted, &iids[..]).unwrap()
-        .add(&iids[..], 2).unwrap();
-    let mut reader = Reader { iids: &iids, rejected: Some(0), visited: RefCell::new(Vec::new()) };
-
-    assert_eq!(trie.sorted_rows(&reader).unwrap_err().code.name, "test/iid-read");
-    assert_eq!(reader.visited.get_mut().as_slice(), &[2, 0]);
-
-    reader.rejected = None;
-    assert_eq!(trie.sorted_rows(&reader).unwrap(), [0, 2, 1]);
-
-    reader.rejected = Some(0);
-    reader.visited.get_mut().clear();
-    assert_eq!(trie.sorted_rows(&reader).unwrap(), [0, 2, 1]);
-    assert!(reader.visited.get_mut().is_empty());
-}
-
-#[test]
-fn pending_and_bulk_sorts_preserve_duplicate_rows_after_a_lookup_retry() {
-    struct Reader<'a> {
-        iids: &'a [Iid],
-        reject_at: usize,
-        visited: RefCell<Vec<u32>>,
-    }
-
-    impl IidReader for Reader<'_> {
-        fn iid(&self, row: u32) -> Result<Iid> {
-            let mut visited = self.visited.borrow_mut();
-            visited.push(row);
-            if visited.len() == self.reject_at {
-                return Err(rtdb_value::error::Anomaly::from_code(rtdb_value::error::Code::new("test/iid-read", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid)), "IID lookup failed"));
-            }
-            self.iids.iid(row)
-        }
-    }
-
-    let iids = [iid(2), iid(0), iid(2), iid(1), iid(3)];
-    let persisted = PersistedTrie {
-        log_limit: 5,
-        page_limit: 10,
-        root_path: vec![],
-        root: PersistedNode::Leaf(vec![3, 4]),
-    };
-    let base = MemoryHashTrie::from_persisted(persisted, &iids[..]).unwrap()
-        .add_all(&iids[..], &[2, 0, 2]).unwrap();
-    let mut reader = Reader { iids: &iids, reject_at: 2, visited: RefCell::new(Vec::new()) };
-
-    assert_eq!(base.sorted_rows(&reader).unwrap_err().code.name, "test/iid-read");
-    assert_eq!(reader.visited.get_mut().as_slice(), &[2, 0]);
-    assert_eq!(base.sorted_rows(&iids[..]).unwrap(), [3, 2, 2, 0, 4]);
-
-    reader.reject_at = 5;
-    reader.visited.get_mut().clear();
-    let inserted = [1, 2, 1];
-    assert_eq!(base.add_all(&reader, &inserted).unwrap_err().code.name, "test/iid-read");
-    assert_eq!(reader.visited.get_mut().as_slice(), &[1, 2, 1, 1, 2]);
-    assert_eq!(base.sorted_rows(&iids[..]).unwrap(), [3, 2, 2, 0, 4]);
-    let retried = base.add_all(&iids[..], &inserted).unwrap();
-    assert_eq!(retried.sorted_rows(&iids[..]).unwrap(), [1, 1, 3, 2, 2, 2, 0, 4]);
-}
-
-#[test]
 fn maximum_depth_leaf_retains_every_version_of_one_iid() {
     let iids = vec![iid(42); 50_000];
     let trie = MemoryHashTrie::new(TrieConfig::new(8, 32).unwrap()).add_range(&iids, 0, 50_000).unwrap();
@@ -370,40 +275,22 @@ fn maximum_depth_leaf_retains_every_version_of_one_iid() {
 }
 
 #[test]
-fn persisted_trie_contains_pending_rows_and_reconstructs_paths() {
-    let iids = vec![iid(0), iid(u32::MAX), iid(1), iid(u32::MAX)];
-    let trie = MemoryHashTrie::new(TrieConfig::new(2, 2).unwrap()).add_range(&iids, 0, 4).unwrap();
-    let decoded = MemoryHashTrie::from_persisted(trie.persisted(&iids).unwrap(), &iids).unwrap();
-    assert_eq!(decoded.sorted_rows(&iids).unwrap(), vec![0, 2, 3, 1]);
-    assert!(decoded.leaves().iter().all(|leaf| leaf.pending().is_empty()));
-    for leaf in decoded.leaves() { for row in leaf.data() { assert!(Bucketer::DEFAULT.contains(leaf.path(), iids[*row as usize]).unwrap()); } }
-}
-
-#[test]
-fn one_level_and_recursive_leaf_splits_keep_path_order_and_repeated_rows() {
+fn recursive_leaf_splits_keep_path_order_and_repeated_rows() {
     let iids = [0, 1, 0, 3].map(|last| {
         let mut bytes = [0; 16];
         bytes[15] = last;
         Iid(bytes)
     });
     let rows = [2, 0, 3, 1, 3, 0];
-    let path = Path::new(vec![0, 0], Bucketer::DEFAULT).unwrap();
-    let one_level = MemoryHashTrie::with_root_path(TrieConfig::new(8, 2).unwrap(), path.clone())
-        .unwrap().add_all(&iids[..], &rows).unwrap().compact_logs(&iids[..]).unwrap();
-    let recursive = MemoryHashTrie::with_root_path(TrieConfig::new(2, 2).unwrap(), path)
-        .unwrap().add_all(&iids[..], &rows).unwrap();
+    let trie = MemoryHashTrie::new(TrieConfig::new(2, 2).unwrap()).add_all(&iids[..], &rows).unwrap();
 
-    assert_eq!(one_level.leaves().len(), 1);
-    assert_eq!(one_level.leaves()[0].path().as_slice(), &[0, 0, 0]);
-    assert_eq!(recursive.leaves().iter().map(|leaf| leaf.path().len()).max(), Some(64));
-    assert_eq!(recursive.leaves().len(), 3);
-    for trie in [&one_level, &recursive] {
-        assert_eq!(trie.sorted_rows(&iids[..]).unwrap(), [2, 0, 0, 1, 3, 3]);
-        for leaf in trie.leaves() {
-            assert!(leaf.pending().is_empty());
-            for row in leaf.data() {
-                assert!(Bucketer::DEFAULT.contains(leaf.path(), iids[*row as usize]).unwrap());
-            }
+    assert_eq!(trie.leaves().iter().map(|leaf| leaf.path().len()).max(), Some(64));
+    assert_eq!(trie.leaves().len(), 3);
+    assert_eq!(trie.sorted_rows(&iids[..]).unwrap(), [2, 0, 0, 1, 3, 3]);
+    for leaf in trie.leaves() {
+        assert!(leaf.pending().is_empty());
+        for row in leaf.data() {
+            assert!(Bucketer::DEFAULT.contains(leaf.path(), iids[*row as usize]).unwrap());
         }
     }
 }
@@ -418,7 +305,7 @@ fn a_read_failure_inside_a_recursive_split_leaves_the_original_trie_unchanged() 
         fn iid(&self, row: u32) -> Result<Iid> {
             let mut visited = self.visited.borrow_mut();
             visited.push(row);
-            if visited.len() == 13 {
+            if visited.len() == 9 {
                 return Err(rtdb_value::error::Anomaly::from_code(rtdb_value::error::Code::new("test/iid-read", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid)), "IID lookup failed"));
             }
             Ok(iid(row))
@@ -430,65 +317,12 @@ fn a_read_failure_inside_a_recursive_split_leaves_the_original_trie_unchanged() 
     let rows = [3, 2, 1, 0];
     let error = trie.add_all(&reader, &rows).unwrap_err();
     assert_eq!(error.code.name, "test/iid-read");
-    assert_eq!(reader.visited.into_inner(), [3, 2, 1, 0, 3, 2, 1, 0, 0, 1, 2, 3, 0]);
+    assert_eq!(reader.visited.into_inner(), [3, 2, 1, 0, 0, 1, 2, 3, 0]);
 
     let iids = [0, 1, 2, 3].map(iid);
     assert!(trie.sorted_rows(&iids[..]).unwrap().is_empty());
     let retried = trie.add_all(&iids[..], &rows).unwrap();
     assert_eq!(retried.sorted_rows(&iids[..]).unwrap(), [0, 1, 2, 3]);
-}
-
-#[test]
-fn persisted_rows_outside_their_path_or_order_are_rejected() {
-    let iids = vec![iid(0), iid(u32::MAX)];
-    let bad_order = PersistedTrie { log_limit: 2, page_limit: 2, root_path: vec![], root: PersistedNode::Leaf(vec![1, 0]) };
-    assert!(MemoryHashTrie::from_persisted(bad_order, &iids).is_err());
-    let bad_path = PersistedTrie { log_limit: 2, page_limit: 2, root_path: vec![0], root: PersistedNode::Leaf(vec![1]) };
-    assert!(MemoryHashTrie::from_persisted(bad_path, &iids).is_err());
-}
-
-#[test]
-fn persisted_leaf_preserves_duplicates_and_rejects_an_inverted_final_pair() {
-    let iids = vec![iid(1); 4];
-    let persisted = |rows| PersistedTrie {
-        log_limit: 4,
-        page_limit: 4,
-        root_path: vec![],
-        root: PersistedNode::Leaf(rows),
-    };
-    let restored = MemoryHashTrie::from_persisted(persisted(vec![3, 3, 2]), &iids).unwrap();
-    assert_eq!(restored.sorted_rows(&iids).unwrap(), [3, 3, 2]);
-    let error = MemoryHashTrie::from_persisted(persisted(vec![3, 3, 2, 3]), &iids).unwrap_err();
-    assert_eq!(error.code.name, "rtdb/trie-row-order");
-}
-
-#[test]
-fn persisted_leaf_stops_on_an_iid_error_during_order_validation() {
-    struct Reader {
-        visited: RefCell<Vec<u32>>,
-    }
-
-    impl IidReader for Reader {
-        fn iid(&self, row: u32) -> Result<Iid> {
-            let mut visited = self.visited.borrow_mut();
-            visited.push(row);
-            if visited.len() == 5 {
-                return Err(rtdb_value::error::Anomaly::from_code(rtdb_value::error::Code::new("test/iid-read", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid)), "IID lookup failed"));
-            }
-            Ok(iid(row))
-        }
-    }
-
-    let reader = Reader { visited: RefCell::new(Vec::new()) };
-    let persisted = PersistedTrie {
-        log_limit: 4,
-        page_limit: 4,
-        root_path: vec![],
-        root: PersistedNode::Leaf(vec![0, 1, 2]),
-    };
-    let error = MemoryHashTrie::from_persisted(persisted, &reader).unwrap_err();
-    assert_eq!(error.code.name, "test/iid-read");
-    assert_eq!(reader.visited.into_inner(), [0, 1, 2, 0, 1]);
 }
 
 fn page(index: u32, valid: (i64, i64), system: (i64, i64)) -> PageSummary {

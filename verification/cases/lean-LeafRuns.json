@@ -95,23 +95,6 @@
           "replace": "settled (rowsOf rank leaf)"
         }
       ]
-    },
-    {
-      "order": 92,
-      "name": "lean-leaf-runs-skip-adjacent-comparison",
-      "expect": {
-        "failed_theorems": [
-          "adjacent_validation_implies_leaf_order",
-          "adjacent_validation_implies_leaf_order"
-        ]
-      },
-      "mutations": [
-        {
-          "file": "verification/rtdb/RTDB/Repr/Layout/LeafRuns.lean",
-          "find": "\u2200 second, tail.head? = some second \u2192 rowLE rank first second = true",
-          "replace": "\u2200 second, tail.head? = some second \u2192 rowLE rank second second = true"
-        }
-      ]
     }
   ]
 }

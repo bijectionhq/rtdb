@@ -12,7 +12,7 @@ Zstandard output uses Arrow's declared-size bulk decoder.
 File and stream readers derive unknown field null counts from physical validity before checked decoding, including compressed and dictionary buffers.
 Projection retains the full source schema for that traversal, and null counts below the unknown sentinel remain invalid.
 Callers reserve those bounds before decoding and retain their guards until the decoded buffers are released.
-RTDB's own trie schema is `proto/trie.proto` (package `rtdb.format.trie`: the persisted hash trie, trie metadata, run index, published object identity and derived-artefact record) and `proto/cols.proto` (package `rtdb.format.cols`: column types).
+RTDB's own trie schema is `proto/trie.proto` (package `rtdb.format.trie`: trie metadata, run index, published object identity and derived-artefact record) and `proto/cols.proto` (package `rtdb.format.cols`: column types).
 Both are proto2 with explicit field presence and packed repeated scalars.
 A table's publication record and each trie's catalog entry are the catalog fold's schema, `rtdb-fold-persisted`'s `proto/publication.proto`.
 RTDB log entries use the sectioned frame format described in link:../../../spec/log.allium[the log specification].

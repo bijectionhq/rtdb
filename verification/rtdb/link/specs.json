@@ -271,11 +271,6 @@
       "valid_path": "RTDB.Repr.Layout.WirePaths.boundedEncodedPath"
     }
   },
-  "trie_leaf_load": {
-    "rust/crates/format/src/trie/leaf_merge_step.rs": {
-      "ordered": "RTDB.Repr.Layout.LeafRuns.ordered"
-    }
-  },
   "trie_leaf_merge": {
     "rust/crates/format/src/trie/leaf_merge_step.rs": {
       "ordered": "RTDB.Repr.Layout.LeafRuns.ordered"

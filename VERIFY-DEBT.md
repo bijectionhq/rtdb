@@ -3381,3 +3381,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   A passing test does not show that a deployed keeper refuses a disk that was put back, or waits for the hint bucket.
 - verify(query): `vectorized_agg::merge_from` joins partial MIN/MAX answers (BIGINT, DOUBLE, TEXT) through verified `extremum::replaces`; the DOUBLE row tie is the order (value, then earlier row) through `scalar_order::then`, so `WholeAggregate.extremum_append` over (value, row) pairs states it. Nothing was compiled or run.
   Owes the rtdb-query-operators vectorized aggregate and parallel merge tests.
+- refactor(format)!: the export and import of the live trie, its codec and its order check are deleted, which only tests called, and a table that an append fails on is dropped by type. Nothing was compiled, proved or run.
+  Owes the build and tests of `rtdb-format` and `rtdb-fold-persisted`, the Verus area `trie_leaf_merge` and `live_install`, the Lean build of `RTDB.Repr.Layout` with a new census, the link run without `trie_leaf_load`, and `tools/crate-graph/persisted.py --write` for five retired error codes.
+  Open: the messages `HashTrie`, `HashTrieNode`, `Branch` and `Leaf` stay in `trie.proto` with no user. The descriptor of `TxBatch` closes over that file and is pinned, so their removal needs a generation run.
