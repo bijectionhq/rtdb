@@ -254,6 +254,7 @@
 -- A node's keeper refresh fails when any configured zone's named bucket is missing, denied or undecodable, and keeps the last placement it read.
 -- No hint read is ever an empty zone.
 -- Every genesis placed from hints names the generation of the cell's keeper build admission, read from hint/<cell>/_admission for that seal.
+-- Every genesis names the quiet window of the node that starts it (log format 33). A keeper with a shorter window refuses it. A lease lasts at most that window, and a fence or a declared loss waits at least that window.
 -- A failed admission read places no segment, and an earlier reading never stands in for it.
 -- A keeper that read only an earlier generation creates no segment that names a later one.
 -- An append that every member refuses because its segment names an admission from before a build removal is definite Expired and leaves no record on the old segment.

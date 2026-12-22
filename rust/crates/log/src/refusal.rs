@@ -194,9 +194,10 @@ pub fn log_anomaly(error: Refusal) -> Anomaly {
         Refusal::Busy => Anomaly::from_code(crate::errors::LOG_BUSY, "The log is throttling"),
         Refusal::Equivocated { .. } => Anomaly::from_code(crate::errors::WRITER_EQUIVOCATED, "An append's seal equivocates with one the keepers hold under the writer's key"),
         Refusal::Exhausted => crate::segment_log::log_exhausted(),
-        Refusal::FormatUnsupported | Refusal::Corrupted => {
-            Anomaly::from_code(crate::errors::LOG_FORMAT, "The log served a value this build cannot read")
-        }
+        Refusal::Corrupted => Anomaly::from_code(crate::errors::LOG_FORMAT, "The log served a value this build cannot read"),
+        // Logkeeper answers this for a keeper's `QuietTooLong` as well, and gives no reason.
+        Refusal::FormatUnsupported => Anomaly::from_code(crate::errors::LOG_FORMAT,
+            "A build does not support the log's format, or this node's keepers.quietMs is above the keepers' quiet_ms"),
         Refusal::NotFenced | Refusal::Needed { .. } => Anomaly::from_code(crate::errors::SEGMENT_NEEDED, "The database still needs the segment"),
         Refusal::Trimmed { .. } => Anomaly::from_code(crate::errors::HISTORY_WINDOW, "The read is below what the log retains; its records are in the root a trim was covered by"),
         // A decided drop, never an outage: its records are in the root that covered the drop.

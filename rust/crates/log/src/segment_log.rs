@@ -3939,7 +3939,7 @@ mod tests {
         let db = DbRef { cell: CellId::new("cell").unwrap(), pool: logkeeper_testkit::test_pool("pool"), db: DbId(1) };
         let genesis = SegmentHeader {
             writer_binding: [5; 32],
-            format: LOG_FORMAT, admission: 0, feed_key: FeedKey::for_database(db.db), db,
+            format: LOG_FORMAT, admission: 0, quiet_ms: 0, feed_key: FeedKey::for_database(db.db), db,
             writer: [1; 32], writer_node: NodeId(1), segment_key: [2; 32], base: Lsn(3),
             predecessor_digest: [3; 32], masking_base: Lsn(0), nonce: 1, last_allowed: Lsn(100),
             members: (1..=3).map(|id| Member { keeper: KeeperId(id), zone: Zone::new(format!("az{id}")).unwrap(), store: logkeeper_contract::StoreIncarnation::volatile(KeeperId(id)) }).collect(),
@@ -4053,7 +4053,7 @@ mod tests {
         let genesis = SegmentHeader {
             writer_binding: [5; 32],
             format: LOG_FORMAT,
-            admission: 0,
+            admission: 0, quiet_ms: 0,
             feed_key: FeedKey::for_database(db.db),
             db,
             writer: [1; 32],

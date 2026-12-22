@@ -39,7 +39,7 @@ Use one workspace per cell, because the keeper rules count zones without regard 
 The group `logkeeper-space` warns before a keeper refuses segments and then appends for want of disk or memory.
 `LogkeeperSpaceUnreported` means that the keeper's build does not export its space, so none of the other space alerts can fire for it.
 `RtdbKeeperSilent` covers a lost host, whose `up` series ends instead of reading 0.
-The keeper rules are a copy of Logkeeper's `deploy/prometheus/logkeeper-alerts.yml` at d1f0d4a8. Change them there and copy them again.
+The keeper rules are a copy of Logkeeper's `deploy/prometheus/logkeeper-alerts.yml` at dd86e54a. Change them there and copy them again.
 
 == Process probes
 

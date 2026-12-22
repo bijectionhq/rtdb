@@ -207,7 +207,7 @@ fn hot_after(before: &[u128], members: &[u128]) -> Head {
     let genesis = logkeeper_testkit::bind_writer(SegmentGenesis {
         writer_binding: logkeeper_testkit::unbound_writer(),
         format: logkeeper_contract::LOG_FORMAT,
-        admission: 0,
+        admission: 0, quiet_ms: 0,
         feed_key: logkeeper_contract::FeedKey::for_database(db.db),
         db,
         writer: key(1),

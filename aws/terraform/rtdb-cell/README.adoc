@@ -236,7 +236,12 @@ At startup, each keeper discovers application pools from the durable `PoolDomain
 The pinned Logkeeper release loads this list at startup, so a pool added after startup requires a rolling keeper refresh to enable its owner feed on the running fleet.
 Pool-set changes require no cell apply.
 For a pool-set or launch-template change, start an ASG instance refresh for one availability zone at a time with `ScaleInProtectedInstances=Refresh` and `SkipMatching=false`.
-Wait for that zone to finish and advertise healthy keepers before refreshing the next zone.
+Wait for that zone to finish and advertise healthy keepers.
+That alone does not permit the next zone: a new keeper holds none of the segments that lost a member in the first zone.
+Refresh the next zone only when `logkeeper_segments_shared{store="<store>"}` is 0 or absent on every keeper that answers, for each store that the first zone lost, and every keeper answers.
+A keeper that does not answer counts as unknown, not as 0.
+Before you terminate a single keeper by hand, drain it and run `logkeeper leave --wait 1800` for it, and stop if that fails.
+The lifecycle hook below drains for at most 120 seconds and does not ask this question.
 Keepers ship container output to `/ec2/<name>/logkeeper` in CloudWatch Logs and the host monitors the loopback metrics endpoint for container health.
 Auto Scaling gives each terminating instance a lifecycle interval in which the host enters Logkeeper drain and stops the container.
 Set `keepers.packages_prebaked` when the AMI already includes the host packages required by the fleet.
@@ -247,6 +252,10 @@ A keeper that starts copies its last log to a new file before it replays it, bec
 The copy takes up to 68 MiB of memory and of free disk, and up to 136 MiB in the buffered mode this fleet runs.
 The file `reserve` in the keeper's data directory holds that disk space.
 Do not delete it: without it a keeper on a full disk does not start until space is freed.
+Each start claims the keeper's entry under `hint/<cell>/` before it answers.
+After a quick restart it waits until the last entry expires, up to `hint_ttl_secs` (30 seconds), within the 240 seconds that its unit has to start.
+Never start a copy of a keeper's data directory.
+A keeper that finds its disk older than its entry moves the data to `refused-<number>`, exits, and starts again as an empty store.
 The keeper groups require private IPv6-enabled subnets in `serving_network.vpc_id`, in the home VPC at bootstrap or the shared member VPC after transit is configured.
 Each keeper listens on IPv6 TCP port 5448 and publishes its IPv6 endpoint in its `hints.advertise` list.
 The fleet consumes the Cell's trusted IPv6 prefix list and owns the rule on the keeper security group.

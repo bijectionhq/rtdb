@@ -623,7 +623,7 @@ mod tests {
         .unwrap();
         SegmentGenesis {
             format: LOG_FORMAT,
-            admission: 0,
+            admission: 0, quiet_ms: 0,
             feed_key: FeedKey::for_database(db.db),
             db,
             writer: [0x33; 32],

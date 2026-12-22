@@ -480,7 +480,7 @@ mod tenures {
     fn segment(database: u128) -> SegmentRef {
         SegmentRef::new(bind_writer(SegmentGenesis {
             format: LOG_FORMAT,
-            admission: 0,
+            admission: 0, quiet_ms: 0,
             db: DbRef {
                 cell: CellId::new(CELL).unwrap(),
                 pool: pool_in(DomainId::new("domain").unwrap(), "pool"),

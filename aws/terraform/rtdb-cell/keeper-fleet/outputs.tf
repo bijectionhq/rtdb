@@ -33,7 +33,7 @@ output "registers" {
 }
 
 output "timings" {
-  description = "The keepers' timings. Nodes must use the same `quiet_ms` (`q`); RTDB publishes them in its `keepers` output."
+  description = "The keepers' timings. A node with a longer `quiet_ms` (`q`) can start no segment. RTDB publishes them in its `keepers` output."
   value       = var.timings
 }
 

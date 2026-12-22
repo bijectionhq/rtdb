@@ -119,6 +119,10 @@ The directory also holds the cell's one `AdmissionReader` over `hint/<cell>/_adm
 Each seal that installs a segment reads that record again.
 A failed read places nothing: the node uses neither generation 0 nor an earlier reading.
 A keeper that read only an earlier generation refuses the genesis `AdmissionMoved`, and Logkeeper retries it with a new reading.
+The genesis also names the node's quiet window (`quiet_ms`, log format 33).
+A keeper with a shorter window refuses to create the segment, and the seal answers `FormatUnsupported`.
+The writer judges its head lease with at most the named window, every member waits at least that long before it fences, and a declared loss waits at least that long.
+So the nodes, the keepers and the node that declares a loss need not hold equal values for one writer to exclude the next.
 After a keeper build is removed, an informed keeper refuses further appends on a segment named before the removal.
 When every member refused it for that reason, the append ends as definite `Expired`, and the seat rolls or the writer recovers at the same position.
 When a member may hold the batch, the outcome is unknown and is settled like any lost acknowledgement.

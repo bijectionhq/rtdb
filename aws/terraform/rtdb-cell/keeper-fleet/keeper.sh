@@ -243,7 +243,7 @@ discover_pools() {
 # - `hints`: its hint under `hint/<cell>/` in the cell's registers bucket,
 #   from which nodes choose segment members;
 # - `key_buckets`: where it reads that a segment's key is retired, before a drop;
-# - `quiet_ms` (the cell's writer silence `q`, equal to the nodes'),
+# - `quiet_ms` (the cell's writer silence `q`, not below the nodes'),
 #   `segment_expiry_secs` (at least 60 × q) and `capacity`.
 render_config() {
     local deployment=$1 id=$2 pools=$3 addresses

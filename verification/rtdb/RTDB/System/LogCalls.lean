@@ -63,8 +63,8 @@ calls.
 
 * **The order of public reads around a published restore.** The execution of a restore that publishes has the working
   head as its register, and that of everybody else keeps the parked base until then. Logkeeper's `PublicReads` orders
-  the reads of the two, and `PublishedRestore` derives its premises. They are not joined yet, because RTDB's Logkeeper
-  pin is older than `PublicReads`.
+  the reads of the two, and `PublishedRestore.public_reads_in_order` applies it. `contract_of_calls` speaks of one
+  execution, so it does not have that conclusion.
 * **Both executions of a cancelled restore.** In the public one the restore's moves are `Event.rest`. In the one of
   the view they are events like any others, and `PrivateRestore.cancelled_restore_keeps` speaks there. That one run of
   the code gives both is read from the code.
@@ -276,6 +276,9 @@ theorem version_of_moved {s u : Sys Nat W R X} (moved : Moved policy H d0 c n s 
     subst after
     exact .inl rfl
   | writer move => cases move <;> exact .inl rfl
+  | batch S e r g body won grows room after =>
+    subst after
+    exact .inl rfl
   | log move => cases move <;> first | exact .inl rfl | exact .inr rfl
   | reclaim move => cases move <;> exact .inl rfl
   | outside move changed => cases move <;> exact .inl rfl

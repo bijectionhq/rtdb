@@ -20,8 +20,8 @@ this file states it.
 * `a_birth_continues_its_parent`: a database born on a checkpoint of its parent begins in a state that the model reaches,
   over the parent's own records. Each later history of the child has them.
 
-`Logkeeper.AcknowledgedRecord` is newer than the pinned revision. The case `Stored.image` of its closing theorem holds an
-`Admitted`, which is the premise here. So at a pin that has it, this file says that the image of that case is stored.
+The case `Stored.image` of the closing theorem of `Logkeeper.AcknowledgedRecord` holds an `Admitted`, which is the
+premise here. So this file says that the image of that case is stored.
 
 `PublishedPoint.published_point` says the same of the register's side, over the edits that `RootRegister::edited` admits:
 a covered root is never released. It says nothing of what a root holds. Here the disk of `Compose.CrashRecovery` carries

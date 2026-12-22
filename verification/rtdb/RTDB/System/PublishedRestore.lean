@@ -1,4 +1,4 @@
-import Logkeeper.NativeRun
+import Logkeeper.PublicReads
 import RTDB.Log.RecordedEpochs
 
 set_option autoImplicit false
@@ -39,16 +39,17 @@ its public head does not change (`unjudged_keeps`, link area `seat_ownership`).
 An ordinary read of a pending object gets no answer from RTDB: it is refused as `Busy`. `observe_restore_basis` gets the
 parked base.
 
-RTDB's Logkeeper pin is older than `PublicReads` (86c985e5), so `published_premises` states the four fields of `Published`
-in their order. When the pin has moved, it is the constructor's argument.
+`published` gives Logkeeper's `Published` from these premises, and `public_reads_in_order` applies `reads_in_order` to it.
+That the two traces are executions of Logkeeper's model (`Native`, `Built`) stays its premise. The example below does not
+meet it.
 
 Lean was not run on this file.
 -/
 
 namespace RTDB.System.PublishedRestore
 
-open _root_.Logkeeper.Ideal (Head Sys)
-open _root_.Logkeeper.NativeRun (Trace)
+open _root_.Logkeeper.Ideal (Head Sys ChainHash ChainInjective)
+open _root_.Logkeeper.NativeRun (Trace Native Built Ledger)
 open RTDB.Log.RecordedEpochs (unsealed)
 
 variable {Q K W R X : Type}
@@ -194,6 +195,22 @@ theorem published_premises (h : History obj) (r : Restored o v obj claim pub tur
     exact (r.outside i low high).trans (kept.trans (congrArg Object.shown r.taken))
   · exact (r.inside claim (Nat.le_refl _) r.order).trans (congrArg Object.working r.taken)
 
+/-- Logkeeper's premise about a restore that publishes. -/
+theorem published [DecidableEq K] (h : History obj) (r : Restored o v obj claim pub turn through root) :
+    _root_.Logkeeper.PublicReads.Published o v claim pub through root := by
+  obtain ⟨order, base, parked, before⟩ := published_premises h r
+  exact ⟨order, base, parked, before⟩
+
+/-- **No public read goes back around a restore that publishes.** The second read begins after the first one answered.
+RTDB's part is `published`. The rest is Logkeeper's `reads_in_order`. -/
+theorem public_reads_in_order [DecidableEq K] {D : Type} {H : ChainHash D R} {d0 : D} {A G : Nat → Ledger K R X}
+    {m n : Nat} (h : History obj) (r : Restored o v obj claim pub turn through root) (hash : ChainInjective H)
+    (public_ : Native H d0 o) (view : Native H d0 v) (bo : Built H d0 o m A) (bv : Built H d0 v n G)
+    (lo : m ≤ o.length) (lv : n ≤ v.length) (reaches : pub ≤ m) {a₁ e₁ q₁ x₁ a₂ e₂ q₂ x₂ : Nat}
+    (one : _root_.Logkeeper.PublicReads.Read o v pub a₁ e₁ q₁ x₁)
+    (two : _root_.Logkeeper.PublicReads.Read o v pub a₂ e₂ q₂ x₂) (after : e₁ < a₂) (last : e₂ < n) : x₁ ≤ x₂ :=
+  _root_.Logkeeper.PublicReads.reads_in_order (published h r) hash public_ view bo bv lo lv reaches one two after last
+
 /-- **The published head is the working head of the view.** The restore ended with `head` public. If that is not the
 parked base again, it is what the view had at that instant. -/
 theorem published_head (h : History obj) (r : Restored o v obj claim pub turn through root) {head : Head R}
@@ -273,6 +290,7 @@ end Example
 
 #print axioms unjudged_keeps
 #print axioms published_premises
+#print axioms public_reads_in_order
 #print axioms published_head
 #print axioms Example.restored
 

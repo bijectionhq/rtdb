@@ -251,8 +251,8 @@ impl ClockBoundsConfig {
     }
 }
 
-/// The cell's keepers: the zones whose hints a node reads, their writer silence `q` (which must equal every
-/// keeper's `[segments].quiet_ms`), and optional X-7 clock uncertainty bounds floor.
+/// The cell's keepers: the zones whose hints a node reads, their writer silence `q` (every segment that a node
+/// starts names it, and a keeper with a shorter `quiet_ms` refuses the segment), and optional X-7 clock uncertainty bounds floor.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Keepers {

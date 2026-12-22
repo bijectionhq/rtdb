@@ -553,7 +553,7 @@ mod tests {
         let genesis = SegmentGenesis {
             writer_binding: IdentitySignature::new(Vec::new(), logkeeper_contract::ED25519, Vec::new()).unwrap(),
             format: LOG_FORMAT,
-            admission: 0,
+            admission: 0, quiet_ms: 0,
             db: DbRef {
                 cell: CellId::new("test-cell").unwrap(),
                 pool: PoolId::new(DomainId::new("domain").unwrap(), PoolName::new("test-pool").unwrap()),

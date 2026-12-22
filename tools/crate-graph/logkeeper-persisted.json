@@ -1,5 +1,5 @@
 {
-  "revision": "1cd64096643cfd5c17f8d7a53fb3327b974bc744",
+  "revision": "dd86e54a799c67f07efa97bd9fa7c8608ee171de",
   "names": {
     "key.prefix": [
       "dir/",
@@ -9,7 +9,7 @@
       "keys/"
     ],
     "wire.literal": [
-      "logkeeper LOG_FORMAT=32",
+      "logkeeper LOG_FORMAT=33",
       "logkeeper STORE_VERSION=19",
       "logkeeper segment wire=0xCE",
       "logkeeper-retired-key",

@@ -210,7 +210,7 @@ pub(crate) mod tests {
         logkeeper_testkit::bind_writer(SegmentGenesis {
             writer_binding: logkeeper_testkit::unbound_writer(),
             format: LOG_FORMAT,
-            admission: 0,
+            admission: 0, quiet_ms: 0,
             db: DbRef { cell: CellId::new("cell").unwrap(), pool: logkeeper_testkit::test_pool("pool"), db: DbId(7) },
             feed_key: FeedKey::new(b"db-7".to_vec()).unwrap(),
             writer: [1; 32],

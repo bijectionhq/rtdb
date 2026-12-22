@@ -21,7 +21,7 @@ pub fn genesis(signer: &Signer, base: u64, predecessor: Predecessor) -> SegmentG
     logkeeper_testkit::bind_writer(SegmentGenesis {
         writer_binding: logkeeper_testkit::unbound_writer(),
         format: LOG_FORMAT,
-        admission: 0,
+        admission: 0, quiet_ms: 0,
         db: DbRef { cell: CellId::new("cell").unwrap(), pool: logkeeper_testkit::test_pool("pool"), db: DbId(7) },
         feed_key: logkeeper_contract::FeedKey::for_database(DbId(7)),
         writer: [1; 32],

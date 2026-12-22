@@ -31,7 +31,7 @@ except the one of `Writer::reseal`, which runs the same seal. `VerifiedPending` 
 | --- | --- | --- |
 | `ReplaceCall.departed`, `put`, `answered` | Logkeeper | As `SealCalls` says: the contract of `Replacement::over`, HEAD-CAS, and `Settled::landing`. |
 | `AppendCall.sent`, `ack` | Logkeeper | As `AppendCalls` says. The votes are answers of keepers, and the packet is written from the writer's cursor. |
-| `AppendCall.whole` | Logkeeper | The writer adds the whole packet to its log before it asks a member. |
+| `AppendCall.whole` | Logkeeper | The writer adds the whole packet to its log in one event (`NativeMoves.Moved.batch`), before it asks a member. |
 | One holder of the segment key | Logkeeper | Assumed there. A stolen key signs a second line. |
 | A keeper takes a packet whole | Logkeeper | One event (`NativeMoves.Moved.packet`), equal to its records in order (`KeeperPacket.steps`). `PacketStops` lists each place where a keeper can stop, read from the code. |
 | The rest | As `LogCalls` and `CommitStep` say | |
