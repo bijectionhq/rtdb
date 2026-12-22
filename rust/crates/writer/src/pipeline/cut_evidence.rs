@@ -130,6 +130,9 @@ impl WriteView<'_> {
         if at > state.head {
             return Err(Anomaly::from_code(crate::errors::CUT_NOT_APPLIED, "The requested cut is not applied here"));
         }
+        if !matches!(lookup, HomeFrameLookup::Parked(_)) && let Some(recent) = self.recent_frame(at).await? {
+            return Ok(Some(recent));
+        }
         // Both are log positions: the predecessor root's `through`, and the record the cut ends at.
         let inherited_through = state.transactions.head().meta.birth_edge().map_or(0, |edge| edge.through.0);
         let committed = at.0 > inherited_through;
@@ -162,6 +165,27 @@ impl WriteView<'_> {
         // A retained frame whose segment is gone has an archive entry before reclamation releases the key.
         Err(Anomaly::from_code(crate::errors::CUT_UNSEALABLE, "The cut has no committed frame in this database's log")
             .with_context("position", at.0.into()))
+    }
+
+    /// The frame at `at` from this writer's memory, under a seal the writer signs once its commit covers the batch.
+    /// `None` when either is not held here: the keepers then answer.
+    async fn recent_frame(&self, at: Lsn) -> Result<Option<SealedFrame>> {
+        let recent = &self.database.recent_frames;
+        if !recent.holds(at) { return Ok(None); }
+        let Some(seat) = self.database.db_log.seat() else { return Ok(None) };
+        let seal = match recent.proved(at) {
+            Some(seal) => seal,
+            None => match seat.writer.committed_seal_holding(at).await {
+                Ok(seal) => seal,
+                Err(_) => return Ok(None),
+            },
+        };
+        let stand = seat.stand();
+        let Some((segment, end)) = stand.segment_holding(at) else { return Ok(None) };
+        if !segment.genesis.db.same_database(&seat.log.db) || seal.commit < seal.last || end.is_some_and(|end| seal.last > end) {
+            return Ok(None);
+        }
+        recent.frame(&segment.genesis, seal, at, self.database.db_log.replication())
     }
 
     pub(super) async fn kept_cut(&self, at: Lsn) -> Result<Option<SealedFrame>> {

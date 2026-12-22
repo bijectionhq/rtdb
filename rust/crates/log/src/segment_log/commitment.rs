@@ -87,6 +87,12 @@ impl<'a> StoredFrame<'a> {
         Ok((Self { opening: FrameOpening::decode(opening)?, ciphertext }, retained))
     }
 
+    /// The encoded opening of a stored or an opened record.
+    pub fn opening_bytes(bytes: &'a [u8]) -> Option<&'a [u8]> {
+        if bytes.starts_with(charge::OPENED) { charge::accepted(bytes).map(|(_, opening, _)| opening) }
+        else { charge::stored(bytes).map(|(opening, _)| opening) }
+    }
+
     pub fn opening(bytes: &'a [u8]) -> Result<FrameOpening> {
         let frame = if bytes.starts_with(charge::OPENED) { Self::opened(bytes)?.0 } else { Self::decode(bytes)? };
         Ok(frame.opening)

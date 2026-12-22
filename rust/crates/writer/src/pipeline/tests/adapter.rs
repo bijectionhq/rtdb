@@ -2720,7 +2720,7 @@ async fn an_exact_submit_proves_its_recorded_refusal_first_and_on_retry() {
     let (retried, again) = submit(sent, Some([7; 32])).await.unwrap();
     assert!(retried.replayed);
     assert_eq!((retried.basis, retried.decision), (refused.basis, refused.decision));
-    assert_eq!(again.unwrap(), first);
+    assert_eq!(again.unwrap().frame, first.frame, "only the seal's commit and signature can move");
     seals_exactly(Some(first.witness), refused.basis.position());
 
     let (unproved, frame) = submit(unnamed, None).await.unwrap();
@@ -2742,9 +2742,20 @@ async fn an_exact_submit_opens_the_original_frame_after_the_commit_beacon() {
     let receipt = submit(&mut writer, epoch, write).await;
     assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
 
+    // The writer proves its own acknowledged record from memory, so the keepers' refusal waits for the read below.
     faults.inject(LogCall::Read, WriteError::Definite(logkeeper_contract::Refusal::NotFound));
+    let (receipt, recent) = writer.write_view().submit_seal(receipt, adapter::SubmitSeal::Exact).await.unwrap();
+    let recent = recent.unwrap();
+    assert_eq!(faults.pending(LogCall::Read), 1, "a fresh reply reads no keeper");
+    recent.verify().unwrap();
+    let seal = recent.witness.seal.unwrap();
+    assert!(seal.commit >= seal.last, "the writer signs a fresh reply only once its commit covers the batch");
+
+    // An evicted record costs a keeper read and changes no answer.
+    writer.recent_frames.clear();
     let (receipt, sealed) = writer.write_view().submit_seal(receipt, adapter::SubmitSeal::Exact).await.unwrap();
-    assert!(sealed.is_some());
+    assert_eq!(faults.pending(LogCall::Read), 0);
+    assert_eq!(sealed.as_ref().unwrap().frame, recent.frame);
     assert_eq!(sealed, writer.write_view().adapter_cut_evidence(receipt.basis.position()).await.unwrap());
 }
 

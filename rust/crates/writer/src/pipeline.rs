@@ -40,6 +40,7 @@ pub use adapter_submit::EraseSite;
 pub(crate) mod fork;
 pub mod adapter_submit;
 pub mod cut_evidence;
+mod recent_frames;
 pub mod backup;
 pub mod restore;
 pub(crate) mod seat;
@@ -355,6 +356,7 @@ pub struct WriterCore {
     residual_sweep: Option<flush::ResidualSweep>,
     row_expiry: expiry::OwnerExpiry,
     bound_reclaim: bound_reclaim::BoundReclaim,
+    recent_frames: recent_frames::RecentFrames,
     /// Fails the next acknowledged entry's apply.
     #[cfg(test)]
     apply_fault: Option<Anomaly>,
@@ -448,6 +450,7 @@ impl WriterCore {
             residual_sweep: None,
             row_expiry: expiry::OwnerExpiry::default(),
             bound_reclaim: bound_reclaim::BoundReclaim::default(),
+            recent_frames: recent_frames::RecentFrames::default(),
             #[cfg(test)]
             apply_fault: None,
             exact_mirror: Arc::new(std::sync::RwLock::new(None)),

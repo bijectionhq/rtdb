@@ -573,8 +573,9 @@ message Applied {
   // False when this call's own turn committed the decision. True when the reply
   // returns the decision that an earlier send of this request committed, whose
   // cut and outcome it repeats. A resend that finds its lost send applied is a
-  // replay. RTDB states this about the call and signs nothing for it: the signed
-  // decision is the same either way.
+  // replay. A hint: RTDB signs nothing for it, and the signed decision is the
+  // same either way. It may choose whether to compare the cut with a watermark,
+  // and never whether the commit is accepted.
   bool replayed = 17;
 }
 

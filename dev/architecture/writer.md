@@ -415,6 +415,9 @@ Delivery rechecks the writer scope, caller authority and family erasure admissio
 Refusals for unreadable protected rows carry no counters.
 The adapter advertises this behavior as `typed.refusal-submit-work`.
 Both come from one `SealedFrame` (`rtdb-log` `sealed_frame`), the frame and its path under its batch's original seal: `WriteView::cut_evidence` reads it from the log (`frame_batch`) or the seal archive (`Archive::cut`), so a submit's reply, its retries and a read at its cut carry the same evidence.
+Before it asks the keepers, the writer looks for the frame among the openings of the records it acknowledged last (`pipeline::recent_frames`), so a fresh reply costs one signature and one tree per batch and no keeper read.
+Those openings take at most 512 KiB of the writer's memory budget, and an evicted one costs a keeper read.
+Logkeeper signs that seal only once the writer's commit covers the batch, and the openings enter only after the group's quorum acknowledgement is installed.
 The writer can sign one batch again as its commit advances, so two of those seals can differ in their commit bound and signature, and in nothing else.
 Every field of a retry's reply apart from its seal and frame is a function of the receipt row and the caller's label projection, so it is identical before and after the record is trimmed, the writer replaced or the state recovered from a checkpoint.
 The ordinary history floor trails receipt retention, so only `RaiseFloor` can pass the cut of a retained receipt.

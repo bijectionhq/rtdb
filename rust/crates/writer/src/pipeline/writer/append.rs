@@ -77,6 +77,7 @@ pub(in crate::pipeline) struct Accepted {
     batch: Acknowledged<Append>,
     writer: Arc<rtdb_log::seat::Seat>,
     packets: Vec<rtdb_log::segment_log::PacketSettlement>,
+    records: Arc<Vec<(Lsn, logkeeper_contract::Record)>>,
 }
 
 impl Accepted {
@@ -92,6 +93,7 @@ impl Accepted {
             batch: acknowledged::bind(cut, through, frames, [7; 32], Append::stamp).expect("valid acknowledged cut"),
             writer: Arc::clone(&seat.writer),
             packets: Vec::new(),
+            records: Arc::default(),
         }
     }
 }
@@ -673,11 +675,11 @@ impl Prepared {
     fn acknowledge(self, packets: Vec<rtdb_log::segment_log::PacketSettlement>, seat: &rtdb_log::segment_log::SeatedLog) -> std::result::Result<Appended, AppendFailed> {
         let head = seat.settle_prepared(&packets, &self.records, self.witness_ceiling)
             .map_err(|error| AppendFailed::Unknown(AttemptError::MayHold(error)))?;
-        let Self { cut, frames, tail, restore_opening, .. } = self;
+        let Self { cut, frames, tail, restore_opening, records, .. } = self;
         let batch = super::submitted::bind_settled(cut, head, frames, tail).ok_or_else(|| {
             AppendFailed::Unknown(AttemptError::Local(order_error("The log acknowledgment does not match the prepared writer interval")))
         })?;
-        let accepted = Accepted { batch, writer: Arc::clone(&seat.writer), packets };
+        let accepted = Accepted { batch, writer: Arc::clone(&seat.writer), packets, records };
         Ok(Appended { accepted, restore_opening })
     }
 }
@@ -814,7 +816,7 @@ impl Writes<'_> {
         let started = now();
         self.database.require_quarantine_clear().await?;
         self.database.require_live_append(writer_epoch)?;
-        let Accepted { batch, writer: sending, packets } = accepted;
+        let Accepted { batch, writer: sending, packets, records } = accepted;
         let before = batch.before();
         let (cut, mut frames, tail) = batch.into_parts();
         let group = (cut.through, writer_epoch.epoch.0);
@@ -937,6 +939,7 @@ impl Writes<'_> {
             }
         };
         self.database.seat.phase.reoccupy(occupant);
+        self.database.recent_frames.keep(&records, &self.database.options.memory);
         let current = self.database.seat.phase.writer().map(|writer| writer.writer_epoch.epoch.0);
         let authorized = installed.authorized(current).ok_or_else(no_writer)?;
         let evidence = now();

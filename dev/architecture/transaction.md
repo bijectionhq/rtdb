@@ -248,7 +248,7 @@ A closed receiver leaves the actor free to publish.
 A recovering seat or fenced receipt refresh cannot turn its last local prefix into a current negative answer.
 After replacement, compare the original principal, anchor, key and fingerprint at the installed cut before attributing an answer.
 A replay carries the original basis and time even for a recorded refusal.
-`Applied.replayed` tells an applied replay from the reply of the turn that committed it; it is RTDB's word about that call, not part of the signed decision.
+`Applied.replayed` tells an applied replay from the reply of the turn that committed it; it is an unsigned hint, which may choose whether a caller compares a watermark and never whether it accepts the commit.
 A fresh append after an unanswered send dates only that new order.
 An unrecorded conflict answers only its own send.
 After a lost send, only a matching receipt or a definite key conflict resolved at the original anchor settles the operation.

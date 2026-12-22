@@ -13,6 +13,9 @@ use tonic::Status;
 use super::{Adapter, Reason, status_reason};
 use crate::{Batch, Decision, Receipt, Result};
 
+/// The part of an encoded batch seal that signing it again keeps: everything before its commit and signature.
+const SEAL_ORIGINAL_BYTES: usize = 112;
+
 fn deadline_edited(edit: wire::RowDeadlineEdited) -> Result<RowDeadlineEdited> {
     use rtdb_history::row_deadline::Armed;
     use wire::row_deadline_edited::{MinimumArm, Outcome};
@@ -147,10 +150,14 @@ impl Adapter {
                     for fence in &applied.fences { typed::fences::state(fence)?; }
                     let position = cut.position;
                     let time = cut.time_micros.map(Timestamp);
+                    // The writer signs one batch again as its commit advances. The span, chain and root never change.
+                    let original = |seal: &wire::SealEvidence| wire::SealEvidence {
+                        seal: seal.seal.slice(..seal.seal.len().min(SEAL_ORIGINAL_BYTES)), ..seal.clone()
+                    };
                     if let Some(previous) =
-                        self.receipts.insert(position, (cut.clone(), seal.clone()))
+                        self.receipts.insert(position, (cut.clone(), original(&seal)))
                     {
-                        assert_eq!(previous, (cut, seal), "an exact receipt changed on replay");
+                        assert_eq!(previous, (cut, original(&seal)), "an exact receipt changed on replay");
                     }
                     let (branch, ops) = match applied.took_alternative {
                         true => (rtdb_typed::submit::Branch::Alternative, &batch.alternative.as_ref().ok_or("unexpected alternative arm")?.on_false),
