@@ -116,10 +116,20 @@ impl PoolReads {
     /// Releases the cached replica without interrupting reads that already hold it.
     pub fn forget_follower(&self, db_id: DatabaseId) { self.followers.forget(db_id); }
 
+    /// Whether a live replica of `db_id` is held here, so that reading it replays nothing.
+    pub(crate) fn follows(&self, db_id: DatabaseId) -> bool { self.followers.follows(db_id) }
+
+    #[cfg(test)]
+    async fn fresh_head(&self, db_id: DatabaseId, writer_epoch: u64, pool: &str) -> Result<CapturedHead> {
+        self.fresh_read(db_id, writer_epoch, pool).await.map(|(_, head)| head)
+    }
+
     /// Captures a scoped head from the pool's log without a writer read index.
     /// The replica's progress round can return its old prefix on a fence.
     /// A later successful round on the same segment rules that out, even before a successor seals.
-    pub async fn fresh_head(&self, db_id: DatabaseId, writer_epoch: u64, pool: &str) -> Result<CapturedHead> {
+    pub async fn fresh_read(
+        &self, db_id: DatabaseId, writer_epoch: u64, pool: &str,
+    ) -> Result<(Arc<DatabaseHandle>, CapturedHead)> {
         use logkeeper_contract::Head;
         use rtdb_log::FreshCut;
 
@@ -139,7 +149,8 @@ impl PoolReads {
             };
             if current {
                 let admission = handle.admit_replica_read(Some(captured.cut().basis.position())).await?;
-                return Ok(admission.admit_owner(&captured));
+                let head = admission.admit_owner(&captured);
+                return Ok((handle, head));
             }
             self.followers.discard(db_id, &handle);
         }

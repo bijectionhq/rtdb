@@ -211,6 +211,9 @@ pub const NOT_CONTROL: Code = Code::new("rtdb.edge/not-control", Kind::Unsupport
 /// The pool's one cut-view opener already holds its bound of open views, whatever their head selector: the read takes no
 /// new one, never queues, and may retry (`CutView` CV4).
 pub const ANALYTICAL_VIEWS_FULL: Code = Code::new("rtdb.analytical/views-full", Kind::Busy(BusyKind::Busy));
+/// A page of row deadlines lists more fork databases than one page may open. A smaller limit lists fewer, and a retry
+/// finds the forks this one opened still followed.
+pub const DEADLINE_PAGE_FORKS: Code = Code::new("rtdb.cell/deadline-page-forks", Kind::Busy(BusyKind::Busy));
 /// A shard peer asked a node that holds no home of a database of more than one shard.
 pub const SHARD_PORT: Code = Code::new("rtdb.edge/shard-port", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const TAKEOVER_POOL: Code = Code::new("rtdb.edge/takeover-pool", Kind::Forbidden(ForbiddenKind::PermissionDenied));

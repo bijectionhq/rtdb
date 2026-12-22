@@ -128,6 +128,9 @@ impl<T: Clone + Send + Sync + 'static> Followers<T> {
         }
     }
 
+    /// Whether a replica of `db_id` is retained and still follows.
+    pub(crate) fn follows(&self, db_id: DatabaseId) -> bool { self.followed.lock().resident(db_id).is_some() }
+
     /// How many replicas are retained and still follow.
     pub fn active(&self) -> usize {
         let mut count = 0;

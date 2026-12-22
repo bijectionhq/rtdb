@@ -72,6 +72,8 @@ pub struct HeadAccess {
     cell: Cell,
     route_view: Arc<RouteView>,
     owner_time_seats: std::sync::OnceLock<std::sync::Weak<crate::lifecycle::seats::Seats>>,
+    /// The databases this node follows, which the judgement of listed deadlines shares. Absent in a process with none.
+    pool_reads: std::sync::OnceLock<std::sync::Weak<crate::pool_reads::PoolReads>>,
 }
 
 pub struct ForkFilterReader {
@@ -253,7 +255,7 @@ impl HeadAccess {
         cell: Cell,
     ) -> Self {
         Self { registers, logs, pool_feed, cell, route_view: Arc::default(),
-            owner_time_seats: std::sync::OnceLock::new() }
+            owner_time_seats: std::sync::OnceLock::new(), pool_reads: std::sync::OnceLock::new() }
     }
 
     pub fn cell(&self) -> &str { self.cell.as_str() }
@@ -463,6 +465,10 @@ impl HeadAccess {
 
     pub fn install_owner_time_seats(&self, seats: &Arc<crate::lifecycle::seats::Seats>) {
         let _ = self.owner_time_seats.set(Arc::downgrade(seats));
+    }
+
+    pub fn install_pool_reads(&self, reads: &Arc<crate::pool_reads::PoolReads>) {
+        let _ = self.pool_reads.set(Arc::downgrade(reads));
     }
 
     /// Requests a time witness from the seated Home of an admitted owner read.

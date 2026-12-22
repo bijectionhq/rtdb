@@ -262,6 +262,7 @@ impl BoundHeads {
             readable.push(armed);
         }
         let (standing, closure) = self.heads.clear_deadlines(request.pool.as_str(), readable).await?.split();
+        let standing = standing.within_bound().map_err(|error| refusal(&error))?;
         let disclosed: std::collections::BTreeSet<_> = standing.deadlines.iter().map(|(armed, _)| armed.db.0).collect();
         let deadlines = standing.deadlines.into_iter().map(|(armed, _)| proto::ArmedDeadline {
             database_id: Bytes::copy_from_slice(armed.db.0.as_bytes()),
@@ -322,6 +323,7 @@ impl BoundHeads {
         let page = self.heads.access.fired_row_deadlines(request.pool.as_str(), &selection, resume.as_ref(), request.limit, admits)
             .await.map_err(|error| refusal(&error))?;
         let (standing, closure) = self.heads.clear_deadlines(request.pool.as_str(), page.dues).await?.split();
+        let standing = standing.within_bound().map_err(|error| refusal(&error))?;
         let disclosed: std::collections::BTreeSet<_> = standing.deadlines.iter().map(|(due, _)| due.db.0).collect();
         let dues = standing.deadlines.into_iter()
             .map(|(due, lineage)| watch.wire_row_due(&self.heads, &self.principal, due, lineage)).collect::<Reply<_>>()?;

@@ -76,11 +76,11 @@
         "rust/crates/query-operators/src/keys/equality.rs"
       ],
       "require": {
-        "both zeros and every spelling of a URI share a join hash": "ScalarKey::Float\\(value\\)\\ if\\ value\\ ==\\ 0\\.0\\ =>\\ ScalarKey::Float\\(0\\.0\\)\\.hash\\(\\),\\s*ScalarKey::Uri\\(text\\)\\ =>\\ UriParts::parse\\(text\\)\\.map_or\\(0,\\ \\|uri\\|\\ uri\\.java_hash_code\\(\\)\\ as\\ u32\\),",
+        "both zeros and every spelling of a URI share a join hash": "ScalarKey::Float\\(value\\) => ScalarKey::Float\\(f64::from_bits\\(float_bits::numeric\\(value\\.to_bits\\(\\)\\)\\)\\)\\.hash\\(\\),\\s*ScalarKey::Uri\\(text\\) => UriParts::parse\\(text\\)\\.map_or\\(0, \\|uri\\| uri\\.java_hash_code\\(\\) as u32\\),",
         "a date-time hashes as the instant the session zone places it at": "Value::Date\\(_\\)\\ \\|\\ Value::DateDay\\(_\\)\\ \\|\\ Value::DateMilli\\(_\\)\\ \\|\\ Value::Timestamp\\ \\{\\ \\.\\.\\ \\}\\ =>\\s*self\\.placed\\(\\|zone\\|\\ OrderKey::from_value\\(value,\\ zone\\)\\),",
         "every reading a transition skipped shares one hash": "ScalarKey::Signed\\(zone\\.gap_representative\\(seconds\\)\\)\\.hash\\(\\)",
         "a group hashes a date-time as a join does": "pub\\ fn\\ group\\(timezone:\\ \\&str\\)\\ \\->\\ Self\\ \\{\\ Self\\ \\{\\ grouped:\\ true,\\ \\.\\.Self::join\\(timezone\\)\\ \\}\\ \\}",
-        "every NaN shares a key hash": "ScalarKey::Float\\(value\\)\\ if\\ value\\.is_nan\\(\\)\\ =>\\ ScalarKey::Float\\(f64::NAN\\)\\.hash\\(\\),"
+        "every NaN shares a key hash": "ScalarKey::Float\\(value\\) => ScalarKey::Float\\(f64::from_bits\\(float_bits::numeric\\(value\\.to_bits\\(\\)\\)\\)\\)\\.hash\\(\\),"
       }
     },
     {

@@ -1438,9 +1438,12 @@ This section records how release is gated, the endgame in which every release sp
   It clears the armed and fired deadline lists and the row dues of a pool feed page.
   A listed deadline leaves only if its database's head still holds that event in the row's slot, and for a member that inherits erases, only if the row itself stands under the family mask in force.
   Each distinct database of a page is judged once: one read of its birth record, one head read and one slot read for each listed deadline.
-  A database that founded its fork family inherits no erase and costs nothing more.
-  Any other member costs one cut view for the page: a replay from its recorded root to that head, one admission of the family mask, one row read for each listed deadline and one recheck of the mask.
-  The views are opened one after another, so a page holds at most one permit of the node's bound of cut views.
+  A database that founded its fork family inherits no erase and costs nothing more: its own erase ends the slot in the same append (Lean `RTDB.Erase.StandingSlot`).
+  Any other member costs one admission of the family mask, one row read for each listed deadline and one recheck of the mask, at a head no older than the one its slots were read at.
+  A node reads those rows from the replica its pool reads follow (`PoolReads::fresh_read`): concurrent pages share one open, and a later page catches the replica up instead of replaying it, until the head register changes version.
+  A process that follows none opens a cut view, which replays from the recorded root to that head, and closes it before it judges the next member.
+  A page opens at most `FORK_OPENS_PER_PAGE` (8) members the node does not already follow, and the unflushed-log quota of each bounds its replay.
+  Past that an armed or fired page refuses `rtdb.cell/deadline-page-forks`, which is retryable and always served at a limit of 8, and a pool feed page names those members among the databases it clipped.
   A database that cannot be judged now (no open head in the pool, no birth record, or a member that is quarantined, moving or changing its suspension) has none of its deadlines listed, and a pool feed page names it among the databases it clipped.
   A logical census confirms the recorded masks its totals were computed under as its last step (`Cleared::under_recorded_masks`) and refuses `rtdb.census/masks-changed` otherwise.
   The live typed and SQL reads need the same evidence: `StreamEgress::admit` and `DeliveryGrant::deliver` take a `DeliveryGrant`, and custody (`UnjudgedGrant`) becomes one only by consuming a `Cleared`.

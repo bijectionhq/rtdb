@@ -113,7 +113,7 @@ pub struct NodeServing {
     control: Arc<crate::peer::control_client::ControlLifecycleClient>,
     residency: Arc<Residency>,
     /// This node's pool reads: the databases it follows to serve reads of databases it does not write.
-    reads: crate::pool_reads::PoolReads,
+    reads: Arc<crate::pool_reads::PoolReads>,
     admission: Admission,
     cover_failures: AtomicU64,
     job_delay: Duration,
@@ -130,10 +130,10 @@ impl NodeServing {
         options: &AgentOptions, views: crate::cut_views::CutViews,
     ) -> Self {
         let admission = Admission::new(options.admission, Arc::clone(&monotonic));
-        let reads = crate::pool_reads::PoolReads::new(crate::pool_reads::PoolReadsParts {
+        let reads = Arc::new(crate::pool_reads::PoolReads::new(crate::pool_reads::PoolReadsParts {
             cell: seats.cell().clone(), registers: seats.registers().clone(), views,
             max_followed: options.admission.max_followed,
-        });
+        }));
         Self {
             residency: Arc::clone(acts.residency()),
             me, monotonic, acts, seats, presence, standing, databases, jobs, attachments, control, reads,
@@ -176,7 +176,7 @@ impl NodeServing {
     }
 
     /// This node's pool reads of databases it may not write.
-    pub fn reads(&self) -> &crate::pool_reads::PoolReads { &self.reads }
+    pub fn reads(&self) -> &Arc<crate::pool_reads::PoolReads> { &self.reads }
 
     /// Wakes `db_id` here for `kind`: node admission, then the seat (`LifecycleActs::wake`, whose seat report lands
     /// before it answers), then the serving region over the seated writer. The `Standing` the seat commits decides

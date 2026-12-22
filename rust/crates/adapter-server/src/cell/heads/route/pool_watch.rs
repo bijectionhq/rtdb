@@ -680,7 +680,8 @@ impl PoolWatch {
     /// index, read from the pool's fired index by database, verified against the database's head and judged once per
     /// database for the page ([`HeadAccess::clear_deadlines`]), at most [`ROW_DUES_PER_PAGE`]. The page admitted each of
     /// those changes under the capability's read of that database's feed. The feed position passes the change either way,
-    /// so the page names each database whose dues it does not list in full, one it could not judge included.
+    /// so the page names each database whose dues it does not list in full, one it could not
+    /// judge or that lay past its bound of forks included.
     async fn row_dues(&self, node: &NodeHeads, principal: &Principal, changes: &PageChanges) -> Reply<Cleared<RowDues>> {
         let mut clipped = std::collections::BTreeSet::new();
         let mut fired = Vec::new();
@@ -699,6 +700,7 @@ impl PoolWatch {
         }
         let (standing, closure) = node.clear_deadlines(&self.pool, fired).await?.split();
         clipped.extend(standing.unjudged);
+        clipped.extend(standing.beyond);
         let events = standing.deadlines.into_iter()
             .map(|(due, lineage)| self.wire_row_due(node, principal, due, lineage)).collect::<Reply<_>>()?;
         Ok(closure.over(RowDues { events, clipped: names(clipped) }))

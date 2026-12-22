@@ -60,13 +60,6 @@ impl Family {
             }).into(),
             if_absent: false,
         })).await.unwrap();
-        let (at, root) = parent_writer.retained_root(None).await.unwrap();
-        parent_writer.fork_at(DatabaseId::from(child), at).await.unwrap();
-        write_birth(cell.store(), child, parent).await.unwrap();
-        cell.logs().bear_fork(
-            child, parent, at, root, rtdb_fold_persisted::durable_roots::ForkCut::Head, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW,
-        ).await.unwrap();
-
         let logs = cell.logs().observer_pool();
         let pool = logs.scope.pool.name.as_str().to_owned();
         let access = HeadAccess::new(DueStore::in_memory(), Arc::new(TestPool(logs.clone())), None, Cell::new("cell"));
@@ -74,9 +67,30 @@ impl Family {
             Pool::new(&pool), logs, cell.storage().clone(), MemoryBudget::new(64 << 20), 1 << 20, 1,
         ));
         let family = Self { cell, access, reader, pool, parent, child, parent_writer };
-        family.arm(child).await;
+        family.fork(child).await;
         family.arm(parent).await;
         family
+    }
+
+    async fn fork(&self, child: Uuid) {
+        let (at, root) = self.parent_writer.retained_root(None).await.unwrap();
+        self.parent_writer.fork_at(DatabaseId::from(child), at).await.unwrap();
+        write_birth(self.cell.store(), child, self.parent).await.unwrap();
+        self.cell.logs().bear_fork(
+            child, self.parent, at, root, rtdb_fold_persisted::durable_roots::ForkCut::Head, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW,
+        ).await.unwrap();
+        self.arm(child).await;
+    }
+
+    /// The pool reads of a node that follows databases, shared with the judgement.
+    fn follow(&self) -> Arc<crate::pool_reads::PoolReads> {
+        let logs = self.cell.logs().observer_pool();
+        let reads = Arc::new(crate::pool_reads::PoolReads::new(crate::pool_reads::PoolReadsParts {
+            cell: Cell::new("cell"), registers: DueStore::in_memory(), views: self.reader.views.clone(), max_followed: 2,
+        }));
+        assert_eq!(reads.pool().as_str(), logs.scope.pool.name.as_str());
+        self.access.install_pool_reads(&reads);
+        reads
     }
 
     async fn arm(&self, db: Uuid) {
@@ -115,6 +129,41 @@ async fn a_fork_stops_listing_a_row_its_ancestor_erased_before_it_commits_the_ma
     family.cell.past_lease();
     assert_eq!(family.standing(listed()).await, (vec![(child, b"a".to_vec(), founder)], BTreeSet::new()),
         "the fork's own slots still hold the erased row");
+}
+
+#[tokio::test]
+async fn pages_share_one_followed_fork_and_still_see_a_later_erase() {
+    let family = Family::new().await;
+    let reads = family.follow();
+    let (parent, child) = (family.parent, family.child);
+    let founder = parent.into_bytes();
+    let listed = || vec![armed(child, b"a"), armed(child, b"b")];
+    let (first, second) = tokio::join!(family.standing(listed()), family.standing(listed()));
+    assert_eq!(first, second);
+    assert_eq!(first.0.len(), 2);
+    assert_eq!(reads.active_followers(), 1);
+
+    family.parent_writer.transact(write(2, RowEffect::Erase {
+        table: TableRef::new("public", "docs"), ids: vec![EntityId::Binary(b"b".to_vec())], permit_digest: None,
+    })).await.unwrap();
+    family.cell.past_lease();
+    assert_eq!(family.standing(listed()).await, (vec![(child, b"a".to_vec(), founder)], BTreeSet::new()),
+        "the followed replica reads under the mask in force");
+    assert_eq!(reads.active_followers(), 1);
+}
+
+#[tokio::test]
+async fn a_page_opens_a_bounded_number_of_forks_and_names_the_rest() {
+    let family = Family::new().await;
+    let forks: Vec<Uuid> = (0..=FORK_OPENS_PER_PAGE as u128).map(|at| Uuid::from_u128(1_000 + at)).collect();
+    for &fork in &forks { family.fork(fork).await; }
+    let listed = |forks: &[Uuid]| forks.iter().map(|&fork| armed(fork, b"a")).collect::<Vec<_>>();
+    let page = family.access.clear_deadlines(&family.reader, &family.pool, listed(&forks)).await.unwrap().split().0;
+    assert_eq!(page.deadlines.len(), FORK_OPENS_PER_PAGE);
+    assert_eq!(page.beyond, BTreeSet::from([Db(forks[FORK_OPENS_PER_PAGE])]));
+    assert_eq!(page.within_bound().unwrap_err().code, rtdb_cell_records::errors::DEADLINE_PAGE_FORKS);
+    let fewer = family.access.clear_deadlines(&family.reader, &family.pool, listed(&forks[1..])).await.unwrap().split().0;
+    assert_eq!(fewer.within_bound().unwrap().deadlines.len(), FORK_OPENS_PER_PAGE, "a smaller limit is served");
 }
 
 #[tokio::test]

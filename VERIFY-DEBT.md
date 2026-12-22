@@ -2471,6 +2471,10 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes a build of `rtdb-query`, `rtdb-resolve`, `rtdb-session`, `rtdb-database`, `rtdb-adapter-server`, `rtdb-native-api`, `rtdb-pgwire`, `rtdb-flight-sql`, `rtdb-sql`, `rtdb-xtql` and `rtdb-host` with their tests,
   the shell gates `authz-read-release`, `change-feed`, `queries-filter`, `decisions-refuse` and `view-cache` with their mutants, and the release-path export of `verification/authz`.
   The evidence for a statement rests on its guard's own check (`HeldQueryDelivery`, `ViewedQueryDelivery`), read but not proved. Nothing was compiled or run.
+- perf(cell): pages of listed deadlines share the fork replica the node follows, and one page opens at most 8 forks.
+  Owes a build of `rtdb-cell-records`, `rtdb-cell`, `rtdb-adapter-server` and `rtdb-host`, the unit tests `head_access::listed_deadlines::tests` (new: `pages_share_one_followed_fork_and_still_see_a_later_erase`, `a_page_opens_a_bounded_number_of_forks_and_names_the_rest`), the host test `sealed_changes`, and the shell gate `fired-row-dues` with its mutants.
+  Unmeasured: the first replay of a fork, which its unflushed-log quota bounds, and the replay that follows each change of its head register. Nothing was compiled or run.
+  Also owes the Lean build of `RTDB.Erase.StandingSlot`.
 - verify(read): an id condition keeps exactly the keys that meet it. `key_walk::{compared, begun}` carry the contracts and `place_range` only names the comparison.
   Owes Verus `primary_walk` with its new controls `an_id_above_starts_at_its_own_key` and `a_prefix_ends_at_its_own_key`, the shell gate `primary-row-page` with its mutants, a regenerated `census.tsv`, and the `key_walk` and `primary` unit tests of `rtdb-typed`.
   Open: that `row_key` is the place's part followed by the id, and the loop over the conjuncts, are read and not proved. Nothing was compiled, proved or run.
