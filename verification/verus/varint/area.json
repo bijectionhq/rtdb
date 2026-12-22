@@ -1,5 +1,5 @@
 {
-  "summary": "Prove canonical unsigned and signed integer encoding, exact width, unchanged tails and refusal of malformed fields, at 64 and 128 bits with one code.",
+  "summary": "Prove canonical unsigned and signed integer encoding, exact width, unchanged tails and refusal of malformed fields, at 64 and 128 bits with one code, the signed ZigZag code included at 128 bits (zigzag_u128, unzigzag_u128, which the time-series Int64 delta column uses).",
   "caller_sources": [
     "rust/crates/catalog/src/unit_set.rs",
     "rust/crates/catalog/src/unit_segments.rs",
@@ -36,7 +36,9 @@
     "proof::varint::append_u128": "rust/crates/value/src/varint.rs",
     "proof::varint::take_u128": "rust/crates/value/src/varint.rs",
     "proof::varint::split_u128": "rust/crates/value/src/varint.rs",
-    "proof::varint::consume_u128": "rust/crates/value/src/varint.rs"
+    "proof::varint::consume_u128": "rust/crates/value/src/varint.rs",
+    "proof::varint::zigzag_u128": "rust/crates/value/src/varint.rs",
+    "proof::varint::unzigzag_u128": "rust/crates/value/src/varint.rs"
   },
   "controls": {
     "empty": {
@@ -273,6 +275,40 @@
         {
           "file": "rust/crates/value/src/varint.rs",
           "function": "take_u128",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wide_negative_lands_on_even": {
+      "defect": "Code a negative 128-bit delta on the even code of its magnitude, colliding with a positive one.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/varint.rs",
+          "find": "    if n < 0 { (-1 - n) as u128 * 2 + 1 } else { n as u128 * 2 }\n",
+          "replace": "    if n < 0 { (-1 - n) as u128 * 2 } else { n as u128 * 2 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/varint.rs",
+          "function": "zigzag_u128",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wide_odd_code_read_positive": {
+      "defect": "Read an odd 128-bit code as the positive half.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/varint.rs",
+          "find": "    let half = (code / 2) as i128;\n    if code % 2 == 0 { half } else { -1 - half }\n",
+          "replace": "    let half = (code / 2) as i128;\n    if code % 2 == 0 { half } else { half }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/varint.rs",
+          "function": "unzigzag_u128",
           "category": "postcondition not satisfied"
         }
       ]

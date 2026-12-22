@@ -2150,7 +2150,7 @@ Cross-page order is intentionally absent after the join.
 The caller's UTF-8 conversion and borrowed string ordering, choice of names and top page presence, successful allocations and authenticated total length remain separate obligations.
 The shared parser catches an incomplete field, while dropping a whole section can leave another valid entry.
 
-Verus `varint` checks the [shared integer reader and writer](../../rust/crates/value/src/varint.rs).
+Verus `varint` checks the [shared integer reader and writer](../../rust/crates/value/src/varint.rs), the 128-bit ZigZag pair (`zigzag_u128`, `unzigzag_u128`) the time-series Int64 delta column codes with included.
 For every unsigned 64-bit value and positive byte count k, the shortest base-128 encoding fits in k bytes exactly when the value is below 128^k.
 The signed ZigZag conversion is bijective on all machine words. A signed value n fits in k bytes exactly when −128^k ≤ 2n < 128^k.
 Each field takes one to ten bytes, leaves any following bytes intact and admits no other accepted encoding.

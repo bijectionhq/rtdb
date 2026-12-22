@@ -239,7 +239,7 @@ impl TimeSeriesColumn {
                 let mut prev = 0i128;
                 for &v in values {
                     let cur = i128::from(v);
-                    rtdb_value::varint::append_u128(out, zigzag_encode_i128(cur - prev));
+                    rtdb_value::varint::append_u128(out, rtdb_value::varint::zigzag_u128(cur - prev));
                     prev = cur;
                 }
             }
@@ -270,7 +270,7 @@ impl TimeSeriesColumn {
                 let mut values = Vec::with_capacity(row_count);
                 let mut prev = 0i128;
                 for _ in 0..row_count {
-                    let delta = zigzag_decode_i128(rtdb_value::varint::read_u128(&mut input, invalid)?);
+                    let delta = rtdb_value::varint::unzigzag_u128(rtdb_value::varint::read_u128(&mut input, invalid)?);
                     let cur = prev.checked_add(delta).ok_or_else(|| invalid("Int64 column overflow"))?;
                     let v = i64::try_from(cur).map_err(|_| invalid("Int64 column value out of range"))?;
                     values.push(v);
@@ -2143,16 +2143,6 @@ fn words_as_le_bytes(words: &[u64]) -> Vec<u8> {
         bytes.extend_from_slice(&w.to_le_bytes());
     }
     bytes
-}
-
-#[inline]
-const fn zigzag_encode_i128(v: i128) -> u128 {
-    ((v << 1) ^ (v >> 127)) as u128
-}
-
-#[inline]
-const fn zigzag_decode_i128(u: u128) -> i128 {
-    ((u >> 1) as i128) ^ -((u & 1) as i128)
 }
 
 fn mask_trailing_bits(words: &mut [u64], len: usize) {

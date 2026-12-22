@@ -243,6 +243,16 @@ verus! {
     pub proof fn signed_reencode(code: u64)
         ensures encoded_signed(decoded_signed(code)) == code,
     {}
+
+    /// [`encoded_signed`] at 128 bits.
+    pub open spec fn encoded_signed_u128(n: i128) -> u128 {
+        (if n < 0 { -2 * n - 1 } else { 2 * n }) as u128
+    }
+
+    /// [`decoded_signed`] at 128 bits.
+    pub open spec fn decoded_signed_u128(code: u128) -> i128 {
+        (if code % 2 == 0 { (code / 2) as int } else { -1 - (code / 2) }) as i128
+    }
 }
 
 /// Protobuf sint64 ZigZag. Subtract before doubling so i64::MIN fits.
@@ -262,6 +272,23 @@ pub fn unzigzag(code: u64) -> i64 {
     #[cfg(verus_keep_ghost)]
     proof! { signed_reencode(code); }
     let half = (code / 2) as i64;
+    if code % 2 == 0 { half } else { -1 - half }
+}
+
+/// [`zigzag`] at 128 bits, for deltas of `i64` values that need one more bit.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == encoded_signed_u128(n), decoded_signed_u128(out) == n,
+))]
+pub fn zigzag_u128(n: i128) -> u128 {
+    if n < 0 { (-1 - n) as u128 * 2 + 1 } else { n as u128 * 2 }
+}
+
+/// [`unzigzag`] at 128 bits.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == decoded_signed_u128(code), encoded_signed_u128(out) == code,
+))]
+pub fn unzigzag_u128(code: u128) -> i128 {
+    let half = (code / 2) as i128;
     if code % 2 == 0 { half } else { -1 - half }
 }
 
