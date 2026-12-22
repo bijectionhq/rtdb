@@ -2,7 +2,8 @@
 # Native log admission classes
 
 The writer's only reservation of native log bytes is `LogBudget::admit` with the class ceiling
-`LogAppend::limit` (rust/crates/writer/src/pipeline.rs), the class chosen in `Authority::prepare_inner`
+`log_headroom::limit` (rust/crates/writer/src/pipeline/log_headroom.rs, bound by link area `log_headroom`) of the rung
+`LogAppend::rung` (rust/crates/writer/src/pipeline.rs) gives, the class chosen in `Authority::prepare_inner`
 (rust/crates/writer/src/pipeline/writer/append.rs).
 Quantities are bytes of one database: `T` is the keeper quota (`CellLimits::quota_bytes`),
 `r = min (T / 16) 4096`, and a sealed record charges the length of its stored form, at least 242 bytes
@@ -134,7 +135,7 @@ inductive Class where
 
 def reserve (T : Nat) : Nat := min (T / 16) 4096
 
-/-- `LogAppend::limit`. -/
+/-- `log_headroom::limit`. -/
 def ceiling (T : Nat) : Class → Nat
   | .client => T - T / 4
   | .control => T - 3 * reserve T

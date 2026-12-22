@@ -352,7 +352,8 @@ theorem foldChecked_eq : ∀ (xs : List Nat) (held : Nat), held < word →
       · have big : ¬ held + x + total xs < word := by omega
         simp only [foldChecked, checkedAdd, ite_eq_right next, ite_eq_right big]
 
-/-- `LogBudget::admit` with both `checked_add`s. -/
+/-- `LogBudget::admit` with both `checked_add`s. After the group is summed it is `log_headroom::stock` (link area
+`log_headroom`). -/
 def admitWord (limit : Option Nat) (held : Nat) (charges : List Nat) (c : LogHeadroom.Class) : Option Nat :=
   match foldChecked 0 charges with
   | none => none

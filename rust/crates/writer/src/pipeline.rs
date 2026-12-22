@@ -27,6 +27,7 @@ use rtdb_tx::replay::Committed;
 mod admission;
 pub mod fences;
 mod flow;
+mod log_headroom;
 mod log_pressure;
 pub mod flush;
 pub mod floor_raise;
@@ -207,19 +208,18 @@ enum LogAppend {
 }
 
 impl LogAppend {
-    fn limit(self, total: u64, reserve: u64) -> u64 {
+    fn rung(self) -> log_headroom::Rung {
         match self {
-            Self::Client | Self::Erasure { .. } => total - total / 4,
-            Self::Deferrable | Self::Control => total - 3 * reserve,
-            Self::Settlement => total - 2 * reserve,
-            Self::Flush => total - reserve,
+            Self::Client | Self::Erasure { .. } => log_headroom::Rung::Client,
+            Self::Deferrable | Self::Control => log_headroom::Rung::Control,
+            Self::Settlement => log_headroom::Rung::Settlement,
+            Self::Flush => log_headroom::Rung::Flush,
         }
     }
 }
 
 impl LogBudget {
     /// Compute the next budget without spending it until the whole group is prepared.
-    /// Only the group's sealed records are charged: no extra headroom is reserved beyond the class ceiling.
     fn admit(self, mut charges: impl Iterator<Item = u64>, append: LogAppend) -> Result<Self> {
         let pressure = || Anomaly::from_code(crate::errors::LOG_FLUSH_PRESSURE,
             "The retained log needs a flush cut before accepting another append");
@@ -237,13 +237,7 @@ impl LogBudget {
             self.erasures_past_limit
         };
         let bytes = charges.try_fold(0u64, u64::checked_add).ok_or_else(pressure)?;
-        if let Some(total) = self.byte_limit {
-            let limit = append.limit(total, (total / 16).min(4_096));
-            if bytes > limit.saturating_sub(self.retained_bytes) {
-                return Err(pressure());
-            }
-        }
-        let retained_bytes = self.retained_bytes.checked_add(bytes).ok_or_else(pressure)?;
+        let retained_bytes = log_headroom::stock(self.byte_limit, self.retained_bytes, bytes, append.rung()).ok_or_else(pressure)?;
         Ok(Self { retained_bytes, erasures_past_limit, ..self })
     }
 }
@@ -264,7 +258,7 @@ fn log_headroom_charges_exactly_the_sealed_members_under_the_class_ceiling() {
     let full = LogBudget { byte_limit: None, retained_bytes: u64::MAX, crowded: false, evidence_has_room: true, erasures_past_limit: 0 };
     assert!(full.admit([1].into_iter(), LogAppend::Flush).is_err());
     let largest = LogBudget { byte_limit: Some(u64::MAX), retained_bytes: 0, crowded: false, evidence_has_room: true, erasures_past_limit: 0 };
-    let ceiling = LogAppend::Client.limit(u64::MAX, 4_096);
+    let ceiling = log_headroom::limit(u64::MAX, LogAppend::Client.rung());
     assert_eq!(largest.admit([ceiling].into_iter(), LogAppend::Client).unwrap().retained_bytes, ceiling);
     assert!(largest.admit([ceiling, 1].into_iter(), LogAppend::Client).is_err());
     assert!(largest.admit([u64::MAX, u64::MAX].into_iter(), LogAppend::Flush).is_err());

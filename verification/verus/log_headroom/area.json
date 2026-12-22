@@ -1,0 +1,68 @@
+{
+  "summary": "What an append may add to the retained log. limit gives the ceiling of each class and stock the retained bytes once a group joins them, or nothing where the group must wait for a flush. The ceilings rise with the class, so client work leaves a flush the room between its ceiling and the flush ceiling. Link area log_headroom proves the ceiling equal to Lean RTDB.Writer.LogHeadroom.ceiling and the stock to RTDB.Writer.RecordCharge.admitWord.",
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::log_headroom::limit": "rust/crates/writer/src/pipeline/log_headroom.rs",
+    "proof::log_headroom::stock": "rust/crates/writer/src/pipeline/log_headroom.rs",
+    "proof::laws::the_ceilings_rise": "verification/verus/log_headroom/laws.rs",
+    "proof::laws::a_client_group_leaves_a_flush_its_room": "verification/verus/log_headroom/laws.rs"
+  },
+  "controls": {
+    "owed_work_takes_the_reserve_of_settlement": {
+      "defect": "Control work may fill the headroom kept for releases of holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/log_headroom.rs",
+          "find": "Rung::Control => total - 3 * reserve,",
+          "replace": "Rung::Control => total - 2 * reserve,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/log_headroom.rs",
+          "function": "limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_group_ignores_the_held_stock": {
+      "defect": "A group is compared with the whole ceiling, whatever the log already holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/log_headroom.rs",
+          "find": "if bytes > room { return None; }",
+          "replace": "if bytes > most { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/log_headroom.rs",
+          "function": "stock",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_full_log_refuses_an_empty_group": {
+      "defect": "A log above its ceiling refuses a group of no bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/log_headroom.rs",
+          "find": "if bytes > room { return None; }",
+          "replace": "if bytes > room || held > most { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/log_headroom.rs",
+          "function": "stock",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

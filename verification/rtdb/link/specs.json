@@ -1016,5 +1016,17 @@
     "rust/crates/log/src/segment_log/charge.rs": {
       "retained": "RTDB.Writer.RecordCharge.retained"
     }
+  },
+  "log_headroom": {
+    "rust/crates/writer/src/pipeline/log_headroom.rs": {
+      "reserve": "RTDB.Writer.LogHeadroom.reserve",
+      "ceiling": "RTDB.Writer.LogHeadroom.ceiling",
+      "stocked": "RTDB.Writer.RecordCharge.admitWord"
+    },
+    "types": {
+      "rust/crates/writer/src/pipeline/log_headroom.rs": [
+        "Rung"
+      ]
+    }
   }
 }
