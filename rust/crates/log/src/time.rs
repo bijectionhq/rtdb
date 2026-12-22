@@ -153,9 +153,10 @@ impl WitnessedDeadline {
     /// last retirement. No record gives an upper bound on when a segment was installed (its genesis carries only the
     /// clock of the node that issued it), so this counts from the retirement, which is later.
     ///
-    /// Every copy is in Logkeeper, which uses one for at most `L_KEY` after a proof that the key was live and drops it
-    /// from memory at most `KEY_WATCH` later: its cache, a page read, a seal and a writer that is cut off alike. No proof
-    /// of a retired key is possible. Lean `Erase.SegmentKeyCopies.recorded_hold`.
+    /// Every copy is in Logkeeper: its cache, a page read, a seal and a writer that is cut off alike. It uses a copy for at
+    /// most `L_KEY` (30 s) after a proof that the key was live. The copy is gone from the memory of a running host by
+    /// `L_KEY + KEY_WATCH` (35 s), and a host that was suspended clears it within `KEY_WATCH` (5 s) of running time after it
+    /// wakes. No proof of a retired key is possible. Lean `Erase.SegmentKeyCopies.recorded_hold`.
     pub fn after_segment_key(now: Witnessed) -> Result<Self> {
         Self::after_key_lease(now)
     }

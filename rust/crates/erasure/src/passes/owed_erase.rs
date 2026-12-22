@@ -128,17 +128,17 @@ impl Collector {
         };
         facts.published = refused.is_none();
         if let OwedVerdict::Close(admission) = owed_verdict(database, &facts) { return Ok(admission); }
-        // Another pass can have closed the mark, and its refusal says nothing about the erase.
-        if matches!(marks.standing(store, ended).await?, MarkStanding::Closed(_)) {
-            return Err(kept("Another disposal pass closed it meanwhile, and the next pass goes on from there"));
-        }
-
         let refusal = refused.unwrap_or_default();
         let above_root = [(rooted + 1, end)];
         let history = match log.account_uncovered(ended, &above_root, Asked::Every, erased_through, order.destroyed).await? {
             Accounting::Whole(history) => history,
             Accounting::Undecided(segment) => return Err(self.keeps_open(database, UnreadWait::Segment(segment))),
         };
+        // Another pass can have closed the mark and retired the keys. Then neither the refusal nor a lost range says anything
+        // about the erase. The accounting is over here, so under a mark that is still open no disposal retired what it read.
+        if matches!(marks.standing(store, ended).await?, MarkStanding::Closed(_)) {
+            return Err(kept("Another disposal pass closed it meanwhile, and the next pass goes on from there"));
+        }
         let lost = unreadable(&history);
         facts.opened_clear = lost.is_empty() && !history.owes_erase();
         facts.impossible = lost_mark || !lost.is_empty();

@@ -239,7 +239,7 @@
         "rust/crates/cell/src/control/fence_recovery.rs"
       ],
       "require": {
-        "a census disposal checks its hold decision before it records the disposal": "holds\\.require_dropped\\(Db\\(database\\.uuid\\(\\)\\)\\)\\?;[\\s\\S]*?census\\.begin_disposal\\("
+        "a census disposal checks its hold decision before it records the disposal": "holds\\.require_dropped\\(Db\\(database\\.uuid\\(\\)\\)\\)\\?;[\\s\\S]*?self\\.admit_fence_operator\\([\\s\\S]*?census\\.begin_disposal\\("
       }
     },
     {

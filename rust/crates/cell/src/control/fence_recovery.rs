@@ -112,6 +112,7 @@ impl ControlPlane {
     pub async fn dispose_fence_rebuild_member(
         &self, operator: OperatorActor, rebuild: Uuid, database: DatabaseId, caller_label: Vec<u8>, holds: HoldStatement,
     ) -> Result<(FenceRebuildIdentity, CensusMember)> {
+        holds.require_dropped(Db(database.uuid()))?;
         let census = self.fence_census();
         let identity = census.identity(rebuild).await?;
         let request = OperatorFenceRequest::Dispose { rebuild, database, caller_label: &caller_label, holds: &holds };
@@ -136,7 +137,6 @@ impl ControlPlane {
     async fn dispose_member(
         &self, census: &FenceCensus, rebuild: Uuid, database: DatabaseId, caller_label: &[u8], holds: &HoldStatement,
     ) -> Result<CensusMember> {
-        holds.require_dropped(Db(database.uuid()))?;
         let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
         let (member, issued_at_millis) = match census.begin_disposal(rebuild, database, caller_label, now).await? {
             DisposalStep::Settled(member) => return Ok(member),
