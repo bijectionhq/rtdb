@@ -91,10 +91,10 @@ impl SeatLifecycle<'_> {
     pub(super) async fn confirm_leased(&mut self) -> Result<Option<Lsn>> {
         self.database.require_locally_clear()?;
         if self.database.authority().is_err() { return Ok(None) }
-        if self.database.db_log.seat().is_none_or(|seat| !seat.has_head_lease()) { return Ok(None) }
-        let target = self.database.state().head;
+        let held = self.database.db_log.seat().is_some_and(|seat| seat.has_head_lease());
+        let Some(target) = confirm_step::leased(held, self.database.state().head.0) else { return Ok(None) };
         self.settle_confirmed_read().await?;
-        Ok(Some(target))
+        Ok(Some(Lsn(target)))
     }
 
     /// Answers a fresh read at `cut`, which a round sent after the read was invoked returned.

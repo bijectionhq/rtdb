@@ -1,5 +1,5 @@
 {
-  "summary": "A fresh read answers only from an applied prefix that holds the head its round returned, and a writer only while that head is its own.",
+  "summary": "A fresh read answers only from an applied prefix that holds the head its round returned, and a writer only while that head is its own. With no round, a writer answers only under a held lease.",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -7,9 +7,28 @@
   ],
   "required_functions": {
     "proof::confirm_step::confirm": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
-    "proof::laws::an_answer_holds_every_earlier_commit": "verification/verus/fresh_cut/laws.rs"
+    "proof::confirm_step::leased": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
+    "proof::laws::an_answer_holds_every_earlier_commit": "verification/verus/fresh_cut/laws.rs",
+    "proof::laws::a_leased_answer_holds_every_earlier_commit": "verification/verus/fresh_cut/laws.rs"
   },
   "controls": {
+    "a_lapsed_lease_answers": {
+      "defect": "A writer answers at its applied head after its lease lapsed.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
+          "find": "    if held { Some(applied) } else { None }\n",
+          "replace": "    Some(applied)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
+          "function": "leased",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_stale_reader_answers": {
       "defect": "A reader behind the head answers without catching up.",
       "mutate": [

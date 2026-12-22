@@ -1173,6 +1173,8 @@ A replacement seat starts without an acknowledged send.
 A serving writer that holds its head lease (`SeatedLog::has_head_lease`) confirms a linearizable read without any Logkeeper round. Logkeeper owns the lease rule (`logkeeper_contract::LeaseClock::holds`): it runs from the send of the latest quorum-acknowledged append, on a clock that counts host suspension, and ends once that elapsed time, inflated by the host's rate and the rate the acknowledging keepers signed on that acknowledgement (`VerifiedAppend::acknowledged_clock_bounds`), plus 1 ms reaches the keepers' quiet window `q`. Only the process holding the segment key can fence before `q`, so a restarted process under the same node identity cannot end the lease early.
 `WriterHandle::confirm_read`, `certify_read_index` and `planned_head` send a `LeasedRead` to the writer's ordering task, which reaches it between append groups, checks the lease again and answers at its applied head (`SeatLifecycle::confirm_leased`).
 The lease runs from the send of the latest quorum-acknowledged append for one quiet window less the clock-rate drift margin, and a successor's fence needs a full quiet window, so the applied head is the database's latest commit while it holds.
+`RTDB.Read.HeadLease.held_lease_covers` proves this across a replacement of the writer, by a fence or by a declared loss.
+Its clock premise is X-5: the writer's clock and each acknowledging keeper's clock run within their declared rates and count suspension.
 A lease that lapsed before the task reached the read answers `None`, and the caller confirms the same read through a fresh round.
 A writer that has observed a fence or an unknown append outcome holds no lease.
 

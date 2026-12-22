@@ -1,6 +1,6 @@
 //! A fresh read holds every commit acknowledged before it was asked.
 
-use super::confirm_step::{confirm, Confirm, Round};
+use super::confirm_step::{confirm, leased, Confirm, Round};
 use vstd::prelude::*;
 
 verus! {
@@ -24,6 +24,17 @@ fn an_answer_holds_every_earlier_commit(
         Confirm::Answer => true,
         _ => false,
     }
+}
+
+/// FRESH-CUT-2: a writer that answers with no round has applied every commit acknowledged before the read was invoked,
+/// given that a held lease means its applied head covers them (`RTDB.Read.HeadLease.held_lease_covers`).
+fn a_leased_answer_holds_every_earlier_commit(
+    held: bool, applied: u64, acknowledged: Ghost<spec_fn(int, u64) -> bool>, invoked: Ghost<int>,
+) -> (head: Option<u64>)
+    requires held ==> covers_acks(acknowledged@, invoked@, applied),
+    ensures head matches Some(at) ==> covers_acks(acknowledged@, invoked@, at),
+{
+    leased(held, applied)
 }
 
 }

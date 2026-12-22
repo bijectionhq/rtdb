@@ -71,6 +71,20 @@ pub(super) fn confirm(owns: Option<bool>, applied: Option<u64>, round: Round) ->
     }
 }
 
+/// The head a writer answers at with no round. `held` is its head lease, judged before it read `applied`. The caller
+/// relies on an answer only under a held lease: then no successor has committed, and what this writer acknowledged it
+/// has applied (`RTDB.Read.HeadLease.held_lease_covers`).
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == if held { Some(applied) } else { None }))]
+pub(super) fn leased(held: bool, applied: u64) -> Option<u64> {
+    if held { Some(applied) } else { None }
+}
+
+#[test]
+fn a_lapsed_lease_answers_nothing() {
+    assert_eq!(leased(true, 7), Some(7));
+    assert_eq!(leased(false, 7), None);
+}
+
 #[test]
 fn a_database_answers_only_from_a_prefix_that_holds_the_head() {
     let hot = Round::Hot { target: 7 };
