@@ -18,22 +18,11 @@ use crate::{
     },
 };
 
-/// The fold this build runs: from one log prefix, which state it reaches and which bytes that state encodes to.
-/// Every base a log is opened from names it. A `RootPublish` does, in the log and in a root object, and so does a birth
-/// root that carries none. A writer appends only after it opened its log's base, so all records above a base were written
-/// under the encoder the base names, and a build with another encoder refuses the base before it folds any of them.
-/// Advance it with every change to either, also where no page or section format changes. Such a change replaces the stored
-/// logs and roots.
-/// Encoder 1 wrote receipt rows without the write admission their decision committed.
-pub const FOLD_ENCODER: u64 = 2;
-
-/// Refuses bytes written under a fold encoder other than this build's.
-pub(crate) fn require_fold_encoder(encoder: u64) -> Result<()> {
-    if encoder == FOLD_ENCODER {
-        return Ok(());
-    }
-    Err(Anomaly::from_code(
-        crate::errors::FOLD_ENCODER, format!("Fold encoder {encoder} wrote this log and this node folds with {FOLD_ENCODER}"),
+/// Gives back `body`, the contents of a base that names fold encoder `named`, if this build folds with that encoder.
+/// A decoder of a base reads its contents only from here, so no state another encoder folded is ever opened.
+pub(crate) fn opened_base<T>(named: u64, body: T) -> Result<T> {
+    encoder::base(named, body).map_err(|foreign| Anomaly::from_code(
+        crate::errors::FOLD_ENCODER, format!("Fold encoder {foreign} wrote this log and this node folds with {FOLD_ENCODER}"),
     ))
 }
 
@@ -68,8 +57,10 @@ impl Schema for RootCovered {
 
 mod cut;
 mod cut_wire;
+mod encoder;
 pub(crate) mod head_wire;
 pub use cut::{BATCH_SEAL_BYTES, FlushCut};
+pub use encoder::FOLD_ENCODER;
 
 /// Files a flush or a compaction added to one table's catalog, with each output's catalog descriptor.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -154,7 +145,8 @@ impl TryFrom<proto::RootPublish> for RootPublish {
 
     fn try_from(wire: proto::RootPublish) -> Result<Self> {
         let missing = || invalid("A root publish section is missing a required field");
-        require_fold_encoder(wire.codec.ok_or_else(missing)?)?;
+        let named = wire.codec.ok_or_else(missing)?;
+        let wire = opened_base(named, wire)?;
         let digest = |bytes: Option<Vec<u8>>| {
             bytes
                 .ok_or_else(missing)?

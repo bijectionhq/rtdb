@@ -830,12 +830,14 @@ impl ColdRoot {
         require_format(&mut bytes)?;
         let tag = take_u8(&mut bytes)?;
         // The other bare roots hold a publication, which names the encoder.
-        if matches!(tag, EMPTY | FORK) {
-            if bytes.remaining() < 8 {
-                return Err(malformed("a birth root names no fold encoder"));
+        let mut bytes = match tag {
+            EMPTY | FORK if bytes.remaining() < 8 => return Err(malformed("a birth root names no fold encoder")),
+            EMPTY | FORK => {
+                let named = bytes.get_u64();
+                crate::sections::opened_base(named, bytes)?
             }
-            crate::sections::require_fold_encoder(bytes.get_u64())?;
-        }
+            _ => bytes,
+        };
         match tag {
             3 => Err(malformed("The covered birth root tag is retired")),
             STAMPED_BIRTH if bytes.remaining() >= 8 => {

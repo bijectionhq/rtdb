@@ -1,0 +1,62 @@
+{
+  "summary": "A build gets the contents of a base, a published root or a birth root, only when the base names the build's own fold encoder. Since a writer appends only to a log whose base it opened, all records above a base were written under the encoder it names, so every build that opens the base folds them to the writers' own states and a build with another encoder gets no state at all (premise X-12, EncoderIdentity).",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/sections/catalog.rs",
+    "rust/crates/fold-persisted/src/durable_roots.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "encoder",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::encoder::admit": "rust/crates/fold-persisted/src/sections/catalog/encoder.rs",
+    "proof::encoder::base": "rust/crates/fold-persisted/src/sections/catalog/encoder.rs",
+    "proof::laws::foreign_opens_nothing": "verification/verus/fold_encoder/laws.rs",
+    "proof::laws::appended": "verification/verus/fold_encoder/laws.rs",
+    "proof::laws::rebased": "verification/verus/fold_encoder/laws.rs",
+    "proof::laws::recovery_folds_as_written": "verification/verus/fold_encoder/laws.rs",
+    "proof::laws::readers_agree": "verification/verus/fold_encoder/laws.rs",
+    "proof::laws::unchecked_replay_diverges": "verification/verus/fold_encoder/laws.rs"
+  },
+  "controls": {
+    "an_older_encoder_opens": {
+      "defect": "A build opens a base an older encoder wrote and folds its records with a newer fold.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/catalog/encoder.rs",
+          "find": "    if own == named { Ok(body) } else { Err(named) }",
+          "replace": "    if own >= named { Ok(body) } else { Err(named) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/catalog/encoder.rs",
+          "function": "admit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_base_judges_itself": {
+      "defect": "The encoder a base names is compared with itself, so every base opens.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/catalog/encoder.rs",
+          "find": "    admit(FOLD_ENCODER, named, body)",
+          "replace": "    admit(named, named, body)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/catalog/encoder.rs",
+          "function": "base",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

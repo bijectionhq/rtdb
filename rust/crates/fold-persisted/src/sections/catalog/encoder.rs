@@ -1,0 +1,43 @@
+//! Which bases this build may open, decided by the fold encoder each base names.
+//!
+//! A decoder reaches a base's contents only through [`base`], which hands them back when the base names this build's
+//! encoder. The Verus area `fold_encoder` proves what recovery takes from that: a build that opens a base folds the
+//! records above it exactly as the builds that wrote them did, and a base of another encoder gives a build no state.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// The fold this build runs: from one log prefix, which state it reaches and which bytes that state encodes to.
+/// Every base a log is opened from names it. A `RootPublish` does, in the log and in a root object, and so does a birth
+/// root that carries none. A writer appends only after it opened its log's base, so all records above a base were written
+/// under the encoder the base names, and a build with another encoder refuses the base before it folds any of them.
+/// Advance it with every change to either, also where no page or section format changes. Such a change replaces the stored
+/// logs and roots.
+/// Encoder 1 wrote receipt rows without the write admission their decision committed.
+pub const FOLD_ENCODER: u64 = 2;
+
+/// Gives a build that folds with `own` the body of a base that names encoder `named`. The error is the foreign encoder.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        match out {
+            Ok(released) => own == named && released == body,
+            Err(foreign) => own != named && foreign == named,
+        },
+))]
+pub(crate) fn admit<T>(own: u64, named: u64, body: T) -> Result<T, u64> {
+    if own == named { Ok(body) } else { Err(named) }
+}
+
+/// [`admit`] for this build.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        match out {
+            Ok(released) => named == FOLD_ENCODER && released == body,
+            Err(foreign) => named != FOLD_ENCODER && foreign == named,
+        },
+))]
+pub(crate) fn base<T>(named: u64, body: T) -> Result<T, u64> {
+    admit(FOLD_ENCODER, named, body)
+}

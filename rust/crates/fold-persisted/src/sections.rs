@@ -6,7 +6,7 @@ mod addresses;
 mod text_erase;
 mod text_writes;
 use rtdb_value::coord::HOME_OWNER;
-pub(crate) use catalog::require_fold_encoder;
+pub(crate) use catalog::opened_base;
 pub use catalog::{BATCH_SEAL_BYTES, CatalogPublish, FOLD_ENCODER, FlushCut, Removed, RootCovered, RootPublish, SketchesDropped};
 pub use addresses::{KeyedRowAddress, RowAddress, RowAddresses, RowSlot};
 pub use rows::TxBatch;

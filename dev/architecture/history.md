@@ -101,6 +101,7 @@ The certified RootRef contains a checkpoint through the image cut, including the
 Opening reapplies every subsequent frame, including writes between the cut and publication.
 Every base a log is opened from names the fold encoder that wrote it, `sections::FOLD_ENCODER`: a publication carries it, and an empty or fork birth root holds it beside its format.
 A node whose encoder differs refuses the base with `rtdb/fold-encoder` before it folds a record, and a writer appends only to a log whose base it opened, so one encoder wrote all records above a base.
+The decoders take a base's contents only from `sections/catalog/encoder.rs`, whose contract and consequences are the Verus area `fold_encoder`.
 Advance the constant with any change to the state a prefix folds to or to the bytes of that state, also when no page or section format changes.
 Replay still recomputes and compares both root digests, which is what catches a change that did not advance it.
 RootHistory::projection selects the latest covered cut and required physical boundaries for both frozen checkpoints and the live register.

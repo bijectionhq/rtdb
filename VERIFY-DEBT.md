@@ -2253,3 +2253,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   Nothing was compiled or proved. Owes `python3 verification/rtdb/run_area.py receipt_lifetime` with the controls `evidence_silence`, `evidence_origin` and `evidence_overflow`,
   `lake build RTDB.Serve.RestorableFloor`, the changed shell rules with their mutants, `an_exact_retry_below_a_raised_floor_keeps_its_evidence_until_its_horizon`,
   `archived_birth_evidence_is_collected_strictly_below_the_committed_floor_or_on_disposal` and `floor_raise` in `rtdb-writer`, and the unit tests of `rtdb-reclaim-ledger` and `rtdb-erasure`.
+- verify(fold-persisted): the fold encoder check releases a base's contents only to a build with the encoder it names (X-12). Nothing was compiled or run.
+  Owes Verus `fold_encoder` (baseline and 2 controls; risk: `call_ensures` on the generic `admit::<()>`), `cargo test --locked -p rtdb-fold-persisted` (the two foreign-encoder tests), and `check_inventory.py`.
