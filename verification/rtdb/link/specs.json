@@ -491,5 +491,10 @@
       "null_extends": "RTDB.Query.OuterJoin.nullExtends",
       "pushes_into": "RTDB.Query.OuterJoin.pushesInto"
     }
+  },
+  "cold_image_reference": {
+    "rust/crates/fold-persisted/src/catalog/readback.rs": {
+      "reference_agrees": "RTDB.System.Multi.NativeOpening.referenceAgrees"
+    }
   }
 }

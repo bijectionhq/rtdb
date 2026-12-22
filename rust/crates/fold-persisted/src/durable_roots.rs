@@ -576,16 +576,16 @@ impl ColdImage {
 
     fn check_reference(&self, root: &ColdRoot) -> Result<()> {
         if let ColdRoot::Root(own) = root {
-            let committed = self.basis.checkpoint()
-                .is_some_and(|cp| matches!(cp.evidence, logkeeper_contract::CheckpointEvidence::Committed { .. }));
-            if own.through != self.through
-                || !crate::catalog::readback::admits_masking(own.last_masking.0, self.last_masking.0, self.through.0, committed)
-            {
-                return Err(malformed("the head disagrees with its root's cut or masking position"));
+            let Some(cp) = self.basis.checkpoint() else {
+                return Err(malformed("an owned root requires its checkpoint"));
+            };
+            let committed = matches!(cp.evidence, logkeeper_contract::CheckpointEvidence::Committed { .. });
+            if !crate::catalog::readback::admits_masking(own.last_masking.0, self.last_masking.0, self.through.0, committed) {
+                return Err(malformed("the head disagrees with its root's masking position"));
             }
-            if let Some(cp) = self.basis.checkpoint()
-                && (!cp.names(&self.root) || cp.through != self.through || cp.last_masking != self.last_masking)
-            {
+            if !crate::catalog::readback::reference_agrees(
+                cp.names(&self.root), own.through.0, self.through.0, cp.through.0, cp.last_masking.0, self.last_masking.0,
+            ) {
                 return Err(malformed("the checkpoint disagrees with its root bytes, cut or masking position"));
             }
         }

@@ -472,6 +472,39 @@ theorem ColdImageReference.other_root_refused {store : Store A D}
     ¬ ColdImageReference store src cp s frontier mask ref :=
   fun r => other r.names
 
+/-- `catalog::readback::reference_agrees` (link area `cold_image_reference`), the decision
+`durable_roots::ColdImage::check_reference` takes on every owned root, on the writer's encoding
+and on recovery's decoding: the checkpoint names the root bytes (`namesRoot`, `cp.names(&self.root)`),
+the root's own cut, the image's cut and the checkpoint's cut are one position, and the
+checkpoint's masking position is the image's. -/
+def referenceAgrees (namesRoot : Bool) (ownThrough through cpThrough cpMasking masking : Nat) : Bool :=
+  namesRoot && ownThrough == through && cpThrough == through && cpMasking == masking
+
+/-- `ColdImageReference` from the production decision. `names` reads `cp.names(&self.root)`: the
+checkpoint's root digest is the hash of the root bytes, which encode the header at the root's own
+cut. `owner` is `require_owner` (`cp.db.db == db`), and `point`/`chain` say the reference is the
+checkpoint's own cut and chain (`basis_chain` of `RootBasis::Checkpoint` is `cp.chain`). The
+decision places the header at the checkpoint's cut. -/
+theorem ColdImageReference.ofAgrees {store : Store A D}
+    {cp : _root_.Logkeeper.Ideal.Checkpoint D B} {s : Image A}
+    {frontier mask ownThrough through cpMasking masking : Nat} {ref : RootRef Nat D}
+    {namesRoot : Bool}
+    (agrees : referenceAgrees namesRoot ownThrough through cp.through cpMasking masking = true)
+    (names : namesRoot = true → ref.root = store.hash (header store s ownThrough frontier mask))
+    (owner : ref.db = src.db) (point : ref.through = cp.through) (chain : ref.chain = cp.chain) :
+    ColdImageReference store src cp s frontier mask ref := by
+  simp only [referenceAgrees, Bool.and_eq_true, beq_iff_eq] at agrees
+  obtain ⟨⟨⟨named, own⟩, cut⟩, _⟩ := agrees
+  refine ⟨owner, point, chain, ?_⟩
+  rw [names named, own, cut]
+
+/-- Fault control: a root whose own cut is not the image's is refused by the decision, so the
+header the reference names cannot sit at another cut. -/
+theorem referenceAgrees_other_cut {namesRoot : Bool} {ownThrough through cpThrough cpMasking masking : Nat}
+    (other : ownThrough ≠ through) :
+    referenceAgrees namesRoot ownThrough through cpThrough cpMasking masking = false := by
+  simp [referenceAgrees, other]
+
 /-- `Protected` with every field but the run's own checkpoint and its register protection taken
 from the writer: masking from `ColdImageAdmits`, the reference from `ColdImageReference`, header
 and page validity from the codecs (`Codecs.Reads`, resting on the trusted

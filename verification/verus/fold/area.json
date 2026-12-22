@@ -150,6 +150,7 @@
     "proof::journal_checkpoint::installed_opening": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_checkpoint::newest_below_target": "verification/verus/fold/journal_checkpoint.rs",
     "proof::readback::admits_masking": "rust/crates/fold-persisted/src/catalog/readback.rs",
+    "proof::readback::reference_agrees": "rust/crates/fold-persisted/src/catalog/readback.rs",
     "proof::visit::Visited::opened": "rust/crates/tx/src/replay/visit.rs",
     "proof::visit::Visited::next": "rust/crates/tx/src/replay/visit.rs",
     "proof::visit::Visited::head": "rust/crates/tx/src/replay/visit.rs",
@@ -1577,6 +1578,23 @@
           "file": "rust/crates/tx/src/replay/frame_index.rs",
           "function": "read",
           "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "reference_drops_the_root_cut": {
+      "defect": "An owned root whose own cut is not the image's passes the reference check.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "find": "    names_root && own_through == through && cp_through == through && cp_masking == masking\n}",
+          "replace": "    names_root && cp_through == through && cp_masking == masking\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "function": "reference_agrees",
+          "category": "postcondition not satisfied"
         }
       ]
     },

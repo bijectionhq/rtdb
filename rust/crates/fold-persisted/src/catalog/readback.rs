@@ -270,3 +270,18 @@ pub(super) fn covered_head(applied: u64, frontier: u64, recorded: i64, published
 pub(crate) fn admits_masking(own: u64, named: u64, through: u64, committed: bool) -> bool {
     own <= named && named <= through && (named == own || !committed)
 }
+
+/// Whether an owned root's checkpoint is the reference of the root the writer wrote: the checkpoint names the root's
+/// bytes (`names_root`, `Checkpoint::names`), the root's own cut, the image's cut and the checkpoint's cut are one
+/// position, and the checkpoint's masking position is the image's. `durable_roots::ColdImage` decides every owned root
+/// with it (`check_reference`), on the writer's encoding and on recovery's decoding alike; the `cold_image_reference`
+/// link area proves it equal to Lean `RTDB.System.Multi.NativeOpening.referenceAgrees`, from which
+/// `ColdImageReference.ofAgrees` builds the reference `Protected.emitted` rests on.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (names_root && own_through == through && cp_through == through && cp_masking == masking),
+))]
+pub(crate) fn reference_agrees(
+    names_root: bool, own_through: u64, through: u64, cp_through: u64, cp_masking: u64, masking: u64,
+) -> bool {
+    names_root && own_through == through && cp_through == through && cp_masking == masking
+}

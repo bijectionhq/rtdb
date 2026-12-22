@@ -2691,3 +2691,4 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes the shell gates `placed-ever`, `erase-shards`, `terminal-successor`, `disposal-tombstone` and `erase-retirement` with their mutants. The patterns were only matched as text.
 - refactor(reclaim)!: a root register goes, and a log is given up, only with a `StoredEnding` or a `Tombstone` read back from the store. A released loss also needs its record to name a declared loss.
   Owes `cargo test --locked -p rtdb-log -p rtdb-reclaim-ledger -p rtdb-cell -p rtdb-erasure -p rtdb-writer` and the shell gate `restorable-floor` with its mutants. Nothing was compiled, proved or run.
+- verify(recovery): check_reference decides the owned root's reference with the verified reference_agrees. Owes: cargo check -p rtdb-fold-persisted (+ cargo test durable_roots); Verus fold + reference_drops_the_root_cut; link run.py --area cold_image_reference (3 controls); Lean NativeOpening.

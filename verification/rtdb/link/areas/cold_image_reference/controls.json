@@ -1,0 +1,23 @@
+[
+  {
+    "name": "reference_ignores_the_root_cut",
+    "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+    "find": "    ensures out == (names_root && own_through == through && cp_through == through && cp_masking == masking),",
+    "replace": "    ensures out == (names_root && cp_through == through && cp_masking == masking),",
+    "theorem": "link_reference_agrees"
+  },
+  {
+    "name": "reference_ignores_the_named_bytes",
+    "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+    "find": "    ensures out == (names_root && own_through == through && cp_through == through && cp_masking == masking),",
+    "replace": "    ensures out == (own_through == through && cp_through == through && cp_masking == masking),",
+    "theorem": "link_reference_agrees"
+  },
+  {
+    "name": "reference_ignores_the_masking",
+    "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+    "find": "    ensures out == (names_root && own_through == through && cp_through == through && cp_masking == masking),",
+    "replace": "    ensures out == (names_root && own_through == through && cp_through == through),",
+    "theorem": "link_reference_agrees"
+  }
+]
