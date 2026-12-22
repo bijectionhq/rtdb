@@ -4224,3 +4224,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes `cargo test -p rtdb-query-operators` (vectorized aggregate tests), Verus `scalar_order` and `ordered_selection` caller sets.
 - verify(query): the anti join's direct bucket probe admits a key pair by verified `join_sides::shares_buckets` over `KeyFamily` (`AntiKeyKind` and its hand table deleted); Lean `OuterJoin.sharesBuckets`, `share_of_common_rank`, `ranked_eq_rank`, `equal_keys_share_buckets`, `Controls.sound_rule_shares_numbers`. Nothing was compiled or run.
   Owes `lake build RTDB.Query.OuterJoin`, Verus `join_sides` (+2 controls), link `--area join_sides` (+1 control), `cargo test -p rtdb-query-operators` (join_sides and anti join tests).
+- verify(value): `order.rs`'s last hand comparisons decide through the verified owners: a day against an instant (`scalar_order::then` over `integers`), a skipped reading's tie (`then`), a decimal coefficient's sign (`integers`) and two unparsable URIs (`lex_native::compare`). Nothing was compiled or run.
+  Owes `cargo test -p rtdb-value` (order tests), Verus `scalar_order` caller set.

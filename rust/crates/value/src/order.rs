@@ -157,10 +157,10 @@ impl<'a> DecimalCoeff<'a> {
 
     fn sign(&self) -> Ordering {
         if let Some(v) = self.as_i128() {
-            return v.cmp(&0);
+            return scalar_order::integers(v, 0).into();
         }
         match self {
-            Self::I128(v) => v.cmp(&0),
+            Self::I128(v) => scalar_order::integers(*v, 0).into(),
             Self::Bytes(bytes) => {
                 if bytes.is_empty() {
                     Ordering::Equal
@@ -212,7 +212,7 @@ impl LocalTime {
     /// The place among instants that keeps readings in order: a skipped reading comes just before its transition.
     fn cmp_instant(self, instant: Instant) -> Ordering {
         match self.skipped_at {
-            Some(transition) => instants(transition, instant).then(Ordering::Less),
+            Some(transition) => scalar_order::then(instants(transition, instant).into(), truth::Order::Less).into(),
             None => instants(self.instant, instant),
         }
     }
@@ -794,15 +794,16 @@ fn compare_uris(left: &str, right: &str) -> Ordering {
         (Ok(left), Ok(right)) => left.compare(&right),
         (Ok(_), Err(_)) => Ordering::Less,
         (Err(_), Ok(_)) => Ordering::Greater,
-        (Err(_), Err(_)) => left.cmp(right),
+        (Err(_), Err(_)) => crate::lex_native::compare(left.as_bytes(), right.as_bytes()),
     }
 }
 
+/// A day is the instant of its UTC midnight: seconds, then nanoseconds (`scalar_order::then`).
 fn compare_day_instant(day: i64, instant: Instant) -> Ordering {
-    let day_seconds = i128::from(day) * 86_400;
-    day_seconds
-        .cmp(&i128::from(instant.seconds()))
-        .then_with(|| 0u32.cmp(&instant.nanos()))
+    scalar_order::then(
+        scalar_order::integers(i128::from(day) * 86_400, instant.seconds().into()),
+        scalar_order::integers(0, instant.nanos().into()),
+    ).into()
 }
 
 /// Decimals order by value: verified `decimal_order::decimals` within `i128` (Lean `Relational.decimalOrder`), and as
