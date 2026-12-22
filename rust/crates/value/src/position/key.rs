@@ -13,6 +13,18 @@ pub struct TxId(pub i64);
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize))]
 pub struct TransactionKey { pub tx_id: TxId, pub system_time: Timestamp }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// The batches of one log, oldest first. Each joined it by [`TransactionKey::advances`], so versions rise along it and
+/// times do not fall.
+pub open spec fn rises(line: Seq<TransactionKey>) -> bool {
+    forall|i: int, j: int| 0 <= i < j < line.len() ==>
+        (#[trigger] line[i]).tx_id.0 < (#[trigger] line[j]).tx_id.0 && line[i].system_time.0 <= line[j].system_time.0
+}
+
+} // verus!
+
 /// The live-index basis is either empty or the complete signed key.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (left == right)))]
 pub fn same_tx_basis(left: Option<TransactionKey>, right: Option<TransactionKey>) -> bool {

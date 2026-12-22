@@ -2,7 +2,7 @@ use crate::boundary::{AdvanceError, BatchClock, BatchOrder, stage};
 use crate::coord::{DatabaseId, Lsn, Version, WriterEpoch};
 use crate::cut::{classify, opens, BoundaryError, CutReplay, FrameSegment, Misplaced, SegmentOpening};
 use crate::diagnostics::Diagnostics;
-use crate::position::{TransactionKey, TxId};
+use crate::position::{TransactionKey, TxId, rises};
 use crate::refresh::{AfterFailure, Refresh};
 use crate::ends::{FreshEnd, SettledEnd};
 use crate::replay::Replayed;
@@ -536,6 +536,51 @@ pub fn staged(clock: BatchClock, predecessor: Option<TransactionKey>, key: Trans
             assert(committed == Some(key) && at.0 == key.tx_id.0);
             assert(actual matches Some(p) ==>
                 p.tx_id.0 < key.tx_id.0 && p.system_time.0 <= key.system_time.0);
+        }
+    }
+}
+
+pub open spec fn applied(orders: Seq<BatchOrder>, count: int) -> Seq<TransactionKey> {
+    Seq::new(count as nat, |i: int| orders[i].pair().1)
+}
+
+/// The batches that `BatchClock::group` applies continue the line whose last batch the clock completed. So the times of the
+/// whole log do not fall from one version to the next, whatever its length.
+pub proof fn a_group_continues_the_line(line: Seq<TransactionKey>, clock: BatchClock, orders: Seq<BatchOrder>, count: int)
+    requires
+        rises(line),
+        clock.accepted(orders, count),
+        clock.marks().1 == (if line.len() == 0 { None } else { Some(line.last()) }),
+    ensures rises(line + applied(orders, count)),
+    decreases count,
+{
+    if count == 0 {
+        assert(line + applied(orders, 0) =~= line);
+    } else {
+        a_group_continues_the_line(line, clock, orders, count - 1);
+        let before = line + applied(orders, count - 1);
+        let key = orders[count - 1].pair().1;
+        let after = line + applied(orders, count);
+        assert(after =~= before.push(key));
+        assert(clock.refusal(orders, count - 1) == None::<AdvanceError>);
+        assert forall|i: int, j: int| 0 <= i < j < after.len() implies
+            (#[trigger] after[i]).tx_id.0 < (#[trigger] after[j]).tx_id.0
+                && after[i].system_time.0 <= after[j].system_time.0
+        by {
+            let end = before.len() - 1;
+            assert(after[i] == before[i]);
+            if j < before.len() {
+                assert(after[j] == before[j]);
+            } else {
+                assert(clock.head_at(orders, count - 1) == Some(before[end])) by {
+                    if count == 1 {
+                        assert(before =~= line);
+                    }
+                }
+                if i < end {
+                    assert(before[i].tx_id.0 < before[end].tx_id.0);
+                }
+            }
         }
     }
 }

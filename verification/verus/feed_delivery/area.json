@@ -1,5 +1,5 @@
 {
-  "summary": "Which part of the change order one page of a feed answers. `owed` decides whether a delivery lies after a cursor, for the scan, the page builder and the check of each reply. Over any chain of cursors some page gives each delivery, no two pages give one, and pages are in order (RTDB Read.WholeAnswer `Reads`). `examined` lets a page that resumes inside a commit reach a new receipt. `restore_step` ends a page at the next restore, so a page holds no version a restore undid, and a cursor on one reads the marker instead of a page. `expired` refuses a cursor after which the histories have lost a version, for every feed and from every start (RTDB Read.Changes `admitWindow`).",
+  "summary": "Which part of the change order one page of a feed answers. `owed` decides whether a delivery lies after a cursor, for the scan, the page builder and the check of each reply. Over any chain of cursors some page gives each delivery, no two pages give one, and pages are in order (RTDB Read.WholeAnswer `Reads`). `examined` lets a page that resumes inside a commit reach a new receipt. `restore_step` ends a page at the next restore, so a page holds no version a restore undid, and a cursor on one reads the marker instead of a page. `expired` refuses a cursor after which the histories have lost a version, for every feed and from every start (RTDB Read.Changes `admitWindow`). The times that rule compares do not fall along the version line, because a batch joins it only by `TransactionKey::advances` (`a_later_batch_is_no_older`).",
   "caller_sources": [
     "rust/crates/typed/src/changes.rs",
     "rust/crates/adapter-server/src/protocol/pages.rs",
@@ -27,7 +27,10 @@
     "proof::laws::a_page_holds_no_undone_version": "verification/verus/feed_delivery/laws.rs",
     "proof::laws::a_lower_end_stays_clear": "verification/verus/feed_delivery/laws.rs",
     "proof::laws::an_undone_cursor_reads_no_page": "verification/verus/feed_delivery/laws.rs",
-    "proof::laws::an_admitted_cursor_has_every_later_version": "verification/verus/feed_delivery/laws.rs"
+    "proof::laws::an_admitted_cursor_has_every_later_version": "verification/verus/feed_delivery/laws.rs",
+    "proof::position::TransactionKey::advances": "rust/crates/value/src/position/key.rs",
+    "proof::laws::a_batch_joins_the_line": "verification/verus/feed_delivery/laws.rs",
+    "proof::laws::a_later_batch_is_no_older": "verification/verus/feed_delivery/laws.rs"
   },
   "controls": {
     "the_scan_skips_the_resumed_version": {
@@ -146,6 +149,28 @@
           "file": "rust/crates/typed/src/changes/delivery.rs",
           "function": "expired",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_batch_may_be_older_than_its_predecessor": {
+      "defect": "A batch joins the log with an earlier time than the one before it, so an admitted cursor can lie before a version that a merge removed.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/position/key.rs",
+          "find": "p.tx_id.0 < self.tx_id.0 && p.system_time.0 <= self.system_time.0,",
+          "replace": "p.tx_id.0 < self.tx_id.0,"
+        },
+        {
+          "file": "rust/crates/value/src/position/key.rs",
+          "find": " && previous.system_time.0 <= self.system_time.0,",
+          "replace": ","
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/feed_delivery/laws.rs",
+          "function": "a_batch_joins_the_line",
+          "category": "assertion failed"
         }
       ]
     }

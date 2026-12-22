@@ -2,6 +2,7 @@
 // (`adapter-server/src/protocol/pages.rs`), the scan (`AdapterChangesRequest::retains_event`) and the check of each reply
 // (`fields::change_groups`) use it.
 use crate::delivery::{RestoreStep, examined, is_expired, is_owed, is_within, owed, restore_step, stays_clear};
+use crate::position::{TransactionKey, rises};
 use vstd::prelude::*;
 
 verus! {
@@ -115,17 +116,99 @@ pub proof fn a_lower_end_stays_clear(after: u64, through: u64, lower: u64, cap: 
     ensures stays_clear(after, lower, cap, marker),
 {}
 
-/// A merge removes only a version that ended before the time floor. After an admitted cursor no version is that old, so
-/// none can have ended by then. Times do not fall along the line.
+/// The one way a batch joins the line (`fold-persisted/src/live/boundary.rs`, `stage`).
+pub fn a_batch_joins_the_line(Ghost(line): Ghost<Seq<TransactionKey>>, last: TransactionKey, key: TransactionKey)
+    requires rises(line), line.len() > 0, line.last() == last,
+{
+    if key.advances(Some(last)) {
+        assert forall|i: int, j: int| 0 <= i < j < line.push(key).len() implies
+            (#[trigger] line.push(key)[i]).tx_id.0 < (#[trigger] line.push(key)[j]).tx_id.0
+                && line.push(key)[i].system_time.0 <= line.push(key)[j].system_time.0
+        by {
+            let end = line.len() - 1;
+            assert(line[end] == last);
+            assert(line.push(key)[i] == line[i]);
+            if j < line.len() {
+                assert(line.push(key)[j] == line[j]);
+            } else if i < end {
+                assert(line[i].tx_id.0 < line[end].tx_id.0);
+            }
+        }
+        assert(rises(line.push(key)));
+    }
+}
+
+/// The time the feed gives a version (`batch_time_at`, `recorded_time`): that of the last batch at or below it, and the
+/// least time where there is none.
+pub open spec fn time_at(line: Seq<TransactionKey>, version: u64) -> i64
+    decreases line.len(),
+{
+    if line.len() == 0 {
+        i64::MIN
+    } else if line.last().tx_id.0 <= version {
+        line.last().system_time.0
+    } else {
+        time_at(line.drop_last(), version)
+    }
+}
+
+/// Some batch is older than the floor (`floor_drops_a_version`).
+pub open spec fn has_older(line: Seq<TransactionKey>, floor_time: i64) -> bool {
+    exists|i: int| 0 <= i < line.len() && (#[trigger] line[i]).system_time.0 < floor_time
+}
+
+proof fn no_batch_up_to_it_is_later(line: Seq<TransactionKey>, version: u64, end: i64)
+    requires
+        forall|i: int| 0 <= i < line.len() && (#[trigger] line[i]).tx_id.0 <= version ==> line[i].system_time.0 <= end,
+    ensures time_at(line, version) <= end,
+    decreases line.len(),
+{
+    if line.len() > 0 {
+        assert(line.last() == line[line.len() - 1]);
+        if line.last().tx_id.0 > version {
+            let prior = line.drop_last();
+            assert forall|i: int| 0 <= i < prior.len() && (#[trigger] prior[i]).tx_id.0 <= version implies
+                prior[i].system_time.0 <= end
+            by {
+                assert(prior[i] == line[i]);
+            }
+            no_batch_up_to_it_is_later(prior, version, end);
+        }
+    }
+}
+
+/// Times do not fall along the version line: no batch after a version is older than the version.
+pub proof fn a_later_batch_is_no_older(line: Seq<TransactionKey>, version: u64, at: int)
+    requires rises(line), 0 <= at < line.len(), version < line[at].tx_id.0,
+    ensures time_at(line, version) <= line[at].system_time.0,
+{
+    let end = line[at].system_time.0;
+    assert forall|i: int| 0 <= i < line.len() && (#[trigger] line[i]).tx_id.0 <= version implies
+        line[i].system_time.0 <= end
+    by {
+        if at < i {
+            assert(line[at].tx_id.0 < line[i].tx_id.0);
+        } else if i < at {
+            assert(line[i].system_time.0 <= line[at].system_time.0);
+        }
+    }
+    no_batch_up_to_it_is_later(line, version, end);
+}
+
+/// A merge removes only a version that ended before the time floor. After an admitted cursor no batch is that old, so none
+/// of their versions can have ended by then.
 pub proof fn an_admitted_cursor_has_every_later_version(
-    after: u64, floor: u64, after_time: i64, floor_time: i64, dropped: bool, at_time: i64,
+    line: Seq<TransactionKey>, after: u64, floor: u64, floor_time: i64, at: int,
 )
     requires
-        !is_expired(after, floor, after_time, floor_time, dropped),
-        after_time <= at_time,
-        !dropped ==> floor_time <= at_time,
-    ensures floor <= after, floor_time <= at_time,
-{}
+        rises(line),
+        !is_expired(after, floor, time_at(line, after), floor_time, has_older(line, floor_time)),
+        0 <= at < line.len(),
+        after < line[at].tx_id.0,
+    ensures floor <= after, floor_time <= line[at].system_time.0,
+{
+    a_later_batch_is_no_older(line, after, at);
+}
 
 /// The step a cursor inside a restore takes is a refusal, never a page.
 pub fn an_undone_cursor_reads_no_page(after: u64, through: u64, cap: u64, marker: u64)

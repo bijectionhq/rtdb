@@ -168,7 +168,8 @@
     "proof::ends::SettledEnd::segment": "rust/crates/log/src/ends.rs",
     "proof::ends::SettledEnd::end": "rust/crates/log/src/ends.rs",
     "proof::cursor::Serving::segment": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-    "proof::cursor::Serving::settled": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs"
+    "proof::cursor::Serving::settled": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+    "proof::laws::a_group_continues_the_line": "verification/verus/segment_boundary/laws.rs"
   },
   "controls": {
     "frame_position_unchecked": {
@@ -2379,6 +2380,23 @@
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
           "function": "serving",
           "category": "constructed value may fail to meet its declared type invariant"
+        }
+      ]
+    },
+    "a_group_may_fall_in_time": {
+      "defect": "The accepted group no longer promises that times do not fall, so the line of a log says nothing of its times.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "find": "                    p.tx_id.0 < orders[i].pair().1.tx_id.0 &&\n                    p.system_time.0 <= orders[i].pair().1.system_time.0\n",
+          "replace": "                    p.tx_id.0 < orders[i].pair().1.tx_id.0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/segment_boundary/laws.rs",
+          "function": "a_group_continues_the_line",
+          "category": "assertion failed"
         }
       ]
     }

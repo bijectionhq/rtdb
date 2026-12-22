@@ -22,6 +22,8 @@ construction (`slots_length`), and its positions are versions, never the physica
 * `a_page_gives_each_stored_version`: a page gathered row by row is the stored versions of all its rows that lie in the
   page, each once.
 * `an_expired_cursor_is_the_models`: the rule by which every feed refuses a cursor is that of `admitWindow`.
+* `a_time_floor_is_crossed_once`: along the batches of a log, times do not fall, so the cursors older than the time floor
+  are those below the first version that reaches it.
 * `an_undone_version_is_on_no_page`: the ends that `restore_step` leaves keep every undone version out.
 
 `owed`, `within`, `clear` and `expired` are the rules of `rtdb_typed::changes::delivery`, linked by the area `feed_delivery`.
@@ -93,9 +95,62 @@ a version of the line is older than the time floor. -/
 def expired (after floor : Nat) (afterTime floorTime : Int) (dropped : Bool) : Prop :=
   after < floor ∨ (afterTime < floorTime ∧ dropped = true)
 
+/-- The batches of a log, oldest first, each a version and its time. No batch is older than the one before it. A batch
+joins the log only so (`TransactionKey::advances`; Verus `segment_boundary`, `a_group_continues_the_line`). -/
+def Rises : Int → List (Nat × Int) → Prop
+  | _, [] => True
+  | low, batch :: later => low ≤ batch.2 ∧ Rises batch.2 later
+
+/-- The time of a version: that of the last batch at or below it, and `low` before the first. -/
+def timeAt : List (Nat × Int) → Int → Nat → Int
+  | [], low, _ => low
+  | batch :: later, low, v => if batch.1 ≤ v then timeAt later batch.2 v else low
+
+theorem time_at_ge : ∀ (line : List (Nat × Int)) (low : Int) (v : Nat), Rises low line → low ≤ timeAt line low v
+  | [], low, _, _ => Int.le_refl low
+  | batch :: later, low, v, rises => by
+    unfold timeAt
+    split
+    · exact Int.le_trans rises.1 (time_at_ge later batch.2 v rises.2)
+    · exact Int.le_refl low
+
+/-- Times do not fall along the version line. -/
+theorem times_do_not_fall : ∀ (line : List (Nat × Int)) (low : Int) {a b : Nat}, Rises low line → a ≤ b →
+    timeAt line low a ≤ timeAt line low b
+  | [], low, _, _, _, _ => Int.le_refl low
+  | batch :: later, low, a, b, rises, le => by
+    by_cases reached : batch.1 ≤ a
+    · have further : batch.1 ≤ b := Nat.le_trans reached le
+      simp only [timeAt, if_pos reached, if_pos further]
+      exact times_do_not_fall later batch.2 rises.2 le
+    · have start : timeAt (batch :: later) low a = low := by simp only [timeAt, if_neg reached]
+      rw [start]
+      exact time_at_ge (batch :: later) low b rises
+
+/-- `first` is the first version that reaches the time floor and that no restore undid (`stands`). A cursor at an undone
+version has its own answer. The floor is never above the head's time, so such a version exists. -/
+theorem a_time_floor_is_crossed_once {line : List (Nat × Int)} {low floorTime : Int} {first after : Nat}
+    {stands : Nat → Prop} (rises : Rises low line) (reaches : floorTime ≤ timeAt line low first)
+    (least : ∀ v, stands v → v < first → timeAt line low v < floorTime) (stood : stands after) :
+    timeAt line low after < floorTime ↔ after < first := by
+  constructor
+  · intro old
+    by_cases below : after < first
+    · exact below
+    · have := times_do_not_fall line low rises (Nat.le_of_not_lt below)
+      omega
+  · exact least after stood
+
+/-- Control: in a log whose times fall, a cursor above the floor's version is older than the floor. -/
+theorem a_falling_time_crosses_twice :
+    ¬ Rises 0 [(1, 5), (2, 3)] ∧ timeAt [(1, 5), (2, 3)] 0 1 = 5 ∧ timeAt [(1, 5), (2, 3)] 0 2 = 3 := by
+  refine ⟨?_, by decide, by decide⟩
+  intro rises
+  exact absurd rises.2.1 (by decide)
+
 /-- Every feed refuses the cursors that `admitWindow` refuses as expired, and no others.
 `first` is the first version at or above the time floor. It is the history floor when an older version exists. A database
-younger than its window has none, and then its history floor is 0. -/
+younger than its window has none, and then its history floor is 0. `a_time_floor_is_crossed_once` gives `crossing`. -/
 theorem an_expired_cursor_is_the_models {after floor first entryCount through seen : Nat} {afterTime floorTime : Int}
     {dropped : Bool} (crossing : dropped = true → (afterTime < floorTime ↔ after < first)) :
     expired after floor afterTime floorTime dropped ↔
@@ -349,5 +404,6 @@ theorem physical_positions_miss_a_change :
 #print axioms a_page_gives_each_stored_version
 #print axioms an_undone_version_is_on_no_page
 #print axioms an_expired_cursor_is_the_models
+#print axioms a_time_floor_is_crossed_once
 
 end RTDB.Read.FeedPage

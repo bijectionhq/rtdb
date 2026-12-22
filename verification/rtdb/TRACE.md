@@ -2543,7 +2543,11 @@ Every feed asks one function, `cursor_expired`, and its rule is `rtdb_typed::cha
 `FeedPage.an_expired_cursor_is_the_models` says that these are the cursors that `admitWindow` refuses as expired. The shell `sealed-changes` holds both paths to it.
 Position 0 has no exemption. A fork and an imported database inherit the time floor and the pruned files of their source and record no position floor, so only the time floor refuses there.
 The time floor of a database younger than its window lies above the time of position 0, although no version is older. Its feed from position 0 is whole and is served (`floor_drops_a_version`).
-Premises by reading: the batch times that a fork or an import inherits reach below the floor, because a merge never drops a batch row, and times do not fall along the line.
+Times do not fall along the version line. A batch joins the log only by `TransactionKey::advances`, and Verus `segment_boundary` proves it of every group that the live index applies (`a_group_continues_the_line`).
+Verus `feed_delivery` takes the time of a cursor from that line (`a_later_batch_is_no_older`), and `FeedPage.a_time_floor_is_crossed_once` gives the model's floor from it.
+Read off the code: the batch table holds the key of every applied batch, and `recorded_time` answers the last one at or below a version. A fork, an import and a new root continue the line of their source.
+The archive of another owner has a line of its own, and its feed compares that owner's time of the cursor with the later of the two floors.
+Premise by reading: the batch times that a fork or an import inherits reach below the floor, because a merge never drops a batch row.
 Once a root moved the time floor, the head annex names the first version as the position floor (`RetentionSnapshot::project`). The live feed then refuses position 0, also when nothing was pruned. That is safe, and stricter than the model needs.
 
 A feed that cannot go on says where to start again:
