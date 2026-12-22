@@ -216,27 +216,30 @@ theorem Released.reacquire (receipt : Released pub read name prior head)
     exact (apply_sound take).1.2.1 p pos (Nat.le_trans hi (Nat.le_of_eq floor.symm))
 
 /-- The complete reader census on the winner's own image: the old reader at
-the predecessor, a writer hold from `mid` and a fresh session at the cut. -/
+the predecessor, a writer hold from `mid` and a fresh session at the cut. `old`
+retained the checkpoint and `writer` succeeded it. A receipt fixes neither. -/
 def Released.shape (receipt : Released pub read name prior head) (fresh : Core.Incarnation)
-    (mid : Nat) (early : prior ≤ mid) (late : mid < cut) : ReaderCensus.Shape :=
-  ⟨name src.db cut read.fetched.bytes.catalog, fresh, prior, mid, cut, head, early, late,
-    receipt.applied⟩
+    (mid : Nat) (early : prior ≤ mid) (late : mid < cut) (old writer : Reclaim.Epoch)
+    (succeeds : old < writer) : ReaderCensus.Shape :=
+  ⟨name src.db cut read.fetched.bytes.catalog, fresh, prior, mid, cut, head, old, writer, early,
+    late, receipt.applied, succeeds⟩
 
 /-- Handover on the published winner. The census starts from exactly the
-handoff this receipt carries, after the epoch-two install of `windows`. Its
+handoff this receipt carries, at the epochs of the two writers. Its
 bounds move from the predecessor through `mid` to the cut, the hold-first order
 moves nothing, and the successor census keeps only the recovery basis and the
 fresh reader at floor `cut`. Past the cut only a further rotation lifts the veto. -/
 theorem Released.census (receipt : Released pub read name prior head) (fresh : Core.Incarnation)
-    (mid : Nat) (early : prior ≤ mid) (late : mid < cut) :
-    let c := receipt.shape fresh mid early late
+    (mid : Nat) (early : prior ≤ mid) (late : mid < cut)
+    (old writer : Reclaim.Epoch) (succeeds : old < writer) :
+    let c := receipt.shape fresh mid early late old writer succeeds
     let image := name src.db cut read.fetched.bytes.catalog
-    ReaderCensus.heldGraph c = ReaderDuty.seat (pinned image prior cut head) 2 ∧
-    Reclaim.apply (pinned image prior cut head) none (.install 2) =
+    ReaderCensus.heldGraph c = ReaderDuty.seat (pinned image prior cut head) writer ∧
+    Reclaim.apply (ReaderDuty.seat (pinned image prior cut head) old) none (.install writer) =
       .ok (ReaderCensus.heldGraph c) ∧
-    Reclaim.apply (ReaderCensus.heldGraph c) (some 1) (.retain (.hold 3) 3 (replayTarget mid)) =
+    Reclaim.apply (ReaderCensus.heldGraph c) (some old) (.retain (.hold 3) 3 (replayTarget mid)) =
       .error .notInstalled ∧
-    Reclaim.apply (ReaderCensus.heldGraph c) (some 2) (.retain (.hold 3) 3 (replayTarget mid)) =
+    Reclaim.apply (ReaderCensus.heldGraph c) (some writer) (.retain (.hold 3) 3 (replayTarget mid)) =
       .ok (ReaderCensus.withHold c) ∧
     Reclaim.apply (ReaderCensus.withHold c) none (.retain (.session fresh) 4 (replayTarget cut)) =
       .ok (ReaderCensus.census c) ∧

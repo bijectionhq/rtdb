@@ -3,7 +3,9 @@ import RTDB.System.Multi.LawfulReclamation
 
 /-!
 Multi-reader census on any replacement handoff `Replacement.pinned image prior cut head`
-after the successor writer installs epoch two (`ReaderDuty.succession`).
+after the successor writer installs its epoch (`ReaderDuty.succession`).
+The two epochs are the writers' own: `old` published and retained the checkpoint and
+`writer` succeeded it. The census keeps no numbering of its own.
 `ReaderRelease.Released.census` instantiates it on a published winner's own image,
 so the customer chain supplies the image, predecessor, cut and head.
 No position is fixed here.
@@ -34,7 +36,8 @@ set_option maxHeartbeats 8000000
 
 /-- One census on a published checkpoint: the image whose recovery root is
 installed at `cut`, the successor session, the old reader's predecessor, the
-delayed hold's predecessor and the applied head. -/
+delayed hold's predecessor, the applied head and the epochs of the writer that
+retained the checkpoint and of its successor, under which the readers leave. -/
 structure Shape where
   image : Core.ObjectName
   fresh : Core.Incarnation
@@ -42,9 +45,12 @@ structure Shape where
   mid : Nat
   cut : Nat
   head : Nat
+  old : Epoch
+  writer : Epoch
   early : prior ≤ mid
   advance : mid < cut
   applied : cut ≤ head
+  succeeds : old < writer
 
 theorem Shape.below (c : Shape) : c.prior < c.cut := Nat.lt_of_le_of_lt c.early c.advance
 
@@ -61,10 +67,10 @@ def newReader : Reclaim.Root := ⟨.session c.fresh, replayTarget c.cut⟩
 
 def basis : Reclaim.Root := recoveryRoot c.image c.cut
 
-/-- The handoff after the replacement writer installs epoch two. -/
-def heldGraph : Reclaim.State := ReaderDuty.seat (pinned c.image c.prior c.cut c.head) 2
+/-- The handoff after the replacement writer installs its epoch. -/
+def heldGraph : Reclaim.State := ReaderDuty.seat (pinned c.image c.prior c.cut c.head) c.writer
 
-def releasedGraph : Reclaim.State := ReaderDuty.seat (drained c.image c.prior c.cut c.head) 2
+def releasedGraph : Reclaim.State := ReaderDuty.seat (drained c.image c.prior c.cut c.head) c.writer
 
 def withHold : Reclaim.State :=
   let s := heldGraph c
@@ -90,8 +96,8 @@ def vacated : Reclaim.State :=
 /-- Completion projected onto the graph: the inclusive floor is the cut. -/
 def successor : Reclaim.State := { vacated c with floor := c.cut }
 
-theorem path : ReaderDuty.Succession c.image c.prior c.cut c.head :=
-  ReaderDuty.succession c.image c.prior c.cut c.head c.below c.applied
+theorem path : ReaderDuty.Succession c.image c.prior c.cut c.head c.old c.writer :=
+  ReaderDuty.succession c.image c.prior c.cut c.head c.below c.applied c.succeeds
 
 theorem held_inv : (heldGraph c).inv := (apply_sound (path c).transfer).1
 
@@ -116,15 +122,17 @@ theorem suffix_covered {s : Reclaim.State} (live : s.live 0 (basis c)) :
     exact .seed (.inr (.inr ⟨0, basis c, live, .inr (.inr ⟨c.cut + 1, p, rfl, rfl, lo, hi⟩)⟩))
 
 /-- Reader epochs: the hold is a writer right, granted only under the installed
-epoch two. The predecessor epoch is refused. A session reader needs no epoch. -/
+epoch. The predecessor epoch is refused. A session reader needs no epoch. -/
 theorem stale_grant :
-    Reclaim.apply (heldGraph c) (some 1) (.retain (hold c).owner 3 (hold c).target) =
+    Reclaim.apply (heldGraph c) (some c.old) (.retain (hold c).owner 3 (hold c).target) =
       .error .notInstalled := by
-  simp [Reclaim.apply, Op.fenced, Op.writerOnly, heldGraph, ReaderDuty.seat, pinned,
-    Replacement.reading, Replacement.staged, Replacement.atHead, hold]
+  have refused : (Op.retain (hold c).owner 3 (hold c).target).fenced (heldGraph c)
+      (some c.old) = true := by
+    simp [Op.fenced, Op.writerOnly, hold, heldGraph, ReaderDuty.seat, Nat.ne_of_lt c.succeeds]
+  simp [Reclaim.apply, refused]
 
 theorem enter_hold :
-    Reclaim.apply (heldGraph c) (some 2) (.retain (hold c).owner 3 (hold c).target) =
+    Reclaim.apply (heldGraph c) (some c.writer) (.retain (hold c).owner 3 (hold c).target) =
       .ok (withHold c) := by
   have covered : Subset ((heldGraph c).expand (hold c).target) (heldGraph c).reach := by
     intro x expanded
@@ -141,8 +149,8 @@ theorem enter_hold :
     have eq : c.mid + 1 = p := Option.some.inj same
     subst eq
     exact Nat.lt_succ_of_le c.early
-  exact held_targets_admit (heldGraph c) (hold c).owner 3 (hold c).target (some 2) (held_inv c)
-    rfl rfl rfl valid rfl (by intro bad; cases bad) covered
+  exact held_targets_admit (heldGraph c) (hold c).owner 3 (hold c).target (some c.writer)
+    (held_inv c) rfl rfl rfl valid (by simp [Op.fenced, heldGraph, ReaderDuty.seat]) (by intro bad; cases bad) covered
 
 /-- A reader session needs no writer epoch. -/
 theorem enter_new :
@@ -304,7 +312,7 @@ theorem successor_inv : (successor c).inv := by
   exact ⟨legal.1, fun p pos hi => safe p pos hi, legal.2.2⟩
 
 /-- The successor census handed to 16, 17 and 19: exactly the recovery root and
-the new reader survive, at floor and bound equal to the cut, under epoch two. -/
+the new reader survive, at floor and bound equal to the cut, under the successor writer's epoch. -/
 theorem successor_live_iff (j : RootId) (r : Reclaim.Root) :
     (successor c).live j r ↔ (j = 0 ∧ r = basis c) ∨ (j = 4 ∧ r = newReader c) := by
   constructor
@@ -330,7 +338,7 @@ theorem successor_live_iff (j : RootId) (r : Reclaim.Root) :
 
 theorem successor_shape :
     (successor c).database = c.image.incarnation ∧ (successor c).head = c.head ∧
-    (successor c).floor = c.cut ∧ (successor c).epoch = some 2 ∧
+    (successor c).floor = c.cut ∧ (successor c).epoch = some c.writer ∧
     trimBound (successor c) = c.cut :=
   ⟨rfl, rfl, rfl, rfl, vacated_bound c⟩
 

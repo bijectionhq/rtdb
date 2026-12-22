@@ -42,7 +42,7 @@ def releasedGraph (db : Core.Incarnation) :=
 Correspondence of the external incarnation with the catalog database,
 file custody and physical member steps remain separate obligations. -/
 structure Permission (run : ProducedSuffix.Run R) (db : Core.Incarnation) : Prop where
-  reader : ReaderDuty.Succession ⟨db, 11⟩ 0 11 15
+  reader : ReaderDuty.Succession ⟨db, 11⟩ 0 11 15 1 2
   blocked : ¬ Eligible run.input (heldGraph db) 6
   exactFloor : ∀ n, Eligible run.input (releasedGraph db) n ↔ n ≤ 11
   tail : ∀ p : Nat, 11 < p → p ≤ 15 → (installed ⟨db, 11⟩ 0 11 15).reach (.pos p)
@@ -67,6 +67,7 @@ theorem eligible_iff (x : PublishedSuccessor.Input R) (h : PublishedSuccessor.De
 
 theorem permit (run : ProducedSuffix.Run R) (db : Core.Incarnation) : Permission run db := by
   have path := ReaderDuty.succession ⟨db, 11⟩ 0 11 15 (by decide) (by decide)
+    (old := 1) (next := 2) (by decide)
   refine ⟨path, ?_, ?_, ?_⟩
   · intro allowed
     have cap : 6 ≤ trimBound (heldGraph db) := allowed.2.2.2.2.2

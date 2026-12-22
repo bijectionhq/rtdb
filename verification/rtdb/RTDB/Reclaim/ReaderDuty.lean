@@ -38,6 +38,71 @@ theorem install {s : State} {old next : Epoch} (valid : s.inv)
   · intro candidates
     simp [apply, Op.fenced, Op.writerOnly, seat, Nat.ne_of_lt later]
 
+/-- The installed epoch fences a retain and changes nothing else in it. What
+was accepted under one epoch is accepted at any other installed epoch, from a
+caller that epoch admits. -/
+theorem retain_seat {s t : State} {caller presented : Option Epoch} {owner : Owner}
+    {id : RootId} {target : Target} (epoch : Epoch)
+    (done : apply s caller (.retain owner id target) = .ok t)
+    (admitted : (Op.retain owner id target).fenced (seat s epoch) presented = false) :
+    apply (seat s epoch) presented (.retain owner id target) = .ok (seat t epoch) := by
+  obtain ⟨legal, keeps, drafted⟩ := apply_sound done
+  have active : s.ended owner = none := by
+    cases ended : s.ended owner with
+    | none => rfl
+    | some why => simp [draft, ended] at drafted
+  have fresh : s.roots id = none := by
+    apply Classical.byContradiction
+    intro bad
+    simp [draft, active, bad] at drafted
+  have free : s.released id = none := by
+    apply Classical.byContradiction
+    intro bad
+    simp [draft, active, fresh, bad] at drafted
+  have valid : target.valid s := by
+    apply Classical.byContradiction
+    intro bad
+    simp [draft, active, fresh, free, bad] at drafted
+  have activeNow : (seat s epoch).ended owner = none := active
+  have freshNow : (seat s epoch).roots id = none := fresh
+  have freeNow : (seat s epoch).released id = none := free
+  have validNow : target.valid (seat s epoch) := valid
+  refine apply_of_draft admitted ?_ legal keeps
+  cases recovers : recoveryOwner owner with
+  | false =>
+    simp [draft, active, fresh, free, valid, recovers] at drafted
+    subst drafted
+    simp [draft, activeNow, freshNow, freeNow, validNow, recovers] <;> rfl
+  | true =>
+    have complete : completeRecovery s target := by
+      apply Classical.byContradiction
+      intro bad
+      simp [draft, active, fresh, free, valid, recovers, bad] at drafted
+    have completeNow : completeRecovery (seat s epoch) target := complete
+    simp [draft, active, fresh, free, valid, recovers, complete] at drafted
+    subst drafted
+    simp [draft, activeNow, freshNow, freeNow, validNow, recovers, completeNow] <;> rfl
+
+/-- One writer succession on the graph. Production's root register installs a
+later writer's epoch in the same conditional write as that writer's first edit
+(`RootRegister::permits`, then `advance`). Here that write is `install`
+followed by the retain. The successor's own retain is admitted, and the
+predecessor's identical request is refused from then on. -/
+theorem takeover {s t : State} {old next : Epoch} {owner : Owner} {id : RootId}
+    {target : Target} (valid : s.inv) (current : s.epoch = some old) (later : old < next)
+    (writer : (Op.retain owner id target).writerOnly = true)
+    (done : apply s (some old) (.retain owner id target) = .ok t) :
+    apply s (some next) (.retain owner id target) = .error .notInstalled ∧
+    apply s none (.install next) = .ok (seat s next) ∧
+    apply (seat s next) (some next) (.retain owner id target) = .ok (seat t next) ∧
+    apply (seat s next) (some old) (.retain owner id target) = .error .notInstalled := by
+  have early : (Op.retain owner id target).fenced s (some next) = true := by
+    simp [Op.fenced, writer, current, (Nat.ne_of_lt later).symm]
+  have late : (Op.retain owner id target).fenced (seat s next) (some old) = true := by
+    simp [Op.fenced, writer, seat, Nat.ne_of_lt later]
+  exact ⟨by simp [apply, early], (install valid current later).1,
+    retain_seat next done (by simp [Op.fenced, seat]), by simp [apply, late]⟩
+
 theorem release_state {s t : State} {id : RootId} {owner : Incarnation} {prior : Nat}
     (held : Due s id owner prior)
     (released : apply s none (.release id .released) = .ok t) :
@@ -97,42 +162,56 @@ theorem residual {s t : State} {id : RootId} {owner : Incarnation} {prior cut : 
   change (∀ p, 0 < p → p ≤ cut → ¬ Reach s.edges after.seeds (.pos p)) ↔ _
   rw [seeds]
 
-structure Succession (image : RTDB.Core.ObjectName) (prior cut head : Nat) : Prop where
+/-- The predecessor `old` publishes and retains the checkpoint, then `next`
+installs. Both epochs are the writers' own. The graph has no counter besides. -/
+structure Succession (image : RTDB.Core.ObjectName) (prior cut head : Nat) (old next : Epoch) :
+    Prop where
   handoff : Handoff image prior cut head
-  transfer : apply (pinned image prior cut head) none (.install 2) =
-    .ok (seat (pinned image prior cut head) 2)
-  stale : ∀ names, apply (seat (pinned image prior cut head) 2) (some 1) (.grant names) =
+  enter : apply (seat (staged image prior cut head) old) none
+    (.retain (.session image.incarnation) 1 (replayTarget prior)) =
+    .ok (seat (reading image prior cut head) old)
+  retain : apply (seat (reading image prior cut head) old) (some old)
+    (.retain (.recovery cut) 0 (recoveryRoot image cut).target) =
+    .ok (seat (pinned image prior cut head) old)
+  transfer : apply (seat (pinned image prior cut head) old) none (.install next) =
+    .ok (seat (pinned image prior cut head) next)
+  stale : ∀ names, apply (seat (pinned image prior cut head) next) (some old) (.grant names) =
     .error .notInstalled
-  held : Due (seat (pinned image prior cut head) 2) 1 image.incarnation prior
-  valid : (replayTarget prior).valid (seat (pinned image prior cut head) 2)
-  heldBound : trimBound (seat (pinned image prior cut head) 2) = prior
-  release : apply (seat (pinned image prior cut head) 2) none (.release 1 .released) =
-    .ok (seat (drained image prior cut head) 2)
-  releasedBound : trimBound (seat (drained image prior cut head) 2) = cut
+  held : Due (seat (pinned image prior cut head) next) 1 image.incarnation prior
+  valid : (replayTarget prior).valid (seat (pinned image prior cut head) next)
+  heldBound : trimBound (seat (pinned image prior cut head) next) = prior
+  release : apply (seat (pinned image prior cut head) next) none (.release 1 .released) =
+    .ok (seat (drained image prior cut head) next)
+  releasedBound : trimBound (seat (drained image prior cut head) next) = cut
 
 theorem succession (image : RTDB.Core.ObjectName) (prior cut head : Nat)
-    (advance : prior < cut) (applied : cut ≤ head) : Succession image prior cut head := by
+    (advance : prior < cut) (applied : cut ≤ head) {old next : Epoch} (later : old < next) :
+    Succession image prior cut head old next := by
   have path := handoff image prior cut head advance applied
-  obtain ⟨transfer, stale, _, bound⟩ :=
-    install (old := 1) (next := 2) (apply_sound path.retain).1 rfl (by decide)
+  have retained := retain_seat (presented := some old) old path.retain (by simp [Op.fenced, seat])
+  have frame : ∀ s : State, trimBound (seat s next) = trimBound s := fun _ => rfl
+  obtain ⟨transfer, stale, _, _⟩ :=
+    install (s := seat (pinned image prior cut head) old) (old := old) (next := next)
+      (apply_sound retained).1 rfl later
   have leave := apply_sound path.release
-  refine ⟨path, transfer, stale, ⟨rfl, rfl, rfl⟩, ?_, bound.trans path.heldBound,
-    apply_of_draft (s := seat (pinned image prior cut head) 2)
-      (after := seat (drained image prior cut head) 2) (epoch := none)
+  refine ⟨path, retain_seat old path.enter rfl, retained, transfer, stale, ⟨rfl, rfl, rfl⟩, ?_,
+    (frame _).trans path.heldBound,
+    apply_of_draft (s := seat (pinned image prior cut head) next)
+      (after := seat (drained image prior cut head) next) (epoch := none)
       (op := .release 1 .released) rfl ?_ leave.1 leave.2.1, path.releasedBound⟩
   · refine ⟨?_, by simp [replayTarget], by simp [replayTarget]⟩
     intro p hp
     cases Option.some.inj hp
     exact Nat.lt_succ_self prior
-  · change draft (seat (pinned image prior cut head) 2) (.release 1 .released) = _
+  · change draft (seat (pinned image prior cut head) next) (.release 1 .released) = _
     simp [draft, seat, drained, dropReader, pinned, reading, staged, atHead, put]
 
 /-- One fixed image, graph, head, epoch and root table.
 Only cancellation changes the answer at the proposed cut. -/
-theorem separation {image : RTDB.Core.ObjectName} {prior cut head : Nat}
-    (path : Succession image prior cut head) (advance : prior < cut) (applied : cut ≤ head) :
-    let a := seat (pinned image prior cut head) 2
-    let b := seat (drained image prior cut head) 2
+theorem separation {image : RTDB.Core.ObjectName} {prior cut head : Nat} {old next : Epoch}
+    (path : Succession image prior cut head old next) (advance : prior < cut) (applied : cut ≤ head) :
+    let a := seat (pinned image prior cut head) next
+    let b := seat (drained image prior cut head) next
     a.graph = b.graph ∧ a.roots = b.roots ∧ a.head = b.head ∧ a.epoch = b.epoch ∧
     ¬ TrimSafe a cut ∧ TrimSafe b cut ∧ b.live 0 (recoveryRoot image cut) := by
   intro a b

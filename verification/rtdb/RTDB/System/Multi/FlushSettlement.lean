@@ -343,6 +343,7 @@ theorem reader (image : RTDB.Core.ObjectName) (cover : RootPublication.Reservati
   have tip : w.rs.lsn = 15 := appliedEnd.trans cover.next
   have reached : 11 ≤ w.rs.lsn := by omega
   have path := Reclaim.ReaderDuty.succession image 6 11 w.rs.lsn (by decide) reached
+    (old := 1) (next := 2) (by decide)
   obtain ⟨_, _, _, _, blockedTrim, safe, _⟩ :=
     Reclaim.ReaderDuty.separation path (by decide) reached
   exact ⟨(reserve w 7 serving tip).held, path.held, path.release, blockedTrim, safe⟩

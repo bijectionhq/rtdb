@@ -161,7 +161,8 @@ theorem continuity (db : Core.Incarnation) :
 theorem release (db : Core.Incarnation) :
     Reclaim.apply (census db) none (.release 1 .released) = .ok (releasedGraph db) := by
   rw [observed]
-  exact (ReaderDuty.succession ⟨db, 11⟩ 0 11 15 (by decide) (by decide)).release
+  exact (ReaderDuty.succession ⟨db, 11⟩ 0 11 15 (by decide) (by decide)
+    (old := 1) (next := 2) (by decide)).release
 
 theorem versioned (db : Core.Incarnation) :
     Compose.Ledger.Next (some ⟨6, census db⟩) (.update 6 none (.release 1 .released))

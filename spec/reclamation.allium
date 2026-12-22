@@ -102,6 +102,8 @@
 -- The two-publication release requires the complete pre-operation reader census for the same database and head.
 -- On any published winner with predecessor p, hold position m and cut c, p <= m < c <= head, an old session at p, a hold from m granted under the installed successor epoch and a new session from c are live together beside the recovery root.
 -- The predecessor writer epoch cannot grant that hold, while a session reader needs no epoch.
+-- The census epoch is the epoch of the writer seat itself. The predecessor retains the checkpoint under its own epoch and the successor installs the next one.
+-- ReaderDuty.takeover states the register rule on the graph: a later writer's first edit installs its epoch and is admitted, and the predecessor's same request is refused from then on.
 -- The census allows exactly p, releasing the hold first still allows exactly p, and releasing the old session alone allows exactly m.
 -- Releasing both old readers in either order leaves exactly the recovery root and the new session, with bound and completed floor c.
 -- A hold that lapses after the old session left, instead of being released, allows exactly c too and leaves the same live census; its witnessed lapse is the caller's premise.
