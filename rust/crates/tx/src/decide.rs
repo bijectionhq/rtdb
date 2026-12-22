@@ -198,18 +198,27 @@ pub fn dispatch_request(
         Request::Write(write) => write.adapter_submit().map(|(_, submit)| submit),
         _ => None,
     };
-    let resolved = state::prepare(head, memory, reads, submit, |view| {
-        match dispatch(view, request, context)? {
-            DispatchOutcome::Transaction(decision) => Ok(decision),
-            DispatchOutcome::Publication(_) => Err(order_error("Transaction dispatch produced a publication")),
-        }
-    })?;
+    let resolved = state::prepare(head, memory, reads, submit, RequestDecision { request, context })?;
     Ok(match resolved {
         Resolved::Answered(receipt) => Dispatched::Answered(receipt),
         Resolved::NotYet { retry_after } => Dispatched::NotYet { retry_after },
         Resolved::NeedReads(keys) => Dispatched::NeedReads(keys),
         Resolved::Decided(prepared) => Dispatched::Decided(prepared),
     })
+}
+
+struct RequestDecision<'a> {
+    request: &'a Request,
+    context: DecisionContext<'a>,
+}
+
+impl state::Decide for RequestDecision<'_> {
+    fn decide<'v>(self, view: &View<'v>) -> Result<TxDecision<'v>> {
+        match dispatch(view, self.request, self.context)? {
+            DispatchOutcome::Transaction(decision) => Ok(decision),
+            DispatchOutcome::Publication(_) => Err(order_error("Transaction dispatch produced a publication")),
+        }
+    }
 }
 
 /// The result of dispatching any [`Request`] through [`dispatch`].

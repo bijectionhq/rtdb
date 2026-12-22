@@ -2260,11 +2260,26 @@ pub(super) fn resolve(
     head: &HeadState, memory: &Arc<MemoryBudget>, adapter_receipt_retention: std::time::Duration, set: &ReadSet,
     input: Input<'_>,
 ) -> Result<Resolved> {
-    prepare(head, memory, set, input.request.adapter_submit().map(|(_, submit)| submit), |view| {
-        let mut decision = super::decide::decide_request(view, input, adapter_receipt_retention)?;
-        record_admission(&mut decision, input.request)?;
+    prepare(head, memory, set, input.request.adapter_submit().map(|(_, submit)| submit), WriteDecision { input, adapter_receipt_retention })
+}
+
+/// What [`prepare`] runs at the view it builds. The method holds for every `'v`, so the lookup that a decision appends
+/// with is one of that view.
+pub(crate) trait Decide {
+    fn decide<'v>(self, view: &View<'v>) -> Result<super::decide::Decision<'v>>;
+}
+
+struct WriteDecision<'a> {
+    input: Input<'a>,
+    adapter_receipt_retention: std::time::Duration,
+}
+
+impl Decide for WriteDecision<'_> {
+    fn decide<'v>(self, view: &View<'v>) -> Result<super::decide::Decision<'v>> {
+        let mut decision = super::decide::decide_request(view, self.input, self.adapter_receipt_retention)?;
+        record_admission(&mut decision, self.input.request)?;
         Ok(decision)
-    })
+    }
 }
 
 /// Commits the request's admission evidence with each application event a decision appends, and releases it with that
@@ -2283,11 +2298,11 @@ pub(crate) fn record_admission(decision: &mut super::decide::Decision<'_>, reque
 pub(crate) fn prepare(
     head: &HeadState, memory: &Arc<MemoryBudget>, set: &ReadSet,
     submit: Option<&rtdb_typed::submit::Submit>,
-    decide: impl for<'a, 'v> FnOnce(&'a View<'v>) -> Result<super::decide::Decision<'v>>,
+    decide: impl Decide,
 ) -> Result<Resolved> {
     let reads = Reads::new(set, head);
     let view = View { head, cut: head_cut(head), reads: &reads };
-    let result = decide(&view);
+    let result = decide.decide(&view);
     let misses = reads.misses();
     if !misses.is_empty() || matches!(&result, Err(error) if db_writer::needs_reads(error)) {
         return Ok(Resolved::NeedReads(misses));

@@ -55,7 +55,7 @@
       "paths": ["rust/crates/query-operators/src/vectorized_filter.rs"],
       "require": {
         "serial selection transfers the words and grows only the shortfall": "let\\s*TruthBits\\s*\\{\\s*values:\\s*mut\\s*words,\\s*valid,\\s*len,\\s*_reservation:\\s*mut\\s*reservation\\s*\\}\\s*=\\s*truth;\\s*drop\\(valid\\);\\s*let\\s*lease\\s*=\\s*Arc::get_mut\\(&mut\\s*reservation\\)\\.expect\\(\"Truth\\s*words\\s*own\\s*their\\s*reservation\"\\);\\s*let\\s*bound\\s*=\\s*PredicateSelection::bitmap_bound\\(len\\);\\s*if\\s*bound\\s*>\\s*lease\\.bytes\\(\\)\\s*&&\\s*let\\s*Err\\(error\\)\\s*=\\s*lease\\.grow_to\\(bound\\)\\s*\\{\\s*if\\s*error\\.is\\(&rtdb_value::error::Kind::Busy\\(rtdb_value::error::BusyKind::ResourceExhausted\\)\\)\\s*\\{\\s*return\\s*Ok\\(None\\);\\s*\\}\\s*return\\s*Err\\(error\\);\\s*\\}\\s*mask_trailing_bits\\(&mut\\s*words,\\s*len\\);\\s*let\\s*bits\\s*=\\s*BooleanBuffer::new\\(Buffer::from_vec\\(words\\),\\s*0,\\s*len\\);\\s*PredicateSelection::settled\\(bits,\\s*reservation\\)\\.map\\(Some\\)",
-        "signed comparison clears invalid payloads before publication": "fn eval_i64_scalar[\\s\\S]*?BinaryOp::Gt => scan_chunks!\\(\\|v: i64\\| v > lit\\)[\\s\\S]*?apply_single_nulls\\(&mut bits, nulls\\)"
+        "signed comparison clears invalid payloads before publication": "fn eval_i64_scalar(?:(?!\\n\\}\\n)[\\s\\S])*?scan_chunks!\\(\\|v: i64\\| admits\\.admits\\(v\\.cmp\\(&lit\\)\\)\\);\\s+apply_single_nulls\\(&mut bits, nulls\\);\\s+Ok\\(Some\\(bits\\)\\)"
       }
     },
     {

@@ -381,8 +381,10 @@ pub fn manifest_digest<'a>(parts: impl IntoIterator<Item = (&'a PartKey, &'a Dig
 }
 
 /// What a Publish retry can prove after the acknowledged staging release. The manifest is taken over salted commitments
-/// ([`rtdb_fold_persisted::history::StagingPartRef::commit_body`]), so the plain digest of the terminal part beside it confirms no guess once the leaves
-/// are gone.
+/// ([`rtdb_fold_persisted::history::StagingPartRef::commit_body`]), so without the manifest the
+/// intent confirms no guess of the terminal part, whose digest is plain. The manifest outlives the leaves in the release row and in
+/// the frame (`SubmitFrame.publication_manifest`). Whoever holds it with the intent can test a guess of the terminal part, until
+/// the receipt is redacted or expires and the frame is dropped (`spec/erasure.allium`, the weaker claim of a Publish).
 pub fn publish_intent(manifest: Digest, tail: Option<&Part>, within: Option<HistoryWindow>) -> Digest {
     use prost::Message as _;
 

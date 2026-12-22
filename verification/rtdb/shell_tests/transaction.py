@@ -382,7 +382,7 @@ class TransactionShellTests(ShellCase):
     def test_ordered_write_admission_mutants(self):
         for law, original, mutant in (
             ("the ordered decision takes admission only from trusted authority and actual application effects",
-             "record_admission(&mut decision, input.request)?;", "let _ = input.request;"),
+             "record_admission(&mut decision, self.input.request)?;", "let _ = self.input.request;"),
             ("the ordered decision takes admission only from trusted authority and actual application effects",
              "if tx.carries_application_events() {", "if true {"),
             ("fresh and reopened admissions select nonrefused instant edits or application rows",

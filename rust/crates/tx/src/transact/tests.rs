@@ -1661,11 +1661,15 @@ fn ordered_erase_replay(
         admitted_at: erase.system_time, census_moment: erase.system_time, request: Some(request(idempotency_key)), adapter_frame: None,
         write_admission: None, reaction_retirements: None, kept_owner: None, opened: Default::default(), appended: None,
     };
-    let resolved = super::state::prepare(&head, &memory, &ReadSet::empty(before), None, |_| {
-        let author = super::decide::author::ClearedArm::of(&Effects::default())?.author();
-        let vacant = Vacant::assumed(&record);
-        Ok(super::decide::Decision::Append { tx: record, typed: None, author, vacant })
-    })?;
+    struct Recorded(ResolvedTransact);
+    impl super::state::Decide for Recorded {
+        fn decide<'v>(self, _: &super::state::View<'v>) -> Result<super::decide::Decision<'v>> {
+            let author = super::decide::author::ClearedArm::of(&Effects::default())?.author();
+            let vacant = Vacant::assumed(&self.0);
+            Ok(super::decide::Decision::Append { tx: self.0, typed: None, author, vacant })
+        }
+    }
+    let resolved = super::state::prepare(&head, &memory, &ReadSet::empty(before), None, Recorded(record))?;
     let Resolved::Decided(append) = resolved else { panic!("erase should need no row reads") };
     let encoded = append.entry()?;
     let evidence = encoded.decode_section::<TextEraseCorrections>()?.unwrap();

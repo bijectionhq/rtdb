@@ -8,7 +8,7 @@ use super::*;
 
 /// The slot of one key had no receipt in the view `'v`. Only [`Slot::read`] makes it.
 ///
-/// [`super::super::state::prepare`] runs a decision for every `'v`, and the lifetime is invariant. So a decision can
+/// A decision ([`super::super::state::Decide`]) is written for every `'v`, and the lifetime is invariant. So it can
 /// return only a lookup of the view it was given, and none of another view or of an earlier round.
 pub(crate) struct Vacant<'v> {
     anchor: Place,
