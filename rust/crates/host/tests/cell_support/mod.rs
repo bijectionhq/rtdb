@@ -661,7 +661,7 @@ impl Cell {
         let pool = Pool::new(options.pool.as_str());
         let membership = Arc::default();
         let incidents = Arc::new(rtdb_observe::recording::IncidentRecorder::default());
-        let (opener, collection, jobs, keyrings) = self.domain(&memory, &pool, &node_id, Arc::clone(&parent_roots), incidents.clone()).await?;
+        let (opener, collection, jobs, keyrings) = self.domain(&memory, &pool, &node_id, Arc::clone(&parent_roots), incidents.clone(), &logs).await?;
         let databases = Arc::new(DomainDatabases { opener, collection, jobs, membership: Arc::clone(&membership) });
         let mut pgwire_listener = network.bind("[::1]:0".parse::<std::net::SocketAddr>().unwrap().into()).await?;
         let pgwire = pgwire_listener.local_addr().as_tcp()
@@ -873,7 +873,7 @@ impl Cell {
     async fn domain(
         &self, memory: &Arc<MemoryBudget>, pool: &Pool, node: &rtdb_store::register::NodeId,
         parent_roots: Arc<rtdb_fold_persisted::durable_roots::ParentRoots>,
-        incidents: Arc<dyn rtdb_observe::IncidentSink>,
+        incidents: Arc<dyn rtdb_observe::IncidentSink>, logs: &Arc<dyn PoolLogs>,
     ) -> Result<(DatabaseOpener, Arc<rtdb_cell::erasure_bridge::DomainCollection>, Arc<rtdb_maintenance::jobs::DomainJobs>, Arc<UnitKeyrings>)> {
         let domain = rtdb_keys::StorageDomain::new(DOMAIN)?;
         let keys = rtdb_keys::BucketKeyService::files(domain.clone(), self.key_files.0.clone(), &rtdb_effects::system::effects()).await?;
@@ -916,6 +916,13 @@ impl Cell {
                 objects: rtdb_unit_store::retirement::ObjectRetirement::new(Arc::new(objects)),
             },
         ));
+        let mut ports = rtdb_host::database_runtime::install().pool_ports(&self.registers, pool, node, &domain, Arc::clone(keyrings.clock()));
+        ports.equivocations = Some(Arc::new(rtdb_cell::lifecycle::equivocation::PoolEquivocations::new(
+            rtdb_cell::lifecycle::pool_heads::PoolHeads::new(
+                rtdb_store::register::Cell::new(CELL), pool.clone(), logs.of(pool).await?, Arc::clone(logs), self.registers.control_records(),
+            ),
+            Arc::clone(effects.monotonic()),
+        )));
         let opener = DatabaseOpener::new(OpenerParts {
             replication: logkeeper_contract::Replication::Standard,
             interpreters: rtdb_host::database_runtime::install().interpreters(),
@@ -926,7 +933,7 @@ impl Cell {
             parent_roots,
             incidents,
             reclaim: collection.clone(),
-            ports: rtdb_host::database_runtime::install().pool_ports(&self.registers, pool, node, &domain, Arc::clone(keyrings.clock())),
+            ports,
         })?;
         let jobs = Arc::new(rtdb_maintenance::jobs::DomainJobs::new(
             domain, units, Arc::clone(opener.page_cache()), Arc::clone(&settings.lineage_secrets), collection.clone(),

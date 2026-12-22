@@ -630,6 +630,8 @@ entity SeatWriter {
     epoch: WriterEpoch
     segment: SegmentId
     fenced: Boolean
+    -- Its head was marked by another node and this writer's node has not read the mark yet.
+    standing_read_pending: Boolean
     next_position: history/LogPosition
     origin: history/Cut
 }
@@ -1196,8 +1198,13 @@ rule EquivocationQuarantinesDatabase {
     -- A quorum containing the batch only as an earlier prefix cannot certify its retirement at that position.
     -- Keeper equivocation withdraws the writer and durably quarantines the database until resolved through a verified held seal chain or explicit drop.
     -- An incident without a held seal is resolved only by an explicit drop, at the empty segment or at a batch a fenced quorum holds as its last.
-    -- The report is recorded before the reporting writer or its tenancy is let go, and no writer of that node is seated over an unrecorded report.
-    -- A crash between the keeper's answer and the record loses the report, and the writer with it.
+    -- The writer stops admitting and acknowledging, then waits until the evidence and the mark are durable, and only then answers a write of the refused batch.
+    -- The wait is bounded at five seconds. Past it the write is answered, the report stays owed, every visit retries it, and no writer of that node is seated over it.
+    -- A keeper that answers equivocation stores nothing of the refused batch, so a crash before the record loses the evidence.
+    -- No client was told of it then, unless the registers or the head stayed unreachable for the whole wait.
+    -- The next writer finds the disagreement only if its fenced quorum holds two histories, and such a fence is refused.
+    -- A quorum that agrees with itself still holds every acknowledged write, because two quorums share a keeper. What such a crash loses is the sign of a compromised key.
+    -- A report the writer recorded is never recorded again, so it cannot undo an operator's resolution.
     -- A report can arrive after another writer replaced the reporting one, so the mark is judged against the head it is written over.
     -- The head version judged is the version the mark compares; a moved head is judged again.
     -- The judgment reads the certified end where the head's history left the disputed segment, from the Hot genesis or the Cold checkpoint, and compares it with both batches.
@@ -1405,9 +1412,12 @@ invariant EveryQuarantineCanBeResolved {
 invariant NoAppendWhileQuarantined {
     -- The writer that reports is withdrawn before its report is recorded, and no seal but a resolution passes a quarantined head.
     -- A successor on another node that already serves when its head is marked reads the mark at its next standing read and releases its writer.
-    -- Until that read it can still acknowledge. A resolution fences it first and keeps, on Clear, every write of a history that continues the held batch.
+    -- That read is due every five seconds and runs on the next writer visit, or earlier on any wake or forwarded act, so the window is five seconds, one visit period and the time of the read.
+    -- A visit that waits behind another database's work, or a read that fails, extends it: no wall-clock bound holds without a node that makes progress.
+    -- Until then it can still acknowledge. A resolution fences it first, so no write is acknowledged after the resolution's seal.
+    -- Clear keeps every write acknowledged in the window when the history continues the held batch. Drop discards them with the database.
     for seat in SeatWriter:
-        seat.log.quarantined implies seat.fenced
+        seat.log.quarantined implies seat.fenced or seat.standing_read_pending
 }
 
 invariant DeclaredLossCoversSuffix {

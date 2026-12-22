@@ -785,6 +785,16 @@ impl PoolHeads {
         }
     }
 
+    /// Records `report` and the quarantine it causes. The create-only evidence lands first, and repeating it is harmless.
+    pub(super) async fn record_equivocation(&self, db: Db, report: &rtdb_writer::EquivocationReport) -> Result<()> {
+        let evidence = super::equivocation::evidence(db, report);
+        let evidence_digest = evidence.digest();
+        let key = self.records.quarantine_evidence_key(&self.cell, db, &evidence_digest)?;
+        let _ = self.records.quarantine_evidence().create(&key, &evidence).await?;
+        self.record_quarantine(db, rtdb_cell_records::standing::Quarantine { evidence_digest, verified_through: None }).await?;
+        Ok(())
+    }
+
     /// One judgment of `incident` against one head revision, with the mark it decides written at that revision.
     async fn judge_incident(
         &self, db: Db, mark: rtdb_cell_records::standing::Quarantine, incident: &QuarantineEvidenceRecord,
@@ -1673,6 +1683,41 @@ mod tests {
         let version = log.head().await.unwrap().version;
         let Sealed::Hot { .. } = world.log(2).database(db.0).seal_hot_at(version).await.unwrap() else { panic!() };
         (world, db, log, segment, seals)
+    }
+
+    /// The writer's recorder marks the head although the first reply of the head register is lost, and every node reads the
+    /// mark. The process that equivocated can die right after.
+    #[tokio::test(start_paused = true)]
+    async fn the_writers_recorder_marks_the_head_before_the_writer_answers() {
+        use rtdb_writer::EquivocationRecorder as _;
+
+        for reply in ["arrives", "is lost after the mark applied", "is lost before a delayed mark applied"] {
+            let (world, db, log, writer) = hot().await;
+            let segment = writer.segment().clone();
+            let seals = commit_two_frames(writer.as_ref()).await;
+            let key = Some(logkeeper::head_key(&log.db));
+            match reply {
+                "arrives" => {}
+                "is lost after the mark applied" => *world.store.lose_after_apply.lock().unwrap() = key,
+                _ => *world.store.armed.lock().unwrap() = key,
+            }
+            let records = rtdb_cell_records::registers::Registers::in_memory().control_records();
+            let heads = |node| {
+                let log = world.log(node);
+                PoolHeads::new(Cell::new("cell"), Pool::new("pool"), log.clone(), Arc::new(Local(log)), records.clone())
+            };
+            let recorder = crate::lifecycle::equivocation::PoolEquivocations::new(heads(1), rtdb_effects::system::monotonic());
+            let report = rtdb_writer::EquivocationReport {
+                genesis: segment.genesis.bytes(), held: Some(seals[0].clone()), sent: seals[1].clone(), recorded: false,
+            };
+            recorder.record(db, &report).await.unwrap();
+            drop(writer);
+
+            let standing = heads(2).read(db).await.unwrap().unwrap().standing;
+            let evidence = crate::lifecycle::equivocation::evidence(db, &report);
+            assert!(matches!(standing, Standing::Live { quarantine: Some(mark), .. } if mark.evidence_digest == evidence.digest()), "the reply {reply}");
+            assert_eq!(records.read_quarantine_evidence(&Cell::new("cell"), db, &evidence.digest()).await.unwrap(), evidence);
+        }
     }
 
     /// Node 1 reports its equivocation only after node 2 replaced it. Node 2's history left the segment at a batch node 1

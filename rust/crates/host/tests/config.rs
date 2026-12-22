@@ -585,6 +585,12 @@ async fn a_storage_domain_over_a_shared_key_service_is_refused_for_want_of_the_k
         fn withheld(&self) -> rtdb_value::error::Anomaly { rtdb_trust::trust_roots::unavailable() }
     }
 
+    struct NoEquivocations;
+    #[async_trait::async_trait]
+    impl rtdb_writer::EquivocationRecorder for NoEquivocations {
+        async fn record(&self, _: rtdb_store::register::Db, _: &rtdb_writer::EquivocationReport) -> rtdb_value::error::Result<()> { Ok(()) }
+    }
+
     let roots = Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::cached());
     let refused = rtdb_host::process::node_domain(
         &configuration, media, &memory, None, &rtdb_effects::system::effects(), seat, roots,
@@ -592,6 +598,7 @@ async fn a_storage_domain_over_a_shared_key_service_is_refused_for_want_of_the_k
         Arc::new(NoErasureTime),
         &rtdb_host::database_runtime::install(),
         Arc::new(NoFiringAuthority),
+        Arc::new(NoEquivocations),
     ).err().unwrap();
     assert_eq!(refused.code, rtdb_host::errors::KEY_RETIREMENT_ROLE);
 }

@@ -97,6 +97,7 @@ pub fn node_domain(
     erasure_time: Arc<dyn rtdb_maintenance::jobs::ErasureTime>,
     runtime: &Installation,
     firing: Arc<dyn rtdb_writer::writer::firing_gate::FiringAuthority>,
+    equivocations: Arc<dyn rtdb_writer::EquivocationRecorder>,
 ) -> Result<NodeDomain> {
     let StorageMedia { domain, objects, keys, keyrings, recovery_history, .. } = media;
     let Keys::Retiring(retirement) = keys else {
@@ -128,6 +129,8 @@ pub fn node_domain(
     let mut ports = runtime.pool_ports(seat.registers, seat.pool, seat.node, &domain, Arc::clone(opened.units.keys().clock()));
     // Every writer of a serving node re-authorizes a gated reaction arm against the cell's one grant-root observation.
     ports.firing_authority = Some(firing);
+    // A serving node's writer records an equivocation before it answers the refused writes.
+    ports.equivocations = Some(equivocations);
     let opener = DatabaseOpener::new(OpenerParts {
         replication: seat.replication,
         interpreters: runtime.interpreters(),
@@ -886,6 +889,12 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                     Arc::new(KeeperErasureTime::over(own_log.clone())),
                     &settings.runtime,
                     firing,
+                    Arc::new(rtdb_cell::lifecycle::equivocation::PoolEquivocations::new(
+                        rtdb_cell::lifecycle::pool_heads::PoolHeads::new(
+                            cell.clone(), pool.clone(), own_log.clone(), Arc::clone(&settings.logs.pools), settings.registers.control_records(),
+                        ),
+                        Arc::clone(effects.monotonic()),
+                    )),
                 )?;
                 // SHARD-v2 R59: the cell's per-database quota, as the node is configured, backstops the U its databases open under;
                 // a node configured otherwise starts nothing. Each database's writer open checks it again (`open_writer`).

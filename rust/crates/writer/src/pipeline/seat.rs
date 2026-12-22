@@ -7,7 +7,8 @@ use crate::recovery::{Withdrawn, Won, walk_for_read, walk_recorded, walk_through
 use std::sync::Arc;
 
 use logkeeper_contract::{
-    Head, HeadVersion, Lsn, Predecessor, Refusal, RootBasis, TenureEvidence, TenureSigner, Versioned, WriteError,
+    Head, HeadVersion, Lsn, Predecessor, Refusal, RootBasis, TenureEvidence, TenureSigner, Unknown,
+    UnknownCause, Versioned, WriteError,
 };
 use rtdb_log::{DatabaseLog, checked_head, log_anomaly, write_anomaly, seat::Seat, segment_log::SeatedLog};
 use rtdb_value::{error::{Anomaly, Result}, coord::{Version, WriterEpoch}};
@@ -1194,6 +1195,7 @@ impl SeatLifecycle<'_> {
             }
             let published = rtdb_fold_persisted::durable_roots::publication::PublishedCheckpoint::newest_in(self.database.store.as_ref(), self.database.options.database, segment.id).await?;
             match seat.writer.roll_onward(segment.id, published.map(|published| published.into_checkpoint())).await {
+                Err(error @ WriteError::Unknown(Unknown { cause: UnknownCause::Equivocated { .. } })) => Err(error),
                 Err(WriteError::Unknown(_)) if seat.stand().unknown_seen() => {
                     seat.writer.recover_append(&seat.log, segment.id, seat.epoch.0).await
                 }
@@ -1224,6 +1226,10 @@ impl SeatLifecycle<'_> {
                 Ok(Roll::InPlace(end))
             }
             Ok(None) => Ok(Roll::NotDue),
+            // The fence of the segment read a fork. The act that rolled takes the report.
+            Err(WriteError::Unknown(Unknown { cause: UnknownCause::Equivocated { held, sent } })) => {
+                Err(self.database.writes().equivocated(held.map(|held| *held), *sent).await)
+            }
             Err(_) if !seat.writer.holds().await => Ok(Roll::Lost),
             // A fencer's seal won the head, or a call drained after the check was answered `Fenced` or `Unknown`: final,
             // the writer tears down rather than roll in place.

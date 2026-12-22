@@ -486,18 +486,17 @@ impl LifecycleActs {
         tenancy: &Tenancy,
         report: &EquivocationReport,
     ) -> Result<()> {
-        let evidence = QuarantineEvidenceRecord {
-            database: db,
-            genesis: report.genesis.clone(),
-            held: report.held.clone(),
-            sent: report.sent.clone(),
-        };
-        let digest = evidence.digest();
-        let key = self.records.quarantine_evidence_key(&self.cell, db, &digest)?;
-        let _ = self.records.quarantine_evidence().create(&key, &evidence).await?;
-        self.heads.apply_seal(db, SealOp::RecordQuarantine {
-            mark: Quarantine { evidence_digest: digest, verified_through: None },
-        }).await?;
+        // The writer had it recorded before it answered. An operator may have resolved the incident since, and marking it
+        // again would undo that.
+        if !report.recorded {
+            let evidence = super::equivocation::evidence(db, report);
+            let digest = evidence.digest();
+            let key = self.records.quarantine_evidence_key(&self.cell, db, &digest)?;
+            let _ = self.records.quarantine_evidence().create(&key, &evidence).await?;
+            self.heads.apply_seal(db, SealOp::RecordQuarantine {
+                mark: Quarantine { evidence_digest: digest, verified_through: None },
+            }).await?;
+        }
         self.release_sealed_tenancy(tenancy).await;
         Ok(())
     }

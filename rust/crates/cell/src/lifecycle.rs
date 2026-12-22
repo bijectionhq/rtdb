@@ -11,6 +11,7 @@ pub mod acts;
 pub mod copy_export;
 pub mod desk;
 pub mod dispute;
+pub mod equivocation;
 mod incident;
 pub(crate) mod move_fence;
 pub mod node_heads;

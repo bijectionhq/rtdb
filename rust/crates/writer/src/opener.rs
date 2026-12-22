@@ -103,6 +103,8 @@ pub struct PoolPorts {
     /// The cell's grant-root observation every writer's firing gate decides through; a writer without it withholds
     /// every gated reaction arm.
     pub firing_authority: Option<Arc<dyn crate::writer::firing_gate::FiringAuthority>>,
+    /// Where a writer records an equivocation, and the quarantine it causes, before it answers the refused writes.
+    pub equivocations: Option<Arc<dyn crate::EquivocationRecorder>>,
 }
 
 impl PoolPorts {
@@ -117,6 +119,7 @@ impl PoolPorts {
             fence_registers: None,
             principal_revocations: None,
             firing_authority: None,
+            equivocations: None,
         }
     }
 }
@@ -369,6 +372,7 @@ impl DatabaseOpener {
             fence_registers: self.ports.fence_registers.clone(),
             principal_revocations: self.ports.principal_revocations.clone(),
             firing_authority: self.ports.firing_authority.clone(),
+            equivocations: self.ports.equivocations.clone(),
             incidents: Arc::clone(&self.incidents),
             parent_roots: Arc::clone(&self.parent_roots),
             domain_objects: Arc::clone(&self.store),

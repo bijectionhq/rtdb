@@ -4,6 +4,8 @@ mod cursor;
 mod failure;
 pub(in crate::pipeline) use cursor::Serving;
 
+use logkeeper_contract::{BatchSeal, Unknown, UnknownCause};
+
 use super::*;
 use super::super::quarantine::WriterEquivocation;
 use super::super::seat::RecoveryCause;
@@ -318,12 +320,18 @@ impl Writes<'_> {
         if let AttemptError::SegmentLog(SegmentLogError::Equivocated { held, sent })
             | AttemptError::MayHold(SegmentLogError::Equivocated { held, sent }) = error
         {
-            let incident = WriterEquivocation { database: self.database.options.database, held, sent };
-            let error = incident.raise(self.database.options.incidents.as_ref());
-            self.database.quarantine_writer(held, sent).await;
-            return error;
+            return self.equivocated(held, sent).await;
         }
         self.begin_write_recovery(error)
+    }
+
+    /// Raises the incident of two seals that cannot lie on one history and quarantines the writer over it: a keeper
+    /// refused an append, or fencing this writer's segment read a fork.
+    pub(in crate::pipeline) async fn equivocated(&mut self, held: Option<BatchSeal>, sent: BatchSeal) -> Anomaly {
+        let incident = WriterEquivocation { database: self.database.options.database, held, sent };
+        let error = incident.raise(self.database.options.incidents.as_ref());
+        self.database.quarantine_writer(held, sent).await;
+        error
     }
 
     pub(in crate::pipeline) fn begin_write_recovery(&mut self, error: AttemptError) -> Anomaly {
@@ -468,6 +476,9 @@ impl Writes<'_> {
                             step = machine.advance(StepOutcome::AppendRecovered);
                         }
                         Ok(None) => return Err(no_writer()),
+                        Err(logkeeper_contract::WriteError::Unknown(Unknown { cause: UnknownCause::Equivocated { held, sent } })) => {
+                            return Err(self.equivocated(held.map(|held| *held), *sent).await);
+                        }
                         Err(logkeeper_contract::WriteError::Definite(
                             logkeeper_contract::Refusal::HeadMoved { .. } | logkeeper_contract::Refusal::Fenced,
                         )) => step = machine.advance(StepOutcome::AppendFencedOrHeadMoved),
@@ -496,6 +507,9 @@ impl Writes<'_> {
                     ).await?;
                     let outcome = match seat.writer.roll(from, published.map(|published| published.into_checkpoint())).await {
                         Ok(_) => RollOutcome::Rolled,
+                        Err(logkeeper_contract::WriteError::Unknown(Unknown { cause: UnknownCause::Equivocated { held, sent } })) => {
+                            return Err(self.equivocated(held.map(|held| *held), *sent).await);
+                        }
                         Err(logkeeper_contract::WriteError::Unknown(_)) if seat.stand().unknown_seen() => {
                             RollOutcome::UnknownWithUnknownSeen
                         }

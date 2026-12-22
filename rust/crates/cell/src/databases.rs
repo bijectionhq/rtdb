@@ -72,6 +72,8 @@ pub fn pool_ports(
         principal_revocations: Some(Arc::new(registers.control_records())),
         // The serving host injects the cell's grant-root observation (`rtdb_host::process::node_domain`).
         firing_authority: None,
+        // The serving host injects the pool's recorder, which needs the pool's logs.
+        equivocations: None,
     }
 }
 

@@ -24,8 +24,9 @@ impl WriterCore {
         self.require_locally_clear()
     }
 
-    /// Withdraws the writer and records equivocation evidence on the seat so the acting cell
-    /// persists quarantine without the writer reading or writing control registers (Pass C §3.4).
+    /// Withdraws the writer, has the cell's [`super::EquivocationRecorder`] make the incident durable, and leaves the
+    /// report on the seat for the acting cell. The caller answers the refused writes only after this returns, so an
+    /// answered equivocation is recorded unless the recorder refused it; the report then says so and the cell retries.
     /// The keeper's held seal is reported only when the end the writer acknowledged before withdrawing lies at or before
     /// the sent batch's predecessor end (`bound::bounds`), the bound the cell's recovery successor relies on; withdrawn,
     /// the writer acknowledges nothing more.
@@ -45,12 +46,25 @@ impl WriterCore {
                 genesis: seat.segment().genesis.bytes(),
                 held: held.map(bytes),
                 sent: bytes(sent),
+                recorded: false,
             });
             self.seat.phase.fail(Health::Unavailable);
             self.seat.admission.quarantined = true;
         }
         self.seat.phase.hand_off();
+        self.record_equivocation().await;
         drop(seat.writer.withdraw().await);
+    }
+
+    /// The writer already admits and acknowledges nothing, so waiting here holds back only its own replies.
+    async fn record_equivocation(&mut self) {
+        let Some(report) = self.seat.equivocation.as_mut().filter(|report| !report.recorded) else { return };
+        let Some(recorder) = self.options.equivocations.as_ref() else { return };
+        match recorder.record(Db(self.options.database), report).await {
+            Ok(()) => report.recorded = true,
+            Err(error) => tracing::error!(target: "rtdb::incident", database = %self.options.database, code = %error.code.name,
+                "An equivocation is not recorded yet; the cell retries while this process lives"),
+        }
     }
 }
 

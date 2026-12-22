@@ -31,7 +31,7 @@ mod log_pressure;
 pub mod flush;
 pub mod floor_raise;
 mod grant;
-pub use grant::{Drained, EquivocationReport, Narrowing, ScopeRef, SeatGrant, WriterAdmission};
+pub use grant::{Drained, EquivocationRecorder, EquivocationReport, Narrowing, ScopeRef, SeatGrant, WriterAdmission};
 mod lineage_masks;
 pub mod erasure;
 mod bound_reclaim;
@@ -148,6 +148,8 @@ pub struct WriterOptions {
     /// The cell's grant-root observation the firing gate re-authorizes a gated reaction arm's sources against. Without it
     /// every gated arm withholds: the gate fails closed.
     pub firing_authority: Option<Arc<dyn writer::firing_gate::FiringAuthority>>,
+    /// Where the writer makes an equivocation durable before it answers. Without it the report waits for the acting cell.
+    pub equivocations: Option<Arc<dyn EquivocationRecorder>>,
     /// The hosted resolver used to construct the owner database runtime.
     /// The node's reclaim incident counters.
     pub incidents: Arc<dyn rtdb_observe::IncidentSink>,

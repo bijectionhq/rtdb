@@ -4271,6 +4271,57 @@ async fn an_equivocation_through_writer_handle_refuses_cached_retries_and_report
     assert_eq!(handle.transact(put(1, 1, "before")).await.unwrap_err().code.name, rtdb_value::error::WRITER_QUARANTINED);
 }
 
+/// Holds each record until the test releases it with an outcome.
+struct HeldRecorder {
+    asked: tokio::sync::mpsc::UnboundedSender<crate::EquivocationReport>,
+    outcome: tokio::sync::Mutex<tokio::sync::mpsc::UnboundedReceiver<Result<()>>>,
+}
+
+#[async_trait::async_trait]
+impl crate::EquivocationRecorder for HeldRecorder {
+    async fn record(&self, _: rtdb_store::register::Db, report: &crate::EquivocationReport) -> Result<()> {
+        self.asked.send(report.clone()).unwrap();
+        self.outcome.lock().await.recv().await.expect("the test answers every record")
+    }
+}
+
+/// The refused write is answered only once the recorder has answered. A crash before that answer leaves a client that was
+/// told nothing. The report then says whether the incident is durable, so the cell neither loses it nor records it twice.
+#[tokio::test]
+async fn an_equivocation_is_recorded_before_the_refused_write_is_answered() {
+    for recorded in [true, false] {
+        let cell = Cell::new();
+        let log = Mem::new();
+        let (_, cold) = born(&cell, &log).await;
+        let faults = Arc::new(FaultLog::new(log.handle(&cell, KEY)));
+        let (keys, verifier) = log.roles();
+        let faulty = DatabaseLog::over(rtdb_effects::system::monotonic(), Arc::clone(&faults), keys, verifier, rtdb_log::CellLimits::TEST_DEFAULT, &scope(), DATABASE);
+        let mut writer = wake(&cell, &faulty, cold).await;
+        writer.apply_transaction(&put(1, 1, "before")).await.unwrap();
+        let held = writer.write_view().tip_seal().await.unwrap().and_then(|tip| tip.seal).expect("a committed batch");
+        let sent = BatchSeal { previous_last: Lsn(held.previous_last.0 + 1), ..held };
+        let (asked, mut asks) = tokio::sync::mpsc::unbounded_channel();
+        let (answer, outcome) = tokio::sync::mpsc::unbounded_channel();
+        writer.options.equivocations = Some(Arc::new(HeldRecorder { asked, outcome: tokio::sync::Mutex::new(outcome) }));
+        let handle = crate::WriterHandle::new(writer);
+
+        faults.inject(LogCall::Append, WriteError::Definite(Refusal::Equivocated { held: Some(Box::new(held)), sent: Box::new(sent) }));
+        let mut write = Box::pin(handle.transact(put(2, 2, "equivocated")));
+        let asked = tokio::select! {
+            _ = &mut write => panic!("the write was answered before its incident was recorded"),
+            asked = asks.recv() => asked.expect("the writer asks its recorder"),
+        };
+        assert!(!asked.recorded);
+        assert!(futures::poll!(&mut write).is_pending(), "the write waits for the record");
+        answer.send(if recorded { Ok(()) } else { Err(rtdb_log::log_error(Refusal::Unreachable)) }).unwrap();
+        assert_eq!(write.await.unwrap_err().code, rtdb_log::errors::WRITER_EQUIVOCATED);
+
+        let report = handle.take_equivocation().await.unwrap().expect("the acting cell still takes the report");
+        assert_eq!(report, crate::EquivocationReport { recorded, ..asked });
+        assert!(asks.try_recv().is_err(), "one incident is recorded once");
+    }
+}
+
 /// A shard's delete of a row of `public.docs`, keyed `key`, anchored at `anchor`.
 fn shard_delete(key: &[u8], anchor: rtdb_value::id::Place) -> rtdb_tx::transact::GuardedWrite {
     use rtdb_value::id::{EntityId, TableRef};
