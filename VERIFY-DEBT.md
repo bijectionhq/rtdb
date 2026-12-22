@@ -3075,3 +3075,6 @@ Written, not run (no cargo, no terraform under the owner rule):
 - proof(system): the commit step and the lost reply over one native execution. Written against Logkeeper dfc79942 by reading. Nothing was elaborated or run.
   Owes `lake build RTDB.Log.WrittenPrefix RTDB.System.CommitStep RTDB.System.LostReply RTDB.System.PresentedImage RTDB.System` in `verification/rtdb`, with the axioms that `#print axioms` lists for the main theorems.
   A passing build does not show that production meets `Judges`, `Remembers` or `Acknowledged`: no link area ties them to the Rust code.
+- fix(history,writer): a filtered fork carries no named global of its parent and no census declaration that its parent had replaced. Nothing was compiled or run.
+  Owes the tests of `rtdb-fold-persisted` (new: `a_filtered_head_tells_of_no_named_global`, `a_filtered_head_names_no_group_of_a_replaced_declaration`) and `rtdb-writer`.
+  Still disclosed, by reading: the names and selectors of the declaration in force, to whoever may read the child's census, and their digest on every page the child serves; and the time of every batch of the parent through the cut, to whoever may read the child at a past time. A caller that declares a group under a value of its rows discloses that value.

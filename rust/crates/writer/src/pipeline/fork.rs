@@ -228,8 +228,7 @@ impl Forks<'_> {
             let masked_under = self.database.erasure_reader.mark();
             let head = self.database.erasure().masked(&head);
             let memory = &self.database.catalogs.memory;
-            let meta = head.meta.materialized_through(last_cap.max(birth_version.0))
-                .truncate_census_registers(cut.basis.position());
+            let meta = head.meta.materialized_through(last_cap.max(birth_version.0));
             let closed = head.snapshot().lineage_erasures().closed_units()
                 .map(rtdb_value::unit_digest::UnitDigest).collect();
             let mut series = meta.instant_series().rewrite_excluding(&closed)?;

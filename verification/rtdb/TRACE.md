@@ -1130,6 +1130,7 @@ A child reads a source's receipt whole exactly where every birth over its file c
 An import rewrites the same rows and its root is refused while one is in no file (`root_cover`).
 A rewrite of the register leaves a receipt out only past its horizon at the planned floor, above a birth's cut, for a cell another file serves, or under a later receipt of the same key: `Grants::of_receipts` excuses none for an erase, which redacts in place.
 A filtered fork carries no receipts and answers for none of its source's keys.
+It also carries no named global of its source and only the census declaration in force at its cut (`DbHead::admitting`).
 By source reading, not by a contract: a cold fork child and an imported birth fold the register of the image they read (`fork_child_at_root_with_valid_time`, `rebase_fork_birth`; shell `n1-idle-floor`), a compaction is planned at the bound of the root whose files it reads, a reopened state folds the same frames over its root, and the row read is occupied exactly when the head shows a receipt of the slot (`receipt_visibility` covers the selection among the rows it is given).
 `expiry_after_restart` proves that a key expires exactly when the inherited witness or a subsequent frame reaches its deadline, and a fresh attempt reports that same deadline.
 The proof still needs the protobuf codec, the authenticity and selection of the root, faithful frame inputs and the correspondence of the birth coordinate.

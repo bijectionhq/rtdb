@@ -407,24 +407,6 @@ impl DbHead {
         self
     }
 
-    pub fn truncate_census_registers(mut self, position: u64) -> Self {
-        let kept: Vec<_> = self.census().history.iter()
-            .filter(|entry| entry.at <= position)
-            .cloned()
-            .collect();
-        let kept = if kept.is_empty() {
-            vec![CensusRegisterAt { at: 0, time: Timestamp::MIN, register: self.census_register_at(position).clone() }]
-        } else {
-            kept
-        };
-        let active = kept.last().expect("nonempty").register.clone();
-        if self.census_register() != &active {
-            self.index_mut().live = LiveRows::new(crate::census::CensusFold::empty(active));
-        }
-        self.census_mut().history = Arc::new(kept);
-        self
-    }
-
     pub fn with_census_register(mut self, census: rtdb_format::census::CensusRegister) -> Self {
         self.index_mut().live = LiveRows::new(crate::census::CensusFold::empty(census.clone()));
         self.census_mut().history = Arc::new(vec![CensusRegisterAt { at: 0, time: Timestamp::MIN, register: census }]);
