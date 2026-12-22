@@ -6,7 +6,8 @@
 //! the root is the least, and a step leaves exactly the others and the successor.
 //!
 //! A key is read once for each head that a step looks at.
-//! Lean `RTDB.Repr.Heap` states what a merge that always takes a least head emits.
+//! Lean `RTDB.Algebra.Heap` states the same laws for every lawful order. Lean `RTDB.Repr.Heap` states what a merge that
+//! always takes a least head emits.
 
 #![allow(unexpected_cfgs)]
 
