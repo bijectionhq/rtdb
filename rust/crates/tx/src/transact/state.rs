@@ -2209,8 +2209,8 @@ fn taints(
         let mut ordinals = BTreeSet::new();
         if let Some(rtdb_typed::submit::Evidence::Applied { erasures, .. }) = &tx.receipt.adapter {
             for id in erasures {
-                let (batch, ordinal) = rtdb_typed::submit::erasure_of(*id).ok_or_else(invalid_record)?;
-                if batch != at || !ordinals.insert(ordinal) { return Err(invalid_record()); }
+                let ordinal = rtdb_typed::submit::erasure_at(*id, at).ok_or_else(invalid_record)?;
+                if !ordinals.insert(ordinal) { return Err(invalid_record()); }
             }
         }
         // Every adoption path checked the arm and its erase ordinals before staging this notice.

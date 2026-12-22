@@ -10,7 +10,8 @@
     "rust/crates/typed/src/submit.rs",
     "rust/crates/tx/src/transact/adapter_resolve/replay.rs",
     "rust/crates/adapter-server/src/protocol/decode/data.rs",
-    "rust/crates/adapter-api/src/typed/purge.rs"
+    "rust/crates/adapter-api/src/typed/purge.rs",
+    "rust/crates/tx/src/transact/state.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -68,9 +69,46 @@
     "proof::big_endian::bytes_value": "rust/crates/value/src/big_endian.rs",
     "proof::laws::erasure_round_trip": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::laws::erasure_identity": "verification/verus/adapter_submit_judge/laws.rs",
-    "proof::laws::erasure_replay": "verification/verus/adapter_submit_judge/laws.rs"
+    "proof::laws::erasure_replay": "verification/verus/adapter_submit_judge/laws.rs",
+    "proof::erasure::erasure_bytes": "rust/crates/typed/src/submit/erasure.rs",
+    "proof::erasure::erasure_at": "rust/crates/typed/src/submit/erasure.rs",
+    "proof::laws::erasure_receipt": "verification/verus/adapter_submit_judge/laws.rs"
   },
   "controls": {
+    "erasure_width": {
+      "defect": "Accept an identifier with a trailing byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/erasure.rs",
+          "find": "data.len() != 16",
+          "replace": "data.len() < 16"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/erasure.rs",
+          "function": "erasure_bytes",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "erasure_batch": {
+      "defect": "Accept an operation from an unrelated batch.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/erasure.rs",
+          "find": "issued.0 != position.0",
+          "replace": "issued.0 == 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/erasure.rs",
+          "function": "erasure_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "erasure_zero": {
       "defect": "Accept an identifier at the initial position.",
       "mutate": [

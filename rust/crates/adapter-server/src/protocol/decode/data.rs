@@ -407,8 +407,8 @@ impl TryFrom<&proto::EraseStatusRequest> for DecodedEraseStatus {
 
     fn try_from(request: &proto::EraseStatusRequest) -> std::result::Result<Self, Status> {
         let database = database(&request.database_id)?;
-        let erasure = request.erasure.as_ref().try_into()
-            .map_err(|_| invalid_request_status("an erasure id is 16 bytes"))?;
+        let erasure = rtdb_typed::submit::erasure_bytes(&request.erasure)
+            .ok_or_else(|| invalid_request_status("an erasure id is 16 bytes"))?;
         Ok(Self { database, operation: rtdb_typed::submit::erasure_of(erasure) })
     }
 }

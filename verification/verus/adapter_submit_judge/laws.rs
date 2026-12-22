@@ -13,7 +13,7 @@ use vstd::prelude::*;
 
 verus! {
 
-use crate::{coord::Version, erasure::{erasure_id, erasure_of, fields}};
+use crate::{coord::Version, erasure::{erasure_at, erasure_bytes, erasure_id, erasure_of, fields}};
 
 // The encoder accepts the initial coordinate. Only a positive position
 // can come back as an operation on a committed batch.
@@ -42,6 +42,19 @@ pub fn erasure_replay(id: [u8; 16], position: Version, ordinal: u32) {
     let actual = erasure_of(id);
     proof { fields(position.0, ordinal); }
     assert((actual == Some((position, ordinal))) == (position.0 > 0 && id@ == expected@));
+}
+
+// The transport supplies arbitrary bytes. Wrong width fails before
+// the status lookup, while a purge notice requires the exact issuer.
+pub fn erasure_receipt(data: &[u8], position: Version, ordinal: u32) {
+    let raw = erasure_bytes(data);
+    let status = match raw { Some(id) => erasure_of(id), None => None };
+    let number = match raw { Some(id) => erasure_at(id, position), None => None };
+    let expected = erasure_id(position, ordinal);
+    proof { fields(position.0, ordinal); }
+    assert(raw.is_some() == (data@.len() == 16));
+    assert((status == Some((position, ordinal))) == (number == Some(ordinal)));
+    assert((number == Some(ordinal)) == (position.0 > 0 && data@ == expected@));
 }
 
 // A live opening qualifies independently of the requested deadline.

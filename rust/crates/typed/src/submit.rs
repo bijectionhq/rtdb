@@ -1588,7 +1588,7 @@ pub struct AddResult {
 }
 
 mod erasure;
-pub use erasure::{erasure_id, erasure_of};
+pub use erasure::{erasure_at, erasure_bytes, erasure_id, erasure_of};
 
 #[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Recorded {

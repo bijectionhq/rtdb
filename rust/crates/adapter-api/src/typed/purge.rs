@@ -140,10 +140,8 @@ pub fn from_wire(receipt: &proto::PurgeReceipt) -> Result<PurgeOutcome, Status> 
     let erased = receipt.erased.as_ref().ok_or_else(invalid)?;
     let database = DatabaseId::from_slice(&erased.database_id).ok_or_else(invalid)?;
     let time = erased.time_micros.ok_or_else(invalid)?;
-    let erasure = receipt.erasure.as_ref().try_into().map_err(|_| invalid())?;
-    if rtdb_typed::submit::erasure_of(erasure).is_none_or(|(position, _)| position.0 != erased.position) {
-        return Err(invalid());
-    }
+    let erasure = rtdb_typed::submit::erasure_bytes(&receipt.erasure).ok_or_else(invalid)?;
+    rtdb_typed::submit::erasure_at(erasure, rtdb_value::coord::Version(erased.position)).ok_or_else(invalid)?;
     let surfaces = receipt.surfaces.iter().map(surface_from_wire).collect::<Result<Vec<_>, _>>()?;
     let databases = receipt.databases.iter().map(|db| DatabaseId::from_slice(db).ok_or_else(invalid)).collect::<Result<Vec<_>, _>>()?;
     if databases.first() != Some(&database) {

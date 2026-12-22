@@ -96,3 +96,30 @@ pub fn erasure_of(id: [u8; 16]) -> Option<(Version, u32)> {
     }
     Some((Version(position), ordinal))
 }
+
+/// Read the fixed-width identifier before inspecting its fields.
+/// The status endpoint distinguishes wrong width from an unknown operation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out.is_some() == (data@.len() == 16),
+        out matches Some(id) ==> id@ == data@,
+))]
+pub fn erasure_bytes(data: &[u8]) -> Option<[u8; 16]> {
+    if data.len() != 16 { return None; }
+    let mut id = [0u8; 16];
+    id.copy_from_slice(data);
+    Some(id)
+}
+
+/// An operation can pay only an obligation of the batch that issued it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out.is_some() == (valid(id@) && big_endian::value(id@) == position.0),
+        out matches Some(ordinal) ==> position.0 > 0 && ordinal == operation(id@)
+            && id@ == wire(position.0, ordinal),
+))]
+pub fn erasure_at(id: [u8; 16], position: Version) -> Option<u32> {
+    let (issued, ordinal) = erasure_of(id)?;
+    if issued.0 != position.0 { return None; }
+    Some(ordinal)
+}
