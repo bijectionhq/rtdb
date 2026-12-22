@@ -1593,8 +1593,8 @@ mod tests {
     /// restore no version is undone.
     #[test]
     fn only_a_restore_puts_the_caps_of_unit_index_entries_before_compaction() {
-        let rows = TableRef::new("app", "docs");
-        let units = rtdb_typed::seek::Index::Units.of(&rows);
+        let name = rtdb_typed::model::TableName::new("app", "docs").unwrap();
+        let (rows, units) = (name.table_ref(), rtdb_typed::seek::Index::Units.of(&name));
         let head = DbHead::genesis([1; 16]).advance(TimedCut { basis: Cut::new([1; 16], 9), system_time: Timestamp(900) }).unwrap();
         assert!(!head.uncaps_first(&units));
         let restored = head.restored(RestoreRecord {
