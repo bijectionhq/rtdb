@@ -73,6 +73,7 @@
         "rust/crates/s3/src/witness_registers.rs"
       ],
       "require": {
+        "a conditional witness write is sent once, so its own landed send never reads as a refusal": "retry_config\\(aws_sdk_dynamodb::config::retry::RetryConfig::disabled\\(\\)\\);\\s*match request\\.customize\\(\\)\\.config_override\\(once\\)\\.send\\(\\)",
         "witness reads are strongly consistent": "\\.consistent_read\\(true\\)",
         "witness writes are version-conditioned single-item puts": "(?s)None => request\\.condition_expression\\(\"attribute_not_exists\\(#key\\)\"\\),\\s*Some\\(version\\) => request\\s*\\.condition_expression\\(\"#version = :expected\"\\)",
         "only a failed condition is a definitive refusal": "(?s)PutItemError::ConditionalCheckFailedException\\(_\\).*?Ok\\(Put::Refused\\).*?with_prior_use_unknown\\(\\)"

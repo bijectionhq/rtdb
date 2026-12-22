@@ -59,7 +59,11 @@ impl WitnessRegisters for DynamoWitnessRegisters {
                 .expression_attribute_names("#version", VERSION)
                 .expression_attribute_values(":expected", AttributeValue::N(version.get().to_string())),
         };
-        match request.send().await {
+        // One send. The SDK resends after a timeout or a `5xx`, when the first send may have landed. The resend then fails its
+        // own condition, and the landed write would be reported as refused.
+        let once = aws_sdk_dynamodb::config::Builder::new()
+            .retry_config(aws_sdk_dynamodb::config::retry::RetryConfig::disabled());
+        match request.customize().config_override(once).send().await {
             Ok(_) => Ok(Put::Applied),
             Err(error) if matches!(error.as_service_error(), Some(PutItemError::ConditionalCheckFailedException(_))) => {
                 Ok(Put::Refused)

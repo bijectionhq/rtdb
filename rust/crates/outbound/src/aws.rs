@@ -16,9 +16,29 @@ use futures::{Stream, stream::try_unfold};
 use hyper::body::{Body, Frame};
 use rtdb_value::error::{Anomaly, Result};
 
-use crate::{HttpClient, HttpStream, Infrastructure, NonZeroTimeout};
+use crate::{HttpClient, HttpStream, Infrastructure, NonZeroTimeout, http_client::Limits};
+
+/// What a service may take to answer a request that carries no body, where the caller's client names no limit. The AWS
+/// SDK bounds only the connect, and the bound of the whole exchange is far too long for a peer that never answers.
+const ANSWER_LIMIT: Duration = Duration::from_secs(10);
+/// The slowest upload that is still waited for. The answer comes after the last byte of the request.
+const UPLOAD_BYTES_PER_SECOND: u64 = 1 << 20;
+
+/// The time from the start of an exchange to the head of its response: what the client `named`, else [`ANSWER_LIMIT`]
+/// beyond the upload. An upload of unknown length has only `whole`, the bound of the exchange, which nothing exceeds.
+fn answer_limit(named: Option<Duration>, upload: Option<u64>, whole: Duration) -> Duration {
+    named.unwrap_or_else(|| match upload {
+        Some(bytes) => ANSWER_LIMIT.saturating_add(Duration::from_secs(bytes.div_ceil(UPLOAD_BYTES_PER_SECOND))),
+        None => whole,
+    }).min(whole)
+}
 
 /// Passive Smithy transport sharing the infrastructure client's connection pool.
+///
+/// Every AWS client of the process sends through it, so an attempt always ends: `timeout` bounds the whole exchange with
+/// the body of the response, and [`answer_limit`] bounds the wait for its head. The read timeout that a client names is the
+/// second limit, never a limit on the body. An attempt that ends so is a transport error, as a lost reply is: a write may
+/// have landed, and its caller treats the outcome as unknown.
 #[derive(Clone)]
 pub struct AwsHttpClient {
     http: HttpClient<Infrastructure>,
@@ -112,13 +132,13 @@ impl HttpConnector for AwsConnector {
 
 impl AwsConnector {
     async fn exchange(&self, request: HttpRequest) -> std::result::Result<HttpResponse, ConnectorError> {
-        let bound = self.client.timeout.as_duration();
-        let timeout = |requested: Option<Duration>| {
-            NonZeroTimeout::new(requested.unwrap_or(bound).min(bound)).map_err(user_error)
-        };
+        let whole = self.client.timeout;
+        let within = |limit: Duration| NonZeroTimeout::new(limit).map_err(user_error);
+        let connect = within(self.connect_timeout.map_or(whole.as_duration(), |named| named.min(whole.as_duration())))?;
+        let answer = within(answer_limit(self.read_timeout, request.body().content_length(), whole.as_duration()))?;
         let request = request.try_into_http1x().map_err(user_error)?;
         let stream = self.client.http.stream_aws(
-            request, timeout(self.connect_timeout)?, timeout(self.read_timeout)?, self.client.maximum_response_bytes,
+            request, connect, Limits { answer, whole }, self.client.maximum_response_bytes,
         )
             .await.map_err(|error| {
                 if error.code == crate::errors::OUTBOUND_TRANSPORT {
@@ -174,6 +194,17 @@ mod tests {
 
     use super::*;
     use crate::MetadataService;
+
+    #[test]
+    fn a_service_has_ten_seconds_to_answer_after_the_upload_and_never_more_than_the_exchange() {
+        let whole = Duration::from_secs(120);
+        assert_eq!(answer_limit(None, Some(0), whole), ANSWER_LIMIT);
+        assert_eq!(answer_limit(None, Some(8 << 20), whole), Duration::from_secs(18));
+        assert_eq!(answer_limit(None, Some(1 << 30), whole), whole);
+        assert_eq!(answer_limit(None, None, whole), whole, "an upload of unknown length");
+        assert_eq!(answer_limit(Some(Duration::from_secs(60)), Some(0), whole), Duration::from_secs(60));
+        assert_eq!(answer_limit(Some(Duration::from_secs(600)), Some(0), whole), whole);
+    }
 
     #[tokio::test]
     async fn the_smithy_connector_refuses_plaintext_even_beside_a_metadata_grant() {

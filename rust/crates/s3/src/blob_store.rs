@@ -20,7 +20,7 @@ use aws_credential_types::{
 };
 use aws_sdk_s3::{
     Client,
-    config::{BehaviorVersion, Region},
+    config::{BehaviorVersion, Region, timeout::TimeoutConfig},
     error::{ProvideErrorMetadata, SdkError},
     operation::{get_bucket_versioning::GetBucketVersioningOutput, list_object_versions::ListObjectVersionsOutput, list_objects_v2::ListObjectsV2Output},
     primitives::{ByteStream, DateTime as AwsDateTime},
@@ -59,6 +59,8 @@ use url::Url;
 use crate::{S3Config, credential_port::S3CredentialPort};
 
 const MULTIPART_PART_BYTES: usize = 8 * 1024 * 1024;
+/// S3 assembles the parts before it answers a completion, so this one request waits longer than any other without a body.
+const COMPLETE_LIMIT: Duration = Duration::from_secs(60);
 
 /// Bridges the host-supplied [`S3CredentialPort`] into `aws-sdk-s3` without touching env or IMDS.
 struct PortCredentialsProvider {
@@ -338,8 +340,8 @@ fn build_sdk_client(
 
 /// One send for a create, a tag CAS or a tagged delete, whatever the client's own policy. The SDK resends after a
 /// timeout or a `5xx`, when the first send may have landed. The resend then fails its own condition, and its `412` would
-/// report the landed write as another writer's: a read-modify-write would apply its step twice. A lost reply is
-/// `Error::Remote`, an unknown outcome to the register layer.
+/// report the landed write as another writer's: a read-modify-write would apply its step twice. A lost reply, or one that
+/// the transport stopped waiting for, is `Error::Remote`, an unknown outcome to the register layer.
 fn single_send() -> aws_sdk_s3::config::Builder {
     aws_sdk_s3::config::Builder::new().retry_config(aws_sdk_s3::config::retry::RetryConfig::disabled())
 }
@@ -1393,7 +1395,7 @@ async fn complete_multipart(
         .if_none_match("*")
         .multipart_upload(multipart)
         .customize()
-        .config_override(single_send())
+        .config_override(single_send().timeout_config(TimeoutConfig::builder().read_timeout(COMPLETE_LIMIT).build()))
         .send()
         .await
     {

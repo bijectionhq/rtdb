@@ -78,6 +78,9 @@ The read tier serves memory-funded pending keeps directly and verifies only the 
 A verified staged peer fill streams into the writer's active region with a bounded buffer.
 `rtdb-store` owns conditional directory registers: a `RegisterStore` holds one provider `RegisterSpace` (create-only `create`, tag-CAS `replace`, tagged delete), opened from a leaf provider (`rtdb-store-fs`, `rtdb-s3`) wired only at Roots.
 S3 data, register and key-bucket exchanges and KMS calls use the Smithy adapter in `rtdb-outbound`, with streaming bodies, the process's network port and pinned trust anchors for the exact granted HTTPS origins.
+The adapter ends every attempt: a service has 10 s to answer after the upload, which counts at 1 MiB/s, a client can name another limit, and 120 s bound the whole exchange with its body.
+The completion of a multipart upload has 60 s.
+A write whose answer did not come in time has an unknown outcome, as one with a lost reply has, and a conditional write is sent once.
 The checked-in cell IAM template grants fence recovery `ListBucket` at the `head/` census prefix and `GetObject` under that physical Logkeeper namespace.
 RTDB supplies Logkeeper's register and object ports and constructs the key home's regional AWS clients over that same adapter before handing them to `keyhome::AwsKms` for segment keys.
 Each recovery-region S3 or KMS origin needs its own entry in the grant.

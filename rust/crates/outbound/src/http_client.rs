@@ -71,6 +71,19 @@ impl HttpResponse {
     }
 }
 
+/// What one exchange may take: `answer` from its start to the head of the response, the connect and the upload included,
+/// and `whole` to the last byte of the body.
+#[derive(Clone, Copy)]
+pub(crate) struct Limits {
+    pub(crate) answer: NonZeroTimeout,
+    pub(crate) whole: NonZeroTimeout,
+}
+
+impl Limits {
+    /// One limit for the exchange, wherever its time goes.
+    fn of(whole: NonZeroTimeout) -> Self { Self { answer: whole, whole } }
+}
+
 #[async_trait]
 pub trait HttpExchange: Send + Sync {
     async fn execute(&self, request: HttpRequest) -> Result<HttpResponse>;
@@ -153,7 +166,7 @@ impl HttpExchange for HttpClient {
 
         let stream = self.connector.connect(&request.destination, &request.security, request.timeout);
         let response = self.start(&request.destination, &request.security, req,
-            self.connector.network(), stream, request.timeout, request.maximum_response_bytes).await?;
+            self.connector.network(), stream, Limits::of(request.timeout), request.maximum_response_bytes).await?;
         collect(response).await
     }
 }
@@ -192,14 +205,14 @@ impl HttpClient<Infrastructure> {
         B: Body<Data = Bytes> + Send + 'static,
         B::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
     {
-        self.stream_origin(request, timeout, timeout, maximum_response_bytes).await
+        self.stream_origin(request, timeout, Limits::of(timeout), maximum_response_bytes).await
     }
 
     pub(crate) async fn stream_aws<B>(
         &self,
         request: Request<B>,
         connect_timeout: NonZeroTimeout,
-        timeout: NonZeroTimeout,
+        limits: Limits,
         maximum_response_bytes: NonZeroUsize,
     ) -> Result<HttpStream>
     where
@@ -210,14 +223,14 @@ impl HttpClient<Infrastructure> {
         if request.uri().scheme() != Some(&http::uri::Scheme::HTTPS) {
             return Err(crate::egress::egress_denied("AWS SDK requests require a granted HTTPS origin"));
         }
-        self.stream_origin(request, connect_timeout, timeout, maximum_response_bytes).await
+        self.stream_origin(request, connect_timeout, limits, maximum_response_bytes).await
     }
 
     async fn stream_origin<B>(
         &self,
         request: Request<B>,
         connect_timeout: NonZeroTimeout,
-        timeout: NonZeroTimeout,
+        limits: Limits,
         maximum_response_bytes: NonZeroUsize,
     ) -> Result<HttpStream>
     where
@@ -235,7 +248,7 @@ impl HttpClient<Infrastructure> {
         parts.uri = http::Uri::from(parts.uri.path_and_query().cloned()
             .unwrap_or_else(|| http::uri::PathAndQuery::from_static("/")));
         let request = Request::from_parts(parts, box_body(body));
-        self.start(&destination, security, request, self.connector.network(), connect, timeout, maximum_response_bytes).await
+        self.start(&destination, security, request, self.connector.network(), connect, limits, maximum_response_bytes).await
     }
 
     /// One bounded exchange with the grant's own typed metadata service at the origin-form `path`.
@@ -268,7 +281,7 @@ impl HttpClient<Infrastructure> {
         *request.uri_mut() = request_uri(target)?;
         let connect = self.connector.connect_metadata(destination, connect_timeout);
         self.start(target, &TransportSecurity::Plaintext, request,
-            self.connector.network(), connect, timeout, maximum_response_bytes).await
+            self.connector.network(), connect, Limits::of(timeout), maximum_response_bytes).await
     }
 }
 
@@ -280,14 +293,13 @@ impl<C> HttpClient<C> {
         request: Request<RequestBody>,
         network: &dyn Network,
         connect: impl Future<Output = Result<NetStream>> + Send,
-        timeout_limit: NonZeroTimeout,
+        limits: Limits,
         maximum_response_bytes: NonZeroUsize,
     ) -> Result<HttpStream> {
         let clock = network.monotonic();
-        let within = timeout_limit.as_duration();
         let now = clock.now();
-        let deadline = now.saturating_add(within);
-        let (lease, response) = timeout(clock.as_ref(), within,
+        let deadline = now.saturating_add(limits.whole.as_duration());
+        let (lease, response) = timeout(clock.as_ref(), limits.answer.min(limits.whole).as_duration(),
             self.pool.send(destination, security, now, connect, request),
         ).await.ok_or_else(|| transport_error("HTTP exchange timed out"))??;
         HttpStream::new(response, lease, maximum_response_bytes, deadline, clock.clone(), self.memory.clone(), self.pool.clone())
@@ -368,6 +380,46 @@ mod tests {
         };
         tokio::time::timeout(std::time::Duration::from_secs(5), async { tokio::join!(server, use_client) })
             .await.unwrap();
+    }
+
+    /// The limit to the head of the response ends an exchange that nobody answers. It does not end a body that is still
+    /// coming, and the limit of the whole exchange does.
+    #[tokio::test]
+    async fn an_unanswered_exchange_ends_before_a_body_that_still_arrives() {
+        #[derive(Clone, Copy, Debug)]
+        enum Origin { Silent, SlowBody, EndlessBody }
+        let limits = Limits { answer: NonZeroTimeout::from_millis(200).unwrap(), whole: NonZeroTimeout::from_secs(2).unwrap() };
+        for origin in [Origin::Silent, Origin::SlowBody, Origin::EndlessBody] {
+            let network = Arc::new(MemoryNetwork::new(system::monotonic()));
+            let mut listener = network.bind(NetAddress::memory("localhost:80")).await.unwrap();
+            let endpoint = crate::InfrastructureEndpoint::new("http://localhost/", None).unwrap();
+            let client = HttpClient::new(Infrastructure::new(network, vec![endpoint], None).unwrap(), MemoryBudget::new(64));
+            let server = async {
+                let mut stream = listener.accept().await.unwrap();
+                let mut head = Vec::new();
+                while !head.ends_with(b"\r\n\r\n") { head.push(stream.read_u8().await.unwrap()); }
+                if matches!(origin, Origin::Silent) { return std::future::pending().await; }
+                stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\n").await.unwrap();
+                if matches!(origin, Origin::EndlessBody) { return std::future::pending().await; }
+                tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+                stream.write_all(b"abc").await.unwrap();
+                std::future::pending::<()>().await
+            };
+            let exchange = async {
+                let request = Request::get("http://localhost/").body(Full::new(Bytes::new())).unwrap();
+                let stream = client.stream_origin(request, limits.whole, limits, NonZeroUsize::new(16).unwrap()).await?;
+                stream.bytes().await
+            };
+            let read = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+                tokio::select! { read = exchange => read, () = server => unreachable!("the origin keeps its connection") }
+            }).await.unwrap();
+            match origin {
+                Origin::SlowBody => assert_eq!(&read.unwrap()[..], b"abc"),
+                Origin::Silent | Origin::EndlessBody => {
+                    assert_eq!(read.err().unwrap().code, crate::errors::OUTBOUND_TRANSPORT, "{origin:?}");
+                }
+            }
+        }
     }
 
     #[tokio::test]
