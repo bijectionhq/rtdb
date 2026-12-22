@@ -351,12 +351,12 @@ pub(super) fn inherited_page_frame(
 }
 
 /// Verifies that `cut` lies in the history `database` began with. It says no more of the cut than [`verify_inherited_page`]
-/// says of a page's end.
+/// says of a page's end. The caller checks the writer, or asks [`super::reply::ReplyVerifier::inherited_cut`].
 pub fn verify_inherited_cut(evidence: &proto::ReadCutEvidence, cut: &proto::Cut, database: [u8; 16]) -> Result<BirthCut> {
     inherited_cut_frame(evidence, cut, database).map(|(_, birth)| birth)
 }
 
-fn inherited_cut_frame(
+pub(super) fn inherited_cut_frame(
     evidence: &proto::ReadCutEvidence, cut: &proto::Cut, database: [u8; 16],
 ) -> Result<(SealedFrame, BirthCut)> {
     if cut.database_id.as_ref() != database { return Err(Invalid::Identity.anomaly()); }

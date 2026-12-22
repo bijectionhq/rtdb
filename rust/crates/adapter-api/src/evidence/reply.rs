@@ -309,6 +309,14 @@ impl<'a> ReplyVerifier<'a> {
         Ok(birth)
     }
 
+    /// Verifies that `cut` lies in the history this database began with, under a writer the cell certified. A reply whose
+    /// birth anchor stands beside a cut, and not on a change page, is opened here.
+    pub fn inherited_cut(&self, evidence: &proto::ReadCutEvidence, cut: &proto::Cut) -> Result<super::certificate::BirthCut> {
+        let (frame, birth) = super::certificate::inherited_cut_frame(evidence, cut, self.database)?;
+        self.admit_writer(&frame)?;
+        Ok(birth)
+    }
+
     /// Requires `frame`'s segment to be this database's, in this cell, written by a writer the cell certified.
     pub(super) fn admit_writer(&self, frame: &SealedFrame) -> Result<()> {
         let named = &frame.genesis.db;
