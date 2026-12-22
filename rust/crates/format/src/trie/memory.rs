@@ -7,9 +7,9 @@ use serde::{Deserialize, Serialize};
 use super::bucketer::invalid_bucket_depth;
 use super::leaf_find_step::rows_of_iid;
 use super::leaf_load_step::validate_persisted_order;
-use super::leaf_sort_step::{merge_overflow_rows, merge_pending_rows, KeyedRow};
+use super::insert_step::{insert_row, insert_rows, Insert, Node, Opened};
+use super::leaf_sort_step::{merge_pending_rows, KeyedRow};
 use super::leaf_split_step::{split_subtree, SplitContents};
-use super::partition_step::group_base4_rows;
 use super::{Bucketer, Path};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -153,17 +153,24 @@ impl MemoryHashTrie {
 
     fn add_rows<R: IidReader + ?Sized>(&self, reader: &R, mut rows: impl ExactSizeIterator<Item = u32> + Clone) -> Result<Self> {
         if rows.len() == 0 { return Ok(self.clone()); }
+        let insert = Insert {
+            read_iid: |row: u32| reader.iid(row).map(|iid| iid.0),
+            depth_error: invalid_bucket_depth,
+            size_error: || Anomaly::from_code(crate::errors::TRIE_SIZE, "Trie row count overflow"),
+            store: stored,
+            log_limit: self.config.log_limit,
+            page_limit: self.config.page_limit,
+        };
         if rows.len() == 1 {
             let row = rows.next().unwrap();
             let iid = reader.iid(row)?;
             self.validate_root(iid)?;
-            let root = insert_row(&self.root, reader, row, iid, self.config)?;
-            return Ok(Self { root, config: self.config });
+            return Ok(Self { root: insert_row(&self.root, row, &iid.0, insert)?, config: self.config });
         }
         for row in rows.clone() {
             self.validate_root(reader.iid(row)?)?;
         }
-        Ok(Self { root: insert_rows(&self.root, reader, rows, self.config)?, config: self.config })
+        Ok(Self { root: insert_rows(&self.root, rows.collect(), insert)?, config: self.config })
     }
 
     fn validate_root(&self, iid: Iid) -> Result<()> {
@@ -200,70 +207,45 @@ impl MemoryHashTrie {
 
 impl Default for MemoryHashTrie { fn default() -> Self { Self::new(TrieConfig::default()) } }
 
-fn insert_row<R: IidReader + ?Sized>(
-    node: &TrieNode, reader: &R, row: u32, iid: Iid, config: TrieConfig,
-) -> Result<Arc<TrieNode>> {
-    match node {
-        TrieNode::Leaf(leaf) => insert_leaf(leaf, reader, std::iter::once(row), config),
-        TrieNode::Branch { path, children } => {
-            let bucket = Bucketer::DEFAULT.bucket(iid, path.len())?;
-            let index = usize::from(bucket);
-            let mut next = children.clone();
-            next[index] = Some(match children[index].as_deref() {
-                Some(child) => insert_row(child, reader, row, iid, config)?,
-                None => insert_leaf(&Leaf::empty(path.child(bucket, Bucketer::DEFAULT)?), reader, std::iter::once(row), config)?,
-            });
-            Ok(Arc::new(TrieNode::Branch { path: path.clone(), children: next }))
+/// The constructors give back the layer they are given, which is all that [`super::insert_step`] asks of a tree.
+impl Node for Arc<TrieNode> {
+    fn buckets(&self) -> &[u8] { self.path().as_slice() }
+
+    fn open(&self) -> Opened<'_, Self> {
+        match self.as_ref() {
+            TrieNode::Leaf(leaf) => Opened::Leaf { data: &leaf.data, log: &leaf.log },
+            TrieNode::Branch { children, .. } => Opened::Branch(children),
         }
+    }
+
+    fn logged(&self, log: Vec<u32>) -> Self {
+        let TrieNode::Leaf(leaf) = self.as_ref() else { unreachable!("a branch has no log") };
+        Arc::new(TrieNode::Leaf(Leaf::new(leaf.path.clone(), Arc::clone(&leaf.data), log.into_boxed_slice())))
+    }
+
+    fn regrown(&self, mut next: [Option<Self>; 4]) -> Self {
+        let TrieNode::Branch { path, children } = self.as_ref() else { unreachable!("a leaf has no children") };
+        let children = std::array::from_fn(|bucket| next[bucket].take().or_else(|| children[bucket].clone()));
+        Arc::new(TrieNode::Branch { path: path.clone(), children })
     }
 }
 
-fn insert_rows<R: IidReader + ?Sized>(
-    node: &Arc<TrieNode>, reader: &R, rows: impl ExactSizeIterator<Item = u32>, config: TrieConfig,
-) -> Result<Arc<TrieNode>> {
-    match node.as_ref() {
-        TrieNode::Branch { path, children } => {
-            let buckets = group_base4_rows(
-                rows, path.len(), |row| reader.iid(row).map(|iid| iid.0), invalid_bucket_depth,
-            )?;
-            let mut next = children.clone();
-            for (bucket, rows) in buckets.iter().enumerate() {
-                if rows.is_empty() { continue; }
-                let child = match &children[bucket] {
-                    Some(child) => Arc::clone(child),
-                    None => Arc::new(TrieNode::Leaf(Leaf::empty(path.child(bucket as u8, Bucketer::DEFAULT)?))),
-                };
-                next[bucket] = Some(insert_rows(&child, reader, rows.iter().copied(), config)?);
-            }
-            Ok(Arc::new(TrieNode::Branch { path: path.clone(), children: next }))
-        }
-        TrieNode::Leaf(leaf) => insert_leaf(leaf, reader, rows, config),
-    }
-}
-
-fn insert_leaf<R: IidReader + ?Sized>(
-    leaf: &Leaf, reader: &R, rows: impl ExactSizeIterator<Item = u32>, config: TrieConfig,
-) -> Result<Arc<TrieNode>> {
-    let count = leaf.log.len().checked_add(rows.len()).ok_or_else(|| Anomaly::from_code(crate::errors::TRIE_SIZE, "Trie pending row count overflow"))?;
-    let iid = |row| reader.iid(row).map(|iid| iid.0);
-    if count > config.log_limit {
-        let merged = merge_overflow_rows(&leaf.data, leaf.log.iter().copied(), rows, iid)?;
-        return build_subtree(leaf.path.clone(), merged, reader, config, true);
-    }
-    let mut log = Vec::with_capacity(count);
-    log.extend_from_slice(&leaf.log);
-    log.extend(rows);
-    if count == config.log_limit {
-        let merged = merge_pending_rows(&leaf.data, log.into_iter(), iid)?;
-        return build_subtree(leaf.path.clone(), merged, reader, config, false);
-    }
-    Ok(Arc::new(TrieNode::Leaf(Leaf::new(leaf.path.clone(), Arc::clone(&leaf.data), log.into_boxed_slice()))))
+/// The node at `buckets` with these ordered rows, or these children.
+fn stored(buckets: Vec<u8>, contents: SplitContents<Arc<TrieNode>>) -> Arc<TrieNode> {
+    let path = Path::from_split_buckets(buckets);
+    Arc::new(match contents {
+        SplitContents::Leaf(rows) => TrieNode::Leaf(Leaf::new(path, rows.into(), Box::default())),
+        SplitContents::Branch(children) => TrieNode::Branch { path, children },
+    })
 }
 
 fn compact<R: IidReader + ?Sized>(node: &Arc<TrieNode>, reader: &R, config: TrieConfig) -> Result<Arc<TrieNode>> {
     match node.as_ref() {
         TrieNode::Leaf(leaf) if leaf.log.is_empty() => Ok(Arc::clone(node)),
-        TrieNode::Leaf(leaf) => build_subtree(leaf.path.clone(), leaf.sorted_rows(reader)?.to_vec(), reader, config, false),
+        TrieNode::Leaf(leaf) => split_subtree(
+            leaf.path.clone().into_buckets(), leaf.sorted_rows(reader)?.to_vec(), |row| reader.iid(row).map(|iid| iid.0),
+            invalid_bucket_depth, stored, config.page_limit, false,
+        ),
         TrieNode::Branch { path, children } => {
             let mut next = children.clone();
             for (i, child) in children.iter().enumerate() {
@@ -272,24 +254,6 @@ fn compact<R: IidReader + ?Sized>(node: &Arc<TrieNode>, reader: &R, config: Trie
             Ok(Arc::new(TrieNode::Branch { path: path.clone(), children: next }))
         }
     }
-}
-
-fn build_subtree<R: IidReader + ?Sized>(path: Path, rows: Vec<u32>, reader: &R, config: TrieConfig, recursive: bool) -> Result<Arc<TrieNode>> {
-    split_subtree(
-        path.into_buckets(),
-        rows,
-        |row| reader.iid(row).map(|iid| iid.0),
-        invalid_bucket_depth,
-        |buckets, contents| {
-            let path = Path::from_split_buckets(buckets);
-            Arc::new(match contents {
-                SplitContents::Leaf(rows) => TrieNode::Leaf(Leaf::new(path, rows.into(), Box::default())),
-                SplitContents::Branch(children) => TrieNode::Branch { path, children },
-            })
-        },
-        config.page_limit,
-        recursive,
-    )
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

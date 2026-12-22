@@ -49,6 +49,8 @@ pub(crate) struct SplitModel<E, N> {
     pub rank: spec_fn(u32) -> int,
     pub node_path: spec_fn(N) -> Seq<u8>,
     pub runs: spec_fn(N) -> Seq<StoredRun>,
+    /// A tree whose every row stands where its IID leads.
+    pub well: spec_fn(N) -> bool,
 }
 
 pub(crate) open spec fn ordered(rows: Seq<u32>, rank: spec_fn(u32) -> int) -> bool {
@@ -88,7 +90,7 @@ pub(crate) open spec fn count_rows(runs: Seq<StoredRun>, wanted: u32) -> nat
     }
 }
 
-proof fn counts_add(left: Seq<StoredRun>, right: Seq<StoredRun>, wanted: u32)
+pub(crate) proof fn counts_add(left: Seq<StoredRun>, right: Seq<StoredRun>, wanted: u32)
     ensures count_rows(left + right, wanted) == count_rows(left, wanted) + count_rows(right, wanted),
     decreases right.len(),
 {
@@ -100,14 +102,14 @@ proof fn counts_add(left: Seq<StoredRun>, right: Seq<StoredRun>, wanted: u32)
     }
 }
 
-spec fn in_bucket<E>(input: GroupingInput<E>, depth: int, bucket: int) -> spec_fn(u32) -> bool {
+pub(crate) open spec fn in_bucket<E>(input: GroupingInput<E>, depth: int, bucket: int) -> spec_fn(u32) -> bool {
     |row: u32| match (input.read)(row) {
         Ok(iid) => iid_digit(iid@, depth) == bucket,
         Err(_) => false,
     }
 }
 
-proof fn bucket_output_preserves_the_run<E, N>(
+pub(crate) proof fn bucket_output_preserves_the_run<E, N>(
     input: GroupingInput<E>, model: SplitModel<E, N>, path: Seq<u8>, bucket: u8, rows: Seq<u32>,
 )
     requires
@@ -195,7 +197,7 @@ proof fn append_valid_leaves<E, N>(
     }
 }
 
-proof fn sum_bucket_counts<E>(
+pub(crate) proof fn sum_bucket_counts<E>(
     input: GroupingInput<E>, depth: int, first: Seq<u32>, second: Seq<u32>, third: Seq<u32>, fourth: Seq<u32>,
 )
     requires
@@ -236,12 +238,30 @@ where F: Fn(u32) -> Result<[u8;16],E>
         (model.read)(row)->Ok_0@ == (model.iid_at)(row))
 }
 
+/// A child of the node at `path` stands one digit below it.
+pub(crate) open spec fn child_follows<E, N>(child: Option<N>, path: Seq<u8>, bucket: int, model: SplitModel<E, N>) -> bool {
+    match child {
+        Some(node) => (model.node_path)(node) == path.push(bucket as u8) && (model.well)(node),
+        None => true,
+    }
+}
+
+pub(crate) open spec fn storable<E, N>(path: Seq<u8>, contents: SplitContents<N>, model: SplitModel<E, N>) -> bool {
+    match contents {
+        SplitContents::Leaf(rows) => valid_run(rows@, path, model),
+        SplitContents::Branch(children) => path.len() < 64 && valid_path(path)
+            && forall |i: int| 0 <= i < 4 ==> child_follows(#[trigger] children@[i], path, i, model),
+    }
+}
+
 pub(crate) open spec fn factory_matches<C, E, N>(store: C, model: SplitModel<E, N>) -> bool
 where C: Fn(Vec<u8>, SplitContents<N>) -> N
 {
     (forall |path: Vec<u8>, contents: SplitContents<N>| #[trigger] store.requires((path, contents))) &&
     (forall |path: Vec<u8>, contents: SplitContents<N>, node: N| #[trigger] store.ensures((path, contents),node)
-        ==> (model.node_path)(node) == path@ && (model.runs)(node) == stored_runs(path@, contents, model.runs))
+        && storable(path@, contents, model)
+        ==> (model.node_path)(node) == path@ && (model.runs)(node) == stored_runs(path@, contents, model.runs)
+            && (model.well)(node))
 }
 
 proof fn filtered_position_origin<T>(rows: Seq<T>, keep: spec_fn(T) -> bool, at: int)
@@ -339,7 +359,7 @@ proof fn filtering_keeps_every_selected_occurrence<T>(
     with Ghost(model): Ghost<SplitModel<E, N>>
     requires valid_run(rows@, path@, model), callback_matches(read_iid, model), factory_matches(store, model),
     ensures
-        result is Ok ==> (model.node_path)(result->Ok_0) == path@
+        result is Ok ==> (model.node_path)(result->Ok_0) == path@ && (model.well)(result->Ok_0)
             && valid_leaves((model.runs)(result->Ok_0), path@, model)
             && fits_split_mode((model.runs)(result->Ok_0), path@.len(), page_limit, recursive)
             && forall |row:u32| #[trigger] count_rows((model.runs)(result->Ok_0), row) == rows@.to_multiset().count(row),
@@ -419,6 +439,9 @@ where
         assert(valid_leaves(child_runs(children@[1], model.runs), root.push(1), model));
         assert(valid_leaves(child_runs(children@[2], model.runs), root.push(2), model));
         assert(valid_leaves(child_runs(children@[3], model.runs), root.push(3), model));
+        assert forall |i: int| 0 <= i < 4 implies child_follows(#[trigger] children@[i], root, i, model) by {
+            assert(i == 0 || i == 1 || i == 2 || i == 3);
+        }
     }
     let result = store(path, SplitContents::Branch(children));
     #[cfg(verus_keep_ghost)]
@@ -450,7 +473,8 @@ where
         result is Ok ==> valid_leaves(child_runs(result->Ok_0, model.runs), path@.push(bucket), model)
             && fits_split_mode(child_runs(result->Ok_0, model.runs), path@.len(), mode.page_limit, mode.recursive)
             && (result->Ok_0 is None <==> rows@.len() == 0)
-            && (result->Ok_0 is Some ==> (model.node_path)(result->Ok_0->Some_0) == path@.push(bucket))
+            && (result->Ok_0 is Some ==> (model.node_path)(result->Ok_0->Some_0) == path@.push(bucket)
+                && (model.well)(result->Ok_0->Some_0))
             && forall |row:u32| #[trigger] count_rows(child_runs(result->Ok_0, model.runs), row) == rows@.to_multiset().count(row),
     decreases 64 - path@.len(), 0nat,
 ))]

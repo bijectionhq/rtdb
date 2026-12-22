@@ -872,6 +872,7 @@ The Rust test `adopt_and_replay` in `transact/tests.rs` compares every table of 
 Area `live_install` states what that adds: each table the writes name holds the rows it had and then every row the writes hold for it, once and in order, and no other table changes (`installed_exactly`).
 A group installed at once and the same records installed in parts leave the same rows (`grouped_is_serial`), and the batches of a table take row addresses with no hole and no overlap (`laid`).
 `LiveTable::append_group` puts the batches of a group through one function, `relation::append`. After it the table holds the rows it had, at the addresses they had, and then the rows of every write in order, whichever small neighbours were joined, and a lookup by address reads the row that stands there (`a_row_is_found`).
+The row trie then takes the new addresses, each once (area `trie_insert`).
 Its premises are that `IndexBatch::try_join_live_run` makes an Arrow batch with the rows of its inputs in order and that the persistent vector is a sequence. The Rust test `live_index_apply_group_matches_sequential_apply` compares the two ways on real batches.
 It passes `Append::stamp` to `acknowledged::bind`, whose stamp sequence is now a ghost argument rather than a runtime parameter.
 Success requires and suffices for a matching observed end and a nonempty contiguous interval in the selected epoch.
@@ -2441,7 +2442,9 @@ The last is the law of the merges, and `merged_is_readable` gives it from `keeps
 A transaction's rows and runs are staged in the order they came (`a_row_is_last`, `a_run_is_last`), with rising ordinals (Verus `later_events_take_later_ordinals`).
 The trie leads a search for a key to each of its rows (`a_row_is_found_by_its_key`), and the leaf gives exactly those rows, newest first (Verus `rows_of_iid`).
 The live segments and the files below them are the log (`files_and_live`), since `fold` takes the records in order without a gap.
-Read off the code: `assemble_since`, `insert_rows`, `iid_rows` and `LiveIndex::apply` have the shape of these definitions, and `split_subtree` meets `Grows`, because it keeps every row in a leaf whose path the row's key follows.
+An insertion keeps every row once and puts each new row into the leaf its key leads to (Verus `insert_rows`, `insert_row`), and a search that follows the key of a row ends at that leaf (`a_held_row_is_reached`, area `trie_insert`).
+That holds for a tree that was sound before. A new trie is empty, `from_persisted` checks each row's path and order, and `compact_logs` rebuilds each leaf with `split_subtree`. These three are read off the code.
+Read off the code: `assemble_since`, `iid_rows` and `LiveIndex::apply` have the shape of these definitions.
 
 A page's cut need not be the end of the journal: an append that is not yet applied lies above it (`an_append_in_flight_leaves_the_cut_behind`).
 A read of position `p` needs only `p <= cut` (`covered_position`), and a fresh page's cut covers every position settled before the read (`fresh_page_covers`), which includes one a new writer recovered after its acknowledgment was lost (`HeadLease.Source.earlier`).

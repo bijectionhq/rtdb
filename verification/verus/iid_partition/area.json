@@ -187,6 +187,10 @@
         "file": "rust/crates/format/src/trie/leaf_split_step.rs",
         "function": "split_subtree",
         "category": "assertion failed"
+      }, {
+        "file": "rust/crates/format/src/trie/leaf_split_step.rs",
+        "function": "split_subtree",
+        "category": "assertion failed"
       }]
     },
     "append_wrong_digit": {

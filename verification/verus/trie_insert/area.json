@@ -1,0 +1,86 @@
+{
+  "summary": "Inserting rows into the shared IID trie gives a tree with every old row and every new row, each once and each in the leaf that its IID leads to, or an error and no tree. A search that follows a row's IID ends at a leaf that holds the row exactly when the tree holds it. Premises: Arc<TrieNode> gives back the layer that its constructors store, and the reader gives one IID for one row.",
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "insert_step",
+    "--rlimit",
+    "40"
+  ],
+  "caller_sources": [
+    "rust/crates/format/src/trie/memory.rs"
+  ],
+  "required_functions": {
+    "proof::insert_step::insert_rows": "rust/crates/format/src/trie/insert_step.rs",
+    "proof::insert_step::insert_child": "rust/crates/format/src/trie/insert_step.rs",
+    "proof::insert_step::insert_row": "rust/crates/format/src/trie/insert_step.rs",
+    "proof::insert_step::insert_leaf": "rust/crates/format/src/trie/insert_step.rs",
+    "proof::insert_step::single": "rust/crates/format/src/trie/insert_step.rs",
+    "proof::insert_step::stores_what_a_split_makes": "rust/crates/format/src/trie/insert_step.rs",
+    "proof::insert_step::layer_runs": "rust/crates/format/src/trie/insert_step.rs",
+    "proof::insert_step::leaf_holds": "rust/crates/format/src/trie/insert_step.rs",
+    "proof::insert_step::times_add": "rust/crates/format/src/trie/insert_step.rs",
+    "proof::insert_step::reordered_in_path": "rust/crates/format/src/trie/insert_step.rs",
+    "proof::insert_step::branch_grown": "rust/crates/format/src/trie/insert_step.rs",
+    "proof::insert_step::a_held_row_follows_the_path": "rust/crates/format/src/trie/insert_step.rs",
+    "proof::insert_step::a_held_row_is_reached": "rust/crates/format/src/trie/insert_step.rs"
+  },
+  "controls": {
+    "a-lone-row-is-dropped": {
+      "defect": "A child whose bucket holds one row is left as it was.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/insert_step.rs",
+          "find": "if rows.is_empty() { return Ok(None); }",
+          "replace": "if rows.len() <= 1 { return Ok(None); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/insert_step.rs",
+          "function": "insert_child",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "rows-are-logged-twice": {
+      "defect": "The new rows enter the log of a leaf twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/insert_step.rs",
+          "find": "        pending.extend_from_slice(rows.as_slice());\n",
+          "replace": "        pending.extend_from_slice(rows.as_slice());\n        pending.extend_from_slice(rows.as_slice());\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/insert_step.rs",
+          "function": "insert_leaf",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "rows-go-to-another-child": {
+      "defect": "The rows of the second bucket are added to the first child.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/insert_step.rs",
+          "find": "insert_child(&children[1], path, 1, second, insert)",
+          "replace": "insert_child(&children[0], path, 1, second, insert)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/insert_step.rs",
+          "function": "insert_rows",
+          "category": "precondition not satisfied"
+        },
+        {
+          "file": "rust/crates/format/src/trie/insert_step.rs",
+          "function": "insert_rows",
+          "category": "precondition not satisfied"
+        }
+      ]
+    }
+  }
+}

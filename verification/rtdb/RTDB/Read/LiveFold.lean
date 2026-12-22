@@ -20,7 +20,7 @@ A write reaches a reader in four steps, and each has its part here.
 
 The program meets the premises as follows. Verus `rows_of_iid` returns exactly the rows of a key in the leaf, newest
 first. Verus `split_subtree`, `merge_pending_rows` and `merge_overflow_rows` keep every row of a leaf that grows or
-splits, under its own path, which is `Grows` below. Verus `later_events_take_later_ordinals` gives the rows of a batch
+splits, under its own path, which is `Grows` below. Verus `insert_rows` is `insertRows` on the shipped tree. Verus `later_events_take_later_ordinals` gives the rows of a batch
 rising ordinals. Verus `BatchClock::advance` and `group` give the records rising positions.
 -/
 
