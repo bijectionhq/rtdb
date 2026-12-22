@@ -108,7 +108,8 @@ pub(super) open spec fn prefix<T, P>(
 
 /// Reconstruct the entire partition before comparing any replies.
 /// After count and adjacency agree, stop at the first incompatible group.
-#[cfg_attr(verus_keep_ghost, verus_spec(ok =>
+/// Only a complete match yields the last receipt position.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires
         readable(size, width@),
         bound(step, model@.step), projections(model@, read, caller),
@@ -116,18 +117,19 @@ pub(super) open spec fn prefix<T, P>(
         forall |b: bool| #[trigger] ordered.ensures((packets,), b) ==> b == (model@.ordered)(packets@),
     ensures
         if records@.len() == 0 || !admitted(records@, width@, records@.len() as int) {
-            !ok && final(matched)@ == 0 && final(ranges)@.len() == 0
+            out is None && final(matched)@ == 0 && final(ranges)@.len() == 0
         } else {
             let gs = final(ranges)@;
             let ready = packets@.len() == gs.len() && (model@.ordered)(packets@);
             let i = final(matched)@ as int;
             &&& greedy(records@, width@, gs, records@.len() as int)
-            &&& ok == (ready && prefix(model@, records@, gs, packets@, seed, ceiling, gs.len() as int))
+            &&& (out is Some) == (ready && prefix(model@, records@, gs, packets@, seed, ceiling, gs.len() as int))
             &&& i <= gs.len() && i <= packets@.len()
             &&& prefix(model@, records@, gs, packets@, seed, ceiling, i)
             &&& !ready ==> i == 0
-            &&& ok ==> i == gs.len()
-            &&& !ok && ready ==> i < gs.len() && !binds(model@, records@, gs[i], packets@[i], seed, ceiling)
+            &&& out matches Some(end) ==> i == gs.len() && i > 0
+                && end == (model@.packet)(packets@.last()).1.request().last
+            &&& out is None && ready ==> i < gs.len() && !binds(model@, records@, gs[i], packets@[i], seed, ceiling)
         },
 ))]
 pub(super) fn bind<T, P, F: Fn(&T) -> usize, A: Fn(&[P]) -> bool,
@@ -140,7 +142,7 @@ pub(super) fn bind<T, P, F: Fn(&T) -> usize, A: Fn(&[P]) -> bool,
     #[cfg(verus_keep_ghost)] model: Ghost<Evidence<T, P>>,
     #[cfg(verus_keep_ghost)] ranges: &mut Ghost<Seq<Range<usize>>>,
     #[cfg(verus_keep_ghost)] matched: &mut Ghost<nat>,
-) -> bool {
+) -> Option<Lsn> {
     #[cfg(verus_keep_ghost)]
     proof! {
         *matched = Ghost(0nat);
@@ -152,21 +154,23 @@ pub(super) fn bind<T, P, F: Fn(&T) -> usize, A: Fn(&[P]) -> bool,
         records, size, (), (),
         #[cfg(verus_keep_ghost)] width,
         #[cfg(verus_keep_ghost)] &mut inspected,
-    ) else { return false; };
+    ) else { return None; };
     #[cfg(verus_keep_ghost)]
     proof! { *ranges = Ghost(groups@); }
-    if packets.len() != groups.len() { return false; }
+    if packets.len() != groups.len() { return None; }
     let adjacent = ordered(packets);
     #[cfg(verus_keep_ghost)]
     proof! {
         assert(ordered.ensures((packets,), adjacent));
         assert(adjacent == (model@.ordered)(packets@));
     }
-    if !adjacent { return false; }
+    if !adjacent { return None; }
     let mut i = 0;
+    let mut through = None;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             i <= groups.len(), matched@ == i, packets.len() == groups.len(),
+            through == if i == 0 { None } else { Some((model@.packet)(packets@[i - 1]).1.request().last) },
             (model@.ordered)(packets@),
             records@.len() > 0, admitted(records@, width@, records@.len() as int),
             ranges@ == groups@, greedy(records@, width@, groups@, records@.len() as int),
@@ -209,10 +213,11 @@ pub(super) fn bind<T, P, F: Fn(&T) -> usize, A: Fn(&[P]) -> bool,
         proof! {
             assert(agrees == binds(model@, records@, groups@[i as int], packets@[i as int], seed, ceiling));
         }
-        if !agrees { return false; }
+        if !agrees { return None; }
+        through = Some(receipt.last());
         #[cfg(verus_keep_ghost)]
         proof! { *matched = Ghost(matched@ + 1); }
         i += 1;
     }
-    true
+    through
 }

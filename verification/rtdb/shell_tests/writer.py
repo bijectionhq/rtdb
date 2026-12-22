@@ -1282,7 +1282,7 @@ class WriterShellTests(ShellCase):
              "acknowledged::bind(cut, head.0, frames, tail, Append::stamp)",
              "acknowledged::bind(cut, through.0, frames, tail, Append::stamp)"),
             ("the placed append updates the witness at the acknowledged end and checks that end",
-             "!PacketSettlement::covers(packets, records, ceiling)", "false"),
+             "PacketSettlement::settled_end(packets, records, ceiling)", "packets.last().map(PacketSettlement::end)"),
             ("the placed append updates the witness at the acknowledged end and checks that end",
              "self.require_sending_authority(packets, self.stand())?;", ""),
             ("the placed append updates the witness at the acknowledged end and checks that end",

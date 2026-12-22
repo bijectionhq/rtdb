@@ -47,7 +47,7 @@ spec fn claim<B, L, N>(
 ) -> Option<AppendExpectation>
     where L: Fn(Lsn, &Digest32) -> Digest32, N: Fn(&Digest32, &Digest32) -> Digest32,
 {
-    if valid(group) {
+    if valid(group) && exists |v: AppendExpectation| #[trigger] explains(segment, group, ceiling, v, leaf, node) {
         Some(choose |v: AppendExpectation| #[trigger] explains(segment, group, ceiling, v, leaf, node))
     } else { None }
 }
@@ -80,7 +80,9 @@ fn sent<B, C, L, N>(
     where C: Fn(&Record<B>) -> Record<B>,
         L: Fn(Lsn, &Digest32) -> Digest32, N: Fn(&Digest32, &Digest32) -> Digest32,
     requires groups::copies(copy), usable(*leaf, *node),
-    ensures out == claim(segment, group@, ceiling, *leaf, *node),
+    ensures
+        out == claim(segment, group@, ceiling, *leaf, *node),
+        (out is Some) == valid(group@),
 {
     let (at, records) = groups::claim_rows(group, copy)?;
     let result = AppendExpectation::records_request(segment, at, records.as_slice(), ceiling, leaf, node);
@@ -111,6 +113,7 @@ fn received<B, L, N>(
     requires usable(*leaf, *node),
     ensures
         out == claim(segment, group@, ceiling, *leaf, *node),
+        (out is Some) == valid(group@),
         out matches Some(value) ==> explains(segment, group@, ceiling, value, *leaf, *node),
 {
     let result = AppendExpectation::positioned_request(segment, group, ceiling, leaf, node);
@@ -183,6 +186,60 @@ spec fn origin<B, P, L, N>(
     }
 }
 
+// A successful match exposes the exact range of every receipt and its
+// plaintext root, even if a different receipt has the same final end.
+spec fn covers<B, P, L, N>(
+    group: Seq<(Lsn, Record<B>)>, packet: P, ceiling: Option<i64>,
+    read: spec_fn(P) -> (SegmentId, AppendExpectation, Digest32), leaf: L, node: N,
+) -> bool
+    where L: Fn(Lsn, &Digest32) -> Digest32, N: Fn(&Digest32, &Digest32) -> Digest32,
+{
+    let (segment, receipt, _) = read(packet);
+    let r = receipt.request();
+    &&& valid(group) && r.valid()
+    &&& r.segment == segment && r.max_wall_us == ceiling
+    &&& r.at == group[0].0 && r.last == group.last().0
+    &&& exists |xs: Seq<Digest32>| #[trigger]
+        rooted(r.at, positioned_commits(group), xs, r.commitment.root(), leaf, node)
+}
+
+proof fn endpoints<B, P, L, N>(
+    records: Seq<(Lsn, Record<B>)>, groups: Seq<Range<usize>>, packets: Seq<P>,
+    seed: Digest32, ceiling: Option<i64>, width: Width<Record<B>>,
+    order: spec_fn(Seq<P>) -> bool, packet: spec_fn(P) -> (SegmentId, AppendExpectation, Digest32),
+    chain: prepared::Step<Record<B>>, leaf: L, node: N,
+)
+    where L: Fn(Lsn, &Digest32) -> Digest32, N: Fn(&Digest32, &Digest32) -> Digest32,
+    requires
+        0 < groups.len() == packets.len(), partition(records, width, groups, records.len() as int),
+        prepared::prefix(origin(order, packet, chain, leaf, node), records, groups, packets,
+            seed, ceiling, groups.len() as int),
+    ensures
+        packet(packets.last()).1.request().last == records.last().0,
+        forall |i: int| 0 <= i < packets.len() ==> #[trigger]
+            covers(records.subrange(groups[i].start as int, groups[i].end as int),
+                packets[i], ceiling, packet, leaf, node),
+{
+    let m = origin(order, packet, chain, leaf, node);
+    assert forall |i: int| 0 <= i < packets.len() implies #[trigger]
+        covers(records.subrange(groups[i].start as int, groups[i].end as int),
+            packets[i], ceiling, packet, leaf, node) by {
+        assert(prepared::binds(m, records, groups[i], packets[i], seed, ceiling));
+        let group = records.subrange(groups[i].start as int, groups[i].end as int);
+        let (segment, receipt, _) = packet(packets[i]);
+        let value = claim(segment, group, ceiling, leaf, node).unwrap();
+        assert(explains(segment, group, ceiling, value, leaf, node));
+        assert(receipt.request().commitment.root() == value.request().commitment.root());
+    }
+    let i = packets.len() - 1;
+    let last = records.subrange(groups[i].start as int, groups[i].end as int);
+    assert(joined(records, width, groups, i));
+    assert(groups[i] == groups.last());
+    assert(covers(last, packets[i], ceiling, packet, leaf, node));
+    assert(packets[i] == packets.last());
+    assert(last.last() == records.last());
+}
+
 // The receiver starts without the sender's ranges or expected claims.
 // The one partition selected by split fixes both, even if a different
 // partition would use just as few packets.
@@ -192,7 +249,7 @@ fn submission<B, P, F, A, R, S, L, N>(
     width: Ghost<Width<Record<B>>>, order: Ghost<spec_fn(Seq<P>) -> bool>,
     packet: Ghost<spec_fn(P) -> (SegmentId, AppendExpectation, Digest32)>,
     chain: Ghost<prepared::Step<Record<B>>>,
-) -> (out: (Result<Vec<Range<usize>>, bool>, bool))
+) -> (out: (Result<Vec<Range<usize>>, bool>, Option<Lsn>))
     where F: Fn(&Record<B>) -> usize + Copy, A: Fn(&[P]) -> bool,
         R: Fn(&P) -> (SegmentId, AppendExpectation, Digest32),
         S: Fn(&Digest32, &Record<B>) -> Digest32,
@@ -206,14 +263,21 @@ fn submission<B, P, F, A, R, S, L, N>(
             #[trigger] read.ensures((p,), r) ==> r == (packet@)(*p),
     ensures
         (out.0 is Ok) == (records@.len() > 0 && admitted(records@, width@, records@.len() as int)),
-        out.0 is Err ==> !out.1,
+        out.0 is Err ==> out.1 is None,
         out.0 matches Ok(sent) ==> {
             let m = origin(order@, packet@, chain@, leaf, node);
             &&& greedy(records@, width@, sent@, records@.len() as int)
             &&& forall |other: Seq<Range<usize>>| #[trigger]
                 partition(records@, width@, other, records@.len() as int) ==> sent@.len() <= other.len()
-            &&& out.1 == (sent@.len() == packets@.len() && (order@)(packets@)
+            &&& (out.1 is Some) == (sent@.len() == packets@.len() && (order@)(packets@)
                 && prepared::prefix(m, records@, sent@, packets@, seed, ceiling, sent@.len() as int))
+            &&& out.1 matches Some(end) ==> {
+                &&& end == records@.last().0
+                &&& end == (packet@)(packets@.last()).1.request().last
+                &&& forall |i: int| 0 <= i < packets@.len() ==> #[trigger]
+                    covers(records@.subrange(sent@[i].start as int, sent@[i].end as int),
+                        packets@[i], ceiling, packet@, leaf, node)
+            }
         },
 {
     let mut inspected = Ghost(0nat);
@@ -234,6 +298,10 @@ fn submission<B, P, F, A, R, S, L, N>(
         if sent is Ok {
             let original = sent.unwrap()@;
             canonical(records@, width@, original, reconstructed@);
+            if accepts is Some {
+                endpoints(records@, original, packets@, seed, ceiling, width@,
+                    order@, packet@, chain@, leaf, node);
+            }
             assert forall |other: Seq<Range<usize>>| #[trigger]
                 partition(records@, width@, other, records@.len() as int) implies original.len() <= other.len()
                 by { minimum(records@, width@, original, other); }

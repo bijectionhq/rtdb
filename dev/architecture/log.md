@@ -470,7 +470,7 @@ Only observation removes a queued request, so dropping it after replacement adds
 A verified request must be admitted, even when an uncertain request could legitimately be excluded.
 Observation transfers the packet identity, stamps and original covering links from one verified Logkeeper reply.
 The sender partitions the prepared vector into maximal contiguous groups under the keeper count and RTDB byte limits before reserving or sending any group.
-`PacketSettlement::covers` independently reconstructs those boundaries and uses Logkeeper's `AppendExpectation::for_positioned_records` and `refine` for each group.
+`PacketSettlement::settled_end` independently reconstructs those boundaries and uses Logkeeper's `AppendExpectation::for_positioned_records` and `refine` for each group.
 The sending stand supplies the segment and the prepared vector supplies every position and ordered commitment.
 The sender and settlement also fold the input bytes and masking bits in order before comparing digests.
 `Prepared::acknowledge` calls `SeatedLog::settle_prepared` to check the immutable evidence and sample each revocable sending authority.

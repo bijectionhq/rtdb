@@ -284,12 +284,10 @@ impl SeatedLog {
     pub fn settle_prepared(
         &self, packets: &[PacketSettlement], records: &[(Lsn, KeeperRecord)], ceiling: Option<i64>,
     ) -> SegmentLogResult<Lsn> {
-        if !PacketSettlement::covers(packets, records, ceiling) {
-            return Err(SegmentLogError::Corrupted);
-        }
+        let end = PacketSettlement::settled_end(packets, records, ceiling).ok_or(SegmentLogError::Corrupted)?;
         self.require_current()?;
         self.require_sending_authority(packets, self.stand())?;
-        Ok(packets.last().expect("coverage requires a nonempty partition").end())
+        Ok(end)
     }
 
     fn require_sending_authority(
@@ -1721,7 +1719,8 @@ impl PacketSettlement {
 
     /// The prepared records determine every group boundary and commitment.
     /// The final end alone cannot distinguish a missing interior reply.
-    pub fn covers(packets: &[Self], records: &[(Lsn, KeeperRecord)], ceiling: Option<i64>) -> bool {
+    /// Only the complete partition yields the end it settles.
+    pub fn settled_end(packets: &[Self], records: &[(Lsn, KeeperRecord)], ceiling: Option<i64>) -> Option<Lsn> {
         prepared::bind(
             records, packets, logkeeper_contract::EMPTY_CHAIN, ceiling, payload_size,
             |packets| Self::remaining(packets).is_some(),
@@ -3142,10 +3141,10 @@ mod tests {
 
         let mut records = vec![(Lsn(1), VerifiedFixture::records(Lsn(1), Lsn(1)).remove(0))];
         let packets = std::slice::from_ref(&first);
-        assert!(PacketSettlement::covers(packets, &records, None));
-        assert!(!PacketSettlement::covers(packets, &records, Some(50)));
+        assert_eq!(PacketSettlement::settled_end(packets, &records, None), Some(Lsn(1)));
+        assert_eq!(PacketSettlement::settled_end(packets, &records, Some(50)), None);
         records[0].1.plain_commit[0] ^= 1;
-        assert!(!PacketSettlement::covers(packets, &records, None));
+        assert_eq!(PacketSettlement::settled_end(packets, &records, None), None);
     }
 
     #[test]
@@ -3156,16 +3155,16 @@ mod tests {
         ).unwrap();
         let packets = [reply.observe().packet];
         let mut records = (1..=2).map(Lsn).zip(VerifiedFixture::records(Lsn(1), Lsn(2))).collect::<Vec<_>>();
-        assert!(PacketSettlement::covers(&packets, &records, Some(21)));
-        assert!(!PacketSettlement::covers(&packets, &records, Some(20)));
-        assert!(!PacketSettlement::covers(&packets, &records[..1], Some(21)));
+        assert_eq!(PacketSettlement::settled_end(&packets, &records, Some(21)), Some(Lsn(2)));
+        assert_eq!(PacketSettlement::settled_end(&packets, &records, Some(20)), None);
+        assert_eq!(PacketSettlement::settled_end(&packets, &records[..1], Some(21)), None);
         records[0].0 = Lsn(2);
         records[1].0 = Lsn(3);
-        assert!(!PacketSettlement::covers(&packets, &records, Some(21)));
+        assert_eq!(PacketSettlement::settled_end(&packets, &records, Some(21)), None);
         records.swap(0, 1);
         records[0].0 = Lsn(1);
         records[1].0 = Lsn(2);
-        assert!(!PacketSettlement::covers(&packets, &records, Some(21)));
+        assert_eq!(PacketSettlement::settled_end(&packets, &records, Some(21)), None);
     }
 
     #[test]
@@ -3188,12 +3187,12 @@ mod tests {
             VerifiedGroupObservation::bind(f.origin(group), *at, *at, verified).unwrap().observe().packet
         };
         let mut packets = [packet(&local, 0), packet(&local, 1), packet(&local, 2)];
-        assert!(PacketSettlement::covers(&packets, &records, None));
-        assert!(!PacketSettlement::covers(&[packets[0].clone(), packets[2].clone()], &records, None));
+        assert_eq!(PacketSettlement::settled_end(&packets, &records, None), Some(Lsn(3)));
+        assert_eq!(PacketSettlement::settled_end(&[packets[0].clone(), packets[2].clone()], &records, None), None);
         let duplicate = [packets[0].clone(), packet(&local, 0), packets[2].clone()];
-        assert!(!PacketSettlement::covers(&duplicate, &records, None));
+        assert_eq!(PacketSettlement::settled_end(&duplicate, &records, None), None);
         packets[1] = packet(&other, 1);
-        assert!(!PacketSettlement::covers(&packets, &records, None));
+        assert_eq!(PacketSettlement::settled_end(&packets, &records, None), None);
     }
 
     #[test]
@@ -3207,12 +3206,12 @@ mod tests {
         assert_eq!(group_digest(&records), logkeeper_contract::chain_fold(
             logkeeper_contract::EMPTY_CHAIN, records.iter().map(|(_, record)| record),
         ));
-        assert!(PacketSettlement::covers(&packets, &records, None));
+        assert_eq!(PacketSettlement::settled_end(&packets, &records, None), Some(Lsn(2)));
         let original = records[0].1.clone();
         records[0].1.bytes = Bytes::from_static(b"x");
-        assert!(!PacketSettlement::covers(&packets, &records, None));
+        assert_eq!(PacketSettlement::settled_end(&packets, &records, None), None);
         records[0].1 = KeeperRecord::masking(original.bytes, original.plain_commit);
-        assert!(!PacketSettlement::covers(&packets, &records, None));
+        assert_eq!(PacketSettlement::settled_end(&packets, &records, None), None);
     }
 
     #[test]
@@ -3356,7 +3355,7 @@ mod tests {
         let changed = [(s1.genesis.base, KeeperRecord::plain(Bytes::from_static(b"r2"), [1; 32]))];
         assert_eq!(seat.settle_prepared(&observed.packets, &changed, None), Err(SegmentLogError::Corrupted));
         observed.packets[0].stand.mark_unknown();
-        assert!(PacketSettlement::covers(&observed.packets, &prepared, None));
+        assert_eq!(PacketSettlement::settled_end(&observed.packets, &prepared, None), Some(s1.genesis.base));
         assert_eq!(seat.settle_prepared(&observed.packets, &prepared, None), Err(SegmentLogError::Unavailable));
         assert_eq!(observed.packets[0].receipt, retained);
         assert_eq!(observed.packets[0].authority, ObservedAuthority::RolledPredecessor);
