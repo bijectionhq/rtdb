@@ -1370,11 +1370,23 @@ One uses the published direct references and finite paths through its tables or 
 The other starts at any pending task on the scheduled stack.
 `prefix` proves that a reachable candidate still present after any number of steps has a path from a remaining task.
 A drained stack rules out such a candidate, and read, depth or address failures leave no candidates.
-The step limit observes a prefix of the proof harness.
-It imposes no timeout on the asynchronous stream.
+The optional step limit selects an observation point.
+The termination argument uses only the pending tasks and works without a supplied limit.
+For a role of rank r, the mathematical work bound is C(0) = 1 and C(r + 1) = 1 + usize::MAX · C(r).
+A directory returns a vector of at most usize::MAX rows.
+Replacing a task by any allowed child list reduces the sum of C over the worklist by at least one.
+The sum counts task visits conservatively and is never computed by the runtime.
+The Lean occurrence count above gives the exact cost for a completed graph traversal.
+`family` takes the initial candidate set through every live root, running each root without a step limit.
+It charges one top lookup and at most the initial worklist sum per attempted root.
+Stopping before the last root leaves no candidate.
+Any surviving key was listed, was unaccounted and is unreachable from every live root.
+This conclusion only allows the subsequent retirement probes.
+A successful top lookup must return the published dependencies in its own lineage.
 Successful directory reads must include all direct dependencies, and successful address lookup must give the target key for each reference known to name it.
 Distinct references can address the same key.
-Top field extraction, cache correctness, the actual fetch and key conversions, asynchronous control flow and progress remain caller obligations.
+Top field extraction, cache correctness, the actual fetch and key conversions, allocation success and the asynchronous control flow remain caller obligations.
+The step bound assumes returning callbacks and makes no latency guarantee.
 
 The [catalog sweep](../verus/page_reach/proof.rs) follows the production [candidate subtraction](../../rust/crates/erasure/src/passes/collection/catalog_candidates.rs) for any ordered key type.
 `unaccounted` inserts one representative of each listed key outside the observed claims and retirement records.

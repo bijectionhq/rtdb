@@ -397,6 +397,8 @@ Late fenced uploads, live-epoch reclamation, disposal retries, and large lineage
   Before probing seals, the collector forms the set of listed catalog keys outside the claim and retirement records.
   Every live family root removes the keys it reaches, so the set retains at most one key per distinct candidate and never stores unrelated live pages.
   An empty set ends the sweep and an unreadable walk withholds every remaining candidate.
+  The [family proof](../../verification/verus/page_reach/visits.rs) derives a finite task bound from the directory roles and row key width, including repeated references across roots.
+  Fetch time and allocation success remain outside this bound.
   A completed walk probes the survivors once each in key order.
   Each still needs the regional keyring verdict, a new check of claims and reachability, a stable seal and the retirement lease.
 - Every collection, disposal, writer staged-payload retirement (`retire_unheld_payloads`), `admit_loss`/`delete_root_register`, and `EraseSwap::{discard, try_settle_partial_swap}` path that punctures or retires an upload, image, or staged-payload keyring records a keeper-witnessed `L_KEY` deadline in `collection/retired-key-leases/<db>` both before the first destructive puncture/delete and monotonically after the final tombstone (`F13-Q13`); `Collector::review_images` holds `ImagesHeld::KeyLease` until that deadline is past.

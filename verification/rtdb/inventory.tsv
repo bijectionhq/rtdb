@@ -1033,8 +1033,8 @@ verification/verus/page_reach/proof.rs	-	verus	keep	r-w3-reclaim	Complete catalo
 verification/verus/page_reach/proof.rs	page_reach	verus	keep	r-w3-reclaim	Produce exactly the distinct candidates outside the claim ledger and successful page walk	design	active
 verification/verus/page_reach/schedule.rs	-	verus	keep	r-w3-reclaim	Catalog direct dependencies, order and descendant roles	design	active
 verification/verus/page_reach/schedule.rs	page_reach	verus	keep	r-w3-reclaim	The full worklist schedules every and only published reference, including every register child	design	active
-verification/verus/page_reach/visits.rs	-	verus	keep	r-w3-reclaim	Finite-path protection under an arbitrary prefix of the root walk	design	active
-verification/verus/page_reach/visits.rs	page_reach	verus	keep	r-w3-reclaim	Connect directory expansion and depth refusal to ordered candidate subtraction	design	active
+verification/verus/page_reach/visits.rs	-	verus	keep	r-w3-reclaim	Finite-path protection, complete family walks and role-based work bounds	design	active
+verification/verus/page_reach/visits.rs	page_reach	verus	keep	r-w3-reclaim	Charge all attempted roots and exclude every reachable candidate before retirement probes	design	active
 verification/verus/page_reach/names.rs	-	verus	keep	r-w3-reclaim	Catalog namespace separation and exact fresh-page intervals	design	active
 verification/verus/page_reach/names.rs	page_reach	verus	keep	r-w3-reclaim	Exact staged allocation and disjoint delta composition for local and inherited pages	design	active
 rust/crates/fold-persisted/src/catalog/pages/tables.rs	page_reach	verus	keep	r-w3-reclaim	Table and leaf allocation caller	design	active
