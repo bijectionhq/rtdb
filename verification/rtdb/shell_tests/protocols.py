@@ -2088,7 +2088,7 @@ class ProtocolsShellTests(ShellCase):
              "move || policy.policy_floor().max_rate_ppm",
              ("move || policy.configured_clock_bounds().max_rate_ppm",)),
             ("the seat retains the issuing clock and reads its live policy before sampling elapsed time",
-             "judge.clock.holds(&lease, judge.quiet, holder_rate_ppm)",
+             "judge.clock.holds(&lease, stand.segment.db(), judge.quiet, holder_rate_ppm)",
              ("true",)),
             ("a leased confirmation answers the applied head only while the actor itself holds the head lease",
              "confirm_step::leased(head, self.database_id(), applied)",

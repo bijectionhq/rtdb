@@ -1374,9 +1374,28 @@ class LogShellTests(ShellCase):
             "seat-roll", "roll takes the exclusive capability and reseals before using the fresh segment",
             ("rtdb_effects::yield_now().await;\n"
              "        }\n"
-             "        let mut held = self.held.write().await;"), (("rtdb_effects::yield_now().await;\n"
+             "        let mut held = self.exclusive().await;"), (("rtdb_effects::yield_now().await;\n"
                      "        }\n"
                      "        let mut held = self.held.read().await;"),),
+        )
+
+    def test_a_wait_for_room_cannot_hold_up_a_roll(self):
+        wait = "a wait for room listens before it takes its share, and gives the share up when the whole capability is asked for"
+        whole = "who asks for the whole capability says so each time that it has to wait"
+        for law, original, mutant in (
+            (wait, "() = asked => false,\n            };\n            if room {", "() = asked => true,\n            };\n            if room {"),
+            (wait, "() = self.wait_for_pipeline_room(writer.as_ref()) => true,\n                () = asked => false,",
+             "() = self.wait_for_pipeline_room(writer.as_ref()) => true,"),
+            (wait, "asked.as_mut().enable();\n            let held = Arc::clone(&self.held).read_owned().await;",
+             "let held = Arc::clone(&self.held).read_owned().await;\n            asked.as_mut().enable();"),
+            (whole, "self.asked.notify_waiters();", ""),
+            (whole, "if held.is_pending() {", "if held.is_ready() {"),
+        ):
+            self.check_rejected_replacements("seat-roll", law, original, (mutant,))
+        self.check_forbidden_replacements(
+            "seat-roll", "the seat takes the whole capability only through its one request",
+            "        let mut held = self.exclusive().await;\n        self.withdrawn.store(true, Ordering::Release);",
+            ("        let mut held = self.held.write().await;\n        self.withdrawn.store(true, Ordering::Release);",),
         )
 
     def test_seat_append_retries_only_definite_expiry_once_at_the_same_position(self):

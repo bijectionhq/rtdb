@@ -1042,14 +1042,14 @@ impl SegmentLog {
         let segment = &stand.segment;
         let timer = logkeeper_contract::effects::RoundTimer::start(seat.log.monotonic.as_ref()).map_err(crate::time::unwitnessed)?;
         let stamps = seat.log.fresh_stamps(segment).await?;
-        let round_duration_us = timer.elapsed_us().map_err(crate::time::unwitnessed)?;
+        let round_time = timer.elapsed_us().map_err(crate::time::unwitnessed)?;
         let nonce = stamps.nonce.as_ref()
             .ok_or_else(|| crate::time::unwitnessed("an idle stamp round has no challenge"))?;
         let round = stamps.verify_online_round(
             &segment.genesis.header(),
             nonce,
             seat.log.verifier.as_ref(),
-            round_duration_us,
+            round_time,
             seat.log.policy_floor(),
         ).map_err(crate::time::unwitnessed)?;
         let mut chains = std::collections::BTreeMap::new();

@@ -260,7 +260,8 @@
 -- An append that every member refuses because its segment names an admission from before a build removal is definite Expired and leaves no record on the old segment.
 -- A sent append that every member refused for want of space is definite too (`SegmentLogError::Refused`, `rtdb/append-refused`): no member can hold it, so its write is answered as not applied and retryable.
 -- The writer signed that batch, so it never sends the same frames again: it rolls onto a fresh segment and decides the retry anew.
--- `Busy` before a send is another fact: the pipeline has no room, nothing was claimed and the writer waits.
+-- `Busy` before a send is another fact: the pipeline has no room, a keeper is too far behind or the process's writers hold too much memory. Nothing was claimed and the writer waits.
+-- That wait never holds up a roll or a withdrawal. It gives its share of the capability up when the whole is asked for, and waits behind that request.
 -- A writer that was idle lets its segment key go and reads it again before its next send. If the key home does not answer that read, the write is refused as not applied and retryable (`SegmentLogError::KeyUnavailable`, `rtdb/segment-key-unavailable`), and the writer keeps its seat and its segment without a recovery.
 -- A member lookup reads only the walk to the keeper's leaf and never a keeper presence object.
 -- Discovery preserves every live IPv6 endpoint for the keeper, and the Logkeeper transport dials those endpoints.
@@ -650,10 +651,23 @@ entity LogTier {
     -- The configured maximum of appends each writer on the tier may keep claimed and undelivered (Logkeeper API-v1 §5.4, LogConfig::pipeline_depth).
     -- The node's pipelineDepth names it (Scale::pipeline_depth); Logkeeper's default is 16.
     pipeline_depth: Integer
+    -- The longest one head read or one read of a writer's key takes (LogConfig::store_timeout). The key home asks its second bucket after 5 s.
+    store_timeout_ms: Integer
+    -- How many bytes one keeper may be behind a writer (LogConfig::lane_bytes).
+    lane_bytes: Integer
+    -- How many bytes of appends all writers of the tier hold (LogConfig::append_memory). The real memory is at most four times that with three keepers.
+    append_memory: Integer
     open: Boolean
 
     invariant PipelineDepthIsLogkeepersBound {
         open implies pipeline_depth >= 1 and pipeline_depth <= 1024
+    }
+
+    invariant WriterMemoryIsBounded {
+        -- A node, a worker and a follower set 15 s, 64 MiB and 256 MiB (Scale::log_config).
+        -- A node's task leaves a quarter of its 4 GiB outside memoryLimitBytes, and four times append_memory fits there.
+        -- Logkeeper refuses an append_memory below lane_bytes plus its largest append.
+        open implies store_timeout_ms > 0 and lane_bytes > 0 and append_memory > lane_bytes
     }
 
     invariant HeldReadEndsWithTheKeepersAnswer {
@@ -1355,6 +1369,9 @@ rule OpenLogTier {
         and tier.call_timeout_ms <= 10000
         and tier.pipeline_depth >= 1
         and tier.pipeline_depth <= 1024
+        and tier.store_timeout_ms > 0
+        and tier.lane_bytes > 0
+        and tier.append_memory > tier.lane_bytes
 
     ensures:
         tier.open = true

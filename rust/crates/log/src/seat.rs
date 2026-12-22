@@ -18,7 +18,7 @@ use logkeeper_contract::{
 };
 use rtdb_history::writer_evidence::segment_genesis_digest;
 use rtdb_value::{coord::DatabaseId, error::Anomaly};
-use tokio::{sync::{OwnedRwLockReadGuard, RwLock}, time::Instant};
+use tokio::{sync::{Notify, OwnedRwLockReadGuard, RwLock, RwLockWriteGuard}, time::Instant};
 
 use crate::{DatabaseLog, append_capacity::{AppendCapacity, AppendKind, PipelineOccupancy}, ends::SettledEnd, held_votes::KeptVotes, roll_lead, segment_log::{Claimed, SealedGroup}};
 
@@ -89,6 +89,8 @@ pub struct Seat {
     #[cfg(feature = "test-fixtures")]
     pub(crate) stamp_rounds: AtomicI64,
     held: Arc<RwLock<Option<Box<dyn Writer>>>>,
+    /// A roll, a withdrawal or a registration waits for the capability ([`Self::exclusive`]).
+    asked: Notify,
     /// Set once this seat permanently yields or loses its capability (`withdraw` or failed fenced roll).
     withdrawn: Arc<AtomicBool>,
     /// The rows this seat may hold above its reader's prefix. Settled before the stand that forgets an unknown outcome is
@@ -476,6 +478,7 @@ impl Seat {
         Self {
             settlement_origin: Default::default(),
             held: Arc::new(RwLock::new(writer)),
+            asked: Notify::new(),
             withdrawn,
             owed: Arc::new(Mutex::new(owed)),
             stand: Mutex::new(Arc::new(Stand::seated(segment, installed_head, tail, runtime_now()))),
@@ -544,7 +547,7 @@ impl Seat {
     pub async fn register_segment(&self, registrar: Arc<dyn SegmentRegistrar>) -> rtdb_value::error::Result<()> {
         let Some(registration) = &self.registration else { return Ok(()) };
         let binding = registrar.binding();
-        let held = self.held.write().await;
+        let held = self.exclusive().await;
         let writer = held.as_ref().ok_or_else(crate::no_writer)?;
         let segment = writer.segment();
         {
@@ -643,7 +646,7 @@ impl Seat {
         let Some(judge) = self.lease_clock.as_ref() else { return false };
         let Some(lease) = lock(&stand.head_lease).clone() else { return false };
         let holder_rate_ppm = (judge.holder_rate_ppm)();
-        judge.clock.holds(&lease, judge.quiet, holder_rate_ppm)
+        judge.clock.holds(&lease, stand.segment.db(), judge.quiet, holder_rate_ppm)
             && !self.is_withdrawn() && !stand.fence_seen() && !stand.unknown_seen() && !writer.needs_reseal()
     }
 
@@ -697,8 +700,9 @@ impl Seat {
     /// [`SealedGroup`].
     ///
     /// Every refusal claims nothing:
-    /// - `Busy` while a roll or a withdrawal holds the capability, or while its pipeline is full ([`Self::ready`] waits
-    ///   for room; a caller holding appends in flight awaits those instead, since a roll waits for them);
+    /// - `Busy` while a roll or a withdrawal holds the capability, while its pipeline is full, or while a member is too
+    ///   far behind or the node's writers hold too much memory ([`Self::ready`] waits for room; a caller holding appends
+    ///   in flight awaits those instead, since a roll waits for them);
     /// - `Expired` when the batch would outgrow the archive, or the segment's roll is due: [`Self::append`] rolls in
     ///   place and sends it again, once nothing is in flight;
     /// - `Malformed` when `records` is empty or exceeds Logkeeper's per-batch expectation limits;
@@ -763,12 +767,45 @@ impl Seat {
     }
 
     /// Resolves once [`Self::send`] would not refuse `Busy`: no roll or withdrawal holds the capability and its pipeline
-    /// has room. A withdrawn seat is ready at once; its sends refuse `Fenced`.
+    /// has room. A withdrawn seat is ready at once; its sends refuse `Fenced`. The wait holds up no roll and no
+    /// withdrawal ([`Self::roomy`]).
     pub async fn ready(&self) {
-        let held = self.held.read().await;
-        if let Some(writer) = held.as_ref() {
-            self.wait_for_pipeline_room(writer.as_ref()).await;
+        drop(self.roomy().await);
+    }
+
+    /// A share of the capability once its pipeline has room, or at once when the seat is withdrawn. Logkeeper sets no
+    /// limit on a wait for the memory that the node's writers share. So this gives its share up when the capability is
+    /// asked for whole ([`Self::exclusive`]), and then waits behind that request.
+    async fn roomy(&self) -> OwnedRwLockReadGuard<Option<Box<dyn Writer>>> {
+        loop {
+            // Listened for before the share is taken, so no request that waits for this share is missed.
+            let mut asked = std::pin::pin!(self.asked.notified());
+            asked.as_mut().enable();
+            let held = Arc::clone(&self.held).read_owned().await;
+            let Some(writer) = held.as_ref() else { return held };
+            let room = tokio::select! {
+                biased;
+                () = self.wait_for_pipeline_room(writer.as_ref()) => true,
+                () = asked => false,
+            };
+            if room {
+                return held;
+            }
         }
+    }
+
+    /// The whole capability, once every append in flight on it has returned. A caller that only waits for room gives
+    /// its share up for this.
+    async fn exclusive(&self) -> RwLockWriteGuard<'_, Option<Box<dyn Writer>>> {
+        let mut whole = std::pin::pin!(self.held.write());
+        std::future::poll_fn(|cx| {
+            let held = whole.as_mut().poll(cx);
+            // The request is queued by now, so whoever gives a share up here waits behind it.
+            if held.is_pending() {
+                self.asked.notify_waiters();
+            }
+            held
+        }).await
     }
 
     async fn wait_for_pipeline_room(&self, writer: &dyn Writer) {
@@ -779,16 +816,21 @@ impl Seat {
     }
 
     /// Waits for Logkeeper's room without waiting for the capability or RTDB's adaptive limit.
-    /// When RTDB's slots are full the caller must first observe the outcomes it is already holding.
+    /// When RTDB's slots are full the caller must first observe the outcomes it is already holding. So it must when a
+    /// roll or a withdrawal asks for the capability during the wait.
     pub async fn room(&self) -> bool {
+        let mut asked = std::pin::pin!(self.asked.notified());
+        asked.as_mut().enable();
         let Ok(held) = Arc::clone(&self.held).try_read_owned() else { return false };
         if self.append_capacity.as_ref().is_some_and(|capacity| !capacity.has_room(&self.pipeline_occupancy)) {
             return false;
         }
-        if let Some(writer) = held.as_ref() {
-            writer.ready().await;
+        let Some(writer) = held.as_ref() else { return true };
+        tokio::select! {
+            biased;
+            () = writer.ready() => true,
+            () = asked => false,
         }
-        true
     }
 
     /// One append with nothing of the caller's in flight: [`Self::send`] once the capability is free and has room, then
@@ -861,10 +903,9 @@ impl Seat {
         verifier: Arc<dyn IdentityVerifier>,
     ) -> (Arc<Stand>, WriteResult<VerifiedPending>) {
         loop {
-            let held = Arc::clone(&self.held).read_owned().await;
+            let held = self.roomy().await;
             let stand = self.stand();
-            let Some(writer) = held.as_ref() else { return (stand, Err(WriteError::Definite(Refusal::Fenced))) };
-            self.wait_for_pipeline_room(writer.as_ref()).await;
+            if held.is_none() { return (stand, Err(WriteError::Definite(Refusal::Fenced))) }
             match self.send_on(held, at, records.clone(), kind, max_wall_us, Arc::clone(&verifier)).await {
                 Err(WriteError::Definite(Refusal::Busy)) => {}
                 Ok(pending) => {
@@ -1162,7 +1203,7 @@ impl Seat {
         if rtdb_effects::buggify!("log.seat.yield_before_roll", 150_000) {
             rtdb_effects::yield_now().await;
         }
-        let mut held = self.held.write().await;
+        let mut held = self.exclusive().await;
         let stand = self.stand();
         // Every call on `from` has drained under this lock, so a `Fenced` or `Unknown` answer that came back after the
         // caller's `unfenced` check is seen here, and refuses the roll in place.
@@ -1217,7 +1258,7 @@ impl Seat {
     pub async fn recover_append(&self, log: &DatabaseLog, from: SegmentId, epoch: u64) -> WriteResult<Option<Recovered>> {
         let log = self.bind_origin(log, epoch)?;
         log.check_cell_writer().await?;
-        let mut held = self.held.write().await;
+        let mut held = self.exclusive().await;
         let stand = self.stand();
         if stand.fence_seen() || self.is_withdrawn() {
             return Err(Refusal::Fenced.into());
@@ -1538,7 +1579,7 @@ impl Seat {
 
     /// Takes the capability out for a reseal, once every call in flight has returned. `None` once withdrawn.
     pub async fn withdraw(&self) -> Option<Box<dyn Writer>> {
-        let mut held = self.held.write().await;
+        let mut held = self.exclusive().await;
         self.withdrawn.store(true, Ordering::Release);
         self.stand().mark_fenced();
         // A cancelled wait leaves the capability in the withdrawn seat, for a second withdrawal to take.
@@ -2971,6 +3012,49 @@ mod tests {
 
         seat.withdraw().await;
         assert!(seat.tenure().await.is_err(), "a withdrawn seat lends no tenure");
+    }
+
+    /// A capability that never has room, as while other writers hold the node's memory.
+    struct NeverRoomy(Box<dyn Writer>);
+
+    impl Writer for NeverRoomy {
+        fn segment(&self) -> &SegmentRef { self.0.segment() }
+        fn installed_head(&self) -> &Versioned<Head> { self.0.installed_head() }
+        fn stamps(&self) -> logkeeper_contract::BoxFuture<'_, ReadResult<logkeeper_contract::Stamps>> { self.0.stamps() }
+        fn settle_live(&self) -> BoxFuture<'_, WriteResult<LiveSettlement>> { self.0.settle_live() }
+        fn append_with_ceiling(&self, _: Lsn, _: Vec<Record>, _: Option<i64>, _: LeaseStart) -> WriteResult<Pending> { Err(Refusal::Busy.into()) }
+        fn ready(&self) -> BoxFuture<'_, ()> { Box::pin(std::future::pending()) }
+        fn checkpoint(&self, through: Lsn, root: Digest32, last_masking: Lsn) -> ReadResult<Checkpoint> {
+            self.0.checkpoint(through, root, last_masking)
+        }
+        fn committed_seal(&self, through: Lsn) -> ReadResult<BatchSeal> { self.0.committed_seal(through) }
+        fn committed_seal_holding(&self, at: Lsn) -> ReadResult<BatchSeal> { self.0.committed_seal_holding(at) }
+        fn crowded(&self) -> bool { self.0.crowded() }
+        fn needs_reseal(&self) -> bool { self.0.needs_reseal() }
+        fn reseal(self: Box<Self>, checkpoint: Option<Checkpoint>) -> BoxFuture<'static, Result<Box<dyn Writer>, ResealFailed>> {
+            self.0.reseal(checkpoint)
+        }
+    }
+
+    #[tokio::test]
+    async fn a_wait_for_room_holds_up_no_roll_and_no_withdrawal() {
+        let limit = Duration::from_secs(5);
+        let (_world, _log, writer) = hot_writer().await;
+        let seat = Seat::new(Box::new(NeverRoomy(writer)), Vec::new(), std::time::Instant::now);
+        let from = seat.segment().id;
+        let ((), rolled) = tokio::time::timeout(limit, async { tokio::join!(seat.ready(), seat.roll(from, None)) })
+            .await.expect("the wait gives its share up, and ends on the fresh capability");
+        rolled.expect("the roll takes the capability");
+        assert_ne!(seat.segment().id, from);
+
+        let (world, _log, writer) = hot_writer().await;
+        let seat = Seat::new(Box::new(NeverRoomy(writer)), Vec::new(), std::time::Instant::now);
+        let base = seat.segment().genesis.base;
+        let (room, sent, withdrawn) = tokio::time::timeout(limit, async {
+            tokio::join!(seat.room(), seat.append(base, record(), AppendKind::Other, identities(&world)), seat.withdraw())
+        }).await.expect("neither wait holds the withdrawal up");
+        assert!(!room && withdrawn.is_some());
+        assert_eq!(sent.err(), Some(VerifiedAppendError::Write(Refusal::Fenced.into())), "nothing was sent");
     }
 
     #[tokio::test]

@@ -5,7 +5,7 @@
         "rust/crates/log/src/seat.rs"
       ],
       "require": {
-        "the seat retains the issuing clock and reads its live policy before sampling elapsed time": "(?s)let clock = Arc::clone\\(&log\\.monotonic\\);\\s*let policy = log\\.clone\\(\\);\\s*Ok\\(seat\\.with_lease_clock\\(clock, log\\.limits\\.quiet\\(\\), move \\|\\| policy\\.policy_floor\\(\\)\\.max_rate_ppm\\).*?clock: LeaseClock::new\\(port\\), quiet,.*?fn has_head_lease\\(&self\\) -> bool.*?let holder_rate_ppm = \\(judge\\.holder_rate_ppm\\)\\(\\);\\s*judge\\.clock\\.holds\\(&lease, judge\\.quiet, holder_rate_ppm\\)"
+        "the seat retains the issuing clock and reads its live policy before sampling elapsed time": "(?s)let clock = Arc::clone\\(&log\\.monotonic\\);\\s*let policy = log\\.clone\\(\\);\\s*Ok\\(seat\\.with_lease_clock\\(clock, log\\.limits\\.quiet\\(\\), move \\|\\| policy\\.policy_floor\\(\\)\\.max_rate_ppm\\).*?clock: LeaseClock::new\\(port\\), quiet,.*?fn has_head_lease\\(&self\\) -> bool.*?let holder_rate_ppm = \\(judge\\.holder_rate_ppm\\)\\(\\);\\s*judge\\.clock\\.holds\\(&lease, stand\\.segment\\.db\\(\\), judge\\.quiet, holder_rate_ppm\\)"
       }
     },
     {

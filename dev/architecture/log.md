@@ -553,7 +553,13 @@ The sender and settlement also fold the input bytes and masking bits in order be
 `Prepared::acknowledge` calls `SeatedLog::settle_prepared` to check the immutable evidence and sample each revocable sending authority.
 Publication rechecks authority because cancellation or replacement can invalidate the opening without changing that claim.
 A direct roll joins the old chain at its exact installed cut and starts the new chain from the successor genesis.
-The seat pipelines appends (Logkeeper API-v1 §5.4): `Seat::send` claims and sends without waiting, refusing `Busy` while a roll or withdrawal holds the capability or the pipeline is full, and each `Pending` shares the capability until its outcome returns, so a roll or withdrawal waits for every append in flight.
+The seat pipelines appends (Logkeeper API-v1 §5.4): `Seat::send` claims and sends without waiting, refusing `Busy` while a roll or withdrawal holds the capability, the pipeline is full, a member is too far behind or the node's writers hold too much memory, and each `Pending` shares the capability until its outcome returns, so a roll or withdrawal waits for every append in flight.
+Logkeeper decides every append in bounded time, `Unknown` if its members stay silent, so that wait is bounded.
+A wait for room holds up no roll and no withdrawal: `Seat::roomy` gives its share of the capability up when `Seat::exclusive` asks for the whole, and waits behind it.
+The tier sets the three limits of Logkeeper's writer (`Scale::log_config`).
+One store read ends after 15 s.
+A keeper may be 64 MiB behind a writer; if it holds the writer back for longer than its patience it is lost to that segment, and the writer rolls.
+All writers of a process hold at most 256 MiB of appends, which is at most 1 GiB of real memory with three keepers: the quarter of a 4 GiB node that its `memoryLimitBytes` leaves free.
 A definite `Expired` may roll and retry an unframed Logkeeper record at the same position.
 A sealed RTDB frame binds its segment, so an expired frame requires a new decision and commitment.
 Positioned grants and idle Beacons take fresh coalesced signed positions from the seated segment.

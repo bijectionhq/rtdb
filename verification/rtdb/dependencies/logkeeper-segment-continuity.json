@@ -2,6 +2,14 @@
   "checks": [
     {
       "paths": [
+        "contract/src/recovery_cut.rs"
+      ],
+      "require": {
+        "a recovery cut names the segment and the policy that its fence was checked under": "let\\s+end:\\s+FenceEnd\\s+=\\s+self\\.checked_fence\\(fence,\\s+policy,\\s+None,\\s+identify,\\s+initial,\\s+check\\)\\?;\\s+SelectedCut::of\\(self\\.id,\\s+policy,\\s+end\\)"
+      }
+    },
+    {
+      "paths": [
         "contract/src/genesis.rs"
       ],
       "require": {
@@ -66,7 +74,7 @@
       ],
       "require": {
         "a full fence uses the segment identity, cutoff, genesis roster and its own chain seed": "(?s)pub fn check\\([^{]+\\{\\s+let end = self\\.inspect_segment\\(segment, None, verifier\\)\\?;\\s+Ok\\(\\(Lsn\\(end\\.end\\), end\\.chain, end\\.quorum\\)\\).*?fn inspect_segment\\([^{]+\\{\\s+segment\\.checked_fence\\(\\s+self, verifier\\.replication\\(\\), request, SegmentGenesis::id, chain_base,\\s+&crate::identity::check_identity\\(verifier\\),\\s+\\)\\.ok_or\\(Refusal::InvalidFence\\)",
-        "only a checked fence with an available recovery source yields its cut": "pub fn check_recovery\\([^{]+\\{\\s+let end = self\\.inspect_segment\\(segment, None, verifier\\)\\?;\\s+SelectedCut::of\\(segment\\.id, end\\)\\.ok_or\\(Refusal::InvalidFence\\)"
+        "only a checked fence with an available recovery source yields its cut": "pub fn check_recovery\\([^{]+\\{\\s+segment\\.recovery_cut\\(\\s*self, verifier\\.replication\\(\\), SegmentGenesis::id, chain_base, &crate::identity::check_identity\\(verifier\\),\\s*\\)\\.ok_or\\(Refusal::InvalidFence\\)"
       }
     },
     {
@@ -123,7 +131,7 @@
         "contract/src/selected_cut.rs"
       ],
       "require": {
-        "a cut is selected only from the recovery source of its own fence end": "match end\\.recovery_source\\(\\) \\{\\s*Some\\(source\\) => Some\\(Self \\{ segment, through: Lsn\\(end\\.end\\), chain: end\\.chain, source \\}\\),\\s*None => None,"
+        "a cut is selected only from the recovery source of its own fence end": "match end\\.recovery_source\\(\\) \\{\\s*Some\\(source\\) => Some\\(Self \\{ segment, policy, through: Lsn\\(end\\.end\\), chain: end\\.chain, source \\}\\),\\s*None => None,"
       }
     }
   ]

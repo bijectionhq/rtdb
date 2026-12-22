@@ -327,14 +327,14 @@ impl crate::segment_log::SeatedLog {
         }
         let timer = RoundTimer::start(self.log.monotonic.as_ref()).map_err(unwitnessed)?;
         let stamps = self.log.fresh_stamps(&stand.segment).await?;
-        let round_duration_us = timer.elapsed_us().map_err(unwitnessed)?;
+        let round_time = timer.elapsed_us().map_err(unwitnessed)?;
         let nonce = stamps.nonce.as_ref()
             .ok_or_else(|| unwitnessed("a fresh stamp round has no challenge"))?;
         let round = stamps.verify_online_round(
             &stand.segment.genesis.header(),
             nonce,
             self.log.verifier.as_ref(),
-            round_duration_us,
+            round_time,
             self.log.policy_floor(),
         ).map_err(unwitnessed)?;
         self.log.observe_clock_bounds(round.signed_bounds());
@@ -457,11 +457,11 @@ impl KeeperTime {
         let requested_floor = self.log.policy_floor().join(minimum_policy);
         let timer = RoundTimer::start(self.log.monotonic.as_ref()).map_err(unwitnessed)?;
         let witnessed = self.log.clock.witness(&self.log.scope()).await.map_err(unwitnessed)?;
-        let round_duration_us = timer.elapsed_us().map_err(unwitnessed)?;
+        let round_time = timer.elapsed_us().map_err(unwitnessed)?;
         let round = witnessed.verify_online_round(
             &self.log.db.cell,
             self.log.verifier.as_ref(),
-            round_duration_us,
+            round_time,
             requested_floor,
         ).map_err(unwitnessed)?;
         self.log.observe_clock_bounds(round.signed_bounds());
@@ -520,7 +520,7 @@ impl crate::DatabaseLog {
     /// (`Writer::settle_live`), measured by `timer`, started before the call that ran it: a measurement longer than the
     /// round only widens the interval. The round's nonce was drawn for it, so it is online evidence like a stamp round's.
     pub(crate) fn witness_settle_round(&self, segment: &SegmentRef, round: &Stamps, timer: RoundTimer<'_>) -> Result<Witnessed> {
-        let round_duration_us = timer.elapsed_us().map_err(unwitnessed)?;
+        let round_time = timer.elapsed_us().map_err(unwitnessed)?;
         if round.segment != segment.id {
             return Err(unwitnessed("the settlement round names another segment"));
         }
@@ -530,7 +530,7 @@ impl crate::DatabaseLog {
             &segment.genesis.header(),
             nonce,
             self.verifier.as_ref(),
-            round_duration_us,
+            round_time,
             self.policy_floor(),
         ).map_err(unwitnessed)?;
         self.observe_clock_bounds(verified.signed_bounds());
@@ -597,7 +597,7 @@ mod tests {
         let fresh = RoundTimer::start(&replacement).unwrap();
         assert!(pending.elapsed_us().is_err());
         *replacement.0.lock().unwrap() = Some(Duration::from_nanos(1001));
-        assert_eq!(fresh.elapsed_us().unwrap(), 2);
+        assert_eq!(fresh.elapsed_us().unwrap().micros(), 2);
     }
 
     #[test]
@@ -834,7 +834,7 @@ mod tests {
         let mut wrong = stamps.nonce.unwrap();
         wrong[0] ^= 1;
         assert!(stamps.verify_online_round(
-            &segment.genesis.header(), &wrong, log.verifier.as_ref(), 0, log.policy_floor(),
+            &segment.genesis.header(), &wrong, log.verifier.as_ref(), logkeeper_testkit::measured(2), log.policy_floor(),
         ).is_err());
         let mut replacement = seat.clone();
         replacement.epoch = WriterEpoch(head.version.0 + 1);

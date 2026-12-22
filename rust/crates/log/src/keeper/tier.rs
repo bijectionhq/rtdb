@@ -41,9 +41,25 @@ impl Default for Scale {
     }
 }
 
+/// `LogConfig::store_timeout`: the longest one head read or one read of a writer's key takes. The key home asks its
+/// second bucket after 5 s without an answer of the first, so this leaves the second 10 s.
+pub const STORE_TIMEOUT: Duration = Duration::from_secs(15);
+
+/// `LogConfig::lane_bytes`: how far one keeper may be behind a writer's appends before the writer waits for it, and then
+/// goes on without it.
+pub const LANE_BYTES: u64 = 64 << 20;
+
+/// `LogConfig::append_memory`: the appends that all writers of a process hold. A node, a worker and a follower each open
+/// one [`LogTier`] and so one client. The real memory is at most four times this with three keepers, thus 1 GiB. That is
+/// the quarter of a node's 4 GiB task that its `memoryLimitBytes` leaves free (`aws/terraform/rtdb-pool/main.tf`).
+pub const APPEND_MEMORY: u64 = 256 << 20;
+
 impl Scale {
     /// Append-pipeline policy for the clients that share this directory.
     pub fn log_config(&self, mut config: LogConfig) -> LogConfig {
+        config.store_timeout = STORE_TIMEOUT;
+        config.lane_bytes = LANE_BYTES;
+        config.append_memory = APPEND_MEMORY;
         if let Some(depth) = self.pipeline_depth {
             config.pipeline_depth = depth.get();
         }

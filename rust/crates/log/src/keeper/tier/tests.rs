@@ -103,6 +103,13 @@ fn a_scale_sets_the_writers_pipeline_depth_only_when_it_names_one_and_the_tier_r
     let deep = Scale { pipeline_depth: std::num::NonZeroUsize::new(64), ..Scale::default() };
     assert_eq!(deep.log_config(LogConfig::new(Q)).pipeline_depth, 64);
 
+    let set = Scale::default().log_config(LogConfig::new(Q));
+    assert_eq!(set.validate(), Ok(()));
+    assert_eq!(
+        (set.store_timeout, set.lane_bytes, set.append_memory),
+        (super::STORE_TIMEOUT, super::LANE_BYTES, super::APPEND_MEMORY),
+    );
+
     let keepers = MemoryKeepers::new(6, 3, 1000);
     let pool = logkeeper_testkit::test_pool("pool");
     let cell = CellId::new("cell").unwrap();

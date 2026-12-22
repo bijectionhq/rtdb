@@ -2756,7 +2756,7 @@ A customer's feed of row changes does not use the owners.
 Its pages come from the database's own signed log, and the version through which a page is complete is that of the log (`feed_delivery`, and section "A whole answer").
 A lying owner can delay the wake-up of a reader that waits on the pool feed, not remove a change from the row feed.
 
-Logkeeper's Verus area `owner_checkpoints` states this, at the revision that `Cargo.toml` pins (`f1a34555a3`):
+Logkeeper's Verus area `owner_checkpoints` states this, at the revision that `Cargo.toml` pins (`74021c74b4`):
 
 - `page_rules::translated_page` is the contract of the pages that RTDB reads. `KeeperAdvanceSource::read` always sends the vector of what it was delivered, and `OwnerStream::read_page` answers a vector with this function. Up to `next`, the page holds exactly the entries of the interval that the reader has not had. A page below its limit leaves none of them behind. If one of them may be gone, the reader is told that its position expired. An entry can come again past `next`, and RTDB drops it as a duplicate.
 - `journal.rs` steps one source through the decisions of `ingest`, `watermark` and `begin_backfill`. Its numbers have no gap since its registration, and no advance taken after a page was accepted before the page's `complete_through`.
@@ -3108,7 +3108,7 @@ on a running process (`serving_running`). The writer arm's session decisions sta
    `advance_cut` names its step (`CutStep`) and `finish_cut` runs only a step `CutPhase::next` admits.
 
 **Owed by Logkeeper** (`#logkeeper-trusted-base`): seal obligations (`SealObligations`), `cp.Verified`, the ideal-step
-refinement of the keeper code (`Execution.born/next`), the head register plus quorum read. The pin f1a34555 has contracts
+refinement of the keeper code (`Execution.born/next`), the head register plus quorum read. The pin 74021c74 has contracts
 for the head put of a seal, the signed commit and the line that a segment key signs. The rows below name them and what is left.
 None of them has been checked.
 

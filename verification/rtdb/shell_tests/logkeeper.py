@@ -115,7 +115,9 @@ class LogkeeperShellTests(ShellCase):
             ("the derived segment id must agree before reading its predecessor",
              "before, g.last_allowed, &seed, request, check", "before, Lsn(u64::MAX), &seed, request, check"),
             ("only a checked fence with an available recovery source yields its cut",
-             "SelectedCut::of(segment.id, end)", "SelectedCut::of(request.id, end)"),
+             "self, verifier.replication(), SegmentGenesis::id, chain_base,", "self, verifier.replication(), |_| segment.id, chain_base,"),
+            ("a recovery cut names the segment and the policy that its fence was checked under",
+             "SelectedCut::of(self.id, policy, end)", "SelectedCut::of(other, policy, end)"),
             ("a cut is selected only from the recovery source of its own fence end",
              "match end.recovery_source() {", "match end.source {"),
             ("the derived segment id must agree before reading its predecessor",
@@ -326,7 +328,7 @@ class LogkeeperShellTests(ShellCase):
     def test_logkeeper_competing_seals_must_use_the_expected_tag(self):
         if self.logkeeper is None:
             self.skipTest("Pass --logkeeper-root to exercise the pinned dependency")
-        over = "standing(current), tag, record, |next: &Proposed| standing(next), closed, keyed, &given, replication.quorum(),"
+        over = "standing(current), tag, record, |next: &Proposed| standing(next), closed, keyed, &given,"
         self.check_rejected_replacements(
             "logkeeper-seat-roll", "the hot seal prepares its fresh segment and key before the register CAS",
             over, (over.replace("tag", "other"),),
@@ -360,12 +362,14 @@ class LogkeeperShellTests(ShellCase):
     def test_logkeeper_certifies_its_own_fence_end(self):
         if self.logkeeper is None:
             self.skipTest("Pass --logkeeper-root to exercise the pinned dependency")
-        end = "certificate.check_recovery(segment, verifier)?"
+        end = "Recovering::check(FenceCertificate { replies }, segment, verifier)?"
         verifies = "&& digest_eq(&tip.chain, chain)"
         certificate = "fence: r.certificate,\n                    checkpoint: checkpoint.map(Box::new),"
         move_certificate = "fence: r.certificate,\n                    checkpoint: None,"
         for law, original, changed in (
-            ("each attempt derives the recovered end from its own fenced quorum", end, "other.check_recovery(segment, verifier)?"),
+            ("each attempt derives the recovered end from its own fenced quorum", end, "Recovering::check(other, segment, verifier)?"),
+            ("a repair is asked for only over a certificate that selected its own cut",
+             "let cut = certificate.check_recovery(segment, verifier)?;", "let cut = other.check_recovery(segment, verifier)?;"),
             ("each attempt derives the recovered end from its own fenced quorum", "let quorum = self.reader.quorum();\n        let members = &segment.genesis.members;\n        // A segment",
              "let quorum = 1;\n        let members = &segment.genesis.members;\n        // A segment"),
             ("a recovered tip is the signed seal at exactly the certified end and chain", verifies, ""),
