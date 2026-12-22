@@ -10,7 +10,7 @@ mod admission;
 mod codec;
 mod permanent;
 pub(crate) use permanent::FLOOR;
-use admission::{Admission, Change, Closing, RecoveryTarget};
+use admission::{Admission, Change, Closing, Payment, RecoveryTarget, Request};
 
 use crate::unit_store::UnitStore;
 use std::sync::Arc;
@@ -56,17 +56,7 @@ impl ObjectRetirement {
             store.forget(key).await?;
             return Ok(());
         }
-        let register = admission_key(key)?;
-        match Admission::read(store, &register).await? {
-            Some((Admission::Closed { target }, tag)) =>
-                self.pay(store, key, family, register, target, tag).await,
-            Some((Admission::Settled, _)) => {
-                store.forget(key).await?;
-                require_absence(store, key).await
-            }
-            None | Some((Admission::Open { .. }, _)) =>
-                Err(Anomaly::from_code(OBJECT_HELD, format!("Unit {key} has no closed retirement reservation"))),
-        }
+        self.pay(store, key, family, Request::Retire).await
     }
 
     /// Scan one historical root name. Skipping work does not acknowledge absence.
@@ -76,19 +66,24 @@ impl ObjectRetirement {
         if family != KeyFamily::RootOfPositions || !self.0.covers_registers(store.admission_mount()) {
             return Err(Error::InvalidKey(key.to_string()).into());
         }
-        let register = admission_key(key)?;
-        match Admission::read(store, &register).await? {
-            Some((Admission::Closed { target }, tag)) =>
-                self.pay(store, key, family, register, target, tag).await,
-            Some((Admission::Open { .. } | Admission::Settled, _)) => Ok(()),
-            None => Err(Error::MissingObject(register.to_string()).into()),
-        }
+        self.pay(store, key, family, Request::Resume).await
     }
 
-    async fn pay(
-        &self, store: &UnitStore, key: &ObjectKey, family: KeyFamily,
-        register: ObjectKey, target: RecoveryTarget, tag: Tag,
-    ) -> Result<()> {
+    async fn pay(&self, store: &UnitStore, key: &ObjectKey, family: KeyFamily, request: Request) -> Result<()> {
+        let register = admission_key(key)?;
+        let sample = Admission::read(store, &register).await?;
+        let (target, tag) = match Admission::payment(sample, request) {
+            Payment::Erase(target, tag) => (target, tag),
+            Payment::Verify => {
+                store.forget(key).await?;
+                return require_absence(store, key).await;
+            }
+            Payment::Skip => return Ok(()),
+            Payment::Missing => return Err(Error::MissingObject(register.to_string()).into()),
+            Payment::Held => return Err(Anomaly::from_code(
+                OBJECT_HELD, format!("Unit {key} has no closed retirement reservation"),
+            )),
+        };
         store.forget(key).await?;
         if let RecoveryTarget::Bucket(bucket) = &target {
             if !family.ships_to_recovery() || bucket.is_empty() { return Err(Error::InvalidKey(key.to_string()).into()); }
@@ -384,6 +379,25 @@ mod tests {
         assert_eq!(project("collection/plain", "collection"), Ok(None));
         assert_eq!(project("keys/internal", "catalog"), Ok(None));
         assert_eq!(project("other/name", "other"), Err(ObjectKey::new("other/name").unwrap()));
+    }
+
+    #[test]
+    fn only_a_closed_sample_can_pay_and_keeps_its_target_and_tag() {
+        let missing = || None::<(Admission, u64)>;
+        let open = || Some((Admission::initial(), 3u64));
+        let settled = || Some((Admission::Settled, 5u64));
+        assert!(matches!(Admission::payment(missing(), Request::Resume), Payment::Missing));
+        assert!(matches!(Admission::payment(missing(), Request::Retire), Payment::Held));
+        assert!(matches!(Admission::payment(open(), Request::Resume), Payment::Skip));
+        assert!(matches!(Admission::payment(open(), Request::Retire), Payment::Held));
+        assert!(matches!(Admission::payment(settled(), Request::Resume), Payment::Skip));
+        assert!(matches!(Admission::payment(settled(), Request::Retire), Payment::Verify));
+        for request in [Request::Resume, Request::Retire] {
+            let target = RecoveryTarget::Bucket("original".into());
+            let state = Some((Admission::Closed { target }, 4u64));
+            assert!(matches!(Admission::payment(state, request),
+                Payment::Erase(RecoveryTarget::Bucket(bucket), 4) if bucket == "original"));
+        }
     }
 
     #[tokio::test]

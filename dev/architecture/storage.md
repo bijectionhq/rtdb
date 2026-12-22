@@ -136,6 +136,9 @@ The raw mutation guard and listing projection check a complete component at each
 One family decision routes ordinary creation, publication, replacement, deletion and retirement.
 Only a physical unit or root descriptor can open a permanent admission.
 Admission, claim preflight and retirement probes refuse virtual page views, unknown families and families outside closure before writing any register.
+Root resumption and explicit retirement share a single payment decision over the sampled state and tag.
+Only a closed row selects erasure and it carries that row's original target and tag.
+When an earlier payment landed without a reply, explicit retirement verifies absence and a resumption scan skips the settled row.
 The admission inventory uses the same family test to recover the logical name.
 A root creation still reserves one send before the immutable write, including the staged fork path.
 Only the dedicated admission and witness transitions write the protected directories.

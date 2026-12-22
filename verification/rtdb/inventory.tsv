@@ -1068,7 +1068,7 @@ rust/crates/unit-store/src/retirement/admission.rs	physical_admission	verus	keep
 rust/crates/unit-store/src/retirement/codec.rs	physical_admission	verus	keep	r-w3-reclaim	Canonical physical register bytes, capacity, UTF-8 recovery and exact state validation	design	active
 rust/crates/value/src/varint.rs	physical_admission	verus	keep	r-w3-reclaim	Minimal unsigned revision, debt and destination length	design	active
 rust/crates/value/src/submessage.rs	physical_admission	verus	keep	r-w3-reclaim	Length-delimited recovery bucket and UTF-8 decoder contract	design	active
-rust/crates/unit-store/src/retirement.rs	physical_admission	verus	keep	r-w3-reclaim	Persisted state validation and sampled conditional replacement	design	active
+rust/crates/unit-store/src/retirement.rs	physical_admission	verus	keep	r-w3-reclaim	Persisted state validation, sampled comparison, payment dispatch and provider calls	design	active
 rust/crates/unit-store/src/unit_store.rs	physical_admission	verus	keep	r-w3-reclaim	Sealed and unsealed object creation callers	design	active
 rust/crates/erasure/src/passes/collection.rs	physical_admission	verus	keep	r-w3-reclaim	Physical probe before reach and claim checks	design	active
 verification/verus/page_reach/proof.rs	-	verus	keep	r-w3-reclaim	Complete catalog sweep, early termination and failure	design	active

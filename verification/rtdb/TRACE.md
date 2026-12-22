@@ -1544,6 +1544,10 @@ UTF-8 conversion, allocation success, byte buffer transfer, conditional storage,
 
 The [physical comparison history](../verus/physical_admission/transitions.rs) freezes one physical key and one mounted provider.
 `initialize`, `change`, `close` and `payment` derive the allowed byte transitions using the production encoder, decoder and comparison decisions.
+`Admission::payment` dispatches an erase exactly on a closed record with its own transfer target and tag.
+A settled retry rechecks absence for explicit retirement and skips the row during resumption.
+A missing row fails either request, while a present open row blocks explicit retirement but permits the scan to continue.
+The actual effects on each provider and fresh absence after erasure remain obligations of the asynchronous caller.
 `execution` orders installations by their actual effect, including delayed writes with no observed reply.
 Each installed write must come from an earlier sample, satisfy its proposal relation and compare successfully against the current tag.
 `faithful` requires equal comparison tags on this key to identify equal bytes.

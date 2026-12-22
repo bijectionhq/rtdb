@@ -20,6 +20,16 @@ pub(super) enum Admission {
 #[derive(Clone, Copy)]
 pub(super) enum Change<'a> { Admit, Send, Answer, Ship(&'a str) }
 
+pub(super) enum Request { Retire, Resume }
+
+pub(super) enum Payment<T> {
+    Missing,
+    Held,
+    Skip,
+    Verify,
+    Erase(RecoveryTarget, T),
+}
+
 pub(super) enum Closing<T> {
     AlreadyClosed,
     Pending,
@@ -162,6 +172,36 @@ impl Admission {
     ))]
     pub(super) fn retired<T>(sample: &Option<(Self, T)>) -> bool {
         matches!(sample, Some((Self::Closed { .. } | Self::Settled, _)))
+    }
+
+    /// A scan resumes only an unpaid close. An explicit retirement also
+    /// owes a fresh absence check after a payment whose reply was lost.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            (out is Missing) == (request is Resume && sample.is_none()),
+            (out is Held) == (request is Retire && Self::prior(sample) is Open),
+            (out is Skip) == (request is Resume && sample.is_some() && !(Self::prior(sample) is Closed)),
+            (out is Verify) == (request is Retire && Self::prior(sample) is Settled),
+            (out is Erase) == (Self::prior(sample) is Closed),
+            out matches Payment::Erase(target, token) ==>
+                sample == Some((Self::Closed { target }, token)),
+    ))]
+    pub(super) fn payment<T>(sample: Option<(Self, T)>, request: Request) -> Payment<T> {
+        match sample {
+            Some((Self::Closed { target }, tag)) => Payment::Erase(target, tag),
+            Some((Self::Open { .. }, _)) => match request {
+                Request::Retire => Payment::Held,
+                Request::Resume => Payment::Skip,
+            },
+            Some((Self::Settled, _)) => match request {
+                Request::Retire => Payment::Verify,
+                Request::Resume => Payment::Skip,
+            },
+            None => match request {
+                Request::Retire => Payment::Held,
+                Request::Resume => Payment::Missing,
+            },
+        }
     }
 
     /// Hand back exactly the comparison tag of the inspected record.

@@ -68,9 +68,79 @@
     "proof::transitions::sharp": "verification/verus/physical_admission/transitions.rs",
     "proof::transitions::distinct_contents": "verification/verus/physical_admission/transitions.rs",
     "proof::admission::Admission::retired": "rust/crates/unit-store/src/retirement/admission.rs",
-    "proof::refusal": "verification/verus/physical_admission/proof.rs"
+    "proof::refusal": "verification/verus/physical_admission/proof.rs",
+    "proof::admission::Admission::payment": "rust/crates/unit-store/src/retirement/admission.rs",
+    "proof::transitions::revisit": "verification/verus/physical_admission/transitions.rs"
   },
   "controls": {
+    "premature_payment": {
+      "defect": "Dispatch an erase from an open sample.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/admission.rs",
+          "find": "Some((Self::Open { .. }, _)) => match request {\n                Request::Retire => Payment::Held,",
+          "replace": "Some((Self::Open { target, .. }, tag)) => match request {\n                Request::Retire => Payment::Erase(target, tag),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/admission.rs",
+          "function": "payment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "repeat_payment": {
+      "defect": "Erase again after observing settlement.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/admission.rs",
+          "find": "Some((Self::Settled, _)) => match request {\n                Request::Retire => Payment::Verify,",
+          "replace": "Some((Self::Settled, tag)) => match request {\n                Request::Retire => Payment::Erase(RecoveryTarget::Local, tag),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/admission.rs",
+          "function": "payment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "missing_debt": {
+      "defect": "Treat a missing admission as successful root resumption.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/admission.rs",
+          "find": "Request::Resume => Payment::Missing,",
+          "replace": "Request::Resume => Payment::Skip,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/admission.rs",
+          "function": "payment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "forget_destination": {
+      "defect": "Replace the transfer obligation with local retirement.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/admission.rs",
+          "find": "Some((Self::Closed { target }, tag)) => Payment::Erase(target, tag),",
+          "replace": "Some((Self::Closed { .. }, tag)) => Payment::Erase(RecoveryTarget::Local, tag),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/admission.rs",
+          "function": "payment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "reopen_settled": {
       "defect": "Treat a settled name as reusable.",
       "mutate": [
@@ -526,23 +596,6 @@
         {
           "file": "verification/verus/physical_admission/transitions.rs",
           "function": "interval",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "premature_payment": {
-      "defect": "Dispatch a payment while the object is still open.",
-      "mutate": [
-        {
-          "file": "verification/verus/physical_admission/transitions.rs",
-          "find": "let Admission::Closed { .. } = state else { return None; };",
-          "replace": "let _ = state;"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/physical_admission/transitions.rs",
-          "function": "payment",
           "category": "postcondition not satisfied"
         }
       ]

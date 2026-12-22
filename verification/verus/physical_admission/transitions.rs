@@ -3,7 +3,7 @@
 //! An unknown call can install once at any later matching comparison.
 
 use crate::{
-    admission::{Admission, Change, Closing},
+    admission::{Admission, Change, Closing, Payment, RecoveryTarget, Request},
     codec::{Record, complete, parse},
     submessage,
 };
@@ -135,21 +135,36 @@ fn close<T, F: Fn(&[u8]) -> Option<String>>(
     decision
 }
 
-// Payment additionally needs successful erasure and fresh absence on
-// every owed provider. Only the state's contribution is checked here.
+// The same production decision receives the tag and decoded transfer
+// target in both collection paths. Only an unpaid close can dispatch.
+// Actual remote settlement, local erasure and fresh absence precede CAS
+// in the asynchronous caller and remain separate obligations.
 fn payment<T, F: Fn(&[u8]) -> Option<String>>(
-    input: &[u8], token: T, text: F,
-) -> (out: Option<(T, Vec<u8>)>)
+    input: &[u8], token: T, text: F, request: Request,
+) -> (out: Option<(RecoveryTarget, T, Vec<u8>)>)
     requires submessage::utf8(text),
     ensures
         out.is_some() == (complete(input@) && parse(input@).unwrap().0 is Closed),
-        out matches Some((t, raw)) ==> t == token && proposal(Some(input@), raw@),
+        out matches Some((target, t, raw)) ==>
+            t == token && parse(input@).unwrap().0 == Record::Closed(target.raw())
+            && target.installed() && proposal(Some(input@), raw@),
 {
     let state = Admission::restore(input, text)?;
-    let Admission::Closed { .. } = state else { return None; };
+    let next = Admission::payment(Some((state, token)), request);
+    let Payment::Erase(target, tag) = next else { return None; };
     let bytes = Admission::Settled.payload().unwrap();
     proof { encoded(Record::Settled); }
-    Some((token, bytes))
+    Some((target, tag, bytes))
+}
+
+// A settlement retry can never dispatch a second erase from a paid
+// sample. Resumption and explicit retirement share the same observation.
+fn revisit<T>(sample: Option<(Admission, T)>) {
+    let choice = Admission::payment(sample, Request::Resume);
+    assert((choice is Missing) == sample.is_none());
+    assert((choice is Skip) == ((sample matches Some((Admission::Open { .. }, _)))
+        || (sample matches Some((Admission::Settled, _)))));
+    assert(!(choice is Verify) && !(choice is Held));
 }
 
 // The provider supplies one linearization order for this register.
