@@ -68,7 +68,7 @@ impl<'a> TransactionReads<'a> {
             table, columns,
             valid_time: TemporalFilter::FromTo { from: Expr::Literal(time_value(valid.lower())), to: Expr::Literal(time_value(valid.upper())) },
             system_time: TemporalFilter::Default, clamp_valid_time: false,
-            access: rtdb_plan::ScanAccess::from_points(Some(iids)), predicates: Vec::new(), nullness: Default::default(),
+            access: rtdb_plan::ScanAccess::from_points(Some(iids)), predicates: Vec::new(), nullness: Default::default(), includes_expired: false,
         })?;
         let query = PreparedQuery::new_in(Arc::new(scan), &context.memory)?;
         if let Some(reads) = &self.claim_reads {

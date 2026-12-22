@@ -24,6 +24,7 @@ use crate::point_read::{PointOutcome, PointRead, gather::PointGatherer, primary_
 
 mod basis;
 mod erased_under_view;
+mod expiry;
 mod recency;
 mod parallel;
 
@@ -195,7 +196,7 @@ pub(super) fn descriptor_scan(snapshot: Snapshot, table: TableRef, storage: Arc<
     let field = Field { id: ColumnId(0), name: "v".into(), qualifier: None, qualified_only: false, unnamed: false, data_type: binding.columns["v"].clone() };
     let scan = Scan {
         table: binding, columns: vec![field], valid_time: TemporalFilter::All, system_time: TemporalFilter::All,
-        clamp_valid_time: false, access: rtdb_plan::ScanAccess::default(), predicates: Vec::new(), nullness: Default::default(),
+        clamp_valid_time: false, access: rtdb_plan::ScanAccess::default(), predicates: Vec::new(), nullness: Default::default(), includes_expired: false,
     };
     let memory = MemoryBudget::new(1 << 24);
     let context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(100), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, QueryOptions::default(), &CancellationToken::new()).unwrap();
@@ -1135,7 +1136,8 @@ async fn run_index_point_reads_only_the_prefix_and_routed_block_and_reuses_them_
     let block = prefix.end + 16..prefix.end + 32;
     assert_eq!(page_reads(&inner, &probe, &key).await, sealed_reads(&inner, &key, [prefix.clone(), block.clone()]).await);
     let rows = crate::point_read::entity_history::table_point_rows(&request, &keys).await.unwrap().unwrap();
-    let columns = verifier.gather_point_rows(&scan, &rows, None).await.unwrap();
+    let visibility = rtdb_query_scan::RowVisibility::for_scan(&snapshot, &scan, window, execution.context.visibility());
+    let columns = verifier.gather_point_rows(&scan, &rows, &visibility, None).await.unwrap();
     assert_eq!(columns.columns[0].value(0).unwrap(), Value::I64(2));
     assert_eq!(page_reads(&inner, &probe, &key).await, sealed_reads(&inner, &key, [prefix.clone(), block.clone(), prefix, block]).await);
 
@@ -2852,7 +2854,7 @@ async fn live_scan_admits_resolved_history_before_projecting_fragments() {
     }).collect();
     let scan = Scan {
         table: binding, columns, valid_time: TemporalFilter::All, system_time: TemporalFilter::All,
-        clamp_valid_time: false, access: rtdb_plan::ScanAccess::default(), predicates: Vec::new(), nullness: Default::default(),
+        clamp_valid_time: false, access: rtdb_plan::ScanAccess::default(), predicates: Vec::new(), nullness: Default::default(), includes_expired: false,
     };
     let root = MemoryBudget::new(1 << 24);
     let memory = root.scope();
@@ -2964,6 +2966,7 @@ async fn scan_iid_range_confines_partition_read_disjointly_across_slices() {
         access: rtdb_plan::ScanAccess::default(),
         predicates: Vec::new(),
         nullness: Default::default(),
+        includes_expired: false,
     };
     let cancel = CancellationToken::new();
     let memory = MemoryBudget::new(1 << 24);
@@ -3105,6 +3108,7 @@ async fn default_valid_time_pins_default_valid_filter_without_overriding_explici
         access: rtdb_plan::ScanAccess::default(),
         predicates: Vec::new(),
         nullness: Default::default(),
+        includes_expired: false,
     };
     let mut cursor = ScanCursor::open(default_scan, execution.clone(), None).await.unwrap();
     let mut rows = Vec::new();
@@ -3123,6 +3127,7 @@ async fn default_valid_time_pins_default_valid_filter_without_overriding_explici
         access: rtdb_plan::ScanAccess::default(),
         predicates: Vec::new(),
         nullness: Default::default(),
+        includes_expired: false,
     };
     let mut cursor = ScanCursor::open(all_scan, execution, None).await.unwrap();
     let mut all_rows = Vec::new();
@@ -3227,6 +3232,7 @@ async fn default_valid_time_range_windows_default_valid_filter_and_enforces_mutu
         access: rtdb_plan::ScanAccess::default(),
         predicates: Vec::new(),
         nullness: Default::default(),
+        includes_expired: false,
     };
     let mut cursor = ScanCursor::open(default_scan, execution, None).await.unwrap();
     let mut values = Vec::new();

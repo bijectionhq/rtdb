@@ -817,7 +817,7 @@ async fn count_of_changed_float_values_in_a_temporal_self_join_matches_across_sp
             data_type: binding.columns[name].clone(),
         }).collect();
         Arc::new(Relation::scan(Scan { table: binding.clone(), columns, valid_time: TemporalFilter::Default, system_time,
-            clamp_valid_time: false, access: rtdb_plan::ScanAccess::default(), predicates: vec![], nullness: Default::default(),
+            clamp_valid_time: false, access: rtdb_plan::ScanAccess::default(), predicates: vec![], nullness: Default::default(), includes_expired: false,
         }).unwrap())
     };
     let current = scan(0, TemporalFilter::Default);

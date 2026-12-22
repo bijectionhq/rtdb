@@ -838,6 +838,7 @@ mod tests {
             ),
             columns: vec![place_col.clone(), units_col.clone()],
             nullness: BTreeSet::new(),
+            includes_expired: false,
             access: ScanAccess::Full { claim: None },
             valid_time: TemporalFilter::Default,
             system_time: TemporalFilter::Default,

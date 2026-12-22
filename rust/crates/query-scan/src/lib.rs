@@ -29,7 +29,7 @@ mod candidates;
 pub use candidates::{CandidateIids, IidScope};
 
 pub mod visibility;
-pub use visibility::RowVisibility;
+pub use visibility::{RowVisibility, expiry_instant};
 
 mod partition;
 pub use partition::{IidProbe, MetadataVisit, Page, PageSource, PartitionFilter, TextPredicate, PartitionNarrowing, PartitionRead, PartitionScan, ScanEvaluator, ScanPolicy,

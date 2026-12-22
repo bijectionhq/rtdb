@@ -222,7 +222,7 @@ mod tests {
         let scan = Scan {
             table: TableBinding::new(QualifiedTable { database: "db".into(), table: TableRef::new("public", "docs") }, None, Default::default()),
             columns: Vec::new(), valid_time: TemporalFilter::All, system_time: TemporalFilter::All,
-            clamp_valid_time: false, access: rtdb_plan::ScanAccess::default(), predicates, nullness: Default::default(),
+            clamp_valid_time: false, access: rtdb_plan::ScanAccess::default(), predicates, nullness: Default::default(), includes_expired: false,
         };
         ScanFragment::of(
             &scan, TriePrefix::new(vec![]).unwrap(), TransactionKey { tx_id: rtdb_value::position::TxId(1), system_time: Timestamp(1) },

@@ -259,6 +259,7 @@ mod tests {
             clamp_valid_time: false,
             predicates: Vec::new(),
             nullness: Default::default(),
+            includes_expired: false,
         };
         let cancel = CancellationToken::new();
 

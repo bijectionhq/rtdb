@@ -1,10 +1,11 @@
 use super::*;
 
-/// Resolves the labels of the exact signed document versions selected by a bitemporal read.
+/// Resolves the labels of the exact signed document versions selected by a bitemporal read, omitting those the reader
+/// may not see and, where the read judges lifetimes, those expired at `live_at`.
 /// The held snapshot supplies fork caps, erasures and private writes.
 pub async fn label_index_versions(
     snapshot: &Snapshot, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>,
-    table: &TableRef, label_column: &str,
+    table: &TableRef, label_column: Option<&str>, live_at: Option<Timestamp>,
     mut versions: BTreeSet<rtdb_index::projection::VersionId>,
     visibility: &rtdb_value::labels::ReadVisibility, cancellation: &CancellationToken,
 ) -> Result<BTreeMap<rtdb_index::projection::VersionId, rtdb_text_epochs::epochs::TextLabel>> {
@@ -12,9 +13,10 @@ pub async fn label_index_versions(
     let _reservation = memory.reserve(versions.len().saturating_mul(96))?;
     let iids: Vec<_> = versions.iter().map(|version| Iid(version.iid)).collect::<BTreeSet<_>>().into_iter().collect();
     let reader = Reader::whole(snapshot.clone(), storage, Arc::clone(memory));
-    let visibility_column = rtdb_value::labels::Visibility { column: label_column.to_owned() };
+    let visibility_column = label_column.map(|column| rtdb_value::labels::Visibility { column: column.to_owned() });
+    let columns: Vec<_> = label_column.into_iter().chain(live_at.map(|_| rtdb_typed::model::EXPIRES)).map(str::to_owned).collect();
     let mut admitted = BTreeMap::new();
-    reader.visit_selected(table, EventSelection::Selected(&iids), Some(&[label_column.to_owned()]), &mut |event| {
+    reader.visit_selected(table, EventSelection::Selected(&iids), Some(&columns), &mut |event| {
         if cancellation.is_cancelled() {
             return Err(Anomaly::from_code(rtdb_catalog::errors::CANCELLED, "Text statistics read cancelled"));
         }
@@ -22,8 +24,12 @@ pub async fn label_index_versions(
         if let StoredOperation::Put(cells) = &event.operation
             && versions.remove(&version)
         {
-            let label = visibility_column.label(cells);
-            if visibility.admits_winner(true, label).map_err(Anomaly::from)? {
+            let label = visibility_column.as_ref().and_then(|visibility| visibility.label(cells));
+            let live = match live_at {
+                Some(at) => rtdb_typed::model::expiry_live_at(stored_expiry(cells)?, at.0),
+                None => true,
+            };
+            if visibility.admits_winner(visibility_column.is_some(), label).map_err(Anomaly::from)? && live {
                 admitted.insert(version, label.map(|label| snapshot.lineage_keys().text_statistics_label(label)));
             }
         }
@@ -31,6 +37,15 @@ pub async fn label_index_versions(
     }).await?;
     if !versions.is_empty() { return Err(crate::index::section_missing(table)); }
     Ok(admitted)
+}
+
+/// When the lifetime of a stored document ends, `None` where it has none.
+pub fn stored_expiry(cells: &StructFields<Value>) -> Result<Option<i64>> {
+    match cells.get(rtdb_typed::model::EXPIRES) {
+        None | Some(Value::Null | Value::Undefined) => Ok(None),
+        Some(Value::Timestamp { value, unit, .. }) => unit.rescale_ticks(*value, rtdb_value::logical::TimeUnit::Microsecond).map(Some),
+        Some(_) => Err(Anomaly::from_code(crate::errors::EVENT_ROW, "A stored expiry is not a timestamp")),
+    }
 }
 
 /// Projects retained puts, including versions in historical files, while their event pages are readable.

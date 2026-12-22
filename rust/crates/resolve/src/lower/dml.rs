@@ -108,7 +108,7 @@ pub fn patch(table: QualifiedTable, input: Arc<Relation>, valid_time: TemporalFi
     columns.insert("_valid_to".into(), instant_type().maybe());
     let fields = columns.into_iter().map(|(name, ty)| binder.field(name, None, ty)).collect::<Result<Vec<_>>>()?;
     let old = match binding {
-        Some(table) => Arc::new(Relation::scan(Scan { table, columns: fields, valid_time: TemporalFilter::FromTo { from: from_expr.clone(), to: to_expr.clone() }, system_time: TemporalFilter::Default, clamp_valid_time: true, access: rtdb_plan::ScanAccess::from_points(iids), predicates: Vec::new(), nullness: Default::default(), })?),
+        Some(table) => Arc::new(Relation::scan(Scan { table, columns: fields, valid_time: TemporalFilter::FromTo { from: from_expr.clone(), to: to_expr.clone() }, system_time: TemporalFilter::Default, clamp_valid_time: true, access: rtdb_plan::ScanAccess::from_points(iids), predicates: Vec::new(), nullness: Default::default(), includes_expired: false, })?),
         None => Arc::new(Relation::empty(Schema::new(fields)?)),
     };
     let find = |name: &str| old.schema().fields().iter().find(|field| field.name == name).map(Field::expression).ok_or_else(|| invalid("PATCH old column is absent"));

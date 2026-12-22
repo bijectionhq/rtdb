@@ -533,6 +533,7 @@ mod tests {
                 access: ScanAccess::default(),
                 predicates: Vec::new(),
                 nullness: Default::default(),
+                includes_expired: false,
             }),
         ).unwrap());
         let order_by = vec![SortExpr { expr: ord.expression(), descending: false, nulls_first: false }];

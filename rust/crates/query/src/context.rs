@@ -745,7 +745,7 @@ mod accelerator_tests {
         let scan = Scan {
             table: TableBinding::new(QualifiedTable { database: "db".into(), table: docs() }, Some(1), BTreeMap::new().into()),
             columns: vec![], access: ScanAccess::default(), system_time: TemporalFilter::All,
-            valid_time: TemporalFilter::All, clamp_valid_time: false, predicates: vec![], nullness: Default::default(),
+            valid_time: TemporalFilter::All, clamp_valid_time: false, predicates: vec![], nullness: Default::default(), includes_expired: false,
         };
         let admit = |parts| {
             let database = DatabaseSnapshot::from_partitions(parts, Arc::clone(&storage), crate::open_source);

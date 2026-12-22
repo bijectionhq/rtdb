@@ -427,6 +427,7 @@ mod tests {
             access: ScanAccess::default(),
             predicates: Vec::new(),
             nullness: Default::default(),
+            includes_expired: false,
         };
         let scan_rel = Arc::new(Relation::scan(scan).unwrap());
         let score_expr = Expr::call(

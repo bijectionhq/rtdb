@@ -28,12 +28,16 @@ fn search_scalar_host() -> Result<QueryHost> {
 }
 
 fn history(include_hidden: bool) -> Result<Snapshot> {
-    let state = PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys())?;
-    let mut rows = vec![(1, 1, "audit report", 1)];
+    let mut rows = vec![(1, 1, "audit report", 1, None)];
     if include_hidden {
-        rows.push((2, 2, "report report report", 0));
+        rows.push((2, 2, "report report report", 0, None));
     }
-    for (id, label, body, divisor) in rows {
+    history_of(rows)
+}
+
+fn history_of(rows: Vec<(i64, u8, &str, i64, Option<Timestamp>)>) -> Result<Snapshot> {
+    let state = PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys())?;
+    for (id, label, body, divisor, expires) in rows {
         let key = TransactionKey { tx_id: TxId(id), system_time: Timestamp(id + 1) };
         let mut transaction = TransactionBuffer::new(state.value().snapshot(), key, MemoryBudget::new(1 << 24))?;
         if id == 1 {
@@ -52,6 +56,11 @@ fn history(include_hidden: bool) -> Result<Snapshot> {
             ("body".into(), Value::Utf8(body.into())),
             ("divisor".into(), Value::I64(divisor)),
         ]);
+        if let Some(expires) = expires {
+            document.insert("_expires".into(), Value::Timestamp {
+                value: expires.0, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()),
+            });
+        }
         if id == 2 { document.insert("hidden_only".into(), Value::Bool(true)); }
         transaction.put(docs(), document, Interval::ALL)?;
         state.apply(&transaction.stage()?)?;
@@ -160,6 +169,26 @@ async fn restricted_catalog_binding_excludes_hidden_fields_and_governed_identiti
         let error = open(&mixed, [1], sql, false).await.err().expect("restricted inventory must be refused");
         assert_eq!(error.code, Kind::Forbidden(ForbiddenKind::PermissionDenied).code());
     }
+    Ok(())
+}
+
+/// The expired document is neither a match nor part of the corpus that weighs one, with or without published statistics.
+#[tokio::test]
+async fn an_expired_document_changes_no_rank_and_no_corpus_statistic() -> Result<()> {
+    let rank = "SELECT _id, SEARCH_SCORE(body, 'report') AS score FROM docs \
+        WHERE MATCH(body, 'report') ORDER BY score DESC, _id";
+    let expected = query(&history(false)?, [1], rank).await?;
+    let document = |expires| history_of(vec![(1, 1, "audit report", 1, None), (2, 1, "report report report", 0, Some(expires))]);
+    let expired = document(SYSTEM)?;
+    assert_eq!(query(&expired, [1], rank).await?, expected);
+    assert_eq!(query(&document(Timestamp(SYSTEM.0 + 1))?, [1], rank).await?.len(), 2);
+
+    let (mut ranked, footprint) = open(&expired, [1], rank, true).await?;
+    assert!(footprint.is_some_and(|footprint| footprint.exact_statistics));
+    let batch = ranked.next_batch().await?.unwrap();
+    let batch = batch.as_record_batch();
+    assert_eq!(batch.num_rows(), 1);
+    assert_eq!(rtdb_columnar::read_value(batch.schema_ref().field(1), batch.column(1).as_ref(), 0)?, expected[0][1]);
     Ok(())
 }
 

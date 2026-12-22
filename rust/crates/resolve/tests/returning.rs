@@ -72,6 +72,40 @@ async fn returning_projects_the_same_rows_that_the_transaction_changes() {
     assert_eq!(memory.used_bytes(), 0);
 }
 
+/// Row 1 expired at 150 and no sweep removed it; row 2 has no lifetime. Each statement runs at 200, over its own copy.
+#[tokio::test]
+async fn a_statement_acts_on_no_expired_row_before_its_sweep() {
+    let memory = MemoryBudget::new(1 << 28);
+    let text = |value: &str| Value::Utf8(value.into());
+    let expires = Value::Timestamp { value: 150, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()) };
+    let table = rtdb_value::id::TableRef::new("public", "docs");
+    let state = PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys()).unwrap();
+    let key = rtdb_value::position::TransactionKey { tx_id: rtdb_value::position::TxId(0), system_time: Timestamp(100) };
+    let mut write = rtdb_fold_persisted::live::TransactionBuffer::new(state.value().snapshot(), key, Arc::clone(&memory)).unwrap();
+    for (id, expires) in [(1, Some(expires)), (2, None)] {
+        let mut cells = rtdb_value::ordered::StructFields::from([("_id".into(), Value::I64(id)), ("foo".into(), text("old"))]);
+        if let Some(expires) = expires { cells.insert("_expires".into(), expires); }
+        write.put(table.clone(), cells, rtdb_value::time::Interval::ALL).unwrap();
+    }
+    state.apply(&write.stage().unwrap()).unwrap();
+    let resolver = Arc::new(SqlResolve::new(ResolveContext {
+        database: "xtdb".into(),
+        storage: Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())),
+        memory: Arc::clone(&memory), query_options: QueryOptions::default(), side_indexes: Default::default(),
+        cancellation: CancellationToken::new(), default_tz: "UTC".into(), execution_observer: None, tracer: None,
+    }));
+    for (sql, expected) in [
+        ("UPDATE docs SET foo='new' WHERE TRUE RETURNING _id", vec![vec![Value::I64(2)]]),
+        ("UPDATE docs SET foo='new' WHERE _id=1 RETURNING _id", vec![]),
+        ("DELETE FROM docs WHERE TRUE RETURNING _id", vec![vec![Value::I64(2)]]),
+        ("INSERT INTO copies (_id, foo) SELECT _id, foo FROM docs RETURNING _id", vec![vec![Value::I64(2)]]),
+        ("INSERT INTO docs (_id, foo) VALUES (1, 'again') RETURNING foo", vec![vec![text("again")]]),
+    ] {
+        let mut batch = resolver.open(over_bare_snapshot(state.value().snapshot()), Timestamp(200), SubmitOptions::default(), rtdb_value::labels::DecisionVisibility::unrestricted()).unwrap();
+        assert_eq!(returned_values(&batch.apply_returning(sql, None).await.unwrap()), expected, "{sql}");
+    }
+}
+
 fn returned_values(result: &ReturnedRows) -> Vec<Vec<Value>> {
     let mut values = Vec::new();
     for page in result.batches() {

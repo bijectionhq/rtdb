@@ -265,7 +265,7 @@ Within this layer, the execution crates are `rtdb-eval`, `rtdb-lang`, `rtdb-plan
 - `rtdb-sql` uses `rtdb-lang` for language definitions, `rtdb-plan` for plan binding and `rtdb-xtql` for embedded queries.
 - `rtdb-xtql` binds EDN forms using `rtdb-lang` and `rtdb-plan`.
 - `rtdb-sql` uses `rtdb-eval` in execution tests for bound expressions.
-- `rtdb-query-scan` uses `rtdb-plan` for scan contracts and `rtdb-columnar` for batch access.
+- `rtdb-query-scan` uses `rtdb-plan` for scan contracts, `rtdb-columnar` for batch access and `rtdb-typed` for the expiry rule.
 - `rtdb-query-operators` may use `rtdb-eval`, `rtdb-lang` and `rtdb-plan` to build physical operator templates over `rtdb-columnar`.
 - `rtdb-query`, `rtdb-resolve` and the side-index plug-ins may use the execution crates to run plans or implement execution and scan ports.
 - `rtdb-resolve -> rtdb-sql` binds submitted SQL, and `rtdb-resolve -> rtdb-tx` implements the resolution port declared by the consumer of resolved writes.

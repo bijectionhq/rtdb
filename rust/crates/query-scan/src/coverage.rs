@@ -448,10 +448,10 @@ impl LateMaterializeSpec {
     ///
     /// Already-covered index columns are omitted when `covered_values` supplies them and they are
     /// not required by visibility or erasure unit masks.
-    pub fn required_base_columns(
+    pub fn required_base_columns<'a>(
         &self,
         scan: &Scan,
-        label_column: Option<&str>,
+        visibility_columns: impl IntoIterator<Item = &'a str>,
         unit_mask_columns: &[&str],
     ) -> Vec<String> {
         let can_omit_covered = self.covered_values.is_some();
@@ -483,9 +483,7 @@ impl LateMaterializeSpec {
                 }
             }
         }
-        if let Some(label) = label_column {
-            needed.insert(label.to_owned());
-        }
+        needed.extend(visibility_columns.into_iter().map(str::to_owned));
         for &unit_col in unit_mask_columns {
             needed.insert(unit_col.to_owned());
         }
@@ -873,6 +871,7 @@ mod tests {
                 make_field(3, "fat_blob", LogicalType::Scalar(ScalarType::Binary)),
             ],
             nullness: BTreeSet::new(),
+            includes_expired: false,
             access: rtdb_plan::ScanAccess::Full { claim: None },
             valid_time: rtdb_plan::TemporalFilter::Default,
             system_time: rtdb_plan::TemporalFilter::Default,
@@ -894,10 +893,10 @@ mod tests {
         );
         // `status` is covered by the index; `fat_blob` is neither output nor residual!
         // Only `notes` (plus visibility/unit columns if any) should be requested from base pages.
-        let required = spec.required_base_columns(&scan, None, &[]);
+        let required = spec.required_base_columns(&scan, [], &[]);
         assert_eq!(required, vec!["notes".to_owned()]);
 
-        let with_vis_and_units = spec.required_base_columns(&scan, Some("_vis"), &["_units"]);
+        let with_vis_and_units = spec.required_base_columns(&scan, ["_vis"], &["_units"]);
         assert_eq!(
             with_vis_and_units,
             vec!["_units".to_owned(), "_vis".to_owned(), "notes".to_owned()]

@@ -4,7 +4,7 @@ use futures::StreamExt;
 use rtdb_fold_core::temporal::ResolvedRow;
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_plan::Scan;
-use rtdb_query_scan::{PointPages, PointRowRead, ScanCounts, ScanObservation, gather_with_funded_columns};
+use rtdb_query_scan::{PointPages, PointRowRead, RowVisibility, ScanCounts, ScanObservation, gather_with_funded_columns};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::{Anomaly, Result}, time::EventOp, timestamp::Timestamp};
 
@@ -46,6 +46,7 @@ impl PointGatherer<'_> {
         &self,
         scan: &Scan,
         rows: &[ResolvedPointRow],
+        visibility: &RowVisibility,
         point_pages: Option<&PointPages>,
     ) -> Result<rtdb_columnar::ColumnBatch> {
         use futures::TryStreamExt;
@@ -60,7 +61,7 @@ impl PointGatherer<'_> {
             }
         }
         if let Some(point_pages) = point_pages { point_pages.keep_selected(&inputs); }
-        let put_columns: Vec<_> = scan.columns.iter().map(|field| field.name.clone()).collect();
+        let put_columns = visibility.put_columns(scan);
         let put_columns = put_columns.as_slice();
         let entry = self.partition.table_entry(table);
         let files = futures::stream::iter(inputs).map(|(trie, mut pages)| async move {
@@ -111,6 +112,7 @@ impl PointGatherer<'_> {
             {
                 return Err(invalid(crate::errors::POINT_ROW, "Resolved point location names a different version"));
             }
+            if !visibility.admits_winner(source, position as usize)? { continue; }
             resolved.push(ResolvedRow {
                 source: (batch, position),
                 valid_time: row.visibility.valid_time,

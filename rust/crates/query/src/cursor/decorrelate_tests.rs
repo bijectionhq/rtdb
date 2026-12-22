@@ -692,6 +692,7 @@ async fn repeated_document_keys_open_a_snapshot_scan_once_per_distinct_key() {
         access: rtdb_plan::ScanAccess::default(),
         predicates: Vec::new(),
         nullness: Default::default(),
+        includes_expired: false,
     };
     let selected = select(Arc::new(Relation::scan(scan).unwrap()), equals(key.expression(), parameter(0, &customer_id())));
     let probes = values(vec![customer_id()], &[&[Some(1)], &[Some(2)], &[Some(1)], &[Some(2)]]);
@@ -1295,7 +1296,7 @@ fn a_query_prepared_from_a_relation_is_optimised_as_a_prepared_statement_is() {
     let relation = Relation::scan(rtdb_plan::Scan {
         table, columns: vec![field.clone()], valid_time: rtdb_plan::TemporalFilter::Default,
         system_time: rtdb_plan::TemporalFilter::Default, clamp_valid_time: false,
-        access: rtdb_plan::ScanAccess::default(), predicates: Vec::new(), nullness: Default::default(),
+        access: rtdb_plan::ScanAccess::default(), predicates: Vec::new(), nullness: Default::default(), includes_expired: false,
     }).unwrap();
     let predicate = equals(field.expression(), literal(1));
     let query = PreparedQuery::new(select(Arc::new(relation), predicate.clone())).unwrap();

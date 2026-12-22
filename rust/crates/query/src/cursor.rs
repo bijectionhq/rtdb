@@ -1207,7 +1207,7 @@ mod tests {
                 data_type: LogicalType::Scalar(ScalarType::I64) };
             let table = TableBinding::new(QualifiedTable { database: "xtdb".into(), table: rtdb_value::id::TableRef::new("public", table) }, None, Default::default());
             Ok(Arc::new(Relation::scan(Scan { table, columns: vec![id], valid_time: TemporalFilter::Default, system_time: TemporalFilter::Default,
-                clamp_valid_time: false, access: rtdb_plan::ScanAccess::default(), predicates: vec![], nullness: Default::default(), })?))
+                clamp_valid_time: false, access: rtdb_plan::ScanAccess::default(), predicates: vec![], nullness: Default::default(), includes_expired: false, })?))
         };
         let inner = Arc::new(Relation::join(scan("b", 1)?, scan("a", 2)?, JoinKind::Cross, None)?);
         let relation = Relation::join(scan("a", 0)?, inner, JoinKind::Cross, None)?;

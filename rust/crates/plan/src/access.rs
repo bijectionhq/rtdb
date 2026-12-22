@@ -537,6 +537,7 @@ mod tests {
             access: crate::ScanAccess::default(),
             predicates: vec![predicate],
             nullness: Default::default(),
+            includes_expired: false,
         };
         let equals = |value: Expr| Expr::binary(crate::BinaryOp::Eq, id.expression(), value);
         let parameter = Expr::Parameter {
@@ -626,6 +627,7 @@ mod tests {
             access: crate::ScanAccess::default(),
             predicates,
             nullness: Default::default(),
+            includes_expired: false,
         };
         let equals = |value: &str| {
             Expr::binary(
@@ -688,6 +690,7 @@ mod tests {
                 access: crate::ScanAccess::default(),
                 predicates: vec![Expr::binary(crate::BinaryOp::Eq, id.expression(), value)],
                 nullness: Default::default(),
+                includes_expired: false,
             }
         };
         let solo = iids.of(&EntityId::Keyword(rtdb_value::id::Keyword::from_name(
@@ -780,6 +783,7 @@ mod tests {
             access: crate::ScanAccess::default(),
             predicates,
             nullness: Default::default(),
+            includes_expired: false,
         };
         let equals = |column: &Field, value: Value| {
             Expr::binary(
@@ -924,6 +928,7 @@ mod tests {
             access: crate::ScanAccess::default(),
             predicates: vec![ids, localities],
             nullness: Default::default(),
+            includes_expired: false,
         };
         let places = BTreeSet::from([
             rows.place(&EntityId::String("north".into())),

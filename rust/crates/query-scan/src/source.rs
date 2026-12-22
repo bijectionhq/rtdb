@@ -6,7 +6,6 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::batch::EventBatch;
 use rtdb_catalog::CatalogTrie;
 use rtdb_fold_persisted::live::IndexBatch;
-use rtdb_plan::Scan;
 use crate::IidScope;
 use {rtdb_value::{error::{BusyKind, Kind, Result}, time::{EventHeader, EventOrigin}, id::Iid}, rtdb_format::table_keys::{TableSlug, TrieKey}};
 
@@ -93,8 +92,7 @@ struct PointPage {
 }
 
 impl PointPages {
-    pub fn new(scan: &Scan) -> Self {
-        let put_columns = scan.columns.iter().map(|field| field.name.clone()).collect();
+    pub fn new(put_columns: Vec<String>) -> Self {
         Self { put_columns, pages: parking_lot::Mutex::new(BTreeMap::new()) }
     }
 

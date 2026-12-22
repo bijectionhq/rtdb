@@ -56,7 +56,7 @@ self_describing_skips=(
   # The placement map is reached only through fold metadata's CBOR.
   # A row-deadline timer is JSON alone: an invitation's payload and the fired index's register envelope.
   'rust/crates/row-deadlines/src/lib.rs:(target|escrow)'
-  'rust/crates/plan/src/relation.rs:(ascending_id|corpus|nullness|offset|ordered_top_k|score)'
+  'rust/crates/plan/src/relation.rs:(ascending_id|corpus|includes_expired|nullness|offset|ordered_top_k|score)'
   # The lineage manifest is encoded as its own JSON object.
   'rust/crates/unit-store/src/crypt/lineage.rs:placed_ever'
   # The binary record writes a receipt through `record_receipt`, which leaves this out.

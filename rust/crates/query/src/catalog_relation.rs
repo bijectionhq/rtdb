@@ -1128,6 +1128,7 @@ mod tests {
                 access: rtdb_plan::ScanAccess::default(),
                 clamp_valid_time: false,
                 nullness: Default::default(),
+                includes_expired: false,
             },
             spec.id,
         )

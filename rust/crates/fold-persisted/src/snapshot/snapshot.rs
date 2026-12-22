@@ -528,6 +528,14 @@ impl Snapshot {
         names
     }
 
+    /// Whether some version of `table` may carry a lifetime. Only the typed writer stores `_expires`, since SQL and
+    /// document writes refuse a column of that name.
+    pub fn may_expire(&self, table: &TableRef) -> bool {
+        let expires = rtdb_typed::model::EXPIRES;
+        self.visible.table_catalog.metadata(table).is_some_and(|metadata| metadata.column_types.contains_key(expires))
+            || self.iter_segments(table).any(|segment| segment.column_types().contains_key(expires))
+    }
+
     /// Borrows segments from newest to oldest; the live index holds only rows above the catalog's flushed cut.
     pub fn iter_segments<'a>(&'a self, table: &'a TableRef) -> impl Iterator<Item = &'a Arc<LiveTable>> {
         let overlays = self.visible.layers(table).rev().map(|layer| &layer.rows);

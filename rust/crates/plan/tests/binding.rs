@@ -152,7 +152,7 @@ fn nonconstant_filter_remains_in_the_temporal_scan() {
     let price = binder.field("price", None, table.columns["price"].clone()).unwrap();
     let scan = Arc::new(Relation::scan(Scan {
         table, columns: vec![price.clone()], valid_time: TemporalFilter::All,
-        system_time: TemporalFilter::All, clamp_valid_time: false, access: rtdb_plan::ScanAccess::default(), predicates: Vec::new(), nullness: Default::default(),
+        system_time: TemporalFilter::All, clamp_valid_time: false, access: rtdb_plan::ScanAccess::default(), predicates: Vec::new(), nullness: Default::default(), includes_expired: false,
     }).unwrap());
     let filtered = Arc::new(scan.clone().filter(Expr::binary(BinaryOp::Gt, price.expression(), Expr::Literal(Value::I64(100)))).unwrap());
     let optimized = prepare(filtered, true).unwrap();

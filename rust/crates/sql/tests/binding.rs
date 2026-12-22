@@ -364,6 +364,20 @@ fn temporal_dml_targets_keep_aliases_and_extent() {
     assert!(matches!(prepare("ERASE FROM users AS u WHERE u._id = ?", &Fixture, &PrepareOptions::default()).unwrap().statement, Statement::Dml(Dml::Erase { .. })));
 }
 
+/// A row whose lifetime ended is absent to every statement but an erase, whose target is every stored version.
+#[test]
+fn only_the_target_of_an_erase_includes_expired_rows() {
+    let includes = |sql: &str| {
+        let Statement::Dml(Dml::Erase { input, .. } | Dml::Update { input, .. } | Dml::Delete { input, .. }) =
+            prepare(sql, &Fixture, &PrepareOptions::default()).unwrap().statement else { panic!("Expected DML") };
+        find_scan(&input).includes_expired
+    };
+    assert!(includes("ERASE FROM users WHERE _id = 1"));
+    assert!(!includes("DELETE FROM users WHERE _id = 1"));
+    assert!(!includes("UPDATE users SET region = 'eu' WHERE _id = 1"));
+    assert!(!find_scan(&query("SELECT _id FROM users FOR SYSTEM_TIME ALL FOR VALID_TIME ALL")).includes_expired);
+}
+
 #[test]
 fn database_oid_and_quoted_identifier_are_bound_from_catalog() {
     let relation = query("SELECT \"ExactName\" FROM archive.public.docs");

@@ -125,7 +125,8 @@ impl PointRead<'_> {
             basis: self.gatherer,
             read: self.database,
         };
-        let pages = (iids.len() == 1).then(|| PointPages::new(scan));
+        let visibility = rtdb_query_scan::RowVisibility::for_scan(self.gatherer.partition, scan, bounds, execution.context.visibility());
+        let pages = (iids.len() == 1).then(|| PointPages::new(visibility.put_columns(scan)));
         let resolved = entity_history::table_point_rows_with_pages(&request, iids, pages.as_ref()).await?;
         let Some(mut rows) = resolved else {
             if let Some(pages) = &pages { pages.clear(); }
@@ -135,10 +136,10 @@ impl PointRead<'_> {
         // leaves the entity absent at this cut, whichever path resolved it.
         rows.retain(|row| !self.gatherer.erased(row));
         if rows.is_empty() { return Ok(PointOutcome::Empty); }
-        let mut batch = match self.gatherer.gather_point_rows(scan, &rows, pages.as_ref()).await {
+        let mut batch = match self.gatherer.gather_point_rows(scan, &rows, &visibility, pages.as_ref()).await {
             Err(error) if error.is(&Kind::Busy(BusyKind::ResourceExhausted)) && pages.is_some() => {
                 pages.as_ref().expect("point reuse is active").clear();
-                self.gatherer.gather_point_rows(scan, &rows, None).await?
+                self.gatherer.gather_point_rows(scan, &rows, &visibility, None).await?
             }
             result => result?,
         };

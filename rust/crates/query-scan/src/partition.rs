@@ -447,7 +447,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             (rtdb_plan::ScanAccess::Full { .. }, offered) => offered,
             (rtdb_plan::ScanAccess::Points { .. }, None) => None,
         };
-        let visibility = RowVisibility::for_partition(&read.snapshot, &read.scan.table.name.table, &read.visibility);
+        let visibility = RowVisibility::for_scan(&read.snapshot, &read.scan, read.bounds, &read.visibility);
         Self { read: Arc::new(read), visibility, candidate_iids, late_materialize: None, initialized: false, files: Arc::default(), pages: Arc::default(), tasks: None, read_ahead: None,
             prefetched: VecDeque::new(), retry: VecDeque::new(), loaded: BTreeMap::new(),
             output: VecDeque::new(), output_reservation: None, filter: None, observation, join_filter, read_any_rows: false }
@@ -478,13 +478,6 @@ impl<W: ScanEvaluator> PartitionScan<W> {
 #[async_trait]
 impl<W: ScanEvaluator> BatchCursor for PartitionScan<W> {
     async fn next_batch(&mut self) -> Result<Option<rtdb_columnar::ColumnBatch>> { PartitionScan::next_batch(self).await }
-}
-
-fn scan_put_columns(scan: &Scan, label_column: Option<&str>) -> Vec<String> {
-    scan.columns.iter().map(|field| &field.name)
-        .cloned()
-        .chain(label_column.map(str::to_owned))
-        .collect()
 }
 
 impl<W: ScanEvaluator> PartitionScan<W> {
@@ -837,9 +830,9 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                 let scan = &self.read.scan;
                 let mask_cols = unit_mask_columns(self.read.snapshot.lineage_erasures(), &scan.table.name.table);
                 let columns = if let Some(spec) = &self.late_materialize {
-                    spec.required_base_columns(scan, self.visibility.label_column(), mask_cols)
+                    spec.required_base_columns(scan, self.visibility.required_columns(), mask_cols)
                 } else {
-                    let mut columns = scan_put_columns(scan, self.visibility.label_column());
+                    let mut columns = self.visibility.put_columns(scan);
                     for &column in mask_cols {
                         if !columns.iter().any(|name| name.as_str() == column) {
                             columns.push(column.to_owned());
@@ -1938,6 +1931,7 @@ mod pruning_tests {
             ),
             columns,
             nullness: BTreeSet::new(),
+            includes_expired: false,
             access: ScanAccess::Full { claim: None },
             valid_time: TemporalFilter::Default,
             system_time: TemporalFilter::Default,

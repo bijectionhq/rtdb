@@ -2731,6 +2731,74 @@ async fn first_expiry_finds_a_passed_deadline_across_durable_index_files() {
     }
 }
 
+/// The first column of every row `sql` reads over `read`.
+async fn sql_values(read: HeldRead, cell: &HostedCell, sql: &str) -> Vec<Value> {
+    let time = read.cut().recorded_time.unwrap();
+    let snapshot = DatabaseSnapshot::admitted(read.into_admitted(), Arc::clone(&cell.buffers), rtdb_query::open_source).unwrap();
+    let catalog = CatalogSnapshot::new("rtdb", std::collections::BTreeMap::from([("rtdb".into(), snapshot)])).unwrap();
+    let prepared = rtdb_sql::prepare_in(sql, &catalog, &Default::default(), &cell.memory).unwrap();
+    let context = QueryContext::new(catalog, Arc::clone(&cell.memory), time, "UTC", ReaderScope::Unrestricted, QueryOptions::default(), &CancellationToken::new()).unwrap();
+    let mut rows = PreparedQuery::from_prepared(prepared, &cell.memory).unwrap().execute(context, Vec::new()).await.unwrap();
+    let mut values = Vec::new();
+    while let Some(result) = rows.next_batch().await.unwrap() {
+        let batch = result.as_record_batch();
+        for index in 0..batch.num_rows() {
+            values.push(rtdb_columnar::read_value(batch.schema().field(0), batch.column(0).as_ref(), index).unwrap());
+        }
+    }
+    values
+}
+
+/// SQL and a typed read of one cut agree on which rows are alive, from a flushed file and from the live table alike.
+/// The clock passing `_expires` changes no answer at a cut written before it.
+#[tokio::test]
+async fn sql_and_typed_reads_of_one_cut_agree_on_expired_rows() {
+    use rtdb_database::feeds::AdapterReadEvidence::None as NoEvidence;
+    use rtdb_typed::{query::{Answer, Shape}, submit::{Instant, Mutation}};
+
+    let (cell, clock) = HostedClock::new(100);
+    let id = Uuid::from_u128(1);
+    cell.create(id).await;
+    let mut writer = cell.writer(id, 1).await;
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let Mutation::Define(mut lasting) = notes_definition() else { unreachable!() };
+    lasting.expires = true;
+    submit_typed!(&writer, epoch, 0, vec![Mutation::Define(lasting)]);
+    let put = |id: &[u8], expires: i64| {
+        let mut mutation = note_write(id, Some("kept"));
+        let Mutation::Put { row, .. } = &mut mutation else { unreachable!() };
+        row.expires = Some(Instant::At(expires));
+        mutation
+    };
+    clock.advance_to(110);
+    let flushed = submit_typed!(&writer, epoch, 1, vec![put(b"early", 70_000_000), put(b"late", 90_000_000)]).basis;
+    clock.advance_by(61_000_000);
+    assert!(writer.flush().await.unwrap().is_some());
+    clock.advance_to(80_000_000);
+    let passed = submit_typed!(&writer, epoch, 2, vec![put(b"live", 85_000_000)]).basis;
+    clock.advance_to(90_000_000);
+    let ended = submit_typed!(&writer, epoch, 3, vec![note_write(b"plain", Some("kept"))]).basis;
+
+    let handle = DatabaseHandle::open(Arc::new(writer));
+    let typed = HostedDatabase::new(Arc::clone(&handle), Arc::clone(&cell.memory));
+    let served = Attachment::new(HostedDatabase::new(handle, Arc::clone(&cell.memory)));
+    let cancellation = CancellationToken::new();
+    for (basis, live, early) in [(flushed, 2, 1), (passed, 2, 0), (ended, 1, 0)] {
+        let (page, _) = typed.adapter_read(vec![notes_query(Shape::Count)], Some(basis.position()), NoEvidence, &ReaderScope::Unrestricted, &cancellation, false).await.unwrap();
+        assert_eq!(page.answers[0].answer, Answer::Count(live));
+        for (sql, expected) in [
+            ("SELECT text FROM app.notes", live),
+            ("SELECT text FROM app.notes WHERE _id = X('6561726c79')", early),
+            ("SELECT text FROM app.notes FOR SYSTEM_TIME ALL FOR VALID_TIME ALL", live),
+        ] {
+            let read = served.query().admit(ReadSelector::exact(basis), Timestamp(90_000_000), &cancellation).await.unwrap();
+            assert_eq!(sql_values(read, &cell, sql).await.len() as u64, expected, "{sql} at {}", basis.position());
+        }
+        let read = served.query().admit(ReadSelector::exact(basis), Timestamp(90_000_000), &cancellation).await.unwrap();
+        assert_eq!(sql_values(read, &cell, "SELECT COUNT(*) FROM app.notes").await, [Value::I64(live as i64)]);
+    }
+}
+
 #[tokio::test]
 async fn covered_aggregate_prefixes_summarize_only_live_valid_slices() {
     use rtdb_database::feeds::AdapterReadEvidence::None as NoEvidence;

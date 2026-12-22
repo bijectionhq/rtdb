@@ -30,6 +30,7 @@ rtdb-fold-core.workspace = true
 rtdb-catalog.workspace = true
 rtdb-fold-persisted.workspace = true
 rtdb-text.workspace = true
+rtdb-typed.workspace = true
 
 [dev-dependencies]
 rtdb-keys.workspace = true

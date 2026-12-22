@@ -853,6 +853,10 @@ The requested vector mode defaults to approximate at the declared recall target,
 A label-scoped approximate request on a non-bitemporal table can record its exact flat vector answer for ordering.
 After the signed dependency signals a possible change, the guard compares the projected rows and scores, logical continuation, recall, distance bound and examined count under the same row authority.
 A row whose `_expires` has passed at the cut (`Row::live_at`, the one expiry rule the writer's judge also applies at its commit time), and a version an erase masked, reads as absent.
+SQL applies the same rule in `rtdb_query_scan::RowVisibility`, which every stored row a statement reads passes, at the last instant of the scan's system window: the cut, `t` for `FOR SYSTEM_TIME AS OF t`, and the cut again for all system time.
+A scan of all system time therefore omits every version whose `_expires` has passed at the cut, and an archive export with it.
+Only the target of a SQL `ERASE` includes expired rows (`Scan::includes_expired`).
+A `rtdb.v1` change page closes a row that expired before the batch, without an image of it.
 The typed change feed (`rtdb.data.v1.Changes`) is one bidirectional stream per client process and database, served where the database's writer applies and holding the database awake while open.
 The ledger preserves each erase's issuer and source version.
 The feed reads its own history prefix directly and emits other ledger erases at the receiving version that first reflected them.

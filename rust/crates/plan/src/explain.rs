@@ -1059,6 +1059,7 @@ mod rendering_tests {
             access: ScanAccess::default(),
             predicates: vec![],
             nullness: Default::default(),
+            includes_expired: false,
         };
         let memory = MemoryBudget::new(1 << 20);
         for (schema, table, access, expected) in [

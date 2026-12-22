@@ -64,6 +64,7 @@ impl ScanCursor {
         for snapshot in database.snapshots() { visibility.clear_table(governed(snapshot))?; }
         let restricted = database.snapshots().any(|snapshot| visibility.restricts_table(governed(snapshot)));
         // A read across shards keeps each partition's scan to the rows its shard owns.
+        let may_expire = !scan.includes_expired && database.snapshots().any(|snapshot| snapshot.may_expire(&scan.table.name.table));
         let accelerate = scan.nullness.is_empty() && !database.is_shared() && !restricted;
         let accelerate = accelerate && context.scan_iid_range.is_none();
         let bytes = scan.table.name.database.len().checked_add(scan.table.name.table.schema.len()).and_then(|bytes| bytes.checked_add(scan.table.name.table.table.len())).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(|| invalid(crate::errors::SCAN_SIZE, "Scan labels exceed allocation range"))?;
@@ -117,7 +118,8 @@ impl ScanCursor {
                 let declaration = partition.declaration(&scan.table.name.table, &claim.declaration_name)
                     .filter(|decl| decl.kind == claim.kind && decl.generation == claim.declaration_generation)
                     .ok_or_else(|| rtdb_fold_persisted::index::section_missing(&scan.table.name.table))?;
-                let population = if pushdowns.is_some() || !scan.predicates.is_empty() || scan.access.points().is_some() {
+                // A nomination whose row has expired witnesses no rank, exactly as one a predicate discards.
+                let population = if may_expire || pushdowns.is_some() || !scan.predicates.is_empty() || scan.access.points().is_some() {
                     IndexPopulation::Residual(confined)
                 } else {
                     IndexPopulation::Unfiltered(confined)

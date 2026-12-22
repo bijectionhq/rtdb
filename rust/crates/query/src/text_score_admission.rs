@@ -171,6 +171,9 @@ async fn bind(
     let mut epoch_eligible = access == RowAccess::All
         && matches!(scan.system_time, TemporalFilter::Default)
         && matches!(scan.valid_time, TemporalFilter::Default);
+    // Published statistics and SQL postings count an expired document until the sweep removes it.
+    let may_expire = !scan.includes_expired && database.partitions().iter().any(|owner| owner.read().snapshot().may_expire(table));
+    epoch_eligible &= !may_expire;
     for owner in database.partitions() {
         let read = owner.read();
         if owner.cut() != first.cut() || read.snapshot().label_column(table) != label_column
@@ -210,7 +213,7 @@ async fn bind(
                 source.held = Some(captured_sections(source.owner, &database.storage, &context.memory, &declaration, ordinal, &range)
                     .await.map_err(corpus_error)?);
             }
-            if let Some(label_column) = label_column && access != RowAccess::All {
+            if access != RowAccess::All || may_expire {
                 let held = source.held.as_ref().expect("opened section");
                 let section = held.read();
                 let mut versions = BTreeSet::new();
@@ -220,7 +223,8 @@ async fn bind(
                     versions.insert(entry.version);
                 }
                 let labels = label_index_versions(source.owner.snapshot(), &database.storage, &context.memory,
-                    table, label_column, versions, visibility, &context.cancellation).await.map_err(corpus_error)?;
+                    table, label_column, rtdb_query_scan::expiry_instant(source.owner.snapshot(), scan, source.bounds),
+                    versions, visibility, &context.cancellation).await.map_err(corpus_error)?;
                 source.admitted = Some(labels.into_keys().collect());
             }
             if query.has_patterns() {
@@ -270,7 +274,7 @@ async fn bind(
                         }
                     }
                     let labels = label_index_versions(source.owner.snapshot(), &database.storage, &context.memory,
-                        table, label_column, versions, visibility, &context.cancellation).await?;
+                        table, Some(label_column), None, versions, visibility, &context.cancellation).await?;
                     source.admitted = Some(labels.keys().copied().collect());
                     labels
                 } else {

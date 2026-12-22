@@ -5167,6 +5167,7 @@ dependencies = [
  "rtdb-keys",
  "rtdb-plan",
  "rtdb-text",
+ "rtdb-typed",
  "rtdb-unit-store",
  "rtdb-value",
  "serde",

@@ -1345,6 +1345,7 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
             access: rtdb_plan::ScanAccess::default(),
             predicates: Vec::new(),
             nullness: Default::default(),
+            includes_expired: false,
         })?);
         let relation = if purpose == TablePurpose::Query {
             let prefix = self.expressions.ids.symbol(&qualifier)?;
@@ -1405,6 +1406,7 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
             }
             scan.valid_time = TemporalFilter::All;
             scan.system_time = TemporalFilter::All;
+            scan.includes_expired = true;
         } else {
             if scan.valid_time == TemporalFilter::Default {
                 scan.valid_time = TemporalFilter::FromTo {

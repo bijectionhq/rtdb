@@ -139,6 +139,8 @@ impl<'a> BatchOrder<'a> {
 /// Appends the change rows of one written event of `id`, slicing its valid interval at every boundary
 /// of `before`, the entity's history visible at the previous cut (newest first). A slice one of `later`, the events the
 /// same batch wrote after it, also covers is that event's to report: a batch closes and opens each instant at most once.
+/// A put whose `_expires` has passed at the batch's own time opens nothing and shows no image: a row the sweep removes,
+/// or a write replaces after its expiry, still closes, so a mirror drops it.
 pub fn append_change_rows(
     output: &mut Vec<ChangeRow>,
     table: &TableRef,
@@ -151,14 +153,17 @@ pub fn append_change_rows(
     let row = |valid, kind, before, after| ChangeRow {
         table: table.clone(), id: id.clone(), valid, kind, erased_written_basis: None, before, after,
     };
+    let live = |cells: &StructFields<Value>| -> Result<bool> {
+        Ok(rtdb_typed::model::expiry_live_at(rtdb_fold_persisted::persisted::stored_expiry(cells)?, written.system_from.0))
+    };
     let valid = written.valid_time;
     let current = match &written.operation {
         StoredOperation::Erase | StoredOperation::Redacted => {
             output.push(row(Some(valid), ChangeKind::Erased, None, None));
             return Ok(());
         }
-        StoredOperation::Put(cells) => Some(Arc::new(cells.clone())),
-        StoredOperation::Delete(_) => None,
+        StoredOperation::Put(cells) if live(cells)? => Some(Arc::new(cells.clone())),
+        StoredOperation::Put(_) | StoredOperation::Delete(_) => None,
     };
     let mut boundaries = BTreeSet::from([valid.lower(), valid.upper()]);
     for event in before.iter().chain(later.iter().copied()) {
@@ -171,7 +176,10 @@ pub fn append_change_rows(
         let slice = Some(Interval::new(from, to)?);
         let previous = image_at(before, from);
         if previous.is_some() || current.is_none() {
-            let image = previous.filter(|_| matches!(images, ChangeImages::Before | ChangeImages::Both));
+            let image = match previous.filter(|_| matches!(images, ChangeImages::Before | ChangeImages::Both)) {
+                Some(cells) if live(&cells)? => Some(cells),
+                _ => None,
+            };
             output.push(row(slice, ChangeKind::Closed, image, None));
         }
         if current.is_some() {
@@ -213,6 +221,33 @@ fn change_rows_close_the_previous_image_and_open_the_written_one() {
     assert_eq!(rows[1].valid, Some(Interval::new(Timestamp(0), Timestamp(4)).unwrap()));
     assert!(rows[2].kind == ChangeKind::Opened);
     assert_eq!(rows[2].valid, Some(Interval::new(Timestamp(4), Timestamp(10)).unwrap()));
+}
+
+/// A sweep's delete, or a write over the row, closes a row whose lifetime ended before the batch, and shows no image of it.
+/// A put that is itself expired opens nothing.
+#[test]
+fn a_change_row_shows_no_image_of_a_row_expired_at_its_batch() {
+    let table = TableRef::new("public", "facts");
+    let id = EntityId::Integer(2);
+    let put = |title: &str, expires: i64| StoredOperation::Put(StructFields::from([
+        ("title".into(), Value::Utf8(title.into())),
+        ("_expires".into(), Value::Timestamp { value: expires, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()) }),
+    ]));
+    let event = |system_from: i64, operation| StoredEvent {
+        admission: None,
+        position: None, origin: None, entity_key: None, iid: Iid::default(), system_from: Timestamp(system_from),
+        commit_position: 0, valid_time: Interval::from_micros(0, 10).unwrap(), recency: None, operation,
+    };
+    let previous = event(1, put("old", 5));
+    let changes = |written: StoredEvent| {
+        let mut rows = Vec::new();
+        append_change_rows(&mut rows, &table, &id, &written, &[], std::slice::from_ref(&previous), ChangeImages::Both).unwrap();
+        rows.iter().map(|row| (row.kind == ChangeKind::Opened, row.before.is_some(), row.after.is_some())).collect::<Vec<_>>()
+    };
+    assert_eq!(changes(event(4, StoredOperation::DELETE)), [(false, true, false)]);
+    assert_eq!(changes(event(5, StoredOperation::DELETE)), [(false, false, false)]);
+    assert_eq!(changes(event(5, put("new", 9))), [(false, false, false), (true, false, true)]);
+    assert_eq!(changes(event(5, put("late", 5))), [(false, false, false)]);
 }
 
 /// Two writes of one batch overlap in valid time. The feed reports what the batch changed.

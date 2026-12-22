@@ -5,19 +5,43 @@
 
 use std::collections::BTreeSet;
 
+use rtdb_columnar::ArrowCell;
 use rtdb_fold_persisted::{erasure::project_read_op, live::IndexBatch, snapshot::Snapshot};
-use rtdb_value::{error::Result, id::TableRef, labels::{ReadVisibility, ReaderScope, RowAccess}, time::EventOp};
+use rtdb_plan::Scan;
+use rtdb_typed::model::{EXPIRES, expiry_live_at};
+use rtdb_value::{
+    error::{Anomaly, Result}, id::TableRef, labels::{ReadVisibility, ReaderScope, RowAccess},
+    time::{EventOp, TemporalBounds}, timestamp::Timestamp,
+};
 
-/// Per-partition-scan visibility transient joining the declared label column with the reader's authority.
+/// The instant a scan judges `_expires` at, where `scan` drops expired rows of a table that may hold some: the last
+/// one of its system window. That is the cut of a current read, `t` of `FOR SYSTEM_TIME AS OF t`, and the cut again of
+/// a read of all system time, since [`crate::basis::bounds_at`] caps every window at the cut.
+pub fn expiry_instant(snapshot: &Snapshot, scan: &Scan, bounds: TemporalBounds) -> Option<Timestamp> {
+    (!scan.includes_expired && snapshot.may_expire(&scan.table.name.table))
+        .then(|| Timestamp(bounds.system_time.upper().0.saturating_sub(1)))
+}
+
+/// Per-partition-scan visibility transient joining the declared label column with the reader's authority, and the
+/// lifetime of each row with the instant the scan judges it at.
 #[derive(Clone, Debug)]
 pub struct RowVisibility {
     column: Option<String>,
     visibility: ReadVisibility,
+    live_at: Option<Timestamp>,
 }
 
 impl RowVisibility {
     pub fn for_partition(snapshot: &Snapshot, table: &TableRef, visibility: &ReadVisibility) -> Self {
-        Self { column: snapshot.label_column(table).map(str::to_owned), visibility: visibility.clone() }
+        Self { column: snapshot.label_column(table).map(str::to_owned), visibility: visibility.clone(), live_at: None }
+    }
+
+    /// The visibility every row `scan` yields over `bounds` passes, its lifetime included.
+    pub fn for_scan(snapshot: &Snapshot, scan: &Scan, bounds: TemporalBounds, visibility: &ReadVisibility) -> Self {
+        Self {
+            live_at: expiry_instant(snapshot, scan, bounds),
+            ..Self::for_partition(snapshot, &scan.table.name.table, visibility)
+        }
     }
 
     pub fn is_hidden(&self) -> bool {
@@ -50,9 +74,22 @@ impl RowVisibility {
         project_read_op(op, self.visibility.row_access(self.column.is_some()))
     }
 
-    /// The label column that must be decoded from put pages.
-    pub fn label_column(&self) -> Option<&str> {
+    fn label_column(&self) -> Option<&str> {
         self.column.as_deref().filter(|_| self.visibility.needs_label(true))
+    }
+
+    /// The columns [`Self::admits_winner`] reads, which must be decoded from put pages.
+    pub fn required_columns(&self) -> impl Iterator<Item = &str> {
+        self.label_column().into_iter().chain(self.live_at.map(|_| EXPIRES))
+    }
+
+    /// The put columns `scan` decodes: those it yields and those that decide whether it may.
+    pub fn put_columns(&self, scan: &Scan) -> Vec<String> {
+        let mut columns: Vec<String> = scan.columns.iter().map(|field| field.name.clone()).collect();
+        for required in self.required_columns() {
+            if !columns.iter().any(|column| column == required) { columns.push(required.to_owned()); }
+        }
+        columns
     }
 
     /// Called only on winning versions after bitemporal resolution.
@@ -62,15 +99,28 @@ impl RowVisibility {
             Some(column) => batch.view().put_binary_cell(row, column)?,
             None => None,
         };
-        Ok(self.visibility.admits_winner(self.column.is_some(), label)?)
+        if !self.visibility.admits_winner(self.column.is_some(), label)? { return Ok(false); }
+        match self.live_at {
+            Some(at) => Ok(expiry_live_at(stored_expiry(batch, row)?, at.0)),
+            None => Ok(true),
+        }
     }
+}
+
+fn stored_expiry(batch: &IndexBatch, row: usize) -> Result<Option<i64>> {
+    let event = batch.view().borrow_event(row)?;
+    let Some((field, array, row)) = event.put_column(EXPIRES) else { return Ok(None) };
+    let cell = ArrowCell { field, array, row };
+    if cell.is_null()? { return Ok(None); }
+    cell.timestamp_micros().map(Some)
+        .ok_or_else(|| Anomaly::from_code(crate::errors::EVENT_SCHEMA, "A stored expiry is not a timestamp"))
 }
 
 #[cfg(test)]
 mod tests {
     use std::ops::ControlFlow;
 
-    use rtdb_value::{id::Iid, labels::{LabelScope, ReaderScope}, time::{EventHeader, Interval, TemporalBounds}, timestamp::Timestamp};
+    use rtdb_value::{id::Iid, labels::LabelScope, time::{EventHeader, Interval}};
 
     use super::*;
 
@@ -85,7 +135,7 @@ mod tests {
             valid_time: Interval::from_micros(20, 30)?, op: EventOp::Redacted,
         };
         let resolve = |scope: ReaderScope| {
-            let visibility = RowVisibility { column: Some("label".into()), visibility: scope.into() };
+            let visibility = RowVisibility { column: Some("label".into()), visibility: scope.into(), live_at: None };
             let mut resolver = crate::partition::point_resolver(bounds, false, None)?.unwrap();
             resolver.resolve(EventHeader { op: visibility.project_operation(header.op), ..header })
         };

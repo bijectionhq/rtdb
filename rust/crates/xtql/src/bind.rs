@@ -162,7 +162,7 @@ impl Compiler<'_, '_> {
         let columns = names.iter().map(|name| self.binder.field(name, None, table.scan_column_type(name))).collect::<Result<Vec<_>>>()?;
         let valid_time = self.temporal(from.valid_time.as_ref(), parameters)?;
         let system_time = self.temporal(from.system_time.as_ref(), parameters)?;
-        let scan = Relation::scan(Scan { table, columns, valid_time, system_time, clamp_valid_time: false, access: rtdb_plan::ScanAccess::default(), predicates: Vec::new(), nullness: Default::default(), })?;
+        let scan = Relation::scan(Scan { table, columns, valid_time, system_time, clamp_valid_time: false, access: rtdb_plan::ScanAccess::default(), predicates: Vec::new(), nullness: Default::default(), includes_expired: false, })?;
         let mut bound = Bound::from_relation(scan);
         let mut period_projections = Vec::new();
         for (period, lower_name, upper_name) in [("_valid_time", "_valid_from", "_valid_to"), ("_system_time", "_system_from", "_system_to")] {
