@@ -35,7 +35,11 @@ pub(super) fn ended_labels(
     let columns: BTreeSet<&str> = base.meta.visibility_columns(table)
         .chain(after.visibility(table).map(|visibility| visibility.column.as_str())).collect();
     if columns.is_empty() { return Ok(()); }
-    let generation = base.meta.table(table).map_or(0, |definition| definition.generation);
+    // An erase by unit also names versions of an earlier generation, which a reader at an older instant still holds.
+    let generation = match ended {
+        Ended::Versions(_) => 0,
+        Ended::Slice(_) | Ended::Row => base.meta.table(table).map_or(0, |definition| definition.generation),
+    };
     let erasures = base.snapshot().lineage_erasures();
     let slot = |event: &StoredEvent| {
         let version = event.header().version();

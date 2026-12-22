@@ -6643,6 +6643,169 @@ async fn a_legal_hold_captures_a_retained_version_after_its_table_is_dropped() {
     let erase = submission(&cell, &root, 3, vec![], vec![hold_unit_erase()]);
     assert!(matches!(submit(&mut root, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
     assert_eq!(legal_hold_sources(&root).await, [Value::Binary(b"old-generation".to_vec())]);
+    let position = newest_erase(&root, DATABASE).await;
+    assert_eq!(named_versions(&root, DATABASE, position).await.len(), 1, "the hold copies the version once, and the erase names it");
+}
+
+/// The stored versions that carry `unit` in the adapter table or its unit postings, read from every page of the files that
+/// `writer`'s catalog names, each as it is stored and as its patches leave it. A punctured page opens for nobody.
+async fn stored_with_unit(cell: &Cell, writer: &WriterCore, unit: &[u8]) -> usize {
+    use rtdb_fold_persisted::persisted::held_versions_of;
+
+    let digests = [rtdb_value::unit_digest::UnitDigest::of(unit).0];
+    let options = cell.passes.options();
+    let head = writer.head();
+    let followed = head.catalog().clone();
+    let stored = followed.with_successors(Arc::new(rtdb_catalog::NoSuccessors));
+    let mut found = 0;
+    for table in [adapter_table().table_ref(), rtdb_typed::seek::Index::Units.of(&adapter_table())] {
+        let Some(slug) = followed.table_catalog().entry(&table).map(|entry| entry.slug.clone()) else { continue };
+        for tries in [followed.erasure_tries(&table).await.unwrap(), stored.erasure_tries(&table).await.unwrap()] {
+            for file in tries.files() {
+                let trie = rtdb_catalog::CatalogTrie::published(&file.descriptor).unwrap();
+                let buffers = cell.passes.unshared_buffers(options.buffer_bytes);
+                let versions = held_versions_of(&buffers, &options.memory, &slug, &trie, &table, &digests).await.unwrap().versions;
+                found += versions.values().map(|marks| marks.len()).sum::<usize>();
+            }
+        }
+    }
+    found
+}
+
+/// The versions of the adapter table that the erase entry of `database` at `position` names.
+async fn named_versions(writer: &WriterCore, database: Uuid, position: u64) -> Vec<u64> {
+    let (_, subjects) = rtdb_erase_ledger::erase_ledger::subjects(writer.store.as_ref(), &writer.options.domain, database, position).await.unwrap();
+    subjects.versions_of(&adapter_table().table_ref()).into_iter().flat_map(|rows| rows.values()).flatten().map(|mark| mark.version).collect()
+}
+
+/// One erase pass of the root's newest erase, which must report the data gone.
+async fn purge_newest(cell: &Cell, root: &WriterCore) {
+    let position = newest_erase(root, DATABASE).await;
+    let outcomes = rtdb_erasure::Collector::over(&cell.passes, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap();
+    let audit = outcomes[&position].audit.as_ref().expect("the pass reached the root");
+    assert!(!audit.failed() && !audit.unfinished, "{audit:?}");
+}
+
+fn drop_adapter_table() -> adapter::Mutation { adapter::Mutation::DropTable { table: adapter_table(), permit: [7; 32] } }
+
+/// Unrun. A drop hides the rows of its table and deletes none of them, also where the table is defined again. An erase by
+/// unit names them, and the purge leaves no stored copy, although a pin still holds an instant of the old generation.
+#[tokio::test]
+async fn an_erase_names_and_purges_the_rows_of_a_dropped_table_and_of_an_earlier_generation() {
+    for defined_again in [false, true] {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let (mut root, epoch) = writer_with_history(&cell).await;
+        let old = submission(&cell, &root, 1, vec![], vec![put_unit(b"old", b"erase", UNIT)]);
+        let old = submit(&mut root, epoch, old).await;
+        root.forks().retained_root(None).await.unwrap();
+        let before = root.head().cut().system_time;
+        root.forks().pin_time("audit", before, Timestamp(before.0 + 3_600_000_000)).await.unwrap();
+        cell.reach(before.0 + 1_000);
+        let drop = submission(&cell, &root, 2, vec![], vec![drop_adapter_table()]);
+        assert!(matches!(submit(&mut root, epoch, drop).await.adapter, Some(Evidence::Applied { .. })));
+        let mut expected = vec![old.basis.position()];
+        if defined_again {
+            let define = submission(&cell, &root, 3, vec![], vec![define()]);
+            assert!(matches!(submit(&mut root, epoch, define).await.adapter, Some(Evidence::Applied { .. })));
+            let live = submission(&cell, &root, 4, vec![], vec![put_unit(b"live", b"erase", UNIT)]);
+            expected.push(submit(&mut root, epoch, live).await.basis.position());
+        }
+        root.forks().retained_root(None).await.unwrap();
+        assert!(stored_with_unit(&cell, &root, UNIT).await > 0, "a drop deletes no stored row");
+
+        let erase = submission(&cell, &root, 5, vec![], vec![erase_unit(UNIT)]);
+        assert!(matches!(submit(&mut root, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+        let mut named = named_versions(&root, DATABASE, newest_erase(&root, DATABASE).await).await;
+        named.sort_unstable();
+        assert_eq!(named, expected);
+        root.forks().retained_root(None).await.unwrap();
+        purge_newest(&cell, &root).await;
+        assert_eq!(stored_with_unit(&cell, &root, UNIT).await, 0, "defined again: {defined_again}");
+    }
+}
+
+/// Unrun. The table is dropped, and defined again, after the erase named its row and before any purge ran. The entry names the
+/// table and not its generation, so the purge still visits the old files.
+#[tokio::test]
+async fn a_drop_between_an_erase_and_its_purge_keeps_no_stored_row() {
+    for defined_again in [false, true] {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let (mut root, epoch) = writer_with_history(&cell).await;
+        assert!(!put_refused(&cell, &mut root, epoch, 1, b"old", UNIT).await);
+        root.forks().retained_root(None).await.unwrap();
+        let erase = submission(&cell, &root, 2, vec![], vec![erase_unit(UNIT)]);
+        assert!(matches!(submit(&mut root, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+        let drop = submission(&cell, &root, 3, vec![], vec![drop_adapter_table()]);
+        assert!(matches!(submit(&mut root, epoch, drop).await.adapter, Some(Evidence::Applied { .. })));
+        if defined_again {
+            let define = submission(&cell, &root, 4, vec![], vec![define()]);
+            assert!(matches!(submit(&mut root, epoch, define).await.adapter, Some(Evidence::Applied { .. })));
+        }
+        root.forks().retained_root(None).await.unwrap();
+        purge_newest(&cell, &root).await;
+        assert_eq!(stored_with_unit(&cell, &root, UNIT).await, 0, "defined again: {defined_again}");
+    }
+}
+
+/// Unrun. A fork wrote a row with the unit and dropped the table before the root erased the unit. The fork's resolution names
+/// the row, and settles nothing for it, since the fork shows no row of the table.
+#[tokio::test(start_paused = true)]
+async fn a_forks_resolution_names_the_rows_of_a_table_the_fork_dropped() {
+    use rtdb_fold_persisted::persisted::history::ForkFrom;
+
+    for defined_again in [false, true] {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let (mut root, root_epoch) = writer_with_history(&cell).await;
+        let (mut fork, fork_epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
+        let own = submission(&cell, &fork, 1, vec![], vec![put_unit(b"own", b"erase", UNIT)]);
+        let own = submit(&mut fork, fork_epoch, own).await;
+        let drop = submission(&cell, &fork, 2, vec![], vec![drop_adapter_table()]);
+        assert!(matches!(submit(&mut fork, fork_epoch, drop).await.adapter, Some(Evidence::Applied { .. })));
+        if defined_again {
+            let define = submission(&cell, &fork, 3, vec![], vec![define()]);
+            assert!(matches!(submit(&mut fork, fork_epoch, define).await.adapter, Some(Evidence::Applied { .. })));
+        }
+        fork.forks().retained_root(None).await.unwrap();
+        end_idle_hold(&fork).await;
+        let erase = submission(&cell, &root, 1, vec![], vec![erase_unit(UNIT)]);
+        assert!(matches!(submit(&mut root, root_epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+        let position = newest_erase(&root, DATABASE).await;
+
+        fork.erasure_work().hold_family_closure().await.unwrap();
+        let resolved = resolution_of(&fork, CHILD, DATABASE, position).await.expect("holding the closure resolves the erase");
+        assert_eq!(named_versions(&fork, CHILD, resolved).await, [own.basis.position()], "defined again: {defined_again}");
+        root.forks().retained_root(None).await.unwrap();
+        fork.forks().retained_root(None).await.unwrap();
+        rtdb_erasure::Collector::over(&cell.passes, cell.keeper_time(CHILD)).run_erasures(CHILD).await.unwrap();
+        assert_eq!(stored_with_unit(&cell, &fork, UNIT).await, 0, "defined again: {defined_again}");
+    }
+}
+
+/// Unrun. A restore in place undid the row before the erase, so no entry names it and no read finds it. Its file stays in the
+/// catalog under the restore's cap. The purge finds the row and its posting there by their unit, and reports the data
+/// gone only then.
+#[tokio::test]
+async fn a_purge_finds_the_version_a_restore_undid_that_no_erase_entry_names() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut root, epoch) = writer_with_history(&cell).await;
+    let kept = submission(&cell, &root, 1, vec![], vec![put_value(b"kept", b"value")]);
+    let kept = submit(&mut root, epoch, kept).await;
+    assert!(!put_refused(&cell, &mut root, epoch, 2, b"undone", UNIT).await);
+    root.forks().retained_root(None).await.unwrap();
+    root.forks().restore_to(kept.system_time).await.unwrap();
+    assert!(stored_with_unit(&cell, &root, UNIT).await > 0, "the restore caps the file and rewrites nothing");
+
+    let erase = submission(&cell, &root, 3, vec![], vec![erase_unit(UNIT)]);
+    assert!(matches!(submit(&mut root, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+    assert!(named_versions(&root, DATABASE, newest_erase(&root, DATABASE).await).await.is_empty(), "the decision reads the history that stands");
+    root.forks().retained_root(None).await.unwrap();
+    purge_newest(&cell, &root).await;
+    assert_eq!(stored_with_unit(&cell, &root, UNIT).await, 0);
+    assert!(adapter_rows(&root).await.iter().any(|(id, _)| id == b"kept"), "the rows that stand are kept");
 }
 
 #[tokio::test]

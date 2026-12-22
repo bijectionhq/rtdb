@@ -514,6 +514,15 @@ Late fenced uploads, live-epoch reclamation, disposal retries, and large lineage
 - Large lineage closure streams paginated birth and child listings (`live_birth_catalogs_page`, `children_page`) with per-candidate `CatalogRoot` probe deduplication whenever fan-out or depth exceeds the `REACH_ENTRIES` (`16,384`) fast-path workspace, up to the fail-closed `MAX_CLOSURE_MEMBERS` (`262,144`) ceiling with zero silent truncation; a walk whose family was born into or ended in each of 256 rounds (`MAX_ROUNDS`) fails with `ResourceExhausted` and logs a database that had to be read again, so its pass fails and runs again; unreadable descendants or cap overflows fail closed per candidate/patch without stalling unrelated safe reclamation or skipping keyring punctures.
 Object versions and backups kept by the storage provider remain outside store evidence.
 
+## Rows that no live table shows
+
+A drop, a new definition and a restore in place hide rows and delete none of them. An erase by unit must still reach them.
+
+- **A dropped table and an earlier generation.** Their unit index entries stay stored, so the decision finds the rows by one seek for each unit and table and reads only those rows. No table is scanned. The ledger entry names each version, and the purge visits the table's files. No production code deletes the files of a dropped table, so its rows stay stored until an erase reaches them.
+- **A version that a restore undid.** No decision reads it, so no entry names it. The erase pass searches for it by unit (`Erased::undone_files`), in the newest root where the restore's cap lies below the rows of a file, and in an older root where the file overlaps an undone interval. For a table's rows the unit filter of each file excludes most files. A file of unit index entries has no such filter, so each of its pages is read.
+
+A database that was never restored pays one look at its lineage for each pass. For another one the search ends once compaction has rewritten the capped files and the older roots are collected. The writer does none of this work.
+
 ## A dropped database with an unread range
 
 A dropped database is normally destroyed only once every generation through its end is certified.

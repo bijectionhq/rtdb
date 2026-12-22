@@ -522,7 +522,7 @@ impl<'a> EraseSwap<'a> {
         let reading: Vec<&Member> = members.iter().filter(|member| subtree.contains(&member.database)).collect();
         let sources = SourceCuts::read(self.storage.store().as_ref(), issuer, members).await?
             .ordering(&self.storage, issuer, erased.position, members, family)?;
-        let tables = erased.tables(&plan, &reading).await?;
+        let super::plan::Visited { tables, undone } = erased.tables(&plan, &reading).await?;
         self.fold_chains(issuer, &due, members, &tables).await?;
         let routers = super::plan::retired_router_sections(subjects);
         let scope = plan.outside_reach(issuer, members, &subtree, &tables).await?;
@@ -598,7 +598,7 @@ impl<'a> EraseSwap<'a> {
                             descriptor.index_backfills.clone_from(&carried.index_backfills);
                         }
                         let descriptor = &descriptor;
-                        let held = pages.held_versions(table, &slug, descriptor, &trie, source).await?;
+                        let held = pages.held_versions(table, &slug, descriptor, &trie, source, undone.contains(&file.meta.object.name)).await?;
                         let with_held = held.as_ref().map(|held| super::plan::held_subjects(&subjects, table, &held.versions));
                         let file_subjects = with_held.as_ref().unwrap_or(&subjects);
                         let reached = footprint(&Site::File { table, file: descriptor }, file_subjects, &index).await?;

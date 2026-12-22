@@ -3,7 +3,8 @@
 use super::*;
 
 /// Every stored version, in every typed table, that carries one of `units` and that no erase already hides, over the
-/// rows each table's unit index names for them: the exact versions an erase by unit masks.
+/// rows each table's unit index names for them: the exact versions an erase by unit masks. A dropped table and an earlier
+/// generation of a live one count, since their versions stay stored and an older instant still reads them.
 pub(super) fn unit_versions(view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, units: &BTreeSet<Vec<u8>>) -> Result<Vec<UnitVersion>> {
     let ranges: Vec<KeyRange> = units.iter().map(|unit| index::unit_entries(unit)).collect();
     carrying_versions(view, definitions, &ranges, |carried| !carried.is_disjoint(units))
@@ -116,42 +117,62 @@ fn digest_versions(view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, 
     carrying_versions(view, definitions, &ranges, |carried| carried.iter().any(|unit| units.contains(&rtdb_value::unit_digest::UnitDigest::of(unit).0)))
 }
 
+/// The typed tables whose newest definition is a drop. Their rows and their unit postings stay stored, and nothing but
+/// this list leads to them.
+fn dropped_typed_tables(view: &View<'_>, definitions: &BTreeMap<TableName, Defined>) -> Vec<TableName> {
+    let dropped: BTreeSet<&TableRef> = view.meta().dropped_tables().collect();
+    dropped.iter().filter_map(|table| TableName::new(&table.schema, &table.table))
+        .filter(|name| !definitions.contains_key(name) && dropped.contains(&Index::Units.of(name))).collect()
+}
+
 /// Every stored version, in every typed table, of the rows the `units` index entries in `ranges` name, that `carries`
 /// and that no erase already hides.
+///
+/// A drop and a new definition remove no posting, so the postings also name the rows of a dropped table and of an earlier
+/// generation. No whole table is read for them. A put of one carries no image: its definition is gone, and a hold takes the
+/// image from the evidence captured before the decision ([`retained_hold_versions`]).
 fn carrying_versions(
     view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, ranges: &[KeyRange], carries: impl Fn(&BTreeSet<Vec<u8>>) -> bool,
 ) -> Result<Vec<UnitVersion>> {
-    let carrying = all_read(definitions.values().map(|defined| {
-        let def = &defined.def;
-        let entries = seeks(view, &Index::Units.of(&def.table), ranges.iter().cloned())?;
+    let dropped = dropped_typed_tables(view, definitions);
+    let tables = definitions.iter().map(|(name, defined)| (name, Some(defined))).chain(dropped.iter().map(|name| (name, None)));
+    let carrying = all_read(tables.map(|(name, defined)| {
+        let entries = seeks(view, &Index::Units.of(name), ranges.iter().cloned())?;
         let keys: BTreeSet<Vec<u8>> = entries.into_iter().flatten().filter_map(|(entry, _)| index::unit_row(entry)).collect();
-        Ok((defined, keys))
+        Ok((name, defined, keys))
     }))?;
-    let read = all_read(carrying.into_iter().map(|(defined, keys)| Ok((defined, points(view, &defined.def.table.table_ref(), keys)?))))?;
+    let read = all_read(carrying.into_iter().map(|(name, defined, keys)| Ok((name, defined, points(view, &name.table_ref(), keys)?))))?;
     let mut found = Vec::new();
-    for (defined, rows) in read {
-        let table = defined.def.table.table_ref();
+    for (name, defined, rows) in read {
+        let table = name.table_ref();
+        let generation = view.meta().table(&table).map_or(0, |definition| definition.generation);
         for (key, events) in rows {
             let id = &key;
             // A version an erase already hides is dropped, and one an erase by unit named reads as its tombstone, so
             // neither is found again; nothing below an erase of the whole entity is found either, whether or not its
             // masks are loaded yet.
-            for event in unerased_carriers(unmasked(view, &table, events)) {
+            for event in unerased_carriers(unmasked_generation(view, &table, 0, events)) {
                 let (units, row) = match &event.operation {
                     StoredOperation::Put(stored) => {
-                        let row = cells::row(defined, id, event.valid_time, stored)?;
-                        (row.units.clone(), Some(row))
+                        let current = generation == 0 || cells::written_position(stored).is_some_and(|position| position >= generation);
+                        match defined.filter(|_| current) {
+                            Some(defined) => {
+                                let row = cells::row(defined, id, event.valid_time, stored)?;
+                                (row.units.clone(), Some(row))
+                            }
+                            None => (cells::attached_units(stored, name)?, None),
+                        }
                     }
                     StoredOperation::Delete(units) => (units.iter().map(<[u8]>::to_vec).collect(), None),
                     StoredOperation::Erase | StoredOperation::Redacted => continue,
                 };
                 if carries(&units) {
                     let version = VersionAt { system_from: event.system_from, version: event.header().version().transaction_version().0, ordinal: event.header().ordinal() };
-                    let origin = match &row {
-                        Some(_) => rtdb_format::event::written_basis(&event).map_or(0, |basis| basis.position()),
-                        None => version.version,
+                    let origin = match &event.operation {
+                        StoredOperation::Put(_) => rtdb_format::event::written_basis(&event).map_or(0, |basis| basis.position()),
+                        _ => version.version,
                     };
-                    found.push(UnitVersion { table: defined.def.table.clone(), key: key.clone(), version, units, row, origin });
+                    found.push(UnitVersion { table: name.clone(), key: key.clone(), version, units, row, origin });
                 }
             }
         }
@@ -199,6 +220,8 @@ pub(in crate::transact) fn resolution_ops(view: &View<'_>, units: &BTreeSet<[u8;
         carried.extend(found.units.iter().filter(|unit| units.contains(&rtdb_value::unit_digest::UnitDigest::of(unit).0)).cloned());
     }
     let rows = all_read(rows.into_iter().map(|((table, key), (versions, carried))| {
+        // A dropped table shows no row, so nothing visible ends and no bound or expiry is settled.
+        let Some(defined) = definitions.get(&table) else { return Ok((table, key, versions, carried, false, Vec::new(), Vec::new())) };
         let table_ref = table.table_ref();
         let iid = view.reads.entity_iid(&table_ref, &entity_id(&key))?;
         let events = unmasked(view, &table_ref, view.reads.point(&table_ref, iid)?);
@@ -206,7 +229,6 @@ pub(in crate::transact) fn resolution_ops(view: &View<'_>, units: &BTreeSet<[u8;
             .filter(|event| versions.contains(&VersionAt { system_from: event.system_from, version: event.header().version().transaction_version().0, ordinal: event.header().ordinal() }))
             .filter(|event| matches!(&event.operation, StoredOperation::Put(_)));
         let mut expired = Vec::new();
-        let defined = &definitions[&table];
         // A timeline is charged for every slice of the erased versions that is still visible, whatever instant it holds at.
         let slices: Option<Vec<typed::Row>> = if defined.def.valid_time()
             && (rtdb_typed::bound::bounded(&defined.def).next().is_some() || defined.staged.iter().any(|stage| stage.seed.is_some()))

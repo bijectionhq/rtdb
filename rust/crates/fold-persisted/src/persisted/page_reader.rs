@@ -1662,9 +1662,11 @@ impl HeldVersions {
     }
 }
 
-/// The exact held puts of this physical file that carry a closed hold or generation attachment.
+/// The exact versions of this physical file that carry one of `units`: a held copy's or a row's attachment, or the unit a
+/// posting of a typed table's `units` index starts with.
 /// Reads through the chosen data view, also where its metadata key is punctured ([`every_page_of`]). A page is
-/// skipped by its zone map, which a merge builds from the same `erasure_units_of` that selects a version here.
+/// skipped by its zone map, which a merge builds from the same `erasure_units_of` that selects a version here. It records
+/// no unit for a posting, so every page of postings is read.
 #[doc(hidden)]
 pub async fn held_versions_of(
     storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, _slug: &TableSlug, trie: &CatalogTrie,
@@ -1675,7 +1677,9 @@ pub async fn held_versions_of(
     let mut found = HeldVersions { versions: BTreeMap::new(), pages: 0, _memory: memory.reserve(0)?, _absorbed: Vec::new() };
     if units.is_empty() { return Ok(found); }
     let wanted: BTreeSet<_> = units.iter().collect();
-    let columns: Vec<_> = rtdb_typed::erase::unit_columns(table).iter().map(|column| (*column).to_owned()).collect();
+    let posting = rtdb_typed::seek::is_units(table) && !rtdb_typed::seek::is_held_units(table);
+    let selected: &[&str] = if posting { &[rtdb_typed::model::ID] } else { rtdb_typed::erase::unit_columns(table) };
+    let columns: Vec<_> = selected.iter().map(|column| (*column).to_owned()).collect();
     let mut file = PageReader::for_trie(storage, trie)?;
     let parquet = match file.is_parquet_data(memory).await {
         Ok(value) => value,
@@ -1700,7 +1704,7 @@ pub async fn held_versions_of(
         Err(error) => return Err(error),
     } };
     for page in 0..count {
-        if let (Some(zm), Some(salt)) = (file.zone_map(page), file.zone_map_salt()) {
+        if !posting && let (Some(zm), Some(salt)) = (file.zone_map(page), file.zone_map_salt()) {
             if !zm.may_contain_any_erasure_unit(salt, units) {
                 continue;
             }
@@ -1716,7 +1720,12 @@ pub async fn held_versions_of(
         let events = EventBatch::new(batch)?;
         for row in 0..events.len() {
             let event = events.borrow_event(row)?;
-            if rtdb_catalog::erasure_units_of(table, &event, memory)?.iter().any(|unit| wanted.contains(&unit.0)) {
+            let carries = if posting {
+                rtdb_catalog::posting_unit_of(table, &event, memory)?.is_some_and(|unit| wanted.contains(&unit.0))
+            } else {
+                rtdb_catalog::erasure_units_of(table, &event, memory)?.iter().any(|unit| wanted.contains(&unit.0))
+            };
+            if carries {
                 let header = event.header();
                 let charge = Arc::get_mut(&mut found._memory).expect("held selection owns its charge");
                 charge.grow_to(charge.bytes().saturating_add(128))?;

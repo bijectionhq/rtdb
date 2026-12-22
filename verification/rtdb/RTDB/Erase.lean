@@ -20,6 +20,7 @@ import RTDB.Erase.LedgerCount
 import RTDB.Erase.Live
 import RTDB.Erase.LostRoots
 import RTDB.Erase.NamingEntries
+import RTDB.Erase.UndoneRows
 import RTDB.Erase.DeclarationHistory
 import RTDB.Erase.OrdinalAllocation
 import RTDB.Erase.Meta

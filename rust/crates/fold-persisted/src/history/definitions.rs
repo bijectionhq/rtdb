@@ -49,6 +49,11 @@ impl Definitions {
         since
     }
 
+    /// The tables whose newest definition is a drop. A drop deletes no stored row of its table.
+    pub fn dropped_tables(&self) -> impl Iterator<Item = &TableRef> {
+        self.tables.iter().filter(|(_, defined)| defined.last().is_some_and(|defined| defined.definition.dropped)).map(|(table, _)| table)
+    }
+
     /// The basis of the newest definition of `table`, if any.
     pub fn defined_at(&self, table: &TableRef) -> Option<Basis> {
         self.tables.get(table)?.last().map(|defined| defined.basis)

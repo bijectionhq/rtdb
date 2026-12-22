@@ -4,7 +4,7 @@ use arrow_array::RecordBatch;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::ColumnReader;
 use rtdb_format::{batch::EventBatch, bloom::{BLOOM_K, BloomFilter}, event::{EncodedEvent, PageEvent, PutColumn, encoded_units}};
-use rtdb_typed::{erase::{HELD_POSTING_UNITS, HOLD_ID, hold_unit, unit_columns}, seek::is_held_units, model::{TableName, UNITS}};
+use rtdb_typed::{erase::{HELD_POSTING_UNITS, HOLD_ID, hold_unit, unit_columns}, seek::{is_held_units, is_units}, model::{ID, TableName, UNITS}};
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef, time::EventOp, unit_digest::UnitDigest, value::Value};
 
 use super::{proto::publication, unit_set::{UnitSet, fingerprint}};
@@ -98,6 +98,14 @@ pub fn event_units(event: &PageEvent, memory: &Arc<MemoryBudget>) -> Result<Vec<
 /// The digests of the units an event depends on: a put's admitted attachments, including held selection, or a delete's units.
 pub fn erasure_units_of(table: &TableRef, event: &impl EncodedEvent, memory: &Arc<MemoryBudget>) -> Result<Vec<UnitDigest>> {
     encoded_unit_digests(event, unit_columns(table), memory)
+}
+
+/// The unit that a put of a typed table's `units` index names: the digest its storage key starts with. `None` for a put of any
+/// other table and for a held posting, whose attachments [`erasure_units_of`] reads.
+pub fn posting_unit_of(table: &TableRef, event: &impl EncodedEvent, memory: &Arc<MemoryBudget>) -> Result<Option<UnitDigest>> {
+    if !is_units(table) || is_held_units(table) || event.header().op != EventOp::Put { return Ok(None); }
+    let Some((Value::Binary(key), _charge)) = read_put_column(event, ID, memory)? else { return Ok(None) };
+    Ok(key.first_chunk().map(|digest| UnitDigest(*digest)))
 }
 
 /// Opaque R97 keys for registration from a retained put or delete.

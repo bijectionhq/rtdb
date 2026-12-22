@@ -653,6 +653,19 @@ class TransactionShellTests(ShellCase):
         ):
             self.check_rejected_replacements("held-image-erasure", law, original, (mutant,))
 
+    def test_an_erase_by_unit_reaches_the_rows_that_no_live_table_shows(self):
+        for shell, law, original, mutants in (
+            ("erased-units", "an erase by unit reads the postings of dropped tables and the rows of every generation",
+             ".chain(dropped.iter().map(|name| (name, None)))", ("",)),
+            ("erased-units", "an erase by unit reads the postings of dropped tables and the rows of every generation",
+             "unerased_carriers(unmasked_generation(view, &table, 0, events))", ("unerased_carriers(unmasked(view, &table, events))",)),
+            ("held-image-erasure", "a member with a restore in its lineage has every file that can hold an undone version searched by unit",
+             ".unwrap_or_else(|| head.may_hold_undone(file.first, file.capped_at))", (".unwrap_or(false)",)),
+            ("held-image-erasure", "a member with a restore in its lineage has every file that can hold an undone version searched by unit",
+             "tables.extend(undone.keys().cloned());", ("",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_member_resolution_requires_an_exact_attachment_digest(self):
         law = "a member's resolution erases exactly its versions carrying a unit the family erase names, by digest (R5c)"
         for original, mutants in (

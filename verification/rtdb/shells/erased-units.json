@@ -168,6 +168,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/erasure.rs"
       ],
       "require": {
+        "an erase by unit reads the postings of dropped tables and the rows of every generation": "let dropped = dropped_typed_tables\\(view, definitions\\);\\s*let tables = definitions\\.iter\\(\\)[^;]*?\\.chain\\(dropped\\.iter\\(\\)\\.map\\(\\|name\\| \\(name, None\\)\\)\\);[\\s\\S]*?unerased_carriers\\(unmasked_generation\\(view, &table, 0, events\\)\\)",
         "a member's resolution erases exactly its versions carrying a unit the family erase names, by digest (R5c)": "fn\\s+digest_versions\\([\\s\\S]*?units\\.iter\\(\\)\\.map\\(index::digest_entries\\)\\.collect\\(\\);\\s*carrying_versions\\(view,\\s*definitions,\\s*&ranges,\\s*\\|carried\\|\\s*carried\\.iter\\(\\)\\.any\\(\\|unit\\|\\s*units\\.contains\\(&rtdb_value::unit_digest::UnitDigest::of\\(unit\\)\\.0\\)\\)\\)"
       }
     },

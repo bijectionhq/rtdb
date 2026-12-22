@@ -88,6 +88,18 @@ impl Lineage {
             || UndoneSpan::newest(&self.inherited_undone, position, |span| *span).is_some()
     }
 
+    /// Whether a restore, of this database or of the history it was born from, undid any version.
+    pub(crate) fn undid_versions(&self) -> bool { self.undone_spans().next().is_some() }
+
+    /// Whether a file whose rows lie between `first` and `through` can hold a version that a restore undid.
+    pub(crate) fn may_hold_undone(&self, first: u64, through: u64) -> bool {
+        self.undone_spans().any(|span| span.cap < through && first < span.marker)
+    }
+
+    fn undone_spans(&self) -> impl Iterator<Item = UndoneSpan> + '_ {
+        self.restore_links().map(RestoreLink::span).chain(self.inherited_undone.iter().copied()).chain(self.inherited_restore)
+    }
+
     pub(crate) fn clear_caps(&mut self, at: u64) {
         self.restore_cap_count = self.caps[..self.restore_cap_count].iter().filter(|cap| cap.at > at).count();
         self.caps.retain(|cap| cap.at > at);

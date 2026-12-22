@@ -76,10 +76,18 @@
     },
     {
       "paths": [
+        "rust/crates/erasure/src/passes/erasure/plan.rs"
+      ],
+      "require": {
+        "a member with a restore in its lineage has every file that can hold an undone version searched by unit": "if !head\\.undid_versions\\(\\) \\{ continue; \\}[\\s\\S]*?let holds = if root == 0 \\{\\s*let capped = head\\.inherited_file_cap\\(table, file\\.capped_at\\)\\.is_some_and\\(\\|cap\\| cap\\.position < file\\.capped_at\\.0\\);[\\s\\S]*?\\.unwrap_or_else\\(\\|\\| head\\.may_hold_undone\\(file\\.first, file\\.capped_at\\)\\)[\\s\\S]*?tables\\.extend\\(undone\\.keys\\(\\)\\.cloned\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/erasure/src/passes/erasure/swap.rs"
       ],
       "require": {
-        "R53 patches each retained file using that file's held attachment selection": "let held = pages\\.held_versions\\(table, &slug, descriptor, &trie,\\s*source\\)\\.await\\?;\\s*let with_held = held\\.as_ref\\(\\)\\.map\\(\\|held\\| super::plan::held_subjects\\(&subjects, table, &held\\.versions\\)\\);[\\s\\S]*?patcher\\.patch_file\\(\\s*&site, file_subjects,"
+        "R53 patches each retained file using that file's held attachment selection": "let held = pages\\.held_versions\\(table, &slug, descriptor, &trie,\\s*source, undone\\.contains\\(&file\\.meta\\.object\\.name\\)\\)\\.await\\?;\\s*let with_held = held\\.as_ref\\(\\)\\.map\\(\\|held\\| super::plan::held_subjects\\(&subjects, table, &held\\.versions\\)\\);[\\s\\S]*?patcher\\.patch_file\\(\\s*&site, file_subjects,"
       }
     },
     {

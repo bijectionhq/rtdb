@@ -775,6 +775,14 @@ impl DbHead {
     /// recorded at `position`.
     pub fn receipt_undone(&self, position: u64) -> bool { self.index.lineage.receipt_undone(position) }
 
+    /// Whether a restore in place, of this database or of the history it was born from, undid any version.
+    pub fn undid_versions(&self) -> bool { self.index.lineage.undid_versions() }
+
+    /// Whether a file whose rows lie between `first` and `through` can hold a version that such a restore undid.
+    pub fn may_hold_undone(&self, first: Version, through: Version) -> bool {
+        self.index.lineage.may_hold_undone(first.0, through.0)
+    }
+
     /// The latest restore marker at the cut, or birth for the first incarnation.
     pub fn incarnation_at(&self, position: u64) -> u64 {
         match self.restore_coverage(position) {
@@ -854,6 +862,9 @@ impl DbHead {
     pub fn tables_at(&self, time: Timestamp) -> impl Iterator<Item = (&TableRef, &BranchTable)> {
         self.index.definitions.tables_at(time)
     }
+
+    /// The tables a drop ended whose stored rows no live definition leads to any more.
+    pub fn dropped_tables(&self) -> impl Iterator<Item = &TableRef> { self.index.definitions.dropped_tables() }
 
     pub fn explain_missing_key(&self, erased: bool) -> Result<Absence> {
         crate::history::explain_missing_key(erased)

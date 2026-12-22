@@ -1751,7 +1751,8 @@ pub struct UnitVersion {
     pub key: Vec<u8>,
     pub version: VersionAt,
     pub units: BTreeSet<Vec<u8>>,
-    /// The image a put stored. A delete has none.
+    /// The image a put stored. A delete has none, and a put of a dropped table or an earlier generation shows none: a hold
+    /// copies that one from its captured evidence.
     pub row: Option<Row>,
     /// The position that wrote the version.
     pub origin: u64,

@@ -485,6 +485,7 @@ rule RootDigestHidesItsPage {
 rule MemberResolvesFamilyEraseInOrder {
     -- A member uses apply_resolution at its ordered head (R56 K12).
     -- It seeks its own unit index by digest, erases exactly the versions carrying a closed unit, and ends their unit index entries.
+    -- That index keeps the entries of a dropped table and of a table's earlier generations, so the issuer's erase and each resolution name those versions too. A version of a dropped table ends no visible row and settles no bound.
     -- The issuer erased the posting of its own version whole. A member that wrote the same row again with the unit has a posting with the same key. For the resolution, an erase of a posting by another database hides only the postings of the shared history, so the member finds its own version (RTDB.Erase.NamingEntries.a_resolution_leaves_out_only_what_an_entry_names).
     -- A root cut without a writer keeps those postings too.
     -- The same record refunds each bound for the rows it ends, except in a total that keeps erased rows.
@@ -1017,6 +1018,7 @@ invariant ReplacedRegionIsOutstanding {
 rule PurgeLeavesTombstones {
     -- Flush, compaction and page patches replace an exactly erased version by a payload-free delete over its original valid-time slice, preserving its row and page addresses.
     -- A whole-subject erase leaves a payload-free erase over all valid time.
+    -- A version that a restore in place undid stands in no history, so no ledger entry names it. While the member's lineage records a restore, each pass searches by unit the rows and the unit index entries of every retained file that can hold such a version, and patches what it finds. The audit searches the same files, so the erase is not purged while one is stored (RTDB.Erase.UndoneRows.every_stored_row_is_named_or_searched).
     -- A page still holds an erased version until the replacement occupies its slot.
     -- A rewrite gives legacy redactions the input-addressed identity specified in compaction.allium.
     -- Positioned and legacy inputs may share a publication under the same mask and deadline standing rules.

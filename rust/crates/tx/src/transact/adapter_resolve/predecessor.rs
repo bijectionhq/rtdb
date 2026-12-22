@@ -258,7 +258,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             predecessor.unit_versions = erasure::unit_versions(view, &predecessor.definitions, &submit.erased_units())?;
             let missing_erased: BTreeSet<_> = predecessor.unit_versions.iter()
                 .map(|version| (version.table.clone(), version.key.clone()))
-                .filter(|key| !predecessor.rows.contains_key(key))
+                .filter(|key| predecessor.definitions.contains_key(&key.0) && !predecessor.rows.contains_key(key))
                 .collect();
             let read_erased = all_read(missing_erased.into_iter().map(|key| {
                 let def = &predecessor.definitions[&key.0];
@@ -754,7 +754,8 @@ impl Predecessor for ViewPredecessor<'_, '_> {
     fn family_hold_versions(&self, units: &BTreeSet<Vec<u8>>) -> std::result::Result<Vec<adapter::FamilyHoldVersion>, Refusal> {
         let versions = self.hold_family.as_deref().ok_or(Refusal::EvidenceUnavailable)?;
         let issuer = self.view.cut.basis.database_id();
-        let local: BTreeMap<_, _> = self.unit_versions.iter().map(|version| {
+        // A version without an image here, of a dropped table or an earlier generation, is copied from the captured evidence.
+        let local: BTreeMap<_, _> = self.unit_versions.iter().filter(|version| version.row.is_some()).map(|version| {
             ((version.table.clone(), version.key.clone(), version.version), &version.row)
         }).collect();
         let mut seen = BTreeMap::new();

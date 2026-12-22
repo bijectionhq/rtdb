@@ -614,7 +614,7 @@ rule CommitTransaction {
 -- In a cell, Control's binding of the key records its anchor. A node outside a cell remembers none, so it keeps every receipt at Home and refuses every request that names an anchor.
 -- A labelled native writer with effective PublicOnly visibility never counts a protected-label batch in its projected receipt position, including on guard-only Transact, exact retry and TxStatus.
 -- A batch names the label of every row it writes, ends, replaces or erases, so one projected position names one snapshot of what the scope can read.
--- An erase names the label of every retained version it removes, since a reader may still hold any of them.
+-- An erase names the label of every retained version it removes, of a dropped table or an earlier generation too, since a reader may still hold any of them.
 -- The author reads the ended labels at the decision's base and the record carries them, because an erase leaves no row that a replay could read them from.
 -- Where a removed row's label is no longer held, as for a family erase or a change of the table's visibility, the batch names the unknown label, which counts for every scope that reads a label.
 -- If native Transact obtains an ordered receipt and its final attachment check fails, the typed refusal keeps the attachment reason and reports MAY_HAVE_APPLIED for the caller's key.

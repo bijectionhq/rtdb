@@ -26,8 +26,9 @@ ended versions of the row erased that posting as well.
 Premises, read in the source: a put and a delete post each unit they carry at their own version (`unit_postings`). `whole`
 holds for another database's erase because `for_family_resolution_reads` bounds it by the last version that the histories
 share, and the entry of that database, or an entry before it, named each of those. It holds for the member's own erase because
-that record names each version of the row that carries the unit. Outside this law: a row of an earlier generation of its table,
-which `unmasked` leaves out.
+that record names each version of the row that carries the unit. A dropped table and an earlier generation count: a drop removes
+no posting, and `carrying_versions` reads every generation. Outside this law: a version that a restore in place undid, which no
+entry names and which the purge finds in the files (`UndoneRows`).
 -/
 
 namespace RTDB.Erase.NamingEntries
