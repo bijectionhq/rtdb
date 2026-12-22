@@ -1269,16 +1269,28 @@ impl HostedDatabase {
                     if let Some(custody) = custody { rows.bind_answers(&self.tokens, custody, &head).await?; }
                     let position = rows.cut.basis.position();
                     if position != 0 && (strict_scan || evidence != AdapterReadEvidence::None) {
-                        let exact = self.handle.adapter_acknowledged_cut_evidence(position).await?
+                        use rtdb_writer::cut_evidence::{CutOpening, INHERITED_THROUGH};
+                        let opening = self.handle.read_cut_opening(position).await?
                             .ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::SEAL_UNAVAILABLE, "The cut's Exact frame is unavailable")
                                 .with_context("position", position.into()))?;
-                        if exact.frame.opening.header.requires_extension() {
-                            return Err(Anomaly::from_code(rtdb_history::errors::CERTIFICATE_REQUIRED, "The Exact frame belongs to a placed stream")
-                                .with_context("cut", position.into()));
+                        match opening {
+                            CutOpening::Frame(exact) => {
+                                if exact.frame.opening.header.requires_extension() {
+                                    return Err(Anomaly::from_code(rtdb_history::errors::CERTIFICATE_REQUIRED, "The Exact frame belongs to a placed stream")
+                                        .with_context("cut", position.into()));
+                                }
+                                rows.frame_digest = Some(exact.digest());
+                                rows.exact_seal = Some(exact.witness);
+                                rows.frame = Some(exact.frame);
+                            }
+                            // The birth record signs the cut and what the database was born on. A window, a row or a
+                            // register at the cut needs a frame of its own, so those reads have nothing to open.
+                            CutOpening::Birth(_) if strict_scan || evidence == AdapterReadEvidence::Audit || !globals.is_empty() => {
+                                return Err(Anomaly::from_code(rtdb_writer::errors::CUT_UNSEALABLE, "The birth record opens a plain read of its cut")
+                                    .with_context("position", position.into()).with_context(INHERITED_THROUGH, position.into()));
+                            }
+                            CutOpening::Birth(birth) => rows.birth = Some(birth),
                         }
-                        rows.frame_digest = Some(exact.digest());
-                        rows.exact_seal = Some(exact.witness);
-                        rows.frame = Some(exact.frame);
                     }
                     if evidence == AdapterReadEvidence::Audit {
                         rows.audit = Some(self.build_read_audit_evidence(&head, &storage, &rows).await?);

@@ -28,7 +28,7 @@ impl BoundHeads {
         let at = request.at;
         let named = proto::Cut { database_id: Bytes::copy_from_slice(&request.database.0), position: at, time_micros: None };
         if at > sealed.terminal() {
-            return Err(Reason::CutUnsealable(proto::refusal::CutUnsealable { cut: Some(named) }));
+            return Err(Reason::CutUnsealable(proto::refusal::CutUnsealable { cut: Some(named), inherited_through: None }));
         }
         if at < sealed.pinned_floor().position {
             return Err(Reason::CutRetired(proto::refusal::CutRetired { cut: Some(named) }));
@@ -51,7 +51,7 @@ impl BoundHeads {
                 let digest = sealed.frame_digest(cut.position).await.map_err(|error| refusal(&error))?;
                 let exact = sealed.exact_seal(cut.position).await.map_err(|error| {
                     if error.is(&Kind::NotFound(NotFoundKind::CutUnsealable)) {
-                        Reason::CutUnsealable(proto::refusal::CutUnsealable { cut: Some(cut.clone()) })
+                        Reason::CutUnsealable(proto::refusal::CutUnsealable { cut: Some(cut.clone()), inherited_through: None })
                     } else {
                         refusal(&error)
                     }

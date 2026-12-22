@@ -291,6 +291,15 @@ impl<'a> ReplyVerifier<'a> {
         })
     }
 
+    /// Opens the evidence of a read of the cut this database was born at, written by a writer the cell certified.
+    ///
+    /// The answer names the source and the origin. A caller that expects the successor of a declared loss refuses a branch.
+    pub fn birth_cut(&self, page: &proto::ReadPage) -> Result<super::certificate::BirthCut> {
+        let (frame, birth) = super::certificate::birth_cut_frame(required(&page.evidence)?, required(&page.cut)?, self.database)?;
+        self.admit_writer(&frame)?;
+        Ok(birth)
+    }
+
     /// Requires `frame`'s segment to be this database's, in this cell, written by a writer the cell certified.
     pub(super) fn admit_writer(&self, frame: &SealedFrame) -> Result<()> {
         let named = &frame.genesis.db;

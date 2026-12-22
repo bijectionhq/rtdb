@@ -68,6 +68,8 @@ pub struct AdapterRows {
     pub fuse_records: BTreeMap<usize, Vec<Option<RecordedAnswer>>>,
     pub frame_digest: Option<[u8; 32]>,
     pub exact_seal: Option<rtdb_log::writer_seal::WriterSeal>,
+    /// The signed birth record that opens the cut this database was born at. Then the three frame fields are absent.
+    pub birth: Option<Box<rtdb_log::sealed_frame::SealedBirth>>,
     pub read_bindings: Vec<rtdb_typed::read::ReadBinding>,
     pub scan: Option<ScanPage>,
     /// Catalog publications captured for Describe, including all held placed owners.
@@ -860,7 +862,7 @@ async fn read_typed_at_mode_inner(
         custody: None,
         witnessed_lo: head.witnessed_lo(),
         cut, incarnation, local_sections: true, custody_edep: work.evidence().cover,
-        register, answers, columnar_answers, recorded_answers, fuse_records, frame_digest: None, exact_seal: None, frame: None, audit: None, work: merged_work,
+        register, answers, columnar_answers, recorded_answers, fuse_records, frame_digest: None, exact_seal: None, birth: None, frame: None, audit: None, work: merged_work,
         global_generations: None, read_bindings: Vec::new(), scan: None, coverage_publications,
         memory: Arc::new(admission),
     })

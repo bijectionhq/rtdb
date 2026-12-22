@@ -158,6 +158,14 @@ impl DatabaseHandle {
         self.writes.adapter_acknowledged_cut_evidence(position).await
     }
 
+    /// What opens the cut of an evidenced read: its frame, or this database's birth record at the cut it was born at.
+    pub async fn read_cut_opening(&self, position: u64) -> Result<Option<rtdb_writer::cut_evidence::CutOpening>> {
+        if let Some(followed) = self.followed() {
+            return followed.replica.read_cut_opening(position).await;
+        }
+        self.writes.read_cut_opening(position).await
+    }
+
     pub async fn adapter_scope(&self, writer_epoch: u64, pool: Option<&str>) -> Result<()> {
         match &self.reader {
             Some(reader) => reader.check(writer_epoch, pool).await,

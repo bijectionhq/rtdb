@@ -121,7 +121,11 @@ pub(crate) fn read_refusal(
         Reason::LogRegressed(event) => event.head.as_ref().ok_or_else(invalid)?,
         Reason::HistoryTruncated(cut) => cut,
         Reason::CutRetired(retired) => retired.cut.as_ref().ok_or_else(invalid)?,
-        Reason::CutUnsealable(unsealable) => unsealable.cut.as_ref().ok_or_else(invalid)?,
+        Reason::CutUnsealable(unsealable) => {
+            let cut = unsealable.cut.as_ref().ok_or_else(invalid)?;
+            if unsealable.inherited_through.is_some_and(|through| cut.position > through) { return Err(invalid()); }
+            cut
+        }
         Reason::CertificateRequired(required) => required.cut.as_ref().ok_or_else(invalid)?,
         Reason::EpochMismatch(mismatch) => match mismatch.cut.as_ref() {
             Some(cut) => cut,
@@ -184,7 +188,7 @@ pub(crate) fn change_page<A>(
         }
     } else {
         if page.owner_complete_through.is_some() { return Err(invalid()); }
-        sealed(page.sealed.as_ref(), through)?;
+        sealed_at(page.sealed.as_ref(), page.frame.as_ref(), cut)?;
         if open.cut_evidence && page.certificate.is_none() && through > 0 {
             seal_kind(page.sealed.as_ref(), proto::SealKind::Exact)?;
         }

@@ -815,6 +815,58 @@ async fn a_filtered_loss_signs_the_selected_time_before_the_parent_checkpoint() 
     node.kill().await;
 }
 
+// Bijection's open_cap: a hosted replacement after a declared loss reads exactly the surviving cut, with evidence, before
+// it lets anything be written above it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_loss_successor_opens_at_the_surviving_cut_with_evidence() {
+    use rtdb_adapter_api::evidence::certificate::verify_birth_cut;
+    use rtdb_adapter_server::protocol::{fields, pages};
+    use rtdb_database::feeds::AdapterReadEvidence;
+    use rtdb_writer::cut_evidence::INHERITED_THROUGH;
+
+    let cell = Cell::new();
+    let node = cell.start_node().await.unwrap();
+    let lost = cell.create("orders", &node).await.unwrap();
+    node.put(lost, &[(1, "durable")]).await.unwrap();
+    node.put(lost, &[(1, "durable again")]).await.unwrap();
+    node.checkpoint(lost).await.unwrap();
+    node.put(lost, &[(2, "lost")]).await.unwrap();
+    let keepers: Vec<_> = segment_members(node.log(), lost).await.unwrap().into_iter().take(2).collect();
+    for keeper in &keepers {
+        cell.keepers().stop(*keeper);
+    }
+    let evidence = LossEvidence {
+        keepers: keepers.iter().map(|keeper| keeper.0).collect(),
+        terminated: vec!["i-keeper-a".into(), "i-keeper-b".into()],
+        statement: "both instances terminated by the operator".into(),
+        confirmed: true,
+    };
+    let LifecycleOutcome::Lost { successor, end_position: surviving, .. } = node.declare_lost(lost, "orders", Db(uuid::Uuid::new_v4()), evidence).await.unwrap()
+        else { panic!("the declaration makes a successor") };
+    let time = node.seats().cut_time(lost, rtdb_value::coord::Version(surviving)).await.unwrap();
+
+    node.session(successor).await.unwrap();
+    let scope = node.serving_scope(successor).await.unwrap().r#ref;
+    for written in [false, true] {
+        if written { node.put(successor, &[(3, "after the loss")]).await.unwrap(); }
+        let read = node.adapter_read_at(successor, scope.writer_epoch, surviving, AdapterReadEvidence::Exact).await.unwrap();
+        let cut = pages::timed_cut_to_wire(rtdb_value::coord::DatabaseId::from(successor.0), read.cut).unwrap();
+        assert_eq!((cut.position, cut.time_micros), (surviving, time));
+        assert!(read.frame.is_none() && read.exact_seal.is_none(), "no frame of this log is at the cut");
+        let evidence = pages::birth_cut_evidence(read.birth.as_deref().expect("the signed birth")).unwrap();
+        fields::read_provenance(&cut, Some(&evidence), true).unwrap();
+        let opened = verify_birth_cut(&evidence, &cut, successor.0.into_bytes()).unwrap();
+        assert_eq!(opened.succeeds_loss().unwrap().0, lost.0.into_bytes());
+        assert!(opened.root.is_some());
+    }
+    let below = node.adapter_read_at(successor, scope.writer_epoch, surviving - 1, AdapterReadEvidence::Exact).await.map(|_| ()).unwrap_err();
+    // The loss begins the successor's retained history at the cut, so a read below it is retired before evidence is asked.
+    assert!(below.code.name == rtdb_value::error::CUT_RETIRED || below.context.get(INHERITED_THROUGH).is_some(), "{below:?}");
+    let audited = node.adapter_read_at(successor, scope.writer_epoch, surviving, AdapterReadEvidence::Audit).await.map(|_| ()).unwrap_err();
+    assert_eq!(audited.code.name, rtdb_value::error::CUT_UNSEALABLE);
+    node.kill().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_loss_successor_rewinds_to_its_reported_basis_after_writes() {
     rewind_loss_floor(false).await;

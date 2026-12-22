@@ -453,6 +453,7 @@ enum ReplicaCommand {
         wait_acknowledged: bool,
         reply: oneshot::Sender<Result<Option<rtdb_log::sealed_frame::SealedFrame>>>,
     },
+    ReadCutOpening { position: u64, reply: oneshot::Sender<Result<Option<rtdb_writer::cut_evidence::CutOpening>>> },
     Promote(oneshot::Sender<Follower>),
     AttachPush(PushSubscription),
 }
@@ -624,6 +625,11 @@ impl Replica {
                 }
                 Some(ReplicaCommand::CutEvidence { position, wait_acknowledged, reply }) => {
                     let result = self.services.archive.follower_cut_evidence(&self.follower, position, wait_acknowledged).await;
+                    let _ = reply.send(result);
+                    return Turn::Again;
+                }
+                Some(ReplicaCommand::ReadCutOpening { position, reply }) => {
+                    let result = self.services.archive.follower_read_cut_opening(&self.follower, position).await;
                     let _ = reply.send(result);
                     return Turn::Again;
                 }
@@ -898,6 +904,13 @@ impl ReplicaHandle {
     pub async fn cut_evidence(&self, position: u64, wait_acknowledged: bool) -> Result<Option<rtdb_log::sealed_frame::SealedFrame>> {
         let (tx, rx) = oneshot::channel();
         self.commands.send(ReplicaCommand::CutEvidence { position, wait_acknowledged, reply: tx }).await.map_err(|_| replica_closed())?;
+        rx.await.map_err(|_| replica_closed())?
+    }
+
+    /// Opens a cut already applied by this follower replica for an evidenced read.
+    pub async fn read_cut_opening(&self, position: u64) -> Result<Option<rtdb_writer::cut_evidence::CutOpening>> {
+        let (tx, rx) = oneshot::channel();
+        self.commands.send(ReplicaCommand::ReadCutOpening { position, reply: tx }).await.map_err(|_| replica_closed())?;
         rx.await.map_err(|_| replica_closed())?
     }
 

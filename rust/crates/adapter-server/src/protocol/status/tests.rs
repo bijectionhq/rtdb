@@ -183,7 +183,7 @@ fn all_reasons() -> Vec<Reason> {
             current_scope: None,
         }),
         Reason::CutRetired(refusal::CutRetired { cut: None }),
-        Reason::CutUnsealable(refusal::CutUnsealable { cut: None }),
+        Reason::CutUnsealable(refusal::CutUnsealable { cut: None, inherited_through: None }),
         Reason::CertificateRequired(refusal::CertificateRequired { cut: None }),
         Reason::Undone(refusal::Undone {
             restored_marker: None,

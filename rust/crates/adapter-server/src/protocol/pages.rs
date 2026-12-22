@@ -738,6 +738,14 @@ pub fn cut_evidence(frame_digest: Option<[u8; 32]>, sealed: Option<proto::SealEv
     proto::ReadCutEvidence { anchor: Some(anchor), sealed, certificate: None, frame: None }
 }
 
+/// The signed birth record that opens the cut its database was born at.
+pub fn birth_cut_evidence(birth: &rtdb_log::sealed_frame::SealedBirth) -> rtdb_value::error::Result<proto::ReadCutEvidence> {
+    use proto::read_cut_evidence::{Anchor, Birth};
+    let proto::ForkBirthEvidence { sealed, frame } = crate::protocol::seal_evidence::fork_birth(birth)?;
+    let frame_digest = bytes::Bytes::copy_from_slice(&birth.frame.opening.header.digest());
+    Ok(proto::ReadCutEvidence { anchor: Some(Anchor::Birth(Birth { frame_digest })), sealed, certificate: None, frame })
+}
+
 /// Encodes both strict scan evidence forms without an independent cut anchor.
 pub fn strict_scan_evidence(
     read: &AdapterRows, scan: &rtdb_database::feeds::ScanPage,

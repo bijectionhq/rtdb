@@ -398,7 +398,13 @@ message Refusal {
   message CutRetired { Cut cut = 1; }
   // DEFINITE: this position was never written in the database's log and
   // has no Exact batch seal. No rows or evidence are returned.
-  message CutUnsealable { Cut cut = 1; }
+  message CutUnsealable {
+    Cut cut = 1;
+    // Present when this database inherited the position: the version of the cut
+    // it was born at. Its own log holds no frame at or below that version, and
+    // the birth record opens a plain read of exactly that version.
+    optional uint64 inherited_through = 2;
+  }
   // DEFINITE (NOT_APPLIED): the requested position lies strictly inside
   // (cap.position, restored_marker.position) of an in-place restore.
   // No rows or evidence are returned. Positions at or below cap stay readable.

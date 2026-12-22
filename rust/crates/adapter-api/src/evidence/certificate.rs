@@ -277,6 +277,71 @@ pub fn verify_read_page(
     }
 }
 
+/// The signed birth of a database that began with another's history, opened for the cut it was born at.
+///
+/// It says that this database began with the source's history through exactly this cut, and from which root object. It is
+/// not a record of the cut: the source committed that one, in its own log. So [`verify_read_page`] refuses this evidence,
+/// and a caller that wants it asks [`verify_birth_cut`] and judges the origin.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[must_use]
+pub struct BirthCut {
+    /// Names the source, the cut, and whether this database succeeds its declared loss or branches from it.
+    pub birth: rtdb_history::lineage::ForkedBirth,
+    /// The digest of the root object this database was born on, which holds the rows at the cut. A fork or a loss successor
+    /// states it in the segment genesis, and an import in the birth record. `None` when an empty segment came before the
+    /// birth record: then only the record leaf commits to it, and that opens with the database's keys.
+    pub root: Option<[u8; 32]>,
+}
+
+impl BirthCut {
+    /// The database whose declared loss this one succeeds. A branch is refused: it continues a database that still stands.
+    pub fn succeeds_loss(&self) -> Result<rtdb_value::coord::DatabaseId> {
+        match self.birth.origin() {
+            rtdb_history::lineage::ForkOrigin::SucceedsLoss { lost, .. } => Ok(lost),
+            rtdb_history::lineage::ForkOrigin::Branch { .. } => Err(Invalid::Loss.anomaly()),
+        }
+    }
+}
+
+/// Opens the birth evidence of a read of exactly the cut `database` was born at.
+///
+/// The caller checks the writer of the frame's segment, as for any frame. [`super::reply::ReplyVerifier::birth_cut`] does both.
+pub fn verify_birth_cut(
+    evidence: &proto::ReadCutEvidence, cut: &proto::Cut, database: [u8; 16],
+) -> Result<BirthCut> {
+    birth_cut_frame(evidence, cut, database).map(|(_, birth)| birth)
+}
+
+pub(super) fn birth_cut_frame(
+    evidence: &proto::ReadCutEvidence, cut: &proto::Cut, database: [u8; 16],
+) -> Result<(SealedFrame, BirthCut)> {
+    use rtdb_history::frame_facts::FrameFacts as _;
+    let invalid = || Invalid::Malformed.anomaly();
+    let Some(proto::read_cut_evidence::Anchor::Birth(anchor)) = &evidence.anchor else { return Err(invalid()) };
+    if evidence.certificate.is_some() { return Err(invalid()); }
+    if cut.database_id.as_ref() != database { return Err(Invalid::Identity.anomaly()); }
+    let (sealed, opened) = (required(&evidence.sealed)?, required(&evidence.frame)?);
+    if sealed.kind() != proto::SealKind::Exact || sealed.genesis.is_empty() || sealed.seal.is_empty() { return Err(invalid()); }
+    let frame = SealedFrame::decode_birth(
+        &sealed.segment_id, &sealed.genesis, &sealed.seal, &opened.header, &opened.record_leaf, opened.batch_index, &opened.siblings,
+    ).map_err(Invalid::anomaly)?;
+    if anchor.frame_digest.as_ref() != frame.opening.header.digest() { return Err(invalid()); }
+    let facts = &rtdb_history::frame_facts::AlignedFacts;
+    let birth = frame.birth(facts)?.forked().ok_or_else(invalid)?;
+    if birth.child().0 != database { return Err(Invalid::Identity.anomaly()); }
+    let point = birth.point().ok_or_else(invalid)?.cut;
+    if cut.position == 0 || cut.position != point.basis.position() || cut.time_micros != Some(point.system_time.0) {
+        return Err(Invalid::Judge.anomaly());
+    }
+    let root = birth.imported_root().or_else(|| frame.genesis_root());
+    if birth.imported_root().is_some()
+        && facts.imported(&frame.verified_opening().map_err(Invalid::anomaly)?)?.is_none()
+    {
+        return Err(invalid());
+    }
+    Ok((frame, BirthCut { birth, root }))
+}
+
 fn read_cut_frame(evidence: &proto::ReadCutEvidence) -> Result<SealedFrame> {
     let invalid = || Invalid::Malformed.anomaly();
     let Some(proto::read_cut_evidence::Anchor::Record(anchor)) = &evidence.anchor else { return Err(invalid()) };

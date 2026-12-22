@@ -359,7 +359,7 @@ impl BoundHeads {
             return Err(Reason::Unavailable(Empty {}));
         }
         let opening = opening.map_err(|error| refusal(&error))?;
-        let opening = opening.ok_or(Reason::CutUnsealable(proto::refusal::CutUnsealable { cut: None }))?;
+        let opening = opening.ok_or(Reason::CutUnsealable(proto::refusal::CutUnsealable { cut: None, inherited_through: None }))?;
         let release = if self.principal.is_capability() {
             let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
             watch.release_fork_page(&self.heads, &self.principal, id).await.map_err(|error| refusal(&error))?

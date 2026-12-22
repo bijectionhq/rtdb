@@ -206,6 +206,32 @@ async fn a_replacement_reopens_from_its_first_root_over_its_whole_log() {
     assert_eq!(rows_at(&reopened, docs(), reopened.head().cut()).await, served);
 }
 
+/// The replacement's log holds no frame of the cut it was born at. Its birth record opens that cut and nothing else.
+#[tokio::test]
+async fn a_replacement_opens_the_cut_it_was_born_at_by_its_birth_record() {
+    use crate::cut_evidence::{CutOpening, INHERITED_THROUGH};
+
+    let (source_cell, image, _) = source().await;
+    let born = source_cell.reader(DATABASE).await.head().cut().position();
+    let cell = partner().await;
+    let cold = cell.storage.import_image(REPLACEMENT, &image, &image.binding([9; 32]), &replacement_realm()).await.unwrap();
+    cell.logs.bear(REPLACEMENT, &cold).await.unwrap();
+    let mut replacement = cell.writer(REPLACEMENT, 1).await;
+    replacement.apply_transaction(&put(4, 4, "own")).await.unwrap();
+
+    let Some(CutOpening::Birth(birth)) = replacement.write_view().read_cut_opening(born).await.unwrap() else { panic!("the birth record") };
+    let forked = birth.forked(&rtdb_history::frame_facts::AlignedFacts).unwrap().unwrap();
+    let point = forked.point().unwrap();
+    assert_eq!((point.cut.basis.database_id(), point.cut.basis.position()), (DATABASE.into_bytes(), born));
+    assert!(forked.imported_root().is_some());
+
+    let below = replacement.write_view().read_cut_opening(born - 1).await.unwrap_err();
+    assert_eq!(below.code, crate::errors::CUT_UNSEALABLE);
+    assert_eq!(below.context.get(INHERITED_THROUGH).and_then(|value| value.as_u64()), Some(born));
+    let later = replacement.write_view().read_cut_opening(replacement.head().cut().position()).await.unwrap();
+    assert!(matches!(later, Some(CutOpening::Frame(_))), "its own commits have frames of their own");
+}
+
 /// The source flushed one table and only wrote the other. The replacement holds the row, the receipt and the batch time
 /// of the one no flush ever wrote.
 #[tokio::test]

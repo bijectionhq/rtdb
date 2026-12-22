@@ -223,7 +223,7 @@ async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasur
     keys.puncture(rtdb_history::frame_header::FrameAddress::birth(signed.witness.genesis.base), &ciphertext).await.unwrap();
     assert!(log.fork_birth_ciphertext().await.unwrap().is_some());
     assert_eq!(backend.fork_filter_opening(child_id).await.map(|(page, _)| page),
-        Err(Reason::CutUnsealable(proto::refusal::CutUnsealable { cut: None })));
+        Err(Reason::CutUnsealable(proto::refusal::CutUnsealable { cut: None, inherited_through: None })));
 }
 
 #[test]

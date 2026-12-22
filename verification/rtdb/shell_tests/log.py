@@ -780,6 +780,22 @@ class LogShellTests(ShellCase):
         ):
             self.check_rejected_replacements("log-progress-coordinates", law, original, (mutant,))
 
+    def test_a_birth_record_opens_only_the_cut_it_was_born_at(self):
+        for law, original, mutants in (
+            ("a birth record opens only the cut it states, for the database it names",
+             "if cut.version() == inherited { return Ok(birth); }", ("if cut.version() <= inherited { return Ok(birth); }", "return Ok(birth);")),
+            ("a birth opened for a read is the first frame of its log and names this database, this cut and its time",
+             "let birth = frame.birth(facts)?.forked().ok_or_else(invalid)?;", ("let birth = frame.forked_birth(facts)?;",)),
+            ("a birth opened for a read is the first frame of its log and names this database, this cut and its time",
+             "cut.position != point.basis.position() || cut.time_micros", ("cut.position > point.basis.position() || cut.time_micros",)),
+            ("an ordinary read check refuses the evidence of a birth",
+             "        _ => Err(invalid()),\n    }\n}\n\n/// The signed birth", ("        _ => Ok(None),\n    }\n}\n\n/// The signed birth",)),
+            ("a stated version is compared with the version its frame states, never with a log position",
+             "seal_evidence::exact_version_frame(&cut.database_id, rtdb_value::coord::Version(cut.position), evidence, frame, facts)",
+             ("sealed(Some(evidence), cut.position)",)),
+        ):
+            self.check_rejected_replacements("seal-evidence", law, original, mutants)
+
     def test_cut_evidence_keeps_versions_typed_at_the_log_and_stream_ports(self):
         for law, original, mutant in (
             ("fork birth evidence authenticates a logical version",

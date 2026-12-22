@@ -102,6 +102,18 @@ pub fn sealed(sealed: Option<&proto::SealEvidence>, covers: u64) -> Result<(), S
     }
 }
 
+/// The seal evidence of a stated cut. With the frame's opening, the frame is this database's and holds exactly the stated
+/// version: a database restored from another region numbers its versions from the cut it began at, so its seals, which name
+/// log positions, say nothing of a version by themselves.
+pub fn sealed_at(
+    evidence: Option<&proto::SealEvidence>, frame: Option<&proto::FrameEvidence>, cut: &proto::Cut,
+) -> Result<(), Status> {
+    let (Some(evidence), Some(frame)) = (evidence, frame) else { return sealed(evidence, cut.position) };
+    let facts = &rtdb_history::frame_facts::AlignedFacts;
+    seal_evidence::exact_version_frame(&cut.database_id, rtdb_value::coord::Version(cut.position), evidence, frame, facts)
+        .map(|_| ()).map_err(|_| internal("adapter seal evidence is malformed or does not hold its cut"))
+}
+
 /// The seal kind a reply carries is the one its verb promises. An exact seal is never absent, never covering, and always
 /// inlines its genesis, so a receipt verifies with nothing else.
 pub fn seal_kind(sealed: Option<&proto::SealEvidence>, asked: proto::SealKind) -> Result<(), Status> {
@@ -143,13 +155,20 @@ pub fn read_provenance(
         Some(evidence) => match &evidence.anchor {
             Some(Anchor::Record(record)) => cut.position != 0 && record.frame_digest.len() == 32,
             Some(Anchor::Genesis(_)) => cut.position == 0,
+            Some(Anchor::Birth(_)) => {
+                let database = cut.database_id.as_ref().try_into().map_err(|_| invalid())?;
+                return rtdb_adapter_api::evidence::certificate::verify_birth_cut(evidence, cut, database)
+                    .map(|_| ()).map_err(|_| invalid());
+            }
             None => false,
         },
     };
     if !valid_anchor {
         return Err(invalid());
     }
-    sealed(evidence.and_then(|evidence| evidence.sealed.as_ref()), cut.position)
+    sealed_at(
+        evidence.and_then(|evidence| evidence.sealed.as_ref()), evidence.and_then(|evidence| evidence.frame.as_ref()), cut,
+    )
 }
 
 pub fn valid_read_cut(cut: &proto::Cut) -> bool {

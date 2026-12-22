@@ -52,6 +52,7 @@ impl BoundHeads {
             HistoryError::Moved { pool, route_generation } => crate::cell::heads::moved(pool, route_generation),
             HistoryError::Unsealable => Reason::CutUnsealable(proto::refusal::CutUnsealable {
                 cut: Some(proto::Cut { database_id, position: through.position, time_micros: through.time_micros }),
+                inherited_through: None,
             }),
             HistoryError::Discontinuous => Reason::IncompleteHistory(Empty {}),
             HistoryError::Read(error) => refusal(&error),
@@ -109,6 +110,7 @@ pub(super) fn chain_refusal(database_id: &bytes::Bytes, from_marker: Option<u64>
         }
         HistoryError::Unsealable => Reason::CutUnsealable(proto::refusal::CutUnsealable {
             cut: from_marker.map(|position| proto::Cut { database_id: database_id.clone(), position, time_micros: None }),
+            inherited_through: None,
         }),
         HistoryError::Discontinuous => Reason::IncompleteHistory(Empty {}),
         HistoryError::Read(error) => refusal(&error),

@@ -775,6 +775,10 @@ impl ReadCall {
             } else {
                 let evidence = match read_evidence {
                     AdapterReadEvidence::None => None,
+                    AdapterReadEvidence::Exact | AdapterReadEvidence::Audit if read.birth.is_some() => {
+                        read.birth.as_deref().map(crate::protocol::pages::birth_cut_evidence).transpose()
+                            .map_err(|error| read_cut_refusal(database, Some(cut.position), &error))?
+                    }
                     AdapterReadEvidence::Exact | AdapterReadEvidence::Audit => {
                         let exact = if cut.position == 0 { None } else { Some(sealed_exactly(read.exact_seal.clone(), &cut)?) };
                         let frame = read.frame.as_ref().map(crate::protocol::seal_evidence::frame_evidence).transpose()
@@ -1791,8 +1795,8 @@ async fn signed_cut(attachment: &HostedDatabase, covers: u64, cancellation: &Can
     Some(crate::protocol::seal_evidence::signed_cut(&tip))
 }
 
-fn unsealable_cut(cut: proto::Cut) -> Reason {
-    Reason::CutUnsealable(proto::refusal::CutUnsealable { cut: Some(cut) })
+fn unsealable_cut(cut: proto::Cut, inherited_through: Option<u64>) -> Reason {
+    Reason::CutUnsealable(proto::refusal::CutUnsealable { cut: Some(cut), inherited_through })
 }
 
 fn coverage_revision(
@@ -1873,7 +1877,10 @@ fn read_cut_refusal(database: DatabaseId, at: Option<u64>, error: &Anomaly) -> R
         (Kind::NotFound(NotFoundKind::CutRetired), _) => refused().or(at)
             .map_or_else(|| refusal_of(error), |position| Reason::CutRetired(proto::refusal::CutRetired { cut: Some(cut(position)) })),
         (Kind::NotFound(NotFoundKind::CutUnsealable), _) => at.or_else(refused)
-            .map_or_else(|| refusal_of(error), |position| unsealable_cut(cut(position))),
+            .map_or_else(|| refusal_of(error), |position| {
+                let inherited = error.context.get(rtdb_writer::cut_evidence::INHERITED_THROUGH).and_then(|value| value.as_u64());
+                unsealable_cut(cut(position), inherited)
+            }),
         _ => refusal_of(error),
     }
 }

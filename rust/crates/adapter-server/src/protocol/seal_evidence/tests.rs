@@ -1048,3 +1048,172 @@ fn a_batch_counts_as_committed_under_the_votes_of_a_quorum_that_held_it() {
     assert_eq!(HeldVotes::for_end(&round(fenced), &[], Lsn(2), 2), None, "a fenced segment gives no set");
     assert_eq!(CommitProof::decode::<&[u8]>(&[], &[], &[], &[2]), Err(Invalid::Malformed));
 }
+
+#[cfg(test)]
+mod birth_cut {
+    use rtdb_adapter_api::evidence::{certificate::{ClientState, verify_birth_cut, verify_read_page}, reply::ReplyVerifier};
+    use rtdb_history::certificate::{ReadKind, Selection};
+    use rtdb_history::frame_header::{FrameCoordinates, FrameHeader, FrameOpening};
+    use rtdb_history::lineage::{Audience, BirthStatement, BirthTerms, ForkOrigin, ForkPoint, LossStart};
+    use rtdb_value::{coord::{Cut, TimedCut}, timestamp::Timestamp};
+    use super::*;
+
+    const SOURCE: [u8; 16] = [8; 16];
+    const ROOT: [u8; 32] = [9; 32];
+    const VERSION: u64 = 40;
+    const TIME: i64 = 77;
+
+    fn child() -> DatabaseId { DatabaseId(DbId(7).0.to_be_bytes()) }
+
+    fn terms() -> BirthTerms { BirthStatement::new([0x5a; 32]).unwrap().over(Audience::Closed) }
+
+    fn point(source: [u8; 16]) -> ForkPoint {
+        ForkPoint { cut: TimedCut { basis: Cut::new(source, VERSION), system_time: Timestamp(TIME) }, filter: None }
+    }
+
+    fn successor(source: [u8; 16]) -> ForkedBirth {
+        ForkedBirth::new(child(), ForkOrigin::SucceedsLoss { lost: DatabaseId(source), start: LossStart::At(point(source)) }, terms()).unwrap()
+    }
+
+    fn branch() -> ForkedBirth { ForkedBirth::new(child(), ForkOrigin::Branch { from: point(SOURCE) }, terms()).unwrap() }
+
+    fn import() -> ForkedBirth { ForkedBirth::imported(child(), DatabaseId(SOURCE), point(SOURCE), ROOT, terms()).unwrap() }
+
+    /// The segment a fork at log position [`VERSION`] begins on: its genesis names the child's own birth root.
+    fn forked_segment(signer: &Signer) -> SegmentGenesis {
+        genesis(signer, VERSION + 1, Predecessor::Root { digest: ROOT, through: Lsn(VERSION), chain: [2; 32], basis: RootBasis::Empty })
+    }
+
+    /// `birth` as the frame `after` positions into its segment, alone in its batch.
+    fn evidence(signer: &Signer, genesis: &SegmentGenesis, birth: ForkedBirth, offset: i64, after: u64) -> proto::ReadCutEvidence {
+        let opening = FrameOpening {
+            header: FrameHeader::Genesis {
+                segment: genesis.id(), coordinates: FrameCoordinates::aligned(offset), digest: [3; 32], birth: Birth::Forked(birth),
+            },
+            record_leaf: [5; 32],
+        };
+        let at = Lsn(genesis.base.0 + after);
+        let root = logkeeper_contract::plain_root(at, [opening.commitment().unwrap()].into_iter()).unwrap();
+        let chain = chain_base(genesis.id());
+        let batch = BatchSeal::sign_batch(signer, genesis.id(), at, Lsn(at.0 - 1), chain, chain, root, at);
+        proto::ReadCutEvidence {
+            anchor: Some(proto::read_cut_evidence::Anchor::Birth(proto::read_cut_evidence::Birth {
+                frame_digest: Bytes::copy_from_slice(&opening.header.digest()),
+            })),
+            sealed: Some(seal_evidence(genesis, Some(&batch), proto::SealKind::Exact)),
+            certificate: None,
+            frame: Some(proto::FrameEvidence {
+                header: opening.header.encode().unwrap().into(), record_leaf: Bytes::from_static(&[5; 32]),
+                batch_index: 0, siblings: Vec::new(),
+            }),
+        }
+    }
+
+    fn cut(position: u64) -> proto::Cut {
+        proto::Cut { database_id: Bytes::copy_from_slice(&child().0), position, time_micros: Some(TIME) }
+    }
+
+    fn page(evidence: proto::ReadCutEvidence, cut: proto::Cut) -> proto::ReadPage {
+        proto::ReadPage { cut: Some(cut), evidence: Some(evidence), ..Default::default() }
+    }
+
+    #[test]
+    fn the_birth_record_opens_exactly_its_cut_and_returns_the_origin_and_the_root() {
+        let signer = Signer::generate().unwrap();
+        let (forked, first) = (forked_segment(&signer), genesis(&signer, 1, Predecessor::Empty));
+        let trust = TestIdentities::new();
+        for (segment, birth, offset) in [(&forked, successor(SOURCE), 0), (&forked, branch(), 0), (&first, import(), VERSION as i64)] {
+            let evidence = evidence(&signer, segment, birth, offset, 0);
+            let opened = verify_birth_cut(&evidence, &cut(VERSION), child().0).unwrap();
+            assert_eq!((opened.birth, opened.root), (birth, Some(ROOT)));
+            assert_eq!(ReplyVerifier::new("cell", child().0, &trust).birth_cut(&page(evidence.clone(), cut(VERSION))).unwrap(), opened);
+            assert!(ReplyVerifier::new("other", child().0, &trust).birth_cut(&page(evidence.clone(), cut(VERSION))).is_err());
+            assert!(crate::protocol::fields::read_provenance(&cut(VERSION), Some(&evidence), true).is_ok());
+            for at in [VERSION - 1, VERSION + 1, 1, 0] {
+                assert!(verify_birth_cut(&evidence, &cut(at), child().0).is_err(), "the record says nothing of version {at}");
+                assert!(crate::protocol::fields::read_provenance(&cut(at), Some(&evidence), true).is_err());
+            }
+            let untimed = proto::Cut { time_micros: Some(TIME + 1), ..cut(VERSION) };
+            assert!(verify_birth_cut(&evidence, &untimed, child().0).is_err(), "another time than the signed one");
+        }
+    }
+
+    #[test]
+    fn a_birth_never_passes_for_a_record_of_its_cut() {
+        let signer = Signer::generate().unwrap();
+        let evidence = evidence(&signer, &forked_segment(&signer), successor(SOURCE), 0, 0);
+        let selection = Selection { tables: Vec::new(), windows: Vec::new() };
+        let ordinary = |evidence: proto::ReadCutEvidence| verify_read_page(
+            &page(evidence, cut(VERSION)), child().0, &selection, &ReadKind::Exact, &mut ClientState::default(),
+        );
+        assert!(ordinary(evidence.clone()).is_err(), "a caller that asks for a record gets no birth");
+        let proto::read_cut_evidence::Anchor::Birth(birth) = evidence.anchor.clone().unwrap() else { unreachable!() };
+        let relabelled = proto::ReadCutEvidence {
+            anchor: Some(proto::read_cut_evidence::Anchor::Record(proto::read_cut_evidence::Record { frame_digest: birth.frame_digest })),
+            ..evidence
+        };
+        assert!(ordinary(relabelled.clone()).is_err(), "nor under the name of a record");
+        assert!(verify_birth_cut(&relabelled, &cut(VERSION), child().0).is_err());
+        assert!(crate::protocol::fields::read_provenance(&cut(VERSION), Some(&relabelled), true).is_err());
+    }
+
+    #[test]
+    fn a_birth_of_another_source_database_origin_or_place_is_told_apart() {
+        let signer = Signer::generate().unwrap();
+        let segment = forked_segment(&signer);
+        let opened = |birth| verify_birth_cut(&evidence(&signer, &segment, birth, 0, 0), &cut(VERSION), child().0).unwrap();
+        assert_eq!(opened(successor(SOURCE)).succeeds_loss().unwrap(), DatabaseId(SOURCE));
+        assert_eq!(opened(successor([6; 16])).succeeds_loss().unwrap(), DatabaseId([6; 16]), "the caller compares the source it lost");
+        assert!(opened(branch()).succeeds_loss().is_err(), "a branch does not stand in for a loss successor");
+
+        let honest = evidence(&signer, &segment, successor(SOURCE), 0, 0);
+        let other = proto::Cut { database_id: Bytes::from_static(&SOURCE), ..cut(VERSION) };
+        assert!(verify_birth_cut(&honest, &other, SOURCE).is_err(), "the source's own cut is not this record's");
+        assert!(verify_birth_cut(&honest, &cut(VERSION), SOURCE).is_err());
+        assert!(verify_birth_cut(&honest, &other, child().0).is_err());
+
+        let late = evidence(&signer, &segment, successor(SOURCE), 0, 1);
+        assert!(verify_birth_cut(&late, &cut(VERSION), child().0).is_err(), "a birth is the first frame of its segment");
+        let forger = Signer::generate().unwrap();
+        assert!(verify_birth_cut(&evidence(&forger, &segment, successor(SOURCE), 0, 0), &cut(VERSION), child().0).is_err());
+        let first = genesis(&signer, 1, Predecessor::Empty);
+        assert!(verify_birth_cut(&evidence(&signer, &first, import(), 0, 0), &cut(VERSION), child().0).is_err(),
+            "an import numbers its versions from its cut");
+    }
+
+    /// Only the record leaf commits to the root when the genesis names none. The answer says so and claims no root.
+    #[test]
+    fn a_birth_on_a_segment_that_names_no_root_claims_none() {
+        let signer = Signer::generate().unwrap();
+        let segment = genesis(&signer, 1, Predecessor::Empty);
+        let opened = verify_birth_cut(&evidence(&signer, &segment, successor(SOURCE), 0, 0), &cut(VERSION), child().0).unwrap();
+        assert_eq!(opened.root, None);
+    }
+
+    /// An import counts its versions on from its cut, so version 42 is its log position 2.
+    #[test]
+    fn an_import_proves_its_own_later_positions_by_version() {
+        let signer = Signer::generate().unwrap();
+        let segment = genesis(&signer, 1, Predecessor::Empty);
+        let (sealed, frame) = sealed_frame(&signer, &segment, 0, 3, 2, VERSION as i64);
+        let digest = rtdb_history::frame_header::FrameHeader::decode(&frame.header).unwrap().digest();
+        let evidence = proto::ReadCutEvidence {
+            sealed: Some(sealed), frame: Some(frame), ..crate::protocol::pages::cut_evidence(Some(digest), None)
+        };
+        let provenance = |position| crate::protocol::fields::read_provenance(&cut(position), Some(&evidence), true);
+        assert!(provenance(VERSION + 2).is_ok());
+        for wrong in [2, VERSION + 1, VERSION + 3] {
+            assert!(provenance(wrong).is_err(), "the frame is not of version {wrong}");
+        }
+        let feed = proto::ChangesOpen {
+            database_id: Bytes::copy_from_slice(&child().0), after: VERSION + 1, require_seal_evidence: true, ..Default::default()
+        };
+        let feed = crate::protocol::decode::data::DecodedChangesOpen::try_from(&feed).unwrap();
+        let interests = crate::protocol::interests::InterestIndex::<()>::default();
+        let changes = |through| proto::RowChangePage {
+            after: VERSION + 1, through: Some(cut(through)), sealed: evidence.sealed.clone(), frame: evidence.frame.clone(), ..Default::default()
+        };
+        crate::verbs::data::change_page(&changes(VERSION + 2), &feed, VERSION + 1, None, &interests).unwrap();
+        assert!(crate::verbs::data::change_page(&changes(VERSION + 3), &feed, VERSION + 1, None, &interests).is_err());
+    }
+}

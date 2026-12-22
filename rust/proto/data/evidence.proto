@@ -48,7 +48,9 @@ message EdepStamp {
 //     even after its segment is dropped.
 //   - A read below the published history floor returns CutRetired.
 //   - A cut without a committed frame returns CutUnsealable when Exact
-//     evidence is requested.
+//     evidence is requested. The cut a database was born at is the exception: a
+//     plain read of it carries the signed birth record. A strict scan, an audit
+//     read and a global generation read there return CutUnsealable.
 //   - SealUnavailable is retryable for a committed frame whose seal is pending.
 //   - No seal holds a segment: a segment is dropped on its own schedule,
 //     whatever a client still holds.
@@ -202,12 +204,30 @@ message ReadCutEvidence {
     // SHA-256 of the exact committed RTDB frame at the read position.
     bytes frame_digest = 1;
   }
+  // The signed record of the birth of a database that began with another's
+  // history. It answers only the cut this database was born at, which is a cut
+  // of the other database's log: no frame of this log is there.
+  //
+  // `sealed` and `frame` open the first frame of this database's own log, which
+  // comes after the cut. Its header names this database, the database the cut
+  // was inherited from, the version and time of the cut, and whether this
+  // database succeeds that one's declared loss or branches from it. The rows at
+  // the cut are those of the root object this database was born on. A fork or a
+  // loss successor states that object's digest in the segment genesis, and a
+  // regional import in the header. If an empty segment came first, only the
+  // frame's record leaf commits to that root.
+  message Birth {
+    // SHA-256 of the birth record's header.
+    bytes frame_digest = 1;
+  }
   oneof anchor {
     Record record = 1;
     Empty genesis = 2;
+    Birth birth = 7;
   }
   // The Exact seal of the batch that holds the cut, with its segment's genesis.
-  // Position zero uses the genesis anchor without a batch seal.
+  // Position zero uses the genesis anchor without a batch seal. A birth anchor
+  // carries the seal of the birth record's own batch.
   SealEvidence sealed = 3;
   // R79 evidence for a cut spanning owners: the authenticated home judge, placement trail and covering owner proofs.
   // A single-log strict scan uses the Exact Home frame in this certificate.

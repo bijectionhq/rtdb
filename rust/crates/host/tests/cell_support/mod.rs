@@ -1251,6 +1251,17 @@ impl Node {
         Ok(read.cut.basis.position())
     }
 
+    /// A read of exactly `at` with `evidence` and no query, as an adapter asks for a cut.
+    pub async fn adapter_read_at(
+        &self, db: Db, writer_epoch: u64, at: u64, evidence: AdapterReadEvidence,
+    ) -> Result<rtdb_database::feeds::AdapterRows> {
+        let name = catalog_name(DatabaseId::from(db.0));
+        let adapter = self.server.node().catalog().database(&name)?.serving().placed();
+        adapter.adapter_scope(writer_epoch, Some(self.pool.as_str())).await?;
+        let (read, _) = adapter.adapter_read(Vec::new(), Some(at), evidence, &rtdb_value::labels::ReaderScope::Unrestricted, &self.cancellation, false).await?;
+        Ok(read)
+    }
+
     /// Fences the source writer and invokes the receiving half of the pinned handoff.
     pub async fn handoff(&self, db: Db, to: &Node) -> Result<Verdict> {
         let budget = &rtdb_cell_membership::dispatch::DispatchBudget::within(&rtdb_effects::system::monotonic(), Duration::from_secs(30));

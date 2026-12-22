@@ -229,6 +229,14 @@ impl SealedFrame {
         Ok(birth)
     }
 
+    /// The digest of the root object the frame's segment begins on, when its genesis names one.
+    pub fn genesis_root(&self) -> Option<[u8; 32]> {
+        match &self.genesis.predecessor {
+            logkeeper_contract::Predecessor::Root { digest, .. } => Some(*digest),
+            _ => None,
+        }
+    }
+
     fn position(&self) -> Result<Lsn, Invalid> {
         self.opening.batch_position(&self.genesis, &self.seal, self.path.index).ok_or(Invalid::Seal)
     }

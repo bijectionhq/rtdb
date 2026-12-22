@@ -636,6 +636,31 @@
       "require": {
         "the reader preserves the declared writer and segment before deriving the recorded cut": "(?s)fn open_reader\\(.*?Head::Hot \\{ segment: id, writer, genesis \\} => \\{\\s+if writer != genesis\\.writer \\{ return Err\\(rtdb_log::no_writer\\(\\)\\); \\}\\s+let segment = logkeeper_contract::SegmentRef \\{ id, genesis \\};\\s+let \\(root, tail\\) = match read_head \\{\\s+ReadHead::Recorded => walk_recorded\\(&log, store, &segment\\)\\.await\\?,\\s+ReadHead::Latest => walk_for_read\\(&log, store, &segment\\)\\.await\\?,\\s+\\};\\s+let recorded = segment\\.genesis\\.predecessor_end\\(\\);"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/cut_evidence.rs"
+      ],
+      "require": {
+        "a birth record opens only the cut it states, for the database it names": "if cut\\.version\\(\\) == inherited \\{ return Ok\\(birth\\); \\}[\\s\\S]*?Err\\(if cut\\.version\\(\\) < inherited"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-api/src/evidence/certificate.rs"
+      ],
+      "require": {
+        "a birth opened for a read is the first frame of its log and names this database, this cut and its time": "let birth = frame\\.birth\\(facts\\)\\?\\.forked\\(\\)\\.ok_or_else\\(invalid\\)\\?;\\s+if birth\\.child\\(\\)\\.0 != database \\{[^}]*\\}\\s+let point = birth\\.point\\(\\)\\.ok_or_else\\(invalid\\)\\?\\.cut;\\s+if cut\\.position == 0 \\|\\| cut\\.position != point\\.basis\\.position\\(\\) \\|\\| cut\\.time_micros != Some\\(point\\.system_time\\.0\\) \\{",
+        "an ordinary read check refuses the evidence of a birth": "judge\\(&evidence, database, cut\\.position, selection, kind, &mut state\\.history\\)\\.map\\(Some\\)\\s+\\}\\s+_ => Err\\(invalid\\(\\)\\),\\s+\\}\\s+\\}\\s+/// The signed birth"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/fields.rs"
+      ],
+      "require": {
+        "a stated version is compared with the version its frame states, never with a log position": "seal_evidence::exact_version_frame\\(&cut\\.database_id, rtdb_value::coord::Version\\(cut\\.position\\), evidence, frame, facts\\)"
+      }
     }
   ]
 }

@@ -3,7 +3,7 @@ use logkeeper_contract::{BatchSeal, HeldVotes, Lsn, Refusal, SegmentGenesis, Seg
 use rtdb_reclaim_ledger::{collection::{TrimEvidence, TrimRefusal}, seal_archive::{Archive, KeptRecords, SegmentRange}};
 use rtdb_log::seal_pack::{self, malformed as invalid_evidence};
 use rtdb_log::{DatabaseLog, TrimBasis, log_error, segment_log::{commitment::StoredFrame, next}};
-use rtdb_log::{sealed_frame::SealedFrame, writer_seal::WriterSeal};
+use rtdb_log::{sealed_frame::{SealedBirth, SealedFrame}, writer_seal::WriterSeal};
 use rtdb_tx::log_entry::RecordLog;
 use rtdb_fold_persisted::history::evidence::{archived_frame, segment_frame};
 use rtdb_value::error::{Anomaly, Result};
@@ -36,7 +36,55 @@ pub(super) enum HomeFrameLookup<'a> {
     Acknowledged,
 }
 
+/// What opens the cut of an evidenced read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CutOpening {
+    /// The frame this database committed at the cut.
+    Frame(Box<SealedFrame>),
+    /// The signed record of this database's birth, and the cut is the one it was born at.
+    Birth(Box<SealedBirth>),
+}
+
+/// The position of this database's birth record when `version` lies below it, on history the database began with.
+fn born_above(state: &rtdb_tx::replay::Committed, version: Version) -> Result<Option<Lsn>> {
+    let first = next(Lsn(state.transactions.head().meta.birth_edge().map_or(0, |edge| edge.through.0)))?;
+    Ok((version < state.stream.version(first)?).then_some(first))
+}
+
+/// `birth` for a read of exactly the cut it states. Every other version below the record is refused: this database holds
+/// nothing signed about it, and the one it inherited it from may.
+fn opens_birth_cut(birth: SealedBirth, cut: Cut, facts: &dyn rtdb_history::frame_facts::FrameFacts) -> Result<SealedBirth> {
+    let born = birth.forked(facts)?.filter(|fork| fork.child() == cut.database).ok_or_else(invalid_evidence)?;
+    let inherited = born.point().map_or(Version(0), |point| point.cut.basis.version());
+    if cut.version() == inherited { return Ok(birth); }
+    let refused = Anomaly::from_code(crate::errors::CUT_UNSEALABLE, "The cut has no committed frame in this database's log")
+        .with_context("position", cut.position().into());
+    Err(if cut.version() < inherited { refused.with_context(INHERITED_THROUGH, inherited.0.into()) } else { refused })
+}
+
+/// The context of a refused cut that this database inherited: the version it was born at.
+pub const INHERITED_THROUGH: &str = "inherited_through";
+
 impl WriteView<'_> {
+    /// Opens an already-applied cut for a read: its own frame, or this database's signed birth record at the cut it was born
+    /// at. `None` when the seal is still pending.
+    pub async fn read_cut_opening(&self, position: u64) -> Result<Option<CutOpening>> {
+        let cut = Cut::new(self.database.options.database.into_bytes(), position);
+        let Some(at) = born_above(self.database.require_prefix()?, cut.version())? else {
+            return Ok(self.adapter_acknowledged_cut_evidence(position).await?.map(|frame| CutOpening::Frame(Box::new(frame))));
+        };
+        let options = &self.database.options;
+        let kept = kept_birth(&self.database.store, &options.domain, &self.database.db_log).await?;
+        let birth = match kept {
+            Some(birth) => birth,
+            None => match self.cut_evidence(at, HomeFrameLookup::Acknowledged).await? {
+                Some(frame) => SealedBirth::from_frame(frame)?,
+                None => return Ok(None),
+            },
+        };
+        opens_birth_cut(birth, cut, self.database.db_log.facts()).map(|birth| Some(CutOpening::Birth(Box::new(birth))))
+    }
+
     /// Reads a retained frame with its inclusion proof under its batch's original seal.
     /// `None` means the frame committed and its seal is pending.
     pub async fn adapter_cut_evidence(&self, position: u64) -> Result<Option<SealedFrame>> {
@@ -571,6 +619,20 @@ impl WriteView<'_> {
 
 }
 
+/// The copy of the birth record that outlives its segment: the scoped head's, or the archive's for an unscoped log.
+async fn kept_birth(
+    store: &UnitStore, domain: &str, log: &rtdb_log::segment_log::SegmentLog,
+) -> Result<Option<SealedBirth>> {
+    if let Some(seat) = log.seat()
+        && let Some(registers) = &seat.log.scoped_heads
+        && let Some(birth) = registers.birth(&seat.log.db).await.map_err(log_error)?
+    {
+        return Ok(Some(birth));
+    }
+    let archive = Archive::new(store, domain, log.database, log.replication());
+    rtdb_fold_persisted::history::evidence::archived_birth(&archive, |_| true).await
+}
+
 pub(super) fn records_kept(refusal: TrimRefusal) -> Anomaly {
     Anomaly::from_code(crate::errors::PARK_TAIL_RETAINED, match refusal {
         TrimRefusal::Unregistered => "The root register does not select the checkpoint that replaces these records",
@@ -587,6 +649,27 @@ pub struct ArchiveSource {
 }
 
 impl ArchiveSource {
+    /// Opens a cut already applied by `follower`, mirroring [`WriteView::read_cut_opening`].
+    pub async fn follower_read_cut_opening(
+        &self, follower: &rtdb_tx::follower::Follower, position: u64,
+    ) -> Result<Option<CutOpening>> {
+        let state = follower.committed().ok_or_else(||
+            Anomaly::from_code(crate::errors::CUT_NOT_APPLIED, "The requested cut is not applied here"))?;
+        let log = follower.db_log();
+        let cut = Cut::new(log.database.into_bytes(), position);
+        let Some(at) = born_above(state, cut.version())? else {
+            return Ok(self.follower_cut_evidence(follower, position, true).await?.map(|frame| CutOpening::Frame(Box::new(frame))));
+        };
+        let birth = match kept_birth(&self.store, &self.domain, log).await? {
+            Some(birth) => birth,
+            None => match self.follower_cut_evidence(follower, state.stream.version(at)?.0, true).await? {
+                Some(frame) => SealedBirth::from_frame(frame)?,
+                None => return Ok(None),
+            },
+        };
+        opens_birth_cut(birth, cut, log.facts()).map(|birth| Some(CutOpening::Birth(Box::new(birth))))
+    }
+
     /// Reads the original Home frame for a cut already applied by `follower`,
     /// mirroring [`WriteView::adapter_cut_evidence`] and [`WriteView::adapter_acknowledged_cut_evidence`].
     pub async fn follower_cut_evidence(

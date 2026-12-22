@@ -302,7 +302,7 @@ fn wire_pin(pin: RegistryPin) -> proto::SealedChangesRegistryPin {
 async fn exact_at(sealed: &SealedDatabase, cut: &proto::Cut) -> Reply<proto::SealEvidence> {
     let exact = sealed.exact_seal(cut.position).await.map_err(|error| {
         if error.is(&rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::CutUnsealable)) {
-            Reason::CutUnsealable(proto::refusal::CutUnsealable { cut: Some(cut.clone()) })
+            Reason::CutUnsealable(proto::refusal::CutUnsealable { cut: Some(cut.clone()), inherited_through: None })
         } else {
             refusal(&error)
         }
@@ -370,6 +370,7 @@ pub(super) fn archive_refusal(error: rtdb_value::error::Anomaly) -> Reason {
 fn unsealable(database: DatabaseId, position: u64) -> Reason {
     Reason::CutUnsealable(proto::refusal::CutUnsealable {
         cut: Some(proto::Cut { database_id: Bytes::copy_from_slice(&database.0), position, time_micros: None }),
+        inherited_through: None,
     })
 }
 
