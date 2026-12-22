@@ -214,8 +214,8 @@ pub enum BirthPlan {
         parent: Rebuildable, cut_position: u64, filter: Option<ForkFilter>, window: Option<Duration>, custody_edep: Option<u64>,
         kept_by: Option<AdmittedRestore>,
     },
-    /// The successor of a database declared lost, inheriting its newest durable root.
-    LossSuccessor { lost: Rebuildable, window: Duration, custody_edep: Option<u64> },
+    /// The successor of a database declared lost under `evidence`, inheriting its newest durable root.
+    LossSuccessor { lost: Rebuildable, evidence: LossEvidence, window: Duration, custody_edep: Option<u64> },
 }
 
 impl BirthPlan {

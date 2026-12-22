@@ -1002,10 +1002,10 @@ impl ControlPlane {
                     Err(error) => Err(error),
                 }
             }
-            Request::DeclareLoss { name, keepers, terminated, statement, confirmed, retry_key, custody_edep } => {
+            Request::DeclareLoss { name, keepers, replaced, terminated, statement, confirmed, retry_key, custody_edep } => {
                 let declaration = LossDeclaration {
                     name: DatabaseName::parse(&name)?,
-                    evidence: LossEvidence::from_operator(keepers, terminated, statement, confirmed)?,
+                    evidence: LossEvidence::from_operator(keepers, replaced, terminated, statement, confirmed)?,
                     custody_edep,
                 };
                 self.require_operator(operator).await?;

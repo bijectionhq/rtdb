@@ -516,6 +516,7 @@ async fn a_declared_loss_names_a_successor_at_the_newest_durable_root_and_report
 
     let evidence = LossEvidence {
         keepers: lost.iter().map(|keeper| keeper.0).collect(),
+        replaced: Vec::new(),
         terminated: vec!["i-keeper-a".into(), "i-keeper-b".into()],
         statement: "both instances terminated by the operator".into(),
         confirmed: true,
@@ -574,6 +575,7 @@ async fn a_declared_loss_answers_the_prefix_its_successor_shares() {
     }
     let evidence = LossEvidence {
         keepers: lost.iter().map(|keeper| keeper.0).collect(),
+        replaced: Vec::new(),
         terminated: vec!["i-keeper-a".into(), "i-keeper-b".into()],
         statement: "both instances terminated by the operator".into(),
         confirmed: true,
@@ -698,6 +700,7 @@ async fn a_loss_then_park_and_wake_cycles_raise_one_incident_on_every_seed() {
         }
         let evidence = LossEvidence {
             keepers: stopped.iter().map(|keeper| keeper.0).collect(),
+            replaced: Vec::new(),
             terminated: vec!["i-keeper-a".into(), "i-keeper-b".into()],
             statement: "both instances terminated by the operator".into(),
             confirmed: true,
@@ -756,6 +759,7 @@ async fn an_uncheckpointed_fork_loss_keeps_the_selected_parent_prefix_on_wake() 
     }
     let evidence = LossEvidence {
         keepers: keepers.iter().map(|keeper| keeper.0).collect(),
+        replaced: Vec::new(),
         terminated: vec!["i-keeper-a".into(), "i-keeper-b".into()],
         statement: "both instances terminated by the operator".into(),
         confirmed: true,
@@ -800,6 +804,7 @@ async fn a_filtered_loss_signs_the_selected_time_before_the_parent_checkpoint() 
     }
     let evidence = LossEvidence {
         keepers: keepers.iter().map(|keeper| keeper.0).collect(),
+        replaced: Vec::new(),
         terminated: vec!["i-keeper-a".into(), "i-keeper-b".into()],
         statement: "both instances terminated by the operator".into(),
         confirmed: true,
@@ -844,6 +849,7 @@ async fn a_loss_successor_opens_at_the_surviving_cut_with_evidence() {
     }
     let evidence = LossEvidence {
         keepers: keepers.iter().map(|keeper| keeper.0).collect(),
+        replaced: Vec::new(),
         terminated: vec!["i-keeper-a".into(), "i-keeper-b".into()],
         statement: "both instances terminated by the operator".into(),
         confirmed: true,
@@ -915,6 +921,7 @@ async fn rewind_loss_floor(move_pools: bool) {
     }
     let evidence = LossEvidence {
         keepers: keepers.iter().map(|keeper| keeper.0).collect(),
+        replaced: Vec::new(),
         terminated: vec!["i-keeper-a".into(), "i-keeper-b".into()],
         statement: "both instances terminated by the operator".into(),
         confirmed: true,
@@ -987,6 +994,7 @@ async fn a_declared_loss_arms_no_disposal_and_its_objects_go_once_the_successor_
     }
     let evidence = LossEvidence {
         keepers: lost.iter().map(|keeper| keeper.0).collect(),
+        replaced: Vec::new(),
         terminated: vec!["i-keeper-a".into(), "i-keeper-b".into()],
         statement: "both instances terminated by the operator".into(),
         confirmed: true,
@@ -1148,6 +1156,7 @@ async fn after_search_a_fork_and_an_erase_a_refused_loss_reclaims_its_successors
     node.seats().held(parent).expect("the healthy parent is held").maintenance().retained_root(None).await.unwrap();
     let evidence = LossEvidence {
         keepers: segment_members(node.log(), parent).await.unwrap().into_iter().take(2).map(|keeper| keeper.0).collect(),
+        replaced: Vec::new(),
         terminated: vec!["i-zebrainstance-a".into(), "i-zebrainstance-b".into()],
         statement: "zebrastatement: both instances terminated by the operator".into(),
         confirmed: true,

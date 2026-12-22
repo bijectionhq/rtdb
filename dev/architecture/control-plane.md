@@ -192,6 +192,9 @@ Before any act the record fixes one successor id and the version of the lost hea
 A declared loss ends the lost log for good. Once its successor is rooted or has ended and nothing else needs the lost database, collection destroys the segment keys of that log (`retire_lost_log`).
 No legal hold is asked, neither by the declaration nor by collection, although commits after the surviving point exist nowhere else.
 A copy of the bucket or of a keeper's disk made before is ciphertext and cannot be read after that, so commits that a hold can cover must be saved as readable data before the declaration. No RTDB command does that.
+The segment before the lost one can be lost too, before any checkpoint covers its end. The declaration then also names every member of that segment in `replaced`. RTDB first tries to recover the boundary, so one member that answers with the records refutes the statement.
+Otherwise the successor starts at the newest checkpoint and the End stands, without a root, at the end that the lost segment's genesis records for the segment before it. The commits between the two were acknowledged and are lost. The control record of the End names where the successor starts (`Survivor`), because the End does not show it.
+Without `replaced` such a loss is refused, and nothing ends the head.
 A keeper that restarts can be silent for `hint_ttl_secs` plus the time of its start, which can be longer than the two waits of a declared loss. So the operator waits longer than that before naming a silent keeper: its answer refutes a wrong statement only if it comes within the waits.
 A finished loss answers the same outcome from the record or from the End. Any other repeated call waits the whole quiet window again.
 If the lost head is at another version, the key declares nothing any more, and a loss that still stands needs a new key.

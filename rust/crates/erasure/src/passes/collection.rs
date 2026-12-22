@@ -1567,6 +1567,7 @@ impl Reclamation<'_> {
         log.check_head(&head.value).map_err(rtdb_log::log_error)?;
         let pending_keys = CollectionRecords::new(self.storage.store().as_ref()).reconcile_segment_drops(log).await?;
         if let Ok(lost) = rtdb_log::lost_end::LostEnd::checked(log.database(), &head.value) {
+            let lost = log.surviving(head, lost).await?;
             let records = CollectionRecords::new(self.storage.store().as_ref());
             // A released loss owns its pending drops and sends them again below.
             if pending_keys != 0 && records.released_loss(lost).await?.is_none() {
@@ -3244,7 +3245,7 @@ impl Reclamation<'_> {
             let settled = match log {
                 Some(log) => match log.head().await {
                     Ok(head) => {
-                        let lost = rtdb_log::lost_end::LostEnd::checked(db_id, &head.value)?;
+                        let lost = log.surviving(&head, rtdb_log::lost_end::LostEnd::checked(db_id, &head.value)?).await?;
                         if !self.retire_lost_log(log, lost).await? {
                             None
                         } else {

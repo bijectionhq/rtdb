@@ -40,7 +40,7 @@ fn db_id(db: Db) -> DbId { DbId(db.0.as_u128()) }
 fn pool_b() -> PoolId { logkeeper_testkit::test_pool("b") }
 
 fn evidence() -> LossEvidence {
-    LossEvidence { keepers: vec![1, 2], terminated: vec!["i-1".into()], statement: "terminated".into(), confirmed: true }
+    LossEvidence { keepers: vec![1, 2], replaced: Vec::new(), terminated: vec!["i-1".into()], statement: "terminated".into(), confirmed: true }
 }
 
 #[test]
@@ -178,7 +178,8 @@ fn a_loss_needs_distinct_named_members_confirmed_terminated() {
 fn a_loss_naming_the_sealed_predecessors_quorum_was_sealed_onward_by_logkeepers_cover() {
     let member = |keeper, zone| logkeeper_contract::Member { keeper: KeeperId(keeper), zone: logkeeper_contract::Zone::new(zone).unwrap(), store: logkeeper_contract::StoreIncarnation::volatile(KeeperId(keeper)) };
     let sealed = |members: Vec<logkeeper_contract::Member>| Predecessor::Segment {
-        id: SegmentId(9), base: Lsn(5), end: Lsn(10), members, chain: [6; 32], seal: None, fence: Default::default(), checkpoint: None,
+        id: SegmentId(9), base: Lsn(5), end: Lsn(10), header: Box::new(logkeeper_testkit::older_header(lost_db(), 5, members.clone())),
+        members, chain: [6; 32], seal: None, fence: Default::default(), checkpoint: None,
     };
     let names = |keepers: &[u128]| LossEvidence { keepers: keepers.to_vec(), ..evidence() };
     let standard = sealed(vec![member(1, "a"), member(2, "b"), member(3, "c")]);
@@ -191,6 +192,12 @@ fn a_loss_naming_the_sealed_predecessors_quorum_was_sealed_onward_by_logkeepers_
     assert!(!sealed_by_quorum(&Predecessor::Empty, &evidence(), Replication::Standard));
 }
 
+fn lost_db() -> logkeeper_contract::DbRef {
+    logkeeper_contract::DbRef {
+        cell: logkeeper_contract::CellId::new("cell").unwrap(), pool: logkeeper_testkit::test_pool("a"), db: DbId(1),
+    }
+}
+
 /// A hot head on segment 8 over `members`, continuing segment 7, which a quorum of `before` sealed.
 fn hot_after(before: &[u128], members: &[u128]) -> Head {
     let member = |keeper: &u128| logkeeper_contract::Member {
@@ -200,10 +207,9 @@ fn hot_after(before: &[u128], members: &[u128]) -> Head {
     let predecessor = Predecessor::Segment {
         id: SegmentId(7), base: Lsn(1), end: Lsn(10), members: before.iter().map(member).collect(), chain: [6; 32],
         seal: None, fence: Default::default(), checkpoint: None,
+        header: Box::new(logkeeper_testkit::older_header(lost_db(), 1, before.iter().map(member).collect())),
     };
-    let db = logkeeper_contract::DbRef {
-        cell: logkeeper_contract::CellId::new("cell").unwrap(), pool: logkeeper_testkit::test_pool("a"), db: DbId(1),
-    };
+    let db = lost_db();
     let genesis = logkeeper_testkit::bind_writer(SegmentGenesis {
         writer_binding: logkeeper_testkit::unbound_writer(),
         format: logkeeper_contract::LOG_FORMAT,
@@ -340,8 +346,28 @@ fn a_window_is_within_the_history_policy_cap() {
 fn a_loss_end_carries_its_evidence_and_continuation() {
     let Next::End(Ending::Lost { successor, evidence: _, durable: None }) = lost(&evidence(), None) else { panic!("a whole loss") };
     assert_eq!(successor, None);
-    let continued = Continued::of(db(1), (pool_b(), db_id(db(2))), &DurablePoint::Empty, &RootBasis::Empty).unwrap();
+    let continued = Continued::of(db(1), (pool_b(), db_id(db(2))), &DurablePoint::Empty, None, &RootBasis::Empty).unwrap();
     let Next::End(Ending::Lost { successor: Some(_), .. }) = lost(&evidence(), Some(continued)) else { panic!("a continued loss") };
+}
+
+/// The segment before the lost one is given up only when the operator names all of its members, since any one of them can
+/// still supply its records. The End then stands at that segment's recorded end, above where the successor starts.
+#[test]
+fn a_loss_gives_up_the_replaced_segment_only_when_all_its_members_are_named() {
+    let Head::Hot { genesis, .. } = hot_after(&[1, 2, 3], &[4, 5, 6]) else { panic!("a hot head") };
+    let naming = |replaced: &[u128]| LossEvidence { replaced: replaced.to_vec(), ..evidence() };
+    assert!(naming(&[3, 1, 2]).gives_up_replaced(&genesis.predecessor));
+    for named in [&[][..], &[1, 2], &[1, 2, 4], &[1, 2, 2]] {
+        assert!(!naming(named).gives_up_replaced(&genesis.predecessor), "{named:?}");
+    }
+    assert!(!naming(&[1, 1]).is_complete());
+    assert!(!naming(&[]).gives_up_replaced(&Predecessor::Empty));
+
+    let end = genesis.replaced_end().unwrap();
+    assert_eq!((end.through, end.has_root()), (Lsn(10), false));
+    let continued = Continued::of(db(1), (pool_b(), db_id(db(2))), &DurablePoint::Empty, Some(end.clone()), &RootBasis::Empty).unwrap();
+    let Next::End(Ending::Lost { durable: Some(durable), .. }) = lost(&naming(&[1, 2, 3]), Some(continued)) else { panic!("a loss at the recorded end") };
+    assert_eq!(durable, end);
 }
 
 #[test]

@@ -1,4 +1,4 @@
-use logkeeper_contract::{DurablePoint, EndCause, Head, RootBasis, SegmentGenesis, SegmentRef};
+use logkeeper_contract::{Digest32, DurablePoint, EMPTY_CHAIN, EndCause, Head, RootBasis, SegmentGenesis, SegmentRef};
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
@@ -30,6 +30,8 @@ impl LostEnd {
             Head::End { end, basis, cause: EndCause::Lost { successor: Some(successor) }, last_masking, .. } => {
                 // The durable point comes only from the checked head's loss evidence; any other basis names none.
                 let durable = match basis {
+                    // The recorded end of a segment that was lost as well. No image reaches it, so nothing survives there.
+                    RootBasis::Lost { .. } if head.unrooted_segment().is_some() => None,
                     RootBasis::Lost { durable, .. } => Some(durable_position(durable)),
                     _ => None,
                 };
@@ -49,8 +51,34 @@ impl LostEnd {
     pub fn last_masking(self) -> u64 { self.last_masking }
 
     /// The position that survived the loss, as its checked `RootBasis::Lost` names it: the newest durable checkpoint,
-    /// a fork child's inherited cap, or zero for a database lost empty. `None` when the head carries no loss evidence.
+    /// a fork child's inherited cap, or zero for a database lost empty. `None` when the head carries no loss evidence,
+    /// and for an End without a root until [`crate::DatabaseLog::surviving`] read where its successor starts.
     pub fn durable(self) -> Option<u64> { self.durable }
+
+    /// This loss with the position its successor starts at, which only the End's control record names.
+    pub(crate) fn surviving_at(self, survivor: Option<Survivor>) -> Self {
+        Self { durable: survivor.map(|survivor| survivor.position), ..self }
+    }
+}
+
+/// Where the successor of a declared loss starts: the end of its birth basis and the history's chain digest there. The
+/// End's control record holds it, since an End without a root names a position above it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Survivor {
+    position: u64,
+    chain: Digest32,
+}
+
+impl Survivor {
+    /// `None` for a basis no loss successor is born on.
+    pub fn of(birth: &RootBasis) -> Option<Self> {
+        match birth {
+            RootBasis::Empty => Some(Self { position: 0, chain: EMPTY_CHAIN }),
+            RootBasis::Fork { parent, cap } => Some(Self { position: cap.0, chain: crate::fork_child(parent, *cap).chain }),
+            RootBasis::Checkpoint(_) | RootBasis::Lost { .. } => None,
+        }
+    }
 }
 
 /// The declared losses that lead from one lost database to the database that continues its history now. Only
@@ -118,9 +146,12 @@ impl LostSegment {
 pub(crate) struct LossRecord {
     predecessor: u64,
     segment: LostSegment,
+    survivor: Survivor,
 }
 
 impl LossRecord {
+    pub(crate) fn survivor(&self) -> Survivor { self.survivor }
+
     pub(crate) fn checked_segment(
         &self, db: &logkeeper_contract::DbRef, version: logkeeper_contract::HeadVersion,
         end: logkeeper_contract::Lsn, basis: &RootBasis, verifier: &dyn logkeeper_contract::IdentityVerifier,
@@ -135,6 +166,9 @@ impl LossRecord {
             || !segment.genesis.verify_writer_binding(verifier)
             || durable.through() != end
             || !durable.covers(segment.genesis.base)
+            || self.survivor.position > end.0
+            || matches!(durable, DurablePoint::Checkpoint(kept)
+                if !kept.has_root() && segment.genesis.replaced_end().as_ref() != Some(kept.as_ref()))
         {
             return Err(Refusal::InvalidBasis);
         }
@@ -175,7 +209,10 @@ mod tests {
     /// P5-10-lost-log-destruction: a control record that names no segment, or an unreadable one, names nothing to destroy.
     #[test]
     fn a_loss_record_yields_only_the_segment_it_carries() {
-        let record: LossRecord = serde_json::from_str(r#"{"predecessor":4,"order":{},"segment":[1,2]}"#).unwrap();
+        let record: LossRecord = serde_json::from_str(&format!(
+            r#"{{"predecessor":4,"order":{{}},"segment":[1,2],"survivor":{}}}"#,
+            serde_json::to_string(&Survivor::of(&RootBasis::Empty).unwrap()).unwrap(),
+        )).unwrap();
         assert_eq!(record.segment, LostSegment(vec![1, 2]));
         assert!(record.segment.open().is_none());
         assert!(serde_json::from_str::<LossRecord>(r#"{"predecessor":4,"order":{}}"#).is_err());
@@ -198,14 +235,17 @@ mod tests {
                 fences: FenceCertificate { replies: vec![] },
             },
         };
-        let record = LossRecord { predecessor: 4, segment: LostSegment::of(&genesis) };
+        let survivor = Survivor::of(&RootBasis::Empty).unwrap();
+        let record = LossRecord { predecessor: 4, segment: LostSegment::of(&genesis), survivor };
         let open = |record: &LossRecord, version, basis: &RootBasis| {
             record.checked_segment(&genesis.db, HeadVersion(version), Lsn(0), basis, &verifier)
         };
         assert_eq!(open(&record, 5, &basis).unwrap().id, segment.id);
         assert!(matches!(open(&record, 6, &basis), Err(Refusal::InvalidBasis)));
         let other = crate::seal_pack::tests::test_genesis(&Signer::from_seed(&[2; 32]), Lsn(1));
-        let swapped = LossRecord { predecessor: 4, segment: LostSegment::of(&other) };
+        let swapped = LossRecord { predecessor: 4, segment: LostSegment::of(&other), survivor };
+        let above = LossRecord { predecessor: 4, segment: LostSegment::of(&genesis), survivor: Survivor { position: 1, ..survivor } };
+        assert!(matches!(open(&above, 5, &basis), Err(Refusal::InvalidBasis)), "no successor starts above the End");
         assert!(matches!(open(&swapped, 5, &basis), Err(Refusal::InvalidBasis)));
         let RootBasis::Lost { certificate, .. } = &mut basis else { unreachable!() };
         certificate.members.swap(0, 1);

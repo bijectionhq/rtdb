@@ -32,7 +32,7 @@ impl Seats {
         let current = self.admit_loss(db, version, successor, &order.evidence).await?;
         let name = db.to_string();
         rtdb_log::head_annex::HeadAnnex::decode(&current.head.annex).ok_or_else(|| log_error(Refusal::Corrupted))?;
-        let durable = self.loss_durable(db, &current).await?
+        let (durable, given_up) = self.loss_durable(db, &current, &order.evidence).await?
             .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::LOSS_DURABLE, format!("{db} has a loss successor but no durable point")))?;
         // The successor was born from its own read of the durable point. An End over another point would leave a
         // successor whose first seat always refuses, so nothing is declared.
@@ -40,11 +40,11 @@ impl Seats {
         let continued = match &born.head.value {
             Head::Cold(image) => {
                 let named = log_address::successor_ref(self.own.scope.pool.clone(), successor.0);
-                Continued::of(db, named, &durable.0, &image.basis)
+                Continued::of(db, named, &durable, given_up, &image.basis).zip(rtdb_log::lost_end::Survivor::of(&image.basis))
             }
             _ => None,
         };
-        let Some(continued) = continued else {
+        let Some((continued, survivor)) = continued else {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::LOSS_DURABLE, format!(
                 "{db}'s durable point is not the one its loss successor {successor} was born from; nothing was declared, \
                  declare the loss again under a new retry key",
@@ -67,6 +67,7 @@ impl Seats {
             },
             order,
             segment,
+            survivor,
         })?;
         // The loss vacates this pool's route while the lost segment, and what the durable point does not cover, stay on
         // this pool's keepers under live keys. The hold comes first, so the pool cannot retire in between. A refused
@@ -100,17 +101,30 @@ impl Seats {
     /// ([`Self::recover_boundary`]) and read again, so the loss discards only the hot segment's records. When the
     /// segment continues a parked root instead, the park and the wake both stopped before they registered it: the
     /// checkpoint the genesis names is the evidence that the head published it, and it is registered from that.
-    async fn loss_durable(&self, db: Db, observed: &HeadObservation) -> Result<Option<(DurablePoint, Bytes)>> {
+    ///
+    /// The sealed segment can be lost too. When its recovery fails and `evidence` names every one of its members as gone
+    /// ([`decide::LossEvidence::gives_up_replaced`]), the point stays below the frontier, and the answer holds the end that
+    /// the hot genesis records for that segment. The End is sealed there, without a root. The recovery runs first each
+    /// time, so a member that answers with the records keeps them, whatever the operator named.
+    async fn loss_durable(
+        &self, db: Db, observed: &HeadObservation, evidence: &decide::LossEvidence,
+    ) -> Result<Option<(DurablePoint, Option<Checkpoint>)>> {
         let hot = match &observed.head.value {
             Head::Hot { genesis, .. } => Some(genesis),
             _ => None,
         };
-        let mut point = self.durable(db).await?;
+        let mut point = self.durable(db).await?.map(|(durable, _)| durable);
         if let Some(genesis) = hot
-            && point.as_ref().is_some_and(|(durable, _)| !durable.covers(genesis.base))
+            && point.as_ref().is_some_and(|durable| !durable.covers(genesis.base))
         {
             match &genesis.predecessor {
-                Predecessor::Segment { .. } => self.recover_boundary(db, observed).await?,
+                Predecessor::Segment { .. } => if let Err(error) = self.recover_boundary(db, observed).await {
+                    let given_up = evidence.gives_up_replaced(&genesis.predecessor).then(|| genesis.replaced_end()).flatten();
+                    let (Some(durable), Some(end)) = (point, given_up) else { return Err(error) };
+                    tracing::warn!(target: "rtdb_multi::cell", %db, surviving = durable.through().0, end = end.through.0, code = %error.code.name,
+                        "A declared loss gives up acknowledged records: every keeper of the segment before the lost one is named as gone");
+                    return Ok(Some((durable, Some(end))));
+                },
                 Predecessor::Checkpoint(parked) => {
                     let buffers = self.databases.opener().buffers();
                     rtdb_fold_persisted::durable_roots::register_woken_root(
@@ -119,12 +133,12 @@ impl Seats {
                 }
                 Predecessor::Empty | Predecessor::Root { .. } => {}
             }
-            point = self.durable(db).await?;
+            point = self.durable(db).await?.map(|(durable, _)| durable);
         }
-        if let Some((durable, _)) = &point {
+        if let Some(durable) = &point {
             decide::loss_cover(&db.to_string(), db, durable, hot.map(|genesis| genesis.base))?;
         }
-        Ok(point)
+        Ok(point.map(|durable| (durable, None)))
     }
 
     /// Writerless recovery (Logkeeper SPEC §4 WB1–WB4): derives and publishes `db`'s boundary checkpoint at the end of
@@ -159,13 +173,14 @@ impl Seats {
     }
 
     /// The declared-loss successor inherits the lost database's newest durable checkpoint or its birth root, which
-    /// reaches every position a quorum sealed, recovered without a writer when none published it
-    /// ([`Self::loss_durable`]). The hot segment above that cut can be unavailable.
+    /// reaches every position a quorum sealed, recovered without a writer when none published it, unless `evidence` gives
+    /// the segment before the lost one up too ([`Self::loss_durable`]). The hot segment above that cut can be unavailable.
     pub(super) async fn loss_successor_root(
-        &self, lost: Db, successor: Db, custody_edep: Option<u64>, terms: rtdb_history::lineage::BirthTerms,
+        &self, lost: Db, successor: Db, evidence: &decide::LossEvidence, custody_edep: Option<u64>,
+        terms: rtdb_history::lineage::BirthTerms,
     ) -> Result<(Bytes, RootBasis)> {
         let observed = self.observe(lost).await?.ok_or_else(no_head)?;
-        let (durable, _) = self.loss_durable(lost, &observed).await?
+        let (durable, _) = self.loss_durable(lost, &observed, evidence).await?
             .ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::LOSS_DURABLE_PENDING, format!("{lost} has no durable point a successor can continue; retry")))?;
         let lost_log = self.own.database(lost.0);
         let witnessed = rtdb_log::KeeperTime::new(&lost_log).witness().await?;

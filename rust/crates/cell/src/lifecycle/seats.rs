@@ -21,7 +21,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use logkeeper_contract::{
-    CheckpointEvidence, DurablePoint, Head, HeadVersion, KeyDigest, Lsn, Next, Predecessor, Refusal, RootBasis,
+    Checkpoint, CheckpointEvidence, DurablePoint, Head, HeadVersion, KeyDigest, Lsn, Next, Predecessor, Refusal, RootBasis,
     SealSettlement, SegmentRef, Sealed, Versioned, WriteError, Writer as LogWriter,
 };
 use rtdb_cell_membership::dispatch::DispatchBudget;

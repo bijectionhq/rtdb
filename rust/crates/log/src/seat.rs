@@ -1753,7 +1753,14 @@ async fn verify_loss_link(log: &DatabaseLog, lost: DatabaseId, child_basis: &Roo
     else {
         return Err(loss_undeclared(log.database()));
     };
-    if pool.domain != log.db.pool.domain || *successor != log.db.db || !matches_loss_basis(lost, durable, child_basis) {
+    let continues = if head.value.unrooted_segment().is_some() {
+        // The End stands above every image, so its control record names the birth basis that the loss was judged with.
+        let survivor = predecessor.loss_survivor(&head).await.map_err(crate::log_error)?;
+        survivor.is_some() && survivor == crate::lost_end::Survivor::of(child_basis)
+    } else {
+        matches_loss_basis(lost, durable, child_basis)
+    };
+    if pool.domain != log.db.pool.domain || *successor != log.db.db || !continues {
         return Err(loss_undeclared(log.database()));
     }
     crate::head_annex::HeadAnnex::decode(&head.annex).ok_or_else(|| crate::log_error(Refusal::Corrupted))?;

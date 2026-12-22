@@ -28,12 +28,14 @@ impl LossDeclaration {
             h.update((bytes.len() as u64).to_be_bytes());
             h.update(bytes);
         }
-        let Self { name, evidence: LossEvidence { keepers, terminated, statement, confirmed }, custody_edep } = self;
-        let mut h = Sha256::new_with_prefix(b"rtdb/declare-loss/v1\0");
+        let Self { name, evidence: LossEvidence { keepers, replaced, terminated, statement, confirmed }, custody_edep } = self;
+        let mut h = Sha256::new_with_prefix(b"rtdb/declare-loss/v2\0");
         framed(&mut h, name.as_str().as_bytes());
-        h.update((keepers.len() as u64).to_be_bytes());
-        for keeper in keepers {
-            h.update(keeper.to_be_bytes());
+        for named in [keepers, replaced] {
+            h.update((named.len() as u64).to_be_bytes());
+            for keeper in named {
+                h.update(keeper.to_be_bytes());
+            }
         }
         h.update((terminated.len() as u64).to_be_bytes());
         for instance in terminated {

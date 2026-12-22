@@ -84,7 +84,10 @@ impl Timed {
             own: self.logs.observer_pool(), databases: self.databases(), registers: self.registers.clone(),
             residency: Arc::new(Residency::new(8, 4)),
         });
-        let plan = BirthPlan::LossSuccessor { lost, window: rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, custody_edep: None };
+        let evidence = crate::decide::LossEvidence {
+            keepers: vec![1, 2], replaced: Vec::new(), terminated: vec!["i-1".into()], statement: "terminated".into(), confirmed: true,
+        };
+        let plan = BirthPlan::LossSuccessor { lost, evidence, window: rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, custody_edep: None };
         seats.birth(Db(SUCCESSOR), &plan, terms, BirthAdmission::Fresh).await.unwrap();
     }
 

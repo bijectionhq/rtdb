@@ -1056,6 +1056,7 @@ fn loss_key(nonce: u8) -> [u8; 32] {
 fn complete_evidence() -> LossEvidence {
     LossEvidence {
         keepers: vec![1, 2],
+        replaced: Vec::new(),
         terminated: vec!["i-1".into(), "i-2".into()],
         statement: "terminated by the operator".into(),
         confirmed: true,
@@ -1072,6 +1073,7 @@ fn a_loss_digest_binds_every_part_of_the_statement() {
         LossDeclaration { custody_edep: Some(0), ..base.clone() },
         declared_loss(LossEvidence { statement: "another statement".into(), ..evidence.clone() }),
         declared_loss(LossEvidence { keepers: vec![1, 3], ..evidence.clone() }),
+        declared_loss(LossEvidence { replaced: vec![4, 5, 6], ..evidence.clone() }),
         declared_loss(LossEvidence { terminated: vec!["i-1i-2".into()], ..evidence.clone() }),
         declared_loss(LossEvidence { confirmed: false, ..evidence }),
     ];

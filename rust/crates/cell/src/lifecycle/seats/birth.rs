@@ -74,8 +74,8 @@ impl Seats {
                 BirthPlan::Forked { parent, cut_position, filter, window, custody_edep, kept_by } => {
                     self.fork_root(parent.db(), db, *cut_position, filter.as_ref(), *window, *custody_edep, terms, *kept_by).await
                 }
-                BirthPlan::LossSuccessor { lost, custody_edep, .. } =>
-                    self.loss_successor_root(lost.db(), db, *custody_edep, terms).await,
+                BirthPlan::LossSuccessor { lost, evidence, custody_edep, .. } =>
+                    self.loss_successor_root(lost.db(), db, evidence, *custody_edep, terms).await,
             }
         }.await;
         let (root, basis) = match prepared {

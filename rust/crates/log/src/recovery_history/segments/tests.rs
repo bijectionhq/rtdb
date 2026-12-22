@@ -133,7 +133,7 @@ impl ClosedFixture {
         };
         let predecessor = Predecessor::Segment {
             id: segment.id, base: genesis.base, end, members: genesis.members.clone(), chain,
-            seal: Some(seal), fence, checkpoint: None,
+            seal: Some(seal), fence, checkpoint: None, header: Box::new(genesis.header()),
         };
         let successor = SegmentRef::new(logkeeper_testkit::bind_writer(SegmentGenesis {
             writer_binding: logkeeper_testkit::unbound_writer(),

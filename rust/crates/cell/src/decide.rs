@@ -69,6 +69,10 @@ pub struct LossEvidence {
     /// to say, over the segment being lost and the log's replication ([`loss`]). A keeper's id lives and dies with its
     /// disk and key, so a named keeper never answers again for any segment, and one that does refutes the evidence.
     pub keepers: Vec<u128>,
+    /// Every member of the segment that the lost one replaced, when that segment is lost as well and no checkpoint
+    /// covers its end. Empty otherwise. Naming them gives up its records above the newest checkpoint, which were
+    /// acknowledged. All are named, since one that is left can still supply those records ([`Self::gives_up_replaced`]).
+    pub replaced: Vec<u128>,
     /// The terminated instances, as the cloud names them.
     pub terminated: Vec<String>,
     /// The operator's statement of how the termination was established, recorded with the seal.
@@ -79,13 +83,21 @@ pub struct LossEvidence {
 
 impl LossEvidence {
     /// Parses the operator's hexadecimal keeper identifiers.
-    pub fn from_operator(keepers: Vec<String>, terminated: Vec<String>, statement: String, confirmed: bool) -> Result<Self> {
-        let keepers = keepers.into_iter().map(|hex| {
+    pub fn from_operator(
+        keepers: Vec<String>, replaced: Vec<String>, terminated: Vec<String>, statement: String, confirmed: bool,
+    ) -> Result<Self> {
+        let ids = |keepers: Vec<String>| keepers.into_iter().map(|hex| {
             u128::from_str_radix(&hex, 16).map_err(|_| {
                 Anomaly::from_code(rtdb_cell_records::errors::LOSS_EVIDENCE, format!("Malformed keeper id {hex}"))
             })
-        }).collect::<Result<Vec<_>>>()?;
-        Ok(Self { keepers, terminated, statement, confirmed })
+        }).collect::<Result<Vec<_>>>();
+        Ok(Self { keepers: ids(keepers)?, replaced: ids(replaced)?, terminated, statement, confirmed })
+    }
+
+    /// Whether the operator says that every member of the segment `predecessor` names is gone for good.
+    pub fn gives_up_replaced(&self, predecessor: &Predecessor) -> bool {
+        let Predecessor::Segment { members, .. } = predecessor else { return false };
+        self.replaced.len() == members.len() && members.iter().all(|member| self.replaced.contains(&member.keeper.0))
     }
 
     /// Confirmed, naming distinct keepers and their terminated instances, with a statement. Whether the keepers are a
@@ -93,6 +105,7 @@ impl LossEvidence {
     pub fn is_complete(&self) -> bool {
         let keepers: BTreeSet<u128> = self.keepers.iter().copied().collect();
         self.confirmed && !keepers.is_empty() && keepers.len() == self.keepers.len()
+            && self.replaced.iter().collect::<BTreeSet<_>>().len() == self.replaced.len()
             && !self.terminated.is_empty() && !self.statement.trim().is_empty()
     }
 }
@@ -419,6 +432,8 @@ pub fn loss(name: &str, db: Db, head: Head, successor: Db, evidence: &LossEviden
 
 /// What continues a declared loss: `successor`, from the lost database's newest durable point, whose checkpoint is
 /// `durable` (`None` for its birth basis). [`Self::of`] alone makes one, once the successor's birth is compared with it.
+/// When the segment before the lost one is given up as well, `durable` is that segment's recorded end, without a root and
+/// above the point the successor starts at.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Continued {
     successor: (PoolId, DbId),
@@ -427,13 +442,16 @@ pub struct Continued {
 
 impl Continued {
     /// `None` when `successor`, born on `basis`, does not continue exactly `durable`, the durable point of `lost`.
-    pub fn of(lost: Db, successor: (PoolId, DbId), durable: &DurablePoint, basis: &RootBasis) -> Option<Self> {
+    /// `given_up` is the recorded end of the segment that the operator gave up with the lost one.
+    pub fn of(
+        lost: Db, successor: (PoolId, DbId), durable: &DurablePoint, given_up: Option<Checkpoint>, basis: &RootBasis,
+    ) -> Option<Self> {
         if !rtdb_log::seat::matches_loss_basis(DatabaseId::from(lost.0), durable, basis) { return None; }
         let durable = match durable {
             DurablePoint::Checkpoint(checkpoint) => Some((**checkpoint).clone()),
             DurablePoint::Empty | DurablePoint::Fork { .. } => None,
         };
-        Some(Self { successor, durable })
+        Some(Self { successor, durable: given_up.or(durable) })
     }
 }
 

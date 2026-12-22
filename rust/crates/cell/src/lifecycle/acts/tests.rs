@@ -998,6 +998,7 @@ async fn a_ledger_is_born_with_its_class_and_refuses_fork_restore_and_declared_l
             window,
             evidence: crate::decide::LossEvidence {
                 keepers: vec![1, 2],
+                replaced: Vec::new(),
                 terminated: vec!["i-1".into(), "i-2".into()],
                 statement: "terminated by the operator".into(),
                 confirmed: true,
@@ -1644,6 +1645,7 @@ async fn declared_loss_waits_the_quiet_window_births_the_successor_then_ends_the
             window: Duration::from_secs(60),
             evidence: crate::decide::LossEvidence {
                 keepers: vec![1, 2],
+                replaced: Vec::new(),
                 terminated: vec!["i-1".into(), "i-2".into()],
                 statement: "terminated by the operator".into(),
                 confirmed: true,
@@ -1678,7 +1680,7 @@ fn loss_of(lost: Db, successor: Db, statement: &str) -> LifecycleAct {
         custody_edep: None, name: name("orders"), db: lost, successor: (name("orders"), successor), expected_version: 4,
         window: Duration::from_secs(60),
         evidence: crate::decide::LossEvidence {
-            keepers: vec![1, 2], terminated: vec!["i-1".into(), "i-2".into()], statement: statement.into(), confirmed: true,
+            keepers: vec![1, 2], replaced: Vec::new(), terminated: vec!["i-1".into(), "i-2".into()], statement: statement.into(), confirmed: true,
         },
     }
 }

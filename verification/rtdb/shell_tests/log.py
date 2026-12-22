@@ -1586,7 +1586,7 @@ class LogShellTests(ShellCase):
             ("an appended stamp folds its record only once its packet is the one the fence closed",
              "        if VerifiedSeal::verify(&segment.genesis, &seal).is_err() { return Err(invalid_restore()); }\n", ("",)),
             ("a declared loss takes the durable point of the store and the birth of its successor",
-             "Continued::of(db, named, &durable.0, &image.basis)", ("Continued::of(db, named, &durable.0, &RootBasis::Empty)",)),
+             "Continued::of(db, named, &durable, given_up, &image.basis)", ("Continued::of(db, named, &durable, given_up, &RootBasis::Empty)",)),
             ("what continues a loss is the durable point that its successor was born from",
              "        if !rtdb_log::seat::matches_loss_basis(DatabaseId::from(lost.0), durable, basis) { return None; }\n", ("",)),
         ):
@@ -1594,8 +1594,8 @@ class LogShellTests(ShellCase):
         for law, original, mutants in (
             ("only a parked root builds the seal that parks a head", "        let next = parked.root.park(parked.end)?;",
              ("        let next = Next::Park { root: bytes, through: end, chain: parked.end.chain(), last_masking: Lsn(0) };",)),
-            ("only the writer's cut root makes a parked root", "        let durable = self.loss_durable(db, &current).await?",
-             ("        let next = rtdb_log::ParkedRoot::cut(bytes, end.through(), floor, end);\n        let durable = self.loss_durable(db, &current).await?",)),
+            ("only the writer's cut root makes a parked root", "        let (durable, given_up) = self.loss_durable(db, &current, &order.evidence).await?",
+             ("        let next = rtdb_log::ParkedRoot::cut(bytes, end.through(), floor, end);\n        let (durable, given_up) = self.loss_durable(db, &current, &order.evidence).await?",)),
             ("a seal to Hot carries no checkpoint of its caller",
              "            let Sealed::Hot { head, writer } = self.log.seal(self.working.version, Next::Hot { checkpoint: None, last_allowed: None })",
              ("            let Sealed::Hot { head, writer } = self.log.seal(self.working.version, Next::Hot { checkpoint: Some(checkpoint), last_allowed: None })",
@@ -1623,8 +1623,8 @@ class LogShellTests(ShellCase):
             ("a parked root is made in one place there", "        rtdb_log::ParkedRoot::cut(root, self.through, self.last_masking, end)",
              ("        let _ = rtdb_log::ParkedRoot::cut(root.clone(), end.through(), self.last_masking, end);\n"
               "        rtdb_log::ParkedRoot::cut(root, self.through, self.last_masking, end)",)),
-            ("one comparison makes what continues a loss", "        Some(Self { successor, durable })\n    }",
-             ("        Some(Self { successor, durable })\n    }\n\n    pub fn trust(successor: (PoolId, DbId), durable: Option<Checkpoint>) -> Self { Self { successor, durable } }",)),
+            ("one comparison makes what continues a loss", "        Some(Self { successor, durable: given_up.or(durable) })\n    }",
+             ("        Some(Self { successor, durable: given_up.or(durable) })\n    }\n\n    pub fn trust(successor: (PoolId, DbId), durable: Option<Checkpoint>) -> Self { Self { successor, durable } }",)),
             ("a prepared park is built there only for its digest", "    let envelope = SealEnvelope::new(db, expected, cut).with_annex(annex.clone());",
              ("    let envelope = SealEnvelope::new(db, expected, cut);",)),
             ("nothing else makes a published checkpoint", "    pub fn into_checkpoint(self) -> Checkpoint { self.checkpoint }",

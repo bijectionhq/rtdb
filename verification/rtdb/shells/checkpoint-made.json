@@ -184,7 +184,7 @@
         "rust/crates/cell/src/lifecycle/seats/loss.rs"
       ],
       "require": {
-        "a declared loss takes the durable point of the store and the birth of its successor": "let durable = self\\.loss_durable\\(db, &current\\)\\.await\\?(?:(?!\\n    \\}\\n)[\\s\\S])*?let born = self\\.observe\\(successor\\)\\.await\\?\\.ok_or_else\\(no_head\\)\\?;\\s+let continued = match &born\\.head\\.value \\{\\s+Head::Cold\\(image\\) => \\{\\s+let named = log_address::successor_ref\\(self\\.own\\.scope\\.pool\\.clone\\(\\), successor\\.0\\);\\s+Continued::of\\(db, named, &durable\\.0, &image\\.basis\\)"
+        "a declared loss takes the durable point of the store and the birth of its successor": "let \\(durable, given_up\\) = self\\.loss_durable\\(db, &current, &order\\.evidence\\)\\.await\\?(?:(?!\\n    \\}\\n)[\\s\\S])*?let born = self\\.observe\\(successor\\)\\.await\\?\\.ok_or_else\\(no_head\\)\\?;\\s+let continued = match &born\\.head\\.value \\{\\s+Head::Cold\\(image\\) => \\{\\s+let named = log_address::successor_ref\\(self\\.own\\.scope\\.pool\\.clone\\(\\), successor\\.0\\);\\s+Continued::of\\(db, named, &durable, given_up, &image\\.basis\\)\\.zip\\(rtdb_log::lost_end::Survivor::of\\(&image\\.basis\\)\\)"
       }
     },
     {
@@ -192,7 +192,7 @@
         "rust/crates/cell/src/decide.rs"
       ],
       "require": {
-        "what continues a loss is the durable point that its successor was born from": "pub fn of\\(lost: Db, successor: \\(PoolId, DbId\\), durable: &DurablePoint, basis: &RootBasis\\) -> Option<Self> \\{\\s+if !rtdb_log::seat::matches_loss_basis\\(DatabaseId::from\\(lost\\.0\\), durable, basis\\) \\{ return None; \\}\\s+let durable = match durable \\{\\s+DurablePoint::Checkpoint\\(checkpoint\\) => Some\\(\\(\\*\\*checkpoint\\)\\.clone\\(\\)\\),\\s+DurablePoint::Empty \\| DurablePoint::Fork \\{ \\.\\. \\} => None,\\s+\\};\\s+Some\\(Self \\{ successor, durable \\}\\)"
+        "what continues a loss is the durable point that its successor was born from": "pub fn of\\(\\s+lost: Db, successor: \\(PoolId, DbId\\), durable: &DurablePoint, given_up: Option<Checkpoint>, basis: &RootBasis,\\s+\\) -> Option<Self> \\{\\s+if !rtdb_log::seat::matches_loss_basis\\(DatabaseId::from\\(lost\\.0\\), durable, basis\\) \\{ return None; \\}\\s+let durable = match durable \\{\\s+DurablePoint::Checkpoint\\(checkpoint\\) => Some\\(\\(\\*\\*checkpoint\\)\\.clone\\(\\)\\),\\s+DurablePoint::Empty \\| DurablePoint::Fork \\{ \\.\\. \\} => None,\\s+\\};\\s+Some\\(Self \\{ successor, durable: given_up\\.or\\(durable\\) \\}\\)"
       },
       "forbid": {
         "one comparison makes what continues a loss": "(?:\\bSelf \\{ successor, durable \\}[\\s\\S]*){2}|(?<!struct )(?<!impl )(?<!Some\\()\\bContinued \\{"

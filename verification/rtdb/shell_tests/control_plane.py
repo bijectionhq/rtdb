@@ -4498,7 +4498,8 @@ class ControlPlaneShellTests(ShellCase):
         for original, replacement in (
             ("verify_loss_link(log, lost, &image.basis).await?;", ""),
             ("predecessor.check_head(&head.value).map_err(crate::log_error)?;", ""),
-            ("if pool.domain != log.db.pool.domain || *successor != log.db.db || !matches_loss_basis(lost, durable, child_basis) {", "if false {"),
+            ("if pool.domain != log.db.pool.domain || *successor != log.db.db || !continues {", "if false {"),
+            ("survivor.is_some() && survivor == crate::lost_end::Survivor::of(child_basis)", "survivor.is_some()"),
             ("if child.version != decided.version {", "if false {"),
             ("checkpoint == parent && *cap == checkpoint.through", "checkpoint.through == parent.through && *cap == checkpoint.through"),
             ("parent == child_parent && cap == child_cap", "cap == child_cap"),

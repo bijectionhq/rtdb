@@ -169,6 +169,8 @@ pub(super) enum PreparedTerminal {
         order: Box<super::acts::LossOrder>,
         /// What the collector destroys once the successor is rooted ([`rtdb_log::DatabaseLog::lost_segment`]).
         segment: rtdb_log::lost_end::LostSegment,
+        /// Where the successor was born to start. The End alone does not show it when it has no root.
+        survivor: rtdb_log::lost_end::Survivor,
     },
 }
 
@@ -529,7 +531,7 @@ impl PoolHeads {
         let scope = log.scoped_heads.as_ref().ok_or_else(terminal_unsettled)?;
         let bytes = scope.read_control_record(&log.db, &head.annex, rtdb_log::head_annex::ControlKind::Terminal)
             .await.map_err(|_| terminal_unsettled())?;
-        let PreparedTerminal::Loss { predecessor, database, cut, order, segment: _ } =
+        let PreparedTerminal::Loss { predecessor, database, cut, order, segment: _, survivor: _ } =
             serde_json::from_slice(&bytes).map_err(|_| terminal_unsettled())?
         else {
             return Err(terminal_unsettled());

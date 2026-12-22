@@ -298,7 +298,7 @@ impl LifecycleActs {
             birth_access: Some(self.inherited_tenant_access(db).await?),
             ..NamedRecord::new(successor_name.as_str(), statement)
         };
-        let born = self.execute_birth(successor, BirthPlan::LossSuccessor { lost: source, window, custody_edep }, named, IdClaim::Again).await?;
+        let born = self.execute_birth(successor, BirthPlan::LossSuccessor { lost: source, evidence: evidence.clone(), window, custody_edep }, named, IdClaim::Again).await?;
         // A declared loss introduces no predecessor dues. Its previous report remains
         // in force until End, so planning the seal needs no read from the lost segment.
         let plan = SealPlan::unbracketed(

@@ -63,7 +63,7 @@
       ],
       "require": {
         "a database without a head is not told as kept": "LossRead::NotLost => Ok\\(None\\),\\s*LossRead::NoHead => Err\\(crate::no_head\\(\\)\\),[\\s\\S]*?Err\\(Refusal::NotFound\\) => return Ok\\(LossRead::NoHead\\),",
-        "the loss witness comes from the checked head": "crate::checked_head\\(&log, &head\\.value\\)\\?;\\s*let Ok\\(lost\\) = crate::lost_end::LostEnd::checked\\(db, &head\\.value\\) else \\{ return Ok\\(LossRead::NotLost\\); \\};\\s*log\\.require_end_envelope\\(&head\\)\\.await\\.map_err\\(crate::log_error\\)\\?;\\s*Ok\\(LossRead::Lost\\(lost\\)\\)"
+        "the loss witness comes from the checked head": "crate::checked_head\\(&log, &head\\.value\\)\\?;\\s*let Ok\\(lost\\) = crate::lost_end::LostEnd::checked\\(db, &head\\.value\\) else \\{ return Ok\\(LossRead::NotLost\\); \\};\\s*log\\.require_end_envelope\\(&head\\)\\.await\\.map_err\\(crate::log_error\\)\\?;\\s*Ok\\(LossRead::Lost\\(log\\.surviving\\(&head, lost\\)\\.await\\?\\)\\)"
       }
     },
     {

@@ -50,6 +50,7 @@ impl Roll {
                 seal: Some(final_seal),
                 fence: fence(&identities, &prior, end),
                 checkpoint: None,
+                header: Box::new(prior.header()),
             },
             segment_key: Signer::from_seed(&[5; 32]).public_key(),
             nonce: 2,
@@ -276,6 +277,7 @@ fn segment_continuity_accepts_an_empty_fenced_predecessor() {
     roll.next.predecessor = Predecessor::Segment {
         id: end.segment, base: roll.prior.base, end: end.last, members: roll.prior.members.clone(), chain: end.chain,
         seal: None, fence: fence(&roll.identities, &roll.prior, end), checkpoint: None,
+        header: Box::new(roll.prior.header()),
     };
     roll.next = logkeeper_testkit::bind_writer(roll.next);
     assert_eq!(roll.next.continuation_of(&roll.prior, None, Some(&roll.identities)), Ok(end));

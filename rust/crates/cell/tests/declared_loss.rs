@@ -186,6 +186,7 @@ fn deterministic<T>(f: impl FnOnce(rtdb_effects::Effects) -> std::pin::Pin<Box<d
 fn evidence() -> LossEvidence {
     LossEvidence {
         keepers: vec![1, 2],
+        replaced: Vec::new(),
         terminated: vec!["i-0abc".into(), "i-0def".into()],
         statement: "both instances terminated in the console".into(),
         confirmed: true,

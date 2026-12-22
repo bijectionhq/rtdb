@@ -157,7 +157,7 @@ fn a_client_verifies_a_chain_of_seals_across_two_batches_and_a_segment_roll() {
     let second_writer = Signer::generate().unwrap();
     let second = genesis(&second_writer, 4, Predecessor::Segment {
         id: first.id(), base: Lsn(1), end: Lsn(3), members: members(), chain: three, seal: Some(sealed_three),
-        fence: FenceCertificate { replies }, checkpoint: None,
+        fence: FenceCertificate { replies }, checkpoint: None, header: Box::new(first.header()),
     });
     let rolled = second.continuation_of(&first, Some(tip.seal()), Some(&identities)).unwrap();
     assert!(floor.end().reaches(&[tip], &rolled), "the floor's path reaches the end the successor continues");
@@ -231,8 +231,8 @@ fn a_cut_inside_a_batch_has_the_exact_seal_of_that_batch_and_a_malformed_span_is
             logkeeper_contract::PositionState::Fenced, Lsn(3), prior_chain, 0, logkeeper_contract::ClockBounds::DEFAULT, [0; 32]).unwrap()
     }).collect();
     let segment = genesis(&writer, 4, Predecessor::Segment {
-        id: prior.id(), base: Lsn(1), end: Lsn(3), members: prior.members, chain: prior_chain, seal: Some(prior_seal),
-        fence: FenceCertificate { replies }, checkpoint: None,
+        id: prior.id(), base: Lsn(1), end: Lsn(3), header: Box::new(prior.header()), members: prior.members, chain: prior_chain,
+        seal: Some(prior_seal), fence: FenceCertificate { replies }, checkpoint: None,
     });
     let start = chain_base(segment.id());
     let batch = VerifiedSeal::verify(&segment, &seal(&writer, &segment, 3, 7, start, leaves(start, &[4, 5, 6, 7]), 7)).unwrap();

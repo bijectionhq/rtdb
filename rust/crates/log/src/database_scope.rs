@@ -791,7 +791,7 @@ impl PoolLog {
         crate::checked_head(&log, &head.value)?;
         let Ok(lost) = crate::lost_end::LostEnd::checked(db, &head.value) else { return Ok(LossRead::NotLost); };
         log.require_end_envelope(&head).await.map_err(crate::log_error)?;
-        Ok(LossRead::Lost(lost))
+        Ok(LossRead::Lost(log.surviving(&head, lost).await?))
     }
 
     /// The declared losses that lead from `db` to the database that continues its history, or `None` when `db` did not end
@@ -2259,11 +2259,28 @@ impl DatabaseLog {
     /// The segment whose loss ended this log, as the control record committed with the End names it. `None` for any
     /// other head, and for a log with no scoped register, whose End has no control record.
     pub async fn lost_segment(&self, head: &Versioned<Head>) -> ReadResult<Option<SegmentRef>> {
+        Ok(self.loss_record(head).await?.map(|(_, segment)| segment))
+    }
+
+    /// `lost`, the declared loss of `head`, with the position its successor starts at. An End without a root does not
+    /// show it: it stands at the end of a segment whose records no image holds.
+    pub async fn surviving(&self, head: &Versioned<Head>, lost: crate::lost_end::LostEnd) -> Result<crate::lost_end::LostEnd> {
+        if head.value.unrooted_segment().is_none() { return Ok(lost); }
+        Ok(lost.surviving_at(self.loss_survivor(head).await.map_err(crate::log_error)?))
+    }
+
+    /// Where the successor of the loss that ended this log starts, as the loss recorded it.
+    pub(crate) async fn loss_survivor(&self, head: &Versioned<Head>) -> ReadResult<Option<crate::lost_end::Survivor>> {
+        Ok(self.loss_record(head).await?.map(|(record, _)| record.survivor()))
+    }
+
+    async fn loss_record(&self, head: &Versioned<Head>) -> ReadResult<Option<(crate::lost_end::LossRecord, SegmentRef)>> {
         let Head::End { cause: EndCause::Lost { .. }, end, basis, .. } = &head.value else { return Ok(None); };
         let Some(registers) = &self.scoped_heads else { return Ok(None); };
         let record = registers.read_control_record(&self.db, &head.annex, ControlKind::Terminal).await?;
         let record: crate::lost_end::LossRecord = serde_json::from_slice(&record).map_err(|_| Refusal::Corrupted)?;
-        record.checked_segment(&self.db, head.version, *end, basis, self.verifier.as_ref()).map(Some)
+        let segment = record.checked_segment(&self.db, head.version, *end, basis, self.verifier.as_ref())?;
+        Ok(Some((record, segment)))
     }
 
     pub async fn read_annex(&self, observed: &Versioned<Head>) -> ReadResult<crate::head_annex::HeadAnnex> {

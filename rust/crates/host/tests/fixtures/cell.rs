@@ -804,6 +804,7 @@ pub async fn parked_checkpoint(node: &Node, db: Db) -> Checkpoint {
 pub fn evidence() -> LossEvidence {
     LossEvidence {
         keepers: vec![1, 2],
+        replaced: Vec::new(),
         terminated: vec!["i-0abc".into(), "i-0def".into()],
         statement: "both instances terminated in the console".into(),
         confirmed: true,
