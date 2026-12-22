@@ -411,13 +411,14 @@ impl ErasureView<'_> {
     async fn publish_mask_in(
         &self, ledger: &rtdb_erase_ledger::erase_ledger::EraseLedger, position: u64, hot: Option<&HotTenure<'_>>,
     ) -> Result<u64> {
+        let owed = self.owed_at(position)?;
         let store = self.database.store.as_ref();
         let issuer = self.database.options.database;
         let mut fence = HoldFence::publication(self.database.family_lineage(), issuer, position);
         let instance = fence.open_publication(store, Vec::new()).await?;
         self.database.family_capture().settle_subtree(issuer, &instance).await?;
         if let Some(hot) = hot { hot.require_standing().await?; }
-        let marked = ledger.publish_and_mark(position).await?;
+        let marked = ledger.publish_and_mark(position, owed.t_e(), owed.erase_ordinals()).await?;
         if marked < position {
             // H.19 U5: a publication is never removed unpublished.
             return Err(rtdb_lineage::lineage::hold_fence::fenced());
@@ -453,13 +454,17 @@ impl ErasureView<'_> {
         Ok(())
     }
 
+    fn owed_at(&self, position: u64) -> Result<&rtdb_catalog::OwedNotice> {
+        self.database.state().transactions.owed_notice().filter(|owed| owed.at().0 == position)
+            .ok_or_else(|| Anomaly::from_code(rtdb_erase_ledger::errors::ERASE_LEDGER, format!("The erase at {position} has no ledger notice")))
+    }
+
     /// The entry the erase at `position` owes, derived from the committed record this database folded, written through
     /// the database's one ledger writer and sealed as a publication of `epoch`.
     async fn write_ledger_entry(
         &self, ledger: &rtdb_erase_ledger::erase_ledger::EraseLedger, epoch: AppendAuthority, position: u64,
     ) -> Result<()> {
-        let owed = self.database.state().transactions.owed_notice().filter(|owed| owed.at().0 == position)
-            .ok_or_else(|| Anomaly::from_code(rtdb_erase_ledger::errors::ERASE_LEDGER, format!("The erase at {position} has no ledger notice")))?;
+        let owed = self.owed_at(position)?;
         let database = self.database.options.database;
         let publication = self.database.flush_read().publications_under(epoch).publication();
         rtdb_lineage::lineage_secrets::require_recovery_bucket(publication.store.as_ref(), database).await?;

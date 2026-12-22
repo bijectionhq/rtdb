@@ -538,9 +538,12 @@ pub async fn entry(store: &UnitStore, domain: &str, issuer: Uuid, position: u64)
 }
 
 async fn publish_entry_keys(
-    units: &rtdb_unit_store::unit_store::UnitStore, domain: &str, issuer: Uuid, position: u64,
+    units: &UnitStore, domain: &str, issuer: Uuid, position: u64, time: Timestamp, ordinals: &BTreeSet<u32>,
 ) -> Result<()> {
     let written = entry(units, domain, issuer, position).await?;
+    if !crate::operations::same(time, ordinals, written.t_e, &written.erase_ordinals) {
+        return Err(corrupt("The sealed erase differs from its committed time or operation ordinals"));
+    }
     let mut keys = vec![entry_key(domain, issuer, position)?];
     for (table, (_, pages)) in written.tables.into_iter().enumerate() {
         for page in 0..pages {
@@ -820,10 +823,10 @@ impl EraseLedger {
         ).await
     }
 
-    /// Publishes the keys of the entry at `position`, then raises the database's masking mark to it and reads the mark
-    /// back: the position the mark now names, at or past `position`. Without masking marks, `position`.
-    pub async fn publish_and_mark(&self, position: u64) -> Result<u64> {
-        publish_entry_keys(&self.units, &self.domain, self.database, position).await?;
+    /// The standing entry must name the folded erase even if another publisher sealed it.
+    /// Publish that entry's own keys before raising and reading the masking mark.
+    pub async fn publish_and_mark(&self, position: u64, time: Timestamp, ordinals: &BTreeSet<u32>) -> Result<u64> {
+        publish_entry_keys(&self.units, &self.domain, self.database, position, time, ordinals).await?;
         if let Some(marks) = &self.marks {
             marks.advance(self.database, MaskingMark { erase: Some(position) }).await?;
             return marks.read(self.database).await?.erase.filter(|&at| at >= position)
@@ -1394,7 +1397,18 @@ mod tests {
         let closed = BTreeSet::from([[9; 32]]);
         assert!(!reader.closes_any(issuer, &closed, SUBJECT_BYTES).await.unwrap());
 
-        ledger.publish_and_mark(9).await.unwrap();
+        // A recovery finding a first seal may adopt its scope and in-flight
+        // bound, but never a different time, extra, missing or replaced erase.
+        for (time, ordinals) in [
+            (Timestamp(61), BTreeSet::from([2, 7])),
+            (Timestamp(60), [2].into()),
+            (Timestamp(60), [2, 7, 8].into()),
+            (Timestamp(60), [2, 8].into()),
+        ] {
+            assert_eq!(ledger.publish_and_mark(9, time, &ordinals).await.unwrap_err().code, crate::errors::ERASE_LEDGER);
+            assert!(!reader.closes_any(issuer, &closed, SUBJECT_BYTES).await.unwrap());
+        }
+        ledger.publish_and_mark(9, Timestamp(60), &[7, 2].into()).await.unwrap();
         assert!(reader.closes_any(issuer, &closed, SUBJECT_BYTES).await.unwrap());
         assert!(!reader.closes_any(issuer, &BTreeSet::from([[8; 32]]), SUBJECT_BYTES).await.unwrap());
     }
@@ -1444,7 +1458,7 @@ mod tests {
         assert_eq!(entry(&store, "test", issuer, 5).await.unwrap().scope(), scope);
         assert_eq!(ledger().scope_to_seal(6).await.unwrap().unwrap(), [issuer, child, later]);
         assert!(probe.reads_under(&history) > before);
-        assert_eq!(ledger().publish_and_mark(5).await.unwrap(), 5);
+        assert_eq!(ledger().publish_and_mark(5, Timestamp(50), &BTreeSet::new()).await.unwrap(), 5);
     }
 
     #[tokio::test]
@@ -1478,7 +1492,7 @@ mod tests {
             erase_ordinals: [2, 7].into(), position: 9, t_e: Timestamp(60), erase_by: Timestamp(95), erased: &erased, versions: &[], units: &[[9; 32], [9; 32]], resolves: &[],
             scope: vec![issuer], inflight: EraseInflight::DEFAULT,
         }).await.unwrap();
-        assert_eq!(ledger.publish_and_mark(9).await.unwrap(), 9, "without masking marks the published position is named");
+        assert_eq!(ledger.publish_and_mark(9, Timestamp(60), &[2, 7].into()).await.unwrap(), 9, "without masking marks the published position is named");
         assert_eq!(ledger.listed().await.unwrap(), vec![9]);
         let (standing, subjects) = super::subjects(units.as_ref(), "test", issuer, 9).await.unwrap();
         assert_eq!(standing.erase_ordinals, [2, 7].into());
@@ -1508,7 +1522,7 @@ mod tests {
             put_unit(sealing.as_ref(), entry_key("test", issuer, at).unwrap(), Bytes::from(bytes)).await.unwrap();
             keys.publish().await.unwrap();
             assert_eq!(ledger.scope_to_seal(at).await.unwrap_err().code, crate::errors::ERASE_LEDGER);
-            assert_eq!(ledger.publish_and_mark(at).await.unwrap_err().code, crate::errors::ERASE_LEDGER);
+            assert_eq!(ledger.publish_and_mark(at, base.t_e, &base.erase_ordinals).await.unwrap_err().code, crate::errors::ERASE_LEDGER);
         }
     }
 

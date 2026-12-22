@@ -293,6 +293,8 @@ rule LedgerCarriesExactVersions {
 rule LedgerEntryCreateOnly {
     -- An erase's ledger entry is sealed create-only.
     -- A writer that races another to the entry, such as a recovering writer and the one it replaced, adopts the entry sealed first, its own bound and scope unwritten.
+    -- Before publishing any of its keys or raising the mark, both the original and a recovering publisher compare that entry's admission time and entire set of typed operation ordinals against the folded notice for this position.
+    -- A mismatch refuses publication, including a different set of the same size.
     -- Every read of the erase, its status and receipt among them, takes the admission time, legal deadline, in-flight bound and scope from that one entry.
     -- The erase job's progress facts are sealed create-only under the digest of their value, so a racing pass that records a fact again leaves the first standing.
     when: LedgerEntryRaced(erase)

@@ -1,5 +1,5 @@
 {
-  "summary": "Clock quotient, exact receipt and Submit frame order on typed database cuts from recovery, reservation and rebind through stage and readback. Replay consumes one canonical erasure identifier for each original erase ordinal under the checked receipt position. The ledger notice admits exactly this batch’s unique operation ordinals, and membership matches the selected erases.",
+  "summary": "Clock quotient, exact receipt and Submit frame order on typed database cuts from recovery, reservation and rebind through stage and readback. Replay consumes one canonical erasure identifier for each original erase ordinal under the checked receipt position. The ledger notice admits exactly this batch’s unique operation ordinals, and membership matches the selected erases. Recovery and archival compare exact ordinal sets and system time with the original checked notice.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline.rs",
     "rust/crates/writer/src/pipeline/writer.rs",
@@ -21,7 +21,10 @@
     "rust/crates/fold-persisted/src/meta/fold_meta.rs",
     "rust/crates/writer/src/pipeline/restore.rs",
     "rust/crates/tx/src/transact/adapter_resolve/witness.rs",
-    "rust/crates/fold-persisted/src/index.rs"
+    "rust/crates/fold-persisted/src/index.rs",
+    "rust/crates/writer/src/pipeline/erasure.rs",
+    "rust/crates/erase-ledger/src/erase_ledger.rs",
+    "rust/crates/erase-ledger/src/purge_archive.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -113,9 +116,97 @@
     "proof::laws::replay_erasures": "verification/verus/system_time/laws.rs",
     "proof::erasures::step": "rust/crates/tx/src/transact/erasure_ids.rs",
     "proof::erasures::ordinals": "rust/crates/tx/src/transact/erasure_ids.rs",
-    "proof::laws::notice_prefix": "verification/verus/system_time/laws.rs"
+    "proof::laws::notice_prefix": "verification/verus/system_time/laws.rs",
+    "proof::operations::same": "rust/crates/erase-ledger/src/operations.rs",
+    "proof::operations::order": "rust/crates/erase-ledger/src/operations.rs",
+    "proof::operations::missing": "rust/crates/erase-ledger/src/operations.rs"
   },
   "controls": {
+    "standing_time": {
+      "defect": "A writer blesses an entry at a different admission time.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/operations.rs",
+          "find": "issued_time.0 != recorded_time.0 || ",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/operations.rs",
+          "function": "same",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "standing_size": {
+      "defect": "An entry with extra unissued ordinal keys is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/operations.rs",
+          "find": "issued.len() != standing.len()",
+          "replace": "issued.len() > standing.len()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/operations.rs",
+          "function": "same",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "standing_replaced": {
+      "defect": "A same-size entry silently changes one operation.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/operations.rs",
+          "find": "            return false;\n        }\n        #[cfg(verus_keep_ghost)]",
+          "replace": "            return true;\n        }\n        #[cfg(verus_keep_ghost)]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/operations.rs",
+          "function": "same",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "standing_uses_own_time": {
+      "defect": "The publisher compares the standing entry with its own time.",
+      "mutate": [
+        {
+          "file": "verification/verus/system_time/laws.rs",
+          "find": "same(frame.time, &ordinals, sealed_at, standing)",
+          "replace": "same(sealed_at, &ordinals, sealed_at, standing)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/system_time/laws.rs",
+          "function": "replay_erasures",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "archive_checks_itself": {
+      "defect": "The archive checks its own ordinals against themselves.",
+      "mutate": [
+        {
+          "file": "verification/verus/system_time/laws.rs",
+          "find": "same(archived_at, archived, sealed_at, standing)",
+          "replace": "same(archived_at, archived, sealed_at, archived)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/system_time/laws.rs",
+          "function": "replay_erasures",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "notice_duplicate": {
       "defect": "Accept the prefix after observing a duplicated erasure ordinal.",
       "mutate": [

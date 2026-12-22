@@ -307,9 +307,17 @@ proof fn notice_prefix(ops: Seq<bool>, ids: Seq<[u8; 16]>, position: Version, n:
     }
 }
 
+// A winner can be installed by a different publisher. The archive can be
+// proposed independently again. Only the original checked bits may survive.
 pub fn replay_erasures(order: &RecordOrder, wire: OrderFields, timed_refusal: bool, local: bool,
     ops: &[bool], ids: &[[u8; 16]], q: u32,
-) {
+    sealed_at: Timestamp, standing: &std::collections::BTreeSet<u32>,
+    archived_at: Timestamp, archived: &std::collections::BTreeSet<u32>,
+)
+    requires
+        vstd::std_specs::btree::btree_set_inv(standing),
+        vstd::std_specs::btree::btree_set_inv(archived),
+{
     let Some(frame) = wire.open(timed_refusal) else { return };
     if !order.accepts(frame, local) { return; }
     let ghost issued = order.pair().1.basis.version;
@@ -322,6 +330,22 @@ pub fn replay_erasures(order: &RecordOrder, wire: OrderFields, timed_refusal: bo
         let found = ordinals.contains(&q);
         assert(ordinals@.len() == ids@.len());
         assert(found == (q < ops.len() && ops@[q as int]));
+
+        let published = crate::operations::same(frame.time, &ordinals, sealed_at, standing);
+        let covered = crate::operations::same(archived_at, archived, sealed_at, standing);
+        let ghost expected = order.pair().1.system_time;
+        assert(published == (sealed_at == expected && standing@ == ordinals@));
+        assert((published && covered) == (sealed_at == expected && standing@ == ordinals@
+            && archived_at == expected && archived@ == ordinals@));
+        if published {
+            let committed = standing.contains(&q);
+            assert(committed == (q < ops.len() && ops@[q as int]));
+            if covered {
+                let retired = archived.contains(&q);
+                assert(retired == (q < ops.len() && ops@[q as int]));
+                assert(archived@.len() == ids@.len());
+            }
+        }
     }
 }
 

@@ -13,6 +13,8 @@ mod erasure;
 mod submit { pub use crate::erasure::erasure_at; }
 #[path = "../../../rust/crates/tx/src/transact/erasure_ids.rs"]
 mod erasures;
+#[path = "../../../rust/crates/erase-ledger/src/operations.rs"]
+mod operations;
 extern crate self as rtdb_tx;
 use production as system_time;
 

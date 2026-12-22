@@ -54,7 +54,7 @@ impl ArchivedPurge {
     /// Compare the installed winner with the immutable ledger before discarding the selector.
     pub(crate) fn covers(&self, entry: &Entry) -> bool {
         let has = |surface| self.evidence.surfaces.iter().any(|line| line.surface == surface);
-        self.erase_ordinals == entry.erase_ordinals && self.erased.system_time == entry.t_e
+        crate::operations::same(self.erased.system_time, &self.erase_ordinals, entry.t_e, &entry.erase_ordinals)
             && self.erase_by == entry.erase_by && self.evidence.kept_totals == entry.kept_totals
             && self.recovery_bucket == entry.recovery_bucket
             && has(StoreSurface::IndexRouters) == entry.tables.iter().any(|(table, _)| *table == rtdb_index::generation::router_models_table())
@@ -281,7 +281,11 @@ mod tests {
         let archive = PurgeArchive::new(registers.objects(), "domain", None);
         assert_eq!(archive.read(issuer, 8).await.unwrap(), None);
         assert!(archive.prepare(issuer, 9, &entry(issuer), original.clone()).await.is_err());
+        let mut other = entry(issuer);
+        other.erase_ordinals = [2, 8].into();
+        assert!(archive.prepare(issuer, 8, &other, original.clone()).await.is_err());
         archive.prepare(issuer, 8, &entry(issuer), original.clone()).await.unwrap();
+        assert!(archive.publish(issuer, 8, &other).await.is_err());
         assert_eq!(archive.read(issuer, 8).await.unwrap(), None);
 
         let later = ArchivedPurge { observed: Timestamp(91), ..original.clone() };
@@ -289,6 +293,7 @@ mod tests {
         reopened.prepare(issuer, 8, &entry(issuer), later).await.unwrap();
         assert_eq!(reopened.publish(issuer, 8, &entry(issuer)).await.unwrap(), original);
         assert_eq!(archive.publish(issuer, 8, &entry(issuer)).await.unwrap(), original);
+        assert!(archive.publish(issuer, 8, &other).await.is_err());
         assert_eq!(reopened.read(issuer, 8).await.unwrap(), Some(original));
     }
 

@@ -399,6 +399,8 @@ class ReclamationShellTests(ShellCase):
         settles = "an originating erase by unit settles only through its family window's receipt (SHARD-v2 R53)"
         reads = "the receipt reads every later committed position that closes the erase's units, with its progress records (SHARD-v2 R53)"
         for law, original, mutants in (
+            ("the archive must preserve the standing erase time and ordinals",
+             "entry.t_e, &entry.erase_ordinals)", ("entry.t_e, &self.erase_ordinals)", "self.erased.system_time, &entry.erase_ordinals)")),
             (attributed, "own.units.is_subset(later.units)", ("later.units.is_subset(own.units)", "true")),
             (attributed, "**at == erase ||", ("",)),
             ("a disposal must contribute the source position before regional settlement",

@@ -8,6 +8,10 @@ The committed erase ledger supplies the family mask and the R53 purge receipt ac
 `rtdb-erasure::settlement` reads an erase's settlement and its reported state from the issuer's erase ledger and progress records alone; `rtdb-database` serves EraseStatus through it and arms erase collection once it archives a settled receipt.
 The purge follows each member's registered current, retained and fork-birth roots, and carries prior members forward until authenticated disposal and regional lease expiry.
 The issuer publishes one sealed ledger entry and raises its one monotone masking mark after key publication.
+The publisher opens the winning entry at the folded notice's issuer and position before publishing any keys.
+Its admission time and exact set of typed operation ordinals must match the folded notice, even after a lost reply or writer replacement.
+The winner keeps its recorded custody scope and in-flight bound.
+The purge archive compares the same time and ordinals again before retiring the ledger selector.
 The ledger and mark readers refuse retired fields, including anchor lists and historical publisher marks.
 Router retirement follows the original issuer's erase and waits for issuer coverage, judged landings and regional settlement.
 The due queue accepts only canonical Home router-retirement and hold-close invitations for these erase duties.
