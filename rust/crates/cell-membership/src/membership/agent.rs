@@ -34,7 +34,7 @@ use rtdb_cell_records::records::{
 };
 
 pub type ObserveReadPlacement = dyn Fn() -> ReadPlacementLoad + Send + Sync;
-pub use super::renew_step::{RenewState, RenewWriteOutcome, plan_renew, renew_step};
+pub use super::renew_step::{RenewState, RenewWriteOutcome, owns_record, plan_renew, renew_step};
 
 /// Hook called on [`PresenceState::Displaced`] to stop admitting, leave placement, and park every
 /// held database within a required bounded deadline (T25a).
@@ -245,7 +245,7 @@ impl MembershipAgent {
     /// Whether `record` is this process's own advertisement. Its own record that an operator settled as ended is not:
     /// this process holds no tag of it, and never writes over it again.
     fn owns(&self, record: &MemberRecord) -> bool {
-        record.node == self.node && record.instance == self.instance && record.evidence.is_none()
+        owns_record(record.node == self.node, record.instance == self.instance, record.evidence.is_some())
     }
 
     /// Executes one conditional advertisement step against this member’s current standing.

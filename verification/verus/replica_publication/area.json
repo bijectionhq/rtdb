@@ -1,5 +1,5 @@
 {
-  "summary": "What a turn of a followed replica shows its readers: the folded head only when the kept claim covers its position (RTDB Read.ReplicaPublication).",
+  "summary": "What a turn of a followed replica shows its readers, the folded head only when the kept claim covers its position (RTDB Read.ReplicaPublication), and whether the shown head may answer a read (RTDB Read.ReadNode).",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -7,12 +7,17 @@
     "--verify-module",
     "publication",
     "--verify-module",
+    "answer",
+    "--verify-module",
     "laws"
   ],
   "required_functions": {
     "proof::publication::publication": "rust/crates/database/src/replica/publication.rs",
     "proof::laws::an_ended_replica_shows_nothing_new": "verification/verus/replica_publication/laws.rs",
-    "proof::laws::a_folded_head_is_claimed": "verification/verus/replica_publication/laws.rs"
+    "proof::laws::a_folded_head_is_claimed": "verification/verus/replica_publication/laws.rs",
+    "proof::answer::answer": "rust/crates/database/src/replica/answer.rs",
+    "proof::laws::a_replica_behind_its_cut_answers_nothing": "verification/verus/replica_publication/laws.rs",
+    "proof::laws::a_head_nobody_claims_answers_nothing": "verification/verus/replica_publication/laws.rs"
   },
   "controls": {
     "ended_shows_what_it_folded": {
@@ -67,6 +72,62 @@
         {
           "file": "verification/verus/replica_publication/laws.rs",
           "function": "a_folded_head_is_claimed",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "behind_answers": {
+      "defect": "A replica below the cut a read must see answers from its older head.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/replica/answer.rs",
+          "find": "    } else if loaded && required <= applied {",
+          "replace": "    } else if loaded {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/replica/answer.rs",
+          "function": "answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unclaimed_answers": {
+      "defect": "A replica answers from a head whose claim lapsed.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/replica/answer.rs",
+          "find": "    } else if lapsed {\n        Answer::Unclaimed\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/replica/answer.rs",
+          "function": "answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "answer_contract_dropped": {
+      "defect": "The answer decision promises nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/replica/answer.rs",
+          "find": "        out is Head <==> answers(loaded, faulted, lapsed, applied, required),\n        out is Faulted <==> faulted,\n        out is Unclaimed <==> !faulted && lapsed,",
+          "replace": "        true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/replica_publication/laws.rs",
+          "function": "a_replica_behind_its_cut_answers_nothing",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/replica_publication/laws.rs",
+          "function": "a_head_nobody_claims_answers_nothing",
           "category": "assertion failed"
         }
       ]

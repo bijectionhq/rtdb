@@ -25,5 +25,12 @@
     "theorem": "link_renew_code",
     "find": "  else if outcome = 3 then .conflictAbsent\n  else .failed",
     "replace": "  else if outcome = 3 then .conflictAbsent\n  else .conflictForeign"
+  },
+  {
+    "name": "a_settled_record_is_own",
+    "theorem": "link_holds_record",
+    "file": "rust/crates/cell-membership/src/membership/renew_step.rs",
+    "find": "pub open spec fn holds_record(same_node: bool, same_instance: bool, ended: bool) -> bool {\n    same_node && same_instance && !ended\n}",
+    "replace": "pub open spec fn holds_record(same_node: bool, same_instance: bool, ended: bool) -> bool {\n    same_node && same_instance\n}"
   }
 ]

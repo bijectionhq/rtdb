@@ -2,7 +2,7 @@
 // (`rust/crates/cell-membership/src/membership/renew_step.rs`) and of a published `PoolView`'s snapshot steps
 // (`rust/crates/cell-membership/src/membership/snapshot_step.rs`), a4f401bd49. `agent.rs` and `membership.rs` call them, as
 // `shells/membership.json` binds; `RTDB.Cell.Membership` states them as `renew`, `install`, `fresh` and `lookup`.
-use crate::renew::{RenewState, RenewWriteOutcome, plan_renew, renew_step};
+use crate::renew::{RenewState, RenewWriteOutcome, owns_record, plan_renew, renew_step};
 use crate::snapshot::{
     SnapshotView, is_snapshot_fresh, live_by_writer_key, lookup_by_node, lookup_by_writer_key,
     should_install_snapshot, snapshot_fresh,
@@ -20,6 +20,25 @@ pub fn a_displaced_agent_plans_no_write_and_stays_displaced(
     let plan = plan_renew(&current);
     let next = renew_step(&current, now, prior_expiry, outcome);
     assert(plan is None && next is Displaced);
+}
+
+// The heartbeat that reads another's record, or a statement that this process ended, is the last one: the next state and
+// the state after any later heartbeat is `Displaced`, on which `MembershipAgent::run` returns.
+pub fn a_record_that_is_not_its_own_ends_a_process_for_good(
+    current: RenewState<u64>, same_node: bool, same_instance: bool, ended: bool, tag: u64, expires: i64,
+    now: i64, prior_expiry: Option<i64>, later: i64, later_expiry: Option<i64>, outcome: RenewWriteOutcome<u64>,
+)
+    requires ended || !same_instance || !same_node,
+{
+    let seen = if owns_record(same_node, same_instance, ended) {
+        RenewWriteOutcome::ConflictOwnPresent { tag, expires_at_millis: expires }
+    } else {
+        RenewWriteOutcome::ConflictForeignPresent
+    };
+    let next = renew_step(&current, now, prior_expiry, seen);
+    assert(next is Displaced);
+    let after = renew_step(&next, later, later_expiry, outcome);
+    assert(after is Displaced);
 }
 
 pub fn only_a_present_foreign_record_displaces(

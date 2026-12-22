@@ -35,7 +35,9 @@
     "proof::laws::a_fresh_snapshot_without_a_live_match_is_absent": "verification/verus/membership_step/laws.rs",
     "proof::laws::live_is_an_unexpired_match_in_a_fresh_snapshot": "verification/verus/membership_step/laws.rs",
     "proof::laws::a_fresh_snapshot_is_never_unknown": "verification/verus/membership_step/laws.rs",
-    "proof::link_projection::renewal_projects_to_the_link": "verification/verus/membership_step/link_projection.rs"
+    "proof::link_projection::renewal_projects_to_the_link": "verification/verus/membership_step/link_projection.rs",
+    "proof::renew::owns_record": "rust/crates/cell-membership/src/membership/renew_step.rs",
+    "proof::laws::a_record_that_is_not_its_own_ends_a_process_for_good": "verification/verus/membership_step/laws.rs"
   },
   "controls": {
     "absent_record_displaces": {
@@ -263,6 +265,40 @@
         {
           "file": "rust/crates/cell-membership/src/membership/snapshot_step.rs",
           "function": "lookup_by_node",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "settled_record_is_own": {
+      "defect": "A process takes the record an operator settled as ended for its own, writes over it and serves on.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/renew_step.rs",
+          "find": "))]\npub fn owns_record(same_node: bool, same_instance: bool, ended: bool) -> bool {\n    same_node && same_instance && !ended\n}",
+          "replace": "))]\npub fn owns_record(same_node: bool, same_instance: bool, ended: bool) -> bool {\n    same_node && same_instance\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/renew_step.rs",
+          "function": "owns_record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "foreign_record_lapses": {
+      "defect": "A present foreign record only lapses the process, which keeps serving under a name it lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/renew_step.rs",
+          "find": "        RenewWriteOutcome::ConflictForeignPresent => RenewState::Displaced,",
+          "replace": "        RenewWriteOutcome::ConflictForeignPresent => RenewState::Lapsed { since_millis: now_millis, last_tag: None },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/renew_step.rs",
+          "function": "renew_step",
           "category": "postcondition not satisfied"
         }
       ]

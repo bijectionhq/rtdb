@@ -1887,6 +1887,8 @@ entity FollowedRead {
     -- a parked database, it ends, and the next read follows the database afresh from its current head.
     -- Every position a replica shows was first kept as a served claim (`rtdb_database::replica::publication`, Lean `RTDB.Read.ReplicaPublication`, Link and Verus area `replica_publication`).
     -- A position whose claim is refused is folded and not shown, and the turn that ends the replica shows no position beyond the kept claim.
+    -- A read names the least cut it must see: the cut it asked for, the writer's certificate, or the head a round of the log answered after the read was admitted. The replica answers from its shown head at or above that cut while its claim stands, and refuses otherwise (`rtdb_database::replica::answer`).
+    -- So a read at a cut answers as the writer answers at that cut, a head read holds every commit acknowledged before it was admitted, and a process whose member record is another's serves nothing after the first heartbeat the store answers (Lean `RTDB.Read.ReadNode`, Link and Verus areas `replica_publication` and `membership_step`).
     -- A pool read of the log head is answered at or above the cut a keeper round started after it answers, and refuses BasisAhead while the replica cannot show that cut.
     -- The follower checks the caller's authority, the database identity and the live floor and family closure.
     -- A certified read satisfies the original caller's epoch binding when supplied.

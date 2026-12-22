@@ -12,5 +12,19 @@
     "find": "    follows && !shows(folded, claimed, stands, follows)\n}",
     "replace": "    !shows(folded, claimed, stands, follows)\n}",
     "theorem": "link_asks"
+  },
+  {
+    "name": "answers_below_the_cut",
+    "file": "rust/crates/database/src/replica/answer.rs",
+    "find": "    loaded && !faulted && !lapsed && required <= applied\n}",
+    "replace": "    loaded && !faulted && !lapsed\n}",
+    "theorem": "link_answers"
+  },
+  {
+    "name": "answers_on_a_lapsed_claim",
+    "file": "rust/crates/database/src/replica/answer.rs",
+    "find": "    loaded && !faulted && !lapsed && required <= applied\n}",
+    "replace": "    loaded && !faulted && required <= applied\n}",
+    "theorem": "link_answers"
   }
 ]

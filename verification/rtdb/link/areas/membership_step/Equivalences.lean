@@ -3,7 +3,7 @@ import RTDB.Link.Generated
 
 namespace RTDB.Link.membership_step
 
-open RTDB.Cell.Membership (Presence Outcome renew answered afterFailure rejoinSince ownSince)
+open RTDB.Cell.Membership (Presence Outcome holdsRecord renew answered afterFailure rejoinSince ownSince)
 
 /-- The coded presence of `renew_code`: kind 1 advertises, 2 lapsed, 3 displaced, any other starting. -/
 private def presence (kind time : Int) (tagged : Bool) (tag : Int) : Presence Int :=
@@ -37,5 +37,9 @@ theorem link_renew_code (kind time : Int) (tagged : Bool) (tag now ttl outcome w
     rcases outcomes with ho | ho | ho | ho | ⟨o0, o1, o2, o3⟩ <;>
     by_cases expired : expiry ≤ now <;> by_cases lapsed : time ≤ now <;> cases tagged <;>
     simp_all [-Int.not_le, renew_code, renew, answered, afterFailure, rejoinSince, ownSince, presence, outcomeOf, coded]
+
+theorem link_holds_record (sameNode sameInstance ended : Bool) :
+    holds_record sameNode sameInstance ended ↔ holdsRecord sameNode sameInstance ended = true := by
+  cases sameNode <;> cases sameInstance <;> cases ended <;> simp [holds_record, holdsRecord]
 
 end RTDB.Link.membership_step

@@ -25,6 +25,7 @@
 //! On promotion, [`ReplicaHandle::promote`] ends the replica task and returns the `Follower` by value so the lifecycle
 //! Active Object can pass it into `Writer::open`. Dropping every handle ends the task.
 
+mod answer;
 mod publication;
 
 use std::sync::{
@@ -53,6 +54,7 @@ use rtdb_writer::{
 use tokio::sync::{broadcast, mpsc, oneshot, watch};
 use tokio_util::task::AbortOnDropHandle;
 
+use self::answer::{Answer, answer};
 use self::publication::{Publication, publication};
 
 /// Default bounded capacity of one database's push-tail ring before a stalled subscriber observes `Lagged`.
@@ -408,7 +410,10 @@ impl AppliedHead {
         self
     }
 
-    fn admits_at(&self, min_cut: u64, clock: &dyn Monotonic) -> bool { self.admits(min_cut) && !self.standing.lapsed(clock) }
+    /// What a read that must see `min_cut` gets from this head now on `clock`.
+    fn answer_at(&self, min_cut: u64, clock: &dyn Monotonic) -> Answer {
+        answer(self.head.is_some(), self.fault.is_some(), self.standing.lapsed(clock), self.cut_position(), min_cut)
+    }
 
     /// The basis position of the applied head; zero before the follower loaded any root or record.
     pub fn cut_position(&self) -> u64 {
@@ -432,7 +437,7 @@ async fn wait_for_cut(
     let mut progress = applied.clone();
     tokio::select! {
         biased;
-        reached = progress.wait_for(|state| state.fault.is_some() || state.ended || state.admits_at(min_cut, clock)) => {
+        reached = progress.wait_for(|state| state.ended || matches!(state.answer_at(min_cut, clock), Answer::Head | Answer::Faulted)) => {
             reached.map(|state| state.clone().at(clock)).map_err(|_| replica_closed())
         }
         () = clock.sleep_until(until) => Ok(applied.borrow().clone().at(clock)),
@@ -803,16 +808,12 @@ impl ReplicaHandle {
     /// `min_cut`.
     pub async fn admitted(&self, min_cut: u64, until: Tick) -> Result<HeadState> {
         let state = wait_for_cut(&self.applied, min_cut, self.monotonic.as_ref(), until).await?;
-        if let Some(fault) = state.fault {
-            return Err(fault);
+        match state.answer_at(min_cut, self.monotonic.as_ref()) {
+            Answer::Head => state.head.ok_or_else(replica_unloaded),
+            Answer::Faulted => Err(state.fault.unwrap_or_else(replica_unloaded)),
+            Answer::Unclaimed => Err(claim_lapsed()),
+            Answer::Behind => Err(behind(min_cut, state.cut_position())),
         }
-        if state.standing.lapsed(self.monotonic.as_ref()) {
-            return Err(claim_lapsed());
-        }
-        if !state.admits(min_cut) {
-            return Err(behind(min_cut, state.cut_position()));
-        }
-        state.head.ok_or_else(replica_unloaded)
     }
 
     /// Wakes a waiter when the replica applies a position it has not marked seen, or once the log holds a record past

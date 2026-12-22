@@ -3056,3 +3056,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes `cargo test --locked -p rtdb-keys -p rtdb-tx -p rtdb-resolve -p rtdb-unit-store -p rtdb-database -p rtdb-session -p rtdb-native-api`, `-p rtdb-host --test flight --test session_serving --test held_query_delivery --test noninterference`, the Lean build of `RTDB.Writer.SessionClaim` (new `TimedRead`), and the shell gate `funded-clock-range` with 5 new mutants.
   New test: `a_tracked_querys_claim_judges_a_lifetime_from_its_cut_and_valid_time_from_its_clock`. No hosted test runs a tracked query whose node clock is past a boundary and commits its claim.
   By reading only: a label-scoped query as of a time runs at the node's clock and not at that time, as before, and its claim says so.
+- proof(read): what a read node owes a caller is one Lean law, tied to `replica::answer`, `cut_selection`, `replica::publication` and `renew_step`. Nothing was compiled, proved or run.
+  Owes the build and tests of `rtdb-database` and `rtdb-cell-membership`, Verus areas `replica_publication` and `membership_step` with their new controls, Lean `RTDB.Read.ReadNode`, the Link areas of the same names, and shell gate `membership.json`.
+  `admitted` and its wait now take one decision from `replica/answer.rs`. The refusals and their order are the same.

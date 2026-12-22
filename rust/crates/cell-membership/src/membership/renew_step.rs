@@ -11,6 +11,11 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 verus! {
 
+/// `holdsRecord`: the readback is `own`, not `foreign`.
+pub open spec fn holds_record(same_node: bool, same_instance: bool, ended: bool) -> bool {
+    same_node && same_instance && !ended
+}
+
 /// `Presence.observed`: the tag the next conditional write expects (`None` is an Absent-CAS).
 pub open spec fn observed<T>(state: RenewState<T>) -> Option<T> {
     match state {
@@ -159,6 +164,15 @@ pub enum RenewWriteOutcome<T> {
     ConflictAbsent,
     /// Transient transport/store failure during write or readback -> never displaces.
     TransportError,
+}
+
+/// Whether a record read under this process's own member key is its own standing: written by this node, by this process
+/// instance, and not settled as ended by an operator. Any other record that is present displaces the process.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == holds_record(same_node, same_instance, ended),
+))]
+pub fn owns_record(same_node: bool, same_instance: bool, ended: bool) -> bool {
+    same_node && same_instance && !ended
 }
 
 /// Pure planning step for `MembershipAgent::renew_once` (no async, no store types; Pass C4).

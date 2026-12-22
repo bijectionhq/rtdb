@@ -48,6 +48,10 @@ inductive Outcome (Tag : Type) where
   | failed
   deriving DecidableEq
 
+/-- `owns_record`: a record read under the process's own key is `Readback.own` exactly when this holds, and `foreign`
+otherwise. A record an operator settled as ended is not the process's own any more. -/
+def holdsRecord (sameNode sameInstance ended : Bool) : Bool := sameNode && sameInstance && !ended
+
 /-- The tag a renewal's conditional write expects: the agent's own last observed tag, or the key's absence. -/
 def Presence.observed {Tag : Type} : Presence Tag → Option Tag
   | .starting => none

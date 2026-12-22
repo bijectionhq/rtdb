@@ -302,6 +302,9 @@
   "membership_step": {
     "verification/verus/membership_step/link_projection.rs": {
       "renew_code": "RTDB.Cell.Membership.renew"
+    },
+    "rust/crates/cell-membership/src/membership/renew_step.rs": {
+      "holds_record": "RTDB.Cell.Membership.holdsRecord"
     }
   },
   "reclaim_kernel_step": {
@@ -386,6 +389,9 @@
     "rust/crates/database/src/replica/publication.rs": {
       "shows": "RTDB.Read.ReplicaPublication.shows",
       "asks": "RTDB.Read.ReplicaPublication.asks"
+    },
+    "rust/crates/database/src/replica/answer.rs": {
+      "answers": "RTDB.Read.ReadNode.answers"
     }
   },
   "erase_notice": {
