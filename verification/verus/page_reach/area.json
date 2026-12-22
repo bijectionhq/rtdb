@@ -98,9 +98,45 @@
     "proof::address::snapshot": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
     "proof::address::listed": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
     "proof::names::separates": "verification/verus/page_reach/names.rs",
-    "proof::names::locations": "verification/verus/page_reach/names.rs"
+    "proof::names::locations": "verification/verus/page_reach/names.rs",
+    "proof::address::observe": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
+    "proof::fixed::spelling": "rust/crates/value/src/ordered_hex/fixed.rs"
   },
   "controls": {
+    "forget_source": {
+      "defect": "Forget the source cursor before examining a destination listing.",
+      "mutate": [
+        {
+          "file": "verification/verus/page_reach/names.rs",
+          "find": "let mut next = base;",
+          "replace": "let mut next = 0u64;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_reach/names.rs",
+          "function": "resume",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "reuse_listed": {
+      "defect": "Start a later allocation from the source instead of the observed cursor.",
+      "mutate": [
+        {
+          "file": "verification/verus/page_reach/names.rs",
+          "find": "let mut next = if later > cursor { later } else { cursor };",
+          "replace": "let mut next = base;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_reach/names.rs",
+          "function": "after_listing",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "directory": {
       "defect": "Change every catalog caller to a different directory.",
       "mutate": [

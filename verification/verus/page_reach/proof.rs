@@ -5,7 +5,8 @@ mod catalog_candidates;
 #[path = "../../../rust/crates/fold-persisted/src/catalog/pages/walk.rs"]
 mod tasks;
 #[path = "../../../rust/crates/fold-persisted/src/catalog/readback.rs"]
-mod readback;
+pub(crate) mod readback;
+mod catalog { pub(crate) use crate::readback; }
 #[path = "../../../rust/crates/value/src/ordered_hex/fixed.rs"]
 pub mod fixed;
 extern crate self as rtdb_value;

@@ -58,6 +58,7 @@
 -- Rebuilding an empty projection preserves the version line and never reduces the page counter.
 -- Before the first projected file, the destination inventory raises the counter just past every admitted local child, including retired and incomplete uploads.
 -- Every attempt starts at the least such count at or above the source counter.
+-- A successful allocation from this cursor or any later one emits key bytes distinct from every observed name.
 -- A catalog page position and an erase-job claim position occupy exactly sixteen lowercase hexadecimal digits.
 -- Publication, collection and disposal use the same catalog directory with the full lowercase 64-digit space.
 -- Only a direct child in that directory contributes a sequence to the allocation cursor.

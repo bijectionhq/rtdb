@@ -489,9 +489,7 @@ impl BoundedCatalog {
         let directory = page_directory(self.database_id())?;
         let mut next = self.root.next_page;
         destination.visit_admission_names(&directory, |name| {
-            if let Some(seq) = address::listed(directory.as_str().as_bytes(), name.as_str().as_bytes()) {
-                next = crate::catalog::readback::include(next, seq);
-            }
+            next = address::observe(directory.as_str().as_bytes(), name.as_str().as_bytes(), next);
         }).await?;
         let mut empty = Self::empty(
             self.database_id(), self.schema.for_filtered_fork(), destination,

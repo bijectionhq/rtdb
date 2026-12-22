@@ -32,6 +32,13 @@ fn catalog_page_and_root_keys_preserve_persisted_bytes() {
     let root_at = root_key(&root, &rtdb_keys::memory::object_name_key()).unwrap();
     assert!(root_at.is_under(&directory));
     assert_eq!(listed(root_at.as_str()), None);
+    let at = |i| page_key(&ObjectName { space: space.into(), seq: LEAF_PAGE_SEQ + i }).unwrap();
+    let seen = [at(7), root_at.clone(), at(2), other, at(7), item];
+    let cursor = |base| seen.iter().fold(base, |next, key| {
+        address::observe(directory.as_str().as_bytes(), key.as_str().as_bytes(), next)
+    });
+    assert_eq!(cursor(1), 8);
+    assert_eq!(cursor(20), 20);
     assert_eq!(root_at.as_str(),
         "catalog/c6c0b7123312536c562d38ab19a48f203ed08715d546fbf282df786630b5e49e/c000000000000005-9586a62c02708e0de75f14839515d69efe3ea8b91dda8baf08b8a384becbdcf0");
 }

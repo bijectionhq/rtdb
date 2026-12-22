@@ -56,6 +56,25 @@ verus! {
         }
     }
 
+    pub proof fn spelling(value: u64, size: int)
+        requires 0 <= size,
+        ensures
+            digits(value, size).len() == size,
+            forall|i: int| 0 <= i < size ==> valid(#[trigger] digits(value, size)[i]),
+        decreases size,
+    {
+        if size > 0 {
+            spelling(value / 16, size - 1);
+            let digit = ascii(value as int % 16);
+            assert(valid(digit));
+            assert forall|i: int| 0 <= i < size implies valid(#[trigger] digits(value, size)[i]) by {
+                if i < size - 1 {
+                    assert(digits(value, size)[i] == digits(value / 16, size - 1)[i]);
+                }
+            }
+        }
+    }
+
     pub proof fn same(a: u64, b: u64)
         requires digits(a, 16) == digits(b, 16),
         ensures a == b,

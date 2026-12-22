@@ -99,3 +99,65 @@ pub(super) fn listed(directory: &[u8], raw: &[u8]) -> Option<u64> {
     }
     seq
 }
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    // All reservations visible in these bytes lie below the proposed count.
+    // Malformed names, other spaces and non-child slots create no obligation.
+    pub(super) open spec fn covered(directory: Seq<u8>, raw: Seq<u8>, bound: u64) -> bool {
+        forall|seq: u64| 0x8000_0000_0000_0000u64 <= seq < 0xc000_0000_0000_0000u64 &&
+            raw == directory.push(47u8) + (#[trigger] fixed::digits(seq, 16)) ==>
+                (seq as int) < 0x8000_0000_0000_0000u64 + bound as int
+    }
+}
+
+/// Raise the projection cursor by exactly the amount required by this
+/// physical name, including a failed upload or an already retired page.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        next <= out,
+        next <= 0x4000_0000_0000_0000u64 ==> out <= 0x4000_0000_0000_0000u64,
+        directory.len() == 72 ==> covered(directory@, raw@, out),
+        directory.len() == 72 ==> forall|bound: u64|
+            (out <= bound) == (next <= bound && #[trigger] covered(directory@, raw@, bound)),
+))]
+pub(super) fn observe(directory: &[u8], raw: &[u8], next: u64) -> u64 {
+    let found = listed(directory, raw);
+    let out = match found {
+        Some(seq) => crate::catalog::readback::include(next, seq),
+        None => next,
+    };
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if directory.len() == 72 {
+            assert forall|seq: u64| raw@ == directory@.push(47u8) + (#[trigger] fixed::digits(seq, 16))
+                implies found == Some(seq) by {
+                fixed::spelling(seq, 16);
+                assert(raw@.take(72) =~= directory@);
+                assert(raw@[72] == 47u8);
+                assert forall|i: int| 73 <= i < 89 implies fixed::valid(#[trigger] raw@[i]) by {
+                    assert(raw@[i] == fixed::digits(seq, 16)[i - 73]);
+                }
+                assert(found.is_some());
+                assert(raw@.skip(73) =~= fixed::digits(found.unwrap(), 16));
+                assert(raw@.skip(73) =~= fixed::digits(seq, 16));
+                fixed::same(found.unwrap(), seq);
+            }
+            assert forall|bound: u64| (out <= bound) ==
+                (next <= bound && #[trigger] covered(directory@, raw@, bound)) by {
+                if out <= bound {
+                    assert forall|seq: u64| 0x8000_0000_0000_0000u64 <= seq < 0xc000_0000_0000_0000u64 &&
+                        raw@ == directory@.push(47u8) + (#[trigger] fixed::digits(seq, 16)) implies
+                        (seq as int) < 0x8000_0000_0000_0000u64 + bound as int by {
+                        assert(found == Some(seq));
+                    }
+                } else if next <= bound {
+                    let seq = found.unwrap();
+                    assert(raw@ == directory@.push(47u8) + fixed::digits(seq, 16));
+                    assert(!covered(directory@, raw@, bound));
+                }
+            }
+        }
+    }
+    out
+}

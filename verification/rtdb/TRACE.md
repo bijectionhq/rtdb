@@ -1465,8 +1465,9 @@ The private-image discipline, version selection and propagation of exhaustion th
 The [projection writer](../../rust/crates/writer/src/pipeline/fork.rs) starts a new image at or above the source counter.
 Reincarnation rejects the same catalog identity before zeroing the child counter.
 The [unit store](../../rust/crates/unit-store/src/retirement.rs) keeps admission names even for unfinished sends and retired objects.
-`resume` applies the production `include` operation to any sequence of observed numbers and proves the precise comparison with an arbitrary alternative bound.
-`after_listing` proves that every successful issue lies above every observed child.
+The production `observe` callback accepts arbitrary raw names, including repetitions, malformed rows and foreign spaces.
+For every proposed bound, `resume` proves that the resulting count is at most that bound exactly when the bound covers the source and every local child in the raw listing.
+`after_listing` proves that a successful issue from this or any later cursor emits a key distinct from every raw name in the listing.
 Only a complete stable inventory supports that conclusion about all prior sends.
 The [shared sequence codec](../../rust/crates/value/src/ordered_hex/fixed.rs) maps each 64-bit position to exactly sixteen lowercase ASCII hexadecimal digits.
 The [address codec](../../rust/crates/fold-persisted/src/catalog/pages/address.rs) appends the full space in lowercase hexadecimal, the position and any supplied opaque name.

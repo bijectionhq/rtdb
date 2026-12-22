@@ -220,38 +220,34 @@ fn canonical(input: &[u8]) {
 
 // The least safe cursor is characterized by every comparison, even
 // when listings repeat entries or arrive out of allocation order.
-spec fn below(seq: u64, bound: u64) -> bool {
-    0x8000_0000_0000_0000u64 <= seq < 0xc000_0000_0000_0000u64 ==>
-        (seq as int) < 0x8000_0000_0000_0000u64 + bound as int
+spec fn covers(directory: Seq<u8>, seen: Seq<Vec<u8>>, end: int, bound: u64) -> bool {
+    forall|i: int| 0 <= i < end ==> address::covered(directory, (#[trigger] seen[i])@, bound)
 }
 
-spec fn covers(seen: Seq<u64>, end: int, bound: u64) -> bool {
-    forall|i: int| 0 <= i < end ==> below(#[trigger] seen[i], bound)
-}
-
-fn resume(base: u64, seen: &[u64], bound: u64) -> (out: u64)
-    requires base <= 0x4000_0000_0000_0000u64,
+fn resume(directory: &[u8], base: u64, seen: &[Vec<u8>], bound: u64) -> (out: u64)
+    requires directory.len() == 72, base <= 0x4000_0000_0000_0000u64,
     ensures
         base <= out <= 0x4000_0000_0000_0000u64,
-        (out <= bound) == (base <= bound && covers(seen@, seen@.len() as int, bound)),
-        covers(seen@, seen@.len() as int, out),
+        (out <= bound) == (base <= bound && covers(directory@, seen@, seen@.len() as int, bound)),
+        covers(directory@, seen@, seen@.len() as int, out),
 {
     let mut next = base;
     let mut i = 0;
     while i < seen.len()
         invariant
-            i <= seen.len(), base <= next <= 0x4000_0000_0000_0000u64,
-            covers(seen@, i as int, next),
-            (next <= bound) == (base <= bound && covers(seen@, i as int, bound)),
+            i <= seen.len(), directory.len() == 72, base <= next <= 0x4000_0000_0000_0000u64,
+            covers(directory@, seen@, i as int, next),
+            (next <= bound) == (base <= bound && covers(directory@, seen@, i as int, bound)),
         decreases seen.len() - i,
     {
-        let seq = seen[i];
-        let now = readback::include(next, seq);
-        assert((now <= bound) == (next <= bound && below(seq, bound)));
-        assert(covers(seen@, i as int + 1, bound)
-            == (covers(seen@, i as int, bound) && below(seq, bound)));
-        assert forall|j: int| 0 <= j < i as int + 1 implies below(#[trigger] seen@[j], now) by {
-            if j < i { assert(below(seen@[j], next)); }
+        let raw = &seen[i];
+        let now = address::observe(directory, raw, next);
+        assert((now <= bound) == (next <= bound && address::covered(directory@, raw@, bound)));
+        assert(covers(directory@, seen@, i as int + 1, bound)
+            == (covers(directory@, seen@, i as int, bound) && address::covered(directory@, raw@, bound)));
+        assert forall|j: int| 0 <= j < i as int + 1 implies
+            address::covered(directory@, (#[trigger] seen@[j])@, now) by {
+            if j < i { assert(address::covered(directory@, seen@[j]@, next)); }
         }
         next = now;
         i += 1;
@@ -259,16 +255,20 @@ fn resume(base: u64, seen: &[u64], bound: u64) -> (out: u64)
     next
 }
 
-fn after_listing(base: u64, seen: &[u64], at: usize, limit: u64)
-    requires base <= 0x4000_0000_0000_0000u64, at < seen.len(),
+// From that cursor or any later cursor, a successful issue writes bytes
+// distinct from every prior name. Repeated and malformed rows are allowed.
+fn after_listing(space: &[u8; 32], base: u64, seen: &[Vec<u8>], limit: u64, later: u64)
+    requires base <= 0x4000_0000_0000_0000u64,
 {
-    let mut cursor = resume(base, seen, limit);
-    let known = seen[at];
-    let child = readback::child(known, false, 0);
-    assert(below(known, cursor));
-    if let Some(issued) = readback::issue(&mut cursor) {
-        assert(child ==> known < issued);
-        assert(issued != known);
+    let directory = address::prefix(space);
+    let cursor = resume(&directory, base, seen, limit);
+    let mut next = if later > cursor { later } else { cursor };
+    if let Some(issued) = readback::issue(&mut next) {
+        let bytes = address::key(space, issued, None);
+        assert forall|j: int| 0 <= j < seen.len() implies (#[trigger] seen@[j])@ != bytes@ by {
+            assert(address::covered(directory@, seen@[j]@, cursor));
+            assert(bytes@ == directory@.push(47u8) + fixed::digits(issued, 16));
+        }
     }
 }
 
