@@ -369,6 +369,8 @@ The plan retains two row images per address and the running signed change and ex
 For each positive refusable change, subtract the cumulative change from that operation’s maximum.
 Only a strictly lower opening ceiling can become a new first crossing, as in `Compose.Physical.escrow_first_record`.
 Binary search finds the first ceiling below the opening in logarithmic time after both extrema fit.
+The opening adds the spent amount of every block the parent lists, or an exact parent's own account, and subtracts its credits.
+A block that contradicts its parent refuses the decision even while other listed blocks are unread.
 A named fit group needs no attribution list.
 Other groups retain every positive site and ordinal for the receipt, even after a crossing.
 Both lists can grow linearly in positive changes, while a run of refunds adds no entries.

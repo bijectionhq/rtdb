@@ -18,6 +18,7 @@
 //! parent lists its owner (the judge deletes a block it empties), so the parent names every block there is. A table defined anew
 //! therefore starts every bound unlent: no row of an earlier generation is left to be read as one of its own.
 
+pub(crate) mod exposure;
 pub mod ledger;
 
 use std::collections::BTreeSet;

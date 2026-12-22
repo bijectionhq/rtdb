@@ -261,6 +261,9 @@ rust/crates/index/src/kept_total.rs	adapter_submit_judge	verus	keep	pass-A	Calle
 rust/crates/index/src/projection.rs	adapter_submit_judge	verus	keep	pass-A	Caller input for kept total coverage on declarations and projected field names [P6]	design	active
 rust/crates/typed/src/index_projection.rs	adapter_submit_judge	verus	keep	pass-A	Caller input for kept total coverage on declarations and projected field names [P6]	design	active
 rust/crates/typed/src/submit/fit.rs	adapter_submit_judge	verus	keep	pass-A	Verified source of distinct key admission, crossed key lookup and the exact ordered projection of failed groups in fit receipts [P11]	design	active
+rust/crates/typed/src/bound/exposure.rs	adapter_submit_judge	verus	keep	pass-A	Verified source of the opening exposure from parent accounts and listed blocks [P11]	design	active
+rust/crates/typed/src/judge/bounds/prefix.rs	adapter_submit_judge	verus	keep	pass-A	Verified source of the first refusable crossing over ordered debits [P11]	design	active
+rust/crates/typed/src/bound/ledger.rs	adapter_submit_judge	verus	keep	pass-A	Caller of the verified account and credit sums [P11]	design	active
 rust/crates/typed/src/judge/bounds.rs	adapter_submit_judge	verus	keep	pass-A	Caller of the verified request index and denial projection for fit receipts [P11]	design	active
 rust/crates/typed/src/submit/erasure.rs	adapter_submit_judge	verus	keep	pass-A	Verified source of the typed erasure receipt position, operation ordinal and exact reserved suffix [P6]	design	active
 rust/crates/value/src/big_endian.rs	adapter_submit_judge	verus	keep	pass-A	Verified source of the typed erasure receipt position, operation ordinal and exact reserved suffix [P6]	design	active

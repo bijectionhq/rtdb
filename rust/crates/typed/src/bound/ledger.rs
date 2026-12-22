@@ -159,13 +159,13 @@ impl BoundRow {
 
     /// The parent's account at this cut.
     pub fn accounts(&self) -> Option<Accounts> {
-        let blocks = self.blocks.values().try_fold(0u64, |sum, granted| sum.checked_add(*granted))?;
+        let blocks = super::exposure::granted(&self.blocks)?;
         Some(Accounts { max: self.max, blocks, free: self.free, debt: self.debt })
     }
 
     /// The signed row sum is gross spent less unapplied credits.
     pub fn exposure(&self, spent: u64) -> Option<i128> {
-        self.credits.values().try_fold(i128::from(spent), |net, credit| net.checked_sub(i128::from(*credit)))
+        super::exposure::net(spent, &self.credits)
     }
 
     /// What `owner`'s block holds in the parent's account.

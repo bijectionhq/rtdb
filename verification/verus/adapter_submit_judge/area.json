@@ -15,7 +15,8 @@
     "rust/crates/index/src/kept_total.rs",
     "rust/crates/index/src/projection.rs",
     "rust/crates/typed/src/index_projection.rs",
-    "rust/crates/typed/src/judge/bounds.rs"
+    "rust/crates/typed/src/judge/bounds.rs",
+    "rust/crates/typed/src/bound/ledger.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -92,7 +93,16 @@
     "proof::fit::index": "rust/crates/typed/src/submit/fit.rs",
     "proof::fit::locate": "rust/crates/typed/src/submit/fit.rs",
     "proof::fit::denied": "rust/crates/typed/src/submit/fit.rs",
-    "proof::laws::fit_request": "verification/verus/adapter_submit_judge/laws.rs"
+    "proof::laws::fit_request": "verification/verus/adapter_submit_judge/laws.rs",
+    "proof::prefix::Prefix::new": "rust/crates/typed/src/judge/bounds/prefix.rs",
+    "proof::prefix::Prefix::record": "rust/crates/typed/src/judge/bounds/prefix.rs",
+    "proof::prefix::Prefix::first": "rust/crates/typed/src/judge/bounds/prefix.rs",
+    "proof::prefix::is_stored": "rust/crates/typed/src/judge/bounds/prefix.rs",
+    "proof::exposure::spent": "rust/crates/typed/src/bound/exposure.rs",
+    "proof::exposure::granted": "rust/crates/typed/src/bound/exposure.rs",
+    "proof::exposure::net": "rust/crates/typed/src/bound/exposure.rs",
+    "proof::laws::one_total": "verification/verus/adapter_submit_judge/laws.rs",
+    "proof::laws::first_crossing": "verification/verus/adapter_submit_judge/laws.rs"
   },
   "controls": {
     "fit_no_denials": {
@@ -942,6 +952,266 @@
         {
           "file": "verification/verus/adapter_submit_judge/laws.rs",
           "function": "fit_request",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "crossing_at_the_limit": {
+      "defect": "Refuse a debit that exactly reaches its limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/prefix.rs",
+          "find": "if exposure <= self.candidates[middle].ceiling",
+          "replace": "if exposure < self.candidates[middle].ceiling"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/prefix.rs",
+          "function": "first",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "crossing_owed_debit": {
+      "defect": "Let a debit that may owe debt cross.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/prefix.rs",
+          "find": "if delta > 0 && refuses {",
+          "replace": "if delta > 0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/prefix.rs",
+          "function": "record",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "crossing_credit": {
+      "defect": "Let a credit cross.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/prefix.rs",
+          "find": "if delta > 0 && refuses {",
+          "replace": "if refuses {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/prefix.rs",
+          "function": "record",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "crossing_looser_candidate": {
+      "defect": "Keep a later candidate that an earlier one already covers.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/prefix.rs",
+          "find": "Some(last) => ceiling < last.ceiling,",
+          "replace": "Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/prefix.rs",
+          "function": "record",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "crossing_dropped_candidate": {
+      "defect": "Keep only the first refusable debit.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/prefix.rs",
+          "find": "Some(last) => ceiling < last.ceiling,",
+          "replace": "Some(_) => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/prefix.rs",
+          "function": "record",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "crossing_unbounded_low": {
+      "defect": "Accept an intermediate balance below the stored range.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/prefix.rs",
+          "find": "is_stored(exposure, self.low) && is_stored(exposure, self.high)",
+          "replace": "is_stored(exposure, self.high)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/prefix.rs",
+          "function": "first",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "crossing_ignores_credit": {
+      "defect": "Drop credits from the running balance.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/prefix.rs",
+          "find": "self.delta = self.delta.checked_add(delta)?;",
+          "replace": "self.delta = self.delta.checked_add(if delta > 0 { delta } else { 0 })?;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/prefix.rs",
+          "function": "record",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "crossing_full_bit": {
+      "defect": "Report a bound with room for nothing as having room.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/prefix.rs",
+          "find": "let full = exposure >= max;",
+          "replace": "let full = exposure > max;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/prefix.rs",
+          "function": "first",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "exposure_headroom": {
+      "defect": "Count leased headroom as spent.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/exposure.rs",
+          "find": "spent.checked_add(used)",
+          "replace": "spent.checked_add(item.granted)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/exposure.rs",
+          "function": "spent",
+          "category": "invariant not satisfied at end of loop body"
+        },
+        {
+          "file": "rust/crates/typed/src/bound/exposure.rs",
+          "function": "spent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "exposure_parent_disagrees": {
+      "defect": "Accept a block that contradicts its parent.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/exposure.rs",
+          "find": "used.checked_add(headroom) != Some(item.granted) || used != 0 && item.credited",
+          "replace": "used != 0 && item.credited"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/exposure.rs",
+          "function": "spent",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "exposure_unapplied_credit": {
+      "defect": "Accept a credit beside a spent block.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/exposure.rs",
+          "find": " || used != 0 && item.credited",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/exposure.rs",
+          "function": "spent",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "exposure_unread_as_zero": {
+      "defect": "Count an unread block as empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/exposure.rs",
+          "find": "unread.append(&mut keys);",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/exposure.rs",
+          "function": "spent",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "exposure_ignores_credits": {
+      "defect": "Leave credits out of the exposure.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/exposure.rs",
+          "find": "net = net.checked_sub(i128::from(*value))?;",
+          "replace": "net = net.checked_sub(0)?;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/exposure.rs",
+          "function": "net",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "crossing_silent_fit": {
+      "defect": "Drop the completeness half of the decision contract.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/prefix.rs",
+          "find": "                &&& out matches Some(None) ==> forall|i: int| 0 <= i < steps.len() ==> !#[trigger] crosses(steps, exposure as int, i)\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/adapter_submit_judge/laws.rs",
+          "function": "first_crossing",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "exposure_partial_sum": {
+      "defect": "Drop the claim that a sum needs every listed block.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/exposure.rs",
+          "find": "\n            && forall|i: int| 0 <= i < listed@.len() ==> (#[trigger] listed@[i]).block is Ok,",
+          "replace": ","
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/adapter_submit_judge/laws.rs",
+          "function": "first_crossing",
           "category": "assertion failed"
         }
       ]

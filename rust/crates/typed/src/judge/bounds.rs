@@ -41,7 +41,7 @@ use rtdb_value::labels::BoundAuthority;
 
 use super::{AtCommit, Overlay};
 use crate::{
-    bound::{self, BoundKey},
+    bound::{self, exposure::{self, Listed}, BoundKey},
     model::{IndexKind, Row, TableDef, TableName, TotalBound, Value},
     submit::{
         AdmittedBoundFit, BoundContributors, BoundCrossing, BoundDebits, BoundDisposition, BoundGroup, BoundedAdd,
@@ -96,11 +96,7 @@ fn read<V: Predecessor>(view: &AtCommit<'_, V>, table: &TableName, key: &[u8]) -
     }
 }
 
-/// Why a bound could not be judged yet: rows still to read, or a refusal.
-enum Unread {
-    Keys(Vec<(TableName, Vec<u8>)>),
-    Refused(Refusal),
-}
+type Unread = exposure::Unread<(TableName, Vec<u8>), Refusal>;
 
 impl From<Refusal> for Unread {
     fn from(refusal: Refusal) -> Self { Self::Refused(refusal) }
@@ -168,24 +164,15 @@ impl Held {
         let parent = self.parent(view, key)?;
         // An exact parent carries spent amounts only. Its conserved account
         // gives the full exposure without reading the individual blocks.
-        if parent.mode == Mode::Exact {
-            let accounts = parent.accounts().ok_or(Refusal::EvidenceUnavailable)?;
-            return parent.exposure(accounts.blocks).ok_or(Refusal::EvidenceUnavailable.into());
-        }
-        let mut spent = 0u64;
-        let mut unread = Vec::new();
-        for owner in parent.owners() {
-            match self.block(view, key, owner, true) {
-                Ok(block) if block.spent.checked_add(block.headroom) == Some(parent.granted(owner))
-                    && (block.spent == 0 || !parent.credits.contains_key(&owner)) => {
-                    spent = spent.checked_add(block.spent).ok_or(Refusal::EvidenceUnavailable)?;
-                }
-                Ok(_) => return Err(Refusal::EvidenceUnavailable.into()),
-                Err(Unread::Keys(keys)) => unread.extend(keys),
-                Err(refused) => return Err(refused),
-            }
-        }
-        if !unread.is_empty() { return Err(Unread::Keys(unread)); }
+        let spent = if parent.mode == Mode::Exact {
+            parent.accounts().ok_or(Refusal::EvidenceUnavailable)?.blocks
+        } else {
+            let listed = parent.owners().map(|owner| Listed {
+                granted: parent.granted(owner), credited: parent.credits.contains_key(&owner),
+                block: self.block(view, key, owner, true).map(|block| (block.spent, block.headroom)),
+            }).collect();
+            exposure::spent(listed, Refusal::EvidenceUnavailable)?
+        };
         parent.exposure(spent).ok_or(Refusal::EvidenceUnavailable.into())
     }
 
@@ -257,27 +244,29 @@ pub(super) struct OrderedWrites<'a> {
     pub(super) branch: Branch,
 }
 
+/// Where the submit made one debit, and its place in the judged order.
+struct DebitSite {
+    order: usize,
+    site: SubmitSite,
+    ordinal: u32,
+}
+
 struct GroupPlan {
     key: BoundKey,
     group: BoundGroup,
     fresh: bool,
     opening_max: u64,
-    prefix: Prefix,
+    prefix: Prefix<DebitSite>,
     contributors: Vec<(SubmitSite, u32)>,
 }
 
 impl GroupPlan {
     fn first_crossing<V: Predecessor>(&self, view: &AtCommit<'_, V>) -> Result<Option<Denial>, Unread> {
         let exposure = Held::new(self.opening_max, self.fresh).exposure(view, &self.key)?;
-        let Some(step) = self.prefix.first(exposure)? else { return Ok(None) };
-        Ok(Some(Denial {
-            order: step.order,
-            full: exposure >= i128::from(step.max),
-            crossing: BoundCrossing {
-                site: step.site, mutation_index: step.ordinal,
-                headroom: u64::try_from((i128::from(step.max) - exposure).max(0))
-                    .map_err(|_| Refusal::EvidenceUnavailable)?,
-            },
+        let found = self.prefix.first(exposure).ok_or(Refusal::EvidenceUnavailable)?;
+        Ok(found.map(|found| Denial {
+            order: found.at.order, full: found.full,
+            crossing: BoundCrossing { site: found.at.site, mutation_index: found.at.ordinal, headroom: found.headroom },
         }))
     }
 }
@@ -368,7 +357,7 @@ impl<'v, V: Predecessor> Plan<'v, V> {
                         let fresh = self.overlay.fresh.contains(changed)
                             || self.fresh.contains(&(changed.clone(), total.index.to_owned()));
                         self.groups.push(GroupPlan {
-                            key, group, fresh, opening_max: total.bound.max, prefix: Prefix::default(), contributors: Vec::new(),
+                            key, group, fresh, opening_max: total.bound.max, prefix: Prefix::new(), contributors: Vec::new(),
                         });
                         self.groups.len() - 1
                     });
@@ -394,7 +383,8 @@ impl<'v, V: Predecessor> Plan<'v, V> {
                 BoundDisposition::OweDebt
             };
             let ordinal = u32::try_from(ordinal).map_err(|_| invalid())?;
-            group.prefix.record(max, delta, disposition, order, site, ordinal).ok_or(Refusal::EvidenceUnavailable)?;
+            group.prefix.record(max, delta, disposition == BoundDisposition::Refuse, DebitSite { order, site, ordinal })
+                .ok_or(Refusal::EvidenceUnavailable)?;
             if delta > 0 && !self.fit_keys.contains_key(&group.key) {
                 group.contributors.push((site, ordinal));
             }

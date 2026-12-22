@@ -12,6 +12,10 @@ pub mod coord;
 mod erasure;
 #[path = "../../../rust/crates/typed/src/submit/fit.rs"]
 mod fit;
+#[path = "../../../rust/crates/typed/src/bound/exposure.rs"]
+mod exposure;
+#[path = "../../../rust/crates/typed/src/judge/bounds/prefix.rs"]
+mod prefix;
 
 #[path = "../../../rust/crates/index/src/kept_total/coverage.rs"]
 mod coverage;

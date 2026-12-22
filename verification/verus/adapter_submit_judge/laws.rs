@@ -9,7 +9,8 @@ use crate::production::{
     agrees, check_unchanged_basis, counter_expiry, image_in_window, decide_receipt, first_immediate, fold_guards, immediate, judge_within, next_position,
     retired_basis, valid_between,
 };
-use vstd::{prelude::*, std_specs::cmp::PartialEqSpec};
+use std::collections::BTreeMap;
+use vstd::{prelude::*, std_specs::{btree::btree_map_wf, cmp::PartialEqSpec}};
 
 verus! {
 
@@ -425,6 +426,138 @@ pub fn fit_request<T: PartialEq + Clone, K: Ord>(items: &[T], keys: Vec<K>, cros
     }
     let accepted = crate::fit::admits_denials(items, &selected);
     assert(accepted);
+}
+
+proof fn sum_without(values: Seq<u64>, i: int)
+    requires 0 <= i < values.len(),
+    ensures crate::exposure::sum(values) == crate::exposure::sum(values.remove(i)) + values[i],
+    decreases values.len(),
+{
+    let rest = values.remove(i);
+    if i < values.len() - 1 {
+        sum_without(values.drop_last(), i);
+        assert(rest.drop_last() == values.drop_last().remove(i));
+    } else { assert(rest == values.drop_last()); }
+}
+
+proof fn same_keys_same_sum(map: Map<u64, u64>, left: Seq<u64>, right: Seq<u64>)
+    requires left.no_duplicates(), right.no_duplicates(), left.to_set() == right.to_set(),
+    ensures crate::exposure::sum(left.map_values(|k: u64| map[k])) == crate::exposure::sum(right.map_values(|k: u64| map[k])),
+    decreases left.len(),
+{
+    let value = |k: u64| map[k];
+    if left.len() == 0 {
+        if right.len() > 0 { assert(left.to_set().contains(right[0])) by { assert(right.to_set().contains(right[0])); } }
+    } else {
+        let key = left.last();
+        assert(right.to_set().contains(key)) by { assert(left.to_set().contains(key)); }
+        let i = choose|i: int| 0 <= i < right.len() && right[i] == key;
+        let (a, b) = (left.drop_last(), right.remove(i));
+        assert forall|k: u64| #[trigger] a.to_set().contains(k) == b.to_set().contains(k) by {
+            if a.contains(k) {
+                let j = choose|j: int| 0 <= j < a.len() && a[j] == k;
+                assert(left[j] == k && k != key);
+                assert(right.to_set().contains(k)) by { assert(left.to_set().contains(k)); }
+                let n = choose|n: int| 0 <= n < right.len() && right[n] == k;
+                assert(b[if n < i { n } else { n - 1 }] == k);
+            }
+            if b.contains(k) {
+                let j = choose|j: int| 0 <= j < b.len() && b[j] == k;
+                let n = if j < i { j } else { j + 1 };
+                assert(right[n] == k && k != key);
+                assert(left.to_set().contains(k)) by { assert(right.to_set().contains(k)); }
+                let m = choose|m: int| 0 <= m < left.len() && left[m] == k;
+                assert(a[m] == k);
+            }
+        }
+        assert(a.to_set() =~= b.to_set());
+        assert forall|m: int, n: int| 0 <= m < b.len() && 0 <= n < b.len() && m != n implies b[m] != b[n] by {
+            assert(right[if m < i { m } else { m + 1 }] != right[if n < i { n } else { n + 1 }]);
+        }
+        same_keys_same_sum(map, a, b);
+        assert(left.map_values(value).drop_last() =~= a.map_values(value));
+        assert(right.map_values(value).remove(i) =~= b.map_values(value));
+        sum_without(right.map_values(value), i);
+    }
+}
+
+/// A map has one total, so an account cannot be read two ways.
+pub(crate) proof fn one_total(map: Map<u64, u64>, left: int, right: int)
+    requires crate::exposure::totals(map, left), crate::exposure::totals(map, right),
+    ensures left == right,
+{
+    let a = choose|keys: Seq<u64>| #[trigger] keys.no_duplicates() && keys.to_set() == map.dom()
+        && left == crate::exposure::sum(keys.map_values(|k: u64| map[k]));
+    let b = choose|keys: Seq<u64>| #[trigger] keys.no_duplicates() && keys.to_set() == map.dom()
+        && right == crate::exposure::sum(keys.map_values(|k: u64| map[k]));
+    same_keys_same_sum(map, a, b);
+}
+
+/// The decision of `GroupPlan::first_crossing` from the parent's rows and the planned debits.
+/// `listed` is absent for an exact parent, whose account alone gives what is spent.
+pub(crate) fn first_crossing<K, R>(
+    debits: Vec<(u64, i128, bool)>, blocks: &BTreeMap<u64, u64>, credits: &BTreeMap<u64, u64>,
+    listed: Option<Vec<crate::exposure::Listed<K, R>>>, contradiction: R,
+)
+    requires btree_map_wf(blocks), btree_map_wf(credits),
+{
+    let mut prefix = crate::prefix::Prefix::<Ghost<int>>::new();
+    let ghost steps = Seq::new(debits@.len(), |i: int|
+        crate::prefix::Step { max: debits@[i].0, delta: debits@[i].1, refuses: debits@[i].2, at: Ghost(i) });
+    let mut i = 0;
+    assert(steps.take(0) == Seq::<crate::prefix::Step<Ghost<int>>>::empty());
+    while i < debits.len()
+        invariant
+            i <= debits.len(), steps.len() == debits@.len(), prefix.summarizes(steps.take(i as int)),
+            forall|n: int| 0 <= n < steps.len() ==> #[trigger] steps[n] == (crate::prefix::Step {
+                max: debits@[n].0, delta: debits@[n].1, refuses: debits@[n].2, at: Ghost(n) }),
+        decreases debits.len() - i,
+    {
+        let (max, delta, refuses) = debits[i];
+        if prefix.record(max, delta, refuses, Ghost(i as int)).is_none() { return; }
+        assert(steps.take(i as int + 1) == steps.take(i as int).push(steps[i as int]));
+        i += 1;
+    }
+    assert(steps.take(i as int) == steps);
+    let spent = match listed {
+        None => {
+            let Some(spent) = crate::exposure::granted(blocks) else { return };
+            assert(crate::exposure::totals(blocks@, spent as int));
+            spent
+        }
+        Some(rows) => match crate::exposure::spent(rows, contradiction) {
+            Ok(spent) => {
+                assert(crate::exposure::complete(rows@) && spent == crate::exposure::held(rows@));
+                assert(forall|n: int| 0 <= n < rows@.len() ==> (#[trigger] rows@[n]).block is Ok);
+                spent
+            }
+            Err(crate::exposure::Unread::Keys(keys)) => {
+                assert(keys@.len() > 0 && keys@ == crate::exposure::missing(rows@));
+                return;
+            }
+            Err(crate::exposure::Unread::Refused(_)) => {
+                assert(!crate::exposure::complete(rows@) || crate::exposure::held(rows@) > u64::MAX);
+                return;
+            }
+        },
+    };
+    let Some(exposure) = crate::exposure::net(spent, credits) else { return };
+    assert(crate::exposure::totals(credits@, spent - exposure));
+    let Some(found) = prefix.first(exposure) else {
+        assert(!crate::prefix::bounded(steps, exposure as int));
+        return;
+    };
+    assert(crate::prefix::bounded(steps, exposure as int));
+    assert(found is Some == exists|n: int| 0 <= n < steps.len() && #[trigger] crate::prefix::crosses(steps, exposure as int, n)) by {
+        if found is Some {
+            let n = choose|n: int| #[trigger] crate::prefix::first_at(steps, exposure as int, n);
+            assert(crate::prefix::crosses(steps, exposure as int, n));
+        }
+    }
+    if let Some(found) = found {
+        assert(crate::prefix::first_at(steps, exposure as int, found.at@));
+        assert(found.headroom < debits@[found.at@].1 + crate::prefix::balance(steps, found.at@) || found.full);
+    }
 }
 
 }
