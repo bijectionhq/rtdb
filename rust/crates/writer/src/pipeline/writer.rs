@@ -77,7 +77,7 @@ use rtdb_tx::log_entry::RecordLog;
 use rtdb_tx::request::{FamilyResolution, Request, RequestKind};
 use rtdb_index::generation::{RouterGenerationState, RouterRetirement};
 use rtdb_tx::typed::routers::{RouterCalibrationCommit, RouterChange, RouterCommit, decode_generation, router_generations_table, router_models_table, router_row_id};
-use crate::speculation::{DecisionSnapshot, PreResolved, SnapshotMark, SpeculationDecision, SpeculativeHead, UnpublishedDecision, unread_status};
+use crate::speculation::{DecisionSnapshot, HeadDecision, PreResolved, SnapshotMark, SpeculationDecision, SpeculativeHead, UnpublishedDecision, unread_status};
 use crate::publication::PublicationAdmission;
 use rtdb_typed::submit::Decided;
 use super::adapter_submit::not_seat;
@@ -3878,7 +3878,7 @@ impl WriteView<'_> {
 /// The places of instant series that the erase of `decision` took a sample from. `staged` is the head folded over it, which
 /// marks them at its `version`.
 fn erased_series(
-    staged: &SpeculativeHead, decision: &rtdb_tx::replay::RecordedDecision, version: Version,
+    staged: &SpeculativeHead, decision: &HeadDecision, version: Version,
 ) -> Vec<(rtdb_value::id::TableRef, Vec<u8>)> {
     if rtdb_tx::record_effect::closed_by(decision.transaction().effects()).is_empty() { return Vec::new(); }
     staged.meta().instant_series().erased_by(version).map(|(table, place)| (table.clone(), place.to_vec())).collect()
