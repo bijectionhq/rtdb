@@ -22,6 +22,35 @@ theorem unsigned_word_fits_in_its_bytes (bytes : List Byte) :
         _ ≤ 256 * 256 ^ rest.length := Nat.mul_le_mul_right _ digit
         _ = 256 ^ (first :: rest).length := by rw [List.length_cons, Nat.pow_succ']
 
+def bigEndian : Nat → Nat → List Byte
+  | 0, _ => []
+  | width + 1, word =>
+    ⟨word / 256 ^ width % 256, Nat.mod_lt _ (by decide)⟩ :: bigEndian width (word % 256 ^ width)
+
+theorem big_endian_length (width word : Nat) : (bigEndian width word).length = width := by
+  induction width generalizing word with
+  | zero => rfl
+  | succ width ih => simp only [bigEndian, List.length_cons, ih]
+
+theorem big_endian_word (width word : Nat) (fits : word < 256 ^ width) :
+    unsignedWord (bigEndian width word) = word := by
+  induction width generalizing word with
+  | zero =>
+    change word < 1 at fits
+    have zero : word = 0 := by omega
+    subst word
+    rfl
+  | succ width ih =>
+    have positive : 0 < (256 : Nat) ^ width := Nat.pow_pos (by decide)
+    have high : word / 256 ^ width < 256 :=
+      (Nat.div_lt_iff_lt_mul positive).mpr (by simpa only [Nat.pow_succ'] using fits)
+    calc
+      unsignedWord (bigEndian (width + 1) word) =
+          word / 256 ^ width * 256 ^ width + word % 256 ^ width := by
+        simp only [bigEndian, unsignedWord, big_endian_length, Nat.mod_eq_of_lt high,
+          ih _ (Nat.mod_lt word positive)]
+      _ = word := Nat.div_add_mod' word (256 ^ width)
+
 def precedes : List Byte → List Byte → Prop
   | [], _ :: _ => True
   | _, [] => False

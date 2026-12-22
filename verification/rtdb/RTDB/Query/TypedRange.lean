@@ -3,7 +3,7 @@ import RTDB.Recovery.OrderedIndex
 
 namespace RTDB.Query.TypedRange
 
-open RTDB.Core.Values (Byte precedes unsignedWord unsigned_word_order_matches_lexicographic_bytes
+open RTDB.Core.Values (Byte bigEndian big_endian_length big_endian_word precedes unsignedWord unsigned_word_order_matches_lexicographic_bytes
   flipped_sign_bit_refines_unsigned_long_order)
 
 private def decidePrecedes : (left right : List Byte) → Decidable (precedes left right)
@@ -15,35 +15,6 @@ private def decidePrecedes : (left right : List Byte) → Decidable (precedes le
     inferInstanceAs (Decidable (first.val < second.val ∨ (first.val = second.val ∧ precedes left right)))
 
 local instance (left right : List Byte) : Decidable (precedes left right) := decidePrecedes left right
-
-private def bigEndian : Nat → Nat → List Byte
-  | 0, _ => []
-  | width + 1, word =>
-    ⟨word / 256 ^ width % 256, Nat.mod_lt _ (by decide)⟩ :: bigEndian width (word % 256 ^ width)
-
-private theorem big_endian_length (width word : Nat) : (bigEndian width word).length = width := by
-  induction width generalizing word with
-  | zero => rfl
-  | succ width ih => simp only [bigEndian, List.length_cons, ih]
-
-private theorem big_endian_word (width word : Nat) (fits : word < 256 ^ width) :
-    unsignedWord (bigEndian width word) = word := by
-  induction width generalizing word with
-  | zero =>
-    change word < 1 at fits
-    have zero : word = 0 := by omega
-    subst word
-    rfl
-  | succ width ih =>
-    have positive : 0 < (256 : Nat) ^ width := Nat.pow_pos (by decide)
-    have high : word / 256 ^ width < 256 :=
-      (Nat.div_lt_iff_lt_mul positive).mpr (by simpa only [Nat.pow_succ'] using fits)
-    calc
-      unsignedWord (bigEndian (width + 1) word) =
-          word / 256 ^ width * 256 ^ width + word % 256 ^ width := by
-        simp only [bigEndian, unsignedWord, big_endian_length, Nat.mod_eq_of_lt high,
-          ih _ (Nat.mod_lt word positive)]
-      _ = word := Nat.div_add_mod' word (256 ^ width)
 
 private def signMask : BitVec 64 := 0x8000000000000000#64
 
