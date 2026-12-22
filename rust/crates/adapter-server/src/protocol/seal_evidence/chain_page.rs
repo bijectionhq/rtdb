@@ -6,10 +6,10 @@
 
 #![allow(unexpected_cfgs)]
 
-#[cfg(verus_keep_ghost)]
-use rtdb_history::basis::reverse::represents;
 use rtdb_history::basis::{RestoreBoundary, RestoreStep};
 use rtdb_history::frame_header::RestoredControlFields;
+#[cfg(verus_keep_ghost)]
+use rtdb_history::frame_header::restored::{caps, decided, edge, extend, linked, linked_prefix, remains};
 use rtdb_value::coord::DatabaseId;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -91,26 +91,6 @@ pub enum Origin {
     Marker(u64),
 }
 
-pub open spec fn caps(rows: Seq<Fields>) -> Seq<u64> {
-    Seq::new(rows.len(), |i: int| rows[i].cap_position.0)
-}
-
-/// Entry i against every newer entry. Nothing here refers to a page.
-pub open spec fn edge(rows: Seq<Fields>, i: int) -> bool {
-    &&& rows[i].admitted()
-    &&& i > 0 ==> {
-        &&& rows[i - 1].named() == Some(rows[i].marker_version.0)
-        &&& rows[i].marker_position.0 < rows[i - 1].marker_position.0
-        &&& rows[i].restore_time_micros.unwrap() < rows[i - 1].restore_time_micros.unwrap()
-    }
-    &&& forall|j: int| 0 <= j < i ==>
-        !(rows[i].cap_position.0 < (#[trigger] rows[j]).cap_position.0 < rows[i].marker_version.0)
-}
-
-pub open spec fn linked(rows: Seq<Fields>) -> bool {
-    forall|i: int| 0 <= i < rows.len() ==> #[trigger] edge(rows, i)
-}
-
 pub open spec fn starts(origin: Origin, rows: Seq<Fields>) -> bool {
     match origin {
         Origin::Unbound => true,
@@ -142,15 +122,6 @@ pub open spec fn ends(origin: Origin, rows: Seq<Fields>, end: ClaimedEnd) -> boo
             }
         },
     }
-}
-
-/// The boundary after these entries keeps their exact remaining effect.
-pub open spec fn remains(next: RestoreBoundary, rows: Seq<Fields>) -> bool {
-    &&& rows.len() > 0
-    &&& represents(Some(next), caps(rows))
-    &&& rows.last().named() == Some(next.bounds().0)
-    &&& rows.last().marker_position.0 == next.bounds().1
-    &&& rows.last().restore_time_micros == Some(next.bounds().2)
 }
 
 pub open spec fn opened(rows: Seq<Option<Fields>>) -> Seq<Fields> {
@@ -230,53 +201,13 @@ impl<'a> ChainPage<'a> {
     }
 }
 
-proof fn extend(origin: Origin, rows: Seq<Fields>, next: Fields)
+proof fn extend_chain(origin: Origin, rows: Seq<Fields>, next: Fields)
     requires chain(origin, rows),
     ensures
         caps(rows.push(next)) == caps(rows).push(next.cap_position.0),
         chain(origin, rows.push(next)) == (starts(origin, rows.push(next)) && edge(rows.push(next), rows.len() as int)),
 {
-    let more = rows.push(next);
-    assert(caps(more) =~= caps(rows).push(next.cap_position.0));
-    if edge(more, rows.len() as int) {
-        assert forall|i: int| 0 <= i < more.len() implies #[trigger] edge(more, i) by {
-            if i < rows.len() {
-                assert(edge(rows, i));
-                assert forall|j: int| 0 <= j < i implies
-                    !(more[i].cap_position.0 < (#[trigger] more[j]).cap_position.0 < more[i].marker_version.0) by {
-                    assert(more[j] == rows[j]);
-                }
-            }
-        }
-    }
-}
-
-/// The boundary's scalar decision is the last edge of the full history.
-proof fn decided(newer: Option<RestoreBoundary>, rows: Seq<Fields>, next: Fields)
-    requires match newer { Some(b) => remains(b, rows), None => rows.len() == 0 },
-    ensures
-        rtdb_history::basis::reverse::accepts(
-            newer, next.projected(), next.named(), next.marker_position.0, caps(rows),
-        ) == edge(rows.push(next), rows.len() as int),
-{
-    let more = rows.push(next);
-    let n = rows.len() as int;
-    let all = caps(rows);
-    assert forall|j: int| 0 <= j < n implies all[j] == (#[trigger] more[j]).cap_position.0 by {}
-    if edge(more, n) {
-        assert forall|q: u64| #[trigger] all.contains(q)
-            implies !(next.cap_position.0 < q < next.marker_version.0) by {
-            let j = choose|j: int| 0 <= j < all.len() && all[j] == q;
-            assert(more[j].cap_position.0 == q);
-        }
-    }
-    if forall|q: u64| #[trigger] all.contains(q) ==> !(next.cap_position.0 < q < next.marker_version.0) {
-        assert forall|j: int| 0 <= j < n implies
-            !(more[n].cap_position.0 < (#[trigger] more[j]).cap_position.0 < more[n].marker_version.0) by {
-            assert(all.contains(all[j]));
-        }
-    }
-    if n > 0 { assert(more[n - 1] == rows.last()); }
+    extend(rows, next);
 }
 
 /// A refusal at any entry refuses every longer read of this chain.
@@ -284,14 +215,7 @@ pub proof fn prefix(origin: Origin, rows: Seq<Fields>, count: int)
     requires chain(origin, rows), 0 <= count <= rows.len(),
     ensures chain(origin, rows.take(count)),
 {
-    let early = rows.take(count);
-    assert forall|i: int| 0 <= i < count implies #[trigger] edge(early, i) by {
-        assert(edge(rows, i));
-        assert forall|j: int| 0 <= j < i implies
-            !(early[i].cap_position.0 < (#[trigger] early[j]).cap_position.0 < early[i].marker_version.0) by {
-            assert(early[j] == rows[j]);
-        }
-    }
+    linked_prefix(rows, count);
 }
 
 } // verus!
@@ -376,7 +300,7 @@ impl<'a> ChainPage<'a> {
         proof_decl! { let ghost rows = before@ + entries@; }
         #[cfg(verus_keep_ghost)]
         proof! {
-            extend(origin@, rows, fields);
+            extend_chain(origin@, rows, fields);
             assert(before@ + entries@.push(fields) =~= rows.push(fields));
             assert(rows.len() == 0 ==> caps(rows) =~= Seq::empty());
         }

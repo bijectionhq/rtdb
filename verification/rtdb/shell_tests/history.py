@@ -3640,12 +3640,12 @@ class HistoryShellTests(ShellCase):
              "                        match Box::pin(database.sweep_row_expiry_page()).await {",))
 
     def test_restore_chain_and_floor_require_the_observed_boundary(self):
-        walk = "restore pages stop strictly below the observed floor and walk decreasing physical markers"
+        walk = "restore pages read and stop as the verified walk decides under the observed floor"
         for original, mutant in (
-            ("if marker < floor.position {", "if marker <= floor.position {"),
-            ("if marker < Version(floor.position) {", "if marker <= Version(floor.position) {"),
-            ("entry.opening.fields.backlink(newer)", "entry.opening.fields.backlink(None)"),
-            ("current = newer.as_ref().map(|b| Version(b.marker()));", "current = None;"),
+            ("RestoreWalk::from(start, floor.position, max)", "RestoreWalk::from(start, 0, max)"),
+            ("if marker.0 >= floor.position && last", "if marker.0 > floor.position && last"),
+            ("Next::More(marker) => break ChainEnd::More(marker),", "Next::More(_) => break ChainEnd::Birth,"),
+            ("walk = walk.take(&entry.opening.fields).ok_or(HistoryError::Discontinuous)?;", "walk = RestoreWalk::from(entry.marker_version(), floor.position, max);"),
         ):
             self.check_rejected_replacements("restore-chain", walk, original, (mutant,))
         self.check_rejected_replacements(

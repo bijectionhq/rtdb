@@ -586,7 +586,9 @@ Use `next.marker()` as `from_marker` and `RestoreChainStart::Continue(next)` to 
 This binds the database and carries the order and cap obligations over the page break.
 A bare `FromMarker` starts a fresh query.
 Retain a copy before verifying a reply if a refusal must leave a retry possible.
-The server uses the same step for each record it reads within a page.
+The server's [page walk](../../rust/crates/cell-records/src/seal_history/restore_walk.rs) uses the same step for each record.
+It names a record for reading only at or above the floor observed by that request.
+A name strictly below that floor ends the page as `Floor`, even when the page is also full.
 
 The [Verus comparison](../../verification/verus/restore_spans/pages.rs) checks two disjoint slices of an arbitrary history split at any index.
 The second slice receives the issued boundary.
@@ -601,7 +603,13 @@ Every reply must be for the walk's database, make progress and name the marker i
 A continuation opens no page of another database, and a cap from any earlier page still refuses an older interval that hides it.
 A walk from a verified head to birth accepts exactly the histories the forward checkpoint validator admits in strict physical order.
 The caller authenticates each record and any early floor before the verifier sees its fields or position.
-Those checks, async reads and the server's choice of page size are outside this proof.
+
+The [served walk proof](../../verification/rtdb/dependencies/restore_pages/served.rs) runs the server's page walk against the same client verifier.
+Each request may observe a different floor.
+Over any complete history the client accepts every page and each nonempty page limit makes progress.
+The client finishes with every restore back to birth, or omits only restores strictly below the last observed floor.
+The proof assumes the retained index returns the recorded restore for each marker the walk names.
+Record authentication, floor evidence and async reads are outside both proofs.
 
 ## Whole packet observations
 

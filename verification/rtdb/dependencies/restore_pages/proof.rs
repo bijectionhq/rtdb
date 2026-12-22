@@ -46,9 +46,10 @@ pub mod lineage {
 }
 
 #[path = "../../../../rust/crates/history/src/frame_header/restored.rs"]
-mod restored;
+pub mod restored;
 
 pub mod frame_header {
+    pub use crate::restored;
     pub use crate::restored::RestoredControlFields;
 }
 
@@ -58,6 +59,10 @@ mod chain;
 #[path = "../../../../verification/verus/restore_spans/pages.rs"]
 mod pages;
 
+#[path = "../../../../rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs"]
+mod chain_page;
+
+mod served;
 mod walk;
 
 fn main() {}

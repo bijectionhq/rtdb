@@ -1,16 +1,13 @@
 //! Read a restore chain one page at a time through the production page
 //! verifier, and compare it with the same entries in a single page.
 
-#[path = "../../../../rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs"]
-mod chain_page;
-
 use crate::chain::{Named, legal};
 use crate::coord::DatabaseId;
 use crate::pages::{directions, physical, ready, row};
-use crate::restored::RestoredControlFields as Fields;
-use chain_page::{
-    ChainPage, ClaimedEnd, Origin, RestoreChainStart, RestoreContinuation, VerifiedChainEnd, chain, edge, ends, linked,
-    opened, starts, whole,
+use crate::restored::{RestoredControlFields as Fields, edge, linked};
+use crate::chain_page::{self,
+    ChainPage, ClaimedEnd, Origin, RestoreChainStart, RestoreContinuation, VerifiedChainEnd, chain, ends, opened,
+    starts, whole,
 };
 use vstd::prelude::*;
 
@@ -58,7 +55,7 @@ proof fn grows(pages: Seq<Page>, count: int)
     }
 }
 
-fn entries<'a>(
+pub(crate) fn entries<'a>(
     page: ChainPage<'a>, records: &[Fields], Ghost(origin): Ghost<Origin>, Ghost(before): Ghost<Seq<Fields>>,
 ) -> (out: Option<ChainPage<'a>>)
     requires page.holds(origin, before), page.read_so_far().len() == 0,

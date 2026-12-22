@@ -5,10 +5,13 @@ use logkeeper_contract::{BatchSeal, Digest32, Lsn, SegmentGenesis, SegmentId, ch
 use rtdb_reclaim_ledger::seal_archive::Archive;
 use rtdb_log::{DatabaseLog, log_error, segment_continuity::SegmentContinuation};
 use rtdb_value::coord::Version;
-use rtdb_history::basis::RestoreStep;
 use rtdb_history::writer_evidence::VerifiedSeal;
 use rtdb_fold_persisted::history::evidence::{archived_birth, archived_frame, live_frame};
 use {rtdb_value::error::Anomaly, rtdb_log::{sealed_frame::{SealedBirth, SealedFrame, SealedFrames, SealedRestore}, writer_seal::WriterSeal}};
+
+mod restore_walk;
+
+use restore_walk::{Next, RestoreWalk};
 
 pub struct SealHistory {
     store: Arc<UnitStore>,
@@ -109,48 +112,40 @@ impl SealHistory {
         }
         let floor = rtdb_log::restorable_floor::RestorableFloor::from_head(&observed.head).map_err(log_error)?;
         let last = observed.last_restore(&log.db)?;
-        let mut current = match from_marker {
+        let start = match from_marker {
             None => match &last {
-                Some(last) => Some(last.marker_version()),
+                Some(last) => last.marker_version(),
                 None => return Ok(RestoreChainPage { entries: Vec::new(), end: ChainEnd::Birth }),
             },
             Some(0) => return Err(HistoryError::Discontinuous),
             Some(marker) => {
-                if marker < floor.position {
-                    let evidence = crate::floor_evidence::restorable_floor(log, &observed, Some(self)).await?;
-                    return Ok(RestoreChainPage { entries: Vec::new(), end: ChainEnd::Floor(evidence) });
-                }
                 let marker = Version(marker);
-                if last.as_ref().is_none_or(|last| marker > last.marker_version()) {
+                if marker.0 >= floor.position && last.as_ref().is_none_or(|last| marker > last.marker_version()) {
                     return Err(HistoryError::Unsealable);
                 }
-                Some(marker)
+                marker
             }
         };
+        let mut walk = RestoreWalk::from(start, floor.position, max);
         let mut entries = Vec::new();
-        let mut newer = None;
-        while let Some(marker) = current {
-            if marker < Version(floor.position) {
-                let evidence = crate::floor_evidence::restorable_floor(log, &observed, Some(self)).await?;
-                return Ok(RestoreChainPage { entries, end: ChainEnd::Floor(evidence) });
-            }
-            if entries.len() >= max {
-                return Ok(RestoreChainPage { entries, end: ChainEnd::More(marker) });
-            }
+        let end = loop {
+            let marker = match walk.next() {
+                Next::Read(marker) => marker,
+                Next::More(marker) => break ChainEnd::More(marker),
+                Next::Birth => break ChainEnd::Birth,
+                Next::Floor => {
+                    break ChainEnd::Floor(crate::floor_evidence::restorable_floor(log, &observed, Some(self)).await?);
+                }
+            };
             let entry = if let Some(head_last) = last.as_ref().filter(|entry| entry.marker_version() == marker) {
                 head_last.clone()
             } else {
                 self.predecessor(log, marker).await?
             };
-            newer = match entry.opening.fields.backlink(newer) {
-                RestoreStep::Discontinuous => return Err(HistoryError::Discontinuous),
-                RestoreStep::Birth => None,
-                RestoreStep::Earlier(boundary) => Some(boundary),
-            };
-            current = newer.as_ref().map(|b| Version(b.marker()));
+            walk = walk.take(&entry.opening.fields).ok_or(HistoryError::Discontinuous)?;
             entries.push(entry);
-        }
-        Ok(RestoreChainPage { entries, end: ChainEnd::Birth })
+        };
+        Ok(RestoreChainPage { entries, end })
     }
 
     /// The signed opening of the `Restored` that `version`, a restore's predecessor, names (engine audit A9), at its own home LSN,

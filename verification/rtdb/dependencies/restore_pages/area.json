@@ -1,5 +1,5 @@
 {
-  "summary": "Read a restore chain page by page through the production page verifier. A page is judged against the complete newest-first history: every newer cap, the strict physical and commit order, the named predecessor and the start of the walk. The continuation issued at each break keeps exactly the remaining effect of the entries already read. For any page sizes, resuming with it reaches the verdict of the same entries in one page. A continuation opens no page of another database. A page that names a different next marker, makes no progress, claims birth early or retires a marker its floor still retains is refused. A walk from a verified head to birth accepts exactly the histories the forward checkpoint validator admits in strict physical order.",
+  "summary": "Read a restore chain page by page through the production page verifier. A page is judged against the complete newest-first history: every newer cap, the strict physical and commit order, the named predecessor and the start of the walk. The continuation issued at each break keeps exactly the remaining effect of the entries already read. For any page sizes, resuming with it reaches the verdict of the same entries in one page. A continuation opens no page of another database. A page that names a different next marker, makes no progress, claims birth early or retires a marker its floor still retains is refused. A walk from a verified head to birth accepts exactly the histories the forward checkpoint validator admits in strict physical order. On the serving side the production walk reads only markers at or above the floor its request observed. Over any complete history and any floor at each request, every page it produces is accepted by the page verifier, and the client finishes with every restore back to birth or omits only restores strictly below the last floor.",
   "flags": [
     "--edition",
     "2024",
@@ -12,6 +12,7 @@
   ],
   "caller_sources": [
     "rust/crates/adapter-server/src/protocol/seal_evidence.rs",
+    "rust/crates/cell-records/src/seal_history.rs",
     "rust/crates/history/src/basis.rs",
     "rust/crates/history/src/frame_header.rs",
     "rust/crates/value/src/coord.rs"
@@ -33,16 +34,27 @@
     "proof::walk::grows": "verification/rtdb/dependencies/restore_pages/walk.rs",
     "proof::walk::same_verdict": "verification/rtdb/dependencies/restore_pages/walk.rs",
     "proof::pages::directions": "verification/verus/restore_spans/pages.rs",
-    "proof::walk::chain_page::RestoreContinuation::marker": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
-    "proof::walk::chain_page::ChainPage::open": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
-    "proof::walk::chain_page::RestoreContinuation::names": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
-    "proof::walk::chain_page::extend": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
-    "proof::walk::chain_page::decided": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
-    "proof::walk::chain_page::prefix": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
-    "proof::walk::chain_page::ChainPage::unanchored": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
-    "proof::walk::chain_page::ChainPage::take": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
-    "proof::walk::chain_page::ChainPage::read": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
-    "proof::walk::chain_page::ChainPage::finish": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs"
+    "proof::chain_page::RestoreContinuation::marker": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
+    "proof::chain_page::ChainPage::open": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
+    "proof::chain_page::RestoreContinuation::names": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
+    "proof::chain_page::extend_chain": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
+    "proof::chain_page::prefix": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
+    "proof::chain_page::ChainPage::unanchored": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
+    "proof::chain_page::ChainPage::take": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
+    "proof::chain_page::ChainPage::read": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
+    "proof::chain_page::ChainPage::finish": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
+    "proof::restored::extend": "rust/crates/history/src/frame_header/restored.rs",
+    "proof::restored::decided": "rust/crates/history/src/frame_header/restored.rs",
+    "proof::restored::linked_prefix": "rust/crates/history/src/frame_header/restored.rs",
+    "proof::served::middle": "verification/rtdb/dependencies/restore_pages/served.rs",
+    "proof::served::lookup": "verification/rtdb/dependencies/restore_pages/served.rs",
+    "proof::served::step": "verification/rtdb/dependencies/restore_pages/served.rs",
+    "proof::served::follow": "verification/rtdb/dependencies/restore_pages/served.rs",
+    "proof::served::serve": "verification/rtdb/dependencies/restore_pages/served.rs",
+    "proof::served::descending": "verification/rtdb/dependencies/restore_pages/served.rs",
+    "proof::served::restore_walk::RestoreWalk::from": "rust/crates/cell-records/src/seal_history/restore_walk.rs",
+    "proof::served::restore_walk::RestoreWalk::next": "rust/crates/cell-records/src/seal_history/restore_walk.rs",
+    "proof::served::restore_walk::RestoreWalk::take": "rust/crates/cell-records/src/seal_history/restore_walk.rs"
   },
   "controls": {
     "other_database": {
@@ -326,25 +338,30 @@
       "defect": "Each entry is compared with its immediate successor alone.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
+          "file": "rust/crates/history/src/frame_header/restored.rs",
           "find": "&&& forall|j: int| 0 <= j < i ==>",
           "replace": "&&& forall|j: int| 0 <= j < i && j == i - 1 ==>"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
+          "file": "rust/crates/history/src/frame_header/restored.rs",
           "function": "decided",
           "category": "assertion failed"
         },
         {
-          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
+          "file": "rust/crates/history/src/frame_header/restored.rs",
           "function": "extend",
           "category": "assertion failed"
         },
         {
-          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
-          "function": "prefix",
+          "file": "rust/crates/history/src/frame_header/restored.rs",
+          "function": "linked_prefix",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/rtdb/dependencies/restore_pages/served.rs",
+          "function": "middle",
           "category": "assertion failed"
         },
         {
@@ -377,6 +394,125 @@
         {
           "file": "verification/rtdb/dependencies/restore_pages/walk.rs",
           "function": "paged",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "served_floor_itself": {
+      "defect": "The server stops at a restore exactly on the floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/seal_history/restore_walk.rs",
+          "find": "if marker.0 < self.floor {",
+          "replace": "if marker.0 <= self.floor {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/seal_history/restore_walk.rs",
+          "function": "next",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "served_retired_next": {
+      "defect": "A full page names a restore below the floor as its next marker.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/seal_history/restore_walk.rs",
+          "find": "if marker.0 < self.floor {",
+          "replace": "if self.room > 0 && marker.0 < self.floor {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/seal_history/restore_walk.rs",
+          "function": "next",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "served_other_record": {
+      "defect": "The server accepts a record at another marker than it asked for.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/seal_history/restore_walk.rs",
+          "find": "if current?.0 != fields.marker_version.0 { return None; }",
+          "replace": "let _ = current?;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/seal_history/restore_walk.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "served_forgets_newer": {
+      "defect": "The server drops the newer caps between records.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/seal_history/restore_walk.rs",
+          "find": "current: fields.previous_marker, newer })",
+          "replace": "current: fields.previous_marker, newer: None })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/seal_history/restore_walk.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "served_unbounded": {
+      "defect": "A page never uses up its capacity.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/seal_history/restore_walk.rs",
+          "find": "room: room - 1,",
+          "replace": "room,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/seal_history/restore_walk.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "served_early_birth": {
+      "defect": "A full page claims birth.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/restore_pages/served.rs",
+          "find": "end: ClaimedEnd::More(next.0) })",
+          "replace": "end: ClaimedEnd::Birth })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/restore_pages/served.rs",
+          "function": "serve",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "served_silent_gap": {
+      "defect": "The server skips the restore a page break names.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/restore_pages/served.rs",
+          "find": "marker = Version(next.marker());",
+          "replace": "marker = Version(0);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/restore_pages/served.rs",
+          "function": "follow",
           "category": "invariant not satisfied at end of loop body"
         }
       ]

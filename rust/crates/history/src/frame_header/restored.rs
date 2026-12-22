@@ -10,7 +10,7 @@ use rtdb_value::big_endian as word;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
-use crate::basis::{RestoreStep, reverse};
+use crate::basis::{RestoreBoundary, RestoreStep, reverse};
 use rtdb_value::{coord::Version, timestamp::Timestamp};
 
 /// The control fields of a `Record::Restored` frame opened through `FrameHeader.restore_digest`.
@@ -266,3 +266,104 @@ impl RestoredControlFields {
         Some(fields)
     }
 }
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+type Fields = RestoredControlFields;
+
+pub open spec fn caps(rows: Seq<Fields>) -> Seq<u64> {
+    Seq::new(rows.len(), |i: int| rows[i].cap_position.0)
+}
+
+/// Entry i against every newer entry. Nothing here refers to a page.
+pub open spec fn edge(rows: Seq<Fields>, i: int) -> bool {
+    &&& rows[i].admitted()
+    &&& i > 0 ==> {
+        &&& rows[i - 1].named() == Some(rows[i].marker_version.0)
+        &&& rows[i].marker_position.0 < rows[i - 1].marker_position.0
+        &&& rows[i].restore_time_micros.unwrap() < rows[i - 1].restore_time_micros.unwrap()
+    }
+    &&& forall|j: int| 0 <= j < i ==>
+        !(rows[i].cap_position.0 < (#[trigger] rows[j]).cap_position.0 < rows[i].marker_version.0)
+}
+
+pub open spec fn linked(rows: Seq<Fields>) -> bool {
+    forall|i: int| 0 <= i < rows.len() ==> #[trigger] edge(rows, i)
+}
+
+/// The boundary after these entries keeps their exact remaining effect.
+pub open spec fn remains(next: RestoreBoundary, rows: Seq<Fields>) -> bool {
+    &&& rows.len() > 0
+    &&& reverse::represents(Some(next), caps(rows))
+    &&& rows.last().named() == Some(next.bounds().0)
+    &&& rows.last().marker_position.0 == next.bounds().1
+    &&& rows.last().restore_time_micros == Some(next.bounds().2)
+}
+
+/// One more entry keeps every earlier judgment and adds its own.
+pub proof fn extend(rows: Seq<Fields>, next: Fields)
+    requires linked(rows),
+    ensures
+        caps(rows.push(next)) == caps(rows).push(next.cap_position.0),
+        linked(rows.push(next)) == edge(rows.push(next), rows.len() as int),
+{
+    let more = rows.push(next);
+    assert(caps(more) =~= caps(rows).push(next.cap_position.0));
+    if edge(more, rows.len() as int) {
+        assert forall|i: int| 0 <= i < more.len() implies #[trigger] edge(more, i) by {
+            if i < rows.len() {
+                assert(edge(rows, i));
+                assert forall|j: int| 0 <= j < i implies
+                    !(more[i].cap_position.0 < (#[trigger] more[j]).cap_position.0 < more[i].marker_version.0) by {
+                    assert(more[j] == rows[j]);
+                }
+            }
+        }
+    }
+}
+
+/// The boundary's scalar decision is the last edge of the full history.
+pub proof fn decided(newer: Option<RestoreBoundary>, rows: Seq<Fields>, next: Fields)
+    requires match newer { Some(b) => remains(b, rows), None => rows.len() == 0 },
+    ensures
+        reverse::accepts(
+            newer, next.projected(), next.named(), next.marker_position.0, caps(rows),
+        ) == edge(rows.push(next), rows.len() as int),
+{
+    let more = rows.push(next);
+    let n = rows.len() as int;
+    let all = caps(rows);
+    assert forall|j: int| 0 <= j < n implies all[j] == (#[trigger] more[j]).cap_position.0 by {}
+    if edge(more, n) {
+        assert forall|q: u64| #[trigger] all.contains(q)
+            implies !(next.cap_position.0 < q < next.marker_version.0) by {
+            let j = choose|j: int| 0 <= j < all.len() && all[j] == q;
+            assert(more[j].cap_position.0 == q);
+        }
+    }
+    if forall|q: u64| #[trigger] all.contains(q) ==> !(next.cap_position.0 < q < next.marker_version.0) {
+        assert forall|j: int| 0 <= j < n implies
+            !(more[n].cap_position.0 < (#[trigger] more[j]).cap_position.0 < more[n].marker_version.0) by {
+            assert(all.contains(all[j]));
+        }
+    }
+    if n > 0 { assert(more[n - 1] == rows.last()); }
+}
+
+/// Any newest-first prefix of a linked history is linked.
+pub proof fn linked_prefix(rows: Seq<Fields>, count: int)
+    requires linked(rows), 0 <= count <= rows.len(),
+    ensures linked(rows.take(count)),
+{
+    let early = rows.take(count);
+    assert forall|i: int| 0 <= i < count implies #[trigger] edge(early, i) by {
+        assert(edge(rows, i));
+        assert forall|j: int| 0 <= j < i implies
+            !(early[i].cap_position.0 < (#[trigger] early[j]).cap_position.0 < early[i].marker_version.0) by {
+            assert(early[j] == rows[j]);
+        }
+    }
+}
+
+} // verus!
