@@ -54,7 +54,7 @@
         "rust/crates/log/src/seal_pack.rs"
       ],
       "require": {
-        "the pack header and decoder take frame LSNs separately from object byte ranges": "pub struct Header \\{\\s+pub first: Lsn,\\s+pub last: Lsn,[\\s\\S]*?fn opening_offsets\\(&self, first: Lsn, last: Lsn\\) -> Result<Range<u64>>[\\s\\S]*?fn opening_ranges\\(&self, first: Lsn, last: Lsn, offsets: &\\[u8\\]\\)[\\s\\S]*?fn seals_at\\(&self, index: &\\[u8\\], position: Lsn, max: usize\\) -> Result<Range<u64>>[\\s\\S]*?pub fn evidence\\(\\s*header: &Header, genesis: &\\[u8\\], seals: &\\[u8\\], database: uuid::Uuid, segment: u128, position: Lsn,"
+        "the pack header and decoder take frame LSNs separately from object byte ranges": "pub fn decode\\(bytes: &\\[u8\\], length: u64, first: Lsn, last: Lsn\\)[\\s\\S]*?fn opening_offsets\\(&self, first: Lsn, last: Lsn\\) -> Result<Range<u64>>[\\s\\S]*?fn opening_ranges\\(&self, first: Lsn, last: Lsn, offsets: &\\[u8\\]\\)[\\s\\S]*?fn seals_at\\(&self, index: &\\[u8\\], position: Lsn, max: usize\\) -> Result<Range<u64>>[\\s\\S]*?pub fn evidence\\(\\s*header: &Header, genesis: &\\[u8\\], seals: &\\[u8\\], database: uuid::Uuid, segment: u128, position: Lsn,"
       }
     },
     {
@@ -63,6 +63,12 @@
       ],
       "require": {
         "kept evidence paging uses the observed physical end": "fn read_page\\(\\s*archive: &Archive<\\x27_>, log: &DatabaseLog, start: &HistoryStart, mut at: Lsn, through: Lsn, max: usize,\\s*\\)[\\s\\S]*?archive\\.seals_after\\(at, through, count\\)\\.await\\?;[\\s\\S]*?archive\\.seals_after\\(at, through, count\\)\\.await\\?"
+      }
+    },
+    {
+      "paths": ["rust/crates/log/src/seal_pack/header.rs"],
+      "require": {
+        "the fixed header keeps each physical endpoint typed": "pub struct Header \\{\\s+pub\\(super\\) first: Lsn,\\s+pub\\(super\\) last: Lsn,"
       }
     }
   ]

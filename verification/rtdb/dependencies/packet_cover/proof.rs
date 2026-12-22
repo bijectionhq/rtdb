@@ -76,6 +76,8 @@ mod seek_laws;
 #[path = "../../../../rust/crates/log/src/seal_pack/cuts.rs"]
 mod cuts;
 mod cuts_laws;
+#[path = "../../../../rust/crates/log/src/seal_pack/header.rs"]
+mod header;
 mod handoff;
 
 fn main() {}

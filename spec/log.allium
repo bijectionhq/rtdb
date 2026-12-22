@@ -440,6 +440,8 @@
 -- The sparse index reveals the selected block's packet count and physical span and whether its first packet is a singleton birth.
 -- Version 5 stores only interior cuts. Each cut is a four-byte big-endian count of records from the start of the pack or bytes from the start of the opening payload.
 -- The header supplies zero and the total. A singleton table occupies no space and requires no offset read.
+-- The header and both table sizes determine the exact object extent. A missing byte or trailing data rejects the pack before any indexed read.
+-- Archive publication and reopening match both physical endpoints and the complete plaintext length.
 -- Opening reads request exactly the interior boundaries of the selected run, including either exterior boundary of the run that lies inside the pack.
 -- The selected sparse interval and the prefix and suffix around it must each admit a bounded packet partition with the declared birth.
 -- A sparse lookup only directs a read. Every reply still checks the signed segment, span and frame commitments.

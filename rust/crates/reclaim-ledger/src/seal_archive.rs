@@ -175,11 +175,11 @@ impl<'a> Archive<'a> {
     }
 
     pub async fn keep(&self, sealing: &UnitStore, range: SegmentRange, bytes: Bytes) -> Result<Pack> {
-        let header = seal_pack::Header::decode(bytes.get(..seal_pack::HEADER_BYTES as usize).ok_or_else(seal_pack::malformed)?)?;
-        if (header.first, header.last) != (range.first, range.last) { return Err(seal_pack::malformed()); }
+        let prefix = bytes.get(..seal_pack::HEADER_BYTES as usize).ok_or_else(seal_pack::malformed)?;
+        let header = seal_pack::Header::decode(prefix, bytes.len() as u64, range.first, range.last)?;
         let name = rtdb_unit_store::unit_name::UnitName::new(self.key(range)?)?;
         let stored = sealing.put_unit(&name, &rtdb_layout::FIXED, bytes).await?;
-        Ok(Pack { entry: Entry { range, birth: header.birth }, seal: stored.sealed.map(|stored| stored.seal) })
+        Ok(Pack { entry: Entry { range, birth: header.birth() }, seal: stored.sealed.map(|stored| stored.seal) })
     }
 
     pub async fn publish(&self, pack: Pack) -> Result<()> {
@@ -319,10 +319,10 @@ impl<'a> Archive<'a> {
         open: impl Fn(WriterSeal, Vec<rtdb_history::frame_header::FrameOpening>, Replication) -> Result<T>,
     ) -> Result<Vec<T>> {
         let reader = self.store.unit_reader(key).await?;
-        let header = seal_pack::Header::decode(&reader.read(0..seal_pack::HEADER_BYTES).await?)?;
-        if (header.first, header.last) != (range.first, range.last) { return Err(seal_pack::malformed()); }
-        let base = reader.read(header.genesis().start..header.index().end).await?;
-        let genesis_len = (header.genesis().end - header.genesis().start) as usize;
+        let prefix = reader.read(0..seal_pack::HEADER_BYTES).await?;
+        let header = seal_pack::Header::decode(&prefix, reader.plaintext_length(), range.first, range.last)?;
+        let (table, genesis_len) = header.prefix();
+        let base = reader.read(table).await?;
         let (genesis, index) = base.split_at_checked(genesis_len).ok_or_else(seal_pack::malformed)?;
         let bytes = reader.read(header.seals_at(index, at, max)?).await?;
         let seals = seal_pack::evidence(&header, genesis, &bytes, self.database, range.segment, at, max, self.replication)?;

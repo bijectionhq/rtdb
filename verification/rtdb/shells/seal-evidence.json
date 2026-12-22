@@ -544,7 +544,7 @@
     {
       "paths": ["rust/crates/log/src/seal_pack.rs"],
       "require": {
-        "the archive seek binds the selected block boundaries to its exact byte range": "(?s)pub fn seals_at\\(.*?let \\(words, rest\\) = index\\.as_chunks::<4>\\(\\);\\s+if !rest\\.is_empty\\(\\) \\|\\| !\\(self\\.first\\.\\.=self\\.last\\)\\.contains\\(&position\\).*?let target = \\(position\\.0 - self\\.first\\.0\\) as u32;\\s+let \\(block, before, through\\) = self\\.indexed\\(\\)\\.locate\\(words, target\\)\\.ok_or_else\\(malformed\\)\\?;\\s+let ordinal = block \\* INDEX_STRIDE;\\s+let remaining = self\\.count\\.checked_sub\\(ordinal\\)\\.ok_or_else\\(malformed\\)\\?;\\s+if !seek::fits\\(ordinal, u64::from\\(before\\), self\\.birth && block > 0\\)\\s+\\|\\| !seek::fits\\(remaining\\.saturating_sub\\(INDEX_STRIDE\\), u64::from\\(self\\.indexed\\(\\)\\.total - through\\), false\\).*?let span = u64::from\\(through - before\\);\\s+let offset = u64::from\\(target - before\\);\\s+let \\(skip, len\\) = seek::select\\(\\s+remaining\\.min\\(INDEX_STRIDE\\), span, offset, remaining, max, self\\.birth && block == 0,\\s+\\)\\.ok_or_else\\(malformed\\)\\?;\\s+self\\.seals\\(ordinal \\+ skip, len as usize\\).*?let base = self\\.offsets_end\\(\\) \\+ u64::from\\(self\\.opening_bytes\\);\\s+let \\(start, end\\) = seek::extent\\(base, self\\.count, ordinal, max\\)\\.ok_or_else\\(malformed\\)\\?;\\s+Ok\\(start\\.\\.end\\)"
+        "the archive seek binds the selected block boundaries to its exact byte range": "(?s)pub fn seals_at\\(.*?let \\(words, rest\\) = index\\.as_chunks::<4>\\(\\);\\s+if !rest\\.is_empty\\(\\) \\|\\| !\\(self\\.first\\.\\.=self\\.last\\)\\.contains\\(&position\\).*?let target = \\(position\\.0 - self\\.first\\.0\\) as u32;\\s+let \\(block, before, through\\) = self\\.indexed\\(\\)\\.locate\\(words, target\\)\\.ok_or_else\\(malformed\\)\\?;\\s+let ordinal = block \\* INDEX_STRIDE;\\s+let remaining = self\\.count\\.checked_sub\\(ordinal\\)\\.ok_or_else\\(malformed\\)\\?;\\s+if !seek::fits\\(ordinal, u64::from\\(before\\), self\\.birth && block > 0\\)\\s+\\|\\| !seek::fits\\(remaining\\.saturating_sub\\(INDEX_STRIDE\\), u64::from\\(self\\.indexed\\(\\)\\.total - through\\), false\\).*?let span = u64::from\\(through - before\\);\\s+let offset = u64::from\\(target - before\\);\\s+let \\(skip, len\\) = seek::select\\(\\s+remaining\\.min\\(INDEX_STRIDE\\), span, offset, remaining, max, self\\.birth && block == 0,\\s+\\)\\.ok_or_else\\(malformed\\)\\?;\\s+self\\.seals\\(ordinal \\+ skip, len as usize\\).*?let base = self\\.seals_start\\(\\);\\s+let \\(start, end\\) = seek::extent\\(base, self\\.count, ordinal, max\\)\\.ok_or_else\\(malformed\\)\\?;\\s+Ok\\(start\\.\\.end\\)"
       }
     },
     {
@@ -558,6 +558,24 @@
       "paths": ["rust/crates/reclaim-ledger/src/seal_archive.rs"],
       "require": {
         "the archive requests offsets for the exact sealed interval": "let offsets = reader\\.read\\(header\\.opening_offsets\\(first, last\\)\\?\\)\\.await\\?;\\s+let ranges = header\\.opening_ranges\\(first, last, &offsets\\)\\?;"
+      }
+    },
+    {
+      "paths": ["rust/crates/log/src/seal_pack.rs"],
+      "require": {
+        "the canonical header supplies the complete pack extent": "(?s)Self::matched\\(bytes, length, first, last, GENESIS_MIN, CONTINUING_MIN\\)\\.ok_or_else\\(malformed\\).*?let expected = header\\.measured\\(GENESIS_MIN, CONTINUING_MIN\\)\\.ok_or_else\\(malformed\\)\\?;\\s+let length = usize::try_from\\(expected\\)\\.map_err\\(\\|_\\| malformed\\(\\)\\)\\?;\\s+let mut bytes = Vec::with_capacity\\(length\\);\\s+header\\.write\\(&mut bytes\\);\\s+bytes\\.extend_from_slice\\(&genesis_bytes\\);"
+      }
+    },
+    {
+      "paths": ["rust/crates/reclaim-ledger/src/seal_archive.rs"],
+      "require": {
+        "the archive measures its sealed extent against the selected unit": "(?s)pub async fn keep\\(.*?let prefix = bytes\\.get\\(\\.\\.seal_pack::HEADER_BYTES as usize\\)\\.ok_or_else\\(seal_pack::malformed\\)\\?;\\s+let header = seal_pack::Header::decode\\(prefix, bytes\\.len\\(\\) as u64, range\\.first, range\\.last\\)\\?;.*?let reader = self\\.store\\.unit_reader\\(key\\)\\.await\\?;\\s+let prefix = reader\\.read\\(0\\.\\.seal_pack::HEADER_BYTES\\)\\.await\\?;\\s+let header = seal_pack::Header::decode\\(&prefix, reader\\.plaintext_length\\(\\), range\\.first, range\\.last\\)\\?;\\s+let \\(table, genesis_len\\) = header\\.prefix\\(\\);\\s+let base = reader\\.read\\(table\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": ["rust/crates/unit-store/src/unit_store.rs"],
+      "require": {
+        "the archive length comes from the same unit header as its reads": "(?s)impl UnitReader<'_> \\{.*?pub fn plaintext_length\\(&self\\) -> u64 \\{ self\\.header\\.plaintext_length\\(\\) \\}.*?pub async fn read\\(&self, range: Range<u64>\\).*?let frames = self\\.header\\.covering\\(self\\.key, &range\\)\\?;"
       }
     }
   ]

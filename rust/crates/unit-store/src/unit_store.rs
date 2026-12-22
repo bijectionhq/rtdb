@@ -809,6 +809,9 @@ pub struct UnitReader<'a> {
 }
 
 impl UnitReader<'_> {
+    /// The logical length from the same unit header that bounds each range.
+    pub fn plaintext_length(&self) -> u64 { self.header.plaintext_length() }
+
     pub async fn read(&self, range: Range<u64>) -> Result<Bytes> {
         let frames = self.header.covering(self.key, &range)?;
         if frames.is_empty() { return Ok(Bytes::new()); }
@@ -2566,6 +2569,7 @@ mod tests {
         let key = ObjectKey::new("~objects/b/0").unwrap();
         store.untagged_publication(LINEAGE).put_unit(&name(&key), &rtdb_layout::FIXED, Bytes::from_static(b"forgettable")).await.unwrap();
         let reader = store.unit_reader(&key).await.unwrap();
+        assert_eq!(reader.plaintext_length(), b"forgettable".len() as u64);
         assert_eq!(&reader.read(0..4).await.unwrap()[..], b"forg");
         let (ring, lease) = store.range_lease(&key, reader.header.seal).await.unwrap();
         let physical = reader.header.physical(&reader.header.covering(&key, &(0..4)).unwrap());

@@ -1,5 +1,5 @@
 {
-  "summary": "Check packet overlap against the selected Logkeeper expectation and re-signature operations. The ordered settlement loop rejects the first incompatible pair, retires outstanding predecessor paths at rolls and preserves the longer unspent suffix. The streaming selector refines the same history for every prefix. Each incoming link is charged once to a comparison, a roll or the final path on success. Compose the production selector and roll traversal from two verified replies. Handle identity, authentication, opening and custody projections and binding those operations to the asynchronous caller remain external. The signed batch end and its reported commit must each fit the same inclusive segment cutoff. A re-signature can advance a commit beyond the batch end without widening that cutoff. The path checker constructs the signed message for the supplied segment, invokes the verifier on that exact message, signing domain, key and signature, and proves admission and refusal, exact endpoint equality, first mismatched link and the number of links visited. For nonempty batches, acceptance of every suffix and target requires exactly the batch span, segment, chains and plain root. Genesis extraction and signature verification stay external. The keeper's in_segment combines the exclusive upper successor, initial seed and stable empty beacon. For deterministic signature and seed callbacks the RTDB verdict is exact, with signature refusal first. The same source closure checks full segment fencing and the original signed recovery source. The public native wrapper and actual identity, key and seed operations remain external. The complete genesis and signed batch determine the kept seal uniquely and cost exactly their combined length. The production encoder and parser compose with any genesis decoder accepting the given language and recovering the submitted genesis. Prefix freedom of nonempty genesis words is necessary and sufficient for rejecting all proper truncations and extensions. The concrete genesis decoder remains external. Replaying the two held nonempty seals decides all same-segment classifier replies. The extra distinction over path acceptance is exactly the commit point. Given a stable authentication verdict, replay traverses the unique valid prefix or rejects at the first incorrect edge. Splitting a reply before the target preserves its answer, cursor and total number of inspected batches. Feed addressing, native verification and the asynchronous request loop remain external. For a checked committed checkpoint, an exact kept seal admitted at any held position under the same header is interchangeable for every later path decision, and conversely. A fenced checkpoint checks only position and chain. Header identity and checkpoint verification are native inputs. Both archive encoding and indexed evidence use the same verified window traversal. Given the per-word authentication and per-packet consumption results, it returns exactly the ordered values or stops at the first rejection. Every position from the first opening to the last admitted end belongs to precisely one packet of the same segment. The number of admitted packets is bounded by the covered span from the requested cut. Given the sparse block's size and position span, the mandatory singleton birth flag, Logkeeper's packet cap and remaining packet count, seek::select returns the smallest contiguous read containing every feasible owner and requested suffix. Construction realizes each possible ordinal. Each selected packet costs exactly 184 bytes. The two index tables use a shared partition of positive lengths. Header endpoints are implicit. A partial read recovers each requested piece from just its interior marks, and sparse search finds the unique covering piece on an encoded partition. In the unrestricted positive-length model with spare capacity every interior mark has a distinguishing example. Native header and table assembly, storage calls and authentication callbacks remain separate.",
+  "summary": "Check packet overlap against the selected Logkeeper expectation and re-signature operations. The ordered settlement loop rejects the first incompatible pair, retires outstanding predecessor paths at rolls and preserves the longer unspent suffix. The streaming selector refines the same history for every prefix. Each incoming link is charged once to a comparison, a roll or the final path on success. Compose the production selector and roll traversal from two verified replies. Handle identity, authentication, opening and custody projections and binding those operations to the asynchronous caller remain external. The signed batch end and its reported commit must each fit the same inclusive segment cutoff. A re-signature can advance a commit beyond the batch end without widening that cutoff. The path checker constructs the signed message for the supplied segment, invokes the verifier on that exact message, signing domain, key and signature, and proves admission and refusal, exact endpoint equality, first mismatched link and the number of links visited. For nonempty batches, acceptance of every suffix and target requires exactly the batch span, segment, chains and plain root. Genesis extraction and signature verification stay external. The keeper's in_segment combines the exclusive upper successor, initial seed and stable empty beacon. For deterministic signature and seed callbacks the RTDB verdict is exact, with signature refusal first. The same source closure checks full segment fencing and the original signed recovery source. The public native wrapper and actual identity, key and seed operations remain external. The complete genesis and signed batch determine the kept seal uniquely and cost exactly their combined length. The production encoder and parser compose with any genesis decoder accepting the given language and recovering the submitted genesis. Prefix freedom of nonempty genesis words is necessary and sufficient for rejecting all proper truncations and extensions. The concrete genesis decoder remains external. Replaying the two held nonempty seals decides all same-segment classifier replies. The extra distinction over path acceptance is exactly the commit point. Given a stable authentication verdict, replay traverses the unique valid prefix or rejects at the first incorrect edge. Splitting a reply before the target preserves its answer, cursor and total number of inspected batches. Feed addressing, native verification and the asynchronous request loop remain external. For a checked committed checkpoint, an exact kept seal admitted at any held position under the same header is interchangeable for every later path decision, and conversely. A fenced checkpoint checks only position and chain. Header identity and checkpoint verification are native inputs. Both archive encoding and indexed evidence use the same verified window traversal. Given the per-word authentication and per-packet consumption results, it returns exactly the ordered values or stops at the first rejection. Every position from the first opening to the last admitted end belongs to precisely one packet of the same segment. The number of admitted packets is bounded by the covered span from the requested cut. Given the sparse block's size and position span, the mandatory singleton birth flag, Logkeeper's packet cap and remaining packet count, seek::select returns the smallest contiguous read containing every feasible owner and requested suffix. Construction realizes each possible ordinal. Each selected packet costs exactly 184 bytes. The two index tables use a shared partition of positive lengths. Header endpoints are implicit. A partial read recovers each requested piece from just its interior marks, and sparse search finds the unique covering piece on an encoded partition. In the unrestricted positive-length model with spare capacity every interior mark has a distinguishing example. The canonical 40-byte header determines every table boundary and the exact object extent. Reading it succeeds exactly for the declared positions and plaintext length subject to the supplied frame size floors. Storage delivery, the frame constants and assembly of the complete payload remain external.",
   "flags": [
     "--edition",
     "2024",
@@ -58,7 +58,8 @@
     "rust/crates/cell/src/lifecycle/seats/fork.rs",
     "rust/crates/log/src/deadline.rs",
     "rust/crates/log/src/seal_pack.rs",
-    "rust/crates/reclaim-ledger/src/seal_archive.rs"
+    "rust/crates/reclaim-ledger/src/seal_archive.rs",
+    "rust/crates/unit-store/src/unit_store.rs"
   ],
   "required_functions": {
     "proof::handoff::receive": "verification/rtdb/dependencies/packet_cover/handoff.rs",
@@ -172,7 +173,26 @@
     "proof::seek::fits": "rust/crates/log/src/seal_pack/seek.rs",
     "proof::big_endian::read32": "verification/rtdb/dependencies/packet_cover/big_endian.rs",
     "proof::big_endian::bytes32": "verification/rtdb/dependencies/packet_cover/big_endian.rs",
-    "proof::big_endian::read_back32": "verification/rtdb/dependencies/packet_cover/big_endian.rs"
+    "proof::big_endian::read_back32": "verification/rtdb/dependencies/packet_cover/big_endian.rs",
+    "proof::header::Header::recover": "rust/crates/log/src/seal_pack/header.rs",
+    "proof::header::Header::injective": "rust/crates/log/src/seal_pack/header.rs",
+    "proof::header::Header::exact_match": "rust/crates/log/src/seal_pack/header.rs",
+    "proof::header::Header::birth": "rust/crates/log/src/seal_pack/header.rs",
+    "proof::header::Header::prefix": "rust/crates/log/src/seal_pack/header.rs",
+    "proof::header::Header::openings": "rust/crates/log/src/seal_pack/header.rs",
+    "proof::header::Header::indexed": "rust/crates/log/src/seal_pack/header.rs",
+    "proof::header::Header::index": "rust/crates/log/src/seal_pack/header.rs",
+    "proof::header::Header::offsets_end": "rust/crates/log/src/seal_pack/header.rs",
+    "proof::header::Header::seals_start": "rust/crates/log/src/seal_pack/header.rs",
+    "proof::header::Header::measured": "rust/crates/log/src/seal_pack/header.rs",
+    "proof::header::Header::write": "rust/crates/log/src/seal_pack/header.rs",
+    "proof::header::Header::parse": "rust/crates/log/src/seal_pack/header.rs",
+    "proof::header::Header::matched": "rust/crates/log/src/seal_pack/header.rs",
+    "proof::big_endian::canonical_field32": "verification/rtdb/dependencies/packet_cover/big_endian.rs",
+    "proof::big_endian::canonical_field": "verification/rtdb/dependencies/packet_cover/big_endian.rs",
+    "proof::big_endian::read_word": "verification/rtdb/dependencies/packet_cover/big_endian.rs",
+    "proof::big_endian::bytes": "verification/rtdb/dependencies/packet_cover/big_endian.rs",
+    "proof::big_endian::read_back": "verification/rtdb/dependencies/packet_cover/big_endian.rs"
   },
   "controls": {
     "skip_older_path": {
@@ -1872,6 +1892,210 @@
         {
           "file": "rust/crates/log/src/seal_pack/seek.rs",
           "function": "fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pack_magic": {
+      "defect": "Accept a different pack format",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seal_pack/header.rs",
+          "find": " || bytes[..11] != MAGIC[..]",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seal_pack/header.rs",
+          "function": "parse",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "pack_tag": {
+      "defect": "Treat any nonzero birth tag as valid",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seal_pack/header.rs",
+          "find": " || bytes[39] > 1",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seal_pack/header.rs",
+          "function": "parse",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "pack_first": {
+      "defect": "Read the end position as the start",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seal_pack/header.rs",
+          "find": "first: Lsn(big_endian::read_word(&bytes[11..19]))",
+          "replace": "first: Lsn(big_endian::read_word(&bytes[19..27]))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seal_pack/header.rs",
+          "function": "parse",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "pack_extent": {
+      "defect": "Store the genesis length as the opening payload length",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seal_pack/header.rs",
+          "find": "out.extend_from_slice(&big_endian::bytes32(self.opening_bytes));",
+          "replace": "out.extend_from_slice(&big_endian::bytes32(self.genesis_bytes));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seal_pack/header.rs",
+          "function": "write",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "pack_genesis": {
+      "defect": "Permit an empty segment genesis",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seal_pack/header.rs",
+          "find": " || self.genesis_bytes == 0",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seal_pack/header.rs",
+          "function": "measured",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pack_minimum": {
+      "defect": "Ignore the minimum length of the birth opening",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seal_pack/header.rs",
+          "find": "u64::from(genesis_min) + (frames - 1)",
+          "replace": "0 + (frames - 1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seal_pack/header.rs",
+          "function": "measured",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pack_index": {
+      "defect": "Materialize a duplicate terminal sparse mark",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seal_pack/header.rs",
+          "find": "1 + (self.count - 1) / INDEX_STRIDE",
+          "replace": "1 + self.count / INDEX_STRIDE"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seal_pack/header.rs",
+          "function": "indexed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pack_prefix": {
+      "defect": "Fetch only the genesis, omitting sparse marks",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seal_pack/header.rs",
+          "find": "HEADER_BYTES..self.index().end",
+          "replace": "HEADER_BYTES..HEADER_BYTES + u64::from(self.genesis_bytes)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seal_pack/header.rs",
+          "function": "prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pack_last": {
+      "defect": "Interchange neighbouring archive windows",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seal_pack/header.rs",
+          "find": " || header.last.0 != last.0",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seal_pack/header.rs",
+          "function": "matched",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pack_trailing": {
+      "defect": "Accept trailing bytes after the last seal",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seal_pack/header.rs",
+          "find": "header.measured(genesis_min, other_min)? != length",
+          "replace": "header.measured(genesis_min, other_min)? > length"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seal_pack/header.rs",
+          "function": "matched",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pack_short": {
+      "defect": "Accept a pack missing one or more trailing seals",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seal_pack/header.rs",
+          "find": "header.measured(genesis_min, other_min)? != length",
+          "replace": "header.measured(genesis_min, other_min)? < length"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seal_pack/header.rs",
+          "function": "matched",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pack_skip_tables": {
+      "defect": "Position the seal array immediately after the sparse table",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seal_pack/header.rs",
+          "find": "self.offsets_end() + u64::from(self.opening_bytes)",
+          "replace": "self.index().end + u64::from(self.opening_bytes)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seal_pack/header.rs",
+          "function": "seals_start",
           "category": "postcondition not satisfied"
         }
       ]
