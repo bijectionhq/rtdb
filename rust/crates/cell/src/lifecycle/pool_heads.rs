@@ -869,7 +869,8 @@ impl PoolHeads {
         MoveGuard::new(
             &self.records, &self.cell, db, &fence.source, &self.pool, &fence.authority, phase,
         ).check().await?;
-        fence.standing.require_unquarantined(db)?;
+        // A quarantined fork attaches too, as one that stays in its pool does, and then waits for its resolution. Only the
+        // published route ends the move, and no End passes a selected Move, so refusing here would keep the mark for good.
         Ok(Some(Committed {
             head: observed.head, writer_epoch: observed.writer_epoch, time_micros: observed.cut.time_micros,
             standing: fence.standing,

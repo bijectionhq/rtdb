@@ -2735,3 +2735,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   Not in the law: that a fork reads its parent at the cut, that masks reach a child, and that objects outlive their readers. Those are `RTDB.Reclaim`, `RTDB.Erase` and `RTDB.System.Compose.CapSettlement`.
 - verify(compose): `System/Compose/ReplacedWriter.lean` derives the `Register` and `ImageFolds` premises of Logkeeper's `replaced_writer`, and `DecidedOnce.Run.judged` gives the check at each keyed write. Lean was not run.
   Owes `lake build RTDB.System.Compose RTDB.Core.DecidedOnce` and the inventory check.
+- fix(cell): attach a prepared fork whose head was quarantined after its destination adopted it, so that its move ends and it can be dropped. Nothing was compiled or run, and no test drives this history.
+  Owes `cargo test --locked -p rtdb-cell` and the `route-journal` shell gate.

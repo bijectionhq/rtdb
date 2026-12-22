@@ -1409,6 +1409,7 @@ invariant EveryQuarantineCanBeResolved {
     -- The end of an unnamed database, an expired fork or a discarded fork uses the same Drop.
     -- Both need a keeper quorum that answers and is silent toward the old writer; without one they refuse and can be retried.
     -- A mark releases a Resume that has not completed, because no seal passes a selected Resume.
+    -- A prepared fork quarantined after its destination adopted it still attaches, because only that ends its move, and then waits for its resolution.
 }
 
 invariant NoAppendWhileQuarantined {
