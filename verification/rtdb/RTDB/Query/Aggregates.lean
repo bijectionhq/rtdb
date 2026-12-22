@@ -35,6 +35,11 @@ executes over a sorted partition (spec `sql.allium`, Aggregates, Window function
   `lagTarget`, decided by `leadReads`/`lagReads`, Rust `window_target::lead`/`lag`, link area `window_target`, called
   by `window.rs` per row and for whole spans). A target stays within its partition (`leadTarget_within`,
   `lagTarget_within`) and `LAG` undoes `LEAD` (`lag_undoes_lead`).
+* `PERCENTILE_DISC` and `PERCENTILE_CONT` read rows of the sorted group fixed by the exact fraction
+  (`discreteRanks`, `continuousRanks`, Rust `percentile::discrete`/`continuous`, link area `percentile`): the rank
+  exists (`discreteRank_ranks`, `continuous_ranks`), is unique (`discreteRanks_unique`, `continuousRanks_unique`)
+  and lies within the rows (`discreteRank_within`, `continuousHigh_within`). `Controls.floored_discrete_misses` and
+  `Controls.flat_continuous_misses` show the floored rank and a high row equal to the low one break the contracts.
 -/
 
 namespace RTDB.Query.Aggregates
@@ -790,5 +795,147 @@ theorem lag_undoes_lead (lower upper index offset t : Nat) (start : lower ≤ in
   rw [ite_eq_left c]
   congr 1
   omega
+
+
+/-! ### Percentiles over `count` sorted rows
+
+A fraction is `numerator / whole` exactly (Rust reads a binary64 fraction as `significand / 2^shift`,
+`percentile::fraction`). -/
+
+/-- `PERCENTILE_DISC` reads the row at `rank` (from 0): its cumulative share `(rank + 1) / count` reaches the fraction
+and no earlier row's does. Rust `percentile::discrete_ranks`, the contract of `percentile::discrete`. -/
+def discreteRanks (count numerator whole rank : Nat) : Prop :=
+  numerator * count ≤ rank * whole + whole ∧ (rank = 0 ∨ rank * whole < numerator * count)
+
+/-- The discrete rank: `ceil(fraction * count) - 1`, and row 0 for a zero fraction. -/
+def discreteRank (count numerator whole : Nat) : Nat :=
+  if numerator * count = 0 then 0 else (numerator * count - 1) / whole
+
+/-- `PERCENTILE_CONT` reads position `numerator / whole * positions` of `positions + 1` rows: it lies in the row `low`
+or less than one row past it, and `high` is the next row unless the position is `low` itself. Rust
+`percentile::continuous_ranks`, the contract of `percentile::continuous`. -/
+def continuousRanks (positions numerator whole low high : Nat) : Prop :=
+  low * whole ≤ numerator * positions ∧ numerator * positions < low * whole + whole ∧ low ≤ high ∧
+    high ≤ low + 1 ∧ (high = low → low * whole = numerator * positions) ∧
+    (low * whole = numerator * positions → high = low)
+
+def continuousLow (positions numerator whole : Nat) : Nat := numerator * positions / whole
+
+def continuousHigh (positions numerator whole : Nat) : Nat :=
+  if numerator * positions % whole = 0 then continuousLow positions numerator whole
+  else continuousLow positions numerator whole + 1
+
+private theorem le_of_mul_lt_succ {whole a b : Nat} (h : b * whole < a * whole + whole) : b ≤ a := by
+  have lt : b < a + 1 := Nat.lt_of_mul_lt_mul_right (a := whole) (by rw [Nat.add_mul, Nat.one_mul]; exact h)
+  omega
+
+theorem discreteRank_ranks {count numerator whole : Nat} (positive : 0 < whole) :
+    discreteRanks count numerator whole (discreteRank count numerator whole) := by
+  unfold discreteRanks discreteRank
+  by_cases zero : numerator * count = 0
+  · rw [ite_eq_left zero, zero]
+    exact ⟨Nat.zero_le _, Or.inl rfl⟩
+  · rw [ite_eq_right zero]
+    have h := Nat.div_add_mod' (numerator * count - 1) whole
+    have m := Nat.mod_lt (numerator * count - 1) positive
+    generalize (numerator * count - 1) / whole = r at h ⊢
+    generalize (numerator * count - 1) % whole = rest at h m
+    exact ⟨by omega, Or.inr (by omega)⟩
+
+/-- One rank meets the contract: the row `PERCENTILE_DISC` reads is determined by the fraction and the count. -/
+theorem discreteRanks_unique {count numerator whole r s : Nat} (hr : discreteRanks count numerator whole r)
+    (hs : discreteRanks count numerator whole s) : r = s := by
+  have below : ∀ {a b : Nat}, discreteRanks count numerator whole a → discreteRanks count numerator whole b →
+      b ≤ a := by
+    intro a b ha hb
+    rcases hb.2 with z | lt
+    · omega
+    · have covers := ha.1
+      exact le_of_mul_lt_succ (whole := whole) (by omega)
+  have := below hr hs
+  have := below hs hr
+  omega
+
+/-- A fraction of at most one reads one of the rows. -/
+theorem discreteRank_within {count numerator whole : Nat} (positive : 0 < whole) (fraction : numerator ≤ whole)
+    (rows : 0 < count) : discreteRank count numerator whole < count := by
+  unfold discreteRank
+  have bound : numerator * count ≤ count * whole := by
+    rw [Nat.mul_comm count whole]
+    exact Nat.mul_le_mul_right count fraction
+  by_cases zero : numerator * count = 0
+  · rw [ite_eq_left zero]
+    exact rows
+  · rw [ite_eq_right zero]
+    have h := Nat.div_mul_le_self (numerator * count - 1) whole
+    apply Nat.lt_of_mul_lt_mul_right (a := whole)
+    omega
+
+theorem continuous_ranks {positions numerator whole : Nat} (positive : 0 < whole) :
+    continuousRanks positions numerator whole (continuousLow positions numerator whole)
+      (continuousHigh positions numerator whole) := by
+  unfold continuousRanks continuousHigh continuousLow
+  have h := Nat.div_add_mod' (numerator * positions) whole
+  have m := Nat.mod_lt (numerator * positions) positive
+  generalize numerator * positions / whole = low at h ⊢
+  generalize numerator * positions % whole = rest at h m ⊢
+  by_cases whole_row : rest = 0
+  · rw [ite_eq_left whole_row]
+    exact ⟨by omega, by omega, by omega, by omega, fun _ => by omega, fun _ => rfl⟩
+  · rw [ite_eq_right whole_row]
+    exact ⟨by omega, by omega, by omega, by omega, fun e => by omega, fun e => by omega⟩
+
+/-- The two rows `PERCENTILE_CONT` reads are determined by the fraction and the count. -/
+theorem continuousRanks_unique {positions numerator whole low high low' high' : Nat}
+    (r : continuousRanks positions numerator whole low high)
+    (r' : continuousRanks positions numerator whole low' high') : low = low' ∧ high = high' := by
+  obtain ⟨a, b, c, d, e, f⟩ := r
+  obtain ⟨a', b', c', d', e', f'⟩ := r'
+  have x : low' ≤ low := le_of_mul_lt_succ (whole := whole) (by omega)
+  have y : low ≤ low' := le_of_mul_lt_succ (whole := whole) (by omega)
+  have same : low = low' := by omega
+  subst same
+  refine ⟨rfl, ?_⟩
+  by_cases at_row : low * whole = numerator * positions
+  · have := f at_row
+    have := f' at_row
+    omega
+  · have g : high ≠ low := fun z => at_row (e z)
+    have g' : high' ≠ low := fun z => at_row (e' z)
+    omega
+
+/-- A fraction of at most one reads rows within `positions + 1` rows. -/
+theorem continuousHigh_within {positions numerator whole : Nat} (positive : 0 < whole)
+    (fraction : numerator ≤ whole) : continuousHigh positions numerator whole ≤ positions := by
+  have ranks := continuous_ranks (positions := positions) (numerator := numerator) positive
+  generalize continuousLow positions numerator whole = low at ranks
+  generalize continuousHigh positions numerator whole = high at ranks ⊢
+  obtain ⟨a, _, c, d, e, f⟩ := ranks
+  have bound : numerator * positions ≤ positions * whole := by
+    rw [Nat.mul_comm positions whole]
+    exact Nat.mul_le_mul_right positions fraction
+  by_cases at_row : low * whole = numerator * positions
+  · have same := f at_row
+    have within := Nat.le_of_mul_le_mul_right (show low * whole ≤ positions * whole by omega) positive
+    omega
+  · have g : high ≠ low := fun z => at_row (e z)
+    have within := Nat.lt_of_mul_lt_mul_right (a := whole) (show low * whole < positions * whole by omega)
+    omega
+
+namespace Controls
+
+/-- The floored rank `fraction * count` is wrong: `PERCENTILE_DISC(0.5)` of four rows reads the second row (rank 1),
+not the third. -/
+theorem floored_discrete_misses : ¬ discreteRanks 4 1 2 2 ∧ discreteRanks 4 1 2 1 := by
+  unfold discreteRanks
+  decide
+
+/-- A high row equal to the low one is wrong between rows: `PERCENTILE_CONT(0.75)` of four rows lies at position
+2.25, between rows 2 and 3. -/
+theorem flat_continuous_misses : ¬ continuousRanks 3 3 4 2 2 ∧ continuousRanks 3 3 4 2 3 := by
+  unfold continuousRanks
+  decide
+
+end Controls
 
 end RTDB.Query.Aggregates

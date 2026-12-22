@@ -61,6 +61,7 @@ pub mod object;
 pub mod order;
 pub mod ordered;
 pub mod ordered_hex;
+pub mod percentile;
 pub mod place;
 mod scratch;
 pub mod position;

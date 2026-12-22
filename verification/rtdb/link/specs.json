@@ -826,6 +826,12 @@
       "truncates": "RTDB.Query.Arithmetic.truncates"
     }
   },
+  "percentile": {
+    "rust/crates/value/src/percentile.rs": {
+      "discrete_ranks": "RTDB.Query.Aggregates.discreteRanks",
+      "continuous_ranks": "RTDB.Query.Aggregates.continuousRanks"
+    }
+  },
   "sum_total": {
     "rust/crates/value/src/sum_total.rs": {
       "measured": "RTDB.Query.Aggregates.measured",

@@ -1,0 +1,16 @@
+[
+  {
+    "name": "discrete_ranks_not_least",
+    "file": "rust/crates/value/src/percentile.rs",
+    "find": "    numerator * count <= rank * whole + whole && (rank == 0 || rank * whole < numerator * count)",
+    "replace": "    numerator * count <= rank * whole + whole && (rank == 0 || rank * whole <= numerator * count)",
+    "theorem": "link_discrete_ranks"
+  },
+  {
+    "name": "continuous_ranks_flat",
+    "file": "rust/crates/value/src/percentile.rs",
+    "find": "        && (low * whole == numerator * positions ==> high == low)",
+    "replace": "        && (low * whole <= numerator * positions ==> high == low)",
+    "theorem": "link_continuous_ranks"
+  }
+]

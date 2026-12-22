@@ -1,0 +1,71 @@
+{
+  "summary": "Which rows of a sorted group a percentile reads, decided exactly from the fraction's binary64 value: fraction reads the bits as significand / 2^shift (float_bits significand_of and place_of); discrete is the least rank whose cumulative share reaches the fraction (discrete_ranks) and lies within the rows; continuous brackets position fraction * positions by low and high (continuous_ranks) with the rest of a row past low. Linked to Lean Aggregates.discreteRanks/continuousRanks.",
+  "caller_sources": [
+    "rust/crates/query-operators/src/reduction.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "production"
+  ],
+  "required_functions": {
+    "proof::production::beyond_u128": "rust/crates/value/src/percentile.rs",
+    "proof::production::within_u128": "rust/crates/value/src/percentile.rs",
+    "proof::production::fraction": "rust/crates/value/src/percentile.rs",
+    "proof::production::discrete": "rust/crates/value/src/percentile.rs",
+    "proof::production::continuous": "rust/crates/value/src/percentile.rs"
+  },
+  "controls": {
+    "discrete_floored": {
+      "defect": "PERCENTILE_DISC reads the floored rank fraction * count instead of the first row whose share reaches the fraction.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/percentile.rs",
+          "find": "    let rank = (product - 1) / whole;",
+          "replace": "    let rank = product / whole;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/percentile.rs",
+          "function": "discrete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "continuous_flat": {
+      "defect": "PERCENTILE_CONT reads the low row twice when the position lies between rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/percentile.rs",
+          "find": "    let high = if rest == 0 { low } else { low + 1 };",
+          "replace": "    let high = low;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/percentile.rs",
+          "function": "continuous",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fraction_without_hidden_bit": {
+      "defect": "A normal fraction loses its hidden bit, so it reads a smaller fraction.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/percentile.rs",
+          "find": "    let significand = if field == 0 { fraction } else { fraction + 0x0010_0000_0000_0000 };",
+          "replace": "    let significand = fraction;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/percentile.rs",
+          "function": "fraction",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

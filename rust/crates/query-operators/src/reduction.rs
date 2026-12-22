@@ -17,6 +17,7 @@ use rtdb_value::{
     sum_total,
     logical::{LogicalType, ScalarType, TimeUnit},
     order::{Direction, compare_values},
+    percentile,
     value::Value,
     zone::ZoneId,
 };
@@ -533,19 +534,28 @@ fn date_days(ticks: i64, millis: bool) -> i64 {
     if millis { ticks.div_euclid(rtdb_value::calendar::MILLIS_PER_DAY) } else { ticks }
 }
 
-pub fn percentile_ranks(kind: PercentileKind, fraction: f64, count: i32) -> Result<(i32, i32, f64)> {
-    if count == 1 { return Ok((0, 0, 0.0)); }
+/// The rows a percentile reads of `count` sorted rows, and the weight of the upper one: `PERCENTILE_DISC` reads one row,
+/// `PERCENTILE_CONT` interpolates between `low` and `high`. The rows are decided exactly from the fraction's binary64
+/// value by verified `rtdb_value::percentile` (Lean `Aggregates.discreteRanks`, `continuousRanks`); only the weight,
+/// the part of a row past `low`, is rounded once to binary64.
+pub fn percentile_ranks(kind: PercentileKind, fraction: f64, count: usize) -> Result<(u64, u64, f64)> {
+    let rank = || rtdb_value::error::Anomaly::from_code(crate::errors::PERCENTILE_RANK, "A percentile reads a fraction in [0, 1] of at least one row");
+    if count == 0 || !(0.0..=1.0).contains(&fraction) {
+        return Err(rank());
+    }
+    let count = u64::try_from(count).map_err(|_| rank())?;
+    let (numerator, shift) = percentile::fraction(fraction.to_bits());
     if kind == PercentileKind::Discrete {
-        let rank = if fraction <= 0.0 { 0 } else if fraction >= 1.0 { count - 1 } else { ((fraction * f64::from(count)).ceil() as i32 - 1).max(0) };
-        return Ok((rank, rank, 0.0));
+        let row = percentile::discrete(count, numerator, shift);
+        return Ok((row, row, 0.0));
     }
-    let rank = fraction * f64::from(count - 1);
-    let low = rank.floor();
-    let high = rank.ceil();
-    if low < 0.0 || high >= f64::from(count) {
-        return Err(rtdb_value::error::Anomaly::from_code(crate::errors::PERCENTILE_RANK, "Continuous percentile rank lies outside the sorted input"));
-    }
-    Ok((low as i32, high as i32, rank - low))
+    let (low, high, rest) = percentile::continuous(count - 1, numerator, shift);
+    Ok((low, high, rest as f64 * power_below_one(shift)))
+}
+
+/// `2^-shift` for `shift` in `52..=1074`, exactly: a normal power of two down to `2^-1022`, then a subnormal one.
+fn power_below_one(shift: u32) -> f64 {
+    if shift <= 1022 { f64::from_bits(u64::from(1023 - shift) << 52) } else { f64::from_bits(1u64 << (1074 - shift)) }
 }
 
 pub fn decimal_type(logical: &LogicalType) -> Option<(i32, i32, u16)> {

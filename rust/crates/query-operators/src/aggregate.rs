@@ -862,7 +862,7 @@ impl CollectionVectors {
                 if borrow_winners { winners.push(None); } else { values.push(Value::Null); }
                 continue;
             }
-            let (low, high, weight) = percentile_ranks(kind, fraction, rows.len() as i32)?;
+            let (low, high, weight) = percentile_ranks(kind, fraction, rows.len())?;
             let (lower, upper) = if let [only] = rows.as_slice() {
                 (*only, *only)
             } else if rows.len().saturating_mul(std::mem::size_of::<usize>()) > context.sort_options().memory_bytes {
@@ -875,7 +875,7 @@ impl CollectionVectors {
                     shape: self.shape,
                     _reservation: Arc::clone(&self.reservation),
                 };
-                Self::spilled_ranks(input, low as u64, high as u64, descending, &input_type).await?
+                Self::spilled_ranks(input, low, high, descending, &input_type).await?
             } else {
                 let indices = crate::sort::sort_ordinals(rows.len(), context, |left, right| {
                     let (left, right) = if descending { (rows[right], rows[left]) } else { (rows[left], rows[right]) };
