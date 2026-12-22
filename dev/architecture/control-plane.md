@@ -660,6 +660,14 @@ An integrity failure ends the feed as `rtdb.data.v1.Refusal.incomplete_history`.
 An owner-feed `Malformed` ends a poll or subscription immediately as `rtdb.data.v1.Refusal.internal`.
 `Unreachable` consumes the subscription's bounded retry budget for either the page or held wait.
 Subscription cancellation releases an in-flight keeper page read, including expiry repair, before it can settle a new position.
+The answer of a held wait only paces a subscriber, which reads a page after every wait, including one that elapsed.
+Every `HEAD_READ_PERIOD` (30 s) a database subscription, and a streaming pool feed for each database it follows, also reads the database's head register and its segment's last committed batch from a keeper quorum.
+No range owner takes part in that read.
+A head ahead of the cursor is delivered from the log through the same continuity checks, and one still undelivered at the next read ends the stream with `incomplete_history`.
+While those reads succeed, an owner can therefore delay an advance by at most one period and hide it from the reader's knowledge for at most two.
+A streaming pool feed follows the databases it was resumed with and those a page has named, at a cost of one register read and one keeper round per database and period, 16 at a time.
+A database that no page ever named stays the range owner's word, and unary `PoolWatch` reads no heads because its caller sets the pace.
+A change found this way can precede the writer's own signature over its commit, so `SubscriptionChanged.sealed` may be absent.
 A database subscription retains the applied cursor for the next page and the keeper wait, while its resume envelope carries that same position on the wire.
 A database subscription without a sampled position opens at the feed's tail and then reads the committed end in a fresh round.
 It reports that end when it lies past the client's exclusive starting cut, and reports a database that already ended as ended.

@@ -2271,3 +2271,8 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes Verus `recovery_tail` (baseline and 2 controls), the `seal-evidence` shell gate (three patterns moved with the code), `cargo test --locked -p rtdb-writer recovery`, and `check_inventory.py`.
 - fix(changes): put every surviving valid-time slice again after a range erase. Nothing was compiled or run.
   Owes `cargo test --locked -p rtdb-database adapter_changes`, first `a_range_erase_puts_every_surviving_slice_of_a_row_again`, and the `version-time` shell gate with its mutants.
+- feat(cell): read each followed database's head once a period, independent of its range's owner. Nothing was compiled, proved or run.
+  Owes Verus `feed_freshness` (baseline + head_version_ignored, unread_advance_forgotten, silence_is_delivery, late_advance_excused),
+  `cargo test --locked -p rtdb-pool-feed head_read`, `cargo test --locked -p rtdb-adapter-server an_owner_that_never_reports_an_advance_cannot_hide_it` and the rest of `-p rtdb-adapter-server -p rtdb-cell`,
+  the `pool-feed`, `seal-evidence`, `authz-read-release` and `fork-filter-opening` shell gates, and a regenerated `verification/rtdb/census.tsv` for `pool-feed/src/head_read.rs`.
+  No test drives a streaming pool feed through a hidden advance, nor a head read across a segment roll.

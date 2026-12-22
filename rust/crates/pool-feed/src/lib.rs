@@ -44,6 +44,8 @@ use tokio_util::sync::CancellationToken;
 
 mod advance;
 pub use advance::{IncompleteHistory, SealStep};
+mod head_read;
+pub use head_read::{FeedPoint, HeadReads};
 pub mod errors;
 
 const POSITION_TAG_V1: &[u8] = b"rtdb/pool-feed-pos/v1\0";
@@ -51,6 +53,11 @@ const POSITION_TAG_V2: &[u8] = b"rtdb/pool-feed-pos/v2\0";
 
 /// Bound of one caught-up advance wait: the keeper answers by then even when nothing advanced.
 pub const ADVANCE_WAIT: Duration = Duration::from_secs(30);
+
+/// How often a follower reads each followed database's head from its register and its segment's keepers, whatever the
+/// range owners answer. While those reads succeed, an advance no owner reports is delivered by the first read after it
+/// commits, or the follower is told by the second that its history is incomplete.
+pub const HEAD_READ_PERIOD: Duration = Duration::from_secs(30);
 
 /// Identity of one Logkeeper LKVIEW-v1 stream range: `(interval, birth_view)`.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -1237,6 +1244,16 @@ impl PoolFeedVerifier {
     pub async fn current_head(&self, address: &DbRef) -> Result<HeadObservation> {
         let log = self.log.database(rtdb_log::log_address::database(address));
         log.observe_head().await.map_err(rtdb_log::log_error)
+    }
+
+    /// The last batch a keeper quorum holds committed in `genesis`'s segment, `None` when it holds none or was dropped.
+    pub async fn segment_end(&self, genesis: &SegmentGenesis) -> Result<Option<BatchSeal>> {
+        let log = self.log.database(rtdb_log::log_address::database(&genesis.db));
+        match log.segments.latest_seal(&SegmentRef::new(genesis.clone())).await {
+            Ok(seal) => Ok(seal),
+            Err(Refusal::NotFound | Refusal::Punctured | Refusal::Lapsed | Refusal::Trimmed { .. }) => Ok(None),
+            Err(error) => Err(rtdb_log::log_error(error)),
+        }
     }
 
     pub async fn time_at(&self, genesis: &SegmentGenesis, before: Lsn, at: Lsn) -> Result<WatchTime> {

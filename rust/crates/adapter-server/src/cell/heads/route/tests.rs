@@ -2538,6 +2538,42 @@ async fn feed_range_reader(fixture: &Fixture, store: rtdb_blob::RegisterSpace) -
     ).unwrap()
 }
 
+#[tokio::test(start_paused = true)]
+async fn an_owner_that_never_reports_an_advance_cannot_hide_it() {
+    use proto::subscription_event::Event;
+    use std::sync::atomic::Ordering;
+
+    let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
+    let source = Arc::new(EmptyAdvanceSource::default());
+    let fixture = Fixture::with_advance_source(DueStore::new(store.clone()), None, source.clone());
+    let db = fixture.create("orders", u128::from(b'a') << 120).await;
+    let (_, writer) = fixture.log.seal(logkeeper_contract::SealEnvelope::new(
+        &address(db), logkeeper_contract::HeadVersion(1), Next::Hot { checkpoint: None, last_allowed: None },
+    )).await.unwrap().into_parts();
+    let writer = writer.unwrap();
+    for at in 1_u64..=4 {
+        writer.send(Lsn(at), vec![evidence_record(writer.segment().id, &at.to_be_bytes())]).unwrap().await.unwrap();
+    }
+    let backend = Arc::clone(&fixture.heads).bind(feed_range_reader(&fixture, store).await, None);
+    let id = query(db).database_id;
+    let mut subscription = backend.subscribe(proto::SubscribeRequest {
+        database_id: id.clone(), from: Some(proto::Cut { database_id: id, position: 0, time_micros: None }),
+        ..Default::default()
+    }, MemoryBudget::new(32 << 20)).await.unwrap();
+
+    let (opened, _release) = subscription.next().await.unwrap().unwrap();
+    let Some(Event::Changed(changed)) = opened.event else { panic!("expected what the opening read found") };
+    assert_eq!(changed.through.unwrap().position, 4);
+    writer.send(Lsn(5), vec![evidence_record(writer.segment().id, &5_u64.to_be_bytes())]).unwrap().await.unwrap();
+
+    let started = tokio::time::Instant::now();
+    let (event, _release) = subscription.next().await.unwrap().unwrap();
+    let Some(Event::Changed(changed)) = event.event else { panic!("expected the advance") };
+    assert_eq!(changed.through.unwrap().position, 5);
+    assert!(started.elapsed() < 2 * rtdb_pool_feed::HEAD_READ_PERIOD);
+    assert!(source.reads.load(Ordering::Relaxed) >= 2, "every page the owner answered was empty");
+}
+
 #[tokio::test]
 async fn fired_deadline_prefix_pages_skip_unreadable_tables_before_counting_or_resuming() {
     use rtdb_lineage::lineage_secrets::write_birth;

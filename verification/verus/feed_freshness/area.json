@@ -1,0 +1,87 @@
+{
+  "summary": "Freshness of a followed database: a point one head read saw is delivered by the next, or the follower is told that its history is incomplete, whatever the keeper range owners answer between the two reads.",
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::head_read::covers": "rust/crates/pool-feed/src/head_read.rs",
+    "proof::head_read::HeadReads::new": "rust/crates/pool-feed/src/head_read.rs",
+    "proof::head_read::HeadReads::overdue": "rust/crates/pool-feed/src/head_read.rs",
+    "proof::head_read::HeadReads::read": "rust/crates/pool-feed/src/head_read.rs",
+    "proof::laws::reaches_is_transitive": "verification/verus/feed_freshness/laws.rs",
+    "proof::laws::an_advance_is_delivered_or_the_follower_is_told": "verification/verus/feed_freshness/laws.rs",
+    "proof::laws::a_current_follower_is_not_told": "verification/verus/feed_freshness/laws.rs"
+  },
+  "controls": {
+    "head_version_ignored": {
+      "defect": "A new head at the same position is not an advance.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/head_read.rs",
+          "find": "ensures out == reaches(held, other)))]\nfn covers(held: FeedPoint, other: FeedPoint) -> bool {\n    other.version <= held.version && other.committed <= held.committed",
+          "replace": "ensures out == reaches(held, other)))]\nfn covers(held: FeedPoint, other: FeedPoint) -> bool {\n    other.committed <= held.committed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/head_read.rs",
+          "function": "covers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unread_advance_forgotten": {
+      "defect": "An advance the follower was not given is not remembered.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/head_read.rs",
+          "find": "        self.seen = Some(read);\n        true",
+          "replace": "        self.seen = None;\n        true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/head_read.rs",
+          "function": "read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "silence_is_delivery": {
+      "defect": "A read that finds the head ahead reports nothing to deliver.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/head_read.rs",
+          "find": "        self.seen = Some(read);\n        true",
+          "replace": "        self.seen = Some(read);\n        false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/head_read.rs",
+          "function": "read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "late_advance_excused": {
+      "defect": "An advance still undelivered after a whole period is excused.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/head_read.rs",
+          "find": "Some(seen) => !covers(held, seen),",
+          "replace": "Some(_) => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/head_read.rs",
+          "function": "overdue",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

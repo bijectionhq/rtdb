@@ -1113,8 +1113,27 @@ entity FeedSubscription {
     invariant CaughtUpWaitsOnlyOnTheKeeper {
         -- A caught-up subscriber waits on the bounded owner-addressed advance read of its own ranges, or has ended on cancellation.
         -- The wait only paces the subscriber: after any answer, including one that elapsed unchanged, it rechecks authority and routing and reads a page before waiting again.
-        -- An owner that reports no advance therefore delays a delivery by one wait and cannot hide it.
+        -- An owner that reports no advance therefore delays a delivery by one wait and cannot hide it by its wait alone.
         (caught_up and not cancelled) implies waiting_on_keeper
+    }
+}
+
+entity FollowedDatabase {
+    -- One database a subscriber follows: named by its subscription, by the cursors it resumed with or by a delivered page.
+    -- Its head register and a quorum of its segment's keepers say how far it has come. No range owner takes part.
+    -- A database that no page ever named is not followed: its discovery stays the range owner's word.
+    delivered_version: Integer
+    delivered_position: Integer
+    seen_version: Integer?
+    seen_position: Integer?
+    told_incomplete: Boolean
+    periods_since_seen: Integer
+
+    invariant NoAdvanceStaysHidden {
+        -- `rtdb_pool_feed::HeadReads` (Verus `feed_freshness`): what one head read saw is delivered by the next, or the subscriber is told that its history is incomplete.
+        -- A head read that finds nothing missing clears what was seen.
+        (seen_version != null and periods_since_seen >= 1 and not told_incomplete)
+            implies (delivered_version >= seen_version and delivered_position >= seen_position)
     }
 }
 
@@ -3072,6 +3091,27 @@ rule FeedSubscriptionReadsAgainOnAdvance {
     ensures:
         subscription.waiting_on_keeper = false
         subscription.caught_up = false
+}
+
+rule FollowedHeadIsReadEveryPeriod {
+    -- `HEAD_READ_PERIOD` (30 s) after the subscription starts and then once a period, whatever the range owners answered.
+    -- A head ahead of the cursor is delivered from the log through the ordinary continuity checks, at the feed's own position, which it does not move.
+    -- When the writer moved to a new segment, the rest of the held segment is delivered first.
+    -- A head that cannot be read is read again the next period.
+    when: HeadReadDue(database, version, committed)
+
+    ensures:
+        if database.seen_version != null
+            and (database.delivered_version < database.seen_version or database.delivered_position < database.seen_position):
+            database.told_incomplete = true
+        else if database.delivered_version < version or database.delivered_position < committed:
+            database.seen_version = version
+            database.seen_position = committed
+            database.periods_since_seen = 0
+            HeadDeliveredFromLog(database, version, committed)
+        else:
+            database.seen_version = null
+            database.seen_position = null
 }
 
 rule HeldAdvanceReadRoutesAgainOnBusy {

@@ -369,7 +369,7 @@ impl PoolWatch {
                     continue;
                 }
                 match self
-                    .apply_feed_change(read.verifier, read.capability, read.ranges, change, read.cursors, &mut changes)
+                    .apply_feed_change(read.verifier, read.capability, read.ranges, change, None, read.cursors, &mut changes)
                     .await?
                 {
                     Applied::Consumed => {}
@@ -470,12 +470,17 @@ impl PoolWatch {
         })
     }
 
+    /// Applies one head change to its database's cursor and to the page.
+    /// `quorum` is the end of `change`'s batch when this node itself read from a keeper quorum that it is committed.
+    /// Otherwise the position is the one the writer's seal says is committed.
+    #[expect(clippy::too_many_arguments, reason = "the page, its cursors and the authority are separate borrows")]
     async fn apply_feed_change(
         &self,
         verifier: &PoolFeedVerifier,
         capability: &AdmittedCapability,
         ranges: &[FeedInterval],
         change: &FeedChange,
+        quorum: Option<Lsn>,
         cursors: &DatabaseCursors,
         changes: &mut PageChanges,
     ) -> Reply<Applied> {
@@ -549,35 +554,39 @@ impl PoolWatch {
         }
 
         if let Some((genesis, seal)) = &change.seal {
-            match seal_step(verifier, &state, &change.feed_key, genesis, seal).await? {
-                SealStep::Wait => return Ok(Applied::AwaitingPredecessor),
-                SealStep::Duplicate => {}
-                SealStep::Advance => {
-                    let committed = seal.commit.min(seal.last);
-                    if committed >= genesis.base
-                        && state
-                            .committed
-                            .as_ref()
-                            .is_none_or(|cut| cut.position < committed.0)
+            let step = seal_step(verifier, &state, &change.feed_key, genesis, seal).await?;
+            if step == SealStep::Wait {
+                return Ok(Applied::AwaitingPredecessor);
+            }
+            // A writer that is idle since its last batch may not have signed that batch as committed, so a repeated seal
+            // still raises the position when the quorum itself was asked.
+            if step == SealStep::Advance || quorum.is_some() {
+                let committed = quorum.unwrap_or_else(|| seal.commit.min(seal.last));
+                if committed >= genesis.base
+                    && state
+                        .committed
+                        .as_ref()
+                        .is_none_or(|cut| cut.position < committed.0)
+                {
+                    let before = state.committed.as_ref();
+                    let time_micros = match verifier
+                        .time_at(genesis, Lsn(before.map_or(0, |cut| cut.position)), committed)
+                        .await
+                        .map_err(|error| refusal(&error))?
                     {
-                        let before = state.committed.as_ref();
-                        let time_micros = match verifier
-                            .time_at(genesis, Lsn(before.map_or(0, |cut| cut.position)), committed)
-                            .await
-                            .map_err(|error| refusal(&error))?
-                        {
-                            WatchTime::Batch(time) => Some(time),
-                            WatchTime::NoBatch => before.and_then(|cut| cut.time_micros),
-                            WatchTime::Missing => None,
-                        };
-                        state.committed = Some(proto::Cut {
-                            database_id: id.clone(),
-                            position: committed.0,
-                            time_micros,
-                        });
-                    }
-                    state.last = Some(seal_evidence(genesis, Some(seal), proto::SealKind::Covering));
+                        WatchTime::Batch(time) => Some(time),
+                        WatchTime::NoBatch => before.and_then(|cut| cut.time_micros),
+                        WatchTime::Missing => None,
+                    };
+                    state.committed = Some(proto::Cut {
+                        database_id: id.clone(),
+                        position: committed.0,
+                        time_micros,
+                    });
                 }
+            }
+            if step == SealStep::Advance {
+                state.last = Some(seal_evidence(genesis, Some(seal), proto::SealKind::Covering));
             }
         }
 
@@ -987,6 +996,7 @@ fn feed_poll_refusal(error: FeedPollError) -> Reason {
     }
 }
 
+mod head_reads;
 mod pool_feed;
 mod subscription;
 

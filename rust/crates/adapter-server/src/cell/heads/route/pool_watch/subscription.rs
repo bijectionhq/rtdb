@@ -3,10 +3,12 @@ use std::collections::VecDeque;
 use prost::Message;
 use crate::protocol::decode::cell::DecodedWatchPosition;
 use crate::protocol::{Outcome, Subscription, watch_bytes_refusal, watch_subscription_refusal};
-use rtdb_pool_feed::{ADVANCE_WAIT, FeedPosition};
+use rtdb_pool_feed::{ADVANCE_WAIT, FeedPosition, HEAD_READ_PERIOD, HeadReads};
 use rtdb_log::feed_key::MAX_FEED_KEY;
 
 use super::*;
+use super::head_reads::HeadRead;
+use logkeeper_contract::effects::Tick;
 use rtdb_cell::head_access::CommittedEnd;
 
 use proto::{pool_watch_ended::Cause, pool_watch_head::Head as WatchedHead, subscription_event::Event};
@@ -45,6 +47,9 @@ struct Subscriber {
     memory: Arc<rtdb_budget::memory::MemoryBudget>,
     retained: Option<Arc<rtdb_budget::memory::MemoryReservation>>,
     catch_up: bool,
+    /// When this node next reads the database's head itself.
+    head_due: Tick,
+    heads: HeadReads,
 }
 
 impl PoolWatch {
@@ -149,6 +154,7 @@ impl PoolWatch {
         let subscriber = Subscriber {
             node, principal, database: id, database_id: request.database_id, interval, from, resume, prior, scope,
             pending: VecDeque::new(), ended: false, memory, retained: None, catch_up: true,
+            head_due: self.monotonic.now().saturating_add(HEAD_READ_PERIOD), heads: HeadReads::new(),
         };
         Ok(futures::stream::try_unfold(subscriber, |mut subscriber| async move {
             subscriber.next().await.map(|event| event.map(|event| (event, subscriber)))
@@ -236,8 +242,7 @@ impl Subscriber {
                     self.rescan(Reason::IncompleteHistory(incomplete));
                     continue;
                 }
-                Err(Reason::Unauthorized(_)) => return Err(Reason::Forbidden(Empty {})),
-                Err(reason) => return Err(reason),
+                Err(reason) => return Err(forbidden(reason)),
             };
             self.catch_up = full;
             self.resume.position = page.position;
@@ -247,9 +252,7 @@ impl Subscriber {
                 cursor: Some(position),
             });
             if let Some(change) = page.changes.into_iter().find(|change| change.database_id == self.database_id) {
-                let cursor = change.cursor.clone();
-                self.changed(change);
-                self.resume.database = cursor;
+                self.take(change);
             }
             // The round follows the sampled tail, so a commit lies at or below its end or after the sample.
             // Only the last event carries the cursor: an earlier one would resume past an unreported end.
@@ -258,23 +261,84 @@ impl Subscriber {
                     .map_err(|error| watch_subscription_refusal(&error))?;
                 self.opened(end)?;
             }
-            if let Some(last) = self.pending.back_mut() {
-                let limit = crate::protocol::watch::watch_resume_bytes();
-                if self.resume.encoded_len() > limit && let Some(item) = first {
-                    return Err(cell_item_bytes_refusal(item, limit));
-                }
-                last.resume_cursor = self.resume.encode_for_session()?;
-            }
-            let retained = self.resume.encoded_len()
-                + self.scope.as_ref().map_or(0, Message::encoded_len)
-                + self.pending.iter().map(Message::encoded_len).sum::<usize>();
-            self.retained = Some(self.memory.reserve(4 * retained + self.pending.capacity() * std::mem::size_of::<proto::SubscriptionEvent>())
-                .map_err(|_| watch_bytes_refusal())?);
+            self.stamp(first)?;
+            self.retain()?;
             drop(read);
+            if !self.ended {
+                self.read_head(&node, watch).await?;
+            }
         }
     }
 
-    /// Waits, bounded, until the keeper reports an advance past the subscription's feed position.
+    /// Moves the subscription's cursor over `change` and queues its events.
+    fn take(&mut self, change: proto::PoolWatchChange) {
+        let cursor = change.cursor.clone();
+        self.changed(change);
+        self.resume.database = cursor;
+    }
+
+    /// Gives the last queued event the subscription's cursor.
+    fn stamp(&mut self, first: Option<proto::refusal::feed_item_position::Cell>) -> Outcome<()> {
+        if let Some(last) = self.pending.back_mut() {
+            let limit = crate::protocol::watch::watch_resume_bytes();
+            if self.resume.encoded_len() > limit && let Some(item) = first {
+                return Err(cell_item_bytes_refusal(item, limit));
+            }
+            last.resume_cursor = self.resume.encode_for_session()?;
+        }
+        Ok(())
+    }
+
+    fn retain(&mut self) -> Outcome<()> {
+        let retained = self.resume.encoded_len()
+            + self.scope.as_ref().map_or(0, Message::encoded_len)
+            + self.pending.iter().map(Message::encoded_len).sum::<usize>();
+        self.retained = Some(self.memory.reserve(4 * retained + self.pending.capacity() * std::mem::size_of::<proto::SubscriptionEvent>())
+            .map_err(|_| watch_bytes_refusal())?);
+        Ok(())
+    }
+
+    /// Once every [`HEAD_READ_PERIOD`], reads the database's head and delivers from the log what no range owner did.
+    /// An advance still undelivered one period after it was seen ends the subscription with a rescan.
+    async fn read_head(&mut self, node: &NodeHeads, watch: &PoolWatch) -> Outcome<()> {
+        let now = watch.monotonic.now();
+        if now < self.head_due {
+            return Ok(());
+        }
+        self.head_due = now.saturating_add(HEAD_READ_PERIOD);
+        let target = AccessTarget::FeedOf { id: *self.database.as_bytes(), birth_key: &self.interval.start };
+        let capability = watch.admit(node, &self.principal, &watch.pool, target).map_err(forbidden)?;
+        let verifier = node.access.feed_verifier(&watch.pool).await
+            .map_err(|error| watch_subscription_refusal(&error))?
+            .ok_or(Reason::Unavailable(Empty {}))?;
+        let change = node.access.read_feed_head(&watch.pool, self.database).await.ok().flatten();
+        let reserved = self.memory.reserve(2 * CHANGE_BYTES).map_err(|_| watch_bytes_refusal())?;
+        let cursors = database_cursors(self.resume.database.iter().cloned().collect());
+        let mut changes = PageChanges::default();
+        let read = HeadRead {
+            verifier: &verifier, capability: &capability, ranges: std::slice::from_ref(&self.interval),
+            database: self.database, from: self.from,
+        };
+        let settled = watch.settle_head(&read, change, &mut self.heads, &cursors, &mut changes).await;
+        match settled {
+            Ok(()) => {}
+            Err(Reason::IncompleteHistory(incomplete)) => {
+                self.rescan(Reason::IncompleteHistory(incomplete));
+                return Ok(());
+            }
+            Err(reason) => return Err(forbidden(reason)),
+        }
+        if let Some(change) = changes.by_database.remove(&self.database_id) {
+            self.take(change.value);
+            self.stamp(changes.first)?;
+            self.retain()?;
+        }
+        drop(reserved);
+        Ok(())
+    }
+
+    /// Waits, bounded, until the keeper reports an advance past the subscription's feed position or the database's head
+    /// is due to be read.
     /// The answer only paces the subscriber: it reads a page after every wait, so no single owner can hide an advance by
     /// reporting that its wait elapsed. Dropping the subscription stream cancels the wait.
     async fn await_advance(&self, node: &NodeHeads, watch: &PoolWatch) -> Result<()> {
@@ -282,8 +346,11 @@ impl Subscriber {
             .ok_or_else(|| feed_unavailable("The pool change feed is unavailable"))?;
         let empty = FeedPosition::default();
         let position = self.prior.as_ref().and_then(|position| position.cursor.as_ref()).unwrap_or(&empty);
-        feed.await_advance(position, ADVANCE_WAIT).await.map_err(feed_wait_error)?;
-        Ok(())
+        tokio::select! {
+            biased;
+            () = watch.monotonic.sleep_until(self.head_due) => Ok(()),
+            waited = feed.await_advance(position, ADVANCE_WAIT) => waited.map(drop).map_err(feed_wait_error),
+        }
     }
 
     fn emit(&mut self, event: Event) {
@@ -368,6 +435,11 @@ impl Subscriber {
         }
         self.scope = Some(scope);
     }
+}
+
+/// A subscriber whose grant lapsed is told it may not read, not that it is unknown.
+fn forbidden(reason: Reason) -> Reason {
+    if matches!(reason, Reason::Unauthorized(_)) { Reason::Forbidden(Empty {}) } else { reason }
 }
 
 fn feed_wait_error(error: FeedPollError) -> Anomaly {
@@ -473,6 +545,7 @@ mod tests {
             database: db.0, database_id: database_id.clone(), interval: database_interval(database_id.to_vec()),
             from: 0, resume: Resume::default(), prior: None, scope: Some(wire_scope.clone()), pending: VecDeque::new(), ended: false,
             memory: rtdb_budget::memory::MemoryBudget::new(1 << 20), retained: None, catch_up: true,
+            head_due: rtdb_effects::system::monotonic().now(), heads: HeadReads::new(),
         };
 
         host.acts.park(db).await.unwrap();

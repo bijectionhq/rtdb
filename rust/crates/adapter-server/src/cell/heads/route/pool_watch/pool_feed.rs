@@ -1,12 +1,22 @@
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_pool_feed::{
-    Continuity, FeedEnd, FeedPosition, FeedSubscription, SubscriptionConfig,
+    Continuity, FeedEnd, FeedPosition, FeedSubscription, HEAD_READ_PERIOD, HeadReads, SubscriptionConfig,
 };
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 use super::*;
+use super::head_reads::HeadRead;
 use crate::protocol::{PoolFeedSubscription, status::reason_for_anomaly, watch_bytes_refusal};
+
+/// How many followed databases one pool feed reads the heads of at once.
+const HEAD_READS_IN_FLIGHT: usize = 16;
+
+struct FeedState {
+    cursors: DatabaseCursors,
+    position_memory: Option<Arc<MemoryReservation>>,
+    delivered: Option<FeedPosition>,
+}
 
 impl PoolWatch {
     pub(in crate::cell::heads::route) async fn subscribe_feed(
@@ -47,11 +57,6 @@ impl PoolWatch {
 
         let verifier = Arc::new(verifier);
         let capability = Arc::new(capability);
-        struct FeedState {
-            cursors: HashMap<Bytes, HeldCursor>,
-            position_memory: Option<Arc<MemoryReservation>>,
-            delivered: Option<FeedPosition>,
-        }
         let state = Arc::new(tokio::sync::Mutex::new(FeedState {
             cursors,
             position_memory: None,
@@ -59,7 +64,13 @@ impl PoolWatch {
         }));
         let subscription = FeedSubscription::new(feed, ranges.clone(), initial_position, SubscriptionConfig::default());
         tokio::spawn(async move {
-            let end = subscription
+            let heads = HeadSweep {
+                node: Arc::clone(&node), principal: Arc::clone(&principal), capability: Arc::clone(&capability),
+                verifier: Arc::clone(&verifier), ranges: ranges.clone(), target_ranges: target_ranges.clone(),
+                intervals: intervals_wire.clone(), pool: pool.clone(), memory: Arc::clone(&memory),
+                state: Arc::clone(&state), tx: tx.clone(), owner_counters,
+            };
+            let run = subscription
                 .run(cancellation, |feed_page| {
                     let node = Arc::clone(&node);
                     let principal = Arc::clone(&principal);
@@ -135,8 +146,12 @@ impl PoolWatch {
                         }
                         sent
                     }
-                })
-                .await;
+                });
+            let end = tokio::select! {
+                biased;
+                end = run => end,
+                () = heads.run() => return,
+            };
             if let Some(reason) = feed_end_refusal(end) {
                 let _ = tx.send(Err(reason)).await;
             }
@@ -146,6 +161,87 @@ impl PoolWatch {
             rx.recv().await.map(|item| (item, (rx, guard)))
         })
         .boxed())
+    }
+}
+
+/// Reads the head of every database a pool feed has delivered or was resumed with, once every [`HEAD_READ_PERIOD`].
+struct HeadSweep {
+    node: Arc<NodeHeads>,
+    principal: Arc<Principal>,
+    capability: Arc<AdmittedCapability>,
+    verifier: Arc<PoolFeedVerifier>,
+    ranges: Vec<FeedInterval>,
+    target_ranges: Vec<KeyRange>,
+    intervals: Vec<proto::FeedKeyInterval>,
+    pool: String,
+    memory: Arc<MemoryBudget>,
+    state: Arc<tokio::sync::Mutex<FeedState>>,
+    tx: mpsc::Sender<Reply<(proto::PoolWatchPage, AnswerRelease)>>,
+    owner_counters: bool,
+}
+
+impl HeadSweep {
+    /// Returns once the feed can no longer go on, having sent why.
+    async fn run(self) {
+        let Some(watch) = self.node.pool_watch.as_ref() else {
+            let _ = self.tx.send(Err(Reason::Unavailable(Empty {}))).await;
+            return;
+        };
+        let mut seen = HashMap::<uuid::Uuid, HeadReads>::new();
+        let mut due = watch.monotonic.now();
+        loop {
+            due = due.saturating_add(HEAD_READ_PERIOD).max(watch.monotonic.now());
+            watch.monotonic.sleep_until(due).await;
+            let followed = self.followed().await;
+            seen.retain(|database, _| followed.contains(database));
+            let node = &self.node;
+            let mut heads = stream::iter(followed)
+                .map(|database| async move {
+                    (database, node.access.read_feed_head(&watch.pool, database).await.ok().flatten())
+                })
+                .buffer_unordered(HEAD_READS_IN_FLIGHT);
+            while let Some((database, change)) = heads.next().await {
+                if !self.settle(watch, database, change, seen.entry(database).or_default()).await {
+                    return;
+                }
+            }
+        }
+    }
+
+    /// The followed databases that can still advance.
+    async fn followed(&self) -> std::collections::BTreeSet<uuid::Uuid> {
+        use proto::pool_watch_head::Head as WireHead;
+        self.state.lock().await.cursors.values()
+            .filter(|held| !held.cursor.head.as_ref().is_some_and(|head| matches!(head.head, Some(WireHead::Ended(_)))))
+            .filter_map(|held| uuid::Uuid::from_slice(&held.cursor.database_id).ok())
+            .collect()
+    }
+
+    /// Delivers one head read at the feed's own position, which it does not move. Returns whether the feed goes on.
+    async fn settle(&self, watch: &PoolWatch, database: uuid::Uuid, change: Option<FeedChange>, seen: &mut HeadReads) -> bool {
+        let mut state = self.state.lock().await;
+        let FeedState { cursors, position_memory, delivered } = &mut *state;
+        let Some(_read) = self.memory.try_reserve(2 * CHANGE_BYTES) else {
+            let _ = self.tx.send(Err(watch_bytes_refusal())).await;
+            return false;
+        };
+        let read = HeadRead {
+            verifier: &self.verifier, capability: &self.capability, ranges: &self.ranges, database, from: 0,
+        };
+        let mut changes = PageChanges::default();
+        if let Err(reason) = watch.settle_head(&read, change, seen, cursors, &mut changes).await {
+            let _ = self.tx.send(Err(reason)).await;
+            return false;
+        }
+        if changes.by_database.is_empty() {
+            return true;
+        }
+        deliver(Delivery {
+            watch, node: &self.node, principal: &self.principal, capability: &self.capability,
+            pool: &self.pool, intervals: &self.intervals, target_ranges: &self.target_ranges,
+            memory: &self.memory, position_memory, cursors, tx: &self.tx,
+            shard_horizons: Vec::new(), owner_counters: self.owner_counters,
+        }, changes, delivered.as_ref()).await
     }
 }
 

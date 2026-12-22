@@ -3,7 +3,7 @@ use std::{sync::Arc, time::Duration};
 use logkeeper_contract::effects::Monotonic;
 
 use logkeeper_contract::{DbRef, EndCause, Head, Lsn, Refusal, Versioned};
-use rtdb_log::{DatabaseLog, FreshProbe, KeeperTime, restorable_floor::RestorableFloor, scoped_head::HeadObservation, writer_seal::WriterSeal};
+use rtdb_log::{DatabaseLog, FreshProbe, KeeperTime, head_annex::{ControlKind, HeadAnnex}, restorable_floor::RestorableFloor, scoped_head::HeadObservation, writer_seal::WriterSeal};
 use rtdb_store::register::Cell;
 use rtdb_database::serving::AttachmentAccess;
 use rtdb_cell_due::due_store::DueStore;
@@ -18,7 +18,7 @@ use crate::PoolLogs;
 use rtdb_database::{read_capture::CapturedHead, read_files::DatabaseFiles};
 use crate::cut_views::{CutView, CutViews, HeadSelector};
 use crate::head_evidence::{self, BindingRefusal, ConfirmedHead, NameGone};
-use rtdb_pool_feed::{FeedEndKind, FeedStanding, PoolFeed, PoolFeedVerifier};
+use rtdb_pool_feed::{FeedChange, FeedEndKind, FeedStanding, PoolFeed, PoolFeedVerifier};
 use rtdb_cell_records::standing::{Service, Standing, TerminalDecision};
 use rtdb_cell_records::seal_history::{HistoryError, HistoryStart, SealHistory};
 
@@ -649,6 +649,51 @@ impl HeadAccess {
             return Ok(None);
         }
         Ok(Some(PoolFeedVerifier::new(self.logs.of(&Pool::new(pool)).await?)))
+    }
+
+    /// A followed database's head, read from its register, with the last batch a quorum of its segment's keepers holds
+    /// committed. No keeper range owner takes part. `None` when the pool no longer holds the database.
+    pub async fn read_feed_head(&self, pool: &str, database: Uuid) -> Result<Option<FeedChange>> {
+        let log = self.logs.of(&Pool::new(pool)).await?.database(database);
+        let observed = match log.observe_head().await {
+            Ok(observed) => observed,
+            Err(Refusal::NotFound) => return Ok(None),
+            Err(error) => return Err(keeper_refusal(error)),
+        };
+        if observed.head.pool != log.db.pool {
+            return Ok(None);
+        }
+        let head = &observed.head;
+        let (feed_key, seal) = match &head.value {
+            Head::Hot { genesis, .. } => {
+                let seal = log.latest_seal_from(&observed).await.map_err(keeper_refusal)?;
+                (genesis.feed_key.as_bytes().to_vec(), seal.map(|seal| (Arc::new(genesis.clone()), seal)))
+            }
+            Head::Cold(_) | Head::End { .. } => match self.birth_feed_key(database).await? {
+                Some(key) => (key, None),
+                None => return Ok(None),
+            },
+        };
+        let annex = HeadAnnex::decode(&head.annex).ok_or_else(|| keeper_refusal(Refusal::Corrupted))?;
+        let standing = match (&head.value, &log.scoped_heads) {
+            (Head::End { .. }, _) => FeedStanding::Serving,
+            (_, Some(registers)) => decode_feed_standing(
+                &registers.read_control_record(&log.db, &head.annex, ControlKind::Standing).await.map_err(keeper_refusal)?,
+            )?,
+            (_, None) => decode_feed_standing(&annex.control)?,
+        };
+        let birth = observed.birth(&log.db).ok().flatten().and_then(|birth| birth.encode().ok()).map(bytes::Bytes::from);
+        Ok(Some(FeedChange {
+            db: log.db.clone(),
+            feed_key: feed_key.into(),
+            head_version: head.version.0,
+            kind: rtdb_pool_feed::classify_head(&head.value, &annex, &standing, None),
+            head: head.value.clone(),
+            source_id: 0,
+            source_seq: 0,
+            seal,
+            birth,
+        }))
     }
 
     pub async fn birth_feed_key(&self, database: Uuid) -> Result<Option<Vec<u8>>> {

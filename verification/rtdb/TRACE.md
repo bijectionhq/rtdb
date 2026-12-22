@@ -2521,6 +2521,13 @@ A replaced writer's late write to its own old segment is a quiet step (`late_wri
 | A writer appends only to a log whose base its build opened, and names its own encoder in each base | `rust/crates/fold-persisted/src/durable_roots.rs` (`ColdRoot::decode`), `rust/crates/tx/src/replay.rs` (`Committed::open`) | RTDB: make the seat take the opened base as evidence. The Verus area `fold_encoder` proves the rest of X-12 from the check. |
 | The birth root object of a log that still starts at its first position exists | `rust/crates/tx/src/replay.rs` (`imported_birth`) | RTDB: refuse an absent birth root there. Several fixtures open such a log without one. |
 
+### Feeds and reads
+
+| Trusted | Where | What would discharge it |
+| --- | --- | --- |
+| A database that no feed page ever named: only its keeper range's owner says that it exists and has advanced | `rust/crates/pool-feed/src/lib.rs` (`KeeperAdvanceSource::read`) | A range page whose contents a keeper quorum signs. For a database a page did name, `HeadReads` (Verus `feed_freshness`) delivers the advance or tells the follower. |
+| The head register and a keeper quorum answer a head read with everything acknowledged before it | `rust/crates/cell/src/head_access.rs` (`read_feed_head`) | Logkeeper `latest_seal` over a quorum (`#logkeeper-trusted-base`) and the object store's tagged read above. |
+
 ### Recovery premises still supplied by a caller
 
 | Premise | Where | Owner and what would discharge it |
