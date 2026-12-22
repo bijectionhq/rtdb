@@ -608,8 +608,24 @@ An operator does this:
    The head at `lineage/<database>/erase-retirement/<domain>/head` says how far the ledger was retired. The missing entry is above that.
 3. Put the lost object back from a version of the bucket or from its recovery copy, under the same name and with the same bytes. Its pages are under `data/<domain>/erase-ledger/pages/<database>/<position>/`.
    The next pass then finds the count right and collects what it kept. Nothing else has to be done.
-4. If no copy exists, RTDB has no command that ends this state. The files stay, and the database and its descendants refuse new readers.
-   The erases that are still named do not go on either, so their deadlines can pass. Treat it as an erase that may be overdue, and keep the log and the files: they show what it covered.
+4. If no copy exists, RTDB has no command that ends this state, and time does not end it.
+
+For the customer, a lost entry without a copy means:
+
+- The database and its descendants refuse each reader and writer that opens after the loss. A writer that read the entry before goes on until it stops or the next erase is published.
+- The files that erase jobs claimed above the frontier stay. They can hold rows that an erase named.
+- No purge of this database is reported complete, the lost one and every later one included, so their deadlines can pass. Tell the customer that these erases are not proven complete, and keep the log and the files: they show what the lost entry covered.
+
+Dropping the database and all its descendants ends the state, but not every database can still be dropped.
+A drop needs a parked head and takes the last root as it stands, so it does not read the ledger:
+
+- A parked database can be dropped. A read or a timer can wake it at any time, so suspend it first.
+- A serving database can be suspended, and then dropped, while its writer still holds the lost entry in memory. Do not restart that writer, and send no other erase first.
+- A database whose head is hot and that no writer can open cannot be parked, and its drop is refused. A failed wake can leave a parked database like that. RTDB has no way out of that state today, unless a copy of the entry is found.
+
+Drop the descendants first: a living one keeps the ledger and its files, and the alert goes on.
+The disposal then waits for a retention hold on the drop, as for every other database. Once it is admitted and nothing is linked to the database, the lost entry holds nothing any more, and the sweep takes the files.
+A drop deletes all the customer's data in that database, so the customer decides it, and it does not make an earlier deadline met.
 
 Do not lower the mark or its count, and do not write an entry by hand. Either one makes the ledger look whole, and the rows of the lost erase come back.
 

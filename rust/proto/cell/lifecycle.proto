@@ -243,7 +243,8 @@ enum LifecycleMode {
 // Replay returns the original receipt until the Store expires the retry key.
 // Replay requires the original request, including feed_key, and can recover a receipt from an already sealed birth.
 // An admitted request still awaiting a birth seal returns Unavailable on replay. Replay never orders or wakes the child.
-// An expired key always returns ForkNeverAdmitted, including in ORDER mode.
+// An expired key returns KeyExpired with MAY_HAVE_APPLIED, including in ORDER mode: an earlier attempt under it may have
+// forked the child. Settle it by asking for the child. A new key does not settle it.
 // ForkIdSpent is final for the child id itself: the child was fenced before birth or ended, so no fork exists under
 // ForkReply.database_id and none ever will. A new retry key does not help. Choose another child id.
 // A fork gets it when the parent takes no more forks, and a replay gets it once an ordered attempt settled it.
