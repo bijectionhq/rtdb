@@ -38,7 +38,6 @@ use rtdb_fold_core::intake::Watermarks;
 use rtdb_catalog::{PublishRecord, proto::publication};
 use rtdb_blob::key::ObjectKey;
 use rtdb_format::trie::FileMeta;
-use rtdb_value::ordered_hex::{Hex16, hex_bytes as hex, parse_u64_hex16};
 use {
     rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, ordered::StructFields, id::TableRef, timestamp::Timestamp, coord::{Lsn, Version}},
     rtdb_keys::lineage::ObjectNameKey,
@@ -58,6 +57,7 @@ use rtdb_catalog::{SketchDrop, SketchGeneration, TableCatalog};
 pub mod publication_view;
 pub mod read;
 mod root;
+mod address;
 mod head;
 mod walk;
 mod extension;
@@ -82,7 +82,16 @@ const PAGE_FORMAT: u32 = 27;
 const RETIRED_MASKED_FORMAT: u32 = 28;
 const RETIRED_EXTENSION_FORMAT: u32 = 29;
 
-fn page_directory(space: Digest) -> String { format!("catalog/{}", hex(&space)) }
+fn object_key(bytes: Vec<u8>) -> Result<ObjectKey> {
+    let path = String::from_utf8(bytes)
+        .map_err(|error| Anomaly::from_code(crate::errors::PAGE_KEY, error.to_string()))?;
+    ObjectKey::new(path).map_err(|error| Anomaly::from_code(crate::errors::PAGE_KEY, error.to_string()))
+}
+
+/// The shared directory for publication, admission recovery and collection.
+pub fn page_directory(space: SpaceId) -> Result<ObjectKey> {
+    object_key(address::prefix(&space.0))
+}
 
 fn is_top(name: &ObjectName) -> bool { name.seq & TOP_PAGE_SEQ == TOP_PAGE_SEQ }
 
@@ -91,8 +100,7 @@ pub fn page_key(name: &ObjectName) -> Result<ObjectKey> {
     if is_top(name) {
         return Err(Anomaly::from_code(crate::errors::TOP_PAGE_KEY, "A top page is stored under its digest"));
     }
-    ObjectKey::new(format!("{}/{}", page_directory(name.space.bytes()), Hex16(name.seq)))
-        .map_err(|error| Anomaly::from_code(crate::errors::PAGE_KEY, error.to_string()))
+    object_key(address::key(&name.space.bytes(), name.seq, None))
 }
 
 /// The object key the top page `root` names is stored under, in the lineage `names` keys.
@@ -100,8 +108,7 @@ pub fn root_key(root: &ObjectRef, names: &ObjectNameKey) -> Result<ObjectKey> {
     if !is_top(&root.name) {
         return Err(Anomaly::from_code(crate::errors::ROOT_NAME, "A catalog root is named in the top-page subspace"));
     }
-    ObjectKey::new(format!("{}/{}-{}", page_directory(root.name.space.bytes()), Hex16(root.name.seq), hex(&names.name(&root.digest))))
-        .map_err(|error| Anomaly::from_code(crate::errors::PAGE_KEY, error.to_string()))
+    object_key(address::key(&root.name.space.bytes(), root.name.seq, Some(&names.name(&root.digest))))
 }
 
 fn stored_key(page: PageRef, names: &ObjectNameKey) -> Result<ObjectKey> {
@@ -479,10 +486,10 @@ impl BoundedCatalog {
     /// can still win after discovery, so immutable collisions remain fatal.
     pub async fn empty_projection(&self, destination: Arc<UnitStore>) -> Result<Self> {
         self.require_stationary()?;
-        let directory = ObjectKey::new(page_directory(self.database_id().0))?;
+        let directory = page_directory(self.database_id())?;
         let mut next = self.root.next_page;
         destination.visit_admission_names(&directory, |name| {
-            if let Some(seq) = name.strip_prefix(&directory).and_then(|part| parse_u64_hex16(part.as_str())) {
+            if let Some(seq) = address::listed(directory.as_str().as_bytes(), name.as_str().as_bytes()) {
                 next = crate::catalog::readback::include(next, seq);
             }
         }).await?;

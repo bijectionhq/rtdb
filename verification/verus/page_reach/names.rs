@@ -1,4 +1,4 @@
-use crate::{fixed, readback};
+use crate::{address, fixed, readback};
 use vstd::prelude::*;
 
 verus! {
@@ -124,15 +124,77 @@ fn directory(mut next: u64, seq: u64) {
     }
 }
 
-// The text projected into a physical key round-trips before updating
-// the cursor. Every admission for a child makes its number unavailable.
-fn component(value: u64, base: u64) {
+// The writer, collector and inventory agree on the whole key in a
+// space. Opaque suffixes are arbitrary bytes supplied by the caller.
+proof fn separates(left: Seq<u8>, right: Seq<u8>)
+    requires address::directory(left) == address::directory(right),
+    ensures left == right,
+{
+    let common = address::directory(left);
+    assert(common.skip(8) =~= fixed::hex(left));
+    assert(common.skip(8) =~= fixed::hex(right));
+    fixed::equal_bytes(left, right);
+}
+
+fn locations(
+    a: &[u8; 32], b: &[u8; 32], x: u64, y: u64,
+    m: Option<&[u8; 32]>, n: Option<&[u8; 32]>,
+) {
+    let first = address::key(a, x, m);
+    let second = address::key(b, y, n);
+    if first.as_slice() == second.as_slice() {
+        assert(first@ == second@);
+        proof {
+            fixed::width(a@);
+            fixed::width(b@);
+            assert(first@.take(72) =~= address::directory(a@));
+            assert(second@.take(72) =~= address::directory(b@));
+            separates(a@, b@);
+        }
+        let sx = fixed::encode(x);
+        let sy = fixed::encode(y);
+        assert(first@.subrange(73, 89) =~= sx@);
+        assert(second@.subrange(73, 89) =~= sy@);
+        proof { fixed::same(x, y); }
+        if let (Some(left), Some(right)) = (m, n) {
+            assert(first@.skip(90) =~= fixed::hex(left@));
+            assert(second@.skip(90) =~= fixed::hex(right@));
+            proof { fixed::equal_bytes(left@, right@); }
+            assert(left@ == right@);
+        }
+        assert(a@ == b@ && x == y && m.is_some() == n.is_some());
+    }
+}
+
+// Every admission for a child makes its number unavailable.
+fn component(space: &[u8; 32], observed: &[u8; 32], suffix: &[u8; 32], value: u64, base: u64) {
+    let directory = address::prefix(observed);
     let encoded = fixed::encode(value);
     assert forall|i: int| 0 <= i < 16 implies
         (48 <= #[trigger] encoded@[i] <= 57 || 97 <= encoded@[i] <= 102) by {}
-    let read = fixed::decode(&encoded);
-    assert(read.is_some());
-    proof { fixed::same(value, read.unwrap()); }
+    let raw = address::key(space, value, None);
+    let root = address::key(space, value, Some(suffix));
+    let snapshot = address::snapshot(space, suffix);
+    let top = address::listed(&directory, &root);
+    let census = address::listed(&directory, &snapshot);
+    assert(top.is_none() && census.is_none());
+    let read = address::listed(&directory, &raw);
+    proof {
+        fixed::width(space@);
+        assert(raw@.take(72) =~= address::directory(space@));
+        if read.is_some() { separates(space@, observed@); }
+        assert(raw@[72] == 47u8);
+        assert forall|i: int| 73 <= i < 89 implies fixed::valid(#[trigger] raw@[i]) by {
+            assert(raw@[i] == encoded@[i - 73]);
+        }
+    }
+    assert(read.is_some() == (space@ == observed@));
+    if read.is_none() { return; }
+    proof {
+        assert(raw@.skip(73) =~= fixed::digits(value, 16));
+        assert(raw@.skip(73) =~= fixed::digits(read.unwrap(), 16));
+        fixed::same(value, read.unwrap());
+    }
     let seq = read.unwrap();
     let mut next = readback::include(base, seq);
     let child = readback::child(value, false, 0);

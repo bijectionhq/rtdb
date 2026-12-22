@@ -1468,10 +1468,13 @@ The [unit store](../../rust/crates/unit-store/src/retirement.rs) keeps admission
 `after_listing` proves that every successful issue lies above every observed child.
 Only a complete stable inventory supports that conclusion about all prior sends.
 The [shared sequence codec](../../rust/crates/value/src/ordered_hex/fixed.rs) maps each 64-bit position to exactly sixteen lowercase ASCII hexadecimal digits.
-`component` carries an arbitrary page number through both directions and the cursor update into the next production issue.
+The [address codec](../../rust/crates/fold-persisted/src/catalog/pages/address.rs) appends the full space in lowercase hexadecimal, the position and any supplied opaque name.
+`locations` derives equality of all the inputs from equal page key bytes.
+`component` carries an arbitrary page number through both directions, checks exact directory identity and carries the cursor update into the next production issue.
+It excludes a top page or a census snapshot in any space, even with arbitrary caller-supplied name bytes.
 `canonical` proves that every accepted suffix re-encodes exactly, and rejects every noncanonical length or character, including a top key with its digest suffix.
 A coupled control changes both the codec and its specification to uppercase and fails the physical spelling check.
-Prefix selection, string formatting and conversion to bytes, the pre-send register write, the destination choice and the asynchronous listing remain caller obligations.
+Space selection, the opaque name function, UTF-8 conversion, object key validation, the pre-send register write, the destination choice and the asynchronous listing remain caller obligations.
 Racing attempts can still conflict at the immutable store.
 A page of listings and the set of observed continuation tokens are retained, independently of the allocation counter.
 `delta` characterizes fresh names by the difference in child eligibility between two images.

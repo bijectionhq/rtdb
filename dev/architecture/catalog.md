@@ -130,8 +130,11 @@ Before an upload, the unit store registers the physical name in a permanent admi
 That name remains spent when a send stops early or a later retirement clears its bytes.
 The [projection](../../rust/crates/writer/src/pipeline/fork.rs) visits these records in the destination catalog directory on each attempt.
 The next count is the greater of the source count and one past the largest observed child ordinal.
-The suffix parser accepts exactly sixteen lowercase hexadecimal digits.
-This excludes a top key, whose position is followed by a digest.
+The [catalog address codec](../../rust/crates/fold-persisted/src/catalog/pages/address.rs) builds one directory for publication, collection, disposal and admission recovery.
+This directory occupies 72 bytes including the 64 lowercase digits of the space.
+Only a slash followed by exactly sixteen lowercase hexadecimal digits identifies a direct sequence in that directory.
+A child key occupies 89 bytes, a top key with its opaque name occupies 154 and a census snapshot key occupies 144.
+The latter two forms reserve no child ordinal.
 A stable, complete listing covers every previous attempt.
 A concurrent creator can still win after discovery, in which case conflicting bytes fail the immutable create.
 A failed inventory read aborts before the first projected file.

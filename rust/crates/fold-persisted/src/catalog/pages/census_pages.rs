@@ -10,12 +10,12 @@ use rtdb_keys::lineage::ObjectNameKey;
 use rtdb_blob::{key::ObjectKey};
 use rtdb_store::{ObjectRead};
 use rtdb_unit_store::unit_name::UnitName;
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::error::Result;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::census::{CensusFold, CensusSummary, Row, RowId};
-use super::{PageRef, PageStore, corrupt, decode, delta_page, encode, hex, root::RootImage, sha256, walk};
+use super::{PageRef, PageStore, corrupt, decode, delta_page, encode, root::RootImage, sha256, walk};
 
 const LEAF_ROWS: usize = 64;
 const KEY_BYTES: usize = walk::KEY_BYTES as usize;
@@ -263,8 +263,7 @@ enum SnapshotPage {
 }
 
 fn snapshot_key(catalog_id: SpaceId, names: &ObjectNameKey, digest: &Digest) -> Result<ObjectKey> {
-    ObjectKey::new(format!("catalog/{}/census-{}", hex(&catalog_id.0), hex(&names.name(digest))))
-        .map_err(|error| Anomaly::from_code(crate::errors::PAGE_KEY, error.to_string()))
+    super::object_key(super::address::snapshot(&catalog_id.0, &names.name(digest)))
 }
 
 fn pack_snapshot(

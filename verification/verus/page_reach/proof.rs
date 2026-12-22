@@ -7,7 +7,11 @@ mod tasks;
 #[path = "../../../rust/crates/fold-persisted/src/catalog/readback.rs"]
 mod readback;
 #[path = "../../../rust/crates/value/src/ordered_hex/fixed.rs"]
-mod fixed;
+pub mod fixed;
+extern crate self as rtdb_value;
+pub mod ordered_hex { pub use crate::fixed; }
+#[path = "../../../rust/crates/fold-persisted/src/catalog/pages/address.rs"]
+mod address;
 mod names;
 mod schedule;
 mod visits;

@@ -36,7 +36,7 @@ use std::{
 use logkeeper_contract::{Head, Lsn, Versioned};
 use futures::StreamExt;
 use rtdb_fold_persisted::durable_roots;
-use rtdb_fold_persisted::catalog::{BoundedCatalog, PageCache, reachable_index_pages, reachable_pages};
+use rtdb_fold_persisted::catalog::{BoundedCatalog, PageCache, database_id, page_directory, reachable_index_pages, reachable_pages};
 use rtdb_catalog::Successors;
 use rtdb_blob::key::ObjectKey;
 use rtdb_blob::error::Error as StorageError;
@@ -72,7 +72,6 @@ use disposal_evidence::Ending;
 use rtdb_fold_persisted::catalog::root_ref;
 
 
-const PAGES: &str = "catalog";
 const OBJECTS: &str = "~objects";
 
 #[derive(Clone, Copy)]
@@ -2119,9 +2118,7 @@ impl Reclamation<'_> {
     /// reaches. Records `RetiredKeyLease(Unbounded)` before deletion (`F13-Q13`).
     async fn sweep_retired_catalog_pages(&self, family: &mut Reachability<'_>, db: Uuid, ended: bool) -> Result<usize> {
         let store = self.storage.store().as_ref();
-        let prefix: String = rtdb_fold_persisted::catalog::database_id(db).0.iter()
-            .map(|byte| format!("{byte:02x}")).collect();
-        let listed = store.list(Some(&ObjectKey::new(format!("{PAGES}/{prefix}"))?)).await?;
+        let listed = store.list(Some(&page_directory(database_id(db))?)).await?;
         if listed.is_empty() {
             return Ok(0);
         }
@@ -2869,8 +2866,7 @@ impl Reclamation<'_> {
         if !unreadable.is_empty() {
             return Ok((Vec::new(), unreadable));
         }
-        let database_id: String = rtdb_fold_persisted::catalog::database_id(db).0.iter().map(|byte| format!("{byte:02x}")).collect();
-        prefixes.insert(format!("{PAGES}/{database_id}"));
+        prefixes.insert(page_directory(database_id(db))?.to_string());
         let mut candidates = BTreeSet::new();
         for prefix in prefixes {
             candidates.extend(store.list(Some(&ObjectKey::new(prefix)?)).await?.into_iter().map(|object| object.key));

@@ -24,7 +24,10 @@
     "rust/crates/writer/src/pipeline/fork.rs",
     "rust/crates/unit-store/src/retirement.rs",
     "rust/crates/unit-store/src/publication/claims.rs",
-    "rust/crates/value/src/ordered_hex.rs"
+    "rust/crates/value/src/ordered_hex.rs",
+    "rust/crates/erasure/src/passes/collection/disposal_evidence.rs",
+    "rust/crates/erasure/src/passes/erasure/images.rs",
+    "rust/crates/fold-persisted/src/catalog.rs"
   ],
   "required_functions": {
     "proof::catalog_candidates::order": "rust/crates/erasure/src/passes/collection/catalog_candidates.rs",
@@ -84,9 +87,71 @@
     "proof::visits::charged": "verification/verus/page_reach/visits.rs",
     "proof::visits::progress": "verification/verus/page_reach/visits.rs",
     "proof::visits::next_root": "verification/verus/page_reach/visits.rs",
-    "proof::visits::family": "verification/verus/page_reach/visits.rs"
+    "proof::visits::family": "verification/verus/page_reach/visits.rs",
+    "proof::fixed::width": "rust/crates/value/src/ordered_hex/fixed.rs",
+    "proof::fixed::equal_bytes": "rust/crates/value/src/ordered_hex/fixed.rs",
+    "proof::fixed::append": "rust/crates/value/src/ordered_hex/fixed.rs",
+    "proof::fixed::write_digit": "rust/crates/value/src/ordered_hex/fixed.rs",
+    "proof::address::start": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
+    "proof::address::prefix": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
+    "proof::address::key": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
+    "proof::address::snapshot": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
+    "proof::address::listed": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
+    "proof::names::separates": "verification/verus/page_reach/names.rs",
+    "proof::names::locations": "verification/verus/page_reach/names.rs"
   },
   "controls": {
+    "directory": {
+      "defect": "Change every catalog caller to a different directory.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
+          "find": "b'c', b'a', b't', b'a',",
+          "replace": "b'k', b'a', b't', b'a',"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
+          "function": "start",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "separator": {
+      "defect": "Omit the hierarchy boundary in published page names.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
+          "find": "out.push(b'/');",
+          "replace": "out.push(b'-');"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
+          "function": "key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "other_directory": {
+      "defect": "Accept a sequence under any other catalog.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
+          "find": " || &raw[..72] != directory",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
+          "function": "listed",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "truncated_walk": {
       "defect": "Allow a probe after reading only the top page of a live root.",
       "mutate": [

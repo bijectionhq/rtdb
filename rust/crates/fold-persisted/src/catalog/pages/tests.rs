@@ -7,6 +7,7 @@ use {rtdb_budget::memory::MemoryBudget, rtdb_catalog::publish::Publication};
 use super::*;
 use super::sketch_images::SketchImage;
 use crate::history::DbHead;
+use rtdb_value::ordered_hex::hex_bytes as hex;
 use rtdb_value::schema::Schema as _;
 use rtdb_catalog::TableMeta;
 
@@ -17,8 +18,21 @@ fn catalog_page_and_root_keys_preserve_persisted_bytes() {
     let page = ObjectName { space: space.into(), seq: 5 };
     assert_eq!(page_key(&page).unwrap().as_str(),
         "catalog/c6c0b7123312536c562d38ab19a48f203ed08715d546fbf282df786630b5e49e/0000000000000005");
+    let directory = page_directory(space).unwrap();
+    let item = page_key(&page).unwrap();
+    assert!(item.is_under(&directory));
+    let listed = |key: &str| address::listed(directory.as_str().as_bytes(), key.as_bytes());
+    assert_eq!(listed(item.as_str()), Some(5));
+    let other = page_key(&ObjectName { space: database_id().into(), seq: 5 }).unwrap();
+    assert_eq!(listed(other.as_str()), None);
+    for suffix in ["000000000000000A", "000000000000000", "00000000000000000", "0000000000000005/extra"] {
+        assert_eq!(listed(&format!("{directory}/{suffix}")), None);
+    }
     let root = root_ref(database, Lsn(5), [6; 32]);
-    assert_eq!(root_key(&root, &rtdb_keys::memory::object_name_key()).unwrap().as_str(),
+    let root_at = root_key(&root, &rtdb_keys::memory::object_name_key()).unwrap();
+    assert!(root_at.is_under(&directory));
+    assert_eq!(listed(root_at.as_str()), None);
+    assert_eq!(root_at.as_str(),
         "catalog/c6c0b7123312536c562d38ab19a48f203ed08715d546fbf282df786630b5e49e/c000000000000005-9586a62c02708e0de75f14839515d69efe3ea8b91dda8baf08b8a384becbdcf0");
 }
 

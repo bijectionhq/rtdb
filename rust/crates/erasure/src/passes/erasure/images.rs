@@ -9,7 +9,7 @@
 
 use rtdb_log::{DatabaseLog, Witnessed};
 use sha2::{Digest, Sha256};
-use rtdb_fold_persisted::{catalog::{BoundedCatalog, database_id, root_ref}, history::DbHead};
+use rtdb_fold_persisted::{catalog::{BoundedCatalog, database_id, page_directory, root_ref}, history::DbHead};
 use rtdb_reclaim_ledger::collection::Claim;
 use rtdb_unit_store::{publication::claims::Claimant, unit_name::KeyFamily};
 use rtdb_value::coord::Lsn;
@@ -141,8 +141,7 @@ impl Collector {
             }
             return Ok(if disposal.lease_deadline.judge(now) == DeadlineVerdict::Past { Ok((disposal.end, image_inventory(member, &BTreeSet::new(), BTreeSet::new()))) } else { Err(ImagesHeld::KeyLease) });
         }
-        let prefix: String = database_id(member).0.iter().map(|byte| format!("{byte:02x}")).collect();
-        let pages = store.list(Some(&ObjectKey::new(format!("catalog/{prefix}"))?)).await?;
+        let pages = store.list(Some(&page_directory(database_id(member))?)).await?;
         let claims = records.claims(member).await?;
         let ancestors = self.ancestors(member).await?;
         let mut inherited = Vec::new();

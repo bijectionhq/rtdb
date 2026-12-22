@@ -1,4 +1,4 @@
-//! Fixed-width lowercase hexadecimal for 64-bit physical key components.
+//! Fixed-width lowercase hexadecimal for physical key components.
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
@@ -63,6 +63,82 @@ verus! {
         assert(extent(16) == 18446744073709551616int) by (compute_only);
         unique(a, b, 16);
     }
+    pub open spec fn hex(bytes: Seq<u8>) -> Seq<u8>
+        decreases bytes.len(),
+    {
+        if bytes.len() == 0 { Seq::empty() }
+        else { hex(bytes.drop_last()).push(ascii(bytes.last() as int / 16)).push(ascii(bytes.last() as int % 16)) }
+    }
+
+    pub proof fn width(bytes: Seq<u8>)
+        ensures hex(bytes).len() == 2 * bytes.len(),
+        decreases bytes.len(),
+    {
+        if bytes.len() > 0 { width(bytes.drop_last()); }
+    }
+
+    pub proof fn equal_bytes(left: Seq<u8>, right: Seq<u8>)
+        requires hex(left) == hex(right),
+        ensures left == right,
+        decreases left.len(),
+    {
+        width(left);
+        width(right);
+        if left.len() > 0 {
+            let text = hex(left);
+            assert(text.drop_last().drop_last() =~= hex(left.drop_last()));
+            assert(text.drop_last().drop_last() =~= hex(right.drop_last()));
+            assert(text.last() == ascii(left.last() as int % 16));
+            assert(text.last() == ascii(right.last() as int % 16));
+            assert(text.drop_last().last() == ascii(left.last() as int / 16));
+            assert(text.drop_last().last() == ascii(right.last() as int / 16));
+            assert(left.last() == right.last());
+            equal_bytes(left.drop_last(), right.drop_last());
+            assert(left =~= left.drop_last().push(left.last()));
+            assert(right =~= right.drop_last().push(right.last()));
+        }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires digit < 16,
+    ensures out == ascii(digit as int), valid(out),
+))]
+fn write_digit(digit: u8) -> u8 {
+    if digit < 10 { b'0' + digit } else { b'a' - 10 + digit }
+}
+
+/// Append two lowercase digits for each byte, preserving the prefix.
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    ensures
+        final(out)@ == old(out)@ + hex(bytes@),
+        final(out)@.len() == old(out)@.len() + 2 * bytes@.len(),
+        forall|i: int| old(out)@.len() <= i < final(out)@.len() ==> valid(#[trigger] final(out)@[i]),
+))]
+pub fn append(out: &mut Vec<u8>, bytes: &[u8]) {
+    let mut i = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= bytes.len(), out@ == old(out)@ + hex(bytes@.take(i as int)),
+            out@.len() == old(out)@.len() + 2 * i,
+            forall|j: int| old(out)@.len() <= j < out@.len() ==> valid(#[trigger] out@[j]),
+        decreases bytes.len() - i,
+    ))]
+    while i < bytes.len() {
+        let byte = bytes[i];
+        out.push(write_digit(byte / 16));
+        out.push(write_digit(byte % 16));
+        i += 1;
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let part = bytes@.take(i as int);
+            assert(part.drop_last() =~= bytes@.take(i as int - 1));
+            assert(part.last() == byte);
+            assert(out@ =~= old(out)@ + hex(part));
+        }
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(bytes@.take(i as int) =~= bytes@); }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -83,7 +159,7 @@ pub fn encode(value: u64) -> [u8; 16] {
     ))]
     while n > 0 {
         let digit = (rest % 16) as u8;
-        let byte = if digit < 10 { b'0' + digit } else { b'a' - 10 + digit };
+        let byte = write_digit(digit);
         n -= 1;
         #[cfg(verus_keep_ghost)]
         proof! {

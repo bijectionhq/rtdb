@@ -2,6 +2,7 @@
 
 use super::{Reclamation, coverage::StoredGenerations, lineage};
 use rtdb_blob::key::ObjectKey;
+use rtdb_fold_persisted::catalog::{database_id, page_directory};
 use rtdb_log::{ended::{EndKind, LogEnded}, lost_end::LostEnd};
 use rtdb_reclaim::{
     CheckedEnding, DisposalAdmission, DisposalEvidence, DisposalObservation, DisposalRead,
@@ -169,10 +170,8 @@ impl DisposalInventory {
 
 /// Exactly the owned prefixes the disposal sweep is responsible for.
 pub(super) async fn inventory(store: &UnitStore, domain: &str, database: Uuid) -> Result<DisposalInventory> {
-    let catalog: String = rtdb_fold_persisted::catalog::database_id(database).0.iter()
-        .map(|byte| format!("{byte:02x}")).collect();
     let mut objects = vec![
-        format!("{}/{catalog}", super::PAGES),
+        page_directory(database_id(database))?.to_string(),
         format!("~rtdb-v1/{}", database.simple()),
         format!("db/{database}"),
         rtdb_reclaim_ledger::receipt_seals::prefix(domain, database),
