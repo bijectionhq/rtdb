@@ -149,7 +149,14 @@ A seal whose reply was lost is settled by the head read after it, never answered
 `rtdb_cell::lifecycle::pool_heads::seal_end` is the one End settlement for drops, terminal decisions, splits and declared losses, and accepts a landed End only when the head selects the envelope it sent.
 Writer reseal refuses Busy after sixteen annex-only displacements without installing a successor and keeps the writer only when no fence or genesis request was sent.
 RTDB stages each Park cut create-only within the database's tagged preparation object, at an address bound to the predecessor, root, position, chain, annex and Restore input.
-The register opens that exact cut and publishes it with the Cold head in the existing scoped-head encoding.
+The register opens that exact cut and publishes it with the Cold head.
+A head and a Park preparation use one cut codec.
+The first octet is 128 plus the number of eight-byte payload words.
+A frame digest takes four words, the pending pair of position and signed time takes two, and a recorded signed time takes one.
+The sum identifies which of the three fields occur, in that order.
+The head record or attached birth begins at the next byte.
+A reader rejects any other descriptor or a short field.
+Park clears every field at position zero, refuses a pending time at any other position and admits an attached birth only on a private cut with a frame digest.
 Resume retains the selected standing through an explicit annex on the Cold-to-Hot seal.
 The register checks its immutable preparation at the envelope digest and confirms the Hot genesis against the selected Cold head.
 A prepared Home move binds its selected control digest to the exact predecessor in the seal envelope.

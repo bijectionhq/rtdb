@@ -1,5 +1,6 @@
 mod annex_records;
 mod annex_step;
+mod cut;
 mod restore;
 mod revision;
 use restore::PendingRestore;
@@ -9,6 +10,7 @@ pub(crate) use restore::empty as empty_restore;
 use restore::RESTORE_TAG;
 pub(crate) use annex_step::ControlBasis;
 pub use annex_records::{checked_control_body, control_record_key};
+pub use cut::RecordedCut;
 
 use std::{future::Future, sync::{Arc, Mutex, OnceLock, Weak}};
 
@@ -168,19 +170,6 @@ pub(crate) fn read_error(error: RegisterError) -> Refusal {
         RegisterError::Unprovisioned { .. } => Refusal::Corrupted,
         RegisterError::Refused { code, detail } => Refusal::JudgeRefused { code, detail },
         RegisterError::Ambiguous | RegisterError::Failed(_) => Refusal::Unreachable,
-    }
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct RecordedCut {
-    pub time_micros: Option<i64>,
-    pub frame_digest: Option<Digest32>,
-    pub(crate) pending: Option<(Lsn, i64)>,
-}
-
-impl RecordedCut {
-    pub fn parked(time_micros: Option<i64>, frame_digest: Digest32) -> Self {
-        Self { time_micros, frame_digest: Some(frame_digest), pending: None }
     }
 }
 
@@ -1134,24 +1123,14 @@ fn take_option<T, const N: usize>(bytes: &mut &[u8], parse: impl FnOnce([u8; N])
     }
 }
 
-fn decode_cut(record: &mut &[u8]) -> Option<RecordedCut> {
-    let time_micros = take_option(record, i64::from_be_bytes)?;
-    let frame_digest = take_option(record, |field: [u8; 32]| field)?;
-    let pending = take_option(record, |field: [u8; 16]| {
-        let (position, time) = field.split_at(8);
-        (Lsn(u64::from_be_bytes(position.try_into().unwrap())), i64::from_be_bytes(time.try_into().unwrap()))
-    })?;
-    Some(RecordedCut { time_micros, frame_digest, pending })
-}
-
 /// The Logkeeper head, writer installation epoch and cut evidence share a conditional put.
 pub(crate) fn decode(bytes: &[u8]) -> Option<(HeadRecord, u64, RecordedCut, &[u8], HeadVersion)> {
     let (_, bytes) = split_birth(bytes)?;
     let (encoded_epoch, bytes) = bytes.split_first_chunk::<8>()?;
-    let (last_seal, mut record) = bytes.split_first_chunk::<8>()?;
+    let (last_seal, record) = bytes.split_first_chunk::<8>()?;
     let last_seal = HeadVersion(u64::from_be_bytes(*last_seal));
     let epoch = u64::from_be_bytes(*encoded_epoch);
-    let cut = decode_cut(&mut record)?;
+    let (cut, record) = cut::split(record)?;
     let head = HeadRecord::decode(record)?;
     let valid = epoch > 0 && epoch <= last_seal.0 && last_seal <= head.version
         && cut.pending.is_none_or(|(position, _)| position <= head.head.recorded())
@@ -1409,7 +1388,7 @@ fn encode_with_birth(
     }
     bytes.extend_from_slice(&epoch.to_be_bytes());
     bytes.extend_from_slice(&last_seal.0.to_be_bytes());
-    encode_cut(&mut bytes, cut);
+    cut::append(&mut bytes, cut);
     bytes.extend_from_slice(record);
     Ok(bytes.into())
 }
@@ -1418,18 +1397,6 @@ fn evidence_too_large() -> RegisterError {
     RegisterError::Refused {
         code: crate::errors::REFUSED_INCORRECT.name.to_owned(),
         detail: "Head evidence exceeds the u32 length it is written with".into(),
-    }
-}
-
-fn encode_cut(bytes: &mut Vec<u8>, cut: RecordedCut) {
-    put_option(bytes, cut.time_micros.is_some());
-    if let Some(time) = cut.time_micros { bytes.extend_from_slice(&time.to_be_bytes()); }
-    put_option(bytes, cut.frame_digest.is_some());
-    if let Some(digest) = cut.frame_digest { bytes.extend_from_slice(&digest); }
-    put_option(bytes, cut.pending.is_some());
-    if let Some((position, time)) = cut.pending {
-        bytes.extend_from_slice(&position.0.to_be_bytes());
-        bytes.extend_from_slice(&time.to_be_bytes());
     }
 }
 
@@ -2846,6 +2813,43 @@ mod tests {
         before_feed.extend_from_slice(&current[TAG.len() + 16..]);
         assert_eq!(decode_head_record(&before_feed), None);
         assert_eq!(decode_head_record(&current), Some(record));
+    }
+
+    #[test]
+    fn one_cut_prefix_delimits_every_shape_and_leaves_the_exact_suffix() {
+        for words in 0u8..8 {
+            let held = RecordedCut {
+                frame_digest: (words & 4 != 0).then_some([13; 32]),
+                pending: (words & 2 != 0).then_some((Lsn(u64::MAX), i64::MAX)),
+                time_micros: (words & 1 != 0).then_some(i64::MIN),
+            };
+            let mut raw = Vec::new();
+            cut::append(&mut raw, held);
+            assert_eq!(raw[0], 128 + words);
+            assert_eq!(raw.len(), 1 + 8 * usize::from(words));
+            for end in 0..raw.len() {
+                assert!(cut::split(&raw[..end]).is_none());
+            }
+            let suffix = [128, 0, 1, 135];
+            raw.extend_from_slice(&suffix);
+            assert_eq!(cut::split(&raw), Some((held, &suffix[..])));
+            for invalid in [0, 1, 127, 136, 255] {
+                raw[0] = invalid;
+                assert!(cut::split(&raw).is_none());
+            }
+        }
+    }
+
+    #[test]
+    fn a_prepared_attachment_needs_a_private_nonempty_cut_with_a_digest() {
+        let held = RecordedCut::parked(Some(i64::MIN), [0; 32]);
+        let payload = [128, 0, 1, 135];
+        let raw = cut::prepare(1, true, held, &payload).unwrap();
+        assert_eq!(cut::reopen(1, true, &raw), Some((held, &payload[..])));
+        assert!(cut::reopen(1, false, &raw).is_none());
+        assert!(cut::reopen(0, true, &raw).is_none());
+        assert!(cut::prepare(1, true, RecordedCut::default(), &payload).is_none());
+        assert_eq!(cut::prepare(0, false, held, &[]), Some(vec![128]));
     }
 
     #[test]

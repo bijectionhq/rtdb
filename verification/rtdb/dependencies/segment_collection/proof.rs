@@ -16,6 +16,7 @@ mod batch_wire;
 mod positions;
 pub type Digest32 = [u8; 32];
 pub use batch_wire::BatchSeal;
+pub use positions::Lsn;
 pub use head::{HeadShape, Refusal, prepare_annex, settle_annex, settled_write, settle_unknown_seal, annex_status};
 pub use segment::CasDecision;
 use head_record::{HeadRecord, HeadVersion};
@@ -31,6 +32,9 @@ mod lapse_deadline;
 
 #[path = "../../../../rust/crates/log/src/restorable_floor/release.rs"]
 mod release;
+
+#[path = "../../../../rust/crates/log/src/scoped_head/cut.rs"]
+mod cut;
 
 #[path = "../../../../rust/crates/log/src/scoped_head/revision.rs"]
 mod revision;
@@ -81,6 +85,89 @@ use timestamp::Timestamp;
 use vstd::prelude::*;
 
 verus! {
+
+const ZERO_DIGEST: [u8; 32] = [
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+];
+
+/// Every exact reader over raw fields and an unrestricted suffix needs
+/// eight distinct answers from the descriptor. For each shape, the raw
+/// fields followed by the chosen suffix are the same 56 zero octets.
+spec fn zero_cut(n: int) -> cut::RecordedCut {
+    cut::RecordedCut {
+        frame_digest: if n >= 4 { Some(ZERO_DIGEST) } else { None },
+        pending: if n == 2 || n == 3 || n == 6 || n == 7 { Some((Lsn(0), 0)) } else { None },
+        time_micros: if n == 1 || n == 3 || n == 5 || n == 7 { Some(0) } else { None },
+    }
+}
+
+spec fn padding(n: int) -> Seq<u8> {
+    Seq::new((56 - 8 * n) as nat, |_: int| 0u8)
+}
+
+proof fn zero_shape(n: int)
+    requires 0 <= n < 8,
+    ensures
+        cut::words(zero_cut(n)) == n,
+        cut::body(zero_cut(n)).skip(1) + padding(n) == padding(0),
+{
+    assert((0u64 >> 56u64) == 0 && (0u64 >> 48u64) == 0 && (0u64 >> 40u64) == 0
+        && (0u64 >> 32u64) == 0 && (0u64 >> 24u64) == 0
+        && (0u64 >> 16u64) == 0 && (0u64 >> 8u64) == 0) by (bit_vector);
+    assert(head_word::bytes(0) =~= padding(6));
+    assert(ZERO_DIGEST@ =~= padding(3));
+    let cut = zero_cut(n);
+    assert(cut::words(cut) == n);
+    cut::size(cut, padding(n));
+    assert(cut::body(cut).skip(1) + padding(n) =~= padding(0));
+}
+
+proof fn cut_descriptors<I>(
+    x: int, y: int,
+    descriptor: spec_fn(cut::RecordedCut) -> I,
+    read: spec_fn(I, Seq<u8>) -> cut::RecordedCut,
+)
+    requires
+        0 <= x < 8, 0 <= y < 8, x != y,
+        forall |c: cut::RecordedCut, tail: Seq<u8>|
+            #[trigger] read(descriptor(c), cut::body(c).skip(1) + tail) == c,
+    ensures descriptor(zero_cut(x)) != descriptor(zero_cut(y)),
+{
+    zero_shape(x);
+    zero_shape(y);
+    let a = zero_cut(x);
+    let b = zero_cut(y);
+    assert(read(descriptor(a), cut::body(a).skip(1) + padding(x)) == a);
+    assert(read(descriptor(b), cut::body(b).skip(1) + padding(y)) == b);
+}
+
+/// The production preparation can be reopened in the original
+/// context, returning all and only the attached bytes.
+fn prepared_cut(
+    through: u64, private: bool, cut: cut::RecordedCut, attachment: &[u8],
+) -> (result: Option<(cut::RecordedCut, Vec<u8>)>)
+    ensures
+        result is Some <==> {
+            &&& through == 0 || cut.pending is None
+            &&& attachment@.len() == 0 || (through != 0 && private && cut.frame_digest is Some)
+        },
+        result matches Some((held, tail)) ==> {
+            &&& held.pending is None
+            &&& held.frame_digest == (if through == 0 { None } else { cut.frame_digest })
+            &&& held.time_micros == (if through == 0 { None } else { cut.time_micros })
+            &&& tail@ == attachment@
+        },
+{
+    let bytes = cut::prepare(through, private, cut, attachment)?;
+    let (held, tail) = cut::reopen(through, private, &bytes)?;
+    proof {
+        cut::injective(held, cut::normalized(through, cut), tail@, attachment@);
+    }
+    let mut suffix = Vec::new();
+    suffix.extend_from_slice(tail);
+    Some((held, suffix))
+}
 
 /// Both views retain the base revision. A working edit changes the
 /// outer stamp, leaving exactly the original reservation in force.
@@ -920,6 +1007,8 @@ proof fn at_origin(
 {
     let links = row_links(rows, |id: u128| id);
     let past = |d: WitnessedDeadline| d.instant().0 <= floor.0;
+    assert(admissible_cut(rows, |id: u128| id, past, 3));
+    assert(links.len() == rows.len() && links[0].begins_log && links[0].base == 1);
     let (b, o) = choose|b: u64, o: Seq<usize>| {
         &&& first_in(links, links.len() as int, Some(b))
         &&& #[trigger] follows(links, Some(b), o)
@@ -927,7 +1016,10 @@ proof fn at_origin(
         &&& 3 <= frontier::after_chain(b, frontier::last_end(links, o))
         &&& released_range(rows, past, b, 3)
     };
-    assert(links[0].begins_log && b <= 1);
+    assert(first_in(links, links.len() as int, Some(b)));
+    assert(b <= links[0].base);
+    assert(released_range(rows, past, b, 3));
+    assert(b <= rows[i].1.extent.base < 3);
     assert(laws::released(rows[i].1, past));
 }
 

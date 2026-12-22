@@ -396,7 +396,10 @@
 -- Only that private writer can park. Parking may use the last version. A parked private image cannot wake again.
 -- A seal read at a later version remains available for settling the older request.
 -- The same turn authorizes a private birth under the working genesis and publication of its matched parked image.
--- A private genesis stamp carries its birth in the Park preparation after the recorded cut.
+-- The scoped head and Park preparation share one cut prefix. Its descriptor is 128 plus the payload length in eight-byte words.
+-- The optional fields occur in descending width. Digest, pending position and time, and recorded time occupy four, two and one words.
+-- At position zero Park records the empty cut. At other positions Park refuses a pending time.
+-- Only a private Park with a frame digest admits a suffix. A private genesis stamp uses that suffix for its birth.
 -- The exact segment, frame digest, singleton batch and inherited masking position are checked again at the head comparison.
 -- One conditional write installs both the birth and parked image. An ordinary public birth never edits a private wrapper.
 -- A private publication appends one physical position and uses the last seal at the parked successor version.

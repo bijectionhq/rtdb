@@ -182,19 +182,19 @@ impl ScopedHeadRegisters {
         let (Next::Park { root, through, chain, last_masking }, SealAnnex::Set(annex)) = (envelope.next(), envelope.annex()) else {
             return Err(Refusal::InvalidBasis);
         };
-        let cut = if *through == Lsn(0) { RecordedCut::default() } else { cut };
-        if cut.pending.is_some() { return Err(Refusal::InvalidBasis); }
         let digest = parked_cut_digest(envelope.db(), envelope.expected(), root.clone(), *through, *chain, annex, envelope.register_input());
-        let mut bytes = Vec::new();
-        encode_cut(&mut bytes, cut);
-        if let Some((current, proof)) = birth {
-            if envelope.register_input().is_none() || envelope.db() != &proof.witness.genesis.db {
+        let private = envelope.register_input().is_some();
+        let attachment = if let Some((current, proof)) = birth {
+            if !private || envelope.db() != &proof.witness.genesis.db {
                 return Err(Refusal::InvalidBasis);
             }
             let image = logkeeper_contract::Cut { through: *through, chain: *chain, last_masking: *last_masking };
             check_park_birth(current, image, cut, proof)?;
-            bytes.extend_from_slice(&proof.encode().map_err(|_| Refusal::Corrupted)?);
-        }
+            proof.encode().map_err(|_| Refusal::Corrupted)?
+        } else {
+            Vec::new()
+        };
+        let bytes = cut::prepare(through.0, private, cut, &attachment).ok_or(Refusal::InvalidBasis)?;
         self.prepare_seal_record(envelope.db(), envelope.expected(), digest, &bytes).await.map_err(read_error)
     }
 
@@ -203,14 +203,10 @@ impl ScopedHeadRegisters {
     ) -> Result<(RecordedCut, Vec<u8>), RegisterError> {
         let digest = parked_cut_digest(db, expected, image.root.clone(), image.cut.through, image.cut.chain, annex, register_input);
         let (records, _) = self.read_preparations(&preparations_key(db)).await?;
-        let mut body = records.get(expected, digest).ok_or(RegisterError::Ambiguous)?;
-        let cut = decode_cut(&mut body).ok_or_else(malformed)?;
-        if (register_input.is_none() && !body.is_empty()) || cut.pending.is_some()
-            || (image.cut.through == Lsn(0) && cut != RecordedCut::default())
-        {
-            return Err(malformed());
-        }
-        Ok((cut, body.to_vec()))
+        let body = records.get(expected, digest).ok_or(RegisterError::Ambiguous)?;
+        let (cut, attachment) = cut::reopen(image.cut.through.0, register_input.is_some(), body)
+            .ok_or_else(malformed)?;
+        Ok((cut, attachment.to_vec()))
     }
 
     pub(super) async fn prepare_resume_seal(&self, envelope: &SealEnvelope, control: ControlDigest) -> Result<(), RegisterError> {
