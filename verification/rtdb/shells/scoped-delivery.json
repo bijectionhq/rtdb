@@ -59,9 +59,10 @@
         "a declared loss acts only on the head version its retry record names": "if\\s+let\\s+Some\\(outcome\\)\\s+=\\s+self\\.finish_declared_loss\\(db,\\s+version,\\s+&current,\\s+successor,\\s+expected_version,\\s+&declared\\)\\.await\\?\\s+\\{\\s+return\\s+Ok\\(outcome\\);\\s+\\}[\\s\\S]*?self\\.heads\\.await_quiet\\(db\\)\\.await\\?;[\\s\\S]*?match\\s+\\(loss_call\\(LossRecord::Planned\\s+\\{\\s+successor:\\s+successor\\.0\\.as_u128\\(\\),\\s+version:\\s+planned\\s+\\},\\s+head\\),\\s+sealed\\)\\s+\\{\\s+\\(LossCall::Act,\\s+_\\)\\s+=>\\s+Ok\\(None\\),\\s+\\(LossCall::Superseded,\\s+_\\)\\s+=>\\s+Err\\(crate::decide::loss_superseded\\(db,\\s+planned,\\s+version\\)\\),",
         "a loss successor records the head version its seal replaces": "succeeds:\\s+Some\\(db\\),\\s+succeeds_at:\\s+Some\\(version\\),",
         "a loss successor never ends while its seal can still land": "match\\s+self\\.heads\\.loss_successor_status\\(lost,\\s+db,\\s+seals_at\\)\\.await\\?\\s+\\{[\\s\\S]*?super::LossSuccessorStatus::SealPending\\s+=>\\s+true,[\\s\\S]*?Ok\\(None\\)\\s+if\\s+seal_pending\\s+=>\\s+return\\s+Err\\(loss_seal_pending\\(db\\)\\),[\\s\\S]*?if\\s+seal_pending\\s+\\{[\\s\\S]*?return\\s+Err\\(loss_seal_pending\\(db\\)\\);[\\s\\S]*?self\\.drop_unbound_locked\\(db,\\s+tenancy,\\s+view\\)\\.await\\?;",
-        "a sealed loss is finished from the order its End selects before any call is judged": "let\\s+order\\s+=\\s+self\\.heads\\.selected_loss\\(db,\\s+version\\)\\.await\\?;[\\s\\S]*?let\\s+records\\s+=\\s+succession_records\\(\\&order\\.name,\\s+db,\\s+order\\.successor,\\s+\\&order\\.born\\);\\s+self\\.finish_standing_seal\\(db,\\s+version,\\s+end_position,\\s+\\&after,\\s+records\\)\\.await\\?;[\\s\\S]*?let\\s+order\\s+=\\s+self\\.finish_sealed_loss\\(db,\\s+version,\\s+\\*end_position\\)\\.await\\?;[\\s\\S]*?match\\s+\\(loss_call\\(",
+        "a sealed loss is finished from the order its End selects before any call is judged": "let\\s+mut\\s+order\\s+=\\s+self\\.heads\\.selected_loss\\(db,\\s+version\\)\\.await\\?;[\\s\\S]*?let\\s+records\\s+=\\s+succession_records\\(\\&order\\.name,\\s+db,\\s+order\\.successor,\\s+\\&order\\.born\\);\\s+self\\.finish_standing_seal\\(db,\\s+version,\\s+end_position,\\s+\\&after,\\s+records\\)\\.await\\?;[\\s\\S]*?let\\s+order\\s+=\\s+self\\.finish_sealed_loss\\(db,\\s+version,\\s+\\*end_position\\)\\.await\\?;[\\s\\S]*?match\\s+\\(loss_call\\(",
         "the timer of an accepted loss successor finishes that loss": "self\\.heads\\.loss_successor_status\\([\\s\\S]*?self\\.finish_sealed_loss\\(lost,\\s+view\\.version,\\s+end_position\\)\\.await\\?;[\\s\\S]*?if\\s+!ended\\s+\\{\\s+self\\.finish_loss_into\\(db\\)\\.await\\?;\\s+\\}\\s+Ok\\(ended\\)",
-        "a declared loss awaits the quiet window before birthing its successor and sealing the lost head": "self\\.heads\\.await_quiet\\(db\\)\\.await\\?;\\s*let\\s+ordering\\s*=\\s*self\\.records\\.named\\(&self\\.cell, db\\)\\.await\\?\\.ok_or_else\\(\\|\\| birth_conflict\\(db\\)\\)\\?\\.value\\.ordering;\\s*let\\s+statement\\s*=\\s*self\\.records\\.birth_terms\\(&self\\.cell, db\\)\\.await\\?\\.statement;\\s*let\\s+named\\s*=[\\s\\S]*?self\\.execute_birth\\(successor,[\\s\\S]*?SealOp::DeclareLost\\s*\\{"
+        "a declared loss awaits the quiet window before birthing its successor and sealing the lost head": "self\\.heads\\.await_quiet\\(db\\)\\.await\\?;\\s*let\\s+ordering\\s*=\\s*self\\.records\\.named\\(&self\\.cell, db\\)\\.await\\?\\.ok_or_else\\(\\|\\| birth_conflict\\(db\\)\\)\\?\\.value\\.ordering;\\s*let\\s+statement\\s*=\\s*self\\.records\\.birth_terms\\(&self\\.cell, db\\)\\.await\\?\\.statement;\\s*let\\s+named\\s*=[\\s\\S]*?self\\.execute_birth\\(successor,[\\s\\S]*?SealOp::DeclareLost\\s*\\{",
+        "a loss sealed without its shared cut is completed from what the birth of its successor recorded": "if\\s+order\\.born\\.loss_cut\\.is_none\\(\\)\\s+\\{\\s+let\\s+surviving\\s+=\\s+self\\.heads\\.surviving_cut\\(order\\.successor\\)\\.await\\?;\\s+order\\.born\\.loss_cut\\s+=\\s+Some\\(rtdb_cell_records::records::LossRecord::decided\\(order\\.successor,\\s+surviving\\)\\);\\s+\\}"
       }
     },
     {
@@ -127,6 +128,40 @@
       ],
       "require": {
         "a log tier takes only the keepers' non-zero q as its writer silence": "pub fn new\\(\\s*[^{]*?quiet_ms: u64,[^{]*?config: LogConfig,[^{]*?\\) -> Result<Self, TierRefusal> \\{\\s*if config\\.quiet\\s*!=\\s*Duration::from_millis\\(quiet_ms\\) \\|\\| quiet_ms == 0 \\{\\s*return Err\\(TierRefusal::Quiet \\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/seats/loss.rs"
+      ],
+      "require": {
+        "the shared cut of a loss is read from the register and the birth root of the successor and from no head": "let\\s+Some\\(parent\\)\\s+=\\s+born_of\\.filter\\(\\|parent\\|\\s+parent\\.birth\\s+==\\s+Birth::DeclaredLoss\\)\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\)\\s+\\};\\s+if\\s+parent\\.source_through\\s+==\\s+0\\s+\\{\\s+return\\s+Ok\\(Some\\(SurvivingCut::at\\(0,\\s+None\\)\\)\\);\\s+\\}\\s+let\\s+Some\\(birth\\)\\s+=\\s+rtdb_fold_persisted::durable_roots::birth_object\\(store\\.as_ref\\(\\),\\s+successor\\.0\\)\\.await\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\)\\s+\\};\\s+let\\s+time_micros\\s+=\\s+rtdb_fold_persisted::durable_roots::cold_root_time\\(\\&birth\\.root\\)\\?;\\s+Ok\\(Some\\(SurvivingCut::at\\(parent\\.source_through,\\s+time_micros\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/acts.rs"
+      ],
+      "require": {
+        "the shared cut of a loss is recorded before the name passes, and not again after the lost database was disposed of": "if\\s+let\\s+Some\\(cut\\)\\s+=\\s+loss_cut\\s+\\&\\&\\s+self\\.records\\.named\\(\\&self\\.cell,\\s+lost\\)\\.await\\?\\.is_some\\(\\)\\s+\\{\\s+self\\.records\\.record_loss_cut\\(\\&self\\.cell,\\s+lost,\\s+cut\\)\\.await\\?;\\s+\\}\\s+self\\.records\\.succeed_name\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/head_evidence.rs"
+      ],
+      "require": {
+        "a name tells of a drop only where a drop is recorded": "\\(_,\\s+Some\\(NameRecord::Dropped\\s+\\{\\s+db:\\s+ended\\s+\\}\\)\\)\\s+if\\s+ended\\s+==\\s+db\\s+=>\\s+NameGone::Dropped,\\s+_\\s+if\\s+dropped\\s+=>\\s+NameGone::Dropped,\\s+\\(_,\\s+Some\\(NameRecord::Bound\\s+\\{\\s+db:\\s+other,\\s+\\.\\.\\s+\\}\\)\\)\\s+if\\s+other\\s+!=\\s+db\\s+=>\\s+NameGone::Rebound\\(\\*other\\.0\\.as_bytes\\(\\)\\),\\s+_\\s+=>\\s+NameGone::Unknown,",
+        "a head tells of a drop only where its End is one": "EndCause::Terminal\\s+\\{\\s+memo,\\s+\\.\\.\\s+\\}\\s+if\\s+memo\\.is_empty\\(\\)\\s+=>\\s+NameGone::Dropped,[\\s\\S]*?EndCause::Lost\\s+\\{\\s+successor:\\s+None\\s+\\}\\s+\\|\\s+EndCause::Terminal\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+EndCause::Split\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+NameGone::Unknown,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/head_access.rs"
+      ],
+      "require": {
+        "a sealed read of a lost database tells of the loss": "Head::End\\s+\\{\\s+cause:\\s+EndCause::Lost\\s+\\{\\s+\\.\\.\\s+\\},\\s+\\.\\.\\s+\\}\\s+=>\\s+\\{\\s+let\\s+gone\\s+=\\s+head_evidence::ended\\(\\&self\\.registers\\.control_records\\(\\),\\s+\\&self\\.cell,\\s+db,\\s+\\&head\\.value\\)\\.await\\?;\\s+return\\s+Err\\(SealedChangesError::Gone\\(gone\\)\\);\\s+\\}",
+        "a sealed read of a database that ended elsewhere tells what its head says": "rtdb_cell_records::records::Departure::Gone\\s+=>\\s+\\{\\s+head_evidence::ended\\(\\&self\\.registers\\.control_records\\(\\),\\s+\\&self\\.cell,\\s+db,\\s+\\&head\\.value\\)\\.await\\?\\s+\\}"
       }
     }
   ]

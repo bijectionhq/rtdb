@@ -238,6 +238,8 @@ pub struct Born {
     pub writer_epoch: u64,
     /// The signed birth (created or forked) as Create, Attach and head evidence carry it.
     pub birth_bytes: Vec<u8>,
+    /// What the successor of a declared loss shares with the database it continues. `None` for any other birth, and in the
+    /// order of a loss that was sealed before this was recorded.
     pub loss_cut: Option<rtdb_cell_records::records::LossRecord>,
 }
 
@@ -375,6 +377,9 @@ pub trait HeadAuthority: Send + Sync {
     /// Whether no fork exists under `child` and none ever will: its lineage register spent the id, or its create-only head
     /// slot holds an unborn fence or a drop. Each of them lasts. It writes nothing.
     async fn fork_id_spent(&self, _child: Db) -> Result<bool> { Ok(false) }
+    /// The cut that `successor` shares with the lost database that it continues, the same at every call. `None` when it
+    /// continues none, or was disposed of.
+    async fn surviving_cut(&self, _successor: Db) -> Result<Option<rtdb_cell_records::records::SurvivingCut>> { Ok(None) }
     /// Whether no later attempt can fork `parent` as `child`: the parent opens no fork edge any more, and no birth image of
     /// `child` stands that a retry could still adopt. An attempt whose edge is open can still finish.
     async fn forks_no_more(&self, _parent: Db, _child: Db) -> Result<bool> { Ok(false) }
@@ -714,7 +719,9 @@ impl LifecycleActs {
             }
             NameWrite::Drop { name, db } => self.records.drop_name(&self.pool, name.as_str(), db).await,
             NameWrite::Succeed { name, lost, successor, loss_cut } => {
-                if let Some(cut) = loss_cut {
+                // Before the name passes, so that no reader takes the successor for a database that only reuses the name.
+                // The disposal of the lost database deleted both records, and a late caller writes neither again.
+                if let Some(cut) = loss_cut && self.records.named(&self.cell, lost).await?.is_some() {
                     self.records.record_loss_cut(&self.cell, lost, cut).await?;
                 }
                 self.records.succeed_name(&self.cell, &self.pool, name.as_str(), lost, successor).await

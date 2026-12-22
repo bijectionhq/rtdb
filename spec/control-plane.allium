@@ -1847,6 +1847,9 @@ rule DeclareLostWaitsQuietWindowAndCleansUpOnNotLost {
     -- The successor's birth record comes before its birth. It names the lost database and the head version that the seal replaces.
     -- A successor ends as unbound only when no seal to it can land: the lost head is past that version, or ended or parked without it. Until then its timer waits, also for a successor that is not born yet.
     -- If a quorum answers the fence (NOT_LOST), nothing is declared, and the prepared unbound successor ends once the lost head has moved past that version.
+    -- The version that the lost database and its successor share is recorded before the name passes, from the successor's lineage register and its birth root, which stay as they were born. A later finisher of an older loss records the same.
+    -- When the successor was disposed of first, the loss is recorded without that version.
+    -- A database is said to be dropped only where a drop is recorded, by its name, its drop record or its End. A sealed loss without its record is told as a loss from its End, or as an unknown end from its name.
     -- A call that stops after the seal leaves the name on the ended database. The End selects the whole order, so any later caller finishes it: a repeat, a declaration under another key, or the unbound timer of the successor, 300 s after its last birth attempt.
     -- A declaration under a new key for such a database plans the sealed successor and never a second one. It is answered with that loss when its statement is the same, and refused otherwise.
     -- Only a hot segment is ever lost. A pending restore stands on a parked head, so the act ends it first, and the head that remains is parked and complete: the loss is refused, and the database wakes from it.

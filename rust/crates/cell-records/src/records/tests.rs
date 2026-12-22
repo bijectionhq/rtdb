@@ -844,13 +844,16 @@ async fn named_records_enforce_immutable_feed_key_formats_and_loss() {
 
     let loss = LossRecord {
         successor: db2,
-        surviving: SurvivingCut { position: 7, time_micros: Some(70) },
+        surviving: Some(SurvivingCut { position: 7, time_micros: Some(70) }),
         stage: LossStage::Decided,
     };
     records.record_loss_cut(&cell, db1, loss.clone()).await.unwrap();
     records.record_loss_cut(&cell, db1, loss.clone()).await.unwrap();
-    let conflicting = LossRecord { surviving: SurvivingCut { position: 8, time_micros: None }, ..loss.clone() };
+    let conflicting = LossRecord { surviving: Some(SurvivingCut { position: 8, time_micros: None }), ..loss.clone() };
     assert_eq!(records.record_loss_cut(&cell, db1, conflicting).await.unwrap_err().code, crate::errors::LOSS_DURABLE);
+    records.record_loss_cut(&cell, db1, LossRecord::decided(db2, None)).await.unwrap();
+    let other = LossRecord::decided(Db(Uuid::from_u128(99)), None);
+    assert_eq!(records.record_loss_cut(&cell, db1, other).await.unwrap_err().code, crate::errors::LOSS_DURABLE);
     assert_eq!(records.loss_record(&cell, db1).await.unwrap(), Some(loss));
     let after = records.named(&cell, db1).await.unwrap().unwrap();
     assert_eq!(after.tag, observed.tag);

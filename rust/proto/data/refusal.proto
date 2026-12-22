@@ -288,19 +288,24 @@ message Refusal {
     // successor share, in the requested database, with the time of its last
     // batch at or below it; position zero is the empty prefix. It is the
     // loss's own decision, so it stays the same however the successor
-    // advances, moves or ends.
+    // advances, moves or ends. Absent when the successor was disposed of
+    // before anybody recorded it, or when the loss is not recorded yet.
     Cut surviving_prefix = 3;
     // For LOST on a placed source, the complete authenticated surviving prefix.
     CutCertificate certificate = 4;
   }
   enum GoneCause {
+    // Nothing that was read tells how the database ended, or that it ended.
     GONE_CAUSE_UNSPECIFIED = 0;
+    // A drop of the requested database is recorded.
     GONE_CAUSE_DROPPED = 1;
     // A database that left its pool is refused Moved.
     reserved 2;
     reserved "GONE_CAUSE_MOVED";
     GONE_CAUSE_LOST = 3;
-    // The name binds another database than the request's database_id.
+    // The name binds another database than the request's database_id. That
+    // says nothing of how the requested one ended, or whether the other one
+    // continues it.
     GONE_CAUSE_REBOUND = 4;
     GONE_CAUSE_ENDED = 5;
   }

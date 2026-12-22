@@ -133,7 +133,14 @@ impl Seats {
         if let Some(edge) = &edge {
             self.settle_fork_edge(edge, matches!(plan, BirthPlan::Forked { .. })).await;
         }
-        self.born(db, born).await
+        let born = self.born(db, born).await?;
+        Ok(match plan {
+            BirthPlan::LossSuccessor { .. } => {
+                let surviving = self.surviving_cut(db).await?;
+                crate::lifecycle::acts::Born { loss_cut: Some(rtdb_cell_records::records::LossRecord::decided(db, surviving)), ..born }
+            }
+            BirthPlan::Created { .. } | BirthPlan::Forked { .. } => born,
+        })
     }
 
     /// Arms a durable `DueKind::Unbound` timer before a birth begins, with a keeper-witnessed expiry deadline so an

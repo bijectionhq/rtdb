@@ -458,7 +458,8 @@ impl ControlRecords {
         Ok(self.declared_losses().read(&key).await?.map(|record| record.value))
     }
 
-    /// Records the successor and surviving cut picked by the loss seal.
+    /// Records the successor and surviving cut picked by the loss seal. A late caller that can no longer tell the cut
+    /// leaves the one that was recorded.
     pub async fn record_loss_cut(&self, cell: &Cell, lost: Db, cut: super::LossRecord) -> Result<()> {
         let pending = || Anomaly::from_code(
             rtdb_writer::errors::LOSS_DURABLE_PENDING, "The surviving placed cut has not been published",
@@ -472,6 +473,7 @@ impl ControlRecords {
         }
         match self.loss_record(cell, lost).await? {
             Some(recorded) if recorded == cut => Ok(()),
+            Some(recorded) if cut.surviving.is_none() && recorded.successor == cut.successor => Ok(()),
             Some(_) => Err(Anomaly::from_code(
                 crate::errors::LOSS_DURABLE, "The lost database already names a different surviving cut",
             )),

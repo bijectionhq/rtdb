@@ -172,6 +172,24 @@ impl Seats {
         crate::lifecycle::birth_deadlines::stage_imported(storage, self.cell.as_str(), successor, &imported, root, &inherited).await
     }
 
+    /// The cut that `successor` shares with the lost database that it continues. The version is the one its lineage register
+    /// was given before its birth root, and the time is that of the root. Neither is written again while the successor
+    /// exists, so every call that finishes the loss reads the same cut. Its head would not do: the first writer, a restore
+    /// or a move replaces that. `None` for a database that continues none, or whose disposal deleted the two.
+    pub(in crate::lifecycle) async fn surviving_cut(&self, successor: Db) -> Result<Option<rtdb_cell_records::records::SurvivingCut>> {
+        use rtdb_cell_records::records::SurvivingCut;
+        use rtdb_lineage::lineage::{Birth, lineage};
+
+        let buffers = self.databases.opener().buffers();
+        let store = buffers.object_store();
+        let born_of = lineage(store.as_ref(), successor.0).await?.born_of;
+        let Some(parent) = born_of.filter(|parent| parent.birth == Birth::DeclaredLoss) else { return Ok(None) };
+        if parent.source_through == 0 { return Ok(Some(SurvivingCut::at(0, None))); }
+        let Some(birth) = rtdb_fold_persisted::durable_roots::birth_object(store.as_ref(), successor.0).await? else { return Ok(None) };
+        let time_micros = rtdb_fold_persisted::durable_roots::cold_root_time(&birth.root)?;
+        Ok(Some(SurvivingCut::at(parent.source_through, time_micros)))
+    }
+
     /// The declared-loss successor inherits the lost database's newest durable checkpoint or its birth root, which
     /// reaches every position a quorum sealed, recovered without a writer when none published it, unless `evidence` gives
     /// the segment before the lost one up too ([`Self::loss_durable`]). The hot segment above that cut can be unavailable.

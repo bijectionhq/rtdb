@@ -100,9 +100,10 @@ pub fn name_gone(state: NameGone) -> Reason {
         NameGone::Dropped => return gone(GoneCause::Dropped),
         NameGone::Moved { pool, route_generation } => return moved(pool, route_generation),
         NameGone::Rebound(db) => (GoneCause::Rebound, Some(Bytes::copy_from_slice(&db)), None),
-        NameGone::Lost { predecessor, successor, position, time_micros } =>
-            (GoneCause::Lost, Some(Bytes::copy_from_slice(&successor)),
-                Some(proto::Cut { database_id: Bytes::copy_from_slice(&predecessor), position, time_micros })),
+        NameGone::Lost { predecessor, successor, surviving } =>
+            (GoneCause::Lost, Some(Bytes::copy_from_slice(&successor)), surviving.map(|cut| proto::Cut {
+                database_id: Bytes::copy_from_slice(&predecessor), position: cut.position, time_micros: cut.time_micros,
+            })),
     };
     Reason::Gone(Gone {
         cause: cause.into(), current_scope: None,
@@ -125,7 +126,8 @@ mod tests {
     #[test]
     fn lost_head_reply_carries_the_predecessors_surviving_prefix() {
         let Reason::Gone(gone) = name_gone(NameGone::Lost {
-            predecessor: [1; 16], successor: [2; 16], position: 7, time_micros: Some(70),
+            predecessor: [1; 16], successor: [2; 16],
+            surviving: Some(rtdb_cell_records::records::SurvivingCut { position: 7, time_micros: Some(70) }),
         }) else { panic!("expected a Gone reply") };
         assert_eq!(gone.cause, GoneCause::Lost as i32);
         let rescope = gone.rescope.unwrap();

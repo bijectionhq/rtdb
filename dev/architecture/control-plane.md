@@ -189,6 +189,10 @@ An operator declares a loss under a retry key of their own: 8 big-endian bytes w
 A key of another form, such as a digest, is refused `rtdb.multi/loss-retry-key` before anything is recorded, and no key of a loss expires.
 All operators of the Cell share the key's record, which belongs to the exact statement and lies in the control scope, where no sweep removes it.
 Before any act the record fixes one successor id and the version of the lost head, and every call under the key uses them (`LossPlan`, `LifecycleDesk::declare_loss`).
+The version that the lost database and its successor share is recorded before the name passes (`Seats::surviving_cut`).
+It comes from the successor's lineage register and birth root, because its head changes with its first writer, a move or a restore.
+Whoever finishes a loss that was sealed without it records it then. After the successor's own disposal nothing tells that version, and the loss is recorded without it.
+`Gone{Dropped}` is answered only for a recorded drop. An ended database without a record of a drop or a loss answers an unspecified cause, and `Gone{Rebound}` says nothing of how the database ended.
 A declared loss ends the lost log for good. Once its successor is rooted or has ended and nothing else needs the lost database, collection destroys the segment keys of that log (`retire_lost_log`).
 No legal hold is asked, neither by the declaration nor by collection, although commits after the surviving point exist nowhere else.
 A copy of the bucket or of a keeper's disk made before is ciphertext and cannot be read after that, so commits that a hold can cover must be saved as readable data before the declaration. No RTDB command does that.

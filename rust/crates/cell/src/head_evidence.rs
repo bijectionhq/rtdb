@@ -1,11 +1,11 @@
 //! Read-only evidence of a cell's durable head, usable without an attached database.
 
-use logkeeper_contract::{CheckpointEvidence, Head, RootBasis};
+use logkeeper_contract::{CheckpointEvidence, EndCause, Head, RootBasis};
 use rtdb_log::{DatabaseLog, PoolLog, log_error, scoped_head::HeadObservation};
 use rtdb_store::register::{Cell, Db};
 use rtdb_cell_records::registers::Registers;
 use rtdb_database::serving::AttachmentAccess;
-use rtdb_cell_records::records::{ControlRecords, LossRecord, LossStage, NamedRecord, ParkedSeal};
+use rtdb_cell_records::records::{ControlRecords, LossRecord, LossStage, NamedRecord, ParkedSeal, SurvivingCut};
 use rtdb_cell_records::records::NameRecord;
 use {
     rtdb_value::error::{Anomaly, Result},
@@ -76,29 +76,53 @@ pub enum BindingRefusal {
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum NameGone {
+    /// Nothing that was read tells how the database ended, or that it ended.
     Unknown,
+    /// A drop of this database is recorded. Readers take this for the proof that its data goes.
     Dropped,
+    /// The name serves another database. That says nothing of how this one ended, or whether the other one continues it.
     Rebound([u8; 16]),
     /// The database left the addressed pool: the route's pool and generation (round 28 G3).
     Moved { pool: rtdb_store::register::Pool, route_generation: rtdb_cell_records::records::RouteGeneration },
-    Lost {
-        predecessor: [u8; 16], successor: [u8; 16], position: u64, time_micros: Option<i64>,
-
-    },
+    /// `surviving` is absent when nobody recorded the shared prefix in time.
+    Lost { predecessor: [u8; 16], successor: [u8; 16], surviving: Option<SurvivingCut> },
 }
 
-/// Interprets an ended database's name together with its recorded loss.
-fn name_gone(db: Db, loss: Option<&LossRecord>, state: Option<NameRecord>) -> NameGone {
+impl NameGone {
+    pub fn lost(db: Db, loss: &LossRecord) -> Self {
+        Self::Lost { predecessor: *db.0.as_bytes(), successor: *loss.successor.0.as_bytes(), surviving: loss.surviving }
+    }
+}
+
+/// Interprets an ended database's name together with its recorded loss and its recorded drop. Without either record a name
+/// tells of no end: a loss can be sealed and not recorded yet, and a name can have passed on.
+fn name_gone(db: Db, loss: Option<&LossRecord>, dropped: bool, state: Option<NameRecord>) -> NameGone {
     let bound = state.as_ref().and_then(NameRecord::serving);
     match (loss, state) {
         (Some(loss), _)
-            if loss.stage == LossStage::Decided || bound == Some(loss.successor) || bound == Some(db) => NameGone::Lost {
-                predecessor: *db.0.as_bytes(), successor: *loss.successor.0.as_bytes(),
-                position: loss.surviving.position, time_micros: loss.surviving.time_micros,
-            },
+            if loss.stage == LossStage::Decided || bound == Some(loss.successor) || bound == Some(db) => NameGone::lost(db, loss),
+        (_, Some(NameRecord::Dropped { db: ended })) if ended == db => NameGone::Dropped,
+        _ if dropped => NameGone::Dropped,
         (_, Some(NameRecord::Bound { db: other, .. })) if other != db => NameGone::Rebound(*other.0.as_bytes()),
-        _ => NameGone::Dropped,
+        _ => NameGone::Unknown,
     }
+}
+
+/// How `db` ended, read from its `head`, which outlives its records. A head without an End, a terminal seal and a split
+/// are no drop.
+pub(crate) async fn ended(records: &ControlRecords, cell: &Cell, db: Db, head: &Head) -> Result<NameGone> {
+    let Head::End { cause, .. } = head else { return Ok(NameGone::Unknown) };
+    Ok(match cause {
+        EndCause::Terminal { memo, .. } if memo.is_empty() => NameGone::Dropped,
+        EndCause::Lost { successor: Some((_, successor)) } => {
+            let loss = match records.loss_record(cell, db).await? {
+                Some(loss) => loss,
+                None => LossRecord::decided(Db(uuid::Uuid::from_u128(successor.0)), None),
+            };
+            NameGone::lost(db, &loss)
+        }
+        EndCause::Lost { successor: None } | EndCause::Terminal { .. } | EndCause::Split { .. } => NameGone::Unknown,
+    })
 }
 
 pub async fn binding(
@@ -147,7 +171,7 @@ pub(crate) async fn routed_binding(
             None => None,
         };
         let loss = records.loss_record(cell, db).await?;
-        return Ok(Err(BindingRefusal::Gone(name_gone(db, loss.as_ref(), current_name))));
+        return Ok(Err(BindingRefusal::Gone(name_gone(db, loss.as_ref(), false, current_name))));
     };
     let (pool, route_generation) = (route.value.pool, route.value.generation);
     if let Some(name) = named.name.as_deref() {
@@ -157,7 +181,8 @@ pub(crate) async fn routed_binding(
         }
         if state.as_ref().and_then(NameRecord::serving) != Some(db) {
             let loss = records.loss_record(cell, db).await?;
-            return Ok(Err(BindingRefusal::Gone(name_gone(db, loss.as_ref(), state))));
+            let dropped = records.dropped(&pool, db).await?.is_some();
+            return Ok(Err(BindingRefusal::Gone(name_gone(db, loss.as_ref(), dropped, state))));
         }
     }
     Ok(Ok(Binding { db, name: named.name, pool, route_generation, feed_key: named.feed_key }))
@@ -266,29 +291,51 @@ pub async fn read(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_cell_records::records::SurvivingCut;
 
     #[test]
     fn gone_tells_a_drop_a_loss_and_a_rebind_apart() {
         let (db, successor, other) = (Db(uuid::Uuid::from_u128(1)), Db(uuid::Uuid::from_u128(2)), Db(uuid::Uuid::from_u128(3)));
-        let surviving = SurvivingCut { position: 7, time_micros: Some(70) };
+        let surviving = Some(SurvivingCut { position: 7, time_micros: Some(70) });
         let lost = LossRecord { successor, surviving, stage: LossStage::Decided };
         let pending = LossRecord { successor, surviving, stage: LossStage::Pending };
         let lost_to = NameGone::Lost {
-            predecessor: *db.0.as_bytes(), successor: *successor.0.as_bytes(), position: 7, time_micros: Some(70),
+            predecessor: *db.0.as_bytes(), successor: *successor.0.as_bytes(), surviving,
         };
-        assert_eq!(name_gone(db, None, Some(NameRecord::Dropped { db })), NameGone::Dropped);
-        assert_eq!(name_gone(db, None, None), NameGone::Dropped);
-        assert_eq!(name_gone(db, None, Some(NameRecord::bound(other))), NameGone::Rebound(*other.0.as_bytes()));
-        assert_eq!(name_gone(db, None, Some(NameRecord::bound(db))), NameGone::Dropped, "an ended head the name still binds");
-        for state in [Some(NameRecord::bound(successor)), Some(NameRecord::bound(other)), Some(NameRecord::Dropped { db: successor }), None] {
-            assert_eq!(name_gone(db, Some(&lost), state.clone()), lost_to, "a loss is its End's decision, whatever the name binds since: {state:?}");
+        assert_eq!(name_gone(db, None, false, Some(NameRecord::Dropped { db })), NameGone::Dropped);
+        assert_eq!(name_gone(db, None, false, Some(NameRecord::bound(other))), NameGone::Rebound(*other.0.as_bytes()));
+        // A loss that is sealed and not recorded yet looks like this, so none of them may be called a drop.
+        for state in [None, Some(NameRecord::bound(db)), Some(NameRecord::Dropped { db: other })] {
+            assert_eq!(name_gone(db, None, false, state.clone()), NameGone::Unknown, "no record of an end: {state:?}");
         }
-        assert_eq!(name_gone(db, Some(&pending), Some(NameRecord::bound(successor))), lost_to, "only the seal moves the name to the successor");
-        assert_eq!(name_gone(db, Some(&pending), Some(NameRecord::bound(db))), lost_to, "only the seal ends a database its name binds");
-        assert_eq!(name_gone(db, Some(&pending), Some(NameRecord::bound(other))), NameGone::Rebound(*other.0.as_bytes()),
+        for state in [None, Some(NameRecord::bound(db)), Some(NameRecord::bound(other)), Some(NameRecord::Dropped { db: other })] {
+            assert_eq!(name_gone(db, None, true, state.clone()), NameGone::Dropped, "the recorded drop outlives the name: {state:?}");
+        }
+        for state in [Some(NameRecord::bound(successor)), Some(NameRecord::bound(other)), Some(NameRecord::Dropped { db: successor }), None] {
+            assert_eq!(name_gone(db, Some(&lost), false, state.clone()), lost_to, "a loss is its End's decision, whatever the name binds since: {state:?}");
+        }
+        assert_eq!(name_gone(db, Some(&pending), false, Some(NameRecord::bound(successor))), lost_to, "only the seal moves the name to the successor");
+        assert_eq!(name_gone(db, Some(&pending), false, Some(NameRecord::bound(db))), lost_to, "only the seal ends a database its name binds");
+        assert_eq!(name_gone(db, Some(&pending), false, Some(NameRecord::bound(other))), NameGone::Rebound(*other.0.as_bytes()),
             "a pending loss the name never reached proves nothing");
-        assert_eq!(name_gone(db, Some(&pending), Some(NameRecord::Dropped { db })), NameGone::Dropped);
+        assert_eq!(name_gone(db, Some(&pending), false, Some(NameRecord::Dropped { db })), NameGone::Dropped);
+    }
 
+    #[tokio::test]
+    async fn only_the_end_of_a_drop_is_told_as_a_drop() {
+        let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
+        let (cell, db, successor) = (Cell::new("c1"), Db(uuid::Uuid::from_u128(1)), Db(uuid::Uuid::from_u128(2)));
+        let end = |cause| Head::End {
+            end: logkeeper_contract::Lsn(3), root: None, chain: [0; 32], basis: logkeeper_contract::RootBasis::Empty, cause,
+            last_masking: logkeeper_contract::Lsn(0),
+        };
+        let terminal = |memo: &'static [u8]| end(EndCause::Terminal { last: None, held: None, memo: bytes::Bytes::from_static(memo) });
+        assert_eq!(ended(&records, &cell, db, &terminal(b"")).await.unwrap(), NameGone::Dropped);
+        assert_eq!(ended(&records, &cell, db, &terminal(b"sealed")).await.unwrap(), NameGone::Unknown);
+        assert_eq!(ended(&records, &cell, db, &end(EndCause::Lost { successor: None })).await.unwrap(), NameGone::Unknown);
+        let lost = end(EndCause::Lost {
+            successor: Some((logkeeper_testkit::test_pool("b"), logkeeper_contract::DbId(successor.0.as_u128()))),
+        });
+        let told = NameGone::lost(db, &LossRecord::decided(successor, None));
+        assert_eq!(ended(&records, &cell, db, &lost).await.unwrap(), told, "a loss without its record names the successor and no cut");
     }
 }

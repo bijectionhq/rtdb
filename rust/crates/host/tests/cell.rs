@@ -586,6 +586,9 @@ async fn a_declared_loss_answers_the_prefix_its_successor_shares() {
     let time_micros = node.seats().cut_time(db, rtdb_value::coord::Version(position)).await.unwrap();
     assert!((kept..lost_at).contains(&position), "the checkpoint's cut, {position}, holds {kept} and not {lost_at}");
     assert_eq!(time_micros, Some(kept_micros), "the last batch at or below the cut is the kept write");
+    let record = node.registers().control_records().loss_record(&rtdb_store::register::Cell::new(support::CELL), db).await.unwrap().unwrap();
+    assert_eq!((record.successor, record.surviving), (successor, Some(rtdb_cell_records::records::SurvivingCut { position, time_micros })),
+        "the lost database answers the prefix its successor shares");
 
     let acknowledged = [
         storage_law::LossWrite { key: 1, value: "kept".into(), position: kept },

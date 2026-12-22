@@ -375,14 +375,17 @@ impl HeadAccess {
                         rtdb_cell_records::records::Departure::Moved(route) => {
                             NameGone::Moved { pool: route.pool, route_generation: route.generation }
                         }
-                        rtdb_cell_records::records::Departure::Gone => NameGone::Dropped,
+                        rtdb_cell_records::records::Departure::Gone => {
+                            head_evidence::ended(&self.registers.control_records(), &self.cell, db, &head.value).await?
+                        }
                     },
                 ));
         }
         match &head.value {
             Head::Hot { .. } | Head::Cold(..) => return Err(SealedChangesError::NotSealed),
             Head::End { cause: EndCause::Lost { .. }, .. } => {
-                return Err(SealedChangesError::Gone(NameGone::Dropped));
+                let gone = head_evidence::ended(&self.registers.control_records(), &self.cell, db, &head.value).await?;
+                return Err(SealedChangesError::Gone(gone));
             }
             Head::End { cause: EndCause::Terminal { memo, .. }, .. } if memo.is_empty() => {
                 return Err(SealedChangesError::Gone(NameGone::Dropped));

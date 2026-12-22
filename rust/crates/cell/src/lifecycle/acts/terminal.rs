@@ -51,8 +51,8 @@ fn require_terminal_standing(db: Db, standing: &Standing, decision: &TerminalDec
 }
 
 fn loss_outcome(pool: &Pool, database: Db, successor: Db, end_position: u64, born: super::Born) -> LifecycleOutcome {
-    let cut = born.loss_cut.as_ref().map(|record| rtdb_cell_records::records::LossCut {
-        version: record.surviving.position, time_micros: record.surviving.time_micros,
+    let cut = born.loss_cut.as_ref().and_then(|record| record.surviving).map(|surviving| rtdb_cell_records::records::LossCut {
+        version: surviving.position, time_micros: surviving.time_micros,
     });
     LifecycleOutcome::Lost {
         database, successor, writer_epoch: born.writer_epoch, pool: pool.clone(), end_position,
@@ -373,7 +373,11 @@ impl LifecycleActs {
     /// Completes what a call left out that stopped after it had sealed the loss of `db` at `version`. The End selects the
     /// whole order, so any later caller can do it: the name passes to the sealed successor, whoever asks.
     async fn finish_sealed_loss(&self, db: Db, version: u64, end_position: u64) -> Result<LossOrder> {
-        let order = self.heads.selected_loss(db, version).await?;
+        let mut order = self.heads.selected_loss(db, version).await?;
+        if order.born.loss_cut.is_none() {
+            let surviving = self.heads.surviving_cut(order.successor).await?;
+            order.born.loss_cut = Some(rtdb_cell_records::records::LossRecord::decided(order.successor, surviving));
+        }
         let after = self.heads.derive(db, Disposition::Ended(EndDisposition::Moved)).await?;
         let records = succession_records(&order.name, db, order.successor, &order.born);
         self.finish_standing_seal(db, version, end_position, &after, records).await?;

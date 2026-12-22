@@ -46,6 +46,7 @@ struct Trace {
     terminal_cas_gate: Mutex<Option<Arc<TerminalCasGate>>>,
     drop_evidence: Mutex<Option<DropEvidence>>,
     loss_evidence: Mutex<Option<LossOrder>>,
+    surviving_cut: Mutex<Option<rtdb_cell_records::records::SurvivingCut>>,
     restore_marker_lsn: Mutex<Option<u64>>,
     restore_frontier: Mutex<Option<Version>>,
     epoch: Mutex<u64>,
@@ -104,6 +105,10 @@ impl HeadAuthority for Trace {
         if let Some(error) = self.standing_refusal.lock().clone() { return Err(error); }
         self.require_visible_head()?;
         Ok(self.standing.lock().clone())
+    }
+
+    async fn surviving_cut(&self, _successor: Db) -> Result<Option<rtdb_cell_records::records::SurvivingCut>> {
+        Ok(*self.surviving_cut.lock())
     }
 
     async fn base_under_lost_restore(
@@ -1704,8 +1709,13 @@ async fn a_loss_whose_caller_stopped_after_the_seal_is_finished_by_any_later_cal
     let (cell, pool) = (Cell::new("c1"), Pool::new("p1"));
     let (lost, successor, other) = (Db(Uuid::from_u128(72)), Db(Uuid::from_u128(73)), Db(Uuid::from_u128(74)));
     let statement = || rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap();
-    for later in [None, Some((successor, "another statement")), Some((other, "terminated by the operator"))] {
+    let cut = rtdb_cell_records::records::SurvivingCut::at(9, Some(90));
+    // Without a cut the successor was disposed of before anybody recorded it. The loss is still recorded as a loss.
+    for (later, surviving) in [(None, Some(cut)), (None, None), (Some((successor, "another statement")), Some(cut)),
+        (Some((other, "terminated by the operator")), Some(cut))]
+    {
         let (trace, acts, records, _) = harness((5, 10, Standing::Ended(TerminalDecision::Lost { successor: successor.0, end_position: 10 })));
+        *trace.surviving_cut.lock() = surviving;
         records.create_named(&cell, lost, &NamedRecord::new("orders", statement())).await.unwrap();
         records.create_named(&cell, successor, &NamedRecord {
             succeeds: Some(lost), succeeds_at: Some(4), ..NamedRecord::new("orders", statement())
@@ -1726,6 +1736,10 @@ async fn a_loss_whose_caller_stopped_after_the_seal_is_finished_by_any_later_cal
         }
         assert_eq!(records.name(&pool, "orders").await.unwrap().unwrap().value.serving(), Some(successor), "{later:?}");
         assert_eq!(records.read_named_route(&cell, "orders").await.unwrap().unwrap().value.database, successor, "{later:?}");
+        assert_eq!(
+            records.loss_record(&cell, lost).await.unwrap(),
+            Some(rtdb_cell_records::records::LossRecord::decided(successor, surviving)), "{later:?}: an order without a cut is completed",
+        );
         assert!(trace.births.lock().is_empty(), "nobody births a second successor");
     }
 }

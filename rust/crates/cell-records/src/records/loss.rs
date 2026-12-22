@@ -7,8 +7,16 @@ use super::*;
 #[serde(deny_unknown_fields)]
 pub struct LossRecord {
     pub successor: Db,
-    pub surviving: SurvivingCut,
+    /// `None` when nobody recorded the shared prefix before the disposal of the successor deleted what tells it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub surviving: Option<SurvivingCut>,
     pub stage: LossStage,
+}
+
+impl LossRecord {
+    pub fn decided(successor: Db, surviving: Option<SurvivingCut>) -> Self {
+        Self { successor, surviving, stage: LossStage::Decided }
+    }
 }
 
 /// Whether the `End{successor, lost}` that decides a [`LossRecord`] is known to be sealed.
@@ -26,6 +34,13 @@ pub struct SurvivingCut {
     pub position: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub time_micros: Option<i64>,
+}
+
+impl SurvivingCut {
+    /// The cut at `position`. An empty prefix has no batch, so it has no time.
+    pub fn at(position: u64, time_micros: Option<i64>) -> Self {
+        Self { position, time_micros: time_micros.filter(|_| position != 0) }
+    }
 }
 
 /// The cut `C` a home-loss successor continues (SHARD-v2 R60 §1, S7): a version of the lost database's one version line, and its time

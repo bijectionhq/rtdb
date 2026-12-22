@@ -146,7 +146,7 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
     let named_key = registers.control_records().named_key(&cell, db).unwrap().into_string();
     registers.control_records().create_named(&cell, db, &NamedRecord::new(name, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
     registers.control_records().record_loss_cut(&cell, db, LossRecord {
-        successor: Db(child), surviving: SurvivingCut { position: 0, time_micros: None }, stage: LossStage::Decided,
+        successor: Db(child), surviving: Some(SurvivingCut { position: 0, time_micros: None }), stage: LossStage::Decided,
     }).await.unwrap();
     MaskingMarkRegisters::new(shared.objects()).open_masking_mark(&domain, db).await.unwrap();
     MaskingMarkRegisters::new(shared.objects()).advance_masking_mark(&domain, db, 1, None, 1).await.unwrap();
