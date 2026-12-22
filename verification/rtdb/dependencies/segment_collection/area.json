@@ -5922,7 +5922,7 @@
         {
           "file": "rust/crates/reclaim-ledger/src/collection/winners.rs",
           "function": "for_writer",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },

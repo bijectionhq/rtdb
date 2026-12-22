@@ -961,6 +961,7 @@ impl RootRegister {
         let (next, answer) = self.writer_roots(epoch, covered, newest, staging, required);
         #[cfg(verus_keep_ghost)]
         proof! {
+            assert(same_epoch == (self.epoch == epoch));
             let targets = demands(required@, newest, staging);
             full_history(self.covered@, same_epoch, history.covered@, targets, hot@, next.covered@);
             arrange(self.covered@, same_epoch, history.covered@, targets, hot@, next.covered@);
