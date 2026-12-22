@@ -118,4 +118,9 @@ impl Serving {
     /// The successor's acknowledged end: the kept head.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.ends().1))]
     pub(super) fn head(&self) -> u64 { self.head }
+
+    /// Whether the prefix at `prefix_head` may become the successor's durable state: only the prefix at the serving head
+    /// does, so the successor's pipeline starts exactly where the serving check admitted the replay.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (prefix_head == self.ends().1)))]
+    pub(super) fn captures(&self, prefix_head: u64) -> bool { prefix_head == self.head }
 }

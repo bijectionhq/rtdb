@@ -127,7 +127,8 @@
     "proof::laws::retry_after_succession": "verification/verus/segment_boundary/laws.rs",
     "proof::cursor::admits": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
     "proof::inquiry::answer": "rust/crates/writer/src/pipeline/writer/inquiry.rs",
-    "proof::laws::recovered_inquiry": "verification/verus/segment_boundary/laws.rs"
+    "proof::laws::recovered_inquiry": "verification/verus/segment_boundary/laws.rs",
+    "proof::cursor::Serving::captures": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs"
   },
   "controls": {
     "reject_last_id": {

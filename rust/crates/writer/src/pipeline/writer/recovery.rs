@@ -546,8 +546,8 @@ impl Writes<'_> {
         let stream = state.stream;
         self.database.resume_root_observations().await?;
         self.database.flush_read().register_roots(writer_epoch, None).await?;
-        // catch_up already folded every frame. Reuse the same captured basis as a newly seated writer.
-        let pipeline = self.database.write_view().new_pipeline()?;
+        // catch_up already folded every frame. The successor's pipeline starts from the prefix at its serving head.
+        let pipeline = self.database.write_view().successor_pipeline(&serving)?;
         let (decided, next_lsn) = resume_position(stream, Lsn(serving.head()), Version(pipeline.decided_through()))?;
         self.database.require_live_append(writer_epoch)?;
         let writer = self.database.seat.phase.writer_mut().ok_or_else(no_writer)?;
@@ -558,6 +558,19 @@ impl Writes<'_> {
         self.database.seat.phase.set_mode(WriterMode::Serving);
         Ok(())
         }).await
+    }
+}
+
+impl WriteView<'_> {
+    /// The successor's pipeline, captured from the replayed prefix only at the serving head
+    /// ([`cursor::Serving::captures`]): its durable state begins exactly at the prefix the serving check admitted, and
+    /// later publications only move it forward.
+    fn successor_pipeline(&self, serving: &cursor::Serving) -> Result<SpeculativeHead> {
+        let state = self.database.state();
+        if !serving.captures(state.head.0) {
+            return Err(order_error("A successor's pipeline starts at the prefix of its serving head"));
+        }
+        self.pipeline_from(state)
     }
 }
 

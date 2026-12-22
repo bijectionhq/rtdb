@@ -1801,6 +1801,7 @@ Written, not run (no cargo, no terraform under the owner rule):
 
 - test(deploy): a node reads its cell's keeper build admission and never writes it.
   Not run: `cargo test --locked -p rtdb-deploy --lib iam`.
+
 - refactor(writer): answer a status inquiry from the durable summary, the principal and the query alone.
   Owes: cargo check/test -p rtdb-writer (current_tx_status via `inquiry::answer`, SpeculativeHead::tx_status deleted); Verus segment_boundary baseline + `recovered_inquiry_*` controls; Lean `RTDB.Recovery.CheckpointReadback` (`recovered_answers`, `epoch_answer_differs`); shell window-pending + writer.py mutants.
 
@@ -1809,3 +1810,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   Unbuilt and untested: `cargo check --locked --workspace --all-targets`, `cargo test --locked -p rtdb-reclaim-ledger collection::tests`, `cargo test --locked -p rtdb-fold-persisted durable_roots`, `cargo test --locked -p rtdb-writer pipeline::tests::seated`, and the cold restore tests of `rtdb-writer`.
   The edited shell rules (`registered-retained-roots`, `seat-roll`, `inherited-restore`, `frame-extension`, `hold-private-rewind`) and their mutants in `shell_tests/{history,storage}.py` were matched as text only.
   A new refusal needs a run: an upload past the applied prefix answers `rtdb/root-registry`.
+
+- refactor(writer): build the successor's pipeline from the serving token.
+  Owes: cargo check/test -p rtdb-writer (WriteView::pipeline_from, successor_pipeline, recovery tests); Verus segment_boundary, restore_spans, fold, system_time baselines (cursor.rs gains `Serving::captures`); shell funded-clock-range + append-witness and the writer.py mutants (rule "recovery builds the pipeline from the committed prefix before serving" deleted).

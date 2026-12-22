@@ -2925,7 +2925,11 @@ impl WriteView<'_> {
     }
 
     pub(super) fn new_pipeline(&self) -> Result<SpeculativeHead> {
-        let state = self.database.state();
+        self.pipeline_from(self.database.state())
+    }
+
+    /// A pipeline whose durable state is `state` captured at its own head, with nothing in flight.
+    pub(super) fn pipeline_from(&self, state: &super::Committed) -> Result<SpeculativeHead> {
         let durable = TransactState::captured(state)?.with_legal_erasure_bound(self.database.options.legal_erasure_bound);
         let depth = self.database.db_log.seat().and_then(|seat| seat.log.append_capacity())
             .map_or(1, |capacity| capacity.pipeline_depth().get().clamp(1, 4));
