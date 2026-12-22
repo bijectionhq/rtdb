@@ -3,6 +3,9 @@
 -- With independent effects at the same clock and entropy cursor, identical requests yield byte-identical replies.
 -- Process handles, disk writes and membership changes stay local to each branch.
 -- Every scoped head or pending restore starts with its 21-byte discriminator followed by a big-endian unsigned 128-bit revision.
+-- A public scope's kind is zero for a plain head and one when its predecessor belongs to the same writer.
+-- A single nonzero writer epoch follows the revision. Birth and restore bytes follow in order with four-byte big-endian lengths.
+-- Only kind one adds the predecessor digest after both bodies. The prefix occupies 53 bytes plus both bodies and the optional 32-byte digest.
 -- Birth takes zero. A conditional update advances the complete observed object's revision by exactly one before sending.
 -- Short inputs and exhaustion refuse the send. A cancellation copies the original public bytes except for that revision.
 -- A tag match must identify the full predecessor under one atomic condition. Successful writes never repeat an earlier revision.

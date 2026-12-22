@@ -1,10 +1,14 @@
 mod annex_records;
 mod annex_step;
 mod cut;
+mod evidence;
 mod restore;
 mod revision;
 use restore::PendingRestore;
-use revision::{PREFIX, WIDTH as HEADER_SIZE};
+use evidence::{BirthEvidence, split_birth, take_evidence};
+use revision::WIDTH as HEADER_SIZE;
+#[cfg(test)]
+use revision::PREFIX;
 pub(crate) use restore::{RestoreObservation, capture as capture_restore, empty as empty_restore};
 pub(crate) use annex_step::ControlBasis;
 pub use annex_records::{checked_control_body, control_record_key};
@@ -35,10 +39,8 @@ use crate::deadline::{RowDeadlineRoots, decided_row_deadline_roots};
 use crate::head_annex::{ControlDigest, ControlKind, HeadAnnex, control};
 use crate::segment_log::commitment::verify_opening;
 
-const TAG: &[u8; PREFIX] = b"rtdb/head-current/v1\0";
 #[cfg(test)]
 const TAG_R79: &[u8] = b"rtdb/head-scope/v14\0";
-const TAG_EPOCH_PREDECESSOR: &[u8; PREFIX] = b"rtdb/head-chained/v1\0";
 
 /// Maximum CAS attempts for a single head register update before returning `Refusal::Busy` (I04-46).
 const MAX_HEAD_CAS_ATTEMPTS: usize = 16;
@@ -238,7 +240,7 @@ struct ObservedRegister {
 impl ObservedRegister {
     fn evidence(&self) -> ReadResult<BirthEvidence<'_>> {
         let (visible, _) = restore::select(&self.stored, self.reads_base).ok_or(Refusal::Corrupted)?;
-        split_birth(visible).map(|(birth, _)| birth).ok_or(Refusal::Corrupted)
+        split_birth(visible).map(|(birth, ..)| birth).ok_or(Refusal::Corrupted)
     }
 }
 
@@ -858,7 +860,7 @@ impl ScopedHeadRegisters {
     pub async fn birth(&self, db: &DbRef) -> ReadResult<Option<crate::sealed_frame::SealedBirth>> {
         let Some((bytes, _)) = self.store.get(&head_key(db)).await.map_err(read_error)? else { return Ok(None); };
         let (births, _) = restore::select(&bytes, true).ok_or(Refusal::Corrupted)?;
-        let (birth, _) = split_birth(births).ok_or(Refusal::Corrupted)?;
+        let (birth, ..) = split_birth(births).ok_or(Refusal::Corrupted)?;
         decode_birth(db, birth.birth, self.replication)
     }
 
@@ -876,7 +878,7 @@ impl ScopedHeadRegisters {
         for _ in 0..MAX_HEAD_CAS_ATTEMPTS {
             let (bytes, tag) = self.store.get(&key).await.map_err(read_error)?.ok_or(Refusal::NotFound)?;
             if restore::marked(&bytes) { return Err(Refusal::Busy); }
-            let (prior, _) = split_birth(&bytes).ok_or(Refusal::Corrupted)?;
+            let (prior, ..) = split_birth(&bytes).ok_or(Refusal::Corrupted)?;
             if !prior.birth.is_empty() {
                 return if prior.birth == evidence.as_slice() { Ok(()) } else { Err(Refusal::Corrupted) };
             }
@@ -1082,7 +1084,7 @@ impl ScopedHeadRegisters {
             if restore::marked(&bytes) {
                 return Err(crate::log_error(Refusal::Busy));
             }
-            let (prior, _) = split_birth(&bytes).ok_or_else(|| crate::log_error(Refusal::Corrupted))?;
+            let (prior, ..) = split_birth(&bytes).ok_or_else(|| crate::log_error(Refusal::Corrupted))?;
             let (head, epoch, cut, raw, last_seal) = decode(&bytes).ok_or_else(|| crate::log_error(Refusal::Corrupted))?;
             if head.db != *db { return Err(crate::log_error(Refusal::Corrupted)); }
             if let Some(existing) = decode_restores(db, prior.restores, self.facts, self.replication)? {
@@ -1120,14 +1122,12 @@ fn take_option<T, const N: usize>(bytes: &mut &[u8], parse: impl FnOnce([u8; N])
 
 /// The Logkeeper head, writer installation epoch and cut evidence share a conditional put.
 pub(crate) fn decode(bytes: &[u8]) -> Option<(HeadRecord, u64, RecordedCut, &[u8], HeadVersion)> {
-    let (_, bytes) = split_birth(bytes)?;
-    let (encoded_epoch, bytes) = bytes.split_first_chunk::<8>()?;
+    let (_, epoch, bytes) = split_birth(bytes)?;
     let (last_seal, record) = bytes.split_first_chunk::<8>()?;
     let last_seal = HeadVersion(u64::from_be_bytes(*last_seal));
-    let epoch = u64::from_be_bytes(*encoded_epoch);
     let (cut, record) = cut::split(record)?;
     let head = HeadRecord::decode(record)?;
-    let valid = epoch > 0 && epoch <= last_seal.0 && last_seal <= head.version
+    let valid = epoch <= last_seal.0 && last_seal <= head.version
         && cut.pending.is_none_or(|(position, _)| position <= head.head.recorded())
         && (head.head.recorded() != Lsn(0) || cut == RecordedCut::default());
     valid.then_some((head, epoch, cut, record, last_seal))
@@ -1217,15 +1217,6 @@ fn put_option(out: &mut Vec<u8>, present: bool) {
     out.push(u8::from(present));
 }
 
-
-
-#[derive(Clone, Copy, Default)]
-struct BirthEvidence<'a> {
-    birth: &'a [u8],
-    restores: &'a [u8],
-    epoch_predecessor: Option<(u64, Digest32)>,
-}
-
 impl BirthEvidence<'_> {
     fn after_seal(self, head: &Head, epoch: u64) -> Self {
         let epoch_predecessor = match head {
@@ -1234,32 +1225,6 @@ impl BirthEvidence<'_> {
         };
         Self { epoch_predecessor, ..self }
     }
-}
-
-fn take_evidence(bytes: &[u8]) -> Option<(&[u8], &[u8])> {
-    let (length, rest) = bytes.split_first_chunk::<4>()?;
-    rest.split_at_checked(u32::from_be_bytes(*length) as usize)
-}
-
-fn split_birth(bytes: &[u8]) -> Option<(BirthEvidence<'_>, &[u8])> {
-    let (has_epoch_predecessor, bytes) = if let Some(bytes) = bytes.strip_prefix(TAG_EPOCH_PREDECESSOR) {
-        (true, bytes)
-        } else {
-        (false, bytes.strip_prefix(TAG)?)
-    };
-    let (_, bytes) = bytes.split_first_chunk::<HEADER_SIZE>()?;
-    let (birth, bytes) = take_evidence(bytes)?;
-    let (restores, bytes) = take_evidence(bytes)?;
-    let (epoch_predecessor, bytes) = if has_epoch_predecessor {
-        let (epoch, bytes) = bytes.split_first_chunk::<8>()?;
-        let (digest, bytes) = bytes.split_first_chunk::<32>()?;
-        let epoch = u64::from_be_bytes(*epoch);
-        if epoch == 0 { return None; }
-        (Some((epoch, *digest)), bytes)
-    } else {
-        (None, bytes)
-    };
-    Some((BirthEvidence { birth, restores, epoch_predecessor }, bytes))
 }
 
 fn decode_birth(db: &DbRef, bytes: &[u8], replication: Replication) -> ReadResult<Option<SealedBirth>> {
@@ -1369,20 +1334,8 @@ fn encode(epoch: u64, cut: RecordedCut, record: &[u8]) -> Bytes {
 fn encode_with_birth(
     epoch: u64, cut: RecordedCut, record: &[u8], birth: BirthEvidence<'_>, last_seal: HeadVersion,
 ) -> Result<Bytes, RegisterError> {
-    let mut bytes = Vec::new();
-    let predecessor = birth.epoch_predecessor.filter(|(bound, _)| *bound == epoch);
-    bytes.extend_from_slice(if predecessor.is_some() { TAG_EPOCH_PREDECESSOR } else { TAG });
-    bytes.extend_from_slice(&[0; HEADER_SIZE]);
-    for evidence in [birth.birth, birth.restores] {
-        let length = u32::try_from(evidence.len()).map_err(|_| evidence_too_large())?;
-        bytes.extend_from_slice(&length.to_be_bytes());
-        bytes.extend_from_slice(evidence);
-    }
-    if let Some((epoch, digest)) = predecessor {
-        bytes.extend_from_slice(&epoch.to_be_bytes());
-        bytes.extend_from_slice(&digest);
-    }
-    bytes.extend_from_slice(&epoch.to_be_bytes());
+    let mut bytes = evidence::header([0; HEADER_SIZE], epoch, birth)
+        .ok_or_else(|| if epoch == 0 { malformed() } else { evidence_too_large() })?;
     bytes.extend_from_slice(&last_seal.0.to_be_bytes());
     cut::append(&mut bytes, cut);
     bytes.extend_from_slice(record);
@@ -2841,7 +2794,7 @@ mod tests {
         };
         let current = encode(1, RecordedCut::default(), &record.bytes());
         let mut before_feed = b"rtdb/head-scope/v3\0".to_vec();
-        before_feed.extend_from_slice(&current[TAG.len() + 16..]);
+        before_feed.extend_from_slice(&current[PREFIX + 16..]);
         assert_eq!(decode_head_record(&before_feed), None);
         assert_eq!(decode_head_record(&current), Some(record));
     }
@@ -2930,8 +2883,8 @@ mod tests {
         };
         let current = encode(1, RecordedCut::default(), &record.bytes());
         let mut legacy = b"rtdb/head-scope/v6\0".to_vec();
-        legacy.extend_from_slice(&current[TAG.len()..TAG.len() + 20]);
-        legacy.extend_from_slice(&current[TAG.len() + 24..]);
+        legacy.extend_from_slice(&current[PREFIX..PREFIX + 20]);
+        legacy.extend_from_slice(&current[PREFIX + 24..]);
         assert_eq!(decode_head_record(&current), Some(record));
         assert_eq!(decode_head_record(&legacy), None);
     }
@@ -2945,9 +2898,9 @@ mod tests {
         };
         let current = encode(1, RecordedCut::default(), &record.bytes());
         let mut legacy = b"rtdb/head-scope/v12\0".to_vec();
-        legacy.extend_from_slice(&current[TAG.len()..TAG.len() + HEADER_SIZE]);
+        legacy.extend_from_slice(&current[PREFIX..PREFIX + HEADER_SIZE]);
         legacy.extend_from_slice(&[0u8; 24]);
-        legacy.extend_from_slice(&current[TAG.len() + HEADER_SIZE..]);
+        legacy.extend_from_slice(&current[PREFIX + HEADER_SIZE..]);
         assert!(decode_head_record(&legacy).is_none());
 
         let pending = PendingRestore { retry: [4; 32], predecessor_epoch: 1, base: &current, working: &current }.encode().unwrap();
@@ -2967,8 +2920,8 @@ mod tests {
         };
         let current = encode(1, RecordedCut::default(), &record.bytes());
         let mut legacy = b"rtdb/head-scope/v7\0".to_vec();
-        legacy.extend_from_slice(&current[TAG.len()..TAG.len() + 16]);
-        legacy.extend_from_slice(&current[TAG.len() + HEADER_SIZE..]);
+        legacy.extend_from_slice(&current[PREFIX..PREFIX + 16]);
+        legacy.extend_from_slice(&current[PREFIX + HEADER_SIZE..]);
         assert_eq!(decode_head_record(&legacy), None);
 
         let pending = PendingRestore { retry: [4; 32], predecessor_epoch: 1, base: &current, working: &current }.encode().unwrap();
@@ -2987,8 +2940,8 @@ mod tests {
         };
         let current = encode(1, RecordedCut::default(), &record.bytes());
         let mut legacy = b"rtdb/head-scope/v9\0".to_vec();
-        legacy.extend_from_slice(&current[TAG.len()..TAG.len() + HEADER_SIZE + 8]);
-        legacy.extend_from_slice(&current[TAG.len() + HEADER_SIZE + 12..]);
+        legacy.extend_from_slice(&current[PREFIX..PREFIX + HEADER_SIZE + 8]);
+        legacy.extend_from_slice(&current[PREFIX + HEADER_SIZE + 12..]);
         assert_eq!(decode_head_record(&current), Some(record));
         assert_eq!(decode_head_record(&legacy), None);
     }
@@ -3002,7 +2955,7 @@ mod tests {
         };
         let current = encode(1, RecordedCut::default(), &record.bytes());
         let mut legacy = b"rtdb/head-scope/v11\0".to_vec();
-        legacy.extend_from_slice(&current[TAG.len()..]);
+        legacy.extend_from_slice(&current[PREFIX..]);
         assert_eq!(decode_head_record(&current), Some(record));
         assert_eq!(decode_head_record(&legacy), None);
 
@@ -3025,8 +2978,11 @@ mod tests {
         let chained = encode_with_birth(5, RecordedCut::default(), &raw, BirthEvidence {
             epoch_predecessor: Some((5, [3; 32])), ..Default::default()
         }, HeadVersion(7)).unwrap();
-        assert!(current.starts_with(TAG));
-        let start = TAG_EPOCH_PREDECESSOR.len() + HEADER_SIZE + 8;
+        assert!(current.starts_with(evidence::TAG));
+        assert_eq!(current[20], evidence::PLAIN);
+        assert_eq!(chained[20], evidence::CHAINED);
+        assert_eq!(chained.len(), current.len() + 32);
+        let start = PREFIX + HEADER_SIZE;
         assert_eq!(&chained[start..start + 8], &5u64.to_be_bytes());
 
         for bytes in [&current, &chained] {
@@ -3036,7 +2992,7 @@ mod tests {
         }
 
         let mut old = TAG_R79.to_vec();
-        old.extend_from_slice(&current[TAG.len()..]);
+        old.extend_from_slice(&current[PREFIX..]);
         let mut placed = chained.to_vec();
         placed.splice(start..start, [0; 8]);
         for bytes in [old, placed] {
@@ -3050,8 +3006,8 @@ mod tests {
     fn issuer_handoff_opening_is_bound_to_the_logical_epoch() {
         let birth = BirthEvidence { birth: b"birth", restores: b"restore", epoch_predecessor: Some((5, [3; 32])), ..Default::default() };
         let rolled = encode_with_birth(5, RecordedCut::default(), b"head", birth, HeadVersion(7)).unwrap();
-        assert!(rolled.starts_with(TAG_EPOCH_PREDECESSOR));
-        let (rolled, _) = split_birth(&rolled).unwrap();
+        assert_eq!(rolled[20], evidence::CHAINED);
+        let (rolled, ..) = split_birth(&rolled).unwrap();
         assert_eq!(rolled.epoch_predecessor, Some((5, [3; 32])));
         assert_eq!((rolled.birth, rolled.restores), (birth.birth, birth.restores));
         let wrong_epoch = encode_with_birth(8, RecordedCut::default(), b"head", birth, HeadVersion(8)).unwrap();

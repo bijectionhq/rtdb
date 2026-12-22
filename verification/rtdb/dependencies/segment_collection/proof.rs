@@ -44,6 +44,9 @@ mod cut;
 #[path = "../../../../rust/crates/log/src/scoped_head/revision.rs"]
 mod revision;
 
+#[path = "../../../../rust/crates/log/src/scoped_head/evidence.rs"]
+mod evidence;
+
 #[path = "../../../../rust/crates/log/src/scoped_head/restore.rs"]
 mod restore;
 
@@ -180,6 +183,74 @@ fn prepared_cut(
     Some((held, suffix))
 }
 
+proof fn evidence_after_stamp(before: Seq<u8>, after: Seq<u8>)
+    requires
+        evidence::fits(before), before.len() == after.len(),
+        before.take(21) == after.take(21), before.skip(37) == after.skip(37),
+    ensures
+        evidence::fits(after),
+        before[20] == after[20],
+        before.skip(45) == after.skip(45),
+        evidence::encoded_epoch(before) == evidence::encoded_epoch(after),
+{
+    reveal(evidence::encoded_epoch);
+    assert(before.take(20) =~= after.take(20));
+    assert(before.take(21)[20] == before[20] && after.take(21)[20] == after[20]);
+    assert(before.skip(45) =~= before.skip(37).skip(8));
+    assert(after.skip(45) =~= after.skip(37).skip(8));
+}
+
+/// The stamp is written after all evidence and the opaque cut and head
+/// suffix. Reading the stamped image must return the issuing writer,
+/// both evidence bodies, exactly its own predecessor and the whole suffix.
+fn evidence_readback(
+    prior: Option<&[u8]>, epoch: u64, source: evidence::BirthEvidence<'_>, suffix: &[u8],
+) -> (out: Option<(Vec<u8>, u64, Option<(u64, [u8; 32])>)>)
+    ensures
+        out is Some <==> evidence::representable(epoch, source)
+            && revision::readable(prior) && revision::start(prior) < u128::MAX,
+        out matches Some((bytes, read, predecessor)) ==> {
+            &&& revision::number(bytes@) == revision::start(prior) + 1
+            &&& bytes@.len() == 53 + source.birth@.len() + source.restores@.len()
+                + (if predecessor is Some { 32int } else { 0int }) + suffix@.len()
+            &&& read == epoch && evidence::encoded_epoch(bytes@) == epoch
+            &&& predecessor == match source.epoch_predecessor {
+                Some((bound, digest)) if bound == epoch => Some((epoch, digest)),
+                _ => None,
+            }
+            &&& evidence::content(bytes@.skip(45)) == source.birth@
+            &&& evidence::content(evidence::remaining(bytes@.skip(45))) == source.restores@
+            &&& bytes@.skip(evidence::size(epoch, source)) == suffix@
+        },
+{
+    let write = [0u8; 16];
+    let mut bytes = evidence::header(write, epoch, source)?;
+    bytes.extend_from_slice(suffix);
+    let ghost draft = bytes@;
+    assert(draft =~= evidence::packed(write@, epoch, source) + suffix@);
+    if revision::stamp(prior, &mut bytes).is_err() { return None; }
+    proof {
+        evidence::recover(write@, epoch, source, suffix@);
+        evidence_after_stamp(draft, bytes@);
+        assert(draft.skip(evidence::size(epoch, source)) =~= suffix@);
+        let offset = evidence::size(epoch, source);
+        assert(draft.skip(offset) =~= draft.skip(45).skip(offset - 45));
+        assert(bytes@.skip(offset) =~= bytes@.skip(45).skip(offset - 45));
+    }
+    let (birth, read, tail) = evidence::split_birth(&bytes)?;
+    assert(tail@ == suffix@);
+    assert(birth.birth@ == source.birth@ && birth.restores@ == source.restores@);
+    let predecessor = birth.epoch_predecessor;
+    proof {
+        if let Some((_, digest)) = predecessor {
+            if let Some((_, expected)) = evidence::matching(epoch, source) {
+                assert(digest =~= expected);
+            }
+        }
+    }
+    Some((bytes, read, predecessor))
+}
+
 /// Both views retain the base revision. A working edit changes the
 /// outer stamp, leaving exactly the original reservation in force.
 fn restore_readback(
@@ -236,8 +307,8 @@ fn partial_restore(
         if end >= 81 {
             assert(raw@[20] == bytes@[20]);
             assert(raw@.skip(77).take(4) =~= bytes@.skip(77).take(4));
-            assert(restore::length(raw@.skip(77)) == restore::length(bytes@.skip(77)));
-            assert(restore::original(bytes@).len() == restore::length(bytes@.skip(77)));
+            assert(evidence::length(raw@.skip(77)) == evidence::length(bytes@.skip(77)));
+            assert(restore::original(bytes@).len() == evidence::length(bytes@.skip(77)));
         }
         if end == bytes.len() { assert(raw@ =~= bytes@); }
     }
@@ -278,8 +349,8 @@ proof fn claim_boundary(
     assert(short.skip(21) =~= claim.skip(21));
     assert(short[20] != claim[20]);
     assert(short.skip(77).take(4) =~= edit.skip(77).take(4));
-    assert(restore::length(short.skip(77)) == restore::length(edit.skip(77)));
-    assert(restore::original(edit).len() == restore::length(edit.skip(77)));
+    assert(evidence::length(short.skip(77)) == evidence::length(edit.skip(77)));
+    assert(restore::original(edit).len() == evidence::length(edit.skip(77)));
 }
 
 /// The private frame and a checked empty fence must name one turn and

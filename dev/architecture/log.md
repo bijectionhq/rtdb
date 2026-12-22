@@ -219,7 +219,11 @@ Each reads its own evidence.
 Both retain the private wrapper as the object matched by the tag, so neither view can authorize a public edit.
 The [revision](../../rust/crates/log/src/scoped_head/revision.rs) counts successful conditional writes to one database head, starting at zero.
 It follows a 21-byte discriminator in the current, chained and pending envelopes.
-The chained form stores the predecessor epoch and digest immediately after the birth and restore evidence.
+The [scope header](../../rust/crates/log/src/scoped_head/evidence.rs) uses `rtdb/head-current/v2` and a single kind byte.
+The writer epoch follows the revision, before the two length-prefixed bodies for birth and restore evidence.
+Kind zero has no predecessor. Kind one adds the 32-byte digest after both bodies.
+A digest is carried only for its own writer. This rule makes the second copy of the eight-byte epoch redundant.
+Before the last seal, cut and head, the header costs 53 bytes plus the two evidence bodies and the optional digest.
 Each write advances the big-endian 128-bit revision from the complete object under the provider tag.
 A short header or exhausted revision refuses the write before submission.
 The logical head version can repeat after cancellation.

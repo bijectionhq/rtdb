@@ -4,7 +4,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use super::revision;
+use super::{evidence::{append_field, split_length}, revision};
+#[cfg(verus_keep_ghost)]
+use super::evidence::{length, length_width, width};
 use crate::head_word as big_endian;
 use logkeeper_contract::BatchSeal;
 #[cfg(verus_keep_ghost)]
@@ -27,43 +29,6 @@ pub(super) struct PendingRestore<'a> {
 
 #[cfg(verus_keep_ghost)]
 verus! {
-pub(super) open spec fn width(n: u32) -> Seq<u8> {
-    seq![(n >> 24u32) as u8, (n >> 16u32) as u8, (n >> 8u32) as u8, n as u8]
-}
-
-pub(super) open spec fn length(raw: Seq<u8>) -> u32
-    recommends raw.len() >= 4,
-{
-    ((raw[0] as u32) << 24u32) | ((raw[1] as u32) << 16u32)
-        | ((raw[2] as u32) << 8u32) | (raw[3] as u32)
-}
-
-proof fn length_width(n: u32)
-    ensures length(width(n)) == n,
-{
-    assert(((((n >> 24u32) as u8 as u32) << 24u32)
-        | (((n >> 16u32) as u8 as u32) << 16u32)
-        | (((n >> 8u32) as u8 as u32) << 8u32)
-        | (n as u8 as u32)) == n) by (bit_vector);
-}
-
-proof fn width_length(raw: Seq<u8>)
-    requires raw.len() >= 4,
-    ensures width(length(raw)) == raw.take(4),
-{
-    let n = length(raw);
-    let a = raw[0];
-    let b = raw[1];
-    let c = raw[2];
-    let d = raw[3];
-    assert((n >> 24u32) as u8 == a
-        && (n >> 16u32) as u8 == b
-        && (n >> 8u32) as u8 == c
-        && n as u8 == d) by (bit_vector)
-        requires n == (((a as u32) << 24u32) | ((b as u32) << 16u32) | ((c as u32) << 8u32) | d as u32);
-    assert(width(n) =~= raw.take(4));
-}
-
 pub(super) open spec fn size(base: Seq<u8>, working: Seq<u8>) -> int {
     81 + base.len() + (if working == base { 0int } else { working.len() as int })
 }
@@ -159,32 +124,7 @@ pub(super) proof fn recover(
     ensures out == wrapped(bytes@),
 ))]
 pub(super) fn marked(bytes: &[u8]) -> bool {
-    let yes = bytes.starts_with(RESTORE_TAG);
-    #[cfg(verus_keep_ghost)]
-    proof! {
-        if yes { assert(bytes@.take(20) =~= RESTORE_TAG@); }
-        if wrapped(bytes@) {
-            assert forall|i: int| 0 <= i < RESTORE_TAG@.len() implies bytes@[i] == RESTORE_TAG@[i] by {
-                assert(bytes@.take(20)[i] == bytes@[i]);
-            };
-        }
-    }
-    yes
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out is Some <==> bytes@.len() >= 4,
-        out matches Some((n, rest)) ==> n == length(bytes@) && rest@ == bytes@.skip(4)
-            && bytes@ == width(n) + rest@,
-))]
-fn split_length(bytes: &[u8]) -> Option<(u32, &[u8])> {
-    if bytes.len() < 4 { return None; }
-    let n = (bytes[0] as u32) << 24 | (bytes[1] as u32) << 16
-        | (bytes[2] as u32) << 8 | bytes[3] as u32;
-    #[cfg(verus_keep_ghost)]
-    proof! { width_length(bytes@); };
-    Some((n, &bytes[4..]))
+    super::evidence::starts(bytes, RESTORE_TAG)
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -202,18 +142,15 @@ pub(super) fn encode(write: [u8; HEADER_SIZE], pending: &PendingRestore<'_>) -> 
     let extra = if claim { 0 } else { pending.working.len() };
     let size = FIXED.checked_add(pending.base.len())?.checked_add(extra)?;
     if size > isize::MAX as usize { return None; }
-    let n = pending.base.len() as u32;
-    let length = [(n >> 24) as u8, (n >> 16) as u8, (n >> 8) as u8, n as u8];
     #[cfg(verus_keep_ghost)]
-    proof! { reveal(frame); assert(length@ =~= width(n)); };
+    proof! { reveal(frame); };
     let mut bytes = Vec::with_capacity(size);
     bytes.extend_from_slice(RESTORE_TAG);
     bytes.push(if claim { CLAIM } else { EDIT });
     bytes.extend_from_slice(&write);
     bytes.extend_from_slice(&pending.retry);
     bytes.extend_from_slice(&big_endian::encode(pending.predecessor_epoch));
-    bytes.extend_from_slice(&length);
-    bytes.extend_from_slice(pending.base);
+    append_field(&mut bytes, pending.base);
     if !claim { bytes.extend_from_slice(pending.working); }
     Some(bytes)
 }

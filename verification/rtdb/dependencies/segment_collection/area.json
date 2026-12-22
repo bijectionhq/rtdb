@@ -125,9 +125,22 @@
     "proof::deliveries::initial": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
     "proof::deliveries::replacement": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
     "proof::restore::marked": "rust/crates/log/src/scoped_head/restore.rs",
-    "proof::restore::length_width": "rust/crates/log/src/scoped_head/restore.rs",
-    "proof::restore::width_length": "rust/crates/log/src/scoped_head/restore.rs",
-    "proof::restore::split_length": "rust/crates/log/src/scoped_head/restore.rs",
+    "proof::evidence::fixed_inverse": "rust/crates/log/src/scoped_head/evidence.rs",
+    "proof::evidence::field_as_read": "rust/crates/log/src/scoped_head/evidence.rs",
+    "proof::evidence::canonical": "rust/crates/log/src/scoped_head/evidence.rs",
+    "proof::evidence_after_stamp": "verification/rtdb/dependencies/segment_collection/proof.rs",
+    "proof::evidence::field_inverse": "rust/crates/log/src/scoped_head/evidence.rs",
+    "proof::evidence::append_field": "rust/crates/log/src/scoped_head/evidence.rs",
+    "proof::evidence::take_evidence": "rust/crates/log/src/scoped_head/evidence.rs",
+    "proof::evidence::split_epoch": "rust/crates/log/src/scoped_head/evidence.rs",
+    "proof::evidence::header": "rust/crates/log/src/scoped_head/evidence.rs",
+    "proof::evidence::starts": "rust/crates/log/src/scoped_head/evidence.rs",
+    "proof::evidence::split_birth": "rust/crates/log/src/scoped_head/evidence.rs",
+    "proof::evidence::recover": "rust/crates/log/src/scoped_head/evidence.rs",
+    "proof::evidence_readback": "verification/rtdb/dependencies/segment_collection/proof.rs",
+    "proof::evidence::length_width": "rust/crates/log/src/scoped_head/evidence.rs",
+    "proof::evidence::width_length": "rust/crates/log/src/scoped_head/evidence.rs",
+    "proof::evidence::split_length": "rust/crates/log/src/scoped_head/evidence.rs",
     "proof::restore::encode": "rust/crates/log/src/scoped_head/restore.rs",
     "proof::restore::decode": "rust/crates/log/src/scoped_head/restore.rs",
     "proof::restore::recover": "rust/crates/log/src/scoped_head/restore.rs",
@@ -1373,18 +1386,125 @@
         }
       ]
     },
+    "header_epoch": {
+      "defect": "Stamp a fixed writer into every scope, losing its original serving epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/evidence.rs",
+          "find": "bytes.extend_from_slice(&big_endian::encode(epoch));",
+          "replace": "bytes.extend_from_slice(&big_endian::encode(1));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/evidence.rs",
+          "function": "header",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "header_cross_tenure": {
+      "defect": "Carry a predecessor from another writer into the new header.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/evidence.rs",
+          "find": "Some((bound, digest)) if bound == epoch => Some(digest),",
+          "replace": "Some((_, digest)) => Some(digest),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/evidence.rs",
+          "function": "header",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/log/src/scoped_head/evidence.rs",
+          "function": "header",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "header_invert": {
+      "defect": "Swap the birth and restore slots on readback.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/evidence.rs",
+          "find": "    Some((held, epoch, tail))",
+          "replace": "    Some((BirthEvidence { birth: restores, restores: birth, epoch_predecessor }, epoch, tail))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/evidence.rs",
+          "function": "split_birth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "header_suffix": {
+      "defect": "Consume the suffix as part of the predecessor digest.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/evidence.rs",
+          "find": "    Some((held, epoch, tail))",
+          "replace": "    Some((held, epoch, &tail[tail.len()..]))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/evidence.rs",
+          "function": "split_birth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "header_no_digest": {
+      "defect": "Discard the recovered predecessor after an actual physical stamp.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "find": "    Some((bytes, read, predecessor))",
+          "replace": "    Some((bytes, read, None))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "function": "evidence_readback",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "header_low_length": {
+      "defect": "Drop the low length octet when writing either piece of evidence or a pending base.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/evidence.rs",
+          "find": "(n >> 8) as u8, n as u8];",
+          "replace": "(n >> 8) as u8, 0u8];"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/evidence.rs",
+          "function": "append_field",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "restore_width": {
       "defect": "Lose the low byte of a base length.",
       "mutate": [
         {
-          "file": "rust/crates/log/src/scoped_head/restore.rs",
+          "file": "rust/crates/log/src/scoped_head/evidence.rs",
           "find": "<< 8 | bytes[3] as u32;",
           "replace": "<< 8;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/log/src/scoped_head/restore.rs",
+          "file": "rust/crates/log/src/scoped_head/evidence.rs",
           "function": "split_length",
           "category": "postcondition not satisfied"
         }
@@ -1425,12 +1545,12 @@
       ]
     },
     "restore_bytes": {
-      "defect": "Reverse the stored base and private working head.",
+      "defect": "Replace the private working head with its base after the length prefix.",
       "mutate": [
         {
           "file": "rust/crates/log/src/scoped_head/restore.rs",
-          "find": "bytes.extend_from_slice(pending.base);\n    if !claim { bytes.extend_from_slice(pending.working); }",
-          "replace": "bytes.extend_from_slice(pending.working);\n    if !claim { bytes.extend_from_slice(pending.base); }"
+          "find": "append_field(&mut bytes, pending.base);\n    if !claim { bytes.extend_from_slice(pending.working); }",
+          "replace": "append_field(&mut bytes, pending.base);\n    if !claim { bytes.extend_from_slice(pending.base); }"
         }
       ],
       "expect": [
