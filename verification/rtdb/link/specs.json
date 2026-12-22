@@ -479,6 +479,13 @@
       ]
     }
   },
+  "lineage_chain": {
+    "rust/crates/lineage/src/lineage/chain.rs": {
+      "missing": "RTDB.System.Compose.LineageChain.isMissing",
+      "joins": "RTDB.System.Compose.LineageChain.joinsBy",
+      "broken": "RTDB.System.Compose.LineageChain.isBroken"
+    }
+  },
   "lineage_membership": {
     "rust/crates/lineage/src/lineage/membership.rs": {
       "ended": "RTDB.System.Compose.Lifecycle.ended",

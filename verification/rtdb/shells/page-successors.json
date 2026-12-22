@@ -178,10 +178,18 @@
     },
     {
       "paths": [
+        "rust/crates/lineage/src/lineage.rs"
+      ],
+      "require": {
+        "a chain walks from the database and every ancestor, refuses a lost register, and is the closure of the links": "(?s)pub async fn chain_of\\(.*?once\\(\\(database, !ancestors\\.is_empty\\(\\)\\)\\)\\.chain\\(ancestors\\.iter\\(\\)\\.map\\(\\|&ancestor\\| \\(ancestor, true\\)\\)\\).*?walk_losses\\(store, seeds\\)\\.await\\?;\\s*Ok\\(std::iter::once\\(database\\)\\.chain\\(through_losses\\(database, ancestors, &lost\\)\\)\\.collect\\(\\)\\).*?async fn walk_losses\\(.*?if chain::is_missing\\(needed, present\\) \\{ return Err\\(unrecorded\\(\\)\\); \\}\\s*continue;.*?if chain::is_missing\\(needed, present\\) \\{ return Err\\(unrecorded\\(\\)\\); \\}\\s*seen\\.insert\\(from, present\\);.*?chain::loss\\(false, own\\.unlinked, lost\\.is_some\\(\\)\\).*?pending\\.push\\(\\(lost, true\\)\\);.*?chain::loss\\(true, successor\\.unlinked, recorded\\).*?pending\\.push\\(\\(child, true\\)\\);.*?Loss::Broken => return Err\\(unrecorded\\(\\)\\),.*?pub fn through_losses\\(.*?chain::closure\\(database\\.as_u128\\(\\), &ancestors, &mut links\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/maintenance/src/jobs/domain.rs"
       ],
       "require": {
-        "a lineage chain follows every declared loss link": "let\\s+lost\\s+=\\s+rtdb_lineage::lineage::loss_links\\(store,\\s+std::iter::once\\(db_id\\)\\.chain\\(ancestors\\.iter\\(\\)\\.copied\\(\\)\\)\\)\\.await\\?;\\s+Ok\\(std::iter::once\\(db_id\\)\\.chain\\(rtdb_lineage::lineage::through_losses\\(db_id,\\s+ancestors,\\s+&lost\\)\\)\\.collect\\(\\)\\)"
+        "a lineage chain follows every declared loss link": "rtdb_lineage::lineage::chain_of\\(store,\\s+db_id,\\s+ancestors\\)\\.await\\s*\\}"
       }
     },
     {

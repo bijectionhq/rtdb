@@ -1,0 +1,23 @@
+[
+  {
+    "name": "missing_when_nothing_needs_it",
+    "file": "rust/crates/lineage/src/lineage/chain.rs",
+    "find": "-> bool { needed && !present }\n\n/// The successor's",
+    "replace": "-> bool { !present }\n\n/// The successor's",
+    "theorem": "link_missing"
+  },
+  {
+    "name": "joins_a_spent_successor",
+    "file": "rust/crates/lineage/src/lineage/chain.rs",
+    "find": "-> bool { recorded && !spent }",
+    "replace": "-> bool { recorded }",
+    "theorem": "link_joins"
+  },
+  {
+    "name": "broken_when_spent",
+    "file": "rust/crates/lineage/src/lineage/chain.rs",
+    "find": "{ listed && !spent && !recorded }",
+    "replace": "{ listed && !recorded }",
+    "theorem": "link_broken"
+  }
+]

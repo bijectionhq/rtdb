@@ -21,12 +21,14 @@ use rtdb_value::timestamp::Timestamp;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+mod chain;
 mod custody;
 pub mod hold_fence;
 mod membership;
 pub mod owed_erase;
 pub mod unread;
 
+use chain::Loss;
 use membership::{Bearing, Ending, Joining, Membership};
 
 /// Each declared loss as `(lost, successor)`. A database may have several: a declaration Logkeeper refused leaves a
@@ -1209,24 +1211,51 @@ pub async fn birth_path(store: &UnitStore, successor: Uuid, source: Uuid, throug
 /// no other object can place a database in a lineage through a loss, and both stay for as long as the successor does.
 /// The predecessor is read from the manifest because a root need not name it: a successor of a fork that never flushed
 /// is born on the fork parent's root, and one of an empty database on a root with no ancestors.
+/// Refuses a listed successor whose manifest does not record the loss, and a lost database without a manifest.
 pub async fn loss_links(store: &UnitStore, seeds: impl IntoIterator<Item = Uuid>) -> Result<LossLinks> {
+    walk_losses(store, seeds.into_iter().map(|seed| (seed, false)).collect()).await
+}
+
+/// `database` and every database whose erases reach it: `ancestors`, which its fold records nearest first, and what
+/// declared losses join to any of them. An ancestor has a linked child and so a manifest, and so has a database with
+/// ancestors: one that is not there refuses the chain. A successor whose own manifest is lost and whose fold records no
+/// ancestor cannot be told from a founder here.
+pub async fn chain_of(store: &UnitStore, database: Uuid, ancestors: Vec<Uuid>) -> Result<Vec<Uuid>> {
+    let seeds = std::iter::once((database, !ancestors.is_empty())).chain(ancestors.iter().map(|&ancestor| (ancestor, true))).collect();
+    let lost = walk_losses(store, seeds).await?;
+    Ok(std::iter::once(database).chain(through_losses(database, ancestors, &lost)).collect())
+}
+
+/// Each pending database comes with whether something proves that its manifest was written.
+async fn walk_losses(store: &UnitStore, mut pending: Vec<(Uuid, bool)>) -> Result<LossLinks> {
+    let unrecorded = || Anomaly::from_code(crate::errors::LINEAGE_MANIFEST, "A database of the lineage has no manifest, or one that does not record its loss");
     let mut links = LossLinks::new();
-    let mut seen = std::collections::BTreeSet::new();
-    let mut pending: Vec<Uuid> = seeds.into_iter().collect();
-    while let Some(from) = pending.pop() {
-        if !seen.insert(from) { continue; }
-        if let Some(Parent { database: lost, birth: Birth::DeclaredLoss, .. }) = lineage(store, from).await?.born_of
-            && has_child(store, lost, from).await?
-        {
+    let mut seen = BTreeMap::new();
+    while let Some((from, needed)) = pending.pop() {
+        if let Some(&present) = seen.get(&from) {
+            if chain::is_missing(needed, present) { return Err(unrecorded()); }
+            continue;
+        }
+        let observed = manifest(from).read(store).await?;
+        let present = observed.bytes.is_some();
+        if chain::is_missing(needed, present) { return Err(unrecorded()); }
+        seen.insert(from, present);
+        let own = decode(observed.bytes.as_ref())?;
+        let lost = own.born_of.filter(|born| born.birth == Birth::DeclaredLoss).map(|born| born.database);
+        if let (Loss::Joins, Some(lost)) = (chain::loss(false, own.unlinked, lost.is_some()), lost) {
             links.insert((lost, from));
-            pending.push(lost);
+            pending.push((lost, true));
         }
         for child in indexed(store, from, LOSSES).await? {
-            if has_child(store, from, child).await?
-                && matches!(lineage(store, child).await?.born_of, Some(Parent { database, birth: Birth::DeclaredLoss, .. }) if database == from)
-            {
-                links.insert((from, child));
-                pending.push(child);
+            let successor = lineage(store, child).await?;
+            let recorded = successor.born_of.is_some_and(|born| born.database == from && born.birth == Birth::DeclaredLoss);
+            match chain::loss(true, successor.unlinked, recorded) {
+                Loss::Joins => {
+                    links.insert((from, child));
+                    pending.push((child, true));
+                }
+                Loss::None => {}
+                Loss::Broken => return Err(unrecorded()),
             }
         }
     }
@@ -1280,21 +1309,9 @@ pub async fn remove(store: &UnitStore, database: Uuid) -> Result<()> {
 /// lost database ids whose declared successor it is and by the successors of any it lost, transitively, so that a
 /// declared loss's successor and the forks taken of the lost database before the loss read each other's erases.
 pub fn through_losses(database: Uuid, ancestors: Vec<Uuid>, lost: &LossLinks) -> Vec<Uuid> {
-    let mut chain: Vec<Uuid> = Vec::new();
-    let mut pending: Vec<Uuid> = std::iter::once(database).chain(ancestors).collect();
-    pending.reverse();
-    while let Some(db) = pending.pop() {
-        if db != database {
-            if chain.contains(&db) { continue; }
-            chain.push(db);
-        }
-        let linked = lost.iter().filter(|(_, successor)| *successor == db).map(|(predecessor, _)| *predecessor)
-            .chain(lost.iter().filter(|(predecessor, _)| *predecessor == db).map(|(_, successor)| *successor));
-        for next in linked.collect::<Vec<_>>().into_iter().rev() {
-            if next != database && !chain.contains(&next) { pending.push(next); }
-        }
-    }
-    chain
+    let ancestors: Vec<u128> = ancestors.iter().map(Uuid::as_u128).collect();
+    let mut links: Vec<(u128, u128)> = lost.iter().map(|(lost, successor)| (lost.as_u128(), successor.as_u128())).collect();
+    chain::closure(database.as_u128(), &ancestors, &mut links).into_iter().map(Uuid::from_u128).collect()
 }
 
 #[cfg(test)]
@@ -1974,6 +1991,37 @@ mod tests {
         let mut ancestry = Ancestry::of(&store, first);
         assert_eq!(ancestry.parent().await.unwrap().unwrap().birth.database, second);
         assert_eq!(ancestry.parent().await.unwrap_err().code, crate::errors::LINEAGE_CYCLE);
+    }
+
+    /// A chain cut short would serve the rows that a database beyond the cut erased.
+    #[tokio::test]
+    async fn a_chain_with_a_lost_register_is_refused_and_one_with_a_lost_listing_is_whole() {
+        let [parent, lost, successor, fork] = [1, 2, 3, 4].map(Uuid::from_u128);
+        let born = || async {
+            let store = rtdb_unit_store::memory::units();
+            record_child(&store, parent, lost, FORK, None).await.unwrap();
+            record_child(&store, lost, fork, FORK, None).await.unwrap();
+            record_loss(&store, lost, successor, 7, None).await.unwrap();
+            store
+        };
+        let forget = async |store: &UnitStore, key: ObjectKey| rtdb_unit_store::passthrough::delete_missing_ok(store, &key).await.unwrap();
+        let store = born().await;
+        assert_eq!(chain_of(&store, fork, vec![lost, parent]).await.unwrap(), [fork, lost, successor, parent]);
+        assert_eq!(chain_of(&store, parent, Vec::new()).await.unwrap(), [parent]);
+        assert_eq!(chain_of(&store, Uuid::from_u128(9), Vec::new()).await.unwrap(), [Uuid::from_u128(9)], "a founder has no register");
+
+        for (register, database, ancestors) in [
+            (lost, fork, vec![lost, parent]), (fork, fork, vec![lost, parent]), (successor, fork, vec![lost, parent]),
+            (lost, successor, Vec::new()),
+        ] {
+            let store = born().await;
+            forget(&store, manifest(register).key().unwrap()).await;
+            assert_eq!(chain_of(&store, database, ancestors).await.unwrap_err().code, crate::errors::LINEAGE_MANIFEST, "{register}");
+        }
+
+        let store = born().await;
+        for index in [LOSSES, CHILDREN] { forget(&store, child_entry(lost, index, successor).unwrap().key().clone()).await; }
+        assert_eq!(chain_of(&store, successor, vec![parent]).await.unwrap(), [successor, lost, parent]);
     }
 
     #[tokio::test]

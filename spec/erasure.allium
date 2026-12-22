@@ -358,6 +358,10 @@ rule LedgerEntryCreateOnly {
 -- Without masking marks a descendant takes every entry it lists, so the status waits for the entry instead.
 -- The mark moves to an erase only once it reached the erase before it in the log, so every erase through the mark has its entry.
 -- A reader takes the entries through the mark and no other, and refuses a ledger that does not list the entry at the mark.
+-- A database reads the ledgers of itself, of its ancestors and of every database that a declared loss joins to one of these, in either direction and over any number of losses.
+-- The register of a successor joins it to the lost database, also where the listing does not show it. The register is written first.
+-- A register that must be there and is not, or a listed successor whose register does not record the loss, refuses the read. A shorter chain would serve erased rows.
+-- A successor whose own register is lost and whose fold records no ancestor cannot be told from a founder, and is not refused.
 -- The mark is opened at no position before the ledger's first entry. A ledger with entries and no mark is refused, never read as having erased nothing.
 -- The closure reaches every current and future fork and restored incarnation, including a rewind past the marker.
 -- The family follows lineage across pools within the storage domain.

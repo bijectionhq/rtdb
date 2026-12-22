@@ -110,10 +110,9 @@ impl SectionPlan {
 
 
 /// `db_id` followed by its lineage chain through `ancestors`, nearest first, declared losses included, from the birth
-/// records `store` holds.
+/// records `store` holds. Refused where a record that must be there is not: a shorter chain would serve erased rows.
 pub async fn lineage_chain(store: &UnitStore, db_id: Uuid, ancestors: Vec<Uuid>) -> Result<Vec<Uuid>> {
-    let lost = rtdb_lineage::lineage::loss_links(store, std::iter::once(db_id).chain(ancestors.iter().copied())).await?;
-    Ok(std::iter::once(db_id).chain(rtdb_lineage::lineage::through_losses(db_id, ancestors, &lost)).collect())
+    rtdb_lineage::lineage::chain_of(store, db_id, ancestors).await
 }
 
 /// Passive: one storage domain's job planning and building, over the domain's units read as stored.

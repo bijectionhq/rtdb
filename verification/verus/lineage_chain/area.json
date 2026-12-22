@@ -1,0 +1,113 @@
+{
+  "summary": "Which databases' erase ledgers a database reads. The chain has every ancestor, and both ends of each declared loss or neither, and a register that is absent where something proves it was written, or that contradicts the listing that led to it, refuses the chain. RTDB.System.Compose.LineageChain: an erase that any database of the family reported is read by the descendant.",
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "chain"
+  ],
+  "caller_sources": [
+    "rust/crates/lineage/src/lineage.rs",
+    "rust/crates/maintenance/src/jobs/domain.rs"
+  ],
+  "required_functions": {
+    "proof::chain::pushed": "rust/crates/lineage/src/lineage/chain.rs",
+    "proof::chain::removed": "rust/crates/lineage/src/lineage/chain.rs",
+    "proof::chain::is_missing": "rust/crates/lineage/src/lineage/chain.rs",
+    "proof::chain::loss": "rust/crates/lineage/src/lineage/chain.rs",
+    "proof::chain::known": "rust/crates/lineage/src/lineage/chain.rs",
+    "proof::chain::add": "rust/crates/lineage/src/lineage/chain.rs",
+    "proof::chain::touching": "rust/crates/lineage/src/lineage/chain.rs",
+    "proof::chain::take": "rust/crates/lineage/src/lineage/chain.rs",
+    "proof::chain::grow": "rust/crates/lineage/src/lineage/chain.rs",
+    "proof::chain::closure": "rust/crates/lineage/src/lineage/chain.rs"
+  },
+  "controls": {
+    "a_link_is_passed_over": {
+      "defect": "A link that the chain touches is left out.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/chain.rs",
+          "find": "        if known(database, chain, lost) || known(database, chain, successor) { return Some(i); }\n",
+          "replace": "        let _ = (lost, successor);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/chain.rs",
+          "function": "touching",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "one_end_of_a_link_is_added": {
+      "defect": "The chain takes the lost database of a link and not its successor.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/chain.rs",
+          "find": "                add(database, chain, successor);\n",
+          "replace": "                let _ = successor;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/chain.rs",
+          "function": "grow",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "an_ancestor_is_dropped": {
+      "defect": "The chain has the losses and not the ancestors.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/chain.rs",
+          "find": "        add(database, &mut chain, ancestors[i]);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/chain.rs",
+          "function": "closure",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "an_absent_register_is_no_loss": {
+      "defect": "A register that must be there and is not reads as a database without a loss.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/chain.rs",
+          "find": "pub fn is_missing(needed: bool, present: bool) -> bool { needed && !present }",
+          "replace": "pub fn is_missing(needed: bool, present: bool) -> bool { needed && present }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/chain.rs",
+          "function": "is_missing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_contradicting_register_is_no_loss": {
+      "defect": "A listed successor whose register records no birth is skipped.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/chain.rs",
+          "find": "        Loss::Broken\n    } else {",
+          "replace": "        Loss::None\n    } else {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/chain.rs",
+          "function": "loss",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
