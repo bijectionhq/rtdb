@@ -31,9 +31,6 @@ message ServingScopeReply {
   // The signed birth whose header binds that class. ServingScope sends it once the birth is published.
   // ConfirmScopes omits it: a caller verifies the immutable class when it opens the database.
   BirthEvidence birth = 5;
-  // Whom the database admits, with the explicit ceilings of its keys. The birth signs their digest.
-  // Absent with a scope means that it admits no tenant. ConfirmScopes omits it, as it omits the birth.
-  TenantDisposition audience = 6;
 }
 
 // Route: where a database lives (round 28 G3). Any node of any pool of the

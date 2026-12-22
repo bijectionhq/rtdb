@@ -649,7 +649,7 @@ fn an_opened_database_is_refused_under_another_class_cell_or_writer_authority() 
     }
     let birth = proto::BirthEvidence { birth: Some(proto::birth_evidence::Birth::Created(created_birth_evidence([6; 16], 2, "p", "c"))) };
     let reply = |class: proto::DatabaseClass, birth| proto::ServingScopeReply {
-        database_id: Bytes::from_static(&[6; 16]), recovery_coverage: None, class: Some(class.into()), birth, audience: None,
+        database_id: Bytes::from_static(&[6; 16]), recovery_coverage: None, class: Some(class.into()), birth,
         outcome: Some(proto::serving_scope_reply::Outcome::Scope(proto::ServingScope::placed(
             proto::ScopeRef { database_id: Bytes::from_static(&[6; 16]), writer_epoch: 2 }, "p", "c",
         ))),
@@ -659,13 +659,7 @@ fn an_opened_database_is_refused_under_another_class_cell_or_writer_authority() 
     let honest = reply(proto::DatabaseClass::Data, Some(birth.clone()));
     let opened = verifier.database_class(&honest, DatabaseClass::Data).unwrap();
     assert_eq!(opened.class(), DatabaseClass::Data);
-    assert_eq!(verifier.audience(&honest, &opened).unwrap(), rtdb_adapter_api::typed::audience::DatabaseAudience::Closed);
-    let widened = proto::ServingScopeReply { audience: Some(proto::TenantDisposition {
-        disposition: Some(proto::tenant_disposition::Disposition::Open(proto::tenant_disposition::Open {})),
-    }), ..honest.clone() };
-    assert!(verifier.audience(&widened, &opened).is_err(), "an audience the birth did not sign");
-    let elsewhere = proto::ServingScopeReply { database_id: Bytes::from_static(&[7; 16]), ..honest.clone() };
-    assert!(verifier.audience(&elsewhere, &opened).is_err());
+    assert_eq!(opened.audience(), rtdb_history::lineage::Audience::Closed.digest(), "the opener compares the audience it commissioned");
     assert!(verifier.database_class(&honest, DatabaseClass::Ledger).is_err());
     assert!(verifier.database_class(&reply(proto::DatabaseClass::Ledger, Some(birth)), DatabaseClass::Ledger).is_err(), "the stated class is not the signed one");
     assert!(verifier.database_class(&reply(proto::DatabaseClass::Data, None), DatabaseClass::Data).is_err(), "a class without its birth");

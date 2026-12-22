@@ -7,7 +7,7 @@ use prost::Message as _;
 use rtdb_cell::lifecycle::placement::PlacedCreate;
 use rtdb_cell_records::{name::DatabaseName, pool_class::PoolClass, records::{ForkRetryKey, HoldDecision}};
 use rtdb_history::lineage::{AudienceDigest, BirthStatement, DatabaseClass};
-use rtdb_adapter_api::{status::invalid_request_status, typed::audience};
+use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_cell_records::{
     records::{Cell, Db, MAX_CURSOR_FIELD_BYTES, Pool, RoutePosition, ScopeRef, TerminalSealEvidenceRecord},
     seal_history::HistoryStart,
@@ -511,7 +511,7 @@ fn tenant_disposition(
     use rtdb_value::{
         error::{Anomaly, Kind, UnsupportedKind},
     };
-    use rtdb_domain::tenant::INVALID_TENANT_SELECTOR;
+    use rtdb_domain::tenant::{INVALID_TENANT_SELECTOR, TenantSelectors};
 
     let Some(disposition) = disposition else { return Ok(None) };
     let restricted = match disposition.disposition {
@@ -521,7 +521,9 @@ fn tenant_disposition(
         ).with_context("feature", "tenant-open-publication".into())),
         None => return Err(Anomaly::from_code(INVALID_TENANT_SELECTOR, "A tenant grant requires an exact identity selector")),
     };
-    audience::identities(restricted.identities).map(Some)
+    let identities = restricted.identities.into_iter().map(identity_selector)
+        .collect::<rtdb_value::error::Result<BTreeSet<_>>>()?;
+    TenantSelectors::try_from(identities).map(Some)
 }
 
 /// The explicit Erase and Export extensions of a restricted disposition, structurally checked: each names a distinct
@@ -530,12 +532,45 @@ fn explicit_ceilings(
     disposition: Option<&proto::TenantDisposition>,
 ) -> rtdb_value::error::Result<rtdb_domain::tenant::ExplicitCeilings> {
     use proto::tenant_disposition::Disposition;
-    use rtdb_domain::tenant::ExplicitCeilings;
+    use rtdb_domain::tenant::{ExplicitCeiling, ExplicitCeilings, ExtendedRights};
 
     let Some(Disposition::Restricted(restricted)) = disposition.and_then(|disposition| disposition.disposition.as_ref()) else {
         return Ok(ExplicitCeilings::NONE);
     };
-    audience::ceilings(&restricted.explicit_ceilings)
+    let entries = restricted.explicit_ceilings.iter().map(|ceiling| Ok(ExplicitCeiling {
+        identity: identity_selector(ceiling.identity.clone().unwrap_or_default())?,
+        rights: ExtendedRights { erase: ceiling.erase, export: ceiling.export },
+    })).collect::<rtdb_value::error::Result<Vec<_>>>()?;
+    ExplicitCeilings::try_from(entries)
+}
+
+/// One exact identity selector, decoded as written. Whether it is a valid member of a realm is the caller's judgment.
+pub(crate) fn identity_selector(
+    selector: proto::IdentitySelector,
+) -> rtdb_value::error::Result<rtdb_domain::tenant::TenantSelector> {
+    use proto::identity_selector::Identity;
+    use rtdb_value::error::Anomaly;
+    use rtdb_domain::{
+        names::CellName,
+        tenant::{AccountIncarnation, INVALID_TENANT_SELECTOR, TenantSelector},
+    };
+
+    let invalid = || Anomaly::from_code(INVALID_TENANT_SELECTOR, "A tenant grant requires an exact identity selector");
+    Ok(match selector.identity.ok_or_else(invalid)? {
+        Identity::Local(local) => TenantSelector::Local {
+            realm: CellName::try_from(local.realm)?,
+            subject: local.subject,
+            incarnation: AccountIncarnation::from_bytes(local.incarnation[..].try_into().map_err(|_| invalid())?),
+        },
+        Identity::Oidc(oidc) => TenantSelector::Oidc { issuer: oidc.issuer, subject: oidc.subject },
+        Identity::CapabilityKey(key) => {
+            let key_digest: &[u8] = key.key_digest.as_ref();
+            TenantSelector::CapabilityKey {
+                cell: CellName::try_from(key.cell)?,
+                key_digest: key_digest.try_into().map_err(|_| invalid())?,
+            }
+        },
+    })
 }
 
 const STATEMENT_REQUIRED: &str = "a birth statement is exactly 32 bytes, not all zero";

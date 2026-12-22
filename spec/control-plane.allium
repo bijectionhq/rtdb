@@ -1590,15 +1590,13 @@ rule AttachBindsTheSignedAudience {
         child.ceilings = ceilings
 }
 
-rule OpeningShowsTheAudience {
-    -- ServingScope answers the stored audience and ceilings beside the signed birth, so every caller it answers sees every member.
-    -- The caller recomputes the digest and refuses an audience that the birth did not sign.
-    -- ConfirmScopes answers no audience.
+rule OpeningProvesTheAudience {
+    -- ServingScope answers the signed birth, which carries the digest of the audience, and never the audience itself.
+    -- An opener that knows whom the database should admit computes that digest and refuses a birth with another one.
     when: ServingScopeAnswered(db, reply)
 
     ensures:
-        reply.audience = db.audience
-        reply.ceilings = db.ceilings
+        reply.birth.audience_digest = digest(db.audience, db.ceilings)
 }
 
 rule AudienceIsFixedAtBirth {

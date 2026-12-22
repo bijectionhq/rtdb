@@ -26,7 +26,7 @@ Production correspondence:
   `receipt_namespace::of`.
 
 The registers' create-only writes, the durability of the disposal completion and the verification of the delegation
-chain are inputs. So is collision resistance, as the hypothesis `free` of `told_audience`. The statement is opaque:
+chain are inputs. So is collision resistance, as the hypothesis `free` of `expected_audience`. The statement is opaque:
 nothing here says that it determines the audience.
 -/
 
@@ -261,12 +261,12 @@ theorem signed_audience {digest : Access → Nat} {w : World} (steps : Steps dig
     (held : w.record db = some born) (published : born.access ≠ .hidden) : born.signed = digest born.access :=
   steps_sound steps db born held published
 
-/-- A reader who recomputes the signed digest over the audience a node told it knows the stored audience. The reader
-does not trust the node, only the signature on the birth and that the two audiences do not collide. -/
-theorem told_audience {digest : Access → Nat} {w : World} (steps : Steps digest .empty w) {db : Nat} {born : Born}
-    (held : w.record db = some born) (published : born.access ≠ .hidden) (told : Access)
-    (checked : digest told = born.signed) (free : digest told = digest born.access → told = born.access) :
-    told = born.access :=
+/-- An opener that finds the digest of the audience it expects in the birth knows the stored audience. It does not trust
+the node, only the signature on the birth and that the two audiences do not collide. -/
+theorem expected_audience {digest : Access → Nat} {w : World} (steps : Steps digest .empty w) {db : Nat} {born : Born}
+    (held : w.record db = some born) (published : born.access ≠ .hidden) (expected : Access)
+    (checked : digest expected = born.signed) (free : digest expected = digest born.access → expected = born.access) :
+    expected = born.access :=
   free (checked.trans (signed_audience steps held published))
 
 /-- A fork for its parent's audience is born with its parent's statement, and one for another audience with a statement
@@ -348,7 +348,7 @@ private def withoutCeilings : Access → Nat
   | .unrestricted => 1
   | .restricted audience _ => 2 + audience.length
 
-/-- Under it, a node could tell a reader other ceilings than the stored ones and pass the check. -/
+/-- Under it, an opener would accept a database whose stored ceilings are not those it expects. -/
 example : withoutCeilings (.restricted [alice] [(alice, 1)]) = withoutCeilings (.restricted [alice] [])
     ∧ Access.restricted [alice] [(alice, 1)] ≠ .restricted [alice] [] := by decide
 

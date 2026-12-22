@@ -1,7 +1,7 @@
 //! The digest of a database's audience that its birth signs.
 //!
-//! A reader of a verified birth is told the audience by the node it asks, and recomputes this digest over it. RTDB
-//! computes the digest from the access it stores. Only a fork states one, because its birth is signed before Attach
+//! No reply lists a database's members. Whoever opens one knows whom it should admit, computes this digest over that and
+//! compares it with the one the verified birth signed. RTDB computes the digest from the access it stores. Only a fork states one, because its birth is signed before Attach
 //! binds the audience, and Attach refuses an audience with another digest.
 //!
 //! The digest is SHA-256 over the domain [`DOMAIN`] and then:

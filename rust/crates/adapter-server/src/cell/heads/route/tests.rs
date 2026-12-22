@@ -1190,8 +1190,6 @@ async fn the_directory_answers_the_recorded_class_across_writer_and_pool_moves()
             let (scope, class) = bound.classed_scope(id).await.unwrap();
             let opened = bound.opened_scope(id).await.unwrap();
             assert_eq!((&opened.scope, opened.class, &opened.birth), (&scope, class, &None));
-            let stated = rtdb_adapter_api::typed::audience::DatabaseAudience::decode(opened.audience.as_ref()).unwrap();
-            assert_eq!(stated.audience().digest(), records.birth_terms(&cell, db).await.unwrap().audience);
             assert_eq!(class, expected, "{name}");
             scope
         };

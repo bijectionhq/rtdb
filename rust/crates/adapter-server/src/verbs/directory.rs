@@ -37,10 +37,10 @@ pub(super) async fn attach_recovery_coverage(coverage: Option<&dyn CellCoverageR
     }
 }
 
-/// A refused scope states no class, audience or birth.
+/// A refused scope states neither a class nor a birth.
 pub(super) fn refused_scope(database_id: bytes::Bytes, verb: Verb, reason: proto::refusal::Reason) -> proto::ServingScopeReply {
     proto::ServingScopeReply {
-        database_id, recovery_coverage: None, class: None, birth: None, audience: None,
+        database_id, recovery_coverage: None, class: None, birth: None,
         outcome: Some(proto::serving_scope_reply::Outcome::Refusal(proto::Refusal::for_verb(verb, reason, true))),
     }
 }

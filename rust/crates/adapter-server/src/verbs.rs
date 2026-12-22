@@ -1127,10 +1127,10 @@ pub async fn serving_scope(
     let DecodedDirectoryDatabase(database) = DecodedDirectoryDatabase::try_from(request)?;
     let database_id = Bytes::copy_from_slice(&database.0);
     let mut reply = match backend.opened_scope(database).await {
-        Ok(OpenedScope { scope, class, audience, birth }) => {
+        Ok(OpenedScope { scope, class, birth }) => {
             fields::serving_scope_reply(Some(&scope), &database_id)?;
             proto::ServingScopeReply {
-                database_id, outcome: Some(Outcome::Scope(scope)), recovery_coverage: None, class: Some(class.into()), birth, audience,
+                database_id, outcome: Some(Outcome::Scope(scope)), recovery_coverage: None, class: Some(class.into()), birth,
             }
         }
         Err(reason) => directory::refused_scope(database_id, Verb::ServingScope, reason),
@@ -1214,7 +1214,7 @@ pub async fn confirm_scopes(
                 Ok((scope, class)) => {
                     fields::serving_scope_reply(Some(&scope), &database_id)?;
                     proto::ServingScopeReply {
-                        database_id, outcome: Some(Outcome::Scope(scope)), recovery_coverage: None, class: Some(class.into()), birth: None, audience: None,
+                        database_id, outcome: Some(Outcome::Scope(scope)), recovery_coverage: None, class: Some(class.into()), birth: None,
                     }
                 }
                 Err(reason) => directory::refused_scope(database_id, Verb::ConfirmScopes, reason),
