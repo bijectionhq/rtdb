@@ -3015,7 +3015,7 @@ class HistoryShellTests(ShellCase):
              "let slotted: Vec<bool> = kinds.iter().map(Option::is_some).collect();",
              "let slotted: Vec<bool> = kinds.iter().map(|kind| *kind == Some(Slot::Erased)).collect();"),
             ("nonnull operation children receive only surviving offsets",
-             "rows.push(if slot.is_some() { 0 } else {", "rows.push(if slot == &Some(Slot::Erased) { 0 } else {"),
+             "kept[leg].1.push(if slot.is_some() { 0 } else {", "kept[leg].1.push(if slot == &Some(Slot::Erased) { 0 } else {"),
             ("redaction selects non erase versions by their full coordinates",
              "let kind = slot(header.iid, header.system_from, header.version().transaction_version().0, header.ordinal());",
              "let kind = slot(header.iid, header.system_from, 0);"),
