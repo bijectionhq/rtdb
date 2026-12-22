@@ -527,6 +527,33 @@ theorem journal_loss (inv : Inv a) {S : Nat} {loss}
       contradiction
   · exact (journal_head_iff inv _).mpr (.inl (Nat.le_of_eq cut.symm))
 
+/-- A database born `Cold{empty}` has an empty journal: nothing is installed through position
+zero and no segment is hot (Bijection `RTDBSubstrate.emptyAtStart`). -/
+theorem journal_init_empty (root : Nat → R) (log0 : Nat → Nat → R) :
+    (journal (Sys.init (K := Nat) (W := W) (X := X) root log0)).history = [] := by
+  have inv := inv_init (K := Nat) (W := W) (X := X) root log0
+  rcases (journal_head_iff inv _).mp (Nat.le_refl _) with below | ⟨_, hot, _⟩
+  · exact List.eq_nil_of_length_eq_zero (Nat.le_zero.mp below)
+  · simp [Sys.init] at hot
+
+/-- Slot `i` of the journal holds the installed history at position `i + 1`. -/
+theorem journal_getElem?_some {i : Nat} {r : R} (present : (journal a).history[i]? = some r) :
+    history a (i + 1) = r := by
+  simp only [journal, view, List.getElem?_ofFn] at present
+  split at present
+  · exact Option.some.inj present
+  · cases present
+
+/-- Every position from one through the journal head is a slot of the journal. -/
+theorem journal_slot {p : Nat} (pos : 0 < p) (within : p ≤ (journal a).head) :
+    (journal a).history[p - 1]? = some (history a p) := by
+  have inside : p - 1 < (journal a).history.length := by
+    simp only [View.head] at within
+    omega
+  obtain ⟨r, found⟩ : ∃ r, (journal a).history[p - 1]? = some r :=
+    ⟨_, List.getElem?_eq_getElem inside⟩
+  rw [found, ← journal_getElem?_some found, Nat.sub_add_cancel pos]
+
 theorem journal_committed (inj : ChainInjective H) (reach : Reachable H d0 a)
     {S p t : Nat} (installed : a.installed S = some t) (effective : Committed a S p) :
     p ≤ (journal a).head ∨

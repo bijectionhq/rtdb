@@ -1836,3 +1836,7 @@ Written, not run (no cargo, no terraform under the owner rule):
   the Verus area `segment_collection` with its controls (the codec's last field is now the pending list, so `take_fields` owns the trailing-byte refusal), and
   `python3.14 -B verification/rtdb/shell_gate.py lost-roots registered-retained-roots held-copy-subject-erase`.
   `verification/rtdb/census.tsv` still lists `maintenance/src/unit_backfill.rs` until the census is next generated.
+
+
+- verify(lean): a Logkeeper-backed deployment backend that proves Bijection's journal clauses.
+  Owes: Lean `RTDB.Log.Logkeeper` (`journal_init_empty`, `journal_getElem?_some`, `journal_slot`; `List.getElem?_ofFn` form unchecked) and `RTDB.System.Compose.LogkeeperJournal` (`reachable`, `emptyAtStart`, `frameAtPosition`, `readBackAtPosition`); RTDB default Lean target (new import in `RTDB.System.Compose`); `check_inventory.py`.
