@@ -212,6 +212,42 @@ impl std::fmt::Display for Refused {
     }
 }
 
+/// How far the physical removal of a database's closed units is behind its legal deadlines.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RemovalState {
+    /// At the configured rate every rewrite ends in time, and at the measured rate one does not.
+    Slow { measured: u64 },
+    /// At the configured rate a rewrite ends too late. The rewrites run before every other job.
+    Late,
+    /// They ran first and still end too late, so the database's writes are refused. Its erases pass.
+    WritesRefused,
+}
+
+/// A removal that is behind, as it is reported.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RemovalBehind {
+    pub database: uuid::Uuid,
+    pub state: RemovalState,
+    /// How many files still owe a rewrite, and their bytes.
+    pub files: usize,
+    pub bytes: u64,
+    /// The store keys of those that no build of this node could rewrite.
+    pub refused: Vec<String>,
+}
+
+impl std::fmt::Display for RemovalBehind {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "The removal of erased rows from {} files of {} bytes is projected past a legal deadline. ", self.files, self.bytes)?;
+        match self.state {
+            RemovalState::Slow { measured } => write!(formatter, "That is at the measured {measured} bytes a second. At the configured rate it would end in time")?,
+            RemovalState::Late => write!(formatter, "Its rewrites run before every other job now")?,
+            RemovalState::WritesRefused => write!(formatter, "Its rewrites ran first and that did not help, so the database refuses writes")?,
+        }
+        if self.refused.is_empty() { return Ok(()); }
+        write!(formatter, ". These files need a build that can rewrite them: {}", self.refused.join(", "))
+    }
+}
+
 pub trait CompactionObserver: Send + Sync {
     /// Called synchronously once for each non-cancellation worker failure, including workers joined during shutdown.
     /// Maintenance's closed code and the Interrupted category are excluded.
@@ -222,6 +258,9 @@ pub trait CompactionObserver: Send + Sync {
     /// table when its files are refused together, and again at an interval for as long as they are not merged for it. Called
     /// for any other job when no worker gave a usable reply, and again at an interval while a plan still wants the job.
     fn refused(&self, refused: &Refused);
+
+    /// Called when a removal falls behind or its state changes, and again at an interval for as long as it lasts.
+    fn removal_behind(&self, behind: &RemovalBehind);
 }
 
 /// Logs each failure as one ERROR event whose fields are the failure's own.
@@ -237,6 +276,11 @@ impl CompactionObserver for LoggingCompactionObserver {
             permission_denied = failure.permission_denied, message_sha256 = failure.message_sha256.as_deref(),
             "Compaction job failed"
         );
+    }
+
+    fn removal_behind(&self, behind: &RemovalBehind) {
+        tracing::error!(database = %behind.database, state = ?behind.state, files = behind.files, bytes = behind.bytes, refused = ?behind.refused,
+            code = rtdb_catalog::errors::ERASURE_BEHIND.name, "{behind}");
     }
 
     fn refused(&self, refused: &Refused) {

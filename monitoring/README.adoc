@@ -266,6 +266,14 @@ A sparse checkout can hide `monitoring/`, so a search of the working tree finds 
 |The ledger refused to publish a committed erase, because its stored entry or a page is lost, damaged or differs from the log or from its recovery copy. Counted at each attempt. The section "An owed erase that its ledger refuses" of `dev/architecture/erasure.md` says what to do.
 |`RtdbOwedEraseRefused`
 
+|`rtdb_erasure_behind_total`
+|The removal of erased rows from the files of a database is projected past a legal deadline, at the configured or at the measured rate. Counted when it falls behind, then once a minute while it lasts.
+|`RtdbErasureBehind`
+
+|`rtdb_erasure_throttle_total`
+|The removal stayed behind after its rewrites ran first, so the database refuses every write but erases. Counted when the refusals begin, then once a minute while they last.
+|`RtdbErasureWritesRefused`
+
 |`rtdb_erase_ledger_filling_total`
 |The erase ledgers of a database and its ancestors grew past a quarter of what a database may hold. Counted at each growth and by each new writer.
 |`RtdbEraseLedgerFilling`

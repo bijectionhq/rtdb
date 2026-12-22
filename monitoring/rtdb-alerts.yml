@@ -87,6 +87,14 @@ groups:
         expr: increase(rtdb_owed_erase_refused_total{job="rtdb"}[1h]) > 0
         annotations:
           summary: The stored ledger entry of a committed erase, or a page of it, is lost, damaged or differs from the log, so no writer opens the database until an operator acts. The log line names the database, the position of the erase and what is wrong
+      - alert: RtdbErasureBehind
+        expr: increase(rtdb_erasure_behind_total{job="rtdb"}[15m]) > 0
+        annotations:
+          summary: The removal of erased rows from the files of a database is projected past its legal deadline. The log line names the database, the bytes left, the measured rate and each file that no build could rewrite
+      - alert: RtdbErasureWritesRefused
+        expr: increase(rtdb_erasure_throttle_total{job="rtdb"}[5m]) > 0
+        annotations:
+          summary: A database refuses every write but erases, because the removal of erased rows from its files stays behind its legal deadline. The log line names the database
       - alert: RtdbEraseLedgerFilling
         expr: increase(rtdb_erase_ledger_filling_total{job="rtdb"}[1d]) > 0
         annotations:

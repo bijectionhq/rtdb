@@ -403,9 +403,9 @@ rule RootDigestHidesItsPage {
 -- Only what the pages say is compared and never their split, order or encoding, so an erase that an older program stored can still be marked.
 -- Pages that no entry names belong to nobody. A writer that forms the same pages takes them, and one that forms others stores its own under the next set of names, which its entry names.
 -- While the mark is owed, a lost page is put back from the record by a writer that forms the pages as the entry's writer did.
+-- What is refused after that is counted at each attempt, and an operator ends it (rtdb_owed_erase_refused_total).
 -- An erase whose entry would take the ledgers of its database and ancestors above half of what a reader holds is refused before it is recorded (rtdb/overloaded-erase): it erases nothing and leaves the database readable and writable.
 -- The operator is told from a quarter on (rtdb_erase_ledger_filling_total) and at each refusal (rtdb_erase_ledger_full_total). A family resolution is never refused for room.
--- What is refused after that is counted at each attempt, and an operator ends it (rtdb_owed_erase_refused_total).
     -- The pages of whole subjects, exact versions and places are not compared: they are derived from the state that the record was folded on.
 -- The mark moves to an erase only once it reached the erase before it in the log, so every erase through the mark has its entry.
 -- A reader takes the entries through the mark and no other, and refuses a ledger that lacks any of them.
@@ -1211,6 +1211,8 @@ rule ClosedUnitsAreRemovedFromDataAndDerivedFilesByTheirLegalDeadline {
     -- If that order projects a late finish, stage 1 raises erasure-behind and offers only removal jobs.
     -- If a subsequent stage 1 evaluation still projects a late finish, stage 2 refuses new writes as ErasureBehind until another projection fits every deadline.
     -- The caller backs off before retrying an ErasureBehind write.
+    -- The operator is told of either stage when it begins and at an interval while it lasts (rtdb_erasure_behind_total, rtdb_erasure_throttle_total).
+    -- A projection at the rate that the removal was measured to reach only warns, and never refuses a write.
     -- The throttle belongs to the database's unpublished-bytes admission, so it leaves admissions to sibling databases, pools and cells independent.
     -- Erase, family erase resolution and router maintenance bypass it.
     when: ErasePassReached(erase)

@@ -16,7 +16,7 @@ use logkeeper_contract::effects::Monotonic;
 use {rtdb_value::object::{ObjectName, ObjectRef}, rtdb_keys::names::LineageId, rtdb_budget::memory::MemoryBudget};
 use rtdb_fold_core::erasure::{ErasurePolicy, LedgerMark, LineageErasures};
 use rtdb_fold_persisted::catalog::{BoundedCatalog, PageCache, roots::FollowedSuccessors};
-use rtdb_catalog::{Decision, ErasureBehind, ErasureBehindRegistry, ErasureStep, Successors};
+use rtdb_catalog::{Decision, ErasureBehind, ErasureBehindRegistry, ErasureStage, ErasureStep, Successors};
 use rtdb_fold_persisted::derived_kinds::DerivedKinds;
 use rtdb_catalog::derived::DerivedPublisher;
 use rtdb_erase_ledger::erase_ledger;
@@ -49,6 +49,7 @@ use crate::compact::cold_tier::{
 };
 #[cfg(test)]
 use crate::job::available_jobs_purging;
+use crate::failure::{RemovalBehind, RemovalState};
 use crate::unit_purge::{UnitHits, UnitPurge};
 use crate::{MergeConfig, SegmentCompactor, SnapshotSource, build_derived_job,
     plan_derived_jobs, uncovered_records};
@@ -164,6 +165,7 @@ struct Removal {
     /// Where a node that plans jobs for its databases' writers keeps each database's standing against its deadlines, and the
     /// keeper-witnessed time it judges the windows and its projection by; `None` for a node that only builds.
     standing: Option<(Arc<ErasureBehindRegistry>, Arc<dyn ErasureTime>)>,
+    paces: super::removal_pace::RemovalPaces,
 }
 
 fn section_failure_is_permanent(cancelled: bool, category: AnomalyCategory) -> bool {
@@ -476,20 +478,36 @@ impl DomainJobs {
         let witnessed = time.witnessed_lower(database).await;
         let hits = self.removal.purge.scan(catalog, erased, &self.store, &self.memory, witnessed).await?;
         if evaluate && let Some(step) = judge_standing(&behind, &hits, witnessed, self.removal.purge.policy()) {
-            // No order of the rewrites helps a file that no build of this node can rewrite, so the operator is told its name.
-            let refused = self.refusals.owing(database, |file| hits.get(file).is_some());
-            match step {
-                ErasureStep::Alerted => tracing::error!(metric = "rtdb_erasure_behind_total", database = %database, files = hits.len(), ?refused,
-                    "erasure-behind: the physical removal is projected past a deadline; its rewrites now run first, earliest deadline first. \
-                    A file under `refused` needs a build that can rewrite it"),
-                ErasureStep::Throttled => tracing::error!(metric = "rtdb_erasure_throttle_total", database = %database, files = hits.len(), ?refused,
-                    "erasure-behind: reprioritizing did not bring the removal inside its deadlines; the database's writes are refused. \
-                    A file under `refused` needs a build that can rewrite it"),
-                ErasureStep::Recovered => tracing::info!(database = %database, "The physical removal is inside its deadlines again"),
-                ErasureStep::Held(_) => {}
-            }
+            if step == ErasureStep::Recovered { tracing::info!(database = %database, "The physical removal is inside its deadlines again"); }
         }
+        if evaluate { self.report_removal(database, &behind, &hits, witnessed); }
         Ok((hits, behind.reprioritized()))
+    }
+
+    /// Tells the operator of a removal that is behind, by its standing, and of one that is behind only at the measured rate.
+    fn report_removal(
+        &self, database: Uuid, behind: &ErasureBehind, hits: &UnitHits, witnessed: Option<rtdb_value::timestamp::Timestamp>,
+    ) {
+        let now = self.monotonic.now();
+        let policy = self.removal.purge.policy();
+        // Without a witnessed time the scan names every closed unit, also those that are not due.
+        let measured = witnessed.and_then(|time| {
+            self.removal.paces.note(database, hits, now)
+                .filter(|rate| *rate < policy.rewrite_throughput)
+                .filter(|rate| !hits.finish_within(time, &ErasurePolicy { rewrite_throughput: *rate, ..*policy }))
+        });
+        let state = match behind.stage() {
+            ErasureStage::Throttled => Some(RemovalState::WritesRefused),
+            ErasureStage::Reprioritized => Some(RemovalState::Late),
+            ErasureStage::OnTrack => measured.map(|measured| RemovalState::Slow { measured }),
+        };
+        if !self.removal.paces.tells(database, state, now) { return; }
+        let Some(state) = state else { return };
+        self.observer.removal_behind(&RemovalBehind {
+            database, state, files: hits.len(), bytes: hits.iter().map(|(_, hit)| hit.bytes).sum(),
+            // No order of the rewrites helps a file that no build of this node can rewrite, so the operator is told its name.
+            refused: self.refusals.owing(database, |file| hits.get(file).is_some()),
+        });
     }
 
     async fn plan_compactions(

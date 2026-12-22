@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use rtdb_maintenance::{CompactionFailure, CompactionObserver, LoggingCompactionObserver, Refused};
+use rtdb_maintenance::{CompactionFailure, CompactionObserver, LoggingCompactionObserver, Refused, RemovalBehind, RemovalState};
 use rtdb_observe::{Incident, IncidentSink};
 use rtdb_value::error::Code;
 
@@ -21,6 +21,14 @@ pub const REWRITE_UNACCOUNTED_TOTAL: &str = "rtdb_rewrite_unaccounted_total";
 /// Reports of a job, no compaction, to which no worker gave a usable reply: one when it is refused, then one a minute while a
 /// plan wants the job. The alert clears when the count stops rising.
 pub const JOB_UNUSABLE_REPLY_TOTAL: &str = "rtdb_job_unusable_reply_total";
+
+/// Reports of a physical removal that is projected past a legal deadline, at the configured or at the measured rate: one when
+/// it falls behind, then one a minute while it is planned here and stays behind. Writes still pass.
+pub const ERASURE_BEHIND_TOTAL: &str = "rtdb_erasure_behind_total";
+
+/// Reports of a database whose writes are refused, because its removal stayed behind after its rewrites ran first: one when the
+/// refusals begin, then one a minute while they last. Erases still pass.
+pub const ERASURE_THROTTLE_TOTAL: &str = "rtdb_erasure_throttle_total";
 
 /// Replies to an erase, first or retried, that came too late to certify its in-flight bound. The erase stands.
 pub const ERASE_ACKNOWLEDGED_LATE_TOTAL: &str = "rtdb_erase_acknowledged_late_total";
@@ -42,12 +50,14 @@ pub const ERASE_LEDGER_FILLING_TOTAL: &str = "rtdb_erase_ledger_filling_total";
 pub const ERASE_LEDGER_FULL_TOTAL: &str = "rtdb_erase_ledger_full_total";
 
 /// Metric name and anomaly code for each series a host registers at startup.
-pub const METRICS: [(&str, Code); 10] = [
+pub const METRICS: [(&str, Code); 12] = [
     (WRITER_EQUIVOCATED_TOTAL, crate::errors::WRITER_EQUIVOCATED),
     (SUSPENSION_NON_ERASE_RECORD_TOTAL, crate::errors::SUSPENSION_NON_ERASE_RECORD),
     (BOUNDARY_ROOT_PENDING_TOTAL, crate::errors::BOUNDARY_ROOT_PENDING),
     (REWRITE_UNACCOUNTED_TOTAL, rtdb_maintenance::errors::UNACCOUNTED),
     (JOB_UNUSABLE_REPLY_TOTAL, rtdb_maintenance::errors::UNUSABLE_REPLY),
+    (ERASURE_BEHIND_TOTAL, rtdb_catalog::errors::ERASURE_BEHIND),
+    (ERASURE_THROTTLE_TOTAL, rtdb_catalog::errors::ERASURE_BEHIND),
     (ERASE_ACKNOWLEDGED_LATE_TOTAL, rtdb_fold_core::errors::ERASE_ACKNOWLEDGED_LATE),
     (MASKING_MARK_LOST_TOTAL, rtdb_erase_ledger::errors::MASKING_MARK_MISSING),
     (OWED_ERASE_REFUSED_TOTAL, rtdb_erase_ledger::errors::ERASE_LEDGER),
@@ -55,7 +65,8 @@ pub const METRICS: [(&str, Code); 10] = [
     (ERASE_LEDGER_FULL_TOTAL, rtdb_erase_ledger::errors::ERASE_LEDGER_BUDGET),
 ];
 
-/// Passive: raises an incident for each file a rewrite refuses and each job without a usable reply, and logs failed jobs.
+/// Passive: raises an incident for each file a rewrite refuses, each job without a usable reply and each removal that is behind,
+/// and logs failed jobs.
 pub struct CompactionIncidents(Arc<dyn IncidentSink>);
 
 impl CompactionIncidents {
@@ -72,5 +83,14 @@ impl CompactionObserver for CompactionIncidents {
         };
         self.0.record(Incident::new(metric, code.name, refused.to_string())
             .with_database(refused.database().to_string()));
+    }
+
+    fn removal_behind(&self, behind: &RemovalBehind) {
+        let metric = match behind.state {
+            RemovalState::Slow { .. } | RemovalState::Late => ERASURE_BEHIND_TOTAL,
+            RemovalState::WritesRefused => ERASURE_THROTTLE_TOTAL,
+        };
+        self.0.record(Incident::new(metric, rtdb_catalog::errors::ERASURE_BEHIND.name, behind.to_string())
+            .with_database(behind.database.to_string()));
     }
 }

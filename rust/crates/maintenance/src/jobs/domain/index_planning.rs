@@ -40,7 +40,7 @@ impl DomainJobs {
         masking_marks: Option<erase_ledger::MaskingMarks>,
     ) -> Self {
         let store: Arc<UnitStore> = Arc::new(units.clone());
-        let removal = Removal { purge: UnitPurge::new(erasure), standing: None };
+        let removal = Removal { purge: UnitPurge::new(erasure), standing: None, paces: Default::default() };
         Self {
             domain, head_codec: &rtdb_fold_persisted::BaseHead, units, store, page_cache, lineage_secrets, successors, derived_kinds, memory,
             merge_config: MergeConfig::default(), erase_ledger_bytes, masking_marks, monotonic, removal, coverage,

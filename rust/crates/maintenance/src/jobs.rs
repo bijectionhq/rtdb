@@ -34,6 +34,7 @@ mod dispatch;
 mod domain;
 mod receipt;
 mod refusals;
+mod removal_pace;
 pub use dispatch::{JobDispatcher, JobWorkers};
 pub use domain::{DomainJobs, ErasureCoverage, ErasureTime, JobWriter, SectionPlan, SuccessorSource, lineage_chain};
 pub use receipt::ReceiptWork;
