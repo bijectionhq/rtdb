@@ -932,6 +932,7 @@ rule GroupCommitQueuedWrites {
     -- A writer that opens a seat forms the same token: a fresh round answers at its epoch with a head at or past its predecessor's sealed end, and a finished replay ends exactly there (writer/recovery/cursor.rs claimed, Claim::opens, Kept::serving).
     -- The image it opens from reaches its oldest kept segment. When that segment woke from a parked or lost head, the image at the parked end is the one the segment's genesis names, on a basis that verifies (writer/recovery.rs opened_from, writer/recovery/cursor.rs opening).
     -- A replay is finished only once it opened an image and took every later position in order under no older epoch (tx/src/replay/visit.rs Visited, Replayed).
+    -- It moves its applied position only while its head is at the cut that its records give, so each decision it took lies in the image or was installed once (tx/src/replay/standing.rs Standing, Shown).
     -- The claim keeps Logkeeper's own answer. It never proves that no later writer exists, so each append, receipt and register edit checks authority again.
     -- A local reset appended nothing and keeps the token it had.
     -- An edit of the root register takes its history from a finished replay, whose newest covered cut reaches every coverage record of the log, so a takeover is not refused for a root the log covers.

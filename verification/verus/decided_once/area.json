@@ -62,7 +62,7 @@
     "proof::applied_is_a_run": "verification/verus/decided_once/proof.rs",
     "proof::applies_a_record": "verification/verus/decided_once/proof.rs",
     "proof::applies_in_turn": "verification/verus/decided_once/proof.rs",
-    "proof::quiet::reaches_its_decision": "rust/crates/tx/src/replay/quiet.rs",
+    "proof::quiet::moved": "rust/crates/tx/src/replay/quiet.rs",
     "proof::folds_a_record": "verification/verus/decided_once/proof.rs",
     "proof::decides_at_its_own_head": "verification/verus/decided_once/proof.rs",
     "proof::cut::TimedCut::follows": "rust/crates/value/src/coord/cut.rs",
@@ -100,14 +100,14 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/replay/quiet.rs",
-          "find": "if moves_cut && before < at { after == at } else { after == before }",
-          "replace": "if moves_cut && before < at { after <= at } else { after == before }"
+          "find": "before: u64) -> u64 {\n    if moves_cut && before < at { at }",
+          "replace": "before: u64) -> u64 {\n    if moves_cut && before < at { before }"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/tx/src/replay/quiet.rs",
-          "function": "reaches_its_decision",
+          "function": "moved",
           "category": "postcondition not satisfied"
         }
       ]

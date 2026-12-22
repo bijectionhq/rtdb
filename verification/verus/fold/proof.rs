@@ -38,6 +38,12 @@ mod root_rotation;
 
 #[path = "../../../rust/crates/tx/src/replay/visit.rs"]
 mod visit;
+
+#[path = "../../../rust/crates/tx/src/replay/quiet.rs"]
+mod quiet;
+
+#[path = "../../../rust/crates/tx/src/replay/standing.rs"]
+mod standing;
 pub mod replay {
     pub use crate::visit::Replayed;
 }

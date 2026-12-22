@@ -1,6 +1,7 @@
 use crate::{ack::{acknowledges, acknowledges_version, may_acknowledge}, ready::{Readiness, aligned_version, expected_readiness, expected_readiness_at_log_head, readiness}};
 use crate::charges::{Charges, sum};
 use crate::replay::Replayed;
+use crate::standing::{Shown, Standing, Taken, reached};
 use crate::visit::span;
 use vstd::prelude::*;
 
@@ -22,6 +23,7 @@ proof fn split_charges(xs: Seq<u64>, ys: Seq<u64>)
 
 // What applying the record at a visited position does to the state. A position the image holds changes nothing. That
 // `Committed::fold_entry` is this step, with the log's own record at the position, is the boundary this law stands on.
+// For the decisions of the log `shown_holds_every_decision_once` below narrows it: each one moved the head's cut once.
 pub open spec fn visit_step<S, R>(log: Seq<R>, image: u64, step: spec_fn(S, R) -> S) -> spec_fn(S, u64) -> S {
     |state: S, position: u64| if position <= image { state } else { step(state, log[position - 1]) }
 }
@@ -67,6 +69,87 @@ pub fn visited_fold<S, R>(
     let head = replayed.head();
     proof { visited_state(log, init, step, replayed.origin(), replayed.cut(), head); }
     head
+}
+
+/// The record at `i` moved the head's cut to itself, so its rows were installed by the replay.
+pub open spec fn installed(image_cut: u64, taken: Seq<Taken>, i: int) -> bool {
+    taken[i].moves && reached(image_cut, taken.take(i)) < taken[i].version
+}
+
+/// A later record has a later version (`FrameCoordinates`, which gives each position its version).
+pub open spec fn rising(taken: Seq<Taken>) -> bool {
+    forall|i: int, j: int| 0 <= i < j < taken.len() ==> (#[trigger] taken[i]).version < (#[trigger] taken[j]).version
+}
+
+proof fn reached_bounds(image_cut: u64, taken: Seq<Taken>, bound: u64)
+    ensures
+        image_cut <= reached(image_cut, taken),
+        forall|i: int| 0 <= i < taken.len() && (#[trigger] taken[i]).moves ==>
+            taken[i].version <= reached(image_cut, taken),
+        image_cut < bound && (forall|i: int| 0 <= i < taken.len() ==> (#[trigger] taken[i]).version < bound)
+            ==> reached(image_cut, taken) < bound,
+    decreases taken.len(),
+{
+    if taken.len() > 0 {
+        let before = taken.drop_last();
+        reached_bounds(image_cut, before, bound);
+        assert(taken.last() == taken[taken.len() - 1]);
+        assert forall|i: int| 0 <= i < taken.len() && (#[trigger] taken[i]).moves implies
+            taken[i].version <= reached(image_cut, taken) by {
+            if i < taken.len() - 1 { assert(before[i] == taken[i]); }
+        }
+        if image_cut < bound && (forall|i: int| 0 <= i < taken.len() ==> (#[trigger] taken[i]).version < bound) {
+            assert forall|i: int| 0 <= i < before.len() implies (#[trigger] before[i]).version < bound by {
+                assert(before[i] == taken[i]);
+            }
+            assert(taken.last().version < bound);
+        }
+    }
+}
+
+/// What a replay loop may show. The head stands right after the last record taken, each position after the opening was
+/// taken once, and each decision is in exactly one of two places: at or below the image's cut, where the replay leaves it
+/// alone, or above it, where the replay installed it. No decision lies above the head's cut. A loop that skips a
+/// decision, installs one twice or stops early has no such value, and `Committed::reach` takes nothing else.
+pub fn shown_holds_every_decision_once(shown: Shown) -> (standing: Standing)
+    requires rising(shown.whole().records()),
+    ensures
+        standing == shown.whole(),
+        standing.visit().applied().len() == standing.records().len(),
+        forall|i: int| 0 <= i < standing.records().len() ==>
+            (#[trigger] standing.records()[i]).position == standing.visit().applied()[i],
+        forall|i: int| 0 <= i < standing.records().len() && (#[trigger] standing.records()[i]).moves ==>
+            standing.records()[i].version <= standing.at()
+                && installed(standing.opened_at(), standing.records(), i)
+                    == (standing.opened_at() < standing.records()[i].version),
+{
+    let standing = shown.standing();
+    proof {
+        let taken = standing.records();
+        let image_cut = standing.opened_at();
+        reached_bounds(image_cut, taken, 0);
+        assert forall|i: int| 0 <= i < taken.len() && (#[trigger] taken[i]).moves implies
+            taken[i].version <= standing.at()
+                && installed(image_cut, taken, i) == (image_cut < taken[i].version) by {
+            let before = taken.take(i);
+            assert forall|j: int| 0 <= j < before.len() implies (#[trigger] before[j]).version < taken[i].version by {
+                assert(before[j] == taken[j]);
+            }
+            reached_bounds(image_cut, before, taken[i].version);
+        }
+    }
+    standing
+}
+
+/// A replay that skipped the rows of a decision above its image has its head at another cut, and is not shown.
+/// `cut` is where that head stayed.
+pub fn a_skipped_decision_is_not_shown(standing: Standing, position: u64, epoch: u64, version: u64, cut: u64)
+    requires cut == standing.at(), cut < version,
+{
+    if let Some(due) = standing.due(position, epoch) {
+        let shown = due.folded(true, version).shown(cut);
+        assert(shown is None);
+    }
 }
 
 // Replay can stop at any point in a group. No suffix of charges is

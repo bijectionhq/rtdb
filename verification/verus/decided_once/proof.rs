@@ -630,7 +630,7 @@ pub open spec fn undecided(log: Log, from: nat, to: nat) -> bool {
     forall|p: nat| from < p <= to ==> #[trigger] log(p) is None
 }
 
-/// `Committed::fold_entry` and its final check. `moves_cut` holds of a record that decides and of a stamped restore to
+/// `Committed::fold_entry` and its final check, `Standing::shown` at the cut that `quiet::moved` gives. `moves_cut` holds of a record that decides and of a stamped restore to
 /// the head, which decides nothing. Versions that no record has decide nothing. The head's cut then has no
 /// decision between itself and the newest record, which is what `applies_a_record` asks of the next one.
 fn folds_a_record(moves_cut: bool, at: u64, before: u64, after: u64, previous: Ghost<nat>, log: Ghost<Log>) -> (out: bool)
@@ -643,7 +643,7 @@ fn folds_a_record(moves_cut: bool, at: u64, before: u64, after: u64, previous: G
         out ==> undecided(log@, after as nat, at as nat),
         out && moves_cut ==> at <= after,
 {
-    let out = quiet::reaches_its_decision(moves_cut, at, before, after);
+    let out = after == quiet::moved(moves_cut, at, before);
     proof {
         if out {
             assert forall|p: nat| after < p <= at implies #[trigger] (log@)(p) is None by {

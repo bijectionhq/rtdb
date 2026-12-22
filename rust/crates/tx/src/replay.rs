@@ -12,8 +12,9 @@
 //! - Opening a trimmed log from its newest root serves exactly the reads `Logkeeper.Fold.Fold.clean_reads` serves.
 //!   Delivery order is `segment_log::replay_order`, whose decisions are `Logkeeper.Fold.Fold.{admits, afterPage,
 //!   afterTrim}`.
-//! - Every way to a [`Committed`] steps one [`visit::Visited`], so its head was reached by applying each position after
-//!   the opening once. [`Committed::replayed`] gives that as evidence, and a writer serves only with it.
+//! - Every way to a [`Committed`] steps one [`standing::Standing`], so its head was reached by applying each position
+//!   after the opening once, and each decision above the image moved the cut of the head to itself.
+//!   [`Committed::replayed`] gives the first as evidence, and a writer serves only with it.
 
 use std::sync::Arc;
 
@@ -57,6 +58,7 @@ mod frame_index;
 mod quiet;
 mod roots;
 mod staged;
+mod standing;
 mod visit;
 pub use batch::StagedBatch;
 pub use staged::StagedFrame;
@@ -171,8 +173,9 @@ pub struct Committed {
     /// The register's time evidence when this state was opened at a cold head.
     recorded_cut: Option<rtdb_log::scoped_head::RecordedCut>,
     pub epoch: WriterEpoch,
-    /// The positions applied since the image opened. `head` and `epoch` move only with it ([`Committed::reach`]).
-    visited: visit::Visited,
+    /// The records applied since the image opened, and the cut they give the head. `head` and `epoch` move only with it
+    /// ([`Committed::reach`]).
+    standing: standing::Standing,
     /// The parent root this database id was forked from, when its first record is `Forked`.
     pub forked: Option<(Uuid, ForkPin)>,
     pending_fork: Option<(ForkedBirth, ForkCatalog)>,
@@ -371,8 +374,8 @@ impl StagedBatch {
 }
 
 struct CheckedEntry {
-    /// Where the prefix stands once this entry is applied. Only an entry at the next position under no older epoch has one.
-    visited: visit::Visited,
+    /// This entry as the next record of the prefix. Only an entry at the next position under no older epoch has one.
+    due: standing::Due,
     admission: Option<SchemaAdmitted>,
     batch: Option<EntryBatch>,
     segment: FrameSegment,
@@ -400,7 +403,7 @@ impl FrameSegment {
 
 impl CheckedEntry {
     fn open(
-        visited: visit::Visited, entry: &Entry<Record>, predecessor: Option<&AdmittedSchemas>, inventory: &SchemaInventory,
+        due: standing::Due, entry: &Entry<Record>, predecessor: Option<&AdmittedSchemas>, inventory: &SchemaInventory,
         facts: &dyn rtdb_format::log_record::RecordFacts, cell: Option<&str>,
     ) -> Result<Self> {
         use rtdb_fold_persisted::{history::{FencesEnrolled, PrincipalRevocationCheckpoint, StagingRootEdit}, sections::TxBatch};
@@ -437,7 +440,7 @@ impl CheckedEntry {
                 return Err(invalid("A trust-only batch names another cell"));
             }
         }
-        Ok(Self { visited, admission, batch, segment: FrameSegment::Unknown })
+        Ok(Self { due, admission, batch, segment: FrameSegment::Unknown })
     }
 
     fn next_admissions(
@@ -972,7 +975,7 @@ impl Committed {
         // Both cold and retained replay start on the selected line, even with no suffix.
         let predecessor = Lsn(floor.0.checked_sub(1).ok_or_else(|| invalid("Replay starts after a physical cut"))?);
         let image = root.as_ref().map_or(predecessor.0, |root| root.root_publish.through.0);
-        let visited = visit::Visited::opened(predecessor.0, image)
+        let standing = standing::Standing::opened(predecessor.0, image, head.cut().basis.position())
             .ok_or_else(|| invalid("The opened root ends before the retained log starts"))?;
         let fixed = if let Some(root) = &root {
             Some(FrameCoordinates::aligned_at(Lsn(root.root_publish.through.0), root.root_publish.frontier)?)
@@ -1010,7 +1013,7 @@ impl Committed {
             recorded_cut: None,
             imported_digest: None,
             epoch: WriterEpoch(0),
-            visited,
+            standing,
             forked: None,
             pending_fork: None,
             records: Vec::new(),
@@ -1630,24 +1633,31 @@ impl Committed {
     /// the state is not where its visit ended, stops before the image's cut, or lost a covered root.
     pub fn replayed(&self) -> Option<Replayed> {
         let covered = self.root_history.newest_covered(None).map(|(through, _)| through);
-        self.visited.replayed(self.head.0, self.floor.0, covered)
+        self.standing.replayed(self.head.0, self.floor.0, covered)
     }
 
     /// Starts from the opened image's own root history, before any record is applied.
     fn inherit_roots(&mut self, history: rtdb_reclaim_ledger::root_history::RootHistory) {
         if let Some((through, _)) = history.newest_covered(None) {
-            self.visited = self.visited.covering(through);
+            self.standing = self.standing.covering(through);
         }
         self.root_history = history;
     }
 
-    /// Moves the applied position to where `visited` stands. Nothing else moves `head` or `epoch`.
-    fn reach(&mut self, visited: visit::Visited) {
-        self.visited = visited;
-        self.head = Lsn(visited.head());
-        self.epoch = WriterEpoch(visited.epoch());
+    /// Moves the applied position to where `shown` stands. Nothing else moves `head` or `epoch`.
+    fn reach(&mut self, shown: standing::Shown) {
+        self.head = Lsn(shown.head());
+        self.epoch = WriterEpoch(shown.epoch());
+        self.standing = shown.standing();
         self.recorded_cut = None;
         self.tail = None;
+    }
+
+    /// `standing` for this state, when its head is at the cut that the records it took give. A head at another cut holds
+    /// the rows of other decisions than the log.
+    fn shown(&self, standing: standing::Standing) -> Result<standing::Shown> {
+        standing.shown(self.transactions.cut().basis.position())
+            .ok_or_else(|| invalid("The applied head does not hold exactly the decisions of its log"))
     }
 
     fn retain(&mut self, record: Record, sections: rtdb_history::Entry) {
@@ -1885,7 +1895,7 @@ impl Committed {
     pub fn apply_staged_group(&mut self, log: &SegmentLog, frames: &mut [StagedFrame<'_>]) -> Result<Option<Vec<Receipt>>> {
         let Some(last) = frames.last() else { return Ok(None); };
         if self.prepared_census.is_some() || !self.stream_fixed { return Ok(None); }
-        let mut visited = self.visited;
+        let mut standing = self.standing;
         let mut predecessor = self.transactions.head().snapshot().tx_basis();
         let mut staging = self.transactions.head().meta.staging_root();
         for frame in frames.iter() {
@@ -1899,7 +1909,7 @@ impl Committed {
                 }
                 staging = &edit.next;
             }
-            let Some(step) = visited.next(frame.at.0, entry.epoch.0) else { return Ok(None); };
+            let Some(due) = standing.due(frame.at.0, entry.epoch.0) else { return Ok(None); };
             if (self.root.is_none() && frame.at == self.log_floor)
                 || entry.fork.is_some() || entry.record != Record::Beacon
                 || require_base_entry(entry).is_err() || entry.coordinates != self.stream
@@ -1911,7 +1921,7 @@ impl Committed {
                 return Ok(None);
             }
             predecessor = Some(frame.batch.write().tx_key());
-            visited = step;
+            standing = due.folded(true, version.0);
         }
         let Some(rows) = staged::bound(frames, |frame| frame.batch.matches(&frame.entry.sections)) else { return Ok(None); };
 
@@ -1931,13 +1941,14 @@ impl Committed {
             }
         }
         let receipts = candidate.prefix.transactions.adopt_staged_group(frames, &rows, witness_lo)?;
+        let shown = candidate.prefix.shown(standing)?;
         candidate.prefix.since_root.metadata = Some(last.batch.transaction().receipt().basis.version());
         candidate.previous = None;
         for frame in frames {
             let sections = std::mem::take(&mut frame.entry.sections);
             candidate.prefix.retain(Record::Beacon, sections);
         }
-        candidate.prefix.reach(visited);
+        candidate.prefix.reach(shown);
         Ok(Some(receipts))
     }
 
@@ -1960,9 +1971,9 @@ impl Committed {
     fn check_entry(
         &self, lsn: Lsn, entry: &Entry<Record>, predecessor: Option<&AdmittedSchemas>, cell: Option<&str>,
     ) -> Result<CheckedEntry> {
-        let visited = self.visited.next(lsn.0, entry.epoch.0)
+        let due = self.standing.due(lsn.0, entry.epoch.0)
             .ok_or_else(|| invalid("The log records are out of order"))?;
-        CheckedEntry::open(visited, entry, predecessor, &self.readable_schemas, self.transactions.record_facts(), cell)
+        CheckedEntry::open(due, entry, predecessor, &self.readable_schemas, self.transactions.record_facts(), cell)
     }
 
     async fn apply_checked(
@@ -1980,7 +1991,7 @@ impl Committed {
     }
 
     async fn fold_entry(
-        &mut self, lsn: Lsn, entry: Entry<Record>, CheckedEntry { mut visited, mut admission, mut batch, segment }: CheckedEntry,
+        &mut self, lsn: Lsn, entry: Entry<Record>, CheckedEntry { due, mut admission, mut batch, segment }: CheckedEntry,
         resolve_version: impl FnOnce(&mut Self, Lsn, &Entry<Record>) -> Result<Version> + Send,
     ) -> Result<Option<Receipt>> {
         if self.prepared_census.as_ref().is_some_and(|prepared| prepared.predecessor != self.head || prepared.sections != entry.sections) {
@@ -1995,7 +2006,7 @@ impl Committed {
         let moves_cut = matches!(batch, Some(EntryBatch::Application(_))) || entry.sections.section(
             <rtdb_fold_persisted::history::custody_edep::EdepHeadRestore as rtdb_value::schema::Schema>::NAME,
         ).is_some();
-        let decided = self.transactions.cut().basis.position();
+        let mut standing = due.folded(moves_cut, frame_version.0);
         // A segment that continues a sealed one opens with the boundary cut its claim appended, unless it holds a birth's
         // first record, whose birth root is the basis at its predecessor's end.
         let physical = rtdb_value::coord::Lsn(lsn.0);
@@ -2311,7 +2322,7 @@ impl Committed {
                 self.root_history.publish(lsn.0, root)?;
             } else if let Some(record) = coverage {
                 self.root_history.cover(lsn.0, record.publication, (record.through, record.root))?;
-                visited = visited.covering(record.through);
+                standing = standing.covering(record.through);
             }
         }
         // A cut includes its later file publications but freezes the other registers at its tip.
@@ -2328,11 +2339,9 @@ impl Committed {
         {
             self.since_root.metadata = Some(frame_version);
         }
-        if !quiet::reaches_its_decision(moves_cut, frame_version.0, decided, self.transactions.cut().basis.position()) {
-            return Err(invalid("The applied head does not hold exactly the decisions of its log"));
-        }
+        let shown = self.shown(standing)?;
         self.retain(entry.record, entry.sections);
-        self.reach(visited);
+        self.reach(shown);
         Ok(receipt)
     }
 }
@@ -2549,9 +2558,9 @@ mod schema_admission_tests {
             sections: rtdb_history::Entry::single(&record)?, fork: None, witnessed: Vec::new(),
         };
         let facts = &rtdb_format::log_record::AlignedRecordFacts;
-        assert!(CheckedEntry::open(visit::Visited::opened(0, 0).unwrap(), &entry, Some(&schemas), &inventory, facts, None).is_err());
+        assert!(CheckedEntry::open(standing::Standing::opened(0, 0, 0).unwrap().due(1, 1).unwrap(), &entry, Some(&schemas), &inventory, facts, None).is_err());
         entry.epoch = WriterEpoch(1);
-        CheckedEntry::open(visit::Visited::opened(0, 0).unwrap(), &entry, Some(&schemas), &inventory, facts, None)?;
+        CheckedEntry::open(standing::Standing::opened(0, 0, 0).unwrap().due(1, 1).unwrap(), &entry, Some(&schemas), &inventory, facts, None)?;
         Ok(())
     }
 
