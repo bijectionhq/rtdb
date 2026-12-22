@@ -111,7 +111,6 @@ rtdb-database = { path = "rust/crates/database" }
 rtdb-typed-memory = { path = "rust/crates/typed-memory" }
 rtdb-deploy = { path = "rust/crates/deploy" }
 rtdb-text = { path = "rust/crates/text" }
-arc-swap = "1.9"
 arrow-array = { version = "=58.4.1", features = ["ffi"] }
 arrow-buffer = "=58.4.1"
 arrow-data = { version = "=58.4.1", features = ["ffi"] }
@@ -128,7 +127,6 @@ bincode = "1.3.3"
 bytes = { version = "1", features = ["serde"] }
 crc32fast = "1.5"
 chrono = { version = "0.4", features = ["serde"] }
-chrono-tz = "0.10.4"
 tracing = "=0.1.44"
 bigdecimal = "0.4.10"
 num-bigint = "0.4.8"

@@ -19,7 +19,6 @@ rtdb-keys.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-wire = { workspace = true, features = ["grpc"] }
 rtdb-grpc.workspace = true
-tokio.workspace = true
 arrow-buffer.workspace = true
 arrow-schema.workspace = true
 arrow-array.workspace = true

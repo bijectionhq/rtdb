@@ -14,7 +14,6 @@ bincode = "1"
 imbl.workspace = true
 rtdb-budget.workspace = true
 rtdb-crypto.workspace = true
-rtdb-domain.workspace = true
 rtdb-effects.workspace = true
 rtdb-format.workspace = true
 rtdb-history.workspace = true
@@ -26,6 +25,7 @@ sha2.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+rtdb-domain.workspace = true
 bytes.workspace = true
 rtdb-geometry.workspace = true
 

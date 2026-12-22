@@ -24,7 +24,6 @@ rtdb-scratch.workspace = true
 rtdb-xtdb-wire.workspace = true
 arrow-array.workspace = true
 arrow-schema.workspace = true
-arrow-ipc.workspace = true
 base64.workspace = true
 bytes.workspace = true
 serde.workspace = true
@@ -33,6 +32,9 @@ tokio.workspace = true
 tokio-util.workspace = true
 uuid.workspace = true
 tracing.workspace = true
+
+[dev-dependencies]
+arrow-ipc.workspace = true
 
 [lints]
 workspace = true

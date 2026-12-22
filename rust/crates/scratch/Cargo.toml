@@ -10,7 +10,6 @@ publish.workspace = true
 logkeeper-contract.workspace = true
 rtdb-layout.workspace = true
 bytes.workspace = true
-rtdb-crypto.workspace = true
 rtdb-effects.workspace = true
 rtdb-seal.workspace = true
 rtdb-value.workspace = true

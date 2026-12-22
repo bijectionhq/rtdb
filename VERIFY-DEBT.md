@@ -834,6 +834,10 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 - fix(lineage): keep a hold lease unknown until its last write is answered.
   Run `cargo test --locked -p rtdb-lineage hold_fence`, `cargo test --locked -p rtdb-writer pipeline::tests`, `python3 verification/rtdb/census.py` (`census.tsv` counts the functions of `hold_fence/gate.rs` and was not regenerated) and shell `hold-gate-store-down`, whose pattern now names `lease.held()`, with its mutants.
   No test drops a lease write in flight; the tests store the write and discard its answer.
+- refactor(deps): crates declare only the libraries that their code names.
+  Written by reading only, and the edges of `Cargo.lock` and `bench/Cargo.lock` were computed from the manifests.
+  Resolve both workspaces with `--locked`, then build and test `rtdb-auth`, `rtdb-azure`, `rtdb-budget`, `rtdb-catalog`, `rtdb-deploy`, `rtdb-erasure`, `rtdb-eval`, `rtdb-flight-sql`, `rtdb-gcs`, `rtdb-host`, `rtdb-identity-aws`, `rtdb-native-api`, `rtdb-outbound`, `rtdb-pgwire`, `rtdb-plan`, `rtdb-read-tiers`, `rtdb-scratch`, `rtdb-store`, `rtdb-tx`, `rtdb-typed-memory` and `rtdb-unit-store`.
+  Build each of them once without its tests, because some dependencies moved to `[dev-dependencies]`.
 - fix(link): rename the seven spec functions whose name a method repeats, so that their areas can be translated.
   The translator refuses a source that declares a registered name twice. `needs`, `ended`, `bears`, `opens`, `admits`, `leaves` and `timed` now end in `_spec` in the contracts, laws, controls and equivalences. The methods keep their names.
   Run `python3 verification/rtdb/link/run.py --no-cache --area cap_settlement --area lineage_membership --area root_cover`, the Verus areas `cap_settlement`, `lineage_membership` and `root_cover` with their controls, and `cargo test --locked -p rtdb-fold-persisted -p rtdb-lineage`.

@@ -29,7 +29,6 @@ rtdb-value.workspace = true
 rtdb-keys.workspace = true
 tracing.workspace = true
 tokio-util.workspace = true
-tempfile.workspace = true
 serde_json.workspace = true
 serde.workspace = true
 futures.workspace = true
@@ -45,13 +44,13 @@ lz4_flex.workspace = true
 keyhome.workspace = true
 logkeeper-proto.workspace = true
 parking_lot.workspace = true
-tokio.workspace = true
 uuid.workspace = true
 
 [target.'cfg(any(target_os = "linux", target_vendor = "apple"))'.dependencies]
 libc = "0.2"
 
 [dev-dependencies]
+tempfile.workspace = true
 rtdb-unit-store = { path = ".", features = ["test-support"] }
 tokio = { workspace = true, features = ["test-util"] }
 rtdb-effects = { workspace = true, features = ["deterministic"] }

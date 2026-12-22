@@ -3618,7 +3618,6 @@ dependencies = [
  "rtdb-domain",
  "rtdb-effects",
  "rtdb-net",
- "rtdb-observe",
  "rtdb-outbound",
  "rtdb-trust",
  "rtdb-value",
@@ -3690,8 +3689,6 @@ version = "0.1.0"
 dependencies = [
  "allocator-api2",
  "rtdb-value",
- "serde",
- "sha2 0.10.9",
 ]
 
 [[package]]
@@ -3712,7 +3709,6 @@ dependencies = [
  "rtdb-columnar",
  "rtdb-domain",
  "rtdb-effects",
- "rtdb-erase-ledger",
  "rtdb-fold-core",
  "rtdb-format",
  "rtdb-index",
@@ -4078,7 +4074,6 @@ dependencies = [
  "aws-sdk-sts",
  "aws-smithy-runtime-api",
  "bytes",
- "futures",
  "keyhome",
  "logkeeper",
  "logkeeper-contract",
@@ -4181,7 +4176,6 @@ dependencies = [
  "rtdb-blob",
  "rtdb-budget",
  "rtdb-catalog",
- "rtdb-crypto",
  "rtdb-effects",
  "rtdb-erase-ledger",
  "rtdb-fold-core",
@@ -4930,7 +4924,6 @@ dependencies = [
  "rtdb-value",
  "rtdb-wire",
  "sha2 0.10.9",
- "tokio",
  "tokio-util",
  "tonic",
  "tonic-prost",
@@ -5056,7 +5049,6 @@ version = "0.1.0"
 dependencies = [
  "arrow-array",
  "arrow-schema",
- "async-trait",
  "rtdb-budget",
  "rtdb-columnar",
  "rtdb-effects",
@@ -5214,7 +5206,6 @@ dependencies = [
  "rtdb-budget",
  "rtdb-domain",
  "rtdb-effects",
- "rtdb-value",
  "sha2 0.10.9",
  "tempfile",
  "tokio",
@@ -5352,7 +5343,6 @@ version = "0.1.0"
 dependencies = [
  "bytes",
  "logkeeper-contract",
- "rtdb-crypto",
  "rtdb-effects",
  "rtdb-layout",
  "rtdb-seal",
@@ -5609,7 +5599,6 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "tokio",
- "tokio-util",
  "uuid",
 ]
 

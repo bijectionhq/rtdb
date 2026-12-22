@@ -12,7 +12,6 @@ http.workspace = true
 rtdb-outbound.workspace = true
 rtdb-blob.workspace = true
 rtdb-crypto.workspace = true
-rtdb-effects.workspace = true
 rtdb-value.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -28,6 +27,7 @@ tokio.workspace = true
 zeroize = { workspace = true, features = ["derive"] }
 
 [dev-dependencies]
+rtdb-effects.workspace = true
 rtdb-budget.workspace = true
 rtdb-net.workspace = true
 tempfile.workspace = true
