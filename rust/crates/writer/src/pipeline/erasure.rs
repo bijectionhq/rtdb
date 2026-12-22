@@ -445,7 +445,7 @@ impl ErasureView<'_> {
             crate::incidents::MASKING_MARK_LOST_TOTAL, rtdb_erase_ledger::errors::MASKING_MARK_MISSING.name,
             match proved {
                 Some(_) => "The masking mark was lost, and its writer puts it back".to_owned(),
-                None => "The masking mark was lost, and the log and the ledger do not show how far it had come. It is reported once, and stands until a person puts the lost ledger entry back or drops the database".to_owned(),
+                None => "The masking mark was lost, and the log and the ledger do not show how far it had come. Each writer reports it once, and it stands until a person puts the lost ledger entry back or drops the database".to_owned(),
             },
         ).with_database(options.database.to_string())); }
         let Some(proved) = proved else { return Ok(false) };

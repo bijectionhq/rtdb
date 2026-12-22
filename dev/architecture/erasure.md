@@ -564,8 +564,8 @@ A descendant cannot repair its ancestor's mark. It refuses until the ancestor's 
 The incident has the outcome `undecided` where an entry of the ledger is gone too, or where the ledger holds an entry that the log does not explain.
 No mark goes back then. An operator sees:
 
-- `rtdb_masking_mark_lost_total` rises once for the loss, and the alert `RtdbMaskingMarkLost` stays for a day. The log line names the database.
-  Later writers find the same loss and say nothing new, so the end of the alert does not mean that the loss is repaired. The refusals below go on, and so does `RtdbErasureLedgerShort`, which each collection pass raises.
+- `rtdb_masking_mark_lost_total` rises once for each writer that meets the loss, and the alert `RtdbMaskingMarkLost` stays for a day after the last rise. The log line names the database.
+  One writer can stay for longer than a day, and a parked database has none, so the end of the alert does not mean that the loss is repaired. The refusals below go on, and so does `RtdbErasureLedgerShort`, which each collection pass raises.
 - The incident record says how far the log shows that the mark had come (`told_through`), the newest erase that the writer folded (`owed`), the newest entry that is left (`newest_entry`) and how far the ledger retired its entries (`retired`).
   An erase the head names at or below `told_through`, without an entry and above `retired`, is the one whose entry is gone.
 

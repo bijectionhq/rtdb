@@ -26,7 +26,7 @@ pub const JOB_UNUSABLE_REPLY_TOTAL: &str = "rtdb_job_unusable_reply_total";
 pub const ERASE_ACKNOWLEDGED_LATE_TOTAL: &str = "rtdb_erase_acknowledged_late_total";
 
 /// Findings of a lost masking mark by the writer that owns the database: one for each mark it puts back, and one for each
-/// attempt that could not say how far the lost mark had come. The stored incident (`lineage/<database>/lost-mark`) says which.
+/// writer that could not say how far the lost mark had come. The stored incident (`lineage/<database>/lost-mark`) says which.
 pub const MASKING_MARK_LOST_TOTAL: &str = "rtdb_masking_mark_lost_total";
 
 /// Metric name and anomaly code for each series a host registers at startup.

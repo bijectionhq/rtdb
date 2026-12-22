@@ -207,7 +207,7 @@ async fn a_loss_that_no_writer_can_decide_is_counted_once_and_ends_when_the_entr
     for _ in 0..2 {
         assert_eq!(writer.erasure_work().finish_owed_erasure().await.unwrap_err().code, MASKING_MARK_MISSING);
         assert_eq!(LostMark::of(cell.store.as_ref(), DATABASE).await.unwrap().unwrap().outcome, Outcome::Undecided);
-        assert_eq!(cell.incidents.count(metric), 1, "the second attempt finds the same loss");
+        assert_eq!(cell.incidents.count(metric), 1, "the second attempt of this writer finds the same loss");
     }
 
     cell.store.create(&entry, kept).await.unwrap();

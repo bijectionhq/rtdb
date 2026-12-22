@@ -45,18 +45,17 @@ impl LostMark {
         Ok(Some(record))
     }
 
-    /// Stores the incident and answers whether it says anything new. A loss that no writer can decide is found again at
-    /// every attempt, also by the next writer, and it stays the one incident. A mark that a writer puts back is a new
-    /// one each time, because it was there in between.
+    /// Stores the incident and answers whether its writer has to report it. A loss that no writer can decide is found again
+    /// at every attempt, and each writer reports it once. The next writer reports it again, because a process can stop
+    /// between this record and the count that an alert reads, and because nobody records a repair after which the same
+    /// loss comes back. A mark that a writer puts back is a new incident each time, because it was there in between.
     pub async fn record(&self, store: &UnitStore) -> Result<bool> {
         // A stored record that does not read is replaced or refused by the write, as before a first one.
-        if let Ok(Some(known)) = Self::of(store, self.database).await && self.repeats(&known) { return Ok(false); }
+        if self.outcome == Outcome::Undecided && Self::of(store, self.database).await.is_ok_and(|known| known.as_ref() == Some(self)) {
+            return Ok(false);
+        }
         write_record(store, &incident_key(self.database)?, RECORD_FORMAT, self).await?;
         Ok(true)
-    }
-
-    fn repeats(&self, known: &Self) -> bool {
-        self.outcome == Outcome::Undecided && *self == Self { writer_epoch: self.writer_epoch, ..known.clone() }
     }
 }
 
@@ -72,8 +71,9 @@ async fn a_lost_mark_is_on_record_with_what_its_writer_made_of_it() {
     assert!(undecided.record(&store).await.unwrap());
     assert!(!undecided.record(&store).await.unwrap());
     let next_writer = LostMark { writer_epoch: 4, ..undecided.clone() };
-    assert!(!next_writer.record(&store).await.unwrap(), "the next writer finds the same loss");
-    assert_eq!(LostMark::of(&store, database).await.unwrap(), Some(undecided.clone()));
+    assert!(next_writer.record(&store).await.unwrap(), "the earlier writer may have stopped before it was counted");
+    assert!(!next_writer.record(&store).await.unwrap());
+    assert_eq!(LostMark::of(&store, database).await.unwrap(), Some(next_writer));
     let shorter = LostMark { newest_entry: None, ..undecided.clone() };
     assert!(shorter.record(&store).await.unwrap(), "one more entry is gone");
     let restored = LostMark { newest_entry: Some(7), outcome: Outcome::Restored { erase: Some(7) }, ..undecided };
