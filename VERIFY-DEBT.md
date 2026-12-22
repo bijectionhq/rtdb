@@ -2680,3 +2680,4 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes `cargo test --locked -p rtdb-log held_votes the_votes_of_a_quorum_are_stored`, the writer, cell and host suites, and the shell gate with its mutants for `seat-roll` and `scoped-delivery`.
   Nothing was compiled, proved or run. Source only: that each fence is preceded by a store attempt, and that a stored set is the segment's latest. A reader verifies every set it uses, so a wrong or lost one costs evidence and nothing else.
   No hosted test covers a node role reading a missing object under `head-annex/`, which RTDB takes as absent when the store denies it, or measures how much a roll or a takeover waits.
+- verify(replay): the replay publication step. Owes: cargo check -p rtdb-tx; Verus fold baseline + roots_positioned_off_by_one; link run.py --area fold (link_publication_positioned, 2 controls); lake build RTDB.System.Multi.PublicationStep RTDB.System.Multi.PublicationCycle.

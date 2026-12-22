@@ -190,5 +190,19 @@
     "find": "requested_from < applied + 1 {",
     "replace": "requested_from <= applied + 1 {",
     "theorem": "link_after_page"
+  },
+  {
+    "name": "publication_positioned_ignores_the_record",
+    "file": "rust/crates/tx/src/replay/roots.rs",
+    "find": "        None => through + 1 == applied,",
+    "replace": "        None => through <= applied,",
+    "theorem": "link_publication_positioned"
+  },
+  {
+    "name": "publication_positioned_inside_a_cut_ignores_the_frontier",
+    "file": "rust/crates/tx/src/replay/roots.rs",
+    "find": "        Some(at) => at == frontier,\n    }\n}\n\n/// The held pair",
+    "replace": "        Some(at) => true,\n    }\n}\n\n/// The held pair",
+    "theorem": "link_publication_positioned"
   }
 ]

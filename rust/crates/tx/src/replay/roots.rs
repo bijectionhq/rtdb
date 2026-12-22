@@ -9,6 +9,11 @@
 //! older root once it was applied below the floor ([`keeps_older`]). A publication is journalled in a prefix exactly when
 //! a held root applied it at a position above its `through` and at or below the prefix head ([`journals`]).
 //!
+//! Replay applies a publication met at `applied` only where its root covers what replay folded ([`positioned`]): outside
+//! a cut, the record right before it (`through + 1 == applied`, the `RootPublish` lands after the record it covers);
+//! inside a cut, the cut's own position is the publication's frontier. Together with [`rotate`] this is the publication
+//! step of the replay run (Lean `PublicationStep.step`; link area `fold`, `link_publication_positioned`).
+//!
 //! Reclamation keeps the objects of the roots a replay holds: `durable_roots::object_keys_at` lists the root objects at
 //! one `through`, and the top page of each is `catalog::root_name(database, through)`, so the placement a release names
 //! is a function of the database and the cut alone (Lean `HistoryReclamation.rootPlacement`).
@@ -29,6 +34,15 @@ pub open spec fn rotated<R>(held: Option<(Option<R>, R)>, newest: R, renames: bo
     match held {
         None => (None, newest),
         Some((older, current)) => (if renames { older } else { Some(current) }, newest),
+    }
+}
+
+/// Whether a publication of `through` met at `applied` covers what replay folded: with no cut open, the record right
+/// before it; inside a cut at `cut`, the cut's position is the publication's `frontier`.
+pub open spec fn publication_positioned(applied: u64, through: u64, frontier: u64, cut: Option<u64>) -> bool {
+    match cut {
+        None => through + 1 == applied,
+        Some(at) => at == frontier,
     }
 }
 
@@ -67,6 +81,17 @@ pub(crate) fn rotate<R>(held: Option<(Option<R>, R)>, newest: R, renames: bool) 
     match held {
         None => (None, newest),
         Some((older, current)) => (if renames { older } else { Some(current) }, newest),
+    }
+}
+
+/// Whether a publication of `through` met at `applied` covers what replay folded ([`publication_positioned`]).
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == publication_positioned(applied, through, frontier, cut),
+))]
+pub(crate) fn positioned(applied: u64, through: u64, frontier: u64, cut: Option<u64>) -> bool {
+    match cut {
+        None => through < applied && through + 1 == applied,
+        Some(at) => at == frontier,
     }
 }
 

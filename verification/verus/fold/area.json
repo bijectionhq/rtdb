@@ -197,6 +197,7 @@
     "proof::journal_pages::any_answers": "verification/verus/fold/journal_pages.rs",
     "proof::roots::names": "rust/crates/tx/src/replay/roots.rs",
     "proof::roots::rotate": "rust/crates/tx/src/replay/roots.rs",
+    "proof::roots::positioned": "rust/crates/tx/src/replay/roots.rs",
     "proof::roots::keeps_older": "rust/crates/tx/src/replay/roots.rs",
     "proof::roots::journals": "rust/crates/tx/src/replay/roots.rs",
     "proof::root_rotation::applied_publication_keeps_two_distinct_roots": "verification/verus/fold/root_rotation.rs",
@@ -2983,6 +2984,23 @@
         {
           "file": "rust/crates/log/src/segment_log/retained/reading.rs",
           "function": "settle",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "roots_positioned_off_by_one": {
+      "defect": "Replay applies a publication that does not land right after the record its root covers.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/roots.rs",
+          "find": "        None => through < applied && through + 1 == applied,",
+          "replace": "        None => through < applied,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/roots.rs",
+          "function": "positioned",
           "category": "postcondition not satisfied"
         }
       ]

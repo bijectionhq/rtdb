@@ -2,6 +2,7 @@ import RTDB.System.Multi.CutSelection
 import RTDB.System.Multi.FreshJournal
 import RTDB.System.Multi.FreshRegister
 import RTDB.System.Multi.HistoryReclamation
+import RTDB.System.Multi.PublicationStep
 
 set_option autoImplicit false
 

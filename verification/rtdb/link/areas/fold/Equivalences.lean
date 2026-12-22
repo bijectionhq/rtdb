@@ -5,6 +5,7 @@ import RTDB.Read.Ack
 import RTDB.Recovery.Cover
 import RTDB.Recovery.Readiness
 import RTDB.Recovery.Tail
+import RTDB.System.Multi.PublicationStep
 import Logkeeper.Fold
 
 namespace RTDB.Link.fold
@@ -114,6 +115,11 @@ theorem link_anchor_matches (applied position : Nat) (digest : Option Bool)
   rw [RTDB.Recovery.Tail.anchor_matches_iff]
   have same : (position = applied) ↔ applied = position := eq_comm
   cases digest <;> simp [anchor_matches, and_assoc, same]
+
+theorem link_publication_positioned (applied through frontier : Nat) (cut : Option Nat) :
+    publication_positioned applied through frontier cut ↔
+      RTDB.System.Multi.PublicationStep.positioned applied through frontier cut = true := by
+  cases cut <;> simp [publication_positioned, RTDB.System.Multi.PublicationStep.positioned] <;> omega
 
 theorem link_admits_checkpoint (predecessor through : Nat) :
     admits_checkpoint predecessor through ↔

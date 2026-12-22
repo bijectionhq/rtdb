@@ -73,6 +73,9 @@
     "rust/crates/tx/src/replay/anchor.rs": {
       "anchor_matches": "RTDB.Recovery.Tail.anchorMatches"
     },
+    "rust/crates/tx/src/replay/roots.rs": {
+      "publication_positioned": "RTDB.System.Multi.PublicationStep.positioned"
+    },
     "rust/crates/log/src/segment_log/replay_order.rs": {
       "following": "Logkeeper.Fold.Fold.following",
       "admits_checkpoint": "RTDB.Recovery.Cover.admitsCheckpoint",

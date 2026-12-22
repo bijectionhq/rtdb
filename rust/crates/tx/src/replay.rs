@@ -730,7 +730,7 @@ impl Committed {
     async fn apply_publication(&mut self, lsn: Lsn, publish: RootPublish) -> Result<()> {
         let through = Lsn(publish.through.0);
         let cut = self.cut.as_ref();
-        if !cut.map_or(through.0 == lsn.0 - 1, |cut| cut.through() == publish.frontier.0) {
+        if !roots::positioned(lsn.0, through.0, publish.frontier.0, cut.map(|cut| cut.through())) {
             return Err(invalid("The publication names a position other than the one its root covers"));
         }
         let head = self.transactions.head();
