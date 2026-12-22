@@ -22,13 +22,13 @@ impl<'a> Decision<Vec<u8>, Packed<'a>> {
     pub(super) open spec fn value(self) -> Decision<Seq<u8>, Seq<usize>> {
         match self {
             Decision::Then => Decision::Then,
-            Decision::Otherwise(failed) => Decision::Otherwise(failed.indices()),
-            Decision::Refused { code, details } => Decision::Refused { code, details: details@ },
+            Decision::Otherwise { failed } => Decision::Otherwise { failed: failed.indices() },
+            Decision::Refused { error: (code, details) } => Decision::Refused { error: (code, details@) },
         }
     }
 
     pub(super) open spec fn measured(self) -> bool {
-        self matches Decision::Otherwise(p) ==> p.admitted()
+        self matches Decision::Otherwise { failed: p } ==> p.admitted()
     }
 }
 }
@@ -63,8 +63,8 @@ impl<'a> Decision<Vec<u8>, Packed<'a>> {
     fn decision_size(&self) -> Option<usize> {
         match self {
             Self::Then => Some(2),
-            Self::Otherwise(failed) => size(size(failed.len())?),
-            Self::Refused { code, details } => {
+            Self::Otherwise { failed } => size(size(failed.len())?),
+            Self::Refused { error: (code, details) } => {
                 if *code <= 0 { return None; }
                 let code_size = 1 + varint::encoded_len(*code as u64);
                 size(code_size.checked_add(size(details.len())?)?)
@@ -86,12 +86,12 @@ impl<'a> Decision<Vec<u8>, Packed<'a>> {
         header(out, 34, self.decision_size()?);
         match self {
             Self::Then => header(out, 10, 0),
-            Self::Otherwise(failed) => {
+            Self::Otherwise { failed } => {
                 header(out, 18, size(failed.len())?);
                 header(out, 10, failed.len());
                 failed.append(out);
             }
-            Self::Refused { code, details } => {
+            Self::Refused { error: (code, details) } => {
                 let code_size = 1 + varint::encoded_len(*code as u64);
                 let body_size = code_size.checked_add(size(details.len())?)?;
                 header(out, 34, body_size);

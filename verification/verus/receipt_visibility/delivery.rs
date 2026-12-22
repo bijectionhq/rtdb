@@ -170,7 +170,7 @@ impl<'a> Scope<'a> {
             fields.namespace == self.namespace &&
             (recorded::parse(payload) matches Some((origin, suffix)) &&
                 origin == stamp && (answer::parse(suffix) matches Some(a) &&
-                    (fields.intent is Some ==> a.adapter is Some)))
+                    a.agrees() && (fields.intent is Some ==> a.adapter is Some)))
         &&& self.local == stamp.database || ancestry::inherited(self.ancestors@, stamp.database, stamp.position)
     }
 
@@ -191,6 +191,9 @@ impl<'a> Scope<'a> {
         let decoded = answer::split(answer)?;
         let adapter = decoded.adapter.is_some();
         if !fields.admits(adapter) { return None; }
+        if let Some(evidence) = decoded.adapter {
+            if decoded.outcome.paired(evidence).is_none() { return None; }
+        }
         let frameless = !adapter && matches!(decoded.outcome, answer::Decision::Refused { .. }) && body.retired;
         if !retained::same_slot(key, self.namespace, origin.key, fields.namespace)
             || !ancestry::Ancestor::contains_origin(self.ancestors, self.local, origin.database, origin.position) {

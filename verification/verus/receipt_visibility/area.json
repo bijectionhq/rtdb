@@ -1,5 +1,5 @@
 {
-  "summary": "At the chosen system cut the first covering row ahead of an active erase wins. A covering row, an active erase or an unrepresentable upper endpoint settles all possible older suffixes. The actual stored operation and receipt projection recover the selected position, system time and present body, preserving occupancy after redaction. The event precedence key preserves signed transactions and full-width ordinals, including the commit order of unpositioned rows. The publication judge compares the selected receipt after validation and restore. Redacted and restored bodies supply only the original position, while invalid addresses or coordinates cannot become a fresh decision. A first expiry is terminal. Adapter retention uses the recording time of either a body or a redaction and never overrides a live bounded identity. A position-indexed lookup supplies the undo decision after origin validation. Verify the full retry identity and namespace and locate inherited origins through every intervening fork. Decode the exact binary row address, then require the selected anchor, both key words and both namespaces. Digest calculation and projection from the column container are inputs. Under the standard ordered-map and set laws, an unfetched slot produces its exact repair key and every outstanding read suppresses provisional results. One successful prefetch installs the requested history. The exact reuse summary of arbitrary read rounds retains only the strongest effective valid-time bound and the addressable byte total. An empty receipt slot contributes its fixed entry size and the owned key length. Decode the canonical StoredReceipt envelope before comparing its actual namespace and publication intent. Authentication of the complete row is an input. Truncation succeeds exactly at complete field boundaries after the mandatory fingerprint. Critical extensions use one checked length before the ordinary body. Prove a unique split, denial without the interpreter and exact validation at the receipt position. The aligned delivery proof refuses every extended body. Both durable forms restore a single key, issuer, position and signed time before the ordered answer. The encoded sizes are exact, a strict prefix cannot replace the origin and separate lengths bound the two transaction writers. The reader derives its key, issuer and coordinates only from those bytes. Canonical answer decoding binds each outcome, typed refusal code and details, replay bit, optional erasure time, adapter choice and ordered deadline payload to exactly one wire image. A replay returns precisely the selected receipt bytes. Physical redactions retain event coordinates. Undo and retention use the recorded coordinates, which must match the event for attached answers and frameless firing refusals. Recognizing the typed firing error and interpreting nested payloads are caller obligations. Otherwise carries one packed, nonempty, strictly increasing list of failed guard indices. The declaration and canonical decoder preserve exactly those list elements. A retained publication intent requires an adapter answer. Every publication replay carries the winning event's position and time. The two owners derive the exact joint size bound and all-or-nothing receipt output. Each nested writer is required only on the prefix it receives, and only if the previous checks pass. The time decoder preserves its supplied key, issuer, position and exact remaining answer. Exact byte counts and typed answer writes cover both durable owners. A log omits the retained row's adapter field. Generated encoders still supply the nested payload images. Under exact code and tag equality, a definite refusal has one canonical label. Named labels recover a unique code. Default labels require interpretation of the recovered details. Native anomaly projections remain inputs.",
+  "summary": "At the chosen system cut the first covering row ahead of an active erase wins. A covering row, an active erase or an unrepresentable upper endpoint settles all possible older suffixes. The actual stored operation and receipt projection recover the selected position, system time and present body, preserving occupancy after redaction. The event precedence key preserves signed transactions and full-width ordinals, including the commit order of unpositioned rows. The publication judge compares the selected receipt after validation and restore. Redacted and restored bodies supply only the original position, while invalid addresses or coordinates cannot become a fresh decision. A first expiry is terminal. Adapter retention uses the recording time of either a body or a redaction and never overrides a live bounded identity. A position-indexed lookup supplies the undo decision after origin validation. Verify the full retry identity and namespace and locate inherited origins through every intervening fork. Decode the exact binary row address, then require the selected anchor, both key words and both namespaces. Digest calculation and projection from the column container are inputs. Under the standard ordered-map and set laws, an unfetched slot produces its exact repair key and every outstanding read suppresses provisional results. One successful prefetch installs the requested history. The exact reuse summary of arbitrary read rounds retains only the strongest effective valid-time bound and the addressable byte total. An empty receipt slot contributes its fixed entry size and the owned key length. Decode the canonical StoredReceipt envelope before comparing its actual namespace and publication intent. Authentication of the complete row is an input. Truncation succeeds exactly at complete field boundaries after the mandatory fingerprint. Critical extensions use one checked length before the ordinary body. Prove a unique split, denial without the interpreter and exact validation at the receipt position. The aligned delivery proof refuses every extended body. Both durable forms restore a single key, issuer, position and signed time before the ordered answer. The encoded sizes are exact, a strict prefix cannot replace the origin and separate lengths bound the two transaction writers. The reader derives its key, issuer and coordinates only from those bytes. Canonical answer decoding binds each outcome, typed refusal code and details, replay bit, optional erasure time, adapter choice and ordered deadline payload to exactly one wire image. A replay returns precisely the selected receipt bytes. Physical redactions retain event coordinates. Undo and retention use the recorded coordinates, which must match the event for attached answers and frameless firing refusals. Recognizing the typed firing error and interpreting nested payloads are caller obligations. Otherwise carries one packed, nonempty, strictly increasing list of failed guard indices. The declaration and canonical decoder preserve exactly those list elements. A retained publication intent requires an adapter answer. Every publication replay carries the winning event's position and time. The two owners derive the exact joint size bound and all-or-nothing receipt output. Each nested writer is required only on the prefix it receives, and only if the previous checks pass. The time decoder preserves its supplied key, issuer, position and exact remaining answer. Exact byte counts and typed answer writes cover both durable owners. A log omits the retained row's adapter field. Generated encoders still supply the nested payload images. Under exact code and tag equality, a definite refusal has one canonical label. Named labels recover a unique code. Default labels require interpretation of the recovered details. Native anomaly projections remain inputs. Native and wire outcomes share one declaration. Conversion preserves the selected branch and passes through the active codec's error. Reopened adapter evidence agrees with the recorded outcome before a replay.",
   "flags": [
     "--edition",
     "2024",
@@ -39,8 +39,7 @@
     "rust/crates/tx/src/family.rs",
     "rust/crates/format/src/log_record.rs",
     "rust/crates/tx/src/transact.rs",
-    "rust/crates/tx/src/transact/decide.rs",
-    "rust/crates/tx/src/transaction_api/settlement.rs"
+    "rust/crates/tx/src/transact/decide.rs"
   ],
   "required_functions": {
     "proof::selected": "verification/verus/receipt_visibility/proof.rs",
@@ -224,7 +223,10 @@
     "proof::refusal_label::select": "rust/crates/tx/src/transact/refusal_label.rs",
     "proof::refusal_label::canonical": "rust/crates/tx/src/transact/refusal_label.rs",
     "proof::refusal_label::needs_details": "rust/crates/tx/src/transact/refusal_label.rs",
-    "proof::storage::recorded_refusal": "verification/verus/receipt_visibility/storage.rs"
+    "proof::storage::recorded_refusal": "verification/verus/receipt_visibility/storage.rs",
+    "proof::transaction::Ordered::as_ref": "rust/crates/tx/src/transaction_api/settlement.rs",
+    "proof::transaction::Ordered::try_map": "rust/crates/tx/src/transaction_api/settlement.rs",
+    "proof::transaction::Ordered::paired": "rust/crates/tx/src/transaction_api/settlement.rs"
   },
   "controls": {
     "drop_same_cut": {
@@ -1808,12 +1810,12 @@
       ]
     },
     "json_refusal": {
-      "defect": "A retired JSON-only refusal is accepted as a typed answer.",
+      "defect": "An untyped JSON refusal replaces the declared code and details.",
       "mutate": [
         {
           "file": "rust/crates/tx/src/transact/answer.rs",
           "find": "        (34, body) => {",
-          "replace": "        (26, body) => Some(Decision::Refused { code: 1, details: body }),\n        (34, body) => {"
+          "replace": "        (26, body) => Some(Decision::Refused { error: (1, body) }),\n        (34, body) => {"
         }
       ],
       "expect": [
@@ -2690,6 +2692,125 @@
         {
           "file": "rust/crates/tx/src/transact/refusal_label.rs",
           "function": "select",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "borrow_success": {
+      "defect": "A borrowed refusal is projected as a successful decision.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transaction_api/settlement.rs",
+          "find": "Self::Refused { error } => Ordered::Refused { error },",
+          "replace": "Self::Refused { error: _ } => Ordered::Then,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transaction_api/settlement.rs",
+          "function": "as_ref",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "borrow_guards": {
+      "defect": "Borrowing a decision drops its failed guards.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transaction_api/settlement.rs",
+          "find": "Self::Otherwise { failed } => Ordered::Otherwise { failed },",
+          "replace": "Self::Otherwise { failed: _ } => Ordered::Then,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transaction_api/settlement.rs",
+          "function": "as_ref",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "success_after_refusal": {
+      "defect": "An error from the refusal interpreter becomes success.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transaction_api/settlement.rs",
+          "find": "Self::Refused { error } => Ordered::Refused { error: refusal(error)? },",
+          "replace": "Self::Refused { error } => match refusal(error) { Ok(x) => Ordered::Refused { error: x }, Err(_) => Ordered::Then },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transaction_api/settlement.rs",
+          "function": "try_map",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "success_after_failure": {
+      "defect": "A failed guard list maps to successful execution.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transaction_api/settlement.rs",
+          "find": "Self::Otherwise { failed } => Ordered::Otherwise { failed: guards(failed)? },",
+          "replace": "Self::Otherwise { failed } => { let _ = guards(failed)?; Ordered::Then },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transaction_api/settlement.rs",
+          "function": "try_map",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pair_otherwise": {
+      "defect": "Attach applied evidence to a false native guard.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transaction_api/settlement.rs",
+          "find": "(Self::Then, Adapter::Applied(value)) =>",
+          "replace": "(Self::Then | Self::Otherwise { .. }, Adapter::Applied(value)) =>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transaction_api/settlement.rs",
+          "function": "paired",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "forget_refused_pair": {
+      "defect": "A refusal never reaches its matching adapter evidence.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transaction_api/settlement.rs",
+          "find": "Some(Adapter::Refused((error, cause))),",
+          "replace": "None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transaction_api/settlement.rs",
+          "function": "paired",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "mismatch_evidence": {
+      "defect": "A contradictory adapter outcome reaches publication replay.",
+      "mutate": [
+        {
+          "file": "verification/verus/receipt_visibility/delivery.rs",
+          "find": "if decoded.outcome.paired(evidence).is_none() { return None; }",
+          "replace": "let _ = decoded.outcome.paired(evidence);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_visibility/delivery.rs",
+          "function": "accepts",
           "category": "postcondition not satisfied"
         }
       ]

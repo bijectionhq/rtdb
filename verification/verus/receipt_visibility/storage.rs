@@ -159,7 +159,7 @@ fn recorded_refusal<C: PartialEq>(
     };
     assert(consistent && !unknown);
     let value = Writer::<Vec<u8>, Vec<u8>, Vec<u8>> {
-        outcome: Decision::Refused { code: tag, details },
+        outcome: Decision::Refused { error: (tag, details) },
         replayed: false, erasure: None, adapter: None, cancelled_deadlines: Vec::new(),
     };
     let Some(wire) = stored(origin, fields, &value) else {
@@ -170,7 +170,7 @@ fn recorded_refusal<C: PartialEq>(
     let Some((payload, _)) = body::decode(wire.as_slice()) else { assert(false); return; };
     let Some((stamp, rest)) = recorded::Origin::split(payload) else { assert(false); return; };
     let Some(opened) = answer::split(rest) else { assert(false); return; };
-    let Decision::Refused { code: read, details: body } = opened.outcome else { assert(false); return; };
+    let Decision::Refused { error: (read, body) } = opened.outcome else { assert(false); return; };
     assert(stamp.stamp() == origin.stamp() && read == tag && body@ == details@);
     match refusal_label::lookup(table, read) {
         Some(declared) => {
@@ -188,22 +188,42 @@ fn recorded_refusal<C: PartialEq>(
 /// Both native projections use the same answer except that the record
 /// restores adapter evidence from its frame. Neither owner can change a
 /// failed guard, refusal code, cancellation payload or origin field.
-fn two_owners<A: Nested, R: Nested, C: Nested>(
-    origin: recorded::Origin<'_>, fields: Fields, decision: Decision<Vec<u8>, &[usize]>,
+fn two_owners<'a, A: Nested, R: Nested, C: Nested>(
+    origin: recorded::Origin<'_>, fields: Fields, decision: &'a Decision<Vec<u8>, Vec<usize>>,
     replayed: bool, erasure: Option<i64>, adapter: Option<Adapter<A, R>>, deadlines: Vec<C>, suffix: &[u8],
 ) {
-    let ghost requested = decision;
-    let outcome = match decision {
-        Decision::Then => Decision::Then,
-        Decision::Otherwise(failed) => {
-            let Some(p) = failed_guards::declare(failed) else {
-                assert(!failed_guards::valid(failed@) || failed_guards::bytes(failed@).len() > usize::MAX);
-                return;
-            };
-            assert(p.indices() == failed@);
-            Decision::Otherwise(p)
-        },
-        Decision::Refused { code, details } => Decision::Refused { code, details },
+    if let Some(evidence) = &adapter {
+        let borrowed = match evidence {
+            Adapter::Applied(a) => Adapter::Applied(a),
+            Adapter::Refused(r) => Adapter::Refused(r),
+        };
+        if decision.paired(borrowed).is_none() {
+            assert(!decision.agrees(*evidence));
+            return;
+        }
+        assert(decision.agrees(*evidence));
+    }
+    let guards = |failed: &'a Vec<usize>| -> (out: Result<failed_guards::Packed<'a>, ()>)
+        ensures
+            out.is_ok() == (failed_guards::valid(failed@) && failed_guards::bytes(failed@).len() <= usize::MAX),
+            out matches Ok(p) ==> p.admitted() && p.indices() == failed@,
+    {
+        match failed_guards::declare(failed.as_slice()) { Some(p) => Ok(p), None => Err(()) }
+    };
+    // The projected refusal here is the typed declaration and its
+    // serialized details. Native JSON interpretation is a separate step.
+    let refusal = |error: &'a (i32, Vec<u8>)| -> (out: Result<(i32, Vec<u8>), ()>)
+        ensures out matches Ok((code, body)) && code == error.0 && body@ == error.1@,
+    {
+        let mut body = Vec::new();
+        body.extend_from_slice(error.1.as_slice());
+        assert(body@ =~= error.1@);
+        Ok((error.0, body))
+    };
+    let Ok(outcome) = decision.as_ref().try_map(guards, refusal) else {
+        assert(*decision matches Decision::Otherwise { failed } &&
+            (!failed_guards::valid(failed@) || failed_guards::bytes(failed@).len() > usize::MAX));
+        return;
     };
     let value = Writer { outcome, replayed, erasure, adapter, cancelled_deadlines: deadlines };
     let ghost f = value.fields();
@@ -228,13 +248,15 @@ fn two_owners<A: Nested, R: Nested, C: Nested>(
     assert(log_answer.fields() == answer::Fields { adapter: None, ..f });
     assert(f.replayed == replayed && f.erasure == erasure);
     assert(f.adapter == answer_writer::attached(adapter));
+    assert(f.agrees());
     assert(f.cancelled_deadlines == answer_writer::images(deadlines@));
     proof {
+        let requested = *decision;
         match requested {
             Decision::Then => assert(f.outcome is Then),
-            Decision::Otherwise(failed) => assert(f.outcome == Decision::Otherwise(failed@)),
-            Decision::Refused { code, details } =>
-                assert(f.outcome == Decision::Refused { code, details: details@ }),
+            Decision::Otherwise { failed } => assert(f.outcome == Decision::Otherwise { failed: failed@ }),
+            Decision::Refused { error: (code, details) } =>
+                assert(f.outcome == Decision::Refused { error: (code, details@) }),
         }
     }
 }

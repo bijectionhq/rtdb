@@ -23,6 +23,13 @@ mod refusal_label;
 #[path = "../../../rust/crates/tx/src/transact/failed_guards.rs"]
 mod failed_guards;
 
+#[path = "../../../rust/crates/tx/src/transaction_api/settlement.rs"]
+pub(crate) mod transaction;
+
+mod transaction_api {
+    pub(crate) use super::transaction as settlement;
+}
+
 #[path = "../../../rust/crates/tx/src/transact/answer.rs"]
 mod answer;
 

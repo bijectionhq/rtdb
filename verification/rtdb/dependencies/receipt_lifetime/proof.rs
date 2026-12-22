@@ -21,6 +21,13 @@ mod refusal_label;
 #[path = "../../../../rust/crates/tx/src/transact/failed_guards.rs"]
 mod failed_guards;
 
+#[path = "../../../../rust/crates/tx/src/transaction_api/settlement.rs"]
+pub(crate) mod transaction;
+
+mod transaction_api {
+    pub(crate) use super::transaction as settlement;
+}
+
 #[path = "../../../../rust/crates/tx/src/transact/answer.rs"]
 mod answer;
 
@@ -426,7 +433,8 @@ fn one_decision(
             Err(Invalid::Identity)
         }
         else if recorded.wire() != key.wire() || owner != scope.namespace || !shared { Err(Invalid::Identity) }
-        else if decoded is None || (intent is Some && decoded.unwrap().adapter is None) { Err(Invalid::Identity) }
+        else if decoded is None || !decoded.unwrap().agrees()
+             || (intent is Some && decoded.unwrap().adapter is None) { Err(Invalid::Identity) }
         else if delivery::direct(decoded.unwrap(), retired) && claimed != (position, time) { Err(Invalid::Origin) }
         else if body_late { Ok(ReceiptStep::KeyExpired) }
         else if restores.undone(claimed.0) { Ok(ReceiptStep::RetryUnverifiable { position: claimed.0 }) }
@@ -592,7 +600,7 @@ fn read_request<'a, U>(
                 #[trigger] wins(coordinates(history), valid, system, i) &&
                 (history[i].op matches Operation::Put(body) &&
                     bytes@ == body.payload() && scope.identifies(key.wire(), body) &&
-                    body.answer().adapter is Some &&
+                    (body.answer().adapter matches Some(a) && body.answer().outcome.agrees(a)) &&
                     body.origin().position == history[i].position &&
                     Timestamp(body.origin().time) == history[i].system_time &&
                     !restores.undone(body.origin().position) &&
@@ -642,7 +650,7 @@ fn read_request<'a, U>(
                 history@[i].occupied();
             assert(history@[i].op matches Operation::Put(body) &&
                 bytes@ == body.payload() && scope.identifies(key.wire(), body) &&
-                body.answer().adapter is Some &&
+                (body.answer().adapter matches Some(a) && body.answer().outcome.agrees(a)) &&
                 body.origin().position == history@[i].position &&
                 Timestamp(body.origin().time) == history@[i].system_time &&
                 !restores.undone(body.origin().position) &&

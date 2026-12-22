@@ -257,14 +257,17 @@ pub(super) fn receipt(receipt: &Receipt) -> Result<proto::Receipt> {
 // story. Reject contradictions before encoding drops the redundant head
 // or a reader projects the adapter answer without the native outcome.
 pub(super) fn check_adapter_receipt(receipt: &Receipt) -> Result<()> {
+    use answer::Adapter;
     let Some(answer) = &receipt.adapter else { return Ok(()) };
-    if !answer.matches_recorded_head(evidence_head(receipt.timed_cut())) {
-        return Err(invalid_record().with_prior_use_unknown());
-    }
-    match (answer, &receipt.outcome) {
-        (Evidence::Applied { .. }, Outcome::Then) => Ok(()),
-        (Evidence::Refused(cause), Outcome::Refused { error })
-            if !error.prior_use_unknown() && error.code == adapter_resolve::recorded_refusal(cause).code => Ok(()),
+    let evidence = match answer {
+        Evidence::Applied { .. } => Adapter::Applied(answer),
+        Evidence::Refused(cause) => Adapter::Refused(cause),
+        Evidence::Validated { .. } | Evidence::Unrecorded(_) => return Err(invalid_record().with_prior_use_unknown()),
+    };
+    match receipt.outcome.paired(evidence) {
+        Some(Adapter::Applied(applied)) if applied.matches_recorded_head(evidence_head(receipt.timed_cut())) => Ok(()),
+        Some(Adapter::Refused((error, cause))) if !error.prior_use_unknown()
+            && error.code.kind == error.kind && error.code == adapter_resolve::recorded_refusal(cause).code => Ok(()),
         _ => Err(invalid_record().with_prior_use_unknown()),
     }
 }
@@ -383,17 +386,12 @@ pub(super) fn record_plain_refusal(error: &Anomaly) -> Result<Outcome> {
 }
 
 fn decision(outcome: &Outcome) -> Result<answer::Decision<Vec<u8>, failed_guards::Packed<'_>>> {
-    use answer::Decision;
-    Ok(match outcome {
-        Outcome::Then => Decision::Then,
-        Outcome::Otherwise { failed } => Decision::Otherwise(failed_guards::declare(failed).ok_or_else(|| {
+    outcome.as_ref().try_map(
+        |failed| failed_guards::declare(failed).ok_or_else(|| {
             Anomaly::from_code(crate::errors::RECORD_ENCODING, "Otherwise requires encodable failed guards in strictly increasing order")
-        })?),
-        Outcome::Refused { error } => {
-            let (code, details) = encode_refusal(error)?;
-            Decision::Refused { code, details }
-        }
-    })
+        }),
+        encode_refusal,
+    )
 }
 
 #[cfg(test)]
@@ -413,12 +411,7 @@ fn outcome(outcome: &Outcome) -> Result<proto::Outcome> {
 }
 
 fn outcome_of(outcome: answer::Decision<&[u8], Vec<usize>>) -> Result<Outcome> {
-    use answer::Decision;
-    Ok(match outcome {
-        Decision::Then => Outcome::Then,
-        Decision::Otherwise(failed) => Outcome::Otherwise { failed },
-        Decision::Refused { code, details } => Outcome::Refused { error: decode_refusal(code, details)? },
-    })
+    outcome.try_map(Ok, |(code, details)| decode_refusal(code, details))
 }
 
 /// Recorded adapter evidence. A validation and an unrecorded refusal answer at the head and are never stored, and a
@@ -1332,6 +1325,12 @@ mod tests {
                 let mut changed = stored.clone();
                 changed.system_time = Timestamp(31);
                 assert!(receipt(&changed).is_err());
+            } else {
+                let mut changed = stored.clone();
+                let Outcome::Refused { error } = &mut changed.outcome else { panic!("expected refusal") };
+                error.kind = invalid_record().kind;
+                assert!(check_adapter_receipt(&changed).unwrap_err().prior_use_unknown());
+                assert!(receipt_writer(&changed, true).is_err());
             }
             assert_eq!(receipt_of(&receipt(&stored).unwrap().encode_to_vec(), None, &rtdb_format::log_record::AlignedRecordFacts).unwrap(), stored);
         }

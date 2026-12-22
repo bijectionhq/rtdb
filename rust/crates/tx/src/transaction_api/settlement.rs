@@ -1,12 +1,97 @@
-use serde::{Deserialize, Serialize};
+//! One ordered decision across native outcomes and their two durable owners.
 
-use rtdb_value::error::Anomaly;
+#![allow(unexpected_cfgs)]
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Outcome {
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[cfg(not(verus_keep_ghost))]
+pub type Outcome = Ordered<Vec<usize>, rtdb_value::error::Anomaly>;
+
+#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(not(verus_keep_ghost), serde(rename = "Outcome"))]
+pub enum Ordered<G, E> {
     Then,
-    Otherwise { failed: Vec<usize> },
-    Refused { error: Anomaly },
+    Otherwise { failed: G },
+    Refused { error: E },
+}
+
+pub(crate) enum Adapter<A, R = A> {
+    Applied(A),
+    Refused(R),
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+impl<G, E> Ordered<G, E> {
+    pub(crate) open spec fn agrees<A, R>(self, adapter: Adapter<A, R>) -> bool {
+        (self is Then && adapter is Applied) || (self is Refused && adapter is Refused)
+    }
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl<G, E> Ordered<G, E> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        match *self {
+            Ordered::Then => out is Then,
+            Ordered::Otherwise { failed } => out matches Ordered::Otherwise { failed: x } && *x == failed,
+            Ordered::Refused { error } => out matches Ordered::Refused { error: x } && *x == error,
+        },
+    ))]
+    pub(crate) fn as_ref(&self) -> Ordered<&G, &E> {
+        match self {
+            Self::Then => Ordered::Then,
+            Self::Otherwise { failed } => Ordered::Otherwise { failed },
+            Self::Refused { error } => Ordered::Refused { error },
+        }
+    }
+
+    /// Only the active branch invokes its codec. An error there stops
+    /// conversion without changing the branch to a different decision.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires
+            self matches Ordered::Otherwise { failed } ==> guards.requires((failed,)),
+            self matches Ordered::Refused { error } ==> refusal.requires((error,)),
+        ensures match self {
+            Ordered::Then => out == Ok(Ordered::Then),
+            Ordered::Otherwise { failed } => match out {
+                Ok(Ordered::Otherwise { failed: x }) => guards.ensures((failed,), Ok(x)),
+                Err(e) => guards.ensures((failed,), Err(e)),
+                _ => false,
+            },
+            Ordered::Refused { error } => match out {
+                Ok(Ordered::Refused { error: x }) => refusal.ensures((error,), Ok(x)),
+                Err(e) => refusal.ensures((error,), Err(e)),
+                _ => false,
+            },
+        },
+    ))]
+    pub(crate) fn try_map<T, U, X, F: FnOnce(G) -> Result<T, X>, H: FnOnce(E) -> Result<U, X>>(
+        self, guards: F, refusal: H,
+    ) -> Result<Ordered<T, U>, X> {
+        Ok(match self {
+            Self::Then => Ordered::Then,
+            Self::Otherwise { failed } => Ordered::Otherwise { failed: guards(failed)? },
+            Self::Refused { error } => Ordered::Refused { error: refusal(error)? },
+        })
+    }
+
+    /// An applied adapter result belongs only to a successful native
+    /// outcome. A refused one must be checked against the exact error.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.is_some() == self.agrees(adapter),
+        out matches Some(Adapter::Applied(a)) ==> adapter == Adapter::Applied(a),
+        out matches Some(Adapter::Refused((e, r))) ==> adapter == Adapter::Refused(r) &&
+            *self == (Ordered::<G, E>::Refused { error: *e }),
+    ))]
+    pub(crate) fn paired<A, R>(&self, adapter: Adapter<A, R>) -> Option<Adapter<A, (&E, R)>> {
+        match (self, adapter) {
+            (Self::Then, Adapter::Applied(value)) => Some(Adapter::Applied(value)),
+            (Self::Refused { error }, Adapter::Refused(cause)) => Some(Adapter::Refused((error, cause))),
+            _ => None,
+        }
+    }
 }
 
 #[cfg(test)]
