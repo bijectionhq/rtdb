@@ -65,6 +65,10 @@ groups:
         expr: increase(rtdb_restore_unfinished_total{job="rtdb"}[15m]) > 0
         annotations:
           summary: A restore is unfinished for more than an hour and its database does not open. The log line names the database, how long the restore waits and the cause of the last error
+      - alert: RtdbKeyBirthsLate
+        expr: increase(rtdb_key_births_late_total{job="rtdb"}[15m]) > 0
+        annotations:
+          summary: The control service has not deleted the expired key births of the cell for more than an hour. Check that a control replica runs, that nodes reach it and that it can delete in the control store
       - alert: RtdbDueOverdue
         # A restore has its own alert above. An erase waits lawfully for days and has the next one. The kind unbound tells after a day and then once a week.
         expr: sum by (kind, rtdb_cell, rtdb_pool) (increase(rtdb_due_failures_total{job="rtdb",phase="overdue"}[15m])) > 0

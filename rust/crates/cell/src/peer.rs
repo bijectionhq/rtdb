@@ -250,7 +250,7 @@ pub enum Answer {
     Maintenance { progress: MaintenanceProgress },
     ScopeJob(HoldCloseOutcome),
     ReceiptBirth(Option<rtdb_cell_records::records::ReceiptBirth>),
-    ReceiptBirthsReclaimed(u64),
+    ReceiptBirthsReclaimed { deleted: u64, swept_through_micros: Option<i64> },
 }
 
 impl Answer {
@@ -724,7 +724,7 @@ mod tests {
         let owner = ReceiptBirthOwner::new(TenantSelector::Local {
             realm: CellName::try_from("cell-a".to_owned()).unwrap(), subject: "ada".into(),
             incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]),
-        }, rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap());
+        }, rtdb_value::retry_identity::BoundedIdentity::new(rtdb_value::timestamp::Timestamp(1), [1; 32]).unwrap());
         let birth = ReceiptBirth::new(Db(uuid::Uuid::from_u128(1)), vec![1], 3, [2; 32], Place::Home).unwrap();
         let request = Request::BindReceiptBirth { owner, birth };
         let pool = certified("pool-a");

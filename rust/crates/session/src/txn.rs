@@ -97,7 +97,30 @@ impl ClientKey {
 
     pub fn not_after(&self) -> Timestamp { self.identity.horizon() }
 
-    pub fn bounded(&self) -> &BoundedIdentity { &self.identity }
+    /// The key that a native call under this one commits under.
+    pub fn native_ledger_key(&self) -> RetryIdentity { self.ledger_key(KeyKind::Native) }
+
+    /// The one form in which a client's key leaves the call that carries it: a digest under the same horizon. No name,
+    /// row, listing or log then holds the clear text. The digest is plain, so it does not protect against guessing.
+    fn ledger_key(&self, kind: KeyKind) -> RetryIdentity {
+        let mut hash = Sha256::new();
+        hash.update(b"rtdb.session/retry-key/v5\0");
+        hash.update([kind as u8]);
+        let key = self.as_bytes();
+        hash.update((key.len() as u64).to_be_bytes());
+        hash.update(key);
+        RetryIdentity::Bounded(self.identity.clone())
+            .derived(hash.finalize().into())
+            .expect("SHA-256 digest is non-zero")
+    }
+}
+
+/// Which submission a ledger key belongs to, so equal client bytes never name another kind's decision.
+#[derive(Clone, Copy)]
+enum KeyKind {
+    Client = 0,
+    Session = 1,
+    Native = 2,
 }
 
 /// Sealed transaction access mode: only the read-write arm carries a [`ClientKey`].
@@ -194,15 +217,7 @@ impl SubmissionKey {
     /// never enters the key: like a Native keyed write, a SQL submission is decided in its principal's receipt namespace (`Principal::receipt_namespace`), which the request carries as the slot's
     /// namespace, so the Control birth binding of `(actor, key)` names exactly the slot the original commit decided in.
     pub fn ledger_key(&self) -> RetryIdentity {
-        let mut hash = Sha256::new();
-        hash.update(b"rtdb.session/retry-key/v5\0");
-        hash.update([match self { Self::Client(_) => 0u8, Self::Session(_) => 1u8 }]);
-        let key = self.identity().as_bytes();
-        hash.update((key.len() as u64).to_be_bytes());
-        hash.update(key);
-        RetryIdentity::Bounded(self.identity().bounded().clone())
-            .derived(hash.finalize().into())
-            .expect("SHA-256 digest is non-zero")
+        self.identity().ledger_key(match self { Self::Client(_) => KeyKind::Client, Self::Session(_) => KeyKind::Session })
     }
 }
 
@@ -560,7 +575,12 @@ mod tests {
         assert_ne!(key(b"order-7").ledger_key(), key(b"order-8").ledger_key());
         let session = SubmissionKey::Session(client_key(b"order-7", Timestamp(9)));
         assert_ne!(session.ledger_key(), key(b"order-7").ledger_key(), "a client key never names a minted key");
-        assert_eq!(session.ledger_key().horizon(), Some(Timestamp(9)), "the stored key keeps the horizon");
+        let native = client_key(b"order-7", Timestamp(9)).native_ledger_key();
+        assert!(![session.ledger_key(), key(b"order-7").ledger_key()].contains(&native), "one key sent both ways names two writes");
+        assert!(!native.as_bytes().windows(7).any(|part| part == b"order-7"), "the clear text stays in the call");
+        for stored in [session.ledger_key(), native] {
+            assert_eq!(stored.horizon(), Some(Timestamp(9)), "the stored key keeps the horizon");
+        }
         rtdb_tx::ledger::validate_key(key(b"order-7").ledger_key().as_bytes()).unwrap();
     }
 

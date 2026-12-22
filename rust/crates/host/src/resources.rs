@@ -107,7 +107,7 @@ impl rtdb_observe::CatalogMetrics for DiskCacheMetrics {
 pub(crate) fn reclaim_incidents(registry: &Registry) -> Result<Arc<dyn rtdb_observe::IncidentSink>> {
     registry.register_incidents(
         rtdb_erasure::incidents::METRICS.into_iter().chain(rtdb_writer::incidents::METRICS).chain(rtdb_cell::agent::key_watch::METRICS)
-            .chain(rtdb_cell::node_dues::METRICS),
+            .chain(rtdb_cell::node_dues::METRICS).chain(rtdb_cell::agent::METRICS),
     )
 }
 

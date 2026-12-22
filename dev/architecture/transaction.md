@@ -280,6 +280,9 @@ It settles the key with a closing request, a different body under the same key w
 The receipt comparison runs first and the window is judged before every fence, guard and mutation, so a vacant key records the late refusal and an occupied key returns `KeyConflict`.
 An undecided end keeps `MAY_HAVE_APPLIED` through `CompletionUnknown` or the original diagnostic with `prior_use_unknown`, which pgwire reports as `40003`.
 Native `Transact` and `TxStatus` (`rtdb.v1.RetryKey`), Data `Submit` and `PublicationTarget` (`rtdb.data.v1.RetryKey`), and portable session `ClientKey` (`horizon_micros`, `key_nonce`) carry the lifetime class explicitly on the wire and decode into `RetryIdentity` before routing or ordering.
+Native and session keys always carry a horizon. A native key without one is refused as incorrect.
+Before a native or session key reaches a register, the ledger or the log, `ClientKey` replaces its nonce by a digest under the same horizon, with a tag for the kind of submission.
+The digest is plain and does not protect against guessing. It keeps clear text out of names, listings and logs until the horizon.
 In canonical ledger bytes, `RetryIdentity::Perpetual` uses a leading `0x00` tag followed by 16 to 63 non-zero payload bytes (17 to 64 bytes total), while `RetryIdentity::Bounded` uses `(horizon_be | 0x80)` followed by 16 to 56 non-zero nonce bytes (24 to 64 bytes total).
 Untagged bytes with a leading byte in `0x01..=0x7F`, negative horizons, all-zero payloads or nonces, and out-of-range lengths are refused with `INVALID_RETRY_IDENTITY` instead of silently reading as perpetual.
 A bounded identity is refused `KeyExpired`, with prior use unknown, once the folded keeper-witnessed lower bound reaches its horizon, before its receipt row is read.

@@ -242,7 +242,8 @@ impl NativeService {
     }
 
     pub async fn v1_transact(&self, call: &NativeCall, mut request: proto::TransactRequest) -> Result<proto::Receipt, Status> {
-        let key = decode_retry_key(request.retry_key.as_ref())?;
+        let issued = decode_retry_key(request.retry_key.as_ref())?;
+        let key = issued.native_ledger_key();
         let client_admission_tag = request.client_admission_tag.take().as_ref()
             .map(rtdb_value::admission::ClientAdmissionTag::try_from).transpose()
             .map_err(rtdb_wire::grpc::anomaly)?;
@@ -280,13 +281,13 @@ impl NativeService {
                 .map_err(rtdb_wire::grpc::anomaly)?
             {
                 admitted.check_still_attached().map_err(|error| rtdb_wire::grpc::anomaly(error.with_prior_use_unknown()))?;
-                return transact::receipt(native_receipt(receipt));
+                return transact::receipt(&issued, native_receipt(receipt));
             }
         } else {
             require_home(anchor.as_ref()).map_err(rtdb_wire::grpc::anomaly)?;
         }
         let receipt = admitted.transact(transaction).await.map_err(rtdb_wire::grpc::anomaly)?;
-        transact::receipt(receipt)
+        transact::receipt(&issued, receipt)
     }
 
     pub async fn v1_tx_status(
@@ -294,7 +295,8 @@ impl NativeService {
         call: &NativeCall,
         mut request: proto::TxStatusRequest,
     ) -> Result<proto::Receipt, Status> {
-        let key = decode_retry_key(request.retry_key.as_ref())?;
+        let issued = decode_retry_key(request.retry_key.as_ref())?;
+        let key = issued.native_ledger_key();
         let anchor = transact::status_anchor(&mut request, call.memory())?;
         let database = self.wire_attachment(call, Right::Write)?;
         let admitted = self.admit_attached(call, &database, Right::Write)?;
@@ -305,13 +307,13 @@ impl NativeService {
                 .map_err(rtdb_wire::grpc::anomaly)?
             {
                 admitted.check_still_attached().map_err(|error| rtdb_wire::grpc::anomaly(error.with_prior_use_unknown()))?;
-                return transact::receipt(native_receipt(receipt));
+                return transact::receipt(&issued, native_receipt(receipt));
             }
         } else {
             require_home(anchor.as_ref()).map_err(rtdb_wire::grpc::anomaly)?;
         }
         let receipt = admitted.tx_status(key, anchor).await.map_err(rtdb_wire::grpc::anomaly)?;
-        transact::receipt(receipt)
+        transact::receipt(&issued, receipt)
     }
 
     pub(crate) fn wire_database(

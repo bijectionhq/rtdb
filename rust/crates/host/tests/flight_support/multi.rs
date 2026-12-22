@@ -480,3 +480,14 @@ pub async fn run_flight(server: FlightServer, driver: FlightDriver, listener: rt
     let (served, drained) = tokio::join!(serving, flight.run());
     served.and(drained)
 }
+
+/// A native retry key that names the same request for the whole run of this test process. Its horizon lies half an hour ahead.
+#[allow(dead_code)]
+pub fn native_retry_key(byte: u8) -> Option<rtdb_wire::v1::RetryKey> {
+    use logkeeper_contract::effects::WallClock as _;
+    static HORIZON: std::sync::OnceLock<i64> = std::sync::OnceLock::new();
+    let horizon_micros = *HORIZON.get_or_init(|| rtdb_effects::system::wall().now().as_micros() + 1_800_000_000);
+    Some(rtdb_wire::v1::RetryKey { kind: Some(rtdb_wire::v1::retry_key::Kind::Bounded(rtdb_wire::v1::BoundedRetryKey {
+        horizon_micros, nonce: vec![byte; 16],
+    })) })
+}

@@ -96,9 +96,14 @@ def delete_op(table, identity):
     return length_delimited(2, string(1, BRANCH) + string(2, table) + length_delimited(3, entity))
 
 
-def retry_key(payload):
-    """RetryKey { perpetual = payload }."""
-    return length_delimited(1, payload)
+KEY_WINDOW_MICROS = 3_000_000_000
+
+
+def retry_key(key):
+    """RetryKey { bounded = { horizon_micros, nonce } } of the canonical bytes, whose first eight hold the horizon."""
+    horizon = struct.unpack(">Q", key[:8])[0] & ~(1 << 63)
+    bounded = tag(1, 0) + varint(horizon << 1) + length_delimited(2, key[8:])  # sint64 is zigzag
+    return length_delimited(2, bounded)
 
 
 def transact_request(database, key, table, identity, *, payload=NO_PAYLOAD):
@@ -162,7 +167,9 @@ def receipt(body):
 # --- the run ---
 
 def key_for(trial, client_id, sequence):
-    return trial.bytes + struct.pack(">QQ", client_id, sequence)
+    """Canonical bytes of a key that expires within the hour the server admits."""
+    horizon = time.time_ns() // 1000 + KEY_WINDOW_MICROS
+    return struct.pack(">Q", horizon | 1 << 63) + trial.bytes + struct.pack(">QQ", client_id, sequence)
 
 
 class Client:
@@ -204,7 +211,7 @@ def require_transact(client, trial, table):
             if error.code() == grpc.StatusCode.UNIMPLEMENTED:
                 raise SystemExit(f"This server does not serve rtdb.v1.Rtdb/Transact: {error.details()}") from error
             raise
-    if reply["key"] != b"\x00" + key or reply["outcome"] != "then" or not reply["basis"]:
+    if reply["key"] != key or reply["outcome"] != "then" or not reply["basis"]:
         raise RuntimeError(f"RTDB did not accept the v1 startup probe: {reply}")
 
 
@@ -235,7 +242,7 @@ def measure(connect, trial, table, count, seconds, warmup, rate):
                     submitted = time.perf_counter()
                     answer = client.transact(key, table, (client_id << 40) | sequence)
                     finished = time.perf_counter()
-                    if answer["key"] != b"\x00" + key or answer["outcome"] != "then" or answer["replayed"]:
+                    if answer["key"] != key or answer["outcome"] != "then" or answer["replayed"]:
                         raise AssertionError(f"Unexpected receipt {answer}")
                     acknowledged.append(answer)
                     if start + warmup <= submitted < start + warmup + seconds:
@@ -269,7 +276,7 @@ def verify(connect, acknowledged):
     client = connect()
     try:
         for answer in acknowledged:
-            replay = client.tx_status(answer["key"][1:])
+            replay = client.tx_status(answer["key"])
             if replay != {**answer, "replayed": True}:
                 raise AssertionError(f"TxStatus differs for {answer['key'].hex()}: {replay} != {answer}")
     finally:

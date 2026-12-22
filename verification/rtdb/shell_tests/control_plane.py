@@ -145,12 +145,28 @@ class ControlPlaneShellTests(ShellCase):
              "|| head.meta.succeeds_loss() != Some(chain.last_lost().into_bytes())", ""),
             ("retirement requires lapse and a current lease before deleting the identified row",
              "if !self.floor_matches_lease(cell, lease, row_deadline).await?", "if false"),
-            ("the issued identity supplies the optional horizon at claim",
-             "if let Some(horizon) = self.issued_key.horizon()", "if let Some(horizon) = None"),
+            ("the issued identity supplies the horizon at claim",
+             "let horizon = self.issued_key.horizon();\n        if lapsed", "let horizon = Timestamp::MAX;\n        if lapsed"),
             ("the current private binding format uses conditional deletion",
-             'OWNER, "principal-receipt-birth", 5', 'OWNER, "principal-receipt-birth", 1'),
+             'OWNER, "principal-receipt-birth", 6', 'OWNER, "principal-receipt-birth", 1'),
             ("the register address includes the realm-checked actor and full issued key",
-             "&[&hex_bytes(&owner), &hex_bytes(self.issued_key.as_bytes())]", "&[&hex_bytes(self.issued_key.as_bytes())]"),
+             "&digest(Purpose::ReceiptOwner, &self.actor), &self.issued_key)", "&[0; 32], &self.issued_key)"),
+            ("a binding is named by digests and holds no clear actor or key",
+             "if issued_key.nonce().len() != size_of::<ActorDigest>()", "if false"),
+            ("a binding is named by digests and holds no clear actor or key",
+             "    owner: ActorDigest,\n", "    owner: TenantSelector,\n"),
+            ("a client's key leaves its call only as a digest under its own horizon, of its own kind",
+             "RetryIdentity { self.ledger_key(KeyKind::Native) }", "RetryIdentity { RetryIdentity::Bounded(self.identity.clone()) }"),
+            ("a client's key leaves its call only as a digest under its own horizon, of its own kind",
+             "hash.update([kind as u8]);\n", ""),
+            ("a binding is refused past the longest window that a writer admits",
+             "if i128::from(horizon.0) > latest {", "if false {"),
+            ("existing birth beats the proposed birth and CAS conflict reads the winner",
+             "rtdb_tx::ledger::admit_binding(owner.issued_key.horizon(), now)?;", ""),
+            ("a node tells when Control has not deleted the expired key births for an hour",
+             "if behind > KEY_BIRTHS_LATE {", "if false {"),
+            ("only a bound that Control answers ends the delay of the key births",
+             "if let Some(swept) = swept_through_micros {", "if let Some(swept) = Some(self.wall.now().as_micros()) {"),
             ("existing birth beats the proposed birth and CAS conflict reads the winner",
              "return Ok(original);", "return Ok(birth);"),
             ("existing birth beats the proposed birth and CAS conflict reads the winner",
@@ -826,7 +842,7 @@ class ControlPlaneShellTests(ShellCase):
             self.check_rejected_replacements("cell-health-work-classes", law, original, (mutant,))
 
     def test_authority_cut_mutants(self):
-        for call in ("receipt_birth(cell, &owner)", "bind_receipt_birth(cell, owner, birth, &pool)"):
+        for call in ("receipt_birth(cell, &owner)", "bind_receipt_birth(cell, owner, birth, &pool, rtdb_value::timestamp::Timestamp(self.plane.wall.now().as_micros()))"):
             reply = f"records.{call}.await"
             self.check_rejected_replacements(
                 "authz-receipt-birth", "the protected peer checks the live data node before reading or binding",

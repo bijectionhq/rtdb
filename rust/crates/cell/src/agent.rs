@@ -44,6 +44,15 @@ const CONTROL_DIAL: Duration = Duration::from_secs(2);
 const IDLE_RECLAMATION_INTERVAL: Duration = Duration::from_secs(60);
 const IDLE_RECLAIM_LIMIT: u32 = 64;
 
+/// Reports of a node that Control has not deleted the expired key births for [`KEY_BIRTHS_LATE`], one a minute while it lasts.
+pub const KEY_BIRTHS_LATE_TOTAL: &str = "rtdb_key_births_late_total";
+
+/// Metric name and anomaly code for each series a host registers at startup.
+pub const METRICS: [(&str, rtdb_value::error::Code); 1] = [(KEY_BIRTHS_LATE_TOTAL, rtdb_cell_records::errors::DUE_EXECUTOR)];
+
+/// Control sweeps every 30 seconds, and a key lives an hour at most.
+const KEY_BIRTHS_LATE: Duration = Duration::from_secs(3_600);
+
 /// Hook handed to [`MembershipAgent`] so a foreign-tag `Displaced` transition immediately stops
 /// node admission and parks every held database within the bounded deadline (Pass C §3.3, T25a).
 struct NodeDisplacedDrain {
@@ -557,22 +566,24 @@ impl Agent {
             if self.presence.is_draining() {
                 continue;
             }
-            let log = self.residency.seats().pool_log().database(uuid::Uuid::nil());
-            let Ok(witnessed) = rtdb_log::KeeperTime::new(&log).witness_scope().await else {
-                continue;
-            };
-            let Ok(witness) = rtdb_cell_records::timing::ForkTimeWitness::from_witnessed(witnessed) else {
-                continue;
-            };
-            if let Err(error) = self
-                .residency
-                .control()
-                .reclaim_expired_receipt_births(witness, IDLE_RECLAIM_LIMIT)
-                .await
-            {
+            if let Err(error) = self.report_keeper_floor().await {
                 tracing::debug!(code = %error.code, "Could not report idle keeper floor to Control");
             }
+            let behind = self.residency.control().receipt_births_behind();
+            if behind > KEY_BIRTHS_LATE {
+                let detail = format!("The expired key births of the cell are not known to be deleted for {} minutes", behind.as_secs() / 60);
+                self.residency.incidents().record(rtdb_observe::Incident::new(
+                    KEY_BIRTHS_LATE_TOTAL, rtdb_cell_records::errors::DUE_EXECUTOR.name, detail,
+                ));
+            }
         }
+    }
+
+    async fn report_keeper_floor(&self) -> Result<()> {
+        let log = self.residency.seats().pool_log().database(uuid::Uuid::nil());
+        let witnessed = rtdb_log::KeeperTime::new(&log).witness_scope().await?;
+        let witness = rtdb_cell_records::timing::ForkTimeWitness::from_witnessed(witnessed)?;
+        self.residency.control().reclaim_expired_receipt_births(witness, IDLE_RECLAIM_LIMIT).await.map(drop)
     }
 
     async fn run_unread_seats(&self, cancellation: CancellationToken) {

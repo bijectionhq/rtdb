@@ -624,7 +624,7 @@ rule CommitTransaction {
 -- A node outside a cell closes it by taking no anchor. So one native key commits at most once.
 -- Safe to retry: the same body, key and anchor, by the same actor over the same protocol, from any session, process or node, after a failover, a moved head or a rebound name. The answer is the original receipt, a definite refusal or prior use unknown.
 -- A key whose horizon has passed is refused as expired and never decided again. That refusal does not say whether the first request applied.
--- Not a retry: the same intent under a new key, by another actor, or over the other protocol. SQL hashes its key before it reaches the ledger, so one key sent once as SQL and once as Native Transact names two writes and both can commit.
+-- Not a retry: the same intent under a new key, by another actor, or over the other protocol. SQL and Native Transact each hash the key with a tag of their own before it reaches a register, the ledger or the log, so one key sent once as SQL and once as Native Transact names two writes and both can commit.
 -- A client derives the anchor from what the retry repeats, never from a row that can have changed since. A changed anchor is refused RetryAnotherPlace and decides nothing, and the first outcome stays open until the first anchor is sent again.
 -- Native Transact and TxStatus, and a SQL commit under a client key, settle a rebound name from the original principal's recorded receipt slot.
 -- A recorded receipt replays under current disclosure rights.
@@ -2148,7 +2148,9 @@ invariant ABoundHeldInRowsConservesAndRefusesExactly {
 -- A perpetual identity encodes `[0x00, ..payload]` with 16 to 63 non-zero payload bytes (17 to 64 canonical ledger bytes) and has no horizon.
 -- A bounded identity encodes `[(horizon_be | 0x80), ..nonce]` with a nonnegative microsecond horizon and 16 to 56 non-zero nonce bytes (24 to 64 canonical ledger bytes).
 -- Untagged raw bytes with a leading byte in `0x01..=0x7F`, empty keys, all-zero payloads or nonces, negative horizons, and out-of-range lengths are refused at every constructor, protobuf boundary, serde decoder, and ledger decoder (`INVALID_RETRY_IDENTITY`).
--- Wire contracts carry typed `oneof RetryKey` (`perpetual` | `bounded`) on `rtdb.v1.TransactRequest.retry_key`, `rtdb.v1.TxStatusRequest.retry_key`, `rtdb.data.v1.SubmitRequest.retry_identity`, and `rtdb.data.v1.PublicationTarget.publication_identity`, and explicit `(horizon_micros, key_nonce)` on `rtdb.session.v1.ClientKey`.
+-- Wire contracts carry typed `oneof RetryKey` (`perpetual` | `bounded`) on `rtdb.data.v1.SubmitRequest.retry_identity` and `rtdb.data.v1.PublicationTarget.publication_identity`, `bounded` alone on `rtdb.v1.TransactRequest.retry_key` and `rtdb.v1.TxStatusRequest.retry_key`, and explicit `(horizon_micros, key_nonce)` on `rtdb.session.v1.ClientKey`.
+-- Native Transact and TxStatus and SQL accept no key without a horizon, so each receipt and birth binding of a client's key ends by itself.
+-- A native receipt names the key as the client sent it. The ledger holds only its digest under the same horizon, which does not protect against guessing.
 -- Control lifecycle retry keys (`rtdb.cell.v1` create, retire, suspend, fork, and restore operations) remain distinct from transaction retry identities and never enter `rtdb$receipts`.
 --
 -- === Disaggregated Flight SQL parallel partition tickets ===

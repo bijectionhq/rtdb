@@ -115,8 +115,11 @@
 -- Control conditionally creates the immutable birth binding and reads the winning row on a concurrent create.
 -- The issued key in the row carries its own horizon, so the binding records none and no later request can extend, remove or introduce one.
 -- The same immutable claim records the first quorum position of the original log, the authenticated receipt namespace and the lineage-derived anchor.
--- A perpetual binding is never deleted.
--- A bounded binding may be deleted only after Control durably advances its non-deletable monotone keeper-witnessed lower bound (`PrincipalReceiptBirthFloor`) to or past the key's embedded horizon under a witness whose per-answer `policy_floor` covers the cell's admissible clock policy.
+-- The directory takes only a ledger key with a horizon, whose nonce is a digest. A key of another form is refused before it becomes a register name.
+-- The register name and the row hold the digest of the actor and the ledger key and no clear text of either. The digests are plain and do not protect against guessing: they only keep clear text out of names, listings and logs until the horizon.
+-- Control makes no new binding whose horizon lies further than the longest retry window (one hour) and one minute of clock skew past its wall clock. A binding already made still answers.
+-- A node judges the same limit after a lookup that found no binding, so its refusal KeyWindowTooLong is definite. Control's own refusal keeps prior use unknown.
+-- A binding may be deleted only after Control durably advances its non-deletable monotone keeper-witnessed lower bound (`PrincipalReceiptBirthFloor`) to or past the key's embedded horizon under a witness whose per-answer `policy_floor` covers the cell's admissible clock policy.
 -- Live data-pool nodes supply validated X-7 keeper witnesses (`ForkTimeWitness`, carrying both per-answer `policy_floor` and fleet `effective_bounds`) via `ReclaimReceiptBirths` routed through `ControlRank::Reclamation` and `LifecycleRead::ForkTime` via `KeeperTime::witness_scope_for_policy`, including when zero databases, writers, forks, or installations remain, and never a host wall clock.
 -- After activating its authority cut and before serving, Control joins deployment.keepers.clockBounds from ControlSections into the nondeletable ReceiptSweep/clock register.
 -- Before serving or advertising, a data node registers its configured PoolLog policy through RegisterReceiptPolicy on the authenticated cell channel.
@@ -181,7 +184,8 @@
 -- Each turn lists at most 128 candidate rows per selected pool and for principal births, deleting at most 64 per page.
 -- Every `ControlFamily::Receipt` deletion re-verifies the active `AuthorityCut` incarnation, the durable per-pool `ReceiptSweep` lease `(tag, write_id, tenure)`, and the `ReceiptWatermark` row before conditional `delete_tagged`, and steps past contested or malformed front-of-page rows with `incomplete = true` so restarts, dual leaders, and large pool backlogs never stall progress.
 -- Both lookup and bind check `PrincipalReceiptBirthFloor` before and after touching `PrincipalReceiptBirth`, so a deleted or concurrently resurrected expired bounded binding refuses KeyExpired with prior use unknown and can never be misread as unused or rebound to another database.
--- Retained bindings therefore grow only for perpetual keys and unexpired bounded keys.
+-- Every binding therefore ends by itself, and those retained are of keys whose horizon the floor has not reached or the sweep has not visited since.
+-- The answer to a node's clock report names the bound through which a full pass deleted every expired binding. A node that hears of no such bound for an hour, also because no Control answers, raises an incident every minute.
 -- A changed name cannot replace that binding, and unreadable or conflicting evidence leaves prior use unknown.
 -- Nodes, followers, workers and ingress cannot read or enumerate the directory through the backing store.
 -- Every `GrantClass::CellControlOnly` register family declared in `ControlFamily::ALL` (including `ReceiptSweep`, `PrincipalReceiptBirth`, `PrincipalReceiptBirthFloor`, `AuthorityCut`, `RegionImport`, and any future `CellControlOnly` progress register) automatically inherits declaration-driven bucket denials in maintained IAM policy source restricting access to Control and denying swaps or removals forbidden by its `WriteDiscipline`.

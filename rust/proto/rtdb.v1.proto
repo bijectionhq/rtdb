@@ -148,11 +148,11 @@ message BoundedRetryKey {
   bytes nonce = 2;
 }
 
-// Typed retry identity carrying its lifetime class explicitly on the wire.
+// Typed retry identity. Every key has a horizon, at most one hour after the transaction is admitted.
 message RetryKey {
+  reserved 1;
+  reserved "perpetual";
   oneof kind {
-    // Perpetual payload, 16 to 63 non-zero bytes. Never expires.
-    bytes perpetual = 1;
     BoundedRetryKey bounded = 2;
   }
 }
@@ -339,6 +339,7 @@ message CancelledDeadline {
   sint64 at_micros = 6;
 }
 message Receipt {
+  // The canonical bytes of the retry_key that this call sent.
   bytes key = 1;
   Basis basis = 2;
   sint64 system_time_micros = 3;

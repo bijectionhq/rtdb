@@ -1263,10 +1263,11 @@ impl ControlHandler {
         let cell = self.plane.desk.cell();
         let records = self.plane.desk.records();
         records.require_active_authority_cut(cell).await.map_err(Anomaly::with_prior_use_unknown)?;
-        records.bind_receipt_birth(cell, owner, birth, &pool).await
+        records.bind_receipt_birth(cell, owner, birth, &pool, rtdb_value::timestamp::Timestamp(self.plane.wall.now().as_micros())).await
     }
 
-    async fn reclaim_receipt_births(&self, peer: Certified, witness: ForkTimeWitness, limit: u32) -> Result<u64> {
+    /// The bindings deleted by this step, and the bound through which every expired one is gone.
+    async fn reclaim_receipt_births(&self, peer: Certified, witness: ForkTimeWitness, limit: u32) -> Result<(u64, Option<i64>)> {
         let pool = rtdb_cell_records::pool_name::data_pool(peer.scope.pool())?;
         self.plane.require_live_node(&peer, &pool).await?;
         let cell = self.plane.desk.cell();
@@ -1287,7 +1288,8 @@ impl ControlHandler {
                     true,
                 )
                 .await?;
-            return Ok(outcome.deleted as u64);
+            let swept = records.receipt_birth_snapshot(cell).await?.and_then(|sample| sample.swept_through);
+            return Ok((outcome.deleted as u64, swept.map(|bound| bound.as_micros())));
         }
         Err(crate::lifecycle::dispatch_unavailable())
     }
@@ -1412,7 +1414,7 @@ impl Handler for ControlHandler {
             },
             peer::Request::ReclaimReceiptBirths { witness, limit } => {
                 match self.reclaim_receipt_births(peer, witness, limit).await {
-                    Ok(deleted) => Answer::ReceiptBirthsReclaimed(deleted),
+                    Ok((deleted, swept_through_micros)) => Answer::ReceiptBirthsReclaimed { deleted, swept_through_micros },
                     Err(error) => Answer::refused(&error),
                 }
             }

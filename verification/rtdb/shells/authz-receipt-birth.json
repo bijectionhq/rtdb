@@ -155,13 +155,14 @@
         "rust/crates/cell-records/src/records/principal_receipt_births.rs"
       ],
       "require": {
-        "the issued identity supplies the optional horizon at claim": "pub struct ReceiptBirthOwner \\{\\s+actor: TenantSelector,\\s+issued_key: RetryIdentity,\\s+\\}[\\s\\S]*?let floor = control\\.receipt_birth_floor\\(cell\\)\\.await\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;\\s+if let Some\\(horizon\\) = self\\.issued_key\\.horizon\\(\\)\\s+\\&\\& lapsed_deadline\\(IrreversibleDeadline::at\\(horizon\\.0\\), floor\\)\\s+\\{\\s+return Err\\(rtdb_tx::ledger::expired_key\\(horizon\\)\\.with_prior_use_unknown\\(\\)\\);\\s+\\}",
+        "the issued identity supplies the horizon at claim": "pub struct ReceiptBirthOwner \\{\\s+actor: TenantSelector,\\s+issued_key: BoundedIdentity,\\s+\\}[\\s\\S]*?let floor = control\\.receipt_birth_floor\\(cell\\)\\.await\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;\\s+let horizon = self\\.issued_key\\.horizon\\(\\);\\s+if lapsed_deadline\\(IrreversibleDeadline::at\\(horizon\\.0\\), floor\\) \\{\\s+return Err\\(rtdb_tx::ledger::expired_key\\(horizon\\)\\.with_prior_use_unknown\\(\\)\\);\\s+\\}",
         "the exact actor claims the prepared answer under the current complete observation": "(?s)async fn claim<T>\\(.*?let actor = digest\\(Purpose::TerminalRevocation, &self\\.actor\\);\\s*control\\.claim_with_terminal_revocations\\(cell, \\|snapshot\\| \\{\\s*if snapshot\\.get\\(&actor\\)\\.is_some\\(\\) \\{ return Err\\(not_admitted\\(\\)\\); \\}\\s*prepared\\s*\\}\\)\\.await\\.map_err\\(Anomaly::with_prior_use_unknown\\)",
         "opening a directory key claims the actor before lookup and again at reply": "owner\\.claim\\(self, cell, Ok\\(\\(\\)\\)\\)\\.await\\?;\\s*let prepared = read_birth\\(&self\\.receipt_births\\(\\), &key, owner\\)\\.await;\\s*owner\\.claim\\(self, cell, prepared\\)\\.await",
         "binding a directory key claims its resulting reply after the CAS": "(?s)async fn bind_receipt_birth\\(.*?let prepared = async \\{.*?register\\.create\\(&key, &row\\).*?\\}\\.await;\\s*owner\\.claim\\(self, cell, prepared\\)\\.await",
-        "the register address includes the realm-checked actor and full issued key": "pub fn key\\(\\&self, cell: \\&Cell\\) \\-> Result<RegisterKey> \\{\\s+let realm = CellName::try_from\\(cell\\.as_str\\(\\)\\.to_owned\\(\\)\\)\\?;\\s+if self\\.actor\\.member_in\\(\\&realm\\)\\.is_none\\(\\) \\{\\s+return Err\\(not_admitted\\(\\)\\);\\s+\\}\\s+let owner = digest\\(Purpose::ReceiptOwner, \\&self\\.actor\\);\\s+ControlFamily::PrincipalReceiptBirth\\.key\\(cell\\.as_str\\(\\), \\&\\[\\&hex_bytes\\(\\&owner\\), \\&hex_bytes\\(self\\.issued_key\\.as_bytes\\(\\)\\)\\]\\)\\s+\\}",
-        "existing birth beats the proposed birth and CAS conflict reads the winner": "if let Some\\(original\\) = read_birth\\(\\&register, \\&key, \\&owner\\)\\.await\\? \\{\\s+return Ok\\(original\\);\\s+\\}\\s+let realm = CellName::try_from\\(cell\\.as_str\\(\\)\\.to_owned\\(\\)\\)\\?;\\s+let binding = self\\.binding\\(cell, birth\\.database\\)\\.await\\?\\.ok_or_else\\(not_admitted\\)\\?;\\s+if !birth\\.valid\\(\\) \\|\\| birth\\.feed_key != rtdb_log::feed_key::at_birth\\(\\&binding\\.birth\\.feed_key, birth\\.database\\.0\\)\\s+\\|\\| !binding\\.access\\.admits\\(owner\\.actor\\.member_in\\(\\&realm\\)\\)\\s+\\|\\| !self\\.read_route\\(cell, birth\\.database\\)\\.await\\?\\.is_some_and\\(\\|route\\| route\\.value\\.pool == \\*pool\\)\\s+\\{\\s+return Err\\(not_admitted\\(\\)\\);\\s+\\}\\s+let actor = digest\\(Purpose::TerminalRevocation, \\&owner\\.actor\\);\\s+let row = ReceiptBirthRow \\{ owner: owner\\.clone\\(\\), birth \\};\\s+let created = self\\.order_with_terminal_revocations\\(cell, \\|snapshot\\| \\{\\s+if snapshot\\.get\\(\\&actor\\)\\.is_some\\(\\) \\{ return Err\\(not_admitted\\(\\)\\); \\}\\s+Ok\\(register\\.create\\(\\&key, \\&row\\)\\)\\s+\\}\\)\\.await\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;\\s+match created \\{\\s+CasOutcome::Applied\\(_\\) => Ok\\(row\\.birth\\),\\s+CasOutcome::Conflict => read_birth\\(\\&register, \\&key, \\&owner\\)\\.await\\?\\.ok_or_else\\(unknown_birth\\),\\s+\\}",
-        "unreadable or mismatched Control rows give no evidence of vacancy": "(?s)async fn read_birth\\(.*?register\\.read\\(key\\)\\.await\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?.*?if row\\.value\\.owner != \\*owner \\|\\| !row\\.value\\.birth\\.valid\\(\\) \\{\\s*return Err\\(unknown_birth\\(\\)\\);\\s*\\}",
+        "the register address includes the realm-checked actor and full issued key": "pub fn key\\(\\&self, cell: \\&Cell\\) \\-> Result<RegisterKey> \\{\\s+let realm = CellName::try_from\\(cell\\.as_str\\(\\)\\.to_owned\\(\\)\\)\\?;\\s+if self\\.actor\\.member_in\\(\\&realm\\)\\.is_none\\(\\) \\{\\s+return Err\\(not_admitted\\(\\)\\);\\s+\\}\\s+birth_key\\(cell, \\&digest\\(Purpose::ReceiptOwner, \\&self\\.actor\\), \\&self\\.issued_key\\)\\s+\\}",
+        "a binding is named by digests and holds no clear actor or key": "struct\\s+ReceiptBirthRow\\s+\\{\\s+owner:\\s+ActorDigest,\\s+issued_key:\\s+BoundedIdentity,\\s+birth:\\s+ReceiptBirth,\\s+\\}[\\s\\S]*?if\\s+issued_key\\.nonce\\(\\)\\.len\\(\\)\\s+!=\\s+size_of::<ActorDigest>\\(\\)\\s+\\{\\s+return\\s+Err\\(Anomaly::from_code\\(INVALID_RETRY_IDENTITY,\\s+\"A\\s+receipt\\s+birth\\s+is\\s+bound\\s+under\\s+a\\s+derived\\s+ledger\\s+key\"\\)\\);\\s+\\}\\s+ControlFamily::PrincipalReceiptBirth\\.key\\(cell\\.as_str\\(\\),\\s+&\\[&hex_bytes\\(owner\\),\\s+&hex_bytes\\(issued_key\\.as_bytes\\(\\)\\)\\]\\)",
+        "existing birth beats the proposed birth and CAS conflict reads the winner": "if let Some\\(original\\) = read_birth\\(\\&register, \\&key, \\&owner\\)\\.await\\? \\{\\s+return Ok\\(original\\);\\s+\\}\\s+rtdb_tx::ledger::admit_binding\\(owner\\.issued_key\\.horizon\\(\\), now\\)\\?;\\s+let realm = CellName::try_from\\(cell\\.as_str\\(\\)\\.to_owned\\(\\)\\)\\?;\\s+let binding = self\\.binding\\(cell, birth\\.database\\)\\.await\\?\\.ok_or_else\\(not_admitted\\)\\?;\\s+if !birth\\.valid\\(\\) \\|\\| birth\\.feed_key != rtdb_log::feed_key::at_birth\\(\\&binding\\.birth\\.feed_key, birth\\.database\\.0\\)\\s+\\|\\| !binding\\.access\\.admits\\(owner\\.actor\\.member_in\\(\\&realm\\)\\)\\s+\\|\\| !self\\.read_route\\(cell, birth\\.database\\)\\.await\\?\\.is_some_and\\(\\|route\\| route\\.value\\.pool == \\*pool\\)\\s+\\{\\s+return Err\\(not_admitted\\(\\)\\);\\s+\\}\\s+let actor = digest\\(Purpose::TerminalRevocation, \\&owner\\.actor\\);\\s+let row = owner\\.row\\(birth\\);\\s+let created = self\\.order_with_terminal_revocations\\(cell, \\|snapshot\\| \\{\\s+if snapshot\\.get\\(\\&actor\\)\\.is_some\\(\\) \\{ return Err\\(not_admitted\\(\\)\\); \\}\\s+Ok\\(register\\.create\\(\\&key, \\&row\\)\\)\\s+\\}\\)\\.await\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;\\s+match created \\{\\s+CasOutcome::Applied\\(_\\) => Ok\\(row\\.birth\\),\\s+CasOutcome::Conflict => read_birth\\(\\&register, \\&key, \\&owner\\)\\.await\\?\\.ok_or_else\\(unknown_birth\\),\\s+\\}",
+        "unreadable or mismatched Control rows give no evidence of vacancy": "(?s)async fn read_birth\\(.*?register\\.read\\(key\\)\\.await\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?.*?if row\\.value != owner\\.row\\(row\\.value\\.birth\\.clone\\(\\)\\) \\|\\| !row\\.value\\.birth\\.valid\\(\\) \\{\\s*return Err\\(unknown_birth\\(\\)\\);\\s*\\}",
         "retirement requires lapse and a current lease before deleting the identified row": "if !lapsed_deadline\\(row_deadline, Some\\(lease\\.floor\\)\\) \\{\\s+last_processed = Some\\(full\\.clone\\(\\)\\);\\s+scanned \\+= 1;\\s+continue;\\s+\\}\\s*//[^\\n]*\\n\\s*if !self\\.floor_matches_lease\\(cell, lease, row_deadline\\)\\.await\\? \\{\\s+return Ok\\(ReceiptBirthSweepOutcome \\{ deleted, scanned, deferred, more: true, fenced: true \\}\\);\\s+\\}\\s+let mut delete = register\\.prepare_delete\\(\\&reg_key, \\&observed\\)\\?;\\s+match register\\.send_delete\\(\\&mut delete\\)\\.await\\? \\{\\s+DeleteSendOutcome::Deleted => deleted \\+= 1,\\s+DeleteSendOutcome::Absent => \\{\\}\\s+DeleteSendOutcome::Conflict => \\{"
       },
       "forbid": {
@@ -173,7 +174,7 @@
         "rust/crates/cell-records/src/records.rs"
       ],
       "require": {
-        "the current private binding format uses conditional deletion": "Self::PrincipalReceiptBirth => RegisterFamily::new\\(\\s+GrantClass::CellControlOnly, WriteDiscipline::CreateThenDelete, OWNER, \"principal\\-receipt\\-birth\", 5,"
+        "the current private binding format uses conditional deletion": "Self::PrincipalReceiptBirth => RegisterFamily::new\\(\\s+GrantClass::CellControlOnly, WriteDiscipline::CreateThenDelete, OWNER, \"principal\\-receipt\\-birth\", 6,"
       }
     },
     {
@@ -220,6 +221,38 @@
       ],
       "require": {
         "a successor answers a receipt only when its own lineage places it on the lost history": "(?s)async fn inherited_receipt\\(.*?head\\.meta\\.succeeds_loss\\(\\) != Some\\(chain\\.last_lost\\(\\)\\.into_bytes\\(\\)\\).*?Ancestor::inherits_origin\\(\\s*head\\.meta\\.ancestors\\(\\), chain\\.successors\\(\\), receipt\\.basis\\.database_id\\(\\), receipt\\.basis\\.position\\(\\),\\s*\\) \\{\\s*return Err\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/session/src/txn.rs"
+      ],
+      "require": {
+        "a client's key leaves its call only as a digest under its own horizon, of its own kind": "pub\\s+fn\\s+native_ledger_key\\(&self\\)\\s+->\\s+RetryIdentity\\s+\\{\\s+self\\.ledger_key\\(KeyKind::Native\\)\\s+\\}[\\s\\S]*?hash\\.update\\(\\[kind\\s+as\\s+u8\\]\\);\\s+let\\s+key\\s+=\\s+self\\.as_bytes\\(\\);\\s+hash\\.update\\(\\(key\\.len\\(\\)\\s+as\\s+u64\\)\\.to_be_bytes\\(\\)\\);\\s+hash\\.update\\(key\\);\\s+RetryIdentity::Bounded\\(self\\.identity\\.clone\\(\\)\\)\\s+\\.derived\\(hash\\.finalize\\(\\)\\.into\\(\\)\\)[\\s\\S]*?Client\\s+=\\s+0,\\s+Session\\s+=\\s+1,\\s+Native\\s+=\\s+2,[\\s\\S]*?self\\.identity\\(\\)\\.ledger_key\\(match\\s+self\\s+\\{\\s+Self::Client\\(_\\)\\s+=>\\s+KeyKind::Client,\\s+Self::Session\\(_\\)\\s+=>\\s+KeyKind::Session\\s+\\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/ledger.rs"
+      ],
+      "require": {
+        "a binding is refused past the longest window that a writer admits": "let\\s+latest\\s+=\\s+i128::from\\(wall\\.0\\)\\s+\\+\\s+\\(DEFAULT_MAX_RETRY_WINDOW\\s+\\+\\s+BINDING_CLOCK_SKEW\\)\\.as_micros\\(\\)\\s+as\\s+i128;\\s+if\\s+i128::from\\(horizon\\.0\\)\\s+>\\s+latest\\s+\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/agent.rs"
+      ],
+      "require": {
+        "a node tells when Control has not deleted the expired key births for an hour": "if\\s+let\\s+Err\\(error\\)\\s+=\\s+self\\.report_keeper_floor\\(\\)\\.await\\s+\\{\\s+tracing::debug!\\(code\\s+=\\s+%error\\.code,\\s+\"Could\\s+not\\s+report\\s+idle\\s+keeper\\s+floor\\s+to\\s+Control\"\\);\\s+\\}\\s+let\\s+behind\\s+=\\s+self\\.residency\\.control\\(\\)\\.receipt_births_behind\\(\\);\\s+if\\s+behind\\s+>\\s+KEY_BIRTHS_LATE\\s+\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/peer/control_client.rs"
+      ],
+      "require": {
+        "only a bound that Control answers ends the delay of the key births": "if\\s+let\\s+Some\\(swept\\)\\s+=\\s+swept_through_micros\\s+\\{\\s+let\\s+mut\\s+known\\s+=\\s+self\\.births_swept\\.lock\\(\\);\\s+\\*known\\s+=\\s+swept\\.max\\(\\*known\\);\\s+\\}"
       }
     },
     {

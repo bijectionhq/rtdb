@@ -132,6 +132,20 @@ pub fn admit_key(
     }
 }
 
+/// How far the wall clock that judges a binding may lie behind the writer's witnessed time.
+const BINDING_CLOCK_SKEW: Duration = Duration::from_secs(60);
+
+/// Judges a key before its birth is first bound, by the wall clock of the process that binds it. The writer admits no
+/// horizon further ahead than [`DEFAULT_MAX_RETRY_WINDOW`], so a binding past it would answer no write and would stay
+/// until that horizon.
+pub fn admit_binding(horizon: Timestamp, wall: Timestamp) -> std::result::Result<(), SubmitRefusal> {
+    let latest = i128::from(wall.0) + (DEFAULT_MAX_RETRY_WINDOW + BINDING_CLOCK_SKEW).as_micros() as i128;
+    if i128::from(horizon.0) > latest {
+        return Err(SubmitRefusal::KeyWindowTooLong { not_after: horizon, max_window: DEFAULT_MAX_RETRY_WINDOW });
+    }
+    Ok(())
+}
+
 /// The refusal of a key the head's folded bound has passed. Its row may have been dropped, so whether the key was ever
 /// used is unknown, and no read of the row may tell the two cases apart.
 pub fn expired_key(horizon: Timestamp) -> Anomaly {
@@ -156,6 +170,18 @@ mod tests {
             reservation_guard: None, admission: None, decision: None,
             cancelled_deadlines: Vec::new(),
         }
+    }
+
+    #[test]
+    fn a_binding_is_judged_by_the_longest_window_and_the_clock_skew() {
+        let latest = 3_660_000_000;
+        for wall in [0, 5_000_000] {
+            assert_eq!(admit_binding(Timestamp(wall + latest), Timestamp(wall)), Ok(()));
+            assert_eq!(admit_binding(Timestamp(wall + latest + 1), Timestamp(wall)), Err(SubmitRefusal::KeyWindowTooLong {
+                not_after: Timestamp(wall + latest + 1), max_window: DEFAULT_MAX_RETRY_WINDOW,
+            }));
+        }
+        assert_eq!(admit_binding(Timestamp::MAX, Timestamp::MAX), Ok(()));
     }
 
     #[test]

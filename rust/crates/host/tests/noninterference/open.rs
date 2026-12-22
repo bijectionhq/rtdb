@@ -331,7 +331,7 @@ async fn hidden_commit_does_not_change_observable_global_progress() {
     let before_cut = applied_position(&before).await;
     let hidden = NativeClient::new(after.grpc.clone()).transact(authenticated(OWNER, native::TransactRequest {
         database: MAIN.into(),
-        retry_key: Some(native::RetryKey { kind: Some(native::retry_key::Kind::Perpetual(vec![35; 16])) }),
+        retry_key: flight_support::native_retry_key(35),
         ops: vec![native::Op { op: Some(native::op::Op::Put(native::Put {
             table: format!("public.{GOVERNED}"),
             rows: vec![protected_row(19, b"private-b", "invisible", 0, None)],

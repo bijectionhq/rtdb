@@ -27,11 +27,14 @@ pub struct ControlLifecycleClient {
     dialer: Dialer,
     wall: Arc<dyn WallClock>,
     reported_floor: Mutex<Option<(i64, ValidatedClockBounds)>>,
+    /// The latest bound in microseconds through which Control said that every expired key birth is gone, or this node's start.
+    births_swept: Mutex<i64>,
 }
 
 impl ControlLifecycleClient {
     pub fn new(records: ControlRecords, dialer: Dialer, wall: Arc<dyn WallClock>) -> Self {
-        Self { records, dialer, wall, reported_floor: Mutex::new(None) }
+        let births_swept = Mutex::new(wall.now().as_micros());
+        Self { records, dialer, wall, reported_floor: Mutex::new(None), births_swept }
     }
 
     pub async fn rotate_grant_root(
@@ -99,7 +102,11 @@ impl ControlLifecycleClient {
             )
             .await?
         {
-            Answer::ReceiptBirthsReclaimed(deleted) => {
+            Answer::ReceiptBirthsReclaimed { deleted, swept_through_micros } => {
+                if let Some(swept) = swept_through_micros {
+                    let mut known = self.births_swept.lock();
+                    *known = swept.max(*known);
+                }
                 if limit == 0 || deleted < u64::from(limit) {
                     // Cache one actual answer. Combining a newer narrow lower with
                     // an older wide policy could suppress a later covering report.
@@ -111,11 +118,19 @@ impl ControlLifecycleClient {
         }
     }
 
+    /// How long Control has not said that the expired key births are gone. It also grows while no Control answers.
+    pub fn receipt_births_behind(&self) -> std::time::Duration {
+        std::time::Duration::from_micros(u64::try_from(self.wall.now().as_micros() - *self.births_swept.lock()).unwrap_or(0))
+    }
+
     fn receipt_birth_owner(&self, actor: TenantMember<'_>, issued_key: &rtdb_value::retry_identity::RetryIdentity) -> Result<(rtdb_store::register::RegisterKey, ReceiptBirthOwner)> {
         let realm = &self.dialer.identity().scope().cell;
         let actor = TenantSelector::from_member(realm, actor).ok_or_else(|| {
             Anomaly::from_code(rtdb_cell_records::errors::ACCESS_DENIED, "Receipt birth is unavailable to this actor").with_prior_use_unknown()
         })?;
+        let rtdb_value::retry_identity::RetryIdentity::Bounded(issued_key) = issued_key else {
+            return Err(Anomaly::from_code(rtdb_value::retry_identity::INVALID_RETRY_IDENTITY, "A key birth needs a retry key with a horizon"));
+        };
         let owner = ReceiptBirthOwner::new(actor, issued_key.clone());
         Ok((owner.key(&Cell::new(realm.as_str()))?, owner))
     }

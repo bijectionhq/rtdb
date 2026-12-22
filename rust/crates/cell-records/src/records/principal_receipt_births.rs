@@ -1,6 +1,11 @@
 //! Control resolves a full key in its authenticated actor's namespace before first admission.
 //!
-//! A perpetual binding is never deleted. A bounded binding may be deleted only after Control has durably
+//! Every key here is a ledger key with a horizon at most an hour ahead of its binding, so every binding ends by itself.
+//! Its register name and its row hold the digests of the actor and of the key and no clear text of either. The digests
+//! are plain: they do not protect against guessing. They only keep clear text out of names, listings and logs until the
+//! horizon.
+//!
+//! A binding may be deleted only after Control has durably
 //! recorded a monotone keeper-witnessed lower bound (`PrincipalReceiptBirthFloor`) at or above the key's
 //! embedded horizon. Both lookup and bind re-check that durable floor before and after touching the birth
 //! register, so a deleted (or concurrently resurrected) expired bounded binding is refused with `KeyExpired`
@@ -16,9 +21,11 @@ use rtdb_store::register::{DeleteSendOutcome, DeleteSettlement, Identified, Send
 use rtdb_trust::actor::{Purpose, digest};
 use rtdb_value::{
     error::{Anomaly, Result},
+    hash::Digest as ActorDigest,
     lapse::{IrreversibleDeadline, WitnessedLower, lapsed_deadline},
     ordered_hex::hex_bytes,
-    retry_identity::RetryIdentity,
+    retry_identity::{BoundedIdentity, INVALID_RETRY_IDENTITY, RetryIdentity},
+    timestamp::Timestamp,
 };
 use serde::{Deserialize, Serialize};
 
@@ -100,11 +107,11 @@ impl ReceiptBirth {
 #[serde(deny_unknown_fields)]
 pub struct ReceiptBirthOwner {
     actor: TenantSelector,
-    issued_key: RetryIdentity,
+    issued_key: BoundedIdentity,
 }
 
 impl ReceiptBirthOwner {
-    pub fn new(actor: TenantSelector, issued_key: RetryIdentity) -> Self {
+    pub fn new(actor: TenantSelector, issued_key: BoundedIdentity) -> Self {
         Self { actor, issued_key }
     }
 
@@ -113,15 +120,17 @@ impl ReceiptBirthOwner {
         if self.actor.member_in(&realm).is_none() {
             return Err(not_admitted());
         }
-        let owner = digest(Purpose::ReceiptOwner, &self.actor);
-        ControlFamily::PrincipalReceiptBirth.key(cell.as_str(), &[&hex_bytes(&owner), &hex_bytes(self.issued_key.as_bytes())])
+        birth_key(cell, &digest(Purpose::ReceiptOwner, &self.actor), &self.issued_key)
+    }
+
+    fn row(&self, birth: ReceiptBirth) -> ReceiptBirthRow {
+        ReceiptBirthRow { owner: digest(Purpose::ReceiptOwner, &self.actor), issued_key: self.issued_key.clone(), birth }
     }
 
     async fn claim<T>(&self, control: &ControlRecords, cell: &Cell, prepared: Result<T>) -> Result<T> {
         let floor = control.receipt_birth_floor(cell).await.map_err(Anomaly::with_prior_use_unknown)?;
-        if let Some(horizon) = self.issued_key.horizon()
-            && lapsed_deadline(IrreversibleDeadline::at(horizon.0), floor)
-        {
+        let horizon = self.issued_key.horizon();
+        if lapsed_deadline(IrreversibleDeadline::at(horizon.0), floor) {
             return Err(rtdb_tx::ledger::expired_key(horizon).with_prior_use_unknown());
         }
         let actor = digest(Purpose::TerminalRevocation, &self.actor);
@@ -185,6 +194,8 @@ struct ReceiptBirthFloorRow {
 pub struct ReceiptBirthSnapshot {
     pub lower: WitnessedLower,
     pub policy: Option<ValidatedClockBounds>,
+    /// Every binding whose horizon lies at or below this bound is deleted, by a full pass that deferred none.
+    pub swept_through: Option<WitnessedLower>,
 }
 
 /// Verified, tenure-bound snapshot of the durable `PrincipalReceiptBirthFloor` row.
@@ -266,8 +277,18 @@ pub struct ReceiptBirthSweepOutcome {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ReceiptBirthRow {
-    owner: ReceiptBirthOwner,
+    owner: ActorDigest,
+    issued_key: BoundedIdentity,
     birth: ReceiptBirth,
+}
+
+/// The register name of a binding. The nonce of a ledger key is a digest, so a key of another form is a client's own and
+/// is refused before it can become a name.
+fn birth_key(cell: &Cell, owner: &ActorDigest, issued_key: &BoundedIdentity) -> Result<RegisterKey> {
+    if issued_key.nonce().len() != size_of::<ActorDigest>() {
+        return Err(Anomaly::from_code(INVALID_RETRY_IDENTITY, "A receipt birth is bound under a derived ledger key"));
+    }
+    ControlFamily::PrincipalReceiptBirth.key(cell.as_str(), &[&hex_bytes(owner), &hex_bytes(issued_key.as_bytes())])
 }
 
 impl ControlRecords {
@@ -298,7 +319,11 @@ impl ControlRecords {
             let lower = WitnessedLower::from_persisted_widened(
                 rtdb_value::timestamp::Timestamp(row.value.witnessed_lo_micros),
             );
-            ReceiptBirthSnapshot { lower, policy: row.value.policy_floor }
+            ReceiptBirthSnapshot {
+                lower, policy: row.value.policy_floor,
+                swept_through: row.value.swept_through_micros
+                    .map(|micros| WitnessedLower::from_persisted_widened(rtdb_value::timestamp::Timestamp(micros))),
+            }
         }))
     }
 
@@ -507,7 +532,7 @@ impl ControlRecords {
     /// Executes one bounded, cursor-paginated, tenure-fenced sweep page under `lease`.
     ///
     /// Every delete re-reads the candidate row (`read_identified`), verifies its decoded bounded horizon
-    /// against `lease.floor` (preserving all perpetual and unexpired bounded rows), re-checks the active
+    /// against `lease.floor` (preserving all unexpired rows), re-checks the active
     /// `AuthorityCut` incarnation (when bound) and the durable `PrincipalReceiptBirthFloor` row's exact
     /// `(tag, write_id, tenure)` and floor value, and deletes conditionally via `prepare_delete`/`send_delete`.
     /// Concurrent conflicts, ambiguous delete settlements, and per-row decode anomalies mark the pass
@@ -588,12 +613,7 @@ impl ControlRecords {
             };
             let key_horizon = match RetryIdentity::horizon_of_ledger_bytes(&issued_key) {
                 Ok(Some(horizon)) => horizon,
-                Ok(None) => {
-                    last_processed = Some(full.clone());
-                    scanned += 1;
-                    continue;
-                }
-                Err(_) => {
+                Ok(None) | Err(_) => {
                     pass_incomplete = true;
                     deferred += 1;
                     last_processed = Some(full.clone());
@@ -633,14 +653,9 @@ impl ControlRecords {
                 }
                 Err(error) => return Err(error),
             };
-            // Verify decoded row integrity and preserve perpetual or unexpired bounded bindings.
-            let Some(horizon) = observed.value.owner.issued_key.horizon() else {
-                last_processed = Some(full.clone());
-                scanned += 1;
-                continue;
-            };
-            let row_deadline = IrreversibleDeadline::at(horizon.0);
-            match observed.value.owner.key(cell) {
+            // Verify decoded row integrity and preserve unexpired bindings.
+            let row_deadline = IrreversibleDeadline::at(observed.value.issued_key.horizon().0);
+            match birth_key(cell, &observed.value.owner, &observed.value.issued_key) {
                 Ok(expected_key) if expected_key == reg_key => {}
                 Ok(_) | Err(_) => {
                     pass_incomplete = true;
@@ -811,8 +826,7 @@ impl ControlRecords {
     }
 
     /// Deletes up to `limit` expired bounded `PrincipalReceiptBirth` records behind the cell's durable
-    /// floor in one bounded, cursor-paginated, tenure-fenced pass. Perpetual bindings and records above
-    /// the floor are never deleted.
+    /// floor in one bounded, cursor-paginated, tenure-fenced pass. Records above the floor are never deleted.
     #[cfg(test)]
     async fn reclaim_expired_receipt_births(&self, cell: &Cell, limit: usize) -> Result<usize> {
         if limit == 0 {
@@ -839,8 +853,10 @@ impl ControlRecords {
         owner.claim(self, cell, prepared).await
     }
 
+    /// Binds the key of `owner` to `birth`, or answers the birth that it is bound to. `now` is Control's wall clock, which
+    /// alone bounds how far ahead the horizon of a new binding may lie.
     pub async fn bind_receipt_birth(
-        &self, cell: &Cell, owner: ReceiptBirthOwner, birth: ReceiptBirth, pool: &Pool,
+        &self, cell: &Cell, owner: ReceiptBirthOwner, birth: ReceiptBirth, pool: &Pool, now: Timestamp,
     ) -> Result<ReceiptBirth> {
         let key = owner.key(cell)?;
         owner.claim(self, cell, Ok(())).await?;
@@ -849,6 +865,7 @@ impl ControlRecords {
             if let Some(original) = read_birth(&register, &key, &owner).await? {
                 return Ok(original);
             }
+            rtdb_tx::ledger::admit_binding(owner.issued_key.horizon(), now)?;
 
             let realm = CellName::try_from(cell.as_str().to_owned())?;
             let binding = self.binding(cell, birth.database).await?.ok_or_else(not_admitted)?;
@@ -860,7 +877,7 @@ impl ControlRecords {
             }
 
             let actor = digest(Purpose::TerminalRevocation, &owner.actor);
-            let row = ReceiptBirthRow { owner: owner.clone(), birth };
+            let row = owner.row(birth);
             let created = self.order_with_terminal_revocations(cell, |snapshot| {
                 if snapshot.get(&actor).is_some() { return Err(not_admitted()); }
                 Ok(register.create(&key, &row))
@@ -878,7 +895,7 @@ async fn read_birth(
     register: &Register<ReceiptBirthRow>, key: &RegisterKey, owner: &ReceiptBirthOwner,
 ) -> Result<Option<ReceiptBirth>> {
     let Some(row) = register.read(key).await.map_err(Anomaly::with_prior_use_unknown)? else { return Ok(None) };
-    if row.value.owner != *owner || !row.value.birth.valid() {
+    if row.value != owner.row(row.value.birth.clone()) || !row.value.birth.valid() {
         return Err(unknown_birth());
     }
     Ok(Some(row.value.birth))
@@ -915,7 +932,6 @@ fn decode_hex_bytes(hex: &str) -> Option<Vec<u8>> {
 mod tests {
     use rtdb_database::attached::TenantAccess;
     use rtdb_store::register::{RegisterStore, encode_envelope};
-    use rtdb_value::timestamp::Timestamp;
     use uuid::Uuid;
 
     use super::*;
@@ -949,13 +965,16 @@ mod tests {
         }
     }
 
+    /// A horizon that no sweep here reaches, and that a binding made at the epoch may still carry.
+    const LIVE: Timestamp = Timestamp(3_600_000_000);
+
     fn owner(subject: &str, key: u8) -> ReceiptBirthOwner { incarnate(subject, 1, key) }
 
     fn incarnate(subject: &str, incarnation: u8, key: u8) -> ReceiptBirthOwner {
         ReceiptBirthOwner::new(TenantSelector::Local {
             realm: CellName::try_from("c1".to_owned()).unwrap(), subject: subject.to_owned(),
             incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([incarnation; 16]),
-        }, RetryIdentity::perpetual([key.max(1); 16]).unwrap())
+        }, BoundedIdentity::new(LIVE, [key.max(1); 32]).unwrap())
     }
 
     async fn publish(records: &ControlRecords, cell: &Cell, pool: &Pool, id: u128, name: &str) -> ReceiptBirth {
@@ -975,12 +994,12 @@ mod tests {
         let owner = owner("ada", 1);
         let original = publish(&records, &cell, &pool, 1, "orders").await;
         assert_eq!(records.receipt_birth(&cell, &owner).await.unwrap(), None);
-        assert_eq!(records.bind_receipt_birth(&cell, owner.clone(), original.clone(), &pool).await.unwrap(), original);
+        assert_eq!(records.bind_receipt_birth(&cell, owner.clone(), original.clone(), &pool, Timestamp(0)).await.unwrap(), original);
 
         let replacement = publish(&records, &cell, &pool, 2, "orders").await;
         assert_ne!(replacement, original);
         assert_eq!(records.receipt_birth(&cell, &owner).await.unwrap(), Some(original.clone()));
-        assert_eq!(records.bind_receipt_birth(&cell, owner, replacement, &pool).await.unwrap(), original);
+        assert_eq!(records.bind_receipt_birth(&cell, owner, replacement, &pool, Timestamp(0)).await.unwrap(), original);
     }
 
     /// N-L2 (I3): the next holder of a name meets no binding its predecessor made under the same key, and binds its own.
@@ -991,10 +1010,10 @@ mod tests {
         let pool = Pool::new("p1");
         let (first, second) = (incarnate("ada", 1, 1), incarnate("ada", 2, 1));
         let original = publish(&records, &cell, &pool, 1, "orders").await;
-        records.bind_receipt_birth(&cell, first.clone(), original.clone(), &pool).await.unwrap();
+        records.bind_receipt_birth(&cell, first.clone(), original.clone(), &pool, Timestamp(0)).await.unwrap();
         assert_eq!(records.receipt_birth(&cell, &second).await.unwrap(), None);
         let own = publish(&records, &cell, &pool, 2, "accounts").await;
-        assert_eq!(records.bind_receipt_birth(&cell, second.clone(), own.clone(), &pool).await.unwrap(), own);
+        assert_eq!(records.bind_receipt_birth(&cell, second.clone(), own.clone(), &pool, Timestamp(0)).await.unwrap(), own);
         assert_eq!(records.receipt_birth(&cell, &second).await.unwrap(), Some(own));
         assert_eq!(records.receipt_birth(&cell, &first).await.unwrap(), Some(original));
     }
@@ -1010,8 +1029,8 @@ mod tests {
         let a = ReceiptBirth::new(a.database(), a.feed_key, 7, [1; 32], rtdb_value::id::Place::Home).unwrap();
         let b = ReceiptBirth::new(b.database(), b.feed_key, 7, [1; 32], rtdb_value::id::Place::Home).unwrap();
         let (left, right) = tokio::join!(
-            records.bind_receipt_birth(&cell, owner.clone(), a.clone(), &pool),
-            records.bind_receipt_birth(&cell, owner.clone(), b.clone(), &pool),
+            records.bind_receipt_birth(&cell, owner.clone(), a.clone(), &pool, Timestamp(0)),
+            records.bind_receipt_birth(&cell, owner.clone(), b.clone(), &pool, Timestamp(0)),
         );
         let left = left.unwrap();
         assert_eq!(left, right.unwrap());
@@ -1026,18 +1045,52 @@ mod tests {
         let cell = Cell::new("c1");
         let pool = Pool::new("p1");
         let keyed = |horizon| {
-            let key = RetryIdentity::bounded(rtdb_value::timestamp::Timestamp(horizon), [7; 16]).unwrap();
+            let key = BoundedIdentity::new(rtdb_value::timestamp::Timestamp(horizon), [7; 32]).unwrap();
             ReceiptBirthOwner { issued_key: key, ..owner("ada", 1) }
         };
         let original = publish(&records, &cell, &pool, 1, "orders").await;
-        records.bind_receipt_birth(&cell, keyed(0), original.clone(), &pool).await.unwrap();
+        records.bind_receipt_birth(&cell, keyed(0), original.clone(), &pool, Timestamp(0)).await.unwrap();
         let replacement = publish(&records, &cell, &pool, 2, "orders").await;
 
         let reopened = ControlRecords::on(store);
-        assert_eq!(reopened.bind_receipt_birth(&cell, keyed(0), replacement.clone(), &pool).await.unwrap(), original);
+        assert_eq!(reopened.bind_receipt_birth(&cell, keyed(0), replacement.clone(), &pool, Timestamp(0)).await.unwrap(), original);
         assert_eq!(reopened.receipt_birth(&cell, &keyed(0)).await.unwrap(), Some(original));
         assert_eq!(reopened.receipt_birth(&cell, &keyed(1)).await.unwrap(), None);
-        assert_eq!(reopened.bind_receipt_birth(&cell, keyed(1), replacement.clone(), &pool).await.unwrap(), replacement);
+        assert_eq!(reopened.bind_receipt_birth(&cell, keyed(1), replacement.clone(), &pool, Timestamp(0)).await.unwrap(), replacement);
+    }
+
+    #[tokio::test]
+    async fn a_binding_holds_neither_its_actor_nor_a_key_that_is_no_digest() {
+        let records = ControlRecords::on(RegisterStore::in_memory());
+        let cell = Cell::new("c1");
+        let pool = Pool::new("p1");
+        let original = publish(&records, &cell, &pool, 1, "orders").await;
+        let holder = owner("ada.lovelace@example.org", 1);
+        let row = serde_json::to_string(&holder.row(original.clone())).unwrap();
+        assert!(!row.contains("lovelace") && !holder.key(&cell).unwrap().as_str().contains("lovelace"));
+
+        for clear in [&b"ada.lovelace@example.org"[..], &[7; 31], &[7; 33]] {
+            let clear = ReceiptBirthOwner { issued_key: BoundedIdentity::new(LIVE, clear).unwrap(), ..owner("ada", 1) };
+            assert_eq!(records.receipt_birth(&cell, &clear).await.unwrap_err().code, INVALID_RETRY_IDENTITY);
+            let refused = records.bind_receipt_birth(&cell, clear, original.clone(), &pool, Timestamp(0)).await.unwrap_err();
+            assert_eq!(refused.code, INVALID_RETRY_IDENTITY);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_horizon_that_no_writer_admits_is_not_bound_and_a_made_binding_still_answers() {
+        let records = ControlRecords::on(RegisterStore::in_memory());
+        let cell = Cell::new("c1");
+        let pool = Pool::new("p1");
+        let original = publish(&records, &cell, &pool, 1, "orders").await;
+        let far = ReceiptBirthOwner { issued_key: BoundedIdentity::new(Timestamp(LIVE.0 + 60_000_001), [1; 32]).unwrap(), ..owner("ada", 1) };
+        let refused = records.bind_receipt_birth(&cell, far.clone(), original.clone(), &pool, Timestamp(0)).await.unwrap_err();
+        assert_eq!(refused.code, rtdb_tx::errors::KEY_WINDOW_TOO_LONG);
+        assert_eq!(records.receipt_birth(&cell, &far).await.unwrap(), None);
+
+        assert_eq!(records.bind_receipt_birth(&cell, far.clone(), original.clone(), &pool, Timestamp(1)).await.unwrap(), original);
+        let replacement = publish(&records, &cell, &pool, 2, "orders").await;
+        assert_eq!(records.bind_receipt_birth(&cell, far, replacement, &pool, Timestamp(0)).await.unwrap(), original);
     }
 
     #[tokio::test]
@@ -1056,7 +1109,7 @@ mod tests {
         records.store().create(key.as_str(), legacy).await.unwrap().applied().unwrap();
 
         let lookup = records.receipt_birth(&cell, &holder).await.unwrap_err();
-        let claim = records.bind_receipt_birth(&cell, holder, original, &pool).await.unwrap_err();
+        let claim = records.bind_receipt_birth(&cell, holder, original, &pool, Timestamp(0)).await.unwrap_err();
         for error in [lookup, claim] {
             assert_eq!(error.code, rtdb_store::errors::FORMAT_UNSUPPORTED);
             assert!(error.prior_use_unknown());
@@ -1070,15 +1123,15 @@ mod tests {
         let pool = Pool::new("p1");
         let original = publish(&records, &cell, &pool, 1, "orders").await;
         let substitute = ReceiptBirth::new(original.database(), vec![9], 7, [1; 32], rtdb_value::id::Place::Home).unwrap();
-        let denied = records.bind_receipt_birth(&cell, owner("ada", 1), substitute, &pool).await.unwrap_err();
+        let denied = records.bind_receipt_birth(&cell, owner("ada", 1), substitute, &pool, Timestamp(0)).await.unwrap_err();
         assert!(denied.prior_use_unknown());
-        records.bind_receipt_birth(&cell, owner("ada", 1), original.clone(), &pool).await.unwrap();
+        records.bind_receipt_birth(&cell, owner("ada", 1), original.clone(), &pool, Timestamp(0)).await.unwrap();
         assert_eq!(records.receipt_birth(&cell, &owner("basil", 1)).await.unwrap(), None);
         assert_eq!(records.receipt_birth(&cell, &owner("basil", 2)).await.unwrap(), None);
 
         let unavailable = ReceiptBirth::new(Db(Uuid::from_u128(2)), vec![1], 7, [1; 32], rtdb_value::id::Place::Home).unwrap();
-        let hidden = records.bind_receipt_birth(&cell, owner("basil", 1), original, &pool).await.unwrap_err();
-        let absent = records.bind_receipt_birth(&cell, owner("basil", 1), unavailable, &pool).await.unwrap_err();
+        let hidden = records.bind_receipt_birth(&cell, owner("basil", 1), original, &pool, Timestamp(0)).await.unwrap_err();
+        let absent = records.bind_receipt_birth(&cell, owner("basil", 1), unavailable, &pool, Timestamp(0)).await.unwrap_err();
         assert_eq!((hidden.code, hidden.message), (absent.code, absent.message));
         assert_eq!(records.receipt_birth(&cell, &owner("basil", 1)).await.unwrap(), None);
     }
@@ -1090,7 +1143,7 @@ mod tests {
         let pool = Pool::new("p1");
         let holder = owner("ada", 1);
         let original = publish(&records, &cell, &pool, 1, "orders").await;
-        records.bind_receipt_birth(&cell, holder.clone(), original.clone(), &pool).await.unwrap();
+        records.bind_receipt_birth(&cell, holder.clone(), original.clone(), &pool, Timestamp(0)).await.unwrap();
         let prepared = records.receipt_birth(&cell, &holder).await.unwrap();
         assert_eq!(prepared.as_ref(), Some(&original));
         let absent = owner("ada", 2);
@@ -1103,14 +1156,14 @@ mod tests {
             assert_eq!(error.code, crate::errors::ACCESS_DENIED);
             assert!(error.prior_use_unknown());
         }
-        assert!(records.bind_receipt_birth(&cell, absent, original, &pool).await.unwrap_err().prior_use_unknown());
+        assert!(records.bind_receipt_birth(&cell, absent, original, &pool, Timestamp(0)).await.unwrap_err().prior_use_unknown());
         assert_eq!(records.receipt_birth(&cell, &owner("basil", 1)).await.unwrap(), None);
         let key = holder.key(&cell).unwrap();
         assert!(read_birth(&records.receipt_births(), &key, &holder).await.unwrap().is_some());
     }
 
     #[tokio::test]
-    async fn expired_bounded_receipt_births_reclaim_behind_monotone_floor_while_perpetual_bindings_stay() {
+    async fn expired_bounded_receipt_births_reclaim_behind_monotone_floor_while_live_bindings_stay() {
         let records = ControlRecords::on(RegisterStore::in_memory());
         let cell = Cell::new("c1");
         let pool = Pool::new("p1");
@@ -1118,21 +1171,21 @@ mod tests {
         let replacement = publish(&records, &cell, &pool, 2, "orders").await;
 
         let bounded_100 = ReceiptBirthOwner {
-            issued_key: RetryIdentity::bounded(Timestamp(100), [1; 16]).unwrap(),
+            issued_key: BoundedIdentity::new(Timestamp(100), [1; 32]).unwrap(),
             ..owner("ada", 1)
         };
         let bounded_200 = ReceiptBirthOwner {
-            issued_key: RetryIdentity::bounded(Timestamp(200), [2; 16]).unwrap(),
+            issued_key: BoundedIdentity::new(Timestamp(200), [2; 32]).unwrap(),
             ..owner("ada", 2)
         };
-        let perpetual = ReceiptBirthOwner {
-            issued_key: RetryIdentity::perpetual([0xff; 16]).unwrap(),
+        let live = ReceiptBirthOwner {
+            issued_key: BoundedIdentity::new(LIVE, [0xff; 32]).unwrap(),
             ..owner("ada", 3)
         };
 
-        records.bind_receipt_birth(&cell, bounded_100.clone(), original.clone(), &pool).await.unwrap();
-        records.bind_receipt_birth(&cell, bounded_200.clone(), original.clone(), &pool).await.unwrap();
-        records.bind_receipt_birth(&cell, perpetual.clone(), original.clone(), &pool).await.unwrap();
+        records.bind_receipt_birth(&cell, bounded_100.clone(), original.clone(), &pool, Timestamp(0)).await.unwrap();
+        records.bind_receipt_birth(&cell, bounded_200.clone(), original.clone(), &pool, Timestamp(0)).await.unwrap();
+        records.bind_receipt_birth(&cell, live.clone(), original.clone(), &pool, Timestamp(0)).await.unwrap();
 
         // Without a durable floor, reclamation deletes nothing.
         assert_eq!(records.reclaim_expired_receipt_births(&cell, 64).await.unwrap(), 0);
@@ -1148,73 +1201,72 @@ mod tests {
         );
         assert_eq!(records.receipt_birth_floor(&cell).await.unwrap(), Some(lo(100)));
 
-        // Reclamation deletes only bounded_100; bounded_200 and perpetual stay.
+        // Reclamation deletes only bounded_100; bounded_200 and the live one stay.
         let drained = records.reclaim_expired_receipt_births_owned(
             &cell, Uuid::new_v4(), None, BirthFloorAdvanceEvidence::DrainOnly, 64, 64, true,
         ).await.unwrap();
         assert_eq!(drained.deleted, 1);
         assert_eq!(read_birth(&records.receipt_births(), &bounded_100.key(&cell).unwrap(), &bounded_100).await.unwrap(), None);
         assert_eq!(records.receipt_birth(&cell, &bounded_200).await.unwrap(), Some(original.clone()));
-        assert_eq!(records.receipt_birth(&cell, &perpetual).await.unwrap(), Some(original.clone()));
+        assert_eq!(records.receipt_birth(&cell, &live).await.unwrap(), Some(original.clone()));
 
         // Post-delete lookup and rebind of the expired bounded key refuse with KeyExpired + prior_use_unknown,
         // never returning None or rebinding to replacement.
         let lookup_err = records.receipt_birth(&cell, &bounded_100).await.unwrap_err();
         assert_eq!(lookup_err.code, rtdb_tx::errors::KEY_EXPIRED);
         assert!(lookup_err.prior_use_unknown());
-        let bind_err = records.bind_receipt_birth(&cell, bounded_100.clone(), replacement.clone(), &pool).await.unwrap_err();
+        let bind_err = records.bind_receipt_birth(&cell, bounded_100.clone(), replacement.clone(), &pool, Timestamp(0)).await.unwrap_err();
         assert_eq!(bind_err.code, rtdb_tx::errors::KEY_EXPIRED);
         assert!(bind_err.prior_use_unknown());
 
         // Even if a delayed create resurrects the deleted expired row, lookup/bind still refuse and the next sweep deletes it.
-        let resurrected = ReceiptBirthRow { owner: bounded_100.clone(), birth: replacement.clone() };
+        let resurrected = bounded_100.row(replacement.clone());
         records.receipt_births().create(&bounded_100.key(&cell).unwrap(), &resurrected).await.unwrap();
         let after_resurrect = records.receipt_birth(&cell, &bounded_100).await.unwrap_err();
         assert_eq!(after_resurrect.code, rtdb_tx::errors::KEY_EXPIRED);
         assert!(after_resurrect.prior_use_unknown());
         assert_eq!(records.reclaim_expired_receipt_births(&cell, 64).await.unwrap(), 1);
 
-        // Even at Timestamp::MAX, the perpetual binding is never deleted or expired.
-        let max_lo = WitnessedLower::from_persisted_widened(Timestamp::MAX);
+        // A floor just below the live horizon takes the other binding and leaves this one.
         assert_eq!(
-            records.advance_receipt_birth_floor(&cell, &witness_default(Timestamp::MAX.0), default_policy()).await.unwrap(),
-            BirthFloorAdvance::Floor(max_lo),
+            records.advance_receipt_birth_floor(&cell, &witness_default(LIVE.0 - 1), default_policy()).await.unwrap(),
+            BirthFloorAdvance::Floor(lo(LIVE.0 - 1)),
         );
         assert_eq!(records.reclaim_expired_receipt_births(&cell, 64).await.unwrap(), 1);
-        assert_eq!(records.receipt_birth(&cell, &perpetual).await.unwrap(), Some(original));
+        assert_eq!(records.receipt_birth(&cell, &live).await.unwrap(), Some(original));
     }
 
     #[tokio::test]
-    async fn bounded_paginated_sweep_resumes_from_durable_cursor_across_restarts_past_perpetual_rows() {
+    async fn bounded_paginated_sweep_resumes_from_durable_cursor_across_restarts_past_live_rows() {
         let store = RegisterStore::in_memory();
         let records = ControlRecords::on(store.clone());
         let cell = Cell::new("c1");
         let pool = Pool::new("p1");
         let original = publish(&records, &cell, &pool, 1, "orders").await;
 
-        let mut perpetuals = Vec::new();
+        let mut live = Vec::new();
         for i in 1u8..=8 {
             let holder = ReceiptBirthOwner {
-                issued_key: RetryIdentity::perpetual([i; 16]).unwrap(),
+                issued_key: BoundedIdentity::new(LIVE, [i; 32]).unwrap(),
                 ..owner("ada", i)
             };
-            records.bind_receipt_birth(&cell, holder.clone(), original.clone(), &pool).await.unwrap();
-            perpetuals.push(holder);
+            records.bind_receipt_birth(&cell, holder.clone(), original.clone(), &pool, Timestamp(0)).await.unwrap();
+            live.push(holder);
         }
         let mut expired = Vec::new();
         for i in 1u8..=4 {
             let holder = ReceiptBirthOwner {
-                issued_key: RetryIdentity::bounded(Timestamp(100), [i; 16]).unwrap(),
+                issued_key: BoundedIdentity::new(Timestamp(100), [i; 32]).unwrap(),
                 ..owner("ada", i)
             };
-            records.bind_receipt_birth(&cell, holder.clone(), original.clone(), &pool).await.unwrap();
+            records.bind_receipt_birth(&cell, holder.clone(), original.clone(), &pool, Timestamp(0)).await.unwrap();
             expired.push(holder);
         }
         let live_bounded = ReceiptBirthOwner {
-            issued_key: RetryIdentity::bounded(Timestamp(500), [9; 16]).unwrap(),
+            issued_key: BoundedIdentity::new(Timestamp(500), [9; 32]).unwrap(),
             ..owner("ada", 9)
         };
-        records.bind_receipt_birth(&cell, live_bounded.clone(), original.clone(), &pool).await.unwrap();
+        records.bind_receipt_birth(&cell, live_bounded.clone(), original.clone(), &pool, Timestamp(0)).await.unwrap();
 
         let owner_a = Uuid::from_u128(10);
         let first = records
@@ -1269,7 +1321,7 @@ mod tests {
             assert_eq!(err.code, rtdb_tx::errors::KEY_EXPIRED);
             assert!(err.prior_use_unknown());
         }
-        for holder in &perpetuals {
+        for holder in &live {
             assert_eq!(restarted.receipt_birth(&cell, holder).await.unwrap(), Some(original.clone()));
         }
         assert_eq!(restarted.receipt_birth(&cell, &live_bounded).await.unwrap(), Some(original));
@@ -1283,15 +1335,15 @@ mod tests {
         let original = publish(&records, &cell, &pool, 1, "orders").await;
 
         let expired_a = ReceiptBirthOwner {
-            issued_key: RetryIdentity::bounded(Timestamp(100), [1; 16]).unwrap(),
+            issued_key: BoundedIdentity::new(Timestamp(100), [1; 32]).unwrap(),
             ..owner("ada", 1)
         };
         let expired_b = ReceiptBirthOwner {
-            issued_key: RetryIdentity::bounded(Timestamp(100), [2; 16]).unwrap(),
+            issued_key: BoundedIdentity::new(Timestamp(100), [2; 32]).unwrap(),
             ..owner("ada", 2)
         };
-        records.bind_receipt_birth(&cell, expired_a.clone(), original.clone(), &pool).await.unwrap();
-        records.bind_receipt_birth(&cell, expired_b.clone(), original.clone(), &pool).await.unwrap();
+        records.bind_receipt_birth(&cell, expired_a.clone(), original.clone(), &pool, Timestamp(0)).await.unwrap();
+        records.bind_receipt_birth(&cell, expired_b.clone(), original.clone(), &pool, Timestamp(0)).await.unwrap();
 
         // Owner o1 acquires epoch 1 lease and stalls before deleting.
         let o1 = Uuid::from_u128(1);
@@ -1368,10 +1420,10 @@ mod tests {
 
         for i in 1u8..=3 {
             let holder = ReceiptBirthOwner {
-                issued_key: RetryIdentity::bounded(Timestamp(100), [i; 16]).unwrap(),
+                issued_key: BoundedIdentity::new(Timestamp(100), [i; 32]).unwrap(),
                 ..owner("ada", i)
             };
-            records.bind_receipt_birth(&cell, holder, original.clone(), &pool).await.unwrap();
+            records.bind_receipt_birth(&cell, holder, original.clone(), &pool, Timestamp(0)).await.unwrap();
         }
         records.advance_receipt_birth_floor(&cell, &witness_default(100), default_policy()).await.unwrap();
 
@@ -1411,10 +1463,10 @@ mod tests {
         let mut h150_holders = Vec::new();
         for i in 1u8..=6 {
             let holder = ReceiptBirthOwner {
-                issued_key: RetryIdentity::bounded(Timestamp(150), [i; 16]).unwrap(),
+                issued_key: BoundedIdentity::new(Timestamp(150), [i; 32]).unwrap(),
                 ..owner("ada", i)
             };
-            records.bind_receipt_birth(&cell, holder.clone(), original.clone(), &pool).await.unwrap();
+            records.bind_receipt_birth(&cell, holder.clone(), original.clone(), &pool, Timestamp(0)).await.unwrap();
             h150_holders.push(holder);
         }
         h150_holders.sort_by_key(|holder| holder.key(&cell).unwrap().into_string());
@@ -1493,10 +1545,10 @@ mod tests {
         let mut expired = Vec::new();
         for i in 1u8..=4 {
             let holder = ReceiptBirthOwner {
-                issued_key: RetryIdentity::bounded(Timestamp(100), [i; 16]).unwrap(),
+                issued_key: BoundedIdentity::new(Timestamp(100), [i; 32]).unwrap(),
                 ..owner("ada", i)
             };
-            records.bind_receipt_birth(&cell, holder.clone(), original.clone(), &pool).await.unwrap();
+            records.bind_receipt_birth(&cell, holder.clone(), original.clone(), &pool, Timestamp(0)).await.unwrap();
             expired.push(holder);
         }
 
@@ -1617,10 +1669,10 @@ mod tests {
         let original = publish(&records, &cell, &pool, 1, "orders").await;
 
         let holder = ReceiptBirthOwner {
-            issued_key: RetryIdentity::bounded(Timestamp(100), [1; 16]).unwrap(),
+            issued_key: BoundedIdentity::new(Timestamp(100), [1; 32]).unwrap(),
             ..owner("ada", 1)
         };
-        records.bind_receipt_birth(&cell, holder, original, &pool).await.unwrap();
+        records.bind_receipt_birth(&cell, holder, original, &pool, Timestamp(0)).await.unwrap();
 
         let owner_1 = Uuid::from_u128(1);
         let first = records
@@ -1710,10 +1762,10 @@ mod tests {
         let mut holders = Vec::new();
         for i in 1u8..=4 {
             let holder = ReceiptBirthOwner {
-                issued_key: RetryIdentity::bounded(Timestamp(100), [i; 16]).unwrap(),
+                issued_key: BoundedIdentity::new(Timestamp(100), [i; 32]).unwrap(),
                 ..owner("ada", i)
             };
-            records.bind_receipt_birth(&cell, holder.clone(), original.clone(), &pool).await.unwrap();
+            records.bind_receipt_birth(&cell, holder.clone(), original.clone(), &pool, Timestamp(0)).await.unwrap();
             holders.push(holder);
         }
         // Sort by exact register key order so we target key 0 (the front of page 1).
@@ -1767,15 +1819,15 @@ mod tests {
         let pool = Pool::new("p1");
         let original = publish(&records, &cell, &pool, 1, "orders").await;
 
-        let perpetual = ReceiptBirthOwner {
-            issued_key: RetryIdentity::perpetual([0xaa; 16]).unwrap(),
+        let live = ReceiptBirthOwner {
+            issued_key: BoundedIdentity::new(LIVE, [0xaa; 32]).unwrap(),
             ..owner("ada", 1)
         };
-        records.bind_receipt_birth(&cell, perpetual.clone(), original.clone(), &pool).await.unwrap();
+        records.bind_receipt_birth(&cell, live.clone(), original.clone(), &pool, Timestamp(0)).await.unwrap();
 
         // Seed one legacy/unsupported format row under PrincipalReceiptBirth so it precedes or interleaves bounded rows.
         let malformed_owner = ReceiptBirthOwner {
-            issued_key: RetryIdentity::bounded(Timestamp(50), [0xbb; 16]).unwrap(),
+            issued_key: BoundedIdentity::new(Timestamp(50), [0xbb; 32]).unwrap(),
             ..owner("ada", 2)
         };
         let legacy_bytes = encode_envelope(1, &serde_json::json!({ "legacy": true })).unwrap();
@@ -1784,10 +1836,10 @@ mod tests {
         let mut expired = Vec::new();
         for i in 1u8..=4 {
             let holder = ReceiptBirthOwner {
-                issued_key: RetryIdentity::bounded(Timestamp(100), [i; 16]).unwrap(),
+                issued_key: BoundedIdentity::new(Timestamp(100), [i; 32]).unwrap(),
                 ..owner("ada", 10 + i)
             };
-            records.bind_receipt_birth(&cell, holder.clone(), original.clone(), &pool).await.unwrap();
+            records.bind_receipt_birth(&cell, holder.clone(), original.clone(), &pool, Timestamp(0)).await.unwrap();
             expired.push(holder);
         }
 
@@ -1826,7 +1878,7 @@ mod tests {
         }
         assert_eq!(total_deleted, expired.len(), "every valid expired bounded row must drain despite restarts and malformed row");
         assert!(saw_deferred, "malformed row must be deferred without stalling subsequent expired rows");
-        assert_eq!(records.receipt_birth(&cell, &perpetual).await.unwrap(), Some(original));
+        assert_eq!(records.receipt_birth(&cell, &live).await.unwrap(), Some(original));
         for holder in &expired {
             assert_eq!(read_birth(&records.receipt_births(), &holder.key(&cell).unwrap(), holder).await.unwrap(), None);
         }
@@ -1850,10 +1902,10 @@ mod tests {
         let wide_w = ForkTimeWitness::from_validated(500, 500, wide_bounds, wide_bounds).unwrap();
 
         let bounded = ReceiptBirthOwner {
-            issued_key: RetryIdentity::bounded(Timestamp(200), [7; 16]).unwrap(),
+            issued_key: BoundedIdentity::new(Timestamp(200), [7; 32]).unwrap(),
             ..owner("ada", 7)
         };
-        records.bind_receipt_birth(&cell, bounded.clone(), original, &pool).await.unwrap();
+        records.bind_receipt_birth(&cell, bounded.clone(), original, &pool, Timestamp(0)).await.unwrap();
 
         // Narrow witness and mixed-fleet witness (effective=120s, policy=1.5s) MUST NOT advance a 120 s cell floor.
         assert_eq!(

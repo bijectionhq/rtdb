@@ -150,6 +150,10 @@ impl KeyBirths for ControlKeyBirths {
         if existing.as_ref().is_some_and(|birth| birth.database() != database) {
             return Ok(origin(existing.as_ref(), database, None));
         }
+        // Control judges it again. Here the lookup has just shown that no request ran under this key, so the refusal is definite.
+        if let (None, Some(horizon)) = (&existing, key.horizon()) {
+            rtdb_tx::ledger::admit_binding(horizon, rtdb_value::timestamp::Timestamp(self.wall.now().as_micros()))?;
+        }
         let current = self.current(principal, database, anchor).await.map_err(|_| unknown())?;
         let original = self.control.bind_original_receipt_birth(actor, key, current.clone()).await?;
         require_incarnation(&original, current.namespace())?;

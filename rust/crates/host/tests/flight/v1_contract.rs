@@ -1452,7 +1452,7 @@ async fn rtdb_v1_capabilities_paging_and_stable_errors() {
     assert!(caps.features.contains(&(Feature::ChangesAppliedPositions as i32)));
     assert!(!caps.features.contains(&(Feature::RowDeadlines as i32)));
     let limits = caps.limits.unwrap();
-    assert_eq!((limits.min_key_bytes, limits.max_key_bytes), (16, 64));
+    assert_eq!((limits.min_key_bytes, limits.max_key_bytes), (24, 64));
     client
         .update(
             "INSERT INTO wire_rows (_id, n) VALUES (1, 10), (2, 20), (3, 30)",
@@ -2003,7 +2003,7 @@ async fn rtdb_v1_ranks_rows_at_the_native_receipt_basis() {
 }
 
 fn v1_retry_key(byte: u8) -> Option<v1::RetryKey> {
-    Some(v1::RetryKey { kind: Some(v1::retry_key::Kind::Perpetual(vec![byte; 16])) })
+    support::native_retry_key(byte)
 }
 
 async fn transact_wire(
@@ -2331,8 +2331,8 @@ async fn a_labelled_principals_tx_status_finds_its_own_write() {
         ..Default::default()
     }).await.unwrap();
 
-    let key = rtdb_value::retry_identity::RetryIdentity::perpetual(vec![2; 16]).unwrap();
     let wire_key = v1_retry_key(2);
+    let key = rtdb_native_api::transact::decode_retry_key(wire_key.as_ref()).unwrap().native_ledger_key();
     let write = v1::TransactRequest {
         retry_key: wire_key.clone(),
         ops: vec![v1::Op { op: Some(v1::op::Op::Put(v1::Put {
